@@ -162,6 +162,7 @@ func (s *State) StandardRouter(mw *middleware.Middleware) http.Handler {
 		r.Get("/edit-pins", s.EditPinsFragment)
 		r.Post("/bio", s.UpdateProfileBio)
 		r.Post("/pins", s.UpdateProfilePins)
+		r.Post("/avatar", s.UploadProfileAvatar)
 	})
 
 	r.Mount("/settings", s.SettingsRouter())
