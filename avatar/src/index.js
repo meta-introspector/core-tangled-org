@@ -1,3 +1,5 @@
+import { IdResolver } from "@atproto/identity";
+
 export default {
   async fetch(request, env) {
     // Helper function to generate a color from a string
@@ -14,12 +16,98 @@ export default {
       return color;
     };
 
+    // Helper function to fetch Tangled profile from PDS
+    const getTangledAvatarFromPDS = async (actor, resolver) => {
+      try {
+        // Resolve the identity
+        const identity = await resolver.resolve(actor);
+        if (!identity) {
+          console.log({
+            level: "debug",
+            message: "failed to resolve identity",
+            actor: actor,
+          });
+          return null;
+        }
+
+        const did = identity.did;
+        const pdsEndpoint = identity.pdsUrl;
+
+        if (!pdsEndpoint) {
+          console.log({
+            level: "debug",
+            message: "no PDS endpoint found",
+            actor: actor,
+            did: did,
+          });
+          return null;
+        }
+
+        console.log({
+          level: "debug",
+          message: "fetching Tangled profile from PDS",
+          actor: actor,
+          did: did,
+          pdsEndpoint: pdsEndpoint,
+        });
+
+        // Fetch the Tangled profile record from PDS
+        const profileResponse = await fetch(
+          `${pdsEndpoint}/xrpc/com.atproto.repo.getRecord?repo=${did}&collection=org.tangled.actor.profile&rkey=self`,
+        );
+
+        if (!profileResponse.ok) {
+          console.log({
+            level: "debug",
+            message: "no Tangled profile found on PDS",
+            actor: actor,
+            status: profileResponse.status,
+          });
+          return null;
+        }
+
+        const profileData = await profileResponse.json();
+        const avatarCID = profileData?.value?.avatar;
+
+        if (!avatarCID) {
+          console.log({
+            level: "debug",
+            message: "Tangled profile has no avatar CID",
+            actor: actor,
+          });
+          return null;
+        }
+
+        // Construct blob URL
+        const blobUrl = `${pdsEndpoint}/xrpc/com.atproto.sync.getBlob?did=${did}&cid=${avatarCID}`;
+
+        console.log({
+          level: "debug",
+          message: "found Tangled avatar",
+          actor: actor,
+          avatarCID: avatarCID,
+        });
+
+        return blobUrl;
+      } catch (e) {
+        console.log({
+          level: "warn",
+          message: "error fetching Tangled avatar from PDS",
+          actor: actor,
+          error: e.message,
+        });
+        return null;
+      }
+    };
+
     const url = new URL(request.url);
     const { pathname, searchParams } = url;
 
     if (!pathname || pathname === "/") {
-      return new Response(`This is Tangled's avatar service. It fetches your pretty avatar from Bluesky and caches it on Cloudflare.
-You can't use this directly unfortunately since all requests are signed and may only originate from the appview.`);
+      return new Response(
+        `This is Tangled's avatar service. It fetches your pretty avatar from your PDS, Bluesky, or generates a placeholder.
+You can't use this directly unfortunately since all requests are signed and may only originate from the appview.`,
+      );
     }
 
     const size = searchParams.get("size");
@@ -68,16 +156,40 @@ You can't use this directly unfortunately since all requests are signed and may 
     }
 
     try {
-      const profileResponse = await fetch(
-        `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${actor}`,
-      );
-      const profile = await profileResponse.json();
-      const avatar = profile.avatar;
+      let avatarUrl = null;
 
-      let avatarUrl = profile.avatar;
+      // Create identity resolver
+      const resolver = new IdResolver();
+
+      // Try to get Tangled avatar from user's PDS first
+      avatarUrl = await getTangledAvatarFromPDS(actor, resolver);
+
+      // If no Tangled avatar, fall back to Bluesky
+      if (!avatarUrl) {
+        console.log({
+          level: "debug",
+          message: "no Tangled avatar, falling back to Bluesky",
+          actor: actor,
+        });
+
+        const profileResponse = await fetch(
+          `https://public.api.bsky.app/xrpc/app.bsky.actor.getProfile?actor=${actor}`,
+        );
+
+        if (profileResponse.ok) {
+          const profile = await profileResponse.json();
+          avatarUrl = profile.avatar;
+        }
+      }
 
       if (!avatarUrl) {
         // Generate a random color based on the actor string
+        console.log({
+          level: "debug",
+          message: "no avatar found, generating placeholder",
+          actor: actor,
+        });
+
         const bgColor = stringToColor(actor);
         const size = resizeToTiny ? 32 : 128;
         const svg = `<svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" xmlns="http://www.w3.org/2000/svg"><rect width="${size}" height="${size}" fill="${bgColor}"/></svg>`;
@@ -93,7 +205,7 @@ You can't use this directly unfortunately since all requests are signed and may 
         return response;
       }
 
-      // Resize if requested
+      // Fetch and optionally resize the avatar
       let avatarResponse;
       if (resizeToTiny) {
         avatarResponse = await fetch(avatarUrl, {
