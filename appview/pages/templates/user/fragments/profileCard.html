@@ -3,8 +3,23 @@
     <div class="grid grid-cols-3 md:grid-cols-1 gap-1 items-center">
       <div id="avatar" class="col-span-1 flex justify-center items-center">
         <div class="w-3/4 aspect-square relative">
-          <img class="absolute inset-0 w-full h-full object-cover rounded-full p-2" src="{{ fullAvatar .UserDid }}" />
+          <img class="absolute inset-0 w-full h-full object-cover rounded-full p-2" src="{{ profileAvatarUrl .Profile "" }}" />
+          {{ if eq .FollowStatus.String "IsSelf" }}
+            <button
+              class="absolute bottom-2 right-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-full p-2 hover:bg-gray-100 dark:hover:bg-gray-700 transition-colors"
+              popovertarget="avatar-upload-modal"
+              popovertargetaction="toggle"
+              title="Upload avatar">
+              {{ i "camera" "w-4 h-4" }}
+            </button>
+          {{ end }}
         </div>
+      </div>
+      <div
+        id="avatar-upload-modal"
+        popover
+        class="bg-white w-full md:w-96 dark:bg-gray-800 p-4 rounded border border-gray-200 dark:border-gray-700 drop-shadow dark:text-white backdrop:bg-gray-400/50 dark:backdrop:bg-gray-800/50">
+        {{ template "user/fragments/editAvatar" . }}
       </div>
       <div class="col-span-2">
         <div class="flex items-center flex-row flex-nowrap gap-2">
@@ -36,7 +51,7 @@
             {{ block "followerFollowing" (list $ $userIdent) }} {{ end }}
           </div>
 
-          <div class="flex flex-col gap-2 mb-2 overflow-hidden text-ellipsis whitespace-nowrap max-w-full"> 
+          <div class="flex flex-col gap-2 mb-2 overflow-hidden text-ellipsis whitespace-nowrap max-w-full">
             {{ if .Location }}
             <div class="flex items-center gap-2">
               <span class="flex-shrink-0">{{ i "map-pin" "size-4" }}</span>
@@ -111,4 +126,3 @@
     </div>
   {{ end }}
 {{ end }}
-
