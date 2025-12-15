@@ -421,7 +421,6 @@ func (p *Pages) resolveDid(did string) string {
 
 func (p *Pages) AvatarUrl(handle, size string) string {
 	handle = strings.TrimPrefix(handle, "@")
-
 	handle = p.resolveDid(handle)
 
 	secret := p.avatar.SharedSecret
