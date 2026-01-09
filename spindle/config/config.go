@@ -45,10 +45,15 @@ type S3 struct {
 	LogBucket string `env:"LOG_BUCKET"`
 }
 
+type DockerPipelines struct {
+	WorkflowTimeout string `env:"WORKFLOW_TIMEOUT, default=5m"`
+}
+
 type Config struct {
 	Server          Server          `env:",prefix=SPINDLE_SERVER_"`
-	NixeryPipelines NixeryPipelines `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
 	S3              S3              `env:",prefix=SPINDLE_S3_"`
+	NixeryPipelines NixeryPipelines `env:",prefix=SPINDLE_NIXERY_PIPELINES_"`
+	DockerPipelines DockerPipelines `env:",prefix=SPINDLE_DOCKER_PIPELINES_"`
 }
 
 func Load(ctx context.Context) (*Config, error) {
