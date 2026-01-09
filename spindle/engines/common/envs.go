@@ -1,4 +1,4 @@
-package nixery
+package common
 
 import (
 	"fmt"
@@ -6,8 +6,8 @@ import (
 
 type EnvVars []string
 
-// ConstructEnvs converts a tangled.Pipeline_Step_Environment_Elem.{Key,Value}
-// representation into a docker-friendly []string{"KEY=value", ...} slice.
+// ConstructEnvs converts a map[string]string representation into a 
+// docker-friendly []string{"KEY=value", ...} slice.
 func ConstructEnvs(envs map[string]string) EnvVars {
 	var dockerEnvs EnvVars
 	for k, v := range envs {

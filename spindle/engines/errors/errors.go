@@ -1,4 +1,4 @@
-package nixery
+package errors
 
 import "errors"
 

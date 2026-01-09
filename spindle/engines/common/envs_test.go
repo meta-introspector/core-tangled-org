@@ -1,4 +1,4 @@
-package nixery
+package common
 
 import (
 	"testing"

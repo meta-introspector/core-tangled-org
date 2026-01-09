@@ -23,6 +23,8 @@ import (
 	"tangled.org/core/log"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/engine"
+	"tangled.org/core/spindle/engines/common"
+	engineerrors "tangled.org/core/spindle/engines/errors"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
 )
@@ -332,7 +334,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
 	addl := w.Data.(addlFields)
-	workflowEnvs := ConstructEnvs(w.Environment)
+	workflowEnvs := common.ConstructEnvs(w.Environment)
 	// TODO(winter): should SetupWorkflow also have secret access?
 	// IMO yes, but probably worth thinking on.
 	for _, s := range secrets {
@@ -347,7 +349,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	default:
 	}
 
-	envs := append(EnvVars(nil), workflowEnvs...)
+	envs := append(common.EnvVars(nil), workflowEnvs...)
 	if nixStep, ok := step.(Step); ok {
 		for k, v := range nixStep.environment {
 			envs.AddEnv(k, v)
@@ -409,7 +411,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		e.l.Error("workflow failed!", "workflow_id", wid.String(), "exit_code", execInspectResp.ExitCode, "oom_killed", inspectResp.State.OOMKilled)
 
 		if inspectResp.State.OOMKilled {
-			return ErrOOMKilled
+			return engineerrors.ErrOOMKilled
 		}
 		return engine.ErrWorkflowFailed
 	}
