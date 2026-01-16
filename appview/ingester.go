@@ -1008,16 +1008,27 @@ func (i *Ingester) ingestLabelOp(e *jmodels.Event) error {
 		subject := syntax.ATURI(record.Subject)
 		collection := subject.Collection()
 
-		var repo *models.Repo
+		var repoAt syntax.ATURI
 		switch collection {
 		case tangled.RepoIssueNSID:
 			i, err := db.GetIssues(ddb, orm.FilterEq("at_uri", subject))
 			if err != nil || len(i) != 1 {
 				return fmt.Errorf("failed to find subject: %w || subject count %d", err, len(i))
 			}
-			repo = i[0].Repo
+			repoAt = i[0].RepoAt
+		case tangled.RepoPullNSID:
+			p, err := db.GetPulls(ddb, orm.FilterEq("at_uri", subject))
+			if err != nil || len(p) != 1 {
+				return fmt.Errorf("failed to find subject: %w || subject count %d", err, len(p))
+			}
+			repoAt = p[0].RepoAt
 		default:
 			return fmt.Errorf("unsupport label subject: %s", collection)
+		}
+
+		repo, err := db.GetRepo(ddb, orm.FilterEq("at_uri", repoAt))
+		if err != nil {
+			return fmt.Errorf("failed to find source repo: %w, %s", err, repoAt)
 		}
 
 		actx, err := db.NewLabelApplicationCtx(ddb, orm.FilterIn("at_uri", repo.Labels))
