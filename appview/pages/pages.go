@@ -190,10 +190,17 @@ func (p *Pages) parseLoginBase(top string) (*template.Template, error) {
 func (p *Pages) executePlain(name string, w io.Writer, params any) error {
 	tpl, err := p.parse(name)
 	if err != nil {
+		p.logger.Error("failed to parse template", "err", err)
 		return err
 	}
 
-	return tpl.Execute(w, params)
+	err = tpl.Execute(w, params)
+	if err != nil {
+		p.logger.Error("failed to execute template", "err", err)
+		return err
+	}
+
+	return nil
 }
 
 func (p *Pages) executeLogin(name string, w io.Writer, params any) error {
@@ -208,28 +215,49 @@ func (p *Pages) executeLogin(name string, w io.Writer, params any) error {
 func (p *Pages) execute(name string, w io.Writer, params any) error {
 	tpl, err := p.parseBase(name)
 	if err != nil {
+		p.logger.Error("failed to parse template", "err", err)
 		return err
 	}
 
-	return tpl.ExecuteTemplate(w, "layouts/base", params)
+	err = tpl.ExecuteTemplate(w, "layouts/base", params)
+	if err != nil {
+		p.logger.Error("failed to execute template", "err", err)
+		return err
+	}
+
+	return nil
 }
 
 func (p *Pages) executeRepo(name string, w io.Writer, params any) error {
 	tpl, err := p.parseRepoBase(name)
 	if err != nil {
+		p.logger.Error("failed to parse template", "err", err)
 		return err
 	}
 
-	return tpl.ExecuteTemplate(w, "layouts/base", params)
+	err = tpl.ExecuteTemplate(w, "layouts/base", params)
+	if err != nil {
+		p.logger.Error("failed to execute template", "err", err)
+		return err
+	}
+
+	return nil
 }
 
 func (p *Pages) executeProfile(name string, w io.Writer, params any) error {
 	tpl, err := p.parseProfileBase(name)
 	if err != nil {
+		p.logger.Error("failed to parse template", "err", err)
 		return err
 	}
 
-	return tpl.ExecuteTemplate(w, "layouts/base", params)
+	err = tpl.ExecuteTemplate(w, "layouts/base", params)
+	if err != nil {
+		p.logger.Error("failed to execute template", "err", err)
+		return err
+	}
+
+	return nil
 }
 
 type DollyParams struct {
