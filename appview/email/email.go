@@ -6,7 +6,7 @@ import (
 	"net/mail"
 	"strings"
 
-	"github.com/resend/resend-go/v2"
+	"github.com/resend/resend-go/v3"
 )
 
 type Email struct {
@@ -29,6 +29,18 @@ func SendEmail(email Email) error {
 	})
 	if err != nil {
 		return fmt.Errorf("error sending email: %w", err)
+	}
+	return nil
+}
+
+func AddAudienceContact(apiKey, emailAddr string) error {
+	client := resend.NewClient(apiKey)
+	_, err := client.Contacts.Create(&resend.CreateContactRequest{
+		Email:        emailAddr,
+		Unsubscribed: false,
+	})
+	if err != nil {
+		return fmt.Errorf("error adding contact to audience: %w", err)
 	}
 	return nil
 }

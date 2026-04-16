@@ -510,11 +510,32 @@ func (s *Settings) emailsVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Check if this is the user's first verified email before marking
+	existingEmails, err := db.GetAllEmails(s.Db, did)
+	if err != nil {
+		s.Logger.Error("getting emails for audience check", "err", err)
+	}
+	isFirstVerified := true
+	for _, em := range existingEmails {
+		if em.Verified {
+			isFirstVerified = false
+			break
+		}
+	}
+
 	// Mark email as verified in the database
 	if err := db.MarkEmailVerified(s.Db, did, emailAddr); err != nil {
 		s.Logger.Error("marking email as verified", "err", err)
 		s.Pages.Notice(w, "settings-emails-error", "Error updating email verification status. Please try again later.")
 		return
+	}
+
+	if isFirstVerified {
+		go func() {
+			if err := email.AddAudienceContact(s.Config.Resend.ApiKey, emailAddr); err != nil {
+				s.Logger.Error("failed to add first email to resend contacts", "error", err)
+			}
+		}()
 	}
 
 	http.Redirect(w, r, "/settings/emails", http.StatusSeeOther)

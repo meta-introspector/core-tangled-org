@@ -235,7 +235,7 @@ func (s *Signup) complete(w http.ResponseWriter, r *http.Request) {
 }
 
 // executeSignupTransaction performs the signup process transactionally with rollback
-func (s *Signup) executeSignupTransaction(ctx context.Context, username, password, email, code string, w http.ResponseWriter) error {
+func (s *Signup) executeSignupTransaction(ctx context.Context, username, password, emailId, code string, w http.ResponseWriter) error {
 	// var recordID string
 	var did string
 	var emailAdded bool
@@ -265,17 +265,17 @@ func (s *Signup) executeSignupTransaction(ctx context.Context, username, passwor
 
 			// Rollback email from database
 			if emailAdded {
-				if err := db.DeleteEmail(s.db, did, email); err != nil {
-					s.l.Error("failed to rollback email from database", "error", err, "email", email)
+				if err := db.DeleteEmail(s.db, did, emailId); err != nil {
+					s.l.Error("failed to rollback email from database", "error", err, "email", emailId)
 				} else {
-					s.l.Info("successfully rolled back email from database", "email", email)
+					s.l.Info("successfully rolled back email from database", "email", emailId)
 				}
 			}
 		}
 	}()
 
 	// step 1: create account in PDS
-	did, err := s.createAccountRequest(username, password, email, code)
+	did, err := s.createAccountRequest(username, password, emailId, code)
 	if err != nil {
 		s.l.Error("failed to create account", "error", err)
 		s.pages.Notice(w, "signup-error", err.Error())
@@ -300,7 +300,7 @@ func (s *Signup) executeSignupTransaction(ctx context.Context, username, passwor
 	// step 3: add email to database
 	err = db.AddEmail(s.db, models.Email{
 		Did:      did,
-		Address:  email,
+		Address:  emailId,
 		Verified: true,
 		Primary:  true,
 	})
@@ -336,10 +336,13 @@ func (s *Signup) executeSignupTransaction(ctx context.Context, username, passwor
 		<a class="underline text-black dark:text-white" href="/login">login</a>
 		with <code>%s.tngl.sh</code>.`, username))
 
-	// clean up inflight signup asynchronously
+	// clean up inflight signup and add to audience asynchronously
 	go func() {
-		if err := db.DeleteInflightSignup(s.db, email); err != nil {
+		if err := db.DeleteInflightSignup(s.db, emailId); err != nil {
 			s.l.Error("failed to delete inflight signup", "error", err)
+		}
+		if err := email.AddAudienceContact(s.config.Resend.ApiKey, emailId); err != nil {
+			s.l.Error("failed to add signup to resend contacts", "error", err)
 		}
 	}()
 
