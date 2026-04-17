@@ -1,0 +1,17 @@
+{{ define "timeline/fragments/newsletterWidget" }}
+<div id="newsletter-widget" class="relative border border-green-200 dark:border-green-700 rounded-sm bg-green-50 dark:bg-green-950 p-4 pb-2">
+  <button type="button"
+    onclick="document.getElementById('newsletter-widget').remove(); localStorage.setItem('newsletter-dismissed','1')"
+    class="absolute top-3 right-3 text-green-400 hover:text-green-600 dark:hover:text-green-200 leading-none text-sm"
+    aria-label="Dismiss">✕</button>
+  <p class="text-green-700 dark:text-green-300 pr-6 mb-3">We've got a newsletter! Punch in your email to subscribe.</p>
+  <form hx-post="/newsletter/signup" hx-target="#newsletter-widget-msg" hx-swap="outerHTML">
+    <span id="newsletter-widget-msg" class="flex items-center gap-2">
+      <input type="email" name="email" placeholder="your@email.com" required
+        class="flex-1 min-w-0 text-sm" />
+      <button type="submit" class="btn whitespace-nowrap shrink-0">subscribe</button>
+    </span>
+  </form>
+</div>
+<script>if(localStorage.getItem('newsletter-dismissed'))document.getElementById('newsletter-widget').remove();</script>
+{{ end }}
