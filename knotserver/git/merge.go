@@ -175,7 +175,7 @@ func (g *GitRepo) applyPatch(patchData, patchFile string, opts MergeOptions) err
 		return fmt.Errorf("failed to stage changes: %w", err)
 	}
 
-	commitArgs := []string{"-C", g.path, "commit", "--allow-empty"}
+	commitArgs := []string{"-C", g.path, "commit"}
 
 	// Set author if provided
 	authorName := opts.AuthorName
