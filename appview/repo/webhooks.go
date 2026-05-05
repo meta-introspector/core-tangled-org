@@ -27,7 +27,7 @@ func (rp *Repo) Webhooks(w http.ResponseWriter, r *http.Request) {
 	webhooks, err := db.GetWebhooksForRepo(rp.db, f.RepoAt())
 	if err != nil {
 		l.Error("failed to get webhooks", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to load webhooks")
+		rp.pages.Notice(w, "webhooks-error", "Failed to load webhooks.")
 		return
 	}
 
@@ -64,7 +64,7 @@ func (rp *Repo) AddWebhook(w http.ResponseWriter, r *http.Request) {
 
 	url := strings.TrimSpace(r.FormValue("url"))
 	if url == "" {
-		rp.pages.Notice(w, "webhooks-error", "Webhook URL is required")
+		rp.pages.Notice(w, "webhooks-error", "Webhook URL is required.")
 		return
 	}
 
@@ -84,7 +84,7 @@ func (rp *Repo) AddWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(events) == 0 {
-		rp.pages.Notice(w, "webhooks-error", "Push events must be enabled")
+		rp.pages.Notice(w, "webhooks-error", "Push events must be enabled.")
 		return
 	}
 
@@ -99,20 +99,20 @@ func (rp *Repo) AddWebhook(w http.ResponseWriter, r *http.Request) {
 	tx, err := rp.db.Begin()
 	if err != nil {
 		l.Error("failed to start transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook.")
 		return
 	}
 	defer tx.Rollback()
 
 	if err := db.AddWebhook(tx, webhook); err != nil {
 		l.Error("failed to add webhook", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook.")
 		return
 	}
 
 	if err := tx.Commit(); err != nil {
 		l.Error("failed to commit transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook.")
 		return
 	}
 
@@ -141,7 +141,7 @@ func (rp *Repo) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	webhook, err := db.GetWebhook(rp.db, id)
 	if err != nil {
 		l.Error("failed to get webhook", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Webhook not found")
+		rp.pages.Notice(w, "webhooks-error", "Webhook not found.")
 		return
 	}
 
@@ -181,20 +181,20 @@ func (rp *Repo) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	tx, err := rp.db.Begin()
 	if err != nil {
 		l.Error("failed to start transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook.")
 		return
 	}
 	defer tx.Rollback()
 
 	if err := db.UpdateWebhook(tx, webhook); err != nil {
 		l.Error("failed to update webhook", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook.")
 		return
 	}
 
 	if err := tx.Commit(); err != nil {
 		l.Error("failed to commit transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook.")
 		return
 	}
 
@@ -237,20 +237,20 @@ func (rp *Repo) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 	tx, err := rp.db.Begin()
 	if err != nil {
 		l.Error("failed to start transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook.")
 		return
 	}
 	defer tx.Rollback()
 
 	if err := db.DeleteWebhook(tx, id); err != nil {
 		l.Error("failed to delete webhook", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook.")
 		return
 	}
 
 	if err := tx.Commit(); err != nil {
 		l.Error("failed to commit transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to delete webhook.")
 		return
 	}
 
@@ -296,20 +296,20 @@ func (rp *Repo) ToggleWebhook(w http.ResponseWriter, r *http.Request) {
 	tx, err := rp.db.Begin()
 	if err != nil {
 		l.Error("failed to start transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook.")
 		return
 	}
 	defer tx.Rollback()
 
 	if err := db.UpdateWebhook(tx, webhook); err != nil {
 		l.Error("failed to update webhook", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook.")
 		return
 	}
 
 	if err := tx.Commit(); err != nil {
 		l.Error("failed to commit transaction", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook")
+		rp.pages.Notice(w, "webhooks-error", "Failed to toggle webhook.")
 		return
 	}
 
@@ -352,7 +352,7 @@ func (rp *Repo) WebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 	deliveries, err := db.GetWebhookDeliveries(rp.db, webhook.Id, 100)
 	if err != nil {
 		l.Error("failed to get webhook deliveries", "err", err)
-		rp.pages.Notice(w, "webhooks-error", "Failed to load deliveries")
+		rp.pages.Notice(w, "webhooks-error", "Failed to load deliveries.")
 		return
 	}
 

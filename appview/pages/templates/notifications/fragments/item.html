@@ -35,27 +35,27 @@
   {{ if eq .Type "repo_starred" }}
     starred <span class="text-black dark:text-white">{{ resolve .Repo.Did }}/{{ .Repo.Name }}</span>
   {{ else if eq .Type "issue_created" }}
-    opened an issue
+    Opened an issue
   {{ else if eq .Type "issue_commented" }}
-    commented on an issue
+    Commented on an issue
   {{ else if eq .Type "issue_closed" }}
-    closed an issue
+    Closed an issue
   {{ else if eq .Type "issue_reopen" }}
-    reopened an issue
+    Reopened an issue
   {{ else if eq .Type "pull_created" }}
-    created a pull request
+    Created a pull request
   {{ else if eq .Type "pull_commented" }}
     commented on a pull request
   {{ else if eq .Type "pull_merged" }}
-    merged a pull request
+    Merged a pull request
   {{ else if eq .Type "pull_closed" }}
-    closed a pull request
+    Closed a pull request
   {{ else if eq .Type "pull_reopen" }}
-    reopened a pull request
+    Reopened a pull request
   {{ else if eq .Type "followed" }}
-    followed you
+    Followed you
   {{ else if eq .Type "user_mentioned" }}
-    mentioned you
+    Mentioned you
   {{ else }}
   {{ end }}
 {{ end }}

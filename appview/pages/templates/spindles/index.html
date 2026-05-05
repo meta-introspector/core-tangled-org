@@ -45,13 +45,13 @@
 
 {{ define "list" }}
 <section class="rounded w-full flex flex-col gap-2">
-  <h2 class="text-sm font-bold py-2 uppercase dark:text-gray-300">your spindles</h2>
+  <h2 class="text-sm font-bold py-2 uppercase dark:text-gray-300">Your spindles</h2>
   <div class="flex flex-col rounded border border-gray-200 dark:border-gray-700 w-full">
     {{ range $spindle := .Spindles }}
     {{ template "spindles/fragments/spindleListing" . }}
     {{ else }}
     <div class="flex items-center justify-center p-2 border-b border-gray-200 dark:border-gray-700 text-gray-500">
-      no spindles registered yet
+      No spindles registered yet
     </div>
     {{ end }}
   </div>
@@ -61,7 +61,7 @@
 
 {{ define "register" }}
 <section class="rounded w-full lg:w-fit flex flex-col gap-2">
-  <h2 class="text-sm font-bold py-2 uppercase dark:text-gray-300">register a spindle</h2>
+  <h2 class="text-sm font-bold py-2 uppercase dark:text-gray-300">Register a spindle</h2>
   <p class="mb-2 dark:text-gray-300">Enter the hostname of your spindle to get started.</p>
   <form
   hx-post="/settings/spindles/register"
@@ -85,7 +85,7 @@
     >
     <span class="inline-flex items-center gap-2">
       {{ i "plus" "w-4 h-4" }}
-      register
+      Register
     </span>
     <span class="pl-2 hidden group-[.htmx-request]:inline">
       {{ i "loader-circle" "w-4 h-4 animate-spin" }}
@@ -104,7 +104,7 @@
 class="btn flex items-center gap-2"
 href="https://docs.tangled.org/spindles.html#self-hosting-guide">
 {{ i "book" "size-4" }}
-docs
+Docs
 </a>
 <div
 id="add-email-modal"

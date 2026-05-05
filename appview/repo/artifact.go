@@ -37,21 +37,21 @@ func (rp *Repo) AttachArtifact(w http.ResponseWriter, r *http.Request) {
 	f, err := rp.repoResolver.Resolve(r)
 	if err != nil {
 		l.Error("failed to get repo and knot", "err", err)
-		rp.pages.Notice(w, "upload", "failed to upload artifact, error in repo resolution")
+		rp.pages.Notice(w, "upload", "Failed to upload artifact, error in repo resolution.")
 		return
 	}
 
 	tag, err := rp.resolveTag(r.Context(), f, tagParam)
 	if err != nil {
 		l.Error("failed to resolve tag", "err", err)
-		rp.pages.Notice(w, "upload", "failed to upload artifact, error in tag resolution")
+		rp.pages.Notice(w, "upload", "Failed to upload artifact, error in tag resolution.")
 		return
 	}
 
 	file, header, err := r.FormFile("artifact")
 	if err != nil {
 		l.Error("failed to upload artifact", "err", err)
-		rp.pages.Notice(w, "upload", "failed to upload artifact")
+		rp.pages.Notice(w, "upload", "Failed to upload artifact.")
 		return
 	}
 	defer file.Close()
@@ -59,7 +59,7 @@ func (rp *Repo) AttachArtifact(w http.ResponseWriter, r *http.Request) {
 	client, err := rp.oauth.AuthorizedClient(r)
 	if err != nil {
 		l.Error("failed to get authorized client", "err", err)
-		rp.pages.Notice(w, "upload", "failed to get authorized client")
+		rp.pages.Notice(w, "upload", "Failed to get authorized client.")
 		return
 	}
 
@@ -148,7 +148,7 @@ func (rp *Repo) DownloadArtifact(w http.ResponseWriter, r *http.Request) {
 	tag, err := rp.resolveTag(r.Context(), f, tagParam)
 	if err != nil {
 		l.Error("failed to resolve tag", "err", err)
-		rp.pages.Notice(w, "upload", "failed to upload artifact, error in tag resolution")
+		rp.pages.Notice(w, "upload", "Failed to upload artifact, error in tag resolution.")
 		return
 	}
 

@@ -120,14 +120,14 @@
         {{ template "user/fragments/picHandleLink" $repo.Did }}
         {{ with $source }}
           {{ $sourceDid := resolve .Did }}
-          forked
+          Forked
           <a href="/{{ $sourceDid }}/{{ .Name }}"class="no-underline hover:underline">
               {{ $sourceDid }}/{{ .Name }}
           </a>
-          to
+          To
           <a href="/{{ $userHandle }}/{{ $repo.Name }}" class="no-underline hover:underline">{{ $repo.Name }}</a>
         {{ else }}
-          created
+          Created
           <a href="/{{ $userHandle }}/{{ $repo.Name }}" class="no-underline hover:underline">
             {{ $repo.Name }}
           </a>
@@ -153,10 +153,10 @@
         {{ if $group.IsCollapsed }}
           <span class="inline-flex items-center gap-1.5">
             {{ template "timeline/fragments/othersBadge" $group }}
-            starred
+            Starred
           </span>
         {{ else }}
-          starred
+          Starred
         {{ end }}
         {{ template "user/fragments/pic" (list $repoOwnerHandle "size-6") }}
         <a href="/{{ $repoOwnerHandle }}/{{ .Repo.Name }}" class="no-underline hover:underline">
@@ -187,10 +187,10 @@
       {{ if $group.IsCollapsed }}
         <span class="inline-flex items-center gap-1.5">
           {{ template "timeline/fragments/othersBadge" $group }}
-          followed
+          Followed
         </span>
       {{ else }}
-        followed
+        Followed
       {{ end }}
       {{ template "user/fragments/picHandleLink" $subjectHandle }}
     </div>

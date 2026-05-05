@@ -375,7 +375,7 @@ func (s *Pulls) resubmitStackedPullHelper(
 	//  must have atleast 1 patch to begin with
 	if len(formatPatches) == 0 {
 		l.Error("no patches found in the generated format-patch")
-		s.pages.Notice(w, "pull-resubmit-error", "Failed to resubmit pull request: No patches found in the generated patch.")
+		s.pages.Notice(w, "pull-resubmit-error", "Failed to resubmit pull request: no patches found in the generated patch.")
 		return
 	}
 

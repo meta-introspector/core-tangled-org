@@ -7,14 +7,14 @@
 
   <form id="compare-form" class="flex items-center gap-2 py-4">
     <div>
-      <span class="hidden md:inline">base:</span>
+      <span class="hidden md:inline">Base:</span>
       {{ block "dropdown" (list $ "base" $.Base) }} {{ end }}
     </div>
     <span class="flex-shrink-0">
       {{ i "arrow-left" "w-4 h-4" }}
     </span>
     <div>
-      <span class="hidden md:inline">compare:</span>
+      <span class="hidden md:inline">Compare:</span>
       {{ block "dropdown" (list $ "head" $.Head) }} {{ end }}
     </div>
     <button
@@ -27,7 +27,7 @@
         const head = document.getElementById('head-select').value;
         window.location.href = `/{{$.RepoInfo.FullName}}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}`;
        ">
-      go
+      Go
     </button>
   </form>
 </div>
@@ -66,7 +66,7 @@
             {{ .Reference.Name }}
           </option>
         {{ else }}
-          <option class="py-1" disabled>no tags found</option>
+          <option class="py-1" disabled>No tags found</option>
         {{ end }}
       </optgroup>
   </select>

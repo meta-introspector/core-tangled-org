@@ -54,7 +54,7 @@
       hx-disabled-elt="#login-button"
   >
       <div class="flex flex-col">
-          <label for="handle">handle</label>
+          <label for="handle">Handle</label>
           <input
               autocapitalize="none"
               autocorrect="off"
@@ -82,7 +82,7 @@
           tabindex="3"
       >
       {{ i "loader-circle" "size-4 animate-spin hidden group-[.htmx-request]:inline" }}
-      <span class="inline group-[.htmx-request]:hidden">login</span>
+      <span class="inline group-[.htmx-request]:hidden">Login</span>
       </button>
   </form>
   {{ if .ErrorCode }}
@@ -98,7 +98,7 @@
           {{ else if eq .ErrorCode "max_accounts" }}
           You have reached the maximum of 20 linked accounts. Please remove an account before adding a new one.
           {{ else }}
-          Internal Server error.
+          Internal server error.
           {{ end }}
           Please try again.
           </p>

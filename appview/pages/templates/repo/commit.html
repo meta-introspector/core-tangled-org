@@ -49,18 +49,18 @@
           <div class="bg-green-100 text-green-800 dark:bg-green-900 dark:text-green-200 px-2 py-1 rounded cursor-pointer">
               <div class="flex items-center gap-2">
                   {{ i "shield-check" "w-4 h-4" }}
-                  verified
+                  Verified
               </div>
           </div>
           <div class="absolute z-[9999] hidden group-hover:block bg-white dark:bg-gray-900 text-sm text-black dark:text-white rounded-md shadow-md p-4 w-80 top-full mt-2">
-              <div class="mb-1">This commit was signed with the committer's <span class="text-green-600 font-semibold">known signature</span>.</div>
+              <div class="mb-1">This commit was signed with the committer's <span class="text-green-600 font-semibold">Known signature</span>.</div>
               <div class="flex items-center gap-2 my-2">
                   {{ i "user" "w-4 h-4" }}
                   {{ $committerDid := index $.EmailToDid $commit.Committer.Email }}
                   {{ template "user/fragments/picHandleLink" $committerDid }}
               </div>
               <div class="my-1 pt-2 text-xs border-t border-gray-200 dark:border-gray-700">
-                  <div class="text-gray-600 dark:text-gray-300">SSH Key Fingerprint:</div>
+                  <div class="text-gray-600 dark:text-gray-300">SSH key fingerprint:</div>
                   <div class="break-all">{{ .VerifiedCommit.Fingerprint $commit.This }}</div>
               </div>
           </div>
@@ -85,11 +85,11 @@
   {{ end }}
 
   {{ if $showCommitter }}
-    authored by {{ template "attributedUser" (list $commit.Author.Email $commit.Author.Name $.EmailToDid) }}
+    Authored by {{ template "attributedUser" (list $commit.Author.Email $commit.Author.Name $.EmailToDid) }}
     {{ range $commit.CoAuthors }} 
       {{ template "attributedUser" (list .Email .Name $.EmailToDid) }}
     {{ end }}
-    and committed by  {{ template "attributedUser" (list $commit.Committer.Email $commit.Committer.Name $.EmailToDid) }}
+    <span>and committed by</span>  {{ template "attributedUser" (list $commit.Committer.Email $commit.Committer.Name $.EmailToDid) }}
   {{ else }}
     {{ template "attributedUser" (list $commit.Author.Email $commit.Author.Name $.EmailToDid )}}
   {{ end }}
@@ -132,4 +132,3 @@
 {{ define "contentAfter" }}
   {{ template "repo/fragments/diff" (list .Diff .DiffOpts) }}
 {{end}}
-

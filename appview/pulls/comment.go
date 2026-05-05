@@ -60,7 +60,7 @@ func (s *Pulls) PullComment(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		body := r.FormValue("body")
 		if body == "" {
-			s.pages.Notice(w, "pull", "Comment body is required")
+			s.pages.Notice(w, "pull", "Comment body is required.")
 			return
 		}
 

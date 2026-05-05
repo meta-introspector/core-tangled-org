@@ -80,7 +80,7 @@
   class="flex flex-col gap-2"
 >
   <label for="add-collaborator" class="uppercase p-0">
-    ADD COLLABORATOR
+    Add collaborator
   </label>
   <p class="text-sm text-gray-500 dark:text-gray-400">Collaborators can push to this repository.</p>
   <actor-typeahead>
@@ -103,10 +103,10 @@
       popovertargetaction="hide"
       class="btn w-1/2 flex items-center gap-2 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
       >
-      {{ i "x" "size-4" }} cancel
+      {{ i "x" "size-4" }} Cancel
     </button>
     <button type="submit" class="btn w-1/2 flex items-center">
-      <span class="inline-flex gap-2 items-center">{{ i "user-plus" "size-4" }} add</span>
+      <span class="inline-flex gap-2 items-center">{{ i "user-plus" "size-4" }} Add</span>
       <span id="spinner" class="group">
         {{ i "loader-circle" "ml-2 w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
       </span>

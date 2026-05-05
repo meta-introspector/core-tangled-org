@@ -81,7 +81,7 @@ func (s *Pulls) NewPull(w http.ResponseWriter, r *http.Request) {
 			}
 			sanitizer := markup.NewSanitizer()
 			if st := strings.TrimSpace(sanitizer.SanitizeDescription(title)); (st) == "" {
-				s.pages.Notice(w, "pull", "Title is empty after HTML sanitization")
+				s.pages.Notice(w, "pull", "Title is empty after HTML sanitization.")
 				return
 			}
 		}

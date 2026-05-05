@@ -38,7 +38,7 @@
       <span>{{ $stat.LineCount }} line{{if ne $stat.LineCount 1}}s{{end}}</span>
       <span class="select-none [&:before]:content-['·']"></span>
       {{ with $s.Edited }}
-        <span>edited {{ template "repo/fragments/shortTimeAgo" . }}</span>
+        <span>Edited {{ template "repo/fragments/shortTimeAgo" . }}</span>
       {{ else }}
         {{ template "repo/fragments/shortTimeAgo" $s.Created }}
       {{ end }}

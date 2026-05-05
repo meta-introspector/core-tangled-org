@@ -6,10 +6,10 @@
   <!-- Labels as direct siblings -->
   {{ $base := "py-2 text-sm font-normal normal-case block hover:no-underline text-center cursor-pointer bg-gray-100 dark:bg-gray-800 shadow-inner border border-gray-200 dark:border-gray-700" }}
   <label for="basic-tab" class="{{$base}} peer-checked/basic:bg-white peer-checked/basic:dark:bg-gray-700 peer-checked/basic:shadow-sm rounded-l">
-    Basic Labels
+    Basic labels
   </label>
   <label for="kv-tab" class="{{$base}} peer-checked/kv:bg-white peer-checked/kv:dark:bg-gray-700 peer-checked/kv:shadow-sm rounded-r">
-    Key-value Labels
+    Key-value labels
   </label>
 
   <!-- Basic Labels Content - direct sibling -->
@@ -76,7 +76,7 @@
 {{ define "nameInput" }}
   <div class="w-full">
     <label for="name">Name</label>
-    <input class="w-full" type="text" id="label-name" name="name" required placeholder="improvement"/>
+    <input class="w-full" type="text" id="label-name" name="name" required placeholder="Improvement"/>
   </div>
 {{ end }}
 
@@ -104,14 +104,14 @@
     </label>
     <label class="font-normal normal-case flex items-center gap-2 p-0">
       <input type="checkbox" id="pulls-scope" name="scope" value="sh.tangled.repo.pull" checked />
-      Pull Requests
+      Pull requests
     </label>
   </div>
 {{ end }}
 
 {{ define "valueInput" }}
   <div class="w-full">
-    <label for="valueType">Value Type</label>
+    <label for="valueType">Value type</label>
     <select id="value-type" name="valueType" class="w-full p-3 rounded border border-gray-300 bg-white dark:bg-gray-800 dark:text-white dark:border-gray-600">
       <option value="string">String</option>
       <option value="integer">Integer</option>
@@ -120,7 +120,7 @@
 
   <div class="w-full">
     <label for="enumValues">Permitted values</label>
-    <input type="text" id="enumValues" name="enumValues" placeholder="value1, value2, value3" class="w-full"/>
+    <input type="text" id="enumValues" name="enumValues" placeholder="Value1, value2, value3" class="w-full"/>
     <p class="text-sm text-gray-400 dark:text-gray-500 mt-1">
     Enter comma-separated list of permitted values, or leave empty to allow any value.
     </p>
@@ -149,13 +149,13 @@
     popovertargetaction="hide"
     class="btn w-1/2 flex items-center gap-2 text-red-500 hover:text-red-700 dark:text-red-400 dark:hover:text-red-300"
     >
-    {{ i "x" "size-4" }} cancel
+    {{ i "x" "size-4" }} Cancel
   </button>
 {{ end }}
 
 {{ define "submitButton" }}
   <button type="submit" class="btn-create w-1/2 flex items-center">
-    <span class="inline-flex gap-2 items-center">{{ i "plus" "size-4" }} add</span>
+    <span class="inline-flex gap-2 items-center">{{ i "plus" "size-4" }} Add</span>
     <span id="spinner" class="group">
       {{ i "loader-circle" "ml-2 w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
     </span>

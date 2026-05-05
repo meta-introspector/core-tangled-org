@@ -12,19 +12,19 @@
   {{ $all :=
      (dict
        "Key" "all"
-       "Value" "all"
+       "Value" "All"
        "Icon" "package"
        "Meta" "") }}
   {{ $push :=
      (dict
        "Key" "push"
-       "Value" "push"
+       "Value" "Push"
        "Icon" "git-commit-horizontal"
        "Meta" "") }}
   {{ $pr :=
      (dict
        "Key" "pull_request"
-       "Value" "pull request"
+       "Value" "Pull request"
        "Icon" "git-pull-request"
        "Meta" "") }}
   {{ $values := list $all $push $pr }}
@@ -66,14 +66,14 @@
         <span class="mt-0.5 text-xs bg-gray-200 dark:bg-gray-700 rounded-full size-6 flex items-center justify-center font-semibold shrink-0">1</span>
         <p class="text-sm text-gray-700 dark:text-gray-300">
           Choose a spindle in your
-          <a href="/{{ .RepoInfo.FullName }}/settings?tab=pipelines" class="underline hover:no-underline">repository settings</a>
+          <a href="/{{ .RepoInfo.FullName }}/settings?tab=pipelines" class="underline hover:no-underline">Repository settings</a>
         </p>
       </div>
       <div class="flex items-start gap-3">
         <span class="mt-0.5 text-xs bg-gray-200 dark:bg-gray-700 rounded-full size-6 flex items-center justify-center font-semibold shrink-0">2</span>
         <p class="text-sm text-gray-700 dark:text-gray-300">
           Configure your CI/CD
-          <a href="https://docs.tangled.org/spindles.html#pipelines" class="underline hover:no-underline" target="_blank" rel="noopener">pipeline</a>
+          <a href="https://docs.tangled.org/spindles.html#pipelines" class="underline hover:no-underline" target="_blank" rel="noopener">Pipeline</a>
         </p>
       </div>
       <div class="flex items-start gap-3">

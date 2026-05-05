@@ -7,7 +7,7 @@
 {{ end }}
 
 {{ define "followers" }}
-  <p class="text-sm font-bold p-2 dark:text-white">ALL FOLLOWERS</p>
+  <p class="text-sm font-bold p-2 dark:text-white">All followers</p>
   <div id="followers" class="grid grid-cols-1 gap-4 mb-6">
     {{ range .Followers }}
        {{ template "user/fragments/followCard"

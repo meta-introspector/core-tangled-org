@@ -10,7 +10,7 @@
     <div class="flex items-center gap-2">
         {{ template "repo/pulls/fragments/pullState" .Pull.State }}
         <span class="text-gray-500 dark:text-gray-400 text-sm flex flex-wrap items-center gap-1">
-            opened by
+            Opened by
             {{ template "user/fragments/picLink" (list .Pull.OwnerDid "size-6" (index .VouchRelationships (did .Pull.OwnerDid))) }}
             <a href="/{{ resolve .Pull.OwnerDid }}">{{ resolve .Pull.OwnerDid }}</a>
             <span class="select-none before:content-['\00B7']"></span>
@@ -18,13 +18,13 @@
 
             <span class="select-none before:content-['\00B7']"></span>
             <span>
-              targeting
+              Targeting
               <span class="text-xs rounded bg-gray-100 dark:bg-gray-700 text-black dark:text-white font-mono px-2 mx-1/2 inline-flex items-center">
                 <a href="/{{ .RepoInfo.FullName }}/tree/{{ .Pull.TargetBranch }}" class="no-underline hover:underline">{{ .Pull.TargetBranch }}</a>
               </span>
             </span>
             {{ if not .Pull.IsPatchBased }}
-              from
+              From
               <span class="text-xs rounded bg-gray-100 dark:bg-gray-700 text-black dark:text-white font-mono px-2 mx-1/2 inline-flex items-center">
                 {{ if not .Pull.IsForkBased }}
                 {{ $repoPath := .RepoInfo.FullName }}

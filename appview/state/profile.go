@@ -547,7 +547,7 @@ func (s *State) followPage(
 func (s *State) followersPage(w http.ResponseWriter, r *http.Request) {
 	followPage, err := s.followPage(r, db.GetFollowers, func(f models.Follow) string { return f.UserDid })
 	if err != nil {
-		s.pages.Notice(w, "all-followers", "Failed to load followers")
+		s.pages.Notice(w, "all-followers", "Failed to load followers.")
 		return
 	}
 
@@ -561,7 +561,7 @@ func (s *State) followersPage(w http.ResponseWriter, r *http.Request) {
 func (s *State) followingPage(w http.ResponseWriter, r *http.Request) {
 	followPage, err := s.followPage(r, db.GetFollowing, func(f models.Follow) string { return f.SubjectDid })
 	if err != nil {
-		s.pages.Notice(w, "all-following", "Failed to load following")
+		s.pages.Notice(w, "all-following", "Failed to load following.")
 		return
 	}
 
@@ -1031,14 +1031,14 @@ func (s *State) UploadProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	// Parse multipart form (10MB max)
 	if err := r.ParseMultipartForm(10 << 20); err != nil {
 		l.Error("failed to parse form", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to parse form")
+		s.pages.Notice(w, "avatar-error", "Failed to parse form.")
 		return
 	}
 
 	file, header, err := r.FormFile("avatar")
 	if err != nil {
 		l.Error("failed to read avatar file", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to read avatar file")
+		s.pages.Notice(w, "avatar-error", "Failed to read avatar file.")
 		return
 	}
 	defer file.Close()
@@ -1059,14 +1059,14 @@ func (s *State) UploadProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	client, err := s.oauth.AuthorizedClient(r)
 	if err != nil {
 		l.Error("failed to get PDS client", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to connect to your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to connect to your PDS.")
 		return
 	}
 
 	uploadBlobResp, err := xrpc.RepoUploadBlob(r.Context(), client, file, header.Header.Get("Content-Type"))
 	if err != nil {
 		l.Error("failed to upload avatar blob", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to upload avatar to your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to upload avatar to your PDS.")
 		return
 	}
 
@@ -1076,7 +1076,7 @@ func (s *State) UploadProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	getRecordResp, err := comatproto.RepoGetRecord(r.Context(), client, "", tangled.ActorProfileNSID, user.Did, "self")
 	if err != nil {
 		l.Error("failed to get current profile record", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to get current profile from your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to get current profile from your PDS.")
 		return
 	}
 
@@ -1105,7 +1105,7 @@ func (s *State) UploadProfileAvatar(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		l.Error("failed to update profile record", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to update profile on your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to update profile on your PDS.")
 		return
 	}
 
@@ -1147,14 +1147,14 @@ func (s *State) RemoveProfileAvatar(w http.ResponseWriter, r *http.Request) {
 	client, err := s.oauth.AuthorizedClient(r)
 	if err != nil {
 		l.Error("failed to get PDS client", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to connect to your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to connect to your PDS.")
 		return
 	}
 
 	getRecordResp, err := comatproto.RepoGetRecord(r.Context(), client, "", tangled.ActorProfileNSID, user.Did, "self")
 	if err != nil {
 		l.Error("failed to get current profile record", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to get current profile from your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to get current profile from your PDS.")
 		return
 	}
 
@@ -1183,7 +1183,7 @@ func (s *State) RemoveProfileAvatar(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		l.Error("failed to update profile record", "err", err)
-		s.pages.Notice(w, "avatar-error", "Failed to remove avatar from your PDS")
+		s.pages.Notice(w, "avatar-error", "Failed to remove avatar from your PDS.")
 		return
 	}
 

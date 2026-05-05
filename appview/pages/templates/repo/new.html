@@ -27,7 +27,7 @@
     <div class="mt-8 flex justify-end">
       <button type="submit" class="btn-create flex items-center gap-2">
         {{ i "book-plus" "w-4 h-4" }}
-        create repo
+        Create repo
         <span id="spinner" class="group">
           {{ i "loader-circle" "w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
         </span>
@@ -161,12 +161,12 @@
           <label for="domain-{{ . }}" class="dark:text-white lowercase">{{ . }}</label>
         </div>
       {{ else }}
-      <p class="dark:text-white">no knots available.</p>
+      <p class="dark:text-white">No knots available.</p>
       {{ end }}
     </div>
     <p class="text-sm text-gray-500 dark:text-gray-400 mt-1">
       A knot hosts repository data and handles Git operations.
-      You can also <a href="/settings/knots" class="underline">register your own knot</a>.
+      You can also <a href="/settings/knots" class="underline">Register your own knot</a>.
     </p>
   </div>
 {{ end }}

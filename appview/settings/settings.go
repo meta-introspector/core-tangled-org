@@ -194,7 +194,7 @@ func (s *Settings) releaseSitesDomain(w http.ResponseWriter, r *http.Request) {
 
 	isTnglHandle, err := s.isTnglHandle(r.Context(), syntax.DID(user.Did))
 	if err != nil {
-		s.Pages.Notice(w, "settings-sites-error", "Unable to resolve user identity")
+		s.Pages.Notice(w, "settings-sites-error", "Unable to resolve user identity.")
 		return
 	}
 	if isTnglHandle {

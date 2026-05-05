@@ -96,7 +96,7 @@
                       {{ .Reference.Name }}
                   </option>
               {{ else }}
-                  <option class="py-1" disabled>no tags found</option>
+                  <option class="py-1" disabled>No tags found</option>
               {{ end }}
           </optgroup>
       </select>
@@ -166,7 +166,7 @@
 <div id="commit-log" class="md:col-span-1 px-2 pb-4">
   <div class="flex justify-between items-center">
     <a href="/{{ .RepoInfo.FullName }}/commits/{{ .Ref | urlquery }}" class="flex items-center gap-2 pb-2 cursor-pointer font-bold hover:text-gray-600 dark:hover:text-gray-300 hover:no-underline">
-      {{ i "logs" "w-4 h-4" }} commits
+      {{ i "logs" "w-4 h-4" }} Commits
       <span class="bg-gray-100 dark:bg-gray-700 font-normal rounded py-1/2 px-1 text-sm">{{ .TotalCommits }}</span>
     </a>
   </div>
@@ -286,7 +286,7 @@
   {{ if gt (len .BranchesTrunc) 0 }}
     <div id="branches" class="md:col-span-1 px-2 py-4 border-t border-gray-200 dark:border-gray-700">
       <a href="/{{ .RepoInfo.FullName }}/branches" class="flex items-center gap-2 pb-2 cursor-pointer font-bold hover:text-gray-600 dark:hover:text-gray-300 hover:no-underline">
-        {{ i "git-branch" "w-4 h-4" }} branches
+        {{ i "git-branch" "w-4 h-4" }} Branches
         <span class="bg-gray-100 dark:bg-gray-700 font-normal rounded py-1/2 px-1 text-sm">{{ len .Branches }}</span>
       </a>
       <div class="flex flex-col gap-1">
@@ -310,7 +310,7 @@
             <a href="/{{ $.RepoInfo.FullName }}/compare/{{ $.Ref | urlquery }}...{{ .Reference.Name | urlquery }}"
               class="text-xs flex gap-2 items-center shrink-0 ml-2"
               title="Compare branches or tags">
-              {{ i "git-compare" "w-3 h-3" }} compare
+              {{ i "git-compare" "w-3 h-3" }} Compare
             </a>
           {{ end }}
         </div>
@@ -325,7 +325,7 @@
     <div id="tags" class="md:col-span-1 px-2 py-4 border-t border-gray-200 dark:border-gray-700">
       <div class="flex justify-between items-center">
         <a href="/{{ .RepoInfo.FullName }}/tags" class="flex items-center gap-2 pb-2 cursor-pointer font-bold hover:text-gray-600 dark:hover:text-gray-300 hover:no-underline">
-          {{ i "tags" "w-4 h-4" }} tags
+          {{ i "tags" "w-4 h-4" }} Tags
           <span class="bg-gray-100 dark:bg-gray-700 font-normal rounded py-1/2 px-1 text-sm">{{ len .Tags }}</span>
         </a>
       </div>

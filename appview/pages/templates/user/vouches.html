@@ -21,7 +21,7 @@
   {{ $isSelf := and .LoggedInUser (eq .LoggedInUser.Did .Card.UserDid) }}
   {{ if not .LoggedInUser }}
     <div class="text-base text-gray-500 flex items-center justify-center italic p-12 border border-gray-200 dark:border-gray-700 rounded">
-      <span>You need to <a href="/login" class="underline">log in</a> to view vouches.</span>
+      <span>You need to <a href="/login" class="underline">Log in</a> to view vouches.</span>
     </div>
   {{ else if not .Vouches }}
     {{ if not (and $isSelf .Suggestions) }}

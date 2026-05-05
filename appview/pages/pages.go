@@ -645,11 +645,11 @@ type ProfileStats struct {
 
 func (p *ProfileCard) GetTabs() [][]any {
 	tabs := [][]any{
-		{"overview", "overview", "square-chart-gantt", nil},
-		{"repos", "repos", "book-marked", p.Stats.RepoCount},
-		{"starred", "starred", "star", p.Stats.StarredCount},
-		{"strings", "strings", "line-squiggle", p.Stats.StringCount},
-		{"vouches", "vouches", "shield", nil},
+		{"Overview", "overview", "square-chart-gantt", nil},
+		{"Repos", "repos", "book-marked", p.Stats.RepoCount},
+		{"Starred", "starred", "star", p.Stats.StarredCount},
+		{"Strings", "strings", "line-squiggle", p.Stats.StringCount},
+		{"Vouches", "vouches", "shield", nil},
 	}
 
 	return tabs

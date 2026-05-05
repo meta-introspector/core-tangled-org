@@ -33,7 +33,7 @@
           type="text"
           name="q"
           value="{{ .FilterQuery }}"
-          placeholder="search issues..."
+          placeholder="Search issues..."
         >
         <a
           {{ if $active }}href="?q=state:{{ $active }}"{{ else }}href="?"{{ end }}
@@ -57,7 +57,7 @@
       class="col-start-3 btn-create text-sm flex items-center justify-center gap-2 no-underline hover:no-underline hover:text-white"
     >
       {{ i "circle-plus" "w-4 h-4" }}
-      <span>new</span>
+      <span>New</span>
     </a>
   </div>
   <div class="error" id="issues"></div>

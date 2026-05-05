@@ -139,7 +139,7 @@
                             <div class="flex flex-col md:flex-row gap-6">
                                 <div class="flex-1 min-w-0 flex flex-col gap-3">
                                     <div class="flex flex-col gap-1">
-                                        <label class="text-xs uppercase tracking-wide text-gray-800 dark:text-gray-200">title</label>
+                                        <label class="text-xs uppercase tracking-wide text-gray-800 dark:text-gray-200">Title</label>
                                         <input
                                             type="text"
                                             name="{{ $titleName }}"
@@ -187,7 +187,7 @@
                         </div>
                     {{ else }}
                         <div class="px-3 pb-3 pt-1 text-sm text-yellow-700 dark:text-yellow-300 border-t border-gray-100 dark:border-gray-700">
-                            This commit has no <span class="font-mono">Change-Id</span> header and can't be stacked. Set one on the commit and re-push.
+                            This commit has no <span class="font-mono">Change-id</span> header and can't be stacked. Set one on the commit and re-push.
                         </div>
                     {{ end }}
                 </details>
@@ -265,7 +265,7 @@
 
             <div class="flex-grow"></div>
 
-            <label title="Expand/Collapse diffs" for="{{ $colId }}" class="btn font-normal normal-case p-2">
+            <label title="Expand/collapse diffs" for="{{ $colId }}" class="btn font-normal normal-case p-2">
                 <input type="checkbox" id="{{ $colId }}" class="peer/collapse hidden"/>
                 <span class="peer-checked/collapse:hidden inline-flex items-center gap-2">
                     {{ i "unfold-vertical" "w-4 h-4" }}
@@ -436,7 +436,7 @@
 
             <div class="flex-grow"></div>
 
-            <label title="Expand/Collapse diffs" for="composeCollapseToggle" class="btn font-normal normal-case p-2">
+            <label title="Expand/collapse diffs" for="composeCollapseToggle" class="btn font-normal normal-case p-2">
                 <input type="checkbox" id="composeCollapseToggle" class="peer/collapse hidden"/>
                 <span class="peer-checked/collapse:hidden inline-flex items-center gap-2">
                     {{ i "unfold-vertical" "w-4 h-4" }}

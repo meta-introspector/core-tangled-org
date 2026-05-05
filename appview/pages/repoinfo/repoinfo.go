@@ -44,14 +44,14 @@ func (r RepoInfo) FullNameWithoutAt() string {
 
 func (r RepoInfo) GetTabs() [][]string {
 	tabs := [][]string{
-		{"overview", "/", "square-chart-gantt"},
-		{"issues", "/issues", "circle-dot"},
-		{"pulls", "/pulls", "git-pull-request"},
-		{"pipelines", "/pipelines", "layers-2"},
+		{"overview", "/", "square-chart-gantt", "Overview"},
+		{"issues", "/issues", "circle-dot", "Issues"},
+		{"pulls", "/pulls", "git-pull-request", "Pulls"},
+		{"pipelines", "/pipelines", "layers-2", "Pipelines"},
 	}
 
 	if r.Roles.SettingsAllowed() {
-		tabs = append(tabs, []string{"settings", "/settings", "cog"})
+		tabs = append(tabs, []string{"settings", "/settings", "cog", "Settings"})
 	}
 
 	return tabs

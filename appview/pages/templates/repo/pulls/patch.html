@@ -19,13 +19,13 @@
         <div class="flex gap-3 items-center mb-3">
             <a href="/{{ .RepoInfo.FullName }}/pulls/{{ .Pull.PullId }}/" class="flex items-center gap-2 font-medium">
               {{ i "arrow-left" "w-5 h-5" }}
-              back
+              Back
             </a>
             <span class="select-none before:content-['\00B7']"></span>
             round<span class="flex items-center">{{ i "hash" "w-4 h-4" }}{{ .Round }}</span>
             <span class="select-none before:content-['\00B7']"></span>
             <a href="/{{ .RepoInfo.FullName }}/pulls/{{ .Pull.PullId }}/round/{{ .Round }}.patch">
-                view raw
+                View raw
             </a>
         </div>
         <div class="border-t border-gray-200 dark:border-gray-700 my-2"></div>

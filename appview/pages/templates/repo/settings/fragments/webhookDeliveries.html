@@ -1,13 +1,13 @@
 {{define "repo/settings/fragments/webhookDeliveries"}}
 <div class="flex flex-col gap-4">
   <div class="flex items-center justify-between">
-    <h3 class="text-lg font-bold uppercase text-sm">Recent Deliveries</h3>
+    <h3 class="text-lg font-bold uppercase text-sm">Recent deliveries</h3>
     <button
       type="button"
       onclick="this.closest('[popover]').hidePopover()"
       class="btn text-sm flex items-center gap-1"
     >
-      {{ i "x" "size-4" }} close
+      {{ i "x" "size-4" }} Close
     </button>
   </div>
 
@@ -50,13 +50,13 @@
           <div class="px-4 pb-4 pt-2 bg-gray-50 dark:bg-gray-800/50">
             <div class="flex flex-col gap-3 text-sm">
               <div class="flex flex-col gap-2">
-                <h5 class="font-semibold text-gray-700 dark:text-gray-300">Request Body</h5>
+                <h5 class="font-semibold text-gray-700 dark:text-gray-300">Request body</h5>
                 <pre class="bg-white dark:bg-gray-900 p-3 rounded text-xs overflow-x-auto border border-gray-200 dark:border-gray-700">{{ .RequestBody }}</pre>
               </div>
 
               {{ if .ResponseBody }}
                 <div class="flex flex-col gap-2">
-                  <h5 class="font-semibold text-gray-700 dark:text-gray-300">Response Body</h5>
+                  <h5 class="font-semibold text-gray-700 dark:text-gray-300">Response body</h5>
                   <pre class="bg-white dark:bg-gray-900 p-3 rounded text-xs overflow-x-auto border border-gray-200 dark:border-gray-700">{{ .ResponseBody }}</pre>
                 </div>
               {{ end }}

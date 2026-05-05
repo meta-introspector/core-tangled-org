@@ -25,7 +25,7 @@
           {{ if .String.Description }}
             {{ .String.Description }}
           {{ else }}
-            <span class="italic">this string has no description</span>
+            <span class="italic">This string has no description</span>
           {{ end }}
         </span>
       </div>
@@ -36,7 +36,7 @@
              hx-boost="true"
              href="/strings/{{ .String.Did }}/{{ .String.Rkey }}/edit">
             {{ i "pencil" "w-4 h-4" }}
-            <span class="hidden md:inline">edit</span>
+            <span class="hidden md:inline">Edit</span>
             {{ i "loader-circle" "w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
           </a>
           <button
@@ -47,7 +47,7 @@
             hx-confirm="Are you sure you want to delete the string `{{ .String.Filename }}`?"
           >
             {{ i "trash-2" "w-4 h-4" }}
-            <span class="hidden md:inline">delete</span>
+            <span class="hidden md:inline">Delete</span>
             {{ i "loader-circle" "w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
           </button>
         {{ end }}
@@ -65,7 +65,7 @@
         <span class="select-none px-1 md:px-2 [&:before]:content-['·']"></span>
         <span>
           {{ with .String.Edited }}
-            edited {{ template "repo/fragments/shortTimeAgo" . }}
+            Edited {{ template "repo/fragments/shortTimeAgo" . }}
           {{ else }}
             {{ template "repo/fragments/shortTimeAgo" .String.Created }}
           {{ end }}
@@ -76,11 +76,11 @@
         <span class="select-none px-1 md:px-2 [&:before]:content-['·']"></span>
         <span>{{ byteFmt .Stats.ByteCount }}</span>
         <span class="select-none px-1 md:px-2 [&:before]:content-['·']"></span>
-        <a href="/strings/{{ $ownerId }}/{{ .String.Rkey }}/raw">view raw</a>
+        <a href="/strings/{{ $ownerId }}/{{ .String.Rkey }}/raw">View raw</a>
         {{ if .RenderToggle }}
         <span class="select-none px-1 md:px-2 [&:before]:content-['·']"></span>
         <a href="?code={{ .ShowRendered }}" hx-boost="true">
-          view {{ if .ShowRendered }}code{{ else }}rendered{{ end }}
+          View {{ if .ShowRendered }}code{{ else }}rendered{{ end }}
         </a>
         {{ end }}
       </div>

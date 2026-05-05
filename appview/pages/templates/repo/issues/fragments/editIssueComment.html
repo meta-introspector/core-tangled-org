@@ -27,7 +27,7 @@
     hx-target="#comment-body-{{ .Comment.Id }}"
     hx-swap="outerHTML">
     {{ i "check" "size-4" }}
-    save
+    Save
     {{ i "loader-circle" "w-4 h-4 animate-spin hidden group-[.htmx-request]:inline" }}
   </button>
 {{ end }}
@@ -39,6 +39,6 @@
     hx-target="#comment-body-{{ .Comment.Id }}"
     hx-swap="outerHTML">
     {{ i "x" "size-4" }}
-    cancel
+    Cancel
   </button>
 {{ end }}

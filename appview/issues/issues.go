@@ -419,7 +419,7 @@ func (rp *Issues) NewIssueComment(w http.ResponseWriter, r *http.Request) {
 
 	body := r.FormValue("body")
 	if body == "" {
-		rp.pages.Notice(w, "issue", "Body is required")
+		rp.pages.Notice(w, "issue", "Body is required.")
 		return
 	}
 
@@ -1083,7 +1083,7 @@ func (rp *Issues) NewIssue(w http.ResponseWriter, r *http.Request) {
 
 		tx, err := rp.db.BeginTx(r.Context(), nil)
 		if err != nil {
-			rp.pages.Notice(w, "issues", "Failed to create issue, try again later")
+			rp.pages.Notice(w, "issues", "Failed to create issue, try again later.")
 			return
 		}
 		rollback := func() {

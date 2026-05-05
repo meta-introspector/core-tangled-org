@@ -37,7 +37,7 @@
           type="text"
           name="q"
           value="{{ .FilterQuery }}"
-          placeholder="search pulls..."
+          placeholder="Search pulls..."
         >
         <a
           {{ if $active }}href="?q=state:{{ $active }}"{{ else }}href="?"{{ end }}
@@ -61,7 +61,7 @@
       class="col-start-3 btn-create text-sm flex items-center gap-2 no-underline hover:no-underline hover:text-white"
     >
       {{ i "git-pull-request-create" "w-4 h-4" }}
-      <span>new</span>
+      <span>New</span>
     </a>
   </div>
   <div class="error" id="pulls"></div>
@@ -96,7 +96,7 @@
                     </span>
 
                     <span class="before:content-['·']">
-                      round
+                      Round
                       <span class="font-mono">
                         #{{ $topPR.LastRoundNumber }}
                       </span>
