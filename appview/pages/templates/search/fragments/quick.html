@@ -30,41 +30,8 @@
 
 {{define "search/fragments/quickPage"}}
 {{- range .Repos -}}
-  {{ template "search/fragments/quickItem" . }}
+  {{ template "user/fragments/repoCard" (list $ . true false (dict) true) }}
 {{- end -}}
-{{end}}
-
-{{define "search/fragments/quickItem"}}
-{{ $owner := resolve .Did }}
-<a href="/{{ $owner }}/{{ .Name }}"
-   data-nav-result
-   class="flex flex-col gap-1.5 px-4 py-3 hover:bg-gray-100 dark:hover:bg-gray-700/50 focus:bg-gray-100 dark:focus:bg-gray-700/50 focus:outline-none no-underline hover:no-underline last:border-b last:border-gray-200 dark:last:border-gray-700">
-  <div class="flex items-center gap-2 font-medium text-gray-800 dark:text-gray-200">
-    {{ i "book-marked" "size-4 pt-0.5 text-gray-400" }}
-    <span class="truncate">{{ $owner }}/{{ .Name }}</span>
-  </div>
-  {{- with .Description -}}
-  <div class="text-sm text-gray-500 dark:text-gray-400 line-clamp-2 pl-6">{{ . }}</div>
-  {{- end -}}
-  {{- with .RepoStats -}}
-  {{- if or .Language .StarCount .IssueCount.Open .PullCount.Open -}}
-  <div class="flex gap-3 items-center text-xs text-gray-400 pl-6 font-mono">
-    {{- with .Language -}}
-    <span class="flex items-center gap-1">{{ template "repo/fragments/colorBall" (dict "color" (langColor .)) }}{{ . }}</span>
-    {{- end -}}
-    {{- with .StarCount -}}
-    <span class="flex items-center gap-1">{{ i "star" "w-3 h-3" }} {{ . }}</span>
-    {{- end -}}
-    {{- with .IssueCount.Open -}}
-    <span class="flex items-center gap-1">{{ i "circle-dot" "w-3 h-3" }} {{ . }}</span>
-    {{- end -}}
-    {{- with .PullCount.Open -}}
-    <span class="flex items-center gap-1">{{ i "git-pull-request" "w-3 h-3" }} {{ . }}</span>
-    {{- end -}}
-  </div>
-  {{- end -}}
-  {{- end -}}
-</a>
 {{end}}
 
 {{define "search/fragments/quickFooter"}}
