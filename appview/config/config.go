@@ -24,6 +24,8 @@ type CoreConfig struct {
 
 	// uhhhh this is because knot1 is under icy's did
 	TmpAltAppPassword string `env:"ALT_APP_PASSWORD"`
+
+	StaffDids []string `env:"STAFF_DIDS"`
 }
 
 func (c *CoreConfig) UseTLS() bool {

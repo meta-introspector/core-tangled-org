@@ -149,7 +149,7 @@
         {{ i "star" "size-4" }}
       </div>
       <div class="px-4 flex items-center gap-2">
-        {{ template "user/fragments/picHandleLink" $starrerHandle }}
+        {{ template "user/fragments/picHandleLink" .Did }}
         {{ if $group.IsCollapsed }}
           <span class="inline-flex items-center gap-1.5">
             {{ template "timeline/fragments/othersBadge" $group }}
@@ -192,7 +192,7 @@
       {{ else }}
         followed
       {{ end }}
-      {{ template "user/fragments/picHandleLink" $subjectHandle }}
+      {{ template "user/fragments/picHandleLink" $follow.SubjectDid }}
     </div>
   </div>
 {{ end }}

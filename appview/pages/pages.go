@@ -44,6 +44,7 @@ type Pages struct {
 
 	avatar      config.AvatarConfig
 	pdsCfg      config.PdsConfig
+	staffDids   map[string]bool
 	resolver    *idresolver.Resolver
 	db          *db.DB
 	rdb         *cache.Cache
@@ -65,12 +66,18 @@ func NewPages(config *config.Config, res *idresolver.Resolver, database *db.DB, 
 		Files:      Files,
 	}
 
+	staffDids := make(map[string]bool, len(config.Core.StaffDids))
+	for _, did := range config.Core.StaffDids {
+		staffDids[did] = true
+	}
+
 	p := &Pages{
 		mu:          sync.RWMutex{},
 		cache:       NewTmplCache[string, *template.Template](),
 		dev:         config.Core.Dev,
 		avatar:      config.Avatar,
 		pdsCfg:      config.Pds,
+		staffDids:   staffDids,
 		rctx:        rctx,
 		resolver:    res,
 		db:          database,

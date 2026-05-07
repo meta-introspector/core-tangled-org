@@ -105,7 +105,7 @@
       {{ else }}
         followed
       {{ end }}
-      {{ template "user/fragments/picHandleLink" $subjectHandle }}
+      {{ template "user/fragments/picHandleLink" $follow.SubjectDid }}
       <span class="text-gray-700 dark:text-gray-400 text-xs">{{ template "repo/fragments/time" $follow.FollowedAt }}</span>
   </div>
   {{ template "user/fragments/followCard"

@@ -278,7 +278,7 @@
        class="no-underline hover:underline">
        {{ if $author }}{{ resolve $author }}{{ else }}{{ $commit.Author.Name }}{{ end }}
        {{ if $coauthors }} +{{ length $coauthors }}{{ end }}
-    </a>
+    </a>{{ if $author }}{{ if isStaff $author }}{{ template "fragments/dolly/badge" . }}{{ end }}{{ end }}
   </span>
 {{ end }}
 

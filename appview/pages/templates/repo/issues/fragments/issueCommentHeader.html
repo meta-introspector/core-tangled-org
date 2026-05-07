@@ -2,6 +2,7 @@
   <div class="flex flex-wrap items-center gap-2 text-sm text-gray-500 dark:text-gray-400 ">
     {{ $handle := resolve .Comment.Did }}
     <a class="text-gray-500 dark:text-gray-400 hover:text-gray-500 dark:hover:text-gray-300" href="/{{ $handle }}">{{ $handle }}</a>
+    {{ if isStaff .Comment.Did }}{{ template "fragments/dolly/badge" . }}{{ end }}
     {{ template "hats" $ }}
     <span class="before:content-['·']"></span>
     {{ template "timestamp" . }}

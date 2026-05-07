@@ -334,7 +334,7 @@
         {{ else }}
           text-gray-500 dark:text-gray-400 hover:text-gray-500 dark:hover:text-gray-300
         {{ end }}
-        " href="/{{ $handle }}">{{ $handle }}</a>
+        " href="/{{ $handle }}">{{ $handle }}</a>{{ if isStaff $root.Pull.OwnerDid }}{{ template "fragments/dolly/badge" $root }}{{ end }}
       submitted
       <span class="px-2 py-0.5 rounded font-mono text-xs border
         {{ if eq $round $root.ActiveRound }}
@@ -637,7 +637,7 @@
       <!-- Row 1: Author and timestamp -->
       <div class="text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1 group-target/comment:bg-yellow-200/30 group-target/comment:dark:bg-yellow-600/30">
         {{ $handle := resolve $comment.OwnerDid }}
-        <a class="text-gray-500 dark:text-gray-400 hover:text-gray-500 dark:hover:text-gray-300" href="/{{ $handle }}">{{ $handle }}</a>
+        <a class="text-gray-500 dark:text-gray-400 hover:text-gray-500 dark:hover:text-gray-300" href="/{{ $handle }}">{{ $handle }}</a>{{ if isStaff $comment.OwnerDid }}{{ template "fragments/dolly/badge" $root }}{{ end }}
         <span class="before:content-['·']"></span>
         <a class="text-gray-500 dark:text-gray-400 hover:text-gray-500 dark:hover:text-gray-300" href="#comment-{{$comment.ID}}">
           {{ template "repo/fragments/shortTime" $comment.Created }}

@@ -509,6 +509,9 @@ func (p *Pages) funcMap() template.FuncMap {
 			// cast to DID
 			return syntax.DID(s)
 		},
+		"isStaff": func(did string) bool {
+			return p.staffDids[did]
+		},
 	}
 }
 

@@ -31,7 +31,7 @@
 {{ define "notificationHeader" }}
   {{ $actor := resolve .ActorDid }}
 
-  <span class="text-black dark:text-white w-fit">{{ $actor }}</span>
+  <span class="text-black dark:text-white w-fit">{{ $actor }}</span>{{ if isStaff .ActorDid }}{{ template "fragments/dolly/badge" . }}{{ end }}
   {{ if eq .Type "repo_starred" }}
     starred <span class="text-black dark:text-white">{{ resolve .Repo.Did }}/{{ .Repo.Name }}</span>
   {{ else if eq .Type "issue_created" }}

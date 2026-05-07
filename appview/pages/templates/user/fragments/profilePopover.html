@@ -2,7 +2,7 @@
 {{ $handle := resolve .UserDid }}
 <div class="space-y-2 text-gray-900 dark:text-white">
 
-  <div class="flex items-center flex-row flex-nowrap gap-2">
+  <div class="flex items-center flex-row flex-nowrap gap-1">
     <a href="/{{ $handle }}">
       <img
         src="{{ tinyAvatar .UserDid }}"
@@ -11,9 +11,12 @@
       />
     </a>
     <div class="min-w-0">
-      <p title="{{ $handle }}" class="font-bold dark:text-white overflow-hidden text-ellipsis whitespace-nowrap">
-        <a href="/{{ $handle }}">{{ $handle }}</a>
-      </p>
+      <div class="flex items-center gap-1.5">
+        <p title="{{ $handle }}" class="font-bold dark:text-white overflow-hidden text-ellipsis whitespace-nowrap">
+          <a href="/{{ $handle }}">{{ $handle }}</a>
+        </p>
+        {{ if isStaff .UserDid }}{{ template "fragments/dolly/badge" . }}{{ end }}
+      </div>
       {{ with .Profile }}
         {{ if .Pronouns }}
           <p class="text-gray-500 dark:text-gray-400">{{ .Pronouns }}</p>
