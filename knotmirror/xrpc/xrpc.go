@@ -41,6 +41,7 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, resolver *idresolv
 
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(metricsMiddleware)
 
 	r.Get("/"+tangled.GitTempGetArchiveNSID, x.GetArchive)
 	r.Get("/"+tangled.GitTempGetBlobNSID, x.GetBlob)
