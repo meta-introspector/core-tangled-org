@@ -58,6 +58,8 @@ func (g *GitRepo) makeNiceTree(ctx context.Context, subtree *object.Tree, parent
 		entries: entries,
 	}
 
+	time.Sleep(5 * time.Second)
+
 	times, err := g.lastCommitDirIn(ctx, lastCommitDir, 300*time.Millisecond)
 	if err != nil {
 		return nts
