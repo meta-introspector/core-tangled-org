@@ -4,6 +4,10 @@
   appview-static-files,
   sqlite-lib,
   src,
+  # optional path to a directory of template overrides; files here are
+  # copied on top of appview/pages/templates/ before the Go embed runs,
+  # so any template file can be replaced without forking the whole tree.
+  customTemplatesDir ? null,
 }:
 buildGoApplication {
   pname = "appview";
@@ -14,6 +18,14 @@ buildGoApplication {
     pushd source
     mkdir -p appview/pages/static
     cp -frv ${appview-static-files}/* appview/pages/static
+    ${
+      if customTemplatesDir != null
+      then ''
+        echo "overlaying custom templates from ${customTemplatesDir}"
+        cp -rfv ${customTemplatesDir}/* appview/pages/templates/
+      ''
+      else ""
+    }
     popd
   '';
 

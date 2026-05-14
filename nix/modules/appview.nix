@@ -6,7 +6,12 @@
 }: let
   cfg = config.services.tangled.appview;
 in
-  with lib; {
+  with lib; let
+    effectivePackage =
+      if cfg.project.templatesDir == null
+      then cfg.package
+      else cfg.package.override {customTemplatesDir = cfg.project.templatesDir;};
+  in {
     options = {
       services.tangled.appview = {
         enable = mkOption {
@@ -259,6 +264,33 @@ in
           };
         };
 
+        project = {
+          enable = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Enable project mode: collapses URL namespace to a single user, disables signup and timeline.";
+          };
+
+          user = mkOption {
+            type = types.str;
+            default = "";
+            example = "anirudh.fi";
+            description = "The handle or DID of the project user. Required when project.enable is true.";
+          };
+
+          templatesDir = mkOption {
+            type = types.nullOr types.path;
+            default = null;
+            example = "./custom-templates";
+            description = ''
+              Path to a directory of template overrides. Files are copied on
+              top of the default templates at build time, so individual
+              templates can be replaced without forking the whole tree.
+            '';
+          };
+        };
+
+
         environmentFile = mkOption {
           type = with types; nullOr path;
           default = null;
@@ -283,6 +315,12 @@ in
     };
 
     config = mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = !cfg.project.enable || cfg.project.user != "";
+          message = "services.tangled.appview.project.user must be set when project.enable is true";
+        }
+      ];
       services.redis.servers.appview = {
         enable = true;
         port = 6379;
@@ -299,7 +337,7 @@ in
 
         serviceConfig = {
           Type = "simple";
-          ExecStart = "${cfg.package}/bin/appview";
+          ExecStart = "${effectivePackage}/bin/appview";
           Restart = "always";
           RestartSec = "10s";
           EnvironmentFile = mkIf (cfg.environmentFile != null) cfg.environmentFile;
@@ -372,6 +410,10 @@ in
           }
           // optionalAttrs (cfg.ssh.enable && cfg.ssh.hostKeyPath != null) {
             TANGLED_SSH_HOST_KEY_PATH = cfg.ssh.hostKeyPath;
+          }
+          // optionalAttrs cfg.project.enable {
+            TANGLED_PROJECT_MODE = "true";
+            TANGLED_PROJECT_USER = cfg.project.user;
           };
       };
     };
