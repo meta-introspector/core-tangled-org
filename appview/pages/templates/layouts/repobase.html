@@ -30,7 +30,7 @@
                     {{ $icon := index $item 2 }}
                     {{ $meta := index $tabmeta $key }}
                     <a
-                        href="/{{ $.RepoInfo.FullName }}{{ $value }}"
+                        href="/{{ $.RepoInfo.UrlBase }}{{ $value }}"
                         class="relative -mr-px group no-underline hover:no-underline"
                         hx-boost="true"
                     >
@@ -68,7 +68,7 @@
   <div class="flex items-center gap-2 flex-wrap text-lg">
     {{ template "user/fragments/picHandleLink" .RepoInfo.OwnerDid }}
     <span class="select-none">/</span>
-    <a href="/{{ .RepoInfo.FullName }}" class="font-bold">{{ .RepoInfo.Name }}</a>
+    <a href="/{{ .RepoInfo.UrlBase }}" class="font-bold">{{ .RepoInfo.Name }}</a>
   </div>
 {{ end }}
 

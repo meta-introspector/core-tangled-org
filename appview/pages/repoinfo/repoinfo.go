@@ -30,6 +30,16 @@ func (r RepoInfo) FullName() string {
 	return path.Join(r.owner(), r.Slug())
 }
 
+// UrlBase returns the URL prefix used to build intra-repo links.
+// In project mode the owner is implicit so only the rkey is needed;
+// otherwise it returns the full owner/rkey path.
+func (r RepoInfo) UrlBase() string {
+	if r.ProjectMode {
+		return r.Rkey
+	}
+	return r.FullName()
+}
+
 func (r RepoInfo) RepoIdentifier() string {
 	if r.RepoDid != "" {
 		return r.RepoDid
@@ -74,6 +84,7 @@ type RepoInfo struct {
 	OwnerDid    string
 	OwnerHandle string
 	RepoDid     string
+	ProjectMode bool
 	Description string
 	Website     string
 	Topics      []string

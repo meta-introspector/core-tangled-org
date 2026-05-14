@@ -253,7 +253,7 @@ func (rctx *RenderContext) relativeLinkTransformer(link *ast.Link) {
 
 	actualPath := rctx.actualPath(dst)
 
-	newPath := path.Join("/", rctx.RepoInfo.FullName(), "tree", rctx.RepoInfo.Ref, actualPath)
+	newPath := path.Join("/", rctx.RepoInfo.UrlBase(), "tree", rctx.RepoInfo.Ref, actualPath)
 	link.Destination = []byte(newPath)
 }
 
@@ -264,7 +264,7 @@ func (rctx *RenderContext) imageToRawTransformer(dst string) string {
 
 	actualPath := rctx.actualPath(dst)
 
-	newDest := path.Join("/", rctx.RepoInfo.FullName(), "raw", rctx.RepoInfo.Ref, actualPath)
+	newDest := path.Join("/", rctx.RepoInfo.UrlBase(), "raw", rctx.RepoInfo.Ref, actualPath)
 	return newDest
 }
 

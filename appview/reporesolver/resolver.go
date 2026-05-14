@@ -151,6 +151,7 @@ func (rr *RepoResolver) GetRepoInfo(r *http.Request, user *oauth.MultiAccountUse
 		RepoDid:     repo.RepoDid,
 		Name:        repo.Name,
 		Rkey:        repo.Rkey,
+		ProjectMode: rr.config.Project.Enabled,
 		Description: repo.Description,
 		Website:     repo.Website,
 		Topics:      repo.Topics,

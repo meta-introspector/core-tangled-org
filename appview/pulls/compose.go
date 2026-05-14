@@ -182,7 +182,7 @@ func (s *Pulls) RefreshCompose(w http.ResponseWriter, r *http.Request) {
 }
 
 func composeCanonicalURL(params pages.RepoNewPullParams) string {
-	base := fmt.Sprintf("/%s/pulls/new", params.RepoInfo.FullName())
+	base := fmt.Sprintf("/%s/pulls/new", params.RepoInfo.UrlBase())
 	q := url.Values{}
 	if params.IsStacked {
 		q.Set("mode", "stack")
@@ -264,7 +264,7 @@ func (s *Pulls) composeParams(r *http.Request, repo *models.Repo) (pages.RepoNew
 
 	mergeCheck := s.composeMergeCheck(r.Context(), repo, targetBranch, comparison)
 
-	refreshUrl := fmt.Sprintf("/%s/pulls/new/refresh", repoInfo.FullName())
+	refreshUrl := fmt.Sprintf("/%s/pulls/new/refresh", repoInfo.UrlBase())
 	var diffOpts types.DiffOpts
 	if r.FormValue("diff") == "split" {
 		diffOpts.Split = true
