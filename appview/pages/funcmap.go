@@ -42,6 +42,7 @@ type tab map[string]string
 
 func (p *Pages) funcMap() template.FuncMap {
 	return template.FuncMap{
+		"projectMode": func() bool { return p.projectMode },
 		"split": func(s string) []string {
 			return strings.Split(s, "\n")
 		},
@@ -543,15 +544,20 @@ func (p *Pages) funcMap() template.FuncMap {
 			return map[string]any{
 				"OrderedReactionKinds": models.OrderedReactionKinds,
 				// would be great to have ordered maps right about now
-				"UserSettingsTabs": []tab{
-					{"Name": "profile", "Label": "Profile", "Icon": "user"},
-					{"Name": "keys", "Label": "Keys", "Icon": "key"},
-					{"Name": "emails", "Label": "Emails", "Icon": "mail"},
-					{"Name": "notifications", "Label": "Notifications", "Icon": "bell"},
-					{"Name": "knots", "Label": "Knots", "Icon": "volleyball"},
-					{"Name": "spindles", "Label": "Spindles", "Icon": "spool"},
-					{"Name": "sites", "Label": "Sites", "Icon": "globe"},
-				},
+			"UserSettingsTabs": func() []tab {
+					tabs := []tab{
+						{"Name": "profile", "Label": "Profile", "Icon": "user"},
+						{"Name": "keys", "Label": "Keys", "Icon": "key"},
+						{"Name": "emails", "Label": "Emails", "Icon": "mail"},
+						{"Name": "notifications", "Label": "Notifications", "Icon": "bell"},
+						{"Name": "knots", "Label": "Knots", "Icon": "volleyball"},
+						{"Name": "spindles", "Label": "Spindles", "Icon": "spool"},
+					}
+					if !p.projectMode {
+						tabs = append(tabs, tab{"Name": "sites", "Label": "Sites", "Icon": "globe"})
+					}
+					return tabs
+				}(),
 				"RepoSettingsTabs": []tab{
 					{"Name": "general", "Label": "General", "Icon": "sliders-horizontal"},
 					{"Name": "access", "Label": "Access", "Icon": "users"},

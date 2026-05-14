@@ -112,10 +112,12 @@
   </form>
   {{ else }}
     <div class="bg-amber-50 dark:bg-amber-900 border border-amber-500 rounded drop-shadow-sm p-6 relative flex gap-2 items-center">
+      {{ if not projectMode }}
       <a href="/signup" class="btn-create py-0 hover:no-underline hover:text-white flex items-center gap-2">
         Sign up
       </a>
       <span class="text-gray-500 dark:text-gray-400">or</span>
+      {{ end }}
       <a href="/login" class="underline">Login</a>
       to add to the discussion
     </div>

@@ -76,6 +76,7 @@ type Pages struct {
 	db          *db.DB
 	rdb         *cache.Cache
 	dev         bool
+	projectMode bool
 	embedFS     fs.FS
 	templateDir string // Path to templates on disk for dev mode
 	rctx        *markup.RenderContext
@@ -97,6 +98,7 @@ func NewPages(config *config.Config, res *idresolver.Resolver, database *db.DB, 
 		mu:          sync.RWMutex{},
 		cache:       NewTmplCache[string, *template.Template](),
 		dev:         config.Core.Dev,
+		projectMode: config.Project.Enabled,
 		avatar:      config.Avatar,
 		pdsCfg:      config.Pds,
 		rctx:        rctx,

@@ -109,9 +109,11 @@
       </div>
   </div>
   {{ end }}
+  {{ if not projectMode }}
   <p class="text-sm text-gray-500">
     Don't have an account? <a href="/signup" class="underline">Create an account</a> on Tangled now!
   </p>
+  {{ end }}
 
   <p id="login-msg" class="error w-full"></p>
 {{ end }}
