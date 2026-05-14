@@ -252,6 +252,14 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 		cfClient:         cfClient,
 	}
 
+	if config.Project.Enabled {
+		if config.Project.User == "" {
+			logger.Warn("project mode enabled but PROJECT_USER is not set")
+		} else {
+			logger.Info("running in project mode", "project_user", config.Project.User)
+		}
+	}
+
 	// fetch initial bluesky posts if configured
 	go fetchBskyPosts(ctx, res, config, d, logger)
 

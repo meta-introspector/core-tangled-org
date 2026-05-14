@@ -177,8 +177,17 @@ func (cfg RedisConfig) ToURL() string {
 	return u.String()
 }
 
+type ProjectConfig struct {
+	// Enabled collapses the URL namespace so that /{repo} is served as
+	// /{User}/{repo}. The home page, global timeline, and signup are disabled.
+	Enabled bool   `env:"MODE, default=false"`
+	User    string `env:"USER"` // handle or DID; required when Enabled is true
+
+}
+
 type Config struct {
 	Core          CoreConfig       `env:",prefix=TANGLED_"`
+	Project       ProjectConfig    `env:",prefix=TANGLED_PROJECT_"`
 	Jetstream     JetstreamConfig  `env:",prefix=TANGLED_JETSTREAM_"`
 	Knotstream    ConsumerConfig   `env:",prefix=TANGLED_KNOTSTREAM_"`
 	Spindlestream ConsumerConfig   `env:",prefix=TANGLED_SPINDLESTREAM_"`

@@ -74,11 +74,13 @@ func (s *Settings) Router() http.Handler {
 		r.Put("/", s.updateNotificationPreferences)
 	})
 
-	r.Route("/sites", func(r chi.Router) {
-		r.Get("/", s.sitesSettings)
-		r.Put("/", s.claimSitesDomain)
-		r.Delete("/", s.releaseSitesDomain)
-	})
+	if !s.Config.Project.Enabled {
+		r.Route("/sites", func(r chi.Router) {
+			r.Get("/", s.sitesSettings)
+			r.Put("/", s.claimSitesDomain)
+			r.Delete("/", s.releaseSitesDomain)
+		})
+	}
 
 	r.Post("/password/request", s.requestPasswordReset)
 	r.Post("/password/reset", s.resetPassword)

@@ -4,10 +4,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
+	"tangled.org/core/appview/config"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/focus"
 	"tangled.org/core/appview/issues"
@@ -31,37 +33,15 @@ import (
 	"tangled.org/core/log"
 )
 
-func (s *State) Router() http.Handler {
-	router := chi.NewRouter()
-	middleware := middleware.New(
-		s.oauth,
-		s.db,
-		s.enforcer,
-		s.aclService,
-		s.repoResolver,
-		s.idResolver,
-		s.pages,
-		s.rdb,
-		s.logger,
-	)
-
-	router.Use(metrics.Middleware)
-	router.Use(knotacl.MemoMiddleware)
-
-	if err := db.ReapStaleRunningMigrations(context.Background(), s.db); err != nil {
-		s.logger.Warn("failed to reap stale running migrations", "err", err)
-	}
-	m := migration.NewMigration(s.db, s.oauth, s.idResolver.Directory(), s.logger)
-	router.Use(m.BackgroundMigrationMiddleware)
-
-	router.Get("/pwa-manifest.json", s.WebAppManifest)
-	router.Get("/robots.txt", s.RobotsTxt)
-	router.Get("/.well-known/security.txt", s.SecurityTxt)
-
-	userRouter := s.UserRouter(&middleware)
-	standardRouter := s.StandardRouter(&middleware)
-
-	router.HandleFunc("/*", func(w http.ResponseWriter, r *http.Request) {
+// newDispatchHandler builds the /* catch-all handler. It is a standalone
+// function so that it can be tested without a full State.
+func newDispatchHandler(
+	cfg *config.Config,
+	execer db.Execer,
+	logger *slog.Logger,
+	userRouter, standardRouter http.Handler,
+) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		pat := chi.URLParam(r, "*")
 		pathParts := strings.SplitN(pat, "/", 2)
 
@@ -69,7 +49,7 @@ func (s *State) Router() http.Handler {
 			firstPart := pathParts[0]
 
 			if userutil.IsDid(firstPart) {
-				repo, err := db.GetRepoByDid(s.db, firstPart)
+				repo, err := db.GetRepoByDid(execer, firstPart)
 				switch {
 				case err == nil:
 					remaining := ""
@@ -84,7 +64,7 @@ func (s *State) Router() http.Handler {
 				case errors.Is(err, sql.ErrNoRows):
 					userRouter.ServeHTTP(w, r)
 				default:
-					s.logger.Error("db error looking up repo DID", "repoDid", firstPart, "err", err)
+					logger.Error("db error looking up repo DID", "repoDid", firstPart, "err", err)
 					http.Error(w, "internal server error", http.StatusInternalServerError)
 				}
 				return
@@ -118,10 +98,75 @@ func (s *State) Router() http.Handler {
 				return
 			}
 
+			// project mode: rewrite /{repo}/... → /{projectUser}/{repo}/...
+			// unless the first segment is a reserved standard-route prefix.
+			if cfg.Project.Enabled && cfg.Project.User != "" {
+				if firstPart == "" {
+					r2 := r.Clone(r.Context())
+					r2.URL.Path = "/" + cfg.Project.User
+					r2.URL.RawPath = "/" + cfg.Project.User
+					userRouter.ServeHTTP(w, r2)
+					return
+				}
+				if _, isStd := standardPrefixes[firstPart]; !isStd {
+					rewritten := "/" + cfg.Project.User + "/" + pat
+					r2 := r.Clone(r.Context())
+					r2.URL.Path = rewritten
+					r2.URL.RawPath = rewritten
+					userRouter.ServeHTTP(w, r2)
+					return
+				}
+			}
 		}
 
 		standardRouter.ServeHTTP(w, r)
-	})
+	}
+}
+
+// standardPrefixes is the set of first path segments that belong to the
+// standard (non-user) router. In project mode, any segment not in this set
+// is treated as a repo name and rewritten to /{ProjectUser}/{segment}.
+var standardPrefixes = map[string]struct{}{
+	"static": {}, "home": {}, "timeline": {}, "upgradeBanner": {},
+	"newsletter": {}, "core": {}, "login": {}, "logout": {},
+	"search": {}, "account": {}, "repo": {}, "goodfirstissues": {},
+	"follow": {}, "vouch": {}, "star": {}, "react": {},
+	"profile": {}, "settings": {}, "strings": {}, "notifications": {},
+	"signup": {}, "keys": {}, "terms": {}, "privacy": {}, "brand": {},
+	"oauth": {},
+}
+
+func (s *State) Router() http.Handler {
+	router := chi.NewRouter()
+	middleware := middleware.New(
+		s.oauth,
+		s.db,
+		s.enforcer,
+		s.aclService,
+		s.repoResolver,
+		s.idResolver,
+		s.pages,
+		s.rdb,
+		s.logger,
+	)
+
+	router.Use(metrics.Middleware)
+	router.Use(knotacl.MemoMiddleware)
+
+	if err := db.ReapStaleRunningMigrations(context.Background(), s.db); err != nil {
+		s.logger.Warn("failed to reap stale running migrations", "err", err)
+	}
+	m := migration.NewMigration(s.db, s.oauth, s.idResolver.Directory(), s.logger)
+	router.Use(m.BackgroundMigrationMiddleware)
+
+	router.Get("/pwa-manifest.json", s.WebAppManifest)
+	router.Get("/robots.txt", s.RobotsTxt)
+	router.Get("/.well-known/security.txt", s.SecurityTxt)
+
+	userRouter := s.UserRouter(&middleware)
+	standardRouter := s.StandardRouter(&middleware)
+
+	router.HandleFunc("/*", newDispatchHandler(s.config, s.db, s.logger, userRouter, standardRouter))
 
 	return router
 }
@@ -170,8 +215,13 @@ func (s *State) StandardRouter(mw *middleware.Middleware) http.Handler {
 
 	tl := avtimeline.New(s.oauth, s.db, s.config, s.pages, s.logger, blog.PostsFS)
 	r.Get("/", tl.HomeOrTimeline)
-	r.Get("/home", tl.Home)
-	r.Get("/timeline", tl.Timeline)
+	if s.config.Project.Enabled {
+		r.Get("/home", http.RedirectHandler("/", http.StatusFound).ServeHTTP)
+		r.Get("/timeline", http.RedirectHandler("/", http.StatusFound).ServeHTTP)
+	} else {
+		r.Get("/home", tl.Home)
+		r.Get("/timeline", tl.Timeline)
+	}
 	r.Get("/upgradeBanner", s.UpgradeBanner)
 	r.Post("/newsletter/signup", s.NewsletterSignup)
 	r.Post("/newsletter/dismiss", s.NewsletterDismiss)
@@ -253,7 +303,13 @@ func (s *State) StandardRouter(mw *middleware.Middleware) http.Handler {
 	r.Mount("/notifications", s.NotificationsRouter(mw))
 	r.Mount("/focus", s.FocusRouter(mw))
 
-	r.Mount("/signup", s.SignupRouter())
+	if s.config.Project.Enabled {
+		r.Mount("/signup", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Redirect(w, r, "/", http.StatusFound)
+		}))
+	} else {
+		r.Mount("/signup", s.SignupRouter())
+	}
 	r.Mount("/", s.oauth.Router())
 
 	r.Get("/keys/{user}", s.Keys)
