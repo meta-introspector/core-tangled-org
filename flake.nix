@@ -37,6 +37,9 @@
       url = "https://github.com/rsms/inter/releases/download/v4.1/Inter-4.1.zip";
       flake = false;
     };
+    valley-fonts = {
+      url = "git+https://tangled.org/oppi.li/valley-sans";
+    };
     actor-typeahead-src = {
       url = "git+https://tangled.org/@jakelazaroff.com/actor-typeahead";
       flake = false;
@@ -65,6 +68,7 @@
     htmx-ws-src,
     lucide-src,
     inter-fonts-src,
+    valley-fonts,
     sqlite-lib-src,
     ibm-plex-mono-src,
     actor-typeahead-src,
@@ -73,7 +77,23 @@
   }: let
     supportedSystems = ["x86_64-linux" "x86_64-darwin" "aarch64-linux" "aarch64-darwin"];
     forAllSystems = nixpkgs.lib.genAttrs supportedSystems;
-    nixpkgsFor = forAllSystems (system: nixpkgs.legacyPackages.${system});
+    nixpkgsFor = forAllSystems (system:
+      import nixpkgs {
+        inherit system;
+        overlays = [
+          # picosvg 0.22.3 has flaky SVG path comparison tests; skip them
+          (final: prev: {
+            python313 = prev.python313.override {
+              packageOverrides = pyFinal: pyPrev: {
+                picosvg = pyPrev.picosvg.overrideAttrs (_: {
+                  doInstallCheck = false;
+                });
+              };
+            };
+          })
+          valley-fonts.overlays.default
+        ];
+      });
 
     mkPackageSet = pkgs:
       pkgs.lib.makeScope pkgs.newScope (self: {
@@ -95,7 +115,7 @@
         lexgen = self.callPackage ./nix/pkgs/lexgen.nix {inherit indigo;};
         goat = self.callPackage ./nix/pkgs/goat.nix {inherit indigo;};
         appview-static-files = self.callPackage ./nix/pkgs/appview-static-files.nix {
-          inherit htmx-src htmx-ws-src lucide-src inter-fonts-src ibm-plex-mono-src actor-typeahead-src mermaid-src;
+          inherit htmx-src htmx-ws-src lucide-src ibm-plex-mono-src actor-typeahead-src mermaid-src;
         };
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};

@@ -3,8 +3,8 @@
   htmx-src,
   htmx-ws-src,
   lucide-src,
-  inter-fonts-src,
   ibm-plex-mono-src,
+  valley-sans,
   actor-typeahead-src,
   mermaid-src,
   tailwindcss,
@@ -24,10 +24,8 @@ runCommandLocal "appview-static-files" {
   cp -f ${mermaid-src} mermaid.min.js
   cp -rf ${lucide-src}/*.svg icons/
   cp -rf ${src}/icons/*.svg icons/
-  cp -f ${inter-fonts-src}/web/InterVariable*.woff2 fonts/
-  cp -f ${inter-fonts-src}/web/InterDisplay*.woff2 fonts/
-  cp -f ${inter-fonts-src}/InterVariable*.ttf fonts/
   cp -f ${ibm-plex-mono-src}/fonts/complete/woff2/IBMPlexMono*.woff2 fonts/
+  cp -rf ${valley-sans}/fonts/* fonts/
   cp -f ${actor-typeahead-src}/actor-typeahead.js .
 
   ${dolly}/bin/dolly -output logos/dolly.png -size 180x180

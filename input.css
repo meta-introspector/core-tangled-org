@@ -3,34 +3,18 @@
 @tailwind utilities;
 @layer base {
     @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterVariable.woff2") format("woff2-variations");
-        font-weight: 100 600;
+        font-family: "ValleySans";
+        src: url("/static/fonts/webfonts/ValleySans[wght].woff2") format("woff2-variations");
+        font-weight: 100 900;
         font-style: normal;
         font-display: swap;
     }
 
     @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterVariable-Italic.woff2")
+        font-family: "ValleySans";
+        src: url("/static/fonts/webfonts/ValleySans-Italic[wght].woff2")
             format("woff2-variations");
-        font-weight: 100 600;
-        font-style: italic;
-        font-display: swap;
-    }
-
-    @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterDisplay-Bold.woff2") format("woff2");
-        font-weight: bold;
-        font-style: normal;
-        font-display: swap;
-    }
-
-    @font-face {
-        font-family: "InterVariable";
-        src: url("/static/fonts/InterDisplay-BoldItalic.woff2") format("woff2");
-        font-weight: bold;
+        font-weight: 100 900;
         font-style: italic;
         font-display: swap;
     }
@@ -81,7 +65,6 @@
                 font-feature-settings:
                     "kern" 1,
                     "liga" 1,
-                    "cv05" 1,
                     "tnum" 1;
             }
         }

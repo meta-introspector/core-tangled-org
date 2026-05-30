@@ -27,7 +27,7 @@ module.exports = {
     },
     extend: {
       fontFamily: {
-        sans: ["InterVariable", "system-ui", "sans-serif", "ui-sans-serif"],
+        sans: ["ValleySans", "system-ui", "sans-serif", "ui-sans-serif"],
         mono: [
           "IBMPlexMono",
           "ui-monospace",
