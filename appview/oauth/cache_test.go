@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -175,6 +176,92 @@ func TestHandlePermanentAuthErrEvictsAndLogsOut(t *testing.T) {
 	if _, ok := store.data[store.key("did:plc:boltless", "sess1")]; ok {
 		t.Fatal("store still holds session after Logout")
 	}
+}
+
+func (s *stubStore) countForDid(did syntax.DID) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	prefix := string(did) + ":"
+	n := 0
+	for k := range s.data {
+		if strings.HasPrefix(k, prefix) {
+			n++
+		}
+	}
+	return n
+}
+
+func TestHandlePermanentAuthErrLeavesSiblingSessions(t *testing.T) {
+	o, store := newTestOAuth(t)
+
+	base := store.data[store.key("did:plc:boltless", "sess1")]
+	for _, sessId := range []string{"sess2", "sess3"} {
+		s := base
+		s.SessionID = sessId
+		if err := store.SaveSession(context.Background(), s); err != nil {
+			t.Fatalf("seed %s: %v", sessId, err)
+		}
+	}
+	if got := store.countForDid("did:plc:boltless"); got != 3 {
+		t.Fatalf("seeded %d sessions, want 3", got)
+	}
+
+	handled := o.HandlePermanentAuthErr(
+		context.Background(), "did:plc:boltless", "sess1",
+		errors.New("auth server request failed (HTTP 400): invalid_grant"),
+	)
+	if !handled {
+		t.Fatal("HandlePermanentAuthErr returned false")
+	}
+
+	remaining := store.countForDid("did:plc:boltless")
+	t.Logf("sessions remaining for DID after one permanent-auth-err: %d", remaining)
+	if remaining != 2 {
+		t.Fatalf("got %d sessions remaining, want 2 (handler clears only the named sessId)", remaining)
+	}
+}
+
+func TestDiscardSupersededSession(t *testing.T) {
+	const did = "did:plc:boltless"
+
+	t.Run("re-login discards the old session", func(t *testing.T) {
+		o, store := newTestOAuth(t)
+		registry := &AccountRegistry{Accounts: []AccountInfo{{Did: did, SessionId: "sess1"}}}
+
+		o.discardSupersededSession(context.Background(), registry, did, "sess2")
+
+		if _, ok := store.data[store.key(did, "sess1")]; ok {
+			t.Fatal("old session survived re-login")
+		}
+		if got := store.deleteCalls.Load(); got != 1 {
+			t.Fatalf("DeleteSession called %d times, want 1", got)
+		}
+	})
+
+	t.Run("same sessId is a no-op, never deletes the live session", func(t *testing.T) {
+		o, store := newTestOAuth(t)
+		registry := &AccountRegistry{Accounts: []AccountInfo{{Did: did, SessionId: "sess1"}}}
+
+		o.discardSupersededSession(context.Background(), registry, did, "sess1")
+
+		if _, ok := store.data[store.key(did, "sess1")]; !ok {
+			t.Fatal("deleted the session that is still in use")
+		}
+		if got := store.deleteCalls.Load(); got != 0 {
+			t.Fatalf("DeleteSession called %d times, want 0", got)
+		}
+	})
+
+	t.Run("unknown did is a no-op", func(t *testing.T) {
+		o, store := newTestOAuth(t)
+		registry := &AccountRegistry{Accounts: []AccountInfo{}}
+
+		o.discardSupersededSession(context.Background(), registry, did, "sess2")
+
+		if got := store.deleteCalls.Load(); got != 0 {
+			t.Fatalf("DeleteSession called %d times, want 0", got)
+		}
+	})
 }
 
 func TestHandlePermanentAuthErrIgnoresTransient(t *testing.T) {

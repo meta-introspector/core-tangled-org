@@ -217,6 +217,10 @@ func (k *Knots) register(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		l.Error("failed to put record", "err", err)
+		if k.OAuth.HandlePermanentAuthErrFromRequest(r, err) {
+			k.Pages.Notice(w, noticeId, "Your login expired. Log out, log back in, and try again.")
+			return
+		}
 		fail()
 		return
 	}
@@ -578,6 +582,10 @@ func (k *Knots) addMember(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		l.Error("failed to add record to PDS", "err", err)
+		if k.OAuth.HandlePermanentAuthErrFromRequest(r, err) {
+			k.Pages.Notice(w, noticeId, "Your login expired. Log out, log back in, and try again.")
+			return
+		}
 		k.Pages.Notice(w, noticeId, "Failed to add record to PDS, try again later.")
 		return
 	}
@@ -660,6 +668,10 @@ func (k *Knots) removeMember(w http.ResponseWriter, r *http.Request) {
 	})
 	if err != nil {
 		l.Error("failed to delete record from PDS", "err", err)
+		if k.OAuth.HandlePermanentAuthErrFromRequest(r, err) {
+			k.Pages.Notice(w, noticeId, "Your login expired. Log out, log back in, and try again.")
+			return
+		}
 		k.Pages.Notice(w, noticeId, "Failed to delete record from PDS, try again later.")
 		return
 	}

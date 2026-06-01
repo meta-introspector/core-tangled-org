@@ -81,15 +81,35 @@ func (o *OAuth) EvictSession(did syntax.DID, sessionId string) {
 	o.sessionCache.Remove(sessionCacheKey(did, sessionId))
 }
 
+func (o *OAuth) discardSession(ctx context.Context, did syntax.DID, sessionId string) error {
+	o.EvictSession(did, sessionId)
+	err := o.ClientApp.Logout(ctx, did, sessionId)
+	o.EvictSession(did, sessionId)
+	return err
+}
+
+func (o *OAuth) discardSupersededSession(ctx context.Context, registry *AccountRegistry, did syntax.DID, newSessionId string) {
+	existing := registry.FindAccount(did.String())
+	if existing == nil || existing.SessionId == newSessionId {
+		return
+	}
+	if err := o.discardSession(ctx, did, existing.SessionId); err != nil {
+		o.Logger.Warn("failed to discard superseded session on re-login", "did", did, "err", err)
+	}
+}
+
 func (o *OAuth) HandlePermanentAuthErr(ctx context.Context, did syntax.DID, sessionId string, err error) bool {
 	if !IsPermanentAuthErr(err) {
 		return false
 	}
-	o.EvictSession(did, sessionId)
-	if logoutErr := o.ClientApp.Logout(ctx, did, sessionId); logoutErr != nil {
+	if logoutErr := o.discardSession(ctx, did, sessionId); logoutErr != nil {
 		o.Logger.Warn("store logout after permanent auth error failed", "did", did, "err", logoutErr)
 	}
 	return true
+}
+
+func (o *OAuth) HandlePermanentAuthErrFromRequest(r *http.Request, err error) bool {
+	return o.HandlePermanentAuthErr(r.Context(), o.GetDidFromCookie(r), o.GetSessIdFromCookie(r), err)
 }
 
 func New(config *config.Config, ph posthog.Client, db *db.DB, enforcer *rbac.Enforcer, res *idresolver.Resolver, logger *slog.Logger) (*OAuth, error) {
@@ -180,6 +200,7 @@ func (o *OAuth) SaveSession(w http.ResponseWriter, r *http.Request, sessData *oa
 	}
 
 	registry := o.GetAccounts(r)
+	o.discardSupersededSession(r.Context(), registry, sessData.AccountDID, sessData.SessionID)
 	if err := registry.AddAccount(sessData.AccountDID.String(), handle, sessData.SessionID); err != nil {
 		return err
 	}
@@ -228,14 +249,10 @@ func (o *OAuth) DeleteSession(w http.ResponseWriter, r *http.Request) error {
 
 	sessId := userSession.Values[SessionId].(string)
 
-	o.EvictSession(sessDid, sessId)
-
-	// delete the session
-	err1 := o.ClientApp.Logout(r.Context(), sessDid, sessId)
+	err1 := o.discardSession(r.Context(), sessDid, sessId)
 	if err1 != nil {
 		err1 = fmt.Errorf("failed to logout: %w", err1)
 	}
-	o.EvictSession(sessDid, sessId)
 
 	// remove the cookie
 	userSession.Options.MaxAge = -1
@@ -288,9 +305,7 @@ func (o *OAuth) RemoveAccount(w http.ResponseWriter, r *http.Request, targetDid 
 
 	did, err := syntax.ParseDID(targetDid)
 	if err == nil {
-		o.EvictSession(did, account.SessionId)
-		_ = o.ClientApp.Logout(r.Context(), did, account.SessionId)
-		o.EvictSession(did, account.SessionId)
+		_ = o.discardSession(r.Context(), did, account.SessionId)
 	}
 
 	registry.RemoveAccount(targetDid)
