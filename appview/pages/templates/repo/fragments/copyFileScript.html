@@ -1,11 +1,14 @@
 {{ define "repo/fragments/copyFileScript" }}
 <script>
 async function copyRawFile(btn, url) {
-    const label = btn.querySelector('.copy-label');
+    const icon = btn.querySelector('.copy-icon');
     const spinner = btn.querySelector('.copy-spinner');
-    label.textContent = 'copying';
+    const check = btn.querySelector('.copy-check');
+
+    icon.classList.add('hidden');
     spinner.classList.remove('hidden');
     btn.disabled = true;
+
     try {
         const res = await fetch(url);
         if (!res.ok) throw new Error();
@@ -20,18 +23,16 @@ async function copyRawFile(btn, url) {
             await navigator.clipboard.writeText(text);
         }
         spinner.classList.add('hidden');
-        label.textContent = 'copied';
-        btn.querySelector('.copy-check').classList.remove('hidden');
+        check.classList.remove('hidden');
         btn.disabled = false;
         setTimeout(() => {
-            label.textContent = 'copy to clipboard';
-            btn.querySelector('.copy-check').classList.add('hidden');
-        }, 2500);
+            check.classList.add('hidden');
+            icon.classList.remove('hidden');
+        }, 2000);
     } catch {
         spinner.classList.add('hidden');
-        label.textContent = 'error';
+        icon.classList.remove('hidden');
         btn.disabled = false;
-        setTimeout(() => { label.textContent = 'copy to clipboard'; }, 2500);
     }
 }
 </script>
