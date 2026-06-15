@@ -366,12 +366,7 @@ services:
     working_dir: /build
     init: true
     volumes:
-      - ./tailwind.config.js:/build/tailwind.config.js:ro
-      - ./input.css:/build/input.css:ro
-      - ./appview/pages/templates:/build/appview/pages/templates:ro
-      - ./docs:/build/docs:ro
-      - ./blog/templates:/build/blog/templates:ro
-      - ./blog/posts:/build/blog/posts:ro
+      - .:/build:ro
       - ./appview/pages/static:/build/appview/pages/static
     command:
       ["-i", "input.css", "-o", "appview/pages/static/tw.css", "--watch=always"]
