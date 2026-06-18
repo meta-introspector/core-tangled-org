@@ -245,6 +245,13 @@
           if [ -d /Library/Developer/CommandLineTools/usr/bin ]; then
             export PATH=/Library/Developer/CommandLineTools/usr/bin:$PATH
           fi
+        ''
+        + pkgs.lib.optionalString pkgs.stdenv.isDarwin ''
+          if [ -n "$LD" ] && nixld=$(command -v "$LD" 2>/dev/null); then
+            export CARGO_TARGET_AARCH64_APPLE_DARWIN_LINKER="$CC"
+            export CFLAGS="''${CFLAGS:+$CFLAGS }-fuse-ld=$nixld"
+            export CXXFLAGS="''${CXXFLAGS:+$CXXFLAGS }-fuse-ld=$nixld"
+          fi
         '';
         env.CGO_ENABLED = 1;
       };
