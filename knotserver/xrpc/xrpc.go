@@ -51,6 +51,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
+		r.Post("/"+tangled.GitKeepCommitNSID, x.KeepCommit)
 		r.Post("/"+tangled.RepoSetDefaultBranchNSID, x.SetDefaultBranch)
 		r.Post("/"+tangled.RepoDeleteBranchNSID, x.DeleteBranch)
 		r.Post("/"+tangled.RepoCreateNSID, x.CreateRepo)
@@ -241,4 +242,13 @@ func (x *Xrpc) writeJson(w http.ResponseWriter, response any) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(lw.buf.Bytes())
+}
+
+func writeJson(w http.ResponseWriter, status int, response any) error {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(response); err != nil {
+		return err
+	}
+	return nil
 }
