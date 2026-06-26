@@ -11,3 +11,4 @@ const (
 type Capability string
 
 const CapKnotACL Capability = "knot-acl"
+const CapKeepCommit Capability = "knot-keepcommit"

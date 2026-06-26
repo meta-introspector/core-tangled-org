@@ -33,6 +33,7 @@ var TangledScopes = []string{
 	"rpc:sh.tangled.knot.removeMember?aud=*",
 	"rpc:sh.tangled.ci.triggerPipeline?aud=*",
 	"rpc:sh.tangled.ci.cancelPipeline?aud=*",
+	"rpc:sh.tangled.git.keepCommit?aud=*",
 	"rpc:sh.tangled.repo.addCollaborator?aud=*",
 	"rpc:sh.tangled.repo.addSecret?aud=*",
 	"rpc:sh.tangled.repo.create?aud=*",
