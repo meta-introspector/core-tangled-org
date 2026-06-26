@@ -15,6 +15,7 @@ var version string
 var knotCapabilities = []string{
 	string(consts.CapKnotACL),
 	string(consts.CapRepoDidInput),
+	string(consts.CapKeepCommit),
 }
 
 func (x *Xrpc) Version(w http.ResponseWriter, r *http.Request) {
