@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*"]
-default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*"]
+members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "gitmirror"]
+default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "gitmirror"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -168,6 +168,11 @@ tikv-jemalloc-ctl = "0.7"
 
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
+
+tonic = "0.14"
+tonic-prost = "0.14"
+tonic-prost-build = "0.14"
+prost = "0.14"
 
 thiserror = "2"
 

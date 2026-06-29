@@ -301,6 +301,20 @@ services:
         condition: service_started
     networks: [tngl]
 
+  gitmirror:
+    build:
+      context: .
+      dockerfile: localinfra/gitmirror.Dockerfile
+    restart: unless-stopped
+    environment:
+      RUST_LOG: gitmirror=debug
+      GITMIRROR_ADDR: 0.0.0.0:9000
+      GITMIRROR_REPO_BASE: /data/repos
+    volumes:
+      - knotmirror-data:/data
+      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
+    networks: [tngl]
+
   zoekt-webserver:
     build:
       context: https://tangled.org/boltless.me/zoekt.git#tngl
@@ -579,6 +593,7 @@ services:
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
           - mirror.tngl.boltless.dev
+          - gitmirror.tngl.boltless.dev
           - zoekt.tngl.boltless.dev
           - pdsls.tngl.boltless.dev
           - bobbin.tngl.boltless.dev
