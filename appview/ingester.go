@@ -111,11 +111,13 @@ func (i *Ingester) Ingest() processFunc {
 			case tangled.RepoIssueNSID:
 				err = i.ingestIssue(ctx, e, l)
 			case tangled.RepoIssueStateNSID:
-				err = i.ingestState(ctx, e, l, issueStateSpec)
+				// TODO: disabled for now
+				// err = i.ingestState(ctx, e, l, issueStateSpec)
 			case tangled.RepoPullNSID:
 				err = i.ingestPull(ctx, e, l)
 			case tangled.RepoPullStatusNSID:
-				err = i.ingestState(ctx, e, l, pullStatusSpec)
+				// TODO: disabled for now
+				// err = i.ingestState(ctx, e, l, pullStatusSpec)
 			case tangled.FeedCommentNSID:
 				err = i.ingestComment(e, l)
 			case tangled.RepoIssueCommentNSID:

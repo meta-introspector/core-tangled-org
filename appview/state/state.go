@@ -203,7 +203,8 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 	}
 
 	go ingester.SweepPendingVerifications()
-	go ingester.StartPendingStateReconciler()
+	// TODO: disable for now
+	// go ingester.StartPendingStateReconciler()
 
 	var cfClient *cloudflare.Client
 	if config.Cloudflare.ApiToken != "" {
