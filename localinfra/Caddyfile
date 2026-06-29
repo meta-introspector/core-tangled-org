@@ -66,6 +66,16 @@ mirror.tngl.boltless.dev {
     }
 }
 
+gitmirror.tngl.boltless.dev {
+    tls internal
+    # gitmirror (tonic) serves h2c; Caddy defaults to HTTP/1.1 to the backend.
+    reverse_proxy gitmirror:9000 {
+        transport http {
+            versions h2c 2
+        }
+    }
+}
+
 # zoekt (internal service)
 zoekt.tngl.boltless.dev {
     tls internal
