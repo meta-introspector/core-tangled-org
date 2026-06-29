@@ -470,6 +470,7 @@
             pkgs.protoc-gen-prost-crate
             pkgs.protoc-gen-prost-serde
             pkgs.protoc-gen-go
+            pkgs.protoc-gen-go-grpc
             (fenix.packages.${system}.combine [
               fenix.packages.${system}.stable.cargo
               fenix.packages.${system}.stable.rustc
@@ -593,6 +594,8 @@
               cd "$rootDir"
               echo ">>> regenerating protobuf files.."
               buf generate
+              echo ">>> regenerating gitmirror go stubs..."
+              buf generate gitmirror --template gitmirror/buf.gen.yaml
               echo ">>> generating file descriptor set for shuttle..."
               buf build -o shuttle/src/gen/file_descriptor_set.bin
               echo ">>> done"
