@@ -1,4 +1,4 @@
-// extending code generated from sh.tangled.ci.pipeline.subscribeLogs
+// extending code generated from sh.tangled.ci.subscribePipelineLogs
 
 package tangled
 
@@ -14,16 +14,16 @@ import (
 )
 
 // TODO: generate codes below from lexicon
-type CiPipelineSubscribeLogs_Event struct {
+type CiSubscribePipelineLogs_Event struct {
 	Error   *events.ErrorFrame
-	Control *CiPipelineSubscribeLogs_Control
-	Data    *CiPipelineSubscribeLogs_Data
+	Control *CiSubscribePipelineLogs_Control
+	Data    *CiSubscribePipelineLogs_Data
 
 	// some private fields for internal routing perf
 	Preserialized []byte `json:"-" cborgen:"-"`
 }
 
-func (xevt *CiPipelineSubscribeLogs_Event) Serialize(wc io.Writer) error {
+func (xevt *CiSubscribePipelineLogs_Event) Serialize(wc io.Writer) error {
 	header := events.EventHeader{Op: events.EvtKindMessage}
 	var obj lexutil.CBOR
 
@@ -48,7 +48,7 @@ func (xevt *CiPipelineSubscribeLogs_Event) Serialize(wc io.Writer) error {
 	return obj.MarshalCBOR(cborWriter)
 }
 
-func (xevt *CiPipelineSubscribeLogs_Event) Deserialize(r io.Reader) error {
+func (xevt *CiSubscribePipelineLogs_Event) Deserialize(r io.Reader) error {
 	var header events.EventHeader
 	if err := header.UnmarshalCBOR(r); err != nil {
 		return fmt.Errorf("reading header: %w", err)
@@ -57,13 +57,13 @@ func (xevt *CiPipelineSubscribeLogs_Event) Deserialize(r io.Reader) error {
 	case events.EvtKindMessage:
 		switch header.MsgType {
 		case "#control":
-			var evt CiPipelineSubscribeLogs_Control
+			var evt CiSubscribePipelineLogs_Control
 			if err := evt.UnmarshalCBOR(r); err != nil {
 				return fmt.Errorf("reading repoCommit event: %w", err)
 			}
 			xevt.Control = &evt
 		case "#data":
-			var evt CiPipelineSubscribeLogs_Data
+			var evt CiSubscribePipelineLogs_Data
 			if err := evt.UnmarshalCBOR(r); err != nil {
 				return fmt.Errorf("reading repoSync event: %w", err)
 			}
@@ -81,15 +81,15 @@ func (xevt *CiPipelineSubscribeLogs_Event) Deserialize(r io.Reader) error {
 	return nil
 }
 
-func CiPipelineSubscribeLogs(ctx context.Context, c extlexutil.LexClient, pipeline string, workflows []string, sched extlexutil.Scheduler[CiPipelineSubscribeLogs_Event]) error {
+func CiSubscribePipelineLogs(ctx context.Context, c extlexutil.LexClient, pipeline string, workflows []string, sched extlexutil.Scheduler[CiSubscribePipelineLogs_Event]) error {
 	defer sched.Shutdown()
 
 	params := map[string]any{}
 	params["pipeline"] = pipeline
 	params["workflows"] = workflows
 
-	return c.LexDo(ctx, extlexutil.Subscription, "", CiPipelineSubscribeLogsNSID, params, nil, func(ctx context.Context, cr *cbg.CborReader) error {
-		var evt CiPipelineSubscribeLogs_Event
+	return c.LexDo(ctx, extlexutil.Subscription, "", CiSubscribePipelineLogsNSID, params, nil, func(ctx context.Context, cr *cbg.CborReader) error {
+		var evt CiSubscribePipelineLogs_Event
 		if err := evt.Deserialize(cr); err != nil {
 			return err
 		}

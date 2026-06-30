@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.ci.defs
+// schema: sh.tangled.ci.pipeline
 
 import (
 	"encoding/json"
@@ -11,10 +11,14 @@ import (
 	"github.com/bluesky-social/indigo/lex/util"
 )
 
-const ()
+const (
+	CiPipelineNSID = "sh.tangled.ci.pipeline"
+)
 
-// CiDefs_Pipeline is a "pipeline" in the sh.tangled.ci.defs schema.
-type CiDefs_Pipeline struct {
+// CiPipeline is a "main" in the sh.tangled.ci.pipeline schema.
+//
+// A CI pipeline. Record-like, but owned by the spindle rather than a PDS.
+type CiPipeline struct {
 	// commit: Commit Id this pipeline is running on
 	Commit    string  `json:"commit" cborgen:"commit"`
 	CreatedAt *string `json:"createdAt,omitempty" cborgen:"createdAt,omitempty"`
@@ -23,19 +27,19 @@ type CiDefs_Pipeline struct {
 	// repo: Repository DID
 	Repo *string `json:"repo,omitempty" cborgen:"repo,omitempty"`
 	// trigger: Trigger event metadata
-	Trigger *CiDefs_Pipeline_Trigger `json:"trigger" cborgen:"trigger"`
+	Trigger *CiPipeline_Trigger `json:"trigger" cborgen:"trigger"`
 	// workflows: Triggered workflows
-	Workflows []*CiDefs_Workflow `json:"workflows" cborgen:"workflows"`
+	Workflows []*CiPipeline_Workflow `json:"workflows" cborgen:"workflows"`
 }
 
 // Trigger event metadata
-type CiDefs_Pipeline_Trigger struct {
+type CiPipeline_Trigger struct {
 	CiTrigger_Push        *CiTrigger_Push
 	CiTrigger_PullRequest *CiTrigger_PullRequest
 	CiTrigger_Manual      *CiTrigger_Manual
 }
 
-func (t *CiDefs_Pipeline_Trigger) MarshalJSON() ([]byte, error) {
+func (t *CiPipeline_Trigger) MarshalJSON() ([]byte, error) {
 	if t.CiTrigger_Push != nil {
 		t.CiTrigger_Push.LexiconTypeID = "sh.tangled.ci.trigger#push"
 		return json.Marshal(t.CiTrigger_Push)
@@ -50,7 +54,7 @@ func (t *CiDefs_Pipeline_Trigger) MarshalJSON() ([]byte, error) {
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
 }
-func (t *CiDefs_Pipeline_Trigger) UnmarshalJSON(b []byte) error {
+func (t *CiPipeline_Trigger) UnmarshalJSON(b []byte) error {
 	typ, err := util.TypeExtract(b)
 	if err != nil {
 		return err
@@ -72,8 +76,8 @@ func (t *CiDefs_Pipeline_Trigger) UnmarshalJSON(b []byte) error {
 	}
 }
 
-// CiDefs_Workflow is a "workflow" in the sh.tangled.ci.defs schema.
-type CiDefs_Workflow struct {
+// CiPipeline_Workflow is a "workflow" in the sh.tangled.ci.pipeline schema.
+type CiPipeline_Workflow struct {
 	Error      *string `json:"error,omitempty" cborgen:"error,omitempty"`
 	FinishedAt *string `json:"finishedAt,omitempty" cborgen:"finishedAt,omitempty"`
 	// id: Spindle-local workflow id. Unique per pipeline, usually same as name.

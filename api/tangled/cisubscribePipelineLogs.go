@@ -2,14 +2,14 @@
 
 package tangled
 
-// schema: sh.tangled.ci.pipeline.subscribeLogs
+// schema: sh.tangled.ci.subscribePipelineLogs
 
 const (
-	CiPipelineSubscribeLogsNSID = "sh.tangled.ci.pipeline.subscribeLogs"
+	CiSubscribePipelineLogsNSID = "sh.tangled.ci.subscribePipelineLogs"
 )
 
-// CiPipelineSubscribeLogs_Control is a "control" in the sh.tangled.ci.pipeline.subscribeLogs schema.
-type CiPipelineSubscribeLogs_Control struct {
+// CiSubscribePipelineLogs_Control is a "control" in the sh.tangled.ci.subscribePipelineLogs schema.
+type CiSubscribePipelineLogs_Control struct {
 	// command: Step command
 	Command *string `json:"command,omitempty" cborgen:"command,omitempty"`
 	Content string  `json:"content" cborgen:"content"`
@@ -24,8 +24,8 @@ type CiPipelineSubscribeLogs_Control struct {
 	Workflow string `json:"workflow" cborgen:"workflow"`
 }
 
-// CiPipelineSubscribeLogs_Data is a "data" in the sh.tangled.ci.pipeline.subscribeLogs schema.
-type CiPipelineSubscribeLogs_Data struct {
+// CiSubscribePipelineLogs_Data is a "data" in the sh.tangled.ci.subscribePipelineLogs schema.
+type CiSubscribePipelineLogs_Data struct {
 	Content string `json:"content" cborgen:"content"`
 	// step: Step ID
 	Step   int64  `json:"step" cborgen:"step"`
