@@ -153,10 +153,11 @@ type CacheUpstream struct {
 	url *url.URL
 	// guarded upstreams come from the workflow file
 	// requests to them are refused for special-purpose address ranges
-	guarded bool
+	guarded      bool
+	extraHeaders map[string]string
 }
 
-func BuildCacheUpstreams(rawTrusted, rawGuarded []string) ([]CacheUpstream, error) {
+func BuildCacheUpstreams(rawTrusted, rawGuarded []string, extraHeaders map[string]string) ([]CacheUpstream, error) {
 	trusted, err := parseCacheUpstreams(rawTrusted)
 	if err != nil {
 		return nil, err
@@ -165,10 +166,10 @@ func BuildCacheUpstreams(rawTrusted, rawGuarded []string) ([]CacheUpstream, erro
 	if err != nil {
 		return nil, err
 	}
-	return mergeCacheUpstreams(trusted, guarded), nil
+	return mergeCacheUpstreams(trusted, guarded, extraHeaders), nil
 }
 
-func mergeCacheUpstreams(trusted, guarded []*url.URL) []CacheUpstream {
+func mergeCacheUpstreams(trusted, guarded []*url.URL, trustedHeaders map[string]string) []CacheUpstream {
 	merged := make([]CacheUpstream, 0, len(trusted)+len(guarded))
 	seen := make(map[string]struct{}, len(trusted)+len(guarded))
 	for _, u := range trusted {
@@ -176,7 +177,7 @@ func mergeCacheUpstreams(trusted, guarded []*url.URL) []CacheUpstream {
 			continue
 		}
 		seen[u.String()] = struct{}{}
-		merged = append(merged, CacheUpstream{url: u})
+		merged = append(merged, CacheUpstream{url: u, extraHeaders: trustedHeaders})
 	}
 	for _, u := range guarded {
 		if _, ok := seen[u.String()]; ok {
@@ -351,6 +352,9 @@ func (t *parallelRacingTransport) RoundTrip(req *http.Request) (*http.Response, 
 			if user := target.url.User; user != nil {
 				password, _ := user.Password()
 				raceReq.SetBasicAuth(user.Username(), password)
+			}
+			for name, value := range target.extraHeaders {
+				raceReq.Header.Set(name, value)
 			}
 
 			rt := t.underlying

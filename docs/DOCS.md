@@ -1501,6 +1501,20 @@ cache (and read from it), configure the cache (prefix
   trusted public keys for those caches.
 - `SPINDLE_NIX_CACHE_UPLOAD_URL`: Cache URL that paths built
   in the guest are uploaded to.
+- `SPINDLE_NIX_CACHE_READ_REQUEST_HEADERS`: Extra HTTP headers
+  sent with every read request to the operator-configured read
+  caches. Format is comma-separated `Name:Value` pairs, split
+  on the first colon. Headers set here are **not** forwarded
+  to workflow-supplied caches (e.g. those declared under
+  `caches:` in a workflow file). Useful for caches that might
+  require auth (eg. [attic](https://github.com/zhaofengli/attic))
+  Example:
+  ```
+  SPINDLE_NIX_CACHE_READ_REQUEST_HEADERS="Authorization:Bearer mytoken"
+  ```
+- `SPINDLE_NIX_CACHE_UPLOAD_REQUEST_HEADERS`: Extra HTTP headers
+  sent with every upload request to the upload cache. Same
+  format as above.
 
 ### Running spindle
 

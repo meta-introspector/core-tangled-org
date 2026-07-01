@@ -35,7 +35,7 @@ func TestUploadProxyRewritesHostAndAuth(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:10501/abc.narinfo", strings.NewReader("narinfo"))
 	req.Host = "127.0.0.1:10501"
 	rec := httptest.NewRecorder()
-	uploadProxyHandler(target, nil, slog.Default()).ServeHTTP(rec, req)
+	uploadProxyHandler(target, nil, nil, slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -70,6 +70,7 @@ func TestUploadProxySkipsNarinfoAvailableUpstream(t *testing.T) {
 	handler := uploadProxyHandler(
 		mustParseURL(t, target.URL),
 		[]CacheUpstream{{url: mustParseURL(t, upstream.URL)}},
+		nil,
 		slog.Default(),
 	)
 
@@ -98,6 +99,7 @@ func TestUploadProxyUploadsNarinfoNobodyHas(t *testing.T) {
 	handler := uploadProxyHandler(
 		mustParseURL(t, target.URL),
 		[]CacheUpstream{{url: mustParseURL(t, upstream.URL)}},
+		nil,
 		slog.Default(),
 	)
 
@@ -116,7 +118,7 @@ func TestUploadProxySkipsNarinfoAlreadyOnTarget(t *testing.T) {
 	}))
 	defer target.Close()
 
-	handler := uploadProxyHandler(mustParseURL(t, target.URL), nil, slog.Default())
+	handler := uploadProxyHandler(mustParseURL(t, target.URL), nil, nil, slog.Default())
 
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10501/abc.narinfo", nil)
 	rec := httptest.NewRecorder()
@@ -124,5 +126,31 @@ func TestUploadProxySkipsNarinfoAlreadyOnTarget(t *testing.T) {
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200", rec.Code)
+	}
+}
+
+func TestUploadProxyInjectsExtraHeaders(t *testing.T) {
+	var gotAuth string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		gotAuth = req.Header.Get("Authorization")
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+
+	target, err := url.Parse(upstream.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	extraHeaders := map[string]string{"Authorization": "Bearer token123"}
+	req := httptest.NewRequest(http.MethodPut, "http://127.0.0.1:10501/abc.narinfo", strings.NewReader("narinfo"))
+	rec := httptest.NewRecorder()
+	uploadProxyHandler(target, nil, extraHeaders, slog.Default()).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	if gotAuth != "Bearer token123" {
+		t.Fatalf("Authorization header: got %q, want %q", gotAuth, "Bearer token123")
 	}
 }

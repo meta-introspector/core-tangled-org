@@ -27,7 +27,7 @@ type UploadCacheProxy struct {
 	backend UploadCacheBackend
 }
 
-func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger) (*UploadCacheProxy, error) {
+func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, extraHeaders map[string]string, logger *slog.Logger) (*UploadCacheProxy, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -37,7 +37,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	}
 	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", uploadURL)
 
-	backend, err := newUploadCacheBackend(uploadURL, readUpstreams, stagingDir, logger)
+	backend, err := newUploadCacheBackend(uploadURL, readUpstreams, stagingDir, extraHeaders, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -73,7 +73,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	return proxy, nil
 }
 
-func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger) (UploadCacheBackend, error) {
+func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stagingDir string, extraHeaders map[string]string, logger *slog.Logger) (UploadCacheBackend, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -88,7 +88,7 @@ func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stag
 		if target.Host == "" {
 			return nil, fmt.Errorf("upload URL %q is missing host", uploadURL)
 		}
-		return newHTTPUploadProxyBackend(target, readUpstreams, logger), nil
+		return newHTTPUploadProxyBackend(target, readUpstreams, extraHeaders, logger), nil
 
 	case "ssh", "ssh-ng":
 		return newNixStoreUploadBackend(target.String(), stagingDir, readUpstreams, logger, nil)

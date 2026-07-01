@@ -44,7 +44,7 @@ func TestUploadCacheBackendSchemeDispatch(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.uploadURL, func(t *testing.T) {
-			backend, err := newUploadCacheBackend(tc.uploadURL, nil, staging, logger)
+			backend, err := newUploadCacheBackend(tc.uploadURL, nil, staging, nil, logger)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error for %q", tc.uploadURL)
@@ -63,7 +63,7 @@ func TestUploadCacheBackendSchemeDispatch(t *testing.T) {
 }
 
 func TestUploadCacheBackendEmptyURL(t *testing.T) {
-	backend, err := newUploadCacheBackend("", nil, t.TempDir(), slog.Default())
+	backend, err := newUploadCacheBackend("", nil, t.TempDir(), nil, slog.Default())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

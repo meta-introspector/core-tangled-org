@@ -190,7 +190,7 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer conn.Close()
 
-	upstreams, err := microvm.BuildCacheUpstreams(cmd.StringSlice("cache-read-url"), nil)
+	upstreams, err := microvm.BuildCacheUpstreams(cmd.StringSlice("cache-read-url"), nil, nil)
 	if err != nil {
 		return fmt.Errorf("build cache upstreams: %w", err)
 	}
@@ -208,7 +208,7 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	var uploadCache *microvm.UploadCacheProxy
 	if cmd.String("cache-upload-url") != "" {
 		var err error
-		uploadCache, err = microvm.StartUploadCacheProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), logger)
+		uploadCache, err = microvm.StartUploadCacheProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), nil, logger)
 		if err != nil {
 			return fmt.Errorf("start upload cache proxy: %w", err)
 		}

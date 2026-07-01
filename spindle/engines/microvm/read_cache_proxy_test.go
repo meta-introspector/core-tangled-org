@@ -28,7 +28,7 @@ func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -51,7 +51,7 @@ func TestCacheProxyServesNixCacheInfoItself(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/nix-cache-info", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -79,7 +79,7 @@ func TestCacheProxyErrorStatusDoesNotWinRace(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -112,7 +112,7 @@ func TestCacheProxyJoinsSubpathQueryAndAuth(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -137,7 +137,7 @@ func TestCacheProxyGuardedUpstreamCannotReachBlockedRanges(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(nil, upstreams), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(nil, upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status: got %d, want 502; body=%q", rec.Code, rec.Body.String())
@@ -163,9 +163,53 @@ func TestCacheProxyRewritesHostHeader(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10500/abc.narinfo", nil)
 	req.Host = "127.0.0.1:10500"
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestReadCacheProxyInjectsExtraHeadersForTrustedOnly(t *testing.T) {
+	var trustedGotAuth, guardedGotAuth string
+
+	trustedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		trustedGotAuth = req.Header.Get("Authorization")
+		_, _ = io.WriteString(w, "from-trusted")
+	}))
+	defer trustedSrv.Close()
+
+	// verify guarded upstreams never receive the injected headers
+	guardedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		guardedGotAuth = req.Header.Get("Authorization")
+		// return 404 so trusted wins the race
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer guardedSrv.Close()
+
+	trustedURLs, err := parseCacheUpstreams([]string{trustedSrv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	guardedURLs, err := parseCacheUpstreams([]string{guardedSrv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	extraHeaders := map[string]string{"Authorization": "Bearer readtoken"}
+	handler := cacheProxyHandler(mergeCacheUpstreams(trustedURLs, guardedURLs, extraHeaders), slog.Default())
+
+	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	if trustedGotAuth != "Bearer readtoken" {
+		t.Fatalf("trusted Authorization: got %q, want %q", trustedGotAuth, "Bearer readtoken")
+	}
+	if guardedGotAuth != "" {
+		t.Fatalf("guarded Authorization should be empty, got %q", guardedGotAuth)
 	}
 }

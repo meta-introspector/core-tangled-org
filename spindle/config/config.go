@@ -87,9 +87,11 @@ type MicroVMPipelines struct {
 }
 
 type NixCache struct {
-	ReadURLs          []string `env:"READ_URLS"`
-	TrustedPublicKeys []string `env:"TRUSTED_PUBLIC_KEYS"`
-	UploadURL         string   `env:"UPLOAD_URL"`
+	ReadURLs             []string          `env:"READ_URLS"`
+	TrustedPublicKeys    []string          `env:"TRUSTED_PUBLIC_KEYS"`
+	UploadURL            string            `env:"UPLOAD_URL"`
+	UploadRequestHeaders map[string]string `env:"UPLOAD_REQUEST_HEADERS"`
+	ReadRequestHeaders   map[string]string `env:"READ_REQUEST_HEADERS"`
 }
 
 type Config struct {
@@ -102,10 +104,8 @@ type Config struct {
 
 func Load(ctx context.Context) (*Config, error) {
 	var cfg Config
-	err := envconfig.Process(ctx, &cfg)
-	if err != nil {
+	if err := envconfig.Process(ctx, &cfg); err != nil {
 		return nil, err
 	}
-
 	return &cfg, nil
 }

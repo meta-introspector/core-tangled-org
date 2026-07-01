@@ -17,8 +17,8 @@ type httpUploadBackend struct {
 	handler http.Handler
 }
 
-func newHTTPUploadProxyBackend(target *url.URL, readUpstreams []CacheUpstream, logger *slog.Logger) *httpUploadBackend {
-	return &httpUploadBackend{handler: uploadProxyHandler(target, readUpstreams, logger)}
+func newHTTPUploadProxyBackend(target *url.URL, readUpstreams []CacheUpstream, extraHeaders map[string]string, logger *slog.Logger) *httpUploadBackend {
+	return &httpUploadBackend{handler: uploadProxyHandler(target, readUpstreams, extraHeaders, logger)}
 }
 
 func (b *httpUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -27,7 +27,7 @@ func (b *httpUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (b *httpUploadBackend) Close() error { return nil }
 
-func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *slog.Logger) http.Handler {
+func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, extraHeaders map[string]string, logger *slog.Logger) http.Handler {
 	rp := httputil.NewSingleHostReverseProxy(target)
 	rp.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
 
@@ -41,6 +41,9 @@ func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *
 		if user := target.User; user != nil {
 			password, _ := user.Password()
 			req.SetBasicAuth(user.Username(), password)
+		}
+		for name, value := range extraHeaders {
+			req.Header.Set(name, value)
 		}
 	}
 

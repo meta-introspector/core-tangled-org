@@ -232,7 +232,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		}
 	}()
 
-	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs)
+	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs, e.cfg.NixCache.ReadRequestHeaders)
 	if err != nil {
 		return err
 	}
@@ -242,7 +242,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.ReadCache = readCache
 	stagingDir := filepath.Join(workDir, "upload-cache")
-	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l)
+	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, e.cfg.NixCache.UploadRequestHeaders, l)
 	if err != nil {
 		return err
 	}
@@ -492,7 +492,7 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 }
 
 func (e *Engine) anyCacheHasPath(ctx context.Context, state *workflowState, storePath string) bool {
-	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs)
+	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs, e.cfg.NixCache.ReadRequestHeaders)
 	if err != nil {
 		e.l.Warn("config cache check: build upstreams failed; treating as absent", "path", storePath, "error", err)
 		return false
