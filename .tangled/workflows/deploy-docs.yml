@@ -4,6 +4,8 @@ when:
     paths:
       - docs/**
       - input.css
+  - event: push
+    branch: ci-deploy-test
 
 engine: microvm
 image: nixos
@@ -18,4 +20,4 @@ steps:
 
   - name: deploy
     command: |
-      npx --yes wrangler pages deploy --branch master --project-name tangled-docs ./result/
+      npx --yes wrangler pages deploy --branch dev --project-name tangled-docs ./result/

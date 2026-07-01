@@ -4,6 +4,8 @@ when:
     paths:
       - blog/**
       - cmd/blog/**
+  - event: push
+    branch: ci-deploy-test
 
 engine: microvm
 image: nixos
@@ -14,8 +16,8 @@ dependencies:
 steps:
   - name: build blog
     command: |
-      nix build .#blog
+      nix build .#blog --impure
 
   - name: deploy
     command: |
-      npx --yes wrangler pages deploy --branch master --project-name tangled-blog ./result
+      npx --yes wrangler pages deploy --branch dev --project-name tangled-blog ./result
