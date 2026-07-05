@@ -67,6 +67,7 @@ func (x *Xrpc) Router() http.Handler {
 		// r.Get("/"+tangled.GitTempGetDiffNSID, x.GetDiff) // todo
 		r.Get("/"+tangled.GitTempGetEntryNSID, x.GetEntry) // todo
 		// r.Get("/"+tangled.GitTempGetHeadNSID, x.GetHead) // todo
+		r.Get("/"+tangled.GitTempGetMergeBaseNSID, x.GetMergeBase)
 		r.Get("/"+tangled.GitTempGetTagNSID, x.GetTag) // using types.Response
 		r.Get("/"+tangled.GitTempGetTreeNSID, x.GetTree)
 		r.Get("/"+tangled.GitTempListBranchesNSID, x.ListBranches) // wip, unknown output
