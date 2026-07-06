@@ -67,6 +67,7 @@ func main() {
 		tangled.RepoPull_Source{},
 		tangled.RepoPullStatus{},
 		tangled.RepoPull_Target{},
+		tangled.RepoPull_Version{},
 		tangled.Spindle{},
 		tangled.SpindleMember{},
 		tangled.String{},
