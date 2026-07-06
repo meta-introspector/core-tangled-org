@@ -12612,7 +12612,7 @@ func (t *RepoPull) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 11
+	fieldCount := 12
 
 	if t.Blobs == nil {
 		fieldCount--
@@ -12840,6 +12840,32 @@ func (t *RepoPull) MarshalCBOR(w io.Writer) error {
 			}
 
 		}
+	}
+
+	// t.Versions ([]*tangled.RepoPull_Version) (slice)
+	if len("versions") > 1000000 {
+		return xerrors.Errorf("Value in field \"versions\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("versions"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("versions")); err != nil {
+		return err
+	}
+
+	if len(t.Versions) > 8192 {
+		return xerrors.Errorf("Slice value in field t.Versions was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajArray, uint64(len(t.Versions))); err != nil {
+		return err
+	}
+	for _, v := range t.Versions {
+		if err := v.MarshalCBOR(cw); err != nil {
+			return err
+		}
+
 	}
 
 	// t.CreatedAt (string) (string)
@@ -13193,6 +13219,55 @@ func (t *RepoPull) UnmarshalCBOR(r io.Reader) (err error) {
 						}
 
 						t.Mentions[i] = string(sval)
+					}
+
+				}
+			}
+			// t.Versions ([]*tangled.RepoPull_Version) (slice)
+		case "versions":
+
+			maj, extra, err = cr.ReadHeader()
+			if err != nil {
+				return err
+			}
+
+			if extra > 8192 {
+				return fmt.Errorf("t.Versions: array too large (%d)", extra)
+			}
+
+			if maj != cbg.MajArray {
+				return fmt.Errorf("expected cbor array")
+			}
+
+			if extra > 0 {
+				t.Versions = make([]*RepoPull_Version, extra)
+			}
+
+			for i := 0; i < int(extra); i++ {
+				{
+					var maj byte
+					var extra uint64
+					var err error
+					_ = maj
+					_ = extra
+					_ = err
+
+					{
+
+						b, err := cr.ReadByte()
+						if err != nil {
+							return err
+						}
+						if b != cbg.CborNull[0] {
+							if err := cr.UnreadByte(); err != nil {
+								return err
+							}
+							t.Versions[i] = new(RepoPull_Version)
+							if err := t.Versions[i].UnmarshalCBOR(cr); err != nil {
+								return xerrors.Errorf("unmarshaling t.Versions[i] pointer: %w", err)
+							}
+						}
+
 					}
 
 				}
@@ -14253,6 +14328,198 @@ func (t *RepoPull_Target) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.Branch = string(sval)
+			}
+
+		default:
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(r, func(cid.Cid) {}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+func (t *RepoPull_Version) MarshalCBOR(w io.Writer) error {
+	if t == nil {
+		_, err := w.Write(cbg.CborNull)
+		return err
+	}
+
+	cw := cbg.NewCborWriter(w)
+	fieldCount := 3
+
+	if t.Base == nil {
+		fieldCount--
+	}
+
+	if _, err := cw.Write(cbg.CborEncodeMajorType(cbg.MajMap, uint64(fieldCount))); err != nil {
+		return err
+	}
+
+	// t.Base (string) (string)
+	if t.Base != nil {
+
+		if len("base") > 1000000 {
+			return xerrors.Errorf("Value in field \"base\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("base"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("base")); err != nil {
+			return err
+		}
+
+		if t.Base == nil {
+			if _, err := cw.Write(cbg.CborNull); err != nil {
+				return err
+			}
+		} else {
+			if len(*t.Base) > 1000000 {
+				return xerrors.Errorf("Value in field t.Base was too long")
+			}
+
+			if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(*t.Base))); err != nil {
+				return err
+			}
+			if _, err := cw.WriteString(string(*t.Base)); err != nil {
+				return err
+			}
+		}
+	}
+
+	// t.Head (string) (string)
+	if len("head") > 1000000 {
+		return xerrors.Errorf("Value in field \"head\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("head"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("head")); err != nil {
+		return err
+	}
+
+	if len(t.Head) > 1000000 {
+		return xerrors.Errorf("Value in field t.Head was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Head))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Head)); err != nil {
+		return err
+	}
+
+	// t.CreatedAt (string) (string)
+	if len("createdAt") > 1000000 {
+		return xerrors.Errorf("Value in field \"createdAt\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("createdAt"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("createdAt")); err != nil {
+		return err
+	}
+
+	if len(t.CreatedAt) > 1000000 {
+		return xerrors.Errorf("Value in field t.CreatedAt was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.CreatedAt))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.CreatedAt)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *RepoPull_Version) UnmarshalCBOR(r io.Reader) (err error) {
+	*t = RepoPull_Version{}
+
+	cr := cbg.NewCborReader(r)
+
+	maj, extra, err := cr.ReadHeader()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}()
+
+	if maj != cbg.MajMap {
+		return fmt.Errorf("cbor input should be of type map")
+	}
+
+	if extra > cbg.MaxLength {
+		return fmt.Errorf("RepoPull_Version: map struct too large (%d)", extra)
+	}
+
+	n := extra
+
+	nameBuf := make([]byte, 9)
+	for i := uint64(0); i < n; i++ {
+		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(cr, func(cid.Cid) {}); err != nil {
+				return err
+			}
+			continue
+		}
+
+		switch string(nameBuf[:nameLen]) {
+		// t.Base (string) (string)
+		case "base":
+
+			{
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+
+					sval, err := cbg.ReadStringWithMax(cr, 1000000)
+					if err != nil {
+						return err
+					}
+
+					t.Base = (*string)(&sval)
+				}
+			}
+			// t.Head (string) (string)
+		case "head":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Head = string(sval)
+			}
+			// t.CreatedAt (string) (string)
+		case "createdAt":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.CreatedAt = string(sval)
 			}
 
 		default:
