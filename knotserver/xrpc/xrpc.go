@@ -51,6 +51,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
 		r.Post("/"+tangled.GitKeepCommitNSID, x.KeepCommit)
+		r.Post("/"+tangled.GitMergeCommitNSID, x.MergeCommit)
 		r.Post("/"+tangled.RepoSetDefaultBranchNSID, x.SetDefaultBranch)
 		r.Post("/"+tangled.RepoDeleteBranchNSID, x.DeleteBranch)
 		r.Post("/"+tangled.RepoCreateNSID, x.CreateRepo)
@@ -71,6 +72,7 @@ func (x *Xrpc) Router() http.Handler {
 	// - we can calculate on PR submit/resubmit/gitRefUpdate etc.
 	// - use ETags on clients to keep requests to a minimum
 	r.Post("/"+tangled.RepoMergeCheckNSID, x.MergeCheck)
+	r.Post("/"+tangled.GitMergeCheckNSID, x.GitMergeCheck)
 
 	// repo query endpoints (no auth required)
 	r.Get("/"+tangled.RepoTreeNSID, x.RepoTree)
