@@ -158,6 +158,9 @@
         appview-static-files = self.callPackage ./nix/pkgs/appview-static-files.nix {
           inherit htmx-src htmx-ws-src lucide-src inter-fonts-src ibm-plex-mono-src actor-typeahead-src mermaid-src hls-src mathjax-src tailwindcss-animated-src;
         };
+        web-static-files = self.callPackage ./nix/pkgs/web-static-files.nix {
+          inherit inter-fonts-src ibm-plex-mono-src;
+        };
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};
         docs = self.callPackage ./nix/pkgs/docs.nix {
@@ -241,6 +244,7 @@
         (packages)
         appview
         appview-static-files
+        web-static-files
         blog
         lexgen
         goat
@@ -455,6 +459,7 @@
             packages'.tap
             pkgs.e2fsprogs
             pkgs.util-linux
+            pkgs.pnpm
           ]
           ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
             pkgs.parted
@@ -469,6 +474,9 @@
           [ -d appview/pages/static/icons ] && [ ! -w appview/pages/static/icons ] && chmod -R u+rwX appview/pages/static
           # no preserve is needed because watch-tailwind will want to be able to overwrite
           cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
+          mkdir -p web/static
+          rm -rf web/static/fonts web/static/logos
+          cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
           export TANGLED_OAUTH_CLIENT_KID="$(date +%s)"
           export TANGLED_OAUTH_CLIENT_SECRET="$(${packages'.goat}/bin/goat key generate -t P-256 | grep -A1 "Secret Key" | tail -n1 | awk '{print $1}')"
           # Make xcrun (Nix stub) able to find ld from the system Command Line Tools.

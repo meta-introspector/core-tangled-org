@@ -1,0 +1,4 @@
+*
+!.gitignore
+!oauth-client-metadata.json
+!robots.txt
