@@ -10,6 +10,7 @@
 				primary:
 					'border border-primary-border bg-primary text-primary-fg hover:bg-primary-hover focus-visible:outline-primary',
 				ghost: 'bg-transparent text-fg-muted hover:bg-surface-muted focus-visible:outline-ring',
+				flat: 'bg-gray-50 text-fg hover:bg-gray-100 focus-visible:outline-ring dark:bg-gray-900 dark:hover:bg-gray-700',
 				danger:
 					'border border-danger-border bg-danger text-danger-fg hover:bg-danger-hover focus-visible:outline-danger',
 				success:
