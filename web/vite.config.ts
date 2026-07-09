@@ -4,9 +4,9 @@ import Icons from 'unplugin-icons/vite';
 import { defineConfig } from 'vitest/config';
 import oauthMetadata from './static/oauth-client-metadata.json';
 
-const devHost = '127.0.0.1';
-const devPort = 5173;
-const devRedirectUri = `http://${devHost}:${devPort}/oauth/callback`;
+const devHost = process.env.VITE_DEV_HOST ?? '127.0.0.1';
+const devPort = Number(process.env.VITE_DEV_PORT ?? 5173);
+const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
 const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
 export default defineConfig({
