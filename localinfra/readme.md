@@ -19,6 +19,9 @@ To make that work:
 - appview (<https://tngl.boltless.dev>) (live reloading)
 - [ncps](https://github.com/kalbasit/ncps) nix binary cache (internal, `http://ncps:8501`)
 - pdsls (<https://pdsls.tngl.boltless.dev>)
+- bobbin (<https://bobbin.tngl.boltless.dev>, host `:8090`)
+- hydrant indexer + record/identity resolver feeding bobbin (internal)
+- web/ sveltekit frontend (host `127.0.0.1:5174`, live reloading)
 - caddy reverse proxy
 
 ## Setup
@@ -85,6 +88,19 @@ docker compose -f docker-compose.yml -f docker-compose.mill.yml --profile linux 
 ```
 
 The mill Prometheus configuration scrapes the mill host and all three executors. Grafana links metric exemplars to Tempo traces and trace IDs in Loki logs back to Tempo.
+
+## bobbin stack
+
+The `web` service runs `vite dev` against the local bobbin on
+`http://127.0.0.1:5174` (port 5174 so it doesn't clash with a host-side
+`pnpm dev` on 5173). For host-side `web/` dev, point the frontend at the
+local bobbin (e.g. in `web/.env`):
+
+```bash
+BOBBIN_URL=http://127.0.0.1:8090
+VITE_HANDLE_RESOLVER_URL=https://pds.tngl.boltless.dev
+VITE_PLC_DIRECTORY_URL=https://plc.tngl.boltless.dev
+```
 
 ## Mill mode
 
