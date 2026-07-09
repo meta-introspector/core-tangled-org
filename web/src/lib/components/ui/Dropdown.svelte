@@ -1,5 +1,30 @@
 <script module lang="ts">
 	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
+	import { tv, type VariantProps } from 'tailwind-variants';
+
+	export const dropdown = tv({
+		slots: {
+			root: 'relative inline-block',
+			plainTrigger:
+				'flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-inherit',
+			menu: 'absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded border border-border bg-surface text-sm shadow-menu'
+		},
+		variants: {
+			open: {
+				true: {
+					menu: 'block'
+				},
+				false: {
+					menu: 'hidden'
+				}
+			}
+		},
+		defaultVariants: {
+			open: false
+		}
+	});
+
+	export type DropdownVariants = VariantProps<typeof dropdown>;
 
 	// opening one dropdown in a group closes its siblings.
 	const groups = new SvelteMap<string, SvelteSet<() => void>>();
@@ -42,6 +67,7 @@
 	let { id, group, variant = 'plain', label, trigger, children }: Props = $props();
 
 	let open = $state(false);
+	const classes = $derived(dropdown({ open }));
 	let root = $state<HTMLElement>();
 
 	const close = () => {
@@ -76,7 +102,7 @@
 	});
 </script>
 
-<div bind:this={root} class="dropdown">
+<div bind:this={root} class={classes.root()}>
 	{#if variant === 'button'}
 		<Button
 			size="sm"
@@ -91,7 +117,7 @@
 	{:else}
 		<button
 			type="button"
-			class="plain"
+			class={classes.plainTrigger()}
 			onclick={toggle}
 			aria-haspopup="menu"
 			aria-expanded={open}
@@ -101,43 +127,7 @@
 		</button>
 	{/if}
 
-	<div {id} class="menu" class:open role="menu">
+	<div {id} class={classes.menu()} role="menu">
 		{@render children()}
 	</div>
 </div>
-
-<style>
-	.dropdown {
-		position: relative;
-		display: inline-block;
-	}
-
-	.plain {
-		display: flex;
-		align-items: center;
-		gap: 0.25rem;
-		border: 0;
-		background: transparent;
-		padding: 0;
-		color: inherit;
-		cursor: pointer;
-	}
-
-	.menu {
-		position: absolute;
-		right: 0;
-		z-index: 50;
-		margin-top: 0.5rem;
-		width: 14rem;
-		overflow: hidden;
-		border: 1px solid var(--color-border);
-		border-radius: 0.25rem;
-		background-color: var(--color-surface);
-		box-shadow: var(--shadow-menu);
-		font-size: 0.875rem;
-	}
-
-	.menu:not(.open) {
-		display: none;
-	}
-</style>

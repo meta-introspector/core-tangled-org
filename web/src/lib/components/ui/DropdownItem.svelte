@@ -1,3 +1,22 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from 'tailwind-variants';
+
+	export const dropdownItem = tv({
+		base: 'flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-[0.7rem] py-[0.55rem] text-left text-inherit no-underline transition-colors duration-150 hover:no-underline',
+		variants: {
+			danger: {
+				false: 'hover:bg-surface-hover dark:hover:bg-[rgb(55_65_81_/_0.5)]',
+				true: 'text-danger hover:bg-danger-soft'
+			}
+		},
+		defaultVariants: {
+			danger: false
+		}
+	});
+
+	export type DropdownItemVariants = VariantProps<typeof dropdownItem>;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Component, Snippet } from 'svelte';
@@ -6,12 +25,13 @@
 	interface Props {
 		href?: string;
 		icon?: Component<SvelteHTMLElements['svg']>;
-		danger?: boolean;
+		danger?: DropdownItemVariants['danger'];
 		onclick?: (event: MouseEvent) => void;
 		children: Snippet;
 	}
 
 	let { href, icon, danger = false, onclick, children }: Props = $props();
+	const classes = $derived(dropdownItem({ danger }));
 
 	const closeDropdown = getContext<(() => void) | undefined>('dropdown-close');
 
@@ -22,7 +42,7 @@
 </script>
 
 {#if href}
-	<a href={resolve(href as '/')} class="item" class:danger onclick={handleClick}>
+	<a href={resolve(href as '/')} class={classes} onclick={handleClick}>
 		{#if icon}
 			{@const Glyph = icon}
 			<Glyph class="size-4" aria-hidden="true" />
@@ -30,7 +50,7 @@
 		{@render children()}
 	</a>
 {:else}
-	<button type="button" class="item" class:danger onclick={handleClick}>
+	<button type="button" class={classes} onclick={handleClick}>
 		{#if icon}
 			{@const Glyph = icon}
 			<Glyph class="size-4" aria-hidden="true" />
@@ -38,40 +58,3 @@
 		{@render children()}
 	</button>
 {/if}
-
-<style>
-	.item {
-		--dropdown-item-hover-bg: #f9fafb;
-		display: flex;
-		width: 100%;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 0.55rem 0.7rem;
-		border: 0;
-		background: transparent;
-		text-align: left;
-		text-decoration: none;
-		color: inherit;
-		cursor: pointer;
-		transition: background-color 150ms;
-	}
-
-	.item:hover {
-		background-color: var(--dropdown-item-hover-bg);
-		text-decoration: none;
-	}
-
-	@media (prefers-color-scheme: dark) {
-		.item {
-			--dropdown-item-hover-bg: rgb(55 65 81 / 0.5);
-		}
-	}
-
-	.danger {
-		color: var(--color-danger);
-	}
-
-	.danger:hover {
-		background-color: var(--color-danger-soft);
-	}
-</style>
