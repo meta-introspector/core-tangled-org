@@ -1,3 +1,48 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from 'tailwind-variants';
+
+	export const button = tv({
+		base: 'inline-flex cursor-pointer select-none items-center justify-center overflow-hidden rounded no-underline transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50',
+		variants: {
+			variant: {
+				default:
+					'border border-border bg-surface text-fg hover:bg-surface-hover focus-visible:outline-ring',
+				primary:
+					'border border-primary-border bg-primary text-primary-fg hover:bg-primary-hover focus-visible:outline-primary',
+				ghost: 'bg-transparent text-fg-muted hover:bg-surface-muted focus-visible:outline-ring',
+				danger:
+					'border border-danger-border bg-danger text-danger-fg hover:bg-danger-hover focus-visible:outline-danger',
+				success:
+					'border border-success-border bg-success text-success-fg hover:bg-success-hover focus-visible:outline-success'
+			},
+			size: {
+				sm: 'min-h-8 gap-1.5 px-2 py-1.5 text-sm',
+				md: 'min-h-9 gap-2 px-4 py-2 text-sm',
+				lg: 'min-h-10 gap-2.5 px-6 py-2 text-base'
+			}
+		},
+		compoundVariants: [
+			// raised variants draw inset depth via a ::before layer.
+			{
+				variant: 'default',
+				class:
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-raised-depth)] before:transition-all before:duration-150 hover:before:shadow-[inset_0_-2px_0_0_var(--color-raised-depth-hover)] active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-raised-depth)] disabled:active:translate-y-0"
+			},
+			{
+				variant: ['primary', 'danger', 'success'],
+				class:
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-raised-accent-depth)] before:transition-all before:duration-150 active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-raised-accent-depth-active)] disabled:active:translate-y-0"
+			}
+		],
+		defaultVariants: {
+			variant: 'default',
+			size: 'md'
+		}
+	});
+
+	export type ButtonVariants = VariantProps<typeof button>;
+</script>
+
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import type { Snippet } from 'svelte';
@@ -5,8 +50,8 @@
 	import Spinner from './Spinner.svelte';
 
 	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, 'class' | 'children'> {
-		variant?: 'default' | 'primary' | 'ghost' | 'danger' | 'success';
-		size?: 'sm' | 'md' | 'lg';
+		variant?: ButtonVariants['variant'];
+		size?: ButtonVariants['size'];
 		href?: string;
 		type?: 'button' | 'submit' | 'reset';
 		disabled?: boolean;
@@ -22,26 +67,21 @@
 		href,
 		type = 'button',
 		disabled = false,
-		class: className = '',
+		class: className,
 		loading = false,
 		spinnerClass,
 		children,
 		...rest
 	}: Props = $props();
 
-	const raised = $derived(variant !== 'ghost');
-	const accentRaised = $derived(variant !== 'default' && variant !== 'ghost');
+	const classes = $derived(button({ variant, size, class: className }));
 	const spinnerSize = $derived(spinnerClass ?? (size === 'lg' ? 'size-5' : 'size-4'));
 </script>
 
 {#if href}
 	<a
 		href={resolve(href as '/')}
-		class="btn {className}"
-		data-variant={variant}
-		data-size={size}
-		class:raised
-		class:accentRaised
+		class={classes}
 		aria-disabled={disabled || loading ? 'true' : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
@@ -53,17 +93,7 @@
 		{/if}
 	</a>
 {:else}
-	<button
-		{type}
-		disabled={disabled || loading}
-		class="btn {className}"
-		data-variant={variant}
-		data-size={size}
-		class:raised
-		class:accentRaised
-		aria-busy={loading}
-		{...rest}
-	>
+	<button {type} disabled={disabled || loading} class={classes} aria-busy={loading} {...rest}>
 		{#if loading}
 			<Spinner class={spinnerSize} />
 		{:else if children}
@@ -71,152 +101,3 @@
 		{/if}
 	</button>
 {/if}
-
-<style>
-	.btn {
-		display: inline-flex;
-		cursor: pointer;
-		align-items: center;
-		justify-content: center;
-		overflow: hidden;
-		border-radius: 0.25rem;
-		text-decoration: none;
-		transition:
-			background-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
-			border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
-			color 150ms cubic-bezier(0.4, 0, 0.2, 1);
-		user-select: none;
-	}
-
-	.btn:hover {
-		text-decoration: none;
-	}
-
-	.btn:focus-visible {
-		outline: 2px solid var(--color-ring);
-		outline-offset: 2px;
-	}
-
-	.btn:disabled {
-		pointer-events: none;
-		opacity: 0.5;
-	}
-
-	.btn[data-variant='default'] {
-		background-color: var(--color-surface);
-		border: 1px solid var(--color-border);
-		color: var(--color-fg);
-	}
-	.btn[data-variant='default']:hover {
-		background-color: var(--color-surface-hover);
-	}
-	.btn[data-variant='default']:focus-visible {
-		outline-color: var(--color-ring);
-	}
-
-	.btn[data-variant='primary'] {
-		background-color: var(--color-primary);
-		border: 1px solid var(--color-primary-border);
-		color: var(--color-primary-fg);
-	}
-	.btn[data-variant='primary']:hover {
-		background-color: var(--color-primary-hover);
-	}
-	.btn[data-variant='primary']:focus-visible {
-		outline-color: var(--color-primary);
-	}
-
-	.btn[data-variant='ghost'] {
-		color: var(--color-fg-muted);
-		background-color: transparent;
-	}
-	.btn[data-variant='ghost']:hover {
-		background-color: var(--color-surface-muted);
-	}
-	.btn[data-variant='ghost']:focus-visible {
-		outline-color: var(--color-ring);
-	}
-
-	.btn[data-variant='danger'] {
-		background-color: var(--color-danger);
-		border: 1px solid var(--color-danger-border);
-		color: var(--color-danger-fg);
-	}
-	.btn[data-variant='danger']:hover {
-		background-color: var(--color-danger-hover);
-	}
-	.btn[data-variant='danger']:focus-visible {
-		outline-color: var(--color-danger);
-	}
-
-	.btn[data-variant='success'] {
-		background-color: var(--color-success);
-		border: 1px solid var(--color-success-border);
-		color: var(--color-success-fg);
-	}
-	.btn[data-variant='success']:hover {
-		background-color: var(--color-success-hover);
-	}
-	.btn[data-variant='success']:focus-visible {
-		outline-color: var(--color-success);
-	}
-
-	.btn[data-size='sm'] {
-		min-height: 2rem;
-		padding: 0.375rem 0.5rem;
-		font-size: 0.875rem;
-		gap: 0.375rem;
-	}
-	.btn[data-size='md'] {
-		min-height: 2.25rem;
-		padding: 0.5rem 1rem;
-		font-size: 0.875rem;
-		gap: 0.5rem;
-	}
-	.btn[data-size='lg'] {
-		min-height: 2.5rem;
-		padding: 0.5rem 1.5rem;
-		font-size: 1rem;
-		gap: 0.625rem;
-	}
-
-	.raised {
-		position: relative;
-		z-index: 0;
-	}
-
-	.raised::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		z-index: -10;
-		border-radius: inherit;
-		box-shadow: inset 0 -2px 0 0 var(--color-raised-depth);
-		transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
-	}
-
-	.raised:hover::before {
-		box-shadow: inset 0 -2px 0 0 var(--color-raised-depth-hover);
-	}
-
-	.raised:active {
-		transform: translateY(0.125rem);
-	}
-
-	.raised:active::before {
-		box-shadow: inset 0 2px 2px 0 var(--color-raised-depth);
-	}
-
-	.accentRaised::before,
-	.accentRaised:hover::before {
-		box-shadow: inset 0 -2px 0 0 var(--color-raised-accent-depth);
-	}
-
-	.accentRaised:active::before {
-		box-shadow: inset 0 2px 2px 0 var(--color-raised-accent-depth-active);
-	}
-
-	.raised:disabled:active {
-		transform: none;
-	}
-</style>
