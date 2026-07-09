@@ -346,6 +346,12 @@ services:
     ports:
       - "3000:3000"
       - "3333:3333"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/"]
+      interval: 5s
+      timeout: 2s
+      retries: 15
+      start_period: 10s
     volumes:
       - .:/src:cached
       - go-cache:/go/cache
@@ -374,12 +380,110 @@ services:
         condition: service_completed_successfully
     networks: [tngl]
 
+  hydrant:
+    build:
+      context: https://tangled.org/ptr.pet/hydrant.git#main
+    restart: unless-stopped
+    environment:
+      HYDRANT_API_BIND: 0.0.0.0:3000
+      HYDRANT_DATABASE_PATH: /data/hydrant.db
+      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev
+      HYDRANT_CRAWLER_URLS: list_repos::https://pds.tngl.boltless.dev
+      HYDRANT_PLC_URL: https://plc.tngl.boltless.dev
+      HYDRANT_FILTER_COLLECTIONS: sh.tangled.*
+      HYDRANT_FILTER_SIGNALS: sh.tangled.actor.profile,sh.tangled.feed.comment,sh.tangled.feed.reaction,sh.tangled.feed.star,sh.tangled.git.refUpdate,sh.tangled.graph.follow,sh.tangled.graph.vouch,sh.tangled.knot,sh.tangled.knot.member,sh.tangled.label.definition,sh.tangled.label.op,sh.tangled.pipeline,sh.tangled.pipeline.status,sh.tangled.publicKey,sh.tangled.repo,sh.tangled.repo.artifact,sh.tangled.repo.collaborator,sh.tangled.repo.issue,sh.tangled.repo.issue.comment,sh.tangled.repo.issue.state,sh.tangled.repo.pull,sh.tangled.repo.pull.comment,sh.tangled.repo.pull.status,sh.tangled.spindle,sh.tangled.spindle.member,sh.tangled.string
+      HYDRANT_BACKFILL_STRATEGY: sparse-filter
+      HYDRANT_VERIFY_SIGNATURES: none
+      RUST_LOG: info
+    volumes:
+      - hydrant-data:/data
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/3000"]
+      interval: 5s
+      timeout: 2s
+      retries: 15
+      start_period: 10s
+    depends_on:
+      plc:
+        condition: service_started
+      pds:
+        condition: service_healthy
+      caddy:
+        condition: service_started
+      init-accounts:
+        condition: service_completed_successfully
+    networks: [tngl]
+  bobbin:
+    build:
+      context: .
+      dockerfile: localinfra/bobbin.Dockerfile
+    restart: unless-stopped
+    environment:
+      BOBBIN_BIND: 0.0.0.0:8090
+      BOBBIN_HYDRANT_URL: http://hydrant:3000
+      BOBBIN_SLINGSHOT_URL: http://hydrant:3000
+      BOBBIN_KNOT_ALLOW_PRIVATE: "true"
+      BOBBIN_KNOT_REQUIRE_HTTPS: "false"
+      BOBBIN_LOG: info
+    volumes:
+      - .:/src:cached
+      - bobbin-cargo:/cargo
+      - bobbin-target:/target
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8090/xrpc/sh.tangled.bobbin.getCoverage"]
+      interval: 5s
+      timeout: 2s
+      retries: 15
+      start_period: 10s
+    depends_on:
+      hydrant:
+        condition: service_started
+      caddy:
+        condition: service_started
+    networks: [tngl]
+
+  web:
+    build:
+      context: .
+      dockerfile: localinfra/web.Dockerfile
+    restart: unless-stopped
+    environment:
+      BOBBIN_URL: https://bobbin.tngl.boltless.dev
+      VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
+      VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
+      # host-side port; keeps the oauth loopback redirect consistent
+      VITE_DEV_PORT: "5174"
+      NODE_EXTRA_CA_CERTS: /caddy-ca/root.crt
+    ports:
+      - "5174:5174"
+    volumes:
+      - ./web:/src:cached
+      # shadow generated dirs so the host tree stays untouched
+      - web-node-modules:/src/node_modules
+      - web-svelte-kit:/src/.svelte-kit
+      - ./localinfra/certs/root.crt:/caddy-ca/root.crt:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5174/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 30
+      start_period: 20s
+    depends_on:
+      bobbin:
+        condition: service_started
+      caddy:
+        condition: service_started
+    networks: [tngl]
+
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
       - "80:80"
       - "443:443"
+      - "8090:8090"
     volumes:
       - ./localinfra/Caddyfile:/etc/caddy/Caddyfile
       - ./localinfra/certs:/etc/caddy/certs:ro
@@ -400,6 +504,7 @@ services:
           - mirror.tngl.boltless.dev
           - zoekt.tngl.boltless.dev
           - pdsls.tngl.boltless.dev
+          - bobbin.tngl.boltless.dev
 
 volumes:
   caddy-data:
@@ -417,6 +522,11 @@ volumes:
   go-cache:
   go-mod-cache:
   appview-data:
+  hydrant-data:
+  bobbin-cargo:
+  bobbin-target:
+  web-node-modules:
+  web-svelte-kit:
 
 networks:
   tngl:
