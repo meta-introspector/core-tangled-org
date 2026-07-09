@@ -29,6 +29,7 @@ blog/build/
 build/
 .wrangler/
 localinfra/certs/*
+localinfra/vendor/
 id_rsa
 id_ecdsa
 id_dsa
