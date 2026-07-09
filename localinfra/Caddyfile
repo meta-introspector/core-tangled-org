@@ -78,3 +78,42 @@ pdsls.tngl.boltless.dev {
     tls internal
     reverse_proxy pdsls:80
 }
+
+# bobbin (read appview / xrpc). permissive CORS so the web/ frontend in the
+# browser can hit it cross-origin (bobbin serves no CORS headers itself).
+bobbin.tngl.boltless.dev {
+    tls internal
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        header Access-Control-Max-Age "86400"
+        respond 204
+    }
+    handle {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        reverse_proxy bobbin:8090
+    }
+}
+
+# bobbin over plain http on :8090 with permissive CORS, for local web/ dev.
+# bobbin serves no CORS headers itself (prod adds them at its reverse proxy).
+:8090 {
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        header Access-Control-Max-Age "86400"
+        respond 204
+    }
+    handle {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        reverse_proxy bobbin:8090
+    }
+}
