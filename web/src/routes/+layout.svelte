@@ -8,7 +8,10 @@
 
 	let { children, data } = $props();
 
-	const auth = createAuth(untrack(() => data.auth));
+	const auth = createAuth(
+		data.publicConfig.bobbinUrl,
+		untrack(() => data.auth)
+	);
 	setContext(AUTH_KEY, auth);
 
 	onMount(() => {

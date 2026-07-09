@@ -32,17 +32,23 @@ import {
 } from './auth/accounts';
 
 export const AUTH_KEY = Symbol('auth');
-const DEFAULT_APPVIEW_SERVICE = 'https://bobbin.klbr.net';
 const DEV_REDIRECT_URI = 'http://127.0.0.1:5173/oauth/callback';
 const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
+// local dev (localinfra) points these at the local pds/plc; defaults are the public network.
+const HANDLE_RESOLVER_URL =
+	(import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined)?.replace(/\/+$/, '') ??
+	'https://public.api.bsky.app';
+const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | undefined)?.replace(
+	/\/+$/,
+	''
+);
+
 const identityResolver = new LocalActorResolver({
-	handleResolver: new XrpcHandleResolver({
-		serviceUrl: 'https://public.api.bsky.app'
-	}),
+	handleResolver: new XrpcHandleResolver({ serviceUrl: HANDLE_RESOLVER_URL }),
 	didDocumentResolver: new CompositeDidDocumentResolver({
 		methods: {
-			plc: new PlcDidDocumentResolver(),
+			plc: new PlcDidDocumentResolver(PLC_DIRECTORY_URL ? { apiUrl: PLC_DIRECTORY_URL } : {}),
 			web: new WebDidDocumentResolver()
 		}
 	})
@@ -73,6 +79,7 @@ export interface Auth {
 	readonly authenticating: boolean;
 	readonly currentUser: CurrentUser | null;
 	readonly accounts: AuthAccount[];
+	bobbinUrl: string;
 	refresh(): Promise<void>;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
@@ -101,9 +108,6 @@ const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
 	? DEV_REDIRECT_URI
 	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
 const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
-const APPVIEW_SERVICE =
-	(import.meta.env.VITE_TANGLED_APPVIEW_SERVICE as string | undefined)?.replace(/\/+$/, '') ??
-	DEFAULT_APPVIEW_SERVICE;
 
 const configure = () => {
 	if (!browser || configured) return;
@@ -126,9 +130,12 @@ const errorMessage = (cause: unknown) => {
 		: message;
 };
 
-const resolveProfile = async (identifier: string): Promise<AuthProfile | null> => {
+const resolveProfile = async (
+	identifier: string,
+	bobbinUrl: string
+): Promise<AuthProfile | null> => {
 	try {
-		const url = new URL('/xrpc/com.bad-example.identity.resolveMiniDoc', APPVIEW_SERVICE);
+		const url = new URL('/xrpc/com.bad-example.identity.resolveMiniDoc', bobbinUrl);
 		url.searchParams.set('identifier', identifier);
 		const response = await fetch(url, { headers: { accept: 'application/json' } });
 		if (response.ok) {
@@ -162,9 +169,13 @@ const returnToFromState = (state: object | null): string => {
 	return '/';
 };
 
-export const createAuth = (initial?: { did: string; handle: string } | null): Auth => {
+export const createAuth = (
+	bobbinUrl: string,
+	initial?: { did: string; handle: string } | null
+): Auth => {
 	const seed = initial ?? null;
 	let agent = $state<OAuthUserAgent | null>(null);
+	const bobbinUrlValue = bobbinUrl;
 	let currentDid = $state<Did | null>((seed?.did as Did | undefined) ?? null);
 	let profile = $state<AuthProfile | null>(
 		seed ? { did: seed.did as Did, handle: seed.handle } : null
@@ -188,7 +199,7 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 	};
 
 	const hydrateProfile = async (did: Did) => {
-		const resolved = await resolveProfile(did);
+		const resolved = await resolveProfile(did, bobbinUrl);
 		profile = resolved ?? { did, handle: did };
 		const meta = upsertAccount(loadAccounts(), {
 			did,
@@ -368,6 +379,9 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 		},
 		get profile() {
 			return profile;
+		},
+		get bobbinUrl() {
+			return bobbinUrlValue;
 		},
 		get error() {
 			return error;
