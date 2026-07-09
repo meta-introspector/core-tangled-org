@@ -49,6 +49,8 @@
 		"@atcute/client": "^5.1.1",
 		"@atcute/identity-resolver": "^2.0.1",
 		"@atcute/lexicons": "^2.0.2",
-		"@atcute/oauth-browser-client": "^4.0.1"
+		"@atcute/oauth-browser-client": "^4.0.1",
+		"tailwind-merge": "^3.6.0",
+		"tailwind-variants": "^3.2.2"
 	}
 }
