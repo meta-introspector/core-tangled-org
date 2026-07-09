@@ -27,7 +27,6 @@ export interface SearchParams {
 	limit?: number;
 }
 
-/** One page of full-text search hits. */
 export const search = (ctx: BobbinContext, params: SearchParams, init?: XrpcRequestInit) =>
 	jsonGet<SearchPage>(ctx, 'sh.tangled.search.query', { ...params }, init);
 
