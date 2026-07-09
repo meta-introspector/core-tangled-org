@@ -19,7 +19,6 @@ export default defineConfig({
 				process.env.VITE_OAUTH_REDIRECT_URI ??=
 					command === 'serve' ? devRedirectUri : oauthMetadata.redirect_uris[0];
 				process.env.VITE_OAUTH_SCOPE ??= oauthMetadata.scope;
-				process.env.VITE_TANGLED_APPVIEW_SERVICE ??= 'https://bobbin.klbr.net';
 			}
 		},
 		tailwindcss(),
