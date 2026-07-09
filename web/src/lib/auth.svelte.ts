@@ -19,10 +19,19 @@ import {
 import { getContext } from 'svelte';
 import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
 import oauthMetadata from '../../static/oauth-client-metadata.json';
+import {
+	type AuthAccount,
+	clearActive,
+	dropAccount,
+	loadAccounts,
+	persistActive,
+	readActiveDid,
+	reconcileAccounts,
+	saveAccounts,
+	upsertAccount
+} from './auth/accounts';
 
 export const AUTH_KEY = Symbol('auth');
-const CURRENT_DID_KEY = 'tangled.currentDid';
-const CURRENT_HANDLE_KEY = 'tangled.currentHandle';
 const DEFAULT_APPVIEW_SERVICE = 'https://bobbin.klbr.net';
 const DEV_REDIRECT_URI = 'http://127.0.0.1:5173/oauth/callback';
 const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
@@ -53,6 +62,8 @@ export interface CurrentUser {
 	avatar?: string;
 }
 
+export type { AuthAccount } from './auth/accounts';
+
 export interface Auth {
 	readonly agent: OAuthUserAgent | null;
 	readonly currentDid: Did | null;
@@ -61,10 +72,15 @@ export interface Auth {
 	readonly profileLoading: boolean;
 	readonly authenticating: boolean;
 	readonly currentUser: CurrentUser | null;
+	readonly accounts: AuthAccount[];
 	refresh(): Promise<void>;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
+	addAccount(identifier: string, returnTo?: string): Promise<void>;
 	completeSignIn(): Promise<string>;
+	switchAccount(did: Did): Promise<void>;
+	removeAccount(did: Did): Promise<void>;
 	signOut(): Promise<void>;
+	signOutAll(): Promise<void>;
 }
 
 type MiniDoc = {
@@ -103,30 +119,6 @@ const configure = () => {
 	configured = true;
 };
 
-const readStoredDid = (): Did | null => {
-	if (!browser) return null;
-	const value = localStorage.getItem(CURRENT_DID_KEY);
-	return value?.startsWith('did:') ? (value as Did) : null;
-};
-
-const persistAuth = (did: string, handle: string) => {
-	if (!browser) return;
-	localStorage.setItem(CURRENT_DID_KEY, did);
-	localStorage.setItem(CURRENT_HANDLE_KEY, handle);
-	const secure = location.protocol === 'https:' ? '; secure' : '';
-	const attrs = `; path=/; max-age=31536000; samesite=lax${secure}`;
-	document.cookie = `${CURRENT_DID_KEY}=${encodeURIComponent(did)}${attrs}`;
-	document.cookie = `${CURRENT_HANDLE_KEY}=${encodeURIComponent(handle)}${attrs}`;
-};
-
-const clearAuth = () => {
-	if (!browser) return;
-	localStorage.removeItem(CURRENT_DID_KEY);
-	localStorage.removeItem(CURRENT_HANDLE_KEY);
-	document.cookie = `${CURRENT_DID_KEY}=; path=/; max-age=0; samesite=lax`;
-	document.cookie = `${CURRENT_HANDLE_KEY}=; path=/; max-age=0; samesite=lax`;
-};
-
 const errorMessage = (cause: unknown) => {
 	const message = cause instanceof Error ? cause.message : String(cause);
 	return message.toLowerCase().includes('unknown state')
@@ -148,7 +140,7 @@ const resolveProfile = async (identifier: string): Promise<AuthProfile | null> =
 			};
 		}
 	} catch {
-		// fall through to local resolution
+		// try local resolver next.
 	}
 
 	try {
@@ -162,6 +154,14 @@ const resolveProfile = async (identifier: string): Promise<AuthProfile | null> =
 	}
 };
 
+const returnToFromState = (state: object | null): string => {
+	if (state && typeof state === 'object' && 'returnTo' in state) {
+		const returnTo = state.returnTo;
+		if (typeof returnTo === 'string') return returnTo;
+	}
+	return '/';
+};
+
 export const createAuth = (initial?: { did: string; handle: string } | null): Auth => {
 	const seed = initial ?? null;
 	let agent = $state<OAuthUserAgent | null>(null);
@@ -171,47 +171,77 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 	);
 	let error = $state<string | null>(null);
 	let authenticating = $state(false);
+	let accounts = $state<AuthAccount[]>([]);
+
+	// merge atcute's stored sessions with persisted account metadata.
+	const syncAccounts = () => {
+		accounts = reconcileAccounts(browser ? listStoredSessions() : [], loadAccounts());
+		saveAccounts(accounts);
+	};
+
+	const resetLoggedOut = () => {
+		clearActive();
+		agent = null;
+		currentDid = null;
+		profile = null;
+		syncAccounts();
+	};
 
 	const hydrateProfile = async (did: Did) => {
 		const resolved = await resolveProfile(did);
 		profile = resolved ?? { did, handle: did };
-		persistAuth(did, profile.handle);
+		const meta = upsertAccount(loadAccounts(), {
+			did,
+			handle: profile.handle,
+			avatar: profile.avatar,
+			addedAt: Math.floor(Date.now() / 1000)
+		});
+		saveAccounts(meta);
+		accounts = reconcileAccounts(listStoredSessions(), meta);
+		persistActive(did, profile.handle);
 	};
 
 	const adoptSession = (session: OAuthSession) => {
 		const nextAgent = new OAuthUserAgent(session);
 		agent = nextAgent;
+		error = null;
 		const did = nextAgent.sub as Did;
 		currentDid = did;
-		if (browser) localStorage.setItem(CURRENT_DID_KEY, did);
+		const known = loadAccounts().find((account) => account.did === did);
+		persistActive(did, known?.handle ?? did);
 		void hydrateProfile(did);
+	};
+
+	// prune dead sessions when re-adoption fails.
+	const activate = async (did: Did): Promise<boolean> => {
+		try {
+			const session = await getSession(did, { allowStale: true });
+			adoptSession(session);
+			return true;
+		} catch (cause) {
+			deleteStoredSession(did);
+			saveAccounts(dropAccount(loadAccounts(), did));
+			error = errorMessage(cause);
+			return false;
+		}
 	};
 
 	const refresh = async () => {
 		if (!browser) return;
 		configure();
 		error = null;
+		syncAccounts();
 
-		const preferred = readStoredDid() ?? currentDid ?? listStoredSessions()[0] ?? null;
-		if (!preferred) {
-			agent = null;
-			currentDid = null;
-			profile = null;
-			clearAuth();
-			return;
+		const candidates: Did[] = [];
+		for (const candidate of [readActiveDid(), currentDid, ...listStoredSessions()]) {
+			if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
 		}
 
-		try {
-			const session = await getSession(preferred, { allowStale: true });
-			adoptSession(session);
-		} catch (cause) {
-			deleteStoredSession(preferred);
-			clearAuth();
-			agent = null;
-			currentDid = null;
-			profile = null;
-			error = errorMessage(cause);
+		for (const candidate of candidates) {
+			if (await activate(candidate)) return;
 		}
+
+		resetLoggedOut();
 	};
 
 	const signIn = async (identifier: string, returnTo = '/') => {
@@ -264,9 +294,7 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
 
-			return typeof (state as { returnTo?: unknown } | null)?.returnTo === 'string'
-				? (state as { returnTo: string }).returnTo
-				: '/';
+			return returnToFromState(state);
 		} catch (cause) {
 			error = errorMessage(cause);
 			throw cause;
@@ -275,23 +303,60 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 		}
 	};
 
-	const signOut = async () => {
+	const switchAccount = async (did: Did) => {
+		if (!browser) return;
+		configure();
 		error = null;
-		const did = currentDid;
+		if (!(await activate(did))) syncAccounts();
+	};
+
+	const removeAccount = async (did: Did) => {
+		if (!browser) return;
+		error = null;
+		const wasActive = currentDid === did;
 		try {
-			if (agent) {
+			if (wasActive && agent) {
 				await agent.signOut();
-			} else if (did) {
+			} else {
 				deleteStoredSession(did);
 			}
 		} catch {
-			if (did) deleteStoredSession(did);
-		} finally {
-			clearAuth();
-			agent = null;
-			currentDid = null;
-			profile = null;
+			deleteStoredSession(did);
 		}
+
+		saveAccounts(dropAccount(loadAccounts(), did));
+		accounts = reconcileAccounts(listStoredSessions(), loadAccounts());
+
+		if (wasActive) {
+			const next = accounts[0]?.did ?? null;
+			if (next) {
+				await activate(next);
+			} else {
+				resetLoggedOut();
+			}
+		}
+	};
+
+	const signOut = async () => {
+		if (currentDid) {
+			await removeAccount(currentDid);
+		} else {
+			resetLoggedOut();
+		}
+	};
+
+	const signOutAll = async () => {
+		error = null;
+		try {
+			if (agent) await agent.signOut();
+		} catch {
+			// remove local session state below.
+		}
+		if (browser) {
+			for (const did of listStoredSessions()) deleteStoredSession(did);
+		}
+		saveAccounts([]);
+		resetLoggedOut();
 	};
 
 	return {
@@ -321,10 +386,17 @@ export const createAuth = (initial?: { did: string; handle: string } | null): Au
 				avatar: profile?.avatar
 			};
 		},
+		get accounts() {
+			return accounts;
+		},
 		refresh,
 		signIn,
+		addAccount: signIn,
 		completeSignIn,
-		signOut
+		switchAccount,
+		removeAccount,
+		signOut,
+		signOutAll
 	};
 };
 
