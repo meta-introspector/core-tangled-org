@@ -7,3 +7,5 @@ export * from './search';
 export * from './coverage';
 export * from './identity';
 export * from './load';
+export * from './uri';
+export * from './graph';
