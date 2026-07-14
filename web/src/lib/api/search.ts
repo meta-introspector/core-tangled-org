@@ -1,6 +1,6 @@
-import type { BobbinContext, XrpcRequestInit } from './client';
-import { jsonGet } from './_request';
-import { paginateBy } from './pagination';
+import type { BobbinContext, XrpcRequestInit } from "./client";
+import { jsonGet } from "./_request";
+import { paginateBy } from "./pagination";
 
 export interface SearchHit {
 	uri: string;
@@ -28,7 +28,7 @@ export interface SearchParams {
 }
 
 export const search = (ctx: BobbinContext, params: SearchParams, init?: XrpcRequestInit) =>
-	jsonGet<SearchPage>(ctx, 'sh.tangled.search.query', { ...params }, init);
+	jsonGet<SearchPage>(ctx, "sh.tangled.search.query", { ...params }, init);
 
 export interface SearchAllOptions extends XrpcRequestInit {
 	maxPages?: number;
@@ -37,7 +37,7 @@ export interface SearchAllOptions extends XrpcRequestInit {
 /** Async-iterate every search hit across cursor pages. */
 export async function* searchAll(
 	ctx: BobbinContext,
-	params: Omit<SearchParams, 'cursor'>,
+	params: Omit<SearchParams, "cursor">,
 	options: SearchAllOptions = {}
 ): AsyncGenerator<SearchHit, void, unknown> {
 	yield* paginateBy<SearchHit>(async (cursor) => {

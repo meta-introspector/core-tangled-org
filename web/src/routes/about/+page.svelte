@@ -1,5 +1,5 @@
 <script lang="ts">
-	import MarketingHome from '$lib/components/home/MarketingHome.svelte';
+	import MarketingHome from "$lib/components/home/MarketingHome.svelte";
 </script>
 
 <svelte:head>

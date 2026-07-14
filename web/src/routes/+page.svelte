@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { getAuth } from '$lib/auth.svelte';
-	import MarketingHome from '$lib/components/home/MarketingHome.svelte';
+	import { getAuth } from "$lib/auth.svelte";
+	import MarketingHome from "$lib/components/home/MarketingHome.svelte";
 
 	const auth = getAuth();
 </script>

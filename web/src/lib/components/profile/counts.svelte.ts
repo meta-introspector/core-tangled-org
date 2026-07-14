@@ -1,6 +1,6 @@
-import { getContext } from 'svelte';
-import { createOptimisticCount, type OptimisticCount } from '$lib/optimistic.svelte';
-import type { ProfileCounts } from './types';
+import { getContext } from "svelte";
+import { createOptimisticCount, type OptimisticCount } from "$lib/optimistic.svelte";
+import type { ProfileCounts } from "./types";
 
 export type ProfileCountName = keyof ProfileCounts;
 
@@ -10,7 +10,7 @@ export interface ProfileCountsContext {
 	adjust(subjectDid: string, name: ProfileCountName, delta: 1 | -1): void;
 }
 
-export const PROFILE_COUNTS_KEY = Symbol('profile-counts');
+export const PROFILE_COUNTS_KEY = Symbol("profile-counts");
 
 export const createProfileCounts = (
 	did: () => string,
@@ -20,12 +20,12 @@ export const createProfileCounts = (
 		createOptimisticCount({ key: did, loaded: () => loaded()[name] });
 
 	const counts = {
-		repos: counter('repos'),
-		stars: counter('stars'),
-		strings: counter('strings'),
-		followers: counter('followers'),
-		following: counter('following'),
-		vouches: counter('vouches')
+		repos: counter("repos"),
+		stars: counter("stars"),
+		strings: counter("strings"),
+		followers: counter("followers"),
+		following: counter("following"),
+		vouches: counter("vouches")
 	};
 
 	return {
