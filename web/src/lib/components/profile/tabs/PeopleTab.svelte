@@ -1,7 +1,7 @@
 <script lang="ts">
-	import FollowCard from '../FollowCard.svelte';
-	import EmptyState from '../EmptyState.svelte';
-	import type { PersonData } from '../types';
+	import FollowCard from "../FollowCard.svelte";
+	import EmptyState from "../EmptyState.svelte";
+	import type { PersonData } from "../types";
 
 	interface Props {
 		people: PersonData[];

@@ -1,22 +1,22 @@
-import { ok } from '@atcute/client';
-import { mainSchema as createRecordSchema } from '@atcute/atproto/types/repo/createRecord';
-import { mainSchema as deleteRecordSchema } from '@atcute/atproto/types/repo/deleteRecord';
-import type { Did, Nsid, RecordKey } from '@atcute/lexicons/syntax';
-import type { OAuthUserAgent } from '@atcute/oauth-browser-client';
-import { createClient } from '$lib/auth/agent';
-import type { BobbinContext } from './client';
-import { items } from './pagination';
-import { rkeyFromUri } from './uri';
-import type * as ShTangledGraphFollow from './lexicons/types/sh/tangled/graph/follow';
-import type * as ShTangledGraphVouch from './lexicons/types/sh/tangled/graph/vouch';
-import type * as ShTangledFeedStar from './lexicons/types/sh/tangled/feed/star';
+import { ok } from "@atcute/client";
+import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
+import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
+import type { Did, Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import { createClient } from "$lib/auth/agent";
+import type { BobbinContext } from "./client";
+import { items } from "./pagination";
+import { rkeyFromUri } from "./uri";
+import type * as ShTangledGraphFollow from "./lexicons/types/sh/tangled/graph/follow";
+import type * as ShTangledGraphVouch from "./lexicons/types/sh/tangled/graph/vouch";
+import type * as ShTangledFeedStar from "./lexicons/types/sh/tangled/feed/star";
 
 export type FollowRecord = ShTangledGraphFollow.Main;
 export type VouchRecord = ShTangledGraphVouch.Main;
 export type StarRecord = ShTangledFeedStar.Main;
 
-const FOLLOW_COLLECTION = 'sh.tangled.graph.follow' as Nsid;
-const STAR_COLLECTION = 'sh.tangled.feed.star' as Nsid;
+const FOLLOW_COLLECTION = "sh.tangled.graph.follow" as Nsid;
+const STAR_COLLECTION = "sh.tangled.feed.star" as Nsid;
 
 // TODO(bobbin): needs a relation point-lookup (e.g. graph.getFollow?actor=&subject=)
 // or a `viewer` hydration param on lists; scanning listFollowsBy pages is O(follows).
@@ -28,7 +28,7 @@ export const findFollowRkey = async (
 ): Promise<string | null> => {
 	for await (const item of items(
 		ctx,
-		'sh.tangled.graph.listFollowsBy',
+		"sh.tangled.graph.listFollowsBy",
 		{ subject: viewerDid as Did },
 		{ maxPages: options.maxPages ?? 10 }
 	)) {
@@ -66,7 +66,7 @@ const deleteGenericRecord = async (
 
 export const createFollow = (agent: OAuthUserAgent, subject: string): Promise<string> =>
 	createGenericRecord(agent, FOLLOW_COLLECTION, {
-		$type: 'sh.tangled.graph.follow',
+		$type: "sh.tangled.graph.follow",
 		subject: subject as Did,
 		createdAt: new Date().toISOString()
 	});
@@ -76,9 +76,9 @@ export const deleteFollow = (agent: OAuthUserAgent, rkey: string): Promise<void>
 
 export const createStar = (agent: OAuthUserAgent, repoDid: string): Promise<string> =>
 	createGenericRecord(agent, STAR_COLLECTION, {
-		$type: 'sh.tangled.feed.star',
+		$type: "sh.tangled.feed.star",
 		subject: {
-			$type: 'sh.tangled.feed.star#repo',
+			$type: "sh.tangled.feed.star#repo",
 			did: repoDid as Did
 		},
 		createdAt: new Date().toISOString()
@@ -97,12 +97,12 @@ export const listStarRkeys = async (
 	const rkeys = new Map<string, string>();
 	for await (const item of items(
 		ctx,
-		'sh.tangled.feed.listStarsBy',
+		"sh.tangled.feed.listStarsBy",
 		{ subject: viewerDid as Did },
 		{ maxPages: options.maxPages ?? 10 }
 	)) {
 		const value = item.value as StarRecord;
-		if (value.subject.$type === 'sh.tangled.feed.star#repo') {
+		if (value.subject.$type === "sh.tangled.feed.star#repo") {
 			rkeys.set(value.subject.did, rkeyFromUri(item.uri));
 		}
 	}

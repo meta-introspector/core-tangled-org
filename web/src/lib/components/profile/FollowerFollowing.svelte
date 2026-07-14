@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import Users from '$icon/users';
+	import { resolve } from "$app/paths";
+	import Users from "$icon/users";
 
 	interface Props {
 		handle: string;
@@ -16,13 +16,13 @@
 >
 	<span class="flex-shrink-0"><Users class="size-4" aria-hidden="true" /></span>
 	<span>
-		<a href={resolve(`/${handle}?tab=followers` as '/')} class="no-underline hover:underline"
+		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
 			>{followers} followers</a
 		>
 	</span>
 	<span class="select-none after:content-['·']"></span>
 	<span>
-		<a href={resolve(`/${handle}?tab=following` as '/')} class="no-underline hover:underline"
+		<a href={resolve(`/${handle}?tab=following` as "/")} class="no-underline hover:underline"
 			>{following} following</a
 		>
 	</span>

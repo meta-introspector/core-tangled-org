@@ -1,7 +1,7 @@
 <script lang="ts">
-	import StringCard from '../StringCard.svelte';
-	import EmptyState from '../EmptyState.svelte';
-	import type { StringCardData } from '../types';
+	import StringCard from "../StringCard.svelte";
+	import EmptyState from "../EmptyState.svelte";
+	import type { StringCardData } from "../types";
 
 	let { strings }: { strings: StringCardData[] } = $props();
 </script>

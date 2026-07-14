@@ -1,5 +1,5 @@
-import { ClientResponseError, isXRPCErrorPayload, type XRPCErrorPayload } from '@atcute/client';
-import type { BobbinContext, QueryValue, XrpcRequestInit } from './client';
+import { ClientResponseError, isXRPCErrorPayload, type XRPCErrorPayload } from "@atcute/client";
+import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
 
 export const buildUrl = (
 	origin: string,
@@ -21,7 +21,7 @@ export const buildUrl = (
 };
 
 export const toResponseError = async (response: Response): Promise<ClientResponseError> => {
-	let data: XRPCErrorPayload = { error: 'XRPCError', message: response.statusText };
+	let data: XRPCErrorPayload = { error: "XRPCError", message: response.statusText };
 	try {
 		const body: unknown = await response.json();
 		if (isXRPCErrorPayload(body)) data = body;
@@ -38,7 +38,7 @@ export const jsonGet = async <T>(
 	init?: XrpcRequestInit
 ): Promise<T> => {
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid, params), {
-		headers: { accept: 'application/json', ...init?.headers },
+		headers: { accept: "application/json", ...init?.headers },
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
