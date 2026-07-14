@@ -1,0 +1,25 @@
+<script module lang="ts">
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import Pagination from "./Pagination.svelte";
+
+	const { Story } = defineMeta({
+		title: "UI/Pagination",
+		component: Pagination,
+		tags: ["autodocs"],
+		argTypes: {
+			page: { control: { type: "number" } },
+			total: { control: { type: "number" } }
+		},
+		args: {
+			page: 1,
+			total: 10
+		}
+	});
+</script>
+
+<Story name="FirstPage" args={{ page: 1, total: 10 }} />
+<Story name="MiddlePage" args={{ page: 5, total: 10 }} />
+<Story name="LastPage" args={{ page: 10, total: 10 }} />
+<Story name="FewPages" args={{ page: 2, total: 3 }} />
+<Story name="SinglePage" args={{ page: 1, total: 1 }} />
+<Story name="ManyPages" args={{ page: 12, total: 40 }} />
