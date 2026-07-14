@@ -1,10 +1,10 @@
 <script lang="ts">
-	import Star from '$icon/star';
-	import { getAuth } from '$lib/auth.svelte';
-	import { createStar, deleteStar } from '$lib/api/graph';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { getProfileCounts } from '$lib/components/profile/counts.svelte';
-	import { createOptimisticRelation, createOptimisticCount } from '$lib/optimistic.svelte';
+	import Star from "$icon/star";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createStar, deleteStar } from "$lib/api/graph";
+	import Button from "$lib/components/ui/Button.svelte";
+	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
+	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
 
 	interface Props {
 		repoDid: string;
@@ -20,7 +20,7 @@
 	const profileCounts = getProfileCounts();
 	const signedIn = $derived(Boolean(auth.currentDid));
 	const relation = createOptimisticRelation({
-		key: () => `${auth.currentDid ?? ''}:${repoDid}`,
+		key: () => `${auth.currentDid ?? ""}:${repoDid}`,
 		loadedRkey: () => initialRkey
 	});
 	const starCount = createOptimisticCount({
@@ -43,12 +43,12 @@
 				await deleteStar(agent, relation.rkey);
 				relation.deleted();
 				starCount.adjust(-1);
-				profileCounts?.adjust(agent.sub, 'stars', -1);
+				profileCounts?.adjust(agent.sub, "stars", -1);
 			} else {
 				const rkey = await createStar(agent, repoDid);
 				relation.created(rkey);
 				starCount.adjust(1);
-				profileCounts?.adjust(agent.sub, 'stars', 1);
+				profileCounts?.adjust(agent.sub, "stars", 1);
 			}
 		} catch {
 			relation.fail();
@@ -62,7 +62,7 @@
 {#if signedIn && repoDid}
 	<div class="flex flex-col items-end">
 		<div
-			class="inline-flex max-h-8 items-stretch divide-x divide-border overflow-clip rounded border border-border"
+			class="inline-flex max-h-8 items-stretch divide-x divide-border-default overflow-clip rounded border border-border-default"
 		>
 			<Button
 				variant="default"
@@ -72,8 +72,8 @@
 				disabled={!relation.known}
 				onclick={toggle}
 			>
-				<Star class={`size-4 shrink-0 ${starred ? 'fill-current' : ''}`} aria-hidden="true" />
-				<span>{starred ? 'Unstar' : 'Star'}</span>
+				<Star class={`size-4 shrink-0 ${starred ? "fill-current" : ""}`} aria-hidden="true" />
+				<span>{starred ? "Unstar" : "Star"}</span>
 			</Button>
 			<Button
 				href={`/${repoOwnerHandle}/${repoName}/stars`}
@@ -86,7 +86,7 @@
 			</Button>
 		</div>
 		{#if failed}
-			<p class="mt-1 text-xs text-danger">Something went wrong. Try again.</p>
+			<p class="mt-1 text-xs text-foreground-danger">Something went wrong. Try again.</p>
 		{/if}
 	</div>
 {/if}
