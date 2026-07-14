@@ -1,12 +1,12 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import BookMarked from '$icon/book-marked';
-	import Star from '$icon/star';
-	import GitFork from '$icon/git-fork';
-	import CircleDot from '$icon/circle-dot';
-	import GitPullRequest from '$icon/git-pull-request';
-	import StarButton from './StarButton.svelte';
-	import type { RepoCardData } from '$lib/components/profile/types';
+	import { resolve } from "$app/paths";
+	import BookMarked from "$icon/book-marked";
+	import Star from "$icon/star";
+	import GitFork from "$icon/git-fork";
+	import CircleDot from "$icon/circle-dot";
+	import GitPullRequest from "$icon/git-pull-request";
+	import StarButton from "./StarButton.svelte";
+	import type { RepoCardData } from "$lib/components/profile/types";
 	let {
 		repo,
 		starButton = true,
@@ -24,14 +24,14 @@
 </script>
 
 <div
-	class="flex min-h-32 flex-col gap-1 rounded border border-border bg-surface px-6 py-4 shadow-sm"
+	class="flex min-h-32 flex-col gap-1 rounded border border-border-default bg-background-default px-6 py-4 shadow-sm"
 >
-	<div class="flex items-start justify-between font-medium text-fg-strong">
+	<div class="flex items-start justify-between font-medium text-foreground-default">
 		<div class="mr-2 flex min-w-0 flex-1 items-center mt-1">
-			<BookMarked class="mr-1.5 size-4 shrink-0 text-fg-subtle" aria-hidden="true" />
+			<BookMarked class="mr-1.5 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<a
-				href={resolve(`/${repo.ownerHandle}/${repo.name}` as '/')}
-				class="min-w-0 truncate text-fg-strong no-underline hover:underline"
+				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+				class="min-w-0 truncate text-foreground-default no-underline hover:underline"
 			>
 				{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
 			</a>
@@ -50,16 +50,18 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 text-sm text-fg-muted">{repo.description}</p>
+		<p class="line-clamp-2 text-sm text-foreground-muted">{repo.description}</p>
 	{/if}
 
 	{#if repo.language !== undefined || stats.length > 0}
-		<div class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono text-xs text-fg-subtle">
+		<div
+			class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono text-xs text-foreground-subtle"
+		>
 			{#if repo.language}
 				<span class="flex items-center gap-2">
 					<span
 						class="inline-block size-2.5 shrink-0 rounded-full"
-						style="background-color: var(--color-primary);"
+						style="background-color: var(--color-background-success-emphasis);"
 					></span>
 					<span>{repo.language}</span>
 				</span>
