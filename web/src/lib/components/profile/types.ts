@@ -58,11 +58,11 @@ export interface VouchData {
 	did: string;
 	handle: string;
 	avatar?: string;
-	kind: 'vouch' | 'denounce';
+	kind: "vouch" | "denounce";
 	reason?: string;
 	createdAt: string;
 }
 
 export type StarData =
-	| { kind: 'repo'; uri: string; createdAt: string; repo: RepoCardData }
-	| { kind: 'string'; uri: string; createdAt: string; ownerHandle: string; rkey: string };
+	| { kind: "repo"; uri: string; createdAt: string; repo: RepoCardData }
+	| { kind: "string"; uri: string; createdAt: string; ownerHandle: string; rkey: string };

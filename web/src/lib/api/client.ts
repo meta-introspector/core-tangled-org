@@ -1,7 +1,7 @@
-import { Client, simpleFetchHandler } from '@atcute/client';
+import { Client, simpleFetchHandler } from "@atcute/client";
 
-export { ClientResponseError, isXRPCErrorPayload, ok } from '@atcute/client';
-export type { XRPCErrorPayload } from '@atcute/client';
+export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
+export type { XRPCErrorPayload } from "@atcute/client";
 
 // generated lexicons register ambient types; don't import the barrel at runtime.
 
@@ -17,7 +17,7 @@ export interface CreateBobbinOptions {
 }
 
 export const createBobbinClient = ({ serviceUrl, fetch }: CreateBobbinOptions): BobbinContext => {
-	const origin = serviceUrl.replace(/\/+$/, '');
+	const origin = serviceUrl.replace(/\/+$/, "");
 	const boundFetch = fetch ?? globalThis.fetch;
 	const xrpc = new Client({ handler: simpleFetchHandler({ service: origin, fetch: boundFetch }) });
 	return { xrpc, serviceUrl: origin, fetch: boundFetch };
