@@ -1,11 +1,11 @@
-import { browser } from '$app/environment';
-import type { Did } from '@atcute/lexicons/syntax';
+import { browser } from "$app/environment";
+import type { Did } from "@atcute/lexicons/syntax";
 
 // atcute owns oauth sessions; this stores metadata/order and active-account cookies.
 
-export const CURRENT_DID_KEY = 'tangled.currentDid';
-export const CURRENT_HANDLE_KEY = 'tangled.currentHandle';
-const ACCOUNTS_KEY = 'tangled.accounts';
+export const CURRENT_DID_KEY = "tangled.currentDid";
+export const CURRENT_HANDLE_KEY = "tangled.currentHandle";
+const ACCOUNTS_KEY = "tangled.accounts";
 
 // appview account cap parity
 export const MAX_ACCOUNTS = 20;
@@ -19,13 +19,13 @@ export interface AuthAccount {
 }
 
 const isDid = (value: unknown): value is Did =>
-	typeof value === 'string' && value.startsWith('did:');
+	typeof value === "string" && value.startsWith("did:");
 
 const isAccount = (value: unknown): value is AuthAccount =>
 	!!value &&
-	typeof value === 'object' &&
+	typeof value === "object" &&
 	isDid((value as AuthAccount).did) &&
-	typeof (value as AuthAccount).handle === 'string';
+	typeof (value as AuthAccount).handle === "string";
 
 export const loadAccounts = (): AuthAccount[] => {
 	if (!browser) return [];
@@ -38,7 +38,7 @@ export const loadAccounts = (): AuthAccount[] => {
 			did: account.did,
 			handle: account.handle,
 			avatar: account.avatar,
-			addedAt: typeof account.addedAt === 'number' ? account.addedAt : 0
+			addedAt: typeof account.addedAt === "number" ? account.addedAt : 0
 		}));
 	} catch {
 		return [];
@@ -88,7 +88,7 @@ export const persistActive = (did: string, handle: string): void => {
 	if (!browser) return;
 	localStorage.setItem(CURRENT_DID_KEY, did);
 	localStorage.setItem(CURRENT_HANDLE_KEY, handle);
-	const secure = location.protocol === 'https:' ? '; secure' : '';
+	const secure = location.protocol === "https:" ? "; secure" : "";
 	const attrs = `; path=/; max-age=31536000; samesite=lax${secure}`;
 	document.cookie = `${CURRENT_DID_KEY}=${encodeURIComponent(did)}${attrs}`;
 	document.cookie = `${CURRENT_HANDLE_KEY}=${encodeURIComponent(handle)}${attrs}`;
