@@ -1,5 +1,5 @@
 <script lang="ts">
-	import UserRound from '$icon/user-round';
+	import UserRound from "$icon/user-round";
 
 	interface Props {
 		src?: string;
@@ -8,19 +8,29 @@
 		class?: string;
 	}
 
-	let { src, handle, size = 'size-10', class: className = '' }: Props = $props();
+	let { src, handle, size = "size-10", class: className = "" }: Props = $props();
+
+	let failed = $state(false);
+
+	$effect(() => {
+		src;
+		failed = false;
+	});
 </script>
 
-{#if src}
+{#if src && !failed}
 	<img
 		{src}
-		alt={handle ? `${handle}'s avatar` : 'avatar'}
-		class={`${size} shrink-0 rounded-full border border-border object-cover ${className}`}
+		alt={handle ? `${handle}'s avatar` : "avatar"}
+		class={`${size} shrink-0 rounded-full border border-border-default object-cover ${className}`}
+		onerror={() => (failed = true)}
 	/>
 {:else}
 	<span
-		class={`${size} flex shrink-0 items-center justify-center rounded-full border border-border bg-surface-muted text-fg-subtle ${className}`}
-		aria-hidden="true"
+		class={`${size} flex shrink-0 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-subtle ${className}`}
+		role={handle ? "img" : undefined}
+		aria-label={handle ? `${handle}'s avatar` : undefined}
+		aria-hidden={handle ? undefined : "true"}
 	>
 		<UserRound class="size-1/2" />
 	</span>
