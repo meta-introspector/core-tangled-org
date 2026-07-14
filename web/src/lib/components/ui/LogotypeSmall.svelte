@@ -1,4 +1,8 @@
 <span class="inline-flex items-center gap-2 select-none">
-	<img src="/logos/logotype.svg" alt="tangled" class="h-8 dark:invert" />
-	<span class="rounded bg-surface-muted px-1 text-xs font-normal not-italic"> alpha </span>
+	<img src="/logos/logotype.svg" alt="tangled" class="h-[26px] dark:invert" />
+	<span
+		class="rounded bg-background-subtle px-1 text-[10px] leading-4 font-normal not-italic text-foreground-default"
+	>
+		alpha
+	</span>
 </span>
