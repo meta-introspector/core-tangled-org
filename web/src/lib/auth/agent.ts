@@ -1,7 +1,7 @@
-import { Client, ok } from '@atcute/client';
-import { mainSchema as getServiceAuthSchema } from '@atcute/atproto/types/server/getServiceAuth';
-import type { Nsid } from '@atcute/lexicons/syntax';
-import type { OAuthUserAgent } from '@atcute/oauth-browser-client';
+import { Client, ok } from "@atcute/client";
+import { mainSchema as getServiceAuthSchema } from "@atcute/atproto/types/server/getServiceAuth";
+import type { Nsid } from "@atcute/lexicons/syntax";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
 export const createClient = (agent: OAuthUserAgent): Client => new Client({ handler: agent });
 
@@ -14,7 +14,7 @@ export interface ServiceAuthOptions {
 }
 
 // did:web service id, with ports percent-encoded like serviceauth didweb.
-export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, '%3A')}`;
+export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, "%3A")}`;
 
 // mint a service-auth jwt for knot/spindle xrpc calls.
 export const mintServiceAuth = async (
