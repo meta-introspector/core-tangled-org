@@ -1,8 +1,8 @@
 <script lang="ts">
-	import RepoCard from '$lib/components/repo/RepoCard.svelte';
-	import EmptyState from '../EmptyState.svelte';
-	import ActivityStub from '../ActivityStub.svelte';
-	import type { RepoCardData } from '../types';
+	import RepoCard from "$lib/components/repo/RepoCard.svelte";
+	import EmptyState from "../EmptyState.svelte";
+	import ActivityStub from "../ActivityStub.svelte";
+	import type { RepoCardData } from "../types";
 
 	interface Props {
 		pinned: RepoCardData[];
