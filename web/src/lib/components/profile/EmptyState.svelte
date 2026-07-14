@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Snippet } from "svelte";
 
 	interface Props {
 		message: string;
@@ -10,7 +10,7 @@
 </script>
 
 <div
-	class="flex items-center justify-center border border-border p-12 text-base text-fg-subtle italic"
+	class="flex items-center justify-center border border-border-default p-12 text-base text-foreground-subtle italic"
 >
 	<span class="flex items-center gap-2">{message}{@render children?.()}</span>
 </div>
