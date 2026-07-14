@@ -25,3 +25,6 @@ vite.config.ts.timestamp-*
 # Playwright
 test-results
 .vscode/
+
+*storybook.log
+storybook-static
