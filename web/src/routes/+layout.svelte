@@ -1,10 +1,10 @@
 <script lang="ts">
-	import { page } from '$app/state';
-	import { createAuth, AUTH_KEY } from '$lib/auth.svelte';
-	import Footer from '$lib/components/shell/Footer.svelte';
-	import Topbar from '$lib/components/shell/Topbar.svelte';
-	import { onMount, setContext, untrack } from 'svelte';
-	import '../app.css';
+	import { page } from "$app/state";
+	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
+	import Footer from "$lib/components/shell/Footer.svelte";
+	import Topbar from "$lib/components/shell/Topbar.svelte";
+	import { onMount, setContext, untrack } from "svelte";
+	import "../app.css";
 
 	let { children, data } = $props();
 
@@ -15,15 +15,15 @@
 	setContext(AUTH_KEY, auth);
 
 	onMount(() => {
-		if (page.url.pathname !== '/oauth/callback') void auth.refresh();
+		if (page.url.pathname !== "/oauth/callback") void auth.refresh();
 	});
 
 	const signedIn = $derived(Boolean(auth.currentUser));
-	const isAuthShell = $derived(page.url.pathname === '/login');
+	const isAuthShell = $derived(page.url.pathname === "/login");
 	const isMarketingShell = $derived(
-		!signedIn && (page.url.pathname === '/about' || page.url.pathname === '/')
+		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
 	);
-	const topbarVariant = $derived(isMarketingShell ? 'marketing' : 'app');
+	const topbarVariant = $derived(isMarketingShell ? "marketing" : "app");
 </script>
 
 <svelte:head>
@@ -32,16 +32,16 @@
 
 <div
 	class={isAuthShell
-		? 'flex min-h-screen flex-col bg-bg-auth text-fg'
+		? "flex min-h-screen flex-col bg-background-default text-foreground-default"
 		: isMarketingShell
-			? 'flex min-h-screen flex-col bg-gradient-to-b from-bg-auth to-bg text-fg'
-			: 'flex min-h-screen flex-col bg-bg text-fg'}
+			? "flex min-h-screen flex-col bg-gradient-to-b from-background-default to-background-canvas text-foreground-default"
+			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 >
 	{#if !isAuthShell}
 		<header
 			class={isMarketingShell
-				? 'z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]'
-				: 'sticky top-0 z-20 w-full bg-surface pt-[env(safe-area-inset-top)] shadow-sm'}
+				? "z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]"
+				: "sticky top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
 		>
 			<Topbar
 				user={auth.currentUser}
@@ -52,11 +52,11 @@
 		</header>
 	{/if}
 
-	<main class={isAuthShell ? 'flex flex-grow items-center justify-center px-7' : 'flex-grow'}>
+	<main class={isAuthShell ? "flex flex-grow items-center justify-center px-7" : "flex-grow"}>
 		{@render children()}
 	</main>
 
 	{#if !isAuthShell}
-		<Footer variant={isMarketingShell ? 'full' : 'minimal'} />
+		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
