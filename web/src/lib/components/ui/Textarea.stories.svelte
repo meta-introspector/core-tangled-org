@@ -1,0 +1,44 @@
+<script module lang="ts">
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import Textarea from "./Textarea.svelte";
+
+	const { Story } = defineMeta({
+		title: "UI/Textarea",
+		component: Textarea,
+		tags: ["autodocs"],
+		argTypes: {
+			error: { control: "boolean" },
+			disabled: { control: "boolean" },
+			loading: { control: "boolean" },
+			readonly: { control: "boolean" },
+			placeholder: { control: "text" },
+			rows: { control: "number" }
+		},
+		args: {
+			error: false,
+			disabled: false,
+			loading: false,
+			readonly: false,
+			placeholder: "Placeholder"
+		}
+	});
+</script>
+
+<Story name="Default" />
+<Story name="Focus" args={{ autofocus: true }} />
+<Story name="Filled" args={{ value: "Some notes go here" }} />
+<Story name="Error" args={{ error: true, value: "Invalid value" }} />
+<Story name="Disabled" args={{ disabled: true, value: "Can't edit this" }} />
+<Story name="Read-only" args={{ readonly: true, value: "Read-only content" }} />
+<Story name="Loading" args={{ loading: true, value: "Checking..." }} />
+
+<Story name="States">
+	<div class="flex w-64 flex-col gap-3">
+		<Textarea placeholder="Default" />
+		<Textarea placeholder="Filled" value="Some notes go here" />
+		<Textarea placeholder="Error" error value="Invalid value" />
+		<Textarea placeholder="Disabled" disabled value="Can't edit this" />
+		<Textarea placeholder="Read-only" readonly value="Read-only content" />
+		<Textarea placeholder="Loading" loading value="Checking..." />
+	</div>
+</Story>
