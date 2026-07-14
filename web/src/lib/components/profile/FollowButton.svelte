@@ -1,28 +1,28 @@
 <script lang="ts">
-	import Button from '$lib/components/ui/Button.svelte';
-	import UserRoundPlus from '$icon/user-round-plus';
-	import UserRoundMinus from '$icon/user-round-minus';
-	import { getAuth } from '$lib/auth.svelte';
-	import { createFollow, deleteFollow } from '$lib/api/graph';
-	import { getProfileCounts } from './counts.svelte';
-	import type { FollowChange } from './types';
-	import { createOptimisticRelation } from '$lib/optimistic.svelte';
+	import Button from "$lib/components/ui/Button.svelte";
+	import UserRoundPlus from "$icon/user-round-plus";
+	import UserRoundMinus from "$icon/user-round-minus";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createFollow, deleteFollow } from "$lib/api/graph";
+	import { getProfileCounts } from "./counts.svelte";
+	import type { FollowChange } from "./types";
+	import { createOptimisticRelation } from "$lib/optimistic.svelte";
 
 	interface Props {
 		profileDid: string;
 		initialRkey?: string | null;
-		size?: 'sm' | 'md';
+		size?: "sm" | "md";
 		onCommit?: (change: FollowChange) => void;
 	}
 
-	let { profileDid, initialRkey, size = 'sm', onCommit }: Props = $props();
+	let { profileDid, initialRkey, size = "sm", onCommit }: Props = $props();
 
 	const auth = getAuth();
 	const profileCounts = getProfileCounts();
 	const signedIn = $derived(Boolean(auth.currentDid));
 	const isSelf = $derived(auth.currentDid === profileDid);
 	const relation = createOptimisticRelation({
-		key: () => `${auth.currentDid ?? ''}:${profileDid}`,
+		key: () => `${auth.currentDid ?? ""}:${profileDid}`,
 		loadedRkey: () => initialRkey
 	});
 
@@ -30,8 +30,8 @@
 	const following = $derived(relation.active);
 
 	const commit = (change: FollowChange) => {
-		profileCounts?.adjust(change.subjectDid, 'followers', change.delta);
-		profileCounts?.adjust(change.viewerDid, 'following', change.delta);
+		profileCounts?.adjust(change.subjectDid, "followers", change.delta);
+		profileCounts?.adjust(change.viewerDid, "following", change.delta);
 		onCommit?.(change);
 	};
 
@@ -90,10 +90,10 @@
 				{:else}
 					<UserRoundPlus class="size-4" aria-hidden="true" />
 				{/if}
-				<span>{following ? 'Unfollow' : 'Follow'}</span>
+				<span>{following ? "Unfollow" : "Follow"}</span>
 			</Button>
 			{#if relation.failed}
-				<p class="mt-1 text-xs text-danger">Something went wrong. Try again.</p>
+				<p class="mt-1 text-xs text-foreground-danger">Something went wrong. Try again.</p>
 			{/if}
 		</div>
 	{/if}
