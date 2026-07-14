@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { resolve } from '$app/paths';
-	import { goto } from '$app/navigation';
-	import { getAuth } from '$lib/auth.svelte';
-	import { onMount } from 'svelte';
+	import { resolve } from "$app/paths";
+	import { goto } from "$app/navigation";
+	import { getAuth } from "$lib/auth.svelte";
+	import { onMount } from "svelte";
 
 	const auth = getAuth();
-	const appPath = (path: string) => resolve(path as '/');
+	const appPath = (path: string) => resolve(path as "/");
 
 	onMount(() => {
 		void (async () => {
@@ -25,8 +25,8 @@
 
 {#if auth.error}
 	<section class="mx-auto flex max-w-md flex-col items-center gap-4 px-7 py-16 text-center">
-		<p class="text-base text-danger">{auth.error}</p>
-		<a href={appPath('/login')} class="inline-flex underline">Try again</a>
+		<p class="text-base text-foreground-danger">{auth.error}</p>
+		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
 	</section>
 {:else}
 	<p class="sr-only" role="status">Signing you in&hellip;</p>

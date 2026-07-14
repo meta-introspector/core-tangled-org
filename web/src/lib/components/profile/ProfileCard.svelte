@@ -1,15 +1,15 @@
 <script lang="ts">
-	import FollowButton from './FollowButton.svelte';
-	import ProfileEditForm from './ProfileEditForm.svelte';
-	import FollowerFollowing from './FollowerFollowing.svelte';
-	import MapPin from '$icon/map-pin';
-	import Link from '$icon/link';
-	import Pencil from '$icon/pencil';
-	import Rss from '$icon/rss';
-	import UserRound from '$icon/user-round';
-	import Button from '$lib/components/ui/Button.svelte';
-	import { getAuth } from '$lib/auth.svelte';
-	import type { ProfileRecord } from '$lib/api/records';
+	import FollowButton from "./FollowButton.svelte";
+	import ProfileEditForm from "./ProfileEditForm.svelte";
+	import FollowerFollowing from "./FollowerFollowing.svelte";
+	import MapPin from "$icon/map-pin";
+	import Link from "$icon/link";
+	import Pencil from "$icon/pencil";
+	import Rss from "$icon/rss";
+	import UserRound from "$icon/user-round";
+	import Button from "$lib/components/ui/Button.svelte";
+	import { getAuth } from "$lib/auth.svelte";
+	import type { ProfileRecord } from "$lib/api/records";
 
 	interface Identity {
 		did: string;
@@ -50,7 +50,7 @@
 			{:else}
 				<span class="absolute inset-0 h-full w-full p-2" aria-hidden="true">
 					<span
-						class="flex h-full w-full items-center justify-center rounded-full bg-surface-muted text-fg-faint"
+						class="flex h-full w-full items-center justify-center rounded-full bg-background-inset text-foreground-placeholder"
 					>
 						<UserRound class="size-1/2" />
 					</span>
@@ -68,7 +68,7 @@
 				{identity.handle}
 			</h1>
 			{#if shown?.pronouns}
-				<p class="text-fg-subtle">{shown.pronouns}</p>
+				<p class="text-foreground-subtle">{shown.pronouns}</p>
 			{/if}
 		</div>
 		<div class="md:hidden">

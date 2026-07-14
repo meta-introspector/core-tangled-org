@@ -40,3 +40,4 @@ id_ed25519
 *.pem
 *.key
 .claude/
+.playwright-mcp/
