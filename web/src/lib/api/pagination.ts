@@ -1,20 +1,20 @@
-import type { XRPCQueries } from '@atcute/lexicons/ambient';
+import type { XRPCQueries } from "@atcute/lexicons/ambient";
 import type {
 	InferInput,
 	InferOutput,
 	ObjectSchema,
 	XRPCLexBodyParam
-} from '@atcute/lexicons/validations';
-import { ok, type BobbinContext, type XrpcRequestInit } from './client';
+} from "@atcute/lexicons/validations";
+import { ok, type BobbinContext, type XrpcRequestInit } from "./client";
 
 export type QueryOutput<TName extends keyof XRPCQueries> =
-	XRPCQueries[TName]['output'] extends XRPCLexBodyParam
-		? InferOutput<XRPCQueries[TName]['output']['schema']>
+	XRPCQueries[TName]["output"] extends XRPCLexBodyParam
+		? InferOutput<XRPCQueries[TName]["output"]["schema"]>
 		: never;
 
 export type QueryParams<TName extends keyof XRPCQueries> =
-	XRPCQueries[TName]['params'] extends ObjectSchema
-		? InferInput<XRPCQueries[TName]['params']>
+	XRPCQueries[TName]["params"] extends ObjectSchema
+		? InferInput<XRPCQueries[TName]["params"]>
 		: Record<string, never>;
 
 type CursorPage = { items: readonly unknown[]; cursor?: string };
@@ -27,7 +27,7 @@ export type PaginatedQuery = {
 export type PageItem<TName extends PaginatedQuery> =
 	QueryOutput<TName> extends { items: readonly (infer I)[] } ? I : never;
 
-export type PageParams<TName extends PaginatedQuery> = Omit<QueryParams<TName>, 'cursor'>;
+export type PageParams<TName extends PaginatedQuery> = Omit<QueryParams<TName>, "cursor">;
 
 export interface PaginateOptions extends XrpcRequestInit {
 	/** stop after this many network round-trips. */
