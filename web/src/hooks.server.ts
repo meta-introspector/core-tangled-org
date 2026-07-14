@@ -1,4 +1,4 @@
-import type { Handle } from '@sveltejs/kit';
+import type { Handle } from "@sveltejs/kit";
 
 export const handle: Handle = async ({ event, resolve }) => {
 	return resolve(event, {
@@ -9,7 +9,7 @@ export const handle: Handle = async ({ event, resolve }) => {
 		// the data we already had.
 		// so we allow these headers to have atcute function properly.
 		filterSerializedResponseHeaders(name) {
-			return name === 'content-type' || name === 'content-length';
+			return name === "content-type" || name === "content-length";
 		}
 	});
 };
