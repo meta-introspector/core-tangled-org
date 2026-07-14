@@ -1,19 +1,19 @@
-import { error, type NumericRange } from '@sveltejs/kit';
-import { ClientResponseError } from './client';
+import { error, type NumericRange } from "@sveltejs/kit";
+import { ClientResponseError } from "./client";
 
 export const httpStatusFor = (cause: unknown): number => {
 	if (cause instanceof ClientResponseError) {
 		if (cause.status >= 400 && cause.status <= 599) return cause.status;
 		switch (cause.error) {
-			case 'RecordNotFound':
+			case "RecordNotFound":
 				return 404;
-			case 'InvalidRequest':
+			case "InvalidRequest":
 				return 400;
-			case 'UpstreamFailed':
-			case 'UpstreamGone':
-			case 'InvalidRecord':
+			case "UpstreamFailed":
+			case "UpstreamGone":
+			case "InvalidRecord":
 				return 502;
-			case 'Overloaded':
+			case "Overloaded":
 				return 503;
 			default:
 				return 500;
@@ -22,7 +22,7 @@ export const httpStatusFor = (cause: unknown): number => {
 	return 500;
 };
 
-export const toHttpError = (cause: unknown, fallbackMessage = 'Request failed'): never => {
+export const toHttpError = (cause: unknown, fallbackMessage = "Request failed"): never => {
 	const status = httpStatusFor(cause) as NumericRange<400, 599>;
 	const message =
 		cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage;

@@ -1,12 +1,12 @@
-import { browser } from '$app/environment';
+import { browser } from "$app/environment";
 import {
 	CompositeDidDocumentResolver,
 	LocalActorResolver,
 	PlcDidDocumentResolver,
 	WebDidDocumentResolver,
 	XrpcHandleResolver
-} from '@atcute/identity-resolver';
-import type { ActorIdentifier, Did } from '@atcute/lexicons/syntax';
+} from "@atcute/identity-resolver";
+import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
 import {
 	OAuthUserAgent,
 	configureOAuth,
@@ -15,10 +15,10 @@ import {
 	finalizeAuthorization,
 	getSession,
 	listStoredSessions
-} from '@atcute/oauth-browser-client';
-import { getContext } from 'svelte';
-import { SvelteURL, SvelteURLSearchParams } from 'svelte/reactivity';
-import oauthMetadata from '../../static/oauth-client-metadata.json';
+} from "@atcute/oauth-browser-client";
+import { getContext } from "svelte";
+import { SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
+import oauthMetadata from "../../static/oauth-client-metadata.json";
 import {
 	type AuthAccount,
 	clearActive,
@@ -29,19 +29,19 @@ import {
 	reconcileAccounts,
 	saveAccounts,
 	upsertAccount
-} from './auth/accounts';
+} from "./auth/accounts";
 
-export const AUTH_KEY = Symbol('auth');
-const DEV_REDIRECT_URI = 'http://127.0.0.1:5173/oauth/callback';
+export const AUTH_KEY = Symbol("auth");
+const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
 const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
 const HANDLE_RESOLVER_URL =
-	(import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined)?.replace(/\/+$/, '') ??
-	'https://public.api.bsky.app';
+	(import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined)?.replace(/\/+$/, "") ??
+	"https://public.api.bsky.app";
 const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | undefined)?.replace(
 	/\/+$/,
-	''
+	""
 );
 
 const identityResolver = new LocalActorResolver({
@@ -68,7 +68,7 @@ export interface CurrentUser {
 	avatar?: string;
 }
 
-export type { AuthAccount } from './auth/accounts';
+export type { AuthAccount } from "./auth/accounts";
 
 export interface Auth {
 	readonly agent: OAuthUserAgent | null;
@@ -100,7 +100,7 @@ type MiniDoc = {
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
 const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
-const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes('://localhost') ?? false;
+const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
 const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
 	? DEV_CLIENT_ID
 	: ((import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ?? DEV_CLIENT_ID);
@@ -125,8 +125,8 @@ const configure = () => {
 
 const errorMessage = (cause: unknown) => {
 	const message = cause instanceof Error ? cause.message : String(cause);
-	return message.toLowerCase().includes('unknown state')
-		? 'Could not resume OAuth state. In local development, start login from http://127.0.0.1:5173 instead of localhost.'
+	return message.toLowerCase().includes("unknown state")
+		? "Could not resume OAuth state. In local development, start login from http://127.0.0.1:5173 instead of localhost."
 		: message;
 };
 
@@ -135,9 +135,9 @@ const resolveProfile = async (
 	bobbinUrl: string
 ): Promise<AuthProfile | null> => {
 	try {
-		const url = new URL('/xrpc/com.bad-example.identity.resolveMiniDoc', bobbinUrl);
-		url.searchParams.set('identifier', identifier);
-		const response = await fetch(url, { headers: { accept: 'application/json' } });
+		const url = new URL("/xrpc/com.bad-example.identity.resolveMiniDoc", bobbinUrl);
+		url.searchParams.set("identifier", identifier);
+		const response = await fetch(url, { headers: { accept: "application/json" } });
 		if (response.ok) {
 			const profile = (await response.json()) as MiniDoc;
 			return {
@@ -162,11 +162,11 @@ const resolveProfile = async (
 };
 
 const returnToFromState = (state: object | null): string => {
-	if (state && typeof state === 'object' && 'returnTo' in state) {
+	if (state && typeof state === "object" && "returnTo" in state) {
 		const returnTo = state.returnTo;
-		if (typeof returnTo === 'string') return returnTo;
+		if (typeof returnTo === "string") return returnTo;
 	}
-	return '/';
+	return "/";
 };
 
 export const createAuth = (
@@ -255,22 +255,22 @@ export const createAuth = (
 		resetLoggedOut();
 	};
 
-	const signIn = async (identifier: string, returnTo = '/') => {
+	const signIn = async (identifier: string, returnTo = "/") => {
 		if (!browser) return;
 		configure();
 		error = null;
 
 		const trimmed = identifier.trim();
 		if (!trimmed) {
-			error = 'Handle or DID required';
+			error = "Handle or DID required";
 			return;
 		}
 
-		if (location.hostname === 'localhost') {
+		if (location.hostname === "localhost") {
 			const url = new SvelteURL(location.href);
-			url.hostname = '127.0.0.1';
-			url.searchParams.set('identifier', trimmed);
-			url.searchParams.set('return_url', returnTo);
+			url.hostname = "127.0.0.1";
+			url.searchParams.set("identifier", trimmed);
+			url.searchParams.set("return_url", returnTo);
 			location.replace(url);
 			return;
 		}
@@ -278,7 +278,7 @@ export const createAuth = (
 		try {
 			const url = await createAuthorizationUrl({
 				target: {
-					type: 'account',
+					type: "account",
 					identifier: trimmed as ActorIdentifier
 				},
 				scope: OAUTH_SCOPE,
@@ -293,14 +293,14 @@ export const createAuth = (
 	};
 
 	const completeSignIn = async () => {
-		if (!browser) return '/';
+		if (!browser) return "/";
 		configure();
 		error = null;
 		authenticating = true;
 
 		try {
 			const params = new SvelteURLSearchParams(location.hash.slice(1));
-			history.replaceState(null, '', location.pathname + location.search);
+			history.replaceState(null, "", location.pathname + location.search);
 
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
