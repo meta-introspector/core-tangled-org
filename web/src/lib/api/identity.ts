@@ -1,5 +1,5 @@
-import type { BobbinContext, XrpcRequestInit } from './client';
-import { jsonGet } from './_request';
+import type { BobbinContext, XrpcRequestInit } from "./client";
+import { jsonGet } from "./_request";
 
 export interface MiniDoc {
 	did: string;
@@ -13,7 +13,7 @@ export const resolveMiniDoc = (
 	identifier: string,
 	init?: XrpcRequestInit
 ): Promise<MiniDoc> =>
-	jsonGet<MiniDoc>(ctx, 'com.bad-example.identity.resolveMiniDoc', { identifier }, init);
+	jsonGet<MiniDoc>(ctx, "com.bad-example.identity.resolveMiniDoc", { identifier }, init);
 
 // did/handle cache with in-flight de-dupe.
 export class IdentityCache {
@@ -40,7 +40,7 @@ export class IdentityCache {
 	}
 
 	resolve(identifier: string, init?: XrpcRequestInit): Promise<MiniDoc> {
-		const cached = identifier.startsWith('did:')
+		const cached = identifier.startsWith("did:")
 			? this.#byDid.get(identifier)
 			: this.#byHandle.get(identifier);
 		if (cached) return Promise.resolve(cached);

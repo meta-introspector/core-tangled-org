@@ -1,7 +1,7 @@
 <script lang="ts">
-	import VouchCard from '../VouchCard.svelte';
-	import EmptyState from '../EmptyState.svelte';
-	import type { VouchData } from '../types';
+	import VouchCard from "../VouchCard.svelte";
+	import EmptyState from "../EmptyState.svelte";
+	import type { VouchData } from "../types";
 
 	let { vouches }: { vouches: VouchData[] } = $props();
 </script>

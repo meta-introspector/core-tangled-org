@@ -1,8 +1,8 @@
-import { goto } from '$app/navigation';
-import { resolve } from '$app/paths';
-import { redirect, type RequestEvent } from '@sveltejs/kit';
-import { CURRENT_DID_KEY, CURRENT_HANDLE_KEY } from './accounts';
-import type { Auth } from '../auth.svelte';
+import { goto } from "$app/navigation";
+import { resolve } from "$app/paths";
+import { redirect, type RequestEvent } from "@sveltejs/kit";
+import { CURRENT_DID_KEY, CURRENT_HANDLE_KEY } from "./accounts";
+import type { Auth } from "../auth.svelte";
 
 export interface RequireAuthResult {
 	did: string;
@@ -22,7 +22,7 @@ export const requireAuth = (event: RequestEvent): RequireAuthResult => {
 
 export const requireAuthClient = (auth: Auth, url: URL): boolean => {
 	if (auth.currentDid) return true;
-	void goto(resolve(loginWithReturn(url.pathname + url.search) as '/login'), {
+	void goto(resolve(loginWithReturn(url.pathname + url.search) as "/login"), {
 		replaceState: true
 	});
 	return false;
