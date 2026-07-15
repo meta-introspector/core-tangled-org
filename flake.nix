@@ -467,6 +467,7 @@
             pkgs.e2fsprogs
             pkgs.util-linux
             pkgs.pnpm
+            pkgs.nodejs
           ]
           ++ pkgs.lib.optionals pkgs.stdenv.isLinux [
             pkgs.parted
