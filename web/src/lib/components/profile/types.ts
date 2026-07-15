@@ -59,6 +59,7 @@ export interface VouchData {
 	handle: string;
 	avatar?: string;
 	kind: "vouch" | "denounce";
+	direction: "incoming" | "outgoing";
 	reason?: string;
 	createdAt: string;
 }
