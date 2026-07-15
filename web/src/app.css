@@ -47,6 +47,7 @@
 	--color-foreground-success-disabled: #16a34a80;
 	--color-foreground-danger: #dc2626;
 	--color-foreground-danger-strong: #991b1b;
+	--color-foreground-danger-subtle: #f87171;
 	--color-foreground-warning: #d97706;
 	--color-foreground-warning-strong: #92400e;
 	--color-foreground-info: #4338ca;
@@ -73,6 +74,7 @@
 	--color-border-focus-danger: #ef4444;
 	--color-border-success: #15803d;
 	--color-border-danger: #fca5a5;
+	--color-border-danger-subtle: #fecaca;
 
 	/* --- shadow (inner depth) --- */
 	--color-shadow-inner-strong: #d1d5db;
