@@ -2,26 +2,45 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const buttonCard = tv({
-		base: "flex gap-3 rounded-(--btn-radius) [--btn-radius:var(--radius-sm)] px-4 py-3 w-48 h-40 cursor-pointer select-none no-underline transition-colors duration-150 ease-in-out \
-               hover:no-underline \
-               focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus \
-               disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+		base: [
+			"flex h-40 w-48 cursor-pointer gap-3 rounded-(--btn-radius) [--btn-radius:var(--radius-sm)] px-4 py-3 select-none no-underline",
+			"transition-colors duration-150 ease-in-out",
+			"hover:no-underline",
+			"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+			"disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+		],
 		variants: {
 			variant: {
-				default: "border border-border-default bg-background-default hover:bg-background-subtle",
-				ghost: "border border-transparent bg-transparent hover:bg-background-inset"
+				default: [
+					"border border-border-default bg-background-default",
+					"hover:bg-background-subtle"
+				],
+				ghost: [
+					"border border-transparent bg-transparent",
+					"hover:bg-background-inset"
+				]
+			},
+			insetShadow: {
+				true: "",
+				false: ""
 			}
 		},
 		compoundVariants: [
 			// raised variants draw inset depth via a ::before layer.
 			{
 				variant: "default",
-				class:
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)] active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)] disabled:active:translate-y-0"
+				insetShadow: true,
+				class: [
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150",
+					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
+					"active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
+					"disabled:active:translate-y-0"
+				]
 			}
 		],
 		defaultVariants: {
-			variant: "default"
+			variant: "default",
+			insetShadow: false
 		}
 	});
 
@@ -39,6 +58,7 @@
 
 	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
 		variant?: ButtonCardVariants["variant"];
+		insetShadow?: boolean;
 		href?: ResolvedPathname;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
@@ -51,6 +71,7 @@
 
 	let {
 		variant = "default",
+		insetShadow = false,
 		href,
 		type = "button",
 		disabled = false,
@@ -62,7 +83,7 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(buttonCard({ variant, class: className }));
+	const classes = $derived(buttonCard({ variant, insetShadow, class: className }));
 	const Icon = $derived(icon);
 </script>
 

@@ -141,14 +141,14 @@ const resolvePeople = async (
 			did,
 			doc
 				? {
-					did: doc.did,
-					handle: doc.handle,
-					avatar: doc.avatar,
-					followers,
-					following,
-					isSelf,
-					viewerFollowRkey
-				}
+						did: doc.did,
+						handle: doc.handle,
+						avatar: doc.avatar,
+						followers,
+						following,
+						isSelf,
+						viewerFollowRkey
+					}
 				: { did, handle: did, followers, following, isSelf, viewerFollowRkey }
 		);
 	});
@@ -164,8 +164,7 @@ const resolveVouches = async (
 	return Promise.all(
 		items.map(async (item): Promise<VouchData> => {
 			const value = item.value as VouchRecord;
-			const otherDid =
-				direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
+			const otherDid = direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
 			const doc = await cache.resolve(otherDid).catch(() => null);
 			return {
 				uri: item.uri,
@@ -240,11 +239,11 @@ export const load: PageLoad = async (event) => {
 				const [found, viewerStarRkeys] = await Promise.all([
 					q
 						? search(ctx, { q, nsid: "sh.tangled.repo", author: did, limit: PAGE_LIMIT }).then(
-							(page) => page.hits
-						)
+								(page) => page.hits
+							)
 						: fetchPage(ctx, "sh.tangled.repo.listRepos", { subject: did, limit: PAGE_LIMIT }).then(
-							(page) => page.items
-						),
+								(page) => page.items
+							),
 					parent.auth?.did ? listStarRkeys(ctx, parent.auth.did) : undefined
 				]);
 				return {

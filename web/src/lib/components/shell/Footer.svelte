@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import LogotypeSmall from "../ui/LogotypeSmall.svelte";
+	import Logo from "../ui/Logo.svelte";
 
 	interface Props {
 		variant?: "full" | "minimal";
@@ -373,7 +373,7 @@
 					>
 						<div>
 							<a href={resolve("/")} class="flex gap-2 no-underline hover:no-underline">
-								<LogotypeSmall />
+								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
 
@@ -411,7 +411,7 @@
 					<div class="flex flex-col gap-8 lg:hidden">
 						<div class="mb-4 md:mb-0">
 							<a href={resolve("/")} class="flex gap-2 no-underline hover:no-underline">
-								<LogotypeSmall />
+								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
 
