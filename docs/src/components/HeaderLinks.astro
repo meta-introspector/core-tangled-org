@@ -1,0 +1,9 @@
+---
+// overrides starlight's SocialIcons slot to add plain text links
+// before the icons; styled in styles/tangled.css
+import Default from "@astrojs/starlight/components/SocialIcons.astro";
+---
+
+<a class="header-link" href="https://tangled.org">tangled.org</a>
+<a class="header-link" href="https://blog.tangled.org">blog</a>
+<Default><slot /></Default>
