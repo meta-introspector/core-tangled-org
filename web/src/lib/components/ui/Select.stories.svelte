@@ -42,24 +42,3 @@
 	<option value="two">Two</option>
 	<option value="three">Three</option>
 </Story>
-
-<Story name="States">
-	<div class="flex flex-col gap-3">
-		<Select>
-			<option value="" disabled selected>Select</option>
-			<option value="one">One</option>
-		</Select>
-		<Select value="one">
-			<option value="one">One</option>
-			<option value="two">Two</option>
-		</Select>
-		<Select error value="one">
-			<option value="one">One</option>
-			<option value="two">Two</option>
-		</Select>
-		<Select disabled value="one">
-			<option value="one">One</option>
-			<option value="two">Two</option>
-		</Select>
-	</div>
-</Story>
