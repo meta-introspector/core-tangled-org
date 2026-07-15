@@ -1,28 +1,9 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv } from "tailwind-variants";
 
 	export const pagination = tv({
 		base: "flex items-center gap-1"
 	});
-
-	export const paginationNav = tv({
-		base: "flex size-8 items-center justify-center rounded text-foreground-muted transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:bg-background-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-50"
-	});
-
-	export const paginationItem = tv({
-		base: "flex size-8 items-center justify-center rounded border text-sm transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
-		variants: {
-			active: {
-				true: "border-border-strong bg-background-inset font-medium text-foreground-default",
-				false: "border-border-default text-foreground-muted hover:bg-background-subtle"
-			}
-		},
-		defaultVariants: {
-			active: false
-		}
-	});
-
-	export type PaginationItemVariants = VariantProps<typeof paginationItem>;
 
 	type Item = number | "start-ellipsis" | "end-ellipsis";
 
@@ -70,6 +51,7 @@
 <script lang="ts">
 	import ChevronLeft from "$icon/chevron-left";
 	import ChevronRight from "$icon/chevron-right";
+	import Button from "./Button.svelte";
 
 	interface Props {
 		page: number;
@@ -92,30 +74,31 @@
 </script>
 
 <nav aria-label="Pagination" class={pagination({ class: className })}>
-	<button
-		type="button"
-		class={paginationNav()}
+	<Button
+		variant="ghost"
+		size="sm"
+		class="size-8 p-0"
+		icon={ChevronLeft}
 		disabled={page <= 1}
 		aria-label="Previous page"
 		onclick={() => goTo(page - 1)}
-	>
-		<ChevronLeft class="size-4" aria-hidden="true" />
-	</button>
+	/>
 
 	{#each items as item, i (typeof item === "number" ? item : `${item}-${i}`)}
 		{#if typeof item === "number"}
-			<button
-				type="button"
-				class={paginationItem({ active: item === page })}
+			<Button
+				variant={item === page ? "default" : "ghost"}
+				size="sm"
+				class="size-8 p-0"
 				aria-current={item === page ? "page" : undefined}
 				aria-label={`Page ${item}`}
 				onclick={() => goTo(item)}
 			>
 				{item}
-			</button>
+			</Button>
 		{:else}
 			<span
-				class="flex size-8 items-center justify-center text-foreground-subtle"
+				class="flex size-8 items-center justify-center text-foreground-subtle pointer-events-none select-none"
 				aria-hidden="true"
 			>
 				&hellip;
@@ -123,13 +106,13 @@
 		{/if}
 	{/each}
 
-	<button
-		type="button"
-		class={paginationNav()}
+	<Button
+		variant="ghost"
+		size="sm"
+		class="size-8 p-0"
+		icon={ChevronRight}
 		disabled={page >= count}
 		aria-label="Next page"
 		onclick={() => goTo(page + 1)}
-	>
-		<ChevronRight class="size-4" aria-hidden="true" />
-	</button>
+	/>
 </nav>

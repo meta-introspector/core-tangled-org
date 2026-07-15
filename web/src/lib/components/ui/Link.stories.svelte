@@ -39,19 +39,3 @@
 <Story name="IconRight" args={{ iconRight: ArrowRight }}>Continue</Story>
 
 <Story name="Href" args={{ href: "/" }}>Go home</Story>
-
-<Story name="Variants">
-	<div class="flex items-center gap-4">
-		<Link variant="default">Default</Link>
-		<Link variant="success">Success</Link>
-		<Link variant="warning">Warning</Link>
-		<Link variant="danger">Danger</Link>
-	</div>
-</Story>
-
-<Story name="Sizes">
-	<div class="flex items-center gap-4">
-		<Link size="regular">Regular</Link>
-		<Link size="small">Small</Link>
-	</div>
-</Story>

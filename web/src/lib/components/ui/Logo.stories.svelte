@@ -7,23 +7,18 @@
 		component: Logo,
 		tags: ["autodocs"],
 		argTypes: {
-			wordmark: { control: "boolean" }
+			wordmark: { control: "boolean" },
+			alpha: { control: "boolean" }
 		},
 		args: {
-			wordmark: false
+			wordmark: false,
+			alpha: false
 		}
 	});
 </script>
 
 <Story name="Icon" />
 <Story name="Wordmark" args={{ wordmark: true }} />
-
-<Story name="Both" asChild>
-	<div class="flex flex-col items-start gap-4">
-		<Logo />
-		<Logo wordmark />
-	</div>
-</Story>
 
 <Story name="Colors" asChild>
 	<div class="flex flex-col items-start gap-4">

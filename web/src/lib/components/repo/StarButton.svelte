@@ -67,19 +67,22 @@
 			<Button
 				variant="default"
 				size="sm"
-				class="min-h-[30px] flex-1 rounded-none border-0 before:rounded-none before:rounded-l-sm"
+				class="min-h-7.5 flex-1 rounded-none border-0 before:rounded-none before:rounded-l-sm"
 				loading={busy}
 				disabled={!relation.known}
 				onclick={toggle}
 			>
-				<Star class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`} aria-hidden="true" />
+				<Star
+					class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
+					aria-hidden="true"
+				/>
 				<span>{starred ? "Unstar" : "Star"}</span>
 			</Button>
 			<Button
 				href={`/${repoOwnerHandle}/${repoName}/stars`}
-				variant="flat"
+				variant="ghost"
 				size="sm"
-				class="min-h-[30px] rounded-none"
+				class="min-h-7.5 rounded-none"
 				title="Starred by"
 			>
 				{starCount.value}
