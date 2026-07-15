@@ -24,11 +24,3 @@
 <Story name="Checked" args={{ group: "a" }}>Option</Story>
 <Story name="Disabled" args={{ disabled: true }}>Option</Story>
 <Story name="Disabled checked" args={{ group: "a", disabled: true }}>Option</Story>
-
-<Story name="Group">
-	<div class="flex items-center gap-4">
-		<Radio value="a" group="a">Option</Radio>
-		<Radio value="b" group="a">Option</Radio>
-		<Radio value="c" group="a" disabled>Option</Radio>
-	</div>
-</Story>
