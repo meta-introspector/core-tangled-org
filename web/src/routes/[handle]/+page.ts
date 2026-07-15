@@ -6,7 +6,6 @@ import {
 	fetchStringsPage,
 	fetchStarredPage,
 	fetchPeoplePage,
-	fetchVouchesPage,
 	fetchPinned
 } from "$lib/components/profile/pages";
 import type { PageLoad } from "./$types";
@@ -53,10 +52,10 @@ export const load: PageLoad = async (event) => {
 				return { tab, people: page.items } as const;
 			}
 			case "vouches": {
-				const page = await fetchVouchesPage(ctx, { did });
+				// the vouch network is viewer-scoped and needs a service-auth'd request,
+				// so it's fetched client-side in VouchTab. nothing to prefetch here.
 				return {
 					tab: "vouches" as const,
-					vouches: page.items,
 					isSelf: viewerDid === did,
 					profileHandle: handle
 				};

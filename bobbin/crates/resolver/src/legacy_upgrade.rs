@@ -382,6 +382,7 @@ async fn upgrade_pull(
         l.rounds
     };
     Some(Pull {
+        blobs: None,
         created_at: l.created_at,
         body: l.body,
         dependent_on: l.dependent_on,

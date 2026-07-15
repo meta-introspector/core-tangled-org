@@ -15,8 +15,7 @@ import { toHttpError, httpStatusFor } from "$lib/api/load";
 import { ClientResponseError } from "$lib/api/client";
 import { rkeyFromUri } from "$lib/api/uri";
 import { getViewerVouch } from "$lib/api/graph";
-import { fetchVouchesPage } from "$lib/components/profile/pages";
-import type { ProfileCounts, DirectVouch, NetworkVouch } from "$lib/components/profile/types";
+import type { ProfileCounts, DirectVouch } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
 const REPOS: LinkSource = "sh.tangled.repo:subject";
@@ -84,23 +83,15 @@ export const load: LayoutLoad = async (event) => {
 		viewerDid && viewerDid !== did ? viewerUriOf(resolved.data, did, FOLLOWERS) : null;
 	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
 
-	// vouches on this profile: the viewer's own (drives the button state) and the
-	// rest of the network. the network list shows for everyone, including on your
-	// own profile; the viewer's own vouch only matters when it isn't your profile.
-	let viewerVouch: DirectVouch | null = null;
-	let networkVouches: NetworkVouch[] = [];
-	const [vouchPage, viewer] = await Promise.all([
-		fetchVouchesPage(ctx, { did }).catch(() => null),
+	// the viewer's own vouch drives the button state. it's readable without auth
+	// via the viewer's own outgoing vouches, so it stays in the server load. the
+	// network-vouches list is viewer-scoped and needs a service-auth'd request
+	// (bobbin derives the network from the authenticated viewer), so it's fetched
+	// client-side in the layout component where the oauth agent is available.
+	const viewerVouch: DirectVouch | null =
 		viewerDid && did !== viewerDid
-			? getViewerVouch(ctx, viewerDid, did).catch(() => null)
-			: Promise.resolve(null)
-	]);
-	viewerVouch = viewer;
-	if (vouchPage) {
-		networkVouches = vouchPage.items
-			.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
-			.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
-	}
+			? await getViewerVouch(ctx, viewerDid, did).catch(() => null)
+			: null;
 
 	const notJoined = !profile && Object.values(counts).every((n) => n === 0);
 
@@ -110,7 +101,6 @@ export const load: LayoutLoad = async (event) => {
 		counts,
 		viewerFollowRkey,
 		viewerVouch,
-		networkVouches,
 		notJoined
 	};
 };

@@ -1,0 +1,57 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.graph.listNetworkVouches",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "List vouches involving an actor as seen through a viewer's vouch network. Requires authentication.",
+      "parameters": {
+        "type": "params",
+        "required": ["actor"],
+        "properties": {
+          "actor": {
+            "type": "string",
+            "format": "did",
+            "description": "The DID of the profile whose network vouches to list."
+          },
+          "cursor": {
+            "type": "string",
+            "description": "Pagination cursor"
+          },
+          "limit": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 50
+          }
+        }
+      },
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["items"],
+          "properties": {
+            "items": {
+              "type": "array",
+              "items": { "type": "ref", "ref": "#listItem" }
+            },
+            "cursor": { "type": "string" }
+          }
+        }
+      }
+    },
+    "listItem": {
+      "type": "object",
+      "required": ["uri", "value"],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "cid": { "type": "string", "format": "cid" },
+        "value": {
+          "type": "unknown",
+          "description": "Embedded sh.tangled.graph.vouch record"
+        }
+      }
+    }
+  }
+}
