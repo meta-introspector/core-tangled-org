@@ -15,7 +15,7 @@
 	import User from "$icon/user";
 	import UserRound from "$icon/user-round";
 	import Spinner from "../ui/Spinner.svelte";
-	import LogotypeSmall from "../ui/LogotypeSmall.svelte";
+	import Logo from "../ui/Logo.svelte";
 	import TopbarSearch from "./TopbarSearch.svelte";
 
 	interface User {
@@ -47,7 +47,7 @@
 				class="flex shrink-0 items-center gap-2 no-underline hover:no-underline"
 			>
 				<span class="hidden sm:inline-flex">
-					<LogotypeSmall />
+					<Logo wordmark alpha class="h-6.5" />
 				</span>
 				<span class="inline-flex sm:hidden">
 					<img src="/logos/dolly.svg" alt="tangled" class="size-8" />
@@ -112,7 +112,7 @@
 					{#if loading}
 						<div class="flex items-center gap-1" role="status" aria-label="Signing in">
 							<span
-								class="flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-[21px]"
+								class="flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5"
 							>
 								<Spinner class="size-4" />
 							</span>
@@ -126,11 +126,11 @@
 									<img
 										src={user.avatar}
 										alt={user.handle}
-										class="size-8 rounded-full border border-border-default object-cover md:size-[21px]"
+										class="size-8 rounded-full border border-border-default object-cover md:size-5"
 									/>
 								{:else}
 									<span
-										class="flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset md:size-[21px]"
+										class="flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset md:size-5"
 									>
 										<UserRound
 											class="size-5 text-foreground-placeholder md:size-4"
@@ -152,7 +152,7 @@
 						</Dropdown>
 					{:else}
 						<div class="flex items-center gap-2" aria-hidden="true">
-							<span class="size-8 rounded-full bg-background-inset md:size-[21px]"></span>
+							<span class="size-8 rounded-full bg-background-inset md:size-5"></span>
 							<span class="hidden h-4 w-24 rounded bg-background-inset md:block"></span>
 						</div>
 					{/if}
