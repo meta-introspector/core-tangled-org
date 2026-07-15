@@ -41,6 +41,7 @@
 
 	const auth = getAuth();
 	const isSelf = $derived(auth.currentDid === identity.did);
+	const signedIn = $derived(Boolean(auth.currentDid));
 
 	let editing = $state(false);
 	let saved = $state<ProfileRecord | null>(null);
@@ -140,7 +141,7 @@
 					</Button>
 				</div>
 
-				{#if !isSelf || networkVouches.length > 0}
+				{#if (!isSelf && signedIn) || networkVouches.length > 0}
 					<div class="my-2 flex flex-col gap-2">
 						{#if !isSelf}
 							<VouchButton
