@@ -20,6 +20,6 @@
 		type="search"
 		placeholder="Search"
 		iconLeft={Search}
-		class="h-8 w-80 gap-1.5 px-2 py-0"
+		class="w-80"
 	/>
 </form>

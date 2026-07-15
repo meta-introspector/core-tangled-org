@@ -12,11 +12,10 @@
 	interface Props {
 		profileDid: string;
 		initialRkey?: string | null;
-		size?: "sm" | "md";
 		onCommit?: (change: FollowChange) => void;
 	}
 
-	let { profileDid, initialRkey, size = "sm", onCommit }: Props = $props();
+	let { profileDid, initialRkey, onCommit }: Props = $props();
 
 	const auth = getAuth();
 	const profileCounts = getProfileCounts();
@@ -73,15 +72,15 @@
 
 {#if !isSelf}
 	{#if !signedIn}
-		<Button href={resolve("/login")} variant="default" {size} class="w-full gap-2">
+		<Button href={resolve("/login")} variant="default" class="w-full gap-2" insetShadow={true}>
 			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
 		</Button>
 	{:else}
 		<div class="w-full">
 			<Button
 				variant="default"
-				{size}
 				class="w-full gap-2"
+				insetShadow={true}
 				loading={busy}
 				disabled={!relation.known}
 				onclick={toggle}
