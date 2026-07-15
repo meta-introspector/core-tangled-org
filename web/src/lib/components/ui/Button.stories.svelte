@@ -9,7 +9,7 @@
 		argTypes: {
 			variant: {
 				control: { type: "select" },
-				options: ["default", "primary", "ghost", "flat", "danger", "success", "warning"]
+				options: ["default", "primary", "ghost", "danger", "success", "warning"]
 			},
 			size: {
 				control: { type: "inline-radio" },
@@ -38,7 +38,7 @@
 <Story name="Disabled" args={{ disabled: true }}>Button</Story>
 <Story name="Link" args={{ href: "/" }}>Go home</Story>
 
-<Story name="Sizes">
+<Story name="Sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Button size="sm">Small</Button>
 		<Button size="md">Medium</Button>
