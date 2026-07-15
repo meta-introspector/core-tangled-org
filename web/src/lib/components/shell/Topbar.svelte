@@ -36,8 +36,16 @@
 	const appPath = (path: string) => resolve(path as "/");
 </script>
 
+{#snippet divider(classes = "")}
+	<div
+		class={["hidden h-6 w-px rounded-md bg-background-inset self-center md:block", classes]}
+	></div>
+{/snippet}
+
 <nav
-	class="h-11 w-full border-b border-border-default bg-background-default px-5 shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]"
+	class={`h-11 w-full px-5 \
+	        ${variant === "marketing" ? "" : "bg-background-default border-b border-border-default shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]"} \
+	      `}
 	aria-label="main"
 >
 	<div class="flex h-full items-center justify-between gap-4">
@@ -58,17 +66,16 @@
 		<div class={variant === "marketing" ? "flex items-center gap-3.5" : "flex items-center gap-4"}>
 			{#if variant === "marketing"}
 				<TopbarSearch />
-				<div class="hidden h-9 w-px rounded-md bg-background-inset md:block"></div>
-				<a
-					href={appPath("/login")}
-					class="px-3 text-sm text-foreground-default transition-colors hover:text-foreground-muted"
-				>
-					Login
-				</a>
+
+				{@render divider()}
+
+				<Button variant="ghost" href={resolve("/login")}>Login</Button>
+
 				<span class="text-sm text-foreground-muted">or</span>
-				<Button variant="primary" size="sm" href={resolve("/signup")} class="px-3">
+
+				<Button variant="primary" href={resolve("/signup")} insetShadow={true}>
 					<span>Join now</span>
-					<ArrowRight class="size-3.5" aria-hidden="true" />
+					<ArrowRight class="size-3" aria-hidden="true" />
 				</Button>
 			{:else}
 				{#if user || loading}
@@ -103,9 +110,7 @@
 						</a>
 					</div>
 
-					<div
-						class="hidden h-9 w-px self-center rounded-md bg-background-inset md:order-2 md:block"
-					></div>
+					{@render divider("md:order-2")}
 				{/if}
 
 				<div class="order-4 flex items-center md:order-5">
