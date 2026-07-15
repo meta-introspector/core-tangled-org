@@ -145,7 +145,7 @@
 					<Button
 						href={`/${identity.handle}/feed.atom`}
 						variant="default"
-						class="px-3"
+						insetShadow={true}
 						aria-label="RSS feed"
 					>
 						<Rss class="size-4" aria-hidden="true" />
