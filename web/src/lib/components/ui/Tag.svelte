@@ -6,7 +6,7 @@
 		variants: {
 			color: {
 				default: "border border-border-default bg-background-default text-foreground-default",
-				gray: "bg-background-inset text-foreground-muted"
+				gray: "border border-transparent bg-background-inset text-foreground-muted"
 			}
 		},
 		defaultVariants: {
