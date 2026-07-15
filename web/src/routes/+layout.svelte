@@ -32,7 +32,7 @@
 
 <div
 	class={isAuthShell
-		? "flex min-h-screen flex-col bg-background-default text-foreground-default"
+		? "flex min-h-screen flex-col bg-background-canvas text-foreground-default"
 		: isMarketingShell
 			? "flex min-h-screen flex-col bg-gradient-to-b from-background-default to-background-canvas text-foreground-default"
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
