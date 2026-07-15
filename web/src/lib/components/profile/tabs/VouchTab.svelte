@@ -3,7 +3,13 @@
 	import EmptyState from "../EmptyState.svelte";
 	import type { VouchData } from "../types";
 
-	let { vouches }: { vouches: VouchData[] } = $props();
+	let {
+		vouches,
+		isSelf,
+		profileHandle
+	}: { vouches: VouchData[]; isSelf: boolean; profileHandle: string } = $props();
+
+	const profileLabel = $derived(isSelf ? "you" : profileHandle);
 </script>
 
 <section>
@@ -11,9 +17,10 @@
 	{#if vouches.length === 0}
 		<EmptyState message="No vouches yet." />
 	{:else}
-		<div class="flex flex-col gap-4">
+		<div class="relative ml-5 flex flex-col gap-6 border border-transparent px-4">
+			<div class="absolute bottom-8 top-8 z-0 w-0.5 bg-border-default"></div>
 			{#each vouches as vouch (vouch.uri)}
-				<VouchCard {vouch} />
+				<VouchCard {vouch} {profileLabel} />
 			{/each}
 		</div>
 	{/if}
