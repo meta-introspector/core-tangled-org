@@ -50,6 +50,7 @@ use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::sh_tangled::git::ref_update::{RefUpdate, RefUpdateRecord};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
+use bobbin_types::sh_tangled::graph::list_network_vouches::ListNetworkVouches;
 use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::sh_tangled::knot::member::{
     Member as KnotMember, MemberRecord as KnotMemberRecord,
@@ -84,7 +85,7 @@ use bobbin_types::sh_tangled::string::{
 };
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
-use jacquard_axum::service_auth::{self, ServiceAuthConfig};
+use jacquard_axum::service_auth::{self, ExtractOptionalServiceAuth, ServiceAuthConfig};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -118,7 +119,9 @@ pub use backpressure::{
 };
 use client_address::X_FORWARDED_FOR;
 pub use client_address::{ClientAddress, SocketPeer};
-use filter::{CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery};
+use filter::{
+    CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery, VouchNetworkFilter,
+};
 use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -361,9 +364,11 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.publicKey.countKeys",
             get(count_public_keys),
         )
-        .route("/xrpc/sh.tangled.graph.listVouches", get(list_vouches))
-        .route("/xrpc/sh.tangled.graph.countVouches", get(count_vouches))
         .route("/xrpc/sh.tangled.feed.getTimeline", get(feed::get_timeline))
+        .route(
+            "/xrpc/sh.tangled.graph.listNetworkVouches",
+            get(list_network_vouches),
+        )
         .route("/xrpc/sh.tangled.feed.listStarsBy", get(list_stars_by))
         .route("/xrpc/sh.tangled.feed.countStarsBy", get(count_stars_by))
         .route(
@@ -378,11 +383,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/sh.tangled.graph.countFollowsBy",
             get(count_follows_by),
-        )
-        .route("/xrpc/sh.tangled.graph.listVouchesBy", get(list_vouches_by))
-        .route(
-            "/xrpc/sh.tangled.graph.countVouchesBy",
-            get(count_vouches_by),
         )
         .route(
             "/xrpc/sh.tangled.git.listRefUpdatesBy",
@@ -2374,18 +2374,119 @@ async fn count_public_keys(
     count_for::<PublicKeyRecord>(&state, q).map(Json)
 }
 
-async fn list_vouches(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<VouchRecord, Vouch<DefaultStr>, _>(&state, q).await
+fn vouch_network(state: &AppState, actor: &SubjectRef) -> std::collections::HashSet<String> {
+    let vouch_by = nsid_static("sh.tangled.graph.vouch.by");
+    state
+        .edges
+        .sources_for(&EdgeKey::new(vouch_by, actor.clone()))
+        .iter()
+        .filter_map(|uri| Did::<DefaultStr>::new_owned(uri.rkey()?.as_ref()).ok())
+        .map(|did| did.as_ref().to_string())
+        .collect()
 }
 
-async fn count_vouches(
+fn vouches_received(
+    state: &AppState,
+    actor: &SubjectRef,
+    network: &VouchNetworkFilter,
+) -> Vec<EdgeItem> {
+    let vouch = nsid_static("sh.tangled.graph.vouch");
+    state
+        .edges
+        .list(
+            &EdgeKey::new(vouch, actor.clone()),
+            PageCursor::Start,
+            PageLimit::new(PageLimit::MAX).unwrap(),
+            SortDir::Desc,
+        )
+        .items
+        .into_iter()
+        .filter(|item| network.matches(item))
+        .collect()
+}
+
+fn vouches_sent(state: &AppState, actor: &SubjectRef) -> Vec<EdgeItem> {
+    let vouch_by = nsid_static("sh.tangled.graph.vouch.by");
+    state
+        .edges
+        .list(
+            &EdgeKey::new(vouch_by, actor.clone()),
+            PageCursor::Start,
+            PageLimit::new(PageLimit::MAX).unwrap(),
+            SortDir::Desc,
+        )
+        .items
+}
+
+fn paginate_vouches(
+    candidates: impl Iterator<Item = EdgeItem>,
+    cursor: Option<&str>,
+    limit: PageLimit,
+) -> (Vec<EdgeItem>, Option<String>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut combined: Vec<EdgeItem> = candidates
+        .filter(|item| seen.insert(item.uri.as_ref().to_string()))
+        .collect();
+    combined.sort_by(|a, b| b.sort_micros.cmp(&a.sort_micros));
+
+    let start = match cursor.and_then(|s| s.parse::<u64>().ok()) {
+        None => 0,
+        Some(micros) => combined
+            .iter()
+            .position(|item| item.sort_micros < micros)
+            .unwrap_or(combined.len()),
+    };
+    let limit = limit.get() as usize;
+    let has_more = combined.len() > start + limit;
+    let items: Vec<EdgeItem> = combined.into_iter().skip(start).take(limit).collect();
+    let next = has_more
+        .then(|| items.last().map(|item| item.sort_micros.to_string()))
+        .flatten();
+    (items, next)
+}
+
+async fn list_network_vouches(
     State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<VouchRecord>(&state, q).map(Json)
+    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
+    XrpcQuery(q): XrpcQuery<ListNetworkVouches>,
+) -> Result<Response, XrpcError> {
+    let actor = SubjectRef::Did(q.actor.clone());
+    let limit = parse_limit(q.limit.and_then(|n| u32::try_from(n).ok()))?;
+    let vouch_nsid = nsid_static("sh.tangled.graph.vouch");
+
+    let viewer = auth
+        .as_ref()
+        .map(|auth| SubjectRef::Did(auth.did().into_static()));
+    let network = VouchNetworkFilter::new(
+        viewer
+            .as_ref()
+            .map(|viewer| vouch_network(&state, viewer))
+            .unwrap_or_default(),
+    );
+    let received = vouches_received(&state, &actor, &network);
+
+    let sent = if network.contains(q.actor.as_ref()) {
+        vouches_sent(&state, &actor)
+    } else {
+        Vec::new()
+    };
+
+    let (page_items, next_cursor) =
+        paginate_vouches(received.into_iter().chain(sent), q.cursor.as_deref(), limit);
+
+    let permit = state.heavy_permit()?;
+    let views = hydrate_record_stream::<Vouch<DefaultStr>>(
+        &state,
+        vouch_nsid,
+        page_items,
+        HitProvenance::Indexed,
+    );
+    Ok(json_stream::<RecordView<Vouch<DefaultStr>>, _>(
+        "items",
+        views,
+        paged_tail(next_cursor, None),
+        permit,
+    ))
 }
 
 async fn list_stars_by(
@@ -2425,19 +2526,6 @@ async fn count_follows_by(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<FollowBy>(&state, q).map(Json)
-}
-
-async fn list_vouches_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<VouchBy, Vouch<DefaultStr>, _>(&state, q).await
-}
-async fn count_vouches_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<VouchBy>(&state, q).map(Json)
 }
 
 async fn list_ref_updates_by(
