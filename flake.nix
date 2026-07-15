@@ -160,8 +160,7 @@
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};
         docs = self.callPackage ./nix/pkgs/docs.nix {
-          inherit inter-fonts-src ibm-plex-mono-src lucide-src;
-          inherit (pkgs) pagefind;
+          inherit inter-fonts-src ibm-plex-mono-src;
         };
         spindle = self.callPackage ./nix/pkgs/spindle.nix {};
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
@@ -465,6 +464,15 @@
           echo "serving docs at http://localhost:1414"
           cd "$docsOut"
           exec ${pkgs.python3}/bin/python3 -m http.server 1414
+        '');
+      };
+      watch-docs = {
+        type = "app";
+        program = toString (pkgs.writeShellScript "watch-docs" ''
+          export PATH=${pkgs.nodejs}/bin:$PATH
+          cd docs
+          [ -d node_modules ] || npm install
+          exec npm run dev
         '');
       };
       regenerate-proto = {

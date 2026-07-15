@@ -1,66 +1,33 @@
 {
-  pandoc,
-  pagefind,
-  tailwindcss,
-  runCommandLocal,
+  buildNpmPackage,
   inter-fonts-src,
   ibm-plex-mono-src,
-  lucide-src,
-  dolly,
   src,
 }:
-runCommandLocal "docs" {} ''
-  mkdir -p working
+buildNpmPackage {
+  pname = "tangled-docs";
+  version = "0.0.1";
 
-  # copy templates, themes, styles, filters to working directory
-  cp ${src}/docs/*.html working/
-  cp ${src}/docs/*.theme working/
-  cp ${src}/docs/*.css working/
+  # the docs site compiles the appview's input.css (via its own
+  # tailwind config), so the build needs the repo root too
+  inherit src;
+  sourceRoot = "${src.name}/docs";
 
-  # icons
-  cp -rf ${lucide-src}/*.svg working/
+  npmDepsHash = "sha256-6VcF5idQNeSHQuA3qezzQVoCBN93DqAR9YFjkhhZGkg=";
 
-  # logo
-  ${dolly}/bin/dolly -output working/dolly.svg -color currentColor
+  env.ASTRO_TELEMETRY_DISABLED = "1";
 
-  # content - chunked
-  ${pandoc}/bin/pandoc ${src}/docs/DOCS.md \
-    -o $out/ \
-    -t chunkedhtml \
-    --variable toc \
-    --variable-json single-page=false \
-    --toc-depth=2 \
-    --css=stylesheet.css \
-    --chunk-template="%i.html" \
-    --highlight-style=working/highlight.theme \
-    --template=working/template.html
+  preBuild = ''
+    # self-hosted fonts, same as the appview (see input.css @font-face)
+    mkdir -p public/static/fonts
+    cp -f ${inter-fonts-src}/web/InterVariable*.woff2 public/static/fonts/
+    cp -f ${inter-fonts-src}/web/InterDisplay*.woff2 public/static/fonts/
+    cp -f ${ibm-plex-mono-src}/fonts/complete/woff2/IBMPlexMono*.woff2 public/static/fonts/
+  '';
 
-  # content - single page
-  ${pandoc}/bin/pandoc ${src}/docs/DOCS.md \
-    -o $out/single-page.html \
-    --toc \
-    --variable toc \
-    --variable single-page \
-    --toc-depth=2 \
-    --css=stylesheet.css \
-    --highlight-style=working/highlight.theme \
-    --template=working/template.html
-
-  # fonts
-  mkdir -p $out/static/fonts
-  cp -f ${inter-fonts-src}/web/InterVariable*.woff2 $out/static/fonts/
-  cp -f ${inter-fonts-src}/web/InterDisplay*.woff2 $out/static/fonts/
-  cp -f ${inter-fonts-src}/InterVariable*.ttf $out/static/fonts/
-  cp -f ${ibm-plex-mono-src}/fonts/complete/woff2/IBMPlexMono*.woff2 $out/static/fonts/
-
-  # favicons
-  ${dolly}/bin/dolly -output $out/static/logos/dolly.png -size 180
-  ${dolly}/bin/dolly -output $out/static/logos/dolly.ico -size 48
-  ${dolly}/bin/dolly -output $out/static/logos/dolly.svg -color currentColor -favicon
-
-  # styles
-  cd ${src} && ${tailwindcss}/bin/tailwindcss -i input.css -o $out/stylesheet.css
-
-  # search index
-  ${pagefind}/bin/pagefind --site $out --output-path $out/pagefind
-''
+  installPhase = ''
+    runHook preInstall
+    cp -r dist $out
+    runHook postInstall
+  '';
+}

@@ -228,12 +228,12 @@
         <section class="space-y-4">
           <h1 class="{{ $titleStyle }}">Run it at home</h1>
           <p class="text-gray-600 dark:text-gray-400">
-            Host your repositories on your own infrastructure with <a href="https://docs.tangled.org/knot-self-hosting-guide.html#knot-self-hosting-guide" class="no-underline">knots</a>.
-            Run CI on your own machines with <a href="https://docs.tangled.org/spindles.html#self-hosting-guide" class="no-underline">spindles</a>.
+            Host your repositories on your own infrastructure with <a href="https://docs.tangled.org/knots/self-hosting/" class="no-underline">knots</a>.
+            Run CI on your own machines with <a href="https://docs.tangled.org/spindles/self-hosting/" class="no-underline">spindles</a>.
             <br>
             Don't want to self-host? All are welcome on our hosted instances.
           </p>
-          <a href="https://docs.tangled.org/knot-self-hosting-guide.html#knot-self-hosting-guide" class="hover:no-underline inline-flex items-center gap-2 text-sm md:text-base text-black dark:text-white font-medium">
+          <a href="https://docs.tangled.org/knots/self-hosting/" class="hover:no-underline inline-flex items-center gap-2 text-sm md:text-base text-black dark:text-white font-medium">
             Learn more
             {{ i "arrow-right" "size-4" }}
           </a>
@@ -263,13 +263,13 @@
           <h1 class="{{ $titleStyle }}">Nix-powered CI</h1>
           <p class="text-gray-600 dark:text-gray-400">
             Pick and choose dependencies for your CI pipelines from <a
-              href="https://docs.tangled.org/spindles.html#dependencies"
+              href="https://docs.tangled.org/spindles/workflows/#dependencies"
               class="no-underline"><code>nixpkgs</code></a>, one of the biggest
             package repositories.
             <br>
             Support for Docker and MicroVM based runners coming soon!
           </p>
-          <a href="https://docs.tangled.org/spindles.html#pipelines" class="hover:no-underline inline-flex items-center gap-2 text-sm md:text-base text-black dark:text-white font-medium">
+          <a href="https://docs.tangled.org/spindles/workflows/#pipelines" class="hover:no-underline inline-flex items-center gap-2 text-sm md:text-base text-black dark:text-white font-medium">
             Learn more
             {{ i "arrow-right" "size-4" }}
           </a>
@@ -352,7 +352,7 @@
   <div class="w-full flex flex-col gap-6 md:gap-40 max-w-5xl mx-auto px-2">
     <div class="{{ $cardStyle }} md:mr-32">
       <div class="{{ $cardInnerStyle }}">
-        {{ $moreLink := "https://docs.tangled.org/quick-start-guide.html#login-or-sign-up" }}
+        {{ $moreLink := "https://docs.tangled.org/quick-start/#login-or-sign-up" }}
         <div class="{{ $contentStyle }}">
           <h2 class="{{ $titleStyle }}">Built on AT Protocol</h2>
           <p class="{{ $descriptionStyle }}">
