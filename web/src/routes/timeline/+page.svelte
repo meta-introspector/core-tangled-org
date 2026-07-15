@@ -13,9 +13,9 @@
 	<title>Timeline &middot; Tangled</title>
 </svelte:head>
 
-<section class="mx-auto flex w-full max-w-screen-md flex-col gap-4 px-6 py-8">
+<section class="mx-auto flex w-full max-w-screen-md flex-col gap-4 px-2 md:px-6 py-8">
 	<div class="flex items-center justify-between">
-		<h1 class="flex items-center gap-2 text-2xl font-semibold">
+		<h1 class="flex items-center gap-2 text-2xl font-semibold pl-2">
 			<GalleryVertical class="size-5 text-foreground-subtle" aria-hidden="true" />
 			Timeline
 		</h1>
