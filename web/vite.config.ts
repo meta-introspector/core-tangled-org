@@ -42,7 +42,8 @@ export default defineConfig({
 	server: {
 		host: devHost,
 		port: devPort,
-		strictPort: true
+		strictPort: true,
+		allowedHosts: [".ts.net"]
 	},
 	test: {
 		expect: {
