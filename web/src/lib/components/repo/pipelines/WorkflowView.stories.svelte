@@ -21,7 +21,7 @@
 		name: "deploy",
 		status: "failed",
 		duration: 0,
-		error: 'spindle refused the workflow\nunknown engine "nixery"\nsupported engines: docker, microvm\nsee docs.tangled.org/pipelines.html'
+		error: 'spindle refused the workflow\nunknown engine "nixery"\nsupported engines: docker, microvm\nsee docs.tangled.org/spindles/workflows/'
 	};
 	const refusedRun = { ...mixed, workflows: [...mixed.workflows, refused] };
 

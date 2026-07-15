@@ -54,7 +54,7 @@
 					<p class="mt-xs">
 						This repository is currently unavailable.
 						<a
-							href="https://docs.tangled.org/migrating-knots-and-spindles.html"
+							href="https://docs.tangled.org/reference/migrations/"
 							rel="external noopener noreferrer"
 							class="underline">Read the upgrade guide</a
 						>

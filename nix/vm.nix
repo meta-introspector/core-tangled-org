@@ -10,7 +10,7 @@
     var = builtins.getEnv name;
   in
     if var == ""
-    then throw "\$${name} must be defined, see https://docs.tangled.org/hacking-on-tangled.html#hacking-on-tangled for more details"
+    then throw "\$${name} must be defined, see https://docs.tangled.org/contributing/hacking/ for more details"
     else var;
   envVarOr = name: default: let
     var = builtins.getEnv name;

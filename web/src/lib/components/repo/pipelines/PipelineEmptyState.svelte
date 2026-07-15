@@ -70,7 +70,7 @@
 {#snippet configure()}
 	Configure your CI/CD
 	<a
-		href="https://docs.tangled.org/spindles.html#pipelines"
+		href="https://docs.tangled.org/spindles/workflows/#pipelines"
 		target="_blank"
 		rel="noopener"
 		class={classes.link()}>pipeline</a

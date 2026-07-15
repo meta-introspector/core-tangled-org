@@ -146,7 +146,7 @@ export const features: Feature[] = [
 		tone: "stone",
 		icon: HardDrive,
 		title: "Run it at home",
-		href: "https://docs.tangled.org/knot-self-hosting-guide.html#knot-self-hosting-guide",
+		href: "https://docs.tangled.org/knots/self-hosting/",
 		body: [
 			"Host your repositories on your own infrastructure with knots. Run CI on your own machines with spindles.",
 			"Don't want to self-host? All are welcome on our hosted instances."

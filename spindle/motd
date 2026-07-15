@@ -20,6 +20,6 @@
                       **
                         ********
 
-This is a spindle server. More info at https://docs.tangled.org/spindles.html#spindles
+This is a spindle server. More info at https://docs.tangled.org/spindles/workflows/
 
 Most API routes are under /xrpc/

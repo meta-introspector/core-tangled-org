@@ -81,13 +81,13 @@
 			icon: Server,
 			title: "Host your own knot",
 			body: "Host repositories on your own infrastructure with knots.",
-			href: "https://docs.tangled.org/knot-self-hosting-guide.html"
+			href: "https://docs.tangled.org/knots/self-hosting/"
 		},
 		{
 			icon: Layers2,
 			title: "Host your own spindle",
 			body: "Run CI jobs on your own infrastructure using spindles.",
-			href: "https://docs.tangled.org/spindles.html#self-hosting-guide"
+			href: "https://docs.tangled.org/spindles/self-hosting/"
 		}
 	];
 
