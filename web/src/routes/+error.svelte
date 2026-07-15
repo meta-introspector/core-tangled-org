@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import Button from "$lib/components/ui/Button.svelte";
 
@@ -56,7 +57,7 @@
 			</h1>
 			<p class="text-foreground-muted">{copy.message}</p>
 			<div class="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
-				<Button href="/" variant="default">Back to home</Button>
+				<Button href={resolve("/")} variant="default">Back to home</Button>
 			</div>
 		</div>
 	</div>
