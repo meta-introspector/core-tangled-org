@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const inputField = tv({
-		base: "flex items-center gap-2 rounded border bg-background-default px-3 py-2 text-sm transition-colors",
+		base: "flex items-center gap-2 rounded border bg-background-default px-2 py-1 min-h-8 transition-colors",
 		variants: {
 			error: {
 				false:

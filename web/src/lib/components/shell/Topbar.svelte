@@ -66,7 +66,7 @@
 					Login
 				</a>
 				<span class="text-sm text-foreground-muted">or</span>
-				<Button variant="primary" size="sm" href="/signup" class="px-3">
+				<Button variant="primary" size="sm" href={resolve("/signup")} class="px-3">
 					<span>Join now</span>
 					<ArrowRight class="size-3.5" aria-hidden="true" />
 				</Button>
