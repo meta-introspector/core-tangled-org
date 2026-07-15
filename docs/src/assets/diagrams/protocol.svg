@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 350" role="img" aria-labelledby="pr-title">
+  <title id="pr-title">AT Protocol: clients write records to PDSes, relays merge their firehoses, and an indexer builds views that clients read</title>
+  <defs>
+    <marker id="pr-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- edges -->
+  <path class="edge" d="M660 50 V24 H100 V56" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="380" y="40" text-anchor="middle">record writes</text>
+
+  <path class="edge" d="M160 88 H380 V156" marker-end="url(#pr-arrow)" />
+  <path class="edge" d="M160 198 H296" marker-end="url(#pr-arrow)" />
+  <path class="edge" d="M160 308 H386 V236" marker-end="url(#pr-arrow)" />
+
+  <path class="edge" d="M456 204 H556" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="506" y="196" text-anchor="middle">firehose</text>
+
+  <path class="edge" d="M660 106 V172" marker-end="url(#pr-arrow)" />
+  <text class="edge-label" x="668" y="144">reads</text>
+
+  <!-- PDSes -->
+  <rect class="box-pds" x="40" y="60" width="120" height="56" rx="6" />
+  <text class="label" x="100" y="84" text-anchor="middle">PDS</text>
+  <text class="sublabel" x="100" y="101" text-anchor="middle">alice's account</text>
+
+  <rect class="box-pds" x="40" y="170" width="120" height="56" rx="6" />
+  <text class="label" x="100" y="194" text-anchor="middle">PDS</text>
+  <text class="sublabel" x="100" y="211" text-anchor="middle">bob's account</text>
+
+  <rect class="box-pds" x="40" y="280" width="120" height="56" rx="6" />
+  <text class="label" x="100" y="304" text-anchor="middle">PDS</text>
+  <text class="sublabel" x="100" y="321" text-anchor="middle">a repo's account</text>
+
+  <!-- relays, stacked -->
+  <rect class="box-relay" x="300" y="160" width="140" height="56" rx="6" />
+  <rect class="box-relay" x="308" y="168" width="140" height="56" rx="6" />
+  <rect class="box-relay" x="316" y="176" width="140" height="56" rx="6" />
+  <text class="label" x="386" y="200" text-anchor="middle">Relay</text>
+  <text class="sublabel" x="386" y="217" text-anchor="middle">merges firehoses</text>
+
+  <!-- indexer and client -->
+  <rect class="box-index" x="560" y="176" width="180" height="56" rx="6" />
+  <text class="label" x="650" y="200" text-anchor="middle">Indexer (app view)</text>
+  <text class="sublabel" x="650" y="217" text-anchor="middle">builds views of records</text>
+
+  <rect class="box-client" x="590" y="50" width="140" height="56" rx="6" />
+  <text class="label" x="660" y="74" text-anchor="middle">Client</text>
+  <text class="sublabel" x="660" y="91" text-anchor="middle">web, CLI, agent</text>
+</svg>

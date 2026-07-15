@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 400" role="img" aria-labelledby="bb-title">
+  <title id="bb-title">Hydrant collects org.tangled records; bobbin replays them through a four-stage pipeline into in-memory indexes and serves XRPC</title>
+  <defs>
+    <marker id="bb-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- groups -->
+  <rect class="group" x="380" y="10" width="360" height="280" rx="8" />
+  <text class="group-label" x="392" y="28">bobbin (memory only)</text>
+
+  <!-- edges first so boxes sit on top -->
+  <path class="edge" d="M170 68 L198 68" marker-end="url(#bb-arrow)" />
+  <path class="edge" d="M170 158 C186 158 186 96 198 88" marker-end="url(#bb-arrow)" />
+  <text class="edge-label" x="56" y="117">firehoses</text>
+
+  <path class="edge" d="M350 68 L398 68" marker-end="url(#bb-arrow)" />
+  <text class="edge-label" x="354" y="60">/stream</text>
+
+  <path class="edge" d="M550 68 L568 68" marker-end="url(#bb-arrow)" />
+  <path class="edge" d="M645 96 L645 128" marker-end="url(#bb-arrow)" />
+  <path class="edge" d="M570 158 L552 158" marker-end="url(#bb-arrow)" />
+  <path class="edge" d="M475 186 L475 218" marker-end="url(#bb-arrow)" />
+
+  <path class="edge" d="M475 276 L475 318" marker-end="url(#bb-arrow)" />
+  <path class="edge" d="M645 276 L645 318" marker-end="url(#bb-arrow)" />
+  <text class="edge-label" x="530" y="304">XRPC</text>
+
+  <!-- boxes -->
+  <rect class="box-pds" x="20" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="64" text-anchor="middle">PDSes</text>
+  <text class="sublabel" x="95" y="81" text-anchor="middle">users, orgs</text>
+
+  <rect class="box-knot" x="20" y="130" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="154" text-anchor="middle">Knots</text>
+  <text class="sublabel" x="95" y="171" text-anchor="middle">repo accounts</text>
+
+  <rect class="box-relay" x="200" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="275" y="64" text-anchor="middle">Hydrant</text>
+  <text class="sublabel" x="275" y="81" text-anchor="middle">org.tangled.* only</text>
+
+  <rect class="box-index" x="400" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="475" y="64" text-anchor="middle">Prep</text>
+  <text class="sublabel" x="475" y="81" text-anchor="middle">decode frames</text>
+
+  <rect class="box-index" x="570" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="645" y="64" text-anchor="middle">Claim</text>
+  <text class="sublabel" x="645" y="81" text-anchor="middle">serial, cursor order</text>
+
+  <rect class="box-index" x="570" y="130" width="150" height="56" rx="6" />
+  <text class="label" x="645" y="154" text-anchor="middle">Resolve</text>
+  <text class="sublabel" x="645" y="171" text-anchor="middle">parallel, identities</text>
+
+  <rect class="box-index" x="400" y="130" width="150" height="56" rx="6" />
+  <text class="label" x="475" y="154" text-anchor="middle">Commit</text>
+  <text class="sublabel" x="475" y="171" text-anchor="middle">serial</text>
+
+  <rect class="box" x="400" y="220" width="320" height="56" rx="6" />
+  <text class="label" x="560" y="244" text-anchor="middle">Indexes</text>
+  <text class="sublabel" x="560" y="261" text-anchor="middle">edges, claims, tickets, search, actors</text>
+
+  <rect class="box-client" x="400" y="320" width="150" height="56" rx="6" />
+  <text class="label" x="475" y="344" text-anchor="middle">Web</text>
+  <text class="sublabel" x="475" y="361" text-anchor="middle">/xrpc proxy</text>
+
+  <rect class="box" x="570" y="320" width="150" height="56" rx="6" />
+  <text class="label" x="645" y="344" text-anchor="middle">Deliberi</text>
+  <text class="sublabel" x="645" y="361" text-anchor="middle">listRecipients</text>
+</svg>

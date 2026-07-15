@@ -1,0 +1,42 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 320" role="img" aria-labelledby="wp-title">
+  <title id="wp-title">The browser writes your records to your PDS and repo records to the knot with a token your PDS signed; git pushes go straight to the knot</title>
+  <defs>
+    <marker id="wp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- edges first so boxes sit on top -->
+  <path class="edge" d="M172 58 L298 58" marker-end="url(#wp-arrow)" />
+  <text class="edge-label" x="235" y="46" text-anchor="middle">your records</text>
+
+  <path class="edge" d="M298 82 L172 82" marker-end="url(#wp-arrow)" />
+  <text class="edge-label" x="235" y="76" text-anchor="middle">service-auth token</text>
+
+  <path class="edge" d="M172 92 L568 160" marker-end="url(#wp-arrow)" />
+  <text class="edge-label" x="330" y="150" text-anchor="middle">tickets, comments, patches</text>
+  <text class="edge-label" x="330" y="164" text-anchor="middle">token aud = repo DID</text>
+
+  <path class="edge-dashed" d="M655 140 L655 68 L472 68" marker-end="url(#wp-arrow)" />
+  <text class="edge-label" x="564" y="60" text-anchor="middle">reads your SSH keys</text>
+
+  <path class="edge" d="M172 266 L568 186" marker-end="url(#wp-arrow)" />
+  <text class="edge-label" x="380" y="268" text-anchor="middle">git push: SSH key or HTTPS token</text>
+
+  <!-- boxes -->
+  <rect class="box-client" x="20" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="64" text-anchor="middle">Browser</text>
+  <text class="sublabel" x="95" y="81" text-anchor="middle">web, OAuth session</text>
+
+  <rect class="box-pds" x="300" y="40" width="170" height="56" rx="6" />
+  <text class="label" x="385" y="64" text-anchor="middle">Your PDS</text>
+  <text class="sublabel" x="385" y="81" text-anchor="middle">stores, signs tokens</text>
+
+  <rect class="box-knot" x="570" y="142" width="170" height="56" rx="6" />
+  <text class="label" x="655" y="166" text-anchor="middle">Knot</text>
+  <text class="sublabel" x="655" y="183" text-anchor="middle">repo accounts, git</text>
+
+  <rect class="box-external" x="20" y="244" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="268" text-anchor="middle">git client</text>
+  <text class="sublabel" x="95" y="285" text-anchor="middle">your machine</text>
+</svg>

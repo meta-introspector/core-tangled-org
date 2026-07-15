@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 430" role="img" aria-labelledby="ov-title">
+  <title id="ov-title">Tangled architecture: the web app writes records to PDSes and knots, hydrant collects their firehoses, bobbin indexes them, and spindles run CI</title>
+  <defs>
+    <marker id="ov-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- record writes, over the top to PDSes and under the bottom to knots -->
+  <path class="edge" d="M700 190 V22 H100 V56" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="400" y="16" text-anchor="middle">record writes: profile, stars, follows</text>
+  <path class="edge" d="M700 246 V402 H115 V364" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="400" y="396" text-anchor="middle">record writes: issues, pulls, comments</text>
+
+  <!-- firehoses into hydrant -->
+  <path class="edge" d="M172 111 C206 111 206 205 238 205" marker-end="url(#ov-arrow)" />
+  <path class="edge" d="M182 334 C212 334 212 228 238 228" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="216" y="276" text-anchor="middle">firehose</text>
+
+  <!-- hydrant to bobbin and spindles -->
+  <path class="edge" d="M372 216 H436" marker-end="url(#ov-arrow)" />
+  <path class="edge" d="M305 190 V66 H396" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="313" y="130">events</text>
+
+  <!-- web reads bobbin, talks to spindles -->
+  <path class="edge" d="M628 218 H574" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="601" y="210" text-anchor="middle">reads</text>
+  <path class="edge" d="M670 190 V66 H544" marker-end="url(#ov-arrow)" />
+  <text class="edge-label" x="606" y="58" text-anchor="middle">runs, logs</text>
+
+  <!-- PDSes -->
+  <rect class="box-pds" x="30" y="60" width="140" height="30" rx="5" />
+  <text class="sublabel" x="100" y="79" text-anchor="middle">Bluesky PDS</text>
+  <rect class="box-pds" x="30" y="96" width="140" height="30" rx="5" />
+  <text class="sublabel" x="100" y="115" text-anchor="middle">tngl.sh PDS</text>
+  <rect class="box-pds" x="30" y="132" width="140" height="30" rx="5" />
+  <text class="sublabel" x="100" y="151" text-anchor="middle">your PDS</text>
+  <text class="group-label" x="100" y="180" text-anchor="middle">accounts</text>
+
+  <!-- knots, stacked -->
+  <rect class="box-knot" x="30" y="290" width="130" height="50" rx="6" />
+  <rect class="box-knot" x="40" y="300" width="130" height="50" rx="6" />
+  <rect class="box-knot" x="50" y="310" width="130" height="50" rx="6" />
+  <text class="label" x="115" y="331" text-anchor="middle">Knots</text>
+  <text class="sublabel" x="115" y="348" text-anchor="middle">git and repo accounts</text>
+
+  <!-- hydrant -->
+  <rect class="box-relay" x="240" y="190" width="132" height="52" rx="6" />
+  <text class="label" x="306" y="212" text-anchor="middle">Hydrant</text>
+  <text class="sublabel" x="306" y="229" text-anchor="middle">collects firehoses</text>
+
+  <!-- spindles, stacked -->
+  <rect class="box-spindle" x="398" y="36" width="134" height="46" rx="6" />
+  <rect class="box-spindle" x="406" y="44" width="134" height="46" rx="6" />
+  <text class="label" x="473" y="64" text-anchor="middle">Spindles</text>
+  <text class="sublabel" x="473" y="80" text-anchor="middle">CI, webhooks</text>
+
+  <!-- bobbin, a cylinder -->
+  <path class="box-index" d="M440 180 V252 A65 12 0 0 0 570 252 V180" />
+  <ellipse class="box-index" cx="505" cy="180" rx="65" ry="12" />
+  <text class="label" x="505" y="220" text-anchor="middle">Bobbin</text>
+  <text class="sublabel" x="505" y="237" text-anchor="middle">index, read API</text>
+
+  <rect class="chip" x="416" y="282" width="64" height="22" rx="4" />
+  <text class="chip-label" x="448" y="297" text-anchor="middle">gitmirror</text>
+  <rect class="chip" x="486" y="282" width="70" height="22" rx="4" />
+  <text class="chip-label" x="521" y="297" text-anchor="middle">code search</text>
+  <rect class="chip" x="562" y="282" width="56" height="22" rx="4" />
+  <text class="chip-label" x="590" y="297" text-anchor="middle">deliberi</text>
+  <text class="group-label" x="517" y="326" text-anchor="middle">read side</text>
+
+  <!-- web -->
+  <rect class="box-client" x="630" y="190" width="110" height="56" rx="6" />
+  <text class="label" x="685" y="214" text-anchor="middle">Web</text>
+  <text class="sublabel" x="685" y="231" text-anchor="middle">client</text>
+</svg>

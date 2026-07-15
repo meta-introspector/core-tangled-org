@@ -1,0 +1,193 @@
+---
+title: How data moves
+description:
+  The write paths into your PDS and the knot, how service auth works,
+  how git pushes are authenticated, and how records reach bobbin,
+  gitmirror, deliberi and spindles.
+---
+
+import Diagram from "../../../components/Diagram.astro";
+import writePath from "../../../assets/diagrams/write-path.svg?raw";
+import readPath from "../../../assets/diagrams/read-path.svg?raw";
+
+Every write lands in one of two places, your PDS or a knot, and every
+other service learns about it from their event streams. Web never writes
+to a Tangled database: it has none.
+
+<Diagram
+  svg={writePath}
+  caption="Your records go to your PDS. Repo records and git go to the knot, authorized by a token your PDS signs."
+/>
+
+## Writing to your PDS
+
+Stars, follows, vouches, strings, your profile, SSH keys, repo
+declarations and attestations are records in your own repository. Web
+calls `com.atproto.repo.createRecord`, `putRecord` or `deleteRecord` on
+your PDS with your OAuth session, and the PDS publishes the commit on
+its firehose. No Tangled service is involved in the write.
+
+## Service auth
+
+Every call to a Tangled service that acts as you carries a service-auth
+token: a short-lived JWT that your PDS signs with your atproto key. Web
+asks your PDS for one per call (`com.atproto.server.getServiceAuth`,
+60-second expiry), naming the audience and the method:
+
+```json
+{
+  "iss": "did:plc:alice…",
+  "aud": "did:plc:r3p0…",
+  "lxm": "com.atproto.repo.createRecord",
+  "iat": 1791364320,
+  "exp": 1791364380,
+  "jti": "…"
+}
+```
+
+`aud` is the service the token is for and `lxm` the one XRPC method it
+may call, so a token stolen from one request can't be replayed against
+another method or service. A knot verifies:
+
+- the signature, against the signing key in the issuer's DID document;
+- `aud` is its own `did:web`, or the repo DID for writes into a repo
+  account (a `#fragment` on that same DID is accepted);
+- `lxm` equals the method being called;
+- `exp` hasn't passed and `iat` isn't in the future, with 60 seconds of
+  clock skew, and the lifetime is at most 300 seconds;
+- `jti` hasn't been seen before. Push tokens are the exception: they can
+  be reused until they expire.
+
+A token that fails any check gets an authentication error. If the
+issuer's DID document can't be fetched, the knot answers that an
+upstream is unavailable instead.
+
+| Call                                              | `aud`              | `lxm`                                                                      |
+| ------------------------------------------------- | ------------------ | -------------------------------------------------------------------------- |
+| Create a repository                               | Knot `did:web`     | `org.tangled.repo.createRepo`                                              |
+| Write a ticket, patch, comment, reaction or label | Repo DID           | `com.atproto.repo.createRecord`, `putRecord`, `deleteRecord`, `uploadBlob` |
+| Merge a pull request                              | Repo DID           | `sh.tangled.repo.pull.merge`                                               |
+| HTTPS push; deleting a branch through gitmirror   | Knot `did:web`     | `sh.tangled.repo.push`                                                     |
+| Secrets, webhooks, pipeline triggers              | Spindle `did:web`  | The method's NSID                                                          |
+| Notifications, email addresses                    | Deliberi `did:web` | The method's NSID                                                          |
+| Code search                                       | Bobbin `did:web`   | `org.tangled.temp.search.searchCode`                                       |
+
+Web's OAuth session asks for each of these as an `rpc:` permission
+scoped to its method and audience. When a feature needs one your session
+lacks, web asks you to sign in again.
+
+## Writing to a repo on a knot
+
+Issues, pulls, comments, reactions and labels go to the repo's account
+on its knot:
+
+1. Web gets a token with `aud` set to the repo DID and calls
+   `com.atproto.repo.createRecord` on the knot.
+2. The knot verifies the token, rate-limits the account, and checks the
+   repo's contribution policy and your role.
+3. It stamps `x-tngl-editor` with your DID, stores the change in git,
+   signs a new commit for the repo account, and publishes it on its
+   `com.atproto.sync.subscribeRepos` firehose.
+4. Web waits for bobbin to index the record and queues an
+   [attestation](/architecture/data-model/#attestations) in your PDS.
+
+If the knot is down, the write fails and nothing is stored anywhere.
+
+Creating a repository runs in a fixed order. Web checks that you have no
+declaration with that name, calls `org.tangled.repo.createRepo` on the
+knot (which mints the repo DID and writes the manifest), writes
+`org.tangled.repo.declaration` to your PDS, and waits for bobbin. If the
+declaration step fails, web deletes the repository from the knot again.
+[Identity and Repository DIDs](/architecture/identity/) covers what the
+knot does with the new DID.
+
+Merging a pull request is a call to `sh.tangled.repo.pull.merge` on the
+knot, which only the owner and collaborators may make. Web first asks
+gitmirror (through bobbin) whether the patch applies cleanly. The knot
+applies the patch's commit range onto the target branch and sets the
+ticket to `completed`. If it stops partway, it finishes the merge at its
+next start.
+
+## Pushing
+
+Git always talks to the knot directly.
+
+```sh
+$ git push knot.example.com:alice.bsky.social/core main
+```
+
+**Over SSH**, the knot matches the key your client offers against the
+`sh.tangled.publicKey` records in your PDS. It keeps the keys it has
+read for an hour (`keyfill.ttl_secs`) and re-reads on a miss. If your
+PDS can't be reached, it keeps accepting the keys it last saw for up to
+six hours (`keyfill.reprieve_budget_secs`), retrying every five minutes.
+A key you delete from your PDS stops working once the knot re-reads.
+
+**Over HTTPS**, git sends a service-auth token with `lxm`
+`sh.tangled.repo.push` and the knot's `did:web` as `aud`, as a Bearer
+token or as the Basic-auth password. Tangled doesn't ship a credential
+helper; you need one that mints the token through your PDS.
+
+Either way, you must be the repository's owner or a collaborator and not
+banned on the knot. After the knot accepts the pack it:
+
+1. writes or updates one `sh.tangled.git.ref` record per changed ref,
+   carrying your DID and push options;
+2. rewrites the `org.tangled.git.refs/self` snapshot;
+3. emits a signed `org.tangled.git.pushEvent` frame on its firehose;
+4. prints push messages: an acknowledgement, an "Open pull request" link
+   for new branches, and workflow diagnostics.
+
+[Data Model](/architecture/data-model/#git-state-as-records) describes
+the three outputs.
+
+## Reading
+
+<Diagram
+  svg={readPath}
+  caption="Records flow from firehoses through hydrant into bobbin. Git content comes from gitmirror's copy."
+/>
+
+Hydrant subscribes to the `com.atproto.sync.subscribeRepos` firehoses of
+PDSes and knots, backfills by crawling them, keeps the `org.tangled.*`
+records on disk, and re-serves them as one ordered stream. It is the
+only durable store on the read side.
+
+Bobbin replays hydrant from the start on every boot and builds its
+indexes in memory: repos, tickets, comments, stars, follows, vouches and
+full-text search. Until it catches up, `/_ready` and some listings
+return 503 `Warming`. A repository appears only while its
+[ownership claim](/architecture/identity/#the-ownership-claim) holds.
+Web reads everything through bobbin; a deployment typically has the web
+origin forward `/xrpc/*` to it, as ours does.
+
+Gitmirror follows hydrant for changes to `org.tangled.git.refs/self`,
+finds the knot through the repo DID's `#tangled_knot` service, and
+fetches. Bobbin proxies trees, blobs, diffs, blame, archives and merge
+checks to it. The knot stays authoritative; if gitmirror is behind, the
+UI shows older code until the next fetch.
+
+### Read-Your-Writes
+
+Bobbin is eventually consistent, so after every write web calls
+`sh.tangled.bobbin.awaitRecord` with the record's URI and CID. Bobbin
+holds the request until that version is indexed or rejected. If it
+doesn't arrive in time, bobbin answers `NotSettled` (HTTP 504) and web
+shows "Saved, but the appview has not caught up yet". The write itself
+succeeded. For deletions, web polls for up to five seconds.
+
+## Who reacts to what
+
+| Service   | Listens to                              | Watches                                                                              | Then                                                                |
+| --------- | --------------------------------------- | ------------------------------------------------------------------------------------ | ------------------------------------------------------------------- |
+| Hydrant   | Firehoses of PDSes and knots            | `org.tangled.*`                                                                      | Stores records, serves `/stream` and a Jetstream-style `/subscribe` |
+| Bobbin    | Hydrant `/stream`                       | Every Tangled collection it indexes                                                  | Updates indexes, releases waiting `awaitRecord` calls               |
+| Gitmirror | Hydrant `/stream`                       | `org.tangled.git.refs`                                                               | Fetches the repo from its knot                                      |
+| Deliberi  | Hydrant's Jetstream-style feed          | Manifests, tickets, comments, stars, follows, @mentions                              | Notifications and email digests                                     |
+| Spindle   | Each knot's firehose, directly          | `sh.tangled.git.ref`, collaborator invites                                           | Push pipelines, collaborator sync                                   |
+| Spindle   | Its Jetstream endpoint and embedded Tap | `sh.tangled.repo`, `spindle.member`, `repo.collaborator`, `repo.pull`, `pull.status` | Attaching repos, members, pull-request pipelines                    |
+
+[Security Model](/architecture/security/) covers what each of these
+checks protects against.
+[Overview](/architecture/overview/#when-a-service-is-down) lists what
+breaks when one of them is down.

@@ -156,10 +156,7 @@
         };
         appview = self.callPackage ./nix/pkgs/appview.nix {};
         blog = self.callPackage ./nix/pkgs/blog.nix {};
-        docs = self.callPackage ./nix/pkgs/docs.nix {
-          inherit inter-fonts-src ibm-plex-mono-src lucide-src tailwindcss-animated-src;
-          inherit (pkgs) pagefind;
-        };
+        docs = self.callPackage ./nix/pkgs/docs.nix {};
         spindle = self.callPackage ./nix/pkgs/spindle.nix {};
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
           src = self.mkRustSrc "shuttle";
@@ -482,6 +479,10 @@
             mkdir -p web/static
             rm -rf web/static/fonts web/static/logos
             cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
+            # the docs site serves the same fonts from its own public dir
+            rm -rf docs/public/fonts
+            mkdir -p docs/public
+            cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/fonts docs/public/fonts
           )
           export TANGLED_OAUTH_CLIENT_KID="$(date +%s)"
           export TANGLED_OAUTH_CLIENT_SECRET="$(${packages'.goat}/bin/goat key generate -t P-256 | grep -A1 "Secret Key" | tail -n1 | awk '{print $1}')"
@@ -556,6 +557,15 @@
           echo "serving docs at http://localhost:1414"
           cd "$docsOut"
           exec ${pkgs.python3}/bin/python3 -m http.server 1414
+        '');
+      };
+      watch-docs = {
+        type = "app";
+        program = toString (pkgs.writeShellScript "watch-docs" ''
+          export PATH=${pkgs.nodejs}/bin:$PATH
+          cd docs
+          [ -d node_modules ] || npm install
+          exec npm run dev
         '');
       };
       regenerate-proto = {

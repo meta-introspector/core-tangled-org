@@ -1,0 +1,73 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" role="img" aria-labelledby="sp-title">
+  <title id="sp-title">A spindle mill ingests events and places workflows on executors, which run each workflow in a microVM</title>
+  <defs>
+    <marker id="sp-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <!-- groups -->
+  <rect class="group" x="500" y="10" width="240" height="160" rx="8" />
+  <text class="group-label" x="512" y="28">executor host A</text>
+  <rect class="group" x="500" y="200" width="240" height="160" rx="8" />
+  <text class="group-label" x="512" y="218">executor host B</text>
+
+  <!-- edges first so boxes sit on top -->
+  <path class="edge" d="M170 68 C220 68 230 150 268 160" marker-end="url(#sp-arrow)" />
+  <text class="edge-label" x="186" y="60">repos, members</text>
+
+  <path class="edge" d="M170 168 L268 168" marker-end="url(#sp-arrow)" />
+  <text class="edge-label" x="182" y="160">pushes</text>
+
+  <path class="edge" d="M170 268 C220 268 230 196 268 184" marker-end="url(#sp-arrow)" />
+  <text class="edge-label" x="182" y="290">trigger, logs</text>
+
+  <path class="edge" d="M520 64 C480 64 470 150 452 156" marker-end="url(#sp-arrow)" />
+  <text class="edge-label" x="458" y="98">dials /mill</text>
+
+  <path class="edge" d="M520 254 C480 254 470 190 452 184" marker-end="url(#sp-arrow)" />
+
+  <path class="edge" d="M620 92 L620 102" marker-end="url(#sp-arrow)" />
+  <path class="edge" d="M620 282 L620 292" marker-end="url(#sp-arrow)" />
+
+  <path class="edge-dashed" d="M360 196 L360 288" marker-end="url(#sp-arrow)" />
+  <path class="edge-dashed" d="M520 270 C480 280 470 310 452 314" marker-end="url(#sp-arrow)" />
+  <text class="edge-label" x="372" y="250">logs, artifacts</text>
+
+  <!-- boxes -->
+  <rect class="box-relay" x="20" y="40" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="64" text-anchor="middle">Hydrant</text>
+  <text class="sublabel" x="95" y="81" text-anchor="middle">/subscribe + tap</text>
+
+  <rect class="box-knot" x="20" y="140" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="164" text-anchor="middle">Knots</text>
+  <text class="sublabel" x="95" y="181" text-anchor="middle">subscribeRepos</text>
+
+  <rect class="box-client" x="20" y="240" width="150" height="56" rx="6" />
+  <text class="label" x="95" y="264" text-anchor="middle">Web</text>
+  <text class="sublabel" x="95" y="281" text-anchor="middle">XRPC, websocket</text>
+
+  <rect class="box-spindle" x="270" y="140" width="180" height="56" rx="6" />
+  <text class="label" x="360" y="164" text-anchor="middle">Spindle mill</text>
+  <text class="sublabel" x="360" y="181" text-anchor="middle">ingest, place, serve</text>
+
+  <rect class="box-external" x="270" y="290" width="180" height="56" rx="6" />
+  <text class="label" x="360" y="314" text-anchor="middle">Artifact store</text>
+  <text class="sublabel" x="360" y="331" text-anchor="middle">disk or S3</text>
+
+  <rect class="box" x="520" y="36" width="200" height="56" rx="6" />
+  <text class="label" x="620" y="60" text-anchor="middle">Executor</text>
+  <text class="sublabel" x="620" y="77" text-anchor="middle">seats, labels</text>
+
+  <rect class="box" x="520" y="104" width="200" height="56" rx="6" />
+  <text class="label" x="620" y="128" text-anchor="middle">microVM</text>
+  <text class="sublabel" x="620" y="145" text-anchor="middle">shuttle agent over vsock</text>
+
+  <rect class="box" x="520" y="226" width="200" height="56" rx="6" />
+  <text class="label" x="620" y="250" text-anchor="middle">Executor</text>
+  <text class="sublabel" x="620" y="267" text-anchor="middle">seats, labels</text>
+
+  <rect class="box" x="520" y="294" width="200" height="56" rx="6" />
+  <text class="label" x="620" y="318" text-anchor="middle">microVM</text>
+  <text class="sublabel" x="620" y="335" text-anchor="middle">shuttle agent over vsock</text>
+</svg>

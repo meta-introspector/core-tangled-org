@@ -1,0 +1,28 @@
+{
+  "name": "tangled-docs",
+  "type": "module",
+  "version": "0.0.1",
+  "private": true,
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview"
+  },
+  "dependencies": {
+    "@astrojs/starlight": "^0.36.0",
+    "@astrojs/starlight-tailwind": "^4.0.2",
+    "@astrojs/svelte": "^7.2.5",
+    "@tailwindcss/vite": "^4.3.3",
+    "astro": "^5.14.0",
+    "sharp": "^0.34.0",
+    "svelte": "^5.57.2",
+    "tailwind-merge": "^3.7.0",
+    "tailwind-variants": "^3.3.1",
+    "tailwindcss": "^4.3.3"
+  },
+  "devDependencies": {
+    "@iconify-json/lucide": "^1.2.140",
+    "typescript": "^5.9.3",
+    "unplugin-icons": "^24.0.0"
+  }
+}

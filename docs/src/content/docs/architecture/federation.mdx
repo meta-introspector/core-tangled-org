@@ -1,0 +1,127 @@
+---
+title: Federation and hackability
+description:
+  Knots, spindles, indexes and clients talk through public interfaces.
+  Run ours, replace one with your own, or build something new, and it
+  still works with everyone else.
+---
+
+import Diagram from "../../../components/Diagram.astro";
+import protocol from "../../../assets/diagrams/protocol.svg?raw";
+import interfaces from "../../../assets/diagrams/interfaces.svg?raw";
+import ownClient from "../../../assets/diagrams/own-client.svg?raw";
+
+Tangled is federated: knots, spindles, indexes and clients are separate
+services that talk through public interfaces, their XRPC methods and the
+records they read and write. The ones we run are one implementation of
+each. You can run them yourself, swap one out for something you wrote,
+or build something new on top, and it keeps working with the rest of the
+network.
+
+Pick and choose: run all of it, parts of it, or none of it.
+
+## The protocol
+
+Tangled is built on [AT Protocol](https://atproto.com). Two ideas carry
+most of the weight: accounts are DIDs with handles like
+`@alice.example.com`, and everything an account says is a signed,
+structured record, such as `org.tangled.feed.star` or
+`org.tangled.actor.profile`.
+
+<Diagram
+  svg={protocol}
+  caption="Clients write records to PDSes. Relays merge their firehoses, and indexers build views that clients read."
+/>
+
+A **PDS** hosts accounts and their records and publishes every change on
+a firehose. A **relay** merges many firehoses into one. An **indexer**,
+or app view, follows that stream and builds whatever views it needs. A
+**client** writes records to its account's PDS and reads from an
+indexer. None of these has to be run by the same people.
+
+Tangled adds two kinds of server. A **knot** hosts git repositories and
+is the PDS for each repository's own account, so issues, pull requests
+and comments live next to the code. A **spindle** runs CI. On the read
+side, hydrant collects the firehoses and bobbin is the index;
+[Overview](/architecture/overview/) shows how they connect.
+
+## How the pieces find each other
+
+Nothing is registered with us. Each piece is found through records and
+DID documents that anyone can read:
+
+| Piece                  | Found through                                                                                                                                     |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Your account           | Your DID document names your PDS.                                                                                                                 |
+| A repository's knot    | The repository's DID document names the knot as its PDS (`#atproto_pds`) and git host (`#tangled_knot`). See [Identity](/architecture/identity/). |
+| A repository's spindle | The repository record names the spindle's hostname.                                                                                               |
+| An index and frontend  | Nothing: it follows the public firehoses, so every index sees the same network.                                                                   |
+
+## Bring your own knot
+
+A knot is anything that serves the
+[knot XRPC methods](/reference/xrpc/#knot), git over smart HTTP, and a
+stream of push events. How it stores git is up to you.
+
+<Diagram
+  svg={interfaces}
+  caption="Ours and yours sit behind the same XRPC methods. What's underneath is up to whoever runs it."
+/>
+
+[csk](https://tangled.org/anirudh.fi/csk) is a knot that keeps git on
+code.storage instead of local disk, and runs as a Cloudflare container.
+It serves the knot read methods (`sh.tangled.repo.tree`, `log`, `blob`,
+`branches`, `tags`, `describeRepo`), `sh.tangled.repo.create` and
+`delete` behind service auth, git over smart HTTP, and pushes as
+`sh.tangled.git.refUpdate` events. Repositories on it show up in the web
+app and run CI like any others.
+
+:::note
+
+csk implements the original knot's `sh.tangled.*` methods. The current
+knot also stores each repository's issues and pull requests in a repo
+account, so a knot that wants those next to the code serves the
+[PDS surface](/reference/xrpc/#pds-surface) too.
+
+:::
+
+## Bring your own spindle
+
+A spindle is anything that reacts to pushes and serves the
+[spindle XRPC methods](/reference/xrpc/#spindle) for pipelines and logs.
+What runs the build is up to you.
+
+[tack](https://tangled.org/mitchellh.com/tack) is a spindle that runs
+nothing itself. It follows knot push events, reads `.tangled/workflows`
+at the pushed commit, and starts builds on Buildkite, Tekton or
+sourcehut. Results come back through the standard `ci` methods, so they
+show up on commits and pull requests like any other pipeline. A workflow
+picks it with `engine: tack`, and you register it under **Settings →
+Spindles** like any spindle.
+
+## Build your own client
+
+Bobbin's [read API](/reference/bobbin/) is public, and writes are
+ordinary [records](/reference/records/) on a PDS or a repository's knot.
+A client, bot or agent with its own account can read issues and pull
+requests, follow the firehose, and write comments, reviews or patches.
+What it writes shows up on Tangled like anyone else's.
+
+<Diagram
+  svg={ownClient}
+  caption="A client or agent reads through bobbin, follows the firehose, and writes records with its own account."
+/>
+
+## What isn't federated
+
+**Notifications** aren't federated, but nothing about them is private to
+us. A notification service reads the public index and decides who to
+tell. Ours is [deliberi](/components/other-services/#deliberi), which
+also handles email and signup, and it's fully self-hostable. You can
+also write your own against the [read API](/reference/bobbin/).
+
+**Sites** aren't federated, and won't be. Static sites are served from
+Cloudflare Workers and R2. See [Sites](/sites/).
+
+[Choosing what to run](/self-hosting/) covers what each self-hosted
+setup needs.

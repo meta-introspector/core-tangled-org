@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 290" role="img" aria-labelledby="if-title">
+  <title id="if-title">Knots and spindles are defined by their XRPC methods: ours keep git on disk and run microVMs, yours can store git anywhere and hand builds to any CI</title>
+  <defs>
+    <marker id="if-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path class="arrowhead" d="M0 0 L10 5 L0 10 z" />
+    </marker>
+  </defs>
+
+  <line class="divider" x1="380" y1="20" x2="380" y2="270" />
+  <text class="group-label" x="190" y="24" text-anchor="middle">knots</text>
+  <text class="group-label" x="570" y="24" text-anchor="middle">spindles</text>
+
+  <!-- XRPC on top of each -->
+  <path class="edge" d="M105 106 V50" marker-end="url(#if-arrow)" />
+  <text class="edge-label" x="113" y="80">XRPC</text>
+  <path class="edge-dashed" d="M275 106 V50" marker-end="url(#if-arrow)" />
+  <text class="edge-label" x="283" y="80">XRPC</text>
+  <path class="edge" d="M485 106 V50" marker-end="url(#if-arrow)" />
+  <text class="edge-label" x="493" y="80">XRPC</text>
+  <path class="edge-dashed" d="M655 106 V50" marker-end="url(#if-arrow)" />
+  <text class="edge-label" x="663" y="80">XRPC</text>
+
+  <!-- knots -->
+  <rect class="box-knot" x="35" y="108" width="140" height="50" rx="6" />
+  <text class="label" x="105" y="130" text-anchor="middle">Our knot</text>
+  <text class="sublabel" x="105" y="146" text-anchor="middle">knot-server</text>
+  <rect class="box-knot yours" x="205" y="108" width="140" height="50" rx="6" />
+  <text class="label" x="275" y="130" text-anchor="middle">Your knot</text>
+  <text class="sublabel" x="275" y="146" text-anchor="middle">e.g. csk</text>
+
+  <path class="edge" d="M105 158 V198" marker-end="url(#if-arrow)" />
+  <path class="edge-dashed" d="M275 158 V198" marker-end="url(#if-arrow)" />
+
+  <path class="box" d="M45 212 V250 A60 11 0 0 0 165 250 V212" />
+  <ellipse class="box" cx="105" cy="212" rx="60" ry="11" />
+  <text class="sublabel" x="105" y="240" text-anchor="middle">git on disk</text>
+  <path class="box yours" d="M215 212 V250 A60 11 0 0 0 335 250 V212" />
+  <ellipse class="box yours" cx="275" cy="212" rx="60" ry="11" />
+  <text class="sublabel" x="275" y="240" text-anchor="middle">code.storage, …</text>
+
+  <!-- spindles -->
+  <rect class="box-spindle" x="415" y="108" width="140" height="50" rx="6" />
+  <text class="label" x="485" y="130" text-anchor="middle">Our spindle</text>
+  <text class="sublabel" x="485" y="146" text-anchor="middle">spindle</text>
+  <rect class="box-spindle yours" x="585" y="108" width="140" height="50" rx="6" />
+  <text class="label" x="655" y="130" text-anchor="middle">Your spindle</text>
+  <text class="sublabel" x="655" y="146" text-anchor="middle">e.g. tack</text>
+
+  <path class="edge" d="M485 158 V198" marker-end="url(#if-arrow)" />
+  <path class="edge-dashed" d="M655 158 V198" marker-end="url(#if-arrow)" />
+
+  <rect class="box" x="415" y="200" width="140" height="50" rx="6" />
+  <text class="sublabel" x="485" y="229" text-anchor="middle">microVM scheduler</text>
+  <rect class="box yours" x="585" y="200" width="140" height="50" rx="6" />
+  <text class="sublabel" x="655" y="229" text-anchor="middle">Buildkite, Tekton, …</text>
+</svg>

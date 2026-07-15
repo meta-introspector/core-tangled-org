@@ -1,0 +1,7 @@
+---
+// starlight's content wrapper, plus the web app's `markup` class, so pages render
+// like a markdown file does on tangled.org (web/src/markup.css)
+import Default from "@astrojs/starlight/components/MarkdownContent.astro";
+---
+
+<Default><div class="markup"><slot /></div></Default>
