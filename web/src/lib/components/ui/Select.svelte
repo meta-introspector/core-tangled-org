@@ -11,9 +11,17 @@
 			},
 			disabled: {
 				false: "",
-				true: "bg-background-inset text-foreground-disabled"
+				true: "text-foreground-disabled"
 			}
 		},
+		compoundVariants: [
+			{
+				error: true,
+				disabled: true,
+				class:
+					"border-border-danger-subtle bg-background-danger-subtle text-foreground-danger-subtle"
+			}
+		],
 		defaultVariants: {
 			error: false,
 			disabled: false
@@ -21,6 +29,25 @@
 	});
 
 	export type SelectVariants = VariantProps<typeof select>;
+
+	const chevron = tv({
+		base: "pointer-events-none absolute right-3 top-1/2 size-3.5 -translate-y-1/2 text-foreground-subtle",
+		variants: {
+			error: {
+				true: "text-foreground-danger"
+			},
+			disabled: {
+				true: "text-foreground-disabled"
+			}
+		},
+		compoundVariants: [
+			{
+				error: true,
+				disabled: true,
+				class: "text-foreground-danger-subtle"
+			}
+		]
+	});
 </script>
 
 <script lang="ts">
@@ -54,8 +81,5 @@
 			{@render children()}
 		{/if}
 	</select>
-	<ChevronDown
-		class="pointer-events-none absolute right-3 top-1/2 size-4 -translate-y-1/2 text-foreground-subtle"
-		aria-hidden="true"
-	/>
+	<ChevronDown class={chevron({ error, disabled })} aria-hidden="true" />
 </div>
