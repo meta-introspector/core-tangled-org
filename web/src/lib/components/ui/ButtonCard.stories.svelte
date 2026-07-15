@@ -12,12 +12,14 @@
 				control: { type: "select" },
 				options: ["default", "ghost"]
 			},
+			insetShadow: { control: "boolean" },
 			disabled: { control: "boolean" },
 			title: { control: "text" },
 			description: { control: "text" }
 		},
 		args: {
 			variant: "default",
+			insetShadow: false,
 			disabled: false,
 			title: "Button",
 			description: "Description"
@@ -30,6 +32,7 @@
 <Story name="WithIcon" args={{ icon: Settings }} />
 <Story name="Disabled" args={{ disabled: true }} />
 <Story name="Href" args={{ href: "/", icon: Settings }} />
+<Story name="Inset shadow" args={{ insetShadow: true, icon: Settings }} />
 
 <Story name="Variants">
 	<div class="grid grid-cols-2 gap-3">

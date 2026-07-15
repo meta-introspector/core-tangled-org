@@ -6,12 +6,13 @@
 		variants: {
 			spaced: {
 				true: "gap-2",
-				false:
-					"gap-0 \
-					 [&>*]:relative \
-					 [&>*:not(:first-child)]:[--btn-radius-l:0px] [&>*:not(:first-child)]:-ml-px \
-					 [&>*:not(:last-child)]:[--btn-radius-r:0px] \
-					 [&>*:hover]:z-10 [&>*:focus-visible]:z-10"
+				false: [
+					"gap-0",
+					"*:relative",
+					"[&>*:not(:first-child)]:[--btn-radius-l:0px] [&>*:not(:first-child)]:-ml-px",
+					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",
+					"[&>*:hover]:z-10 [&>*:focus-visible]:z-10"
+				]
 			}
 		},
 		defaultVariants: {

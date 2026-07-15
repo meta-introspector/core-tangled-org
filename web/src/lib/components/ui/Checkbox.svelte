@@ -24,6 +24,28 @@
 	const labelClasses = $derived(
 		`inline-flex items-center gap-2 ${disabled ? "text-foreground-disabled hover:pointer-events-none" : "cursor-pointer"} ${className ?? ""}`
 	);
+
+	const inputClasses = [
+		"peer size-4 shrink-0 appearance-none rounded border border-border-default bg-background-default",
+		"transition-colors duration-150",
+		"hover:cursor-pointer hover:bg-background-inset",
+		"checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-gray-700",
+		"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-gray-700",
+		"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default",
+		"disabled:hover:pointer-events-none disabled:hover:bg-background-default"
+	].join(" ");
+
+	const checkClasses = [
+		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis",
+		"peer-checked:block peer-indeterminate:hidden",
+		"peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
+	].join(" ");
+
+	const minusClasses = [
+		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis",
+		"peer-indeterminate:block",
+		"peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
+	].join(" ");
 </script>
 
 <label class={labelClasses}>
@@ -33,22 +55,15 @@
 			bind:checked
 			bind:indeterminate
 			{disabled}
-			class="peer size-4 shrink-0 appearance-none rounded border border-border-default bg-background-default transition-colors duration-150 \
-			       hover:bg-background-inset hover:cursor-pointer \
-				   checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-gray-700 \
-				   indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-gray-700 \
-				   focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default \
-				   disabled:hover:bg-background-default disabled:hover:pointer-events-none"
+			class={inputClasses}
 			{...rest}
 		/>
 		<Check
-			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis \
-			       peer-checked:block peer-indeterminate:hidden peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
+			class={checkClasses}
 			aria-hidden="true"
 		/>
 		<Minus
-			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis \
-			       peer-indeterminate:block peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
+			class={minusClasses}
 			aria-hidden="true"
 		/>
 	</span>
