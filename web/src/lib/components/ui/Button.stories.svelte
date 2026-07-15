@@ -15,12 +15,14 @@
 				control: { type: "inline-radio" },
 				options: ["sm", "md", "lg"]
 			},
+			insetShadow: { control: "boolean" },
 			disabled: { control: "boolean" },
 			loading: { control: "boolean" }
 		},
 		args: {
 			variant: "default",
 			size: "md",
+			insetShadow: false,
 			disabled: false,
 			loading: false
 		}
@@ -37,6 +39,13 @@
 <Story name="Loading" args={{ variant: "primary", loading: true }}>Saving</Story>
 <Story name="Disabled" args={{ disabled: true }}>Button</Story>
 <Story name="Link" args={{ href: "/" }}>Go home</Story>
+
+<Story name="Inset shadow" asChild>
+	<div class="flex items-center gap-3">
+		<Button insetShadow>Button</Button>
+		<Button variant="primary" insetShadow>Save</Button>
+	</div>
+</Story>
 
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-3">
