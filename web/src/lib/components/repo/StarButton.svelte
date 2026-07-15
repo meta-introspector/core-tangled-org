@@ -72,7 +72,7 @@
 				disabled={!relation.known}
 				onclick={toggle}
 			>
-				<Star class={`size-4 shrink-0 ${starred ? "fill-current" : ""}`} aria-hidden="true" />
+				<Star class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`} aria-hidden="true" />
 				<span>{starred ? "Unstar" : "Star"}</span>
 			</Button>
 			<Button
