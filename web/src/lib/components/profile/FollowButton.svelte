@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
@@ -72,7 +73,7 @@
 
 {#if !isSelf}
 	{#if !signedIn}
-		<Button href="/login" variant="default" {size} class="w-full gap-2">
+		<Button href={resolve("/login")} variant="default" {size} class="w-full gap-2">
 			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
 		</Button>
 	{:else}
