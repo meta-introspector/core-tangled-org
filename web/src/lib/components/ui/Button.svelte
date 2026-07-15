@@ -104,6 +104,7 @@
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
 		icon?: Component<SvelteHTMLElements["svg"]>;
+		iconSide?: string;
 		class?: string;
 		loading?: boolean;
 		spinnerClass?: string;
@@ -118,6 +119,7 @@
 		type = "button",
 		disabled = false,
 		icon,
+		iconSide = "left",
 		class: className,
 		loading = false,
 		spinnerClass,
@@ -135,11 +137,14 @@
 	{#if loading}
 		<Spinner class={spinnerSize} />
 	{:else}
-		{#if Icon}
+		{#if Icon && iconSide == "left"}
 			<Icon class="{iconSize} shrink-0" aria-hidden="true" />
 		{/if}
 		{#if children}
 			{@render children()}
+		{/if}
+		{#if Icon && iconSide == "right"}
+			<Icon class="{iconSize} shrink-0" aria-hidden="true" />
 		{/if}
 	{/if}
 {/snippet}
