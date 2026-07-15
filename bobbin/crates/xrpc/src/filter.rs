@@ -1,4 +1,6 @@
-use bobbin_edge_index::{FilteredCount, IssueStateKind, PullStatusKind};
+use std::collections::HashSet;
+
+use bobbin_edge_index::{EdgeItem, FilteredCount, IssueStateKind, PullStatusKind};
 use bobbin_types::ids::EdgeKey;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -151,5 +153,24 @@ fn count_by_author(
             state.edges.count(key),
             state.edges.count_distinct_authors(key),
         ),
+    }
+}
+
+pub struct VouchNetworkFilter {
+    network: HashSet<String>,
+}
+
+impl VouchNetworkFilter {
+    pub fn new(network: HashSet<String>) -> Self {
+        Self { network }
+    }
+
+    pub fn contains(&self, did: &str) -> bool {
+        self.network.contains(did)
+    }
+
+    pub fn matches(&self, item: &EdgeItem) -> bool {
+        crate::source_authority_did(&item.uri)
+            .is_some_and(|did| self.network.contains(did.as_ref()))
     }
 }

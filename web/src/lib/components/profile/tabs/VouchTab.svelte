@@ -1,27 +1,63 @@
 <script lang="ts">
+	import { getAuth } from "$lib/auth.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { IdentityCache } from "$lib/api/identity";
 	import VouchCard from "../VouchCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
+	import Error from "$lib/components/ui/Error.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import { fetchVouchesPage } from "../pages";
 	import type { VouchData } from "../types";
 
 	interface Props {
-		initial: VouchData[];
+		did: string;
 		isSelf: boolean;
 		profileHandle: string;
 	}
 
-	let { initial, isSelf, profileHandle }: Props = $props();
+	let { did, isSelf, profileHandle }: Props = $props();
 
+	const auth = getAuth();
 	const profileLabel = $derived(isSelf ? "you" : profileHandle);
+	let vouches = $state<VouchData[] | null>(null);
+	let failed = $state(false);
+
+	$effect(() => {
+		const agent = auth.agent;
+		vouches = null;
+		failed = false;
+		if (!agent) return;
+
+		let cancelled = false;
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const cache = new IdentityCache(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
+		fetchVouchesPage(ctx, { did, cache })
+			.then((first) => {
+				if (!cancelled) vouches = first.items;
+			})
+			.catch(() => {
+				if (!cancelled) failed = true;
+			});
+		return () => {
+			cancelled = true;
+		};
+	});
 </script>
 
-<Section
-	title="Vouches"
-	empty={initial.length === 0}
-	emptyMessage="No vouches yet."
-	listClass="relative ml-5 flex flex-col gap-6 border border-transparent px-4"
->
-	<div class="absolute inset-y-8 z-0 w-0.5 bg-border-default"></div>
-	{#each initial as vouch (vouch.uri)}
-		<VouchCard {vouch} {profileLabel} />
-	{/each}
-</Section>
+{#if !auth.agent}
+	<EmptyState message="Log in to view the vouch network." />
+{:else if failed}
+	<Error label="Couldn't load the vouch network. Try again." />
+{:else if vouches}
+	<Section
+		title="Vouches"
+		empty={vouches.length === 0}
+		emptyMessage="No vouches in your network yet."
+		listClass="relative ml-5 flex flex-col gap-6 border border-transparent px-4"
+	>
+		<div class="absolute inset-y-8 z-0 w-0.5 bg-border-default"></div>
+		{#each vouches as vouch (vouch.uri)}
+			<VouchCard {vouch} {profileLabel} />
+		{/each}
+	</Section>
+{/if}

@@ -56,11 +56,7 @@
 		/>
 	{/key}
 {:else if data.tab === "vouches"}
-	{#key data.vouches}
-		<VouchTab
-			initial={data.vouches}
-			isSelf={data.isSelf}
-			profileHandle={data.profileHandle}
-		/>
+	{#key data.identity.did}
+		<VouchTab did={data.identity.did} isSelf={data.isSelf} profileHandle={data.profileHandle} />
 	{/key}
 {/if}
