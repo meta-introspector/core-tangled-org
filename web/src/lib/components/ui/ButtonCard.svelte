@@ -2,13 +2,24 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const buttonCard = tv({
-		base: "flex cursor-pointer select-none items-start gap-3 rounded p-3 text-left no-underline transition-colors duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+		base: "flex gap-3 rounded-(--btn-radius) [--btn-radius:var(--radius-sm)] px-4 py-3 w-48 h-40 cursor-pointer select-none no-underline transition-colors duration-150 ease-in-out \
+               hover:no-underline \
+               focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus \
+               disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
 		variants: {
 			variant: {
 				default: "border border-border-default bg-background-default hover:bg-background-subtle",
-				ghost: "bg-transparent hover:bg-background-inset"
+				ghost: "border border-transparent bg-transparent hover:bg-background-inset"
 			}
 		},
+		compoundVariants: [
+			// raised variants draw inset depth via a ::before layer.
+			{
+				variant: "default",
+				class:
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)] active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)] disabled:active:translate-y-0"
+			}
+		],
 		defaultVariants: {
 			variant: "default"
 		}
@@ -18,7 +29,7 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import type { Component, Snippet } from "svelte";
 	import type {
 		HTMLAnchorAttributes,
@@ -28,7 +39,7 @@
 
 	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
 		variant?: ButtonCardVariants["variant"];
-		href?: string;
+		href?: ResolvedPathname;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
 		title?: string;
@@ -55,47 +66,34 @@
 	const Icon = $derived(icon);
 </script>
 
+{#snippet content()}
+	<div class="flex flex-col items-start gap-1.5">
+		{#if title}
+			<div class="flex flex-row gap-2 items-center">
+				{#if Icon}
+					<Icon class="size-4 shrink-0" aria-hidden="true" />
+				{/if}
+				<span class="text-sm font-medium text-foreground-default">{title}</span>
+			</div>
+		{/if}
+		{#if description}
+			<span class="text-xs text-foreground-muted">{description}</span>
+		{/if}
+	</div>
+{/snippet}
+
 {#if href}
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- internal hrefs go through resolve(), external ones must pass through untouched -->
 	<a
-		href={href?.startsWith("/") ? resolve(href as "/") : href}
+		{href}
 		class={classes}
 		aria-disabled={disabled ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
 	>
-		{#if Icon}
-			<Icon class="size-5 shrink-0" aria-hidden="true" />
-		{/if}
-		{#if children}
-			{@render children()}
-		{:else}
-			<div class="flex flex-col gap-0.5">
-				{#if title}
-					<span class="text-sm font-medium text-foreground-default">{title}</span>
-				{/if}
-				{#if description}
-					<span class="text-xs text-foreground-muted">{description}</span>
-				{/if}
-			</div>
-		{/if}
+		{@render (children ?? content)()}
 	</a>
 {:else}
 	<button {type} {disabled} class={classes} {...rest}>
-		{#if Icon}
-			<Icon class="size-5 shrink-0" aria-hidden="true" />
-		{/if}
-		{#if children}
-			{@render children()}
-		{:else}
-			<div class="flex flex-col gap-0.5">
-				{#if title}
-					<span class="text-sm font-medium text-foreground-default">{title}</span>
-				{/if}
-				{#if description}
-					<span class="text-xs text-foreground-muted">{description}</span>
-				{/if}
-			</div>
-		{/if}
+		{@render (children ?? content)()}
 	</button>
 {/if}
