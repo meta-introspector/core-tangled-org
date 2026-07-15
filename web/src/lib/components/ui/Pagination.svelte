@@ -58,9 +58,10 @@
 		total: number;
 		onchange?: (page: number) => void;
 		class?: string;
+		labels?: boolean;
 	}
 
-	let { page = $bindable(1), total, onchange, class: className }: Props = $props();
+	let { page = $bindable(1), total, onchange, class: className, labels }: Props = $props();
 
 	const count = $derived(Math.max(total, 1));
 	const items = $derived(getPageItems(Math.min(Math.max(page, 1), count), count));
@@ -76,20 +77,18 @@
 <nav aria-label="Pagination" class={pagination({ class: className })}>
 	<Button
 		variant="ghost"
-		size="sm"
-		class="size-8 p-0"
 		icon={ChevronLeft}
 		disabled={page <= 1}
 		aria-label="Previous page"
 		onclick={() => goTo(page - 1)}
-	/>
+	>
+		<span class="hidden sm:inline">{labels ? "Previous" : ""}</span>
+	</Button>
 
 	{#each items as item, i (typeof item === "number" ? item : `${item}-${i}`)}
 		{#if typeof item === "number"}
 			<Button
 				variant={item === page ? "default" : "ghost"}
-				size="sm"
-				class="size-8 p-0"
 				aria-current={item === page ? "page" : undefined}
 				aria-label={`Page ${item}`}
 				onclick={() => goTo(item)}
@@ -108,11 +107,12 @@
 
 	<Button
 		variant="ghost"
-		size="sm"
-		class="size-8 p-0"
 		icon={ChevronRight}
+		iconSide="right"
 		disabled={page >= count}
 		aria-label="Next page"
 		onclick={() => goTo(page + 1)}
-	/>
+	>
+		<span class="hidden sm:inline">{labels ? "Next" : ""}</span>
+	</Button>
 </nav>
