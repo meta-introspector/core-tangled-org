@@ -134,7 +134,7 @@
 				<div class="my-2 flex items-center gap-2">
 					{#if isSelf}
 						<Button variant="default" class="w-full gap-2" onclick={() => (editing = true)}>
-							<Pencil class="size-4" aria-hidden="true" />
+							<Pencil class="size-3" aria-hidden="true" />
 							Edit
 						</Button>
 					{:else}
