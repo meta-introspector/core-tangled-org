@@ -22,5 +22,5 @@
 {:else if data.tab === "following"}
 	<PeopleTab people={data.people} title="Following" emptyMessage="Not following anyone yet." />
 {:else if data.tab === "vouches"}
-	<VouchTab vouches={data.vouches} />
+	<VouchTab vouches={data.vouches} isSelf={data.isSelf} profileHandle={data.profileHandle} />
 {/if}
