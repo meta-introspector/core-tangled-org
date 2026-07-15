@@ -2,29 +2,37 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const button = tv({
-		base: "inline-flex cursor-pointer select-none items-center justify-center overflow-hidden rounded no-underline transition-[background-color,border-color,color] duration-150 ease-[cubic-bezier(0.4,0,0.2,1)] hover:no-underline focus-visible:outline-2 focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
+		base: "inline-flex cursor-pointer select-none items-center justify-center overflow-hidden rounded-l-(--btn-radius-l) rounded-r-(--btn-radius-r) [--btn-radius:var(--radius-sm)] [--btn-radius-l:var(--btn-radius)] [--btn-radius-r:var(--btn-radius)] no-underline transition-colors duration-150 ease-in-out \
+		       hover:no-underline \
+			   focus-visible:outline-2 focus-visible:outline-offset-2 \
+			   disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50",
 		variants: {
 			variant: {
 				default:
-					"border border-border-default bg-background-default text-foreground-default hover:bg-background-subtle focus-visible:outline-border-focus",
+					"border border-border-default bg-background-default text-foreground-default \
+					 hover:bg-background-subtle focus-visible:outline-border-focus",
 				primary:
-					"border border-border-success bg-background-success-emphasis text-foreground-on-emphasis hover:bg-background-success-emphasis-hover focus-visible:outline-background-success-emphasis",
+					"border border-border-success bg-background-success-emphasis text-foreground-on-emphasis \
+					 hover:bg-background-success-emphasis-hover focus-visible:outline-background-success-emphasis",
 				ghost:
-					"bg-transparent text-foreground-muted hover:bg-background-inset focus-visible:outline-border-focus",
-				flat: "bg-gray-50 text-foreground-default hover:bg-gray-100 focus-visible:outline-border-focus dark:bg-gray-900 dark:hover:bg-gray-700",
+					"bg-transparent text-foreground-muted \
+					 hover:bg-background-inset focus-visible:outline-border-focus",
 				// danger / success / warning are outline buttons in Figma: default surface +
 				// border, colored text only (bound to the fg-* tokens), no accent fill.
 				danger:
-					"border border-border-default bg-background-default text-foreground-danger hover:bg-background-subtle focus-visible:outline-foreground-danger",
+					"border border-border-default bg-background-default text-foreground-danger \
+					 hover:bg-background-subtle focus-visible:outline-foreground-danger",
 				success:
-					"border border-border-default bg-background-default text-foreground-success hover:bg-background-subtle focus-visible:outline-foreground-success",
+					"border border-border-default bg-background-default text-foreground-success \
+					 hover:bg-background-subtle focus-visible:outline-foreground-success",
 				warning:
-					"border border-border-default bg-background-default text-foreground-warning hover:bg-background-subtle focus-visible:outline-foreground-warning"
+					"border border-border-default bg-background-default text-foreground-warning \
+					 hover:bg-background-subtle focus-visible:outline-foreground-warning"
 			},
 			size: {
 				sm: "min-h-8 gap-1.5 px-2 py-1.5 text-sm",
 				md: "min-h-9 gap-2 px-3 py-1.5 text-sm",
-				lg: "min-h-10 gap-2.5 px-6 py-2 text-base"
+				lg: "min-h-10 gap-2.5 px-4 py-2 text-base"
 			}
 		},
 		compoundVariants: [
@@ -32,12 +40,16 @@
 			{
 				variant: "default",
 				class:
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)] active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)] disabled:active:translate-y-0"
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)] \
+					 active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)] \
+					 disabled:active:translate-y-0"
 			},
 			{
 				variant: "primary",
 				class:
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[inherit] before:content-[''] before:shadow-[inset_0_-2px_0_0_rgb(3_7_18/0.25)] before:transition-all before:duration-150 active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_rgb(3_7_18/0.5)] disabled:active:translate-y-0"
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25)] before:transition-all before:duration-150 \
+					 active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] \
+					 disabled:active:translate-y-0"
 			}
 		],
 		defaultVariants: {
@@ -50,17 +62,22 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
-	import type { Snippet } from "svelte";
-	import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";
+	import type { ResolvedPathname } from "$app/types";
+	import type { Component, Snippet } from "svelte";
+	import type {
+		HTMLAnchorAttributes,
+		HTMLButtonAttributes,
+		SvelteHTMLElements
+	} from "svelte/elements";
 	import Spinner from "./Spinner.svelte";
 
 	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
-		href?: string;
+		href?: ResolvedPathname;
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
+		icon?: Component<SvelteHTMLElements["svg"]>;
 		class?: string;
 		loading?: boolean;
 		spinnerClass?: string;
@@ -73,6 +90,7 @@
 		href,
 		type = "button",
 		disabled = false,
+		icon,
 		class: className,
 		loading = false,
 		spinnerClass,
@@ -82,29 +100,35 @@
 
 	const classes = $derived(button({ variant, size, class: className }));
 	const spinnerSize = $derived(spinnerClass ?? (size === "lg" ? "size-5" : "size-4"));
+	const iconSize = $derived(size === "lg" ? "size-5" : "size-4");
+	const Icon = $derived(icon);
 </script>
 
+{#snippet content()}
+	{#if loading}
+		<Spinner class={spinnerSize} />
+	{:else}
+		{#if Icon}
+			<Icon class="{iconSize} shrink-0" aria-hidden="true" />
+		{/if}
+		{#if children}
+			{@render children()}
+		{/if}
+	{/if}
+{/snippet}
+
 {#if href}
-	<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -- internal hrefs go through resolve(), external ones must pass through untouched -->
 	<a
-		href={href?.startsWith("/") ? resolve(href as "/") : href}
+		{href}
 		class={classes}
 		aria-disabled={disabled || loading ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
 	>
-		{#if loading}
-			<Spinner class={spinnerSize} />
-		{:else if children}
-			{@render children()}
-		{/if}
+		{@render content()}
 	</a>
 {:else}
 	<button {type} disabled={disabled || loading} class={classes} aria-busy={loading} {...rest}>
-		{#if loading}
-			<Spinner class={spinnerSize} />
-		{:else if children}
-			{@render children()}
-		{/if}
+		{@render content()}
 	</button>
 {/if}

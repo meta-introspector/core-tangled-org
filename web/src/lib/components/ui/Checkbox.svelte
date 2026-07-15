@@ -22,7 +22,7 @@
 	}: Props = $props();
 
 	const labelClasses = $derived(
-		`inline-flex items-center gap-2 cursor-pointer ${disabled ? "cursor-not-allowed text-foreground-disabled" : ""} ${className ?? ""}`
+		`inline-flex items-center gap-2 ${disabled ? "text-foreground-disabled hover:pointer-events-none" : "cursor-pointer"} ${className ?? ""}`
 	);
 </script>
 
@@ -33,15 +33,22 @@
 			bind:checked
 			bind:indeterminate
 			{disabled}
-			class="peer size-4 shrink-0 appearance-none rounded border border-border-strong bg-background-default transition-colors duration-150 hover:bg-background-subtle checked:border-foreground-default checked:bg-foreground-default indeterminate:border-foreground-default indeterminate:bg-foreground-default focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-50"
+			class="peer size-4 shrink-0 appearance-none rounded border border-border-default bg-background-default transition-colors duration-150 \
+			       hover:bg-background-inset hover:cursor-pointer \
+				   checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-gray-700 \
+				   indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-gray-700 \
+				   focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default \
+				   disabled:hover:bg-background-default disabled:hover:pointer-events-none"
 			{...rest}
 		/>
 		<Check
-			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-background-default peer-checked:block peer-indeterminate:hidden peer-disabled:opacity-50"
+			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis \
+			       peer-checked:block peer-indeterminate:hidden peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
 			aria-hidden="true"
 		/>
 		<Minus
-			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-background-default peer-indeterminate:block peer-disabled:opacity-50"
+			class="pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis \
+			       peer-indeterminate:block peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
 			aria-hidden="true"
 		/>
 	</span>
