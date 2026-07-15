@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ShieldCheck from "$icon/shield-check";
 	import ShieldBan from "$icon/shield-ban";
@@ -105,27 +104,17 @@
 	});
 </script>
 
-{#if !isSelf}
-	{#if !signedIn}
-		<Button
-			href={resolve("/login")}
-			variant={bordered ? "default" : "ghost"}
-			class="w-full gap-2"
-			{insetShadow}
-		>
-			<ShieldQuestionMark class="size-4" aria-hidden="true" /><span>Vouch</span>
-		</Button>
-	{:else}
-		<Button
-			variant={trigger.variant}
-			class="w-full gap-2 {trigger.colorClass}"
-			icon={trigger.icon}
-			{insetShadow}
-			popovertarget={popoverId}
-			popovertargetaction="toggle"
-		>
-			{trigger.text}
-		</Button>
+{#if !isSelf && signedIn}
+	<Button
+		variant={trigger.variant}
+		class="w-full gap-2 {trigger.colorClass}"
+		icon={trigger.icon}
+		{insetShadow}
+		popovertarget={popoverId}
+		popovertargetaction="toggle"
+	>
+		{trigger.text}
+	</Button>
 
 		<div
 			bind:this={popoverEl}
@@ -223,5 +212,4 @@
 				</Button>
 			</div>
 		</div>
-	{/if}
 {/if}
