@@ -97,7 +97,7 @@
 			</Button>
 		{:else}
 			<span
-				class="flex size-8 items-center justify-center text-foreground-subtle pointer-events-none select-none"
+				class="pointer-events-none flex size-8 items-center justify-center text-foreground-subtle select-none"
 				aria-hidden="true"
 			>
 				&hellip;
