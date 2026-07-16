@@ -73,7 +73,7 @@
 	<span class="inline-flex items-center gap-2 select-none">
 		{@render mark()}
 		<span
-			class="rounded bg-background-subtle px-1 text-[10px] leading-4 font-normal not-italic text-foreground-default"
+			class="rounded bg-background-subtle px-1 text-[10px] leading-4 font-normal text-foreground-default not-italic"
 		>
 			alpha
 		</span>

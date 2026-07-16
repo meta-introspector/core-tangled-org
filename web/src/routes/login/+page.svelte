@@ -43,7 +43,7 @@
 		<a href={appPath("/")} class="flex items-center gap-2 no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
-		<p class="text-center text-xl italic text-foreground-default">tightly-knit social coding.</p>
+		<p class="text-center text-xl text-foreground-default italic">tightly-knit social coding.</p>
 	</div>
 
 	<form class="mt-4" onsubmit={submit}>
@@ -60,7 +60,7 @@
 				inputmode="url"
 				required
 				placeholder="akshay.tngl.sh"
-				class="w-full rounded border border-border-default bg-background-default p-3 text-lg text-foreground-default placeholder:text-foreground-placeholder focus:outline-none focus:ring-1 focus:ring-border-strong md:text-base"
+				class="w-full rounded border border-border-default bg-background-default p-3 text-lg text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:text-base"
 			/>
 			<p class="mt-1 text-sm text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If

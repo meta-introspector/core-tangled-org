@@ -38,13 +38,13 @@
 
 {#snippet divider(classes = "")}
 	<div
-		class={["hidden h-6 w-px rounded-md bg-background-inset self-center md:block", classes]}
+		class={["hidden h-6 w-px self-center rounded-md bg-background-inset md:block", classes]}
 	></div>
 {/snippet}
 
 <nav
-	class={`h-11 w-full px-5 \
-	        ${variant === "marketing" ? "" : "bg-background-default border-b border-border-default shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]"} \
+	class={`h-11 w-full px-5
+	        ${variant === "marketing" ? "" : "border-b border-border-default bg-background-default shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]"}
 	      `}
 	aria-label="main"
 >
@@ -84,7 +84,7 @@
 					</div>
 
 					<div class="order-1 flex items-center md:order-3">
-						<Dropdown id="new-menu" group="topbar" variant="button">
+						<Dropdown id="new-menu" group="topbar" variant="button" align="right">
 							{#snippet trigger()}
 								<Plus class="size-3.5" aria-hidden="true" />
 								<span class="hidden md:inline">New</span>
@@ -125,7 +125,7 @@
 							></span>
 						</div>
 					{:else if user}
-						<Dropdown id="profile-menu" group="topbar">
+						<Dropdown id="profile-menu" group="topbar" align="right">
 							{#snippet trigger()}
 								{#if user.avatar}
 									<img
