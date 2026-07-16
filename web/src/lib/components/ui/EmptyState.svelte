@@ -10,7 +10,7 @@
 </script>
 
 <div
-	class="flex items-center justify-center border border-border-default p-12 text-base text-foreground-subtle italic"
+	class="flex items-center justify-center rounded-sm border border-border-default p-12 text-base text-foreground-subtle italic"
 >
 	<span class="flex items-center gap-2">{message}{@render children?.()}</span>
 </div>

@@ -7,9 +7,17 @@
 			root: "relative inline-block",
 			plainTrigger:
 				"flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-inherit",
-			menu: "absolute right-0 z-50 mt-2 w-56 overflow-hidden rounded border border-border-default bg-background-default text-sm shadow-menu"
+			menu: "absolute z-50 mt-2 w-56 divide-y divide-border-default overflow-hidden rounded border border-border-default bg-background-default text-sm shadow-menu"
 		},
 		variants: {
+			align: {
+				left: {
+					menu: "left-0"
+				},
+				right: {
+					menu: "right-0"
+				}
+			},
 			open: {
 				true: {
 					menu: "block"
@@ -20,6 +28,7 @@
 			}
 		},
 		defaultVariants: {
+			align: "left",
 			open: false
 		}
 	});
@@ -60,15 +69,16 @@
 		id?: string;
 		group?: string;
 		variant?: "plain" | "button";
+		align?: DropdownVariants["align"];
 		label?: string;
 		trigger: Snippet;
 		children: Snippet;
 	}
 
-	let { id, group, variant = "plain", label, trigger, children }: Props = $props();
+	let { id, group, variant = "plain", align = "left", label, trigger, children }: Props = $props();
 
 	let open = $state(false);
-	const classes = $derived(dropdown({ open }));
+	const classes = $derived(dropdown({ open, align }));
 	let root = $state<HTMLElement>();
 	let triggerWrapper = $state<HTMLElement>();
 	let triggerButtonEl = $state<HTMLElement>();
