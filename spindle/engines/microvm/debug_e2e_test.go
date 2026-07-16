@@ -75,7 +75,7 @@ func TestDebugShellStaysOpenWhileIdleE2E(t *testing.T) {
 	}
 	defer conn.Close()
 
-	agent := NewAgentSession(conn, logger)
+	agent := NewAgentSession(conn, vm.CID(), logger)
 	if err := agent.Init(ctx, &agentv1.Init{JobId: "debug-idle-e2e"}); err != nil {
 		t.Fatal(err)
 	}

@@ -423,7 +423,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 
-	agentSession := NewAgentSession(conn, l)
+	agentSession := NewAgentSession(conn, cid, l)
 	initCtx, cancelInit := context.WithTimeout(ctx, agentHandshakeTimeout)
 	defer cancelInit()
 	if err := agentSession.Init(initCtx, &agentv1.Init{

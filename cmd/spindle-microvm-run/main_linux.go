@@ -228,7 +228,7 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer dnsProxy.Close()
 
-	session := microvm.NewAgentSession(conn, logger)
+	session := microvm.NewAgentSession(conn, vm.CID(), logger)
 
 	initCtx, cancelInit := context.WithTimeout(ctx, 30*time.Second)
 	defer cancelInit()

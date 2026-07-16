@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdin, Command};
 use tokio::sync::mpsc::{self, Receiver, Sender};
 use tokio::task::JoinHandle;
 use tracing::warn;
@@ -23,6 +23,7 @@ pub struct Spec {
     pub timeout: Option<Duration>,
     pub uid: Option<u32>,
     pub gid: Option<u32>,
+    pub piped_stdin: bool,
 }
 
 impl Spec {
@@ -35,6 +36,7 @@ impl Spec {
             timeout: None,
             uid: None,
             gid: None,
+            piped_stdin: false,
         }
     }
 
@@ -80,6 +82,11 @@ impl Spec {
         self.gid = Some(gid);
         self
     }
+
+    pub fn piped_stdin(mut self) -> Self {
+        self.piped_stdin = true;
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -121,6 +128,7 @@ pub struct OutData {
 }
 
 pub struct StreamingCommand {
+    pub stdin: Option<ChildStdin>,
     events: Receiver<OutData>,
     exit: JoinHandle<Result<ExitResult>>,
 }
@@ -175,6 +183,7 @@ fn read_oom_kill_count() -> u32 {
 pub fn spawn_streaming(mut spec: Spec) -> Result<StreamingCommand> {
     let oom_kill_before = read_oom_kill_count();
     let mut child = spawn(&mut spec)?;
+    let stdin = child.stdin.take();
     let stdout = child.stdout.take().context("stdout pipe missing")?;
     let stderr = child.stderr.take().context("stderr pipe missing")?;
 
@@ -195,6 +204,7 @@ pub fn spawn_streaming(mut spec: Spec) -> Result<StreamingCommand> {
     });
 
     Ok(StreamingCommand {
+        stdin,
         events: events_rx,
         exit,
     })
@@ -206,6 +216,9 @@ fn spawn(spec: &mut Spec) -> Result<Child> {
         .envs(spec.env.iter().map(|(key, value)| (key, value)))
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if spec.piped_stdin {
+        cmd.stdin(Stdio::piped());
+    }
 
     if let Some(cwd) = &spec.cwd {
         cmd.current_dir(cwd);

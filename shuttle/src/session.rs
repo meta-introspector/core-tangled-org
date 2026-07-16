@@ -93,7 +93,7 @@ fn spawn_message_task(
     let kind = protocol::kind(&msg);
     let handle = on_payload!(msg, {
         activate_config => tasks.spawn(activation::run(msg.id, activate_config, out_tx.clone())),
-        exec_start => tasks.spawn(exec::run(msg.id, exec_start, out_tx.clone())),
+        exec_start => tasks.spawn(exec::run(msg.id, exec_start, out_tx.clone(), host_cid)),
         cache_drain => tasks.spawn(run_cache_drain(msg.id, cache_drain, out_tx.clone(), uploader)),
         poweroff => tasks.spawn(run_poweroff(msg.id, poweroff, out_tx.clone())),
         open_debug_shell => tasks.spawn(pty::run(host_cid, open_debug_shell)),

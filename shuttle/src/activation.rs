@@ -201,11 +201,12 @@ async fn run_streaming_stderr(
             OutKind::Stdout => stdout.extend_from_slice(&event.data),
             OutKind::Stderr => {
                 stderr.extend_from_slice(&event.data);
-                let data = String::from_utf8_lossy(&event.data).into_owned();
                 let _ = out
                     .send(Message {
                         id: id.to_owned(),
-                        exec_stderr: Some(v1::ExecStderr { data }),
+                        exec_stderr: Some(v1::ExecStderr {
+                            data: event.data.into(),
+                        }),
                         ..Default::default()
                     })
                     .await;

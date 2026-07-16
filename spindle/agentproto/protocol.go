@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 1
+	ProtocolVersion = 2
 	DefaultPort     = 10240
 	MaxMessageBytes = 1024 * 1024
 )
