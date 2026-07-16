@@ -54,6 +54,17 @@
 	</Dropdown>
 </Story>
 
+<!-- `align="right"` anchors the menu's right edge to the trigger, for triggers near
+	the right edge of the viewport (e.g. the topbar profile menu). Default is left. -->
+<Story name="Right aligned" asChild>
+	<div class="flex justify-end">
+		<Dropdown align="right" trigger={menuTrigger} label="Menu">
+			<DropdownItem icon={Pencil}>Edit</DropdownItem>
+			<DropdownItem icon={Settings}>Settings</DropdownItem>
+		</Dropdown>
+	</div>
+</Story>
+
 <!-- DropdownItem states: plain text, with icon, as a link (href), and the danger variant. -->
 <Story name="Item states" asChild>
 	<Dropdown trigger={menuTrigger} label="Menu">

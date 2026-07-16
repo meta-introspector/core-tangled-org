@@ -27,7 +27,7 @@
 	class="flex min-h-32 flex-col gap-1 rounded border border-border-default bg-background-default px-6 py-4 shadow-sm"
 >
 	<div class="flex items-start justify-between font-medium text-foreground-default">
-		<div class="mr-2 flex min-w-0 flex-1 items-center mt-1">
+		<div class="mt-1 mr-2 flex min-w-0 flex-1 items-center">
 			<BookMarked class="mr-1.5 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<a
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
