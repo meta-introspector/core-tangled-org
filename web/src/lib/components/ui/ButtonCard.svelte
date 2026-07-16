@@ -3,7 +3,7 @@
 
 	export const buttonCard = tv({
 		base: [
-			"flex h-40 w-48 cursor-pointer gap-3 rounded-(--btn-radius) [--btn-radius:var(--radius-sm)] px-4 py-3 select-none no-underline",
+			"flex h-40 w-48 cursor-pointer gap-3 rounded-(--btn-radius) px-4 py-3 no-underline select-none [--btn-radius:var(--radius-sm)]",
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
@@ -15,10 +15,7 @@
 					"border border-border-default bg-background-default",
 					"hover:bg-background-subtle"
 				],
-				ghost: [
-					"border border-transparent bg-transparent",
-					"hover:bg-background-inset"
-				]
+				ghost: ["border border-transparent bg-transparent", "hover:bg-background-inset"]
 			},
 			insetShadow: {
 				true: "",
@@ -31,7 +28,7 @@
 				variant: "default",
 				insetShadow: true,
 				class: [
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:content-[''] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150",
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-[max(calc(var(--btn-radius)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 before:content-['']",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
 					"disabled:active:translate-y-0"
@@ -90,7 +87,7 @@
 {#snippet content()}
 	<div class="flex flex-col items-start gap-1.5">
 		{#if title}
-			<div class="flex flex-row gap-2 items-center">
+			<div class="flex flex-row items-center gap-2">
 				{#if Icon}
 					<Icon class="size-4 shrink-0" aria-hidden="true" />
 				{/if}
