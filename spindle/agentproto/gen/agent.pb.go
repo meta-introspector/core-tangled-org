@@ -173,6 +173,7 @@ type ExecStart struct {
 	Cwd            string                 `protobuf:"bytes,3,opt,name=cwd,proto3" json:"cwd,omitempty"`
 	User           string                 `protobuf:"bytes,4,opt,name=user,proto3" json:"user,omitempty"`
 	TimeoutSeconds uint32                 `protobuf:"varint,5,opt,name=timeout_seconds,json=timeoutSeconds,proto3" json:"timeout_seconds,omitempty"`
+	StdioVsockPort uint32                 `protobuf:"varint,6,opt,name=stdio_vsock_port,json=stdioVsockPort,proto3" json:"stdio_vsock_port,omitempty"`
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
@@ -242,60 +243,23 @@ func (x *ExecStart) GetTimeoutSeconds() uint32 {
 	return 0
 }
 
-type ExecStdout struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          string                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
-}
-
-func (x *ExecStdout) Reset() {
-	*x = ExecStdout{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[3]
-	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-	ms.StoreMessageInfo(mi)
-}
-
-func (x *ExecStdout) String() string {
-	return protoimpl.X.MessageStringOf(x)
-}
-
-func (*ExecStdout) ProtoMessage() {}
-
-func (x *ExecStdout) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[3]
+func (x *ExecStart) GetStdioVsockPort() uint32 {
 	if x != nil {
-		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
-		if ms.LoadMessageInfo() == nil {
-			ms.StoreMessageInfo(mi)
-		}
-		return ms
+		return x.StdioVsockPort
 	}
-	return mi.MessageOf(x)
-}
-
-// Deprecated: Use ExecStdout.ProtoReflect.Descriptor instead.
-func (*ExecStdout) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{3}
-}
-
-func (x *ExecStdout) GetData() string {
-	if x != nil {
-		return x.Data
-	}
-	return ""
+	return 0
 }
 
 type ExecStderr struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
-	Data          string                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
+	Data          []byte                 `protobuf:"bytes,1,opt,name=data,proto3" json:"data,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
 func (x *ExecStderr) Reset() {
 	*x = ExecStderr{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -307,7 +271,7 @@ func (x *ExecStderr) String() string {
 func (*ExecStderr) ProtoMessage() {}
 
 func (x *ExecStderr) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[4]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -320,14 +284,14 @@ func (x *ExecStderr) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecStderr.ProtoReflect.Descriptor instead.
 func (*ExecStderr) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{4}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{3}
 }
 
-func (x *ExecStderr) GetData() string {
+func (x *ExecStderr) GetData() []byte {
 	if x != nil {
 		return x.Data
 	}
-	return ""
+	return nil
 }
 
 type ExecExit struct {
@@ -343,7 +307,7 @@ type ExecExit struct {
 
 func (x *ExecExit) Reset() {
 	*x = ExecExit{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -355,7 +319,7 @@ func (x *ExecExit) String() string {
 func (*ExecExit) ProtoMessage() {}
 
 func (x *ExecExit) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[5]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -368,7 +332,7 @@ func (x *ExecExit) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ExecExit.ProtoReflect.Descriptor instead.
 func (*ExecExit) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{5}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *ExecExit) GetExitCode() int32 {
@@ -405,7 +369,7 @@ type ActivateConfig struct {
 
 func (x *ActivateConfig) Reset() {
 	*x = ActivateConfig{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -417,7 +381,7 @@ func (x *ActivateConfig) String() string {
 func (*ActivateConfig) ProtoMessage() {}
 
 func (x *ActivateConfig) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[6]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -430,7 +394,7 @@ func (x *ActivateConfig) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivateConfig.ProtoReflect.Descriptor instead.
 func (*ActivateConfig) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{6}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *ActivateConfig) GetConfigKey() string {
@@ -479,7 +443,7 @@ type ActivateConfigResult struct {
 
 func (x *ActivateConfigResult) Reset() {
 	*x = ActivateConfigResult{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -491,7 +455,7 @@ func (x *ActivateConfigResult) String() string {
 func (*ActivateConfigResult) ProtoMessage() {}
 
 func (x *ActivateConfigResult) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[7]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -504,7 +468,7 @@ func (x *ActivateConfigResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ActivateConfigResult.ProtoReflect.Descriptor instead.
 func (*ActivateConfigResult) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{7}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *ActivateConfigResult) GetConfigKey() string {
@@ -538,7 +502,7 @@ type BuiltPaths struct {
 
 func (x *BuiltPaths) Reset() {
 	*x = BuiltPaths{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -550,7 +514,7 @@ func (x *BuiltPaths) String() string {
 func (*BuiltPaths) ProtoMessage() {}
 
 func (x *BuiltPaths) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[8]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -563,7 +527,7 @@ func (x *BuiltPaths) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuiltPaths.ProtoReflect.Descriptor instead.
 func (*BuiltPaths) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{8}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *BuiltPaths) GetPaths() []string {
@@ -589,7 +553,7 @@ type CacheDrain struct {
 
 func (x *CacheDrain) Reset() {
 	*x = CacheDrain{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -601,7 +565,7 @@ func (x *CacheDrain) String() string {
 func (*CacheDrain) ProtoMessage() {}
 
 func (x *CacheDrain) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[9]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -614,7 +578,7 @@ func (x *CacheDrain) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheDrain.ProtoReflect.Descriptor instead.
 func (*CacheDrain) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{9}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CacheDrain) GetTimeoutSeconds() uint32 {
@@ -637,7 +601,7 @@ type CacheDrainResult struct {
 
 func (x *CacheDrainResult) Reset() {
 	*x = CacheDrainResult{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -649,7 +613,7 @@ func (x *CacheDrainResult) String() string {
 func (*CacheDrainResult) ProtoMessage() {}
 
 func (x *CacheDrainResult) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[10]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -662,7 +626,7 @@ func (x *CacheDrainResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CacheDrainResult.ProtoReflect.Descriptor instead.
 func (*CacheDrainResult) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{10}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *CacheDrainResult) GetError() string {
@@ -708,7 +672,7 @@ type Poweroff struct {
 
 func (x *Poweroff) Reset() {
 	*x = Poweroff{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -720,7 +684,7 @@ func (x *Poweroff) String() string {
 func (*Poweroff) ProtoMessage() {}
 
 func (x *Poweroff) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[11]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -733,7 +697,7 @@ func (x *Poweroff) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Poweroff.ProtoReflect.Descriptor instead.
 func (*Poweroff) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{11}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{10}
 }
 
 type PoweroffResult struct {
@@ -745,7 +709,7 @@ type PoweroffResult struct {
 
 func (x *PoweroffResult) Reset() {
 	*x = PoweroffResult{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -757,7 +721,7 @@ func (x *PoweroffResult) String() string {
 func (*PoweroffResult) ProtoMessage() {}
 
 func (x *PoweroffResult) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[12]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -770,7 +734,7 @@ func (x *PoweroffResult) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PoweroffResult.ProtoReflect.Descriptor instead.
 func (*PoweroffResult) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{12}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *PoweroffResult) GetError() string {
@@ -797,7 +761,7 @@ type OpenDebugShell struct {
 
 func (x *OpenDebugShell) Reset() {
 	*x = OpenDebugShell{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -809,7 +773,7 @@ func (x *OpenDebugShell) String() string {
 func (*OpenDebugShell) ProtoMessage() {}
 
 func (x *OpenDebugShell) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[13]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -822,7 +786,7 @@ func (x *OpenDebugShell) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenDebugShell.ProtoReflect.Descriptor instead.
 func (*OpenDebugShell) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{13}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *OpenDebugShell) GetVsockPort() uint32 {
@@ -878,7 +842,7 @@ type PtyData struct {
 
 func (x *PtyData) Reset() {
 	*x = PtyData{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -890,7 +854,7 @@ func (x *PtyData) String() string {
 func (*PtyData) ProtoMessage() {}
 
 func (x *PtyData) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[14]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -903,7 +867,7 @@ func (x *PtyData) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PtyData.ProtoReflect.Descriptor instead.
 func (*PtyData) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{14}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *PtyData) GetData() []byte {
@@ -923,7 +887,7 @@ type PtyResize struct {
 
 func (x *PtyResize) Reset() {
 	*x = PtyResize{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -935,7 +899,7 @@ func (x *PtyResize) String() string {
 func (*PtyResize) ProtoMessage() {}
 
 func (x *PtyResize) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[15]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -948,7 +912,7 @@ func (x *PtyResize) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use PtyResize.ProtoReflect.Descriptor instead.
 func (*PtyResize) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{15}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *PtyResize) GetRows() uint32 {
@@ -971,7 +935,6 @@ type Message struct {
 	Hello                *Hello                 `protobuf:"bytes,2,opt,name=hello,proto3" json:"hello,omitempty"`
 	Init                 *Init                  `protobuf:"bytes,3,opt,name=init,proto3" json:"init,omitempty"`
 	ExecStart            *ExecStart             `protobuf:"bytes,4,opt,name=exec_start,json=execStart,proto3" json:"exec_start,omitempty"`
-	ExecStdout           *ExecStdout            `protobuf:"bytes,5,opt,name=exec_stdout,json=execStdout,proto3" json:"exec_stdout,omitempty"`
 	ExecStderr           *ExecStderr            `protobuf:"bytes,6,opt,name=exec_stderr,json=execStderr,proto3" json:"exec_stderr,omitempty"`
 	ExecExit             *ExecExit              `protobuf:"bytes,7,opt,name=exec_exit,json=execExit,proto3" json:"exec_exit,omitempty"`
 	ActivateConfig       *ActivateConfig        `protobuf:"bytes,8,opt,name=activate_config,json=activateConfig,proto3" json:"activate_config,omitempty"`
@@ -990,7 +953,7 @@ type Message struct {
 
 func (x *Message) Reset() {
 	*x = Message{}
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1002,7 +965,7 @@ func (x *Message) String() string {
 func (*Message) ProtoMessage() {}
 
 func (x *Message) ProtoReflect() protoreflect.Message {
-	mi := &file_spindle_agent_v1_agent_proto_msgTypes[16]
+	mi := &file_spindle_agent_v1_agent_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1015,7 +978,7 @@ func (x *Message) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Message.ProtoReflect.Descriptor instead.
 func (*Message) Descriptor() ([]byte, []int) {
-	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{16}
+	return file_spindle_agent_v1_agent_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *Message) GetId() string {
@@ -1042,13 +1005,6 @@ func (x *Message) GetInit() *Init {
 func (x *Message) GetExecStart() *ExecStart {
 	if x != nil {
 		return x.ExecStart
-	}
-	return nil
-}
-
-func (x *Message) GetExecStdout() *ExecStdout {
-	if x != nil {
-		return x.ExecStdout
 	}
 	return nil
 }
@@ -1153,19 +1109,17 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\x19cache_trusted_public_keys\x18\x02 \x03(\tR\x16cacheTrustedPublicKeys\x121\n" +
 	"\x15cache_read_proxy_port\x18\x03 \x01(\rR\x12cacheReadProxyPort\x125\n" +
 	"\x17cache_upload_proxy_port\x18\x04 \x01(\rR\x14cacheUploadProxyPort\x12$\n" +
-	"\x0edns_proxy_port\x18\x05 \x01(\rR\fdnsProxyPort\"\x80\x01\n" +
+	"\x0edns_proxy_port\x18\x05 \x01(\rR\fdnsProxyPort\"\xaa\x01\n" +
 	"\tExecStart\x12\x12\n" +
 	"\x04argv\x18\x01 \x03(\tR\x04argv\x12\x10\n" +
 	"\x03env\x18\x02 \x03(\tR\x03env\x12\x10\n" +
 	"\x03cwd\x18\x03 \x01(\tR\x03cwd\x12\x12\n" +
 	"\x04user\x18\x04 \x01(\tR\x04user\x12'\n" +
-	"\x0ftimeout_seconds\x18\x05 \x01(\rR\x0etimeoutSeconds\" \n" +
-	"\n" +
-	"ExecStdout\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\tR\x04data\" \n" +
+	"\x0ftimeout_seconds\x18\x05 \x01(\rR\x0etimeoutSeconds\x12(\n" +
+	"\x10stdio_vsock_port\x18\x06 \x01(\rR\x0estdioVsockPort\" \n" +
 	"\n" +
 	"ExecStderr\x12\x12\n" +
-	"\x04data\x18\x01 \x01(\tR\x04data\"Z\n" +
+	"\x04data\x18\x01 \x01(\fR\x04data\"Z\n" +
 	"\bExecExit\x12\x1b\n" +
 	"\texit_code\x18\x01 \x01(\x05R\bexitCode\x12\x14\n" +
 	"\x05error\x18\x02 \x01(\tR\x05error\x12\x1b\n" +
@@ -1213,16 +1167,13 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"3\n" +
 	"\tPtyResize\x12\x12\n" +
 	"\x04rows\x18\x01 \x01(\rR\x04rows\x12\x12\n" +
-	"\x04cols\x18\x02 \x01(\rR\x04cols\"\x8e\n" +
-	"\n" +
+	"\x04cols\x18\x02 \x01(\rR\x04cols\"\xc8\t\n" +
 	"\aMessage\x12\x17\n" +
 	"\x02id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x02id\x12-\n" +
 	"\x05hello\x18\x02 \x01(\v2\x17.spindle.agent.v1.HelloR\x05hello\x12*\n" +
 	"\x04init\x18\x03 \x01(\v2\x16.spindle.agent.v1.InitR\x04init\x12:\n" +
 	"\n" +
 	"exec_start\x18\x04 \x01(\v2\x1b.spindle.agent.v1.ExecStartR\texecStart\x12=\n" +
-	"\vexec_stdout\x18\x05 \x01(\v2\x1c.spindle.agent.v1.ExecStdoutR\n" +
-	"execStdout\x12=\n" +
 	"\vexec_stderr\x18\x06 \x01(\v2\x1c.spindle.agent.v1.ExecStderrR\n" +
 	"execStderr\x127\n" +
 	"\texec_exit\x18\a \x01(\v2\x1a.spindle.agent.v1.ExecExitR\bexecExit\x12I\n" +
@@ -1239,12 +1190,11 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\x10open_debug_shell\x18\x0f \x01(\v2 .spindle.agent.v1.OpenDebugShellR\x0eopenDebugShell\x124\n" +
 	"\bpty_data\x18\x10 \x01(\v2\x19.spindle.agent.v1.PtyDataR\aptyData\x12:\n" +
 	"\n" +
-	"pty_resize\x18\x11 \x01(\v2\x1b.spindle.agent.v1.PtyResizeR\tptyResize:\xe1\x01\xbaH\xdd\x01\"\xda\x01\n" +
+	"pty_resize\x18\x11 \x01(\v2\x1b.spindle.agent.v1.PtyResizeR\tptyResize:\xd4\x01\xbaH\xd0\x01\"\xcd\x01\n" +
 	"\x05hello\n" +
 	"\x04init\n" +
 	"\n" +
 	"exec_start\n" +
-	"\vexec_stdout\n" +
 	"\vexec_stderr\n" +
 	"\texec_exit\n" +
 	"\x0factivate_config\n" +
@@ -1257,7 +1207,7 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\x10open_debug_shell\n" +
 	"\bpty_data\n" +
 	"\n" +
-	"pty_resize\x10\x01B1Z/tangled.org/core/spindle/agentproto/gen;agentv1b\x06proto3"
+	"pty_resize\x10\x01J\x04\b\x05\x10\x06B1Z/tangled.org/core/spindle/agentproto/gen;agentv1b\x06proto3"
 
 var (
 	file_spindle_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -1271,49 +1221,47 @@ func file_spindle_agent_v1_agent_proto_rawDescGZIP() []byte {
 	return file_spindle_agent_v1_agent_proto_rawDescData
 }
 
-var file_spindle_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
+var file_spindle_agent_v1_agent_proto_msgTypes = make([]protoimpl.MessageInfo, 16)
 var file_spindle_agent_v1_agent_proto_goTypes = []any{
 	(*Hello)(nil),                // 0: spindle.agent.v1.Hello
 	(*Init)(nil),                 // 1: spindle.agent.v1.Init
 	(*ExecStart)(nil),            // 2: spindle.agent.v1.ExecStart
-	(*ExecStdout)(nil),           // 3: spindle.agent.v1.ExecStdout
-	(*ExecStderr)(nil),           // 4: spindle.agent.v1.ExecStderr
-	(*ExecExit)(nil),             // 5: spindle.agent.v1.ExecExit
-	(*ActivateConfig)(nil),       // 6: spindle.agent.v1.ActivateConfig
-	(*ActivateConfigResult)(nil), // 7: spindle.agent.v1.ActivateConfigResult
-	(*BuiltPaths)(nil),           // 8: spindle.agent.v1.BuiltPaths
-	(*CacheDrain)(nil),           // 9: spindle.agent.v1.CacheDrain
-	(*CacheDrainResult)(nil),     // 10: spindle.agent.v1.CacheDrainResult
-	(*Poweroff)(nil),             // 11: spindle.agent.v1.Poweroff
-	(*PoweroffResult)(nil),       // 12: spindle.agent.v1.PoweroffResult
-	(*OpenDebugShell)(nil),       // 13: spindle.agent.v1.OpenDebugShell
-	(*PtyData)(nil),              // 14: spindle.agent.v1.PtyData
-	(*PtyResize)(nil),            // 15: spindle.agent.v1.PtyResize
-	(*Message)(nil),              // 16: spindle.agent.v1.Message
+	(*ExecStderr)(nil),           // 3: spindle.agent.v1.ExecStderr
+	(*ExecExit)(nil),             // 4: spindle.agent.v1.ExecExit
+	(*ActivateConfig)(nil),       // 5: spindle.agent.v1.ActivateConfig
+	(*ActivateConfigResult)(nil), // 6: spindle.agent.v1.ActivateConfigResult
+	(*BuiltPaths)(nil),           // 7: spindle.agent.v1.BuiltPaths
+	(*CacheDrain)(nil),           // 8: spindle.agent.v1.CacheDrain
+	(*CacheDrainResult)(nil),     // 9: spindle.agent.v1.CacheDrainResult
+	(*Poweroff)(nil),             // 10: spindle.agent.v1.Poweroff
+	(*PoweroffResult)(nil),       // 11: spindle.agent.v1.PoweroffResult
+	(*OpenDebugShell)(nil),       // 12: spindle.agent.v1.OpenDebugShell
+	(*PtyData)(nil),              // 13: spindle.agent.v1.PtyData
+	(*PtyResize)(nil),            // 14: spindle.agent.v1.PtyResize
+	(*Message)(nil),              // 15: spindle.agent.v1.Message
 }
 var file_spindle_agent_v1_agent_proto_depIdxs = []int32{
 	2,  // 0: spindle.agent.v1.OpenDebugShell.failed_step:type_name -> spindle.agent.v1.ExecStart
 	0,  // 1: spindle.agent.v1.Message.hello:type_name -> spindle.agent.v1.Hello
 	1,  // 2: spindle.agent.v1.Message.init:type_name -> spindle.agent.v1.Init
 	2,  // 3: spindle.agent.v1.Message.exec_start:type_name -> spindle.agent.v1.ExecStart
-	3,  // 4: spindle.agent.v1.Message.exec_stdout:type_name -> spindle.agent.v1.ExecStdout
-	4,  // 5: spindle.agent.v1.Message.exec_stderr:type_name -> spindle.agent.v1.ExecStderr
-	5,  // 6: spindle.agent.v1.Message.exec_exit:type_name -> spindle.agent.v1.ExecExit
-	6,  // 7: spindle.agent.v1.Message.activate_config:type_name -> spindle.agent.v1.ActivateConfig
-	7,  // 8: spindle.agent.v1.Message.activate_config_result:type_name -> spindle.agent.v1.ActivateConfigResult
-	8,  // 9: spindle.agent.v1.Message.built_paths:type_name -> spindle.agent.v1.BuiltPaths
-	9,  // 10: spindle.agent.v1.Message.cache_drain:type_name -> spindle.agent.v1.CacheDrain
-	10, // 11: spindle.agent.v1.Message.cache_drain_result:type_name -> spindle.agent.v1.CacheDrainResult
-	11, // 12: spindle.agent.v1.Message.poweroff:type_name -> spindle.agent.v1.Poweroff
-	12, // 13: spindle.agent.v1.Message.poweroff_result:type_name -> spindle.agent.v1.PoweroffResult
-	13, // 14: spindle.agent.v1.Message.open_debug_shell:type_name -> spindle.agent.v1.OpenDebugShell
-	14, // 15: spindle.agent.v1.Message.pty_data:type_name -> spindle.agent.v1.PtyData
-	15, // 16: spindle.agent.v1.Message.pty_resize:type_name -> spindle.agent.v1.PtyResize
-	17, // [17:17] is the sub-list for method output_type
-	17, // [17:17] is the sub-list for method input_type
-	17, // [17:17] is the sub-list for extension type_name
-	17, // [17:17] is the sub-list for extension extendee
-	0,  // [0:17] is the sub-list for field type_name
+	3,  // 4: spindle.agent.v1.Message.exec_stderr:type_name -> spindle.agent.v1.ExecStderr
+	4,  // 5: spindle.agent.v1.Message.exec_exit:type_name -> spindle.agent.v1.ExecExit
+	5,  // 6: spindle.agent.v1.Message.activate_config:type_name -> spindle.agent.v1.ActivateConfig
+	6,  // 7: spindle.agent.v1.Message.activate_config_result:type_name -> spindle.agent.v1.ActivateConfigResult
+	7,  // 8: spindle.agent.v1.Message.built_paths:type_name -> spindle.agent.v1.BuiltPaths
+	8,  // 9: spindle.agent.v1.Message.cache_drain:type_name -> spindle.agent.v1.CacheDrain
+	9,  // 10: spindle.agent.v1.Message.cache_drain_result:type_name -> spindle.agent.v1.CacheDrainResult
+	10, // 11: spindle.agent.v1.Message.poweroff:type_name -> spindle.agent.v1.Poweroff
+	11, // 12: spindle.agent.v1.Message.poweroff_result:type_name -> spindle.agent.v1.PoweroffResult
+	12, // 13: spindle.agent.v1.Message.open_debug_shell:type_name -> spindle.agent.v1.OpenDebugShell
+	13, // 14: spindle.agent.v1.Message.pty_data:type_name -> spindle.agent.v1.PtyData
+	14, // 15: spindle.agent.v1.Message.pty_resize:type_name -> spindle.agent.v1.PtyResize
+	16, // [16:16] is the sub-list for method output_type
+	16, // [16:16] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_spindle_agent_v1_agent_proto_init() }
@@ -1327,7 +1275,7 @@ func file_spindle_agent_v1_agent_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spindle_agent_v1_agent_proto_rawDesc), len(file_spindle_agent_v1_agent_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   17,
+			NumMessages:   16,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

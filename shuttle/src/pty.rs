@@ -225,6 +225,7 @@ mod tests {
                 cwd: "/workspace/repo".to_owned(),
                 user: "65534".to_owned(),
                 timeout_seconds: 60,
+                stdio_vsock_port: 0,
             }),
             shell_prelude: ". /run/spindle/devshell-env.sh; ".to_owned(),
             ..Default::default()

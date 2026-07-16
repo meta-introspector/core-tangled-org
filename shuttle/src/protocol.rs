@@ -33,7 +33,6 @@ impl_reflect!(
     Hello,
     Init,
     ExecStart,
-    ExecStdout,
     ExecStderr,
     ExecExit,
     ActivateConfig,
@@ -49,7 +48,7 @@ impl_reflect!(
     Message,
 );
 
-pub const PROTOCOL_VERSION: u32 = 1;
+pub const PROTOCOL_VERSION: u32 = 2;
 pub const DEFAULT_PORT: u32 = 10240;
 pub const MAX_MESSAGE_BYTES: usize = 1024 * 1024;
 
@@ -72,7 +71,6 @@ pub fn kind(msg: &Message) -> &'static str {
         hello => "hello",
         init => "init",
         exec_start => "exec_start",
-        exec_stdout => "exec_stdout",
         exec_stderr => "exec_stderr",
         exec_exit => "exec_exit",
         activate_config => "activate_config",

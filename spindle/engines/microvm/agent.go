@@ -126,21 +126,24 @@ func (h *agentHub) acceptLoop() {
 type AgentExec struct {
 	*agentv1.ExecStart
 	ID     string
+	Stdin  io.Reader
 	Stdout io.Writer
 	Stderr io.Writer
 }
 
 type AgentSession struct {
 	conn net.Conn
+	cid  uint32
 	enc  *agentproto.Encoder
 	dec  *agentproto.Decoder
 	l    *slog.Logger
 	mu   sync.Mutex
 }
 
-func NewAgentSession(conn net.Conn, l *slog.Logger) *AgentSession {
+func NewAgentSession(conn net.Conn, cid uint32, l *slog.Logger) *AgentSession {
 	return &AgentSession{
 		conn: conn,
+		cid:  cid,
 		enc:  agentproto.NewEncoder(conn),
 		dec:  agentproto.NewDecoder(conn),
 		l:    l,
@@ -158,6 +161,9 @@ func (s *AgentSession) Init(ctx context.Context, init *agentv1.Init) error {
 	helloPayload := hello.Hello
 	if helloPayload == nil {
 		return fmt.Errorf("expected agent hello, got nil")
+	}
+	if helloPayload.ProtocolVersion != agentproto.ProtocolVersion {
+		return fmt.Errorf("agent protocol version %d, want %d (stale guest image?)", helloPayload.ProtocolVersion, agentproto.ProtocolVersion)
 	}
 	s.l.Info("agent connected", "protocol", helloPayload.ProtocolVersion, "version", helloPayload.AgentVersion, "boot", helloPayload.BootId, "nix", helloPayload.NixVersion)
 
@@ -182,6 +188,13 @@ func (s *AgentSession) Exec(ctx context.Context, exec AgentExec) (int, error) {
 		exec.ExecStart.TimeoutSeconds = timeoutSeconds(ctx, guestTimeoutGrace)
 	}
 
+	ln, port, err := listenRandomVsockPort(ctx)
+	if err != nil {
+		return 0, fmt.Errorf("listen for exec stdio: %w", err)
+	}
+	defer ln.Close()
+	exec.ExecStart.StdioVsockPort = port
+
 	if err := s.enc.Encode(&agentproto.Message{
 		Id:        exec.ID,
 		ExecStart: exec.ExecStart,
@@ -189,26 +202,36 @@ func (s *AgentSession) Exec(ctx context.Context, exec AgentExec) (int, error) {
 		return 0, fmt.Errorf("send exec_start: %w", err)
 	}
 
+	filtered := &cidFilteredVsockListener{Listener: ln, cid: s.cid, logger: s.l}
+	stdioDone := make(chan error, 1)
+	go func() {
+		stdioDone <- pumpStdio(ctx, filtered, exec.Stdin, exec.Stdout)
+	}()
+
 	for {
 		msg, err := s.decode(ctx)
 		if err != nil {
+			ln.Close()
+			<-stdioDone
 			return 0, err
 		}
 		if msg.BuiltPaths == nil && msg.Id != exec.ID {
 			continue
 		}
 
-		if p := msg.ExecStdout; p != nil {
-			_, _ = io.WriteString(exec.Stdout, p.Data)
-		} else if p := msg.ExecStderr; p != nil {
-			_, _ = io.WriteString(exec.Stderr, p.Data)
-		} else if p := msg.BuiltPaths; p != nil {
+		if p := msg.BuiltPaths; p != nil {
 			// s.l.Debug("guest built paths", "reason", p.Reason, "count", len(p.Paths))
+		} else if p := msg.ExecStderr; p != nil {
+			_, _ = exec.Stderr.Write(p.Data)
 		} else if p := msg.ExecExit; p != nil {
 			var err error
 			if p.Error != "" {
 				s.l.Warn("guest exec error", "id", msg.Id, "error", p.Error)
 				err = fmt.Errorf("guest exec error: %s", p.Error)
+			}
+			ln.Close() // wake Accept if the guest never dialed
+			if err := <-stdioDone; err != nil {
+				return 0, err
 			}
 			if p.TimedOut {
 				return int(p.ExitCode), errGuestTimedOut
@@ -216,6 +239,49 @@ func (s *AgentSession) Exec(ctx context.Context, exec AgentExec) (int, error) {
 			return int(p.ExitCode), err
 		}
 	}
+}
+
+func pumpStdio(ctx context.Context, ln net.Listener, stdin io.Reader, stdout io.Writer) error {
+	conn, err := ln.Accept()
+	if err != nil {
+		if errors.Is(err, net.ErrClosed) {
+			return nil // exec ended before dialing
+		}
+		return fmt.Errorf("accept guest stdio connection: %w", err)
+	}
+	vsockConn, ok := conn.(*vsock.Conn)
+	if !ok {
+		conn.Close()
+		return fmt.Errorf("guest connection is not a vsock connection")
+	}
+	defer vsockConn.Close()
+	stop := context.AfterFunc(ctx, func() { vsockConn.Close() })
+	defer stop()
+
+	stdinDone := make(chan error, 1)
+	go func() {
+		stdinDone <- writeStdin(vsockConn, stdin)
+	}()
+
+	if _, err := io.Copy(stdout, conn); err != nil {
+		vsockConn.Close()
+		<-stdinDone
+		return fmt.Errorf("read guest stdout: %w", err)
+	}
+	if err := <-stdinDone; err != nil {
+		return fmt.Errorf("write guest stdin: %w", err)
+	}
+	return nil
+}
+
+// send stdin EOF without closing stdout
+func writeStdin(conn *vsock.Conn, r io.Reader) error {
+	if r != nil {
+		if _, err := io.Copy(conn, r); err != nil {
+			return err
+		}
+	}
+	return conn.CloseWrite()
 }
 
 func (s *AgentSession) ActivateConfig(ctx context.Context, id string, req *agentv1.ActivateConfig, out io.Writer) (*agentv1.ActivateConfigResult, error) {
@@ -248,11 +314,7 @@ func (s *AgentSession) ActivateConfig(ctx context.Context, id string, req *agent
 			// s.l.Debug("guest built paths", "reason", p.Reason, "count", len(p.Paths))
 		} else if p := msg.ExecStderr; p != nil {
 			if out != nil {
-				_, _ = io.WriteString(out, p.Data)
-			}
-		} else if p := msg.ExecStdout; p != nil {
-			if out != nil {
-				_, _ = io.WriteString(out, p.Data)
+				_, _ = out.Write(p.Data)
 			}
 		} else if p := msg.ActivateConfigResult; p != nil {
 			if p.Error != "" {

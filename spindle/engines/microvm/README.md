@@ -184,8 +184,9 @@ store path, if we've built this exact base + config combo before) and the agent
 builds and activates it before the user steps run. Afterwards, each step is sent
 as an exec request (`$shell -lc <command>` as an unprivileged workflow user in
 `/workspace/repo`, with workflow/step environment and unlocked secrets), and
-stdout/stderr stream back as messages until an exit message arrives. Timeouts
-are cooperative: we derive a deadline from the workflow timeout and ship it to
+stdout streams back raw over a dedicated per-exec vsock connection (the
+agent dials it; stdin rides the same socket), while stderr and the exit
+status stay on the control channel. Timeouts are cooperative: we derive a deadline from the workflow timeout and ship it to
 the guest, with a little grace on the host side so the guest gets to report the
 timeout itself. While a step runs we also watch for the VM crashing, if it does
 we tail the serial (and qemu) logs into the step's stderr so you get something

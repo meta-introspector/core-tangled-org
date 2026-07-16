@@ -4,12 +4,15 @@ use nix::unistd::{Group, User};
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::time::Duration;
+use tokio::io::AsyncWriteExt;
 use tokio::sync::mpsc::Sender;
+use tokio_vsock::{VsockAddr, VsockStream};
 use tracing::{info, warn};
 
 const DEFAULT_USER: &str = "spindle-workflow";
+const VSOCK_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 
-pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
+pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>, host_cid: u32) {
     let send_exit = async |exit_code: i32, error: Option<String>, timed_out: bool| {
         let msg = Message {
             id: id.clone(),
@@ -23,13 +26,36 @@ pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
         let _ = out.send(msg).await;
     };
 
-    let (spec, run_as) = match request_spec(&req) {
+    let (mut spec, run_as) = match request_spec(&req) {
         Ok(result) => result,
         Err(err) => {
             send_exit(127, Some(err), false).await;
             return;
         }
     };
+
+    if req.stdio_vsock_port == 0 {
+        send_exit(
+            1,
+            Some("exec is missing a stdio vsock port".to_owned()),
+            false,
+        )
+        .await;
+        return;
+    }
+    let addr = VsockAddr::new(host_cid, req.stdio_vsock_port);
+    let conn = match tokio::time::timeout(VSOCK_CONNECT_TIMEOUT, VsockStream::connect(addr)).await {
+        Ok(Ok(conn)) => conn,
+        Ok(Err(error)) => {
+            send_exit(1, Some(format!("dial host stdio port: {error}")), false).await;
+            return;
+        }
+        Err(_) => {
+            send_exit(1, Some("dial host stdio port: timed out".to_owned()), false).await;
+            return;
+        }
+    };
+    spec = spec.piped_stdin();
 
     info!(
         %id,
@@ -41,30 +67,47 @@ pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
         "starting exec"
     );
 
-    let cmd = match command::spawn_streaming(spec) {
+    let mut cmd = match command::spawn_streaming(spec) {
         Ok(cmd) => cmd,
         Err(err) => {
             send_exit(127, Some(err.to_string()), false).await;
             return;
         }
     };
+
+    let (mut conn_reader, mut conn_writer) = tokio::io::split(conn);
+    // dropping this also closes the socket if the exec gets cancelled
+    let mut child_stdin = cmd.stdin.take().expect("piped_stdin");
+    let _stdin_pump = AbortOnDrop(tokio::spawn(async move {
+        let _ = tokio::io::copy(&mut conn_reader, &mut child_stdin).await;
+    }));
+
     let (mut events, exit_task) = cmd.into_parts();
+    let mut stdio_error = None;
     while let Some(event) = events.recv().await {
-        let data = String::from_utf8_lossy(&event.data).into_owned();
-        let output = match event.kind {
-            OutKind::Stdout => Message {
-                id: id.clone(),
-                exec_stdout: Some(v1::ExecStdout { data }),
-                ..Default::default()
-            },
-            OutKind::Stderr => Message {
-                id: id.clone(),
-                exec_stderr: Some(v1::ExecStderr { data }),
-                ..Default::default()
-            },
-        };
-        let _ = out.send(output).await;
+        match event.kind {
+            OutKind::Stdout => {
+                if let Err(error) = conn_writer.write_all(&event.data).await {
+                    stdio_error = Some(format!("forward stdout to host: {error}"));
+                    // stop these before their pipes fill and block the child
+                    events.close();
+                    break;
+                }
+            }
+            OutKind::Stderr => {
+                let _ = out
+                    .send(Message {
+                        id: id.clone(),
+                        exec_stderr: Some(v1::ExecStderr {
+                            data: event.data.into(),
+                        }),
+                        ..Default::default()
+                    })
+                    .await;
+            }
+        }
     }
+    // the child might keep reading stdin after it closes stdout
     let exit = match exit_task
         .await
         .unwrap_or_else(|error| Err(anyhow::anyhow!("command supervisor failed: {error}")))
@@ -76,7 +119,21 @@ pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
         }
     };
 
+    // losing stdout fails the exec even if the child exited cleanly
+    if let Some(error) = stdio_error {
+        send_exit(1, Some(error), false).await;
+        return;
+    }
     send_exit(exit.exit_code, exit.error, exit.timed_out).await
+}
+
+// aborts the task when its exec goes away
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 pub(crate) fn request_spec(req: &v1::ExecStart) -> Result<(Spec, ResolvedUser), String> {

@@ -27,14 +27,11 @@ message ExecStart {
   string cwd = 3;
   string user = 4;
   uint32 timeout_seconds = 5;
-}
-
-message ExecStdout {
-  string data = 1;
+  uint32 stdio_vsock_port = 6;
 }
 
 message ExecStderr {
-  string data = 1;
+  bytes data = 1;
 }
 
 message ExecExit {
@@ -111,7 +108,6 @@ message Message {
       "hello",
       "init",
       "exec_start",
-      "exec_stdout",
       "exec_stderr",
       "exec_exit",
       "activate_config",
@@ -133,7 +129,6 @@ message Message {
   Hello hello = 2;
   Init init = 3;
   ExecStart exec_start = 4;
-  ExecStdout exec_stdout = 5;
   ExecStderr exec_stderr = 6;
   ExecExit exec_exit = 7;
   ActivateConfig activate_config = 8;
@@ -146,4 +141,7 @@ message Message {
   OpenDebugShell open_debug_shell = 15;
   PtyData pty_data = 16;
   PtyResize pty_resize = 17;
+
+  // old framed stdout field
+  reserved 5;
 }
