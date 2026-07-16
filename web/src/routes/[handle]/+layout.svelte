@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import { setContext } from "svelte";
 	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
-	import EmptyState from "$lib/components/profile/EmptyState.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 

@@ -80,7 +80,7 @@
 <div class={root({ class: className })}>
 	{#if iconLeft}
 		{@const IconLeft = iconLeft}
-		<IconLeft class="size-4 mt-0.5 mr-1 shrink-0 text-foreground-subtle" aria-hidden="true" />
+		<IconLeft class="mt-0.5 mr-1 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 	{/if}
 	<textarea
 		bind:value
@@ -91,9 +91,9 @@
 		class={textarea({ class: loading ? "pr-5" : undefined })}
 		{...rest}></textarea>
 	{#if loading}
-		<Spinner class="absolute right-2.5 top-2 size-4" />
+		<Spinner class="absolute top-2 right-2.5 size-4" />
 	{:else if iconRight}
 		{@const IconRight = iconRight}
-		<IconRight class="size-4 mt-0.5 ml-1 shrink-0 text-foreground-subtle" aria-hidden="true" />
+		<IconRight class="mt-0.5 ml-1 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 	{/if}
 </div>

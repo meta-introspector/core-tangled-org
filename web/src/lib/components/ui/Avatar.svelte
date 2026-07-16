@@ -13,8 +13,7 @@
 	let failed = $state(false);
 
 	$effect(() => {
-		src;
-		failed = false;
+		if (src) failed = false;
 	});
 </script>
 
