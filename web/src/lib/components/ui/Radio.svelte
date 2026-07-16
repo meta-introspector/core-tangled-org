@@ -31,18 +31,18 @@
 			{value}
 			bind:group
 			{disabled}
-			class="peer \ \ \ \ size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-border-strong
-			     bg-background-default transition-colors
-				 duration-150 checked:border-foreground-default
+			class="peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-border-strong
+			       bg-background-default transition-colors
+				   duration-150 checked:border-foreground-default
 				   hover:bg-background-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default
 				   disabled:pointer-events-none disabled:cursor-not-allowed disabled:border-border-disabled disabled:hover:bg-inherit"
 			{...rest}
 		/>
 		<span
-			class="\ \ \ absolute inset-0 m-auto hidden
-			      size-2 rounded-full
-			      bg-foreground-default peer-checked:block
-				  peer-disabled:bg-foreground-disabled peer-disabled:text-foreground-disabled"
+			class="absolute inset-0 m-auto hidden
+			       size-2 rounded-full
+			       bg-foreground-default peer-checked:block
+				   peer-disabled:bg-foreground-disabled peer-disabled:text-foreground-disabled"
 			aria-hidden="true"
 		></span>
 	</span>
