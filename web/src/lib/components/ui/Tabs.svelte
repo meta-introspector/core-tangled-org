@@ -41,7 +41,7 @@
 			{/if}
 			<span class="flex flex-col">
 				{tab.label}
-				<span aria-hidden="true" class="invisible h-0 select-none overflow-hidden font-medium"
+				<span aria-hidden="true" class="invisible h-0 overflow-hidden font-medium select-none"
 					>{tab.label}</span
 				>
 			</span>
