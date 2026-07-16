@@ -40,11 +40,12 @@ type remoteQuota struct {
 }
 
 type RemoteLease struct {
-	id     string
-	nodeID string
-	epoch  string
-	engine string
-	wid    models.WorkflowId // job this lease carries, set once placed
+	id             string
+	nodeID         string
+	epoch          string
+	engine         string
+	cacheNamespace string
+	wid            models.WorkflowId // job this lease carries, set once placed
 	// identity comes from the mill's pipeline record
 	ownerDID string
 	repoDID  string

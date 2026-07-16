@@ -1,10 +1,12 @@
 package mill
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/storage"
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -22,15 +25,67 @@ type scriptedEncoder func(*millproto.Message) error
 
 func (e scriptedEncoder) Encode(msg *millproto.Message) error { return e(msg) }
 
+func waitForCacheDeletion(t *testing.T, cache storage.Storage, index *db.DB, key string) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		reader, err := cache.Get(context.Background(), key)
+		if errors.Is(err, storage.ErrNotExist) {
+			if index != nil {
+				pending, queryErr := index.PendingCacheObjectDeletions(context.Background(), 10)
+				if queryErr != nil {
+					t.Fatal(queryErr)
+				}
+				if len(pending) == 0 {
+					return
+				}
+			} else {
+				return
+			}
+		} else if err == nil {
+			_ = reader.Close()
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatalf("cache object %q was not deleted", key)
+}
+
 func testWorkflow(name string) *models.Workflow {
+	repoDid := "did:web:example.com"
 	return &models.Workflow{
 		Name:        name,
 		Environment: map[string]string{},
 		Steps:       []models.Step{remoteStep{}},
+		RepoDID:     repoDid,
 		Data: &millWorkflowState{
 			RawWorkflow: tangled.Pipeline_Workflow{Name: name},
 			RawPipeline: testPipeline(),
 		},
+	}
+}
+func TestMillEngineRequiresSharedCacheStoreID(t *testing.T) {
+	twf := tangled.Pipeline_Workflow{
+		Name: "build",
+		Raw:  "cache:\n  - key: deps\n    paths: [deps]\n",
+	}
+	for _, tc := range []struct {
+		name    string
+		storeID string
+		want    int
+	}{
+		{name: "unidentified store", want: 0},
+		{name: "shared store", storeID: "fleet-cache", want: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := New(discardLogger(), Config{CacheStoreID: tc.storeID})
+			wf, err := NewEngine("microvm", m).InitWorkflow(twf, tangled.Pipeline{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := len(wf.Caches); got != tc.want {
+				t.Fatalf("cache entries = %d, want %d", got, tc.want)
+			}
+		})
 	}
 }
 
@@ -154,6 +209,17 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{BidTimeout: 25 * time.Millisecond, ReconnectGrace: time.Second})
 	wf := testWorkflow("build")
+	restoreID := "11111111-1111-4111-8111-111111111111"
+	saveID := "22222222-2222-4222-8222-222222222222"
+	wf.CacheBindings = []models.CacheBinding{{
+		EntryIndex:  0,
+		Hash:        "abc123",
+		RestoreID:   restoreID,
+		RestoreKey:  "objects/did:web:example.com/" + restoreID,
+		RestoreName: "deps-abc123",
+		SaveID:      saveID,
+		SaveKey:     "objects/did:web:example.com/" + saveID,
+	}}
 	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = wid
@@ -189,6 +255,12 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 	sess2 = newSession("node-1", "inc-1", nil, scriptedEncoder(func(msg *millproto.Message) error {
 		if msg.GetCommitLease() == nil {
 			return nil
+		}
+		bindings := msg.GetCommitLease().GetCacheBindings()
+		if len(bindings) != 1 ||
+			bindings[0].GetRestoreId() != restoreID ||
+			bindings[0].GetSaveId() != saveID {
+			t.Errorf("CommitLease cache bindings = %+v", bindings)
 		}
 		leaseID := msg.GetCommitLease().GetLeaseId()
 		sess2.deliver(leaseID, &millproto.Message{Committed: &millv1.Committed{LeaseId: leaseID}})
@@ -303,9 +375,20 @@ func TestRankCandidatesFiltersRequiredLabelsWithANDSemantics(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			assertRankedNodes(t, m.rankCandidates("dummy", tt.requiredLabels), tt.want)
+			assertRankedNodes(t, m.rankCandidates("dummy", tt.requiredLabels, false), tt.want)
 		})
 	}
+}
+
+func TestRankCandidatesRequiresSharedCacheStore(t *testing.T) {
+	m := New(discardLogger(), Config{CacheStoreID: "disk:/cache"})
+	matching := addCandidateSession(t, m, "matching", []string{"linux"}, 0.5, nil)
+	matching.cacheStoreID = "disk:/cache"
+	other := addCandidateSession(t, m, "other", []string{"linux"}, 0.1, nil)
+	other.cacheStoreID = "s3:bucket/cache"
+
+	assertRankedNodes(t, m.rankCandidates("dummy", []string{"linux"}, true), []string{"matching"})
+	assertRankedNodes(t, m.rankCandidates("dummy", []string{"linux"}, false), []string{"other", "matching"})
 }
 
 func TestPlaceWithMissingRequiredLabelsStaysPendingWithoutReserve(t *testing.T) {
@@ -670,6 +753,194 @@ func TestAtomicBatchRollback(t *testing.T) {
 	}
 }
 
+func TestCacheUpdatesCommitWithStreamCursor(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AttachCache(cache)
+
+	at := time.Date(2026, 8, 11, 20, 0, 0, 0, time.UTC)
+	old := db.CacheEntry{
+		ID: "old", StorageKey: "objects/old", OwnerDID: "did:plc:owner",
+		RepoDID: "did:plc:repo", Engine: "dummy", CacheKey: "deps", CacheHash: "hash",
+		SizeBytes: 3, State: "ready", CreatedAt: at.Add(-time.Hour), LastUsedAt: at.Add(-time.Hour),
+	}
+	pending := old
+	pending.ID = "pending"
+	pending.StorageKey = "objects/pending"
+	pending.SizeBytes = 0
+	pending.State = "pending"
+	pending.CreatedAt = at
+	pending.LastUsedAt = at
+	for _, entry := range []db.CacheEntry{old, pending} {
+		if err := bdb.InsertCacheEntry(context.Background(), entry); err != nil {
+			t.Fatal(err)
+		}
+		if err := cache.Put(context.Background(), entry.StorageKey, bytes.NewReader([]byte(entry.ID))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
+	owned.wid = models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "k", Rkey: "r"},
+		Name:       "build",
+	}
+	if err := m.persistLease(owned, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := bdb.SaveMillCacheCapabilities(owned.id, []db.MillCacheCapability{
+		{Action: "restore", CacheID: old.ID, StorageKey: old.StorageKey},
+		{Action: "save", CacheID: pending.ID, StorageKey: pending.StorageKey},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[owned.id] = owned
+	m.mu.Unlock()
+
+	batch := &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{
+			{
+				Seqno: 1, LeaseId: owned.id,
+				Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+					Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_USED, Id: old.ID,
+				}},
+			},
+			{
+				Seqno: 2, LeaseId: owned.id,
+				Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+					Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED, Id: pending.ID,
+					SizeBytes: int64(len(pending.ID)),
+				}},
+			},
+		},
+	}
+	if err := m.onEventBatch(sess, batch); err != nil {
+		t.Fatalf("onEventBatch: %v", err)
+	}
+	if err := m.onEventBatch(sess, batch); err != nil {
+		t.Fatalf("replay onEventBatch: %v", err)
+	}
+
+	ready, err := bdb.FindCacheEntry(context.Background(), old.RepoDID, old.Engine, old.CacheKey, old.CacheHash)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ready.ID != pending.ID || ready.SizeBytes != int64(len(pending.ID)) {
+		t.Fatalf("ready cache = %+v", ready)
+	}
+
+	waitForCacheDeletion(t, cache, nil, old.StorageKey)
+	if cursor, err := bdb.GetExecutorCursor(sess.nodeID, sess.epoch); err != nil || cursor != 2 {
+		t.Fatalf("cursor = %d, %v; want 2", cursor, err)
+	}
+}
+func TestCacheUpdateCannotDeleteUnplannedObject(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AttachCache(cache)
+	victim := "objects/did:web:victim.example/11111111-1111-4111-8111-111111111111"
+	if err := cache.Put(context.Background(), victim, strings.NewReader("victim")); err != nil {
+		t.Fatal(err)
+	}
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "k", Rkey: "r"},
+		Name:       "build",
+	}
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	err = m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   1,
+			LeaseId: lease.id,
+			Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+				Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED,
+				Id:     "unknown",
+			}},
+		}},
+	})
+	if err == nil {
+		t.Fatal("unplanned cache update succeeded")
+	}
+	reader, err := cache.Get(context.Background(), victim)
+	if err != nil {
+		t.Fatalf("victim object was deleted: %v", err)
+	}
+	_ = reader.Close()
+	if cursor, err := bdb.GetExecutorCursor(sess.nodeID, sess.epoch); err != nil || cursor != 0 {
+		t.Fatalf("cursor = %d, %v; want 0", cursor, err)
+	}
+}
+
+func TestMissingPendingRowQueuesAndDeletesPlannedObject(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.AttachCache(cache)
+	id := "11111111-1111-4111-8111-111111111111"
+	key := "objects/did:web:example.com/" + id
+	if err := cache.Put(context.Background(), key, strings.NewReader("orphan")); err != nil {
+		t.Fatal(err)
+	}
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "k", Rkey: "r"},
+		Name:       "build",
+	}
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	if err := bdb.SaveMillCacheCapabilities(lease.id, []db.MillCacheCapability{{
+		Action:     "save",
+		CacheID:    id,
+		StorageKey: key,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   1,
+			LeaseId: lease.id,
+			Payload: &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+				Action: millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED,
+				Id:     id,
+			}},
+		}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	waitForCacheDeletion(t, cache, bdb, key)
+}
+
 func TestTerminalBeforeACK(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 
@@ -912,12 +1183,12 @@ func TestPendingCancelBlocksPlacementUntilAcknowledged(t *testing.T) {
 	m.leases[lease.id] = lease
 	m.mu.Unlock()
 
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 	m.destroy(lease.wid)
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), nil)
 
 	m.onCancelAck(sess, &millv1.CancelAck{LeaseId: lease.id})
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 }
 
 func TestTerminalSettlesPendingCancelPlacementGate(t *testing.T) {
@@ -931,7 +1202,7 @@ func TestTerminalSettlesPendingCancelPlacementGate(t *testing.T) {
 	m.mu.Unlock()
 
 	m.destroy(lease.wid)
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), nil)
 	if err := m.onEventBatch(sess, &millv1.EventBatch{
 		Epoch: sess.epoch,
 		Events: []*millv1.Event{{
@@ -944,7 +1215,7 @@ func TestTerminalSettlesPendingCancelPlacementGate(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("onEventBatch: %v", err)
 	}
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 }
 
 func TestCancelSentAfterTerminalDoesNotLeakPlacementGate(t *testing.T) {
@@ -972,7 +1243,7 @@ func TestCancelSentAfterTerminalDoesNotLeakPlacementGate(t *testing.T) {
 	if pending != 0 {
 		t.Fatalf("pending cancels after terminal = %d, want 0", pending)
 	}
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 }
 
 func TestValidSnapshotRecoversAfterProtocolError(t *testing.T) {
@@ -1008,7 +1279,7 @@ func TestValidSnapshotRecoversAfterProtocolError(t *testing.T) {
 	if recovering {
 		t.Fatal("valid reconnect snapshot did not end recovery")
 	}
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 }
 
 func TestReconnectRetriesKeepOriginalFailureDeadline(t *testing.T) {
@@ -1236,7 +1507,7 @@ func TestCancelAckDeadlineDoesNotCloseReplacementSession(t *testing.T) {
 		},
 	}
 	m.sessionReady(replacement)
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), nil)
 
 	m.checkCancelAck(oldSession, lease)
 	select {

@@ -48,12 +48,22 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 			repoDID = *md.Repo.RepoDid
 		}
 	}
+	caches, err := models.ParseCacheEntries(twf.Raw)
+	if err != nil {
+		return nil, err
+	}
+	if e.mill.cfg.CacheStoreID == "" {
+		caches = nil
+	}
+
 	return &models.Workflow{
 		Name:        twf.Name,
 		Environment: map[string]string{},
 		OwnerDID:    ownerDID,
 		RepoDID:     repoDID,
 		Steps:       []models.Step{remoteStep{}},
+		Caches:      caches,
+		Engine:      e.name,
 		Data: &millWorkflowState{
 			RawWorkflow: twf,
 			RawPipeline: tpl,

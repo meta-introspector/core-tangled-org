@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"os"
@@ -24,6 +25,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/storage"
 	"tangled.org/core/tid"
 
 	millproto "tangled.org/core/spindle/mill/proto"
@@ -38,6 +40,7 @@ const (
 	defaultMaxPending            = 100
 	defaultCancelAckTimeout      = 10 * time.Second
 	defaultCancelTeardownTimeout = 10 * time.Minute
+	defaultCacheDeleteTimeout    = 30 * time.Second
 )
 
 var errProtocolViolation = errors.New("executor protocol violation")
@@ -48,15 +51,26 @@ func protoErrf(format string, args ...any) error {
 
 type Config struct {
 	// mill appends live-tailed executor lines here so logview can follow running remote jobs
-	LogDir           string
-	MaxPending       int
-	ReconnectGrace   time.Duration
-	JobTimeout       time.Duration
-	BidTimeout       time.Duration
-	TopK             int
-	CancelAckTimeout time.Duration
+	LogDir                string
+	MaxPending            int
+	ReconnectGrace        time.Duration
+	CacheStoreID          string
+	CacheMaxBytesPerOwner int64
+	JobTimeout            time.Duration
+	BidTimeout            time.Duration
+	TopK                  int
+	CancelAckTimeout      time.Duration
 	// teardown can take minutes after the cancel is acknowledged
 	CancelTeardownTimeout time.Duration
+	// bounds time spent deleting an object from the shared cache
+	CacheDeleteTimeout time.Duration
+	// how many protocol-violating session deaths in a row quarantine the node
+	QuarantineStrikes int
+}
+
+type cacheDeletion struct {
+	entries []db.CacheEntry
+	objects []string
 }
 
 type Mill struct {
@@ -67,6 +81,7 @@ type Mill struct {
 	n                *notifier.Notifier
 	metrics          *observability.Metrics
 	qm               *quota.Manager
+	cache            storage.Storage
 	mu               sync.Mutex
 	quotaLifecycleMu sync.Mutex
 	sessions         map[string]*millSession
@@ -74,8 +89,14 @@ type Mill struct {
 	reservations     map[string]*RemoteLease
 	nodeSeqno        map[string]uint64
 	quotaLeases      map[string]*RemoteLease
+	protoStrikes     map[string]int
 	pending          int
 	changeCh         chan struct{}
+
+	cacheDeleteOnce  sync.Once
+	cacheDeleteMu    sync.Mutex
+	cacheDeleteQueue []cacheDeletion
+	cacheDeleteWake  chan struct{}
 
 	leaseSeq uint64
 }
@@ -102,7 +123,10 @@ func New(l *slog.Logger, cfg Config) *Mill {
 	if cfg.CancelTeardownTimeout <= 0 {
 		cfg.CancelTeardownTimeout = defaultCancelTeardownTimeout
 	}
-	return &Mill{
+	if cfg.CacheDeleteTimeout <= 0 {
+		cfg.CacheDeleteTimeout = defaultCacheDeleteTimeout
+	}
+	m := &Mill{
 		l:            l,
 		cfg:          cfg,
 		sessions:     make(map[string]*millSession),
@@ -112,6 +136,8 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		changeCh:     make(chan struct{}),
 		quotaLeases:  make(map[string]*RemoteLease),
 	}
+	m.startCacheDeletionWorker()
+	return m
 }
 
 func (m *Mill) Attach(d *db.DB, n *notifier.Notifier, qm *quota.Manager) {
@@ -120,6 +146,35 @@ func (m *Mill) Attach(d *db.DB, n *notifier.Notifier, qm *quota.Manager) {
 	m.n = n
 	m.qm = qm
 	m.mu.Unlock()
+}
+
+func (m *Mill) AttachCache(store storage.Storage) {
+	m.mu.Lock()
+	m.cache = store
+	m.mu.Unlock()
+	m.ensureCacheSentinel(store)
+}
+
+func (m *Mill) ensureCacheSentinel(store storage.Storage) {
+	if store == nil {
+		return
+	}
+	rc, err := store.Get(context.Background(), millproto.CacheSentinelKey)
+	if err == nil {
+		defer rc.Close()
+		value, readErr := io.ReadAll(io.LimitReader(rc, int64(len(millproto.CacheSentinelValue)+1)))
+		if readErr != nil || string(value) != millproto.CacheSentinelValue {
+			m.l.Warn("cache store sentinel has unexpected contents", "key", millproto.CacheSentinelKey)
+		}
+		return
+	}
+	if !errors.Is(err, storage.ErrNotExist) {
+		m.l.Warn("failed to read cache store sentinel", "key", millproto.CacheSentinelKey, "err", err)
+		return
+	}
+	if err := store.Put(context.Background(), millproto.CacheSentinelKey, strings.NewReader(millproto.CacheSentinelValue)); err != nil {
+		m.l.Warn("failed to initialize cache store sentinel", "key", millproto.CacheSentinelKey, "err", err)
+	}
 }
 
 func (m *Mill) nextLeaseID() string {
@@ -407,6 +462,7 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 			return nil, err
 		}
 		if lease != nil {
+			wf.CacheNamespace = lease.cacheNamespace
 			slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
 			if err != nil {
 				var failure *engine.WorkflowFailure
@@ -419,8 +475,6 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 				placementResult = "success"
 				return slot, nil
 			}
-			// quota churn handed the seat back, bid again without waiting
-			// on a fleet change that already happened
 			if retry {
 				continue
 			}
@@ -596,7 +650,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 	}
 
 	requiredLabels := requiredLabels(wf)
-	candidates := m.rankCandidates(engineName, requiredLabels)
+	candidates := m.rankCandidates(engineName, requiredLabels, len(wf.Caches) > 0)
 	if len(candidates) == 0 {
 		return nil, nil
 	}
@@ -623,6 +677,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		defer cancel()
 		leaseID := m.nextLeaseID()
 		lease := newLease(leaseID, sess.nodeID, sess.epoch, engineName)
+		lease.cacheNamespace = sess.cacheNamespace
 		m.mu.Lock()
 		m.reservations[leaseID] = lease
 		m.mu.Unlock()
@@ -675,6 +730,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			TtlSeconds:      uint32(m.cfg.ReconnectGrace / time.Second),
 			Traceparent:     traceparent,
 			Tracestate:      tracestate,
+			RepoDid:         wf.RepoDID,
 		}}
 		resp, err := sess.request(bidCtx, leaseID, msg)
 		if err != nil {
@@ -801,7 +857,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 
 // ranks nodes that are least busy first. if a resource is used a lot
 // then that node will lose to one that is more even across the board.
-func (m *Mill) rankCandidates(engineName string, requiredLabels []string) []*millSession {
+func (m *Mill) rankCandidates(engineName string, requiredLabels []string, cacheRequired bool) []*millSession {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -817,6 +873,9 @@ func (m *Mill) rankCandidates(engineName string, requiredLabels []string) []*mil
 			continue
 		}
 		if s.snapshot == nil {
+			continue
+		}
+		if cacheRequired && (m.cfg.CacheStoreID == "" || s.cacheStoreID != m.cfg.CacheStoreID || s.legacyProtocol) {
 			continue
 		}
 		// the engine has to exist and have room right now
@@ -913,6 +972,16 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		span.End()
 	}()
 
+	capabilities, err := cacheCapabilities(wf.RepoDID, wf.CacheBindings)
+	if err != nil {
+		return err
+	}
+	if m.db != nil {
+		if err := m.db.SaveMillCacheCapabilities(lease.id, capabilities); err != nil {
+			return fmt.Errorf("persist mill cache capabilities: %w", err)
+		}
+	}
+
 	pbSecrets := make([]*millv1.Secret, len(unlocked))
 	for i, s := range unlocked {
 		pbSecrets[i] = &millv1.Secret{Key: s.Key, Value: s.Value}
@@ -926,6 +995,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 		Traceparent:                traceparent,
 		Tracestate:                 tracestate,
 		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
+		CacheBindings:              cacheBindingsToProto(wf.CacheBindings),
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1092,6 +1162,20 @@ func (m *Mill) cleanupLeaseLocked(lease *RemoteLease) error {
 		return nil
 	}
 	if m.db != nil {
+		// fence unreported save uploads before dropping the lease capabilities;
+		// a late object is then covered by a durable deletion tombstone
+		pendingKeys, err := m.db.DiscardPendingCacheEntriesForLease(lease.id, time.Now())
+		if err != nil {
+			m.scheduleCleanupLocked(lease)
+			return err
+		}
+		if len(pendingKeys) > 0 {
+			objects := make(map[string]struct{}, len(pendingKeys))
+			for _, key := range pendingKeys {
+				objects[key] = struct{}{}
+			}
+			m.enqueueCacheDeletions(nil, objects)
+		}
 		// delete the row before releasing the reservation
 		if err := m.db.DeleteMillLease(lease.id); err != nil {
 			m.scheduleCleanupLocked(lease)
@@ -1314,6 +1398,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		lease *RemoteLease
 		ar    *millv1.AttemptResult
 	}
+	cacheDeletes := make(map[string]db.CacheEntry)
+	cacheObjectDeletes := make(map[string]struct{})
 	type startupObservation struct {
 		engine string
 		delay  time.Duration
@@ -1429,6 +1515,85 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 					}
 				}
 
+			case entry.GetCacheUpdate() != nil:
+				update := entry.GetCacheUpdate()
+				if tx != nil {
+					at := time.Now()
+					capabilityAction := ""
+					switch update.GetAction() {
+					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_USED, millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_MISSING:
+						capabilityAction = "restore"
+					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED, millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_DISCARDED:
+						capabilityAction = "save"
+					default:
+						return batchApply{}, protoErrf("unsupported cache update action %v", update.GetAction())
+					}
+					ref, authorized, err := tx.ConsumeMillCacheCapability(
+						context.Background(),
+						lease.id,
+						capabilityAction,
+						update.GetId(),
+					)
+					if err != nil {
+						return batchApply{}, err
+					}
+					if !authorized {
+						return batchApply{}, protoErrf(
+							"cache update %q was not planned for lease %q",
+							update.GetId(),
+							lease.id,
+						)
+					}
+
+					switch update.GetAction() {
+					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_USED:
+						if err := tx.TouchCacheEntry(context.Background(), update.GetId(), at); err != nil {
+							return batchApply{}, err
+						}
+					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED:
+						actualSize, err := m.cacheObjectSize(context.Background(), ref)
+						if err != nil {
+							return batchApply{}, fmt.Errorf("stat stored cache object %q: %w", ref, err)
+						}
+						superseded, ready, err := tx.MarkCacheEntryReadyWithChecksum(
+							context.Background(),
+							update.GetId(),
+							actualSize,
+							update.GetChecksum(),
+							m.cfg.CacheMaxBytesPerOwner,
+							at,
+						)
+						if err != nil {
+							return batchApply{}, err
+						}
+						for _, old := range superseded {
+							cacheDeletes[old.ID] = old
+						}
+						if !ready {
+							if err := tx.QueueCacheObjectDeletion(context.Background(), ref, at); err != nil {
+								return batchApply{}, err
+							}
+							cacheObjectDeletes[ref] = struct{}{}
+						}
+					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_DISCARDED, millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_MISSING:
+						// A missing restore object must not let one executor delete a
+						// ready generation that another executor published. Both
+						// actions can only discard entries still owned by this save.
+						pendingOnly := true
+						discarded, err := tx.DiscardCacheEntry(
+							context.Background(),
+							update.GetId(),
+							pendingOnly,
+						)
+						if err != nil {
+							return batchApply{}, err
+						}
+						if discarded != nil {
+							cacheDeletes[discarded.ID] = *discarded
+						}
+					}
+				}
+
 			case entry.GetAttemptResult() != nil:
 				ar := entry.GetAttemptResult()
 				statusStr := "success"
@@ -1520,6 +1685,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		m.metrics.RecordWorkflowStartupDelay(context.Background(), observation.engine, "mill", observation.delay)
 	}
 
+	m.enqueueCacheDeletions(cacheDeletes, cacheObjectDeletes)
+
 	if m.cfg.LogDir != "" {
 		for _, lease := range applied.artifactLeases {
 			path := models.LogFilePath(m.cfg.LogDir, lease.wid)
@@ -1575,6 +1742,147 @@ func terminalMetricResult(status millv1.TerminalStatus) string {
 		return "cancelled"
 	default:
 		return "failure"
+	}
+}
+
+func (m *Mill) cacheObjectSize(ctx context.Context, key string) (int64, error) {
+	m.mu.Lock()
+	store := m.cache
+	m.mu.Unlock()
+	if store == nil {
+		return 0, errors.New("cache store is not configured")
+	}
+	if statter, ok := store.(storage.StatStorage); ok {
+		return statter.Stat(ctx, key)
+	}
+	r, err := store.Get(ctx, key)
+	if err != nil {
+		return 0, err
+	}
+	defer r.Close()
+	n, err := io.Copy(io.Discard, r)
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
+}
+
+func (m *Mill) startCacheDeletionWorker() {
+	m.cacheDeleteOnce.Do(func() {
+		m.cacheDeleteWake = make(chan struct{}, 1)
+		go m.cacheDeletionLoop()
+	})
+}
+
+func (m *Mill) enqueueCacheDeletions(entries map[string]db.CacheEntry, objects map[string]struct{}) {
+	if len(entries) == 0 && len(objects) == 0 {
+		return
+	}
+	m.startCacheDeletionWorker()
+	deletion := cacheDeletion{
+		entries: make([]db.CacheEntry, 0, len(entries)),
+		objects: make([]string, 0, len(objects)),
+	}
+	for _, entry := range entries {
+		deletion.entries = append(deletion.entries, entry)
+	}
+	for key := range objects {
+		deletion.objects = append(deletion.objects, key)
+	}
+	m.cacheDeleteMu.Lock()
+	m.cacheDeleteQueue = append(m.cacheDeleteQueue, deletion)
+	m.cacheDeleteMu.Unlock()
+	select {
+	case m.cacheDeleteWake <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Mill) cacheDeletionLoop() {
+	for range m.cacheDeleteWake {
+		for {
+			m.cacheDeleteMu.Lock()
+			if len(m.cacheDeleteQueue) == 0 {
+				m.cacheDeleteMu.Unlock()
+				break
+			}
+			deletion := m.cacheDeleteQueue[0]
+			m.cacheDeleteQueue[0] = cacheDeletion{}
+			m.cacheDeleteQueue = m.cacheDeleteQueue[1:]
+			m.cacheDeleteMu.Unlock()
+			m.deleteCacheEntries(deletion.entries)
+			m.deleteQueuedCacheObjects(deletion.objects)
+		}
+	}
+}
+
+func (m *Mill) cacheDeleteContext() (context.Context, context.CancelFunc) {
+	timeout := m.cfg.CacheDeleteTimeout
+	if timeout <= 0 {
+		timeout = defaultCacheDeleteTimeout
+	}
+	return context.WithTimeout(context.Background(), timeout)
+}
+
+func (m *Mill) deleteCacheEntries(entries []db.CacheEntry) {
+	if len(entries) == 0 {
+		return
+	}
+	m.mu.Lock()
+	cache := m.cache
+	database := m.db
+	m.mu.Unlock()
+	if cache == nil {
+		m.l.Warn("cache objects need deletion but the mill has no cache store", "count", len(entries))
+		return
+	}
+	for _, entry := range entries {
+		ctx, cancel := m.cacheDeleteContext()
+		err := cache.Delete(ctx, entry.StorageKey)
+		cancel()
+		if err != nil {
+			m.l.Warn("delete cache object", "id", entry.ID, "ref", entry.StorageKey, "err", err)
+			continue
+		}
+		if database != nil {
+			ctx, cancel = m.cacheDeleteContext()
+			err = database.DeleteCacheEntry(ctx, entry.ID)
+			cancel()
+			if err != nil {
+				m.l.Warn("delete cache metadata", "id", entry.ID, "err", err)
+			}
+		}
+	}
+}
+
+func (m *Mill) deleteQueuedCacheObjects(keys []string) {
+	if len(keys) == 0 {
+		return
+	}
+	m.mu.Lock()
+	cache := m.cache
+	database := m.db
+	m.mu.Unlock()
+	if cache == nil {
+		m.l.Warn("cache objects need deletion but the mill has no cache store", "count", len(keys))
+		return
+	}
+	for _, key := range keys {
+		ctx, cancel := m.cacheDeleteContext()
+		err := cache.Delete(ctx, key)
+		cancel()
+		if err != nil {
+			m.l.Warn("delete unindexed cache object", "ref", key, "err", err)
+			continue
+		}
+		if database != nil {
+			ctx, cancel = m.cacheDeleteContext()
+			err = database.CompleteCacheObjectDeletion(ctx, key)
+			cancel()
+			if err != nil {
+				m.l.Warn("complete cache object deletion", "ref", key, "err", err)
+			}
+		}
 	}
 }
 

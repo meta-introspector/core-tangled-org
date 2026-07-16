@@ -92,6 +92,7 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		} `yaml:"steps"`
 		Dependencies map[string][]string `yaml:"dependencies"`
 		Environment  map[string]string   `yaml:"environment"`
+		Cache        []models.CacheEntry `yaml:"cache"`
 	}{}
 	if err := engine.DescribeManifestError(twf.Raw, dwf); err != nil {
 		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
@@ -135,6 +136,11 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 
 	swf.Name = twf.Name
 	swf.Environment = dwf.Environment
+	caches, err := models.ParseCacheEntries(twf.Raw)
+	if err != nil {
+		return nil, err
+	}
+	swf.Caches = caches
 	addl.image = workflowImage(dwf.Dependencies, e.cfg.NixeryPipelines.Nixery)
 
 	if sock := e.cfg.Server.DockerSocket; sock != "" {
@@ -181,7 +187,7 @@ func workflowImage(deps map[string][]string, nixery string) string {
 	}
 
 	// load defaults from somewhere else
-	dependencies = path.Join(dependencies, "bash", "git", "coreutils", "nix")
+	dependencies = path.Join(dependencies, "bash", "git", "coreutils", "gnutar", "zstd", "nix")
 
 	if runtime.GOARCH == "arm64" {
 		dependencies = path.Join("arm64", dependencies)
@@ -436,9 +442,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		}
 	}
 
-	envs.AddEnv("HOME", homeDir)
-	existingPath := "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	envs.AddEnv("PATH", fmt.Sprintf("%s/.nix-profile/bin:/nix/var/nix/profiles/default/bin:%s", homeDir, existingPath))
+	envs = append(envs, e.baseEnv()...)
 	if sock := e.cfg.Server.DockerSocket; sock != "" {
 		envs.AddEnv("DOCKER_HOST", fmt.Sprintf("unix://%s", sock))
 	}

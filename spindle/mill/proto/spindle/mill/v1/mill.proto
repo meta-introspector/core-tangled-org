@@ -9,11 +9,16 @@ option go_package = "tangled.org/core/spindle/mill/proto/gen;millv1";
 // executor identity, sent on connect
 message Hello {
   uint32 protocol_version = 1;
+  // supported protocol range for rolling upgrades. zero means a legacy v4 executor.
+  uint32 min_protocol_version = 7;
+  uint32 max_protocol_version = 8;
   // GOARCH of the node, informational only
   string arch = 2;
   // operator-defined labels, matched against runs_on
   repeated string labels = 3;
   string epoch = 4 [(buf.validate.field).string.min_len = 1];
+  string cache_store_id = 5;
+  string cache_namespace = 6 [(buf.validate.field).string.min_len = 1];
 }
 
 // reconnect state for an existing epoch
@@ -49,6 +54,8 @@ message ReserveSeat {
   uint32 ttl_seconds = 7;
   string traceparent = 8;
   string tracestate = 9;
+  // repository that owns the pipeline, used to distinguish fork source code
+  string repo_did = 10 [(buf.validate.field).string.min_len = 1];
 }
 
 enum RejectClass {
@@ -78,6 +85,17 @@ message Secret {
   string value = 2;
 }
 
+message CacheBinding {
+  uint32 entry_index = 1;
+  string restore_id = 3;
+  string restore_key = 4;
+  string restore_name = 5;
+  string save_id = 6 [(buf.validate.field).string.min_len = 1];
+  string save_key = 7 [(buf.validate.field).string.min_len = 1];
+  string restore_checksum = 8;
+  int64 restore_size_bytes = 9;
+}
+
 // promotes a reservation to a running job and hands over the secrets
 message CommitLease {
   string lease_id = 1 [(buf.validate.field).string.min_len = 1];
@@ -85,6 +103,7 @@ message CommitLease {
   string traceparent = 3;
   string tracestate = 4;
   bool mill_records_terminal_metrics = 5;
+  repeated CacheBinding cache_bindings = 6;
 }
 
 message Committed {
@@ -147,6 +166,24 @@ message AttemptResult {
   bool mill_records_terminal_metrics = 7;
 }
 
+enum CacheUpdateAction {
+  CACHE_UPDATE_ACTION_UNSPECIFIED = 0;
+  CACHE_UPDATE_ACTION_USED = 1;
+  CACHE_UPDATE_ACTION_STORED = 2;
+  CACHE_UPDATE_ACTION_DISCARDED = 3;
+  CACHE_UPDATE_ACTION_MISSING = 4;
+}
+
+message CacheUpdate {
+  CacheUpdateAction action = 1 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: 0
+  }];
+  string id = 2 [(buf.validate.field).string.min_len = 1];
+  int64 size_bytes = 4 [(buf.validate.field).int64.gte = 0];
+  string checksum = 5;
+}
+
 // live non-replay log frame
 message LiveLog {
   string lease_id = 1 [(buf.validate.field).string.min_len = 1];
@@ -162,6 +199,7 @@ message Event {
     option (buf.validate.oneof).required = true;
     StatusEvent status_event = 3;
     AttemptResult attempt_result = 4;
+    CacheUpdate cache_update = 5;
   }
 }
 

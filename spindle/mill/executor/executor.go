@@ -1,10 +1,12 @@
 package executor
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -30,6 +32,7 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
+	"tangled.org/core/spindle/storage"
 )
 
 const (
@@ -53,6 +56,7 @@ type Executor struct {
 	cfg     *config.Config
 	l       *slog.Logger
 	writer  artifactstore.Writer
+	cache   storage.Storage
 
 	epoch          string
 	outboxBytes    int64
@@ -91,7 +95,7 @@ type reservation struct {
 	realEngine models.Engine
 	slot       engine.WorkflowSlot
 	wf         *models.Workflow
-	repoDid    syntax.DID
+	pipeline   *models.Pipeline
 	vault      *memVault
 
 	committed                  bool
@@ -110,7 +114,7 @@ type messageEncoder interface {
 	Encode(*millproto.Message) error
 }
 
-func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *notifier.Notifier, l *slog.Logger, writers ...artifactstore.Writer) (*Executor, error) {
+func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *notifier.Notifier, l *slog.Logger, writer artifactstore.Writer, cache storage.Storage) (*Executor, error) {
 	seats := defaultSeats
 	millURL := ""
 	token := ""
@@ -128,10 +132,6 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 	if d == nil || n == nil {
 		return nil, fmt.Errorf("executor requires a database and notifier")
 	}
-	var writer artifactstore.Writer
-	if len(writers) > 0 {
-		writer = writers[0]
-	}
 	e := &Executor{
 		millURL:        millURL,
 		token:          token,
@@ -144,6 +144,7 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 		cfg:            cfg,
 		l:              l.With("component", "mill.executor"),
 		writer:         writer,
+		cache:          cache,
 		active:         make(map[string]*reservation),
 		maxOutboxBytes: 10 * 1024 * 1024,
 	}
@@ -228,11 +229,19 @@ func (e *Executor) runSession(ctx context.Context) error {
 	enc := millproto.NewEncoder(stream)
 	dec := millproto.NewDecoder(stream)
 
+	cacheStoreID := ""
+	if e.cfg != nil && e.cfg.Cache.StoreID != "" && e.cacheStoreAvailable(ctx) {
+		cacheStoreID = e.cfg.Cache.StoreID
+	}
 	hello := &millproto.Message{Hello: &millv1.Hello{
-		ProtocolVersion: millproto.ProtocolVersion,
-		Arch:            runtime.GOARCH,
-		Labels:          e.labels,
-		Epoch:           e.epoch,
+		ProtocolVersion:    millproto.ProtocolVersion,
+		MinProtocolVersion: millproto.ProtocolMinVersion,
+		MaxProtocolVersion: millproto.ProtocolMaxVersion,
+		Arch:               runtime.GOARCH,
+		Labels:             e.labels,
+		Epoch:              e.epoch,
+		CacheStoreId:       cacheStoreID,
+		CacheNamespace:     models.CacheNamespace(),
 	}}
 	if err := enc.Encode(hello); err != nil {
 		return fmt.Errorf("send hello: %w", err)
@@ -306,6 +315,24 @@ func (e *Executor) send(msg *millproto.Message) {
 			}
 		}
 	}
+}
+
+func (e *Executor) cacheStoreAvailable(ctx context.Context) bool {
+	if e.cache == nil {
+		return false
+	}
+	rc, err := e.cache.Get(ctx, millproto.CacheSentinelKey)
+	if err != nil {
+		e.l.Warn("cache store is not shared with mill; disabling cache placement", "key", millproto.CacheSentinelKey, "err", err)
+		return false
+	}
+	defer rc.Close()
+	value, err := io.ReadAll(io.LimitReader(rc, int64(len(millproto.CacheSentinelValue)+1)))
+	if err != nil || !bytes.Equal(value, []byte(millproto.CacheSentinelValue)) {
+		e.l.Warn("cache store sentinel is invalid; disabling cache placement", "key", millproto.CacheSentinelKey)
+		return false
+	}
+	return true
 }
 
 func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
@@ -463,6 +490,13 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		reject("pipeline missing trigger metadata", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
+	repoDid, err := syntax.ParseDID(rs.GetRepoDid())
+	if err != nil {
+		reject("bad repository did", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+		return
+	}
+	trustedSource := models.TrustedPipelineSource(tpl.TriggerMetadata, repoDid.String())
+
 	wf, err := realEngine.InitWorkflow(twf, tpl)
 	if err != nil {
 		rejectError("init workflow: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
@@ -476,6 +510,8 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 			}
 		}
 	}
+	wf.Engine = rs.GetTargetEngine()
+	wf.RepoDID = rs.GetRepoDid()
 	if validator, ok := realEngine.(engine.WorkflowPlacementValidator); ok {
 		if err := validator.ValidateWorkflowPlacement(wf); err != nil {
 			rejectError("validate workflow placement: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
@@ -497,14 +533,8 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		return
 	}
 
-	var repoDid syntax.DID
-	if tpl.TriggerMetadata != nil && tpl.TriggerMetadata.Repo != nil && tpl.TriggerMetadata.Repo.RepoDid != nil {
-		repoDid, _ = syntax.ParseDID(*tpl.TriggerMetadata.Repo.RepoDid)
-	}
-	if span.IsRecording() {
-		if repoDid.String() != "" {
-			span.SetAttributes(attribute.String(observability.RepoDIDKey, repoDid.String()))
-		}
+	if span.IsRecording() && repoDid.String() != "" {
+		span.SetAttributes(attribute.String(observability.RepoDIDKey, repoDid.String()))
 	}
 
 	res := &reservation{
@@ -513,8 +543,12 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		realEngine:  realEngine,
 		slot:        slot,
 		wf:          wf,
-		repoDid:     repoDid,
 		traceParent: trace.SpanContextFromContext(reserveCtx),
+		pipeline: &models.Pipeline{
+			RepoDid:         repoDid,
+			TrustedSource:   trustedSource,
+			TriggerMetadata: tpl.TriggerMetadata,
+		},
 	}
 
 	e.snapshotMu.Lock()
@@ -579,11 +613,28 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		e.sendCommitted(cl.GetLeaseId())
 		return
 	}
+	var bindings []models.CacheBinding
+	if res.pipeline.TrustedSource {
+		var err error
+		bindings, err = cacheBindingsFromProto(res.pipeline.RepoDid.String(), res.wf.Caches, cl.GetCacheBindings())
+		if err != nil {
+			e.mu.Unlock()
+			e.sendReject(cl.GetLeaseId(), "invalid cache plan: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+			return
+		}
+	}
+	res.wf.CacheBindings = bindings
 	res.committed = true
 	res.millRecordsTerminalMetrics = cl.GetMillRecordsTerminalMetrics()
 	if res.ttlTimer != nil {
 		res.ttlTimer.Stop()
 	}
+
+	committedSecrets := cl.GetSecrets()
+	if !res.pipeline.TrustedSource {
+		committedSecrets = nil
+	}
+	res.vault = newMemVault(committedSecrets)
 
 	parentCtx := e.lifecycleCtx
 	if parentCtx == nil {
@@ -604,8 +655,8 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 			attribute.String(observability.ExecutorNodeIDKey, e.nodeID),
 			attribute.String(observability.PipelineIDKey, res.wid.PipelineId.AtUri().String()),
 		}
-		if res.repoDid.String() != "" {
-			attrs = append(attrs, attribute.String(observability.RepoDIDKey, res.repoDid.String()))
+		if res.pipeline.RepoDid.String() != "" {
+			attrs = append(attrs, attribute.String(observability.RepoDIDKey, res.pipeline.RepoDid.String()))
 		}
 		if res.wf != nil && res.wf.OwnerDID != "" {
 			attrs = append(attrs, attribute.String(observability.OwnerDIDKey, res.wf.OwnerDID))
@@ -629,13 +680,12 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	res.runDone = make(chan struct{})
 	e.mu.Unlock()
 
-	vault := newMemVault(cl.GetSecrets())
+	vault := res.vault
 	re := newReservedEngine(res.realEngine, res.slot)
-	pipeline := &models.Pipeline{
-		RepoDid:       res.repoDid,
-		Workflows:     map[models.Engine][]models.Workflow{re: {*res.wf}},
-		TrustedSource: true,
-	}
+	res.pipeline.Workflows = map[models.Engine][]models.Workflow{re: {*res.wf}}
+	cacheController := engine.NewPreplannedCacheController(func(ctx context.Context, update engine.CacheUpdate) error {
+		return e.appendCacheUpdate(res.leaseID, update)
+	})
 
 	e.startTail(res)
 
@@ -648,7 +698,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 			"lease_id", res.leaseID,
 			"node_id", e.nodeID,
 		)
-		engine.StartWorkflows(el, vault, e.cfg, nil, nil, e.db, e.n, jobCtx, pipeline, res.wid.PipelineId)
+		engine.StartWorkflows(el, vault, e.cfg, nil, nil, e.db, e.n, e.cache, cacheController, jobCtx, res.pipeline, res.wid.PipelineId)
 	}()
 	e.sendCommitted(cl.GetLeaseId())
 }

@@ -379,11 +379,11 @@ func TestAuthLabelEscalation(t *testing.T) {
 		enc := millproto.NewEncoder(stream)
 		dec := millproto.NewDecoder(stream)
 
-		hello := &millproto.Message{Hello: &millv1.Hello{
-			ProtocolVersion: millproto.ProtocolVersion,
-			Arch:            "amd64",
-			Labels:          []string{"linux", "gpu"},
-			Epoch:           "inc-1",
+		hello := &millproto.Message{Hello: &millv1.Hello{ProtocolVersion: millproto.ProtocolVersion,
+			Arch:           "amd64",
+			Labels:         []string{"linux", "gpu"},
+			Epoch:          "inc-1",
+			CacheNamespace: "tar-zstd-v1/linux/amd64",
 		}}
 		if err := enc.Encode(hello); err != nil {
 			t.Fatalf("encode hello: %v", err)
@@ -408,11 +408,11 @@ func TestAuthLabelEscalation(t *testing.T) {
 		enc := millproto.NewEncoder(stream)
 		dec := millproto.NewDecoder(stream)
 
-		hello := &millproto.Message{Hello: &millv1.Hello{
-			ProtocolVersion: millproto.ProtocolVersion,
-			Arch:            "amd64",
-			Labels:          []string{"linux"},
-			Epoch:           "inc-1",
+		hello := &millproto.Message{Hello: &millv1.Hello{ProtocolVersion: millproto.ProtocolVersion,
+			Arch:           "amd64",
+			Labels:         []string{"linux"},
+			Epoch:          "inc-1",
+			CacheNamespace: "tar-zstd-v1/linux/amd64",
 		}}
 		if err := enc.Encode(hello); err != nil {
 			t.Fatalf("encode hello: %v", err)
@@ -450,11 +450,11 @@ func TestHandshakeTimeoutAndConcurrency(t *testing.T) {
 
 		stream := millproto.NewWSStream(conn)
 		enc := millproto.NewEncoder(stream)
-		hello := &millproto.Message{Hello: &millv1.Hello{
-			ProtocolVersion: millproto.ProtocolVersion,
-			Arch:            "amd64",
-			Labels:          []string{"linux"},
-			Epoch:           "inc-1",
+		hello := &millproto.Message{Hello: &millv1.Hello{ProtocolVersion: millproto.ProtocolVersion,
+			Arch:           "amd64",
+			Labels:         []string{"linux"},
+			Epoch:          "inc-1",
+			CacheNamespace: "tar-zstd-v1/linux/amd64",
 		}}
 		err = enc.Encode(hello)
 		dec := millproto.NewDecoder(stream)
@@ -478,11 +478,11 @@ func TestHandshakeTimeoutAndConcurrency(t *testing.T) {
 		stream1 := millproto.NewWSStream(conn1)
 		enc1 := millproto.NewEncoder(stream1)
 		dec1 := millproto.NewDecoder(stream1)
-		hello1 := &millproto.Message{Hello: &millv1.Hello{
-			ProtocolVersion: millproto.ProtocolVersion,
-			Arch:            "amd64",
-			Labels:          []string{"linux"},
-			Epoch:           "inc-1",
+		hello1 := &millproto.Message{Hello: &millv1.Hello{ProtocolVersion: millproto.ProtocolVersion,
+			Arch:           "amd64",
+			Labels:         []string{"linux"},
+			Epoch:          "inc-1",
+			CacheNamespace: "tar-zstd-v1/linux/amd64",
 		}}
 		if err := enc1.Encode(hello1); err != nil {
 			t.Fatalf("encode hello 1: %v", err)

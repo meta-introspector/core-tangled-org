@@ -24,6 +24,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/storage"
 )
 
 var (
@@ -224,16 +225,32 @@ func reportWorkflowStatusError(l *slog.Logger, database *db.DB, n *notifier.Noti
 	}
 }
 
-func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
+	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
 
+	isTrustedRepo := pipeline.TrustedSource && pipeline.RepoDid != ""
 	var allSecrets []secrets.UnlockedSecret
 	// never pass secrets to pipelines that run untrusted (e.g. fork) code
-	if pipeline.TrustedSource && pipeline.RepoDid != "" {
+	if isTrustedRepo {
 		if res, err := vault.GetSecretsUnlocked(ctx, secrets.RepoIdentifier(pipeline.RepoDid.String())); err == nil {
 			allSecrets = res
 		}
 	} else if !pipeline.TrustedSource {
 		l.Info("skipping secrets for untrusted pipeline source", "pipeline", pipelineId)
+	}
+	if cacheController == nil && cacheStore != nil && db != nil {
+		cacheController = NewLocalCacheController(
+			db,
+			cacheStore,
+			cfg.Server.RepoDir,
+			cfg.Cache.MaxBytesPerOwner,
+			cfg.Cache.MaxEntriesPerOwner,
+			l,
+		)
+	}
+	cacheEnabled := cacheStore != nil && cacheController != nil && isTrustedRepo
+	if cacheStore != nil && !pipeline.TrustedSource {
+		l.Info("skipping caches for untrusted pipeline source", "pipeline", pipelineId)
 	}
 
 	secretValues := make([]string, len(allSecrets))
@@ -256,6 +273,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 	var wg sync.WaitGroup
 	for eng, wfs := range pipeline.Workflows {
 		workflowTimeout := eng.WorkflowTimeout()
+		cacheRunner, cachesSupported := eng.(CacheRunner)
 		l.Info("using workflow timeout", "timeout", workflowTimeout)
 
 		for _, w := range wfs {
@@ -564,6 +582,54 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}
 				destroyWorkflow = true
 
+				var bindings []models.CacheBinding
+				var trackedStore *trackedCacheStore
+				if cacheEnabled && len(w.Caches) > 0 {
+					bindings, err = cacheController.Plan(wfCtx, pipeline, &w)
+					if err != nil {
+						l.Warn("cache planning failed", "wid", wid, "err", err)
+					} else {
+						w.CacheBindings = bindings
+						trackedStore = newTrackedCacheStore(cacheStore, cacheController, l, bindings)
+						if cachesSupported {
+							wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusStart).Write([]byte{0})
+							// caches are an optimization, never a reason to fail the workflow
+							if err := cacheRunner.RestoreCache(wfCtx, wid, &w, trackedStore, bindings, wfLogger); err != nil {
+								l.Warn("cache restore failed", "wid", wid, "err", err)
+							}
+							wfLogger.ControlWriter(CacheRestoreStepIdx, CacheRestoreStep, models.StepStatusEnd).Write([]byte{0})
+						} else if !remoteStatus {
+							l.Warn("engine does not support caches, skipping restore", "wid", wid)
+						}
+					}
+				}
+
+				cleanupCaches := func() {
+					if trackedStore != nil {
+						trackedStore.cleanup(context.WithoutCancel(wfCtx))
+						trackedStore = nil
+					}
+				}
+				// dont save on timeouts, their context is already dead
+				saveCaches := func(failed bool) {
+					if trackedStore == nil || !cachesSupported {
+						return
+					}
+					toSave := make([]models.CacheBinding, 0, len(bindings))
+					for _, binding := range bindings {
+						if binding.SaveKey != "" && binding.SaveOn(failed) {
+							toSave = append(toSave, binding)
+						}
+					}
+					if len(toSave) == 0 {
+						return
+					}
+					wfLogger.ControlWriter(CacheSaveStepIdx, CacheSaveStep, models.StepStatusStart).Write([]byte{0})
+					if err := cacheRunner.SaveCache(wfCtx, wid, &w, trackedStore, toSave, wfLogger); err != nil {
+						l.Warn("cache save failed", "wid", wid, "err", err)
+					}
+					wfLogger.ControlWriter(CacheSaveStepIdx, CacheSaveStep, models.StepStatusEnd).Write([]byte{0})
+				}
 				for stepIdx, step := range w.Steps {
 					if wfLogger != nil {
 						wfLogger.
@@ -618,12 +684,19 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 
 					if err != nil {
+						if !errors.Is(err, ErrTimedOut) && !errors.Is(wfCtx.Err(), context.DeadlineExceeded) && !isCanceled(wfCtx) {
+							saveCaches(true)
+						}
+						cleanupCaches()
 						if !remoteStatus {
 							setTerminalError("running step", err)
 						}
 						return
 					}
 				}
+
+				saveCaches(false)
+				cleanupCaches()
 
 				if isCanceled(wfCtx) {
 					if !remoteStatus {

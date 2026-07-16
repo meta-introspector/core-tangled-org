@@ -52,6 +52,7 @@ import (
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/storage"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
@@ -94,6 +95,7 @@ type Spindle struct {
 	res        *idresolver.Resolver
 	verify     repoverify.Verifier
 	vault      secrets.Manager
+	cache      storage.Storage
 	motd       []byte
 	motdMu     sync.RWMutex
 	rootCtx    context.Context
@@ -105,6 +107,23 @@ type Spindle struct {
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill *mill.Mill
 	exec executorClient
+}
+
+func newCacheStore(ctx context.Context, cfg *config.Config) (storage.Storage, error) {
+	switch cfg.Cache.Backend {
+	case "":
+		return nil, nil
+	case "disk":
+		dir := cfg.Cache.DiskDir
+		if dir == "" {
+			dir = filepath.Join(filepath.Dir(cfg.Server.DBPath), "cache")
+		}
+		return storage.NewDisk(dir)
+	case "s3":
+		return storage.NewUnversionedS3(ctx, cfg.Cache.S3Bucket, cfg.Cache.S3Prefix)
+	default:
+		return nil, fmt.Errorf("storage: unknown backend %q", cfg.Cache.Backend)
+	}
 }
 
 // New creates a new Spindle server with the provided configuration and engines.
@@ -132,6 +151,14 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		return nil, fmt.Errorf("failed to run startup migrations: %w", err)
 	}
 
+	cacheStore, err := newCacheStore(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to setup cache storage: %w", err)
+	}
+	if cacheStore != nil {
+		logger.Info("cache storage enabled", "backend", cfg.Cache.Backend, "storeID", cfg.Cache.StoreID)
+	}
+
 	spindle := &Spindle{
 		db:         d,
 		l:          logger,
@@ -139,6 +166,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
+		cache:      cacheStore,
 		motd:       defaultMotd,
 		rootCtx:    lifecycleCtx,
 		rootCancel: cancelLifecycle,
@@ -160,6 +188,9 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	spindle.stores = stores
 	if cfg.LegacyS3.LogBucket != "" {
 		logger.Warn("SPINDLE_S3_LOG_BUCKET is deprecated; use SPINDLE_ARTIFACT_STORES_S3_BUCKET")
+	}
+	if cfg.Role != config.RoleExecutor {
+		engine.StartCachePruner(ctx, logger, d, cacheStore, cfg.Cache.Retention, cfg.Cache.PruneInterval)
 	}
 	if cfg.Role == config.RoleStandalone {
 		spindle.reader = stores
@@ -308,6 +339,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		cfg.Server.Tap.AdminPassword = pw
 		logger.Info("embedded tap: using random admin password")
 	}
+
 	spindle.tap = NewTapClient(spindle)
 
 	keepLifecycle = true
@@ -620,6 +652,8 @@ func Run(ctx context.Context) error {
 			ReconnectGrace:        cfg.Mill.ReconnectGrace,
 			CancelAckTimeout:      cfg.Mill.CancelAckTimeout,
 			CancelTeardownTimeout: cfg.Mill.CancelTeardownTimeout,
+			CacheStoreID:          cfg.Cache.StoreID,
+			CacheMaxBytesPerOwner: cfg.Cache.MaxBytesPerOwner,
 		})
 		engines = map[string]models.Engine{
 			"nixery":  mill.NewEngine("nixery", m),
@@ -692,6 +726,7 @@ func Run(ctx context.Context) error {
 		// the engines built above hold the mill, but the mill's db and
 		// notifier only exist after New, so attach them here
 		m.Attach(s.DB(), s.Notifier(), qm)
+		m.AttachCache(s.cache)
 		s.mill = m
 		s.mill.RegisterMetrics(s.metrics)
 		if err := m.RestoreState(); err != nil {
@@ -706,7 +741,7 @@ func Run(ctx context.Context) error {
 		}
 	}
 	if cfg.Role == config.RoleExecutor {
-		s.exec, err = executor.New(cfg, engines, s.DB(), s.Notifier(), log.SubLogger(logger, "executor"), s.store)
+		s.exec, err = executor.New(cfg, engines, s.DB(), s.Notifier(), log.SubLogger(logger, "executor"), s.store, s.cache)
 		if err != nil {
 			return err
 		}
@@ -1355,11 +1390,6 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}
 
 	pipelineEnv := models.PipelineEnvVarsForSource(job.Tpl.TriggerMetadata, pipelineId, job.SourceRepo)
-	trustedSource := true
-	if tm := job.Tpl.TriggerMetadata; tm != nil && tm.SourceRepo != nil &&
-		*tm.SourceRepo != "" && *tm.SourceRepo != job.RepoDid {
-		trustedSource = false
-	}
 
 	initTpl := job.Tpl
 	if job.SourceRepo != nil && job.Tpl.TriggerMetadata != nil {
@@ -1367,6 +1397,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		tm.Repo = job.SourceRepo
 		initTpl.TriggerMetadata = &tm
 	}
+	trustedSource := models.TrustedPipelineSource(initTpl.TriggerMetadata, job.RepoDid)
 
 	workflows := make(map[models.Engine][]models.Workflow)
 	for _, w := range job.Tpl.Workflows {
@@ -1411,13 +1442,20 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			ewf.Environment = make(map[string]string)
 		}
 		maps.Copy(ewf.Environment, pipelineEnv)
+
+		ewf.Engine = w.Engine
+		ewf.RepoDID = job.RepoDid
+		if !trustedSource {
+			ewf.Caches = nil
+		}
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, jobCtx, &models.Pipeline{
-		RepoDid:       syntax.DID(job.RepoDid),
-		Workflows:     workflows,
-		TrustedSource: trustedSource,
+	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, s.cache, nil, jobCtx, &models.Pipeline{
+		RepoDid:         syntax.DID(job.RepoDid),
+		Workflows:       workflows,
+		TrustedSource:   trustedSource,
+		TriggerMetadata: job.Tpl.TriggerMetadata,
 	}, pipelineId)
 }
 
