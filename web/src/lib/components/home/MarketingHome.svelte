@@ -45,10 +45,10 @@
 	</form>
 {/snippet}
 
-<section class="overflow-hidden px-6 pb-24 pt-28 md:pb-32 md:pt-36">
+<section class="overflow-hidden px-6 pt-28 pb-24 md:pt-36 md:pb-32">
 	<div class="mx-auto grid max-w-screen-xl grid-cols-1 items-center gap-14 md:grid-cols-2">
 		<h1
-			class="text-6xl font-bold leading-[0.98] tracking-[-0.05em] text-foreground-default md:text-7xl lg:text-8xl"
+			class="text-6xl leading-[0.98] font-bold tracking-[-0.05em] text-foreground-default md:text-7xl lg:text-8xl"
 		>
 			tightly-knit<br />social coding.
 		</h1>

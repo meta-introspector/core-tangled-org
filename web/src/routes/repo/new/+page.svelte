@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -23,32 +24,36 @@
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
 		<h1 class="text-xl font-bold text-foreground-default">Create a new repository</h1>
-		<p class="text-sm text-foreground-subtle mb-1">
+		<p class="mb-1 text-sm text-foreground-subtle">
 			Repositories contain a project's files and version history. All repositories are publicly
 			accessible.
 		</p>
 	</div>
 
-	<div class="bg-background-default drop-shadow-sm rounded p-6">
+	<div class="rounded bg-background-default p-6 drop-shadow-sm">
 		<form>
-			<div class="flex gap-4 relative border-l border-border-default pl-6">
-				<div class="absolute -left-3 -top-0">
-					<div class="size-6 bg-background-inset rounded-full flex items-center justify-center text-sm font-medium mt-1 text-foreground-muted">
+			<div class="relative flex gap-4 border-l border-border-default pl-6">
+				<div class="absolute -top-0 -left-3">
+					<div
+						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
+					>
 						1
 					</div>
 				</div>
 
 				<div class="flex-1 pb-12">
 					<h2 class="text-lg font-medium text-foreground-default">General</h2>
-					<div class="text-sm text-foreground-subtle mb-4">Basic repository information.</div>
+					<div class="mb-4 text-sm text-foreground-subtle">Basic repository information.</div>
 
 					<div class="space-y-2">
 						<div>
-							<label class="block text-sm font-bold text-foreground-default mb-1">
+							<label class="mb-1 block text-sm font-bold text-foreground-default">
 								Repository name
 							</label>
-							<div class="flex flex-col md:flex-row md:items-center gap-2 md:gap-0 w-full">
-								<div class="shrink-0 hidden md:flex items-center px-2 py-2 gap-1 text-sm text-foreground-muted md:border md:border-r-0 md:border-border-default md:rounded-l md:bg-background-inset">
+							<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
+								<div
+									class="hidden shrink-0 items-center gap-1 px-2 py-2 text-sm text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
+								>
 									<Avatar src={user?.avatar} handle={user?.handle} size="size-5" />
 									<span>{user?.handle ?? "…"}</span>
 								</div>
@@ -59,17 +64,17 @@
 									placeholder="repository-name"
 									bind:value={repoName}
 									required
-									class="flex-1 md:rounded-r md:rounded-l-none py-2 rounded border border-border-default bg-background-default text-sm text-foreground-default placeholder:text-foreground-placeholder focus:outline-none focus:ring-1 focus:ring-border-strong px-2"
+									class="flex-1 rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
 								/>
 							</div>
-							<p class="text-sm text-foreground-subtle mt-1">
+							<p class="mt-1 text-sm text-foreground-subtle">
 								Choose a unique, descriptive name for your repository. Use letters, numbers, and
 								hyphens.
 							</p>
 						</div>
 
 						<div>
-							<label for="description" class="block text-sm font-bold text-foreground-default mb-1">
+							<label for="description" class="mb-1 block text-sm font-bold text-foreground-default">
 								Description
 							</label>
 							<input
@@ -79,9 +84,9 @@
 								placeholder="A brief description of your project..."
 								maxlength={140}
 								bind:value={description}
-								class="w-full py-2 px-2 rounded border border-border-default bg-background-default text-sm text-foreground-default placeholder:text-foreground-placeholder focus:outline-none focus:ring-1 focus:ring-border-strong"
+								class="w-full rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
-							<p class="text-sm text-foreground-subtle mt-1">
+							<p class="mt-1 text-sm text-foreground-subtle">
 								Optional. A short description to help others understand what your project does (max
 								140 characters).
 							</p>
@@ -90,20 +95,22 @@
 				</div>
 			</div>
 
-			<div class="flex gap-4 relative border-l border-border-default pl-6">
-				<div class="absolute -left-3 -top-0">
-					<div class="size-6 bg-background-inset rounded-full flex items-center justify-center text-sm font-medium mt-1 text-foreground-muted">
+			<div class="relative flex gap-4 border-l border-border-default pl-6">
+				<div class="absolute -top-0 -left-3">
+					<div
+						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
+					>
 						2
 					</div>
 				</div>
 
 				<div class="flex-1">
 					<h2 class="text-lg font-medium text-foreground-default">Configuration</h2>
-					<div class="text-sm text-foreground-subtle mb-4">Repository settings and hosting.</div>
+					<div class="mb-4 text-sm text-foreground-subtle">Repository settings and hosting.</div>
 
 					<div class="space-y-2">
 						<div>
-							<label for="branch" class="block text-sm font-bold text-foreground-default mb-1">
+							<label for="branch" class="mb-1 block text-sm font-bold text-foreground-default">
 								Default branch
 							</label>
 							<input
@@ -112,27 +119,29 @@
 								type="text"
 								bind:value={defaultBranch}
 								required
-								class="w-full py-2 px-2 rounded border border-border-default bg-background-default text-sm text-foreground-default placeholder:text-foreground-placeholder focus:outline-none focus:ring-1 focus:ring-border-strong"
+								class="w-full rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
-							<p class="text-sm text-foreground-subtle mt-1">
+							<p class="mt-1 text-sm text-foreground-subtle">
 								The primary branch where development happens. Common choices are "main" or "master".
 							</p>
 						</div>
 
 						<div>
-							<label class="block text-sm font-bold text-foreground-default mb-1">
+							<label class="mb-1 block text-sm font-bold text-foreground-default">
 								Select a knot
 							</label>
 							<div class="w-full space-y-2">
-								{#each knots as knot}
+								{#each knots as knot (knot)}
 									<Radio value={knot} bind:group={selectedKnot} name="domain">
 										{knot}
 									</Radio>
 								{/each}
 							</div>
-							<p class="text-sm text-foreground-subtle mt-1">
+							<p class="mt-1 text-sm text-foreground-subtle">
 								A knot hosts repository data and handles Git operations. You can also
-								<a href="/settings/knots" class="underline">register your own knot</a>.
+								<a href={resolve("/settings/knots" as "/")} class="underline"
+									>register your own knot</a
+								>.
 							</p>
 						</div>
 					</div>
@@ -140,9 +149,7 @@
 			</div>
 
 			<div class="mt-8 flex justify-end">
-				<Button variant="primary" type="submit" icon={BookPlus}>
-					Create repository (TODO)
-				</Button>
+				<Button variant="primary" type="submit" icon={BookPlus}>Create repository (TODO)</Button>
 			</div>
 		</form>
 	</div>
