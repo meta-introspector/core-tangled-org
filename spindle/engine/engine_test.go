@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"sync"
 	"testing"
@@ -33,14 +34,49 @@ func (m mockStep) Name() string          { return m.name }
 func (m mockStep) Command() string       { return m.command }
 func (m mockStep) Kind() models.StepKind { return models.StepKindUser }
 
+type emptyVault struct{}
+
+func (emptyVault) AddSecret(context.Context, secrets.UnlockedSecret) error {
+	return nil
+}
+
+func (emptyVault) RemoveSecret(context.Context, secrets.Secret[any]) error {
+	return nil
+}
+
+func (emptyVault) RemoveAllSecrets(context.Context, secrets.RepoIdentifier) error {
+	return nil
+}
+
+func (emptyVault) GetSecretsLocked(context.Context, secrets.RepoIdentifier) ([]secrets.LockedSecret, error) {
+	return nil, nil
+}
+
+func (emptyVault) GetSecretsUnlocked(context.Context, secrets.RepoIdentifier) ([]secrets.UnlockedSecret, error) {
+	return nil, nil
+}
+
+type staticCacheController struct {
+	bindings []models.CacheBinding
+}
+
+func (c staticCacheController) Plan(context.Context, *models.Pipeline, *models.Workflow) ([]models.CacheBinding, error) {
+	return c.bindings, nil
+}
+
+func (staticCacheController) Apply(context.Context, CacheUpdate) error {
+	return nil
+}
+
 type mockEngine struct {
-	mu           sync.Mutex
-	setupCalls   []models.WorkflowId
-	runStepCalls []models.WorkflowId
-	setupFunc    func(ctx context.Context, wid models.WorkflowId) error
-	runStepFunc  func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error
-	destroyFunc  func(ctx context.Context, wid models.WorkflowId) error
-	timeout      time.Duration
+	mu              sync.Mutex
+	setupCalls      []models.WorkflowId
+	runStepCalls    []models.WorkflowId
+	setupFunc       func(ctx context.Context, wid models.WorkflowId) error
+	runStepFunc     func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error
+	destroyFunc     func(ctx context.Context, wid models.WorkflowId) error
+	runWorkflowFunc func(*models.Workflow)
+	timeout         time.Duration
 }
 
 func (m *mockEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
@@ -86,11 +122,15 @@ func (m *mockEngine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId)
 func (m *mockEngine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
 	m.mu.Lock()
 	m.runStepCalls = append(m.runStepCalls, wid)
-	fn := m.runStepFunc
+	runStepFn := m.runStepFunc
+	runWorkflowFn := m.runWorkflowFunc
 	m.mu.Unlock()
 
-	if fn != nil {
-		return fn(ctx, wid, idx, wfLogger)
+	if runWorkflowFn != nil {
+		runWorkflowFn(w)
+	}
+	if runStepFn != nil {
+		return runStepFn(ctx, wid, idx, wfLogger)
 	}
 	return nil
 }
@@ -137,7 +177,7 @@ func TestStartWorkflows_CollisionRejection(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	eng.mu.Lock()
 	setupCalls := append([]models.WorkflowId(nil), eng.setupCalls...)
@@ -218,7 +258,7 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 	doneChan := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 		close(doneChan)
 	}()
 
@@ -305,7 +345,7 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, vault, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+		StartWorkflows(logger, vault, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 		close(done)
 	}()
 
@@ -364,7 +404,7 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	st, err := testDB.GetStatus(wid)
 	if err != nil {
@@ -416,7 +456,7 @@ func TestStartWorkflows_SpanEnrichment(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
 	spans := recorder.Ended()
 	var workflowRunSpan, stepRunSpan sdktrace.ReadOnlySpan
@@ -579,7 +619,7 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 	metrics := observability.NewMetrics()
 	ctx := observability.WithMetrics(context.Background(), metrics)
 
-	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, ctx, pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, ctx, pipeline, pipelineId)
 
 	handler.mu.Lock()
 	records = *handler.records
@@ -693,4 +733,58 @@ func (h *captureHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 func (h *captureHandler) WithGroup(name string) slog.Handler {
 	return h
+}
+
+func TestStartWorkflowsPassesPlannedCacheBindingsToEngine(t *testing.T) {
+	t.Parallel()
+
+	database := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	expected := []models.CacheBinding{{
+		EntryIndex: 0,
+		Paths:      []string{"deps"},
+		Key:        "deps",
+		SaveID:     "cache-id",
+		SaveKey:    "objects/cache-id",
+	}}
+	var got []models.CacheBinding
+	eng := &mockEngine{
+		runWorkflowFunc: func(workflow *models.Workflow) {
+			got = append([]models.CacheBinding(nil), workflow.CacheBindings...)
+		},
+	}
+	pipelineID := models.PipelineId{Knot: "test-knot", Rkey: "test-rkey"}
+	pipeline := &models.Pipeline{
+		RepoDid:       "did:web:example.com",
+		TrustedSource: true,
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {{
+				Name:   "cache-job",
+				Engine: "microvm",
+				Steps:  []models.Step{mockStep{name: "step1"}},
+				Caches: []models.CacheEntry{{Key: "deps", Paths: []string{"deps"}}},
+			}},
+		},
+	}
+	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+	store := &fakeStorage{objects: make(map[string][]byte)}
+
+	StartWorkflows(
+		logger,
+		emptyVault{},
+		cfg,
+		nil,
+		nil,
+		database,
+		nil,
+		store,
+		staticCacheController{bindings: expected},
+		context.Background(),
+		pipeline,
+		pipelineID,
+	)
+
+	if !reflect.DeepEqual(got, expected) {
+		t.Fatalf("cache bindings passed to engine = %#v, want %#v", got, expected)
+	}
 }

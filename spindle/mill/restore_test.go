@@ -233,7 +233,7 @@ func TestSnapshotReconciliationCancelsUnknownExecutorLease(t *testing.T) {
 	default:
 		t.Fatal("snapshot reconciliation left an executor-only lease running")
 	}
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), nil)
 	if err := m.onEventBatch(sess, &millv1.EventBatch{
 		Epoch: sess.epoch,
 		Events: []*millv1.Event{{
@@ -246,7 +246,7 @@ func TestSnapshotReconciliationCancelsUnknownExecutorLease(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("onEventBatch: %v", err)
 	}
-	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil, false), []string{"node-1"})
 }
 
 func TestSweepFailsOrphansOfAbsentExecutors(t *testing.T) {

@@ -47,7 +47,7 @@ func BuildCloneStep(twf tangled.Pipeline_Workflow, tr tangled.Pipeline_TriggerMe
 		return CloneStep{}
 	}
 
-	commitSHA, err := extractCommitSHA(tr)
+	commitSHA, err := ExtractCommitSHA(tr)
 	if err != nil {
 		return CloneStep{
 			kind:     StepKindSystem,
@@ -83,8 +83,7 @@ func BuildCloneStep(twf tangled.Pipeline_Workflow, tr tangled.Pipeline_TriggerMe
 	}
 }
 
-// extractCommitSHA extracts the commit SHA from trigger metadata based on trigger type
-func extractCommitSHA(tr tangled.Pipeline_TriggerMetadata) (string, error) {
+func ExtractCommitSHA(tr tangled.Pipeline_TriggerMetadata) (string, error) {
 	switch workflow.TriggerKind(tr.Kind) {
 	case workflow.TriggerKindPush:
 		if tr.Push == nil {

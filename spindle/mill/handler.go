@@ -111,8 +111,18 @@ func (m *Mill) HandleExecutorConn(w http.ResponseWriter, r *http.Request) {
 		m.l.Error("fleet first frame was not hello")
 		return
 	}
-	if h.GetProtocolVersion() != millproto.ProtocolVersion {
-		m.l.Error("fleet protocol version mismatch", "got", h.GetProtocolVersion(), "want", millproto.ProtocolVersion)
+	protocolVersion := h.GetProtocolVersion()
+	minProtocol, maxProtocol := h.GetMinProtocolVersion(), h.GetMaxProtocolVersion()
+	legacyProtocol := minProtocol == 0 && maxProtocol == 0
+	if legacyProtocol {
+		// v4 executors predate capability negotiation. keep them available for
+		// ordinary jobs, but never admit them for cache placement.
+		minProtocol, maxProtocol = protocolVersion, protocolVersion
+	}
+	if minProtocol == 0 || maxProtocol == 0 || minProtocol > maxProtocol ||
+		protocolVersion < minProtocol || protocolVersion > maxProtocol ||
+		protocolVersion < millproto.ProtocolMinVersion || protocolVersion > millproto.ProtocolMaxVersion {
+		m.l.Error("fleet protocol version range mismatch", "version", protocolVersion, "min", minProtocol, "max", maxProtocol, "supportedMin", millproto.ProtocolMinVersion, "supportedMax", millproto.ProtocolMaxVersion)
 		return
 	}
 	if h.GetEpoch() == "" {
@@ -130,6 +140,10 @@ func (m *Mill) HandleExecutorConn(w http.ResponseWriter, r *http.Request) {
 	sess := newSession(name, h.GetEpoch(), authorizedLabels, enc, m.l)
 	sess.closeTransport = conn.Close
 	sess.labels = h.GetLabels()
+	sess.arch = h.GetArch()
+	sess.cacheStoreID = h.GetCacheStoreId()
+	sess.cacheNamespace = h.GetCacheNamespace()
+	sess.legacyProtocol = legacyProtocol
 
 	resume, ok := m.attachSession(sess)
 	if !ok {

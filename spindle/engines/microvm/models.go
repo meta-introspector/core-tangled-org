@@ -5,16 +5,19 @@ package microvm
 import (
 	"fmt"
 	"slices"
+
+	"tangled.org/core/spindle/models"
 )
 
 type manifestWorkflow struct {
-	Image          string            `yaml:"image"`
-	Services       map[string]any    `yaml:"services"`
-	Virtualisation map[string]any    `yaml:"virtualisation"`
-	Dependencies   []string          `yaml:"dependencies"`
-	Registry       map[string]any    `yaml:"registry"`
-	Environment    map[string]string `yaml:"environment"`
-	Substituters   map[string]string `yaml:"substituters"`
+	Image          string              `yaml:"image"`
+	Services       map[string]any      `yaml:"services"`
+	Virtualisation map[string]any      `yaml:"virtualisation"`
+	Dependencies   []string            `yaml:"dependencies"`
+	Registry       map[string]any      `yaml:"registry"`
+	Environment    map[string]string   `yaml:"environment"`
+	Substituters   map[string]string   `yaml:"substituters"`
+	Cache          []models.CacheEntry `yaml:"cache"`
 	Steps          []struct {
 		Name        string            `yaml:"name"`
 		Command     string            `yaml:"command"`

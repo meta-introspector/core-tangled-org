@@ -19,7 +19,11 @@ var errSessionClosed = errors.New("mill: executor session closed")
 type millSession struct {
 	nodeID         string
 	epoch          string
+	arch           string
 	labels         []string
+	cacheStoreID   string
+	cacheNamespace string
+	legacyProtocol bool
 	enc            messageEncoder
 	l              *slog.Logger
 	closeTransport func() error

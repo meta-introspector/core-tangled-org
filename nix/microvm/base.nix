@@ -259,6 +259,7 @@ in {
     gz-utils
     bzip2
     lz4
+    zstd
     p7zip
   ];
   # disable default nixos packages ([perl rsync strace])

@@ -45,6 +45,7 @@ func (m *mockS3Client) DeleteObject(_ context.Context, params *s3.DeleteObjectIn
 	delete(m.objects, *params.Bucket+"/"+*params.Key)
 	return &s3.DeleteObjectOutput{}, nil
 }
+
 func TestValidateKey(t *testing.T) {
 	valid := []string{
 		"did:plc:xyz123/go-mod-v1",

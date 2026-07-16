@@ -28,6 +28,7 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/storage"
 )
 
 type captureEncoder struct {
@@ -145,6 +146,22 @@ func (e *resourceReportingEngine) WorkflowResourceUsage(*models.Workflow) (engin
 	return e.usage, true
 }
 
+type fakeCacheEngine struct {
+	*fakeEngine
+	restored bool
+	saved    bool
+}
+
+func (e *fakeCacheEngine) RestoreCache(context.Context, models.WorkflowId, *models.Workflow, storage.Storage, []models.CacheBinding, models.WorkflowLogger) error {
+	e.restored = true
+	return nil
+}
+
+func (e *fakeCacheEngine) SaveCache(context.Context, models.WorkflowId, *models.Workflow, storage.Storage, []models.CacheBinding, models.WorkflowLogger) error {
+	e.saved = true
+	return nil
+}
+
 type fakeStep struct{}
 
 func (fakeStep) Name() string          { return "test" }
@@ -157,7 +174,10 @@ func testReserveSeat(t *testing.T, leaseID, engineName string) *millv1.ReserveSe
 	if err != nil {
 		t.Fatal(err)
 	}
-	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	repoDID := "did:web:example.com"
+	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDID},
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,6 +186,9 @@ func testReserveSeat(t *testing.T, leaseID, engineName string) *millv1.ReserveSe
 		TargetEngine:    engineName,
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
+		Knot:            "knot.example",
+		Rkey:            "rkey",
+		RepoDid:         repoDID,
 	}
 }
 
@@ -176,7 +199,7 @@ func TestNewFailsWhenOutboxCannotInitialize(t *testing.T) {
 	}
 	n := notifier.New()
 	cfg := &config.Config{}
-	if _, err := New(cfg, nil, d, &n, slog.New(slog.NewTextHandler(io.Discard, nil)), nil); err == nil {
+	if _, err := New(cfg, nil, d, &n, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil); err == nil {
 		t.Fatal("New succeeded with an unavailable outbox database")
 	}
 }
@@ -231,6 +254,26 @@ func TestReservedEngineForwardsResourceReporting(t *testing.T) {
 	}
 	if usage != inner.usage {
 		t.Fatalf("WorkflowResourceUsage() = %+v, want %+v", usage, inner.usage)
+	}
+}
+
+func TestReservedEngineForwardsCacheRunner(t *testing.T) {
+	inner := &fakeCacheEngine{fakeEngine: &fakeEngine{}}
+	re := newReservedEngine(inner, &fakeSlot{})
+	runner, ok := re.(engine.CacheRunner)
+	if !ok {
+		t.Fatal("reserved engine dropped CacheRunner")
+	}
+
+	ctx := context.Background()
+	if err := runner.RestoreCache(ctx, models.WorkflowId{}, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := runner.SaveCache(ctx, models.WorkflowId{}, nil, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if !inner.restored || !inner.saved {
+		t.Fatalf("cache calls were not forwarded: restored=%t saved=%t", inner.restored, inner.saved)
 	}
 }
 
@@ -563,13 +606,20 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	repoDidString := repoDid.String()
 	res := &reservation{
 		leaseID:    "lease-1",
 		wid:        models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
-		repoDid:    repoDid,
+		pipeline: &models.Pipeline{
+			RepoDid: repoDid,
+			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+				Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDidString},
+			},
+			TrustedSource: true,
+		},
 	}
 	e.active[res.leaseID] = res
 
@@ -579,6 +629,9 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 	})
 	if got := (<-enc.messages).GetCommitted().GetLeaseId(); got != res.leaseID {
 		t.Fatalf("Committed lease = %q, want %q", got, res.leaseID)
+	}
+	if got := e.maskSecrets(res, "value=secret-value"); got != "value=***" {
+		t.Fatalf("masked log = %q", got)
 	}
 	select {
 	case got := <-inner.secrets:
@@ -700,6 +753,83 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 	case <-done:
 	case <-time.After(2 * time.Second):
 		t.Fatal("Connect did not stop after cancellation")
+	}
+}
+
+func TestHandleCommitRejectsCachesAndSecretsForForkSource(t *testing.T) {
+	d := testDB(t)
+	n := notifier.New()
+	enc := newCaptureEncoder()
+	cache, err := storage.NewDisk(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := &Executor{
+		db:             d,
+		n:              &n,
+		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active:         make(map[string]*reservation),
+		maxOutboxBytes: 10 * 1024 * 1024,
+		cfg:            &config.Config{Server: config.Server{LogDir: t.TempDir()}},
+		cache:          cache,
+		enc:            enc,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+	e.lifecycleCtx = context.Background()
+
+	inner := &fakeCacheEngine{fakeEngine: &fakeEngine{
+		secrets: make(chan []secrets.UnlockedSecret, 1),
+		done:    make(chan struct{}),
+	}}
+	targetRepoDid, err := syntax.ParseDID("did:plc:target")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sourceRepoDid := "did:plc:fork"
+	cacheObjectID := "11111111-1111-4111-8111-111111111111"
+	res := &reservation{
+		leaseID:    "lease-1",
+		wid:        models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		realEngine: inner,
+		slot:       &fakeSlot{},
+		wf: &models.Workflow{
+			Name:   "build",
+			Steps:  []models.Step{fakeStep{}},
+			Caches: []models.CacheEntry{{Key: "deps", Paths: []string{"deps"}}},
+		},
+		pipeline: &models.Pipeline{
+			RepoDid: targetRepoDid,
+			TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+				SourceRepo: &sourceRepoDid,
+				Repo:       &tangled.Pipeline_TriggerRepo{RepoDid: &sourceRepoDid},
+			},
+		},
+	}
+	e.active[res.leaseID] = res
+
+	e.handleCommit(context.Background(), &millv1.CommitLease{
+		LeaseId: res.leaseID,
+		Secrets: []*millv1.Secret{{Key: "TOKEN", Value: "secret-value"}},
+		CacheBindings: []*millv1.CacheBinding{{
+			EntryIndex: 0,
+			RestoreId:  cacheObjectID,
+			RestoreKey: "objects/" + targetRepoDid.String() + "/" + cacheObjectID,
+			SaveId:     cacheObjectID,
+			SaveKey:    "objects/" + targetRepoDid.String() + "/" + cacheObjectID,
+		}},
+	})
+	if got := (<-enc.messages).GetCommitted().GetLeaseId(); got != res.leaseID {
+		t.Fatalf("Committed lease = %q, want %q", got, res.leaseID)
+	}
+	e.jobsWG.Wait()
+
+	if inner.restored || inner.saved {
+		t.Fatalf("fork cache access = restored %t, saved %t", inner.restored, inner.saved)
+	}
+	if got := <-inner.secrets; len(got) != 0 {
+		t.Fatalf("fork secrets = %+v, want none", got)
 	}
 }
 
@@ -986,7 +1116,7 @@ func TestSocketCancellationIndependence(t *testing.T) {
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
-		repoDid:    repoDid,
+		pipeline:   &models.Pipeline{RepoDid: repoDid},
 	}
 	e.active[res.leaseID] = res
 
@@ -1346,6 +1476,7 @@ func TestTimerRace(t *testing.T) {
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
 		TtlSeconds:      1,
+		RepoDid:         "did:web:example.com",
 	})
 
 	e.mu.Lock()
@@ -1401,7 +1532,7 @@ func TestStructuredShutdown(t *testing.T) {
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
-		repoDid:    repoDid,
+		pipeline:   &models.Pipeline{RepoDid: repoDid},
 	}
 	e.active[res.leaseID] = res
 

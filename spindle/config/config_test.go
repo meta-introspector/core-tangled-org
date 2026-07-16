@@ -381,3 +381,17 @@ func TestLoadQuotaDefaultsRejectsNegativeLimits(t *testing.T) {
 		t.Fatal("negative quota limit accepted")
 	}
 }
+
+func TestLoadCacheStoreID(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_CACHE_STORE_ID", "shared-cache")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Cache.StoreID != "shared-cache" {
+		t.Fatalf("cache store ID = %q, want shared-cache", cfg.Cache.StoreID)
+	}
+}

@@ -61,7 +61,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	dummyEng := dummy.New(l)
 	dummyEng.StepDelay = 50 * time.Millisecond
 	engines := map[string]models.Engine{"dummy": dummyEng}
-	exec, err := executor.New(cfg, engines, edb, &en, l)
+	exec, err := executor.New(cfg, engines, edb, &en, l, nil, nil)
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestExecutorConfiguredLabelsAreStoredOnSession(t *testing.T) {
 	cfg.Mill.Labels = []string{"linux", "arm64", "gpu"}
 
 	engines := map[string]models.Engine{"dummy": dummy.New(l)}
-	exec, err := executor.New(cfg, engines, edb, &en, l)
+	exec, err := executor.New(cfg, engines, edb, &en, l, nil, nil)
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
 	}
@@ -279,7 +279,7 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 		cfg.Mill.Labels = labels
 
 		engines := map[string]models.Engine{"dummy": dummy.New(l)}
-		exec, err := executor.New(cfg, engines, edb, &en, l)
+		exec, err := executor.New(cfg, engines, edb, &en, l, nil, nil)
 		if err != nil {
 			t.Fatalf("executor.New: %v", err)
 		}

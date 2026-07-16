@@ -76,12 +76,19 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 		entry.Payload = payload
 	case *millv1.Event_AttemptResult:
 		entry.Payload = payload
+	case *millv1.Event_CacheUpdate:
+		entry.Payload = payload
 	default:
 		return fmt.Errorf("unsupported stream payload %T", payload)
 	}
+	durable := false
 	isTerminal := false
-	if _, ok := payload.(*millv1.Event_AttemptResult); ok {
+	switch payload.(type) {
+	case *millv1.Event_AttemptResult:
+		durable = true
 		isTerminal = true
+	case *millv1.Event_CacheUpdate:
+		durable = true
 	}
 	entry.Seqno = ^uint64(0)
 	wireSize := proto.Size(&millproto.Message{EventBatch: &millv1.EventBatch{
@@ -104,7 +111,7 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 		e.eventMu.Unlock()
 		return nil
 	}
-	if control && !isTerminal && e.maxOutboxBytes > 0 && e.outboxBytes+int64(len(encoded)) > e.maxOutboxBytes {
+	if control && !durable && e.maxOutboxBytes > 0 && e.outboxBytes+int64(len(encoded)) > e.maxOutboxBytes {
 		e.l.Warn("outbox reserve exhausted; dropping nonterminal status", "cap", e.maxOutboxBytes)
 		e.eventMu.Unlock()
 		return nil
@@ -136,6 +143,29 @@ func (e *Executor) appendStatus(leaseID string, st *tangled.PipelineStatus) erro
 		Status:   millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 		Error:    errStr,
 		ExitCode: exit,
+	}}
+	return e.appendAndSend(leaseID, payload, true)
+}
+
+func (e *Executor) appendCacheUpdate(leaseID string, update engine.CacheUpdate) error {
+	var action millv1.CacheUpdateAction
+	switch update.Action {
+	case engine.CacheUsed:
+		action = millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_USED
+	case engine.CacheStored:
+		action = millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED
+	case engine.CacheDiscarded:
+		action = millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_DISCARDED
+	case engine.CacheMissing:
+		action = millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_MISSING
+	default:
+		return fmt.Errorf("unsupported cache update action %d", update.Action)
+	}
+	payload := &millv1.Event_CacheUpdate{CacheUpdate: &millv1.CacheUpdate{
+		Action:    action,
+		Id:        update.ID,
+		SizeBytes: update.SizeBytes,
+		Checksum:  update.Checksum,
 	}}
 	return e.appendAndSend(leaseID, payload, true)
 }

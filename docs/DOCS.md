@@ -1345,6 +1345,58 @@ triggered by a pull request:
 - `TANGLED_PR_SOURCE_SHA` - The commit SHA of the source
   branch
 
+### Cache
+
+The `cache` field lets a workflow persist directories across
+pipeline runs. Before the first step, the engine looks up
+each entry's key and extracts the matching archive into the
+workspace; after all steps succeed, the paths are archived
+again and stored back under the key.
+
+- `key`: name this cache is saved under. Keys are scoped to
+  the repository and the engine specified.
+- `hash`: **optional** list of repo files (lockfiles,
+  manifests) whose content is folded into the key. The entry
+  is stored as `<key>-<hash of those files>`, so editing
+  `go.sum` automatically rotates the cache without bumping
+  the key by hand. Paths are relative to the repository
+  root and are read from git at the commit being built.
+- `paths`: paths to archive. Relative paths are anchored at
+  the repository checkout, the directory steps start in
+  (`/workspace/repo` on microvm, `/tangled/workspace` on
+  nixery). Absolute paths work too, for caching directories
+  outside the checkout, but note they name engine-specific
+  locations. All paths must be writable by the CI user and
+  contain no spaces.
+- `compression-level`: **optional** zstd level, `1`
+  (fastest) to `19` (smallest). defaults to (`5`).
+- `when`: **optional** save policy: `on-success` (the
+  default) or `always`.
+
+When the exact key (or generation, with `hash`) misses, the
+newest older generation under the same key is restored.
+
+```yaml
+cache:
+  - key: go-mod
+    hash:
+      - go.sum
+      - go.mod
+    paths:
+      - .gocache
+```
+
+Caches are only restored and saved for trusted pipelines
+(pushes and same-repository pull requests). Pipelines
+building untrusted code, like pull requests from forks,
+skip the cache entirely. Saving follows each entry's `when`
+policy, except on timeout, when nothing is saved. A cache
+miss or failure never fails the workflow.
+
+The spindle operator chooses the storage backend. See
+[Running spindle](#running-spindle). If no backend is
+configured, `cache` entries are ignored.
+
 ### Steps
 
 The `steps` field allows you to define what steps should run
@@ -1898,6 +1950,51 @@ cache (and read from it), configure the cache (prefix
 - `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`: Require uploaded
   narinfos to be signed by one of the operator-configured trusted public
   keys. Defaults to `false` for caches such as NCPS that sign on ingestion.
+
+The generic CI cache (the workflow-level
+[`cache`](#cache) field) is configured via prefix
+`SPINDLE_CACHE_`.
+
+- `SPINDLE_CACHE_BACKEND`: Storage backend, `disk` or `s3`
+  (default: `""`, caching disabled).
+- `SPINDLE_CACHE_DISK_DIR`: Directory for the `disk` backend
+  (default: a `cache` directory next to the spindle
+  database).
+- `SPINDLE_CACHE_S3_BUCKET`: Unversioned bucket for the `s3`
+  backend. Credentials come from the standard AWS chain and
+  need `s3:GetBucketVersioning` in addition to object access.
+- `SPINDLE_CACHE_S3_PREFIX`: Key prefix inside the bucket
+  (default: `"spindle/cache"`).
+- `SPINDLE_CACHE_STORE_ID`: Operator-defined identity for a
+  physically shared store. Set the same value only on mill and
+  executor processes that can read and write the same objects.
+- `SPINDLE_CACHE_RETENTION`: Time since the last restore or
+  save before an entry is deleted (default: `720h`, or 30
+  days). Set to `0` to keep entries indefinitely.
+- `SPINDLE_CACHE_PRUNE_INTERVAL`: How often expired entries
+  are deleted (default: `1h`).
+- `SPINDLE_CACHE_MAX_BYTES_PER_OWNER`: Maximum stored bytes
+  across all repositories owned by one DID (default:
+  `10737418240`, or 10 GiB). Set to `0` for no byte limit.
+- `SPINDLE_CACHE_MAX_ENTRIES_PER_OWNER`: Maximum pending and
+  stored entries across all repositories owned by one DID
+  (default: `1000`). Set to `0` for no entry limit.
+
+Cache metadata, per-owner usage, and limits are enforced from
+spindle's SQLite database. Objects are namespaced by the target
+repository and authorized per mill lease; storage backends are
+never listed during lookup or cleanup.
+
+In a mill deployment, configure the same cache backend and
+`SPINDLE_CACHE_STORE_ID` on the mill and every executor that
+should run cached workflows. Without a store ID, cache entries
+are ignored and workflows run uncached. The mill owns cache
+metadata and pruning; executors transfer cache objects directly.
+A disk cache must therefore be a shared filesystem. An S3 cache
+must use the same endpoint, bucket, and prefix. Executors
+advertise their store ID and archive compatibility namespace, and
+the mill only places cached workflows on a compatible store; OS,
+architecture, and archive format are part of the cache namespace.
 
 ### Running spindle
 

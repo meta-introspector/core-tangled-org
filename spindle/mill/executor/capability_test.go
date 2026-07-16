@@ -96,6 +96,7 @@ func TestHandleReserveValidatesPlacementBeforeAcquiringSlot(t *testing.T) {
 		RawPipelineJson: string(tpl),
 		Knot:            "k",
 		Rkey:            "r",
+		RepoDid:         "did:web:example.com",
 	})
 
 	result := (<-enc.messages).GetReserveResult()
@@ -149,4 +150,52 @@ func TestHandleReservePreservesTypedInitFailure(t *testing.T) {
 			result.GetFailureReason(),
 		)
 	}
+}
+
+func TestHandleReserveKeepsTriggerMetadataForExecution(t *testing.T) {
+	e := testExecutor(t)
+	e.enc = newCaptureEncoder()
+	e.seats = 1
+	e.engines = map[string]models.Engine{"microvm": &fakeEngine{}}
+
+	repoDID := "did:web:example.com"
+	metadata := &tangled.Pipeline_TriggerMetadata{
+		Kind: "push",
+		Push: &tangled.Pipeline_PushTriggerData{
+			NewSha: "0123456789abcdef",
+			Ref:    "refs/heads/main",
+		},
+		Repo: &tangled.Pipeline_TriggerRepo{RepoDid: &repoDID},
+	}
+	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: metadata})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	e.handleReserve(context.Background(), &millv1.ReserveSeat{
+		LeaseId:         "lease-1",
+		TargetEngine:    "microvm",
+		RawWorkflowJson: string(twf),
+		RawPipelineJson: string(tpl),
+		Knot:            "k",
+		Rkey:            "r",
+		RepoDid:         repoDID,
+	})
+
+	result := (<-e.enc.(*captureEncoder).messages).GetReserveResult()
+	if result == nil || !result.GetAccepted() {
+		t.Fatalf("ReserveResult = %+v, want accepted", result)
+	}
+	res := e.active["lease-1"]
+	if res == nil || res.pipeline.TriggerMetadata == nil || res.pipeline.TriggerMetadata.Push == nil {
+		t.Fatal("reservation dropped trigger metadata")
+	}
+	if got := res.pipeline.TriggerMetadata.Push.NewSha; got != metadata.Push.NewSha {
+		t.Fatalf("trigger commit = %q, want %q", got, metadata.Push.NewSha)
+	}
+	res.ttlTimer.Stop()
 }

@@ -79,6 +79,18 @@ type LegacyS3 struct {
 	LogBucket string `env:"LOG_BUCKET"`
 }
 
+type Cache struct {
+	Backend            string        `env:"BACKEND"` // "disk" or "s3"
+	DiskDir            string        `env:"DISK_DIR"`
+	S3Bucket           string        `env:"S3_BUCKET"`
+	S3Prefix           string        `env:"S3_PREFIX, default=spindle/cache"`
+	StoreID            string        `env:"STORE_ID"`
+	Retention          time.Duration `env:"RETENTION, default=720h"`
+	PruneInterval      time.Duration `env:"PRUNE_INTERVAL, default=1h"`
+	MaxBytesPerOwner   int64         `env:"MAX_BYTES_PER_OWNER, default=10737418240"`
+	MaxEntriesPerOwner int64         `env:"MAX_ENTRIES_PER_OWNER, default=1000"`
+}
+
 type MicroVMPipelines struct {
 	ImageDir        string `env:"IMAGE_DIR"`
 	OverlayDir      string `env:"OVERLAY_DIR"` // where microVM temporary disks will live
@@ -205,6 +217,7 @@ type Config struct {
 	Mill             Mill             `env:",prefix=SPINDLE_MILL_"`
 	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
 	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
+	Cache            Cache            `env:",prefix=SPINDLE_CACHE_"`
 }
 
 func (c *Config) validate() error {

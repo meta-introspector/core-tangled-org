@@ -91,6 +91,37 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			updated_at text not null
 		);
 
+		create table if not exists cache_entries (
+			id            text primary key,
+			storage_key   text unique not null,
+			owner_did     text not null,
+			repo_did      text not null,
+			engine        text not null,
+			cache_key     text not null,
+			cache_hash    text not null,
+			checksum     text not null default '',
+			size_bytes    integer not null default 0,
+			restore_count integer not null default 0 check (restore_count >= 0),
+			state         text not null check (state in ('pending', 'ready', 'deleting')),
+			created_at    integer not null,
+			last_used_at  integer not null
+		);
+
+		create index if not exists cache_entries_lookup
+			on cache_entries (repo_did, engine, cache_key, cache_hash, created_at desc)
+			where state = 'ready';
+		create index if not exists cache_entries_ready_expiry
+			on cache_entries (last_used_at) where state = 'ready';
+		create index if not exists cache_entries_pending_deadline
+			on cache_entries (last_used_at) where state in ('pending', 'deleting');
+		create index if not exists cache_entries_owner_state
+			on cache_entries (owner_did, state);
+
+		create table if not exists cache_object_deletions (
+			storage_key text primary key,
+			created_at integer not null
+		);
+
 		create table if not exists pipelines (
 			id        text primary key,
 			repo_did  text not null,
@@ -147,6 +178,15 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			owner_did            text,
 			repo_did             text,
 			mill_records_terminal_metrics integer not null default 0
+		);
+
+		create table if not exists mill_cache_capabilities (
+			lease_id   text not null,
+			action     text not null check (action in ('restore', 'save')),
+			cache_id   text not null,
+			storage_key text not null,
+			primary key (lease_id, action, cache_id),
+			foreign key (lease_id) references mill_leases(lease_id) on delete cascade
 		);
 
 		create table if not exists mill_executor_cursors (
@@ -207,7 +247,7 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		return nil, err
 	}
 
-	return &DB{db}, nil
+	return &DB{DB: db}, nil
 }
 
 func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error {
@@ -392,6 +432,26 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			}
 			if _, err := tx.Exec(`alter table jobs add column ` + column + ` text not null default ''`); err != nil {
 				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "cache-entry-integrity", func(tx *sql.Tx) error {
+		for _, column := range []struct{ name, definition string }{
+			{"checksum", "text not null default ''"},
+			{"restore_count", "integer not null default 0"},
+		} {
+			var present int
+			if err := tx.QueryRow(`select count(*) from pragma_table_info('cache_entries') where name = ?`, column.name).Scan(&present); err != nil {
+				return err
+			}
+			if present == 0 {
+				if _, err := tx.Exec(`alter table cache_entries add column ` + column.name + ` ` + column.definition); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

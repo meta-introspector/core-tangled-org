@@ -22,6 +22,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 			Knot:            "knot.example",
 			Rkey:            "abc123",
 			TtlSeconds:      30,
+			RepoDid:         "did:web:example.com",
 		},
 	}
 	if err := enc.Encode(want); err != nil {
@@ -36,7 +37,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	if rs == nil {
 		t.Fatal("decoded message missing reserve_seat")
 	}
-	if rs.LeaseId != "lease-1" || rs.TargetEngine != "microvm" || rs.TtlSeconds != 30 {
+	if rs.LeaseId != "lease-1" || rs.TargetEngine != "microvm" || rs.TtlSeconds != 30 || rs.RepoDid != "did:web:example.com" {
 		t.Fatalf("round-trip mismatch: %+v", rs)
 	}
 }
@@ -71,11 +72,11 @@ func TestValidationRules(t *testing.T) {
 		{
 			name: "valid hello message",
 			msg: &Message{
-				Hello: &millv1.Hello{
-					ProtocolVersion: 1,
-					Arch:            "amd64",
-					Labels:          []string{"linux"},
-					Epoch:           "inc-1",
+				Hello: &millv1.Hello{ProtocolVersion: 1,
+					Arch:           "amd64",
+					Labels:         []string{"linux"},
+					Epoch:          "inc-1",
+					CacheNamespace: "tar-zstd-v1/linux/amd64",
 				},
 			},
 			wantErr: false,

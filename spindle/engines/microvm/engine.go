@@ -47,6 +47,16 @@ const (
 
 type cleanupFunc func(context.Context) error
 
+// return a fresh slice since callers append to it
+func guestBaseEnv() []string {
+	return []string{
+		"HOME=/workspace",
+		"LOGNAME=" + guestWorkflowUser,
+		"PATH=" + guestBasePATH,
+		"USER=" + guestWorkflowUser,
+	}
+}
+
 type Engine struct {
 	l            *slog.Logger
 	cfg          *config.Config
@@ -176,6 +186,12 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 	}
 	swf.Name = twf.Name
 	swf.Environment = dwf.Environment
+
+	caches, err := models.ParseCacheEntries(twf.Raw)
+	if err != nil {
+		return nil, err
+	}
+	swf.Caches = caches
 
 	if tpl.TriggerMetadata != nil {
 		if clone := models.BuildCloneStep(twf, *tpl.TriggerMetadata, e.cfg.Server.Dev); clone.Command() != "" {
@@ -462,12 +478,7 @@ func applyDepsSource(command string) string {
 }
 
 func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) []string {
-	env := []string{
-		"HOME=/workspace",
-		"LOGNAME=" + guestWorkflowUser,
-		"PATH=" + guestBasePATH,
-		"USER=" + guestWorkflowUser,
-	}
+	env := guestBaseEnv()
 	for k, v := range w.Environment {
 		env = append(env, k+"="+v)
 	}

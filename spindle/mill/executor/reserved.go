@@ -9,6 +9,7 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
+	"tangled.org/core/spindle/storage"
 )
 
 type reservedEngine struct {
@@ -17,8 +18,25 @@ type reservedEngine struct {
 	once sync.Once
 }
 
+type reservedCacheEngine struct {
+	*reservedEngine
+	runner engine.CacheRunner
+}
+
 func newReservedEngine(inner models.Engine, slot engine.WorkflowSlot) models.Engine {
-	return &reservedEngine{Engine: inner, slot: slot}
+	reserved := &reservedEngine{Engine: inner, slot: slot}
+	if runner, ok := inner.(engine.CacheRunner); ok {
+		return &reservedCacheEngine{reservedEngine: reserved, runner: runner}
+	}
+	return reserved
+}
+
+func (e *reservedCacheEngine) RestoreCache(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, store storage.Storage, caches []models.CacheBinding, wfLogger models.WorkflowLogger) error {
+	return e.runner.RestoreCache(ctx, wid, wf, store, caches, wfLogger)
+}
+
+func (e *reservedCacheEngine) SaveCache(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, store storage.Storage, caches []models.CacheBinding, wfLogger models.WorkflowLogger) error {
+	return e.runner.SaveCache(ctx, wid, wf, store, caches, wfLogger)
 }
 
 func (e *reservedEngine) MetricEngineName() string {

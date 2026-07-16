@@ -17,7 +17,17 @@ import (
 )
 
 const (
-	ProtocolVersion = 3
+	// ProtocolVersion is the wire version selected by the current implementation.
+	ProtocolVersion = 4
+	// ProtocolMinVersion and ProtocolMaxVersion delimit versions this endpoint
+	// can negotiate during rolling upgrades.
+	ProtocolMinVersion = ProtocolVersion
+	ProtocolMaxVersion = ProtocolVersion
+	// CacheSentinelKey is initialized by the mill and read by executors before
+	// they advertise cache support. Its value prevents an executor-local store
+	// from passing the shared-store check by merely containing the key.
+	CacheSentinelKey   = "spindle-cache-sentinel"
+	CacheSentinelValue = "spindle-cache-sentinel-v1"
 	// generous vs agentproto's 1 MiB. a ReserveSeat carries the raw pipeline and
 	// workflow JSON, and streamed log lines can be chunky
 	MaxMessageBytes = 8 * 1024 * 1024

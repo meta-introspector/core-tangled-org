@@ -20,7 +20,8 @@
   git = pkgsStatic.callPackage ./spindle-static-git.nix {};
   # we don't include gnused, xxd etc. here because busybox has them
   # we want to keep the image this image small!
-  guestTools = [nix bash git curl jq];
+  # zstd is not a busybox applet, and the spindle cache saves tar|zstd
+  guestTools = [nix bash git curl jq pkgsStatic.zstd];
 
   # run by busybox at sysinit
   setupScript = writeText "spindle-setup" ''
