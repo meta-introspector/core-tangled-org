@@ -58,14 +58,8 @@
 			class={inputClasses}
 			{...rest}
 		/>
-		<Check
-			class={checkClasses}
-			aria-hidden="true"
-		/>
-		<Minus
-			class={minusClasses}
-			aria-hidden="true"
-		/>
+		<Check class={checkClasses} aria-hidden="true" />
+		<Minus class={minusClasses} aria-hidden="true" />
 	</span>
 	{#if children}
 		<span>{@render children()}</span>
