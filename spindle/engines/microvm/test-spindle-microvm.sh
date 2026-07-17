@@ -277,7 +277,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 CACHE_PORT=$(pick_free_port)
-./spindle/engines/microvm/start-test-cache.sh "$TEMP_DIR" "$CACHE_PORT"
+./spindle/engines/microvm/start-test-substituter.sh "$TEMP_DIR" "$CACHE_PORT"
 source "$TEMP_DIR/env.sh"
 
 run_vm() {

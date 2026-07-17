@@ -106,7 +106,7 @@ type stagedNar struct {
 }
 
 type stagingWrapper struct {
-	backend              UploadCacheBackend
+	backend              SubstituterUploadBackend
 	stagingDir           string
 	quotaStore           quota.ReservationStore
 	ownerDID             string
@@ -128,7 +128,7 @@ type stagingWrapper struct {
 	pendingCommits       []string
 }
 
-func NewStagingWrapper(backend UploadCacheBackend, stagingDir string, quotaStore quota.ReservationStore, ownerDID, repoDID string, uploadURL string, logger *slog.Logger, metrics *observability.Metrics) UploadCacheBackend {
+func NewStagingWrapper(backend SubstituterUploadBackend, stagingDir string, quotaStore quota.ReservationStore, ownerDID, repoDID string, uploadURL string, logger *slog.Logger, metrics *observability.Metrics) SubstituterUploadBackend {
 	return &stagingWrapper{
 		backend:          backend,
 		stagingDir:       stagingDir,

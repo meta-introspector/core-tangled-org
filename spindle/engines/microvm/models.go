@@ -14,7 +14,7 @@ type manifestWorkflow struct {
 	Dependencies   []string          `yaml:"dependencies"`
 	Registry       map[string]any    `yaml:"registry"`
 	Environment    map[string]string `yaml:"environment"`
-	Caches         map[string]string `yaml:"caches"`
+	Substituters   map[string]string `yaml:"substituters"`
 	Steps          []struct {
 		Name        string            `yaml:"name"`
 		Command     string            `yaml:"command"`
@@ -22,16 +22,16 @@ type manifestWorkflow struct {
 	} `yaml:"steps"`
 }
 
-// flattens the caches map into sorted substituter URLs and trusted public keys
-func workflowCaches(caches map[string]string) (urls []string, keys []string, err error) {
-	for cacheURL, key := range caches {
+// sorted so the guest env is deterministic
+func workflowSubstituters(substituters map[string]string) (urls []string, keys []string, err error) {
+	for cacheURL, key := range substituters {
 		urls = append(urls, cacheURL)
 		if key != "" {
 			keys = append(keys, key)
 		}
 	}
-	if _, err := parseCacheUpstreams(urls); err != nil {
-		return nil, nil, fmt.Errorf("caches: %w", err)
+	if _, err := parseSubstituterUpstreams(urls); err != nil {
+		return nil, nil, fmt.Errorf("substituters: %w", err)
 	}
 	slices.Sort(urls)
 	slices.Sort(keys)

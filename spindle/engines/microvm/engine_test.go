@@ -135,3 +135,26 @@ steps:
 		t.Fatalf("second step should be the activation step, got %+v", wf.Steps[1])
 	}
 }
+
+func TestInitWorkflowCachesRenameHint(t *testing.T) {
+	dir := t.TempDir()
+	writeTestImageSpec(t, dir, "alpine", validImageSpec())
+
+	e := testEngine(t, dir)
+	_, err := e.InitWorkflow(tangled.Pipeline_Workflow{
+		Raw: `
+image: alpine
+caches:
+  https://cache.nixos.org: ""
+steps:
+  - name: hello
+    command: hello
+`,
+	}, tangled.Pipeline{})
+	if err == nil {
+		t.Fatal("expected an error for the old caches key")
+	}
+	if !strings.Contains(err.Error(), "renamed to substituters") {
+		t.Fatalf("error should point at substituters, got: %v", err)
+	}
+}

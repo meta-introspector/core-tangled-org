@@ -71,7 +71,7 @@ func TestUploadProxySkipsNarinfoAvailableUpstream(t *testing.T) {
 
 	handler := uploadProxyHandler(
 		mustParseURL(t, target.URL),
-		[]CacheUpstream{{url: mustParseURL(t, upstream.URL)}},
+		[]SubstituterUpstream{{url: mustParseURL(t, upstream.URL)}},
 		slog.Default(),
 	)
 
@@ -99,7 +99,7 @@ func TestUploadProxyUploadsNarinfoNobodyHas(t *testing.T) {
 
 	handler := uploadProxyHandler(
 		mustParseURL(t, target.URL),
-		[]CacheUpstream{{url: mustParseURL(t, upstream.URL)}},
+		[]SubstituterUpstream{{url: mustParseURL(t, upstream.URL)}},
 		slog.Default(),
 	)
 

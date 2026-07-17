@@ -14,7 +14,7 @@ firecracker) can slot in later.
 Currently two kinds of images are supported:
 
 - NixOS images: these allow configuration such as `dependencies`, `services`,
-  `virtualisation`, `registry`, `caches` in the workflow file itself. The guest
+  `virtualisation`, `registry`, `substituters` in the workflow file itself. The guest
   agent will build (or if it's cached, spindle will send the store path for
   realization) and activate it before any workflow steps are ran.
 - Non-NixOS: this is just Alpine & AlmaLinux for now, but can be anything else.

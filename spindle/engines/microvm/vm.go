@@ -206,28 +206,28 @@ type VMConfig struct {
 }
 
 type workflowState struct {
-	ImageSpec              ImageSpec
-	ImageSpecPath          string
-	Config                 manifestConfig
-	ConfigKey              string
-	Image                  string
-	CacheReadURLs          []string
-	CacheTrustedPublicKeys []string
-	VM                     VMHandle
-	CID                    uint32
-	Agent                  *AgentSession
-	ReadCache              *ReadCacheProxy
-	UploadCache            *UploadCacheProxy
-	DNSProxy               *DNSProxy
-	WorkDir                string
-	NixOSToplevelCache     nixosToplevelCacheStore
-	OwnerDID               string
-	RepoDID                string
-	QuotaStore             quota.ReservationStore
-	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
-	ResourceUsage          *engine.WorkflowResourceUsage
-	ResourceUsageAvailable bool
-	resourceUsageMu        sync.Mutex
+	ImageSpec                    ImageSpec
+	ImageSpecPath                string
+	Config                       manifestConfig
+	ConfigKey                    string
+	Image                        string
+	SubstituterReadURLs          []string
+	SubstituterTrustedPublicKeys []string
+	VM                           VMHandle
+	CID                          uint32
+	Agent                        *AgentSession
+	Substituter                  *SubstituterProxy
+	SubstituterUpload            *SubstituterUploadProxy
+	DNSProxy                     *DNSProxy
+	WorkDir                      string
+	NixOSToplevels               nixosToplevelStore
+	OwnerDID                     string
+	RepoDID                      string
+	QuotaStore                   quota.ReservationStore
+	StartedAt                    time.Time // when the VM booted, for the max-lifetime cap
+	ResourceUsage                *engine.WorkflowResourceUsage
+	ResourceUsageAvailable       bool
+	resourceUsageMu              sync.Mutex
 }
 
 func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state *workflowState) error {
@@ -247,8 +247,8 @@ func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state 
 	}
 	err = errors.Join(err, e.shutdownVM(ctx, wid, state))
 	err = errors.Join(err, closeIO(&state.Agent))
-	err = errors.Join(err, closeIO(&state.ReadCache))
-	err = errors.Join(err, closeIO(&state.UploadCache))
+	err = errors.Join(err, closeIO(&state.Substituter))
+	err = errors.Join(err, closeIO(&state.SubstituterUpload))
 	err = errors.Join(err, closeIO(&state.DNSProxy))
 	err = errors.Join(err, removeWorkDir(state))
 	e.cids.release(state.CID)
@@ -261,7 +261,7 @@ func (e *Engine) drainNixCache(ctx context.Context, state *workflowState) error 
 		return nil
 	}
 
-	drainCtx, cancel := context.WithTimeout(ctx, cacheDrainTimeout)
+	drainCtx, cancel := context.WithTimeout(ctx, substituterDrainTimeout)
 	defer cancel()
 
 	if state.Agent != nil {

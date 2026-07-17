@@ -195,15 +195,15 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	}
 	defer conn.Close()
 
-	upstreams, err := microvm.BuildCacheUpstreams(cmd.StringSlice("cache-read-url"), nil)
+	upstreams, err := microvm.BuildSubstituterUpstreams(cmd.StringSlice("cache-read-url"), nil)
 	if err != nil {
 		return fmt.Errorf("build cache upstreams: %w", err)
 	}
 
-	var readCache *microvm.ReadCacheProxy
+	var readCache *microvm.SubstituterProxy
 	if len(cmd.StringSlice("cache-read-url")) > 0 {
 		var err error
-		readCache, err = microvm.StartReadCacheProxy(ctx, vm.CID(), upstreams, logger)
+		readCache, err = microvm.StartSubstituterProxy(ctx, vm.CID(), upstreams, logger)
 		if err != nil {
 			return fmt.Errorf("start read cache proxy: %w", err)
 		}
@@ -213,7 +213,7 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	var uploadCache *microvm.UploadCacheProxy
 	if cmd.String("cache-upload-url") != "" {
 		var err error
-		uploadCache, err = microvm.StartUploadCacheProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), logger, nil, "", "", microvm.UploadCacheOptions{
+		uploadCache, err = microvm.StartSubstituterUploadProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), logger, nil, "", "", microvm.UploadCacheOptions{
 			TrustedPublicKeys:    cmd.StringSlice("cache-trusted-public-key"),
 			RequireSignedUploads: cmd.Bool("cache-require-signed-uploads"),
 		})

@@ -1543,15 +1543,15 @@ registry:
   myflake: github:me/x
 ```
 
-#### Caches
+#### Substituters
 
-The `caches` field is a map of Nix binary cache URL to its
+The `substituters` field is a map of Nix binary cache URL to its
 trusted public key. These are fed into the spindle's read
 proxy, so the guest can substitute prebuilt paths from them
 instead of building everything from scratch.
 
 ```yaml
-caches:
+substituters:
   https://nix-community.cachix.org: "nix-community.cachix.org-1:mB9FSh9qf2dCimDSUo8Zy7bkq5CX+/rkCWyvRCYg3Fs="
 ```
 

@@ -15,41 +15,41 @@ import (
 )
 
 // v2 keys are scoped by repo did in v1 keys were global
-const nixosToplevelCacheSchemaVersion = 2
+const nixosToplevelSchemaVersion = 2
 
-type nixosToplevelCacheRecord struct {
+type nixosToplevelRecord struct {
 	ConfigKey string    `json:"config_key"`
 	Toplevel  string    `json:"toplevel"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-type nixosToplevelCacheStore struct {
+type nixosToplevelStore struct {
 	db *db.DB
 }
 
-func newNixOSToplevelCacheStore(d *db.DB) nixosToplevelCacheStore {
-	return nixosToplevelCacheStore{db: d}
+func newNixOSToplevelStore(d *db.DB) nixosToplevelStore {
+	return nixosToplevelStore{db: d}
 }
 
-func (s nixosToplevelCacheStore) Lookup(configKey string) (nixosToplevelCacheRecord, bool, error) {
+func (s nixosToplevelStore) Lookup(configKey string) (nixosToplevelRecord, bool, error) {
 	if s.db == nil {
-		return nixosToplevelCacheRecord{}, false, nil
+		return nixosToplevelRecord{}, false, nil
 	}
 	r, err := s.db.GetNixOSToplevelCacheRecord(configKey)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nixosToplevelCacheRecord{}, false, nil
+			return nixosToplevelRecord{}, false, nil
 		}
-		return nixosToplevelCacheRecord{}, false, err
+		return nixosToplevelRecord{}, false, err
 	}
-	return nixosToplevelCacheRecord{
+	return nixosToplevelRecord{
 		ConfigKey: r.ConfigKey,
 		Toplevel:  r.Toplevel,
 		UpdatedAt: r.UpdatedAt,
 	}, true, nil
 }
 
-func (s nixosToplevelCacheStore) Commit(configKey, toplevel string) error {
+func (s nixosToplevelStore) Commit(configKey, toplevel string) error {
 	if configKey == "" {
 		return fmt.Errorf("config key is empty")
 	}
@@ -86,7 +86,7 @@ func buildConfigKey(imageSpec ImageSpec, cfg manifestConfig, repoDid string) (st
 		UserConfig string `json:"user_config"`
 		RepoDid    string `json:"repo_did"`
 	}{
-		Schema:     nixosToplevelCacheSchemaVersion,
+		Schema:     nixosToplevelSchemaVersion,
 		BaseConfig: baseHash,
 		UserConfig: userConfigHash(cfg),
 		RepoDid:    repoDid,

@@ -42,7 +42,7 @@ const (
 type NixStoreUploadBackend struct {
 	stagingDir           string
 	targetStore          string
-	readUpstreams        []CacheUpstream
+	readUpstreams        []SubstituterUpstream
 	logger               *slog.Logger
 	runner               CommandRunner
 	maxNarUploadSize     int64
@@ -50,7 +50,7 @@ type NixStoreUploadBackend struct {
 	requireSignedUploads bool
 }
 
-func newNixStoreUploadBackend(targetStore, stagingDir string, readUpstreams []CacheUpstream, logger *slog.Logger, runner CommandRunner, trustedPublicKeys ...string) (*NixStoreUploadBackend, error) {
+func newNixStoreUploadBackend(targetStore, stagingDir string, readUpstreams []SubstituterUpstream, logger *slog.Logger, runner CommandRunner, trustedPublicKeys ...string) (*NixStoreUploadBackend, error) {
 	absStaging, err := filepath.Abs(stagingDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve staging dir %q: %w", stagingDir, err)

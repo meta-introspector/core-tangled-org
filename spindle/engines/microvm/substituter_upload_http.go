@@ -19,7 +19,7 @@ type httpUploadBackend struct {
 	handler http.Handler
 }
 
-func newHTTPUploadProxyBackend(target *url.URL, readUpstreams []CacheUpstream, logger *slog.Logger) *httpUploadBackend {
+func newHTTPUploadProxyBackend(target *url.URL, readUpstreams []SubstituterUpstream, logger *slog.Logger) *httpUploadBackend {
 	return &httpUploadBackend{handler: uploadProxyHandler(target, readUpstreams, logger)}
 }
 
@@ -64,8 +64,8 @@ func (b *httpUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func (b *httpUploadBackend) Close() error { return nil }
 
-func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *slog.Logger) http.Handler {
-	readUpstreams = operatorCacheUpstreams(readUpstreams)
+func uploadProxyHandler(target *url.URL, readUpstreams []SubstituterUpstream, logger *slog.Logger) http.Handler {
+	readUpstreams = operatorSubstituterUpstreams(readUpstreams)
 	rp := httputil.NewSingleHostReverseProxy(target)
 	rp.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
 
@@ -84,10 +84,10 @@ func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *
 
 	// before uploading, nix copy asks the destination whether it already has each
 	// path by GET/HEAD-ing <hash>.narinfo and skips the ones it does. we answer
-	// that check across the upload target *and* the read caches: if any of them
+	// that check across the upload target *and* the read substituters: if any of them
 	// already serves the path there is no point uploading it (the guest would
 	// just substitute it from there anyway).
-	narinfoUpstreams := append([]CacheUpstream{{url: target}}, readUpstreams...)
+	narinfoUpstreams := append([]SubstituterUpstream{{url: target}}, readUpstreams...)
 	exists := newNarinfoExistenceTransport(narinfoUpstreams, logger)
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -99,7 +99,7 @@ func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *
 	})
 }
 
-func newNarinfoExistenceTransport(upstreams []CacheUpstream, logger *slog.Logger) http.RoundTripper {
+func newNarinfoExistenceTransport(upstreams []SubstituterUpstream, logger *slog.Logger) http.RoundTripper {
 	return &parallelRacingTransport{
 		upstreams:         upstreams,
 		underlying:        proxyTransport,

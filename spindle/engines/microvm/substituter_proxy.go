@@ -25,18 +25,18 @@ import (
 )
 
 const (
-	readCacheProxyPortMin = 20000
-	readCacheProxyPortMax = 60000
+	substituterProxyPortMin = 20000
+	substituterProxyPortMax = 60000
 )
 
-type ReadCacheProxy struct {
+type SubstituterProxy struct {
 	port uint32
 
 	ln     *vsock.Listener
 	server *http.Server
 }
 
-func StartReadCacheProxy(ctx context.Context, cid uint32, upstreams []CacheUpstream, logger *slog.Logger) (*ReadCacheProxy, error) {
+func StartSubstituterProxy(ctx context.Context, cid uint32, upstreams []SubstituterUpstream, logger *slog.Logger) (*SubstituterProxy, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -51,7 +51,7 @@ func StartReadCacheProxy(ctx context.Context, cid uint32, upstreams []CacheUpstr
 		return nil, err
 	}
 
-	proxy := &ReadCacheProxy{
+	proxy := &SubstituterProxy{
 		port: port,
 		ln:   ln,
 	}
@@ -76,14 +76,14 @@ func StartReadCacheProxy(ctx context.Context, cid uint32, upstreams []CacheUpstr
 	return proxy, nil
 }
 
-func (p *ReadCacheProxy) Port() uint32 {
+func (p *SubstituterProxy) Port() uint32 {
 	if p == nil {
 		return 0
 	}
 	return p.port
 }
 
-func (p *ReadCacheProxy) Close() error {
+func (p *SubstituterProxy) Close() error {
 	if p == nil {
 		return nil
 	}
@@ -143,7 +143,7 @@ func cacheURLForLog(raw string) string {
 	return redacted.String()
 }
 
-func parseCacheUpstreams(raw []string) ([]*url.URL, error) {
+func parseSubstituterUpstreams(raw []string) ([]*url.URL, error) {
 	upstreams := make([]*url.URL, 0, len(raw))
 	seen := make(map[string]struct{}, len(raw))
 	for i, value := range raw {
@@ -171,47 +171,47 @@ func parseCacheUpstreams(raw []string) ([]*url.URL, error) {
 	return upstreams, nil
 }
 
-type CacheUpstream struct {
+type SubstituterUpstream struct {
 	url *url.URL
 	// guarded upstreams come from the workflow file
 	// requests to them are refused for special-purpose address ranges
 	guarded bool
 }
 
-func BuildCacheUpstreams(rawTrusted, rawGuarded []string) ([]CacheUpstream, error) {
-	trusted, err := parseCacheUpstreams(rawTrusted)
+func BuildSubstituterUpstreams(rawTrusted, rawGuarded []string) ([]SubstituterUpstream, error) {
+	trusted, err := parseSubstituterUpstreams(rawTrusted)
 	if err != nil {
 		return nil, err
 	}
-	guarded, err := parseCacheUpstreams(rawGuarded)
+	guarded, err := parseSubstituterUpstreams(rawGuarded)
 	if err != nil {
 		return nil, err
 	}
-	return mergeCacheUpstreams(trusted, guarded), nil
+	return mergeSubstituterUpstreams(trusted, guarded), nil
 }
 
-func mergeCacheUpstreams(trusted, guarded []*url.URL) []CacheUpstream {
-	merged := make([]CacheUpstream, 0, len(trusted)+len(guarded))
+func mergeSubstituterUpstreams(trusted, guarded []*url.URL) []SubstituterUpstream {
+	merged := make([]SubstituterUpstream, 0, len(trusted)+len(guarded))
 	seen := make(map[string]struct{}, len(trusted)+len(guarded))
 	for _, u := range trusted {
 		if _, ok := seen[u.String()]; ok {
 			continue
 		}
 		seen[u.String()] = struct{}{}
-		merged = append(merged, CacheUpstream{url: u})
+		merged = append(merged, SubstituterUpstream{url: u})
 	}
 	for _, u := range guarded {
 		if _, ok := seen[u.String()]; ok {
 			continue
 		}
 		seen[u.String()] = struct{}{}
-		merged = append(merged, CacheUpstream{url: u, guarded: true})
+		merged = append(merged, SubstituterUpstream{url: u, guarded: true})
 	}
 	return merged
 }
 
-func operatorCacheUpstreams(upstreams []CacheUpstream) []CacheUpstream {
-	trusted := make([]CacheUpstream, 0, len(upstreams))
+func operatorSubstituterUpstreams(upstreams []SubstituterUpstream) []SubstituterUpstream {
+	trusted := make([]SubstituterUpstream, 0, len(upstreams))
 	for _, upstream := range upstreams {
 		if !upstream.guarded {
 			trusted = append(trusted, upstream)
@@ -247,8 +247,8 @@ func randomVsockPort() (uint32, error) {
 	if _, err := rand.Read(data[:]); err != nil {
 		return 0, fmt.Errorf("allocate read vsock port: %w", err)
 	}
-	span := uint32(readCacheProxyPortMax - readCacheProxyPortMin)
-	return readCacheProxyPortMin + binary.BigEndian.Uint32(data[:])%span, nil
+	span := uint32(substituterProxyPortMax - substituterProxyPortMin)
+	return substituterProxyPortMin + binary.BigEndian.Uint32(data[:])%span, nil
 }
 
 var proxyTransport = &http.Transport{
@@ -289,7 +289,7 @@ func allowedReadCachePath(path string) bool {
 	return path == "/nix-cache-info" || readNarinfoPathRe.MatchString(path) || readNarPathRe.MatchString(path)
 }
 
-func cacheProxyHandler(upstreams []CacheUpstream, logger *slog.Logger) http.Handler {
+func cacheProxyHandler(upstreams []SubstituterUpstream, logger *slog.Logger) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		// nothing to do here: the racing transport builds the full URL per
 		// upstream, it just needs the guest's path/query left intact
@@ -343,7 +343,7 @@ func mergeQuery(base, extra string) string {
 }
 
 type parallelRacingTransport struct {
-	upstreams         []CacheUpstream
+	upstreams         []SubstituterUpstream
 	underlying        http.RoundTripper
 	guardedUnderlying http.RoundTripper
 	logger            *slog.Logger
@@ -366,7 +366,7 @@ func (t *parallelRacingTransport) RoundTrip(req *http.Request) (*http.Response, 
 		ctx, cancel := context.WithCancel(req.Context())
 		cancels[i] = cancel
 
-		go func(idx int, target CacheUpstream, uCtx context.Context) {
+		go func(idx int, target SubstituterUpstream, uCtx context.Context) {
 			defer wg.Done()
 
 			raceReq := req.Clone(uCtx)

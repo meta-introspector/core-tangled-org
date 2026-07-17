@@ -78,7 +78,7 @@ func ignoredKeys(t reflect.Type) map[string]bool {
 // at the field that's actually mis-shaped.
 //
 // returns nil when nothing is structurally wrong.
-func DescribeManifestError(raw string, schema any) error {
+func DescribeManifestError(raw string, schema any, renamed ...map[string]string) error {
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
 		return nil
@@ -86,7 +86,11 @@ func DescribeManifestError(raw string, schema any) error {
 	if len(doc.Content) == 0 {
 		return nil
 	}
-	err := checkNode(doc.Content[0], reflect.TypeOf(schema), "", genericWorkflowKeys)
+	var renames map[string]string
+	if len(renamed) > 0 {
+		renames = renamed[0]
+	}
+	err := checkNode(doc.Content[0], reflect.TypeOf(schema), "", genericWorkflowKeys, renames)
 	var me *manifestError
 	if !errors.As(err, &me) {
 		return err // nil
@@ -100,7 +104,8 @@ func DescribeManifestError(raw string, schema any) error {
 // checkNode walks a yaml node against the type it's expected to decode into,
 // recursing through structs, maps and slices. allowExtra names keys that are
 // valid at this level despite not being in the struct (only the root uses it).
-func checkNode(node *yaml.Node, t reflect.Type, path string, allowExtra map[string]bool) error {
+// renamed maps removed root-level keys to their new names, for better errors.
+func checkNode(node *yaml.Node, t reflect.Type, path string, allowExtra map[string]bool, renamed map[string]string) error {
 	if node.Kind == yaml.AliasNode && node.Alias != nil {
 		node = node.Alias
 	}
@@ -141,24 +146,29 @@ func checkNode(node *yaml.Node, t reflect.Type, path string, allowExtra map[stri
 				if allowExtra[key.Value] {
 					continue
 				}
+				if newName, wasRenamed := renamed[key.Value]; wasRenamed && path == "" {
+					return &manifestError{line: key.Line, msg: fmt.Sprintf(
+						"field %s was renamed to %s (line %d)",
+						describePath(joinKey(path, key.Value)), newName, key.Line)}
+				}
 				return &manifestError{line: key.Line, msg: fmt.Sprintf(
 					"unknown field %s (line %d)",
 					describePath(joinKey(path, key.Value)), key.Line)}
 			}
-			if err := checkNode(val, ft, joinKey(path, key.Value), nil); err != nil {
+			if err := checkNode(val, ft, joinKey(path, key.Value), nil, nil); err != nil {
 				return err
 			}
 		}
 	case reflect.Map:
 		for i := 0; i+1 < len(node.Content); i += 2 {
 			key, val := node.Content[i], node.Content[i+1]
-			if err := checkNode(val, t.Elem(), joinKey(path, key.Value), nil); err != nil {
+			if err := checkNode(val, t.Elem(), joinKey(path, key.Value), nil, nil); err != nil {
 				return err
 			}
 		}
 	case reflect.Slice, reflect.Array:
 		for idx, val := range node.Content {
-			if err := checkNode(val, t.Elem(), fmt.Sprintf("%s[%d]", path, idx), nil); err != nil {
+			if err := checkNode(val, t.Elem(), fmt.Sprintf("%s[%d]", path, idx), nil, nil); err != nil {
 				return err
 			}
 		}
