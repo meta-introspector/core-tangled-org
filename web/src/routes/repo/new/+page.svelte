@@ -30,7 +30,7 @@
 		</p>
 	</div>
 
-	<div class="rounded bg-background-default p-6 drop-shadow-sm">
+	<div class="rounded border border-border-default bg-background-default bg-background-default p-6">
 		<form>
 			<div class="relative flex gap-4 border-l border-border-default pl-6">
 				<div class="absolute -top-0 -left-3">
