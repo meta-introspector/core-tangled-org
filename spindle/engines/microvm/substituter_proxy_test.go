@@ -29,14 +29,14 @@ func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 	}))
 	defer second.Close()
 
-	upstreams, err := parseCacheUpstreams([]string{first.URL, second.URL})
+	upstreams, err := parseSubstituterUpstreams([]string{first.URL, second.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -52,14 +52,14 @@ func TestCacheProxyServesNixCacheInfoItself(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	upstreams, err := parseCacheUpstreams([]string{upstream.URL})
+	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/nix-cache-info", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -80,14 +80,14 @@ func TestCacheProxyErrorStatusDoesNotWinRace(t *testing.T) {
 	}))
 	defer healthy.Close()
 
-	upstreams, err := parseCacheUpstreams([]string{erroring.URL, healthy.URL})
+	upstreams, err := parseSubstituterUpstreams([]string{erroring.URL, healthy.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -113,14 +113,14 @@ func TestCacheProxyJoinsSubpathQueryAndAuth(t *testing.T) {
 	defer upstream.Close()
 
 	upstreamURL := "http://dawn:woof@" + strings.TrimPrefix(upstream.URL, "http://") + "/sub/cache/?token=s3cret"
-	upstreams, err := parseCacheUpstreams([]string{upstreamURL})
+	upstreams, err := parseSubstituterUpstreams([]string{upstreamURL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -144,14 +144,14 @@ func TestCacheProxyGuardedUpstreamCannotReachBlockedRanges(t *testing.T) {
 	}))
 	defer upstream.Close()
 
-	upstreams, err := parseCacheUpstreams([]string{upstream.URL})
+	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(nil, upstreams), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(nil, upstreams), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusBadGateway {
 		t.Fatalf("status: got %d, want 502; body=%q", rec.Code, rec.Body.String())
@@ -169,7 +169,7 @@ func TestCacheProxyRewritesHostHeader(t *testing.T) {
 	defer upstream.Close()
 	upstreamHost = strings.TrimPrefix(upstream.URL, "http://")
 
-	upstreams, err := parseCacheUpstreams([]string{upstream.URL})
+	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestCacheProxyRewritesHostHeader(t *testing.T) {
 	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10500/00000000000000000000000000000000.narinfo", nil)
 	req.Host = "127.0.0.1:10500"
 	rec := httptest.NewRecorder()
-	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
@@ -188,11 +188,11 @@ func TestCacheProxyRejectsUnsafeRequestShapes(t *testing.T) {
 	var hits int
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
 	defer upstream.Close()
-	parsed, err := parseCacheUpstreams([]string{upstream.URL})
+	parsed, err := parseSubstituterUpstreams([]string{upstream.URL})
 	if err != nil {
 		t.Fatal(err)
 	}
-	handler := cacheProxyHandler(mergeCacheUpstreams(parsed, nil), slog.Default())
+	handler := cacheProxyHandler(mergeSubstituterUpstreams(parsed, nil), slog.Default())
 	tests := []struct {
 		method string
 		target string

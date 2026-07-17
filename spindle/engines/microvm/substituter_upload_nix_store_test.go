@@ -25,7 +25,7 @@ const (
 	testStorePath = "/nix/store/" + testStoreHash + "-abc-output"
 )
 
-func TestUploadCacheBackendSchemeDispatch(t *testing.T) {
+func TestSubstituterUploadBackendSchemeDispatch(t *testing.T) {
 	staging := t.TempDir()
 	logger := slog.Default()
 
@@ -46,7 +46,7 @@ func TestUploadCacheBackendSchemeDispatch(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.uploadURL, func(t *testing.T) {
-			backend, err := newUploadCacheBackend(tc.uploadURL, nil, staging, logger)
+			backend, err := newSubstituterUploadBackend(tc.uploadURL, nil, staging, logger)
 			if tc.wantErr {
 				if err == nil {
 					t.Fatalf("expected error for %q", tc.uploadURL)
@@ -64,8 +64,8 @@ func TestUploadCacheBackendSchemeDispatch(t *testing.T) {
 	}
 }
 
-func TestUploadCacheBackendEmptyURL(t *testing.T) {
-	backend, err := newUploadCacheBackend("", nil, t.TempDir(), slog.Default())
+func TestSubstituterUploadBackendEmptyURL(t *testing.T) {
+	backend, err := newSubstituterUploadBackend("", nil, t.TempDir(), slog.Default())
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
@@ -248,7 +248,7 @@ func TestNixStoreBackendBackfillsClosureDepNarinfo(t *testing.T) {
 
 	runner := &fakeRunner{}
 	staging := t.TempDir()
-	b, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, []CacheUpstream{{url: upURL}}, slog.Default(), runner, "cache.example:test-key")
+	b, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, []SubstituterUpstream{{url: upURL}}, slog.Default(), runner, "cache.example:test-key")
 	if err != nil {
 		t.Fatalf("newNixStoreUploadBackend: %v", err)
 	}
@@ -316,7 +316,7 @@ func TestNixStoreBackendNarinfoReadUpstream(t *testing.T) {
 	}
 
 	staging := t.TempDir()
-	b, err := newNixStoreUploadBackend("ssh://cache-host", staging, []CacheUpstream{{url: upURL}}, slog.Default(), nil)
+	b, err := newNixStoreUploadBackend("ssh://cache-host", staging, []SubstituterUpstream{{url: upURL}}, slog.Default(), nil)
 	if err != nil {
 		t.Fatalf("newNixStoreUploadBackend: %v", err)
 	}

@@ -34,15 +34,15 @@ import (
 )
 
 const (
-	guestWorkDir          = "/workspace/repo"
-	guestBasePATH         = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-	guestDevShellEnvPath  = "/run/spindle/devshell-env.sh"
-	activationStepAction  = "activate-config"
-	agentAcceptTimeout    = 2 * time.Minute
-	agentHandshakeTimeout = 30 * time.Second
-	cacheDrainTimeout     = 5 * time.Minute
-	vmShutdownTimeout     = 10 * time.Second
-	guestTimeoutGrace     = 5 * time.Second
+	guestWorkDir            = "/workspace/repo"
+	guestBasePATH           = "/run/current-system/sw/bin:/nix/var/nix/profiles/default/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+	guestDevShellEnvPath    = "/run/spindle/devshell-env.sh"
+	activationStepAction    = "activate-config"
+	agentAcceptTimeout      = 2 * time.Minute
+	agentHandshakeTimeout   = 30 * time.Second
+	substituterDrainTimeout = 5 * time.Minute
+	vmShutdownTimeout       = 10 * time.Second
+	guestTimeoutGrace       = 5 * time.Second
 )
 
 type cleanupFunc func(context.Context) error
@@ -159,7 +159,7 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 	swf := &models.Workflow{}
 	var dwf manifestWorkflow
 
-	if err := engine.DescribeManifestError(twf.Raw, manifestWorkflow{}); err != nil {
+	if err := engine.DescribeManifestError(twf.Raw, manifestWorkflow{}, map[string]string{"caches": "substituters"}); err != nil {
 		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
 	}
 	if err := yaml.Unmarshal([]byte(twf.Raw), &dwf); err != nil {
@@ -243,7 +243,7 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		swf.Steps[insertAt] = activationStep
 	}
 
-	cacheURLs, cacheKeys, err := workflowCaches(dwf.Caches)
+	substituterURLs, substituterKeys, err := workflowSubstituters(dwf.Substituters)
 	if err != nil {
 		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonConfigurationFailed, err)
 	}
@@ -274,17 +274,17 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 	swf.RepoDID = repoDID
 
 	swf.Data = &workflowState{
-		ImageSpec:              imageSpec,
-		ImageSpecPath:          imageSpecPath,
-		Config:                 config,
-		ConfigKey:              configKey,
-		Image:                  imageName,
-		CacheReadURLs:          cacheURLs,
-		CacheTrustedPublicKeys: cacheKeys,
-		NixOSToplevelCache:     newNixOSToplevelCacheStore(e.db),
-		OwnerDID:               ownerDID,
-		QuotaStore:             e.quotaStore,
-		RepoDID:                repoDID,
+		ImageSpec:                    imageSpec,
+		ImageSpecPath:                imageSpecPath,
+		Config:                       config,
+		ConfigKey:                    configKey,
+		Image:                        imageName,
+		SubstituterReadURLs:          substituterURLs,
+		SubstituterTrustedPublicKeys: substituterKeys,
+		NixOSToplevels:               newNixOSToplevelStore(e.db),
+		OwnerDID:                     ownerDID,
+		QuotaStore:                   e.quotaStore,
+		RepoDID:                      repoDID,
 	}
 	return swf, nil
 }
@@ -357,23 +357,23 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	state.WorkDir = workDir
 
-	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs)
+	upstreams, err := BuildSubstituterUpstreams(e.cfg.NixCache.ReadURLs, state.SubstituterReadURLs)
 	if err != nil {
 		return err
 	}
-	readCache, err := StartReadCacheProxy(ctx, cid, upstreams, l)
+	substituter, err := StartSubstituterProxy(ctx, cid, upstreams, l)
 	if err != nil {
 		return err
 	}
-	state.ReadCache = readCache
+	state.Substituter = substituter
 	if strings.TrimSpace(e.cfg.NixCache.UploadURL) != "" {
 		if state.OwnerDID == "" || state.RepoDID == "" {
 			return fmt.Errorf("missing owner or repo identity for upload cache quota")
 		}
 	}
-	stagingDir := filepath.Join(workDir, "upload-cache")
+	stagingDir := filepath.Join(workDir, "substituter-upload")
 
-	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID, UploadCacheOptions{
+	substituterUpload, err := StartSubstituterUploadProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID, UploadCacheOptions{
 		TrustedPublicKeys:    e.cfg.NixCache.TrustedPublicKeys,
 		RequireSignedUploads: e.cfg.NixCache.RequireSignedUploads,
 		MaxStagedBytes:       e.cfg.NixCache.MaxStagedMiB << 20,
@@ -382,8 +382,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	if err != nil {
 		return err
 	}
-	state.UploadCache = uploadCache
-
+	state.SubstituterUpload = substituterUpload
 	dnsProxy, err := StartDNSProxy(ctx, cid, l)
 	if err != nil {
 		return err
@@ -428,9 +427,9 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	defer cancelInit()
 	if err := agentSession.Init(initCtx, &agentv1.Init{
 		JobId:                  wid.String(),
-		CacheTrustedPublicKeys: append(slices.Clone(e.cfg.NixCache.TrustedPublicKeys), state.CacheTrustedPublicKeys...),
-		CacheReadProxyPort:     readCache.Port(),
-		CacheUploadProxyPort:   uploadCache.Port(),
+		CacheTrustedPublicKeys: append(slices.Clone(e.cfg.NixCache.TrustedPublicKeys), state.SubstituterTrustedPublicKeys...),
+		CacheReadProxyPort:     substituter.Port(),
+		CacheUploadProxyPort:   substituterUpload.Port(),
 		DnsProxyPort:           dnsProxy.Port(),
 	}); err != nil {
 		_ = agentSession.Close()
@@ -653,15 +652,15 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 
 	var cachedToplevel string
 	if configKey != "" {
-		if record, ok, err := state.NixOSToplevelCache.Lookup(configKey); err != nil {
+		if record, ok, err := state.NixOSToplevels.Lookup(configKey); err != nil {
 			return err
 		} else if ok {
 			// todo(dawn): we should probably use gc roots to eliminate TOCTOU
 			// the spindle will have to manage the gc roots, and for remote we have to
 			// ssh in to the host and add / remove gc root.
-			// we need to have this check anyway since the only check http caches can
+			// we need to have this check anyway since the only check http substituters can
 			// use is this one, since we cant manage gc roots there...
-			if e.anyCacheHasPath(ctx, state, record.Toplevel) {
+			if e.anySubstituterHasPath(ctx, state, record.Toplevel) {
 				cachedToplevel = record.Toplevel
 				fmt.Fprintf(out, "realizing cached NixOS config %s\n", cachedToplevel)
 			}
@@ -691,7 +690,7 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 		return nil
 	}
 	if e.cfg.NixCache.UploadURL == "" {
-		e.l.Warn("not committing config cache metadata: no upload URL configured", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
+		e.l.Warn("not committing toplevel metadata: no upload URL configured", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel)
 		return nil
 	}
 
@@ -699,20 +698,20 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 		// a partial upload would leave the cache unable to realize this toplevel,
 		// so skip the metadata commit rather than poison it with an un-realizable
 		// key. the config still activated fine, so don't fail the workflow.
-		e.l.Warn("cache drain failed; skipping config cache metadata commit", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel, "error", err)
+		e.l.Warn("substituter upload drain failed; skipping toplevel metadata commit", "workflow", wid, "configKey", configKey, "toplevel", result.Toplevel, "error", err)
 		return nil
 	}
-	if err := state.NixOSToplevelCache.Commit(configKey, result.Toplevel); err != nil {
+	if err := state.NixOSToplevels.Commit(configKey, result.Toplevel); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "committed config cache metadata %s -> %s\n", configKey, result.Toplevel)
+	fmt.Fprintf(out, "committed toplevel metadata %s -> %s\n", configKey, result.Toplevel)
 	return nil
 }
 
-func (e *Engine) anyCacheHasPath(ctx context.Context, state *workflowState, storePath string) bool {
-	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, nil)
+func (e *Engine) anySubstituterHasPath(ctx context.Context, state *workflowState, storePath string) bool {
+	upstreams, err := BuildSubstituterUpstreams(e.cfg.NixCache.ReadURLs, nil)
 	if err != nil {
-		e.l.Warn("config cache check: build upstreams failed; treating as absent", "path", storePath, "error", err)
+		e.l.Warn("toplevel check: build upstreams failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	if len(upstreams) == 0 {
@@ -720,17 +719,17 @@ func (e *Engine) anyCacheHasPath(ctx context.Context, state *workflowState, stor
 	}
 	hash, _, err := parseStorePath(storePath)
 	if err != nil {
-		e.l.Warn("config cache check: invalid toplevel path; treating as absent", "path", storePath, "error", err)
+		e.l.Warn("toplevel check: invalid toplevel path; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodHead, "http://upstream/"+hash+".narinfo", nil)
 	if err != nil {
-		e.l.Warn("config cache check: build request failed; treating as absent", "path", storePath, "error", err)
+		e.l.Warn("toplevel check: build request failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	resp, err := newNarinfoExistenceTransport(upstreams, e.l).RoundTrip(req)
 	if err != nil {
-		e.l.Warn("config cache check: narinfo probe failed; treating as absent", "path", storePath, "error", err)
+		e.l.Warn("toplevel check: narinfo probe failed; treating as absent", "path", storePath, "error", err)
 		return false
 	}
 	defer resp.Body.Close()

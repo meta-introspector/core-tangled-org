@@ -7,8 +7,8 @@ import (
 	"testing"
 )
 
-func TestWorkflowCaches(t *testing.T) {
-	urls, keys, err := workflowCaches(map[string]string{
+func TestWorkflowSubstituters(t *testing.T) {
+	urls, keys, err := workflowSubstituters(map[string]string{
 		"https://hydra.nixos.org/":  "hydra.nixos.org-1:CNHJZBh9K4tP3EKF6FkkgeVYsS3ohTl+oS0Qa8bezVs=",
 		"https://cache.garnix.io/":  "cache.garnix.io:CTFPyKSLcx5RMJKfLo5EEPUObbA78b0YQ2DTCJXqr9g=",
 		"https://unsigned.example/": "",
@@ -34,10 +34,10 @@ func TestWorkflowCaches(t *testing.T) {
 	}
 }
 
-func TestWorkflowCachesRejectsBadURLs(t *testing.T) {
+func TestWorkflowSubstitutersRejectsBadURLs(t *testing.T) {
 	for _, bad := range []string{"ftp://cache.example/", "not a url"} {
-		if _, _, err := workflowCaches(map[string]string{bad: ""}); err == nil {
-			t.Errorf("workflowCaches(%q): expected error, got nil", bad)
+		if _, _, err := workflowSubstituters(map[string]string{bad: ""}); err == nil {
+			t.Errorf("workflowSubstituters(%q): expected error, got nil", bad)
 		}
 	}
 }

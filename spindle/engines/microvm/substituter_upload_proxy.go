@@ -18,7 +18,7 @@ import (
 	"tangled.org/core/spindle/quota"
 )
 
-type UploadCacheBackend interface {
+type SubstituterUploadBackend interface {
 	http.Handler
 	Close() error
 }
@@ -30,15 +30,15 @@ type UploadCacheOptions struct {
 	MaxStagedObjects     int
 }
 
-type UploadCacheProxy struct {
+type SubstituterUploadProxy struct {
 	port uint32
 
 	ln      *vsock.Listener
 	server  *http.Server
-	backend UploadCacheBackend
+	backend SubstituterUploadBackend
 }
 
-func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string, options ...UploadCacheOptions) (*UploadCacheProxy, error) {
+func StartSubstituterUploadProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []SubstituterUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string, options ...UploadCacheOptions) (*SubstituterUploadProxy, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -55,7 +55,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	}
 	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", cacheURLForLog(uploadURL))
 
-	backend, err := newUploadCacheBackend(uploadURL, operatorCacheUpstreams(readUpstreams), stagingDir, logger, opts.TrustedPublicKeys...)
+	backend, err := newSubstituterUploadBackend(uploadURL, operatorSubstituterUpstreams(readUpstreams), stagingDir, logger, opts.TrustedPublicKeys...)
 	if err != nil {
 		return nil, err
 	}
@@ -81,7 +81,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 		return nil, fmt.Errorf("listen for cache upload proxy: %w", err)
 	}
 
-	proxy := &UploadCacheProxy{
+	proxy := &SubstituterUploadProxy{
 		port:    port,
 		ln:      ln,
 		backend: finalBackend,
@@ -107,7 +107,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	return proxy, nil
 }
 
-func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, trustedPublicKeys ...string) (UploadCacheBackend, error) {
+func newSubstituterUploadBackend(uploadURL string, readUpstreams []SubstituterUpstream, stagingDir string, logger *slog.Logger, trustedPublicKeys ...string) (SubstituterUploadBackend, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -140,14 +140,14 @@ func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stag
 	}
 }
 
-func (p *UploadCacheProxy) Port() uint32 {
+func (p *SubstituterUploadProxy) Port() uint32 {
 	if p == nil {
 		return 0
 	}
 	return p.port
 }
 
-func (p *UploadCacheProxy) Close() error {
+func (p *SubstituterUploadProxy) Close() error {
 	if p == nil {
 		return nil
 	}
