@@ -98,7 +98,9 @@ use tracing::{Level, Span};
 
 mod backpressure;
 mod client_address;
+mod enrich;
 mod filter;
+mod recordpath;
 
 pub use backpressure::{
     HeavyLimiter, HeavyPermit, MaxInFlight, PerRequestAnonBytes, PressureVerdict, ReservedFloor,
@@ -125,6 +127,7 @@ pub struct AppState {
     pub resolver: Arc<RepoIdResolver>,
     pub limiter: Option<Arc<HeavyLimiter>>,
     pub client_address: Arc<ClientAddress>,
+    enrich_router: Arc<std::sync::OnceLock<Router>>,
 }
 
 impl AppState {
@@ -153,6 +156,7 @@ impl AppState {
             resolver,
             limiter: None,
             client_address: Arc::new(ClientAddress::default()),
+            enrich_router: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
@@ -169,6 +173,13 @@ impl AppState {
     pub fn with_proxies(mut self, proxies: TrustedProxies) -> Self {
         self.client_address = Arc::new(ClientAddress::new(proxies));
         self
+    }
+
+    /// for internal xrpc dispatch [`enrich`]
+    pub fn self_router(&self) -> Router {
+        self.enrich_router
+            .get_or_init(|| router(self.clone()))
+            .clone()
     }
 
     fn heavy_permit(&self) -> Result<Option<HeavyPermit>, XrpcError> {
@@ -405,6 +416,10 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.string.listStrings", get(list_strings))
         .route("/xrpc/sh.tangled.string.countStrings", get(count_strings))
         .route("/xrpc/sh.tangled.search.query", get(search_query))
+        .route(
+            "/xrpc/sh.tangled.query.enrichResponse",
+            axum::routing::post(enrich::enrich),
+        )
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
         .route(
             "/xrpc/com.bad-example.identity.resolveMiniDoc",
@@ -939,183 +954,62 @@ pub trait MirrorOf {
     const SHAPE: SubjectShape;
 }
 
-pub struct StarBy;
-pub struct ReactionBy;
-pub struct FollowBy;
-pub struct VouchBy;
-pub struct RefUpdateBy;
-pub struct KnotMemberBy;
-pub struct LabelOpBy;
-pub struct PipelineBy;
-pub struct PipelineStatusBy;
-pub struct ArtifactBy;
-pub struct CollaboratorBy;
-pub struct FeedCommentBy;
-pub struct IssueBy;
-pub struct IssueStateBy;
-pub struct PullBy;
-pub struct PullStatusBy;
-pub struct SpindleMemberBy;
+macro_rules! edge_kinds {
+    ($($collection:literal => $record:ty, $shape:expr $(, mirror $by:ident)? ;)*) => {
+        $(
+            impl HasSubject for $record {
+                const SHAPE: SubjectShape = $shape;
+            }
+        )*
+        $($(
+            pub struct $by;
+            impl MirrorOf for $by {
+                type Record = $record;
+                const EDGE_KIND: &'static str = concat!($collection, ".by");
+                const SHAPE: SubjectShape = SubjectShape::BareDid;
+            }
+        )?)*
 
-impl MirrorOf for StarBy {
-    type Record = StarRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.feed.star.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for ReactionBy {
-    type Record = ReactionRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.feed.reaction.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for FollowBy {
-    type Record = FollowRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.graph.follow.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for VouchBy {
-    type Record = VouchRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.graph.vouch.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for RefUpdateBy {
-    type Record = RefUpdateRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.git.refUpdate.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for KnotMemberBy {
-    type Record = KnotMemberRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.knot.member.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for LabelOpBy {
-    type Record = LabelOpRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.label.op.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for PipelineBy {
-    type Record = PipelineRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.pipeline.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for PipelineStatusBy {
-    type Record = PipelineStatusRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.pipeline.status.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for ArtifactBy {
-    type Record = ArtifactRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.artifact.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for CollaboratorBy {
-    type Record = CollaboratorRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.collaborator.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for FeedCommentBy {
-    type Record = FeedCommentRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.feed.comment.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for IssueBy {
-    type Record = IssueRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.issue.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for IssueStateBy {
-    type Record = IssueStateRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.issue.state.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for PullBy {
-    type Record = PullRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.pull.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for PullStatusBy {
-    type Record = PullStatusRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.repo.pull.status.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl MirrorOf for SpindleMemberBy {
-    type Record = SpindleMemberRecord;
-    const EDGE_KIND: &'static str = "sh.tangled.spindle.member.by";
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
+        pub(crate) fn subject_shape(collection: &str) -> Option<(&'static str, SubjectShape)> {
+            Some(match collection {
+                $($collection => ($collection, <$record as HasSubject>::SHAPE),)*
+                _ => return None,
+            })
+        }
+
+        pub(crate) fn mirror_kind(collection: &str) -> Option<&'static str> {
+            Some(match collection {
+                $($($collection => <$by as MirrorOf>::EDGE_KIND,)?)*
+                _ => return None,
+            })
+        }
+    };
 }
 
-impl HasSubject for StarRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDidOrOneOfCollections(&["sh.tangled.string"]);
-}
-impl HasSubject for FollowRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for IssueRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for PullRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for FeedCommentRecord {
-    const SHAPE: SubjectShape = SubjectShape::OneOfCollections(&[
-        "sh.tangled.repo.issue",
-        "sh.tangled.repo.pull",
-        "sh.tangled.string",
-    ]);
-}
-impl HasSubject for LabelDefinitionRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for LabelOpRecord {
-    const SHAPE: SubjectShape =
-        SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]);
-}
-impl HasSubject for PipelineRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for PipelineStatusRecord {
-    const SHAPE: SubjectShape = SubjectShape::Collection("sh.tangled.pipeline");
-}
-impl HasSubject for ArtifactRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for KnotMemberRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for SpindleMemberRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for TangledStringRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for ReactionRecord {
-    const SHAPE: SubjectShape = SubjectShape::AnyAtUri;
-}
-impl HasSubject for RefUpdateRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for CollaboratorRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for IssueStateRecord {
-    const SHAPE: SubjectShape = SubjectShape::Collection("sh.tangled.repo.issue");
-}
-impl HasSubject for PullStatusRecord {
-    const SHAPE: SubjectShape = SubjectShape::Collection("sh.tangled.repo.pull");
-}
-impl HasSubject for KnotRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for SpindleRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for PublicKeyRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for RepoRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
-}
-impl HasSubject for VouchRecord {
-    const SHAPE: SubjectShape = SubjectShape::BareDid;
+edge_kinds! {
+    "sh.tangled.feed.star" => StarRecord, SubjectShape::BareDidOrOneOfCollections(&["sh.tangled.string"]), mirror StarBy;
+    "sh.tangled.feed.comment" => FeedCommentRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull", "sh.tangled.string"]), mirror FeedCommentBy;
+    "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
+    "sh.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
+    "sh.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
+    "sh.tangled.git.refUpdate" => RefUpdateRecord, SubjectShape::BareDid, mirror RefUpdateBy;
+    "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
+    "sh.tangled.knot.member" => KnotMemberRecord, SubjectShape::BareDid, mirror KnotMemberBy;
+    "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
+    "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
+    "sh.tangled.pipeline" => PipelineRecord, SubjectShape::BareDid, mirror PipelineBy;
+    "sh.tangled.pipeline.status" => PipelineStatusRecord, SubjectShape::Collection("sh.tangled.pipeline"), mirror PipelineStatusBy;
+    "sh.tangled.publicKey" => PublicKeyRecord, SubjectShape::BareDid;
+    "sh.tangled.repo" => RepoRecord, SubjectShape::BareDid;
+    "sh.tangled.repo.artifact" => ArtifactRecord, SubjectShape::BareDid, mirror ArtifactBy;
+    "sh.tangled.repo.collaborator" => CollaboratorRecord, SubjectShape::BareDid, mirror CollaboratorBy;
+    "sh.tangled.repo.issue" => IssueRecord, SubjectShape::BareDid, mirror IssueBy;
+    "sh.tangled.repo.issue.state" => IssueStateRecord, SubjectShape::Collection("sh.tangled.repo.issue"), mirror IssueStateBy;
+    "sh.tangled.repo.pull" => PullRecord, SubjectShape::BareDid, mirror PullBy;
+    "sh.tangled.repo.pull.status" => PullStatusRecord, SubjectShape::Collection("sh.tangled.repo.pull"), mirror PullStatusBy;
+    "sh.tangled.spindle" => SpindleRecord, SubjectShape::BareDid;
+    "sh.tangled.spindle.member" => SpindleMemberRecord, SubjectShape::BareDid, mirror SpindleMemberBy;
+    "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
 }
 
 fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, XrpcError> {
