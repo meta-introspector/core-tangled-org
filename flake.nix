@@ -297,7 +297,18 @@
           };
 
           prettier = {
-            command = pkgs.lib.getExe pkgs.prettier;
+            command = pkgs.writeShellScript "prettier-wrapper" ''
+              cd web
+              args=()
+              for arg in "$@"; do
+                if [[ "$arg" == web/* ]]; then
+                  args+=("''${arg#web/}")
+                else
+                  args+=("$arg")
+                fi
+              done
+              exec ${pkgs.lib.getExe pkgs.prettier} "''${args[@]}"
+            '';
             options = ["-w"];
             includes = [
               "web/**/*.cjs"
@@ -315,6 +326,10 @@
               "web/**/*.vue"
               "web/**/*.yaml"
               "web/**/*.yml"
+            ];
+            excludes = [
+              "web/static/**"
+              "web/src/lib/api/lexicons/**"
             ];
           };
         };
