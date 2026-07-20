@@ -26,7 +26,7 @@ export const toResponseError = async (response: Response): Promise<ClientRespons
 		const body: unknown = await response.json();
 		if (isXRPCErrorPayload(body)) data = body;
 	} catch {
-		// keep the status-line fallback for non-json bodies.
+		// keeps the status-line fallback for non-json bodies
 	}
 	return new ClientResponseError({ status: response.status, headers: response.headers, data });
 };
@@ -39,6 +39,22 @@ export const jsonGet = async <T>(
 ): Promise<T> => {
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid, params), {
 		headers: { accept: "application/json", ...init?.headers },
+		signal: init?.signal
+	});
+	if (!response.ok) throw await toResponseError(response);
+	return (await response.json()) as T;
+};
+
+export const jsonPost = async <T>(
+	ctx: BobbinContext,
+	nsid: string,
+	body: unknown,
+	init?: XrpcRequestInit
+): Promise<T> => {
+	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
+		method: "POST",
+		headers: { "content-type": "application/json", accept: "application/json", ...init?.headers },
+		body: JSON.stringify(body),
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);

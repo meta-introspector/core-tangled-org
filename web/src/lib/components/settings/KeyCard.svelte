@@ -16,9 +16,7 @@
 	let { name, fingerprint, createdAt, deleting = false, onDelete }: Props = $props();
 </script>
 
-<div
-	class="flex items-center justify-between gap-2 bg-background-default"
->
+<div class="flex items-center justify-between gap-2 bg-background-default">
 	<div class="flex min-w-0 flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<KeyIcon class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
