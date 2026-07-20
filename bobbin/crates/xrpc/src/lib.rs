@@ -195,6 +195,10 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.getRepoByRepoDid",
             get(get_repo_by_repo_did),
         )
+        .route(
+            "/xrpc/sh.tangled.repo.getReposByRepoDids",
+            get(get_repos_by_repo_dids),
+        )
         .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
         .route("/xrpc/sh.tangled.repo.getIssue", get(get_issue))
@@ -1340,6 +1344,42 @@ async fn get_repos(
     bulk_fetch::<RepoRecord, Repo<DefaultStr>>(&state, uris).await
 }
 
+async fn get_repos_by_repo_dids(
+    State(state): State<AppState>,
+    RawQuery(query): RawQuery,
+) -> Result<Response, XrpcError> {
+    let dids = collect_repeated(query.as_deref(), BULK_REPO_DIDS_KEY);
+    if dids.is_empty() {
+        return Err(XrpcError::InvalidParams("at least one did required".into()));
+    }
+    if dids.len() > BULK_LIMIT {
+        return Err(XrpcError::InvalidParams(format!(
+            "at most {BULK_LIMIT} dids per request"
+        )));
+    }
+    let dids = dids
+        .iter()
+        .map(|s| {
+            Did::<DefaultStr>::new_owned(s)
+                .map_err(|_| XrpcError::InvalidParams(format!("invalid did: {s}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut uris: Vec<AtUri<DefaultStr>> = Vec::new();
+    for did in &dids {
+        if let Some(ident) = state.resolver.lookup_by_repo_did(did).await {
+            uris.push(
+                AtUri::<DefaultStr>::from_parts_owned(
+                    ident.owner.as_str(),
+                    RepoRecord::NSID,
+                    ident.rkey.as_str(),
+                )
+                .expect("Did and Rkey newtypes already validated, at-uri assembly cannot fail"),
+            );
+        }
+    }
+    bulk_stream::<RepoRecord, Repo<DefaultStr>>(&state, uris)
+}
+
 async fn get_profiles(
     State(state): State<AppState>,
     RawQuery(query): RawQuery,
@@ -1365,6 +1405,7 @@ async fn get_pulls(
 }
 
 const BULK_REPOS_KEY: &str = "repos";
+const BULK_REPO_DIDS_KEY: &str = "dids";
 const BULK_PROFILES_KEY: &str = "actors";
 const BULK_ISSUES_KEY: &str = "issues";
 const BULK_PULLS_KEY: &str = "pulls";
@@ -1673,6 +1714,18 @@ where
             bad.as_ref()
         )));
     }
+    bulk_stream::<R, V>(state, parsed)
+}
+
+fn bulk_stream<R, V>(
+    state: &AppState,
+    parsed: Vec<AtUri<DefaultStr>>,
+) -> Result<Response, XrpcError>
+where
+    R: XrpcResp,
+    V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
+{
+    let nsid = nsid_static(R::NSID);
     let permit = state.heavy_permit()?;
     let items = parsed
         .into_iter()
