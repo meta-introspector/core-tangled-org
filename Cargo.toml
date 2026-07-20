@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*"]
+default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*"]
 exclude = ["sites"]
 
 [workspace.package]
