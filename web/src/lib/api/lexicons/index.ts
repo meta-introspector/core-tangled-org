@@ -7,6 +7,7 @@ export * as ShTangledCiSubscribePipelineLogs from "./types/sh/tangled/ci/subscri
 export * as ShTangledCiTrigger from "./types/sh/tangled/ci/trigger.js";
 export * as ShTangledCiTriggerPipeline from "./types/sh/tangled/ci/triggerPipeline.js";
 export * as ShTangledFeedComment from "./types/sh/tangled/feed/comment.js";
+export * as ShTangledFeedGetStar from "./types/sh/tangled/feed/getStar.js";
 export * as ShTangledFeedListComments from "./types/sh/tangled/feed/listComments.js";
 export * as ShTangledFeedListCommentsBy from "./types/sh/tangled/feed/listCommentsBy.js";
 export * as ShTangledFeedListReactions from "./types/sh/tangled/feed/listReactions.js";
@@ -35,6 +36,7 @@ export * as ShTangledGitTempListCommits from "./types/sh/tangled/git/temp/listCo
 export * as ShTangledGitTempListLanguages from "./types/sh/tangled/git/temp/listLanguages.js";
 export * as ShTangledGitTempListTags from "./types/sh/tangled/git/temp/listTags.js";
 export * as ShTangledGraphFollow from "./types/sh/tangled/graph/follow.js";
+export * as ShTangledGraphGetFollow from "./types/sh/tangled/graph/getFollow.js";
 export * as ShTangledGraphListFollows from "./types/sh/tangled/graph/listFollows.js";
 export * as ShTangledGraphListFollowsBy from "./types/sh/tangled/graph/listFollowsBy.js";
 export * as ShTangledGraphListVouches from "./types/sh/tangled/graph/listVouches.js";
