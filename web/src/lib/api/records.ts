@@ -45,6 +45,12 @@ export const getPull = (ctx: BobbinContext, pull: string, init?: XrpcRequestInit
 export const getRepos = (ctx: BobbinContext, repos: readonly string[], init?: XrpcRequestInit) =>
 	jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getRepos", { repos }, init);
 
+export const getReposByRepoDids = (
+	ctx: BobbinContext,
+	dids: readonly string[],
+	init?: XrpcRequestInit
+) => jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getReposByRepoDids", { dids }, init);
+
 export const getProfiles = (
 	ctx: BobbinContext,
 	actors: readonly string[],
