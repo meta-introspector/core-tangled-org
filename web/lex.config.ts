@@ -20,6 +20,7 @@ export default defineLexiconConfig({
 			"../lexicons/markup/**/*.json",
 			"../lexicons/pipeline/**/*.json",
 			"../lexicons/pulls/**/*.json",
+			"../lexicons/query/**/*.json",
 			"../lexicons/repo/**/*.json",
 			"../lexicons/spindle/**/*.json",
 			"../lexicons/string/**/*.json",
