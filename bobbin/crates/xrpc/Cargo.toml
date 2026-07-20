@@ -23,6 +23,7 @@ http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
+tower = { workspace = true }
 tower-http = { workspace = true, features = ["trace"] }
 tracing = { workspace = true }
 trusted-proxies = { workspace = true }
@@ -32,7 +33,6 @@ url = { workspace = true }
 bobbin-runtime = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-tower = { workspace = true }
 trusted-proxies = { workspace = true }
 url = { workspace = true }
 wiremock = { workspace = true }
