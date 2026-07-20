@@ -546,3 +546,138 @@ async fn bulk_items_serialize_a_single_type_key() {
     let raw = String::from_utf8(bytes.to_vec()).unwrap();
     assert_eq!(raw.matches("\"$type\"").count(), 1, "body: {raw}");
 }
+
+#[tokio::test]
+async fn get_repos_by_repo_dids_returns_resolved_repos() {
+    let h = Harness::new().await;
+    h.state
+        .resolver
+        .observe(
+            did("did:plc:nel"),
+            rkey("abalone"),
+            Some(did("did:plc:limpet")),
+            None,
+        )
+        .await;
+    h.state
+        .resolver
+        .observe(
+            did("did:plc:teq"),
+            rkey("coral"),
+            Some(did("did:plc:coral")),
+            None,
+        )
+        .await;
+    h.mount(
+        &did("did:plc:nel"),
+        &nsid("sh.tangled.repo"),
+        &rkey("abalone"),
+        repo_body("abalone"),
+    )
+    .await;
+    h.mount(
+        &did("did:plc:teq"),
+        &nsid("sh.tangled.repo"),
+        &rkey("coral"),
+        repo_body("coral"),
+    )
+    .await;
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(bulk_request(
+            "sh.tangled.repo.getReposByRepoDids",
+            "dids",
+            &["did:plc:limpet", "did:plc:coral"],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{body}");
+    let names: Vec<&str> = items
+        .iter()
+        .map(|v| v["value"]["name"].as_str().unwrap())
+        .collect();
+    assert!(names.contains(&"abalone"));
+    assert!(names.contains(&"coral"));
+}
+
+#[tokio::test]
+async fn get_repos_by_repo_dids_skips_unobserved_dids() {
+    let h = Harness::new().await;
+    h.state
+        .resolver
+        .observe(
+            did("did:plc:nel"),
+            rkey("abalone"),
+            Some(did("did:plc:limpet")),
+            None,
+        )
+        .await;
+    h.mount(
+        &did("did:plc:nel"),
+        &nsid("sh.tangled.repo"),
+        &rkey("abalone"),
+        repo_body("abalone"),
+    )
+    .await;
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(bulk_request(
+            "sh.tangled.repo.getReposByRepoDids",
+            "dids",
+            &["did:plc:limpet", "did:plc:ghost"],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    // unknown dids are skipped, same as missing bulk records
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1, "{body}");
+    assert_eq!(items[0]["value"]["name"], "abalone");
+}
+
+#[tokio::test]
+async fn get_repos_by_repo_dids_rejects_bad_requests() {
+    let h = Harness::new().await;
+    let app = router(h.state.clone());
+    // no dids at all
+    let resp = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/xrpc/sh.tangled.repo.getReposByRepoDids")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // not a did
+    let resp = app
+        .clone()
+        .oneshot(bulk_request(
+            "sh.tangled.repo.getReposByRepoDids",
+            "dids",
+            &["not-a-did"],
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    // over the bulk limit
+    let dids: Vec<String> = (0..51).map(|i| format!("did:plc:d{i}")).collect();
+    let refs: Vec<&str> = dids.iter().map(|s| s.as_str()).collect();
+    let resp = app
+        .oneshot(bulk_request(
+            "sh.tangled.repo.getReposByRepoDids",
+            "dids",
+            &refs,
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+}
