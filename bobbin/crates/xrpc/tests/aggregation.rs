@@ -606,6 +606,85 @@ async fn list_follows_subject_is_followee_did() {
 }
 
 #[tokio::test]
+async fn get_follow_returns_uri_when_present_and_404_otherwise() {
+    let h = Harness::new().await;
+    let followee = did("did:plc:bailey");
+    let subject = at(&format!("at://{}", followee.as_ref()));
+    h.add_edge(
+        &nsid("sh.tangled.graph.follow"),
+        &subject,
+        &at("at://did:plc:nel/sh.tangled.graph.follow/f1"),
+    );
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.graph.getFollow",
+                followee.as_ref(),
+                &[("actor", "did:plc:nel")],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["uri"], "at://did:plc:nel/sh.tangled.graph.follow/f1");
+
+    // different actor never followed them, so this is 404 not a zero-ish success
+    let (status, _) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.graph.getFollow",
+            followee.as_ref(),
+            &[("actor", "did:plc:someoneelse")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn get_star_returns_uri_when_present_and_404_otherwise() {
+    let h = Harness::new().await;
+    let repo_did = did("did:plc:limpet");
+    let subject = at(&format!("at://{}", repo_did.as_ref()));
+    h.add_edge(
+        &nsid("sh.tangled.feed.star"),
+        &subject,
+        &at("at://did:plc:nel/sh.tangled.feed.star/s1"),
+    );
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.feed.getStar",
+                repo_did.as_ref(),
+                &[("actor", "did:plc:nel")],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["uri"], "at://did:plc:nel/sh.tangled.feed.star/s1");
+
+    let (status, _) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.feed.getStar",
+            repo_did.as_ref(),
+            &[("actor", "did:plc:someoneelse")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn upstream_failure_during_hydration_drops_only_that_item() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:squid");
