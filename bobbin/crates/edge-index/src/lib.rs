@@ -688,6 +688,31 @@ impl EdgeStore {
             })
             .unwrap_or(0)
     }
+    /// answers "did the viewer star/follow/etc. this subject, and with what rkey"
+    pub fn viewer_source(&self, key: &EdgeKey, viewer: &str) -> Option<AtUri<DefaultStr>> {
+        let author_spur = self.did_interner.get(viewer)?;
+        let author_id = AuthorId::from_spur(author_spur);
+        let key_id = self.lookup_key(key)?;
+
+        self.forward
+            .read_sync(&key_id, |_, sources| {
+                // large buckets track authors, so a missing author fast-fails the scan
+                if let Sources::Large(big) = sources
+                    && !big.authors.contains_key(&author_id)
+                {
+                    return None;
+                }
+                sources
+                    .directed(PageCursor::Start, SortDir::Desc)
+                    .find_map(|bucket| {
+                        let spur = bucket.source.to_spur()?;
+                        let stored = self.source_interner.try_resolve(&spur)?;
+                        let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
+                        (source_authority_did(&uri) == Some(viewer)).then_some(uri)
+                    })
+            })
+            .flatten()
+    }
 
     pub fn sources_for(&self, key: &EdgeKey) -> Vec<AtUri<DefaultStr>> {
         self.lookup_key(key)

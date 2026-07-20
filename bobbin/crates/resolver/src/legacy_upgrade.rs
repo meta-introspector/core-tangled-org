@@ -450,8 +450,6 @@ fn upgrade_ref_update(l: LegacyRefUpdate<DefaultStr>) -> RefUpdate<DefaultStr> {
         push_options: None,
         r#ref: l.r#ref,
         repo: l.repo_did,
-        changed_files: None,
-        push_options: None,
         extra_data: l.extra_data,
     }
 }
