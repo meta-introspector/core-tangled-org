@@ -192,8 +192,10 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.getPulls", get(get_pulls))
         .route("/xrpc/sh.tangled.feed.listStars", get(list_stars))
         .route("/xrpc/sh.tangled.feed.countStars", get(count_stars))
+        .route("/xrpc/sh.tangled.feed.getStar", get(get_star))
         .route("/xrpc/sh.tangled.graph.listFollows", get(list_follows))
         .route("/xrpc/sh.tangled.graph.countFollows", get(count_follows))
+        .route("/xrpc/sh.tangled.graph.getFollow", get(get_follow))
         .route("/xrpc/sh.tangled.repo.listIssues", get(list_issues))
         .route("/xrpc/sh.tangled.repo.countIssues", get(count_issues))
         .route("/xrpc/sh.tangled.repo.listPulls", get(list_pulls))
@@ -661,6 +663,12 @@ struct CountQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct GetEdgeQuery {
+    actor: Did<DefaultStr>,
+    subject: SubjectQuery,
+}
+
+#[derive(Debug, Deserialize)]
 struct SearchQueryParams {
     q: String,
     nsid: Option<Nsid<DefaultStr>>,
@@ -877,6 +885,12 @@ where
 struct CountResponse {
     count: u64,
     distinct_authors: u64,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct EdgeUriResponse {
+    uri: AtUri<DefaultStr>,
 }
 
 #[derive(Serialize)]
@@ -1838,6 +1852,20 @@ fn count_for<R: XrpcResp + HasSubject>(
     })
 }
 
+// does `actor` have an edge of this kind pointing at `subject`, returns its own uri
+fn get_for<R: XrpcResp + HasSubject>(
+    state: &AppState,
+    q: GetEdgeQuery,
+) -> Result<EdgeUriResponse, XrpcError> {
+    let subject = parse_subject(&q.subject, R::SHAPE)?;
+    let key = EdgeKey::new(nsid_static(R::NSID), subject);
+    let uri = state
+        .edges
+        .viewer_source(&key, q.actor.as_str())
+        .ok_or(XrpcError::NotFound)?;
+    Ok(EdgeUriResponse { uri })
+}
+
 fn mirror_edge_page<M, F>(
     state: &AppState,
     q: &TypedListQuery<F>,
@@ -1903,6 +1931,13 @@ async fn count_stars(
     count_for::<StarRecord>(&state, q).map(Json)
 }
 
+async fn get_star(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
+) -> Result<Json<EdgeUriResponse>, XrpcError> {
+    get_for::<StarRecord>(&state, q).map(Json)
+}
+
 async fn list_follows(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -1915,6 +1950,13 @@ async fn count_follows(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<FollowRecord>(&state, q).map(Json)
+}
+
+async fn get_follow(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
+) -> Result<Json<EdgeUriResponse>, XrpcError> {
+    get_for::<FollowRecord>(&state, q).map(Json)
 }
 
 async fn list_issues(
