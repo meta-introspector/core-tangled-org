@@ -1,14 +1,14 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "$lib/api/client";
-import { fetchPage, items } from "$lib/api/pagination";
-import { count } from "$lib/api/count";
-import { getRepoByRepoDid, type RepoRecord } from "$lib/api/records";
+import { fetchPage } from "$lib/api/pagination";
+import { enrich, countOf, viewerUriOf, type Stats, type LinkDescriptor } from "$lib/api/enrich";
+import { type RepoRecord, type RecordList } from "$lib/api/records";
 import { IdentityCache } from "$lib/api/identity";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { toHttpError, parallel } from "$lib/api/load";
-import { search } from "$lib/api/search";
+import { toHttpError } from "$lib/api/load";
+import type { SearchPage } from "$lib/api/search";
 import type { BobbinContext } from "$lib/api/client";
-import { listStarRkeys, type VouchRecord, type FollowRecord } from "$lib/api/graph";
+import { type VouchRecord } from "$lib/api/graph";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
 import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
@@ -22,6 +22,14 @@ import type {
 import type { PageLoad } from "./$types";
 
 const PAGE_LIMIT = 50;
+
+const STAR_COUNT: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: "count" };
+const STAR_VIEWER: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: "viewer" };
+const FOLLOW_STATS: LinkDescriptor[] = [
+	{ source: "sh.tangled.graph.follow:subject", type: "count" },
+	{ source: "sh.tangled.graph.follow:.repo", type: "count" }
+];
+const FOLLOW_VIEWER: LinkDescriptor = { source: "sh.tangled.graph.follow:subject", type: "viewer" };
 
 const TABS = [
 	"overview",
@@ -55,28 +63,12 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	};
 };
 
-interface ResolveRepoCardOptions {
-	viewerStarRkeys?: ReadonlyMap<string, string>;
-}
-
-const resolveRepoCard = async (
-	ctx: BobbinContext,
-	item: ListItem,
-	ownerHandle: string,
-	options: ResolveRepoCardOptions = {}
-): Promise<RepoCardData> => {
+const resolveRepoCard = (item: ListItem, ownerHandle: string, stats: Stats): RepoCardData => {
 	const repo = toRepoCard(item, ownerHandle);
 	if (!repo.repoDid) return { ...repo, stars: 0, viewerStarRkey: null };
-	// TODO(bobbin): instead of doing this, listing repos should return star counts
-	// and most likely other stats as well.
-	const stars = await count(ctx, "sh.tangled.feed.countStars", repo.repoDid);
-	return {
-		...repo,
-		stars: stars.count,
-		viewerStarRkey: options.viewerStarRkeys
-			? (options.viewerStarRkeys.get(repo.repoDid) ?? null)
-			: undefined
-	};
+	const stars = countOf(stats, repo.repoDid, STAR_COUNT.source);
+	const viewerUri = viewerUriOf(stats, repo.repoDid, STAR_VIEWER.source);
+	return { ...repo, stars, viewerStarRkey: viewerUri ? rkeyFromUri(viewerUri) : viewerUri };
 };
 
 const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
@@ -91,52 +83,26 @@ const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
 	};
 };
 
-// resolve dids -> handle/avatar, deduped, preserving input order.
+// resolves handles and avatars in input order, pulling follower counts and viewer status from the sidecar without extra requests
 const resolvePeople = async (
 	ctx: BobbinContext,
 	dids: string[],
+	stats: Stats,
 	viewerDid?: string
 ): Promise<PersonData[]> => {
 	const cache = new IdentityCache(ctx);
 	const unique = [...new Set(dids)];
 
 	const docs = await Promise.all(unique.map((did) => cache.resolve(did).catch(() => null)));
-	// TODO(bobbin): need bobbin to return follower / following stats when listing follows..
-	const counts = await parallel(
-		unique.reduce(
-			(acc, did) => {
-				acc[`${did}-followers`] = count(ctx, "sh.tangled.graph.countFollows", did)
-					.then((result) => result.count)
-					.catch(() => 0);
-				acc[`${did}-following`] = count(ctx, "sh.tangled.graph.countFollowsBy", did)
-					.then((result) => result.count)
-					.catch(() => 0);
-				return acc;
-			},
-			{} as Record<string, Promise<number>>
-		)
-	);
-
-	const viewerFollowRkeys = new Map<string, string>();
-	if (viewerDid) {
-		for await (const item of items(
-			ctx,
-			"sh.tangled.graph.listFollowsBy",
-			{ subject: viewerDid as Did },
-			{ maxPages: 10 }
-		)) {
-			const value = item.value as FollowRecord;
-			viewerFollowRkeys.set(value.subject, rkeyFromUri(item.uri));
-		}
-	}
 
 	const byDid = new Map<string, PersonData>();
 	unique.forEach((did, index) => {
 		const doc = docs[index];
-		const followers = counts[`${did}-followers`];
-		const following = counts[`${did}-following`];
+		const followers = countOf(stats, did, "sh.tangled.graph.follow:subject");
+		const following = countOf(stats, did, "sh.tangled.graph.follow:.repo");
 		const isSelf = viewerDid === did;
-		const viewerFollowRkey = viewerDid ? (viewerFollowRkeys.get(did) ?? null) : undefined;
+		const viewerUri = viewerUriOf(stats, did, FOLLOW_VIEWER.source);
+		const viewerFollowRkey = viewerUri ? rkeyFromUri(viewerUri) : viewerUri;
 		byDid.set(
 			did,
 			doc
@@ -183,27 +149,43 @@ const resolveVouches = async (
 const resolveStars = async (
 	ctx: BobbinContext,
 	items: ListItem[],
-	options: ResolveRepoCardOptions
+	viewerDid?: string
 ): Promise<StarData[]> => {
 	const cache = new IdentityCache(ctx);
+	const repoDids = [
+		...new Set(
+			items
+				.map((item) => (item.value as ShTangledFeedStar.Main).subject)
+				.flatMap((s) => (s && "did" in s && s.did ? [s.did] : []))
+		)
+	];
+	const enriched =
+		repoDids.length > 0
+			? await enrich<RecordList<RepoRecord>>(ctx, {
+					xrpc: "sh.tangled.repo.getReposByRepoDids",
+					params: { dids: repoDids },
+					enrich: viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT],
+					...(viewerDid ? { viewer: viewerDid } : {})
+				})
+			: { output: { items: [] }, stats: {} as Stats };
+	const reposByDid = new Map(
+		enriched.output.items.map((item) => [(item.value as RepoRecord).repoDid, item])
+	);
 	const resolved = await Promise.all(
 		items.map(async (item): Promise<StarData | null> => {
 			const value = item.value as ShTangledFeedStar.Main;
 			const subject = value.subject;
 			if (subject && "did" in subject && subject.did) {
-				try {
-					const repo = await getRepoByRepoDid(ctx, subject.did);
-					const ownerDid = didFromUri(repo.uri);
-					const owner = await cache.resolve(ownerDid).catch(() => null);
-					return {
-						kind: "repo",
-						uri: item.uri,
-						createdAt: value.createdAt,
-						repo: await resolveRepoCard(ctx, repo, owner?.handle ?? ownerDid, options)
-					};
-				} catch {
-					return null;
-				}
+				const repo = reposByDid.get(subject.did);
+				if (!repo) return null;
+				const ownerDid = didFromUri(repo.uri);
+				const owner = await cache.resolve(ownerDid).catch(() => null);
+				return {
+					kind: "repo",
+					uri: item.uri,
+					createdAt: value.createdAt,
+					repo: resolveRepoCard(repo, owner?.handle ?? ownerDid, enriched.stats)
+				};
 			}
 			if (subject && "uri" in subject && subject.uri) {
 				const ownerDid = didFromUri(subject.uri);
@@ -236,21 +218,31 @@ export const load: PageLoad = async (event) => {
 		switch (tab) {
 			case "repos": {
 				const q = event.url.searchParams.get("q")?.trim();
-				const [found, viewerStarRkeys] = await Promise.all([
-					q
-						? search(ctx, { q, nsid: "sh.tangled.repo", author: did, limit: PAGE_LIMIT }).then(
-								(page) => page.hits
-							)
-						: fetchPage(ctx, "sh.tangled.repo.listRepos", { subject: did, limit: PAGE_LIMIT }).then(
-								(page) => page.items
-							),
-					parent.auth?.did ? listStarRkeys(ctx, parent.auth.did) : undefined
-				]);
+				const viewerDid = parent.auth?.did;
+				const viewerEnrich = viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT];
+				if (!q) {
+					const enriched = await enrich<RecordList<RepoRecord>>(ctx, {
+						xrpc: "sh.tangled.repo.listRepos",
+						params: { subject: did, limit: PAGE_LIMIT },
+						enrich: viewerEnrich,
+						...(viewerDid ? { viewer: viewerDid } : {})
+					});
+					return {
+						tab,
+						repos: enriched.output.items.map((item) =>
+							resolveRepoCard(item, handle, enriched.stats)
+						)
+					};
+				}
+				const enriched = await enrich<SearchPage>(ctx, {
+					xrpc: "sh.tangled.search.query",
+					params: { q, nsid: "sh.tangled.repo", author: did, limit: PAGE_LIMIT },
+					enrich: viewerEnrich,
+					...(viewerDid ? { viewer: viewerDid } : {})
+				});
 				return {
 					tab,
-					repos: await Promise.all(
-						found.map((item) => resolveRepoCard(ctx, item, handle, { viewerStarRkeys }))
-					)
+					repos: enriched.output.hits.map((item) => resolveRepoCard(item, handle, enriched.stats))
 				};
 			}
 			case "strings": {
@@ -261,25 +253,33 @@ export const load: PageLoad = async (event) => {
 				return { tab, strings: page.items.map((item) => toStringCard(item, handle)) };
 			}
 			case "followers": {
-				const page = await fetchPage(ctx, "sh.tangled.graph.listFollows", {
-					subject: did,
-					limit: PAGE_LIMIT
+				const viewerDid = parent.auth?.did;
+				const enriched = await enrich<RecordList<ShTangledGraphFollow.Main>>(ctx, {
+					xrpc: "sh.tangled.graph.listFollows",
+					params: { subject: did, limit: PAGE_LIMIT },
+					enrich: viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER] : FOLLOW_STATS,
+					...(viewerDid ? { viewer: viewerDid } : {})
 				});
-				const dids = page.items.map((item) => didFromUri(item.uri));
+				const dids = enriched.output.items.map((item) => didFromUri(item.uri));
 				return {
 					tab,
-					people: await resolvePeople(ctx, dids, parent.auth?.did)
+					people: await resolvePeople(ctx, dids, enriched.stats, viewerDid)
 				};
 			}
 			case "following": {
-				const page = await fetchPage(ctx, "sh.tangled.graph.listFollowsBy", {
-					subject: did,
-					limit: PAGE_LIMIT
+				const viewerDid = parent.auth?.did;
+				const enriched = await enrich<RecordList<ShTangledGraphFollow.Main>>(ctx, {
+					xrpc: "sh.tangled.graph.listFollowsBy",
+					params: { subject: did, limit: PAGE_LIMIT },
+					enrich: viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER] : FOLLOW_STATS,
+					...(viewerDid ? { viewer: viewerDid } : {})
 				});
-				const dids = page.items.map((item) => (item.value as ShTangledGraphFollow.Main).subject);
+				const dids = enriched.output.items.map(
+					(item) => (item.value as ShTangledGraphFollow.Main).subject
+				);
 				return {
 					tab,
-					people: await resolvePeople(ctx, dids, parent.auth?.did)
+					people: await resolvePeople(ctx, dids, enriched.stats, viewerDid)
 				};
 			}
 			case "vouches": {
@@ -302,25 +302,28 @@ export const load: PageLoad = async (event) => {
 				};
 			}
 			case "starred": {
-				const [page, viewerStarRkeys] = await Promise.all([
-					fetchPage(ctx, "sh.tangled.feed.listStarsBy", { subject: did, limit: PAGE_LIMIT }),
-					parent.auth?.did ? listStarRkeys(ctx, parent.auth.did) : undefined
-				]);
+				const page = await fetchPage(ctx, "sh.tangled.feed.listStarsBy", {
+					subject: did,
+					limit: PAGE_LIMIT
+				});
 				return {
 					tab,
-					stars: await resolveStars(ctx, page.items, { viewerStarRkeys })
+					stars: await resolveStars(ctx, page.items, parent.auth?.did)
 				};
 			}
 			case "overview":
 			default: {
-				const [page, viewerStarRkeys] = await Promise.all([
-					fetchPage(ctx, "sh.tangled.repo.listRepos", { subject: did, limit: PAGE_LIMIT }),
-					parent.auth?.did ? listStarRkeys(ctx, parent.auth.did) : undefined
-				]);
+				const viewerDid = parent.auth?.did;
+				const enriched = await enrich<RecordList<RepoRecord>>(ctx, {
+					xrpc: "sh.tangled.repo.listRepos",
+					params: { subject: did, limit: PAGE_LIMIT },
+					enrich: viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT],
+					...(viewerDid ? { viewer: viewerDid } : {})
+				});
 
 				const pinnedKeys = parent.profile?.pinnedRepositories ?? [];
 				const byKey = new Map<string, ListItem>();
-				for (const item of page.items) {
+				for (const item of enriched.output.items) {
 					const value = item.value as RepoRecord;
 					if (value.repoDid) byKey.set(value.repoDid, item);
 					byKey.set(item.uri, item);
@@ -328,9 +331,7 @@ export const load: PageLoad = async (event) => {
 				const pinnedItems = pinnedKeys
 					.map((key) => byKey.get(key))
 					.filter((item): item is ListItem => item !== undefined);
-				const pinned = await Promise.all(
-					pinnedItems.map((item) => resolveRepoCard(ctx, item, handle, { viewerStarRkeys }))
-				);
+				const pinned = pinnedItems.map((item) => resolveRepoCard(item, handle, enriched.stats));
 
 				return { tab: "overview" as const, overview: { pinned } };
 			}
