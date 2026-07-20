@@ -5,7 +5,7 @@ import { getProfile, type ProfileRecord } from "$lib/api/records";
 import { count } from "$lib/api/count";
 import { parallel, toHttpError, httpStatusFor } from "$lib/api/load";
 import { ClientResponseError } from "$lib/api/client";
-import { findFollowRkey } from "$lib/api/graph";
+import { getFollowRkey } from "$lib/api/graph";
 import type { ProfileCounts } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
@@ -13,8 +13,7 @@ export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
 	const identifier = decodeURIComponent(event.params.handle);
 
-	// actor identifiers are dids or dotted handles; reject bare words early so
-	// unrelated paths (/settings, /signup, ...) 404 instead of resolving.
+	// rejects bare words so unrelated paths 404 instead of resolving as actors
 	if (!identifier.startsWith("did:") && !identifier.includes(".")) {
 		error(404, "Not found");
 	}
@@ -24,7 +23,7 @@ export const load: LayoutLoad = async (event) => {
 		toHttpError(cause, "Could not resolve user")
 	);
 
-	// canonical url is the handle; redirect dids and stale handles.
+	// redirects dids and stale handles to the canonical handle url
 	const canonical = doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null;
 	if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 		redirect(307, `/${canonical}${event.url.search}`);
@@ -51,7 +50,7 @@ export const load: LayoutLoad = async (event) => {
 		vouches: count(ctx, "sh.tangled.graph.countVouches", did),
 		viewerFollowRkey:
 			viewerDid && viewerDid !== did
-				? findFollowRkey(ctx, viewerDid, did).catch(() => null)
+				? getFollowRkey(ctx, viewerDid, did).catch(() => null)
 				: Promise.resolve(null)
 	});
 

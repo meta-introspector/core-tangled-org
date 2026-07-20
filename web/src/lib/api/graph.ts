@@ -4,37 +4,37 @@ import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/del
 import type { Did, Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import type { BobbinContext } from "./client";
-import { items } from "./pagination";
+import { ClientResponseError, type BobbinContext } from "./client";
+import { jsonGet } from "./_request";
+import { httpStatusFor } from "./load";
 import { rkeyFromUri } from "./uri";
 import type * as ShTangledGraphFollow from "./lexicons/types/sh/tangled/graph/follow";
+import type * as ShTangledGraphGetFollow from "./lexicons/types/sh/tangled/graph/getFollow";
 import type * as ShTangledGraphVouch from "./lexicons/types/sh/tangled/graph/vouch";
-import type * as ShTangledFeedStar from "./lexicons/types/sh/tangled/feed/star";
 
 export type FollowRecord = ShTangledGraphFollow.Main;
 export type VouchRecord = ShTangledGraphVouch.Main;
-export type StarRecord = ShTangledFeedStar.Main;
 
 const FOLLOW_COLLECTION = "sh.tangled.graph.follow" as Nsid;
 const STAR_COLLECTION = "sh.tangled.feed.star" as Nsid;
 
-// TODO(bobbin): needs a relation point-lookup (e.g. graph.getFollow?actor=&subject=)
-// or a `viewer` hydration param on lists; scanning listFollowsBy pages is O(follows).
-export const findFollowRkey = async (
+// 404 means no follow exists, other errors propagate
+export const getFollowRkey = async (
 	ctx: BobbinContext,
-	viewerDid: string,
-	subject: string,
-	options: { maxPages?: number } = {}
+	actor: string,
+	subject: string
 ): Promise<string | null> => {
-	for await (const item of items(
-		ctx,
-		"sh.tangled.graph.listFollowsBy",
-		{ subject: viewerDid as Did },
-		{ maxPages: options.maxPages ?? 10 }
-	)) {
-		if ((item.value as FollowRecord).subject === subject) return rkeyFromUri(item.uri);
+	try {
+		const { uri } = await jsonGet<ShTangledGraphGetFollow.$output>(
+			ctx,
+			"sh.tangled.graph.getFollow",
+			{ actor: actor as Did, subject: subject as Did } satisfies ShTangledGraphGetFollow.$params
+		);
+		return rkeyFromUri(uri);
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
+		throw cause;
 	}
-	return null;
 };
 
 const createGenericRecord = async <T extends { $type: string }>(
@@ -86,25 +86,3 @@ export const createStar = (agent: OAuthUserAgent, repoDid: string): Promise<stri
 
 export const deleteStar = (agent: OAuthUserAgent, rkey: string): Promise<void> =>
 	deleteGenericRecord(agent, STAR_COLLECTION, rkey);
-
-// TODO(bobbin): same relation-lookup gap as findFollowRkey; walking every star of
-// the viewer to build this map is O(stars) per page load.
-export const listStarRkeys = async (
-	ctx: BobbinContext,
-	viewerDid: string,
-	options: { maxPages?: number } = {}
-): Promise<Map<string, string>> => {
-	const rkeys = new Map<string, string>();
-	for await (const item of items(
-		ctx,
-		"sh.tangled.feed.listStarsBy",
-		{ subject: viewerDid as Did },
-		{ maxPages: options.maxPages ?? 10 }
-	)) {
-		const value = item.value as StarRecord;
-		if (value.subject.$type === "sh.tangled.feed.star#repo") {
-			rkeys.set(value.subject.did, rkeyFromUri(item.uri));
-		}
-	}
-	return rkeys;
-};
