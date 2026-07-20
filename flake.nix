@@ -477,14 +477,17 @@
         shellHook = ''
           export CC=${pkgs.stdenv.cc}/bin/cc
           export NODE_PATH=${tailwindcss-plugins}''${NODE_PATH:+:$NODE_PATH}
-          mkdir -p appview/pages/static
-          # temporary self-heal for workspaces that copied static assets as read-only
-          [ -d appview/pages/static/icons ] && [ ! -w appview/pages/static/icons ] && chmod -R u+rwX appview/pages/static
-          # no preserve is needed because watch-tailwind will want to be able to overwrite
-          cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
-          mkdir -p web/static
-          rm -rf web/static/fonts web/static/logos
-          cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
+          (
+            cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"
+            mkdir -p appview/pages/static
+            # temporary self-heal for workspaces that copied static assets as read-only
+            [ -d appview/pages/static/icons ] && [ ! -w appview/pages/static/icons ] && chmod -R u+rwX appview/pages/static
+            # no preserve is needed because watch-tailwind will want to be able to overwrite
+            cp -fr --no-preserve=ownership,mode ${packages'.appview-static-files}/* appview/pages/static
+            mkdir -p web/static
+            rm -rf web/static/fonts web/static/logos
+            cp -fr --no-preserve=ownership,mode ${packages'.web-static-files}/* web/static
+          )
           export TANGLED_OAUTH_CLIENT_KID="$(date +%s)"
           export TANGLED_OAUTH_CLIENT_SECRET="$(${packages'.goat}/bin/goat key generate -t P-256 | grep -A1 "Secret Key" | tail -n1 | awk '{print $1}')"
           # Make xcrun (Nix stub) able to find ld from the system Command Line Tools.
