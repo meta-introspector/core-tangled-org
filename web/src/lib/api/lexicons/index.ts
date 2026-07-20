@@ -87,6 +87,7 @@ export * as ShTangledRepoDiff from "./types/sh/tangled/repo/diff.js";
 export * as ShTangledRepoForkStatus from "./types/sh/tangled/repo/forkStatus.js";
 export * as ShTangledRepoForkSync from "./types/sh/tangled/repo/forkSync.js";
 export * as ShTangledRepoGetDefaultBranch from "./types/sh/tangled/repo/getDefaultBranch.js";
+export * as ShTangledRepoGetReposByRepoDids from "./types/sh/tangled/repo/getReposByRepoDids.js";
 export * as ShTangledRepoHiddenRef from "./types/sh/tangled/repo/hiddenRef.js";
 export * as ShTangledRepoIssue from "./types/sh/tangled/repo/issue.js";
 export * as ShTangledRepoIssueComment from "./types/sh/tangled/repo/issue/comment.js";
