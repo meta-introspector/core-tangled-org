@@ -434,6 +434,7 @@ services:
     build:
       context: https://tangled.org/ptr.pet/hydrant.git#main
     restart: unless-stopped
+    user: root
     environment:
       HYDRANT_API_BIND: 0.0.0.0:3000
       HYDRANT_DATABASE_PATH: /data/hydrant.db
