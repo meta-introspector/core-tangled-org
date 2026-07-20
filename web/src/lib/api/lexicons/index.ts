@@ -68,6 +68,7 @@ export * as ShTangledPipelineListStatusesBy from "./types/sh/tangled/pipeline/li
 export * as ShTangledPipelineStatus from "./types/sh/tangled/pipeline/status.js";
 export * as ShTangledPublicKey from "./types/sh/tangled/publicKey.js";
 export * as ShTangledPublicKeyListKeys from "./types/sh/tangled/publicKey/listKeys.js";
+export * as ShTangledQueryEnrichResponse from "./types/sh/tangled/query/enrichResponse.js";
 export * as ShTangledRepo from "./types/sh/tangled/repo.js";
 export * as ShTangledRepoAddCollaborator from "./types/sh/tangled/repo/addCollaborator.js";
 export * as ShTangledRepoAddSecret from "./types/sh/tangled/repo/addSecret.js";
