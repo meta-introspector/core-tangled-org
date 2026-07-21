@@ -9,6 +9,7 @@ rust-version.workspace = true
 bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
 either = { workspace = true }
+itertools = { workspace = true }
 jacquard-common = { workspace = true }
 lasso = { workspace = true }
 scc = { workspace = true }

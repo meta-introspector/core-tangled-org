@@ -711,6 +711,7 @@ dependencies = [
  "bobbin-runtime",
  "bobbin-types",
  "either",
+ "itertools 0.14.0",
  "jacquard-common",
  "lasso",
  "scc",
