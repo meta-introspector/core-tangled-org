@@ -8,6 +8,7 @@ use jacquard_common::types::string::AtUri;
 pub enum SubjectRef {
     Did(Did<DefaultStr>),
     Uri(AtUri<DefaultStr>),
+    Global,
 }
 
 impl SubjectRef {
@@ -23,20 +24,21 @@ impl SubjectRef {
         match self {
             Self::Did(d) => d.as_ref(),
             Self::Uri(u) => u.as_ref(),
+            Self::Global => "*",
         }
     }
 
     pub fn as_did(&self) -> Option<&Did<DefaultStr>> {
         match self {
             Self::Did(d) => Some(d),
-            Self::Uri(_) => None,
+            Self::Uri(_) | Self::Global => None,
         }
     }
 
     pub fn as_uri(&self) -> Option<&AtUri<DefaultStr>> {
         match self {
             Self::Uri(u) => Some(u),
-            Self::Did(_) => None,
+            Self::Did(_) | Self::Global => None,
         }
     }
 }

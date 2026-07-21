@@ -133,7 +133,7 @@ pub async fn enrich(
             }
         }
         if !per_ref.is_empty() {
-            stats.insert(subject_string(reference), Value::Object(per_ref));
+            stats.insert(reference.as_str().to_owned(), Value::Object(per_ref));
         }
     }
 
@@ -205,13 +205,6 @@ fn shape_accepts(shape: SubjectShape, reference: &SubjectRef) -> bool {
         (SubjectShape::BareDidOrOneOfCollections(_), SubjectRef::Did(_)) => true,
         (SubjectShape::AnyAtUri, SubjectRef::Uri(_)) => true,
         _ => false,
-    }
-}
-
-fn subject_string(reference: &SubjectRef) -> String {
-    match reference {
-        SubjectRef::Did(d) => d.as_ref().to_owned(),
-        SubjectRef::Uri(u) => u.as_ref().to_owned(),
     }
 }
 
