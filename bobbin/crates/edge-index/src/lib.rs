@@ -28,6 +28,7 @@ use bobbin_runtime::RuntimeHasher;
 use bobbin_types::edges::{Edge, Record};
 use bobbin_types::ids::EdgeKey;
 use either::Either;
+use itertools::Itertools;
 use jacquard_common::DefaultStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
@@ -1074,6 +1075,59 @@ impl EdgeStore {
             })
     }
 
+    /// Merge a page across many buckets in one global time order.
+    pub fn list_multi(
+        &self,
+        keys: &[EdgeKey],
+        cursor: PageCursor,
+        limit: PageLimit,
+        dir: SortDir,
+    ) -> EdgePage {
+        let n = limit.get() as usize + 1;
+        let is_first = |x: &BucketKey, y: &BucketKey| match dir {
+            SortDir::Asc => x <= y,
+            SortDir::Desc => x >= y,
+        };
+        let mut top: Vec<BucketKey> = Vec::with_capacity(n);
+        for key in keys {
+            let Some(id) = self.lookup_key(key) else {
+                continue;
+            };
+            let bucket: Vec<BucketKey> = self
+                .forward
+                .read_sync(&id, |_, sources| {
+                    sources.directed(cursor, dir).take(n).collect()
+                })
+                .unwrap_or_default();
+            top = top
+                .into_iter()
+                .merge_by(bucket, &is_first)
+                .take(n)
+                .collect();
+        }
+        top.dedup_by_key(|k| k.source);
+
+        let has_more = top.len() > limit.get() as usize;
+        let page = &top[..top.len().min(limit.get() as usize)];
+        let items = page
+            .iter()
+            .filter_map(|&k| {
+                let spur = k.source.to_spur()?;
+                let stored = self.source_interner.try_resolve(&spur)?;
+                let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
+                Some(EdgeItem {
+                    uri,
+                    sort_micros: k.micros.0,
+                })
+            })
+            .collect();
+        let next = has_more
+            .then(|| page.last().copied())
+            .flatten()
+            .map(BucketKey::token);
+        EdgePage { items, next }
+    }
+
     pub fn list_filtered<F>(
         &self,
         key: &EdgeKey,
@@ -1476,6 +1530,78 @@ mod tests {
                 );
             });
         });
+    }
+
+    // Build three subject buckets with interleaved micros so the global time
+    // order crosses buckets, and return the three keys.
+    fn fill_three_subjects(store: &EdgeStore) -> Vec<EdgeKey> {
+        [
+            ("alpha", "r0", 10u64),
+            ("bravo", "r1", 50),
+            ("charlie", "r2", 20),
+            ("alpha", "r3", 40),
+            ("bravo", "r4", 30),
+            ("charlie", "r5", 60),
+        ]
+        .into_iter()
+        .map(|(subj, rkey, micros)| {
+            star_edge_at(
+                at(&format!("at://did:plc:x/sh.tangled.feed.star/{rkey}")),
+                did(&format!("did:plc:{subj}")),
+                micros,
+            )
+        })
+        .for_each(|edge| store.add(edge));
+        ["alpha", "bravo", "charlie"]
+            .iter()
+            .map(|s| {
+                EdgeKey::new(
+                    nsid("sh.tangled.feed.star"),
+                    did_subj(&format!("did:plc:{s}")),
+                )
+            })
+            .collect()
+    }
+
+    #[test]
+    fn list_multi_merges_subjects_newest_first() {
+        let store = store();
+        let keys = fill_three_subjects(&store);
+        let page = store.list_multi(&keys, PageCursor::Start, limit(10), SortDir::Desc);
+        let micros: Vec<u64> = page.items.iter().map(|it| it.sort_micros).collect();
+        assert_eq!(micros, vec![60, 50, 40, 30, 20, 10]);
+        assert!(page.next.is_none());
+    }
+
+    #[test]
+    fn list_multi_paginates_disjoint_across_buckets() {
+        let store = store();
+        let keys = fill_three_subjects(&store);
+        // limit=4 with 6 items across 3 buckets exercises the bounded top-N merge.
+        let p1 = store.list_multi(&keys, PageCursor::Start, limit(4), SortDir::Desc);
+        let m1: Vec<u64> = p1.items.iter().map(|it| it.sort_micros).collect();
+        assert_eq!(m1, vec![60, 50, 40, 30]);
+        let tok = p1.next.expect("first page has more");
+        let p2 = store.list_multi(&keys, PageCursor::After(tok), limit(4), SortDir::Desc);
+        let m2: Vec<u64> = p2.items.iter().map(|it| it.sort_micros).collect();
+        assert_eq!(m2, vec![20, 10]);
+        assert!(p2.next.is_none());
+    }
+
+    #[test]
+    fn list_multi_dedups_source_under_two_keys() {
+        let store = store();
+        // Same record (source) indexed under two subject keys, same createdAt.
+        let shared = at("at://did:plc:x/sh.tangled.feed.star/shared");
+        store.add(star_edge_at(shared.clone(), did("did:plc:alpha"), 100));
+        store.add(star_edge_at(shared, did("did:plc:bravo"), 100));
+        let keys = vec![
+            EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:alpha")),
+            EdgeKey::new(nsid("sh.tangled.feed.star"), did_subj("did:plc:bravo")),
+        ];
+        let page = store.list_multi(&keys, PageCursor::Start, limit(10), SortDir::Desc);
+        assert_eq!(page.items.len(), 1);
+        assert!(page.next.is_none());
     }
 
     #[test]
