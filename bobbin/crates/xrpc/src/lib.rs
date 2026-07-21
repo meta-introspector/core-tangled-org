@@ -104,6 +104,7 @@ use tracing::{Level, Span};
 mod backpressure;
 mod client_address;
 mod enrich;
+mod feed;
 mod filter;
 mod recordpath;
 
@@ -196,7 +197,7 @@ impl AppState {
             .clone()
     }
 
-    fn heavy_permit(&self) -> Result<Option<HeavyPermit>, XrpcError> {
+    pub(crate) fn heavy_permit(&self) -> Result<Option<HeavyPermit>, XrpcError> {
         self.limiter.as_ref().map(|l| l.try_enter()).transpose()
     }
 }
@@ -290,6 +291,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.graph.listVouches", get(list_vouches))
         .route("/xrpc/sh.tangled.graph.countVouches", get(count_vouches))
+        .route("/xrpc/sh.tangled.feed.getTimeline", get(feed::get_timeline))
         .route("/xrpc/sh.tangled.feed.listStarsBy", get(list_stars_by))
         .route("/xrpc/sh.tangled.feed.countStarsBy", get(count_stars_by))
         .route(
@@ -1135,12 +1137,12 @@ fn require_rkey(uri: &AtUri<DefaultStr>, expected: &str) -> Result<(), XrpcError
     })
 }
 
-fn parse_cursor(raw: Option<&str>) -> Result<PageCursor, XrpcError> {
+pub(crate) fn parse_cursor(raw: Option<&str>) -> Result<PageCursor, XrpcError> {
     PageCursor::from_token(raw)
         .map_err(|e: CursorParseError| XrpcError::InvalidParams(format!("cursor: {e}")))
 }
 
-fn parse_limit(raw: Option<u32>) -> Result<PageLimit, XrpcError> {
+pub(crate) fn parse_limit(raw: Option<u32>) -> Result<PageLimit, XrpcError> {
     PageLimit::new(raw.unwrap_or(DEFAULT_LIMIT))
         .map_err(|e| XrpcError::InvalidParams(format!("limit: {e}")))
 }
@@ -1298,7 +1300,7 @@ where
     Ok((body, value))
 }
 
-async fn fetch<R, V>(
+pub(crate) async fn fetch<R, V>(
     state: &AppState,
     uri: &AtUri<DefaultStr>,
 ) -> Result<(Arc<RecordBody>, V), XrpcError>
@@ -1705,7 +1707,7 @@ struct PageState<S> {
     permit: Option<HeavyPermit>,
 }
 
-fn paged_tail(cursor: Option<String>) -> Vec<u8> {
+pub(crate) fn paged_tail(cursor: Option<String>) -> Vec<u8> {
     let encoded = serde_json::to_string(&cursor).unwrap_or_else(|_| "null".to_owned());
     format!("],\"cursor\":{encoded}}}").into_bytes()
 }
@@ -1714,7 +1716,7 @@ fn unpaged_tail() -> Vec<u8> {
     b"]}".to_vec()
 }
 
-fn json_stream<V, S>(
+pub(crate) fn json_stream<V, S>(
     array_key: &'static str,
     items: S,
     tail: Vec<u8>,
