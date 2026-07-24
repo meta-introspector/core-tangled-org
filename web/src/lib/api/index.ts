@@ -9,3 +9,4 @@ export * from "./identity";
 export * from "./load";
 export * from "./uri";
 export * from "./graph";
+export * from "./repo";

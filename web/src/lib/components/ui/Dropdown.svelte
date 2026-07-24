@@ -63,19 +63,31 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount, setContext, tick } from "svelte";
-	import Button from "./Button.svelte";
+	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
 		id?: string;
 		group?: string;
 		variant?: "plain" | "button";
+		buttonVariant?: ButtonVariants["variant"];
 		align?: DropdownVariants["align"];
 		label?: string;
+		menuClass?: string;
 		trigger: Snippet;
 		children: Snippet;
 	}
 
-	let { id, group, variant = "plain", align = "left", label, trigger, children }: Props = $props();
+	let {
+		id,
+		group,
+		variant = "plain",
+		buttonVariant = "default",
+		align = "left",
+		label,
+		menuClass,
+		trigger,
+		children
+	}: Props = $props();
 
 	let open = $state(false);
 	const classes = $derived(dropdown({ open, align }));
@@ -202,6 +214,7 @@
 	{#if variant === "button"}
 		<span bind:this={triggerWrapper} class="contents">
 			<Button
+				variant={buttonVariant}
 				class="px-3"
 				onclick={toggle}
 				onkeydown={onTriggerKeydown}
@@ -229,7 +242,13 @@
 		</button>
 	{/if}
 
-	<div id={menuId} class={classes.menu()} role="menu" tabindex={-1} onkeydown={onMenuKeydown}>
+	<div
+		id={menuId}
+		class={classes.menu({ class: menuClass })}
+		role="menu"
+		tabindex={-1}
+		onkeydown={onMenuKeydown}
+	>
 		{@render children()}
 	</div>
 </div>
