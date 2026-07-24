@@ -451,10 +451,16 @@ services:
     restart: unless-stopped
     environment:
       BOBBIN_URL: https://bobbin.tngl.boltless.dev
+      CAMO_URL: https://camo.tngl.boltless.dev
+      CAMO_SHARED_SECRET: localinfra-camo-secret
+      AVATAR_URL: https://avatar.tngl.boltless.dev
+      AVATAR_SHARED_SECRET: localinfra-avatar-secret
       VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
       VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
       # host-side port; keeps the oauth loopback redirect consistent
       VITE_DEV_PORT: "5174"
+      # the bind mount below does not deliver inotify, see vite.config.ts
+      VITE_WATCH_POLL: "true"
       NODE_EXTRA_CA_CERTS: /caddy-ca/root.crt
     ports:
       - "5174:5174"
@@ -475,6 +481,50 @@ services:
         condition: service_started
       caddy:
         condition: service_started
+    networks: [tngl]
+
+  camo:
+    build:
+      context: .
+      dockerfile: localinfra/camo.Dockerfile
+    restart: unless-stopped
+    environment:
+      CAMO_SHARED_SECRET: localinfra-camo-secret
+      WRANGLER_SEND_METRICS: "false"
+    volumes:
+      - ./camo:/src:cached
+      # shadow generated dirs so the host tree stays untouched
+      - camo-node-modules:/src/node_modules
+      - camo-wrangler:/src/.wrangler
+      - ./localinfra/certs/root.crt:/caddy-ca/root.crt:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 30
+      start_period: 30s
+    networks: [tngl]
+
+  avatar:
+    build:
+      context: .
+      dockerfile: localinfra/avatar.Dockerfile
+    restart: unless-stopped
+    environment:
+      AVATAR_SHARED_SECRET: localinfra-avatar-secret
+      PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
+      WRANGLER_SEND_METRICS: "false"
+    volumes:
+      - ./avatar:/src:cached
+      - avatar-node-modules:/src/node_modules
+      - avatar-wrangler:/src/.wrangler
+      - ./localinfra/certs/root.crt:/caddy-ca/root.crt:ro
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 5s
+      timeout: 2s
+      retries: 30
+      start_period: 30s
     networks: [tngl]
 
   caddy:
@@ -505,6 +555,8 @@ services:
           - zoekt.tngl.boltless.dev
           - pdsls.tngl.boltless.dev
           - bobbin.tngl.boltless.dev
+          - camo.tngl.boltless.dev
+          - avatar.tngl.boltless.dev
 
 volumes:
   caddy-data:
@@ -527,6 +579,10 @@ volumes:
   bobbin-target:
   web-node-modules:
   web-svelte-kit:
+  camo-node-modules:
+  camo-wrangler:
+  avatar-node-modules:
+  avatar-wrangler:
 
 networks:
   tngl:
