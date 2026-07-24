@@ -4,6 +4,7 @@ import type * as ShTangledActorProfile from "./lexicons/types/sh/tangled/actor/p
 import type * as ShTangledRepo from "./lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoIssue from "./lexicons/types/sh/tangled/repo/issue";
 import type * as ShTangledRepoPull from "./lexicons/types/sh/tangled/repo/pull";
+import type * as ShTangledString from "./lexicons/types/sh/tangled/string";
 
 export interface RecordView<V> {
 	uri: string;
@@ -19,6 +20,7 @@ export type RepoRecord = ShTangledRepo.Main;
 export type ProfileRecord = ShTangledActorProfile.Main;
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type PullRecord = ShTangledRepoPull.Main;
+export type StringRecord = ShTangledString.Main;
 
 export const BULK_LIMIT = 50;
 
