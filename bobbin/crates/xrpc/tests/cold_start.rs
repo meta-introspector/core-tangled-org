@@ -56,6 +56,7 @@ async fn fresh_app(server_uri: &Url) -> AppState {
         Arc::new(SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap())
             as Arc<dyn SearchReader>,
         Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+        Arc::new(bobbin_xrpc::default_directory()),
     )
 }
 
