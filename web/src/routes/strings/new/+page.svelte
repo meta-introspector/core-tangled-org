@@ -1,35 +1,12 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { ok } from "@atcute/client";
-	import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
-	import type { Nsid } from "@atcute/lexicons/syntax";
 	import { getAuth } from "$lib/auth.svelte";
-	import { createClient } from "$lib/auth/agent";
-	import { rkeyFromUri } from "$lib/api/uri";
-	import StringForm, { type StringFormData } from "$lib/components/strings/StringForm.svelte";
+	import StringForm from "$lib/components/strings/StringForm.svelte";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
 
-	const handleSubmit = async ({ filename, description, content }: StringFormData) => {
-		if (!auth.agent) return;
-		const rpc = createClient(auth.agent);
-		const result = await ok(
-			rpc.call(createRecordSchema, {
-				input: {
-					repo: auth.agent.sub,
-					collection: "sh.tangled.string" as Nsid,
-					record: {
-						$type: "sh.tangled.string",
-						filename,
-						description,
-						contents: content,
-						createdAt: new Date().toISOString()
-					}
-				}
-			})
-		);
-		const rkey = rkeyFromUri(result.uri);
+	const handleSaved = async (rkey: string) => {
 		await goto(`/strings/${user?.handle}/${rkey}`);
 	};
 </script>
@@ -45,6 +22,6 @@
 	</div>
 
 	<div class="mt-4">
-		<StringForm mode="create" onsubmit={handleSubmit} />
+		<StringForm mode="create" onsaved={handleSaved} />
 	</div>
 </div>
