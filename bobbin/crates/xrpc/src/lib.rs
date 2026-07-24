@@ -105,11 +105,10 @@ mod recordpath;
 pub use backpressure::{
     HeavyLimiter, HeavyPermit, MaxInFlight, PerRequestAnonBytes, PressureVerdict, ReservedFloor,
 };
-use filter::{IssueFilter, ListFilter, NoFilter, PullFilter};
+use filter::{CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter};
 
 const DEFAULT_LIMIT: u32 = 50;
 const FETCH_CONCURRENCY: usize = 8;
-
 #[derive(Clone)]
 pub struct AppState {
     pub records: Arc<dyn RecordStore>,
@@ -682,6 +681,13 @@ struct CountQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct TypedCountQuery<F> {
+    subject: SubjectQuery,
+    #[serde(flatten)]
+    filter: F,
+}
+
+#[derive(Debug, Deserialize)]
 struct GetEdgeQuery {
     actor: Did<DefaultStr>,
     subject: SubjectQuery,
@@ -899,7 +905,7 @@ where
     }
 }
 
-#[derive(Serialize)]
+#[derive(Clone, Copy, Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct CountResponse {
     count: u64,
@@ -1851,6 +1857,23 @@ fn count_for<R: XrpcResp + HasSubject>(
     })
 }
 
+fn count_typed_for<R, F>(
+    state: &AppState,
+    q: TypedCountQuery<F>,
+) -> Result<CountResponse, XrpcError>
+where
+    R: XrpcResp + HasSubject,
+    F: CountFilter,
+{
+    let subject = parse_subject(&q.subject, R::SHAPE)?;
+    let key = EdgeKey::new(nsid_static(R::NSID), subject);
+    let counted = q.filter.count(state, &key);
+    Ok(CountResponse {
+        count: counted.count,
+        distinct_authors: counted.distinct_authors,
+    })
+}
+
 // does `actor` have an edge of this kind pointing at `subject`, returns its own uri
 fn get_for<R: XrpcResp + HasSubject>(
     state: &AppState,
@@ -1982,9 +2005,9 @@ async fn list_issues(
 
 async fn count_issues(
     State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
+    XrpcQuery(q): XrpcQuery<TypedCountQuery<IssueFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<IssueRecord>(&state, q).map(Json)
+    count_typed_for::<IssueRecord, _>(&state, q).map(Json)
 }
 
 async fn list_pulls(
@@ -2007,9 +2030,9 @@ async fn list_pulls(
 
 async fn count_pulls(
     State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
+    XrpcQuery(q): XrpcQuery<TypedCountQuery<PullFilter>>,
 ) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<PullRecord>(&state, q).map(Json)
+    count_typed_for::<PullRecord, _>(&state, q).map(Json)
 }
 
 async fn list_feed_comments(
