@@ -201,6 +201,7 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.getReposByRepoDids",
             get(get_repos_by_repo_dids),
         )
+        .route("/xrpc/sh.tangled.repo.getRepoByName", get(get_repo_by_name))
         .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
         .route("/xrpc/sh.tangled.repo.getIssue", get(get_issue))
@@ -628,6 +629,12 @@ struct GetRepoQuery {
 struct GetRepoByRepoDidQuery {
     #[serde(rename = "repoDid")]
     repo_did: Did<DefaultStr>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GetRepoByNameQuery {
+    owner: Did<DefaultStr>,
+    name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1298,6 +1305,29 @@ async fn get_repo_by_repo_did(
     let ident = state
         .resolver
         .lookup_by_repo_did(&q.repo_did)
+        .await
+        .ok_or(XrpcError::NotFound)?;
+    let uri = AtUri::<DefaultStr>::from_parts_owned(
+        ident.owner.as_str(),
+        RepoRecord::NSID,
+        ident.rkey.as_str(),
+    )
+    .expect("Did and Rkey newtypes already validated, at-uri assembly cannot fail");
+    let (body, value) = fetch_from_uri::<RepoRecord, Repo<DefaultStr>>(&state, uri).await?;
+    Ok(Json(Deduped(RepoGetRecordOutput {
+        cid: Some(body.cid.clone()),
+        uri: body.uri.clone(),
+        value,
+    })))
+}
+
+async fn get_repo_by_name(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetRepoByNameQuery>,
+) -> Result<Json<Deduped<RepoGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let ident = state
+        .resolver
+        .lookup_by_name(&q.owner, &q.name)
         .await
         .ok_or(XrpcError::NotFound)?;
     let uri = AtUri::<DefaultStr>::from_parts_owned(
