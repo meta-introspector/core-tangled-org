@@ -21,6 +21,8 @@ bobbin-slingshot-client = { workspace = true }
 bobbin-xrpc = { workspace = true }
 rustls = { workspace = true }
 trusted-proxies = { workspace = true }
+jacquard-common = { workspace = true }
+jacquard-identity = { workspace = true }
 
 axum = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

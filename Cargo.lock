@@ -688,6 +688,8 @@ dependencies = [
  "confique",
  "futures",
  "rustls",
+ "jacquard-common",
+ "jacquard-identity",
  "serde",
  "socket2",
  "thiserror 2.0.18",
@@ -823,6 +825,7 @@ dependencies = [
  "futures",
  "getrandom 0.4.3",
  "http",
+ "jacquard-common",
  "reqwest 0.13.1",
  "thiserror 2.0.18",
  "tokio",
@@ -924,6 +927,8 @@ dependencies = [
  "futures",
  "http",
  "jacquard-common",
+ "jacquard-identity",
+ "reqwest 0.13.1",
  "serde",
  "serde_json",
  "thiserror 2.0.18",
@@ -4178,6 +4183,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "jacquard-identity"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2c0a89c960d6c2245f26642830ecf85155eaf7395e5da8794173a78854f0e22b"
+dependencies = [
+ "bon",
+ "bytes",
+ "http",
+ "jacquard-common",
+ "jacquard-lexicon",
+ "miette",
+ "mini-moka-wasm",
+ "n0-future",
+ "reqwest 0.12.28",
+ "serde",
+ "serde_html_form",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tokio",
+ "trait-variant",
+]
+
+[[package]]
 name = "jacquard-lexicon"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5260,6 +5288,20 @@ checksum = "f7c44f8e672c00fe5308fa235f821cb4198414e1c77935c1ab6948d3fd78550e"
 dependencies = [
  "mime",
  "unicase",
+]
+
+[[package]]
+name = "mini-moka-wasm"
+version = "0.10.99"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0102b9a2ad50fa47ca89eead2316c8222285ecfbd3f69ce99564fbe4253866e8"
+dependencies = [
+ "crossbeam-channel",
+ "crossbeam-utils",
+ "dashmap",
+ "smallvec",
+ "tagptr",
+ "triomphe",
 ]
 
 [[package]]
@@ -8420,6 +8462,12 @@ dependencies = [
  "ipnet",
  "thiserror 2.0.18",
 ]
+
+[[package]]
+name = "triomphe"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b40688ea6389c8171614b25491f71d4a27946e0c7ce2da1c6de27e25abf1a0ae"
 
 [[package]]
 name = "try-lock"
