@@ -5,7 +5,6 @@ export interface MiniDoc {
 	did: string;
 	handle: string;
 	pds?: string;
-	avatar?: string;
 }
 
 export const resolveMiniDoc = (

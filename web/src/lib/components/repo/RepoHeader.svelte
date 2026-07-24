@@ -32,7 +32,7 @@
 					href={resolve(`/${repo.ownerHandle}` as "/")}
 					class="flex items-center gap-2 text-foreground-default no-underline hover:underline"
 				>
-					<Avatar src={repo.ownerAvatar} handle={repo.ownerHandle} size="size-6" />
+					<Avatar did={repo.ownerDid} handle={repo.ownerHandle} size="size-6" tiny />
 					{repo.ownerHandle}
 				</a>
 				<span class="text-foreground-subtle select-none">/</span>

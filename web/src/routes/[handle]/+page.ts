@@ -83,7 +83,8 @@ const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
 	};
 };
 
-// resolves handles and avatars in input order, pulling follower counts and viewer status from the sidecar without extra requests
+// the sidecar already carries follower counts and viewer status, so this costs
+// no extra requests
 const resolvePeople = async (
 	ctx: BobbinContext,
 	dids: string[],
@@ -109,7 +110,6 @@ const resolvePeople = async (
 				? {
 						did: doc.did,
 						handle: doc.handle,
-						avatar: doc.avatar,
 						followers,
 						following,
 						isSelf,
@@ -136,7 +136,6 @@ const resolveVouches = async (
 				uri: item.uri,
 				did: otherDid,
 				handle: doc?.handle ?? otherDid,
-				avatar: doc?.avatar,
 				kind: value.kind === "denounce" ? "denounce" : "vouch",
 				direction,
 				reason: value.reason,
