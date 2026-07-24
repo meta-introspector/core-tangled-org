@@ -10,7 +10,7 @@ use jacquard_common::types::string::AtUri;
 use scc::HashMap as SccMap;
 use scc::hash_map::Entry;
 
-pub trait StateKind: Copy + Eq + std::fmt::Debug + Send + Sync + 'static {
+pub trait StateKind: Copy + Eq + std::hash::Hash + std::fmt::Debug + Send + Sync + 'static {
     fn wire(self) -> &'static str;
 }
 
@@ -134,18 +134,19 @@ impl<V: StateKind> StateIndex<V> {
         }
     }
 
-    pub fn remove_source(&self, source: &AtUri<DefaultStr>) {
+    pub fn remove_source(&self, source: &AtUri<DefaultStr>) -> Option<AtUri<DefaultStr>> {
         let _w = self
             .writer
             .lock()
             .expect("state-index writer mutex poisoned");
         let Entry::Occupied(occ) = self.reverse.entry_sync(source.clone()) else {
-            return;
+            return None;
         };
         let entity = occ.get().entity.clone();
         let sort_micros = occ.get().sort_micros;
         let _ = occ.remove();
         self.remove_forward(&entity, sort_micros, source);
+        Some(entity)
     }
 
     pub fn remove_entity(&self, entity: &AtUri<DefaultStr>) {
@@ -219,6 +220,11 @@ impl<V: StateKind> StateIndex<V> {
 
     pub fn source_count(&self) -> usize {
         self.reverse.len()
+    }
+
+    pub fn entity_for_source(&self, source: &AtUri<DefaultStr>) -> Option<AtUri<DefaultStr>> {
+        self.reverse
+            .read_sync(source, |_, entry| entry.entity.clone())
     }
 }
 
