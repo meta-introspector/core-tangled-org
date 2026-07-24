@@ -5,7 +5,7 @@ declare global {
 				bobbinUrl: string;
 				apiUrl: string;
 				knotResolverUrl: string;
-				camoUrl: string;
+				camoEnabled: boolean;
 			};
 		}
 	}

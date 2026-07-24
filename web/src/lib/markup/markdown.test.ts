@@ -81,6 +81,36 @@ describe("renderMarkdown", () => {
 		);
 	});
 
+	it("leaves off-site images alone when there is no camo", () => {
+		expect(render("![x](https://example.com/a.png)")).toContain('src="https://example.com/a.png"');
+	});
+
+	describe("with camo", () => {
+		const camo = (source: string) => render(source, { camo: true });
+		// hex of https://example.com/a.png, which is what camo signs
+		const hex = "68747470733a2f2f6578616d706c652e636f6d2f612e706e67";
+
+		it("sends an off-site image to the route that signs for camo", () => {
+			expect(camo("![x](https://example.com/a.png)")).toContain(`src="/camo/${hex}"`);
+		});
+
+		it("proxies raw html images and srcset candidates too", () => {
+			expect(camo('<img src="https://example.com/a.png">')).toContain(`src="/camo/${hex}"`);
+			expect(camo('<source srcset="https://example.com/a.png 2x">')).toContain(
+				`srcset="/camo/${hex} 2x"`
+			);
+		});
+
+		it("leaves our own images and repo files direct", () => {
+			expect(camo("![x](https://tangled.org/a.png)")).toContain('src="https://tangled.org/a.png"');
+			expect(camo("![x](assets/a.png)")).toContain('src="/ada.test/infra/raw/main/assets/a.png"');
+		});
+
+		it("does not proxy links, only what the page loads by itself", () => {
+			expect(camo("[x](https://example.com/a.png)")).toContain('href="https://example.com/a.png"');
+		});
+	});
+
 	it("links a bare handle to its profile", () => {
 		const html = render("thanks @ada.test for the fix");
 		expect(html).toContain('<a href="/ada.test" class="mention">@ada.test</a>');
