@@ -27,22 +27,22 @@
 
 	const inputClasses = [
 		"peer size-4 shrink-0 appearance-none rounded border border-border-default bg-background-default",
-		"transition-colors duration-150",
+		"transition-colors duration-150 checked:transition-none indeterminate:transition-none",
 		"hover:cursor-pointer hover:bg-background-inset",
-		"checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-gray-700",
-		"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-gray-700",
+		"checked:border-foreground-default checked:bg-foreground-default checked:hover:bg-foreground-default",
+		"indeterminate:border-foreground-default indeterminate:bg-foreground-default indeterminate:hover:bg-foreground-default",
 		"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default",
 		"disabled:hover:pointer-events-none disabled:hover:bg-background-default"
 	].join(" ");
 
 	const checkClasses = [
-		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis",
+		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-background-default",
 		"peer-checked:block peer-indeterminate:hidden",
 		"peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
 	].join(" ");
 
 	const minusClasses = [
-		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-foreground-on-emphasis",
+		"pointer-events-none absolute inset-0 m-auto hidden size-3.5 text-background-default",
 		"peer-indeterminate:block",
 		"peer-disabled:text-foreground-disabled peer-disabled:hover:cursor-default"
 	].join(" ");
