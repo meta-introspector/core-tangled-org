@@ -39,7 +39,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.feed.listComments", {
       "desc",
     ),
     /**
-     * Record AT-URI the comments are attached to.
+     * Record AT-URI the comments attach to.
      */
     subject: /*#__PURE__*/ v.resourceUriString(),
   }),

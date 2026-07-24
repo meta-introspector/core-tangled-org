@@ -29,7 +29,7 @@ export default defineConfig(
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
 		languageOptions: {
 			parserOptions: {
-				projectService: true,
+				projectService: { allowDefaultProject: [".storybook/StoryAuthProvider.svelte"] },
 				extraFileExtensions: [".svelte"],
 				parser: ts.parser
 			}
