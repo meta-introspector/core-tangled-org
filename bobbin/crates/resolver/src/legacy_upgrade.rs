@@ -752,6 +752,7 @@ mod tests {
                 did("did:plc:scallop"),
                 rkey("limpet"),
                 Some(did("did:plc:scallop")),
+                None,
             )
             .await;
         let canon = match decoded {
@@ -783,7 +784,7 @@ mod tests {
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
         resolver
-            .observe(owner.clone(), key.clone(), Some(did("did:plc:scallop")))
+            .observe(owner.clone(), key.clone(), Some(did("did:plc:scallop")), None)
             .await;
         let json = br#"{"$type":"sh.tangled.repo.issue","repo":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz","title":"t","createdAt":"2026-05-01T00:00:00Z"}"#;
         let legacy =
@@ -920,6 +921,7 @@ mod tests {
                 did("did:plc:nel"),
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:scallop")),
+                None,
             )
             .await;
         let json = br#"{"$type":"sh.tangled.repo.pull","title":"t","createdAt":"2026-05-01T00:00:00Z","rounds":[],"target":{"branch":"main","repo":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz","repoDid":""}}"#;
@@ -1034,7 +1036,7 @@ mod tests {
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
         resolver
-            .observe(owner.clone(), key.clone(), Some(did("did:plc:scallop")))
+            .observe(owner.clone(), key.clone(), Some(did("did:plc:scallop")), None)
             .await;
         let json = br#"{"$type":"sh.tangled.feed.star","createdAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:nel/sh.tangled.repo/abcabcabcabcz"}"#;
         let legacy =
