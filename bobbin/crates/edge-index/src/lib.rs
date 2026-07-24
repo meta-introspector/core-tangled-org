@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::ops::{Bound, ControlFlow};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, RwLock};
 
 const FILTER_SCAN_MULTIPLIER: usize = 64;
 const FILTER_SCAN_FLOOR: usize = 512;
@@ -25,11 +25,13 @@ impl ScanState {
 }
 
 use bobbin_runtime::RuntimeHasher;
-use bobbin_types::edges::Edge;
+use bobbin_types::edges::{Edge, Record};
 use bobbin_types::ids::EdgeKey;
 use either::Either;
 use jacquard_common::DefaultStr;
 use jacquard_common::deps::smol_str::SmolStr;
+use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
 use lasso::{Key, Spur, ThreadedRodeo};
 use scc::HashMap as SccMap;
@@ -244,6 +246,47 @@ impl AsRef<str> for EdgeItem {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct FilteredCount {
+    pub count: Count,
+    pub distinct_authors: DistinctAuthorCount,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Count(u64);
+
+impl Count {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct DistinctAuthorCount(u64);
+
+impl DistinctAuthorCount {
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl FilteredCount {
+    pub const fn new(count: u64, distinct_authors: u64) -> Self {
+        Self {
+            count: Count::new(count),
+            distinct_authors: DistinctAuthorCount::new(distinct_authors),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EdgeMemReport {
     pub key_count: u64,
@@ -420,15 +463,80 @@ struct ReverseEntry {
     sort_micros: u64,
 }
 
+#[derive(Clone, Copy)]
+struct ProjectedState<K> {
+    key: EdgeKeyId,
+    kind: K,
+    author: Option<AuthorId>,
+}
+
+struct CountBucket {
+    count: u64,
+    authors: HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
+}
+
+struct StateCountInner<K> {
+    projected: HashMap<SourceId, SmallVec<[ProjectedState<K>; 1]>, RuntimeHasher>,
+    buckets: HashMap<(EdgeKeyId, K), CountBucket, RuntimeHasher>,
+}
+
+struct StateCountIndex<K> {
+    inner: RwLock<StateCountInner<K>>,
+    hasher: RuntimeHasher,
+}
+
+impl<K> StateCountIndex<K> {
+    fn new(hasher: RuntimeHasher) -> Self {
+        Self {
+            inner: RwLock::new(StateCountInner {
+                projected: HashMap::with_hasher(hasher.clone()),
+                buckets: HashMap::with_hasher(hasher.clone()),
+            }),
+            hasher,
+        }
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        let inner = self
+            .inner
+            .read()
+            .expect("state-count index rwlock poisoned");
+        let projected = inner.projected.capacity()
+            * (std::mem::size_of::<SourceId>()
+                + std::mem::size_of::<SmallVec<[ProjectedState<K>; 1]>>()
+                + 1)
+            + inner
+                .projected
+                .values()
+                .filter(|states| states.spilled())
+                .map(|states| states.capacity() * std::mem::size_of::<ProjectedState<K>>())
+                .sum::<usize>();
+        let buckets = inner.buckets.capacity()
+            * (std::mem::size_of::<(EdgeKeyId, K)>() + std::mem::size_of::<CountBucket>() + 1);
+        let author_slots = inner
+            .buckets
+            .values()
+            .map(|bucket| {
+                bucket.authors.capacity()
+                    * (std::mem::size_of::<AuthorId>() + std::mem::size_of::<NonZeroU32>() + 1)
+            })
+            .sum::<usize>();
+        (projected + buckets + author_slots) as u64
+    }
+}
+
 pub struct EdgeStore {
     source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     did_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     collection_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     key_ids: SccMap<EdgeKey, EdgeKeyId, RuntimeHasher>,
+    keys: SccMap<EdgeKeyId, EdgeKey, RuntimeHasher>,
     next_key_id: AtomicU32,
     forward: SccMap<EdgeKeyId, Sources, RuntimeHasher>,
     reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
+    issue_counts: StateCountIndex<IssueStateKind>,
+    pull_counts: StateCountIndex<PullStatusKind>,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -440,21 +548,25 @@ impl EdgeStore {
             did_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
             collection_interner: Arc::new(ThreadedRodeo::with_hasher(hasher.clone())),
             key_ids: SccMap::with_hasher(hasher.clone()),
+            keys: SccMap::with_hasher(hasher.clone()),
             next_key_id: AtomicU32::new(0),
             forward: SccMap::with_hasher(hasher.clone()),
             reverse: SccMap::with_hasher(hasher.clone()),
             source_collections: SccMap::with_hasher(hasher.clone()),
+            issue_counts: StateCountIndex::new(hasher.clone()),
+            pull_counts: StateCountIndex::new(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
     }
 
     fn intern_key(&self, key: EdgeKey) -> EdgeKeyId {
-        match self.key_ids.entry_sync(key) {
+        match self.key_ids.entry_sync(key.clone()) {
             Entry::Occupied(e) => *e.get(),
             Entry::Vacant(e) => {
                 let id = EdgeKeyId(self.next_key_id.fetch_add(1, Ordering::Relaxed));
                 e.insert_entry(id);
+                let _ = self.keys.insert_sync(id, key);
                 id
             }
         }
@@ -688,6 +800,197 @@ impl EdgeStore {
             })
             .unwrap_or(0)
     }
+
+    pub fn count_by_author(&self, key: &EdgeKey, author: &Did<DefaultStr>) -> u64 {
+        let Some(author) = self
+            .did_interner
+            .get(author.as_ref())
+            .map(AuthorId::from_spur)
+        else {
+            return 0;
+        };
+        self.lookup_key(key)
+            .and_then(|id| {
+                self.forward.read_sync(&id, |_, sources| match sources {
+                    Sources::Large(big) => big
+                        .authors
+                        .get(&author)
+                        .map_or(0, |count| count.get() as u64),
+                    Sources::Small(keys) => keys
+                        .iter()
+                        .filter(|key| self.author_of(key.source) == Some(author))
+                        .count() as u64,
+                })
+            })
+            .unwrap_or(0)
+    }
+
+    fn current_state_projection<K>(
+        &self,
+        states: &StateIndex<K>,
+        entity: &AtUri<DefaultStr>,
+        edge_kind: &str,
+    ) -> (SourceId, SmallVec<[ProjectedState<K>; 1]>)
+    where
+        K: StateKind + Default,
+    {
+        let source = self.intern_source(entity);
+        let author = self.author_of(source);
+        let entity_author = source_authority_did(entity);
+        let reverse = self
+            .reverse
+            .read_sync(&source, |_, entries| entries.clone())
+            .unwrap_or_default();
+        let projected = reverse
+            .into_iter()
+            .filter_map(|entry| {
+                let key = self.keys.read_sync(&entry.key_id, |_, key| key.clone())?;
+                if key.kind.as_ref() != edge_kind {
+                    return None;
+                }
+                let repo_owner = key.subject.as_did()?;
+                let kind = states
+                    .latest_by(entity, |state_source| {
+                        let state_author = source_authority_did(state_source);
+                        state_author == entity_author || state_author == Some(repo_owner.as_ref())
+                    })
+                    .map(|(kind, _)| kind)
+                    .unwrap_or_default();
+                Some(ProjectedState {
+                    key: entry.key_id,
+                    kind,
+                    author,
+                })
+            })
+            .collect();
+        (source, projected)
+    }
+
+    fn refresh_state_counts<K>(
+        &self,
+        index: &StateCountIndex<K>,
+        states: &StateIndex<K>,
+        entity: &AtUri<DefaultStr>,
+        edge_kind: &str,
+    ) where
+        K: StateKind + Default,
+    {
+        // compute under the write lock so concurrent updates dont write a stale projection
+        let mut inner = index
+            .inner
+            .write()
+            .expect("state-count index rwlock poisoned");
+        let (source, current) = self.current_state_projection(states, entity, edge_kind);
+
+        if let Some(previous) = inner.projected.remove(&source) {
+            for projected in previous {
+                let bucket_key = (projected.key, projected.kind);
+                let remove = if let Some(bucket) = inner.buckets.get_mut(&bucket_key) {
+                    bucket.count -= 1;
+                    if let Some(author) = projected.author {
+                        drop_author(&mut bucket.authors, author);
+                    }
+                    bucket.count == 0
+                } else {
+                    false
+                };
+                if remove {
+                    inner.buckets.remove(&bucket_key);
+                }
+            }
+        }
+
+        for projected in current.iter().copied() {
+            let bucket = inner
+                .buckets
+                .entry((projected.key, projected.kind))
+                .or_insert_with(|| CountBucket {
+                    count: 0,
+                    authors: HashMap::with_hasher(index.hasher.clone()),
+                });
+            bucket.count += 1;
+            if let Some(author) = projected.author {
+                bump_author(&mut bucket.authors, author);
+            }
+        }
+        if !current.is_empty() {
+            inner.projected.insert(source, current);
+        }
+    }
+
+    pub fn refresh_issue_counts(
+        &self,
+        states: &StateIndex<IssueStateKind>,
+        entity: &AtUri<DefaultStr>,
+    ) {
+        self.refresh_state_counts(&self.issue_counts, states, entity, "sh.tangled.repo.issue");
+    }
+
+    pub fn refresh_pull_counts(
+        &self,
+        states: &StateIndex<PullStatusKind>,
+        entity: &AtUri<DefaultStr>,
+    ) {
+        self.refresh_state_counts(&self.pull_counts, states, entity, "sh.tangled.repo.pull");
+    }
+
+    fn count_state<K>(
+        &self,
+        index: &StateCountIndex<K>,
+        key: &EdgeKey,
+        kind: K,
+        author: Option<&Did<DefaultStr>>,
+    ) -> FilteredCount
+    where
+        K: StateKind,
+    {
+        let Some(key) = self.lookup_key(key) else {
+            return FilteredCount::default();
+        };
+        let author = match author {
+            Some(author) => match self.did_interner.get(author).map(AuthorId::from_spur) {
+                Some(author) => Some(author),
+                None => return FilteredCount::default(),
+            },
+            None => None,
+        };
+        let inner = index
+            .inner
+            .read()
+            .expect("state-count index rwlock poisoned");
+        let Some(bucket) = inner.buckets.get(&(key, kind)) else {
+            return FilteredCount::default();
+        };
+        match author {
+            Some(author) => {
+                let count = bucket
+                    .authors
+                    .get(&author)
+                    .map_or(0, |count| count.get() as u64);
+                FilteredCount::new(count, u64::from(count != 0))
+            }
+            None => FilteredCount::new(bucket.count, bucket.authors.len() as u64),
+        }
+    }
+
+    pub fn count_issue_state(
+        &self,
+        key: &EdgeKey,
+        kind: IssueStateKind,
+        author: Option<&Did<DefaultStr>>,
+    ) -> FilteredCount {
+        self.count_state(&self.issue_counts, key, kind, author)
+    }
+
+    pub fn count_pull_status(
+        &self,
+        key: &EdgeKey,
+        kind: PullStatusKind,
+        author: Option<&Did<DefaultStr>>,
+    ) -> FilteredCount {
+        self.count_state(&self.pull_counts, key, kind, author)
+    }
+
     /// answers "did the viewer star/follow/etc. this subject, and with what rkey"
     pub fn viewer_source(&self, key: &EdgeKey, viewer: &str) -> Option<AtUri<DefaultStr>> {
         let author_spur = self.did_interner.get(viewer)?;
@@ -859,7 +1162,8 @@ impl EdgeStore {
 
         let mut edges_total = 0u64;
         let mut author_refs_total = 0u64;
-        let mut forward_struct_bytes = 0u64;
+        let mut forward_struct_bytes =
+            self.issue_counts.heap_bytes() + self.pull_counts.heap_bytes();
         let mut max_bucket = 0u64;
         let mut bucket_size_classes = [0u64; BUCKET_CLASS_COUNT];
         self.forward.iter_sync(|_, sources| {
@@ -874,7 +1178,9 @@ impl EdgeStore {
             true
         });
         let key_interner_bytes = self.key_ids.len() as u64
-            * (edge_key + std::mem::size_of::<EdgeKeyId>() as u64 + SCC_SLOT);
+            * (edge_key + std::mem::size_of::<EdgeKeyId>() as u64 + SCC_SLOT)
+            + self.keys.len() as u64
+                * (edge_key + std::mem::size_of::<EdgeKeyId>() as u64 + SCC_SLOT);
 
         let mut reverse_entries = 0u64;
         let mut reverse_cap = 0u64;
@@ -905,6 +1211,77 @@ impl EdgeStore {
             max_bucket,
             bucket_size_classes,
         }
+    }
+}
+
+pub fn upsert_record_indexes(
+    edges: &EdgeStore,
+    issue_states: &StateIndex<IssueStateKind>,
+    pull_statuses: &StateIndex<PullStatusKind>,
+    source: &AtUri<DefaultStr>,
+    record_edges: Vec<Edge>,
+    record: &Record,
+) -> ApplyOutcome {
+    let previous_state_entity = match record {
+        Record::IssueState(_) => issue_states.entity_for_source(source),
+        Record::PullStatus(_) => pull_statuses.entity_for_source(source),
+        _ => None,
+    };
+    edges.upsert_source(source, record_edges);
+    let outcome = apply_record_state(issue_states, pull_statuses, source, record);
+
+    match record {
+        Record::Issue(_) => edges.refresh_issue_counts(issue_states, source),
+        Record::Pull(_) => edges.refresh_pull_counts(pull_statuses, source),
+        Record::IssueState(state) => {
+            if let Some(previous) = previous_state_entity.as_ref()
+                && previous != &state.issue
+            {
+                edges.refresh_issue_counts(issue_states, previous);
+            }
+            edges.refresh_issue_counts(issue_states, &state.issue);
+        }
+        Record::PullStatus(status) => {
+            if let Some(previous) = previous_state_entity.as_ref()
+                && previous != &status.pull
+            {
+                edges.refresh_pull_counts(pull_statuses, previous);
+            }
+            edges.refresh_pull_counts(pull_statuses, &status.pull);
+        }
+        _ => {}
+    }
+    outcome
+}
+
+pub fn delete_record_indexes(
+    edges: &EdgeStore,
+    issue_states: &StateIndex<IssueStateKind>,
+    pull_statuses: &StateIndex<PullStatusKind>,
+    source: &AtUri<DefaultStr>,
+    nsid: &Nsid<DefaultStr>,
+) {
+    edges.remove_source(source);
+    match nsid.as_ref() {
+        "sh.tangled.repo.issue" => {
+            issue_states.remove_entity(source);
+            edges.refresh_issue_counts(issue_states, source);
+        }
+        "sh.tangled.repo.pull" => {
+            pull_statuses.remove_entity(source);
+            edges.refresh_pull_counts(pull_statuses, source);
+        }
+        "sh.tangled.repo.issue.state" => {
+            if let Some(entity) = issue_states.remove_source(source) {
+                edges.refresh_issue_counts(issue_states, &entity);
+            }
+        }
+        "sh.tangled.repo.pull.status" => {
+            if let Some(entity) = pull_statuses.remove_source(source) {
+                edges.refresh_pull_counts(pull_statuses, &entity);
+            }
+        }
+        _ => {}
     }
 }
 
@@ -1220,6 +1597,119 @@ mod tests {
         );
         assert_eq!(store.count(&EdgeKey::new(kind.clone(), old_subject)), 0);
         assert_eq!(store.count(&EdgeKey::new(kind, new_subject)), 1);
+    }
+
+    #[test]
+    fn state_counts_reproject_after_state_first_ingest_and_rekey() {
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
+        let old_repo = did("did:plc:limpet");
+        let new_repo = did("did:plc:scallop");
+        let kind = nsid("sh.tangled.repo.issue");
+        let old_key = EdgeKey::new(kind.clone(), SubjectRef::Did(old_repo.clone()));
+        let new_key = EdgeKey::new(kind.clone(), SubjectRef::Did(new_repo.clone()));
+
+        states.upsert(
+            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+            issue.clone(),
+            100,
+            IssueStateKind::Closed,
+        );
+        store.upsert_source(
+            &issue,
+            vec![Edge {
+                kind: kind.clone(),
+                subject: SubjectRef::Did(old_repo),
+                source: issue.clone(),
+                sort_micros: 1,
+            }],
+        );
+        store.refresh_issue_counts(&states, &issue);
+        assert_eq!(
+            store.count_issue_state(&old_key, IssueStateKind::Closed, None),
+            FilteredCount::new(1, 1)
+        );
+
+        store.upsert_source(
+            &issue,
+            vec![Edge {
+                kind,
+                subject: SubjectRef::Did(new_repo),
+                source: issue.clone(),
+                sort_micros: 2,
+            }],
+        );
+        store.refresh_issue_counts(&states, &issue);
+        assert_eq!(
+            store.count_issue_state(&old_key, IssueStateKind::Closed, None),
+            FilteredCount::default()
+        );
+        assert_eq!(
+            store.count_issue_state(&new_key, IssueStateKind::Open, Some(&did("did:plc:nel")),),
+            FilteredCount::new(1, 1),
+            "the old repo owner's state stops being accepted after the rekey",
+        );
+    }
+
+    #[test]
+    fn record_index_mutations_move_materialized_state_counts() {
+        use bobbin_types::sh_tangled::repo::issue::state::{State as IssueStateRecord, StateState};
+
+        let store = store();
+        let issue_states = StateIndex::new(RuntimeHasher::default());
+        let pull_statuses = StateIndex::new(RuntimeHasher::default());
+        let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
+        let repo = did("did:plc:limpet");
+        let key = EdgeKey::new(nsid("sh.tangled.repo.issue"), SubjectRef::Did(repo.clone()));
+        store.upsert_source(
+            &issue,
+            vec![Edge {
+                kind: nsid("sh.tangled.repo.issue"),
+                subject: SubjectRef::Did(repo),
+                source: issue.clone(),
+                sort_micros: 1,
+            }],
+        );
+        store.refresh_issue_counts(&issue_states, &issue);
+
+        let state_source = at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1");
+        let state_record = Record::IssueState(IssueStateRecord {
+            issue: issue.clone(),
+            created_at: jacquard_common::types::string::Datetime::raw_str("2026-05-01T00:00:00Z"),
+            state: StateState::ShTangledRepoIssueStateClosed,
+            extra_data: None,
+        });
+        upsert_record_indexes(
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &state_source,
+            Vec::new(),
+            &state_record,
+        );
+        assert_eq!(
+            store
+                .count_issue_state(&key, IssueStateKind::Closed, None)
+                .count
+                .get(),
+            1,
+        );
+
+        delete_record_indexes(
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &state_source,
+            &nsid("sh.tangled.repo.issue.state"),
+        );
+        assert_eq!(
+            store
+                .count_issue_state(&key, IssueStateKind::Open, None)
+                .count
+                .get(),
+            1,
+        );
     }
 
     #[test]
