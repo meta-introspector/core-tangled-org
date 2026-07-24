@@ -14,15 +14,19 @@ use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry, Orchestrator}
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, classify_ip};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_runtime::{
-    Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, RuntimeHasher, SystemClock,
-    TungsteniteWs, WsTransport,
+    Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
+    SystemClock, TungsteniteWs, WsTransport,
 };
 use bobbin_search::{SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
+use bobbin_slingshot_client::default_http_client;
 use bobbin_xrpc::{
     AppState, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, ReservedFloor, router,
 };
 use clap::{Parser, Subcommand};
+use jacquard_common::deps::fluent_uri::Uri;
+use jacquard_identity::JacquardResolver;
+use jacquard_identity::resolver::{DidStep, PlcSource, ResolverOptions};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -182,6 +186,22 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
     let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
+    let mut resolver_opts = ResolverOptions::default();
+    // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
+    resolver_opts.did_order = vec![
+        DidStep::DidWebHttps,
+        // DidStep::PlcHttp,
+        DidStep::PdsResolveDid,
+    ];
+    let directory = Arc::new(
+        JacquardResolver::new(ReqwestHttp::new(default_http_client()?), resolver_opts)
+            .with_plc_source(PlcSource::Slingshot {
+                base: Uri::parse(cfg.slingshot.url.as_str())
+                    .context("slingshot url is not a valid URI")?
+                    .to_owned(),
+            })
+            .with_cache(),
+    );
     let resolver = Arc::new(RepoIdResolver::with_slingshot(
         slingshot.clone(),
         clock.clone(),
@@ -335,6 +355,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         knots,
         search as Arc<dyn SearchReader>,
         resolver,
+        directory,
     )
     .with_limiter(limiter)
     .with_mirror(mirror)

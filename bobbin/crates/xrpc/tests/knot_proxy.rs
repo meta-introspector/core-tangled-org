@@ -105,6 +105,7 @@ impl Harness {
                 SearchIndex::new(DEFAULT_WRITER_HEAP_BYTES, Arc::new(SystemClock::new())).unwrap(),
             ) as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+            Arc::new(bobbin_xrpc::default_directory()),
         );
         Self {
             slingshot: slingshot_server,
