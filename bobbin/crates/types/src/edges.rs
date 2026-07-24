@@ -4,7 +4,7 @@ use alloc::vec::Vec;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::{AtStrError, AtUri, Datetime};
+use jacquard_common::types::string::{AtStrError, AtUri, Datetime, UriValue};
 use jacquard_common::types::tid::Tid;
 use jacquard_common::{BosStr, DefaultStr};
 
@@ -244,12 +244,35 @@ impl Record {
             Self::Knot(_) => Ok(owner_self_edges("sh.tangled.knot", source)),
             Self::LabelDefinition(_) => Ok(owner_self_edges("sh.tangled.label.definition", source)),
             Self::PublicKey(_) => Ok(owner_self_edges("sh.tangled.publicKey", source)),
-            Self::Repo(_) => Ok(owner_self_edges("sh.tangled.repo", source)),
+            Self::Repo(r) => Ok(repo_edges(source, r)),
             Self::Spindle(_) => Ok(owner_self_edges("sh.tangled.spindle", source)),
             Self::TangledString(_) => Ok(owner_self_edges("sh.tangled.string", source)),
             Self::Vouch(r) => vouch_edges(source, r),
             Self::Profile(_) => Ok(Vec::new()),
         }
+    }
+}
+
+pub const REPO_SOURCE_EDGE_KIND: &str = "sh.tangled.repo.source";
+
+fn repo_edges(source: &AtUri<DefaultStr>, record: &RepoRecord<DefaultStr>) -> Vec<Edge> {
+    let mut edges = owner_self_edges("sh.tangled.repo", source);
+    if let Some(subject) = fork_source_subject(record) {
+        edges.push(Edge {
+            kind: nsid_static(REPO_SOURCE_EDGE_KIND),
+            subject,
+            source: source.clone(),
+            sort_micros: 0,
+        });
+    }
+    edges
+}
+
+fn fork_source_subject(record: &RepoRecord<DefaultStr>) -> Option<SubjectRef> {
+    match record.source.as_ref()? {
+        UriValue::Did(did) => Some(SubjectRef::Did(did.clone())),
+        UriValue::At(uri) => uri_subject_for_record(uri),
+        _ => None,
     }
 }
 
@@ -611,6 +634,79 @@ mod tests {
     fn extract(collection: &'static str, source: &str, body: serde_json::Value) -> Vec<Edge> {
         let parsed = Record::from_json_value(&nsid(collection), body).expect("parse");
         parsed.primary_edges(&at(source)).expect("extract")
+    }
+
+    fn repo_body(source: Option<&str>) -> serde_json::Value {
+        let mut body = json!({
+            "$type": "sh.tangled.repo",
+            "createdAt": "2026-05-01T00:00:00Z",
+            "knot": "oyster.cafe",
+            "name": "abalone"
+        });
+        if let Some(source) = source {
+            body["source"] = json!(source);
+        }
+        body
+    }
+
+    #[test]
+    fn plain_repo_only_makes_its_owner_edge() {
+        let edges = extract(
+            "sh.tangled.repo",
+            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
+            repo_body(None),
+        );
+        assert_eq!(edges.len(), 1);
+        assert_eq!(edges[0].kind, nsid("sh.tangled.repo"));
+        assert_eq!(edges[0].subject, did_subj("did:plc:nel"));
+    }
+
+    #[test]
+    fn fork_of_a_repo_did_keys_on_the_did() {
+        let edges = extract(
+            "sh.tangled.repo",
+            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
+            repo_body(Some("did:plc:abalone")),
+        );
+        let fork: Vec<&Edge> = edges
+            .iter()
+            .filter(|e| e.kind.as_ref() == REPO_SOURCE_EDGE_KIND)
+            .collect();
+        assert_eq!(fork.len(), 1);
+        assert_eq!(fork[0].subject, did_subj("did:plc:abalone"));
+    }
+
+    #[test]
+    fn fork_of_a_repo_without_a_did_keys_on_the_record() {
+        let edges = extract(
+            "sh.tangled.repo",
+            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
+            repo_body(Some("at://did:plc:olaren/sh.tangled.repo/core")),
+        );
+        let fork: Vec<&Edge> = edges
+            .iter()
+            .filter(|e| e.kind.as_ref() == REPO_SOURCE_EDGE_KIND)
+            .collect();
+        assert_eq!(fork.len(), 1);
+        assert_eq!(
+            fork[0].subject,
+            uri_subj("at://did:plc:olaren/sh.tangled.repo/core")
+        );
+    }
+
+    #[test]
+    fn fork_of_something_off_network_makes_no_fork_edge() {
+        let edges = extract(
+            "sh.tangled.repo",
+            "at://did:plc:nel/sh.tangled.repo/abcabcabcabcz",
+            repo_body(Some("https://github.com/90-008/awawa")),
+        );
+        assert!(
+            edges
+                .iter()
+                .all(|e| e.kind.as_ref() != REPO_SOURCE_EDGE_KIND),
+            "a clone url is not a repo we can count against",
+        );
     }
 
     #[test]
