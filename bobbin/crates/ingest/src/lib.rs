@@ -1053,6 +1053,15 @@ async fn prepare_record<S: SearchSink + 'static>(
                         repo.repo_did.clone(),
                     )
                     .await;
+                // urls carry the cosmetic name, older repos only have their rkey
+                let name = repo
+                    .name
+                    .as_ref()
+                    .map(AsRef::as_ref)
+                    .unwrap_or_else(|| record.rkey.as_ref());
+                ctx.resolver
+                    .observe_name(record.did.clone(), record.rkey.clone(), name)
+                    .await;
                 if let Some(prior) = superseded {
                     let prior_uri = format!(
                         "at://{}/sh.tangled.repo/{}",
@@ -2986,6 +2995,94 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn repo_record_indexes_its_name() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let repo: HydrantFrame = parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": "did:plc:nel",
+                "rev": fresh_tid().as_str(),
+                "collection": "sh.tangled.repo",
+                "rkey": "abcabcabcabcz",
+                "action": "create",
+                "record": {
+                    "$type": "sh.tangled.repo",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "knot": "oyster.cafe",
+                    "name": "abalone"
+                }
+            }
+        }));
+        handle_frame(
+            repo,
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
+        let owner = Did::new_owned("did:plc:nel").unwrap();
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "abalone").await,
+            Some(bobbin_types::ids::RepoIdent::new(
+                owner,
+                Rkey::new_owned("abcabcabcabcz").unwrap()
+            )),
+        );
+    }
+
+    #[tokio::test]
+    async fn repo_record_without_a_name_indexes_its_rkey() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let repo: HydrantFrame = parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": "did:plc:nel",
+                "rev": fresh_tid().as_str(),
+                "collection": "sh.tangled.repo",
+                "rkey": "abalone",
+                "action": "create",
+                "record": {
+                    "$type": "sh.tangled.repo",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "knot": "oyster.cafe"
+                }
+            }
+        }));
+        handle_frame(
+            repo,
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
+        let owner = Did::new_owned("did:plc:nel").unwrap();
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "abalone").await,
+            Some(bobbin_types::ids::RepoIdent::new(
+                owner,
+                Rkey::new_owned("abalone").unwrap()
+            )),
+            "repos made before the name field are only reachable by rkey",
+        );
+    }
+
+    #[tokio::test]
     async fn delete_repo_record_evicts_resolver_cache() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let owner = Did::new_owned("did:plc:nel").unwrap();
@@ -2996,6 +3093,9 @@ mod tests {
                 rkey.clone(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
             )
+            .await;
+        resolver
+            .observe_name(owner.clone(), rkey.clone(), "abcabcabcabcz")
             .await;
         assert!(
             resolver.cached_resolution(&owner, &rkey).await.is_some(),
@@ -3029,6 +3129,11 @@ mod tests {
         assert!(
             resolver.cached_resolution(&owner, &rkey).await.is_none(),
             "deleting the repo record must clear the resolver cache so future observes are not blocked by a stale Authoritative entry",
+        );
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "abcabcabcabcz").await,
+            None,
+            "a deleted repo must stop answering on its url",
         );
     }
 

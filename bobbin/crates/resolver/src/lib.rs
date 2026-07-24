@@ -72,6 +72,22 @@ impl CacheEntry {
     }
 }
 
+// repos are addressed by name in urls, so the name has to map back to an ident
+#[derive(Clone, Debug, Eq, Hash, PartialEq)]
+struct RepoNameKey {
+    owner: Did<DefaultStr>,
+    name: String,
+}
+
+impl RepoNameKey {
+    fn new(owner: Did<DefaultStr>, name: &str) -> Self {
+        Self {
+            owner,
+            name: name.to_owned(),
+        }
+    }
+}
+
 #[derive(Default)]
 pub struct ResolverStats {
     hits: AtomicU64,
@@ -169,6 +185,8 @@ struct SlingshotProbe {
 pub struct RepoIdResolver {
     cache: SccMap<RepoIdent, CacheEntry, RuntimeHasher>,
     by_repo_did: SccMap<Did<DefaultStr>, RepoIdent, RuntimeHasher>,
+    by_name: SccMap<RepoNameKey, RepoIdent, RuntimeHasher>,
+    name_of: SccMap<RepoIdent, RepoNameKey, RuntimeHasher>,
     in_flight: SccMap<RepoIdent, Arc<OnceCell<Resolution>>, RuntimeHasher>,
     probe: Option<SlingshotProbe>,
     stats: ResolverStats,
@@ -183,6 +201,8 @@ impl RepoIdResolver {
         Self {
             cache: SccMap::with_hasher(hasher.clone()),
             by_repo_did: SccMap::with_hasher(hasher.clone()),
+            by_name: SccMap::with_hasher(hasher.clone()),
+            name_of: SccMap::with_hasher(hasher.clone()),
             in_flight: SccMap::with_hasher(hasher),
             probe: Some(SlingshotProbe { client, clock }),
             stats: ResolverStats::default(),
@@ -193,6 +213,8 @@ impl RepoIdResolver {
         Self {
             cache: SccMap::with_hasher(hasher.clone()),
             by_repo_did: SccMap::with_hasher(hasher.clone()),
+            by_name: SccMap::with_hasher(hasher.clone()),
+            name_of: SccMap::with_hasher(hasher.clone()),
             in_flight: SccMap::with_hasher(hasher),
             probe: None,
             stats: ResolverStats::default(),
@@ -224,6 +246,43 @@ impl RepoIdResolver {
             .get_async(repo_did)
             .await
             .map(|e| e.get().clone())
+    }
+
+    pub async fn lookup_by_name(&self, owner: &Did<DefaultStr>, name: &str) -> Option<RepoIdent> {
+        let key = RepoNameKey::new(owner.clone(), name);
+        self.by_name.get_async(&key).await.map(|e| e.get().clone())
+    }
+
+    pub async fn observe_name(&self, owner: Did<DefaultStr>, rkey: Rkey<DefaultStr>, name: &str) {
+        let ident = RepoIdent::new(owner.clone(), rkey);
+        let key = RepoNameKey::new(owner, name);
+
+        // a rename leaves the old name pointing here, so give it up first
+        if let Some(prior) = self
+            .name_of
+            .get_async(&ident)
+            .await
+            .map(|e| e.get().clone())
+            && prior != key
+        {
+            self.by_name
+                .remove_if_async(&prior, |existing| *existing == ident)
+                .await;
+        }
+
+        self.name_of
+            .entry_async(ident.clone())
+            .await
+            .and_modify(|existing| *existing = key.clone())
+            .or_insert(key.clone());
+
+        // two repos claiming one name is the owner's problem
+        // we just resolve to the last one
+        self.by_name
+            .entry_async(key)
+            .await
+            .and_modify(|existing| *existing = ident.clone())
+            .or_insert(ident);
     }
 
     pub async fn observe(
@@ -266,6 +325,11 @@ impl RepoIdResolver {
         if let Some(Resolution::Mapped(repo_did)) = prior_resolution {
             self.by_repo_did
                 .remove_if_async(&repo_did, |existing| *existing == ident)
+                .await;
+        }
+        if let Some((_, name)) = self.name_of.remove_async(&ident).await {
+            self.by_name
+                .remove_if_async(&name, |existing| *existing == ident)
                 .await;
         }
     }
@@ -511,6 +575,100 @@ mod tests {
             prior,
             Some(RepoIdent::new(did("did:plc:nel"), rkey("core"))),
             "stale at-uri's forget must not displace the live owner of did:plc:clam",
+        );
+    }
+
+    #[tokio::test]
+    async fn lookup_by_name_finds_observed_ident() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        resolver
+            .observe_name(did("did:plc:nel"), rkey("3liuighjy2h22"), "core")
+            .await;
+        let got = resolver.lookup_by_name(&did("did:plc:nel"), "core").await;
+        assert_eq!(
+            got,
+            Some(RepoIdent::new(did("did:plc:nel"), rkey("3liuighjy2h22"))),
+        );
+    }
+
+    #[tokio::test]
+    async fn lookup_by_name_is_scoped_to_the_owner() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        resolver
+            .observe_name(did("did:plc:nel"), rkey("3liuighjy2h22"), "core")
+            .await;
+        let got = resolver
+            .lookup_by_name(&did("did:plc:olaren"), "core")
+            .await;
+        assert_eq!(got, None, "one owner's name must not answer for another's");
+    }
+
+    #[tokio::test]
+    async fn rename_drops_the_old_name() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        let owner = did("did:plc:nel");
+        resolver
+            .observe_name(owner.clone(), rkey("3liuighjy2h22"), "core")
+            .await;
+        resolver
+            .observe_name(owner.clone(), rkey("3liuighjy2h22"), "tangled")
+            .await;
+
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "core").await,
+            None,
+            "the old name must stop resolving or a renamed repo answers on two urls",
+        );
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "tangled").await,
+            Some(RepoIdent::new(owner, rkey("3liuighjy2h22"))),
+        );
+    }
+
+    #[tokio::test]
+    async fn a_taken_name_goes_to_the_last_observed_repo() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        let owner = did("did:plc:nel");
+        resolver
+            .observe_name(owner.clone(), rkey("3liuighjy2h22"), "core")
+            .await;
+        resolver
+            .observe_name(owner.clone(), rkey("xyzxyzxyzxyzx"), "core")
+            .await;
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "core").await,
+            Some(RepoIdent::new(owner, rkey("xyzxyzxyzxyzx"))),
+        );
+    }
+
+    #[tokio::test]
+    async fn forget_clears_the_name() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        let owner = did("did:plc:nel");
+        resolver
+            .observe_name(owner.clone(), rkey("3liuighjy2h22"), "core")
+            .await;
+        resolver.forget(&owner, &rkey("3liuighjy2h22")).await;
+        assert_eq!(resolver.lookup_by_name(&owner, "core").await, None);
+    }
+
+    #[tokio::test]
+    async fn forget_leaves_a_name_that_moved_on() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        let owner = did("did:plc:nel");
+        resolver
+            .observe_name(owner.clone(), rkey("3liuighjy2h22"), "core")
+            .await;
+        resolver
+            .observe_name(owner.clone(), rkey("xyzxyzxyzxyzx"), "core")
+            .await;
+
+        resolver.forget(&owner, &rkey("3liuighjy2h22")).await;
+
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "core").await,
+            Some(RepoIdent::new(owner, rkey("xyzxyzxyzxyzx"))),
+            "deleting the repo that lost the name must not unhook the one that has it",
         );
     }
 

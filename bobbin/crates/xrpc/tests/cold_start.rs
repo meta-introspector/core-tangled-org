@@ -90,6 +90,13 @@ fn xrpc_request(endpoint: &str, param: &str, value: &str) -> Request<Body> {
         .unwrap()
 }
 
+fn xrpc_request2(endpoint: &str, a: (&str, &str), b: (&str, &str)) -> Request<Body> {
+    Request::builder()
+        .uri(format!("/xrpc/{endpoint}?{}={}&{}={}", a.0, a.1, b.0, b.1))
+        .body(Body::empty())
+        .unwrap()
+}
+
 fn xrpc_request_escaped(endpoint: &str, param: &str, value: &str) -> Request<Body> {
     let encoded: String = byte_serialize(value.as_bytes()).collect();
     Request::builder()
@@ -664,6 +671,105 @@ async fn get_repo_by_repo_did_returns_observed_record() {
     );
     assert_eq!(body["value"]["name"], "scallop");
     assert_eq!(body["value"]["repoDid"], repo_did.as_ref());
+}
+
+#[tokio::test]
+async fn get_repo_by_name_returns_observed_record() {
+    let server = MockServer::start().await;
+    let owner_did = did("did:plc:scallop");
+    let rk = rkey("3liuighjy2h22");
+    mount_record(
+        &server,
+        &owner_did,
+        &nsid("sh.tangled.repo"),
+        &rk,
+        json!({
+            "$type": "sh.tangled.repo",
+            "name": "core",
+            "knot": "oyster.cafe",
+            "createdAt": "2026-05-01T00:00:00Z",
+        }),
+    )
+    .await;
+
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    state
+        .resolver
+        .observe_name(owner_did.clone(), rk.clone(), "core")
+        .await;
+
+    let app = router(state);
+    let resp = app
+        .oneshot(xrpc_request2(
+            "sh.tangled.repo.getRepoByName",
+            ("owner", owner_did.as_ref()),
+            ("name", "core"),
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["uri"],
+        format!(
+            "at://{}/sh.tangled.repo/{}",
+            owner_did.as_ref(),
+            rk.as_ref()
+        )
+    );
+    assert_eq!(body["value"]["name"], "core");
+}
+
+#[tokio::test]
+async fn get_repo_by_name_404_when_unobserved() {
+    let server = MockServer::start().await;
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    let app = router(state);
+    let resp = app
+        .oneshot(xrpc_request2(
+            "sh.tangled.repo.getRepoByName",
+            ("owner", "did:plc:scallop"),
+            ("name", "core"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn get_repo_by_name_404_for_another_owners_name() {
+    let server = MockServer::start().await;
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    state
+        .resolver
+        .observe_name(did("did:plc:scallop"), rkey("3liuighjy2h22"), "core")
+        .await;
+    let app = router(state);
+    let resp = app
+        .oneshot(xrpc_request2(
+            "sh.tangled.repo.getRepoByName",
+            ("owner", "did:plc:whelk"),
+            ("name", "core"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn get_repo_by_name_400_on_invalid_owner() {
+    let server = MockServer::start().await;
+    let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
+    let app = router(state);
+    let resp = app
+        .oneshot(xrpc_request2(
+            "sh.tangled.repo.getRepoByName",
+            ("owner", "not-a-did"),
+            ("name", "core"),
+        ))
+        .await
+        .unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
 }
 
 #[tokio::test]
