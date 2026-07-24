@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use bobbin_edge_index::{
     ApplyOutcome, Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind,
-    PromotionSignal, PullStatusKind, StateIndex, apply_record_state,
+    PromotionSignal, PullStatusKind, StateIndex, delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
@@ -1379,8 +1379,14 @@ async fn finalize_drained<S: SearchSink + 'static>(
         let edges = normalize_subjects(edges, ctx.resolver, ctx.coverage, None).await;
         remove_superseded_source(ctx.store, ctx.records, ctx.search, supersedes.as_ref()).await;
         cache_body(ctx.records, &source, cid, bytes);
-        ctx.store.upsert_source(&source, edges);
-        let outcome = apply_record_state(ctx.issue_states, ctx.pull_statuses, &source, &parsed);
+        let outcome = upsert_record_indexes(
+            ctx.store,
+            ctx.issue_states,
+            ctx.pull_statuses,
+            &source,
+            edges,
+            &parsed,
+        );
         log_unknown_state_variant(outcome, &source);
         index_search(ctx.search, ctx.resolver, &source, parsed).await;
     }
@@ -1418,14 +1424,13 @@ async fn commit_pending<S: SearchSink>(
             } = *pieces;
             remove_superseded_source(store, records, search, supersedes.as_ref()).await;
             cache_body(records, &source, cid, bytes);
-            store.upsert_source(&source, edges);
-            let outcome = apply_record_state(issue_states, pull_statuses, &source, &parsed);
+            let outcome =
+                upsert_record_indexes(store, issue_states, pull_statuses, &source, edges, &parsed);
             log_unknown_state_variant(outcome, &source);
             index_search(search, resolver, &source, parsed).await;
         }
         PendingOp::Delete { source, nsid } => {
-            store.remove_source(&source);
-            apply_delete_to_state_index(issue_states, pull_statuses, &source, &nsid);
+            delete_record_indexes(store, issue_states, pull_statuses, &source, &nsid);
             records.remove(&source);
             search.remove(&source).await;
         }
@@ -1498,21 +1503,6 @@ fn log_unknown_state_variant(outcome: ApplyOutcome, source: &AtUri<DefaultStr>) 
             %source,
             "state record has unknown wire variant, skipping index update",
         );
-    }
-}
-
-fn apply_delete_to_state_index(
-    issue_states: &StateIndex<IssueStateKind>,
-    pull_statuses: &StateIndex<PullStatusKind>,
-    source: &AtUri<DefaultStr>,
-    nsid: &Nsid<DefaultStr>,
-) {
-    match nsid.as_ref() {
-        "sh.tangled.repo.issue" => issue_states.remove_entity(source),
-        "sh.tangled.repo.pull" => pull_statuses.remove_entity(source),
-        "sh.tangled.repo.issue.state" => issue_states.remove_source(source),
-        "sh.tangled.repo.pull.status" => pull_statuses.remove_source(source),
-        _ => {}
     }
 }
 
@@ -3041,6 +3031,14 @@ mod tests {
             did_subj("did:plc:abalone"),
         );
         assert_eq!(store.count(&key), 1);
+        assert_eq!(
+            store
+                .count_issue_state(&key, IssueStateKind::Open, None)
+                .count
+                .get(),
+            1,
+            "hydrant ingest materializes the default state count",
+        );
     }
 
     #[derive(Default)]

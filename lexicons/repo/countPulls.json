@@ -12,6 +12,16 @@
             "type": "string",
             "format": "did",
             "description": "Repo DID to list pulls for"
+          },
+          "author": {
+            "type": "string",
+            "format": "did",
+            "description": "Restrict to pulls authored by this user DID."
+          },
+          "status": {
+            "type": "string",
+            "knownValues": ["open", "closed", "merged"],
+            "description": "Restrict to pulls whose latest derived status matches."
           }
         }
       },
