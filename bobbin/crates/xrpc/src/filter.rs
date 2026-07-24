@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use bobbin_edge_index::{IssueStateKind, PullStatusKind, StateIndex};
-use bobbin_types::ids::SubjectRef;
+use bobbin_edge_index::{FilteredCount, IssueStateKind, PullStatusKind, StateIndex};
+use bobbin_types::ids::{EdgeKey, SubjectRef};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::string::AtUri;
@@ -17,6 +17,10 @@ pub trait ListFilter: serde::de::DeserializeOwned + Send + Sync + 'static {
     fn is_identity(&self) -> bool;
 }
 
+pub trait CountFilter: ListFilter {
+    fn count(&self, state: &AppState, key: &EdgeKey) -> FilteredCount;
+}
+
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
 pub struct NoFilter;
 
@@ -30,7 +34,7 @@ impl ListFilter for NoFilter {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum IssueState {
     Open,
@@ -67,7 +71,18 @@ impl ListFilter for IssueFilter {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
+impl CountFilter for IssueFilter {
+    fn count(&self, state: &AppState, key: &EdgeKey) -> FilteredCount {
+        match self.state {
+            Some(wanted) => state
+                .edges
+                .count_issue_state(key, wanted.into(), self.author.as_ref()),
+            None => count_by_author(state, key, self.author.as_ref()),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Eq, Hash, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum PullStatus {
     Open,
@@ -103,6 +118,34 @@ impl ListFilter for PullFilter {
 
     fn is_identity(&self) -> bool {
         self.author.is_none() && self.status.is_none()
+    }
+}
+
+impl CountFilter for PullFilter {
+    fn count(&self, state: &AppState, key: &EdgeKey) -> FilteredCount {
+        match self.status {
+            Some(wanted) => state
+                .edges
+                .count_pull_status(key, wanted.into(), self.author.as_ref()),
+            None => count_by_author(state, key, self.author.as_ref()),
+        }
+    }
+}
+
+fn count_by_author(
+    state: &AppState,
+    key: &EdgeKey,
+    author: Option<&Did<DefaultStr>>,
+) -> FilteredCount {
+    match author {
+        Some(author) => {
+            let count = state.edges.count_by_author(key, author);
+            FilteredCount::new(count, u64::from(count != 0))
+        }
+        None => FilteredCount::new(
+            state.edges.count(key),
+            state.edges.count_distinct_authors(key),
+        ),
     }
 }
 
