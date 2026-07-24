@@ -21,6 +21,10 @@ To make that work:
 - pdsls (<https://pdsls.tngl.boltless.dev>)
 - bobbin (<https://bobbin.tngl.boltless.dev>, host `:8090`)
 - hydrant indexer + record/identity resolver feeding bobbin (internal)
+- camo (<https://camo.tngl.boltless.dev>) and avatar
+  (<https://avatar.tngl.boltless.dev>), the workers from `camo/` and `avatar/`
+  under wrangler. avatar resolves against the local plc, so it serves real
+  avatars for accounts that have one and a generated placeholder otherwise
 - web/ sveltekit frontend (host `127.0.0.1:5174`, live reloading)
 - caddy reverse proxy
 
