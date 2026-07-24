@@ -7,29 +7,16 @@
 			root: "relative inline-block",
 			plainTrigger:
 				"flex cursor-pointer items-center gap-1 border-0 bg-transparent p-0 text-inherit",
-			menu: "absolute z-50 mt-2 w-56 divide-y divide-border-default overflow-hidden rounded border border-border-default bg-background-default text-sm shadow-menu"
+			menu: "dropdown-menu fixed z-50 m-0 max-h-[calc(100dvh-1rem)] w-56 max-w-[calc(100vw-1rem)] divide-y divide-border-default overflow-auto rounded border border-border-default bg-background-default text-sm shadow-menu"
 		},
 		variants: {
 			align: {
-				left: {
-					menu: "left-0"
-				},
-				right: {
-					menu: "right-0"
-				}
-			},
-			open: {
-				true: {
-					menu: "block"
-				},
-				false: {
-					menu: "hidden"
-				}
+				left: {},
+				right: {}
 			}
 		},
 		defaultVariants: {
-			align: "left",
-			open: false
+			align: "left"
 		}
 	});
 
@@ -63,46 +50,62 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount, setContext, tick } from "svelte";
-	import Button from "./Button.svelte";
+	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
 		id?: string;
 		group?: string;
 		variant?: "plain" | "button";
+		buttonVariant?: ButtonVariants["variant"];
 		align?: DropdownVariants["align"];
 		label?: string;
+		menuClass?: string;
 		trigger: Snippet;
 		children: Snippet;
 	}
 
-	let { id, group, variant = "plain", align = "left", label, trigger, children }: Props = $props();
+	let {
+		id,
+		group,
+		variant = "plain",
+		buttonVariant = "default",
+		align = "left",
+		label,
+		menuClass,
+		trigger,
+		children
+	}: Props = $props();
 
 	let open = $state(false);
-	const classes = $derived(dropdown({ open, align }));
-	let root = $state<HTMLElement>();
+	const classes = $derived(dropdown({ align }));
 	let triggerWrapper = $state<HTMLElement>();
 	let triggerButtonEl = $state<HTMLElement>();
+	let menuElement = $state<HTMLElement>();
 	const fallbackId = $props.id();
 	const menuId = $derived(id ?? fallbackId);
 
+	const triggerElement = () =>
+		variant === "button"
+			? triggerWrapper?.querySelector<HTMLElement>("button, a")
+			: triggerButtonEl;
+
 	const focusTrigger = () => {
-		if (variant === "button") {
-			triggerWrapper?.querySelector<HTMLElement>("button, a")?.focus();
-		} else {
-			triggerButtonEl?.focus();
-		}
+		triggerElement()?.focus();
 	};
 	// intentionally not $state: only used for imperative focus, and reactive
 	// reads inside DropdownItem's register $effect would loop it forever
 	let items: HTMLElement[] = [];
 
 	const close = () => {
-		open = false;
+		if (open) menuElement?.hidePopover();
 	};
 
-	const toggle = () => {
-		open = !open;
-		if (open) closeGroupExcept(group, close);
+	const onToggle = (event: Event) => {
+		const { newState } = event as ToggleEvent;
+		open = newState === "open";
+		if (!open) return;
+
+		closeGroupExcept(group, close);
 	};
 
 	const focusItem = (index: number) => {
@@ -114,8 +117,7 @@
 	const onTriggerKeydown = (event: KeyboardEvent) => {
 		if (!open && (event.key === "ArrowDown" || event.key === "ArrowUp")) {
 			event.preventDefault();
-			open = true;
-			closeGroupExcept(group, close);
+			triggerElement()?.click();
 		}
 	};
 
@@ -140,11 +142,11 @@
 				break;
 			case "Escape":
 				event.preventDefault();
-				close();
+				menuElement?.hidePopover();
 				focusTrigger();
 				break;
 			case "Tab":
-				close();
+				menuElement?.hidePopover();
 				break;
 		}
 	};
@@ -174,36 +176,18 @@
 	});
 
 	onMount(() => {
-		const unregister = registerDropdown(group, close);
-
-		const onDocumentClick = (event: PointerEvent) => {
-			if (open && event.target instanceof Node && root && !root.contains(event.target)) close();
-		};
-		const onKeydown = (event: KeyboardEvent) => {
-			if (!open) return;
-			if (event.key === "Escape") {
-				close();
-				focusTrigger();
-			}
-		};
-
-		document.addEventListener("pointerdown", onDocumentClick);
-		document.addEventListener("keydown", onKeydown);
-
-		return () => {
-			unregister();
-			document.removeEventListener("pointerdown", onDocumentClick);
-			document.removeEventListener("keydown", onKeydown);
-		};
+		return registerDropdown(group, close);
 	});
 </script>
 
-<div bind:this={root} class={classes.root()}>
+<div class={classes.root()}>
 	{#if variant === "button"}
 		<span bind:this={triggerWrapper} class="contents">
 			<Button
+				variant={buttonVariant}
 				class="px-3"
-				onclick={toggle}
+				popovertarget={menuId}
+				popovertargetaction="toggle"
 				onkeydown={onTriggerKeydown}
 				aria-haspopup="menu"
 				aria-expanded={open}
@@ -218,7 +202,8 @@
 			bind:this={triggerButtonEl}
 			type="button"
 			class={classes.plainTrigger()}
-			onclick={toggle}
+			popovertarget={menuId}
+			popovertargetaction="toggle"
 			onkeydown={onTriggerKeydown}
 			aria-haspopup="menu"
 			aria-expanded={open}
@@ -229,7 +214,34 @@
 		</button>
 	{/if}
 
-	<div id={menuId} class={classes.menu()} role="menu" tabindex={-1} onkeydown={onMenuKeydown}>
+	<div
+		bind:this={menuElement}
+		id={menuId}
+		data-align={align}
+		popover="auto"
+		ontoggle={onToggle}
+		class={classes.menu({ class: menuClass })}
+		role="menu"
+		tabindex={-1}
+		onkeydown={onMenuKeydown}
+	>
 		{@render children()}
 	</div>
 </div>
+
+<style>
+	@supports (position-area: bottom) and (position-try: flip-block) {
+		.dropdown-menu {
+			margin: 0.5rem;
+			position-try: flip-block;
+		}
+
+		.dropdown-menu[data-align="left"] {
+			position-area: block-end span-inline-end;
+		}
+
+		.dropdown-menu[data-align="right"] {
+			position-area: block-end span-inline-start;
+		}
+	}
+</style>

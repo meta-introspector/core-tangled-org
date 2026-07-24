@@ -8,6 +8,7 @@ import { ClientResponseError, type BobbinContext } from "./client";
 import { jsonGet } from "./_request";
 import { httpStatusFor } from "./load";
 import { rkeyFromUri } from "./uri";
+import type * as ShTangledFeedGetStar from "./lexicons/types/sh/tangled/feed/getStar";
 import type * as ShTangledGraphFollow from "./lexicons/types/sh/tangled/graph/follow";
 import type * as ShTangledGraphGetFollow from "./lexicons/types/sh/tangled/graph/getFollow";
 import type * as ShTangledGraphVouch from "./lexicons/types/sh/tangled/graph/vouch";
@@ -30,6 +31,24 @@ export const getFollowRkey = async (
 			"sh.tangled.graph.getFollow",
 			{ actor: actor as Did, subject: subject as Did } satisfies ShTangledGraphGetFollow.$params
 		);
+		return rkeyFromUri(uri);
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
+		throw cause;
+	}
+};
+
+// 404 means no star exists, other errors propagate
+export const getStarRkey = async (
+	ctx: BobbinContext,
+	actor: string,
+	subject: string
+): Promise<string | null> => {
+	try {
+		const { uri } = await jsonGet<ShTangledFeedGetStar.$output>(ctx, "sh.tangled.feed.getStar", {
+			actor: actor as Did,
+			subject
+		} satisfies ShTangledFeedGetStar.$params);
 		return rkeyFromUri(uri);
 	} catch (cause) {
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;

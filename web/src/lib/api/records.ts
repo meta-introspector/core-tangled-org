@@ -30,6 +30,13 @@ export const getRepo = (ctx: BobbinContext, repo: string, init?: XrpcRequestInit
 export const getRepoByRepoDid = (ctx: BobbinContext, repoDid: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepoByRepoDid", { repoDid }, init);
 
+export const getRepoByName = (
+	ctx: BobbinContext,
+	owner: string,
+	name: string,
+	init?: XrpcRequestInit
+) => jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepoByName", { owner, name }, init);
+
 export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<ProfileRecord>>(
 		ctx,
