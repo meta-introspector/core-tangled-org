@@ -10,12 +10,16 @@ export type WebConfig = {
 	apiUrl: string;
 	knotResolverUrl: string;
 	camoUrl: string;
+	avatarUrl: string;
+	/** the secrets camo and avatar sign with, so neither leaves the server */
+	camoSecret: string;
+	avatarSecret: string;
 };
 
-export type PublicWebConfig = Pick<
-	WebConfig,
-	"bobbinUrl" | "apiUrl" | "knotResolverUrl" | "camoUrl"
->;
+export type PublicWebConfig = Pick<WebConfig, "bobbinUrl" | "apiUrl" | "knotResolverUrl"> & {
+	/** camo has a secret, so markup can route images through it */
+	camoEnabled: boolean;
+};
 
 type WebConfigEnv = {
 	BOBBIN_URL?: string;
@@ -23,15 +27,31 @@ type WebConfigEnv = {
 	API_URL?: string;
 	KNOT_RESOLVER_URL?: string;
 	CAMO_URL?: string;
+	CAMO_SHARED_SECRET?: string;
+	AVATAR_URL?: string;
+	AVATAR_SHARED_SECRET?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	bobbinUrl: cleanUrl(values.BOBBIN_URL, "http://127.0.0.1:8090"),
 	apiUrl: cleanUrl(values.TANGLED_API_URL ?? values.API_URL, "http://127.0.0.1:8080"),
 	knotResolverUrl: cleanUrl(values.KNOT_RESOLVER_URL, "https://knot1.tangled.sh"),
-	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh")
+	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
+	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
+	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
+	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? ""
 });
 
 export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
 
-export const getPublicConfig = (): PublicWebConfig => getConfig();
+// listed one by one, so anything new in WebConfig stays private until it is
+// named here
+export const getPublicConfig = (): PublicWebConfig => {
+	const config = getConfig();
+	return {
+		bobbinUrl: config.bobbinUrl,
+		apiUrl: config.apiUrl,
+		knotResolverUrl: config.knotResolverUrl,
+		camoEnabled: config.camoSecret !== ""
+	};
+};

@@ -66,7 +66,7 @@ export const load: LayoutLoad = async (event) => {
 	const notJoined = !profile && Object.values(counts).every((n) => n === 0);
 
 	return {
-		identity: { did, handle: doc.handle, avatar: doc.avatar },
+		identity: { did, handle: doc.handle },
 		profile,
 		counts,
 		viewerFollowRkey: raw.viewerFollowRkey,

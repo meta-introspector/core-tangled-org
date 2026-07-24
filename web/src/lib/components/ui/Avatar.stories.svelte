@@ -7,8 +7,10 @@
 		component: Avatar,
 		tags: ["autodocs"],
 		argTypes: {
+			did: { control: "text" },
 			src: { control: "text" },
 			handle: { control: "text" },
+			tiny: { control: "boolean" },
 			size: { control: "text" }
 		},
 		args: {
@@ -18,6 +20,7 @@
 </script>
 
 <Story name="Fallback" />
+<Story name="From a did" args={{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" }} />
 <Story name="With image" args={{ src: "https://avatars.githubusercontent.com/u/1" }} />
 <Story name="Broken image" args={{ src: "https://example.invalid/broken.png" }} />
 
