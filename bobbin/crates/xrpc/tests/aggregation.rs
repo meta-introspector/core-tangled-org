@@ -113,6 +113,43 @@ impl Harness {
             source: source.clone(),
             sort_micros: next_sort_micros(),
         });
+        match kind.as_ref() {
+            "sh.tangled.repo.issue" => self
+                .edges
+                .refresh_issue_counts(&self.state.issue_states, source),
+            "sh.tangled.repo.pull" => self
+                .edges
+                .refresh_pull_counts(&self.state.pull_statuses, source),
+            _ => {}
+        }
+    }
+
+    fn upsert_issue_state(
+        &self,
+        source: AtUri<DefaultStr>,
+        issue: AtUri<DefaultStr>,
+        sort_micros: u64,
+        kind: IssueStateKind,
+    ) {
+        self.state
+            .issue_states
+            .upsert(source, issue.clone(), sort_micros, kind);
+        self.edges
+            .refresh_issue_counts(&self.state.issue_states, &issue);
+    }
+
+    fn upsert_pull_status(
+        &self,
+        source: AtUri<DefaultStr>,
+        pull: AtUri<DefaultStr>,
+        sort_micros: u64,
+        kind: PullStatusKind,
+    ) {
+        self.state
+            .pull_statuses
+            .upsert(source, pull.clone(), sort_micros, kind);
+        self.edges
+            .refresh_pull_counts(&self.state.pull_statuses, &pull);
     }
 
     async fn mount(
@@ -1717,13 +1754,13 @@ async fn list_issues_includes_state_comment_count_and_state_updated_at() {
         &at("at://did:plc:teq/sh.tangled.feed.comment/c2"),
     );
 
-    h.state.issue_states.upsert(
+    h.upsert_issue_state(
         at("at://did:plc:nel/sh.tangled.repo.issue.state/s1"),
         issue_uri.clone(),
         1_777_593_600_000_000,
         IssueStateKind::Open,
     );
-    h.state.issue_states.upsert(
+    h.upsert_issue_state(
         at("at://did:plc:nel/sh.tangled.repo.issue.state/s2"),
         issue_uri.clone(),
         1_777_593_700_000_000,
@@ -1886,13 +1923,13 @@ async fn list_pulls_includes_merged_state_and_comment_count() {
         &pull_uri,
         &at("at://did:plc:teq/sh.tangled.feed.comment/c1"),
     );
-    h.state.pull_statuses.upsert(
+    h.upsert_pull_status(
         at("at://did:plc:nel/sh.tangled.repo.pull.status/s1"),
         pull_uri.clone(),
         1_777_593_600_000_000,
         PullStatusKind::Open,
     );
-    h.state.pull_statuses.upsert(
+    h.upsert_pull_status(
         at("at://did:plc:nel/sh.tangled.repo.pull.status/s2"),
         pull_uri.clone(),
         1_777_593_800_000_000,
@@ -1952,6 +1989,272 @@ async fn list_issues_state_filter_open_includes_records_without_state() {
 }
 
 #[tokio::test]
+async fn count_issues_splits_open_from_total() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    let subject = at(&format!("at://{}", repo.as_ref()));
+    for rk in ["i1", "i2", "i3"] {
+        h.add_edge(
+            &nsid("sh.tangled.repo.issue"),
+            &subject,
+            &at(&format!("at://did:plc:nel/sh.tangled.repo.issue/{rk}")),
+        );
+    }
+    // the repo owner closing it counts. with no record at all it is open
+    h.upsert_issue_state(
+        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+        at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
+        1_777_593_600_000_000,
+        IssueStateKind::Closed,
+    );
+
+    let app = router(h.state.clone());
+    let counts = |args: &'static [(&'static str, &'static str)]| {
+        let app = app.clone();
+        let subject = subject.clone();
+        async move {
+            let (status, body) = json_response(
+                app.oneshot(list_request(
+                    "sh.tangled.repo.countIssues",
+                    subject.as_ref(),
+                    args,
+                ))
+                .await
+                .unwrap(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            body["count"].as_u64().expect("count")
+        }
+    };
+
+    assert_eq!(counts(&[]).await, 3, "no filter is every issue");
+    assert_eq!(counts(&[("state", "open")]).await, 2);
+    assert_eq!(counts(&[("state", "closed")]).await, 1);
+}
+
+#[tokio::test]
+async fn count_issues_open_ignores_third_party_state_source() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    let subject = at(&format!("at://{}", repo.as_ref()));
+    let issue_uri = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
+    h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &issue_uri);
+    h.upsert_issue_state(
+        at("at://did:plc:nautilus/sh.tangled.repo.issue.state/spoof"),
+        issue_uri,
+        1_777_593_800_000_000,
+        IssueStateKind::Closed,
+    );
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.repo.countIssues",
+            subject.as_ref(),
+            &[("state", "open")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["count"],
+        json!(1),
+        "a stranger closing an issue must not take it out of the open count",
+    );
+}
+
+#[tokio::test]
+async fn filtered_count_follows_state_changes_and_repo_rekeying() {
+    let h = Harness::new().await;
+    let old_repo = did("did:plc:limpet");
+    let new_repo = did("did:plc:scallop");
+    let old_subject = at(&format!("at://{}", old_repo.as_ref()));
+    let new_subject = at(&format!("at://{}", new_repo.as_ref()));
+    let issue = at("at://did:plc:nel/sh.tangled.repo.issue/i1");
+    let kind = nsid("sh.tangled.repo.issue");
+    h.edges.upsert_source(
+        &issue,
+        vec![Edge {
+            kind: kind.clone(),
+            subject: SubjectRef::Did(old_repo),
+            source: issue.clone(),
+            sort_micros: next_sort_micros(),
+        }],
+    );
+    h.edges.refresh_issue_counts(&h.state.issue_states, &issue);
+
+    let app = router(h.state.clone());
+    let count_open = |subject: AtUri<DefaultStr>| {
+        let app = app.clone();
+        async move {
+            let (status, body) = json_response(
+                app.oneshot(list_request(
+                    "sh.tangled.repo.countIssues",
+                    subject.as_ref(),
+                    &[("state", "open")],
+                ))
+                .await
+                .unwrap(),
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK);
+            body["count"].as_u64().expect("count")
+        }
+    };
+
+    assert_eq!(count_open(old_subject.clone()).await, 1);
+    assert_eq!(count_open(old_subject.clone()).await, 1, "repeated read");
+    assert_eq!(
+        count_open(new_subject.clone()).await,
+        0,
+        "the issue does not belong to the destination yet",
+    );
+
+    h.upsert_issue_state(
+        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+        issue.clone(),
+        1_777_593_600_000_000,
+        IssueStateKind::Closed,
+    );
+    assert_eq!(
+        count_open(old_subject.clone()).await,
+        0,
+        "state changes are visible without cached classification",
+    );
+
+    h.edges.upsert_source(
+        &issue,
+        vec![Edge {
+            kind,
+            subject: SubjectRef::Did(new_repo),
+            source: issue.clone(),
+            sort_micros: next_sort_micros(),
+        }],
+    );
+    h.edges.refresh_issue_counts(&h.state.issue_states, &issue);
+    assert_eq!(count_open(old_subject).await, 0);
+    assert_eq!(
+        count_open(new_subject).await,
+        1,
+        "re-keying reprojects acceptance against the new repo owner",
+    );
+}
+
+#[tokio::test]
+async fn count_pulls_splits_by_status() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    let subject = at(&format!("at://{}", repo.as_ref()));
+    for rk in ["p1", "p2", "p3"] {
+        h.add_edge(
+            &nsid("sh.tangled.repo.pull"),
+            &subject,
+            &at(&format!("at://did:plc:nel/sh.tangled.repo.pull/{rk}")),
+        );
+    }
+    h.upsert_pull_status(
+        at("at://did:plc:limpet/sh.tangled.repo.pull.status/s1"),
+        at("at://did:plc:nel/sh.tangled.repo.pull/p1"),
+        1_777_593_600_000_000,
+        PullStatusKind::Merged,
+    );
+    h.upsert_pull_status(
+        at("at://did:plc:limpet/sh.tangled.repo.pull.status/s2"),
+        at("at://did:plc:nel/sh.tangled.repo.pull/p2"),
+        1_777_593_600_000_000,
+        PullStatusKind::Closed,
+    );
+
+    let app = router(h.state.clone());
+    let counts = |args: &'static [(&'static str, &'static str)]| {
+        let app = app.clone();
+        let subject = subject.clone();
+        async move {
+            let (_, body) = json_response(
+                app.oneshot(list_request(
+                    "sh.tangled.repo.countPulls",
+                    subject.as_ref(),
+                    args,
+                ))
+                .await
+                .unwrap(),
+            )
+            .await;
+            body["count"].as_u64().expect("count")
+        }
+    };
+
+    assert_eq!(counts(&[]).await, 3);
+    assert_eq!(counts(&[("status", "open")]).await, 1);
+    assert_eq!(counts(&[("status", "closed")]).await, 1);
+    assert_eq!(counts(&[("status", "merged")]).await, 1);
+}
+
+#[tokio::test]
+async fn count_issues_distinct_authors_follows_the_filter() {
+    let h = Harness::new().await;
+    let repo = did("did:plc:limpet");
+    let subject = at(&format!("at://{}", repo.as_ref()));
+    h.add_edge(
+        &nsid("sh.tangled.repo.issue"),
+        &subject,
+        &at("at://did:plc:nel/sh.tangled.repo.issue/i1"),
+    );
+    h.add_edge(
+        &nsid("sh.tangled.repo.issue"),
+        &subject,
+        &at("at://did:plc:olaren/sh.tangled.repo.issue/i2"),
+    );
+    h.upsert_issue_state(
+        at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+        at("at://did:plc:olaren/sh.tangled.repo.issue/i2"),
+        1_777_593_600_000_000,
+        IssueStateKind::Closed,
+    );
+
+    let app = router(h.state.clone());
+    let (_, body) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.repo.countIssues",
+            subject.as_ref(),
+            &[("state", "open")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(body["count"], json!(1));
+    assert_eq!(
+        body["distinctAuthors"],
+        json!(1),
+        "authors of filtered-out issues must not be counted",
+    );
+
+    for (args, count, distinct) in [
+        (&[("author", "did:plc:nel")][..], 1, 1),
+        (&[("author", "did:plc:nel"), ("state", "open")][..], 1, 1),
+        (&[("author", "did:plc:olaren"), ("state", "open")][..], 0, 0),
+    ] {
+        let (_, body) = json_response(
+            router(h.state.clone())
+                .oneshot(list_request(
+                    "sh.tangled.repo.countIssues",
+                    subject.as_ref(),
+                    args,
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(body["count"], json!(count));
+        assert_eq!(body["distinctAuthors"], json!(distinct));
+    }
+}
+
+#[tokio::test]
 async fn list_issues_state_filter_ignores_third_party_state_source() {
     let h = Harness::new().await;
     let repo = did("did:plc:limpet");
@@ -1965,7 +2268,7 @@ async fn list_issues_state_filter_ignores_third_party_state_source() {
         issue_body(&repo, "open issue"),
     )
     .await;
-    h.state.issue_states.upsert(
+    h.upsert_issue_state(
         at("at://did:plc:nautilus/sh.tangled.repo.issue.state/spoof"),
         issue_uri.clone(),
         1_777_593_800_000_000,
@@ -2011,7 +2314,7 @@ async fn list_pulls_status_filter_ignores_third_party_status_source() {
         pull_body(&repo, "wip"),
     )
     .await;
-    h.state.pull_statuses.upsert(
+    h.upsert_pull_status(
         at("at://did:plc:nautilus/sh.tangled.repo.pull.status/spoof"),
         pull_uri.clone(),
         1_777_593_800_000_000,
@@ -2052,7 +2355,7 @@ async fn list_issues_state_filter_accepts_repo_owner_state_source() {
         issue_body(&repo_owner, "owner closed"),
     )
     .await;
-    h.state.issue_states.upsert(
+    h.upsert_issue_state(
         at("at://did:plc:limpet/sh.tangled.repo.issue.state/legit"),
         issue_uri.clone(),
         1_777_593_800_000_000,
@@ -2183,7 +2486,7 @@ async fn list_issues_by_state_filter_narrows_results() {
         issue_body(&repo, "shut"),
     )
     .await;
-    h.state.issue_states.upsert(
+    h.upsert_issue_state(
         at("at://did:plc:nel/sh.tangled.repo.issue.state/s1"),
         closed_uri.clone(),
         1_777_593_800_000_000,
