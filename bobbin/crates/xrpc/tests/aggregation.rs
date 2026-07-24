@@ -351,6 +351,76 @@ async fn count_distinct_authors_dedupes_per_author() {
 }
 
 #[tokio::test]
+async fn count_forks_counts_repos_pointing_at_the_source() {
+    let h = Harness::new().await;
+    let subject = at("at://did:plc:abalone");
+    h.add_edge(
+        &nsid("sh.tangled.repo.source"),
+        &subject,
+        &at("at://did:plc:nel/sh.tangled.repo/f1"),
+    );
+    h.add_edge(
+        &nsid("sh.tangled.repo.source"),
+        &subject,
+        &at("at://did:plc:olaren/sh.tangled.repo/f2"),
+    );
+    // the source owner's other repos are not forks of it
+    h.add_edge(
+        &nsid("sh.tangled.repo"),
+        &subject,
+        &at("at://did:plc:nel/sh.tangled.repo/r1"),
+    );
+
+    let app = router(h.state.clone());
+    let resp = app
+        .oneshot(list_request(
+            "sh.tangled.repo.countForks",
+            subject.as_ref(),
+            &[],
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["count"], json!(2));
+    assert_eq!(body["distinctAuthors"], json!(2));
+}
+
+#[tokio::test]
+async fn count_forks_of_an_unforked_repo_is_zero() {
+    let h = Harness::new().await;
+    let app = router(h.state.clone());
+    let resp = app
+        .oneshot(list_request(
+            "sh.tangled.repo.countForks",
+            "did:plc:abalone",
+            &[],
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["count"], json!(0));
+}
+
+#[tokio::test]
+async fn count_forks_rejects_an_at_uri_subject() {
+    let h = Harness::new().await;
+    let app = router(h.state.clone());
+    let resp = app
+        .oneshot(list_request(
+            "sh.tangled.repo.countForks",
+            "at://did:plc:nel/sh.tangled.repo/core",
+            &[],
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "InvalidRequest");
+}
+
+#[tokio::test]
 async fn list_items_stable_across_coverage_promotion() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
