@@ -2,14 +2,12 @@ import type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary } from 
 
 export type { BranchSummary, CommitSummary, TagSummary, TreeEntrySummary };
 
-/** the repo every page under [handle]/[repo] is scoped to */
 export interface RepoInfo {
 	uri: string;
 	rkey: string;
 	name: string;
 	ownerDid: string;
 	ownerHandle: string;
-	ownerAvatar?: string;
 	repoDid?: string;
 	knot: string;
 	spindle?: string;
