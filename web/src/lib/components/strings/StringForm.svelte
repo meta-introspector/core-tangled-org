@@ -1,38 +1,39 @@
-<script module lang="ts">
-	export interface StringFormData {
-		filename: string;
-		description: string;
-		content: string;
-	}
-</script>
-
 <script lang="ts">
 	import { untrack } from "svelte";
+	import { now as tidNow } from "@atcute/tid";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import ArrowUp from "$icon/arrow-up";
 	import X from "$icon/x";
+	import { getAuth } from "$lib/auth.svelte";
+	import { putString } from "$lib/api/strings";
+	import type { StringRecord } from "$lib/api/records";
 
 	interface Props {
 		mode?: "create" | "edit";
+		rkey?: string;
+		createdAt?: string;
 		filename?: string;
 		description?: string;
 		content?: string;
-		onsubmit: (data: StringFormData) => Promise<void>;
+		onsaved: (rkey: string) => void;
 		oncancel?: () => void;
 	}
 
 	let {
 		mode = "create",
+		rkey,
+		createdAt,
 		filename: initialFilename = "",
 		description: initialDescription = "",
 		content: initialContent = "",
-		onsubmit,
+		onsaved,
 		oncancel
 	}: Props = $props();
 
-	// seed once; the props can't change while the form is open.
+	const auth = getAuth();
+
 	let filename = $state(untrack(() => initialFilename));
 	let description = $state(untrack(() => initialDescription));
 	let content = $state(untrack(() => initialContent));
@@ -44,10 +45,21 @@
 
 	const handleSubmit = async (e: SubmitEvent) => {
 		e.preventDefault();
+		const agent = auth.agent;
+		if (!agent || isPublishing) return;
 		isPublishing = true;
 		error = null;
 		try {
-			await onsubmit({ filename, description, content });
+			const targetRkey = rkey ?? tidNow();
+			const record: StringRecord = {
+				$type: "sh.tangled.string",
+				filename,
+				description,
+				contents: content,
+				createdAt: createdAt ?? new Date().toISOString()
+			};
+			await putString(agent, targetRkey, record);
+			onsaved(targetRkey);
 		} catch (err) {
 			error = err instanceof Error ? err.message : "Failed to publish string";
 		} finally {
