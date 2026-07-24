@@ -35,6 +35,7 @@ use bobbin_search::{
     SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset, SearchReader,
 };
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
+use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source, knot_did_host};
 use bobbin_types::record::RecordBody;
@@ -259,6 +260,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.repo.listRepos", get(list_repos))
         .route("/xrpc/sh.tangled.repo.countRepos", get(count_repos))
+        .route("/xrpc/sh.tangled.repo.countForks", get(count_forks))
         .route("/xrpc/sh.tangled.knot.listKnots", get(list_knots))
         .route("/xrpc/sh.tangled.knot.countKnots", get(count_knots))
         .route("/xrpc/sh.tangled.spindle.listSpindles", get(list_spindles))
@@ -1044,6 +1046,9 @@ edge_kinds! {
     "sh.tangled.spindle.member" => SpindleMemberRecord, SubjectShape::BareDid, mirror SpindleMemberBy;
     "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
 }
+
+// the fork edge is not a collection so it is not in the table above
+const FORK_SUBJECT_SHAPE: SubjectShape = SubjectShape::BareDid;
 
 fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, XrpcError> {
     let uri = match raw {
@@ -2130,6 +2135,20 @@ async fn count_repos(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<RepoRecord>(&state, q).map(Json)
+}
+
+// forks are repo records pointing back at a repo, so they get their own edge
+// kind instead of a collection
+async fn count_forks(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<CountQuery>,
+) -> Result<Json<CountResponse>, XrpcError> {
+    let subject = parse_subject(&q.subject, FORK_SUBJECT_SHAPE)?;
+    let key = EdgeKey::new(nsid_static(REPO_SOURCE_EDGE_KIND), subject);
+    Ok(Json(CountResponse {
+        count: state.edges.count(&key),
+        distinct_authors: state.edges.count_distinct_authors(&key),
+    }))
 }
 
 async fn list_knots(

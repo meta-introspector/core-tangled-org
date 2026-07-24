@@ -3166,6 +3166,135 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn fork_record_edges_against_its_source() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let fork: HydrantFrame = parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": "did:plc:olaren",
+                "rev": fresh_tid().as_str(),
+                "collection": "sh.tangled.repo",
+                "rkey": "abcabcabcabcz",
+                "action": "create",
+                "record": {
+                    "$type": "sh.tangled.repo",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "knot": "oyster.cafe",
+                    "name": "abalone",
+                    "source": "did:plc:abalone"
+                }
+            }
+        }));
+        handle_frame(
+            fork,
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static(bobbin_types::edges::REPO_SOURCE_EDGE_KIND).unwrap(),
+            did_subj("did:plc:abalone"),
+        );
+        assert_eq!(store.count(&key), 1);
+    }
+
+    fn fork_frame(source: &str) -> HydrantFrame {
+        parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": false,
+                "did": "did:plc:olaren",
+                "rev": fresh_tid().as_str(),
+                "collection": "sh.tangled.repo",
+                "rkey": "abcabcabcabcz",
+                "action": "create",
+                "record": {
+                    "$type": "sh.tangled.repo",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "knot": "oyster.cafe",
+                    "name": "abalone",
+                    "source": source
+                }
+            }
+        }))
+    }
+
+    fn fork_edge_key(subject: SubjectRef) -> bobbin_types::ids::EdgeKey {
+        bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static(bobbin_types::edges::REPO_SOURCE_EDGE_KIND).unwrap(),
+            subject,
+        )
+    }
+
+    #[tokio::test]
+    async fn fork_by_at_uri_edges_against_the_source_did() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        resolver
+            .observe(
+                Did::new_owned("did:plc:nel").unwrap(),
+                Rkey::new_owned("core").unwrap(),
+                Some(Did::new_owned("did:plc:abalone").unwrap()),
+                None,
+            )
+            .await;
+        handle_frame(
+            fork_frame("at://did:plc:nel/sh.tangled.repo/core"),
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
+        assert_eq!(store.count(&fork_edge_key(did_subj("did:plc:abalone"))), 1);
+        assert_eq!(
+            store.count(&fork_edge_key(uri_subj(
+                "at://did:plc:nel/sh.tangled.repo/core"
+            ))),
+            0,
+            "the rkey form would never match a bare-DID query",
+        );
+    }
+
+    #[tokio::test]
+    async fn fork_of_a_repo_without_a_did_has_nothing_to_count_against() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        handle_frame(
+            fork_frame("at://did:plc:nel/sh.tangled.repo/core"),
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &cov,
+            &NoopSearchSink,
+            &NoopRecordStore,
+            &resolver,
+            &sys_clock(),
+            now(),
+        )
+        .await;
+        assert_eq!(
+            store.count(&fork_edge_key(uri_subj(
+                "at://did:plc:nel/sh.tangled.repo/core"
+            ))),
+            0,
+        );
+    }
+
+    #[tokio::test]
     async fn repo_record_without_a_name_indexes_its_rkey() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let repo: HydrantFrame = parse_frame(json!({
