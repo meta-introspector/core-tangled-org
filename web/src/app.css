@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./markup.css";
 
 @theme {
 	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
