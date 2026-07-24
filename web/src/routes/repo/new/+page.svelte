@@ -54,7 +54,7 @@
 								<div
 									class="hidden shrink-0 items-center gap-1 px-2 py-2 text-sm text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
 								>
-									<Avatar src={user?.avatar} handle={user?.handle} size="size-5" />
+									<Avatar did={user?.did} handle={user?.handle} size="size-5" tiny />
 									<span>{user?.handle ?? "…"}</span>
 								</div>
 								<input
