@@ -8,7 +8,7 @@
 		tags: ["autodocs"],
 		argTypes: {
 			handle: { control: "text" },
-			src: { control: "text" },
+			did: { control: "text" },
 			size: {
 				control: { type: "inline-radio" },
 				options: ["header", "large", "regular", "small", "mini"]
@@ -26,7 +26,7 @@
 </script>
 
 <Story name="Default" />
-<Story name="With avatar" args={{ src: "https://avatars.githubusercontent.com/u/1" }} />
+<Story name="With avatar" args={{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i" }} />
 <Story name="Image only" args={{ showText: false }} />
 <Story name="Text only" args={{ showImage: false }} />
 

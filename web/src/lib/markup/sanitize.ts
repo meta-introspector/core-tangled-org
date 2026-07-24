@@ -1,5 +1,5 @@
 import sanitizeHtml from "sanitize-html";
-import { isRepoRelative, rawSrcset, rawUrl, treeUrl } from "./paths";
+import { isRepoRelative, mediaSrcset, mediaUrl, treeUrl } from "./paths";
 import type { MarkupContext } from "./paths";
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
@@ -141,8 +141,6 @@ const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 	exclusiveFilter: (frame) => frame.tag === "input" && frame.attribs.type !== "checkbox"
 });
 
-// todo: external images should go through camo like the appview does, which needs
-// the shared secret in web's config and moves rendering server side
 const resolveMedia = (
 	attribs: Record<string, string>,
 	ctx: MarkupContext
@@ -150,9 +148,9 @@ const resolveMedia = (
 	const resolved = { ...attribs };
 	for (const key of ["src", "poster"]) {
 		const value = resolved[key];
-		if (value && isRepoRelative(value)) resolved[key] = rawUrl(value, ctx);
+		if (value) resolved[key] = mediaUrl(value, ctx);
 	}
-	if (resolved.srcset) resolved.srcset = rawSrcset(resolved.srcset, ctx);
+	if (resolved.srcset) resolved.srcset = mediaSrcset(resolved.srcset, ctx);
 	return resolved;
 };
 
