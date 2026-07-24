@@ -159,5 +159,5 @@
 </section>
 
 {#if data.readme}
-	<Readme filename={data.readme.filename} contents={data.readme.contents} />
+	<Readme filename={data.readme.filename} contents={data.readme.contents} html={data.readmeHtml} />
 {/if}
