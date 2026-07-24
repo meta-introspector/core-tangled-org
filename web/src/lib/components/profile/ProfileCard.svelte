@@ -6,7 +6,7 @@
 	import Link from "$icon/link";
 	import Pencil from "$icon/pencil";
 	import Rss from "$icon/rss";
-	import UserRound from "$icon/user-round";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
@@ -14,7 +14,6 @@
 	interface Identity {
 		did: string;
 		handle: string;
-		avatar?: string;
 	}
 
 	interface Props {
@@ -41,21 +40,12 @@
 <div class="grid grid-cols-3 items-center gap-1 md:grid-cols-1">
 	<div class="col-span-1 flex items-center justify-center">
 		<div class="relative aspect-square w-3/4">
-			{#if identity.avatar}
-				<img
-					class="absolute inset-0 h-full w-full rounded-full object-cover p-2"
-					src={identity.avatar}
-					alt={identity.handle}
-				/>
-			{:else}
-				<span class="absolute inset-0 h-full w-full p-2" aria-hidden="true">
-					<span
-						class="flex h-full w-full items-center justify-center rounded-full bg-background-inset text-foreground-placeholder"
-					>
-						<UserRound class="size-1/2" />
-					</span>
-				</span>
-			{/if}
+			<Avatar
+				did={identity.did}
+				handle={identity.handle}
+				size="h-full w-full"
+				class="absolute inset-0 p-2"
+			/>
 		</div>
 	</div>
 

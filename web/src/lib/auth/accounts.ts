@@ -13,7 +13,6 @@ export const MAX_ACCOUNTS = 20;
 export interface AuthAccount {
 	did: Did;
 	handle: string;
-	avatar?: string;
 	// unix seconds; appview parity
 	addedAt: number;
 }
@@ -37,7 +36,6 @@ export const loadAccounts = (): AuthAccount[] => {
 		return parsed.filter(isAccount).map((account) => ({
 			did: account.did,
 			handle: account.handle,
-			avatar: account.avatar,
 			addedAt: typeof account.addedAt === "number" ? account.addedAt : 0
 		}));
 	} catch {
@@ -50,7 +48,7 @@ export const saveAccounts = (accounts: readonly AuthAccount[]): void => {
 	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
 };
 
-// stored sessions are authoritative; metadata supplies order, handle, and avatar.
+// stored sessions are authoritative, metadata only supplies order and handle
 export const reconcileAccounts = (
 	stored: readonly Did[],
 	meta: readonly AuthAccount[]

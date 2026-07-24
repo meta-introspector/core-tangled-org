@@ -35,7 +35,7 @@
 
 	interface Props {
 		handle?: string;
-		src?: string;
+		did?: string;
 		size?: UserVariants["size"];
 		showImage?: boolean;
 		showText?: boolean;
@@ -44,7 +44,7 @@
 
 	let {
 		handle,
-		src,
+		did,
 		size = "md",
 		showImage = true,
 		showText = true,
@@ -56,7 +56,8 @@
 
 <span class={`inline-flex items-center gap-2 ${className ?? ""}`}>
 	{#if showImage}
-		<Avatar {src} {handle} size={slots.avatar()} />
+		<!-- every variant here is size-8 or under, so the small image always fits -->
+		<Avatar {did} {handle} size={slots.avatar()} tiny />
 	{/if}
 	{#if showText && handle}
 		<span class={slots.handle()}>{handle}</span>

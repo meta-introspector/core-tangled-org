@@ -4,6 +4,7 @@ export interface MarkupContext {
 	ref: string;
 	dir?: string;
 	host?: string;
+	camo?: boolean;
 }
 
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;
@@ -45,12 +46,32 @@ export const treeUrl = (url: string, ctx: MarkupContext): string => repoUrl("tre
 
 export const rawUrl = (url: string, ctx: MarkupContext): string => repoUrl("raw", url, ctx);
 
-export const rawSrcset = (srcset: string, ctx: MarkupContext): string =>
+const hostOf = (url: string): string | null => {
+	try {
+		// the base only matters for protocol relative urls, which have a host anyway
+		return new URL(url, "https://invalid.").host;
+	} catch {
+		return null;
+	}
+};
+
+// camo wants the target hex encoded
+const toHex = (value: string): string =>
+	Array.from(new TextEncoder().encode(value), (byte) => byte.toString(16).padStart(2, "0")).join(
+		""
+	);
+
+export const mediaUrl = (url: string, ctx: MarkupContext): string => {
+	if (isRepoRelative(url)) return rawUrl(url, ctx);
+	if (!ctx.camo || !isAbsoluteUrl(url) || hostOf(url) === ctx.host) return url;
+	return `/camo/${toHex(url)}`;
+};
+
+export const mediaSrcset = (srcset: string, ctx: MarkupContext): string =>
 	srcset
 		.split(",")
 		.map((candidate) => {
 			const [url, ...descriptors] = candidate.trim().split(/\s+/);
-			if (!isRepoRelative(url)) return candidate.trim();
-			return [rawUrl(url, ctx), ...descriptors].join(" ");
+			return [mediaUrl(url, ctx), ...descriptors].join(" ");
 		})
 		.join(", ");
