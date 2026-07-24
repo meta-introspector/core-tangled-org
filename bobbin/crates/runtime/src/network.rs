@@ -92,6 +92,34 @@ impl HttpTransport for ReqwestHttp {
     }
 }
 
+/// Lets jacquard resolve identities over the workspace reqwest (0.13); jacquard's own
+/// `HttpClient` impl is against reqwest 0.12, which is built here without TLS.
+impl jacquard_common::http_client::HttpClient for ReqwestHttp {
+    type Error = reqwest::Error;
+
+    async fn send_http(
+        &self,
+        request: http::Request<Vec<u8>>,
+    ) -> Result<http::Response<Vec<u8>>, reqwest::Error> {
+        let (parts, body) = request.into_parts();
+        let mut req = self
+            .client
+            .request(parts.method, parts.uri.to_string())
+            .body(body);
+        for (name, value) in parts.headers.iter() {
+            req = req.header(name, value);
+        }
+
+        let resp = req.send().await?;
+        let mut builder = http::Response::builder().status(resp.status());
+        for (name, value) in resp.headers().iter() {
+            builder = builder.header(name, value);
+        }
+        let body = resp.bytes().await?.to_vec();
+        Ok(builder.body(body).expect("response parts came from reqwest"))
+    }
+}
+
 fn map_reqwest(err: reqwest::Error) -> NetworkError {
     let msg = err.to_string();
     if err.is_timeout() {

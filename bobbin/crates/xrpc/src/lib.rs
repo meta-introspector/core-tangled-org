@@ -31,6 +31,7 @@ use bobbin_knot_proxy::{
 };
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::RepoIdResolver;
+use bobbin_runtime::ReqwestHttp;
 use bobbin_search::{
     SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset, SearchReader,
 };
@@ -89,6 +90,7 @@ use jacquard_common::types::recordkey::Rkey;
 use jacquard_common::types::string::{AtUri, Cid};
 use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic};
+use jacquard_identity::JacquardResolver;
 use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::time::Duration;
@@ -115,6 +117,13 @@ use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
 const FETCH_CONCURRENCY: usize = 8;
+
+pub type Directory = JacquardResolver<ReqwestHttp>;
+
+pub fn default_directory() -> Directory {
+    JacquardResolver::new(ReqwestHttp::new(reqwest::Client::new()), Default::default())
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub records: Arc<dyn RecordStore>,
@@ -127,6 +136,7 @@ pub struct AppState {
     pub mirror: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
     pub resolver: Arc<RepoIdResolver>,
+    pub directory: Arc<Directory>,
     pub limiter: Option<Arc<HeavyLimiter>>,
     pub client_address: Arc<ClientAddress>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
@@ -144,6 +154,7 @@ impl AppState {
         knots: Arc<KnotProxy>,
         search: Arc<dyn SearchReader>,
         resolver: Arc<RepoIdResolver>,
+        directory: Arc<Directory>,
     ) -> Self {
         Self {
             records,
@@ -156,6 +167,7 @@ impl AppState {
             mirror: None,
             search,
             resolver,
+            directory,
             limiter: None,
             client_address: Arc::new(ClientAddress::default()),
             enrich_router: Arc::new(std::sync::OnceLock::new()),

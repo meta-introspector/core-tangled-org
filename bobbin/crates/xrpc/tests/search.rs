@@ -76,6 +76,7 @@ impl Harness {
             ),
             search.clone() as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+            Arc::new(bobbin_xrpc::default_directory()),
         );
         Self {
             server,
