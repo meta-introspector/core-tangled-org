@@ -76,7 +76,9 @@ use bobbin_types::sh_tangled::spindle::member::{
     Member as SpindleMember, MemberRecord as SpindleMemberRecord,
 };
 use bobbin_types::sh_tangled::spindle::{Spindle, SpindleRecord};
-use bobbin_types::sh_tangled::string::{TangledString, TangledStringRecord};
+use bobbin_types::sh_tangled::string::{
+    TangledString, TangledStringGetRecordOutput, TangledStringRecord,
+};
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
 use jacquard_common::types::did::Did;
@@ -421,6 +423,7 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.spindle.countMembers",
             get(count_spindle_members),
         )
+        .route("/xrpc/sh.tangled.string.getString", get(get_string))
         .route("/xrpc/sh.tangled.string.listStrings", get(list_strings))
         .route("/xrpc/sh.tangled.string.countStrings", get(count_strings))
         .route("/xrpc/sh.tangled.search.query", get(search_query))
@@ -644,6 +647,11 @@ struct GetIssueQuery {
 #[derive(Debug, Deserialize)]
 struct GetPullQuery {
     pull: AtUri<DefaultStr>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GetStringQuery {
+    string: AtUri<DefaultStr>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1340,6 +1348,19 @@ async fn get_pull(
 ) -> Result<Json<Deduped<PullGetRecordOutput<DefaultStr>>>, XrpcError> {
     let (body, value) = fetch::<PullRecord, Pull<DefaultStr>>(&state, &q.pull).await?;
     Ok(Json(Deduped(PullGetRecordOutput {
+        cid: Some(body.cid.clone()),
+        uri: body.uri.clone(),
+        value,
+    })))
+}
+
+async fn get_string(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetStringQuery>,
+) -> Result<Json<Deduped<TangledStringGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let (body, value) =
+        fetch::<TangledStringRecord, TangledString<DefaultStr>>(&state, &q.string).await?;
+    Ok(Json(Deduped(TangledStringGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
