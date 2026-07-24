@@ -1,25 +1,31 @@
 <script lang="ts">
 	import UserRound from "$icon/user-round";
+	import { avatarUrl } from "$lib/avatar";
 
 	interface Props {
+		did?: string;
 		src?: string;
 		handle?: string;
+		tiny?: boolean;
 		size?: string;
 		class?: string;
 	}
 
-	let { src, handle, size = "size-10", class: className = "" }: Props = $props();
+	let { did, src, handle, tiny = false, size = "size-10", class: className = "" }: Props = $props();
 
+	const source = $derived(src ?? (did ? avatarUrl(did, tiny) : undefined));
+
+	// an unconfigured avatar service 404s, same as a broken image
 	let failed = $state(false);
 
 	$effect(() => {
-		if (src) failed = false;
+		if (source) failed = false;
 	});
 </script>
 
-{#if src && !failed}
+{#if source && !failed}
 	<img
-		{src}
+		src={source}
 		alt={handle ? `${handle}'s avatar` : "avatar"}
 		class={`${size} shrink-0 rounded-full border border-border-default object-cover ${className}`}
 		onerror={() => (failed = true)}

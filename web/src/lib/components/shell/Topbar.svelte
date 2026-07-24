@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Avatar from "../ui/Avatar.svelte";
 	import Button from "../ui/Button.svelte";
 	import Dropdown from "../ui/Dropdown.svelte";
 	import DropdownItem from "../ui/DropdownItem.svelte";
@@ -13,7 +14,6 @@
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
 	import User from "$icon/user";
-	import UserRound from "$icon/user-round";
 	import Spinner from "../ui/Spinner.svelte";
 	import Logo from "../ui/Logo.svelte";
 	import TopbarSearch from "./TopbarSearch.svelte";
@@ -21,7 +21,6 @@
 	interface User {
 		handle: string;
 		did: string;
-		avatar?: string;
 	}
 
 	interface Props {
@@ -127,22 +126,7 @@
 					{:else if user}
 						<Dropdown id="profile-menu" group="topbar" align="right">
 							{#snippet trigger()}
-								{#if user.avatar}
-									<img
-										src={user.avatar}
-										alt={user.handle}
-										class="size-8 rounded-full border border-border-default object-cover md:size-5"
-									/>
-								{:else}
-									<span
-										class="flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset md:size-5"
-									>
-										<UserRound
-											class="size-5 text-foreground-placeholder md:size-4"
-											aria-hidden="true"
-										/>
-									</span>
-								{/if}
+								<Avatar did={user.did} handle={user.handle} size="size-8 md:size-5" tiny />
 								<span class="hidden max-w-48 truncate md:inline">{user.handle}</span>
 							{/snippet}
 							<DropdownItem href={`/${user.handle}`} icon={User}>Profile</DropdownItem>

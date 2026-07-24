@@ -59,13 +59,11 @@ let configured = false;
 export interface AuthProfile {
 	did: Did;
 	handle: string;
-	avatar?: string;
 }
 
 export interface CurrentUser {
 	did: Did;
 	handle: string;
-	avatar?: string;
 }
 
 export type { AuthAccount } from "./auth/accounts";
@@ -94,7 +92,6 @@ type MiniDoc = {
 	did: Did;
 	handle: string;
 	pds?: string;
-	avatar?: string;
 };
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
@@ -142,8 +139,7 @@ const resolveProfile = async (
 			const profile = (await response.json()) as MiniDoc;
 			return {
 				did: profile.did,
-				handle: profile.handle,
-				avatar: profile.avatar
+				handle: profile.handle
 			};
 		}
 	} catch {
@@ -204,7 +200,6 @@ export const createAuth = (
 		const meta = upsertAccount(loadAccounts(), {
 			did,
 			handle: profile.handle,
-			avatar: profile.avatar,
 			addedAt: Math.floor(Date.now() / 1000)
 		});
 		saveAccounts(meta);
@@ -396,8 +391,7 @@ export const createAuth = (
 			if (!currentDid) return null;
 			return {
 				did: currentDid,
-				handle: profile?.handle ?? currentDid,
-				avatar: profile?.avatar
+				handle: profile?.handle ?? currentDid
 			};
 		},
 		get accounts() {

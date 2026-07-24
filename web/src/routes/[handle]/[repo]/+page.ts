@@ -72,7 +72,8 @@ export const load: PageLoad = async (event) => {
 		? await renderDocument(readme.filename, readme.contents, {
 				repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
 				ref,
-				host: event.url.host
+				host: event.url.host,
+				camo: parent.publicConfig.camoEnabled
 			})
 		: null;
 

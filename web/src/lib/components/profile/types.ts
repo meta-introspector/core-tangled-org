@@ -45,7 +45,6 @@ export interface FollowChange {
 export interface PersonData {
 	did: string;
 	handle: string;
-	avatar?: string;
 	description?: string;
 	followers?: number;
 	following?: number;
@@ -57,7 +56,6 @@ export interface VouchData {
 	uri: string;
 	did: string;
 	handle: string;
-	avatar?: string;
 	kind: "vouch" | "denounce";
 	direction: "incoming" | "outgoing";
 	reason?: string;
