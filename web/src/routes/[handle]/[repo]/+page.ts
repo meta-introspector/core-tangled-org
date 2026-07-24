@@ -12,6 +12,7 @@ import {
 	toTagSummary,
 	toTreeEntrySummary
 } from "$lib/api/repo";
+import { renderDocument } from "$lib/markup";
 import type { LanguageSlice } from "$lib/components/repo/types";
 import type { PageLoad } from "./$types";
 
@@ -66,6 +67,15 @@ export const load: PageLoad = async (event) => {
 
 	const languages = toLanguageSlices(results.languages?.languages ?? []);
 
+	const readme = results.tree?.readme ?? null;
+	const readmeHtml = readme
+		? await renderDocument(readme.filename, readme.contents, {
+				repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
+				ref,
+				host: event.url.host
+			})
+		: null;
+
 	// nothing answered, so the knot is down or doesn't know this repo
 	const knotUnreachable =
 		results.tree === null && results.log === null && results.branches === null;
@@ -77,7 +87,8 @@ export const load: PageLoad = async (event) => {
 		isEmpty,
 		knotUnreachable,
 		files,
-		readme: results.tree?.readme ?? null,
+		readme,
+		readmeHtml,
 		commits,
 		tagsByCommit: tagsByCommitHash(commits, tags),
 		totalCommits: results.log?.total ?? commits.length,

@@ -4,9 +4,10 @@
 	interface Props {
 		filename: string;
 		contents: string;
+		html?: string | null;
 	}
 
-	let { filename, contents }: Props = $props();
+	let { filename, contents, html = null }: Props = $props();
 </script>
 
 <div class="mt-4 w-full overflow-hidden rounded bg-background-default shadow-sm">
@@ -16,7 +17,12 @@
 			<span class="font-mono text-sm text-foreground-muted">{filename}</span>
 		</span>
 	</div>
-	<div class="overflow-x-auto px-6 py-4">
-		<pre class="font-mono text-sm whitespace-pre-wrap text-foreground-default">{contents}</pre>
-	</div>
+	{#if html}
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+		<div class="markup overflow-x-auto px-6 py-4">{@html html}</div>
+	{:else}
+		<div class="overflow-x-auto px-6 py-4">
+			<pre class="font-mono text-sm whitespace-pre-wrap text-foreground-default">{contents}</pre>
+		</div>
+	{/if}
 </div>
