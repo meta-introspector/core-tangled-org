@@ -79,6 +79,17 @@ pdsls.tngl.boltless.dev {
     reverse_proxy pdsls:80
 }
 
+# camo and avatar
+camo.tngl.boltless.dev {
+    tls internal
+    reverse_proxy camo:8787
+}
+
+avatar.tngl.boltless.dev {
+    tls internal
+    reverse_proxy avatar:8787
+}
+
 # bobbin (read appview / xrpc). permissive CORS so the web/ frontend in the
 # browser can hit it cross-origin (bobbin serves no CORS headers itself).
 bobbin.tngl.boltless.dev {
