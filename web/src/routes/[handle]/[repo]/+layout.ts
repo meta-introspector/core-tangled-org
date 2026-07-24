@@ -94,7 +94,6 @@ export const load: LayoutLoad = async (event) => {
 		name: repoNameOf(view),
 		ownerDid: doc.did,
 		ownerHandle: doc.handle,
-		ownerAvatar: doc.avatar,
 		repoDid,
 		knot: record.knot,
 		spindle: record.spindle,
