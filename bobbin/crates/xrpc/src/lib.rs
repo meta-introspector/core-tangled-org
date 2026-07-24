@@ -60,7 +60,7 @@ use bobbin_types::sh_tangled::pipeline::status::{
     Status as PipelineStatus, StatusRecord as PipelineStatusRecord,
 };
 use bobbin_types::sh_tangled::pipeline::{Pipeline, PipelineRecord};
-use bobbin_types::sh_tangled::public_key::{PublicKey, PublicKeyRecord};
+use bobbin_types::sh_tangled::public_key::{PublicKey, PublicKeyGetRecordOutput, PublicKeyRecord};
 use bobbin_types::sh_tangled::repo::artifact::{Artifact, ArtifactRecord};
 use bobbin_types::sh_tangled::repo::collaborator::{Collaborator, CollaboratorRecord};
 use bobbin_types::sh_tangled::repo::issue::state::{
@@ -262,6 +262,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/sh.tangled.spindle.countSpindles",
             get(count_spindles),
+        )
+        .route(
+            "/xrpc/sh.tangled.publicKey.getPublicKey",
+            get(get_public_key),
         )
         .route("/xrpc/sh.tangled.publicKey.listKeys", get(list_public_keys))
         .route(
@@ -636,6 +640,12 @@ struct GetIssueQuery {
 #[derive(Debug, Deserialize)]
 struct GetPullQuery {
     pull: AtUri<DefaultStr>,
+}
+
+#[derive(Debug, Deserialize)]
+struct GetPublicKeyQuery {
+    #[serde(rename = "publicKey")]
+    public_key: AtUri<DefaultStr>,
 }
 
 #[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq)]
@@ -1326,6 +1336,19 @@ async fn get_pull(
 ) -> Result<Json<Deduped<PullGetRecordOutput<DefaultStr>>>, XrpcError> {
     let (body, value) = fetch::<PullRecord, Pull<DefaultStr>>(&state, &q.pull).await?;
     Ok(Json(Deduped(PullGetRecordOutput {
+        cid: Some(body.cid.clone()),
+        uri: body.uri.clone(),
+        value,
+    })))
+}
+
+async fn get_public_key(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetPublicKeyQuery>,
+) -> Result<Json<Deduped<PublicKeyGetRecordOutput<DefaultStr>>>, XrpcError> {
+    let (body, value) =
+        fetch::<PublicKeyRecord, PublicKey<DefaultStr>>(&state, &q.public_key).await?;
+    Ok(Json(Deduped(PublicKeyGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
         value,
