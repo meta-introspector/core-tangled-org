@@ -30,6 +30,7 @@ export type CountName =
 	| "sh.tangled.repo.countArtifactsBy"
 	| "sh.tangled.repo.countCollaborators"
 	| "sh.tangled.repo.countCollaboratorsBy"
+	| "sh.tangled.repo.countForks"
 	| "sh.tangled.repo.countIssues"
 	| "sh.tangled.repo.countIssuesBy"
 	| "sh.tangled.repo.countPulls"
@@ -49,9 +50,16 @@ export interface CountResult {
 	distinctAuthors: number;
 }
 
+export interface CountFilter {
+	author?: string;
+	state?: "open" | "closed";
+	status?: "open" | "closed" | "merged";
+}
+
 export const count = (
 	ctx: BobbinContext,
 	name: CountName,
 	subject: string,
+	filter: CountFilter = {},
 	init?: XrpcRequestInit
-): Promise<CountResult> => jsonGet<CountResult>(ctx, name, { subject }, init);
+): Promise<CountResult> => jsonGet<CountResult>(ctx, name, { subject, ...filter }, init);
