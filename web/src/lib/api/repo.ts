@@ -108,6 +108,9 @@ const splitMessage = (message: string): [string, string] => {
 	return [message.slice(0, separator).trim(), message.slice(separator + 2).trim()];
 };
 
+/** the subject is the first paragraph, not the first line */
+export const subjectOf = (message: string): string => splitMessage(message)[0];
+
 export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 	const [subject, body] = splitMessage(commit.message ?? "");
 	const hash = commit.this ?? "";
@@ -120,6 +123,21 @@ export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 		authorEmail: commit.author?.Email ?? "",
 		when: commit.committer?.When ?? commit.author?.When ?? "",
 		changeId: commit.change_id
+	};
+};
+
+// the tree endpoint uses lexicon casing where the log ones pass through go field
+// names, so this cannot share `toCommitSummary`
+export const toTreeCommitSummary = (commit: Tree.LastCommit): CommitSummary => {
+	const [subject, body] = splitMessage(commit.message ?? "");
+	return {
+		hash: commit.hash,
+		shortHash: commit.hash.slice(0, 8),
+		subject,
+		body,
+		authorName: commit.author?.name ?? "",
+		authorEmail: commit.author?.email ?? "",
+		when: commit.when ?? commit.author?.when ?? ""
 	};
 };
 
