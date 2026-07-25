@@ -38,9 +38,9 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.blob", {
      */
     ref: /*#__PURE__*/ v.string(),
     /**
-     * DID of the repository
+     * AT-URI of the sh.tangled.repo record
      */
-    repo: /*#__PURE__*/ v.didString(),
+    repo: /*#__PURE__*/ v.resourceUriString(),
   }),
   output: {
     type: "lex",

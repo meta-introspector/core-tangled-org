@@ -1,5 +1,5 @@
 import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
-import { jsonGet, rawGet } from "./_request";
+import { buildUrl, jsonGet, rawGet } from "./_request";
 import type * as Archive from "./lexicons/types/sh/tangled/repo/archive";
 import type * as Blob_ from "./lexicons/types/sh/tangled/repo/blob";
 import type * as Branch from "./lexicons/types/sh/tangled/repo/branch";
@@ -92,3 +92,12 @@ export const tag = <T = unknown>(ctx: BobbinContext, params: Tag.$params, init?:
 
 export const archive = (ctx: BobbinContext, params: Archive.$params, init?: XrpcRequestInit) =>
 	rawGet(ctx, "sh.tangled.repo.archive", asParams(params), init);
+
+// the knot picks the content type and only serves images, video and text, so a
+// reader can go straight here instead of us proxying it
+export const blobRawUrl = (
+	serviceUrl: string,
+	// not `Blob_.$params`, the record wrappers hand back plain strings and
+	// nothing here would satisfy the generated at-uri brand
+	params: { repo: string; ref: string; path: string }
+): string => buildUrl(serviceUrl, "sh.tangled.repo.blob", { ...params, raw: true }).toString();
