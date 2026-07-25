@@ -72,7 +72,7 @@ type RepoBlob_Submodule struct {
 // path: Path to the file within the repository
 // raw: Return raw file content instead of JSON response
 // ref: Git reference (branch, tag, or commit SHA)
-// repo: DID of the repository
+// repo: AT-URI of the sh.tangled.repo record
 func RepoBlob(ctx context.Context, c util.LexClient, path string, raw bool, ref string, repo string) (*RepoBlob_Output, error) {
 	var out RepoBlob_Output
 
