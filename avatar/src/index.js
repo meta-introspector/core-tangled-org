@@ -19,17 +19,27 @@ const handleResolver = new CompositeHandleResolver({
   },
 });
 
-const didDocumentResolver = new CompositeDidDocumentResolver({
-  methods: {
-    plc: new PlcDidDocumentResolver(),
-    web: new WebDidDocumentResolver(),
-  },
-});
+// env only reaches us inside fetch, so the resolver is built on the first
+// request and kept after that
+let actorResolver;
+let resolverApiUrl;
 
-const actorResolver = new LocalActorResolver({
-  handleResolver,
-  didDocumentResolver,
-});
+const getActorResolver = (env) => {
+  const apiUrl = env.PLC_DIRECTORY_URL || undefined;
+  if (!actorResolver || resolverApiUrl !== apiUrl) {
+    resolverApiUrl = apiUrl;
+    actorResolver = new LocalActorResolver({
+      handleResolver,
+      didDocumentResolver: new CompositeDidDocumentResolver({
+        methods: {
+          plc: new PlcDidDocumentResolver(apiUrl ? { apiUrl } : {}),
+          web: new WebDidDocumentResolver(),
+        },
+      }),
+    });
+  }
+  return actorResolver;
+};
 
 export default {
   async fetch(request, env) {
@@ -51,7 +61,7 @@ export default {
     const getTangledAvatarFromPDS = async (actor) => {
       try {
         // Resolve the identity
-        const identity = await actorResolver.resolve(actor);
+        const identity = await getActorResolver(env).resolve(actor);
         if (!identity) {
           console.log({
             level: "debug",
