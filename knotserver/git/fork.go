@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
@@ -23,16 +24,19 @@ func Fork(repoPath, source string, cfg *knotconfig.Config) error {
 // post-clone configure step in sb. The initial clone itself is not sandboxed
 // because the target directory doesn't exist yet when the ruleset is applied.
 func ForkWithSandbox(repoPath, source string, cfg *knotconfig.Config, sb sandbox.Backend) error {
-	u, err := url.Parse(source)
+	u, err := validateSource(source)
 	if err != nil {
-		return fmt.Errorf("failed to parse source URL: %w", err)
+		return err
 	}
 
+	localClone := false
 	if o := optimizeClone(u, cfg); o != nil {
 		u = o
+		localClone = true
 	}
 
-	cloneCmd := exec.Command("git", "clone", "--bare", u.String(), repoPath)
+	cloneCmd := exec.Command("git", cloneArgs(u, repoPath, localClone)...)
+	cloneCmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
 	if err := cloneCmd.Run(); err != nil {
 		return fmt.Errorf("failed to bare clone repository: %w", err)
 	}
@@ -56,6 +60,52 @@ func ForkWithSandbox(repoPath, source string, cfg *knotconfig.Config, sb sandbox
 	}
 
 	return nil
+}
+
+// validateSource parses a user-supplied clone source and rejects anything that
+// isn't a plain http(s) URL. This blocks argument injection (a leading "-" that
+// git would read as an option) and non-http transports such as ext::, file://,
+// or ssh that could be abused for command execution or local file access.
+func validateSource(source string) (*url.URL, error) {
+	if strings.HasPrefix(source, "-") {
+		return nil, fmt.Errorf("invalid source: must not start with '-'")
+	}
+
+	u, err := url.Parse(source)
+	if err != nil {
+		return nil, fmt.Errorf("failed to parse source URL: %w", err)
+	}
+
+	switch u.Scheme {
+	case "http", "https":
+	default:
+		return nil, fmt.Errorf("invalid source: scheme must be http or https, got %q", u.Scheme)
+	}
+
+	if u.Host == "" {
+		return nil, fmt.Errorf("invalid source: missing host")
+	}
+
+	return u, nil
+}
+
+// cloneArgs builds the argument list for a hardened `git clone`.
+//
+//	protocol.allow=never denies every transport by default; only http and
+//	https are re-enabled. This blocks ext::, ssh, git, and other transports
+//	that can potentially lead to command execution. The file transport is allowed
+//	only for the trusted local-clone optimization.
+func cloneArgs(u *url.URL, repoPath string, localClone bool) []string {
+	args := []string{
+		"-c", "protocol.allow=never",
+		"-c", "protocol.http.allow=always",
+		"-c", "protocol.https.allow=always",
+	}
+	if localClone {
+		args = append(args, "-c", "protocol.file.allow=always")
+	}
+	args = append(args, "clone", "--bare", "--", u.String(), repoPath)
+	return args
 }
 
 func optimizeClone(u *url.URL, cfg *knotconfig.Config) *url.URL {
