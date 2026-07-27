@@ -50,7 +50,20 @@ spindle.tngl.boltless.dev {
 # knotmirror
 mirror.tngl.boltless.dev {
     tls internal
-    reverse_proxy knotmirror:7000
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        header Access-Control-Max-Age "86400"
+        respond 204
+    }
+    handle {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        reverse_proxy knotmirror:7000
+    }
 }
 
 # zoekt (internal service)

@@ -262,7 +262,7 @@ services:
       MIRROR_PLC_URL: https://plc.tngl.boltless.dev
       MIRROR_GIT_BASEPATH: /data/repos
       MIRROR_KNOT_USE_SSL: "true"
-      MIRROR_KNOT_SSRF: "true"
+      MIRROR_KNOT_SSRF: "false"
       MIRROR_RESYNC_PARALLELISM: "4"
       MIRROR_APPVIEW_URL: http://appview:3000
       MIRROR_SEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev/indexserver
@@ -451,6 +451,7 @@ services:
     restart: unless-stopped
     environment:
       BOBBIN_URL: https://bobbin.tngl.boltless.dev
+      KNOTMIRROR_URL: https://mirror.tngl.boltless.dev
       CAMO_URL: https://camo.tngl.boltless.dev
       CAMO_SHARED_SECRET: localinfra-camo-secret
       AVATAR_URL: https://avatar.tngl.boltless.dev
