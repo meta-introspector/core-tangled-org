@@ -43,7 +43,7 @@
 			</form>
 		</div>
 	{/snippet}
-	{#each repos as repo (repo.rkey)}
+	{#each repos as repo (repo.repoDid)}
 		<RepoCard {repo} showOwner={false} />
 	{/each}
 </Section>
