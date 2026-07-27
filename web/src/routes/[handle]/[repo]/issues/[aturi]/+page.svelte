@@ -53,11 +53,17 @@
 
 	const removeComment = (uri: string) => {
 		comments = comments
-			.filter((thread) => thread.self.uri !== uri)
-			.map((thread) => ({
-				...thread,
-				replies: thread.replies.filter((reply) => reply.uri !== uri)
-			}));
+			.map((thread) => {
+				// a deleted parent that still has replies stays as a tombstone so its
+				// replies remain grouped; otherwise drop it entirely
+				if (thread.self.uri === uri) {
+					return thread.replies.length
+						? { ...thread, self: { ...thread.self, body: "", bodyHtml: null, deleted: true } }
+						: null;
+				}
+				return { ...thread, replies: thread.replies.filter((reply) => reply.uri !== uri) };
+			})
+			.filter((thread) => thread !== null);
 	};
 
 	const handleSaved = async (saved: RecordView<IssueRecord>) => {

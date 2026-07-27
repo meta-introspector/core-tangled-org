@@ -58,7 +58,8 @@ export const load: PageLoad = async (event) => {
 					body: commentBody,
 					bodyHtml: commentBodyHtml
 				},
-				replyTo: item.value.replyTo?.uri ?? null
+				replyTo: item.value.replyTo?.uri ?? null,
+				replyToCid: item.value.replyTo?.cid
 			};
 		})
 	);

@@ -118,9 +118,10 @@
 			body={thread.self.body}
 			bodyHtml={thread.self.bodyHtml}
 			variant="top"
+			deleted={thread.self.deleted}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 		/>
-		{#if editingUri !== thread.self.uri}
+		{#if editingUri !== thread.self.uri && !thread.self.deleted}
 			{@render commentActions(thread.self)}
 		{/if}
 	</div>
@@ -159,7 +160,9 @@
 		</div>
 	{/if}
 
-	{#if replying && currentUser}
+	{#if thread.self.deleted && !thread.self.cid}
+		<!-- deleted parent with no recoverable strongRef; nothing to reply against -->
+	{:else if replying && currentUser}
 		<div class={thread.replies.length ? "border-t border-border-default" : ""}>
 			<CommentBox
 				variant="thread"
