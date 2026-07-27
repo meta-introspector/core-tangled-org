@@ -5,6 +5,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { children, data } = $props();
 
@@ -29,7 +30,7 @@
 		<EmptyState message={`${data.identity.handle} hasn't joined Tangled yet.`} />
 	{:else}
 		<ProfileTabs handle={data.identity.handle} active={activeTab} {counts} />
-		<div class="grid rounded bg-background-default shadow-sm md:grid-cols-11 md:gap-4 md:p-6">
+		<TabPanel as="div" padded={false} class="grid md:grid-cols-11 md:gap-4 md:p-6">
 			<aside class="p-6 md:col-span-3 md:p-0">
 				<ProfileCard
 					identity={data.identity}
@@ -42,6 +43,6 @@
 			<div class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0">
 				{@render children()}
 			</div>
-		</div>
+		</TabPanel>
 	{/if}
 </section>

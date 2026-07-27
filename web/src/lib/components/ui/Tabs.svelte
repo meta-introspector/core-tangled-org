@@ -26,7 +26,7 @@
 	const navClass = $derived(
 		vertical
 			? "h-fit divide-y divide-border-default overflow-hidden rounded border border-border-default"
-			: "flex w-full overflow-x-auto overflow-y-hidden pl-4"
+			: "relative z-10 flex w-full overflow-x-auto overflow-y-hidden pl-4"
 	);
 
 	const itemClass = (isActive: boolean) =>
@@ -36,10 +36,10 @@
 						? "bg-background-default text-foreground-default dark:bg-background-inset"
 						: "bg-background-inset text-foreground-muted hover:text-foreground-default dark:bg-background-default"
 				}`
-			: `relative mr-1 flex items-center rounded-t px-4 py-1 whitespace-nowrap text-foreground-default no-underline hover:no-underline ${
+			: `relative mr-1 flex items-center rounded-t px-4 pt-1 pb-[5px] whitespace-nowrap text-foreground-default no-underline hover:no-underline ${
 					isActive
-						? "-mb-px bg-background-default [-webkit-text-stroke:0.3px_currentColor]"
-						: "hover:bg-background-inset"
+						? "border border-b-0 border-border-default bg-background-default [-webkit-text-stroke:0.3px_currentColor]"
+						: "border border-b-0 border-transparent hover:bg-background-muted hover:dark:bg-background-subtle/50"
 				}`;
 </script>
 
