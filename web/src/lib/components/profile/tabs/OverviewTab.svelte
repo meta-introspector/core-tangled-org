@@ -18,7 +18,7 @@
 			empty={pinned.length === 0}
 			emptyMessage="No pinned repositories."
 		>
-			{#each pinned as repo (repo.rkey)}
+			{#each pinned as repo (repo.repoDid)}
 				<RepoCard {repo} starButton={false} showOwner={false} />
 			{/each}
 		</Section>
