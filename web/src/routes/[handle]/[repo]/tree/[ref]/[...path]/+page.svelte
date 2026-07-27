@@ -3,15 +3,14 @@
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 	import Readme from "$lib/components/repo/Readme.svelte";
 	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
 
 	const repo = $derived(data.repo);
 </script>
 
-<section
-	class="relative mx-auto w-full rounded bg-background-default px-6 py-4 text-foreground-default"
->
+<TabPanel class="relative mx-auto w-full">
 	<TreeHeader
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
@@ -33,7 +32,7 @@
 		path={data.path}
 		withMessage
 	/>
-</section>
+</TabPanel>
 
 {#if data.readme}
 	<Readme filename={data.readme.filename} contents={data.readme.contents} html={data.readmeHtml} />
