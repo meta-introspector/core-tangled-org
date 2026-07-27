@@ -18,7 +18,7 @@
 	);
 </script>
 
-<div class="rounded bg-background-default px-6 py-4 shadow-sm">
+<div class="rounded bg-background-default p-4 shadow-xs border border-border-default">
 	<div class="pb-2">
 		<a {href} class="text-foreground-default no-underline">
 			<span class="hover:underline">{issue.title}</span>
