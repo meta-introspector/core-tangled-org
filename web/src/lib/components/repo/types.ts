@@ -38,3 +38,13 @@ export interface LanguageSlice {
 	percentage: number;
 	share: number;
 }
+
+export interface IssueSummary {
+	id: number;
+	title: string;
+	state: "open" | "closed";
+	authorHandle: string;
+	authorDid: string;
+	createdAt: string;
+	commentCount: number;
+}
