@@ -42,7 +42,7 @@
 </svelte:head>
 
 <section class="flex min-h-[60vh] flex-col items-center justify-center text-center">
-	<div class="mx-auto max-w-lg rounded-lg bg-background-default p-8 shadow-sm">
+	<div class="mx-auto max-w-lg rounded-lg bg-background-default p-8 shadow-xs">
 		<div class="mb-6">
 			<div
 				class={`mx-auto mb-4 flex size-16 items-center justify-center rounded-full ${copy.tone}`}
