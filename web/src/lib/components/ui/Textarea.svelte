@@ -59,6 +59,7 @@
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
 		iconRight?: Component<SvelteHTMLElements["svg"]>;
 		class?: string;
+		element?: HTMLTextAreaElement;
 	}
 
 	let {
@@ -71,6 +72,7 @@
 		iconLeft,
 		iconRight,
 		class: className,
+		element = $bindable(),
 		...rest
 	}: Props = $props();
 
@@ -83,6 +85,7 @@
 		<IconLeft class="mt-0.5 mr-1 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 	{/if}
 	<textarea
+		bind:this={element}
 		bind:value
 		{disabled}
 		{readonly}
