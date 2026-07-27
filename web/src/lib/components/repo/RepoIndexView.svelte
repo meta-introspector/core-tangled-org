@@ -12,6 +12,7 @@
 	import Readme from "./Readme.svelte";
 	import RepoToolbar from "./RepoToolbar.svelte";
 	import TagList from "./TagList.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import type { RepoInfo } from "./types";
 
@@ -28,9 +29,7 @@
 	const refsCapped = $derived(data.refs.capped);
 </script>
 
-<section
-	class="relative mx-auto w-full rounded bg-background-default px-6 py-4 text-foreground-default"
->
+<TabPanel class="relative mx-auto w-full">
 	{#if data.needsUpgrade}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<div>
@@ -133,7 +132,7 @@
 			</div>
 		</div>
 	{/if}
-</section>
+</TabPanel>
 
 {#if data.readme}
 	<Readme filename={data.readme.filename} contents={data.readme.contents} html={data.readmeHtml} />

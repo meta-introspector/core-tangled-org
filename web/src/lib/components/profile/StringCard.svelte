@@ -7,7 +7,7 @@
 </script>
 
 <div
-	class="flex min-h-32 flex-col gap-1 rounded border border-border-default bg-background-default px-6 py-4 shadow-sm"
+	class="flex min-h-32 flex-col gap-1 rounded border border-border-default bg-background-default px-6 py-4 shadow-xs"
 >
 	<div class="flex items-center justify-between font-medium text-foreground-default">
 		<div class="mr-2 flex min-w-0 flex-1 items-center">

@@ -6,6 +6,7 @@
 	import CommentList from "$lib/components/comment/CommentList.svelte";
 	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 	import SignupPrompt from "$lib/components/ui/SignupPrompt.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pencil from "$icon/pencil";
@@ -119,7 +120,7 @@
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
 	<!-- conversation -->
 	<div class="lg:col-span-8">
-		<section class="rounded bg-background-default px-6 py-4 text-foreground-default shadow-sm">
+		<TabPanel>
 			{#if editing}
 				<IssueForm
 					mode="edit"
@@ -148,7 +149,7 @@
 					</div>
 				{/if}
 			{/if}
-		</section>
+		</TabPanel>
 
 		<div class="mt-4 flex flex-col gap-4">
 			<CommentList

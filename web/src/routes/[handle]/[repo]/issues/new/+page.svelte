@@ -3,6 +3,7 @@
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
 
@@ -29,7 +30,7 @@
 	<title>New issue · {data.repo.ownerHandle}/{data.repo.name} · Tangled</title>
 </svelte:head>
 
-<section class="mt-2 rounded bg-background-default px-6 py-6 text-foreground-default shadow-sm">
+<TabPanel class="py-6">
 	<h1 class="mb-4 text-xl font-bold text-foreground-default">Create a new issue</h1>
 	<IssueForm
 		{markup}
@@ -37,4 +38,4 @@
 		onsaved={handleSaved}
 		oncancel={handleCancel}
 	/>
-</section>
+</TabPanel>

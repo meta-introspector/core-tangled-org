@@ -13,7 +13,7 @@
 			<RepoCard repo={star.repo} />
 		{:else}
 			<div
-				class="flex items-center gap-2 rounded border border-border-default bg-background-default px-6 py-4 shadow-sm"
+				class="flex items-center gap-2 rounded border border-border-default bg-background-default px-6 py-4 shadow-xs"
 			>
 				<a
 					href={resolve(`/${star.ownerHandle}/strings/${star.rkey}` as "/")}
