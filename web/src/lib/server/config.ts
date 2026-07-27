@@ -7,6 +7,7 @@ const cleanUrl = (value: string | undefined, fallback: string) => {
 
 export type WebConfig = {
 	bobbinUrl: string;
+	knotMirrorUrl: string;
 	apiUrl: string;
 	knotResolverUrl: string;
 	camoUrl: string;
@@ -16,13 +17,17 @@ export type WebConfig = {
 	avatarSecret: string;
 };
 
-export type PublicWebConfig = Pick<WebConfig, "bobbinUrl" | "apiUrl" | "knotResolverUrl"> & {
+export type PublicWebConfig = Pick<
+	WebConfig,
+	"bobbinUrl" | "knotMirrorUrl" | "apiUrl" | "knotResolverUrl"
+> & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
 };
 
 type WebConfigEnv = {
 	BOBBIN_URL?: string;
+	KNOTMIRROR_URL?: string;
 	TANGLED_API_URL?: string;
 	API_URL?: string;
 	KNOT_RESOLVER_URL?: string;
@@ -34,6 +39,7 @@ type WebConfigEnv = {
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	bobbinUrl: cleanUrl(values.BOBBIN_URL, "http://127.0.0.1:8090"),
+	knotMirrorUrl: cleanUrl(values.KNOTMIRROR_URL, ""),
 	apiUrl: cleanUrl(values.TANGLED_API_URL ?? values.API_URL, "http://127.0.0.1:8080"),
 	knotResolverUrl: cleanUrl(values.KNOT_RESOLVER_URL, "https://knot1.tangled.sh"),
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
@@ -50,6 +56,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 	const config = getConfig();
 	return {
 		bobbinUrl: config.bobbinUrl,
+		knotMirrorUrl: config.knotMirrorUrl,
 		apiUrl: config.apiUrl,
 		knotResolverUrl: config.knotResolverUrl,
 		camoEnabled: config.camoSecret !== ""
