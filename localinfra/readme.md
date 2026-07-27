@@ -69,6 +69,8 @@ local bobbin (e.g. in `web/.env`):
 
 ```bash
 BOBBIN_URL=http://127.0.0.1:8090
+# leave unset to read repositories directly from their knots
+KNOTMIRROR_URL=https://mirror.tngl.boltless.dev
 VITE_HANDLE_RESOLVER_URL=https://pds.tngl.boltless.dev
 VITE_PLC_DIRECTORY_URL=https://plc.tngl.boltless.dev
 ```
