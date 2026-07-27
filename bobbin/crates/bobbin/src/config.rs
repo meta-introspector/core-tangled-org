@@ -27,6 +27,7 @@ const KNOWN_KEYS: &[&str] = &[
     "search.heap_bytes",
     "knot.allow_private",
     "knot.require_https",
+    "knot.extra_ca_cert",
     "log.format",
     "log.filter",
 ];
@@ -49,6 +50,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_KNOT_ALLOW_PRIVATE",
     "BOBBIN_KNOT_REQUIRE_HTTPS",
+    "BOBBIN_KNOT_EXTRA_CA_CERT",
     "BOBBIN_LOG_FORMAT",
     "BOBBIN_LOG",
 ];
@@ -223,6 +225,12 @@ pub struct KnotConfig {
     /// knot for development.
     #[config(env = "BOBBIN_KNOT_REQUIRE_HTTPS", default = true)]
     pub require_https: bool,
+
+    /// Path to an extra PEM certificate to trust as a knot CA, in addition to
+    /// the bundled webpki roots. Set for local dev so a self-signed/dev CA is
+    /// trusted without disabling certificate verification. Empty disables this.
+    #[config(env = "BOBBIN_KNOT_EXTRA_CA_CERT", default = "")]
+    pub extra_ca_cert: String,
 }
 
 #[derive(Debug, Config)]

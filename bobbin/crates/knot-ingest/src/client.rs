@@ -72,6 +72,8 @@ pub enum KnotClientError {
     BodyTooLarge { limit: u64 },
     #[error("decode response: {0}")]
     Decode(#[from] serde_json::Error),
+    #[error("extra ca cert: {0}")]
+    ExtraCa(#[from] bobbin_runtime::ExtraCaError),
 }
 
 pub fn knot_endpoint(
@@ -94,14 +96,22 @@ pub fn knot_endpoint(
     Ok(knot)
 }
 
-fn default_http_client(allow_private: bool) -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
+fn default_http_client(
+    allow_private: bool,
+    extra_ca_cert: Option<&std::path::Path>,
+) -> Result<reqwest::Client, KnotClientError> {
+    let mut builder = reqwest::Client::builder()
         .user_agent(USER_AGENT)
         .timeout(REQUEST_TIMEOUT)
         .connect_timeout(CONNECT_TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
-        .dns_resolver(Arc::new(PrivateAddressFilter::new(allow_private)))
+        .dns_resolver(Arc::new(PrivateAddressFilter::new(allow_private)));
+    if let Some(path) = extra_ca_cert {
+        builder = builder.add_root_certificate(bobbin_runtime::load_extra_ca_cert(path)?);
+    }
+    builder
         .build()
+        .map_err(|e| KnotClientError::Build(e.to_string()))
 }
 
 fn nsid(s: &'static str) -> Nsid<DefaultStr> {
@@ -122,9 +132,11 @@ impl KnotClient {
         Self { http }
     }
 
-    pub fn with_default_http(allow_private: bool) -> Result<Self, KnotClientError> {
-        let client = default_http_client(allow_private)
-            .map_err(|e| KnotClientError::Build(e.to_string()))?;
+    pub fn with_default_http(
+        allow_private: bool,
+        extra_ca_cert: Option<&std::path::Path>,
+    ) -> Result<Self, KnotClientError> {
+        let client = default_http_client(allow_private, extra_ca_cert)?;
         Ok(Self::new(ReqwestHttp::shared(client)))
     }
 
@@ -282,7 +294,7 @@ mod tests {
     }
 
     fn client() -> KnotClient {
-        KnotClient::new(ReqwestHttp::shared(default_http_client(true).unwrap()))
+        KnotClient::new(ReqwestHttp::shared(default_http_client(true, None).unwrap()))
     }
 
     fn endpoint(server: &MockServer) -> KnotHost {

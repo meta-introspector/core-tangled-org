@@ -191,10 +191,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let coverage = Arc::new(CoverageWatch::new());
     let warming_buffer = Arc::new(WarmingBuffer::new(hasher.clone()));
     let knot_registry = Arc::new(KnotRegistry::new());
+    let knot_extra_ca_cert: Option<PathBuf> = (!cfg.knot.extra_ca_cert.is_empty())
+        .then(|| PathBuf::from(&cfg.knot.extra_ca_cert));
     let knots = Arc::new(KnotProxy::new(
         KnotProxyConfig {
             allow_private_hosts: cfg.knot.allow_private,
             require_https: cfg.knot.require_https,
+            extra_ca_cert: knot_extra_ca_cert.clone(),
             ..KnotProxyConfig::default()
         },
         KnotHttpConfig::default(),
@@ -223,7 +226,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
 
     let knot_acl_dev = !cfg.knot.require_https;
     let knot_allow_private = cfg.knot.allow_private;
-    let knot_client = KnotClient::with_default_http(knot_allow_private)?;
+    let knot_client =
+        KnotClient::with_default_http(knot_allow_private, knot_extra_ca_cert.as_deref())?;
     let knot_gate = Arc::new(CapabilityGate::new(
         knot_client.clone(),
         clock.clone(),

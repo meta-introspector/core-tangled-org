@@ -65,6 +65,33 @@ impl ReqwestHttp {
     }
 }
 
+#[derive(Debug, Error)]
+pub enum ExtraCaError {
+    #[error("read {path}: {source}")]
+    Read {
+        path: String,
+        source: std::io::Error,
+    },
+    #[error("parse PEM certificate at {path}: {source}")]
+    Parse { path: String, source: reqwest::Error },
+}
+
+/// Loads a PEM certificate from `path` (if given) so it can be added to a
+/// `reqwest::ClientBuilder` via `add_root_certificate`, extending the bundled
+/// webpki roots rather than replacing them. Used to trust a local dev CA -
+/// `rustls-tls-webpki-roots` ignores the OS trust store, so mounting a CA
+/// into `/etc/ssl/certs` has no effect on reqwest without this.
+pub fn load_extra_ca_cert(path: &std::path::Path) -> Result<reqwest::Certificate, ExtraCaError> {
+    let pem = std::fs::read(path).map_err(|source| ExtraCaError::Read {
+        path: path.display().to_string(),
+        source,
+    })?;
+    reqwest::Certificate::from_pem(&pem).map_err(|source| ExtraCaError::Parse {
+        path: path.display().to_string(),
+        source,
+    })
+}
+
 impl HttpTransport for ReqwestHttp {
     fn execute(&self, request: HttpRequest) -> HttpResponseFuture {
         let client = self.client.clone();

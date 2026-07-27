@@ -1707,7 +1707,7 @@ mod tests {
         let native_host = format!("{}:{}", url.host_str().unwrap(), url.port().unwrap());
 
         let gate = CapabilityGate::new(
-            KnotClient::with_default_http(true).unwrap(),
+            KnotClient::with_default_http(true, None).unwrap(),
             Arc::new(SystemClock::new()),
             true,
             true,

@@ -424,6 +424,7 @@ services:
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_KNOT_REQUIRE_HTTPS: "false"
+      BOBBIN_KNOT_EXTRA_CA_CERT: /etc/ssl/certs/ca-certificates.crt
       BOBBIN_LOG: info
     volumes:
       - .:/src:cached

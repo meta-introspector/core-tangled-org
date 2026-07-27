@@ -32,6 +32,10 @@ jetstream.tngl.boltless.dev {
 }
 
 # knot
+http://knot.tngl.boltless.dev {
+    reverse_proxy knot:5555
+}
+
 knot.tngl.boltless.dev {
     tls internal
     reverse_proxy knot:5555

@@ -1,11 +1,12 @@
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use bobbin_runtime::{
-    BodyStream as InnerBodyStream, Clock, HttpRequest, HttpResponseHead, HttpTransport,
-    NetworkError, ReqwestHttp, RuntimeHasher,
+    BodyStream as InnerBodyStream, Clock, ExtraCaError, HttpRequest, HttpResponseHead,
+    HttpTransport, NetworkError, ReqwestHttp, RuntimeHasher, load_extra_ca_cert,
 };
 use bytes::Bytes;
 use futures::Stream;
@@ -34,6 +35,9 @@ pub struct KnotProxyConfig {
     pub cooldown: Duration,
     pub allow_private_hosts: bool,
     pub require_https: bool,
+    /// Extra PEM CA certificate to trust for knot TLS connections, in
+    /// addition to the bundled webpki roots. For local dev CAs only.
+    pub extra_ca_cert: Option<PathBuf>,
 }
 
 impl Default for KnotProxyConfig {
@@ -43,6 +47,7 @@ impl Default for KnotProxyConfig {
             cooldown: Duration::from_secs(30),
             allow_private_hosts: false,
             require_https: true,
+            extra_ca_cert: None,
         }
     }
 }
@@ -95,15 +100,23 @@ pub struct KnotProxy {
     clock: Arc<dyn Clock>,
 }
 
+#[derive(Debug, Error)]
+pub enum KnotProxyBuildError {
+    #[error("extra ca cert: {0}")]
+    ExtraCa(#[from] ExtraCaError),
+    #[error("build http client: {0}")]
+    Client(#[from] reqwest::Error),
+}
+
 impl KnotProxy {
     pub fn new(
         config: KnotProxyConfig,
         http: KnotHttpConfig,
         clock: Arc<dyn Clock>,
         hasher: RuntimeHasher,
-    ) -> Result<Self, reqwest::Error> {
+    ) -> Result<Self, KnotProxyBuildError> {
         let resolver = Arc::new(dns::PrivateAddressFilter::new(config.allow_private_hosts));
-        let client = Client::builder()
+        let mut builder = Client::builder()
             .user_agent(USER_AGENT)
             .connect_timeout(http.connect_timeout)
             .read_timeout(http.read_timeout)
@@ -111,8 +124,11 @@ impl KnotProxy {
             .no_gzip()
             .no_brotli()
             .no_deflate()
-            .dns_resolver(resolver)
-            .build()?;
+            .dns_resolver(resolver);
+        if let Some(path) = &config.extra_ca_cert {
+            builder = builder.add_root_certificate(load_extra_ca_cert(path)?);
+        }
+        let client = builder.build()?;
         Ok(Self::with_transport(
             ReqwestHttp::shared(client),
             config,
@@ -347,6 +363,7 @@ mod tests {
             cooldown: Duration::from_millis(80),
             allow_private_hosts: true,
             require_https: false,
+            extra_ca_cert: None,
         }
     }
 

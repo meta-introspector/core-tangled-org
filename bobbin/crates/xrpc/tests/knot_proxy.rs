@@ -37,6 +37,7 @@ fn test_config() -> KnotProxyConfig {
         cooldown: Duration::from_millis(80),
         allow_private_hosts: true,
         require_https: false,
+        extra_ca_cert: None,
     }
 }
 

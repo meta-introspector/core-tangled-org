@@ -14,7 +14,8 @@ pub use mem_network::{
     MemWsResponder, MemWsServerFuture, MemWsTransport,
 };
 pub use network::{
-    AddrGuard, BodyStream, GuardedWs, HttpRequest, HttpResponseFuture, HttpResponseHead,
-    HttpResult, HttpTransport, NetworkError, ReqwestHttp, TungsteniteWs, WsConn, WsConnectFuture,
-    WsMessage, WsMessageFuture, WsSendFuture, WsSink, WsStream, WsTransport,
+    AddrGuard, BodyStream, ExtraCaError, GuardedWs, HttpRequest, HttpResponseFuture,
+    HttpResponseHead, HttpResult, HttpTransport, NetworkError, ReqwestHttp, TungsteniteWs, WsConn,
+    WsConnectFuture, WsMessage, WsMessageFuture, WsSendFuture, WsSink, WsStream, WsTransport,
+    load_extra_ca_cert,
 };
