@@ -11,14 +11,14 @@
 			src: { control: "text" },
 			size: {
 				control: { type: "inline-radio" },
-				options: ["sm", "md", "lg"]
+				options: ["header", "large", "regular", "small", "mini"]
 			},
 			showImage: { control: "boolean" },
 			showText: { control: "boolean" }
 		},
 		args: {
 			handle: "user.tld",
-			size: "md",
+			size: "regular",
 			showImage: true,
 			showText: true
 		}
@@ -32,8 +32,10 @@
 
 <Story name="Sizes">
 	<div class="flex flex-col items-start gap-3">
-		<User size="lg" />
-		<User size="md" />
-		<User size="sm" />
+		<User size="header" />
+		<User size="large" />
+		<User size="regular" />
+		<User size="small" />
+		<User size="mini" />
 	</div>
 </Story>
