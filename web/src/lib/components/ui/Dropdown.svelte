@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv, type VariantProps } from "$lib/tv";
 
 	export const dropdown = tv({
 		slots: {
