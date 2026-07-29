@@ -124,7 +124,7 @@
 <div class="flex flex-col gap-4">
 	<div>
 		<div class="flex items-center justify-between gap-4">
-			<h2 class="text-lg font-medium text-foreground-default">SSH keys</h2>
+			<h2 class="text-paragraph-large font-medium text-foreground-default">SSH keys</h2>
 			<Button variant="primary" icon={Plus} popovertarget="add-key-popover">Add</Button>
 		</div>
 		<p class="pt-4 text-sm text-foreground-subtle">

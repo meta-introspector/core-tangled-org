@@ -23,7 +23,7 @@
 
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
-		<h1 class="text-xl font-bold text-foreground-default">Create a new repository</h1>
+		<h1 class="text-heading-4 font-bold text-foreground-default">Create a new repository</h1>
 		<p class="mb-1 text-sm text-foreground-subtle">
 			Repositories contain a project's files and version history. All repositories are publicly
 			accessible.
@@ -42,7 +42,7 @@
 				</div>
 
 				<div class="flex-1 pb-12">
-					<h2 class="text-lg font-medium text-foreground-default">General</h2>
+					<h2 class="text-paragraph-large font-medium text-foreground-default">General</h2>
 					<div class="mb-4 text-sm text-foreground-subtle">Basic repository information.</div>
 
 					<div class="space-y-2">
@@ -105,7 +105,7 @@
 				</div>
 
 				<div class="flex-1">
-					<h2 class="text-lg font-medium text-foreground-default">Configuration</h2>
+					<h2 class="text-paragraph-large font-medium text-foreground-default">Configuration</h2>
 					<div class="mb-4 text-sm text-foreground-subtle">Repository settings and hosting.</div>
 
 					<div class="space-y-2">

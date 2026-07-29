@@ -95,7 +95,7 @@
 			</div>
 		{/if}
 		{#if description}
-			<span class="text-xs text-foreground-muted">{description}</span>
+			<span class="text-paragraph-small text-foreground-muted">{description}</span>
 		{/if}
 	</div>
 {/snippet}

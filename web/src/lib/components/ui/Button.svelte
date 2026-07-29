@@ -47,7 +47,7 @@
 			size: {
 				sm: "min-h-8 gap-1.5 px-2 py-1.5 text-sm",
 				md: "min-h-9 gap-2 px-3 py-1.5 text-sm",
-				lg: "min-h-10 gap-2.5 px-4 py-2 text-base"
+				lg: "min-h-10 gap-2.5 px-4 py-2 text-paragraph-large"
 			},
 			insetShadow: {
 				true: "",
