@@ -114,7 +114,7 @@
 	</div>
 
 	{#if error}
-		<p class="text-xs text-foreground-danger">{error}</p>
+		<p class="text-paragraph-small text-foreground-danger">{error}</p>
 	{/if}
 
 	<div class="flex items-center justify-between gap-2">

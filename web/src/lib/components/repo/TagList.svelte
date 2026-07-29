@@ -18,7 +18,7 @@
 <div class="flex flex-col gap-1">
 	{#each tags as tag, index (tag.name)}
 		<div>
-			<div class="flex items-center gap-2 text-base">
+			<div class="flex items-center gap-2 text-paragraph-large">
 				<a
 					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
 					class="truncate text-foreground-default no-underline hover:underline"

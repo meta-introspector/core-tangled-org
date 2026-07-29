@@ -9,7 +9,7 @@
 </script>
 
 <header class="pb-2">
-	<h1 class="text-2xl">
+	<h1 class="text-heading-3 font-normal">
 		{title}
 		<span class="text-foreground-subtle">#{rkey}</span>
 	</h1>

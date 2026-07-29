@@ -29,7 +29,7 @@
 		class="flex flex-wrap items-center justify-center gap-4 border-b border-border-default px-4 py-2"
 	>
 		{#each languages as language (language.name)}
-			<div class="flex items-center gap-2 text-xs">
+			<div class="flex items-center gap-2 text-paragraph-small">
 				<span
 					class="inline-block size-2.5 shrink-0 rounded-full"
 					style={`background-color: ${colorFor(language.name)}`}
