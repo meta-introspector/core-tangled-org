@@ -4,7 +4,7 @@
 	import Pencil from "$icon/pencil";
 	import Button from "./Button.svelte";
 	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
-	import Textarea from "./Textarea.svelte";
+	import Textarea, { textareaMinHeight } from "./Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 
 	interface Props {
@@ -16,7 +16,6 @@
 		rows?: number;
 		placeholder?: string;
 		disabled?: boolean;
-		previewClass?: string;
 		autofocus?: boolean;
 		// drop the textarea/preview background so the editor blends into its surroundings
 		transparent?: boolean;
@@ -31,12 +30,14 @@
 		rows = 12,
 		placeholder,
 		disabled = false,
-		previewClass = "min-h-40",
 		autofocus = false,
 		transparent = false
 	}: Props = $props();
 
 	const surface = $derived(transparent ? "bg-transparent" : "bg-background-default");
+	// the preview pane replaces the field in place, so it has to carry the field's own
+	// height and inset — otherwise the whole editor resizes every time you switch tabs.
+	const pane = `rounded border border-border-default px-2.5 py-2 ${textareaMinHeight}`;
 
 	let previewHtml = $state<string | null>(null);
 	let previewing = $state(false);
@@ -113,19 +114,15 @@
 			bind:element={textareaEl}
 			{disabled}
 			onkeydown={handleKeydown}
-			class={transparent ? "max-h-none bg-transparent" : "max-h-none"}
+			class={transparent ? "bg-transparent" : undefined}
 		/>
 	{:else if previewHtml}
-		<div
-			class={`markup rounded border border-border-default ${surface} px-2.5 py-2 ${previewClass}`}
-		>
+		<div class={`markup ${pane} ${surface}`}>
 			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 			{@html previewHtml}
 		</div>
 	{:else}
-		<div
-			class={`rounded border border-border-default ${surface} px-2.5 py-2 text-sm text-foreground-subtle italic ${previewClass}`}
-		>
+		<div class={`${pane} ${surface} text-sm text-foreground-subtle italic`}>
 			{previewing ? "Rendering…" : "Nothing to preview."}
 		</div>
 	{/if}
