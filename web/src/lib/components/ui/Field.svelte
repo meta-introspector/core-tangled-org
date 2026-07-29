@@ -27,7 +27,10 @@
 
 <div class={`flex flex-col gap-1.5 ${className}`} {...rest}>
 	{#if label}
-		<label for={id} class="text-xs font-medium tracking-wide text-foreground-default uppercase">
+		<label
+			for={id}
+			class="text-paragraph-small font-medium tracking-wide text-foreground-default uppercase"
+		>
 			{label}
 			{#if required}
 				<span class="text-foreground-danger">*</span>
@@ -36,6 +39,6 @@
 	{/if}
 	{@render children({ id })}
 	{#if subtitle}
-		<p class="text-xs text-foreground-muted">{subtitle}</p>
+		<p class="text-paragraph-small text-foreground-muted">{subtitle}</p>
 	{/if}
 </div>

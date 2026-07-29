@@ -74,7 +74,7 @@
 	<div class="flex items-center justify-between">
 		<h3 class="text-sm font-medium text-foreground-default">Clone this repository</h3>
 		{#if repo.repoDid}
-			<Checkbox bind:checked={permalink} class="text-xs text-foreground-muted">
+			<Checkbox bind:checked={permalink} class="text-paragraph-small text-foreground-muted">
 				Use permalink
 			</Checkbox>
 		{/if}
@@ -83,7 +83,9 @@
 	{#each urls as entry (entry.label)}
 		{@const value = permalink && entry.perma ? entry.perma : entry.handle}
 		<div class="mt-4">
-			<span class="mb-1 block text-xs font-medium text-foreground-muted">{entry.label}</span>
+			<span class="mb-1 block text-paragraph-small font-medium text-foreground-muted"
+				>{entry.label}</span
+			>
 			<div
 				class="flex items-stretch divide-x divide-border-default rounded border border-border-default"
 			>
@@ -108,7 +110,7 @@
 		</div>
 	{/each}
 
-	<p class="mt-2 text-xs text-foreground-subtle">
+	<p class="mt-2 text-paragraph-small text-foreground-subtle">
 		For self-hosted knots, clone URLs may differ based on your setup.
 	</p>
 

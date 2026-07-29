@@ -15,7 +15,7 @@
 
 {#if auth.currentUser}
 	<section class="mx-auto flex w-full max-w-screen-lg flex-col gap-2 px-6 py-8">
-		<h1 class="text-2xl font-semibold">Home</h1>
+		<h1 class="text-heading-3 font-semibold">Home</h1>
 	</section>
 {:else}
 	<MarketingHome />

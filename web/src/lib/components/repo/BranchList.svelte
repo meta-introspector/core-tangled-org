@@ -20,7 +20,7 @@
 
 <div class="flex flex-col gap-1">
 	{#each branches as branch (branch.name)}
-		<div class="flex items-center justify-between overflow-hidden text-base">
+		<div class="flex items-center justify-between overflow-hidden text-paragraph-large">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
 				<a
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}

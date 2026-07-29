@@ -25,7 +25,7 @@
 
 {#if auth.error}
 	<section class="mx-auto flex max-w-md flex-col items-center gap-4 px-7 py-16 text-center">
-		<p class="text-base text-foreground-danger">{auth.error}</p>
+		<p class="text-paragraph-large text-foreground-danger">{auth.error}</p>
 		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
 	</section>
 {:else}
