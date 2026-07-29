@@ -53,7 +53,7 @@
 		<div class="flex flex-row flex-nowrap items-center gap-2">
 			<h1
 				title={identity.handle}
-				class="overflow-hidden text-lg font-bold text-ellipsis whitespace-nowrap"
+				class="overflow-hidden text-heading-4 font-bold text-ellipsis whitespace-nowrap"
 			>
 				{identity.handle}
 			</h1>
@@ -79,7 +79,7 @@
 		{:else}
 			<div class="space-y-2 text-sm">
 				{#if shown?.description}
-					<p class="pb-4 text-base md:pb-2">{shown.description}</p>
+					<p class="pb-4 text-paragraph-large md:pb-2">{shown.description}</p>
 				{/if}
 
 				<div class="hidden md:block">

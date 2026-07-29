@@ -35,7 +35,7 @@
 
 <div class="mx-auto w-full max-w-screen-lg px-4 py-12">
 	<div class="px-2 py-2">
-		<h1 class="text-xl font-bold text-foreground-default">Settings</h1>
+		<h1 class="text-heading-4 font-bold text-foreground-default">Settings</h1>
 	</div>
 
 	<div class="mt-4 rounded border border-border-default bg-background-default p-6">
