@@ -103,14 +103,7 @@
 	{/if}
 
 	<div class="flex items-center justify-end gap-2">
-		<Button
-			type="button"
-			variant="ghost"
-			icon={X}
-			disabled={isPublishing}
-			onclick={oncancel}
-			class="text-foreground-danger hover:text-foreground-danger"
-		>
+		<Button type="button" variant="default" icon={X} disabled={isPublishing} onclick={oncancel}>
 			Cancel
 		</Button>
 		<Button
