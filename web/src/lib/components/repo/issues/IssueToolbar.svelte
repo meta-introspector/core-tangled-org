@@ -4,7 +4,7 @@
 	import CircleX from "$icon/circle-x";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import IssueSearch from "./IssueSearch.svelte";
 
 	interface Props {
@@ -33,7 +33,7 @@
 		<!-- TODO: wire up state filter navigation -->
 		<Button
 			href={resolve(`${base}?state=open` as "/")}
-			variant={state === "open" ? "default" : "ghost"}
+			{...segmentProps(state === "open")}
 			size="sm"
 			icon={CircleDot}
 		>
@@ -42,7 +42,7 @@
 		</Button>
 		<Button
 			href={resolve(`${base}?state=closed` as "/")}
-			variant={state === "closed" ? "default" : "ghost"}
+			{...segmentProps(state === "closed")}
 			size="sm"
 			icon={CircleX}
 		>
