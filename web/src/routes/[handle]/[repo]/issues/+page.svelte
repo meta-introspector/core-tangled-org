@@ -5,7 +5,7 @@
 	let { data } = $props();
 </script>
 
-<section class="mt-2 rounded bg-background-default px-6 py-4 text-foreground-default shadow-sm">
+<section class="rounded bg-background-default px-6 py-4 text-foreground-default shadow-sm">
 	<IssueToolbar
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}
