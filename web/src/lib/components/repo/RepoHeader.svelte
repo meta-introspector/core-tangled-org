@@ -5,6 +5,7 @@
 	import Star from "$icon/star";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import StarButton from "./StarButton.svelte";
@@ -68,38 +69,30 @@
 					initialRkey={viewerStarRkey}
 				/>
 			{:else}
-				<a
-					href={resolve(`${base}/stars` as "/")}
-					class="inline-flex items-center gap-1.5 rounded border border-border-default px-2 py-1 text-sm text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
-					title="Starred by"
-				>
-					<Star class="size-4 shrink-0" aria-hidden="true" />
-					{counts.stars}
-				</a>
-			{/if}
-
-			<div
-				class="inline-flex max-h-8 items-stretch divide-x divide-border-default overflow-clip rounded border border-border-default"
-			>
 				<Button
-					href={resolve(`${base}/fork` as "/")}
+					href={resolve(`${base}/stars` as "/")}
 					variant="default"
 					size="sm"
-					class="min-h-7.5 rounded-none border-0 before:rounded-none before:rounded-l-sm"
+					icon={Star}
+					title="Starred by"
 				>
-					<GitFork class="size-4 shrink-0" aria-hidden="true" />
-					<span>Fork</span>
+					{counts.stars}
+				</Button>
+			{/if}
+
+			<ButtonGroup>
+				<Button href={resolve(`${base}/fork` as "/")} variant="default" size="sm" icon={GitFork}>
+					Fork
 				</Button>
 				<Button
 					href={resolve(`${base}/forks` as "/")}
-					variant="ghost"
+					variant="default"
 					size="sm"
-					class="min-h-7.5 rounded-none"
 					title="Forked by"
 				>
 					{counts.forks}
 				</Button>
-			</div>
+			</ButtonGroup>
 		</div>
 	</div>
 
