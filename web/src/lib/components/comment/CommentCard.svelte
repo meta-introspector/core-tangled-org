@@ -6,6 +6,13 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
+	import {
+		upsertViewerReaction,
+		withoutViewerReaction,
+		type ReactionGroup,
+		type ReactionKind
+	} from "$lib/components/reaction/reactions";
 	import Comment from "./Comment.svelte";
 	import CommentBox from "./CommentBox.svelte";
 	import CommentEditor from "./CommentEditor.svelte";
@@ -32,6 +39,42 @@
 	let deletingUri = $state<string | null>(null);
 	let deleteError = $state<string | null>(null);
 
+	let reactionsByUri = $derived.by(() => {
+		const map: Record<string, ReactionGroup[]> = {};
+		map[thread.self.uri] = thread.self.reactions ?? [];
+		for (const reply of thread.replies) map[reply.uri] = reply.reactions ?? [];
+		return map;
+	});
+
+	const setReactions = (uri: string, next: ReactionGroup[]) => {
+		reactionsByUri = { ...reactionsByUri, [uri]: next };
+	};
+
+	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
+	const reactedMap = (uri: string): Map<ReactionKind, string> =>
+		new Map(
+			(reactionsByUri[uri] ?? [])
+				.filter((g) => g.isReacted && g.viewerRkey)
+				.map((g) => [g.kind, g.viewerRkey!] as [ReactionKind, string])
+		);
+
+	const onReacted = (uri: string) => (kind: ReactionKind, rkey: string) => {
+		const viewer = currentUser;
+		if (!viewer) return;
+		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey));
+	};
+
+	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
+		const viewer = currentUser;
+		if (!viewer) return;
+		setReactions(
+			uri,
+			(reactionsByUri[uri] ?? [])
+				.map((g) => (g.kind === kind ? withoutViewerReaction(g, viewer.handle) : g))
+				.filter((g) => g.count > 0)
+		);
+	};
+
 	const handleDelete = async (comment: CommentView) => {
 		const agent = auth?.agent;
 		if (!agent || deletingUri) return;
@@ -50,27 +93,35 @@
 </script>
 
 {#snippet commentActions(comment: CommentView)}
-	{#if currentUser?.did === comment.authorDid}
+	{#if currentUser}
 		<div
 			class="absolute top-4 right-4 flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 		>
-			<button
-				type="button"
-				aria-label="Edit comment"
-				class="cursor-pointer text-foreground-subtle hover:text-foreground-default"
-				onclick={() => (editingUri = comment.uri)}
-			>
-				<Pencil class="size-3" />
-			</button>
-			<button
-				type="button"
-				aria-label="Delete comment"
-				disabled={deletingUri === comment.uri}
-				class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
-				onclick={() => handleDelete(comment)}
-			>
-				<Trash2 class="size-3" />
-			</button>
+			<ReactionPicker
+				subjectUri={comment.uri}
+				reacted={reactedMap(comment.uri)}
+				onreacted={onReacted(comment.uri)}
+				onunreacted={onUnreacted(comment.uri)}
+			/>
+			{#if currentUser.did === comment.authorDid}
+				<button
+					type="button"
+					aria-label="Edit comment"
+					class="cursor-pointer text-foreground-subtle hover:text-foreground-default"
+					onclick={() => (editingUri = comment.uri)}
+				>
+					<Pencil class="size-3" />
+				</button>
+				<button
+					type="button"
+					aria-label="Delete comment"
+					disabled={deletingUri === comment.uri}
+					class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
+					onclick={() => handleDelete(comment)}
+				>
+					<Trash2 class="size-3" />
+				</button>
+			{/if}
 		</div>
 	{/if}
 {/snippet}
@@ -119,6 +170,9 @@
 			bodyHtml={thread.self.bodyHtml}
 			variant="top"
 			deleted={thread.self.deleted}
+			reactions={reactionsByUri[thread.self.uri]}
+			subjectUri={thread.self.uri}
+			onreactionschange={(next) => setReactions(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 		/>
 		{#if editingUri !== thread.self.uri && !thread.self.deleted}
@@ -144,6 +198,9 @@
 						body={reply.body}
 						bodyHtml={reply.bodyHtml}
 						variant="reply"
+						reactions={reactionsByUri[reply.uri]}
+						subjectUri={reply.uri}
+						onreactionschange={(next) => setReactions(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
 					/>
 					{#if editingUri !== reply.uri}

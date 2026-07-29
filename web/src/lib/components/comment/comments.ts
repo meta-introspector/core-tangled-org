@@ -1,3 +1,5 @@
+import type { ReactionGroup } from "$lib/components/reaction/reactions";
+
 export interface CommentView {
 	uri: string;
 	cid?: string;
@@ -7,7 +9,7 @@ export interface CommentView {
 	createdAt: string;
 	body: string;
 	bodyHtml: string | null;
-	// the record is gone but we keep it to anchor its replies
+	reactions?: ReactionGroup[];
 	deleted?: boolean;
 }
 
@@ -16,7 +18,6 @@ export interface CommentThread {
 	replies: CommentView[];
 }
 
-// pairs a rendered view with the parent uri it replies to
 export interface ThreadInput {
 	comment: CommentView;
 	replyTo: string | null;
