@@ -45,7 +45,9 @@
 				<p class="mt-1 pb-2 text-sm whitespace-pre-wrap text-foreground-muted">{commit.body}</p>
 			{/if}
 
-			<div class="mt-2 flex flex-wrap items-center gap-2 text-xs text-foreground-subtle">
+			<div
+				class="mt-2 flex flex-wrap items-center gap-2 text-paragraph-regular text-foreground-subtle"
+			>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
 					title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
