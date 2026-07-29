@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Button from "./Button.svelte";
-	import ButtonGroup from "./ButtonGroup.svelte";
+	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ButtonGroup",
@@ -46,4 +46,16 @@
 			<Button>Button</Button>
 		</ButtonGroup>
 	</div>
+</Story>
+
+<!--
+	The tab/segment-switcher recipe (Open/Closed issue filters, Write/Preview editor tabs):
+	the selected segment gets the `default` variant + insetShadow, unselected segments are
+	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
+-->
+<Story name="Tab Switcher">
+	<ButtonGroup>
+		<Button {...segmentProps(true)}>Open</Button>
+		<Button {...segmentProps(false)}>Closed</Button>
+	</ButtonGroup>
 </Story>
