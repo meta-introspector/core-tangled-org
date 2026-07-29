@@ -3,7 +3,7 @@
 	import Eye from "$icon/eye";
 	import Pencil from "$icon/pencil";
 	import Button from "./Button.svelte";
-	import ButtonGroup from "./ButtonGroup.svelte";
+	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
 	import Textarea from "./Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 
@@ -86,7 +86,7 @@
 			type="button"
 			size="sm"
 			icon={Pencil}
-			variant={tab === "write" ? "default" : "ghost"}
+			{...segmentProps(tab === "write")}
 			onclick={() => (tab = "write")}
 		>
 			Write
@@ -95,7 +95,7 @@
 			type="button"
 			size="sm"
 			icon={Eye}
-			variant={tab === "preview" ? "default" : "ghost"}
+			{...segmentProps(tab === "preview")}
 			onclick={() => (tab = "preview")}
 		>
 			Preview
