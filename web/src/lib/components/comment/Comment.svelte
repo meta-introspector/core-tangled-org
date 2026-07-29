@@ -2,6 +2,8 @@
 	import type { Snippet } from "svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Reactions from "$lib/components/reaction/Reactions.svelte";
+	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
 	interface Props {
 		authorHandle: string;
@@ -11,8 +13,9 @@
 		bodyHtml: string | null;
 		variant?: "top" | "reply";
 		deleted?: boolean;
-		// when provided, replaces the body region (e.g. an inline edit form), leaving
-		// the avatar/handle header untouched so it doesn't shift
+		reactions?: ReactionGroup[];
+		subjectUri: string;
+		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
 	}
 
@@ -24,6 +27,9 @@
 		bodyHtml,
 		variant = "top",
 		deleted = false,
+		reactions = [],
+		subjectUri,
+		onreactionschange,
 		editor
 	}: Props = $props();
 </script>
@@ -55,6 +61,9 @@
 				<article class="markup mt-1">{@html bodyHtml}</article>
 			{:else if body}
 				<article class="mt-1 whitespace-pre-wrap text-foreground-default">{body}</article>
+			{/if}
+			{#if !editor}
+				<Reactions {reactions} {subjectUri} onchange={onreactionschange} class="mt-2" />
 			{/if}
 		</div>
 	</div>
