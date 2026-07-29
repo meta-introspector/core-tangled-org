@@ -1,6 +1,6 @@
 use bobbin_edge_index::EdgeStore;
 use bobbin_types::{
-    ids::{nsid_static, owner_did_from_aturi, EdgeKey, SubjectRef},
+    ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi},
     sh_tangled::{
         actor,
         feed::star::StarRecord,
@@ -9,13 +9,13 @@ use bobbin_types::{
     },
 };
 use jacquard_common::{
+    DefaultStr,
     types::{aturi::AtUri, did::Did, string::Handle},
     xrpc::XrpcResp as _,
-    DefaultStr,
 };
 use tracing::error;
 
-use crate::{fetch, AppState, XrpcError};
+use crate::{AppState, XrpcError, fetch};
 
 pub(crate) async fn build_profile_basic(
     state: &AppState,

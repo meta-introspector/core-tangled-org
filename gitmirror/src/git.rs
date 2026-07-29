@@ -39,7 +39,7 @@ pub(crate) fn open_scratch(
     let mut object_dirs = Vec::new();
     for &did in dids {
         if seen.contains(&did) {
-            continue
+            continue;
         }
         // A DID has no `/`, so this is also what keeps `repo_base.join(did)` inside `repo_base`.
         validate_did(did)
