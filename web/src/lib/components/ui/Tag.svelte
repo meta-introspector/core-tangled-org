@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "$lib/tv";
 
 	export const tag = tv({
-		base: "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs leading-none font-medium select-none",
+		base: "inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-paragraph-small leading-none font-medium select-none",
 		variants: {
 			color: {
 				default: "border border-border-default bg-background-default text-foreground-default",
