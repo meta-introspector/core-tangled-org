@@ -27,7 +27,7 @@
 </script>
 
 <div>
-	<h2 class="text-lg font-medium text-foreground-default">Profile</h2>
+	<h2 class="text-paragraph-large font-medium text-foreground-default">Profile</h2>
 	<p class="pb-2 text-sm text-foreground-subtle">
 		Your account information from your AT Protocol identity.
 	</p>
