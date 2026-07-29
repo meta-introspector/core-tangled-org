@@ -18,6 +18,7 @@
 			createdAt: byjp.createdAt,
 			body: byjp.body,
 			bodyHtml: byjp.bodyHtml,
+			subjectUri: byjp.uri,
 			variant: "top"
 		}
 	});
