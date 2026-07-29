@@ -110,7 +110,7 @@
 	</button>
 {/snippet}
 
-<div class="mt-2 grid grid-cols-1 gap-4 lg:grid-cols-10">
+<div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
 	<!-- conversation -->
 	<div class="lg:col-span-8">
 		<section class="rounded bg-background-default px-6 py-4 text-foreground-default shadow-sm">
