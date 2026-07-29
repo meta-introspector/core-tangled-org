@@ -5,6 +5,7 @@ use std::str::FromStr;
 
 use anyhow::{Context, anyhow};
 use confique::Config;
+use jacquard_common::types::did::Did;
 use trusted_proxies::{ProxyNetError, TrustedProxies};
 use url::Url;
 
@@ -25,6 +26,7 @@ const KNOWN_KEYS: &[&str] = &[
     "backpressure.tighten_above_ratio",
     "backpressure.reserved_index_bytes",
     "slingshot.url",
+    "service_auth.did",
     "record_cache.lru_bytes",
     "search.heap_bytes",
     "knot.allow_private",
@@ -50,6 +52,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_BACKPRESSURE_TIGHTEN_ABOVE_RATIO",
     "BOBBIN_BACKPRESSURE_RESERVED_INDEX_BYTES",
     "BOBBIN_SLINGSHOT_URL",
+    "BOBBIN_SERVICE_DID",
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_KNOT_ALLOW_PRIVATE",
@@ -76,6 +79,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub slingshot: SlingshotConfig,
+
+    #[config(nested)]
+    pub service_auth: ServiceAuthConfig,
 
     #[config(nested)]
     pub record_cache: RecordCacheConfig,
@@ -231,6 +237,12 @@ pub struct SlingshotConfig {
     /// Base URL of a slingshot instance. Used for record bodies and identity.
     #[config(env = "BOBBIN_SLINGSHOT_URL", default = "http://127.0.0.1:13011")]
     pub url: Url,
+}
+
+#[derive(Debug, Config)]
+pub struct ServiceAuthConfig {
+    #[config(env = "BOBBIN_SERVICE_DID")]
+    pub did: Did,
 }
 
 #[derive(Debug, Config)]

@@ -258,9 +258,9 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             mirror_v2 = %m.host().url(),
             "we will forward few sh.tangled.git.* to the v2 knotmirror",
         ),
-        None => tracing::info!(
-            "some sh.tangled.git.* methods will fail, since mirror_v2.url is unset",
-        ),
+        None => {
+            tracing::info!("some sh.tangled.git.* methods will fail, since mirror_v2.url is unset",)
+        }
     }
     let search_heap = usize::try_from(search_heap_cap)
         .with_context(|| format!("search heap {search_heap_cap} exceeds usize"))?;
@@ -391,6 +391,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_mirror(mirror)
     .with_mirror_v2(mirror_v2)
     .with_proxies(trusted_proxies)
+    .with_service_did(cfg.service_auth.did.clone())
     .with_settlements(settlements);
     let app = router(state);
 
