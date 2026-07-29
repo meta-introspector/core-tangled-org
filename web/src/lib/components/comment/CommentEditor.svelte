@@ -28,7 +28,6 @@
 		markup: MarkupContext;
 		rows?: number;
 		placeholder?: string;
-		previewClass?: string;
 		submitLabel: string;
 		submitIcon: Component<SvelteHTMLElements["svg"]>;
 		autofocus?: boolean;
@@ -49,7 +48,6 @@
 		markup,
 		rows = 6,
 		placeholder,
-		previewClass = "min-h-24",
 		submitLabel,
 		submitIcon,
 		autofocus = false,
@@ -121,7 +119,6 @@
 	<MarkdownEditor
 		name="body"
 		{rows}
-		{previewClass}
 		{placeholder}
 		{markup}
 		{autofocus}
