@@ -3,6 +3,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createStar, deleteStar } from "$lib/api/graph";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
 
@@ -61,13 +62,11 @@
 
 {#if signedIn && repoDid}
 	<div class="flex flex-col items-end">
-		<div
-			class="inline-flex max-h-8 items-stretch divide-x divide-border-default overflow-clip rounded border border-border-default"
-		>
+		<ButtonGroup>
 			<Button
 				variant="default"
 				size="sm"
-				class="min-h-7.5 flex-1 rounded-none border-0 before:rounded-none before:rounded-l-sm"
+				class="flex-1"
 				loading={busy}
 				disabled={!relation.known}
 				onclick={toggle}
@@ -80,14 +79,13 @@
 			</Button>
 			<Button
 				href={`/${repoOwnerHandle}/${repoName}/stars`}
-				variant="ghost"
+				variant="default"
 				size="sm"
-				class="min-h-7.5 rounded-none"
 				title="Starred by"
 			>
 				{starCount.value}
 			</Button>
-		</div>
+		</ButtonGroup>
 		{#if failed}
 			<p class="mt-1 text-xs text-foreground-danger">Something went wrong. Try again.</p>
 		{/if}
