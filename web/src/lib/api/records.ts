@@ -2,6 +2,7 @@ import type { BobbinContext, XrpcRequestInit } from "./client";
 import { jsonGet } from "./_request";
 import type * as ShTangledActorProfile from "./lexicons/types/sh/tangled/actor/profile";
 import type * as ShTangledFeedComment from "./lexicons/types/sh/tangled/feed/comment";
+import type * as ShTangledFeedReaction from "./lexicons/types/sh/tangled/feed/reaction";
 import type * as ShTangledRepo from "./lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoIssue from "./lexicons/types/sh/tangled/repo/issue";
 import type * as ShTangledRepoIssueState from "./lexicons/types/sh/tangled/repo/issue/state";
@@ -25,6 +26,7 @@ export type IssueStateRecord = ShTangledRepoIssueState.Main;
 export type PullRecord = ShTangledRepoPull.Main;
 export type StringRecord = ShTangledString.Main;
 export type CommentRecord = ShTangledFeedComment.Main;
+export type ReactionRecord = ShTangledFeedReaction.Main;
 
 export const BULK_LIMIT = 50;
 
@@ -84,8 +86,6 @@ export const listIssues = (
 	init?: XrpcRequestInit
 ) => jsonGet<IssueListPage>(ctx, "sh.tangled.repo.listIssues", { subject, ...filter }, init);
 
-// getIssue returns the raw record only; the derived open/closed state lives in
-// separate sh.tangled.repo.issue.state records, latest-wins.
 export interface IssueStateList {
 	cursor?: string | null;
 	items: RecordView<IssueStateRecord>[];
@@ -98,8 +98,6 @@ export const listIssueStates = (
 	init?: XrpcRequestInit
 ) => jsonGet<IssueStateList>(ctx, "sh.tangled.repo.issue.listStates", { subject, ...filter }, init);
 
-// comments on any record (issue/pull/string) are flat sh.tangled.feed.comment records;
-// threading is derived client-side from each comment's optional replyTo strongRef.
 export interface CommentListPage {
 	cursor?: string | null;
 	items: RecordView<CommentRecord>[];
@@ -111,6 +109,18 @@ export const listComments = (
 	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
 ) => jsonGet<CommentListPage>(ctx, "sh.tangled.feed.listComments", { subject, ...filter }, init);
+
+export interface ReactionListPage {
+	cursor?: string | null;
+	items: RecordView<ReactionRecord>[];
+}
+
+export const listReactions = (
+	ctx: BobbinContext,
+	subject: string,
+	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+	init?: XrpcRequestInit
+) => jsonGet<ReactionListPage>(ctx, "sh.tangled.feed.listReactions", { subject, ...filter }, init);
 
 export const getPull = (ctx: BobbinContext, pull: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<PullRecord>>(ctx, "sh.tangled.repo.getPull", { pull }, init);
