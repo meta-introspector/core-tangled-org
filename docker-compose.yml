@@ -453,6 +453,7 @@ services:
       BOBBIN_BIND: 0.0.0.0:8090
       BOBBIN_HYDRANT_URL: http://hydrant:3000
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
+      BOBBIN_SERVICE_DID: did:web:bobbin.tngl.boltless.dev
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_KNOT_REQUIRE_HTTPS: "false"
       BOBBIN_MIRROR_V2_URL: http://knotmirror:7000

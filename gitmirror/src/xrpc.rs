@@ -11,8 +11,8 @@ use bobbin_types::sh_tangled;
 use bobbin_types::sh_tangled::git::temp2::{get_diff, get_interdiff, list_commits, merge_check};
 use gix::ObjectId;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
-use jacquard_common::types::string::Datetime;
 use jacquard_common::ToSmolStr;
+use jacquard_common::types::string::Datetime;
 use serde_json::json;
 use tracing::{error, info};
 
@@ -145,7 +145,9 @@ impl From<crate::diff::FileContent> for sh_tangled::git::DiffSrc {
             size: f.size as i64,
             is_binary: f.is_binary,
             is_submodule: f.is_submodule,
-            content: f.content.map(|b| String::from_utf8_lossy(&b).into_owned().into()),
+            content: f
+                .content
+                .map(|b| String::from_utf8_lossy(&b).into_owned().into()),
             extra_data: Default::default(),
         }
     }
@@ -199,9 +201,10 @@ impl From<crate::diff::Diff> for sh_tangled::git::FileDiff {
 fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
     let oid = gix::ObjectId::from_hex(sha.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
-    repo.find_commit(oid).map_err(|_| XrpcError::RevisionNotFound {
-        rev: sha.to_owned(),
-    })?;
+    repo.find_commit(oid)
+        .map_err(|_| XrpcError::RevisionNotFound {
+            rev: sha.to_owned(),
+        })?;
     Ok(oid)
 }
 
@@ -286,10 +289,14 @@ async fn get_interdiff(
     State(state): State<XrpcState>,
     ExtractXrpc(args): ExtractXrpc<get_interdiff::GetInterdiffRequest>,
 ) -> Result<XrpcResponse<get_interdiff::GetInterdiffRequest>, XrpcError> {
-    let from_base_id = ObjectId::from_hex(args.base_commit1.as_bytes()).map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
-    let from_head_id = ObjectId::from_hex(args.base_commit2.as_bytes()).map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
-    let to_base_id = ObjectId::from_hex(args.head_commit1.as_bytes()).map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
-    let to_head_id = ObjectId::from_hex(args.head_commit2.as_bytes()).map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
+    let from_base_id = ObjectId::from_hex(args.base_commit1.as_bytes())
+        .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
+    let from_head_id = ObjectId::from_hex(args.base_commit2.as_bytes())
+        .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
+    let to_base_id = ObjectId::from_hex(args.head_commit1.as_bytes())
+        .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
+    let to_head_id = ObjectId::from_hex(args.head_commit2.as_bytes())
+        .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
 
     let scratch = open_scratch(
         &state.repo_base,
@@ -297,7 +304,11 @@ async fn get_interdiff(
     )?;
 
     tokio::task::spawn_blocking(move || {
-        get_interdiff_inner(&scratch, (from_base_id, from_head_id), (to_base_id, to_head_id))
+        get_interdiff_inner(
+            &scratch,
+            (from_base_id, from_head_id),
+            (to_base_id, to_head_id),
+        )
     })
     .await
     .map_err(|e| XrpcError::Internal(e.to_string()))?
@@ -327,15 +338,17 @@ fn list_commits_inner(
         }
     })?;
 
-    let limit = args.limit.map(|limit| limit as u32).unwrap_or(DEFAULT_LIMIT);
+    let limit = args
+        .limit
+        .map(|limit| limit as u32)
+        .unwrap_or(DEFAULT_LIMIT);
     if limit == 0 || limit > MAX_LIMIT {
         return Err(XrpcError::InvalidRequest(format!(
             "limit must be between 1 and {MAX_LIMIT}"
         )));
     }
 
-    let mut commits: Vec<list_commits::Commit> =
-        Vec::with_capacity(limit as usize);
+    let mut commits: Vec<list_commits::Commit> = Vec::with_capacity(limit as usize);
     let mut skipped = 0usize;
 
     for info in walk {
@@ -367,26 +380,29 @@ async fn list_commits(
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
     let path = state.repo_base.join(args.repo.as_str());
     let repo = gix::open(path)
-        .map_err(|e| XrpcError::RepoNotFound{ detail: e.to_string() })?
+        .map_err(|e| XrpcError::RepoNotFound {
+            detail: e.to_string(),
+        })?
         .into_sync();
 
-    tokio::task::spawn_blocking(move || {
-        list_commits_inner(&repo.to_thread_local(), args)
-    })
-    .await
-    .map_err(|e| XrpcError::Internal(e.to_string()))?
-    .map(|commits| {
-        XrpcResponse(list_commits::ListCommitsOutput {
-            commits,
-            extra_data: Default::default(),
+    tokio::task::spawn_blocking(move || list_commits_inner(&repo.to_thread_local(), args))
+        .await
+        .map_err(|e| XrpcError::Internal(e.to_string()))?
+        .map(|commits| {
+            XrpcResponse(list_commits::ListCommitsOutput {
+                commits,
+                extra_data: Default::default(),
+            })
         })
-    })
 }
 
 pub async fn serve(addr: SocketAddr, repo_base: PathBuf) -> anyhow::Result<()> {
     let app = Router::new()
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(get_diff))
-        .route("/xrpc/sh.tangled.git.temp2.getInterdiff", get(get_interdiff))
+        .route(
+            "/xrpc/sh.tangled.git.temp2.getInterdiff",
+            get(get_interdiff),
+        )
         .route("/xrpc/sh.tangled.git.temp2.listCommits", get(list_commits))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(merge_check))
         .with_state(XrpcState {
@@ -449,7 +465,12 @@ mod tests {
         let fork = root.path().join("fork");
         git(
             root.path(),
-            &["clone", "-q", upstream.to_str().unwrap(), fork.to_str().unwrap()],
+            &[
+                "clone",
+                "-q",
+                upstream.to_str().unwrap(),
+                fork.to_str().unwrap(),
+            ],
         );
 
         std::fs::write(upstream.join("upstream.txt"), "theirs\n").unwrap();

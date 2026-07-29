@@ -168,7 +168,9 @@ mod tests {
 
     /// Mirror of `crate::git::open_scratch`: a throwaway repo whose alternates point at the
     /// given object dirs, opened in-memory.
-    fn scratch_with_alternates(object_dirs: &[std::path::PathBuf]) -> (tempfile::TempDir, gix::Repository) {
+    fn scratch_with_alternates(
+        object_dirs: &[std::path::PathBuf],
+    ) -> (tempfile::TempDir, gix::Repository) {
         let scratch = tempfile::tempdir().unwrap();
         gix::init_bare(scratch.path()).unwrap();
         let info = scratch.path().join("objects").join("info");
