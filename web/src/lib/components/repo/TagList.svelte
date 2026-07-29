@@ -28,7 +28,7 @@
 			</div>
 			<div class="flex items-center gap-2">
 				{#if tag.when}
-					<TimeAgo value={tag.when} class="text-xs text-foreground-subtle" />
+					<TimeAgo value={tag.when} class="text-paragraph-regular text-foreground-subtle" />
 				{/if}
 				{#if index === 0}
 					<Tag color="gray" class="font-mono">Latest</Tag>
