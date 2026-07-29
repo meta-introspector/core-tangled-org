@@ -34,7 +34,7 @@
 					>
 					<TimeAgo
 						value={branch.when}
-						class="shrink-0 text-xs whitespace-nowrap text-foreground-subtle"
+						class="shrink-0 text-paragraph-regular whitespace-nowrap text-foreground-subtle"
 					/>
 				{/if}
 				{#if branch.isDefault}
