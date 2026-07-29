@@ -1,9 +1,13 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
+	// exported so anything that swaps itself in for the field — MarkdownEditor's preview pane —
+	// can match its height and avoid resizing the box as you toggle between them.
+	export const textareaMinHeight = "min-h-64";
+
 	export const textareaField = tv({
 		slots: {
-			root: "relative flex min-h-64 items-start gap-1 rounded border bg-background-default transition-colors",
+			root: `relative flex ${textareaMinHeight} items-start gap-1 rounded border bg-background-default transition-colors`,
 			textarea:
 				"min-h-24 flex-1 self-stretch bg-transparent py-2 text-sm leading-6 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
