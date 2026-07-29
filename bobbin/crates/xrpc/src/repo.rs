@@ -1,6 +1,9 @@
 #![allow(unused)]
 use crate::{
-    AppState, SubjectQuery, TypedListQuery, XrpcError, accept_state_source, fetch, filter::ListFilter, record_edge_page, view::{build_profile_basic, build_repo_view_basic}
+    AppState, SubjectQuery, TypedListQuery, XrpcError, accept_state_source, fetch,
+    filter::ListFilter,
+    record_edge_page,
+    view::{build_profile_basic, build_repo_view_basic},
 };
 use axum::extract::State;
 use bobbin_edge_index::{EdgeItem, StateKind};
@@ -12,7 +15,7 @@ use bobbin_types::{
         repo::pull::{Pull, PullRecord},
     },
 };
-use futures::{stream, StreamExt as _};
+use futures::{StreamExt as _, stream};
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 
 const HYDRATE_CONCURRENCY: usize = 8;
@@ -77,13 +80,17 @@ pub(crate) async fn get_pull_view(
                 extra_data: Default::default(),
             }),
             target_branch: pull.target.branch,
-            versions: pull.versions.into_iter().map(|version| {
-                PatchViewBuilder::new()
-                    .base(version.base)
-                    .head(version.head)
-                    .created_at(version.created_at)
-                    .build()
-            }).collect(),
+            versions: pull
+                .versions
+                .into_iter()
+                .map(|version| {
+                    PatchViewBuilder::new()
+                        .base(version.base)
+                        .head(version.head)
+                        .created_at(version.created_at)
+                        .build()
+                })
+                .collect(),
             state: pull_state,
             extra_data: Default::default(),
         },

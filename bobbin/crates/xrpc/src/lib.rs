@@ -84,6 +84,7 @@ use bobbin_types::sh_tangled::string::{
 };
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
+use jacquard_axum::service_auth::{self, ServiceAuthConfig};
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -149,6 +150,7 @@ pub struct AppState {
     pub awaiting: Arc<AwaitLimiter>,
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
+    service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
 }
 
@@ -184,11 +186,15 @@ impl AppState {
             search,
             resolver,
             identity,
-            directory,
+            directory: directory.clone(),
             limiter: None,
             awaiting: Arc::new(AwaitLimiter::new(MaxAwaiting::default())),
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
+            service_auth_config: ServiceAuthConfig::new(
+                Did::new_static("did:web:localhost").unwrap(),
+                directory,
+            ),
             enrich_router: Arc::new(std::sync::OnceLock::new()),
         }
     }
@@ -228,6 +234,11 @@ impl AppState {
         self
     }
 
+    pub fn with_service_did(mut self, did: Did) -> Self {
+        self.service_auth_config = ServiceAuthConfig::new(did, self.directory.clone());
+        self
+    }
+
     /// for internal xrpc dispatch [`enrich`]
     pub fn self_router(&self) -> Router {
         self.enrich_router
@@ -237,6 +248,29 @@ impl AppState {
 
     pub(crate) fn heavy_permit(&self) -> Result<Option<HeavyPermit>, XrpcError> {
         self.limiter.as_ref().map(|l| l.try_enter()).transpose()
+    }
+}
+
+impl service_auth::ServiceAuth for AppState {
+    type Resolver = Directory;
+
+    fn service_did(&self) -> Did<&str> {
+        self.service_auth_config.service_did()
+    }
+    fn resolver(&self) -> &Self::Resolver {
+        self.service_auth_config.resolver()
+    }
+    fn require_lxm(&self) -> bool {
+        service_auth::ServiceAuth::require_lxm(&self.service_auth_config)
+    }
+    fn allowed_services(&self) -> &[jacquard_common::SmolStr] {
+        self.service_auth_config.allowed_services()
+    }
+    fn replay_protection_enabled(&self) -> bool {
+        self.service_auth_config.replay_protection_enabled()
+    }
+    fn replay_store(&self) -> &dyn jacquard_axum::service_auth::ReplayStore {
+        self.service_auth_config.replay_store()
     }
 }
 
@@ -428,7 +462,10 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.pull.countStatusesBy",
             get(count_pull_statuses_by),
         )
-        .route("/xrpc/sh.tangled.pull.getPullView", get(repo::get_pull_view))
+        .route(
+            "/xrpc/sh.tangled.pull.getPullView",
+            get(repo::get_pull_view),
+        )
         // .route("/xrpc/sh.tangled.pull.listPullViews", get(repo::list_pull_views))
         .route(
             "/xrpc/sh.tangled.spindle.listMembersBy",
@@ -588,11 +625,7 @@ type ProxyParams = Vec<(String, String)>;
 fn knot_proxied_routes() -> Router<AppState> {
     let with_repo = register_proxied(Router::new(), REPO_PROXIED_NSIDS, proxy_repo_handler);
     let with_knot = register_proxied(with_repo, KNOT_PROXIED_NSIDS, proxy_knot_handler);
-    register_proxied(
-        with_knot,
-        MIRROR_V2_PROXIED_NSIDS,
-        proxy_mirror_v2_handler,
-    )
+    register_proxied(with_knot, MIRROR_V2_PROXIED_NSIDS, proxy_mirror_v2_handler)
 }
 
 fn register_proxied<H, Fut>(
@@ -822,6 +855,12 @@ where
 pub enum XrpcError {
     #[error("invalid request: {0}")]
     InvalidParams(String),
+    #[error("authentication required: {0}")]
+    AuthRequired(String),
+    // /// A service-auth token failed verification. Typed so the jwt-level checks speak jacquard's
+    // /// vocabulary; adopting `jacquard-axum` later replaces the producer, not this variant.
+    // #[error(transparent)]
+    // Auth(#[from] jacquard_common::service_auth::ServiceAuthError),
     #[error("record not found")]
     NotFound,
     #[error("upstream unavailable: {0}")]
@@ -854,6 +893,7 @@ impl IntoResponse for XrpcError {
     fn into_response(self) -> Response {
         let (status, error) = match &self {
             Self::InvalidParams(_) => (StatusCode::BAD_REQUEST, "InvalidRequest"),
+            Self::AuthRequired(_) => (StatusCode::UNAUTHORIZED, "AuthenticationRequired"),
             Self::NotFound => (StatusCode::NOT_FOUND, "RecordNotFound"),
             Self::UpstreamUnavailable(_) => (StatusCode::BAD_GATEWAY, "UpstreamFailed"),
             Self::UpstreamGone(_) => (StatusCode::BAD_GATEWAY, "UpstreamGone"),
@@ -1719,9 +1759,12 @@ fn drop_unhydratable<V>(
                 Ok(None)
             }
         },
-        Err(err @ (XrpcError::Internal(_) | XrpcError::Overloaded | XrpcError::NotSettled)) => {
-            Err(err)
-        }
+        Err(
+            err @ (XrpcError::Internal(_)
+            | XrpcError::Overloaded
+            | XrpcError::NotSettled
+            | XrpcError::AuthRequired(_)),
+        ) => Err(err),
     }
 }
 
