@@ -23,7 +23,7 @@
 
 <section>
 	{#if title}
-		<h2 class="px-2 pb-4 text-base font-medium">{title}</h2>
+		<h2 class="px-2 pb-4 text-paragraph-large font-medium">{title}</h2>
 	{/if}
 	{@render header?.()}
 	{#if empty}

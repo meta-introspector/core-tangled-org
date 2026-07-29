@@ -16,7 +16,7 @@
 			},
 			size: {
 				regular: "",
-				small: "text-xs"
+				small: "text-paragraph-small"
 			},
 			disabled: {
 				true: "pointer-events-none opacity-50",
