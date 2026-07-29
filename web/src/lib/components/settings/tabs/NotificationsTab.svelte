@@ -1,5 +1,5 @@
 <div>
-	<h2 class="text-lg font-medium text-foreground-default">Notification preferences</h2>
+	<h2 class="text-paragraph-large font-medium text-foreground-default">Notification preferences</h2>
 	<p class="text-sm text-foreground-subtle">
 		Choose which notifications you want to receive when activity happens on your repositories and
 		profile.

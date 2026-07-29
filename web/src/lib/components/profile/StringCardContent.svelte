@@ -23,7 +23,7 @@
 	{/if}
 
 	<div
-		class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono text-xs text-foreground-subtle"
+		class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono text-monospace-small text-foreground-subtle"
 	>
 		<span class="shrink-0"
 			>{entry.lines} line{entry.lines === 1 ? "" : "s"} &middot; {compactRelativeTime(
