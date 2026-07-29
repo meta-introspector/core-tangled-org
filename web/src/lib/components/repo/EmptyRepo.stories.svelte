@@ -26,7 +26,12 @@
 
 <Story name="Owner instructions" asChild>
 	<StoryAuthProvider initial={{ did: ownerDid, handle: "dawn" }}>
-		<EmptyRepo repo={ownerRepo} />
+		<EmptyRepo repo={ownerRepo} hasSshKey={false} />
+	</StoryAuthProvider>
+</Story>
+<Story name="Owner with SSH key" asChild>
+	<StoryAuthProvider initial={{ did: ownerDid, handle: "dawn" }}>
+		<EmptyRepo repo={ownerRepo} hasSshKey={true} />
 	</StoryAuthProvider>
 </Story>
 <Story name="Visitor" asChild>
