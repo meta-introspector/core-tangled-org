@@ -19,10 +19,10 @@
 					icon: "size-4",
 					toggle: "px-3 py-2 text-sm",
 					chevron: "size-4",
-					body: "px-3 py-2 text-xs"
+					body: "px-3 py-2 text-paragraph-small"
 				},
 				large: {
-					header: "px-4 py-3 text-base",
+					header: "px-4 py-3 text-paragraph-large",
 					icon: "size-5",
 					toggle: "px-4 py-3 text-sm",
 					chevron: "size-4",

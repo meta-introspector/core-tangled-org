@@ -17,7 +17,7 @@
 
 <div class="mx-auto w-full max-w-screen-lg px-4 py-12">
 	<div class="px-2 py-2">
-		<h1 class="text-xl font-bold text-foreground-default">Create a new string</h1>
+		<h1 class="text-heading-4 font-bold text-foreground-default">Create a new string</h1>
 		<p class="text-sm text-foreground-subtle">Store and share code snippets with ease.</p>
 	</div>
 
