@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv, type VariantProps } from "$lib/tv";
 
 	// exported so anything that swaps itself in for the field — MarkdownEditor's preview pane —
 	// can match its height and avoid resizing the box as you toggle between them.
