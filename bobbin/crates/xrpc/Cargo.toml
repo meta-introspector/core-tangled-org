@@ -22,6 +22,7 @@ axum = { workspace = true }
 chrono = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
+scc = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
@@ -36,6 +37,7 @@ reqwest = { workspace = true }
 [dev-dependencies]
 bobbin-ingest = { workspace = true }
 tokio-util = { workspace = true }
+base64 = { workspace = true }
 bobbin-runtime = { workspace = true }
 http = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }

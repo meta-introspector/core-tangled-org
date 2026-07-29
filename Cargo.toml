@@ -121,7 +121,7 @@ ahash = { version = "0.8", default-features = false, features = ["std"] }
 arc-swap = "1"
 
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "webpki-roots", "http2", "json", "gzip", "stream"] }
-axum = "0.8"
+axum = { version = "0.8", features = ["macros"] }
 hyper = { version = "1", features = ["server", "http1", "http2"] }
 hyper-util = { version = "0.1", features = ["server", "server-auto", "tokio", "service"] }
 tower = { version = "0.5", features = ["util", "limit", "load-shed"] }

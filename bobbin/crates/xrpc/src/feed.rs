@@ -12,9 +12,10 @@ use bobbin_types::sh_tangled::feed::get_timeline::{
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord, StarSubject};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::repo::{self, Repo, RepoRecord, RepoViewBasic};
-use jacquard_common::DefaultStr;
+use jacquard_axum::service_auth::ExtractOptionalServiceAuth;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle, UriValue};
 use jacquard_common::xrpc::XrpcResp;
+use jacquard_common::{DefaultStr, IntoStatic as _};
 
 use crate::{
     AppState, XrpcError, XrpcQuery, fetch, json_stream, paged_tail, parse_cursor, parse_limit,
@@ -31,29 +32,30 @@ const HYDRATE_CONCURRENCY: usize = 8;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct GetTimelineQuery {
-    viewer: Option<Did<DefaultStr>>,
     #[serde(default)]
     following_only: bool,
     limit: Option<u32>,
     cursor: Option<String>,
 }
 
+#[axum::debug_handler]
 pub(crate) async fn get_timeline(
     State(state): State<AppState>,
+    ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
     XrpcQuery(q): XrpcQuery<GetTimelineQuery>,
 ) -> Result<Response, XrpcError> {
     let limit = parse_limit(q.limit)?;
     let cursor = parse_cursor(q.cursor.as_deref())?;
     let permit = state.heavy_permit()?;
-    let viewer = q.viewer.as_ref();
+    let viewer = auth.as_ref().map(|auth| auth.did().into_static());
 
     // Prepare timeline skeleton
     let page = if q.following_only {
         // Following feed: the viewer's followed set, then a time-ordered k-way merge.
-        let viewer = viewer.ok_or_else(|| {
-            XrpcError::InvalidParams("followingOnly requires a viewer did".into())
+        let viewer = viewer.as_ref().ok_or_else(|| {
+            XrpcError::AuthRequired("followingOnly requires an authenticated viewer".into())
         })?;
-        let followed = followed_dids(&state, viewer).await;
+        let followed = followed_dids(&state, &viewer).await;
         following_skeleton(&state, &followed, cursor, limit)
     } else {
         global_skeleton(&state, cursor, limit)
@@ -63,7 +65,7 @@ pub(crate) async fn get_timeline(
     let hydrated = stream::iter(
         page.items
             .iter()
-            .map(|it| hydrate_item(&state, viewer, it))
+            .map(|it| hydrate_item(&state, viewer.as_ref(), it))
             .collect::<Vec<_>>(),
     )
     .buffered(HYDRATE_CONCURRENCY)
