@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "tailwind-variants";
+	import { tv, type VariantProps } from "$lib/tv";
 	import type { SvelteHTMLElements } from "svelte/elements";
 
 	export const typography = tv({
