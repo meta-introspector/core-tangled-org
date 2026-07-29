@@ -17,7 +17,7 @@
 		repoName,
 		issue,
 		border = true,
-		shadow = true,
+		shadow = false,
 		background = true
 	}: Props = $props();
 </script>
