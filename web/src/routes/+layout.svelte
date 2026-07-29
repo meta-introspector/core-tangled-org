@@ -32,7 +32,7 @@
 
 <div
 	class={isAuthShell
-		? "flex min-h-screen flex-col bg-background-default text-foreground-default"
+		? "flex min-h-screen flex-col bg-background-default dark:bg-background-canvas text-foreground-default"
 		: isMarketingShell
 			? "flex min-h-screen flex-col bg-gradient-to-b from-background-default to-background-canvas text-foreground-default"
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
@@ -41,7 +41,7 @@
 		<header
 			class={isMarketingShell
 				? "z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]"
-				: "sticky top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
+				: "top-0 z-20 w-full bg-background-default pt-[env(safe-area-inset-top)]"}
 		>
 			<Topbar
 				user={auth.currentUser}
