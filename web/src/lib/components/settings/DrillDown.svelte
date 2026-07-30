@@ -8,11 +8,16 @@
 		backLabel: string;
 		backHref: string;
 		title: string;
-		description?: string;
+		/** pass an array to get one line each */
+		description?: string | string[];
 		children: Snippet;
 	}
 
 	let { backLabel, backHref, title, description, children }: Props = $props();
+
+	const lines = $derived(
+		description === undefined ? [] : Array.isArray(description) ? description : [description]
+	);
 </script>
 
 <!-- Drill-downs are in-place content swaps: the sidebar stays put and the parent
@@ -30,9 +35,9 @@
 <div class="flex w-full flex-col gap-4">
 	<div class="flex flex-col gap-1">
 		<h1 class="typography-paragraph-large text-foreground-default">{title}</h1>
-		{#if description}
-			<p class="typography-paragraph-regular text-foreground-muted">{description}</p>
-		{/if}
+		{#each lines as line (line)}
+			<p class="typography-paragraph-regular text-foreground-muted">{line}</p>
+		{/each}
 	</div>
 	{@render children()}
 </div>
