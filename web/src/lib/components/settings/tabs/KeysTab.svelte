@@ -10,7 +10,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
@@ -107,7 +107,7 @@
 			<Spinner /> Loading…
 		</div>
 	{:else if keys.length === 0}
-		<EmptyState message="No keys added yet" />
+		<SettingsEmpty message="No keys added yet" />
 	{:else}
 		<SettingsList>
 			{#each keys as k (k.rkey)}
