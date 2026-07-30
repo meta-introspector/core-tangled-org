@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
@@ -52,7 +52,7 @@
 	</SettingsToolbar>
 
 	{#if knots.length === 0}
-		<EmptyState message="No knots registered yet" />
+		<SettingsEmpty message="No knots registered yet" />
 	{:else}
 		<SettingsList>
 			{#each knots as knot (knot.id)}

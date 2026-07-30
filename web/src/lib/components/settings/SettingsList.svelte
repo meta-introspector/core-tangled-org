@@ -6,10 +6,12 @@
 		variants: {
 			// Figma spaces rows with a gap and drops the hairline in the middle of it,
 			// so the divider is split evenly across the two rows it separates rather
-			// than sitting flush against one of them.
+			// than sitting flush against one of them. Named in Tailwind spacing units
+			// because the designs use all three of 8 / 12 / 16px.
 			gap: {
-				md: "[&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border-default [&>*+*]:pt-2",
-				sm: "[&>*+*]:mt-1 [&>*+*]:border-t [&>*+*]:border-border-default [&>*+*]:pt-1"
+				"2": "[&>*+*]:mt-1 [&>*+*]:border-t [&>*+*]:border-border-default [&>*+*]:pt-1",
+				"3": "[&>*+*]:mt-1.5 [&>*+*]:border-t [&>*+*]:border-border-default [&>*+*]:pt-1.5",
+				"4": "[&>*+*]:mt-2 [&>*+*]:border-t [&>*+*]:border-border-default [&>*+*]:pt-2"
 			},
 			padding: {
 				default: "px-4 py-3",
@@ -17,7 +19,7 @@
 			}
 		},
 		defaultVariants: {
-			gap: "md",
+			gap: "4",
 			padding: "default"
 		}
 	});
@@ -35,7 +37,7 @@
 		children: Snippet;
 	}
 
-	let { gap = "md", padding = "default", class: className, children }: Props = $props();
+	let { gap = "4", padding = "default", class: className, children }: Props = $props();
 
 	const classes = $derived(settingsList({ gap, padding, class: className }));
 </script>
