@@ -81,15 +81,16 @@
 			{/if}
 
 			<ButtonGroup>
-				<Button href={resolve(`${base}/fork` as "/")} variant="default" size="sm" icon={GitFork}>
-					Fork
-				</Button>
 				<Button
-					href={resolve(`${base}/forks` as "/")}
+					href={resolve(`${base}/fork` as "/")}
 					variant="default"
 					size="sm"
-					title="Forked by"
+					insetShadow={true}
+					icon={GitFork}
 				>
+					Fork
+				</Button>
+				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="sm" title="Forked by">
 					{counts.forks}
 				</Button>
 			</ButtonGroup>
