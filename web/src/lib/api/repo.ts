@@ -126,9 +126,6 @@ export const splitMessage = (message: string): [string, string] => {
 	return [message.slice(0, separator).trim(), message.slice(separator + 2).trim()];
 };
 
-/** the subject is the first paragraph, not the first line */
-export const subjectOf = (message: string): string => splitMessage(message)[0];
-
 const coAuthorPattern = /^Co-authored-by:\s*(.+?)\s*<([^>]+)>/gim;
 
 // trailers carry no date of their own, like types/commit.go every
