@@ -72,7 +72,7 @@
 		/>
 
 		<div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-			<div class="min-w-0 md:border-r md:border-border-default md:pr-2">
+			<div class="min-w-0 pr-2 md:border-r md:border-border-default">
 				<FileTree
 					ownerHandle={repo.ownerHandle}
 					repoName={repo.name}
@@ -81,9 +81,9 @@
 				/>
 			</div>
 
-			<div class="hidden md:block">
+			<div>
 				{#if data.commits.length > 0}
-					<div class="px-2 pb-4">
+					<div class="border-border-default pr-2 pb-4 max-md:border-t max-md:pt-4 md:px-2">
 						<PanelHeader
 							title="Commits"
 							icon={Logs}
@@ -100,7 +100,7 @@
 				{/if}
 
 				{#if data.branches.length > 0}
-					<div class="border-t border-border-default px-2 py-4">
+					<div class="border-t border-border-default py-4 pr-2 md:px-2">
 						<PanelHeader
 							title="Branches"
 							icon={GitBranch}
@@ -118,7 +118,7 @@
 				{/if}
 
 				{#if data.tags.length > 0}
-					<div class="border-t border-border-default px-2 py-4">
+					<div class="border-t border-border-default py-4 pr-2 md:px-2">
 						<PanelHeader
 							title="Tags"
 							icon={Tags}
