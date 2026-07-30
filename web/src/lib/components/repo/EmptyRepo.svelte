@@ -62,7 +62,7 @@
 
 {#snippet bullet(n: number)}
 	<span
-		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle font-mono text-monospace-small"
+		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle font-mono typography-monospace-small"
 	>
 		{n}
 	</span>

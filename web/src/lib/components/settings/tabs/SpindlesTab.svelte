@@ -1,5 +1,5 @@
 <div>
-	<h2 class="text-paragraph-large font-medium text-foreground-default">Spindles</h2>
+	<h2 class="typography-paragraph-large font-medium text-foreground-default">Spindles</h2>
 	<p class="text-sm text-foreground-subtle">
 		Spindles are servers that run continuous integration pipelines for your repositories.
 	</p>
