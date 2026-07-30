@@ -224,13 +224,16 @@ export interface BranchSummary {
 	hash: string;
 	when?: string;
 	isDefault: boolean;
+	// full commit message
+	message?: string;
 }
 
 export const toBranchSummary = (branch: BranchEntry): BranchSummary => ({
 	name: branch.reference.name,
 	hash: branch.reference.hash,
 	when: branch.commit?.Committer?.When ?? branch.commit?.Author?.When,
-	isDefault: branch.is_default === true
+	isDefault: branch.is_default === true,
+	message: branch.commit?.Message
 });
 
 export interface TagSummary {
@@ -240,6 +243,8 @@ export interface TagSummary {
 	commitHash: string;
 	when?: string;
 	message?: string;
+	// annotated tags carry their tagger
+	taggerName?: string;
 }
 
 export const hexFromBytes = (bytes: number[]): string =>
@@ -252,7 +257,8 @@ export const toTagSummary = (tag: TagEntry): TagSummary => {
 		hash: tag.hash,
 		commitHash: target?.length ? hexFromBytes(target) : tag.hash,
 		when: tag.tag?.Tagger?.When,
-		message: tag.message ?? tag.tag?.Message
+		message: tag.message ?? tag.tag?.Message,
+		taggerName: tag.tag?.Tagger?.Name
 	};
 };
 
