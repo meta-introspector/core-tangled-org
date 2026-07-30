@@ -52,21 +52,21 @@
 	<div class="flex items-center gap-3">
 		<a
 			href={resolve(`${base}/commits/${encodedRef}` as "/")}
-			class="inline-flex items-center gap-1 text-sm font-medium text-foreground-default no-underline hover:underline md:hidden"
+			class="inline-flex items-center gap-1 text-sm font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitCommitHorizontal class="size-4" aria-hidden="true" />
 			{totalCommits}
 		</a>
 		<a
 			href={resolve(`${base}/branches` as "/")}
-			class="inline-flex items-center gap-1 text-sm font-medium text-foreground-default no-underline hover:underline md:hidden"
+			class="inline-flex items-center gap-1 text-sm font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitBranch class="size-4" aria-hidden="true" />
 			{totalBranches}
 		</a>
 		<a
 			href={resolve(`${base}/tags` as "/")}
-			class="inline-flex items-center gap-1 text-sm font-medium text-foreground-default no-underline hover:underline md:hidden"
+			class="inline-flex items-center gap-1 text-sm font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<Tags class="size-4" aria-hidden="true" />
 			{totalTags}
