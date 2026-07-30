@@ -29,7 +29,7 @@
 	{#if label}
 		<label
 			for={id}
-			class="text-paragraph-small font-medium tracking-wide text-foreground-default uppercase"
+			class="typography-paragraph-small font-medium tracking-wide text-foreground-default uppercase"
 		>
 			{label}
 			{#if required}
@@ -39,6 +39,6 @@
 	{/if}
 	{@render children({ id })}
 	{#if subtitle}
-		<p class="text-paragraph-small text-foreground-muted">{subtitle}</p>
+		<p class="typography-paragraph-small text-foreground-muted">{subtitle}</p>
 	{/if}
 </div>

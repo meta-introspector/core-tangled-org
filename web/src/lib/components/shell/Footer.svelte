@@ -46,7 +46,7 @@
 	const appPath = (path: string) => resolve(path as "/");
 	const headerStyle = "text-foreground-default font-bold text-sm tracking-wide mb-1";
 	const mobileHeaderStyle =
-		"text-foreground-default font-bold text-paragraph-small tracking-wide mb-1";
+		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
 	const linkStyle =
 		"inline-flex items-center gap-1 text-foreground-subtle hover:text-foreground-default hover:underline";
 	const minimalLinkStyle = "text-foreground-subtle hover:text-foreground-default hover:underline";
@@ -405,7 +405,7 @@
 						</div>
 
 						<div class="text-right">
-							<div class="text-paragraph-small">
+							<div class="typography-paragraph-small">
 								&copy; 2026 Tangled Labs Oy. All rights reserved.
 							</div>
 						</div>
@@ -439,7 +439,7 @@
 						</div>
 
 						<div class="text-center">
-							<div class="text-paragraph-small">
+							<div class="typography-paragraph-small">
 								&copy; 2026 Tangled Labs Oy. All rights reserved.
 							</div>
 						</div>

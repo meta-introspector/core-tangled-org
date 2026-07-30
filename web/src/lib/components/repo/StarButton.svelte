@@ -66,6 +66,7 @@
 			<Button
 				variant="default"
 				size="sm"
+				insetShadow={true}
 				class="flex-1"
 				loading={busy}
 				disabled={!relation.known}
@@ -79,7 +80,7 @@
 			</Button>
 			<Button
 				href={`/${repoOwnerHandle}/${repoName}/stars`}
-				variant="default"
+				variant="ghost"
 				size="sm"
 				title="Starred by"
 			>
@@ -87,7 +88,7 @@
 			</Button>
 		</ButtonGroup>
 		{#if failed}
-			<p class="mt-1 text-paragraph-small text-foreground-danger">
+			<p class="mt-1 typography-paragraph-small text-foreground-danger">
 				Something went wrong. Try again.
 			</p>
 		{/if}

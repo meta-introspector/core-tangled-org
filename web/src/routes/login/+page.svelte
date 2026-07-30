@@ -43,7 +43,7 @@
 		<a href={appPath("/")} class="flex items-center gap-2 no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
-		<p class="text-center text-heading-4 font-normal text-foreground-default italic">
+		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
 			tightly-knit social coding.
 		</p>
 	</div>
@@ -62,18 +62,18 @@
 				inputmode="url"
 				required
 				placeholder="akshay.tngl.sh"
-				class="w-full rounded border border-border-default bg-background-default p-3 text-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+				class="w-full rounded border border-border-default bg-background-default p-3 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 			/>
 			<p class="mt-1 text-sm text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If
 				you're unsure, this is likely your Tangled
 				<code
-					class="rounded bg-background-inset px-1 font-mono text-monospace-small text-foreground-default"
+					class="rounded bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded bg-background-inset px-1 font-mono text-monospace-small text-foreground-default"
+					class="rounded bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
@@ -87,7 +87,7 @@
 			loading={isSubmitting}
 			spinnerClass="size-4"
 			aria-label={isSubmitting ? "Logging in" : undefined}
-			class="my-2 mt-6 w-full text-paragraph-large disabled:opacity-100"
+			class="my-2 mt-6 w-full typography-paragraph-large disabled:opacity-100"
 		>
 			Login
 		</Button>

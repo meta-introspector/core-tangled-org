@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const inputField = tv({
 		base: "flex min-h-9 items-center gap-2 rounded border bg-background-default px-2 py-1 transition-colors",

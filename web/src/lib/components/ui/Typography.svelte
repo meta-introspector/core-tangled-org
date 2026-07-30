@@ -1,23 +1,23 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 	import type { SvelteHTMLElements } from "svelte/elements";
 
 	export const typography = tv({
 		base: "font-sans text-foreground-default",
 		variants: {
 			variant: {
-				h0: "text-heading-0",
-				h1: "text-heading-1",
-				h2: "text-heading-2",
-				h3: "text-heading-3",
-				h4: "text-heading-4",
-				large: "text-paragraph-large",
-				regular: "text-paragraph-regular",
-				small: "text-paragraph-small",
-				mini: "text-paragraph-mini",
-				"mono-large": "font-mono text-monospace-large font-normal",
-				mono: "font-mono text-monospace-regular font-normal",
-				"mono-small": "font-mono text-monospace-small font-normal"
+				h0: "typography-heading-0",
+				h1: "typography-heading-1",
+				h2: "typography-heading-2",
+				h3: "typography-heading-3",
+				h4: "typography-heading-4",
+				large: "typography-paragraph-large",
+				regular: "typography-paragraph-regular",
+				small: "typography-paragraph-small",
+				mini: "typography-paragraph-mini",
+				"mono-large": "font-mono typography-monospace-large font-normal",
+				mono: "font-mono typography-monospace-regular font-normal",
+				"mono-small": "font-mono typography-monospace-small font-normal"
 			},
 			weight: {
 				regular: "",
