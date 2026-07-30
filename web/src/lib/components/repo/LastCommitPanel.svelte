@@ -33,7 +33,7 @@
 	</div>
 	<a
 		{href}
-		class="w-fit rounded bg-background-inset px-2 py-1 font-mono text-monospace-small text-foreground-muted no-underline hover:underline"
+		class="w-fit rounded bg-background-inset px-2 py-1 font-mono typography-monospace-small text-foreground-muted no-underline hover:underline"
 	>
 		{commit.shortHash}
 	</a>

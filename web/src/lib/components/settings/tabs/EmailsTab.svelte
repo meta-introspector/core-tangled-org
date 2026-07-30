@@ -1,5 +1,5 @@
 <div>
-	<h2 class="text-paragraph-large font-medium text-foreground-default">Email addresses</h2>
+	<h2 class="typography-paragraph-large font-medium text-foreground-default">Email addresses</h2>
 	<p class="text-sm text-foreground-subtle">
 		Commits authored using emails listed here will be associated with your Tangled profile.
 	</p>

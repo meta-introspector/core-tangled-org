@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 	import type { ButtonVariants } from "./Button.svelte";
 
 	export const buttonGroup = tv({

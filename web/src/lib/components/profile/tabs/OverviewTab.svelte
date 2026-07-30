@@ -25,7 +25,7 @@
 	</div>
 
 	<section class="order-2 md:col-span-4">
-		<h2 class="px-2 pb-4 text-paragraph-large font-medium">Activity</h2>
+		<h2 class="px-2 pb-4 typography-paragraph-large font-medium">Activity</h2>
 		<ActivityStub />
 	</section>
 </div>

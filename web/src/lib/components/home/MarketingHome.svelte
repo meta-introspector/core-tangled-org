@@ -14,7 +14,7 @@
 
 {#snippet marketingButton(label: string, showArrow: boolean, className: string)}
 	<button
-		class="inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-border-success bg-background-success-emphasis px-4 py-2 text-paragraph-large font-medium text-foreground-on-emphasis hover:bg-background-success-emphasis-hover {className}"
+		class="inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-border-success bg-background-success-emphasis px-4 py-2 typography-paragraph-large font-medium text-foreground-on-emphasis hover:bg-background-success-emphasis-hover {className}"
 		type="submit"
 	>
 		{label}
@@ -39,7 +39,7 @@
 			name="id"
 			required
 			placeholder="Enter your email"
-			class="min-w-0 flex-1 rounded border border-border-strong bg-background-default px-3 py-2 text-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:border-foreground-subtle focus:outline-none"
+			class="min-w-0 flex-1 rounded border border-border-strong bg-background-default px-3 py-2 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:border-foreground-subtle focus:outline-none"
 		/>
 		{@render marketingButton(label, showArrow, buttonClass)}
 	</form>
@@ -53,7 +53,9 @@
 			tightly-knit<br />social coding.
 		</h1>
 
-		<div class="max-w-2xl space-y-6 text-heading-4 leading-8 font-normal text-foreground-default">
+		<div
+			class="max-w-2xl space-y-6 typography-heading-4 leading-8 font-normal text-foreground-default"
+		>
 			<p>The next-generation social coding platform.</p>
 			<p>
 				We envision a place where developers have ownership of their code, communities can freely
@@ -90,7 +92,7 @@
 		<h2 class="text-5xl font-bold tracking-[-0.04em] text-foreground-default md:text-6xl">
 			Stay in the loop
 		</h2>
-		<p class="mt-6 max-w-2xl text-heading-4 leading-8 font-normal text-foreground-muted">
+		<p class="mt-6 max-w-2xl typography-heading-4 leading-8 font-normal text-foreground-muted">
 			We've got a newsletter. Punch in your email to stay updated on what we're shipping at Tangled.
 		</p>
 		{@render signupForm(
