@@ -15,6 +15,10 @@
 		const segment = page.route.id?.split("/")[3] ?? "";
 		return ["issues", "pulls", "pipelines", "settings"].includes(segment) ? segment : "overview";
 	});
+
+	// commit pages break out of the reading column, everything else stays
+	// capped
+	const fullWidth = $derived((page.route.id ?? "").includes("/commit/"));
 </script>
 
 <!-- todo: og and twitter card tags, the appview has repo/fragments/og.html -->
@@ -36,7 +40,7 @@
 	/>
 </svelte:head>
 
-<section class="mx-auto w-full max-w-screen-lg py-6">
+<section class={fullWidth ? "w-full px-2 py-6 sm:px-4" : "mx-auto w-full max-w-screen-lg py-6"}>
 	<RepoHeader repo={data.repo} counts={data.counts} viewerStarRkey={data.viewerStarRkey} />
 	<RepoTabs repo={data.repo} counts={data.counts} active={activeTab} />
 	{@render children()}

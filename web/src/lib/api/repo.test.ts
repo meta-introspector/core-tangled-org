@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	coAuthorsFrom,
 	logFor,
 	repoNameOf,
 	resolveRepoByName,
 	sortTreeEntries,
 	toBranchSummary,
+	toCommitDetail,
 	toCommitSummary,
 	toTagSummary,
 	toTreeEntrySummary,
@@ -15,6 +17,7 @@ import {
 	type TreeEntrySummary
 } from "./repo";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "./client";
+import type { NiceCommit } from "./diff";
 import type { RecordView, RepoRecord } from "./records";
 
 const jsonResponse = (body: unknown): Response =>
@@ -96,6 +99,67 @@ describe("toCommitSummary", () => {
 		const summary = toCommitSummary({ ...commit, message: "one liner\n" });
 		expect(summary.body).toBe("");
 		expect(summary.subject).toBe("one liner");
+	});
+});
+
+describe("toCommitDetail", () => {
+	const commit: NiceCommit = {
+		this: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
+		author: { Name: "Ada", Email: "ada@example.com", When: "2026-07-01T10:00:00Z" },
+		committer: { Name: "Grace", Email: "grace@example.com", When: "2026-07-02T10:00:00Z" },
+		message:
+			"web: add commit page\n\nA longer body.\n\nCo-authored-by: Alan Turing <alan@example.com>\n"
+	};
+
+	it("carries both signatures and stamps co-authors with the committer's When", () => {
+		expect(toCommitDetail(commit)).toEqual({
+			hash: "0c4d0e9b07940033721395a434b5873f0fb9e6c8",
+			shortHash: "0c4d0e9b",
+			subject: "web: add commit page",
+			body: "A longer body.\n\nCo-authored-by: Alan Turing <alan@example.com>",
+			authorName: "Ada",
+			authorEmail: "ada@example.com",
+			authorWhen: "2026-07-01T10:00:00Z",
+			committerName: "Grace",
+			committerEmail: "grace@example.com",
+			committerWhen: "2026-07-02T10:00:00Z",
+			coAuthors: [{ name: "Alan Turing", email: "alan@example.com" }]
+		});
+	});
+
+	it("fills empty strings for a bare commit", () => {
+		expect(toCommitDetail({})).toEqual({
+			hash: "",
+			shortHash: "",
+			subject: "",
+			body: "",
+			authorName: "",
+			authorEmail: "",
+			authorWhen: "",
+			committerName: "",
+			committerEmail: "",
+			committerWhen: "",
+			coAuthors: []
+		});
+	});
+});
+
+describe("coAuthorsFrom", () => {
+	it("stamps every co-author with the passed When, like go's Commit.CoAuthors", () => {
+		const message =
+			"subject\n\nCo-authored-by: Ada Lovelace <ada@example.com>\nCo-authored-by: Alan Turing <alan@example.com>\n";
+		expect(coAuthorsFrom(message, "2026-07-02T10:00:00Z")).toEqual([
+			{ Name: "Ada Lovelace", Email: "ada@example.com", When: "2026-07-02T10:00:00Z" },
+			{ Name: "Alan Turing", Email: "alan@example.com", When: "2026-07-02T10:00:00Z" }
+		]);
+	});
+
+	it("dedupes by email and matches the trailer case-insensitively", () => {
+		const message =
+			"subject\n\nco-authored-by: Ada <ada@example.com>\nCo-Authored-By: Ada Again <ada@example.com>\n";
+		expect(coAuthorsFrom(message, "w")).toEqual([
+			{ Name: "Ada", Email: "ada@example.com", When: "w" }
+		]);
 	});
 });
 

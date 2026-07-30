@@ -1,4 +1,5 @@
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "./client";
+import type { NiceCommit } from "./diff";
 import { getRepoByName, type RecordView, type RepoRecord } from "./records";
 import { branches as knotBranches, log as knotLog, tag as knotTag, tags as knotTags } from "./knot";
 import { httpStatusFor } from "./load";
@@ -14,6 +15,19 @@ export interface GitSignature {
 	Email: string;
 	When: string;
 }
+
+// go-git's IsHash accepts uppercase hex too (hex.DecodeString), both sha1
+// and sha256 match case-insensitively
+export const FULL_HASH_RE = /^([0-9a-fA-F]{40}|[0-9a-fA-F]{64})$/;
+
+export const parseRawCommit = (spec: string): { ref: string; format: "patch" | "diff" } | null => {
+	const dot = spec.lastIndexOf(".");
+	if (dot === -1) return null;
+	const format = spec.slice(dot + 1);
+	if (format !== "patch" && format !== "diff") return null;
+	const ref = spec.slice(0, dot);
+	return FULL_HASH_RE.test(ref) ? { ref, format } : null;
+};
 
 export interface GitCommit {
 	Author?: GitSignature;
@@ -106,7 +120,7 @@ export interface CommitSummary {
 	changeId?: string;
 }
 
-const splitMessage = (message: string): [string, string] => {
+export const splitMessage = (message: string): [string, string] => {
 	const separator = message.indexOf("\n\n");
 	if (separator === -1) return [message.trim(), ""];
 	return [message.slice(0, separator).trim(), message.slice(separator + 2).trim()];
@@ -114,6 +128,23 @@ const splitMessage = (message: string): [string, string] => {
 
 /** the subject is the first paragraph, not the first line */
 export const subjectOf = (message: string): string => splitMessage(message)[0];
+
+const coAuthorPattern = /^Co-authored-by:\s*(.+?)\s*<([^>]+)>/gim;
+
+// trailers carry no date of their own, like types/commit.go every
+// co-author gets stamped with the committer's When
+export const coAuthorsFrom = (message: string, when: string): GitSignature[] => {
+	const seen = new Set<string>();
+	const coAuthors: GitSignature[] = [];
+	for (const match of message.matchAll(coAuthorPattern)) {
+		const name = match[1].trim();
+		const email = match[2].trim();
+		if (seen.has(email)) continue;
+		seen.add(email);
+		coAuthors.push({ Name: name, Email: email, When: when });
+	}
+	return coAuthors;
+};
 
 export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 	const [subject, body] = splitMessage(commit.message ?? "");
@@ -127,6 +158,44 @@ export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 		authorEmail: commit.author?.Email ?? "",
 		when: commit.committer?.When ?? commit.author?.When ?? "",
 		changeId: commit.change_id
+	};
+};
+
+export interface CommitDetail {
+	hash: string;
+	shortHash: string;
+	subject: string;
+	body: string;
+	authorName: string;
+	authorEmail: string;
+	authorWhen: string;
+	committerName: string;
+	committerEmail: string;
+	committerWhen: string;
+	coAuthors: { name: string; email: string }[];
+}
+
+// the diff endpoint's commit carries both signatures, unlike the log's
+// summary shape
+export const toCommitDetail = (commit: NiceCommit): CommitDetail => {
+	const [subject, body] = splitMessage(commit.message ?? "");
+	const hash = commit.this ?? "";
+	const committerWhen = commit.committer?.When ?? "";
+	return {
+		hash,
+		shortHash: hash.slice(0, 8),
+		subject,
+		body,
+		authorName: commit.author?.Name ?? "",
+		authorEmail: commit.author?.Email ?? "",
+		authorWhen: commit.author?.When ?? "",
+		committerName: commit.committer?.Name ?? "",
+		committerEmail: commit.committer?.Email ?? "",
+		committerWhen,
+		coAuthors: coAuthorsFrom(commit.message ?? "", committerWhen).map(({ Name, Email }) => ({
+			name: Name,
+			email: Email
+		}))
 	};
 };
 
