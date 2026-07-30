@@ -30,7 +30,7 @@
 </script>
 
 <TabPanel>
-	{#if data.needsUpgrade}
+	{#if data.availability === "needs-upgrade"}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<div>
 				<span class="flex items-center justify-center gap-2">
@@ -47,14 +47,14 @@
 				</p>
 			</div>
 		</div>
-	{:else if data.knotUnreachable}
+	{:else if data.availability === "unreachable"}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<span class="flex items-center gap-2">
 				<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
 				The knot hosting this repository is unreachable.
 			</span>
 		</div>
-	{:else if data.isEmpty}
+	{:else if data.availability === "empty"}
 		<EmptyRepo {repo} />
 	{:else}
 		{#if data.languages.length > 0}
