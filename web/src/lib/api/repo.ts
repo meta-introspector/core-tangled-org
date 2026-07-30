@@ -168,7 +168,7 @@ export interface TagSummary {
 	message?: string;
 }
 
-const hexFromBytes = (bytes: number[]): string =>
+export const hexFromBytes = (bytes: number[]): string =>
 	bytes.map((byte) => byte.toString(16).padStart(2, "0")).join("");
 
 export const toTagSummary = (tag: TagEntry): TagSummary => {
