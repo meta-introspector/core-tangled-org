@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { CommitSummary } from "./types";
 
@@ -14,13 +15,14 @@
 	const href = $derived(resolve(`/${ownerHandle}/${repoName}/commit/${commit.hash}` as "/"));
 </script>
 
-<!-- narrow screens get the per-entry times instead, there is no room for both -->
 <div
 	class="mb-3 hidden flex-wrap items-center justify-between gap-2 border-b border-border-default pb-2 text-sm md:flex"
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		{#if commit.authorName}
-			<span class="truncate text-foreground-muted">{commit.authorName}</span>
+		    <!-- no email→did mapping yet, always the placeholder -->
+			<Avatar size="size-5" />
+			<span class="truncate text-foreground-default">{commit.authorName}</span>
 			<span class="text-foreground-subtle" aria-hidden="true">&middot;</span>
 		{/if}
 		<a {href} class="min-w-0 truncate text-foreground-default no-underline hover:underline">
