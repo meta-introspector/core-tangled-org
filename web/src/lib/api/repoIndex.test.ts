@@ -11,7 +11,7 @@ describe("classifyRepoAvailability", () => {
 			[unsupported(), unsupported(), unsupported()].map((cause) => ({ value: null, error: cause }))
 		);
 
-		expect(result).toEqual({ needsUpgrade: true, knotUnreachable: false });
+		expect(result).toBe("needs-upgrade");
 	});
 
 	it("keeps transport failures as unreachable", () => {
@@ -19,7 +19,7 @@ describe("classifyRepoAvailability", () => {
 			["tree", "log", "branches"].map(() => ({ value: null, error: new TypeError("offline") }))
 		);
 
-		expect(result).toEqual({ needsUpgrade: false, knotUnreachable: true });
+		expect(result).toBe("unreachable");
 	});
 
 	it("does not mistake a missing ref for an unavailable knot", () => {
@@ -29,6 +29,6 @@ describe("classifyRepoAvailability", () => {
 			{ value: { branches: [] }, error: null }
 		]);
 
-		expect(result).toEqual({ needsUpgrade: false, knotUnreachable: false });
+		expect(result).toBe("ok");
 	});
 });

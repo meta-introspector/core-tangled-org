@@ -1,6 +1,6 @@
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "./client";
 import { getRepoByName, type RecordView, type RepoRecord } from "./records";
-import { branches as knotBranches, log as knotLog, tags as knotTags } from "./knot";
+import { branches as knotBranches, log as knotLog, tag as knotTag, tags as knotTags } from "./knot";
 import { httpStatusFor } from "./load";
 import { rkeyFromUri } from "./uri";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
@@ -62,7 +62,7 @@ export interface TagEntry {
 	tag?: {
 		Tagger?: GitSignature;
 		Message?: string;
-		/** the commit an annotated tag points at, bytes like every go-git hash */
+		// the commit an annotated tag points at, bytes like every go-git hash
 		Target?: number[];
 	};
 }
@@ -70,6 +70,10 @@ export interface TagEntry {
 export interface TagsResponse {
 	tags?: TagEntry[];
 	total?: number;
+}
+
+export interface RepoTagResponse {
+	tag?: TagEntry;
 }
 
 // newer repos get tid rkeys and keep their display name in the record
@@ -158,7 +162,7 @@ export const toBranchSummary = (branch: BranchEntry): BranchSummary => ({
 export interface TagSummary {
 	name: string;
 	hash: string;
-	/** an annotated tag has its own hash, this is the commit it points at */
+	// an annotated tag has its own hash, this is the commit it points at
 	commitHash: string;
 	when?: string;
 	message?: string;
@@ -231,20 +235,31 @@ export const sortTreeEntries = (entries: TreeEntrySummary[]): TreeEntrySummary[]
 		return a.name.localeCompare(b.name);
 	});
 
+// the log cursor is a numeric offset encoded as a string
 export const logFor = (
 	ctx: BobbinContext,
 	repo: string,
 	ref: string,
 	limit: number,
+	cursor?: string,
 	init?: XrpcRequestInit
-) => knotLog<LogResponse>(ctx, { repo, ref, limit }, init);
+) => knotLog<LogResponse>(ctx, { repo, ref, limit, cursor }, init);
 
 export const branchesFor = (
 	ctx: BobbinContext,
 	repo: string,
 	limit: number,
+	cursor?: string,
 	init?: XrpcRequestInit
-) => knotBranches<BranchesResponse>(ctx, { repo, limit }, init);
+) => knotBranches<BranchesResponse>(ctx, { repo, limit, cursor }, init);
 
-export const tagsFor = (ctx: BobbinContext, repo: string, limit: number, init?: XrpcRequestInit) =>
-	knotTags<TagsResponse>(ctx, { repo, limit }, init);
+export const tagsFor = (
+	ctx: BobbinContext,
+	repo: string,
+	limit: number,
+	cursor?: string,
+	init?: XrpcRequestInit
+) => knotTags<TagsResponse>(ctx, { repo, limit, cursor }, init);
+
+export const tagFor = (ctx: BobbinContext, repo: string, tag: string, init?: XrpcRequestInit) =>
+	knotTag<RepoTagResponse>(ctx, { repo, tag }, init);
