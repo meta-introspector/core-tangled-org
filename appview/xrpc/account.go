@@ -61,7 +61,7 @@ func (x *Xrpc) AccountDeleteEmail(w http.ResponseWriter, r *http.Request) {
 	existing, err := db.GetEmail(x.DB, did, addr)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, xrpcErrorTag("EmailNotFound", "the email address is not associated with this account"), http.StatusNotFound)
+			writeError(w, xrpcErrorTag("EmailNotFound", "The email address is not associated with this account."), http.StatusNotFound)
 			return
 		}
 		l.Error("failed to get email", "err", err)
@@ -69,7 +69,7 @@ func (x *Xrpc) AccountDeleteEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if existing.Primary {
-		writeError(w, xrpcErrorTag("CannotDeletePrimary", "the primary email address cannot be deleted; set another address as primary first"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("CannotDeletePrimary", "The primary email address cannot be deleted; set another address as primary first."), http.StatusBadRequest)
 		return
 	}
 
@@ -101,7 +101,7 @@ func (x *Xrpc) AccountSetPrimaryEmail(w http.ResponseWriter, r *http.Request) {
 	existing, err := db.GetEmail(x.DB, did, addr)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeError(w, xrpcErrorTag("EmailNotFound", "the email address is not associated with this account"), http.StatusNotFound)
+			writeError(w, xrpcErrorTag("EmailNotFound", "The email address is not associated with this account."), http.StatusNotFound)
 			return
 		}
 		l.Error("failed to get email", "err", err)
@@ -109,7 +109,7 @@ func (x *Xrpc) AccountSetPrimaryEmail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !existing.Verified {
-		writeError(w, xrpcErrorTag("EmailNotVerified", "the email address must be verified before it can be made primary"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("EmailNotVerified", "The email address must be verified before it can be made primary."), http.StatusBadRequest)
 		return
 	}
 
@@ -133,7 +133,7 @@ func (x *Xrpc) AccountSubscribeNewsletter(w http.ResponseWriter, r *http.Request
 
 	primary, err := db.GetPrimaryEmail(x.DB, did)
 	if err != nil || primary.Address == "" {
-		writeError(w, xrpcErrorTag("NoVerifiedEmail", "a primary email address is required to subscribe"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("NoVerifiedEmail", "A primary email address is required to subscribe."), http.StatusBadRequest)
 		return
 	}
 

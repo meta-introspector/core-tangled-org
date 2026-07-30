@@ -22,7 +22,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 
 	// signup is gated on cloudflare being configured, mirroring appview/signup
 	if x.Cloudflare == nil {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "Signup is not currently enabled."), http.StatusFailedDependency)
 		return
 	}
 
@@ -34,12 +34,12 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 
 	if err := x.validateTurnstile(input.TurnstileToken, r); err != nil {
 		l.Warn("turnstile validation failed", "err", err, "email", input.Email)
-		writeError(w, xrpcErrorTag("InvalidTurnstileToken", "captcha validation failed"), http.StatusForbidden)
+		writeError(w, xrpcErrorTag("InvalidTurnstileToken", "Captcha validation failed."), http.StatusForbidden)
 		return
 	}
 
 	if !email.IsValidEmail(input.Email) {
-		writeError(w, xrpcErrorTag("InvalidEmail", "invalid email address"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidEmail", "Invalid email address."), http.StatusBadRequest)
 		return
 	}
 
@@ -50,7 +50,7 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if exists {
-		writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
+		writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "An account already exists for this email."), http.StatusConflict)
 		return
 	}
 
@@ -89,7 +89,7 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountCompleteSignup")
 
 	if x.Cloudflare == nil {
-		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		writeError(w, xrpcErrorTag("SignupDisabled", "Signup is not currently enabled."), http.StatusFailedDependency)
 		return
 	}
 
@@ -100,18 +100,18 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !userutil.IsValidSubdomain(input.Username) {
-		writeError(w, xrpcErrorTag("InvalidUsername", "invalid username"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidUsername", "Invalid username."), http.StatusBadRequest)
 		return
 	}
 	if x.DisallowedNicknames[strings.ToLower(input.Username)] {
-		writeError(w, xrpcErrorTag("UsernameUnavailable", "this username is not available"), http.StatusConflict)
+		writeError(w, xrpcErrorTag("UsernameUnavailable", "This username is not available."), http.StatusConflict)
 		return
 	}
 
 	emailAddr, err := db.GetEmailForCode(x.DB, input.Code)
 	if err != nil {
 		l.Error("failed to get email for code", "err", err)
-		writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification code"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidCode", "Invalid or expired verification code."), http.StatusBadRequest)
 		return
 	}
 

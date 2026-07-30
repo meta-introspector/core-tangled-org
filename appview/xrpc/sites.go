@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -27,7 +28,7 @@ func (x *Xrpc) SiteGetDomainClaim(w http.ResponseWriter, r *http.Request) {
 	}
 
 	claim, err := db.GetActiveDomainClaimForDid(x.DB, did)
-	if err != nil {
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		l.Error("failed to get domain claim", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -57,21 +58,21 @@ func (x *Xrpc) SiteClaimDomain(w http.ResponseWriter, r *http.Request) {
 
 	subdomain := strings.TrimSpace(input.Subdomain)
 	if len(subdomain) < 4 {
-		writeError(w, xrpcErrorTag("InvalidSubdomain", "subdomain must be at least 4 characters long"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidSubdomain", "Subdomain must be at least 4 characters long."), http.StatusBadRequest)
 		return
 	}
 	if !userutil.IsValidSubdomain(subdomain) {
-		writeError(w, xrpcErrorTag("InvalidSubdomain", "use only lowercase letters, digits, and hyphens; cannot start or end with a hyphen"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidSubdomain", "Use only lowercase letters, digits, and hyphens; cannot start or end with a hyphen."), http.StatusBadRequest)
 		return
 	}
 	if userutil.HasSlur(subdomain) {
-		writeError(w, xrpcErrorTag("InvalidSubdomain", "that subdomain is not allowed"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidSubdomain", "That subdomain is not allowed."), http.StatusBadRequest)
 		return
 	}
 
 	sitesDomain := x.Config.Sites.Domain
 	if subdomain == sitesDomain {
-		writeError(w, xrpcErrorTag("InvalidSubdomain", "cannot claim the root domain"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("InvalidSubdomain", "Cannot claim the root domain."), http.StatusBadRequest)
 		return
 	}
 	fullDomain := subdomain + "." + sitesDomain
@@ -79,11 +80,11 @@ func (x *Xrpc) SiteClaimDomain(w http.ResponseWriter, r *http.Request) {
 	if err := db.ClaimDomain(x.DB, did, fullDomain); err != nil {
 		switch {
 		case errors.Is(err, db.ErrDomainTaken):
-			writeError(w, xrpcErrorTag("DomainTaken", err.Error()), http.StatusConflict)
+			writeError(w, xrpcErrorTag("DomainTaken", "That subdomain is already claimed by another user."), http.StatusConflict)
 		case errors.Is(err, db.ErrDomainCooldown):
-			writeError(w, xrpcErrorTag("DomainCooldown", err.Error()), http.StatusConflict)
+			writeError(w, xrpcErrorTag("DomainCooldown", "That subdomain was recently released and is in a cooldown period. Please try again later."), http.StatusConflict)
 		case errors.Is(err, db.ErrAlreadyClaimed):
-			writeError(w, xrpcErrorTag("AlreadyClaimed", err.Error()), http.StatusConflict)
+			writeError(w, xrpcErrorTag("AlreadyClaimed", "You already have a domain claimed. Release it before claiming a new one."), http.StatusConflict)
 		default:
 			l.Error("claiming domain", "err", err)
 			writeError(w, errInternal, http.StatusInternalServerError)
@@ -111,7 +112,7 @@ func (x *Xrpc) SiteReleaseDomain(w http.ResponseWriter, r *http.Request) {
 
 	domain := strings.TrimSpace(input.Domain)
 	if domain == "" {
-		writeError(w, badRequestError("domain cannot be empty"), http.StatusBadRequest)
+		writeError(w, badRequestError("Domain cannot be empty."), http.StatusBadRequest)
 		return
 	}
 
@@ -121,13 +122,13 @@ func (x *Xrpc) SiteReleaseDomain(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	} else if isTngl {
-		writeError(w, xrpcErrorTag("HandleBoundDomain", "your tngl.sh domain is tied to your handle and cannot be released"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("HandleBoundDomain", "Your tngl.sh domain is tied to your handle and cannot be released."), http.StatusBadRequest)
 		return
 	}
 
 	if err := db.ReleaseDomain(x.DB, did, domain); err != nil {
 		l.Error("releasing domain", "err", err)
-		writeError(w, xrpcErrorTag("DomainNotFound", "unable to release domain; ensure it belongs to your account"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("DomainNotFound", "Unable to release domain; ensure it belongs to your account."), http.StatusNotFound)
 		return
 	}
 
@@ -201,7 +202,7 @@ func (x *Xrpc) SiteUpdateRepoSiteConfig(w http.ResponseWriter, r *http.Request) 
 
 	branch := strings.TrimSpace(input.Branch)
 	if branch == "" {
-		writeError(w, badRequestError("branch cannot be empty"), http.StatusBadRequest)
+		writeError(w, badRequestError("Branch cannot be empty."), http.StatusBadRequest)
 		return
 	}
 
@@ -211,7 +212,7 @@ func (x *Xrpc) SiteUpdateRepoSiteConfig(w http.ResponseWriter, r *http.Request) 
 	}
 	dir = path.Clean("/" + dir)
 	if dir != "/" && strings.Contains(dir, "..") {
-		writeError(w, badRequestError("invalid directory path"), http.StatusBadRequest)
+		writeError(w, badRequestError("Invalid directory path."), http.StatusBadRequest)
 		return
 	}
 
@@ -220,7 +221,7 @@ func (x *Xrpc) SiteUpdateRepoSiteConfig(w http.ResponseWriter, r *http.Request) 
 	// check the claim before persisting, so a failed call leaves no state
 	ownerClaim, _ := db.GetActiveDomainClaimForDid(x.DB, repo.Did)
 	if ownerClaim == nil {
-		writeError(w, xrpcErrorTag("NoDomainClaim", "the account does not have an active domain claim"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("NoDomainClaim", "The account does not have an active domain claim."), http.StatusBadRequest)
 		return
 	}
 
@@ -256,7 +257,7 @@ func (x *Xrpc) SiteDisableRepoSite(w http.ResponseWriter, r *http.Request) {
 
 	existingConfig, _ := db.GetRepoSiteConfig(x.DB, repo.RepoDid)
 	if existingConfig == nil {
-		writeError(w, xrpcErrorTag("SiteNotFound", "no site configuration exists for this repository"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("SiteNotFound", "No site configuration exists for this repository."), http.StatusNotFound)
 		return
 	}
 
