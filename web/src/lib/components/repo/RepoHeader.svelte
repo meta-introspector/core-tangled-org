@@ -25,6 +25,45 @@
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 </script>
 
+{#snippet repoActions(className: string)}
+	<div class={className}>
+		{#if signedIn}
+			<StarButton
+				repoDid={repo.repoDid ?? ""}
+				repoOwnerHandle={repo.ownerHandle}
+				repoName={repo.name}
+				initialCount={counts.stars}
+				initialRkey={viewerStarRkey}
+			/>
+		{:else}
+			<Button
+				href={resolve(`${base}/stars` as "/")}
+				variant="default"
+				size="sm"
+				icon={Star}
+				title="Starred by"
+			>
+				{counts.stars}
+			</Button>
+		{/if}
+
+		<ButtonGroup>
+			<Button
+				href={resolve(`${base}/fork` as "/")}
+				variant="default"
+				size="sm"
+				insetShadow={true}
+				icon={GitFork}
+			>
+				Fork
+			</Button>
+			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="sm" title="Forked by">
+				{counts.forks}
+			</Button>
+		</ButtonGroup>
+	</div>
+{/snippet}
+
 <section class="mb-2 px-4 py-2">
 	<div class="mb-2 flex flex-col items-start justify-between gap-4 sm:flex-row">
 		<div class="flex min-w-0 flex-col gap-2">
@@ -59,42 +98,7 @@
 			{/if}
 		</div>
 
-		<div class="flex shrink-0 items-start gap-2">
-			{#if signedIn}
-				<StarButton
-					repoDid={repo.repoDid ?? ""}
-					repoOwnerHandle={repo.ownerHandle}
-					repoName={repo.name}
-					initialCount={counts.stars}
-					initialRkey={viewerStarRkey}
-				/>
-			{:else}
-				<Button
-					href={resolve(`${base}/stars` as "/")}
-					variant="default"
-					size="sm"
-					icon={Star}
-					title="Starred by"
-				>
-					{counts.stars}
-				</Button>
-			{/if}
-
-			<ButtonGroup>
-				<Button
-					href={resolve(`${base}/fork` as "/")}
-					variant="default"
-					size="sm"
-					insetShadow={true}
-					icon={GitFork}
-				>
-					Fork
-				</Button>
-				<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="sm" title="Forked by">
-					{counts.forks}
-				</Button>
-			</ButtonGroup>
-		</div>
+		{@render repoActions("flex shrink-0 items-start gap-2 hidden sm:flex")}
 	</div>
 
 	<div class="flex flex-wrap items-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted">
@@ -121,4 +125,6 @@
 			</div>
 		{/if}
 	</div>
+
+	{@render repoActions("mt-2 grid grid-cols-2 items-center gap-2 sm:hidden")}
 </section>
