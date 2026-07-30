@@ -11,11 +11,9 @@ export const load: PageLoad = async (event) => {
 	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
 	const viewer = parent.auth?.did;
 
-	// the following feed needs a viewer to resolve the followed set; bobbin 400s without one
 	const followingOnly = event.url.searchParams.get("following") === "true" && viewer !== undefined;
 
 	try {
-		// output key is `feed`, not `items`, so the pagination.ts helpers don't apply
 		const { feed } = await jsonGet<ShTangledFeedGetTimeline.$output>(
 			ctx,
 			"sh.tangled.feed.getTimeline",
