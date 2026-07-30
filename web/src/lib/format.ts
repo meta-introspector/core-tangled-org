@@ -10,6 +10,15 @@ const DIVISIONS: { amount: number; unit: Intl.RelativeTimeFormatUnit }[] = [
 
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const dtf = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" });
+// the appview's longTimeFmt ("Jan 2, 2006, 3:04 PM MST")
+const dtfFull = new Intl.DateTimeFormat("en", {
+	year: "numeric",
+	month: "short",
+	day: "numeric",
+	hour: "numeric",
+	minute: "2-digit",
+	timeZoneName: "short"
+});
 
 // "3 days ago", "in 2 hours", etc.
 export const relativeTime = (input: string | Date, now: Date = new Date()): string => {
@@ -47,4 +56,9 @@ export const compactRelativeTime = (input: string | Date, now: Date = new Date()
 export const formatDate = (input: string | Date): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
+};
+
+export const formatDateTime = (input: string | Date): string => {
+	const date = typeof input === "string" ? new Date(input) : input;
+	return Number.isNaN(date.getTime()) ? "" : dtfFull.format(date);
 };
