@@ -22,11 +22,12 @@ export const httpStatusFor = (cause: unknown): number => {
 	return 500;
 };
 
+export const errorMessage = (cause: unknown, fallbackMessage = "Request failed"): string =>
+	cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage;
+
 export const toHttpError = (cause: unknown, fallbackMessage = "Request failed"): never => {
 	const status = httpStatusFor(cause) as NumericRange<400, 599>;
-	const message =
-		cause instanceof ClientResponseError ? (cause.description ?? cause.error) : fallbackMessage;
-	throw error(status, message);
+	throw error(status, errorMessage(cause, fallbackMessage));
 };
 
 export const parallel = async <T extends Record<string, Promise<unknown>>>(
