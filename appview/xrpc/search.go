@@ -18,14 +18,14 @@ func (x *Xrpc) SearchSearchCode(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "SearchSearchCode")
 
 	if x.CodeSearch == nil {
-		writeError(w, notImplementedError("code search is not configured"), http.StatusNotImplemented)
+		writeError(w, notImplementedError("Code search is not configured."), http.StatusNotImplemented)
 		return
 	}
 
 	q := r.URL.Query()
 	rawQuery := strings.TrimSpace(q.Get("q"))
 	if rawQuery == "" {
-		writeError(w, badRequestError("missing required parameter: q"), http.StatusBadRequest)
+		writeError(w, badRequestError("Missing required parameter: q."), http.StatusBadRequest)
 		return
 	}
 
@@ -35,7 +35,7 @@ func (x *Xrpc) SearchSearchCode(w http.ResponseWriter, r *http.Request) {
 	if raw := strings.TrimSpace(q.Get("repoDid")); raw != "" {
 		repoDid, err := syntax.ParseDID(raw)
 		if err != nil {
-			writeError(w, badRequestError("invalid repoDid"), http.StatusBadRequest)
+			writeError(w, badRequestError("Invalid repoDid."), http.StatusBadRequest)
 			return
 		}
 		repoFilter = repoDid
@@ -62,7 +62,7 @@ func (x *Xrpc) SearchSearchCode(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var repoErr *codesearch.RepoOnlyError
 		if errors.As(err, &repoErr) {
-			writeError(w, badRequestError("query only filters by repo name; use repo search instead"), http.StatusBadRequest)
+			writeError(w, badRequestError("Query only filters by repo name; use repo search instead."), http.StatusBadRequest)
 			return
 		}
 		l.Error("code search failed", "err", err, "query", queryStr)
