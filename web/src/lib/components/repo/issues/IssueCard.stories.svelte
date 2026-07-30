@@ -29,3 +29,4 @@
 <Story name="Open" />
 <Story name="Closed" args={{ issue: { ...issue, state: "closed" } }} />
 <Story name="No comments" args={{ issue: { ...issue, commentCount: 0 } }} />
+<Story name="Plain" args={{ border: false, shadow: false, background: false }} />
