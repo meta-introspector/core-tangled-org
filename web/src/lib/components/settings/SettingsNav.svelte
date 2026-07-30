@@ -27,7 +27,7 @@
 	// grows by 1px on hover.
 	const itemClass = (isActive: boolean) =>
 		[
-			"flex min-h-8 w-full items-center gap-1.5 rounded-sm border px-3 py-1.5",
+			"flex min-h-8 w-full items-center gap-1.5 overflow-hidden rounded-sm border px-3 py-1.5",
 			"typography-paragraph-regular text-foreground-default no-underline hover:no-underline",
 			"transition-colors duration-150 ease-in-out",
 			"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
@@ -38,7 +38,7 @@
 </script>
 
 <nav
-	class="flex w-full shrink-0 flex-col border-b border-border-default bg-background-navigation-frame p-2 md:w-44 md:self-stretch md:border-r md:border-b-0"
+	class="flex w-full shrink-0 flex-col gap-1 border-b border-border-default bg-background-navigation-frame p-2 md:w-44 md:self-stretch md:border-r md:border-b-0"
 	aria-label={label}
 >
 	{#each items as item (item.id)}
@@ -52,7 +52,9 @@
 			{#if Glyph}
 				<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 			{/if}
-			{item.label}
+			<!-- Figma clips the item rather than letting a long label wrap it taller; an
+			     ellipsis keeps that height without hiding the label outright -->
+			<span class="min-w-0 truncate">{item.label}</span>
 		</a>
 	{/each}
 </nav>
