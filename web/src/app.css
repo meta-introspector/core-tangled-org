@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./markup.css";
+@import "./pierre.css";
 
 @theme {
 	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
