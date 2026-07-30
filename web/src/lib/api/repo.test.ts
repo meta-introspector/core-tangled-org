@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+	logFor,
 	repoNameOf,
 	resolveRepoByName,
 	sortTreeEntries,
@@ -95,6 +96,20 @@ describe("toCommitSummary", () => {
 		const summary = toCommitSummary({ ...commit, message: "one liner\n" });
 		expect(summary.body).toBe("");
 		expect(summary.subject).toBe("one liner");
+	});
+});
+
+describe("logFor", () => {
+	it("passes the cursor through to the knot", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ commits: [], total: 42 }));
+		await logFor(makeCtx(fetchMock), "at://did:plc:o/sh.tangled.repo/abc", "master", 20, "40");
+		const url = new URL(String(fetchMock.mock.calls[0][0]));
+		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.log");
+		expect(url.searchParams.get("ref")).toBe("master");
+		expect(url.searchParams.get("limit")).toBe("20");
+		expect(url.searchParams.get("cursor")).toBe("40");
 	});
 });
 
