@@ -2,7 +2,7 @@
    set of tags and classes, so everything here is addressed by element */
 @layer components {
 	.markup {
-		@apply text-paragraph-regular text-foreground-default;
+		@apply typography-paragraph-regular text-foreground-default;
 	}
 
 	.markup > :first-child {
@@ -23,21 +23,21 @@
 	}
 
 	.markup h1 {
-		@apply border-b border-border-default pb-2 text-heading-3;
+		@apply border-b border-border-default pb-2 typography-heading-3;
 	}
 
 	.markup h2 {
-		@apply border-b border-border-default pb-2 text-heading-4;
+		@apply border-b border-border-default pb-2 typography-heading-4;
 	}
 
 	.markup h3 {
-		@apply text-paragraph-large font-semibold;
+		@apply typography-paragraph-large font-semibold;
 	}
 
 	.markup h4,
 	.markup h5,
 	.markup h6 {
-		@apply text-paragraph-regular font-semibold;
+		@apply typography-paragraph-regular font-semibold;
 	}
 
 	.markup a.anchor {
@@ -106,7 +106,7 @@
 	}
 
 	.markup code {
-		@apply rounded bg-background-inset px-1 py-0.5 font-mono text-monospace-small;
+		@apply rounded bg-background-inset px-1 py-0.5 font-mono typography-monospace-small;
 	}
 
 	.markup pre {
@@ -115,11 +115,11 @@
 
 	/* pre above already has the padding and background, inline code would double it */
 	.markup pre code {
-		@apply bg-transparent p-0 font-mono text-monospace-small;
+		@apply bg-transparent p-0 font-mono typography-monospace-small;
 	}
 
 	.markup kbd {
-		@apply rounded border border-border-default bg-background-subtle px-1.5 py-0.5 font-mono text-monospace-small;
+		@apply rounded border border-border-default bg-background-subtle px-1.5 py-0.5 font-mono typography-monospace-small;
 	}
 
 	.markup hr {
@@ -177,7 +177,7 @@
 	}
 
 	.markup section.footnotes {
-		@apply text-paragraph-small text-foreground-muted;
+		@apply typography-paragraph-small text-foreground-muted;
 	}
 
 	/* github style alerts, `> [!NOTE]` and friends */

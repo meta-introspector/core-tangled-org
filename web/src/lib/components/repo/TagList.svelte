@@ -18,7 +18,7 @@
 <div class="flex flex-col gap-1">
 	{#each tags as tag, index (tag.name)}
 		<div>
-			<div class="flex items-center gap-2 text-paragraph-large">
+			<div class="flex items-center gap-2 typography-paragraph-large">
 				<a
 					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
 					class="truncate text-foreground-default no-underline hover:underline"
@@ -28,7 +28,7 @@
 			</div>
 			<div class="flex items-center gap-2">
 				{#if tag.when}
-					<TimeAgo value={tag.when} class="text-paragraph-regular text-foreground-subtle" />
+					<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-subtle" />
 				{/if}
 				{#if index === 0}
 					<Tag color="gray" class="font-mono">Latest</Tag>
