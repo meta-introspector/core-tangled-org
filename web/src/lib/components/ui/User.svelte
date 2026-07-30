@@ -19,7 +19,7 @@
 					avatar: "size-[26px]"
 				},
 				regular: {
-					root: "gap-1.5",
+					root: "gap-1",
 					avatar: "size-[21px]"
 				},
 				small: {
