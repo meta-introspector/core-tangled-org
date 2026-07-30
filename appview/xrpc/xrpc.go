@@ -162,9 +162,9 @@ func actorDid(r *http.Request) (string, bool) {
 
 // stable client-facing errors; handlers log the real cause and return these
 var (
-	errInternal       = xrpcErrorTag("InternalError", "internal server error")
-	errBadRequestBody = xrpcErrorTag("InvalidRequest", "invalid request body")
-	errUpstream       = xrpcErrorTag("UpstreamError", "an upstream service failed")
+	errInternal       = xrpcErrorTag("InternalError", "Internal server error.")
+	errBadRequestBody = xrpcErrorTag("InvalidRequest", "Invalid request body.")
+	errUpstream       = xrpcErrorTag("UpstreamError", "An upstream service failed.")
 )
 
 func xrpcErrorTag(tag, message string) xrpcerr.XrpcError {

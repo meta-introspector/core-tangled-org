@@ -25,7 +25,7 @@ func (x *Xrpc) resolveOwnedRepo(r *http.Request, repoDid string) (*models.Repo, 
 
 	repo, err := db.GetRepoByDid(x.DB, repoDid)
 	if err != nil {
-		e := notFoundError("repo not found")
+		e := notFoundError("Repo not found.")
 		return nil, &e, http.StatusNotFound
 	}
 
@@ -91,7 +91,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(input.Events) == 0 {
-		writeError(w, xrpcErrorTag("NoEventsSelected", "at least one event must be specified"), http.StatusBadRequest)
+		writeError(w, xrpcErrorTag("NoEventsSelected", "At least one event must be specified."), http.StatusBadRequest)
 		return
 	}
 
@@ -151,7 +151,7 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 
 	webhook, err := db.GetWebhook(x.DB, input.Id)
 	if err != nil || string(webhook.RepoDid) != repo.RepoDid {
-		writeError(w, xrpcErrorTag("WebhookNotFound", "webhook not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("WebhookNotFound", "Webhook not found."), http.StatusNotFound)
 		return
 	}
 
@@ -214,7 +214,7 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 
 	webhook, err := db.GetWebhook(x.DB, input.Id)
 	if err != nil || string(webhook.RepoDid) != repo.RepoDid {
-		writeError(w, xrpcErrorTag("WebhookNotFound", "webhook not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("WebhookNotFound", "Webhook not found."), http.StatusNotFound)
 		return
 	}
 
@@ -257,7 +257,7 @@ func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
 
 	webhook, err := db.GetWebhook(x.DB, input.Id)
 	if err != nil || string(webhook.RepoDid) != repo.RepoDid {
-		writeError(w, xrpcErrorTag("WebhookNotFound", "webhook not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("WebhookNotFound", "Webhook not found."), http.StatusNotFound)
 		return
 	}
 
@@ -297,13 +297,13 @@ func (x *Xrpc) WebhookListDeliveries(w http.ResponseWriter, r *http.Request) {
 
 	id, err := strconv.ParseInt(q.Get("id"), 10, 64)
 	if err != nil {
-		writeError(w, badRequestError("invalid webhook id"), http.StatusBadRequest)
+		writeError(w, badRequestError("Invalid webhook ID."), http.StatusBadRequest)
 		return
 	}
 
 	webhook, err := db.GetWebhook(x.DB, id)
 	if err != nil || string(webhook.RepoDid) != repo.RepoDid {
-		writeError(w, xrpcErrorTag("WebhookNotFound", "webhook not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("WebhookNotFound", "Webhook not found."), http.StatusNotFound)
 		return
 	}
 
@@ -365,13 +365,13 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 
 	webhook, err := db.GetWebhook(x.DB, input.WebhookId)
 	if err != nil || string(webhook.RepoDid) != repo.RepoDid {
-		writeError(w, xrpcErrorTag("WebhookNotFound", "webhook not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("WebhookNotFound", "Webhook not found."), http.StatusNotFound)
 		return
 	}
 
 	delivery, err := db.GetWebhookDelivery(x.DB, input.DeliveryId)
 	if err != nil || delivery.WebhookId != webhook.Id {
-		writeError(w, xrpcErrorTag("DeliveryNotFound", "delivery not found"), http.StatusNotFound)
+		writeError(w, xrpcErrorTag("DeliveryNotFound", "Delivery not found."), http.StatusNotFound)
 		return
 	}
 
