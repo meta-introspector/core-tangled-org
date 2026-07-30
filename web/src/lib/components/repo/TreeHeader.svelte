@@ -37,7 +37,7 @@
 <div class="mb-3 flex items-center justify-between gap-2 text-sm">
 	<div class="flex min-w-0 items-center gap-3">
 		<div
-			class="flex w-fit items-center gap-1 overflow-x-auto rounded border border-border-default bg-background-inset px-4 py-2 whitespace-nowrap"
+			class="flex w-fit items-center gap-1 overflow-x-auto rounded border border-border-default bg-background-inset px-3 py-2 whitespace-nowrap"
 		>
 			{#each crumbs as crumb (crumb.href)}
 				{#if crumb.last}
