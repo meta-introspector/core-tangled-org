@@ -181,14 +181,18 @@ describe("toBranchSummary", () => {
 	it("reads the nested reference and the go-git commit fields", () => {
 		const branch: BranchEntry = {
 			reference: { name: "master", hash: "ff3a3678" },
-			commit: { Committer: { Name: "Ada", Email: "a@b.c", When: "2026-07-02T10:00:00Z" } },
+			commit: {
+				Committer: { Name: "Ada", Email: "a@b.c", When: "2026-07-02T10:00:00Z" },
+				Message: "the tip commit"
+			},
 			is_default: true
 		};
 		expect(toBranchSummary(branch)).toEqual({
 			name: "master",
 			hash: "ff3a3678",
 			when: "2026-07-02T10:00:00Z",
-			isDefault: true
+			isDefault: true,
+			message: "the tip commit"
 		});
 	});
 
@@ -214,7 +218,8 @@ describe("toTagSummary", () => {
 			hash: "63fa1d4b",
 			commitHash: "4b4efe25",
 			when: "2026-07-01T10:00:00Z",
-			message: "release"
+			message: "release",
+			taggerName: "Ada"
 		});
 	});
 
