@@ -18,9 +18,7 @@
 
 	const data = {
 		ref: "main",
-		isEmpty: false,
-		needsUpgrade: false,
-		knotUnreachable: false,
+		availability: "ok",
 		files: [
 			{ name: "src", kind: "directory" as const, size: 0 },
 			{ name: "README.md", kind: "file" as const, size: 512 }
@@ -65,7 +63,7 @@
 	} satisfies Awaited<ReturnType<typeof loadRepoIndex>>;
 	const emptyData = {
 		...data,
-		isEmpty: true,
+		availability: "empty",
 		files: [],
 		readme: null,
 		readmeHtml: null,
@@ -90,8 +88,8 @@
 
 <Story name="Populated repository" />
 <Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
-<Story name="Knot needs upgrade" args={{ data: { ...data, needsUpgrade: true } }} />
-<Story name="Knot is unreachable" args={{ data: { ...data, knotUnreachable: true } }} />
+<Story name="Knot needs upgrade" args={{ data: { ...data, availability: "needs-upgrade" } }} />
+<Story name="Knot is unreachable" args={{ data: { ...data, availability: "unreachable" } }} />
 <Story name="Empty repository" asChild>
 	<StoryAuthProvider>
 		<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
