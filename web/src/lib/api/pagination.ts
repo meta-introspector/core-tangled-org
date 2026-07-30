@@ -30,7 +30,6 @@ export type PageItem<TName extends PaginatedQuery> =
 export type PageParams<TName extends PaginatedQuery> = Omit<QueryParams<TName>, "cursor">;
 
 export interface PaginateOptions extends XrpcRequestInit {
-	/** stop after this many network round-trips. */
 	maxPages?: number;
 }
 
@@ -70,7 +69,9 @@ export async function* pages<TName extends PaginatedQuery>(
 			options
 		);
 		yield data;
-		cursor = (data as CursorPage).cursor;
+		const next = (data as CursorPage).cursor;
+		if (next !== undefined && next === cursor) break;
+		cursor = next;
 		if (options.maxPages && ++seen >= options.maxPages) break;
 	} while (cursor);
 }
@@ -87,7 +88,6 @@ export async function* items<TName extends PaginatedQuery>(
 }
 
 export interface CollectOptions extends PaginateOptions {
-	/** stop once this many items are gathered. */
 	max?: number;
 }
 
@@ -105,7 +105,6 @@ export const collect = async <TName extends PaginatedQuery>(
 	return out;
 };
 
-// cursor walker for schema-less list endpoints.
 export async function* paginateBy<T>(
 	load: (cursor: string | undefined) => Promise<{ items: readonly T[]; cursor?: string | null }>,
 	options: { maxPages?: number } = {}
@@ -115,7 +114,9 @@ export async function* paginateBy<T>(
 	do {
 		const page = await load(cursor);
 		for (const item of page.items) yield item;
-		cursor = page.cursor ?? undefined;
+		const next = page.cursor ?? undefined;
+		if (next !== undefined && next === cursor) break;
+		cursor = next;
 		if (options.maxPages && ++seen >= options.maxPages) break;
 	} while (cursor);
 }
