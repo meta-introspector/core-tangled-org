@@ -35,6 +35,8 @@
 		loading?: boolean;
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
 		iconRight?: Component<SvelteHTMLElements["svg"]>;
+		/** static, non-editable trailing text shown inside the field, e.g. a domain suffix */
+		suffix?: string;
 		class?: string;
 	}
 
@@ -45,6 +47,7 @@
 		loading = false,
 		iconLeft,
 		iconRight,
+		suffix,
 		class: className,
 		...rest
 	}: Props = $props();
@@ -65,6 +68,9 @@
 		class="flex-1 bg-transparent text-sm outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed"
 		{...rest}
 	/>
+	{#if suffix}
+		<span class="shrink-0 text-sm text-foreground-muted select-none">{suffix}</span>
+	{/if}
 	{#if loading}
 		<Spinner class="size-4 shrink-0" />
 	{:else if iconRight}
