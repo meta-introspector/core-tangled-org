@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const error = tv({
 		slots: {
@@ -19,10 +19,10 @@
 					icon: "size-4",
 					toggle: "px-3 py-2 text-sm",
 					chevron: "size-4",
-					body: "px-3 py-2 text-paragraph-small"
+					body: "px-3 py-2 typography-paragraph-small"
 				},
 				large: {
-					header: "px-4 py-3 text-paragraph-large",
+					header: "px-4 py-3 typography-paragraph-large",
 					icon: "size-5",
 					toggle: "px-4 py-3 text-sm",
 					chevron: "size-4",

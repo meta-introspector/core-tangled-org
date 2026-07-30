@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const buttonCard = tv({
 		base: [
@@ -95,7 +95,7 @@
 			</div>
 		{/if}
 		{#if description}
-			<span class="text-paragraph-small text-foreground-muted">{description}</span>
+			<span class="typography-paragraph-small text-foreground-muted">{description}</span>
 		{/if}
 	</div>
 {/snippet}
