@@ -1,9 +1,9 @@
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
+import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { IdentityCache, resolveMiniDoc } from "$lib/api/identity";
-import { getDefaultBranch } from "$lib/api/knot";
 import { parallel, toHttpError } from "$lib/api/load";
 import { getRepo } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName } from "$lib/api/repo";
@@ -61,13 +61,12 @@ export const load: LayoutLoad = async (event) => {
 	const record = view.value;
 	const repoDid = record.repoDid;
 	const viewerDid = parent.auth?.did;
+	const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
 
 	const stats = await parallel({
-		// only the knot knows the default branch. a knot that is down or still
-		// syncing shouldn't take out the whole layout
-		defaultBranch: getDefaultBranch(ctx, { repo: view.uri })
-			.then((branch) => branch.name)
-			.catch(() => null),
+		// only the git backend knows the default branch, and one that is down
+		// or still syncing shouldn't take out the whole layout
+		defaultBranch: resolveDefaultBranch(git),
 		stars: repoDid
 			? count(ctx, "sh.tangled.feed.countStars", repoDid).catch(() => null)
 			: Promise.resolve(null),
