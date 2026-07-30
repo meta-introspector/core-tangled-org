@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv, type VariantProps } from "$lib/tv";
+	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const link = tv({
 		base: "inline-flex cursor-pointer items-center gap-1 no-underline transition-colors duration-150 ease-in-out select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2",
@@ -16,7 +16,7 @@
 			},
 			size: {
 				regular: "",
-				small: "text-paragraph-small"
+				small: "typography-paragraph-small"
 			},
 			disabled: {
 				true: "pointer-events-none opacity-50",
