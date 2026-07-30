@@ -7,41 +7,53 @@
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2",
-			"disabled:pointer-events-none disabled:opacity-50 aria-disabled:pointer-events-none aria-disabled:opacity-50"
+			// each variant paints its own disabled surface (see the variant blocks) —
+			// Figma models disabled as a distinct fill/text pair, not a dimmed enabled state
+			"disabled:pointer-events-none aria-disabled:pointer-events-none"
 		],
 		variants: {
 			variant: {
 				default: [
 					"border border-border-default bg-background-default text-foreground-default",
 					"hover:bg-background-subtle",
-					"focus-visible:outline-border-focus"
+					"focus-visible:outline-border-focus",
+					"disabled:border-transparent disabled:bg-background-subtle disabled:text-foreground-subtle",
+					"aria-disabled:border-transparent aria-disabled:bg-background-subtle aria-disabled:text-foreground-subtle"
 				],
 				primary: [
 					"border border-border-success bg-background-success-emphasis text-foreground-on-emphasis",
 					"hover:bg-background-success-emphasis-hover",
-					"focus-visible:outline-background-success-emphasis"
+					"focus-visible:outline-background-success-emphasis",
+					"disabled:border-transparent disabled:bg-background-success-subtle disabled:text-foreground-success-disabled",
+					"aria-disabled:border-transparent aria-disabled:bg-background-success-subtle aria-disabled:text-foreground-success-disabled"
 				],
 				ghost: [
 					"border border-transparent bg-transparent",
 					"hover:bg-background-inset",
-					"focus-visible:outline-border-focus"
+					"focus-visible:outline-border-focus",
+					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
 				// danger / success / warning are outline buttons in Figma: default surface +
-				// border, colored text only (bound to the fg-* tokens), no accent fill.
+				// border, colored text only (bound to the fg-* tokens), no accent fill. They
+				// keep that surface when disabled and only fade the label — the outline is
+				// what carries the variant, so dropping it would read as a different button.
 				danger: [
 					"border border-border-default bg-background-default text-foreground-danger",
 					"hover:bg-background-subtle",
-					"focus-visible:outline-foreground-danger"
+					"focus-visible:outline-foreground-danger",
+					"disabled:text-foreground-danger-disabled aria-disabled:text-foreground-danger-disabled"
 				],
 				success: [
 					"border border-border-default bg-background-default text-foreground-success",
 					"hover:bg-background-subtle",
-					"focus-visible:outline-foreground-success"
+					"focus-visible:outline-foreground-success",
+					"disabled:text-foreground-success-disabled aria-disabled:text-foreground-success-disabled"
 				],
 				warning: [
 					"border border-border-default bg-background-default text-foreground-warning",
 					"hover:bg-background-subtle",
-					"focus-visible:outline-foreground-warning"
+					"focus-visible:outline-foreground-warning",
+					"disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
 				]
 			},
 			size: {
@@ -61,19 +73,19 @@
 				variant: "default",
 				insetShadow: true,
 				class: [
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] dark:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 before:content-['']",
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-subtle)]",
 					"hover:before:shadow-[inset_0_-2px_0_0_var(--color-shadow-inner-strong-hover)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-shadow-inner-subtle)]",
-					"disabled:active:*:translate-y-0"
+					"disabled:before:shadow-none disabled:active:*:translate-y-0"
 				]
 			},
 			{
 				variant: "primary",
 				insetShadow: true,
 				class: [
-					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25)] dark:before:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25)] before:transition-all before:duration-150 before:content-['']",
+					"relative z-0 before:absolute before:inset-0 before:-z-10 before:rounded-l-[max(calc(var(--btn-radius-l)-2px),0px)] before:rounded-r-[max(calc(var(--btn-radius-r)-2px),0px)] before:shadow-[inset_0_-2px_0_0_var(--color-alpha-dark-25)] before:transition-all before:duration-150 before:content-[''] dark:before:shadow-[inset_0_-2px_0_0_var(--color-alpha-light-25)]",
 					"active:*:translate-y-0.5 active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-dark-50)] dark:active:before:shadow-[inset_0_2px_2px_0_var(--color-alpha-light-50)]",
-					"disabled:active:*:translate-y-0"
+					"disabled:before:shadow-none disabled:active:*:translate-y-0"
 				]
 			}
 		],
