@@ -13,9 +13,17 @@
 		repoName: string;
 		initialCount?: number;
 		initialRkey?: string | null;
+		insetShadow?: boolean;
 	}
 
-	let { repoDid, repoOwnerHandle, repoName, initialCount, initialRkey }: Props = $props();
+	let {
+		repoDid,
+		repoOwnerHandle,
+		repoName,
+		initialCount,
+		initialRkey,
+		insetShadow = true
+	}: Props = $props();
 
 	const auth = getAuth();
 	const profileCounts = getProfileCounts();
@@ -66,7 +74,7 @@
 			<Button
 				variant="default"
 				size="sm"
-				insetShadow={true}
+				{insetShadow}
 				class="flex-1"
 				loading={busy}
 				disabled={!relation.known}
