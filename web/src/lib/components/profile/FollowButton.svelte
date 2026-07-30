@@ -93,7 +93,7 @@
 				<span>{following ? "Unfollow" : "Follow"}</span>
 			</Button>
 			{#if relation.failed}
-				<p class="mt-1 text-paragraph-small text-foreground-danger">
+				<p class="mt-1 typography-paragraph-small text-foreground-danger">
 					Something went wrong. Try again.
 				</p>
 			{/if}

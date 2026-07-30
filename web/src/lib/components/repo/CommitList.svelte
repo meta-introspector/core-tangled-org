@@ -24,7 +24,7 @@
 			<div class="flex items-start gap-1">
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
-					class="text-paragraph-large text-foreground-default no-underline hover:underline"
+					class="typography-paragraph-large text-foreground-default no-underline hover:underline"
 				>
 					{commit.subject}
 				</a>
@@ -46,7 +46,7 @@
 			{/if}
 
 			<div
-				class="mt-2 flex flex-wrap items-center gap-2 text-paragraph-regular text-foreground-subtle"
+				class="mt-2 flex flex-wrap items-center gap-2 typography-paragraph-regular text-foreground-subtle"
 			>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
