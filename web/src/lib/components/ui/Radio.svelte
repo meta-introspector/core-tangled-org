@@ -31,7 +31,7 @@
 			{value}
 			bind:group
 			{disabled}
-			class="peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-border-strong
+			class="peer size-4 shrink-0 cursor-pointer appearance-none rounded-full border border-foreground-placeholder
 			       bg-background-default transition-colors
 				   duration-150 checked:border-foreground-default
 				   hover:bg-background-subtle focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-foreground-default
