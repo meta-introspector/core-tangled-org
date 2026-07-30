@@ -5,15 +5,24 @@
 	export const buttonGroup = tv({
 		base: "inline-flex items-center",
 		variants: {
-			// joined groups are the segmented control from Figma: the group draws the outer
-			// border and the recessed surface, and each segment's own 1px border is pulled
-			// onto it (-m-px) so an unselected segment shows the group's surface while a
-			// selected one covers it and reads as a raised card.
+			// joined groups are the segmented control from Figma, built the way the appview's
+			// .btn-group is: the group alone draws the outer border and the recessed surface,
+			// its segments drop their own top/bottom border entirely (border-y-0) and stretch
+			// to fill the inner box. that matters because a segment's y-border is the same
+			// token as the group's, so keeping both stacks two 1px lines into one 2px-looking
+			// edge above and below the selected segment. horizontally the segments keep their
+			// border and it's pulled onto the neighbour's (-ml-px) so each seam collapses to a
+			// single divider, and the outer ones onto the group's own edge.
+			//
+			// the recessed surface has to stay darker than the selected segment's
+			// bg-background-default, and no single token does that in both modes — subtle is
+			// below default in light (#f9fafb vs #fff) but above it in dark (#374151 vs
+			// #1f2937) — so dark falls back to canvas (#111827), i.e. the appview's gray-900.
 			spaced: {
 				true: "gap-2",
 				false: [
-					"gap-0 rounded border border-border-default bg-background-subtle",
-					"*:relative *:-my-px",
+					"items-stretch gap-0 rounded border border-border-default bg-background-subtle dark:bg-background-canvas",
+					"*:relative [&>*]:border-y-0",
 					"[&>*:first-child]:-ml-px [&>*:last-child]:-mr-px",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",
