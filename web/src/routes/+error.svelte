@@ -47,12 +47,12 @@
 			<div
 				class={`mx-auto mb-4 flex size-16 items-center justify-center rounded-full ${copy.tone}`}
 			>
-				<span class="font-mono text-heading-4 font-bold" aria-hidden="true">{copy.mark}</span>
+				<span class="font-mono typography-heading-4 font-bold" aria-hidden="true">{copy.mark}</span>
 			</div>
 		</div>
 
 		<div class="space-y-4">
-			<h1 class="text-heading-3 font-bold text-foreground-default sm:text-heading-2">
+			<h1 class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2">
 				{copy.status} &mdash; {copy.title}
 			</h1>
 			<p class="text-foreground-muted">{copy.message}</p>

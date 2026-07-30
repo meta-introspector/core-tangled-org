@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv } from "$lib/tv";
+	import { tv } from "tailwind-variants";
 
 	export const pagination = tv({
 		base: "flex items-center gap-1"
