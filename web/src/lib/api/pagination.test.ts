@@ -94,13 +94,24 @@ describe("paginateBy", () => {
 	});
 
 	it("maxPages caps loader invocations", async () => {
+		let page = 0;
+		const load = vi.fn(async () => {
+			page += 1;
+			return { items: [0], cursor: `p${page}` };
+		});
+		const out: number[] = [];
+		for await (const n of paginateBy(load, { maxPages: 3 })) out.push(n);
+		expect(load).toHaveBeenCalledTimes(3);
+		expect(out).toHaveLength(3);
+	});
+
+	it("stops when the cursor stops advancing", async () => {
 		const load = vi.fn(async () => ({
 			items: [0],
 			cursor: "always"
 		}));
 		const out: number[] = [];
-		for await (const n of paginateBy(load, { maxPages: 3 })) out.push(n);
-		expect(load).toHaveBeenCalledTimes(3);
-		expect(out).toHaveLength(3);
+		for await (const n of paginateBy(load)) out.push(n);
+		expect(load).toHaveBeenCalledTimes(2);
 	});
 });
