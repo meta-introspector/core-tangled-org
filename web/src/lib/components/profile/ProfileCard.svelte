@@ -132,12 +132,7 @@
 							<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
 						</div>
 					{/if}
-					<Button
-						href={`/${identity.handle}/feed.atom`}
-						variant="default"
-						insetShadow={true}
-						aria-label="RSS feed"
-					>
+					<Button href={`/${identity.handle}/feed.atom`} variant="default" aria-label="RSS feed">
 						<Rss class="size-4" aria-hidden="true" />
 					</Button>
 				</div>

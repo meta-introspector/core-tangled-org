@@ -42,6 +42,7 @@
 					repoName={repo.name}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
+					insetShadow={false}
 				/>
 			</div>
 		{/if}
