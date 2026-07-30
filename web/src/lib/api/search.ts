@@ -1,6 +1,7 @@
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import { jsonGet } from "./_request";
 import { paginateBy } from "./pagination";
+import * as OrgTangledTempSearchSearchCode from "./lexicons/types/org/tangled/temp/search/searchCode";
 
 export interface SearchHit {
 	uri: string;
@@ -45,3 +46,15 @@ export async function* searchAll(
 		return { items: page.hits, cursor: page.cursor };
 	}, options);
 }
+
+export const searchCode = (
+	ctx: BobbinContext,
+	params: OrgTangledTempSearchSearchCode.$params,
+	init?: XrpcRequestInit
+): Promise<OrgTangledTempSearchSearchCode.$output> =>
+	jsonGet<OrgTangledTempSearchSearchCode.$output>(
+		ctx,
+		OrgTangledTempSearchSearchCode.mainSchema.nsid,
+		{ ...params },
+		init
+	);
