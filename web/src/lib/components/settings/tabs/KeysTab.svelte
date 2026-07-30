@@ -3,18 +3,22 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import {
 		listPubKeys,
-		createPubKey,
 		deletePubKey,
 		type ListedRecord,
 		type PublicKeyRecord
 	} from "$lib/api/settings";
-	import Section from "$lib/components/ui/Section.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import KeyCard from "../KeyCard.svelte";
-	import AddKeyForm from "../AddKeyForm.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import SettingsHeader from "../SettingsHeader.svelte";
+	import SettingsToolbar from "../SettingsToolbar.svelte";
+	import SettingsList from "../SettingsList.svelte";
+	import SettingsEntry from "../SettingsEntry.svelte";
 	import Plus from "$icon/plus";
+	import Trash from "$icon/trash-2";
+	import Key from "$icon/key";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -23,12 +27,6 @@
 	let fingerprints = $state<Record<string, string>>({});
 	let loading = $state(true);
 	let loadError = $state<string | null>(null);
-
-	let popover = $state<HTMLElement>();
-	let name = $state("");
-	let key = $state("");
-	let submitting = $state(false);
-	let formError = $state<string | null>(null);
 	let deleting = $state<string | null>(null);
 
 	// ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
@@ -70,41 +68,6 @@
 		if (user?.did) void load();
 	});
 
-	const resetForm = () => {
-		name = "";
-		key = "";
-		formError = null;
-	};
-
-	const add = async () => {
-		if (!auth.agent) return;
-		submitting = true;
-		formError = null;
-		try {
-			const trimmedName = name.trim();
-			const trimmedKey = key.trim();
-			const rkey = await createPubKey(auth.agent, trimmedName, trimmedKey);
-			const createdAt = new Date().toISOString();
-			// prepend to local state (newest first) instead of refetching everything.
-			keys = [
-				{
-					uri: `at://${auth.agent.sub}/sh.tangled.publicKey/${rkey}`,
-					rkey,
-					value: { $type: "sh.tangled.publicKey", name: trimmedName, key: trimmedKey, createdAt }
-				},
-				...keys
-			];
-			const fp = await sshFingerprint(trimmedKey);
-			if (fp) fingerprints = { ...fingerprints, [rkey]: fp };
-			resetForm();
-			popover?.hidePopover();
-		} catch (err) {
-			formError = err instanceof Error ? err.message : "Failed to add key";
-		} finally {
-			submitting = false;
-		}
-	};
-
 	const remove = async (k: ListedRecord<PublicKeyRecord>) => {
 		if (!auth.agent) return;
 		if (!confirm(`Are you sure you want to delete the key ${k.value.name}?`)) return;
@@ -121,60 +84,56 @@
 	};
 </script>
 
-<div class="flex flex-col gap-4">
-	<div>
-		<div class="flex items-center justify-between gap-4">
-			<h2 class="typography-paragraph-large font-medium text-foreground-default">SSH keys</h2>
-			<Button variant="primary" icon={Plus} popovertarget="add-key-popover">Add</Button>
-		</div>
-		<p class="pt-4 text-sm text-foreground-subtle">
-			SSH public keys added here will be broadcasted to knots that you are a member of, allowing you
-			to push to repositories there and verify commit signatures.
-		</p>
-	</div>
+<SettingsHeader
+	title="Keys"
+	description="SSH public keys added here will be broadcasted to knots that you are a member of, allowing you to push to repositories there and verify commit signatures."
+/>
 
-	<div
-		bind:this={popover}
-		id="add-key-popover"
-		popover="auto"
-		ontoggle={(e) => {
-			if ((e as ToggleEvent).newState === "closed") resetForm();
-		}}
-		class="m-auto w-96 max-w-[90vw] rounded border border-border-default bg-background-default p-4 text-foreground-default shadow-lg backdrop:bg-black/40"
-	>
-		<AddKeyForm
-			bind:name
-			bind:key
-			{submitting}
-			error={formError}
-			onSubmit={add}
-			onCancel={() => popover?.hidePopover()}
-		/>
-	</div>
+<div class="flex w-full flex-col gap-4">
+	<SettingsToolbar>
+		{#snippet end()}
+			<Button href="/settings/keys/new" icon={Plus}>Add key</Button>
+		{/snippet}
+	</SettingsToolbar>
 
 	{#if loadError}
 		<ErrorAlert label={loadError} />
 	{/if}
 
 	{#if loading}
-		<div class="flex items-center justify-center gap-2 p-4 text-sm text-foreground-subtle">
+		<div
+			class="flex items-center justify-center gap-2 p-4 typography-paragraph-regular text-foreground-subtle"
+		>
 			<Spinner /> Loading…
 		</div>
+	{:else if keys.length === 0}
+		<EmptyState message="No keys added yet" />
 	{:else}
-		<Section
-			empty={keys.length === 0}
-			emptyMessage="No keys added yet."
-			listClass="flex flex-col gap-4"
-		>
+		<SettingsList>
 			{#each keys as k (k.rkey)}
-				<KeyCard
-					name={k.value.name}
-					fingerprint={fingerprints[k.rkey]}
-					createdAt={k.value.createdAt}
-					deleting={deleting === k.rkey}
-					onDelete={() => remove(k)}
-				/>
+				<SettingsEntry icon={Key} title={k.value.name}>
+					{#snippet meta()}
+						{#if fingerprints[k.rkey]}
+							<span class="font-mono typography-monospace-regular break-all text-foreground-muted">
+								{fingerprints[k.rkey]}
+							</span>
+						{/if}
+						<span class="typography-paragraph-regular text-foreground-muted">
+							added <TimeAgo value={k.value.createdAt} variant="full" />
+						</span>
+					{/snippet}
+					{#snippet actions()}
+						<Button
+							variant="danger"
+							icon={Trash}
+							loading={deleting === k.rkey}
+							onclick={() => remove(k)}
+						>
+							Delete
+						</Button>
+					{/snippet}
+				</SettingsEntry>
 			{/each}
-		</Section>
+		</SettingsList>
 	{/if}
 </div>

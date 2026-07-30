@@ -36,6 +36,13 @@
 	--color-background-info-emphasis: #4f46e5;
 	--color-background-neutral-emphasis: #1f2937;
 
+	/* --- background / navigation ---
+	   The settings sidebar aliases *invert* between modes, so these cannot be
+	   spelled as an existing pair: light recesses the frame (subtle) and raises
+	   the active item (default), dark does the exact opposite. */
+	--color-background-navigation-frame: #f9fafb;
+	--color-background-navigation-item: #ffffff;
+
 	/* --- foreground --- */
 	--color-foreground-default: #111827;
 	--color-foreground-muted: #4b5563;
@@ -50,8 +57,10 @@
 	--color-foreground-danger: #dc2626;
 	--color-foreground-danger-strong: #991b1b;
 	--color-foreground-danger-subtle: #f87171;
+	--color-foreground-danger-disabled: #fca5a5;
 	--color-foreground-warning: #d97706;
 	--color-foreground-warning-strong: #92400e;
+	--color-foreground-warning-disabled: #fcd34d;
 	--color-foreground-info: #4338ca;
 	--color-foreground-info-strong: #3730a3;
 	--color-foreground-link-default: #111827;
@@ -77,6 +86,7 @@
 	--color-border-success: #15803d;
 	--color-border-danger: #fca5a5;
 	--color-border-danger-subtle: #fecaca;
+	--color-border-navigation-item-active: #e5e7eb;
 
 	/* --- shadow (inner depth) --- */
 	--color-shadow-inner-strong: #d1d5db;
@@ -299,6 +309,10 @@
 			--color-background-info-emphasis: #4f46e5;
 			--color-background-neutral-emphasis: #374151;
 
+			/* --- background / navigation (Dark) --- inverted vs light, see above */
+			--color-background-navigation-frame: #1f2937;
+			--color-background-navigation-item: #374151;
+
 			/* --- foreground (Dark) --- */
 			--color-foreground-default: #f3f4f6;
 			--color-foreground-muted: #9ca3af;
@@ -312,8 +326,10 @@
 			--color-foreground-success-disabled: #15803d;
 			--color-foreground-danger: #f87171;
 			--color-foreground-danger-strong: #fecaca;
+			--color-foreground-danger-disabled: #f87171;
 			--color-foreground-warning: #fbbf24;
 			--color-foreground-warning-strong: #fde68a;
+			--color-foreground-warning-disabled: #fbbf24;
 			--color-foreground-info: #818cf8;
 			--color-foreground-info-strong: #c7d2fe;
 			--color-foreground-link-default: #f3f4f6;
@@ -338,6 +354,7 @@
 			--color-border-focus-danger: #ef4444;
 			--color-border-success: #15803d;
 			--color-border-danger: #991b1b;
+			--color-border-navigation-item-active: #4b5563;
 
 			/* --- shadow (Dark) --- */
 			--color-shadow-inner-strong: #030712;
