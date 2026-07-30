@@ -9,11 +9,10 @@
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import SettingsSection from "../SettingsSection.svelte";
 	import SettingsRow from "../SettingsRow.svelte";
+	import SettingsSaveBar from "../SettingsSaveBar.svelte";
 	import CodeChip from "../CodeChip.svelte";
 	import ThemePicker from "../ThemePicker.svelte";
 	import Pencil from "$icon/pencil";
-	import Save from "$icon/save";
-	import RotateCcw from "$icon/rotate-ccw";
 	import Key from "$icon/key";
 	import Pause from "$icon/pause";
 	import Trash from "$icon/trash-2";
@@ -63,19 +62,9 @@
 	const STATS = ["Repositories", "Followers", "Stars", "Pull requests", "Issues"];
 </script>
 
-{#snippet actions()}
-	<div class="flex items-center gap-4">
-		{#if dirty}
-			<Button icon={RotateCcw} onclick={reset}>Reset</Button>
-			<span class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span>
-		{/if}
-		<Button variant="primary" icon={Save} disabled={!dirty}>Save</Button>
-	</div>
-{/snippet}
-
 <div class="flex min-h-9 w-full items-center justify-between gap-4">
 	<h1 class="typography-heading-2 text-foreground-default">Profile</h1>
-	{@render actions()}
+	<SettingsSaveBar {dirty} onreset={reset} />
 </div>
 
 <div class="flex w-full flex-col gap-10">
@@ -163,5 +152,5 @@
 </div>
 
 <div class="flex w-full justify-end">
-	{@render actions()}
+	<SettingsSaveBar {dirty} onreset={reset} />
 </div>
