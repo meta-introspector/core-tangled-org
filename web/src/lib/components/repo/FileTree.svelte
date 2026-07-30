@@ -4,9 +4,10 @@
 	import FileSymlink from "$icon/file-symlink";
 	import Folder from "$icon/folder";
 	import FolderInput from "$icon/folder-input";
-	import { subjectOf } from "$lib/api/repo";
+	import { splitMessage } from "$lib/api/repo";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { TreeEntrySummary } from "./types";
+	import { encodePathSegments } from "./urls";
 
 	interface Props {
 		ownerHandle: string;
@@ -25,7 +26,7 @@
 	const linkFor = (entry: TreeEntrySummary) => {
 		const target = path ? `${path}/${entry.name}` : entry.name;
 		const kind = entry.kind === "directory" ? "tree" : "blob";
-		return `${base}/${kind}/${encodedRef}/${target}`;
+		return `${base}/${kind}/${encodedRef}/${encodePathSegments(target)}`;
 	};
 
 	// lucide puts fill="none" on the path itself, which beats anything inherited
@@ -71,7 +72,7 @@
 							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
 							class="block truncate text-foreground-subtle no-underline hover:underline"
 						>
-							{subjectOf(entry.lastCommitMessage)}
+							{splitMessage(entry.lastCommitMessage)[0]}
 						</a>
 					{/if}
 				</div>

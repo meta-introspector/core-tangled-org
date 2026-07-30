@@ -24,7 +24,7 @@
 		<div class="markup overflow-x-auto px-6 py-4">{@html html}</div>
 	{:else}
 		<div class="overflow-x-auto px-6 py-4">
-			<pre class="font-mono text-sm whitespace-pre-wrap text-foreground-default">{contents}</pre>
+			<pre class="font-mono text-sm whitespace-pre text-foreground-default">{contents}</pre>
 		</div>
 	{/if}
 </div>
