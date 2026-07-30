@@ -31,8 +31,8 @@ const INDEX = `This is bobbin, Tangled's stateless XRPC API service: https://tan
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, atproto-proxy",
   "Access-Control-Max-Age": "86400",
 };
 
