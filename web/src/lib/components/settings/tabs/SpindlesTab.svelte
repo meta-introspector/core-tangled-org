@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
@@ -49,7 +49,7 @@
 	</SettingsToolbar>
 
 	{#if spindles.length === 0}
-		<EmptyState message="No spindles registered yet" />
+		<SettingsEmpty message="No spindles registered yet" />
 	{:else}
 		<SettingsList>
 			{#each spindles as spindle (spindle.id)}
