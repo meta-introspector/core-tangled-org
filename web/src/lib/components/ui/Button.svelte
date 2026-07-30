@@ -136,8 +136,11 @@
 
 {#snippet content()}
 	<!-- single wrapper so the press animation moves the label/icon, not the button box.
-	     gap-[inherit] keeps the size variant's gap working across the extra level. -->
-	<span class="inline-flex min-w-0 items-center justify-center gap-[inherit]">
+	     gap-[inherit] keeps the size variant's gap working across the extra level, and the
+	     transition matches the ::before shadow's so both halves of the press ease together. -->
+	<span
+		class="inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out"
+	>
 		{#if loading}
 			<Spinner class={spinnerSize} />
 		{:else}
