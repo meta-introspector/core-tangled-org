@@ -76,6 +76,7 @@
 		"@mdit/plugin-alert": "^1.0.1",
 		"@mdit/plugin-footnote": "^1.0.1",
 		"@mdit/plugin-tasklist": "^1.0.1",
+		"@pierre/diffs": "^1.2.12",
 		"markdown-it": "^14.3.0",
 		"markdown-it-anchor": "^9.2.1",
 		"markdown-it-emoji": "^3.1.0",
