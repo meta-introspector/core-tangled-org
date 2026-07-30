@@ -670,3 +670,80 @@ export const LANGUAGE_COLORS: Record<string, string> = {
 };
 
 export const LANGUAGE_COLOR_FALLBACK = "#cccccc";
+
+// the blob xrpc doesn't carry a language, fall back to extension and
+// special-filename guesses
+const EXTENSION_LANGUAGES: Record<string, string> = {
+	astro: "Astro",
+	c: "C",
+	cc: "C++",
+	clj: "Clojure",
+	cpp: "C++",
+	cs: "C#",
+	css: "CSS",
+	cxx: "C++",
+	elm: "Elm",
+	erl: "Erlang",
+	ex: "Elixir",
+	exs: "Elixir",
+	go: "Go",
+	h: "C",
+	hh: "C++",
+	hpp: "C++",
+	hrl: "Erlang",
+	hs: "Haskell",
+	htm: "HTML",
+	html: "HTML",
+	java: "Java",
+	jl: "Julia",
+	js: "JavaScript",
+	json: "JSON",
+	jsx: "JSX",
+	kt: "Kotlin",
+	kts: "Kotlin",
+	lua: "Lua",
+	m: "Objective-C",
+	md: "Markdown",
+	mdx: "MDX",
+	mjs: "JavaScript",
+	ml: "OCaml",
+	mli: "OCaml",
+	nix: "Nix",
+	nu: "Nushell",
+	php: "PHP",
+	pl: "Perl",
+	py: "Python",
+	r: "R",
+	rb: "Ruby",
+	rs: "Rust",
+	sc: "Scala",
+	scala: "Scala",
+	sh: "Shell",
+	sql: "SQL",
+	svelte: "Svelte",
+	swift: "Swift",
+	toml: "TOML",
+	ts: "TypeScript",
+	tsx: "TSX",
+	vue: "Vue",
+	yaml: "YAML",
+	yml: "YAML",
+	zig: "Zig"
+};
+
+const FILENAME_LANGUAGES: Record<string, string> = {
+	dockerfile: "Dockerfile",
+	makefile: "Makefile",
+	justfile: "Just",
+	"flake.lock": "JSON",
+	"cargo.lock": "TOML"
+};
+
+// best-effort enry name for a path, null when nothing matches
+export const languageForPath = (path: string): string | null => {
+	const filename = (path.split("/").pop() ?? path).toLowerCase();
+	const byName = FILENAME_LANGUAGES[filename];
+	if (byName) return byName;
+	const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".") + 1) : "";
+	return EXTENSION_LANGUAGES[ext] ?? null;
+};
