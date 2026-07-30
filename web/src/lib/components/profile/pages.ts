@@ -75,12 +75,10 @@ const emptyItems = <T>(): Enriched<{ items: T[] }> => ({ output: { items: [] }, 
 const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	const value = item.value as RepoRecord;
 	return {
-		rkey: rkeyFromUri(item.uri),
 		name: value.name ?? rkeyFromUri(item.uri),
 		repoDid: value.repoDid ?? "",
 		ownerHandle,
 		description: value.description,
-		knot: value.knot,
 		createdAt: value.createdAt
 	};
 };
