@@ -132,7 +132,12 @@ export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 
 // the tree endpoint uses lexicon casing where the log ones pass through go field
 // names, so this cannot share `toCommitSummary`
-export const toTreeCommitSummary = (commit: Tree.LastCommit): CommitSummary => {
+export const toTreeCommitSummary = (commit: {
+	hash: string;
+	message?: string;
+	when?: string;
+	author?: { name?: string; email?: string; when?: string };
+}): CommitSummary => {
 	const [subject, body] = splitMessage(commit.message ?? "");
 	return {
 		hash: commit.hash,
