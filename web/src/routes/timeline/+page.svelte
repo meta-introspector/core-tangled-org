@@ -3,10 +3,7 @@
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
-	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
-	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
+	import Timeline from "$lib/components/timeline/Timeline.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -36,18 +33,8 @@
 		{/if}
 	</div>
 
-	{#each data.feed as item (item.event.uri)}
-		{@const event = item.event}
-		{#if event.$type === "sh.tangled.feed.getTimeline#repoEvent"}
-			<TimelineRepoEvent {event} eventAt={item.eventAt} />
-		{:else if event.$type === "sh.tangled.feed.getTimeline#starEvent"}
-			<TimelineStarEvent {event} eventAt={item.eventAt} />
-		{:else if event.$type === "sh.tangled.feed.getTimeline#followEvent"}
-			<TimelineFollowEvent {event} eventAt={item.eventAt} />
-		{/if}
-	{:else}
-		<EmptyState
-			message={data.followingOnly ? "Nobody you follow has been busy." : "Nothing here yet."}
-		/>
-	{/each}
+	<Timeline
+		feed={data.feed ?? []}
+		emptyMessage={data.followingOnly ? "Nobody you follow has been busy." : "Nothing here yet."}
+	/>
 </section>
