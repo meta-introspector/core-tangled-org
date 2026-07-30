@@ -26,14 +26,16 @@
 					{tag.name}
 				</a>
 			</div>
-			<div class="flex items-center gap-2">
-				{#if tag.when}
-					<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-muted" />
-				{/if}
-				{#if index === 0}
-					<Tag color="gray" class="typography-monospace-regular">Latest</Tag>
-				{/if}
-			</div>
+			{#if tag.when || index === 0}
+				<div class="flex items-center gap-2">
+					{#if tag.when}
+						<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-muted" />
+					{/if}
+					{#if index === 0}
+						<Tag color="gray" class="typography-monospace-regular">Latest</Tag>
+					{/if}
+				</div>
+			{/if}
 		</div>
 	{/each}
 </div>
