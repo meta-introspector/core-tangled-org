@@ -23,6 +23,7 @@
 	const signedIn = $derived(Boolean(auth.currentDid));
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
+	const topics = $derived([...new Set(repo.topics ?? [])]);
 </script>
 
 {#snippet repoActions(className: string)}
@@ -117,9 +118,9 @@
 			</span>
 		{/if}
 
-		{#if repo.topics?.length}
+		{#if topics.length}
 			<div class="flex flex-wrap items-center gap-1">
-				{#each repo.topics as topic (topic)}
+				{#each topics as topic (topic)}
 					<Tag color="gray">{topic}</Tag>
 				{/each}
 			</div>
