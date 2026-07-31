@@ -66,6 +66,7 @@ export * as ShTangledGraphFollow from "./types/sh/tangled/graph/follow.js";
 export * as ShTangledGraphGetFollow from "./types/sh/tangled/graph/getFollow.js";
 export * as ShTangledGraphListFollows from "./types/sh/tangled/graph/listFollows.js";
 export * as ShTangledGraphListFollowsBy from "./types/sh/tangled/graph/listFollowsBy.js";
+export * as ShTangledGraphListNetworkVouches from "./types/sh/tangled/graph/listNetworkVouches.js";
 export * as ShTangledGraphListVouches from "./types/sh/tangled/graph/listVouches.js";
 export * as ShTangledGraphListVouchesBy from "./types/sh/tangled/graph/listVouchesBy.js";
 export * as ShTangledGraphVouch from "./types/sh/tangled/graph/vouch.js";
