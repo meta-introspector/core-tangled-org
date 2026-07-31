@@ -1,0 +1,30 @@
+<script lang="ts">
+	import { resolve } from "$app/paths";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+
+	interface Props {
+		did: string;
+		handle: string;
+		createdAt: string;
+	}
+
+	let { did, handle, createdAt }: Props = $props();
+</script>
+
+<div class="flex items-center gap-3">
+	<div class="flex size-10 shrink-0 items-center justify-center">
+		<Avatar {did} {handle} size="full" />
+	</div>
+	<div class="min-w-0 flex-1">
+		<a
+			href={resolve(`/${handle}` as "/")}
+			class="block truncate text-foreground-default no-underline hover:underline"
+		>
+			{handle}
+		</a>
+		<p class="text-sm text-foreground-muted">
+			Starred <TimeAgo value={createdAt} variant="full" />
+		</p>
+	</div>
+</div>
