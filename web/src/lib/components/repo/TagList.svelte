@@ -15,23 +15,23 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-1">
+<div class="flex flex-col gap-3 py-1">
 	{#each tags as tag, index (tag.name)}
 		<div>
-			<div class="flex items-center gap-2 typography-paragraph-large">
+			<div class="flex items-center">
 				<a
 					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
-					class="truncate text-foreground-default no-underline hover:underline"
+					class="truncate no-underline hover:underline"
 				>
 					{tag.name}
 				</a>
 			</div>
 			<div class="flex items-center gap-2">
 				{#if tag.when}
-					<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-subtle" />
+					<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-muted" />
 				{/if}
 				{#if index === 0}
-					<Tag color="gray" class="font-mono">Latest</Tag>
+					<Tag color="gray" class="typography-monospace-regular">Latest</Tag>
 				{/if}
 			</div>
 		</div>
