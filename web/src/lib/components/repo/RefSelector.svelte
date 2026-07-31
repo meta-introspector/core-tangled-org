@@ -47,7 +47,7 @@
 	</div>
 	<a
 		href={resolve(`${base}/compare?base=${encodeURIComponent(current)}` as "/")}
-		class="flex items-center rounded border border-border-default px-2 text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
+		class="flex items-center rounded-sm border border-border-default px-2 text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
 		title="Compare branches or tags"
 		aria-label="Compare branches or tags"
 	>

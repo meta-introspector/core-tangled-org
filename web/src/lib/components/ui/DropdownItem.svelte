@@ -5,7 +5,7 @@
 		base: "flex w-full cursor-pointer items-center gap-2 bg-transparent p-2 text-left no-underline hover:no-underline",
 		variants: {
 			danger: {
-				false: "hover:bg-background-subtle dark:hover:bg-[rgb(55_65_81_/_0.5)]",
+				false: "hover:bg-background-subtle dark:hover:bg-[rgb(55_65_81/0.5)]",
 				true: "text-foreground-danger hover:bg-background-danger-subtle"
 			}
 		},

@@ -8,13 +8,13 @@
 
 	export const textareaField = tv({
 		slots: {
-			root: "relative flex items-start gap-1 rounded border bg-background-default transition-colors",
+			root: "relative flex items-start gap-1 rounded-sm border bg-background-default transition-colors",
 			// the floor has to live on the textarea, not the root: the resize handle only ever
 			// shrinks the textarea, so a min-height on the root would let the handle drag past the
 			// box's own minimum and leave dead space under the field. keep this in sync with
 			// textareaMinHeight above — it's 2px shorter because the root's border sits outside it.
 			textarea:
-				"min-h-[calc(16rem-2px)] flex-1 self-stretch bg-transparent py-2 text-sm leading-6 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
+				"min-h-63.5 flex-1 self-stretch bg-transparent py-2 text-sm leading-6 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
 		variants: {
 			error: {
