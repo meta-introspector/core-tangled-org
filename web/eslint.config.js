@@ -1,4 +1,5 @@
 import storybook from "eslint-plugin-storybook";
+import betterTailwindcss from "eslint-plugin-better-tailwindcss";
 import prettier from "eslint-config-prettier";
 import path from "node:path";
 import js from "@eslint/js";
@@ -33,6 +34,21 @@ export default defineConfig(
 				extraFileExtensions: [".svelte"],
 				parser: ts.parser
 			}
+		}
+	},
+	{
+		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js", "**/*.ts", "**/*.js"],
+		plugins: { "better-tailwindcss": betterTailwindcss },
+		settings: {
+			"better-tailwindcss": {
+				entryPoint: "src/app.css",
+				// without this the rule silently skips px -> spacing-scale rewrites.
+				rootFontSize: 16
+			}
+		},
+		rules: {
+			"better-tailwindcss/enforce-canonical-classes": "warn",
+			"better-tailwindcss/no-deprecated-classes": "warn"
 		}
 	},
 	{
