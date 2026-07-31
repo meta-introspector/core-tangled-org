@@ -1,5 +1,6 @@
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import type { ReactionRecord, RecordView } from "$lib/api/records";
+import type { ReactionRecord } from "$lib/api/reaction";
+import type { RecordView } from "$lib/api/records";
 
 export const ORDERED_REACTION_KINDS = ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"] as const;
 export type ReactionKind = (typeof ORDERED_REACTION_KINDS)[number];

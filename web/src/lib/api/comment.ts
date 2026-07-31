@@ -4,7 +4,12 @@ import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/del
 import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import type { CommentRecord, RecordView } from "./records";
+import type { BobbinContext, XrpcRequestInit } from "./client";
+import { jsonGet } from "./_request";
+import type { RecordView } from "./records";
+import type * as ShTangledFeedComment from "./lexicons/types/sh/tangled/feed/comment";
+
+export type CommentRecord = ShTangledFeedComment.Main;
 
 const COMMENT_COLLECTION = "sh.tangled.feed.comment" as Nsid;
 
@@ -35,3 +40,15 @@ export const deleteComment = async (agent: OAuthUserAgent, rkey: string): Promis
 		})
 	);
 };
+
+export interface CommentListPage {
+	cursor?: string | null;
+	items: RecordView<CommentRecord>[];
+}
+
+export const listComments = (
+	ctx: BobbinContext,
+	subject: string,
+	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+	init?: XrpcRequestInit
+) => jsonGet<CommentListPage>(ctx, "sh.tangled.feed.listComments", { subject, ...filter }, init);
