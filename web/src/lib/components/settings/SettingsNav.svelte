@@ -11,7 +11,9 @@
 </script>
 
 <script lang="ts">
+	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import ChevronDown from "$icon/chevron-down";
 
 	interface Props {
 		items: SettingsNavItem[];
@@ -20,6 +22,13 @@
 	}
 
 	let { items, active, label = "Settings" }: Props = $props();
+
+	const ActiveGlyph = $derived(items.find((i) => i.id === active)?.icon);
+
+	const jump = (event: Event) => {
+		const item = items.find((i) => i.id === (event.currentTarget as HTMLSelectElement).value);
+		if (item) void goto(resolve(item.href as "/"));
+	};
 
 	// Figma DS "Navigation / Button" (1009:2662) has four states across Active ×
 	// Hovered. Inactive/resting is the only one with no fill and no border, so the
@@ -37,8 +46,39 @@
 		].join(" ");
 </script>
 
+<!-- Below md the panel is only as wide as the phone, so the sidebar collapses into
+     a native picker rather than seven rows that push the page content off-screen.
+     The hairline under it stands in for the sidebar's edge. -->
+<div class="flex w-full flex-col gap-4 md:hidden">
+	<div class="relative w-full">
+		{#if ActiveGlyph}
+			<ActiveGlyph
+				class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-foreground-default"
+				aria-hidden="true"
+			/>
+		{/if}
+		<select
+			aria-label={label}
+			value={active}
+			onchange={jump}
+			class="h-8 w-full appearance-none rounded-sm border border-border-default bg-background-default pr-8 typography-paragraph-regular text-foreground-default outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus {ActiveGlyph
+				? 'pl-7'
+				: 'pl-2'}"
+		>
+			{#each items as item (item.id)}
+				<option value={item.id}>{item.label}</option>
+			{/each}
+		</select>
+		<ChevronDown
+			class="pointer-events-none absolute top-1/2 right-2 size-3.5 -translate-y-1/2 text-foreground-default"
+			aria-hidden="true"
+		/>
+	</div>
+	<hr class="w-full border-0 border-t border-border-default" />
+</div>
+
 <nav
-	class="flex w-full shrink-0 flex-col gap-1 border-b border-border-default bg-background-navigation-frame p-2 md:w-44 md:self-stretch md:border-r md:border-b-0"
+	class="hidden w-full shrink-0 flex-col gap-1 bg-background-navigation-frame p-2 md:flex md:w-44 md:self-stretch md:border-r md:border-border-default"
 	aria-label={label}
 >
 	{#each items as item (item.id)}

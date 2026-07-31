@@ -18,7 +18,11 @@
 	const Glyph = $derived(icon);
 </script>
 
-<div class="flex min-h-8 w-full items-center justify-between gap-4">
+<!-- The meta lines — fingerprints, URLs — need the full width of a phone, so the
+     trailing buttons drop under them and stay left-aligned with the title. -->
+<div
+	class="flex min-h-8 w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+>
 	<div class="flex min-w-0 flex-col gap-1">
 		<div class="flex items-center gap-2">
 			{#if Glyph}
@@ -34,6 +38,6 @@
 		{/if}
 	</div>
 	{#if actions}
-		<div class="flex shrink-0 items-center gap-2">{@render actions()}</div>
+		<div class="flex shrink-0 items-center gap-2 self-start sm:self-auto">{@render actions()}</div>
 	{/if}
 </div>
