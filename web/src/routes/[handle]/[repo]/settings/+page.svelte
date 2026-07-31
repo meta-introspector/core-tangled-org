@@ -76,7 +76,7 @@
 <div class="flex w-full flex-col gap-10">
 	<!-- the leading pair of cards carries no heading in the design -->
 	<div class="flex w-full flex-col gap-4">
-		<SettingsList gap="3">
+		<SettingsList>
 			<SettingsRow title="Description" stack>
 				<Input
 					bind:value={form.description}
@@ -96,7 +96,7 @@
 			</SettingsRow>
 		</SettingsList>
 
-		<SettingsList gap="3">
+		<SettingsList>
 			<SettingsRow
 				title="Default branch"
 				description={[
@@ -127,7 +127,7 @@
 					<Button icon={X} onclick={unsubscribeAll}>Unsubscribe all</Button>
 				{/snippet}
 
-				<SettingsList gap="3">
+				<SettingsList>
 					{#each labels as item (item.name)}
 						<SettingsRow>
 							{#snippet label()}
@@ -164,7 +164,7 @@
 
 	<hr class="w-full border-0 border-t border-border-default" />
 
-	<SettingsSection title="Danger zone" headingGap="4" rowGap="3">
+	<SettingsSection title="Danger zone" headingGap="4">
 		<SettingsRow title="Rename">
 			<Button icon={Pencil} href={path(`${base}/rename`)}>Rename repository</Button>
 		</SettingsRow>
