@@ -10,8 +10,8 @@
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
-	import type { CommentRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
+	import type { CommentRecord } from "$lib/api/comment";
 	import type { ThreadInput } from "./comments";
 
 	interface Props {
