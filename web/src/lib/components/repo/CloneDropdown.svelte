@@ -5,6 +5,7 @@
 	import Download from "$icon/download";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import { createCopyFeedback } from "$lib/copy.svelte";
 	import type { RepoInfo } from "./types";
 
 	interface Props {
@@ -25,7 +26,7 @@
 	const origin = $derived(page.url.origin);
 
 	let permalink = $state(false);
-	let copied = $state<string | null>(null);
+	const copyFeedback = createCopyFeedback();
 
 	const urls = $derived([
 		{
@@ -48,15 +49,6 @@
 		return url.toString();
 	};
 
-	const copy = async (label: string, value: string) => {
-		try {
-			await navigator.clipboard.writeText(value);
-			copied = label;
-			setTimeout(() => (copied = copied === label ? null : copied), 2000);
-		} catch {
-			// clipboard was denied, the text is still selectable
-		}
-	};
 </script>
 
 <Dropdown
@@ -98,9 +90,9 @@
 					class="cursor-pointer px-3 py-2 text-foreground-subtle hover:text-foreground-default"
 					title="Copy to clipboard"
 					aria-label={`Copy ${entry.label} clone url`}
-					onclick={() => copy(entry.label, value)}
+					onclick={() => void copyFeedback.copy(entry.label, value)}
 				>
-					{#if copied === entry.label}
+					{#if copyFeedback.copied === entry.label}
 						<Check class="size-4" aria-hidden="true" />
 					{:else}
 						<Copy class="size-4" aria-hidden="true" />
