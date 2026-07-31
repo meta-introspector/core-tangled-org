@@ -19,9 +19,10 @@
 		active: string;
 		label?: string;
 		vertical?: boolean;
+		overlapBottom?: boolean;
 	}
 
-	let { tabs, active, label, vertical = false }: Props = $props();
+	let { tabs, active, label, vertical = false, overlapBottom = false }: Props = $props();
 
 	const navClass = $derived(
 		vertical
@@ -43,7 +44,7 @@
 				}`;
 </script>
 
-<nav class={navClass} aria-label={label}>
+<nav class={[navClass, overlapBottom && "-mb-px"]} aria-label={label}>
 	{#each tabs as tab (tab.id)}
 		{@const isActive = active === tab.id}
 		{@const Glyph = tab.icon}
