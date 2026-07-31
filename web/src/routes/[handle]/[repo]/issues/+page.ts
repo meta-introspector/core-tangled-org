@@ -1,7 +1,7 @@
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
-import type { IssueListPage } from "$lib/api/records";
+import type { IssueListPage } from "$lib/api/issue";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import type { PageLoad } from "./$types";
