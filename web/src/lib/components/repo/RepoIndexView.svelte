@@ -29,7 +29,7 @@
 	const refsCapped = $derived(data.refs.capped);
 </script>
 
-<TabPanel class="relative mx-auto mt-px w-full">
+<TabPanel>
 	{#if data.needsUpgrade}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<div>

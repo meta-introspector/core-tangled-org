@@ -1,12 +1,8 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
 
-	// the surface that docks directly beneath a <Tabs> bar. it pulls itself up 1px
-	// so its top border tucks behind the bar, where the active tab's raised, opaque
-	// background hides the seam — producing the connected "folder tab" look. keep it
-	// flush against the tab bar (no margin between them) for the join to line up.
 	export const tabPanel = tv({
-		base: "-mt-px rounded-sm border border-border-default bg-background-default text-foreground-default",
+		base: "rounded-sm border border-border-default bg-background-default text-foreground-default",
 		variants: {
 			// the common surface padding; turn off to lay out children yourself
 			padded: {
