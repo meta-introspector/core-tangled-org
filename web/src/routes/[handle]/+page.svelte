@@ -59,9 +59,6 @@
 	{#key data.vouches}
 		<VouchTab
 			initial={data.vouches}
-			initialExhausted={data.vouchExhausted}
-			total={data.vouchTotal}
-			did={data.identity.did}
 			isSelf={data.isSelf}
 			profileHandle={data.profileHandle}
 		/>
