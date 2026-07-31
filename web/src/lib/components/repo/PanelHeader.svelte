@@ -22,7 +22,7 @@
 	<Glyph class="size-4 shrink-0" aria-hidden="true" />
 	{title}
 	{#if count !== undefined}
-		<span class="rounded-sm bg-background-inset px-1 text-sm font-normal">
+		<span class="rounded-sm bg-background-inset px-1 mt-px typography-paragraph-small">
 			{approximate && count > 0 ? `${count}+` : count}
 		</span>
 	{/if}
