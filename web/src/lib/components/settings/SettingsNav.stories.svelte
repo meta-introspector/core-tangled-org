@@ -45,6 +45,16 @@
 	{/snippet}
 </Story>
 
+<!-- the sidebar is a md-and-up shape: narrow the browser under 768px and this story
+     renders the select it collapses into instead -->
+<Story name="Collapsed">
+	{#snippet template(args)}
+		<div class="flex w-[378px] items-stretch">
+			<SettingsNav {...args} active="keys" />
+		</div>
+	{/snippet}
+</Story>
+
 <Story name="No icons" args={{ items: items.map(({ id, label, href }) => ({ id, label, href })) }}>
 	{#snippet template(args)}
 		<div class="flex h-[568px] w-44 items-stretch">
