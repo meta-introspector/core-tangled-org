@@ -11,6 +11,7 @@
 	import CopyCheck from "$icon/copy-check";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
+	import { createCopyFeedback } from "$lib/copy.svelte";
 
 	let { data } = $props();
 
@@ -20,12 +21,7 @@
 	// the point of the screen: these survive a rename, the handle-based ones don't
 	const stableUrls = $derived([`https://tangled.org/${did}`, `git@tangled.org:${did}`]);
 
-	let copied = $state<string | null>(null);
-	const copy = async (url: string) => {
-		await navigator.clipboard.writeText(url);
-		copied = url;
-		setTimeout(() => (copied === url ? (copied = null) : null), 1500);
-	};
+	const copyFeedback = createCopyFeedback();
 
 	let name = $state("");
 	const valid = $derived(name.trim().length > 0 && name.trim() !== data.repo.name);
@@ -51,11 +47,11 @@
 				</code>
 				<button
 					type="button"
-					onclick={() => copy(url)}
+					onclick={() => void copyFeedback.copy(url)}
 					aria-label="Copy {url}"
 					class="cursor-pointer text-foreground-muted hover:text-foreground-default"
 				>
-					{#if copied === url}
+					{#if copyFeedback.copied === url}
 						<CopyCheck class="size-3.5" aria-hidden="true" />
 					{:else}
 						<Copy class="size-3.5" aria-hidden="true" />
