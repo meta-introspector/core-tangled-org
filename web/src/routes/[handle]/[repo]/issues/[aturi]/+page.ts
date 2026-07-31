@@ -2,14 +2,10 @@ import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { enrich, handleOf, miniDocOf, TYPE_MINIDOC } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
-import {
-	listIssueStates,
-	type CommentListPage,
-	type IssueRecord,
-	type ReactionListPage,
-	type RecordView,
-	type ReactionRecord
-} from "$lib/api/records";
+import { listIssueStates, type IssueRecord } from "$lib/api/issue";
+import type { CommentListPage } from "$lib/api/comment";
+import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
+import type { RecordView } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { renderMarkup } from "$lib/markup";
 import { buildCommentThreads, type ThreadInput } from "$lib/components/comment/comments";

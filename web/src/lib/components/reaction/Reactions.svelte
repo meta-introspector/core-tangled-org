@@ -3,7 +3,7 @@
 	import { now as tidNow } from "@atcute/tid";
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
-	import type { ReactionRecord } from "$lib/api/records";
+	import type { ReactionRecord } from "$lib/api/reaction";
 	import Reaction from "./Reaction.svelte";
 	import ReactionPicker from "./ReactionPicker.svelte";
 	import {
