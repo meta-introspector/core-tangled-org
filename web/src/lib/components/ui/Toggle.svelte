@@ -39,7 +39,7 @@
 	].join(" ");
 
 	const thumbClasses = [
-		"pointer-events-none absolute top-px left-px size-4 rounded-full bg-foreground-on-emphasis",
+		"pointer-events-none absolute top-px left-px size-4 rounded-full bg-background-default",
 		"transition-transform duration-150 peer-checked:translate-x-[15px]"
 	].join(" ");
 
