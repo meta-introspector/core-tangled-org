@@ -50,8 +50,8 @@
 	{/snippet}
 
 	<SettingsList gap="3">
-		<SettingsRow title="Spindle">
-			<Select bind:value={spindle} aria-label="Spindle" class="w-80">
+		<SettingsRow title="Spindle" stack>
+			<Select bind:value={spindle} aria-label="Spindle" class="w-full sm:w-80">
 				{#each spindles as option (option)}
 					<option value={option}>{option}</option>
 				{/each}
@@ -74,7 +74,7 @@
 
 	<SettingsList gap="3">
 		{#each secrets as secret (secret.name)}
-			<SettingsRow>
+			<SettingsRow stack>
 				{#snippet label()}
 					<span class="flex min-w-0 flex-col gap-1">
 						<span class="font-mono typography-monospace-regular break-all text-foreground-default">

@@ -77,18 +77,22 @@
 	<!-- the leading pair of cards carries no heading in the design -->
 	<div class="flex w-full flex-col gap-4">
 		<SettingsList gap="3">
-			<SettingsRow title="Description">
+			<SettingsRow title="Description" stack>
 				<Input
 					bind:value={form.description}
 					placeholder="What this project is about"
-					class="w-80"
+					class="w-full sm:w-80"
 				/>
 			</SettingsRow>
-			<SettingsRow title="Website">
-				<Input bind:value={form.website} placeholder="URL" class="w-80" />
+			<SettingsRow title="Website" stack>
+				<Input bind:value={form.website} placeholder="URL" class="w-full sm:w-80" />
 			</SettingsRow>
-			<SettingsRow title="Topics" description="List of topics separated by spaces.">
-				<Input bind:value={form.topics} placeholder="infra, social, decentralized" class="w-80" />
+			<SettingsRow title="Topics" description="List of topics separated by spaces." stack>
+				<Input
+					bind:value={form.topics}
+					placeholder="infra, social, decentralized"
+					class="w-full sm:w-80"
+				/>
 			</SettingsRow>
 		</SettingsList>
 
@@ -98,8 +102,9 @@
 				description={[
 					'The default branch is considered the "base" branch in your repository, against which all pull requests and code commits are automatically made, unless you specify a different branch.'
 				]}
+				stack
 			>
-				<Select bind:value={form.defaultBranch} aria-label="Default branch" class="w-80">
+				<Select bind:value={form.defaultBranch} aria-label="Default branch" class="w-full sm:w-80">
 					{#each branches as branch (branch)}
 						<option value={branch}>{branch}</option>
 					{/each}
@@ -166,6 +171,7 @@
 		<SettingsRow
 			title="Delete"
 			description="Deleting a repository is irreversible and permanent. Be certain before deleting a repository."
+			stack
 		>
 			<Button variant="danger" icon={Trash}>Delete repository</Button>
 		</SettingsRow>
