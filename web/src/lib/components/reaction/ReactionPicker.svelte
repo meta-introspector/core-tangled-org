@@ -4,7 +4,7 @@
 	import { createAction } from "$lib/action.svelte";
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
-	import type { ReactionRecord } from "$lib/api/records";
+	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "./reactions";
 

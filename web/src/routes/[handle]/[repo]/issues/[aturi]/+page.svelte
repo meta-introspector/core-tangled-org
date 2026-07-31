@@ -15,8 +15,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { renderMarkup } from "$lib/markup";
-	import { deleteIssue } from "$lib/api/issue";
-	import type { IssueRecord, RecordView } from "$lib/api/records";
+	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
+	import type { RecordView } from "$lib/api/records";
 	import type { ThreadInput } from "$lib/components/comment/comments";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
