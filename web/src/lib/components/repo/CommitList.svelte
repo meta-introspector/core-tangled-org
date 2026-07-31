@@ -24,7 +24,7 @@
 			<div class="flex items-start gap-1">
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
-					class="typography-paragraph-large text-foreground-default no-underline hover:underline"
+					class="no-underline hover:underline"
 				>
 					{commit.subject}
 				</a>
@@ -46,12 +46,12 @@
 			{/if}
 
 			<div
-				class="mt-2 flex flex-wrap items-center gap-2 typography-paragraph-regular text-foreground-subtle"
+				class="mt-2 flex flex-wrap items-center gap-2 typography-paragraph-small text-foreground-muted"
 			>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
 					title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
-					class="rounded-sm bg-background-inset px-2 py-0.5 font-mono text-foreground-muted no-underline hover:underline"
+					class="rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline"
 				>
 					{commit.shortHash}
 				</a>

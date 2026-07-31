@@ -58,7 +58,9 @@
 					withMessage ? "col-span-8 md:col-span-4" : "col-span-2"
 				}`}
 			>
-				<Glyph class={iconClassFor(entry)} aria-hidden="true" />
+				<span class="text-foreground-muted">
+					<Glyph class={iconClassFor(entry)} aria-hidden="true" />
+				</span>
 				<span class="truncate">{entry.name}</span>
 			</a>
 
