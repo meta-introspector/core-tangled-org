@@ -3,6 +3,7 @@
 	import Ellipsis from "$icon/ellipsis";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import type { CommitSummary } from "./types";
 
 	interface Props {
@@ -56,7 +57,7 @@
 					{commit.shortHash}
 				</a>
 				{#if commit.authorName}
-					<span class="truncate">{commit.authorName}</span>
+					<User handle={commit.authorName} size="small" />
 				{/if}
 				{#if commit.when}
 					<span aria-hidden="true">&middot;</span>
