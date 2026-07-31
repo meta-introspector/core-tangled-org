@@ -1,0 +1,16 @@
+<script lang="ts">
+	import Card from "$lib/components/ui/Card.svelte";
+	import StarredByContent from "./StarredByContent.svelte";
+
+	interface Props {
+		did: string;
+		handle: string;
+		createdAt: string;
+	}
+
+	let { did, handle, createdAt }: Props = $props();
+</script>
+
+<Card border shadow={false} padding="small">
+	<StarredByContent {did} {handle} {createdAt} />
+</Card>
