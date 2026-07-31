@@ -48,7 +48,7 @@
 
 	<SettingsList gap="3">
 		{#each collaborators as person (person.handle)}
-			<SettingsRow>
+			<SettingsRow stack>
 				{#snippet label()}
 					<span class="flex min-w-0 items-center gap-2">
 						<Avatar did={person.did} handle={person.handle} size="size-5" />
