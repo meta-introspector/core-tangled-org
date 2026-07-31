@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import SettingsNav, { type SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
+	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
+	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
 	import User from "$icon/user-round";
 	import Key from "$icon/key";
 	import Mail from "$icon/mail";
@@ -30,14 +31,12 @@
 	<title>Settings &middot; Tangled</title>
 </svelte:head>
 
-<div class="flex w-full flex-col items-center px-4 pt-16 pb-32">
-	<div
-		class="flex min-h-[600px] w-full max-w-[1200px] flex-col items-stretch gap-4 overflow-hidden rounded-sm border border-border-default bg-background-default md:flex-row md:items-start"
-	>
-		<SettingsNav {items} {active} />
-
-		<div class="flex min-w-0 flex-1 flex-col gap-8 px-4 py-6">
+<!-- the panel runs edge to edge on a phone, so the page gutters and the generous
+     desktop breathing room only kick in from md up -->
+<div class="flex w-full flex-col items-center md:px-4 md:pt-16 md:pb-32">
+	<div class="flex w-full max-w-[1200px] flex-col">
+		<SettingsPanel {items} {active}>
 			{@render children()}
-		</div>
+		</SettingsPanel>
 	</div>
 </div>

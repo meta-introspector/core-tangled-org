@@ -69,8 +69,8 @@
 </div>
 
 <SettingsList gap="3">
-	<SettingsRow title="Branch" description="The branch to build and deploy the site from.">
-		<Select bind:value={form.branch} aria-label="Branch" class="w-80">
+	<SettingsRow title="Branch" description="The branch to build and deploy the site from." stack>
+		<Select bind:value={form.branch} aria-label="Branch" class="w-full sm:w-80">
 			{#each branches as branch (branch.value)}
 				<option value={branch.value}>{branch.label}</option>
 			{/each}
@@ -83,8 +83,9 @@
 			"Path within the repository that contains your index.html.",
 			"Use / for the root, or a subdirectory like /docs."
 		]}
+		stack
 	>
-		<Input bind:value={form.directory} placeholder="/" class="w-80" />
+		<Input bind:value={form.directory} placeholder="/" class="w-full sm:w-80" />
 	</SettingsRow>
 
 	<SettingsRow
@@ -93,8 +94,10 @@
 			"An index site is served at the root of your sites domain.",
 			"A sub-path site is served under the repository name."
 		]}
+		align="start"
+		stack
 	>
-		<div class="flex w-80 flex-col gap-2">
+		<div class="flex w-full flex-col gap-2 sm:w-80">
 			<div class="flex flex-col gap-1">
 				<Radio value="index" bind:group={form.type} name="site-type">Index site</Radio>
 				<CodeChip class="w-fit">{domain}</CodeChip>

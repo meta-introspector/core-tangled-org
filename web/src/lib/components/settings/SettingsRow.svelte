@@ -14,6 +14,12 @@
 		children?: Snippet;
 		/** top-align the control instead of centring it, for tall right-hand content */
 		align?: "center" | "start";
+		/**
+		 * drop the trailing controls onto their own line below sm. Set it wherever the
+		 * design does: rows carrying a 320px field, a long identifier, or a labelled
+		 * button next to a wide leading block. Short label/toggle pairs stay on one line.
+		 */
+		stack?: boolean;
 		class?: string;
 	}
 
@@ -24,8 +30,19 @@
 		label,
 		children,
 		align = "center",
+		stack = false,
 		class: className
 	}: Props = $props();
+
+	const alignClass = $derived(
+		align === "start"
+			? stack
+				? "sm:items-start"
+				: "items-start"
+			: stack
+				? "sm:items-center"
+				: "items-center"
+	);
 
 	const Glyph = $derived(icon);
 	const lines = $derived(
@@ -34,9 +51,9 @@
 </script>
 
 <div
-	class="flex min-h-8 w-full justify-between gap-4 {align === 'start'
-		? 'items-start'
-		: 'items-center'} {className ?? ''}"
+	class="flex min-h-8 w-full justify-between {stack
+		? 'flex-col gap-2 sm:flex-row sm:gap-4'
+		: 'gap-4'} {alignClass} {className ?? ''}"
 >
 	{#if label}
 		{@render label()}
@@ -54,6 +71,14 @@
 		</span>
 	{/if}
 	{#if children}
-		<div class="flex shrink-0 items-center gap-2">{@render children()}</div>
+		<!-- stacked, the controls take the full line and align right; a field that wants
+		     the whole width says so with `w-full sm:w-80` and fills it instead -->
+		<div
+			class="flex items-center gap-2 {stack
+				? 'w-full justify-end sm:w-auto sm:shrink-0'
+				: 'shrink-0'}"
+		>
+			{@render children()}
+		</div>
 	{/if}
 </div>

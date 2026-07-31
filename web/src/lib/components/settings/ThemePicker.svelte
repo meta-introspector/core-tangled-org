@@ -12,7 +12,9 @@
 	const name = $props.id();
 </script>
 
-<div class="flex gap-4">
+<!-- three 135px thumbnails need 437px, so on a phone they wrap two-up and Dark
+     drops onto a second line -->
+<div class="flex w-full flex-wrap gap-4 sm:w-auto">
 	<label class="flex w-[135px] cursor-pointer flex-col gap-2">
 		<!-- Auto is the one thumbnail that tracks the live theme, since that is
 		     exactly what the option does -->
