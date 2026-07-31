@@ -49,7 +49,7 @@
 		<DocsButton href="https://docs.tangled.org/spindles" />
 	{/snippet}
 
-	<SettingsList gap="3">
+	<SettingsList>
 		<SettingsRow title="Spindle" stack>
 			<Select bind:value={spindle} aria-label="Spindle" class="w-full sm:w-80">
 				{#each spindles as option (option)}
@@ -72,7 +72,7 @@
 		<Button icon={Plus} href={path(`${base}/pipelines/secrets/new`)}>Add secret</Button>
 	{/snippet}
 
-	<SettingsList gap="3">
+	<SettingsList>
 		{#each secrets as secret (secret.name)}
 			<SettingsRow stack>
 				{#snippet label()}

@@ -46,7 +46,7 @@
 		<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
 	{/snippet}
 
-	<SettingsList gap="3">
+	<SettingsList>
 		{#each collaborators as person (person.handle)}
 			<SettingsRow stack>
 				{#snippet label()}

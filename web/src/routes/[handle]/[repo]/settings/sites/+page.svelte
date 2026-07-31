@@ -68,7 +68,7 @@
 	{/if}
 </div>
 
-<SettingsList gap="3">
+<SettingsList>
 	<SettingsRow title="Branch" description="The branch to build and deploy the site from." stack>
 		<Select bind:value={form.branch} aria-label="Branch" class="w-full sm:w-80">
 			{#each branches as branch (branch.value)}
@@ -121,7 +121,7 @@
 
 <hr class="w-full border-0 border-t border-border-default" />
 
-<SettingsSection title="Recent deploys" headingGap="4" rowGap="3" framed={deploys.length > 0}>
+<SettingsSection title="Recent deploys" headingGap="4" framed={deploys.length > 0}>
 	{#if deploys.length === 0}
 		<SettingsEmpty message="No deploys yet." />
 	{:else}

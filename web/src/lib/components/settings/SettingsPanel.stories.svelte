@@ -94,7 +94,7 @@
 			{#snippet action()}
 				<Button icon={UserRoundPlus}>Add collaborator</Button>
 			{/snippet}
-			<SettingsList gap="3">
+			<SettingsList>
 				<SettingsRow stack>
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-2">
