@@ -33,7 +33,7 @@
 		"peer absolute inset-0 size-full appearance-none rounded-full bg-background-muted",
 		"transition-colors duration-150",
 		"checked:bg-foreground-default",
-		"enabled:hover:bg-background-inset checked:enabled:hover:bg-foreground-muted",
+		"enabled:hover:bg-background-strong checked:enabled:hover:bg-foreground-muted",
 		"focus-visible:ring-2 focus-visible:ring-border-strong focus-visible:outline-none",
 		"disabled:cursor-not-allowed disabled:bg-background-inset checked:disabled:bg-foreground-disabled"
 	].join(" ");
