@@ -48,7 +48,7 @@
 			<Avatar did={authorDid} handle={authorHandle} size="size-8" tiny />
 		</div>
 		<div class="min-w-0 flex-1">
-			<div class="flex flex-wrap items-center gap-x-1 gap-y-1 text-sm text-foreground-subtle">
+			<div class="flex flex-wrap items-center gap-1 text-sm text-foreground-subtle">
 				<span class="text-foreground-default">{authorHandle}</span>
 				<span class="before:mr-1 before:content-['·']">
 					<TimeAgo value={createdAt} />
