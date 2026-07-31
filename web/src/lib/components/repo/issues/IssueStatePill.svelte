@@ -6,7 +6,7 @@
 		variants: {
 			state: {
 				open: "bg-background-success-emphasis",
-				closed: "bg-background-neutral-emphasis"
+				closed: "bg-background-emphasis"
 			}
 		},
 		defaultVariants: {
