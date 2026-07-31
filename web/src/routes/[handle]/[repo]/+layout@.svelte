@@ -13,7 +13,9 @@
 
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
-		return ["issues", "pulls", "pipelines", "settings"].includes(segment) ? segment : "overview";
+		return ["issues", "pulls", "pipelines", "settings"].includes(segment)
+			? segment
+			: "overview";
 	});
 
 	// the pull page runs a discussion rail down the full page height, so it places
