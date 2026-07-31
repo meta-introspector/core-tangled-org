@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
-	import type { RepoCardData } from "../types";
+	import { repoKey, type RepoCardData } from "../types";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 
@@ -43,7 +43,7 @@
 			</form>
 		</div>
 	{/snippet}
-	{#each repos as repo (`${repo.repoDid}/${repo.name}`)}
+	{#each repos as repo (repoKey(repo))}
 		<RepoCard {repo} showOwner={false} />
 	{/each}
 </Section>

@@ -2,7 +2,7 @@
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
 	import ActivityStub from "../ActivityStub.svelte";
-	import type { RepoCardData } from "../types";
+	import { repoKey, type RepoCardData } from "../types";
 
 	interface Props {
 		pinned: RepoCardData[];
@@ -18,7 +18,7 @@
 			empty={pinned.length === 0}
 			emptyMessage="No pinned repositories."
 		>
-			{#each pinned as repo (`${repo.repoDid}/${repo.name}`)}
+			{#each pinned as repo (repoKey(repo))}
 				<RepoCard {repo} starButton={false} showOwner={false} />
 			{/each}
 		</Section>
