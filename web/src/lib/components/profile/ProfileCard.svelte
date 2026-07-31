@@ -51,10 +51,7 @@
 
 	<div class="col-span-2">
 		<div class="flex flex-row flex-nowrap items-center gap-2">
-			<h1
-				title={identity.handle}
-				class="overflow-hidden typography-heading-4 font-bold text-ellipsis whitespace-nowrap"
-			>
+			<h1 title={identity.handle} class="truncate typography-heading-4 font-bold">
 				{identity.handle}
 			</h1>
 			{#if shown?.pronouns}
@@ -87,18 +84,16 @@
 				</div>
 
 				{#if shown?.location || links.length > 0 || blueskyUrl}
-					<div
-						class="mb-2 flex max-w-full flex-col gap-2 overflow-hidden text-ellipsis whitespace-nowrap"
-					>
+					<div class="mb-2 flex max-w-full flex-col gap-2 truncate">
 						{#if shown?.location}
 							<div class="flex items-center gap-2">
-								<span class="flex-shrink-0"><MapPin class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"><MapPin class="size-4" aria-hidden="true" /></span>
 								<span>{shown.location}</span>
 							</div>
 						{/if}
 						{#if blueskyUrl}
 							<div class="flex items-center gap-2">
-								<span class="flex-shrink-0"><Link class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"><Link class="size-4" aria-hidden="true" /></span>
 								<a
 									href={blueskyUrl}
 									target="_blank"
@@ -109,7 +104,7 @@
 						{/if}
 						{#each links as link, index (index)}
 							<div class="flex items-center gap-2">
-								<span class="flex-shrink-0"><Link class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"><Link class="size-4" aria-hidden="true" /></span>
 								<a
 									href={link}
 									target="_blank"
