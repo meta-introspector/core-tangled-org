@@ -1,6 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
+import * as ShTangledRepoDefs from "../../../../sh/tangled/repo/defs.js";
 
 const _chunkSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -25,9 +26,16 @@ const _fileResultSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("org.tangled.temp.search.searchCode#fileResult"),
   ),
+  branches: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  ),
+  /**
+   * set for content matches
+   */
   get chunks() {
-    return /*#__PURE__*/ v.array(chunkSchema);
+    return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(chunkSchema));
   },
+  commit: /*#__PURE__*/ v.string(),
   /**
    * Detected programming language.
    */
@@ -37,9 +45,14 @@ const _fileResultSchema = /*#__PURE__*/ v.object({
    */
   path: /*#__PURE__*/ v.string(),
   /**
-   * DID of the repository as minted by the knot.
+   * set for a filename match
    */
-  repoDid: /*#__PURE__*/ v.didString(),
+  get ranges() {
+    return /*#__PURE__*/ v.optional(/*#__PURE__*/ v.array(highlightSchema));
+  },
+  get repo() {
+    return ShTangledRepoDefs.repoViewBasicSchema;
+  },
 });
 const _highlightSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -60,10 +73,6 @@ const _mainSchema = /*#__PURE__*/ v.query(
     params: /*#__PURE__*/ v.object({
       cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       /**
-       * Restrict search to a specific programming language (e.g. 'go', 'rust').
-       */
-      lang: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
-      /**
        * @minimum 1
        * @maximum 100
        */
@@ -79,7 +88,7 @@ const _mainSchema = /*#__PURE__*/ v.query(
       /**
        * Restrict search to a specific repository, by its DID.
        */
-      repoDid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+      repo: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
     }),
     output: {
       type: "lex",
