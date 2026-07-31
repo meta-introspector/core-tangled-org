@@ -61,7 +61,7 @@
 	popovertarget={popoverId}
 	style={`anchor-name: ${anchorName}`}
 	aria-label="Add reaction"
-	class="py-2 flex cursor-pointer items-center justify-center rounded text-foreground-subtle transition hover:text-foreground-default"
+	class="flex cursor-pointer items-center justify-center rounded-sm py-2 text-foreground-subtle transition hover:text-foreground-default"
 >
 	<SmilePlus class="size-3" />
 </button>
@@ -71,7 +71,7 @@
 	id={popoverId}
 	popover="auto"
 	style={`position-anchor: ${anchorName}`}
-	class="inset-auto mt-1 h-fit w-max rounded border border-border-default bg-background-default text-foreground-default shadow-menu [position-area:bottom_center]"
+	class="inset-auto mt-1 h-fit w-max rounded-sm border border-border-default bg-background-default text-foreground-default shadow-menu [position-area:bottom_center]"
 >
 	<div class="grid grid-cols-4 p-1">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}

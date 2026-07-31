@@ -156,7 +156,7 @@
 {/snippet}
 
 <div
-	class="overflow-hidden rounded border border-border-default bg-background-canvas bg-background-default/50 drop-shadow-xs"
+	class="overflow-hidden rounded-sm border border-border-default bg-background-canvas bg-background-default/50 drop-shadow-xs"
 >
 	{#snippet selfEditor()}
 		{@render commentEditor(thread.self, undefined, undefined)}
