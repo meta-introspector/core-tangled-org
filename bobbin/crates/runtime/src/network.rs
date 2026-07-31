@@ -116,7 +116,9 @@ impl jacquard_common::http_client::HttpClient for ReqwestHttp {
             builder = builder.header(name, value);
         }
         let body = resp.bytes().await?.to_vec();
-        Ok(builder.body(body).expect("response parts came from reqwest"))
+        Ok(builder
+            .body(body)
+            .expect("response parts came from reqwest"))
     }
 }
 
