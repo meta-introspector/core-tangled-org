@@ -73,27 +73,27 @@
 			<Avatar did={user?.did} handle={user?.handle} size="size-[158px]" />
 			<Button icon={Pencil} href="/settings/profile/avatar">Edit</Button>
 		</div>
-		<SettingsRow title="Bio">
-			<Input bind:value={form.bio} placeholder="Write a bio" class="w-80" />
+		<SettingsRow title="Bio" stack>
+			<Input bind:value={form.bio} placeholder="Write a bio" class="w-full sm:w-80" />
 		</SettingsRow>
-		<SettingsRow title="Pronouns">
-			<Input bind:value={form.pronouns} placeholder="they/them" class="w-80" />
+		<SettingsRow title="Pronouns" stack>
+			<Input bind:value={form.pronouns} placeholder="they/them" class="w-full sm:w-80" />
 		</SettingsRow>
-		<SettingsRow title="Location">
-			<Input bind:value={form.location} placeholder="Anywhere" class="w-80" />
+		<SettingsRow title="Location" stack>
+			<Input bind:value={form.location} placeholder="Anywhere" class="w-full sm:w-80" />
 		</SettingsRow>
 		<SettingsRow title="Link to Bluesky account">
 			<Toggle bind:checked={form.bluesky} aria-label="Link to Bluesky account" />
 		</SettingsRow>
-		<SettingsRow title="Social links" class="!items-start">
-			<div class="flex w-80 flex-col gap-2">
+		<SettingsRow title="Social links" align="start" stack>
+			<div class="flex w-full flex-col gap-2 sm:w-80">
 				{#each form.links.keys() as i (i)}
 					<Input bind:value={form.links[i]} placeholder="Social link" />
 				{/each}
 			</div>
 		</SettingsRow>
-		<SettingsRow title="Vanity stats" class="!items-start">
-			<div class="flex w-80 flex-col gap-2">
+		<SettingsRow title="Vanity stats" align="start" stack>
+			<div class="flex w-full flex-col gap-2 sm:w-80">
 				{#each form.stats.keys() as i (i)}
 					<Select bind:value={form.stats[i]} aria-label="Vanity stat {i + 1}">
 						<option value="">Choose stat</option>
@@ -111,8 +111,9 @@
 			<CodeChip>{user?.handle ?? "…"}</CodeChip>
 			<Button variant="ghost" href="/settings/profile/handle">Change</Button>
 		</SettingsRow>
-		<SettingsRow title="Decentralized Identifier (DID)">
-			<CodeChip class="break-all">{user?.did ?? "…"}</CodeChip>
+		<!-- a DID is too long to sit beside its label on a phone; a PDS hostname is not -->
+		<SettingsRow title="Decentralized Identifier (DID)" stack>
+			<CodeChip class="w-full break-all sm:w-auto">{user?.did ?? "…"}</CodeChip>
 		</SettingsRow>
 		<SettingsRow title="Personal Data Server (PDS)">
 			<CodeChip class="break-all">{pds ?? "…"}</CodeChip>
@@ -120,7 +121,7 @@
 	</SettingsSection>
 
 	<SettingsSection title="Interface">
-		<SettingsRow title="Theme">
+		<SettingsRow title="Theme" align="start" stack>
 			<ThemePicker bind:value={form.theme} />
 		</SettingsRow>
 	</SettingsSection>
