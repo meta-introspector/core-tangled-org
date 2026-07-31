@@ -28,6 +28,7 @@ export default defineLexiconConfig({
 			"../lexicons/search/**/*.json",
 			"../lexicons/spindle/**/*.json",
 			"../lexicons/string/**/*.json",
+			"../lexicons/temp/**/*.json",
 			"../lexicons/sync/**/*.json",
 			"../bobbin/crates/types/lexicons/**/*.json"
 		]
