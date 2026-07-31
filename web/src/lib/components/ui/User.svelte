@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import type { TypographyVariants } from "./Typography.svelte";
 
 	export const user = tv({
 		slots: {
@@ -12,23 +11,28 @@
 			size: {
 				header: {
 					root: "gap-2",
-					avatar: "size-6.5"
+					avatar: "size-6.5",
+					handle: "typography-heading-4"
 				},
 				large: {
 					root: "gap-1.5",
-					avatar: "size-6.5"
+					avatar: "size-6.5",
+					handle: "typography-paragraph-large"
 				},
 				regular: {
 					root: "gap-1",
-					avatar: "size-5.25"
+					avatar: "size-5.25",
+					handle: "typography-paragraph-regular"
 				},
 				small: {
 					root: "gap-1",
-					avatar: "size-4.25"
+					avatar: "size-4.25",
+					handle: "typography-paragraph-small"
 				},
 				mini: {
 					root: "gap-1",
-					avatar: "size-3.25"
+					avatar: "size-3.25",
+					handle: "typography-paragraph-mini"
 				}
 			}
 		},
@@ -38,19 +42,10 @@
 	});
 
 	export type UserVariants = VariantProps<typeof user>;
-
-	const handleVariant = {
-		header: "h4",
-		large: "large",
-		regular: "regular",
-		small: "small",
-		mini: "mini"
-	} as const satisfies Record<NonNullable<UserVariants["size"]>, TypographyVariants["variant"]>;
 </script>
 
 <script lang="ts">
 	import Avatar from "./Avatar.svelte";
-	import { typography } from "./Typography.svelte";
 
 	interface Props {
 		handle?: string;
@@ -59,6 +54,8 @@
 		showImage?: boolean;
 		showText?: boolean;
 		class?: string;
+		avatarClass?: string;
+		handleClass?: string;
 	}
 
 	let {
@@ -67,24 +64,20 @@
 		size = "regular",
 		showImage = true,
 		showText = true,
-		class: className
+		class: className,
+		avatarClass,
+		handleClass
 	}: Props = $props();
 
 	const slots = $derived(user({ size }));
-	const handleClass = $derived(
-		typography({
-			variant: handleVariant[size ?? "regular"],
-			class: slots.handle()
-		})
-	);
 </script>
 
 <span class={slots.root({ class: className })}>
 	{#if showImage}
 		<!-- every variant here is size-8 or under, so the small image always fits -->
-		<Avatar {did} {handle} size={slots.avatar()} tiny />
+		<Avatar {did} {handle} size={slots.avatar({ class: avatarClass })} tiny />
 	{/if}
 	{#if showText && handle}
-		<span class={handleClass}>{handle}</span>
+		<span class={slots.handle({ class: handleClass })}>{handle}</span>
 	{/if}
 </span>
