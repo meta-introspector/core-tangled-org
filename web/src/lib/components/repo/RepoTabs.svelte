@@ -40,4 +40,4 @@
 	]);
 </script>
 
-<Tabs {tabs} {active} label="repository sections" />
+<Tabs overlapBottom={true} {tabs} {active} label="repository sections" />
