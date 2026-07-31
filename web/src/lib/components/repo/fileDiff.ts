@@ -87,8 +87,8 @@ export const toFileDiffMetadata = (file: DiffFile): FileDiffMetadata => {
 			lastOp = op;
 		}
 
-    // a line without a trailing newline is the patch's "\ No newline"
-    // marker, only possible at the end of the file
+		// a line without a trailing newline is the patch's "\ No newline"
+		// marker, only possible at the end of the file
 		const last = fragment.Lines?.[fragment.Lines.length - 1];
 		if (last && !last.Line.endsWith("\n")) {
 			if (last.Op === LineOp.Context) {

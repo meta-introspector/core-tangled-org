@@ -195,20 +195,20 @@
 }
 
 @utility typography-monospace-large {
-    @apply font-mono;
-    font-size: 1rem;
+	@apply font-mono;
+	font-size: 1rem;
 	line-height: 1.5rem;
 }
 
 @utility typography-monospace-regular {
-    @apply font-mono;
-    font-size: 0.875rem;
+	@apply font-mono;
+	font-size: 0.875rem;
 	line-height: 1.375rem;
 }
 
 @utility typography-monospace-small {
-    @apply font-mono;
-    font-size: 0.75rem;
+	@apply font-mono;
+	font-size: 0.75rem;
 	line-height: 1.25rem;
 }
 
