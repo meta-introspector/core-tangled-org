@@ -31,7 +31,7 @@
 </svelte:head>
 
 <TabPanel class="py-6">
-	<h1 class="mb-4 typography-heading-4 font-bold text-foreground-default">Create a new issue</h1>
+	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>
 	<IssueForm
 		{markup}
 		repoDid={data.repo.repoDid ?? ""}
