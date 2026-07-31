@@ -87,7 +87,7 @@ const pad = (value: number): string => String(value).padStart(2, "0");
 // RFC1123Z, always utc
 const formatPatchDate = (input: string): string => {
 	const date = new Date(input);
-// a missing When is go's zero time, formats to this exact string
+	// a missing When is go's zero time, formats to this exact string
 	if (Number.isNaN(date.getTime())) return "Mon, 01 Jan 0001 00:00:00 +0000";
 	return (
 		`${WEEKDAYS[date.getUTCDay()]}, ${pad(date.getUTCDate())} ${MONTHS[date.getUTCMonth()]} ` +

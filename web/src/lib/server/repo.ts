@@ -23,7 +23,7 @@ export const resolveRepoFromParams = async (event: {
 	const identifier = event.params.handle ?? "";
 	const name = event.params.repo ?? "";
 
-// rejects bare words, unrelated paths must 404 instead of resolving as actors
+	// rejects bare words, unrelated paths must 404 instead of resolving as actors
 	if (!identifier.startsWith("did:") && !identifier.includes(".")) {
 		error(404, "Not found");
 	}
