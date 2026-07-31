@@ -61,7 +61,7 @@
 	{#if hooks.length === 0}
 		<SettingsEmpty message="No webhooks yet" />
 	{:else}
-		<SettingsList gap="3">
+		<SettingsList>
 			{#each hooks as hook (hook.id)}
 				<!-- the toggle rides the top-right corner while the actions sit under it,
 				     so this row is a two-column block rather than a SettingsRow. On a
