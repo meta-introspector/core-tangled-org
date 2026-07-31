@@ -64,7 +64,6 @@ const STAR_SUBJECT_DOCS: LinkDescriptor = {
 	source: "sh.tangled.feed.star:subject",
 	type: TYPE_MINIDOC
 };
-const VOUCHER_DOCS: LinkDescriptor = { source: "sh.tangled.graph.vouch:.repo", type: TYPE_MINIDOC };
 
 const starDescriptors = (viewerDid: string | undefined) =>
 	viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT];
@@ -131,20 +130,17 @@ const resolvePeople = (
 
 const resolveVouches = async (
 	items: ListItem[],
-	direction: "incoming" | "outgoing",
-	data: Sidecar | null,
+	profileDid: string,
 	cache: IdentityCache
 ): Promise<VouchData[]> => {
 	return Promise.all(
 		items.map(async (item): Promise<VouchData> => {
 			const value = item.value as VouchRecord;
+			// the record's author is the voucher: if that's the profile itself
+			// the vouch is outgoing, otherwise someone vouched for the profile
+			const direction = didFromUri(item.uri) === profileDid ? "outgoing" : "incoming";
 			const otherDid = direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
-			// outgoing vouches name the subject in the rkey, which the sidecar
-			// can't see. those still resolve client-side
-			const handle =
-				direction === "incoming" && data
-					? handleOf(data, otherDid, VOUCHER_DOCS.source)
-					: ((await cache.resolve(otherDid).catch(() => null))?.handle ?? INVALID_HANDLE);
+			const handle = (await cache.resolve(otherDid).catch(() => null))?.handle ?? INVALID_HANDLE;
 			return {
 				uri: item.uri,
 				did: otherDid,
@@ -335,58 +331,29 @@ export const fetchPeoplePage = async (
 	};
 };
 
-// null marks an exhausted direction, absent means not started yet
-export interface VouchOffsets {
-	incoming?: number | null;
-	outgoing?: number | null;
-}
-
 export interface VouchesPage {
 	items: VouchData[];
-	exhausted: { incoming: boolean; outgoing: boolean };
 }
 
 export interface VouchesPageOptions {
 	did: string;
-	offsets?: VouchOffsets;
 	cache?: IdentityCache;
 	limit?: number;
 }
 
+// listNetworkVouches returns incoming and outgoing vouches interleaved in one
+// list; pagination is disabled for now, so fetch a single page
 export const fetchVouchesPage = async (
 	ctx: BobbinContext,
-	{ did, offsets = {}, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
+	{ did, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
 ): Promise<VouchesPage> => {
 	const identity = cache ?? new IdentityCache(ctx);
-	const [incoming, outgoingPage] = await Promise.all([
-		offsets.incoming === null
-			? { output: { items: [], cursor: undefined }, data: {} as Sidecar }
-			: enrich<RecordPage<VouchRecord>>(ctx, {
-					xrpc: "sh.tangled.graph.listVouches",
-					params: { subject: did, limit, offset: offsets.incoming },
-					enrich: [target(VOUCHER_DOCS, ["items[].uri"])]
-				}),
-		offsets.outgoing === null
-			? { items: [], cursor: undefined }
-			: fetchPage(ctx, "sh.tangled.graph.listVouchesBy", {
-					subject: did as Did,
-					limit,
-					offset: offsets.outgoing
-				})
-	]);
-	const [incomingVouches, outgoingVouches] = await Promise.all([
-		resolveVouches(incoming.output.items, "incoming", incoming.data, identity),
-		resolveVouches(outgoingPage.items, "outgoing", null, identity)
-	]);
-	return {
-		items: [...incomingVouches, ...outgoingVouches].sort(
-			(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-		),
-		exhausted: {
-			incoming: incoming.output.items.length < limit,
-			outgoing: outgoingPage.items.length < limit
-		}
-	};
+	const page = await fetchPage(ctx, "sh.tangled.graph.listNetworkVouches", {
+		actor: did as Did,
+		limit
+	});
+	const items = await resolveVouches(page.items, did, identity);
+	return { items };
 };
 
 export interface PinnedOptions {

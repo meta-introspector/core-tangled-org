@@ -1,6 +1,5 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "$lib/api/client";
-import { count } from "$lib/api/count";
 import { toHttpError } from "$lib/api/load";
 import {
 	fetchReposPage,
@@ -55,12 +54,9 @@ export const load: PageLoad = async (event) => {
 			}
 			case "vouches": {
 				const page = await fetchVouchesPage(ctx, { did });
-				const outgoing = await count(ctx, "sh.tangled.graph.countVouchesBy", did);
 				return {
 					tab: "vouches" as const,
 					vouches: page.items,
-					vouchExhausted: page.exhausted,
-					vouchTotal: parent.counts.vouches + outgoing.count,
 					isSelf: viewerDid === did,
 					profileHandle: handle
 				};
