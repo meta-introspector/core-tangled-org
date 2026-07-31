@@ -494,7 +494,12 @@ mod tests {
         assert!(prior.is_none(), "first observation has no prior");
 
         let prior = resolver
-            .observe(did("did:plc:nel"), rkey("core"), Some(did("did:plc:clam")), None)
+            .observe(
+                did("did:plc:nel"),
+                rkey("core"),
+                Some(did("did:plc:clam")),
+                None,
+            )
             .await;
         assert_eq!(
             prior,
@@ -503,7 +508,12 @@ mod tests {
         );
 
         let prior = resolver
-            .observe(did("did:plc:nel"), rkey("core"), Some(did("did:plc:clam")), None)
+            .observe(
+                did("did:plc:nel"),
+                rkey("core"),
+                Some(did("did:plc:clam")),
+                None,
+            )
             .await;
         assert!(prior.is_none(), "re-observing the same ident is a no-op");
     }
@@ -529,7 +539,12 @@ mod tests {
             )
             .await;
         resolver
-            .observe(did("did:plc:nel"), rkey("core"), Some(did("did:plc:clam")), None)
+            .observe(
+                did("did:plc:nel"),
+                rkey("core"),
+                Some(did("did:plc:clam")),
+                None,
+            )
             .await;
 
         resolver
@@ -619,7 +634,10 @@ mod tests {
             )
             .await;
         let got = resolver.lookup_by_name(&did("did:plc:olaren"), "ark").await;
-        assert_eq!(got, None, "one owner's repo name must not answer for another's");
+        assert_eq!(
+            got, None,
+            "one owner's repo name must not answer for another's"
+        );
     }
 
     #[tokio::test]
@@ -810,7 +828,9 @@ mod tests {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
-        resolver.observe(owner.clone(), key.clone(), None, None).await;
+        resolver
+            .observe(owner.clone(), key.clone(), None, None)
+            .await;
         resolver
             .fill_provisional(
                 RepoIdent::new(owner.clone(), key.clone()),
@@ -1150,7 +1170,9 @@ mod tests {
                 Resolution::Mapped(did("did:plc:clam")),
             )
             .await;
-        resolver.observe(owner.clone(), key.clone(), None, None).await;
+        resolver
+            .observe(owner.clone(), key.clone(), None, None)
+            .await;
         let got = resolver.resolve(&owner, &key).await;
         assert_eq!(
             got,
