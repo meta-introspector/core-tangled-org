@@ -62,18 +62,18 @@
 				inputmode="url"
 				required
 				placeholder="akshay.tngl.sh"
-				class="w-full rounded border border-border-default bg-background-default p-3 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+				class="w-full rounded-sm border border-border-default bg-background-default p-3 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 			/>
 			<p class="mt-1 text-sm text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If
 				you're unsure, this is likely your Tangled
 				<code
-					class="rounded bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
@@ -102,7 +102,7 @@
 
 	{#if auth.error}
 		<div
-			class="my-2 flex gap-2 rounded border border-border-danger bg-background-danger-subtle px-3 py-2 text-foreground-danger shadow-xs"
+			class="my-2 flex gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 text-foreground-danger shadow-xs"
 		>
 			<span class="py-1" aria-hidden="true"><CircleAlert class="size-4" /></span>
 			<div>

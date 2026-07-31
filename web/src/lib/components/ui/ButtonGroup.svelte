@@ -21,8 +21,8 @@
 			spaced: {
 				true: "gap-2",
 				false: [
-					"items-stretch gap-0 rounded border border-border-default bg-background-subtle dark:bg-background-canvas",
-					"*:relative [&>*]:border-y-0",
+					"items-stretch gap-0 rounded-sm border border-border-default bg-background-subtle dark:bg-background-canvas",
+					"*:relative *:border-y-0",
 					"[&>*:first-child]:-ml-px [&>*:last-child]:-mr-px",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",

@@ -11,10 +11,8 @@
 	let { handle, followers, following }: Props = $props();
 </script>
 
-<div
-	class="my-2 flex max-w-full items-center gap-2 overflow-hidden text-sm text-ellipsis whitespace-nowrap"
->
-	<span class="flex-shrink-0"><Users class="size-4" aria-hidden="true" /></span>
+<div class="my-2 flex max-w-full items-center gap-2 truncate text-sm">
+	<span class="shrink-0"><Users class="size-4" aria-hidden="true" /></span>
 	<span>
 		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
 			>{followers} followers</a

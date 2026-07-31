@@ -87,7 +87,7 @@
 				>{entry.label}</span
 			>
 			<div
-				class="flex items-stretch divide-x divide-border-default rounded border border-border-default"
+				class="flex items-stretch divide-x divide-border-default rounded-sm border border-border-default"
 			>
 				<span
 					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 font-mono text-sm whitespace-nowrap text-foreground-default select-all"
@@ -120,7 +120,7 @@
 			<a
 				href={archiveUrl(archive.format)}
 				rel="external noopener noreferrer"
-				class="flex flex-1 items-center justify-center gap-2 rounded border border-border-default px-2 py-1.5 text-sm text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
+				class="flex flex-1 items-center justify-center gap-2 rounded-sm border border-border-default px-2 py-1.5 text-sm text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
 			>
 				<Download class="size-4" aria-hidden="true" />
 				{archive.format === "zip" ? ".zip" : archive.format}

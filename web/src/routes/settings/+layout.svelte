@@ -34,7 +34,7 @@
 <!-- the panel runs edge to edge on a phone, so the page gutters and the generous
      desktop breathing room only kick in from md up -->
 <div class="flex w-full flex-col items-center md:px-4 md:pt-16 md:pb-32">
-	<div class="flex w-full max-w-[1200px] flex-col">
+	<div class="flex w-full max-w-300 flex-col">
 		<SettingsPanel {items} {active}>
 			{@render children()}
 		</SettingsPanel>

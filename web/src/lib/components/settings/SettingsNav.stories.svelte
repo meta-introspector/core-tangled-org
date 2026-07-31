@@ -31,7 +31,7 @@
      in a tall box rather than letting it hug its items -->
 <Story name="Default">
 	{#snippet template(args)}
-		<div class="flex h-[568px] w-44 items-stretch">
+		<div class="flex h-142 w-44 items-stretch">
 			<SettingsNav {...args} />
 		</div>
 	{/snippet}
@@ -39,7 +39,7 @@
 
 <Story name="Active elsewhere" args={{ active: "notifications" }}>
 	{#snippet template(args)}
-		<div class="flex h-[568px] w-44 items-stretch">
+		<div class="flex h-142 w-44 items-stretch">
 			<SettingsNav {...args} />
 		</div>
 	{/snippet}
@@ -49,7 +49,7 @@
      renders the select it collapses into instead -->
 <Story name="Collapsed">
 	{#snippet template(args)}
-		<div class="flex w-[378px] items-stretch">
+		<div class="flex w-94.5 items-stretch">
 			<SettingsNav {...args} active="keys" />
 		</div>
 	{/snippet}
@@ -57,7 +57,7 @@
 
 <Story name="No icons" args={{ items: items.map(({ id, label, href }) => ({ id, label, href })) }}>
 	{#snippet template(args)}
-		<div class="flex h-[568px] w-44 items-stretch">
+		<div class="flex h-142 w-44 items-stretch">
 			<SettingsNav {...args} />
 		</div>
 	{/snippet}
