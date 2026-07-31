@@ -106,7 +106,7 @@
 	}
 
 	.markup code {
-		@apply rounded bg-background-inset px-1 py-0.5 font-mono typography-monospace-small;
+		@apply rounded bg-background-inset px-1 py-0.5 typography-monospace-small font-mono;
 	}
 
 	.markup pre {
@@ -115,11 +115,11 @@
 
 	/* pre above already has the padding and background, inline code would double it */
 	.markup pre code {
-		@apply bg-transparent p-0 font-mono typography-monospace-small;
+		@apply bg-transparent p-0 typography-monospace-small font-mono;
 	}
 
 	.markup kbd {
-		@apply rounded border border-border-default bg-background-subtle px-1.5 py-0.5 font-mono typography-monospace-small;
+		@apply rounded border border-border-default bg-background-subtle px-1.5 py-0.5 typography-monospace-small font-mono;
 	}
 
 	.markup hr {

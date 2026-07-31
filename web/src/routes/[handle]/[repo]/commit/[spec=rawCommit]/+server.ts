@@ -10,7 +10,7 @@ export const GET: RequestHandler = async (event) => {
 	// the rawCommit matcher already guarantees this shape
 	const spec = parseRawCommit(event.params.spec);
 	if (!spec) error(404, "Not found");
-// the knot compares hashes case-sensitively, normalize like go-git does
+	// the knot compares hashes case-sensitively, normalize like go-git does
 	const ref = spec.ref.toLowerCase();
 
 	const { ctx, view } = await resolveRepoFromParams(event);
