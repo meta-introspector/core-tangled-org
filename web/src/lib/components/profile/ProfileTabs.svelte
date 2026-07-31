@@ -38,4 +38,4 @@
 	]);
 </script>
 
-<Tabs {tabs} {active} label="profile sections" />
+<Tabs {tabs} {active} overlapBottom={true} label="profile sections" />
