@@ -10,10 +10,12 @@ export interface ProfileCounts {
 }
 
 export interface RepoCardData {
+	rkey?: string;
 	name: string;
 	repoDid: string;
 	ownerHandle: string;
 	description?: string;
+	knot?: string;
 	createdAt: string;
 	language?: string;
 	stars?: number;
@@ -22,6 +24,9 @@ export interface RepoCardData {
 	pulls?: number;
 	viewerStarRkey?: string | null;
 }
+
+// legacy repos have no repoDid
+export const repoKey = (repo: RepoCardData): string => repo.repoDid || repo.rkey || repo.name;
 
 export interface StringCardData {
 	rkey: string;
