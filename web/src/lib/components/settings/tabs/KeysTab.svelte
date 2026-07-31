@@ -8,7 +8,7 @@
 		type PublicKeyRecord
 	} from "$lib/api/settings";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Skeleton from "$lib/components/ui/Skeleton.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -91,11 +91,21 @@
 	<ErrorAlert label={removeKey.error} />
 
 	{#if loaded.loading}
-		<div
-			class="flex items-center justify-center gap-2 p-4 typography-paragraph-regular text-foreground-subtle"
-		>
-			<Spinner /> Loading…
-		</div>
+		<!-- skeleton rows hold the list's height so it doesn't collapse then expand -->
+		<SettingsList>
+			{#each [0, 1] as row (row)}
+				<div class="flex w-full items-center justify-between gap-4">
+					<div class="flex min-w-0 items-center gap-3">
+						<Skeleton class="size-4 shrink-0 rounded-full" />
+						<div class="flex flex-col gap-1.5">
+							<Skeleton class="h-4 w-32 rounded-sm" />
+							<Skeleton class="h-3 w-56 rounded-sm" />
+						</div>
+					</div>
+					<Skeleton class="h-8 w-20 shrink-0 rounded-sm" />
+				</div>
+			{/each}
+		</SettingsList>
 	{:else if loaded.data?.keys.length === 0}
 		<SettingsEmpty message="No keys added yet" />
 	{:else if loaded.data}

@@ -7,8 +7,8 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Skeleton from "$lib/components/ui/Skeleton.svelte";
 	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
@@ -99,9 +99,16 @@
 	{/if}
 
 	{#if loaded.loading}
-		<div class="flex items-center justify-center gap-2 p-4 typography-paragraph-small text-foreground-subtle">
-			<Spinner /> Loading…
-		</div>
+		<!-- stable-height skeleton row so the box doesn't collapse then expand -->
+		<SettingsList>
+			<div class="flex w-full items-center justify-between gap-4">
+				<div class="flex items-center gap-2">
+					<Skeleton class="size-4 shrink-0 rounded-full" />
+					<Skeleton class="h-4 w-40 rounded-sm" />
+				</div>
+				<Skeleton class="h-8 w-24 shrink-0 rounded-sm" />
+			</div>
+		</SettingsList>
 	{:else if loaded.data}
 		<SettingsList>
 			<SettingsEntry icon={Globe} title={loaded.data}>
