@@ -7,7 +7,7 @@
 		// of them — the line ends up centred in the space rather than flush against the
 		// row above. That leaves py-1 for the card itself, which is the rest of the 12px
 		// Figma puts between the card edge and the first row.
-		base: "flex w-full flex-col divide-y divide-border-default rounded-sm border border-border-default py-1 [&>*]:py-2",
+		base: "flex w-full flex-col divide-y divide-border-default rounded-sm border border-border-default py-1 *:py-2",
 		variants: {
 			padding: {
 				default: "px-4",
