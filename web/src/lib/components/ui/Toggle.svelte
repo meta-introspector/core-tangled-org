@@ -47,7 +47,7 @@
 </script>
 
 <label class={labelClasses}>
-	<span class="relative inline-flex h-[18px] w-[33px] shrink-0">
+	<span class="relative inline-flex h-4.5 w-8.25 shrink-0">
 		<input type="checkbox" role="switch" bind:checked {disabled} class={inputClasses} {...rest} />
 		<span class={thumbClasses} aria-hidden="true"></span>
 	</span>

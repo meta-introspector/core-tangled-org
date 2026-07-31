@@ -6,7 +6,7 @@
 	// background hides the seam — producing the connected "folder tab" look. keep it
 	// flush against the tab bar (no margin between them) for the join to line up.
 	export const tabPanel = tv({
-		base: "-mt-px rounded border border-border-default bg-background-default text-foreground-default",
+		base: "-mt-px rounded-sm border border-border-default bg-background-default text-foreground-default",
 		variants: {
 			// the common surface padding; turn off to lay out children yourself
 			padded: {

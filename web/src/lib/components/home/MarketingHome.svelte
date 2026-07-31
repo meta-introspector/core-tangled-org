@@ -14,7 +14,7 @@
 
 {#snippet marketingButton(label: string, showArrow: boolean, className: string)}
 	<button
-		class="inline-flex cursor-pointer items-center justify-center gap-2 rounded border border-border-success bg-background-success-emphasis px-4 py-2 typography-paragraph-large font-medium text-foreground-on-emphasis hover:bg-background-success-emphasis-hover {className}"
+		class="inline-flex cursor-pointer items-center justify-center gap-2 rounded-sm border border-border-success bg-background-success-emphasis px-4 py-2 typography-paragraph-large font-medium text-foreground-on-emphasis hover:bg-background-success-emphasis-hover {className}"
 		type="submit"
 	>
 		{label}
@@ -39,7 +39,7 @@
 			name="id"
 			required
 			placeholder="Enter your email"
-			class="min-w-0 flex-1 rounded border border-border-strong bg-background-default px-3 py-2 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:border-foreground-subtle focus:outline-none"
+			class="min-w-0 flex-1 rounded-sm border border-border-strong bg-background-default px-3 py-2 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:border-foreground-subtle focus:outline-none"
 		/>
 		{@render marketingButton(label, showArrow, buttonClass)}
 	</form>
@@ -48,7 +48,7 @@
 <section class="overflow-hidden px-6 pt-28 pb-24 md:pt-36 md:pb-32">
 	<div class="mx-auto grid max-w-screen-xl grid-cols-1 items-center gap-14 md:grid-cols-2">
 		<h1
-			class="text-6xl leading-[0.98] font-bold tracking-[-0.05em] text-foreground-default md:text-7xl lg:text-8xl"
+			class="text-6xl leading-[0.98] font-bold tracking-tighter text-foreground-default md:text-7xl lg:text-8xl"
 		>
 			tightly-knit<br />social coding.
 		</h1>
@@ -66,7 +66,7 @@
 	</div>
 
 	<div class="relative mx-auto mt-28 hidden h-72 max-w-screen-xl md:block" aria-hidden="true">
-		<div class="absolute inset-x-0 bottom-10 flex items-end gap-[5px] opacity-35">
+		<div class="absolute inset-x-0 bottom-10 flex items-end gap-1.25 opacity-35">
 			{#each ticks as tick (tick)}
 				<span class="h-4 w-px bg-border-strong" class:h-7={tick % 24 === 0}></span>
 			{/each}
@@ -74,7 +74,7 @@
 		<div class="absolute inset-x-0 bottom-14 h-px bg-border-default"></div>
 		{#each activityCards as card, index (card.right)}
 			<div
-				class={`activity-card absolute ${card.x} ${card.y} ${card.width} overflow-hidden rounded border border-border-strong bg-background-default/95 text-sm text-foreground-muted shadow-2xl`}
+				class={`activity-card absolute ${card.x} ${card.y} ${card.width} overflow-hidden rounded-sm border border-border-strong bg-background-default/95 text-sm text-foreground-muted shadow-2xl`}
 			>
 				<div class="flex items-center gap-2 border-l border-border-strong px-4 py-3">
 					<span class="size-5 rounded-full bg-orange-300/90"></span>

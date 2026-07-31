@@ -12,23 +12,23 @@
 			size: {
 				header: {
 					root: "gap-2",
-					avatar: "size-[26px]"
+					avatar: "size-6.5"
 				},
 				large: {
 					root: "gap-1.5",
-					avatar: "size-[26px]"
+					avatar: "size-6.5"
 				},
 				regular: {
 					root: "gap-1",
-					avatar: "size-[21px]"
+					avatar: "size-5.25"
 				},
 				small: {
 					root: "gap-1",
-					avatar: "size-[17px]"
+					avatar: "size-4.25"
 				},
 				mini: {
 					root: "gap-1",
-					avatar: "size-[13px]"
+					avatar: "size-3.25"
 				}
 			}
 		},
