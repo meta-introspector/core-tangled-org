@@ -12,8 +12,9 @@
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { type MarkupContext } from "$lib/markup";
-	import type { IssueRecord, RecordView } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
+	import type { IssueRecord } from "$lib/api/issue";
+	import type { RecordView } from "$lib/api/records";
 
 	interface Props {
 		repoDid: string;

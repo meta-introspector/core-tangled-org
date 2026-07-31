@@ -4,7 +4,12 @@ import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/del
 import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import type { ReactionRecord, RecordView } from "./records";
+import type { BobbinContext, XrpcRequestInit } from "./client";
+import { jsonGet } from "./_request";
+import type { RecordView } from "./records";
+import type * as ShTangledFeedReaction from "./lexicons/types/sh/tangled/feed/reaction";
+
+export type ReactionRecord = ShTangledFeedReaction.Main;
 
 const REACTION_COLLECTION = "sh.tangled.feed.reaction" as Nsid;
 
@@ -35,3 +40,15 @@ export const deleteReaction = async (agent: OAuthUserAgent, rkey: string): Promi
 		})
 	);
 };
+
+export interface ReactionListPage {
+	cursor?: string | null;
+	items: RecordView<ReactionRecord>[];
+}
+
+export const listReactions = (
+	ctx: BobbinContext,
+	subject: string,
+	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+	init?: XrpcRequestInit
+) => jsonGet<ReactionListPage>(ctx, "sh.tangled.feed.listReactions", { subject, ...filter }, init);
