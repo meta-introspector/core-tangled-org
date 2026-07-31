@@ -64,8 +64,9 @@
 		<SettingsList gap="3">
 			{#each hooks as hook (hook.id)}
 				<!-- the toggle rides the top-right corner while the actions sit under it,
-				     so this row is a two-column block rather than a SettingsRow -->
-				<div class="flex w-full items-start justify-between gap-4">
+				     so this row is a two-column block rather than a SettingsRow. On a
+				     phone the two columns stack and the actions spread across the width. -->
+				<div class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-col gap-1">
 						<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
 						<span
@@ -82,9 +83,9 @@
 							{hook.by}
 						</span>
 					</div>
-					<div class="flex shrink-0 flex-col items-end gap-4">
+					<div class="flex flex-col items-end gap-4 sm:shrink-0">
 						<Toggle bind:checked={hook.enabled} aria-label="Enable {hook.url}" />
-						<div class="flex items-center gap-2">
+						<div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
 							<Button icon={Inbox}>Deliveries</Button>
 							<Button icon={Pencil}>Edit</Button>
 							<Button variant="danger" icon={Trash} onclick={() => remove(hook.id)}>Delete</Button>
