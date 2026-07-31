@@ -120,7 +120,9 @@
 							>
 								<Spinner class="size-4" />
 							</span>
-							<span class="hidden h-4 w-24 rounded bg-background-inset md:block" aria-hidden="true"
+							<span
+								class="hidden h-4 w-24 rounded-sm bg-background-inset md:block"
+								aria-hidden="true"
 							></span>
 						</div>
 					{:else if user}
@@ -142,7 +144,7 @@
 					{:else}
 						<div class="flex items-center gap-2" aria-hidden="true">
 							<span class="size-8 rounded-full bg-background-inset md:size-5"></span>
-							<span class="hidden h-4 w-24 rounded bg-background-inset md:block"></span>
+							<span class="hidden h-4 w-24 rounded-sm bg-background-inset md:block"></span>
 						</div>
 					{/if}
 				</div>

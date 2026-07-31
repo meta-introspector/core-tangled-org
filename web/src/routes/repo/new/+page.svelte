@@ -30,10 +30,10 @@
 		</p>
 	</div>
 
-	<div class="rounded border border-border-default bg-background-default p-6">
+	<div class="rounded-sm border border-border-default bg-background-default p-6">
 		<form>
 			<div class="relative flex gap-4 border-l border-border-default pl-6">
-				<div class="absolute -top-0 -left-3">
+				<div class="absolute top-0 -left-3">
 					<div
 						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
 					>
@@ -52,7 +52,7 @@
 							</label>
 							<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
 								<div
-									class="hidden shrink-0 items-center gap-1 px-2 py-2 text-sm text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
+									class="hidden shrink-0 items-center gap-1 p-2 text-sm text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
 								>
 									<Avatar did={user?.did} handle={user?.handle} size="size-5" tiny />
 									<span>{user?.handle ?? "…"}</span>
@@ -64,7 +64,7 @@
 									placeholder="repository-name"
 									bind:value={repoName}
 									required
-									class="flex-1 rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
+									class="flex-1 rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
 								/>
 							</div>
 							<p class="mt-1 text-sm text-foreground-subtle">
@@ -84,7 +84,7 @@
 								placeholder="A brief description of your project..."
 								maxlength={140}
 								bind:value={description}
-								class="w-full rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+								class="w-full rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
 							<p class="mt-1 text-sm text-foreground-subtle">
 								Optional. A short description to help others understand what your project does (max
@@ -96,7 +96,7 @@
 			</div>
 
 			<div class="relative flex gap-4 border-l border-border-default pl-6">
-				<div class="absolute -top-0 -left-3">
+				<div class="absolute top-0 -left-3">
 					<div
 						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
 					>
@@ -121,7 +121,7 @@
 								type="text"
 								bind:value={defaultBranch}
 								required
-								class="w-full rounded border border-border-default bg-background-default px-2 py-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+								class="w-full rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
 							<p class="mt-1 text-sm text-foreground-subtle">
 								The primary branch where development happens. Common choices are "main" or "master".

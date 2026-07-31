@@ -29,7 +29,7 @@
 					/>
 					<a
 						href={resolve(`${page.url.pathname}?tab=repos` as "/")}
-						class="absolute top-1/2 right-3 hidden -translate-y-1/2 text-foreground-subtle peer-[&:not(:placeholder-shown)]:block hover:text-foreground-default"
+						class="absolute top-1/2 right-3 hidden -translate-y-1/2 text-foreground-subtle peer-not-placeholder-shown:block hover:text-foreground-default"
 					>
 						<X class="size-4" />
 					</a>

@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const card = tv({
-		base: "rounded",
+		base: "rounded-sm",
 		variants: {
 			border: {
 				true: "border border-border-default",
