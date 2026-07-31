@@ -11,7 +11,7 @@
 	} from "$lib/api/notifications";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Skeleton from "$lib/components/ui/Skeleton.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsList from "../SettingsList.svelte";
@@ -158,24 +158,25 @@
 <ErrorAlert label={loaded.error} />
 <ErrorAlert label={save.error} />
 
-{#if loaded.loading}
-	<div class="flex items-center justify-center gap-2 p-4 typography-paragraph-small text-foreground-subtle">
-		<Spinner /> Loading…
-	</div>
-{:else}
-	<SettingsList>
-		{#each prefs as pref (pref.key)}
-			{@const Glyph = pref.icon}
-			<div class="flex w-full items-center justify-between gap-4">
-				<div class="flex min-w-0 flex-col gap-1">
-					<span class="flex items-center gap-2">
-						<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
-						<span class="typography-paragraph-regular text-foreground-default">{pref.label}</span>
-					</span>
-					<span class="typography-paragraph-regular text-foreground-muted">{pref.description}</span>
-				</div>
-				<Toggle bind:checked={pref.enabled} disabled={save.loading} aria-label={pref.label} />
+<!-- the full list renders immediately (even server-side) so the layout is
+	stable; only the toggle values fill in once loaded, swapping a same-size
+	skeleton for the real control to avoid a spinner and any bounding-box shift. -->
+<SettingsList>
+	{#each prefs as pref (pref.key)}
+		{@const Glyph = pref.icon}
+		<div class="flex w-full items-center justify-between gap-4">
+			<div class="flex min-w-0 flex-col gap-1">
+				<span class="flex items-center gap-2">
+					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
+					<span class="typography-paragraph-regular text-foreground-default">{pref.label}</span>
+				</span>
+				<span class="typography-paragraph-regular text-foreground-muted">{pref.description}</span>
 			</div>
-		{/each}
-	</SettingsList>
-{/if}
+			{#if loaded.loading}
+				<Skeleton class="h-4.5 w-8.25 shrink-0 rounded-full" />
+			{:else}
+				<Toggle bind:checked={pref.enabled} disabled={save.loading} aria-label={pref.label} />
+			{/if}
+		</div>
+	{/each}
+</SettingsList>
