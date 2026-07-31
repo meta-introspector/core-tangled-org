@@ -61,10 +61,10 @@
 	</p>
 
 	{#if deployed}
-		<ButtonGroup class="w-fit">
-			<Button icon={Check}>Live at {domain}</Button>
+		<div class="flex gap-2">
+			<Tag color="success" icon={Check}>Live at {domain}</Tag>
 			<Button icon={ExternalLink}>Open</Button>
-		</ButtonGroup>
+		</div>
 	{/if}
 </div>
 
@@ -136,7 +136,7 @@
 						<Tag color="gray" size="sm" icon={Settings2}>{deploy.reason}</Tag>
 					</span>
 				{/snippet}
-				<span class="typography-paragraph-regular text-foreground-muted">{deploy.when}</span>
+				<span class="typography-paragraph-regular text-foreground-subtle">{deploy.when}</span>
 			</SettingsRow>
 		{/each}
 	{/if}
