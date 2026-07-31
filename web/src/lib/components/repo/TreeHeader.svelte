@@ -37,7 +37,7 @@
 <div class="mb-3 flex items-center justify-between gap-2 text-sm">
 	<div class="flex min-w-0 items-center gap-3">
 		<div
-			class="flex w-fit items-center gap-1 overflow-x-auto rounded border border-border-default bg-background-inset px-3 py-2 whitespace-nowrap"
+			class="flex w-fit items-center gap-1 overflow-x-auto rounded-sm border border-border-default bg-background-inset px-3 py-2 whitespace-nowrap"
 		>
 			{#each crumbs as crumb (crumb.href)}
 				{#if crumb.last}
@@ -66,7 +66,7 @@
 	</div>
 
 	<div
-		class="hidden w-fit items-center gap-1 rounded border border-border-default bg-background-inset p-2 whitespace-nowrap text-foreground-muted md:flex"
+		class="hidden w-fit items-center gap-1 rounded-sm border border-border-default bg-background-inset p-2 whitespace-nowrap text-foreground-muted md:flex"
 	>
 		at <a
 			href={resolve(`${base}/tree/${encodedRef}` as "/")}

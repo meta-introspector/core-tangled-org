@@ -53,7 +53,7 @@
 			class={itemClass(isActive)}
 		>
 			{#if Glyph}
-				<Glyph class={vertical ? "size-4 shrink-0" : "mr-2 h-4 w-4"} aria-hidden="true" />
+				<Glyph class={vertical ? "size-4 shrink-0" : "mr-2 size-4 "} aria-hidden="true" />
 			{/if}
 			{#if vertical}
 				{tab.label}
@@ -66,7 +66,7 @@
 				</span>
 			{/if}
 			{#if tab.count}
-				<span class="rounded bg-background-inset px-1 text-sm {vertical ? 'ml-auto' : 'ml-1'}"
+				<span class="rounded-sm bg-background-inset px-1 text-sm {vertical ? 'ml-auto' : 'ml-1'}"
 					>{tab.count}</span
 				>
 			{/if}

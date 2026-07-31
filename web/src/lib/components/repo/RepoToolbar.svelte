@@ -35,7 +35,7 @@
 	/>
 
 	<form
-		class="order-last w-full md:order-none md:w-64"
+		class="order-last w-full md:order-0 md:w-64"
 		method="GET"
 		action={resolve(`${base}/search` as "/")}
 	>

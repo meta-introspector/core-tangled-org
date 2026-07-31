@@ -3,7 +3,7 @@
 
 	export const error = tv({
 		slots: {
-			root: "overflow-hidden rounded border border-border-danger bg-background-danger-subtle text-foreground-danger dark:border-border-danger/60 dark:bg-background-danger-subtle/20",
+			root: "overflow-hidden rounded-sm border border-border-danger bg-background-danger-subtle text-foreground-danger dark:border-border-danger/60 dark:bg-background-danger-subtle/20",
 			header: "flex items-center gap-2",
 			icon: "shrink-0",
 			label: "min-w-0",
