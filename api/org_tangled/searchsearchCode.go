@@ -8,6 +8,7 @@ import (
 	"context"
 
 	"github.com/bluesky-social/indigo/lex/util"
+	shtangledtypes "tangled.org/core/api/tangled"
 )
 
 const (
@@ -26,13 +27,17 @@ type TempSearchSearchCode_Chunk struct {
 
 // TempSearchSearchCode_FileResult is a "fileResult" in the org.tangled.temp.search.searchCode schema.
 type TempSearchSearchCode_FileResult struct {
-	Chunks []*TempSearchSearchCode_Chunk `json:"chunks" cborgen:"chunks"`
+	Branches []string `json:"branches,omitempty" cborgen:"branches,omitempty"`
+	// chunks: set for content matches
+	Chunks []*TempSearchSearchCode_Chunk `json:"chunks,omitempty" cborgen:"chunks,omitempty"`
+	Commit string                        `json:"commit" cborgen:"commit"`
 	// language: Detected programming language.
 	Language *string `json:"language,omitempty" cborgen:"language,omitempty"`
 	// path: File path relative to repository root.
 	Path string `json:"path" cborgen:"path"`
-	// repoDid: DID of the repository as minted by the knot.
-	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+	// ranges: set for a filename match
+	Ranges []*TempSearchSearchCode_Highlight      `json:"ranges,omitempty" cborgen:"ranges,omitempty"`
+	Repo   *shtangledtypes.RepoDefs_RepoViewBasic `json:"repo" cborgen:"repo"`
 }
 
 // TempSearchSearchCode_Highlight is a "highlight" in the org.tangled.temp.search.searchCode schema.
@@ -51,25 +56,21 @@ type TempSearchSearchCode_Output struct {
 
 // TempSearchSearchCode calls the XRPC method "org.tangled.temp.search.searchCode".
 //
-// lang: Restrict search to a specific programming language (e.g. 'go', 'rust').
 // q: Search query string.
-// repoDid: Restrict search to a specific repository, by its DID.
-func TempSearchSearchCode(ctx context.Context, c util.LexClient, cursor string, lang string, limit int64, q string, repoDid string) (*TempSearchSearchCode_Output, error) {
+// repo: Restrict search to a specific repository, by its DID.
+func TempSearchSearchCode(ctx context.Context, c util.LexClient, cursor string, limit int64, q string, repo string) (*TempSearchSearchCode_Output, error) {
 	var out TempSearchSearchCode_Output
 
 	params := map[string]interface{}{}
 	if cursor != "" {
 		params["cursor"] = cursor
 	}
-	if lang != "" {
-		params["lang"] = lang
-	}
 	if limit != 0 {
 		params["limit"] = limit
 	}
 	params["q"] = q
-	if repoDid != "" {
-		params["repoDid"] = repoDid
+	if repo != "" {
+		params["repo"] = repo
 	}
 	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.search.searchCode", params, nil, &out); err != nil {
 		return nil, err
