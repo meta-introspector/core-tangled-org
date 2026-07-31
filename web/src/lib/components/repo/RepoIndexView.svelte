@@ -31,8 +31,8 @@
 	const refsCapped = $derived(data.refs.capped);
 </script>
 
-<TabPanel>
-	{#if data.availability === "needs-upgrade"}
+<TabPanel class="relative mx-auto w-full">
+ 	{#if data.needsUpgrade}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<div>
 				<span class="flex items-center justify-center gap-2">
