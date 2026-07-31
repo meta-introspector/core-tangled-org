@@ -6,15 +6,13 @@
 		variants: {
 			color: {
 				default: "border border-border-default bg-background-default text-foreground-default",
-				gray: "border border-transparent bg-background-inset text-foreground-muted",
-				// status badges, per Figma's Tag usage on the settings screens
+				gray: "border border-transparent bg-background-inset text-foreground-default",
 				success:
 					"border border-transparent bg-background-success-subtle text-foreground-success-strong",
 				warning: "border border-transparent bg-background-warning-subtle text-foreground-warning",
 				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
-				/** the DS badge: 16px tall, mini type — what the settings screens use */
 				sm: "px-1 typography-paragraph-mini",
 				md: "px-1.5 py-0.5 typography-paragraph-small"
 			}
