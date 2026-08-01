@@ -42,7 +42,7 @@
 	}: Props = $props();
 </script>
 
-<!-- the summary sticks below the site header + topbar and needs a solid bg
+<!-- the summary sticks below the topbar and needs a solid bg
      or the diff shows through. z-[5] keeps it under the z-10 topbar it
      shares its sticky band with -->
 <details
@@ -51,7 +51,7 @@
 	class="group mx-auto w-full rounded border border-border-default bg-background-default"
 >
 	<summary
-		class="sticky top-[calc(5.75rem+env(safe-area-inset-top))] z-5 cursor-pointer list-none rounded bg-background-default group-open:rounded-b-none group-open:border-b group-open:border-border-default"
+		class="sticky top-[calc(3rem+env(safe-area-inset-top))] z-5 cursor-pointer list-none rounded bg-background-default group-open:rounded-b-none group-open:border-b group-open:border-border-default"
 	>
 		<div class="flex cursor-pointer justify-between">
 			<div class="flex items-center gap-2 overflow-x-auto p-2">
