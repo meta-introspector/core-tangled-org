@@ -45,7 +45,7 @@
 </script>
 
 <div
-	class="sticky top-[calc(2.75rem+env(safe-area-inset-top))] z-10 flex h-12 items-center gap-2 bg-background-canvas p-2"
+	class="sticky top-[env(safe-area-inset-top)] z-10 flex h-12 items-center gap-2 bg-background-canvas p-2"
 >
 	{#if onToggleFiles}
 		<Button
