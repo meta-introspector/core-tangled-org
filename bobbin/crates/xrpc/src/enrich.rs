@@ -163,6 +163,9 @@ pub struct LinkDescriptor {
     /// nsid of the sidecar payload to produce for this source
     #[serde(rename = "type")]
     ty: PayloadType,
+    /// record paths into the inner response selecting targets for this payload
+    #[serde(default)]
+    targets: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -171,8 +174,6 @@ pub struct EnrichInput {
     #[serde(default)]
     params: Option<Map<String, Value>>,
     enrich: Vec<LinkDescriptor>,
-    #[serde(default)]
-    sources: Option<Vec<String>>,
     #[serde(default)]
     viewer: Option<Did>,
 }
@@ -183,7 +184,7 @@ pub async fn enrich(
 ) -> Result<Json<Value>, XrpcError> {
     let mut seen_descriptors = HashSet::new();
     let mut descriptors = Vec::new();
-    for descriptor in &input.enrich {
+    for (descriptor_index, descriptor) in input.enrich.iter().enumerate() {
         if !KNOWN_TYPES.contains(&descriptor.ty.as_str()) {
             return Err(descriptor_error(&descriptor.source, "unknown enrich type"));
         }
@@ -194,60 +195,70 @@ pub async fn enrich(
                 "viewer payloads require a viewer param",
             ));
         }
-        if seen_descriptors.insert((&descriptor.source, &descriptor.ty)) {
-            descriptors.push(descriptor);
+        let targets = descriptor
+            .targets
+            .as_ref()
+            .map(|targets| {
+                targets
+                    .iter()
+                    .enumerate()
+                    .map(|(target_index, path)| {
+                        RecordPath::parse(path).map_err(|e| {
+                            XrpcError::InvalidParams(format!(
+                                "enrich[{descriptor_index}].targets[{target_index}] {path:?}: {e}"
+                            ))
+                        })
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        if seen_descriptors.insert((
+            &descriptor.source,
+            &descriptor.ty,
+            descriptor.targets.as_deref(),
+        )) {
+            descriptors.push((descriptor, targets));
         }
     }
-
-    let sources = input
-        .sources
-        .as_ref()
-        .map(|sources| {
-            sources
-                .iter()
-                .enumerate()
-                .map(|(i, path)| {
-                    RecordPath::parse(path).map_err(|e| {
-                        XrpcError::InvalidParams(format!("sources[{i}] {path:?}: {e}"))
-                    })
-                })
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .transpose()?;
 
     let inner = run_inner(&state, &input.xrpc, input.params.unwrap_or_default()).await?;
     if descriptors.is_empty() {
         return Ok(Json(json!({ "output": inner, "data": {} })));
     }
 
-    let mut refs: Vec<SubjectRef> = Vec::new();
-    let mut seen: HashSet<SubjectRef> = HashSet::new();
-    match &sources {
-        Some(sources) => {
-            for path in sources {
-                for node in walk_path(path, [&inner]) {
-                    collect_ref(node, &mut refs, &mut seen);
-                }
-            }
-        }
-        None => discover_refs(&inner, &mut refs, &mut seen),
-    }
-    // the authority of every at-uri is a reference too: it's embedded in the
-    // response, and it's the only way record authors get payloads
-    let authorities: Vec<SubjectRef> = refs
-        .iter()
-        .filter_map(|reference| repo_did(reference).map(SubjectRef::Did))
-        .collect();
-    for authority in authorities {
-        if seen.insert(authority.clone()) {
-            refs.push(authority);
-        }
-    }
-
     let mut data = Map::new();
+    let mut refs_by_targets: HashMap<Option<&[String]>, Vec<SubjectRef>> = HashMap::new();
     let mut minidoc_targets: HashMap<Did<DefaultStr>, Vec<LinkSource>> = HashMap::new();
-    for descriptor in descriptors {
-        for reference in &refs {
+    for (descriptor, targets) in descriptors {
+        let refs = refs_by_targets
+            .entry(descriptor.targets.as_deref())
+            .or_insert_with(|| {
+                let mut refs: Vec<SubjectRef> = Vec::new();
+                let mut seen: HashSet<SubjectRef> = HashSet::new();
+                match &targets {
+                    Some(targets) => {
+                        for path in targets {
+                            for node in walk_path(path, [&inner]) {
+                                collect_ref(node, &mut refs, &mut seen);
+                            }
+                        }
+                    }
+                    None => discover_refs(&inner, &mut refs, &mut seen),
+                }
+                // the authority of every at-uri is a reference too
+                // this lets each enrich address record authors
+                let authorities: Vec<SubjectRef> = refs
+                    .iter()
+                    .filter_map(|reference| repo_did(reference).map(SubjectRef::Did))
+                    .collect();
+                for authority in authorities {
+                    if seen.insert(authority.clone()) {
+                        refs.push(authority);
+                    }
+                }
+                refs
+            });
+        for reference in refs.iter() {
             let Some(subject) = applicable_subject(descriptor, reference)? else {
                 continue;
             };
@@ -261,7 +272,6 @@ pub async fn enrich(
                             Value::from(state.edges.count_distinct_authors(&key))
                         }
                         _ => {
-                            // viewer presence is validated up front
                             let viewer = input.viewer.as_ref().expect("viewer param present");
                             match state.edges.viewer_source(&key, viewer.as_str()) {
                                 Some(uri) => Value::String(uri.to_string()),
@@ -285,7 +295,7 @@ pub async fn enrich(
                         }
                     }
                 }
-                _ => unreachable!("validated up front"),
+                _ => unreachable!("validated above!"),
             }
         }
     }
