@@ -48,3 +48,12 @@
 		{@render items()}
 	</Section>
 </Story>
+
+<Story name="Footer" asChild>
+	<Section title="Repositories" empty={false} emptyMessage="Nothing here.">
+		{@render items()}
+		{#snippet footer()}
+			<div class="mt-4 flex justify-center text-sm text-foreground-subtle">footer</div>
+		{/snippet}
+	</Section>
+</Story>
