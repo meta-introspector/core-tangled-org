@@ -64,7 +64,9 @@ export interface OptimisticRelation {
 	readonly rkey: string | null;
 	readonly known: boolean;
 	readonly active: boolean;
+	readonly loading: boolean;
 	readonly failed: boolean;
+	begin(): void;
 	created(rkey: string): void;
 	deleted(): void;
 	fail(): void;
@@ -74,22 +76,24 @@ export interface OptimisticRelation {
 export const createOptimisticRelation = (
 	options: OptimisticRelationOptions
 ): OptimisticRelation => {
-	let failed = $state(false);
+	let status = $state<"idle" | "loading" | "failed">("idle");
 	let committed = $state<null | { key: string; rkey: string | null }>(null);
 	const currentKey = $derived(options.key());
 	const loaded = $derived(options.loadedRkey());
 	const rkey = $derived(committed?.key === currentKey ? committed.rkey : (loaded ?? null));
+	const known = $derived(loaded !== undefined || committed?.key === currentKey);
+	const active = $derived(rkey !== null);
 
 	$effect(() => {
 		if (committed === null) return;
 		if (committed.key !== currentKey || loaded === committed.rkey) {
 			committed = null;
-			failed = false;
+			status = "idle";
 		}
 	});
 
 	const set = (next: string | null): void => {
-		failed = false;
+		status = "idle";
 		committed = { key: currentKey, rkey: next };
 	};
 
@@ -98,21 +102,27 @@ export const createOptimisticRelation = (
 			return rkey;
 		},
 		get known() {
-			return loaded !== undefined || committed?.key === currentKey;
+			return known;
 		},
 		get active() {
-			return rkey !== null;
+			return active;
+		},
+		get loading() {
+			return status === "loading";
 		},
 		get failed() {
-			return failed;
+			return status === "failed";
+		},
+		begin() {
+			status = "loading";
 		},
 		created: set,
 		deleted: () => set(null),
 		fail() {
-			failed = true;
+			status = "failed";
 		},
 		resetFailure() {
-			failed = false;
+			status = "idle";
 		}
 	};
 };

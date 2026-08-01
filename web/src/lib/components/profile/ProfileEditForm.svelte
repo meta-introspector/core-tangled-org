@@ -8,6 +8,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { putProfile } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
+	import { createAction } from "$lib/action.svelte";
 
 	interface Props {
 		profile: ProfileRecord | null;
@@ -30,41 +31,33 @@
 			value: (seed?.links?.[index] as string | undefined) ?? ""
 		}))
 	);
-	let busy = $state(false);
-	let error = $state<string | null>(null);
-
 	const inputClass =
 		"w-full rounded border border-border-default bg-background-default px-2 py-1 outline-none focus:border-border-strong focus:ring-1 focus:ring-border-strong";
 
-	const save = async (event: SubmitEvent) => {
-		event.preventDefault();
-		const agent = auth.agent;
-		if (!agent || busy) return;
-		busy = true;
-		error = null;
-		const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
-		// put replaces the whole record, so carry unedited fields (avatar, pins, stats).
-		const record: ProfileRecord = {
-			...profile,
-			$type: "sh.tangled.actor.profile",
-			bluesky,
-			description: description.trim() || undefined,
-			pronouns: pronouns.trim() || undefined,
-			location: location.trim() || undefined,
-			links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
-		};
-		try {
+	const save = createAction(
+		async (event: SubmitEvent) => {
+			event.preventDefault();
+			const agent = auth.agent;
+			if (!agent) return;
+			const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
+			// put replaces the whole record, so carry unedited fields (avatar, pins, stats).
+			const record: ProfileRecord = {
+				...profile,
+				$type: "sh.tangled.actor.profile",
+				bluesky,
+				description: description.trim() || undefined,
+				pronouns: pronouns.trim() || undefined,
+				location: location.trim() || undefined,
+				links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
+			};
 			await putProfile(agent, record);
 			onSaved(record);
-		} catch {
-			error = "Could not save profile. Try again.";
-		} finally {
-			busy = false;
-		}
-	};
+		},
+		() => "Could not save profile. Try again."
+	);
 </script>
 
-<form class="my-2 flex max-w-full flex-col gap-4 text-sm" onsubmit={save}>
+<form class="my-2 flex max-w-full flex-col gap-4 text-sm" onsubmit={save.run}>
 	<div class="flex flex-col gap-1">
 		<label for="profile-bio">Bio</label>
 		<textarea
@@ -113,16 +106,16 @@
 		{/each}
 	</div>
 
-	{#if error}
-		<p class="typography-paragraph-small text-foreground-danger">{error}</p>
+	{#if save.error}
+		<p class="typography-paragraph-small text-foreground-danger">{save.error}</p>
 	{/if}
 
 	<div class="flex items-center justify-between gap-2">
-		<Button type="submit" variant="default" class="w-full gap-2" loading={busy}>
+		<Button type="submit" variant="default" class="w-full gap-2" loading={save.loading}>
 			<Check class="size-4" aria-hidden="true" />
 			Save
 		</Button>
-		<Button variant="default" class="w-full gap-2" disabled={busy} onclick={onCancel}>
+		<Button variant="default" class="w-full gap-2" disabled={save.loading} onclick={onCancel}>
 			<X class="size-4" aria-hidden="true" />
 			Cancel
 		</Button>

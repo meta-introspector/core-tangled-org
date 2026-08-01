@@ -19,6 +19,7 @@
 	import type { IssueRecord, RecordView } from "$lib/api/records";
 	import type { ThreadInput } from "$lib/components/comment/comments";
 	import { getAuth } from "$lib/auth.svelte";
+	import { createAction } from "$lib/action.svelte";
 
 	let { data } = $props();
 
@@ -30,8 +31,6 @@
 	const issuesBase = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/issues`);
 
 	let editing = $state(false);
-	let deleting = $state(false);
-	let deleteError = $state<string | null>(null);
 
 	let comments = $derived(data.comments);
 
@@ -75,19 +74,17 @@
 		editing = false;
 	};
 
-	const handleDelete = async () => {
+	const removeIssue = createAction(async () => {
 		const agent = auth.agent;
-		if (!agent || deleting) return;
+		if (!agent) return;
+		await deleteIssue(agent, issue.rkey);
+		await goto(resolve(issuesBase as "/"));
+	});
+
+	const handleDelete = () => {
+		if (!auth.agent || removeIssue.loading) return;
 		if (!confirm("Delete this issue? This cannot be undone.")) return;
-		deleting = true;
-		deleteError = null;
-		try {
-			await deleteIssue(agent, issue.rkey);
-			await goto(resolve(issuesBase as "/"));
-		} catch (err) {
-			deleteError = err instanceof Error ? err.message : "Failed to delete issue";
-			deleting = false;
-		}
+		void removeIssue.run();
 	};
 </script>
 
@@ -110,7 +107,7 @@
 	<button
 		type="button"
 		aria-label="Delete issue"
-		disabled={deleting}
+		disabled={removeIssue.loading}
 		class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
 		onclick={handleDelete}
 	>
@@ -144,15 +141,10 @@
 					actions={isAuthor ? issueActions : undefined}
 				/>
 				<IssueBody body={issue.body} bodyHtml={issue.bodyHtml} />
-				<Reactions
-					reactions={issue.reactions}
-					subjectUri={issue.uri}
-					alwaysShow
-					class="mt-2"
-				/>
-				{#if deleteError}
+				<Reactions reactions={issue.reactions} subjectUri={issue.uri} alwaysShow class="mt-2" />
+				{#if removeIssue.error}
 					<div class="mt-3">
-						<ErrorAlert label={deleteError} />
+						<ErrorAlert label={removeIssue.error} />
 					</div>
 				{/if}
 			{/if}

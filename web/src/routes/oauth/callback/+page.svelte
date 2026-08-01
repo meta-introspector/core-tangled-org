@@ -23,9 +23,9 @@
 	<title>Signing in &middot; Tangled</title>
 </svelte:head>
 
-{#if auth.error}
+{#if auth.state.kind === "failed"}
 	<section class="mx-auto flex max-w-md flex-col items-center gap-4 px-7 py-16 text-center">
-		<p class="typography-paragraph-large text-foreground-danger">{auth.error}</p>
+		<p class="typography-paragraph-large text-foreground-danger">{auth.state.message}</p>
 		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
 	</section>
 {:else}

@@ -45,8 +45,8 @@
 	import ChevronRight from "$icon/chevron-right";
 
 	interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "class" | "children"> {
-		/** The error message shown next to the icon. */
-		label: string;
+		/** The error message shown next to the icon; renders nothing when absent. */
+		label?: string;
 		size?: ErrorVariants["size"];
 		class?: string;
 		/** Optional collapsible content revealed by a "Show code" toggle. */
@@ -56,25 +56,30 @@
 	let { label, size = "small", class: className, children, ...rest }: Props = $props();
 
 	let open = $state(false);
+	$effect(() => {
+		if (!label) open = false;
+	});
 
 	const classes = $derived(error({ size }));
 </script>
 
-<div class={classes.root({ class: className })} role="alert" {...rest}>
-	<div class={classes.header()}>
-		<OctagonAlert class={classes.icon()} aria-hidden="true" />
-		<span class={classes.label()}>{label}</span>
-	</div>
+{#if label}
+	<div class={classes.root({ class: className })} role="alert" {...rest}>
+		<div class={classes.header()}>
+			<OctagonAlert class={classes.icon()} aria-hidden="true" />
+			<span class={classes.label()}>{label}</span>
+		</div>
 
-	{#if children}
-		<button type="button" class={classes.toggle()} onclick={() => (open = !open)}>
-			<ChevronRight class="{classes.chevron()} {open ? 'rotate-90' : ''}" aria-hidden="true" />
-			<span>Show code</span>
-		</button>
-		{#if open}
-			<div class={classes.body()}>
-				{@render children()}
-			</div>
+		{#if children}
+			<button type="button" class={classes.toggle()} onclick={() => (open = !open)}>
+				<ChevronRight class="{classes.chevron()} {open ? 'rotate-90' : ''}" aria-hidden="true" />
+				<span>Show code</span>
+			</button>
+			{#if open}
+				<div class={classes.body()}>
+					{@render children()}
+				</div>
+			{/if}
 		{/if}
-	{/if}
-</div>
+	</div>
+{/if}
