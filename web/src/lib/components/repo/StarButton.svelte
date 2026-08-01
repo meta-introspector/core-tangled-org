@@ -37,15 +37,13 @@
 		loaded: () => initialCount
 	});
 
-	let busy = $state(false);
 	const starred = $derived(relation.active);
 	const failed = $derived(relation.failed || starCount.failed);
 
 	const toggle = async () => {
 		const agent = auth.agent;
-		if (!agent || busy || !relation.known || !repoDid) return;
-		busy = true;
-		relation.resetFailure();
+		if (!agent || !relation.known || relation.loading || !repoDid) return;
+		relation.begin();
 		starCount.resetFailure();
 		try {
 			if (relation.active && relation.rkey) {
@@ -62,8 +60,6 @@
 		} catch {
 			relation.fail();
 			starCount.fail();
-		} finally {
-			busy = false;
 		}
 	};
 </script>
@@ -76,7 +72,7 @@
 				size="sm"
 				{insetShadow}
 				class="flex-1"
-				loading={busy}
+				loading={relation.loading}
 				disabled={!relation.known}
 				onclick={toggle}
 			>
