@@ -3,6 +3,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { count } from "$lib/api/count";
+	import { createLoad } from "$lib/action.svelte";
 	import type { RepoInfo } from "./types";
 
 	interface Props {
@@ -26,43 +27,29 @@
 	);
 	const remote = $derived(`git@${sshHost}:${repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`}`);
 
-	type KeyStatus = "checking" | "has-key" | "no-key";
-
-	let keyStatus = $state<KeyStatus>("checking");
-
-	$effect(() => {
+	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {
 		if (hasSshKey !== undefined) {
-			keyStatus = hasSshKey ? "has-key" : "no-key";
-			return;
+			return hasSshKey;
 		}
 
-		if (!isOwner) return;
+		const owner = isOwner;
 		const did = auth.currentDid;
-		if (!did) return;
-
-		let cancelled = false;
-		keyStatus = "checking";
-
-		(async () => {
-			try {
-				const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-				const result = await count(ctx, "sh.tangled.publicKey.countKeys", did);
-				if (!cancelled) keyStatus = result.count > 0 ? "has-key" : "no-key";
-			} catch {
-				// safe fallback: guide the owner through generating a key.
-				if (!cancelled) keyStatus = "no-key";
-			}
-		})();
-
-		return () => {
-			cancelled = true;
-		};
+		const serviceUrl = auth.bobbinUrl;
+		if (!owner || !did) return undefined;
+		try {
+			const ctx = createBobbinClient({ serviceUrl });
+			const result = await count(ctx, "sh.tangled.publicKey.countKeys", did);
+			return result.count > 0;
+		} catch {
+			// safe fallback: guide the owner through generating a key.
+			return false;
+		}
 	});
 </script>
 
 {#snippet bullet(n: number)}
 	<span
-		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle font-mono typography-monospace-small"
+		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle typography-monospace-small font-mono"
 	>
 		{n}
 	</span>
@@ -75,9 +62,9 @@
 {/snippet}
 
 {#if isOwner}
-	{#if keyStatus === "checking"}
+	{#if keyStatus.loading || keyStatus.data === undefined}
 		<div class="py-6" aria-hidden="true"></div>
-	{:else if keyStatus === "has-key"}
+	{:else if keyStatus.data}
 		<div class="flex w-full place-content-center">
 			<div class="flex w-fit flex-col gap-5 py-6 text-sm">
 				<p>This is an empty repository.</p>

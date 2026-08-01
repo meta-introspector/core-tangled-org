@@ -66,9 +66,24 @@ export interface CurrentUser {
 	handle: string;
 }
 
+export type AuthState =
+	| { kind: "logged-out" }
+	| { kind: "loading"; did: Did | null; profile: AuthProfile | null }
+	| { kind: "authenticating" }
+	| { kind: "profile-loading"; agent: OAuthUserAgent; did: Did }
+	| { kind: "authenticated"; agent: OAuthUserAgent; profile: AuthProfile }
+	| {
+			kind: "failed";
+			message: string;
+			agent?: OAuthUserAgent;
+			did?: Did;
+			profile?: AuthProfile;
+	  };
+
 export type { AuthAccount } from "./auth/accounts";
 
 export interface Auth {
+	readonly state: AuthState;
 	readonly agent: OAuthUserAgent | null;
 	readonly currentDid: Did | null;
 	readonly profile: AuthProfile | null;
@@ -170,14 +185,16 @@ export const createAuth = (
 	initial?: { did: string; handle: string } | null
 ): Auth => {
 	const seed = initial ?? null;
-	let agent = $state<OAuthUserAgent | null>(null);
 	const bobbinUrlValue = bobbinUrl;
-	let currentDid = $state<Did | null>((seed?.did as Did | undefined) ?? null);
-	let profile = $state<AuthProfile | null>(
-		seed ? { did: seed.did as Did, handle: seed.handle } : null
+	let state = $state<AuthState>(
+		seed
+			? {
+					kind: "loading",
+					did: seed.did as Did,
+					profile: { did: seed.did as Did, handle: seed.handle }
+				}
+			: { kind: "logged-out" }
 	);
-	let error = $state<string | null>(null);
-	let authenticating = $state(false);
 	let accounts = $state<AuthAccount[]>([]);
 
 	// merge atcute's stored sessions with persisted account metadata.
@@ -186,36 +203,52 @@ export const createAuth = (
 		saveAccounts(accounts);
 	};
 
-	const resetLoggedOut = () => {
+	const currentAgent = (): OAuthUserAgent | null =>
+		"agent" in state ? (state.agent ?? null) : null;
+	const currentDid = (): Did | null =>
+		"did" in state
+			? (state.did ?? null)
+			: state.kind === "authenticated"
+				? state.profile.did
+				: null;
+	const currentProfile = (): AuthProfile | null =>
+		"profile" in state ? (state.profile ?? null) : null;
+	const failureState = (message: string): AuthState => ({
+		kind: "failed",
+		message,
+		agent: currentAgent() ?? undefined,
+		did: currentDid() ?? undefined,
+		profile: currentProfile() ?? undefined
+	});
+
+	const resetLoggedOut = (message?: string) => {
 		clearActive();
-		agent = null;
-		currentDid = null;
-		profile = null;
+		state = message ? { kind: "failed", message } : { kind: "logged-out" };
 		syncAccounts();
 	};
 
-	const hydrateProfile = async (did: Did) => {
+	const hydrateProfile = async (did: Did, nextAgent: OAuthUserAgent) => {
 		const resolved = await resolveProfile(did, bobbinUrl);
-		profile = resolved ?? { did, handle: did };
+		if (state.kind !== "profile-loading" || state.agent !== nextAgent) return;
+		const nextProfile = resolved ?? { did, handle: did };
+		state = { kind: "authenticated", agent: nextAgent, profile: nextProfile };
 		const meta = upsertAccount(loadAccounts(), {
 			did,
-			handle: profile.handle,
+			handle: nextProfile.handle,
 			addedAt: Math.floor(Date.now() / 1000)
 		});
 		saveAccounts(meta);
 		accounts = reconcileAccounts(listStoredSessions(), meta);
-		persistActive(did, profile.handle);
+		persistActive(did, nextProfile.handle);
 	};
 
 	const adoptSession = (session: OAuthSession) => {
 		const nextAgent = new OAuthUserAgent(session);
-		agent = nextAgent;
-		error = null;
 		const did = nextAgent.sub as Did;
-		currentDid = did;
+		state = { kind: "profile-loading", agent: nextAgent, did };
 		const known = loadAccounts().find((account) => account.did === did);
 		persistActive(did, known?.handle ?? did);
-		void hydrateProfile(did);
+		void hydrateProfile(did, nextAgent);
 	};
 
 	// prune dead sessions when re-adoption fails.
@@ -227,7 +260,7 @@ export const createAuth = (
 		} catch (cause) {
 			deleteStoredSession(did);
 			saveAccounts(dropAccount(loadAccounts(), did));
-			error = errorMessage(cause);
+			state = failureState(errorMessage(cause));
 			return false;
 		}
 	};
@@ -235,29 +268,33 @@ export const createAuth = (
 	const refresh = async () => {
 		if (!browser) return;
 		configure();
-		error = null;
+		const previousDid = currentDid();
+		const previousProfile = currentProfile();
+		state = { kind: "loading", did: previousDid, profile: previousProfile };
 		syncAccounts();
 
 		const candidates: Did[] = [];
-		for (const candidate of [readActiveDid(), currentDid, ...listStoredSessions()]) {
+		for (const candidate of [readActiveDid(), currentDid(), ...listStoredSessions()]) {
 			if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
 		}
 
+		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
 			if (await activate(candidate)) return;
+			const nextState = state as AuthState;
+			if (nextState.kind === "failed") lastFailure = nextState.message;
 		}
 
-		resetLoggedOut();
+		resetLoggedOut(lastFailure);
 	};
 
 	const signIn = async (identifier: string, returnTo = "/") => {
 		if (!browser) return;
 		configure();
-		error = null;
 
 		const trimmed = identifier.trim();
 		if (!trimmed) {
-			error = "Handle or DID required";
+			state = failureState("Handle or DID required");
 			return;
 		}
 
@@ -282,7 +319,7 @@ export const createAuth = (
 
 			window.location.assign(url.toString());
 		} catch (cause) {
-			error = errorMessage(cause);
+			state = failureState(errorMessage(cause));
 			throw cause;
 		}
 	};
@@ -290,8 +327,7 @@ export const createAuth = (
 	const completeSignIn = async () => {
 		if (!browser) return "/";
 		configure();
-		error = null;
-		authenticating = true;
+		state = { kind: "authenticating" };
 
 		try {
 			const params = new SvelteURLSearchParams(location.hash.slice(1));
@@ -302,27 +338,24 @@ export const createAuth = (
 
 			return returnToFromState(state);
 		} catch (cause) {
-			error = errorMessage(cause);
+			state = failureState(errorMessage(cause));
 			throw cause;
-		} finally {
-			authenticating = false;
 		}
 	};
 
 	const switchAccount = async (did: Did) => {
 		if (!browser) return;
 		configure();
-		error = null;
 		if (!(await activate(did))) syncAccounts();
 	};
 
 	const removeAccount = async (did: Did) => {
 		if (!browser) return;
-		error = null;
-		const wasActive = currentDid === did;
+		const wasActive = currentDid() === did;
 		try {
-			if (wasActive && agent) {
-				await agent.signOut();
+			const activeAgent = currentAgent();
+			if (wasActive && activeAgent) {
+				await activeAgent.signOut();
 			} else {
 				deleteStoredSession(did);
 			}
@@ -344,17 +377,18 @@ export const createAuth = (
 	};
 
 	const signOut = async () => {
-		if (currentDid) {
-			await removeAccount(currentDid);
+		const did = currentDid();
+		if (did) {
+			await removeAccount(did);
 		} else {
 			resetLoggedOut();
 		}
 	};
 
 	const signOutAll = async () => {
-		error = null;
 		try {
-			if (agent) await agent.signOut();
+			const activeAgent = currentAgent();
+			if (activeAgent) await activeAgent.signOut();
 		} catch {
 			// remove local session state below.
 		}
@@ -366,32 +400,40 @@ export const createAuth = (
 	};
 
 	return {
+		get state() {
+			return state;
+		},
 		get agent() {
-			return agent;
+			return currentAgent();
 		},
 		get currentDid() {
-			return currentDid;
+			return currentDid();
 		},
 		get profile() {
-			return profile;
+			return currentProfile();
 		},
 		get bobbinUrl() {
 			return bobbinUrlValue;
 		},
 		get error() {
-			return error;
+			return state.kind === "failed" ? state.message : null;
 		},
 		get profileLoading() {
-			return currentDid !== null && profile === null;
+			return (
+				state.kind === "profile-loading" ||
+				(state.kind === "loading" && state.did !== null && state.profile === null)
+			);
 		},
 		get authenticating() {
-			return authenticating;
+			return state.kind === "authenticating";
 		},
 		get currentUser() {
-			if (!currentDid) return null;
+			const did = currentDid();
+			if (!did) return null;
+			const profile = currentProfile();
 			return {
-				did: currentDid,
-				handle: profile?.handle ?? currentDid
+				did,
+				handle: profile?.handle ?? did
 			};
 		},
 		get accounts() {

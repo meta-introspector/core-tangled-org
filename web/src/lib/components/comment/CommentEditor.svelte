@@ -11,6 +11,7 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import type { CommentRecord } from "$lib/api/records";
+	import { createAction } from "$lib/action.svelte";
 	import type { ThreadInput } from "./comments";
 
 	interface Props {
@@ -59,63 +60,49 @@
 
 	let body = $state(untrack(() => initialBody));
 	let tab = $state<"write" | "preview">("write");
-	let isPublishing = $state(false);
-	let error = $state<string | null>(null);
 
-	const canSubmit = $derived(body.trim() !== "" && !isPublishing);
-
-	const handleSubmit = async (e: SubmitEvent) => {
-		e.preventDefault();
+	const publish = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
 		const agent = auth.agent;
-		if (!agent || !canSubmit) return;
-		if (!subjectCid) {
-			error = "Cannot comment: the subject record is missing a cid.";
-			return;
+		if (!agent || body.trim() === "") return;
+		if (!subjectCid) throw new Error("Cannot comment: the subject record is missing a cid.");
+		const createdAtValue = createdAt ?? new Date().toISOString();
+		const targetRkey = rkey ?? tidNow();
+		const record: CommentRecord = {
+			$type: "sh.tangled.feed.comment",
+			subject: { uri: subjectUri, cid: subjectCid } as CommentRecord["subject"],
+			body: { $type: "sh.tangled.markup.markdown", text: body },
+			createdAt: createdAtValue
+		};
+		if (replyToUri && replyToCid) {
+			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
-		isPublishing = true;
-		error = null;
-		try {
-			const createdAtValue = createdAt ?? new Date().toISOString();
-			const targetRkey = rkey ?? tidNow();
-			const record: CommentRecord = {
-				$type: "sh.tangled.feed.comment",
-				subject: { uri: subjectUri, cid: subjectCid } as CommentRecord["subject"],
-				body: { $type: "sh.tangled.markup.markdown", text: body },
-				createdAt: createdAtValue
-			};
-			if (replyToUri && replyToCid) {
-				record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
-			}
-			const saved = await putComment(agent, targetRkey, record);
-			// render markdown client-side so the optimistic comment matches a real one
-			const bodyHtml = await renderMarkup(body, markup).catch(() => null);
-			onsubmitted?.({
-				comment: {
-					uri: saved.uri,
-					cid: saved.cid,
-					rkey: targetRkey,
-					authorDid,
-					authorHandle,
-					createdAt: createdAtValue,
-					body,
-					bodyHtml
-				},
-				replyTo: replyToUri ?? null
-			});
-			// keep the prefilled body when editing; reset when composing a fresh comment
-			if (!rkey) {
-				body = "";
-				tab = "write";
-			}
-		} catch (err) {
-			error = err instanceof Error ? err.message : "Failed to post comment";
-		} finally {
-			isPublishing = false;
+		const saved = await putComment(agent, targetRkey, record);
+		// render markdown client-side so the optimistic comment matches a real one
+		const bodyHtml = await renderMarkup(body, markup).catch(() => null);
+		onsubmitted?.({
+			comment: {
+				uri: saved.uri,
+				cid: saved.cid,
+				rkey: targetRkey,
+				authorDid,
+				authorHandle,
+				createdAt: createdAtValue,
+				body,
+				bodyHtml
+			},
+			replyTo: replyToUri ?? null
+		});
+		// keep the prefilled body when editing; reset when composing a fresh comment
+		if (!rkey) {
+			body = "";
+			tab = "write";
 		}
-	};
+	});
+	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
 </script>
 
-<form onsubmit={handleSubmit} class="flex flex-col gap-2">
+<form onsubmit={publish.run} class="flex flex-col gap-2">
 	<MarkdownEditor
 		name="body"
 		{rows}
@@ -125,24 +112,28 @@
 		transparent
 		bind:value={body}
 		bind:tab
-		disabled={isPublishing}
+		disabled={publish.loading}
 	/>
 
-	{#if error}
-		<ErrorAlert label={error} />
-	{/if}
+	<ErrorAlert label={publish.error} />
 
 	<div class="flex items-center gap-2">
 		<Button
 			type="submit"
 			variant="primary"
-			icon={isPublishing ? Spinner : submitIcon}
+			icon={publish.loading ? Spinner : submitIcon}
 			disabled={!canSubmit}
 		>
 			{submitLabel}
 		</Button>
 		{#if oncancel}
-			<Button type="button" variant="default" icon={X} disabled={isPublishing} onclick={oncancel}>
+			<Button
+				type="button"
+				variant="default"
+				icon={X}
+				disabled={publish.loading}
+				onclick={oncancel}
+			>
 				Cancel
 			</Button>
 		{/if}
