@@ -1,3 +1,4 @@
+export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.js";
 export * as ShTangledActorGetProfiles from "./types/sh/tangled/actor/getProfiles.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
@@ -16,6 +17,7 @@ export * as ShTangledFeedCountReactionsBy from "./types/sh/tangled/feed/countRea
 export * as ShTangledFeedCountStars from "./types/sh/tangled/feed/countStars.js";
 export * as ShTangledFeedCountStarsBy from "./types/sh/tangled/feed/countStarsBy.js";
 export * as ShTangledFeedGetStar from "./types/sh/tangled/feed/getStar.js";
+export * as ShTangledFeedGetTimeline from "./types/sh/tangled/feed/getTimeline.js";
 export * as ShTangledFeedListComments from "./types/sh/tangled/feed/listComments.js";
 export * as ShTangledFeedListCommentsBy from "./types/sh/tangled/feed/listCommentsBy.js";
 export * as ShTangledFeedListReactions from "./types/sh/tangled/feed/listReactions.js";
@@ -116,6 +118,7 @@ export * as ShTangledRepoCountPulls from "./types/sh/tangled/repo/countPulls.js"
 export * as ShTangledRepoCountPullsBy from "./types/sh/tangled/repo/countPullsBy.js";
 export * as ShTangledRepoCountRepos from "./types/sh/tangled/repo/countRepos.js";
 export * as ShTangledRepoCreate from "./types/sh/tangled/repo/create.js";
+export * as ShTangledRepoDefs from "./types/sh/tangled/repo/defs.js";
 export * as ShTangledRepoDelete from "./types/sh/tangled/repo/delete.js";
 export * as ShTangledRepoDeleteBranch from "./types/sh/tangled/repo/deleteBranch.js";
 export * as ShTangledRepoDescribeRepo from "./types/sh/tangled/repo/describeRepo.js";
