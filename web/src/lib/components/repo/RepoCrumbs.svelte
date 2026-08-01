@@ -28,7 +28,7 @@
 </script>
 
 <div
-	class="flex w-fit items-center gap-1 overflow-x-auto rounded-sm border border-border-default bg-background-inset px-3 py-2 whitespace-nowrap"
+	class="flex w-fit items-center gap-1 overflow-x-auto rounded-sm border border-border-default bg-background-canvas px-3 py-1 whitespace-nowrap"
 >
 	{#each crumbs as crumb (crumb.href)}
 		{#if crumb.last}

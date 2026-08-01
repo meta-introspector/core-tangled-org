@@ -45,7 +45,7 @@
 </script>
 
 <div
-	class="sticky top-[env(safe-area-inset-top)] z-10 flex h-12 items-center gap-2 bg-background-canvas p-2"
+	class="sticky top-[env(safe-area-inset-top)] z-10 flex h-12 items-center gap-2 bg-background-canvas py-2"
 >
 	{#if onToggleFiles}
 		<Button
@@ -97,8 +97,8 @@
 			data-sveltekit-replacestate
 			data-sveltekit-noscroll
 			size="sm"
-			variant={diffStyle === "split" ? "default" : "primary"}
-			icon={SquareSplitHorizontal}
+			variant={diffStyle === "split" ? "ghost" : "default"}
+			icon={SquareSplitVertical}
 			aria-label="Unified diff"
 			title="Unified diff"
 		/>
@@ -107,8 +107,8 @@
 			data-sveltekit-replacestate
 			data-sveltekit-noscroll
 			size="sm"
-			variant={diffStyle === "split" ? "primary" : "default"}
-			icon={SquareSplitVertical}
+			variant={diffStyle === "split" ? "default" : "ghost"}
+			icon={SquareSplitHorizontal}
 			aria-label="Split diff"
 			title="Split diff"
 		/>

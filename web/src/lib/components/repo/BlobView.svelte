@@ -94,7 +94,7 @@
 	const showWrap = $derived(textViewActive && (overflows || wrap));
 </script>
 
-<TabPanel class="relative mx-auto mt-[1px] w-full">
+<TabPanel padded={false} class="relative mx-auto w-full p-4">
 	<BlobHeader
 		{ownerHandle}
 		{repoName}
