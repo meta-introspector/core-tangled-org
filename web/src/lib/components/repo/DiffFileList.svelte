@@ -56,7 +56,7 @@
 	{#each list as node (`${node.type}:${node.name}`)}
 		{#if node.type === "dir"}
 			<details open class="group">
-				<summary class="cursor-pointer list-none pt-1">
+				<summary class="cursor-pointer list-none">
 					<span class="inline-flex items-center gap-2">
 						<Folder class="size-4 shrink-0 group-open:hidden" />
 						<FolderOpen class="hidden size-4 shrink-0 group-open:block" />
@@ -68,7 +68,7 @@
 				</div>
 			</details>
 		{:else}
-			<div class="flex items-center gap-2 pt-1">
+			<div class="flex items-center gap-2">
 				<File class="size-4 shrink-0" />
 				<a
 					href="#file-{node.path}"

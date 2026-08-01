@@ -20,7 +20,7 @@
 	const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 </script>
 
-<div class="mb-3 flex items-center justify-between gap-2 text-sm">
+<div class="flex items-center justify-between gap-2 typography-paragraph-regular mb-2">
 	<div class="flex min-w-0 items-center gap-3">
 		<RepoCrumbs {ownerHandle} {repoName} {ref} {path} />
 
