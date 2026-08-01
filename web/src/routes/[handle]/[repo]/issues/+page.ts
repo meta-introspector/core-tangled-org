@@ -1,7 +1,8 @@
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
+import { enrich, miniDocOf, TYPE_MINIDOC } from "$lib/api/enrich";
 import { IdentityCache } from "$lib/api/identity";
-import { listIssues } from "$lib/api/records";
+import type { IssueListPage } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import type { PageLoad } from "./$types";
@@ -24,16 +25,22 @@ export const load: PageLoad = async (event) => {
 	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
 
 	const [page, closed] = await Promise.all([
-		listIssues(ctx, repoDid, { state }),
-		// the layout only knows the open count; the closed tab needs its own
+		enrich<IssueListPage>(ctx, {
+			xrpc: "sh.tangled.repo.listIssues",
+			params: { subject: repoDid, state },
+			enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC }]
+		}),
+		// the layout only knows the open count, the closed tab needs its own
 		count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" }).catch(() => null)
 	]);
 
 	const identity = new IdentityCache(ctx);
 	const issues: IssueSummary[] = await Promise.all(
-		page.items.map(async (item): Promise<IssueSummary> => {
+		page.output.items.map(async (item): Promise<IssueSummary> => {
 			const authorDid = didFromUri(item.uri);
-			const author = await identity.resolve(authorDid).catch(() => null);
+			const author =
+				miniDocOf(page.data, authorDid, "sh.tangled.repo.issue:.repo") ??
+				(await identity.resolve(authorDid).catch(() => null));
 			return {
 				uri: item.uri,
 				rkey: rkeyFromUri(item.uri),
