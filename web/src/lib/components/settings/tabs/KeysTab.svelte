@@ -16,6 +16,7 @@
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
 	import SettingsEntry from "../SettingsEntry.svelte";
+	import { createAction, createLoad } from "$lib/action.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Key from "$icon/key";
@@ -23,12 +24,10 @@
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
 
-	let keys = $state<ListedRecord<PublicKeyRecord>[]>([]);
-	let fingerprints = $state<Record<string, string>>({});
-	let loading = $state(true);
-	let loadError = $state<string | null>(null);
-	let deleting = $state<string | null>(null);
-
+	type KeysData = {
+		keys: ListedRecord<PublicKeyRecord>[];
+		fingerprints: Record<string, string>;
+	};
 	// ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
 	const sshFingerprint = async (pubkey: string): Promise<string | null> => {
 		const parts = pubkey.trim().split(/\s+/);
@@ -43,44 +42,36 @@
 		}
 	};
 
-	const load = async () => {
+	const loaded = createLoad(async (): Promise<KeysData> => {
+		const serviceUrl = auth.bobbinUrl;
 		const did = user?.did;
-		if (!did) return;
-		loading = true;
-		loadError = null;
-		try {
-			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			keys = await listPubKeys(ctx, did);
-			const entries = await Promise.all(
-				keys.map(async (k) => [k.rkey, await sshFingerprint(k.value.key)] as const)
-			);
-			fingerprints = Object.fromEntries(
-				entries.filter(([, fp]) => fp !== null) as [string, string][]
-			);
-		} catch (err) {
-			loadError = err instanceof Error ? err.message : "Failed to load keys";
-		} finally {
-			loading = false;
-		}
-	};
-
-	$effect(() => {
-		if (user?.did) void load();
+		if (!did) return { keys: [], fingerprints: {} };
+		const ctx = createBobbinClient({ serviceUrl });
+		const keys = await listPubKeys(ctx, did);
+		const entries = await Promise.all(
+			keys.map(async (k) => [k.rkey, await sshFingerprint(k.value.key)] as const)
+		);
+		const fingerprints = Object.fromEntries(
+			entries.filter(([, fp]) => fp !== null) as [string, string][]
+		);
+		return { keys, fingerprints };
 	});
 
-	const remove = async (k: ListedRecord<PublicKeyRecord>) => {
-		if (!auth.agent) return;
-		if (!confirm(`Are you sure you want to delete the key ${k.value.name}?`)) return;
-		deleting = k.rkey;
-		try {
-			await deletePubKey(auth.agent, k.rkey);
-			// drop just this key from local state instead of refetching everything.
-			keys = keys.filter((x) => x.rkey !== k.rkey);
-		} catch (err) {
-			loadError = err instanceof Error ? err.message : "Failed to delete key";
-		} finally {
-			deleting = null;
-		}
+	const removeKey = createAction(async (key: ListedRecord<PublicKeyRecord>) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		await deletePubKey(agent, key.rkey);
+		// drop just this key from local state instead of refetching everything.
+		loaded.update((data) => ({
+			...data,
+			keys: data.keys.filter((candidate) => candidate.rkey !== key.rkey)
+		}));
+	});
+
+	const remove = (key: ListedRecord<PublicKeyRecord>) => {
+		if (!auth.agent || removeKey.loading) return;
+		if (!confirm(`Are you sure you want to delete the key ${key.value.name}?`)) return;
+		void removeKey.run(key);
 	};
 </script>
 
@@ -96,26 +87,26 @@
 		{/snippet}
 	</SettingsToolbar>
 
-	{#if loadError}
-		<ErrorAlert label={loadError} />
-	{/if}
+	<ErrorAlert label={loaded.error} />
+	<ErrorAlert label={removeKey.error} />
 
-	{#if loading}
+	{#if loaded.loading}
 		<div
 			class="flex items-center justify-center gap-2 p-4 typography-paragraph-regular text-foreground-subtle"
 		>
 			<Spinner /> Loading…
 		</div>
-	{:else if keys.length === 0}
+	{:else if loaded.data?.keys.length === 0}
 		<SettingsEmpty message="No keys added yet" />
-	{:else}
+	{:else if loaded.data}
+		{@const data = loaded.data}
 		<SettingsList>
-			{#each keys as k (k.rkey)}
+			{#each data.keys as k (k.rkey)}
 				<SettingsEntry icon={Key} title={k.value.name}>
 					{#snippet meta()}
-						{#if fingerprints[k.rkey]}
-							<span class="font-mono typography-monospace-regular break-all text-foreground-muted">
-								{fingerprints[k.rkey]}
+						{#if data.fingerprints[k.rkey]}
+							<span class="typography-monospace-regular font-mono break-all text-foreground-muted">
+								{data.fingerprints[k.rkey]}
 							</span>
 						{/if}
 						<span class="typography-paragraph-regular text-foreground-muted">
@@ -126,7 +117,7 @@
 						<Button
 							variant="danger"
 							icon={Trash}
-							loading={deleting === k.rkey}
+							loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
 							onclick={() => remove(k)}
 						>
 							Delete

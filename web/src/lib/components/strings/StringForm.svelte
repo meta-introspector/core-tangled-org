@@ -9,6 +9,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { putString } from "$lib/api/strings";
 	import type { StringRecord } from "$lib/api/records";
+	import { createAction } from "$lib/action.svelte";
 
 	interface Props {
 		mode?: "create" | "edit";
@@ -37,39 +38,29 @@
 	let filename = $state(untrack(() => initialFilename));
 	let description = $state(untrack(() => initialDescription));
 	let content = $state(untrack(() => initialContent));
-	let isPublishing = $state(false);
-	let error = $state<string | null>(null);
 
 	const lineCount = $derived(content === "" ? 0 : content.split("\n").length);
 	const byteCount = $derived(new TextEncoder().encode(content).length);
 
-	const handleSubmit = async (e: SubmitEvent) => {
-		e.preventDefault();
+	const publish = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
 		const agent = auth.agent;
-		if (!agent || isPublishing) return;
-		isPublishing = true;
-		error = null;
-		try {
-			const targetRkey = rkey ?? tidNow();
-			const record: StringRecord = {
-				$type: "sh.tangled.string",
-				filename,
-				description,
-				contents: content,
-				createdAt: createdAt ?? new Date().toISOString()
-			};
-			await putString(agent, targetRkey, record);
-			onsaved(targetRkey);
-		} catch (err) {
-			error = err instanceof Error ? err.message : "Failed to publish string";
-		} finally {
-			isPublishing = false;
-		}
-	};
+		if (!agent) return;
+		const targetRkey = rkey ?? tidNow();
+		const record: StringRecord = {
+			$type: "sh.tangled.string",
+			filename,
+			description,
+			contents: content,
+			createdAt: createdAt ?? new Date().toISOString()
+		};
+		await putString(agent, targetRkey, record);
+		onsaved(targetRkey);
+	});
 </script>
 
 <div class="rounded-sm border border-border-default bg-background-default">
-	<form onsubmit={handleSubmit}>
+	<form onsubmit={publish.run}>
 		<div class="flex flex-col gap-2 p-4">
 			<div class="flex flex-col gap-2 md:flex-row">
 				<input
@@ -79,7 +70,7 @@
 					placeholder="Filename"
 					required
 					bind:value={filename}
-					disabled={isPublishing}
+					disabled={publish.loading}
 					class="rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50 md:max-w-64"
 				/>
 				<input
@@ -89,7 +80,7 @@
 					placeholder="Description ..."
 					maxlength={280}
 					bind:value={description}
-					disabled={isPublishing}
+					disabled={publish.loading}
 					class="flex-1 rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
 				/>
 			</div>
@@ -102,7 +93,7 @@
 				rows={20}
 				spellcheck={false}
 				bind:value={content}
-				disabled={isPublishing}
+				disabled={publish.loading}
 				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 font-mono text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
 			></textarea>
 		</div>
@@ -120,7 +111,7 @@
 						type="button"
 						variant="default"
 						icon={X}
-						disabled={isPublishing}
+						disabled={publish.loading}
 						onclick={oncancel}
 					>
 						Cancel
@@ -129,17 +120,17 @@
 				<Button
 					type="submit"
 					variant="primary"
-					icon={isPublishing ? Spinner : ArrowUp}
-					disabled={isPublishing}
+					icon={publish.loading ? Spinner : ArrowUp}
+					disabled={publish.loading}
 				>
 					Publish
 				</Button>
 			</div>
 		</div>
 
-		{#if error}
+		{#if publish.error}
 			<div class="px-4 pb-4">
-				<ErrorAlert label={error} />
+				<ErrorAlert label={publish.error} />
 			</div>
 		{/if}
 	</form>
