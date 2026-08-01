@@ -26,7 +26,6 @@
 		loadedRkey: () => initialRkey
 	});
 
-	let busy = $state(false);
 	const following = $derived(relation.active);
 
 	const commit = (change: FollowChange) => {
@@ -37,9 +36,8 @@
 
 	const toggle = async () => {
 		const agent = auth.agent;
-		if (!agent || busy || !relation.known) return;
-		busy = true;
-		relation.resetFailure();
+		if (!agent || !relation.known || relation.loading) return;
+		relation.begin();
 		try {
 			if (relation.active && relation.rkey) {
 				await deleteFollow(agent, relation.rkey);
@@ -64,8 +62,6 @@
 			}
 		} catch {
 			relation.fail();
-		} finally {
-			busy = false;
 		}
 	};
 </script>
@@ -81,7 +77,7 @@
 				variant="default"
 				class="w-full gap-2"
 				insetShadow={true}
-				loading={busy}
+				loading={relation.loading}
 				disabled={!relation.known}
 				onclick={toggle}
 			>
