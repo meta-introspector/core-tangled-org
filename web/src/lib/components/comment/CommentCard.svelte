@@ -17,6 +17,7 @@
 	import CommentBox from "./CommentBox.svelte";
 	import CommentEditor from "./CommentEditor.svelte";
 	import type { CommentThread, CommentView, ThreadInput } from "./comments";
+	import { createAction } from "$lib/action.svelte";
 
 	interface Props {
 		thread: CommentThread;
@@ -36,8 +37,6 @@
 
 	let replying = $state(false);
 	let editingUri = $state<string | null>(null);
-	let deletingUri = $state<string | null>(null);
-	let deleteError = $state<string | null>(null);
 
 	let reactionsByUri = $derived.by(() => {
 		const map: Record<string, ReactionGroup[]> = {};
@@ -75,20 +74,17 @@
 		);
 	};
 
-	const handleDelete = async (comment: CommentView) => {
+	const deleteSelected = createAction(async (comment: CommentView) => {
 		const agent = auth?.agent;
-		if (!agent || deletingUri) return;
+		if (!agent) return;
+		await deleteComment(agent, comment.rkey);
+		ondeleted?.(comment.uri);
+	});
+
+	const handleDelete = (comment: CommentView) => {
+		if (!auth?.agent || deleteSelected.loading) return;
 		if (!confirm("Delete this comment? This cannot be undone.")) return;
-		deletingUri = comment.uri;
-		deleteError = null;
-		try {
-			await deleteComment(agent, comment.rkey);
-			ondeleted?.(comment.uri);
-		} catch (err) {
-			deleteError = err instanceof Error ? err.message : "Failed to delete comment";
-		} finally {
-			deletingUri = null;
-		}
+		void deleteSelected.run(comment);
 	};
 </script>
 
@@ -115,7 +111,7 @@
 				<button
 					type="button"
 					aria-label="Delete comment"
-					disabled={deletingUri === comment.uri}
+					disabled={deleteSelected.loading && deleteSelected.args?.[0].uri === comment.uri}
 					class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
 					onclick={() => handleDelete(comment)}
 				>
@@ -211,9 +207,9 @@
 		</div>
 	{/if}
 
-	{#if deleteError}
+	{#if deleteSelected.error}
 		<div class="border-t border-border-default px-6 py-2">
-			<ErrorAlert label={deleteError} />
+			<ErrorAlert label={deleteSelected.error} />
 		</div>
 	{/if}
 

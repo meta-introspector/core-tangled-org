@@ -13,6 +13,7 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import type { IssueRecord, RecordView } from "$lib/api/records";
+	import { createAction } from "$lib/action.svelte";
 
 	interface Props {
 		repoDid: string;
@@ -46,42 +47,31 @@
 
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
-	let isPublishing = $state(false);
-	let error = $state<string | null>(null);
-
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create issue"));
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
-	const canSubmit = $derived(title.trim() !== "" && !isPublishing);
 
-	const handleSubmit = async (e: SubmitEvent) => {
-		e.preventDefault();
+	const save = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
 		const agent = auth.agent;
-		if (!agent || !canSubmit) return;
-		isPublishing = true;
-		error = null;
-		try {
-			const targetRkey = rkey ?? tidNow();
-			const record: IssueRecord = {
-				$type: "sh.tangled.repo.issue",
-				repo: repoDid as IssueRecord["repo"],
-				title,
-				body,
-				createdAt: createdAt ?? new Date().toISOString()
-			};
-			const saved = await putIssue(agent, targetRkey, record);
-			onsaved(saved);
-		} catch (err) {
-			error = err instanceof Error ? err.message : "Failed to save issue";
-		} finally {
-			isPublishing = false;
-		}
-	};
+		if (!agent || title.trim() === "") return;
+		const targetRkey = rkey ?? tidNow();
+		const record: IssueRecord = {
+			$type: "sh.tangled.repo.issue",
+			repo: repoDid as IssueRecord["repo"],
+			title,
+			body,
+			createdAt: createdAt ?? new Date().toISOString()
+		};
+		const saved = await putIssue(agent, targetRkey, record);
+		onsaved(saved);
+	});
+	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
 
-<form onsubmit={handleSubmit} class="flex flex-col gap-4">
+<form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">
 		<label for="issue-title" class="text-sm text-foreground-default">Title</label>
-		<Input id="issue-title" name="title" required bind:value={title} disabled={isPublishing} />
+		<Input id="issue-title" name="title" required bind:value={title} disabled={save.loading} />
 	</div>
 
 	<div class="flex flex-col gap-1.5">
@@ -94,22 +84,20 @@
 			placeholder={bodyPlaceholder}
 			{markup}
 			bind:value={body}
-			disabled={isPublishing}
+			disabled={save.loading}
 		/>
 	</div>
 
-	{#if error}
-		<ErrorAlert label={error} />
-	{/if}
+	<ErrorAlert label={save.error} />
 
 	<div class="flex items-center justify-end gap-2">
-		<Button type="button" variant="default" icon={X} disabled={isPublishing} onclick={oncancel}>
+		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
 			Cancel
 		</Button>
 		<Button
 			type="submit"
 			variant="primary"
-			icon={isPublishing ? Spinner : submitIcon}
+			icon={save.loading ? Spinner : submitIcon}
 			disabled={!canSubmit}
 		>
 			{submitText}
