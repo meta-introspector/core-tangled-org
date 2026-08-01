@@ -58,7 +58,7 @@
 	};
 </script>
 
-<div class="mb-3 flex flex-wrap items-center justify-between gap-2 typography-paragraph-regular">
+<div class="flex flex-wrap items-center justify-between gap-2 typography-paragraph-regular mb-2">
 	<div class="flex min-w-0 items-center gap-3">
 		<RepoCrumbs {ownerHandle} {repoName} {ref} {path} />
 
@@ -82,7 +82,7 @@
 		<RefChip {ownerHandle} {repoName} {ref} />
 		{#if language && languageColor}
 			<div
-				class="flex w-fit items-center gap-2 rounded border border-border-default bg-background-inset p-2 whitespace-nowrap"
+				class="flex w-fit items-center gap-2 rounded border border-border-default bg-background-canvas px-2 py-1 whitespace-nowrap"
 			>
 				<div
 					class="size-2 rounded-full"
