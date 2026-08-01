@@ -539,12 +539,14 @@ async fn minidoc_payloads_resolve_record_authors() {
             "handle": "a.example.com",
             "pds": "https://pds.example.com"
         })))
+        .expect(1)
         .mount(&h.server)
         .await;
     Mock::given(method("GET"))
         .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
         .and(query_param("identifier", "did:plc:b"))
         .respond_with(ResponseTemplate::new(404))
+        .expect(1)
         .mount(&h.server)
         .await;
 
@@ -553,7 +555,11 @@ async fn minidoc_payloads_resolve_record_authors() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC }]
+            "enrich": [
+                { "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC },
+                { "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC },
+                { "source": "sh.tangled.feed.star:.repo", "type": MINIDOC }
+            ]
         })))
         .await
         .unwrap(),
@@ -563,6 +569,10 @@ async fn minidoc_payloads_resolve_record_authors() {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(
         body["data"]["did:plc:a"]["sh.tangled.graph.follow:.repo"][MINIDOC]["handle"],
+        json!("a.example.com")
+    );
+    assert_eq!(
+        body["data"]["did:plc:a"]["sh.tangled.feed.star:.repo"][MINIDOC]["handle"],
         json!("a.example.com")
     );
     // resolution failures are dropped, the client falls back for misses
