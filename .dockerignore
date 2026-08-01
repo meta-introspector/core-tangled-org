@@ -25,6 +25,7 @@ build
 .bin
 out/
 node_modules/
+**/node_modules/
 *.db
 *.db-*
 *.rdb
@@ -41,3 +42,6 @@ docker-compose.*.yml
 
 knot2/pack-spike
 **/src/_lex
+!bobbin/crates/types/src/
+!bobbin/crates/types/src/_lex/
+!bobbin/crates/types/src/_lex/**
