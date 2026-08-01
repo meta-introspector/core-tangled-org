@@ -12,15 +12,57 @@
 {#if data.tab === "overview"}
 	<OverviewTab pinned={data.overview.pinned} />
 {:else if data.tab === "repos"}
-	<RepoListTab repos={data.repos} />
+	{#key data.repos}
+		<RepoListTab
+			initial={data.repos}
+			cursor={data.cursor}
+			did={data.identity.did}
+			handle={data.identity.handle}
+		/>
+	{/key}
 {:else if data.tab === "starred"}
-	<StarredTab stars={data.stars} />
+	{#key data.stars}
+		<StarredTab initial={data.stars} cursor={data.cursor} did={data.identity.did} />
+	{/key}
 {:else if data.tab === "strings"}
-	<StringListTab strings={data.strings} />
+	{#key data.strings}
+		<StringListTab
+			initial={data.strings}
+			cursor={data.cursor}
+			did={data.identity.did}
+			handle={data.identity.handle}
+		/>
+	{/key}
 {:else if data.tab === "followers"}
-	<PeopleTab people={data.people} title="Followers" emptyMessage="No followers yet." />
+	{#key data.people}
+		<PeopleTab
+			initial={data.people}
+			cursor={data.cursor}
+			did={data.identity.did}
+			direction="followers"
+			title="Followers"
+			emptyMessage="No followers yet."
+		/>
+	{/key}
 {:else if data.tab === "following"}
-	<PeopleTab people={data.people} title="Following" emptyMessage="Not following anyone yet." />
+	{#key data.people}
+		<PeopleTab
+			initial={data.people}
+			cursor={data.cursor}
+			did={data.identity.did}
+			direction="following"
+			title="Following"
+			emptyMessage="Not following anyone yet."
+		/>
+	{/key}
 {:else if data.tab === "vouches"}
-	<VouchTab vouches={data.vouches} isSelf={data.isSelf} profileHandle={data.profileHandle} />
+	{#key data.vouches}
+		<VouchTab
+			initial={data.vouches}
+			cursors={data.cursors}
+			did={data.identity.did}
+			isSelf={data.isSelf}
+			profileHandle={data.profileHandle}
+		/>
+	{/key}
 {/if}

@@ -1,14 +1,57 @@
 <script lang="ts">
+	import { untrack } from "svelte";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { fetchReposPage } from "../pages";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
+	import LoadMore from "$lib/components/ui/LoadMore.svelte";
 	import { repoKey, type RepoCardData } from "../types";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 
-	let { repos }: { repos: RepoCardData[] } = $props();
+	interface Props {
+		initial: RepoCardData[];
+		cursor?: string;
+		did: string;
+		handle: string;
+	}
+
+	let { initial, cursor: initialCursor, did, handle }: Props = $props();
+
+	const auth = getAuth();
+
+	let extra = $state<RepoCardData[]>([]);
+	let cursor = $state(untrack(() => initialCursor));
+	let loading = $state(false);
+	let failed = $state(false);
+
+	const repos = $derived([...initial, ...extra]);
 	let searchQuery = $derived(page.url.searchParams.get("q") ?? "");
+
+	const loadMore = async () => {
+		if (loading || !cursor) return;
+		loading = true;
+		failed = false;
+		try {
+			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+			const next = await fetchReposPage(ctx, {
+				did,
+				handle,
+				viewerDid: auth.currentDid ?? undefined,
+				q: searchQuery || undefined,
+				cursor
+			});
+			extra = [...extra, ...next.items];
+			cursor = next.cursor;
+		} catch {
+			failed = true;
+		} finally {
+			loading = false;
+		}
+	};
 </script>
 
 <Section
@@ -46,4 +89,7 @@
 	{#each repos as repo (repoKey(repo))}
 		<RepoCard {repo} showOwner={false} />
 	{/each}
+	{#if cursor}
+		<LoadMore {loading} {failed} onclick={loadMore} />
+	{/if}
 </Section>
