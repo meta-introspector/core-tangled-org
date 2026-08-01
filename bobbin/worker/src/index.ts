@@ -180,7 +180,9 @@ export default {
       );
     }
 
-    const container = env.BOBBIN.getByName("primary");
+    const container = env.BOBBIN.getByName("primary-eu-v2", {
+      locationHint: "weur",
+    });
     const response = await container.fetch(request);
     // A 101 is a protocol switch (e.g. WebSocket upgrade); return it untouched
     // so we don't strip the connection off the response.
