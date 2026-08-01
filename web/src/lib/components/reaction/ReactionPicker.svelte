@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { now as tidNow } from "@atcute/tid";
 	import SmilePlus from "$icon/smile-plus";
+	import { createAction } from "$lib/action.svelte";
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/records";
@@ -24,35 +25,31 @@
 	const anchorName = `--${popoverId}`;
 
 	let panel = $state<HTMLElement>();
-	let pending = $state<ReactionKind | null>(null);
 
-	const pick = async (kind: ReactionKind) => {
+	const pick = createAction(async (kind: ReactionKind) => {
 		const agent = auth?.agent;
-		if (!agent || pending) return;
+		if (!agent) return;
 
-		pending = kind;
-		try {
-			const existingRkey = reacted?.get(kind);
-			if (existingRkey) {
-				await deleteReaction(agent, existingRkey);
-				onunreacted?.(kind);
-			} else {
-				const rkey = tidNow();
-				const record: ReactionRecord = {
-					$type: "sh.tangled.feed.reaction",
-					subject: subjectUri as ReactionRecord["subject"],
-					reaction: kind,
-					createdAt: new Date().toISOString()
-				};
-				await putReaction(agent, rkey, record);
-				onreacted?.(kind, rkey);
-			}
-			panel?.hidePopover();
-		} catch {
-			// leave the panel open on failure so the user can retry
-		} finally {
-			pending = null;
+		const existingRkey = reacted?.get(kind);
+		if (existingRkey) {
+			await deleteReaction(agent, existingRkey);
+			onunreacted?.(kind);
+		} else {
+			const rkey = tidNow();
+			const record: ReactionRecord = {
+				$type: "sh.tangled.feed.reaction",
+				subject: subjectUri as ReactionRecord["subject"],
+				reaction: kind,
+				createdAt: new Date().toISOString()
+			};
+			await putReaction(agent, rkey, record);
+			onreacted?.(kind, rkey);
 		}
+		panel?.hidePopover();
+	});
+
+	const handlePick = (kind: ReactionKind) => {
+		if (!pick.loading) void pick.run(kind);
 	};
 </script>
 
@@ -80,8 +77,8 @@
 				size="sm"
 				aria-label={`React with ${kind}`}
 				aria-pressed={reacted?.has(kind) ?? false}
-				disabled={pending !== null}
-				onclick={() => pick(kind)}
+				disabled={pick.loading}
+				onclick={() => handlePick(kind)}
 			>
 				{kind}
 			</Button>

@@ -15,6 +15,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsList from "../SettingsList.svelte";
+	import { createAction, createLoad } from "$lib/action.svelte";
 	import Save from "$icon/save";
 	import Star from "$icon/star";
 	import CircleDot from "$icon/circle-dot";
@@ -113,57 +114,34 @@
 		}
 	]);
 
-	let loading = $state(true);
-	let saving = $state(false);
-	let loadError = $state<string | null>(null);
-	let saveError = $state<string | null>(null);
 	// last-saved values; Save lights up when the toggles drift from these.
 	let baseline = $state<NotificationPreferences | null>(null);
 
 	const dirty = $derived(baseline !== null && prefs.some((p) => p.enabled !== baseline![p.key]));
 
-	const load = async () => {
+	const loaded = createLoad(async () => {
 		const agent = auth.agent;
-		if (!agent || !apiUrl) return;
-		loading = true;
-		loadError = null;
-		try {
-			const ctx = createAppviewClient({ apiUrl, agent });
-			const values = await getNotificationPreferences(ctx);
-			for (const pref of prefs) pref.enabled = values[pref.key];
-			baseline = values;
-		} catch (err) {
-			loadError =
-				err instanceof Error ? err.message : "Failed to load notification preferences.";
-		} finally {
-			loading = false;
-		}
-	};
-
-	$effect(() => {
-		if (auth.agent && apiUrl) void load();
+		const url = apiUrl;
+		if (!agent || !url) return;
+		const ctx = createAppviewClient({ apiUrl: url, agent });
+		const values = await getNotificationPreferences(ctx);
+		for (const pref of prefs) pref.enabled = values[pref.key];
+		baseline = values;
 	});
 
-	const save = async () => {
+	const save = createAction(async () => {
 		const agent = auth.agent;
-		if (!agent || !apiUrl || !baseline || !dirty) return;
-		saving = true;
-		saveError = null;
+		const url = apiUrl;
+		if (!agent || !url || !baseline || !dirty) return;
 		// send only the toggles that changed since the last save.
 		const patch: Partial<NotificationPreferences> = {};
 		for (const pref of prefs) {
 			if (pref.enabled !== baseline[pref.key]) patch[pref.key] = pref.enabled;
 		}
-		try {
-			const ctx = createAppviewClient({ apiUrl, agent });
-			await updateNotificationPreferences(ctx, patch);
-			baseline = { ...baseline, ...patch };
-		} catch (err) {
-			saveError = err instanceof Error ? err.message : "Failed to save preferences.";
-		} finally {
-			saving = false;
-		}
-	};
+		const ctx = createAppviewClient({ apiUrl: url, agent });
+		await updateNotificationPreferences(ctx, patch);
+		baseline = { ...baseline, ...patch };
+	});
 </script>
 
 <SettingsHeader
@@ -171,18 +149,16 @@
 	description="Choose which notifications you want to receive when activity happens on your repositories and profile."
 >
 	{#snippet action()}
-		<Button variant="primary" icon={Save} disabled={!dirty || saving} onclick={save}>Save</Button>
+		<Button variant="primary" icon={Save} disabled={!dirty || save.loading} onclick={save.run}>
+			Save
+		</Button>
 	{/snippet}
 </SettingsHeader>
 
-{#if loadError}
-	<ErrorAlert label={loadError} />
-{/if}
-{#if saveError}
-	<ErrorAlert label={saveError} />
-{/if}
+<ErrorAlert label={loaded.error} />
+<ErrorAlert label={save.error} />
 
-{#if loading}
+{#if loaded.loading}
 	<div class="flex items-center justify-center gap-2 p-4 text-sm text-foreground-subtle">
 		<Spinner /> Loading…
 	</div>
@@ -198,7 +174,7 @@
 					</span>
 					<span class="typography-paragraph-regular text-foreground-muted">{pref.description}</span>
 				</div>
-				<Toggle bind:checked={pref.enabled} disabled={saving} aria-label={pref.label} />
+				<Toggle bind:checked={pref.enabled} disabled={save.loading} aria-label={pref.label} />
 			</div>
 		{/each}
 	</SettingsList>
