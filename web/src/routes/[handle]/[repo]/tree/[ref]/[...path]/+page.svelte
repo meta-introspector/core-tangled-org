@@ -10,7 +10,7 @@
 	const repo = $derived(data.repo);
 </script>
 
-<TabPanel class="relative mx-auto w-full">
+<TabPanel padded={false} class="relative mx-auto w-full p-4">
 	<TreeHeader
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
