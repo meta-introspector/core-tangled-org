@@ -1,12 +1,23 @@
 // page fetchers for the profile tabs, shared between the route load (first
-// page) and the tab components (load more). pass a shared IdentityCache to
-// dedupe across pages
+// page) and the tab components (load more). identities come from the enrich
+// sidecar's minidoc payloads, resolveMiniDoc only fires for sidecar misses
 
 import type { BobbinContext } from "$lib/api/client";
 import type { Did } from "@atcute/lexicons/syntax";
-import { enrich, countOf, viewerUriOf, type Stats, type LinkDescriptor } from "$lib/api/enrich";
+import {
+	enrich,
+	countOf,
+	viewerUriOf,
+	miniDocOf,
+	TYPE_COUNT,
+	TYPE_VIEWER,
+	TYPE_MINIDOC,
+	type Sidecar,
+	type LinkDescriptor,
+	type LinkSource
+} from "$lib/api/enrich";
 import { fetchPage } from "$lib/api/pagination";
-import { IdentityCache } from "$lib/api/identity";
+import { IdentityCache, type MiniDoc } from "$lib/api/identity";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import type { SearchPage } from "$lib/api/search";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
@@ -35,13 +46,30 @@ type RecordPage<V> = {
 	cursor?: string;
 };
 
-const STAR_COUNT: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: "count" };
-const STAR_VIEWER: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: "viewer" };
+const STAR_COUNT: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: TYPE_COUNT };
+const STAR_VIEWER: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: TYPE_VIEWER };
 const FOLLOW_STATS: LinkDescriptor[] = [
-	{ source: "sh.tangled.graph.follow:subject", type: "count" },
-	{ source: "sh.tangled.graph.follow:.repo", type: "count" }
+	{ source: "sh.tangled.graph.follow:subject", type: TYPE_COUNT },
+	{ source: "sh.tangled.graph.follow:.repo", type: TYPE_COUNT }
 ];
-const FOLLOW_VIEWER: LinkDescriptor = { source: "sh.tangled.graph.follow:subject", type: "viewer" };
+const FOLLOW_VIEWER: LinkDescriptor = {
+	source: "sh.tangled.graph.follow:subject",
+	type: TYPE_VIEWER
+};
+const FOLLOWER_DOCS: LinkDescriptor = {
+	source: "sh.tangled.graph.follow:.repo",
+	type: TYPE_MINIDOC
+};
+const FOLLOWING_DOCS: LinkDescriptor = {
+	source: "sh.tangled.graph.follow:subject",
+	type: TYPE_MINIDOC
+};
+const REPO_OWNER_DOCS: LinkDescriptor = { source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC };
+const STAR_SUBJECT_DOCS: LinkDescriptor = {
+	source: "sh.tangled.feed.star:subject",
+	type: TYPE_MINIDOC
+};
+const VOUCHER_DOCS: LinkDescriptor = { source: "sh.tangled.graph.vouch:.repo", type: TYPE_MINIDOC };
 
 const starDescriptors = (viewerDid: string | undefined) =>
 	viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT];
@@ -59,12 +87,22 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	};
 };
 
-const resolveRepoCard = (item: ListItem, ownerHandle: string, stats: Stats): RepoCardData => {
+const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): RepoCardData => {
 	const repo = toRepoCard(item, ownerHandle);
 	if (!repo.repoDid) return { ...repo, stars: 0, viewerStarRkey: null };
-	const stars = countOf(stats, repo.repoDid, STAR_COUNT.source);
-	const viewerUri = viewerUriOf(stats, repo.repoDid, STAR_VIEWER.source);
+	const stars = countOf(data, repo.repoDid, STAR_COUNT.source);
+	const viewerUri = viewerUriOf(data, repo.repoDid, STAR_VIEWER.source);
 	return { ...repo, stars, viewerStarRkey: viewerUri ? rkeyFromUri(viewerUri) : viewerUri };
+};
+
+const docOrResolve = (
+	data: Sidecar,
+	source: LinkSource,
+	cache: IdentityCache,
+	did: string
+): Promise<MiniDoc | null> => {
+	const doc = miniDocOf(data, did, source);
+	return doc ? Promise.resolve(doc) : cache.resolve(did).catch(() => null);
 };
 
 const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
@@ -79,25 +117,26 @@ const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
 	};
 };
 
-// the stats sidecar already carries follower counts and viewer status, the
+// the data sidecar already carries follower counts and viewer status, the
 // only extra cost is one miniDoc per did
 const resolvePeople = async (
 	dids: string[],
-	stats: Stats,
+	data: Sidecar,
+	docSource: LinkSource,
 	cache: IdentityCache,
 	viewerDid?: string
 ): Promise<PersonData[]> => {
 	const unique = [...new Set(dids)];
 
-	const docs = await Promise.all(unique.map((did) => cache.resolve(did).catch(() => null)));
+	const docs = await Promise.all(unique.map((did) => docOrResolve(data, docSource, cache, did)));
 
 	const byDid = new Map<string, PersonData>();
 	unique.forEach((did, index) => {
 		const doc = docs[index];
-		const followers = countOf(stats, did, "sh.tangled.graph.follow:subject");
-		const following = countOf(stats, did, "sh.tangled.graph.follow:.repo");
+		const followers = countOf(data, did, "sh.tangled.graph.follow:subject");
+		const following = countOf(data, did, "sh.tangled.graph.follow:.repo");
 		const isSelf = viewerDid === did;
-		const viewerUri = viewerUriOf(stats, did, FOLLOW_VIEWER.source);
+		const viewerUri = viewerUriOf(data, did, FOLLOW_VIEWER.source);
 		const viewerFollowRkey = viewerUri ? rkeyFromUri(viewerUri) : viewerUri;
 		byDid.set(
 			did,
@@ -119,13 +158,19 @@ const resolvePeople = async (
 const resolveVouches = async (
 	items: ListItem[],
 	direction: "incoming" | "outgoing",
+	data: Sidecar | null,
 	cache: IdentityCache
 ): Promise<VouchData[]> => {
 	return Promise.all(
 		items.map(async (item): Promise<VouchData> => {
 			const value = item.value as VouchRecord;
 			const otherDid = direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
-			const doc = await cache.resolve(otherDid).catch(() => null);
+			// outgoing vouches name the subject in the rkey, which the sidecar
+			// can't see. those still resolve client-side
+			const doc =
+				(direction === "incoming" && data
+					? miniDocOf(data, otherDid, VOUCHER_DOCS.source)
+					: undefined) ?? (await cache.resolve(otherDid).catch(() => null));
 			return {
 				uri: item.uri,
 				did: otherDid,
@@ -141,6 +186,7 @@ const resolveVouches = async (
 
 const resolveStars = async (
 	ctx: BobbinContext,
+	starData: Sidecar,
 	items: ListItem[],
 	cache: IdentityCache,
 	viewerDid?: string
@@ -157,10 +203,10 @@ const resolveStars = async (
 			? await enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
-					enrich: starDescriptors(viewerDid),
+					enrich: [...starDescriptors(viewerDid), REPO_OWNER_DOCS],
 					...(viewerDid ? { viewer: viewerDid } : {})
 				})
-			: { output: { items: [] }, stats: {} as Stats };
+			: { output: { items: [] }, data: {} as Sidecar };
 	const reposByDid = new Map(
 		enriched.output.items.map((item) => [(item.value as RepoRecord).repoDid, item])
 	);
@@ -172,17 +218,17 @@ const resolveStars = async (
 				const repo = reposByDid.get(subject.did);
 				if (!repo) return null;
 				const ownerDid = didFromUri(repo.uri);
-				const owner = await cache.resolve(ownerDid).catch(() => null);
+				const owner = await docOrResolve(enriched.data, REPO_OWNER_DOCS.source, cache, ownerDid);
 				return {
 					kind: "repo",
 					uri: item.uri,
 					createdAt: value.createdAt,
-					repo: resolveRepoCard(repo, owner?.handle ?? ownerDid, enriched.stats)
+					repo: resolveRepoCard(repo, owner?.handle ?? ownerDid, enriched.data)
 				};
 			}
 			if (subject && "uri" in subject && subject.uri) {
 				const ownerDid = didFromUri(subject.uri);
-				const owner = await cache.resolve(ownerDid).catch(() => null);
+				const owner = await docOrResolve(starData, STAR_SUBJECT_DOCS.source, cache, ownerDid);
 				return {
 					kind: "string",
 					uri: item.uri,
@@ -219,7 +265,7 @@ export const fetchReposPage = async (
 			...(viewerDid ? { viewer: viewerDid } : {})
 		});
 		return {
-			items: enriched.output.items.map((item) => resolveRepoCard(item, handle, enriched.stats)),
+			items: enriched.output.items.map((item) => resolveRepoCard(item, handle, enriched.data)),
 			cursor: enriched.output.cursor
 		};
 	}
@@ -230,7 +276,7 @@ export const fetchReposPage = async (
 		...(viewerDid ? { viewer: viewerDid } : {})
 	});
 	return {
-		items: enriched.output.hits.map((item) => resolveRepoCard(item, handle, enriched.stats)),
+		items: enriched.output.hits.map((item) => resolveRepoCard(item, handle, enriched.data)),
 		cursor: enriched.output.cursor ?? undefined
 	};
 };
@@ -266,14 +312,20 @@ export const fetchStarredPage = async (
 	ctx: BobbinContext,
 	{ did, viewerDid, cursor, cache, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
 ): Promise<ListPage<StarData>> => {
-	const page = await fetchPage(ctx, "sh.tangled.feed.listStarsBy", {
-		subject: did as Did,
-		limit,
-		cursor
+	const page = await enrich<RecordPage<ShTangledFeedStar.Main>>(ctx, {
+		xrpc: "sh.tangled.feed.listStarsBy",
+		params: { subject: did, limit, cursor },
+		enrich: [STAR_SUBJECT_DOCS]
 	});
 	return {
-		items: await resolveStars(ctx, page.items, cache ?? new IdentityCache(ctx), viewerDid),
-		cursor: page.cursor
+		items: await resolveStars(
+			ctx,
+			page.data,
+			page.output.items,
+			cache ?? new IdentityCache(ctx),
+			viewerDid
+		),
+		cursor: page.output.cursor
 	};
 };
 
@@ -290,11 +342,12 @@ export const fetchPeoplePage = async (
 	ctx: BobbinContext,
 	{ did, viewerDid, direction, cursor, cache, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
 ): Promise<ListPage<PersonData>> => {
+	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
 	const enriched = await enrich<RecordPage<ShTangledGraphFollow.Main>>(ctx, {
 		xrpc:
 			direction === "followers" ? "sh.tangled.graph.listFollows" : "sh.tangled.graph.listFollowsBy",
 		params: { subject: did, limit, cursor },
-		enrich: viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER] : FOLLOW_STATS,
+		enrich: viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
 		...(viewerDid ? { viewer: viewerDid } : {})
 	});
 	const dids =
@@ -302,7 +355,13 @@ export const fetchPeoplePage = async (
 			? enriched.output.items.map((item) => didFromUri(item.uri))
 			: enriched.output.items.map((item) => (item.value as ShTangledGraphFollow.Main).subject);
 	return {
-		items: await resolvePeople(dids, enriched.stats, cache ?? new IdentityCache(ctx), viewerDid),
+		items: await resolvePeople(
+			dids,
+			enriched.data,
+			docs.source,
+			cache ?? new IdentityCache(ctx),
+			viewerDid
+		),
 		cursor: enriched.output.cursor
 	};
 };
@@ -330,13 +389,13 @@ export const fetchVouchesPage = async (
 	{ did, cursors = {}, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
 ): Promise<VouchesPage> => {
 	const identity = cache ?? new IdentityCache(ctx);
-	const [incomingPage, outgoingPage] = await Promise.all([
+	const [incoming, outgoingPage] = await Promise.all([
 		cursors.incoming === null
-			? { items: [], cursor: undefined }
-			: fetchPage(ctx, "sh.tangled.graph.listVouches", {
-					subject: did as Did,
-					limit,
-					cursor: cursors.incoming
+			? { output: { items: [], cursor: undefined }, data: {} as Sidecar }
+			: enrich<RecordPage<VouchRecord>>(ctx, {
+					xrpc: "sh.tangled.graph.listVouches",
+					params: { subject: did, limit, cursor: cursors.incoming },
+					enrich: [VOUCHER_DOCS]
 				}),
 		cursors.outgoing === null
 			? { items: [], cursor: undefined }
@@ -346,16 +405,16 @@ export const fetchVouchesPage = async (
 					cursor: cursors.outgoing
 				})
 	]);
-	const [incoming, outgoing] = await Promise.all([
-		resolveVouches(incomingPage.items, "incoming", identity),
-		resolveVouches(outgoingPage.items, "outgoing", identity)
+	const [incomingVouches, outgoingVouches] = await Promise.all([
+		resolveVouches(incoming.output.items, "incoming", incoming.data, identity),
+		resolveVouches(outgoingPage.items, "outgoing", null, identity)
 	]);
 	return {
-		items: [...incoming, ...outgoing].sort(
+		items: [...incomingVouches, ...outgoingVouches].sort(
 			(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
 		),
 		cursors: {
-			incoming: incomingPage.cursor ?? null,
+			incoming: incoming.output.cursor ?? null,
 			outgoing: outgoingPage.cursor ?? null
 		}
 	};
@@ -377,7 +436,7 @@ export const fetchPinned = async (
 	const dids = keys.filter((key) => key.startsWith("did:"));
 	const uris = keys.filter((key) => key.startsWith("at://"));
 	const descriptors = starDescriptors(viewerDid);
-	const empty = { output: { items: [] as ListItem[] }, stats: {} as Stats };
+	const empty = { output: { items: [] as ListItem[] }, data: {} as Sidecar };
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
@@ -399,10 +458,10 @@ export const fetchPinned = async (
 	const cards = new Map<string, RepoCardData>();
 	for (const item of byDid.output.items) {
 		const repoDid = (item.value as RepoRecord).repoDid;
-		if (repoDid) cards.set(repoDid, resolveRepoCard(item, handle, byDid.stats));
+		if (repoDid) cards.set(repoDid, resolveRepoCard(item, handle, byDid.data));
 	}
 	for (const item of byUri.output.items) {
-		cards.set(item.uri, resolveRepoCard(item, handle, byUri.stats));
+		cards.set(item.uri, resolveRepoCard(item, handle, byUri.data));
 	}
 	return keys
 		.map((key) => cards.get(key))

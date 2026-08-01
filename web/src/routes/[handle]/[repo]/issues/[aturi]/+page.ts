@@ -1,11 +1,12 @@
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { IdentityCache } from "$lib/api/identity";
+import { enrich, miniDocOf, TYPE_MINIDOC, type LinkSource, type Sidecar } from "$lib/api/enrich";
+import { IdentityCache, type MiniDoc } from "$lib/api/identity";
 import {
-	getIssue,
-	listComments,
 	listIssueStates,
-	listReactions,
+	type CommentListPage,
+	type IssueRecord,
+	type ReactionListPage,
 	type RecordView,
 	type ReactionRecord
 } from "$lib/api/records";
@@ -23,11 +24,24 @@ export const load: PageLoad = async (event) => {
 
 	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
 
-	const record = await getIssue(ctx, uri).catch(() => null);
-	if (!record) error(404, "Issue not found");
+	const issuePage = await enrich<RecordView<IssueRecord>>(ctx, {
+		xrpc: "sh.tangled.repo.getIssue",
+		params: { issue: uri },
+		enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC }]
+	}).catch(() => null);
+	if (!issuePage) error(404, "Issue not found");
 
+	const record = issuePage.output;
 	const authorDid = didFromUri(record.uri);
 	const identities = new IdentityCache(ctx);
+	const docOrResolve = (
+		data: Sidecar,
+		source: LinkSource,
+		did: string
+	): Promise<MiniDoc | null> => {
+		const doc = miniDocOf(data, did, source);
+		return doc ? Promise.resolve(doc) : identities.resolve(did).catch(() => null);
+	};
 	const markupOpts = {
 		repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
 		ref: parent.repo.defaultBranch,
@@ -35,9 +49,13 @@ export const load: PageLoad = async (event) => {
 	};
 
 	const [author, states, comments] = await Promise.all([
-		identities.resolve(authorDid).catch(() => null),
+		docOrResolve(issuePage.data, "sh.tangled.repo.issue:.repo", authorDid),
 		listIssueStates(ctx, record.uri, { limit: 1, order: "desc" }).catch(() => null),
-		listComments(ctx, record.uri, { order: "asc", limit: 100 }).catch(() => null)
+		enrich<CommentListPage>(ctx, {
+			xrpc: "sh.tangled.feed.listComments",
+			params: { subject: record.uri, order: "asc", limit: 100 },
+			enrich: [{ source: "sh.tangled.feed.comment:.repo", type: TYPE_MINIDOC }]
+		}).catch(() => null)
 	]);
 
 	const latest = states?.items[0]?.value.state;
@@ -45,29 +63,43 @@ export const load: PageLoad = async (event) => {
 	const body = record.value.body ?? "";
 	const bodyHtml = body ? await renderMarkup(body, markupOpts) : null;
 	const viewerDid = parent.auth?.did;
-	const commentItems = comments?.items ?? [];
+	const commentItems = comments?.output.items ?? [];
 
 	// reactions: one listReactions per subject (the issue itself + each comment).
 	// bobbin has no batch-by-subject query and enrich can't break counts down by
-	// emoji, so we fan out and group client-side. empty subjects come back empty.
+	// emoji, so fan out and group client-side. reactor docs ride along in the
+	// same enrich calls
 	const subjects = [record.uri, ...commentItems.map((item) => item.uri)];
 	const reactionPages = await Promise.all(
 		subjects.map((subject) =>
-			listReactions(ctx, subject, { order: "asc", limit: 100 }).catch(() => null)
+			enrich<ReactionListPage>(ctx, {
+				xrpc: "sh.tangled.feed.listReactions",
+				params: { subject, order: "asc", limit: 100 },
+				enrich: [{ source: "sh.tangled.feed.reaction:.repo", type: TYPE_MINIDOC }]
+			}).catch(() => null)
 		)
 	);
 	const reactionsBySubject = new Map<string, RecordView<ReactionRecord>[]>();
-	subjects.forEach((subject, i) => reactionsBySubject.set(subject, reactionPages[i]?.items ?? []));
+	subjects.forEach((subject, i) =>
+		reactionsBySubject.set(subject, reactionPages[i]?.output.items ?? [])
+	);
 
-	// resolve every reactor's handle once for the whole page (IdentityCache dedups)
 	const reactorDids = new Set<string>();
 	for (const items of reactionsBySubject.values()) {
 		for (const item of items) reactorDids.add(didFromUri(item.uri));
 	}
+	// a reactor's doc can land in any subject's sidecar
+	const reactorDoc = (did: string): MiniDoc | undefined => {
+		for (const page of reactionPages) {
+			const doc = page && miniDocOf(page.data, did, "sh.tangled.feed.reaction:.repo");
+			if (doc) return doc;
+		}
+		return undefined;
+	};
 	const reactorHandles = new Map<string, string>();
 	await Promise.all(
 		[...reactorDids].map(async (did) => {
-			const doc = await identities.resolve(did).catch(() => null);
+			const doc = reactorDoc(did) ?? (await identities.resolve(did).catch(() => null));
 			reactorHandles.set(did, doc?.handle ?? did);
 		})
 	);
@@ -83,7 +115,7 @@ export const load: PageLoad = async (event) => {
 			const commentDid = didFromUri(item.uri);
 			const commentBody = item.value.body?.text ?? "";
 			const [doc, commentBodyHtml] = await Promise.all([
-				identities.resolve(commentDid).catch(() => null),
+				docOrResolve(comments?.data ?? {}, "sh.tangled.feed.comment:.repo", commentDid),
 				commentBody ? renderMarkup(commentBody, markupOpts) : Promise.resolve(null)
 			]);
 			return {

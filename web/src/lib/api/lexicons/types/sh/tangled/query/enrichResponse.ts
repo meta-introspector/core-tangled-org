@@ -7,14 +7,18 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("sh.tangled.query.enrichResponse#linkDescriptor"),
   ),
   /**
-   * Link source: the collection whose records are counted, a colon, then a RecordPath naming the reference field (e.g. sh.tangled.feed.star:subject, sh.tangled.feed.star:subject.uri), or an envelope field: .repo (authoring repo), .collection, .rkey, or bare . (the record's own at-uri).
+   * Link source: collection whose records are linked, a colon, then an index-backed path (subject or .repo).
    */
   source: /*#__PURE__*/ v.string(),
   /**
-   * What to compute over matching records: how many records (count), how many distinct authors (distinctAuthors), or the viewer's own record among the matches (viewer, requires the top-level viewer param). Results land in the stats sidecar at stats[ref][source][type].
+   * NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].
    */
   type: /*#__PURE__*/ v.string<
-    "count" | "distinctAuthors" | "viewer" | (string & {})
+    | "com.bad-example.identity.miniDoc"
+    | "sh.tangled.query.enrichResponse#count"
+    | "sh.tangled.query.enrichResponse#distinctAuthors"
+    | "sh.tangled.query.enrichResponse#viewer"
+    | (string & {})
   >(),
 });
 const _mainSchema = /*#__PURE__*/ v.procedure(
@@ -25,7 +29,7 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * Counts to compute for each found reference. A descriptor only applies to references it can meaningfully point at: a did can carry author-side counts (.repo), an at-uri can carry subject-side counts.
+         * Payloads to compute for each found reference.
          */
         get enrich() {
           return /*#__PURE__*/ v.array(linkDescriptorSchema);
@@ -35,13 +39,13 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          */
         params: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
         /**
-         * RecordPaths into the inner response restricting which references get counted. When omitted, every did / at-uri / strong-ref in the response is counted. Paths that match nothing yield empty stats rather than an error.
+         * Record paths into the inner response restricting which references get payloads. All references are enriched when omitted.
          */
         sources: /*#__PURE__*/ v.optional(
           /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
         ),
         /**
-         * DID whose own relation to each reference is looked up for viewer-type descriptors, e.g. whether this did starred the found repo and with which record. Required when any enrich descriptor uses type viewer.
+         * DID whose own relation to each reference is looked up for viewer payloads. Required when any descriptor requests one.
          */
         viewer: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
         /**
@@ -54,13 +58,13 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
+         * Reference (did or at-uri) -> link source -> payload type nsid -> payload. References no descriptor applies to are absent.
+         */
+        data: /*#__PURE__*/ v.unknown(),
+        /**
          * The inner query's response, unmodified.
          */
         output: /*#__PURE__*/ v.unknown(),
-        /**
-         * Reference value (did or at-uri) -> link source (echoed verbatim from the request) -> aggregation results. Example: stats["did:plc:..."]["sh.tangled.graph.follow:subject"] = {"count": 12, "distinctAuthors": 11}.
-         */
-        stats: /*#__PURE__*/ v.unknown(),
       }),
     },
   },
