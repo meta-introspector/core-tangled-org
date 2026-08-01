@@ -74,6 +74,16 @@ const VOUCHER_DOCS: LinkDescriptor = { source: "sh.tangled.graph.vouch:.repo", t
 const starDescriptors = (viewerDid: string | undefined) =>
 	viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT];
 
+const target = (
+	descriptor: LinkDescriptor,
+	targets: NonNullable<LinkDescriptor["targets"]>
+): LinkDescriptor => ({ ...descriptor, targets });
+
+const targetAll = (
+	descriptors: LinkDescriptor[],
+	targets: NonNullable<LinkDescriptor["targets"]>
+): LinkDescriptor[] => descriptors.map((descriptor) => target(descriptor, targets));
+
 const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	const value = item.value as RepoRecord;
 	return {
@@ -203,7 +213,10 @@ const resolveStars = async (
 			? await enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
-					enrich: [...starDescriptors(viewerDid), REPO_OWNER_DOCS],
+					enrich: [
+						...targetAll(starDescriptors(viewerDid), ["items[].value.repoDid"]),
+						target(REPO_OWNER_DOCS, ["items[].uri"])
+					],
 					...(viewerDid ? { viewer: viewerDid } : {})
 				})
 			: { output: { items: [] }, data: {} as Sidecar };
@@ -261,7 +274,7 @@ export const fetchReposPage = async (
 		const enriched = await enrich<RecordPage<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.listRepos",
 			params: { subject: did, limit, cursor },
-			enrich: descriptors,
+			enrich: targetAll(descriptors, ["items[].value.repoDid"]),
 			...(viewerDid ? { viewer: viewerDid } : {})
 		});
 		return {
@@ -272,7 +285,7 @@ export const fetchReposPage = async (
 	const enriched = await enrich<SearchPage>(ctx, {
 		xrpc: "sh.tangled.search.query",
 		params: { q, nsid: "sh.tangled.repo", author: did, limit, cursor },
-		enrich: descriptors,
+		enrich: targetAll(descriptors, ["hits[].value.repoDid"]),
 		...(viewerDid ? { viewer: viewerDid } : {})
 	});
 	return {
@@ -315,7 +328,7 @@ export const fetchStarredPage = async (
 	const page = await enrich<RecordPage<ShTangledFeedStar.Main>>(ctx, {
 		xrpc: "sh.tangled.feed.listStarsBy",
 		params: { subject: did, limit, cursor },
-		enrich: [STAR_SUBJECT_DOCS]
+		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.uri"])]
 	});
 	return {
 		items: await resolveStars(
@@ -343,11 +356,15 @@ export const fetchPeoplePage = async (
 	{ did, viewerDid, direction, cursor, cache, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
 ): Promise<ListPage<PersonData>> => {
 	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
+	const targets = direction === "followers" ? ["items[].uri"] : ["items[].value.subject"];
 	const enriched = await enrich<RecordPage<ShTangledGraphFollow.Main>>(ctx, {
 		xrpc:
 			direction === "followers" ? "sh.tangled.graph.listFollows" : "sh.tangled.graph.listFollowsBy",
 		params: { subject: did, limit, cursor },
-		enrich: viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
+		enrich: targetAll(
+			viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
+			targets
+		),
 		...(viewerDid ? { viewer: viewerDid } : {})
 	});
 	const dids =
@@ -395,7 +412,7 @@ export const fetchVouchesPage = async (
 			: enrich<RecordPage<VouchRecord>>(ctx, {
 					xrpc: "sh.tangled.graph.listVouches",
 					params: { subject: did, limit, cursor: cursors.incoming },
-					enrich: [VOUCHER_DOCS]
+					enrich: [target(VOUCHER_DOCS, ["items[].uri"])]
 				}),
 		cursors.outgoing === null
 			? { items: [], cursor: undefined }
@@ -442,7 +459,7 @@ export const fetchPinned = async (
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids },
-					enrich: descriptors,
+					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
 					...(viewerDid ? { viewer: viewerDid } : {})
 				})
 			: empty,
@@ -450,7 +467,7 @@ export const fetchPinned = async (
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getRepos",
 					params: { repos: uris },
-					enrich: descriptors,
+					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
 					...(viewerDid ? { viewer: viewerDid } : {})
 				})
 			: empty

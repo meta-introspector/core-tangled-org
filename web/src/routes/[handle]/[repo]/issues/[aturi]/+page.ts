@@ -27,7 +27,7 @@ export const load: PageLoad = async (event) => {
 	const issuePage = await enrich<RecordView<IssueRecord>>(ctx, {
 		xrpc: "sh.tangled.repo.getIssue",
 		params: { issue: uri },
-		enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC }]
+		enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC, targets: ["uri"] }]
 	}).catch(() => null);
 	if (!issuePage) error(404, "Issue not found");
 
@@ -54,7 +54,13 @@ export const load: PageLoad = async (event) => {
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
 			params: { subject: record.uri, order: "asc", limit: 100 },
-			enrich: [{ source: "sh.tangled.feed.comment:.repo", type: TYPE_MINIDOC }]
+			enrich: [
+				{
+					source: "sh.tangled.feed.comment:.repo",
+					type: TYPE_MINIDOC,
+					targets: ["items[].uri"]
+				}
+			]
 		}).catch(() => null)
 	]);
 
@@ -75,7 +81,13 @@ export const load: PageLoad = async (event) => {
 			enrich<ReactionListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listReactions",
 				params: { subject, order: "asc", limit: 100 },
-				enrich: [{ source: "sh.tangled.feed.reaction:.repo", type: TYPE_MINIDOC }]
+				enrich: [
+					{
+						source: "sh.tangled.feed.reaction:.repo",
+						type: TYPE_MINIDOC,
+						targets: ["items[].uri"]
+					}
+				]
 			}).catch(() => null)
 		)
 	);

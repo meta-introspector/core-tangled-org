@@ -323,7 +323,7 @@ async fn authorities_of_record_uris_become_refs() {
 }
 
 #[tokio::test]
-async fn sources_scope_which_refs_get_enriched() {
+async fn targets_scope_each_payload_independently() {
     let h = Harness::new().await;
     let owner = did("did:plc:nel");
     let repo_did = did("did:plc:limpet");
@@ -334,8 +334,18 @@ async fn sources_scope_which_refs_get_enriched() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
-            "sources": ["items[].value.repoDid"]
+            "enrich": [
+                {
+                    "source": "sh.tangled.feed.star:subject",
+                    "type": COUNT,
+                    "targets": ["items[].value.repoDid"]
+                },
+                {
+                    "source": "sh.tangled.repo.issue:subject",
+                    "type": COUNT,
+                    "targets": ["items[].uri"]
+                }
+            ]
         })))
         .await
         .unwrap(),
@@ -347,7 +357,19 @@ async fn sources_scope_which_refs_get_enriched() {
         stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][COUNT],
         json!(3)
     );
-    assert_eq!(stats.as_object().unwrap().len(), 1, "{body}");
+    assert_eq!(stats.as_object().unwrap().len(), 2, "{body}");
+    assert_eq!(
+        stats[owner.as_str()]["sh.tangled.repo.issue:subject"][COUNT],
+        json!(0)
+    );
+    assert!(
+        stats[repo_did.as_str()]["sh.tangled.repo.issue:subject"].is_null(),
+        "{body}"
+    );
+    assert!(
+        stats[owner.as_str()]["sh.tangled.feed.star:subject"].is_null(),
+        "{body}"
+    );
 
     // a path matching nothing is empty stats, not an error, since selection is vector-matched
     let app = router(h.state.clone());
@@ -355,8 +377,11 @@ async fn sources_scope_which_refs_get_enriched() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
-            "sources": ["items[].value.nope"]
+            "enrich": [{
+                "source": "sh.tangled.feed.star:subject",
+                "type": COUNT,
+                "targets": ["items[].value.nope"]
+            }]
         })))
         .await
         .unwrap(),
@@ -403,8 +428,11 @@ async fn rejects_bad_requests() {
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
-            "sources": ["items["]
+            "enrich": [{
+                "source": "sh.tangled.feed.star:subject",
+                "type": COUNT,
+                "targets": ["items["]
+            }]
         }),
     ];
     for case in handler_cases {
