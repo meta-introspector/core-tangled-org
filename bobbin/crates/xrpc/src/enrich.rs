@@ -8,55 +8,160 @@ use axum::{
     response::Response,
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
+use futures::StreamExt;
 use jacquard_common::DefaultStr;
+use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
+use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::AtUri;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use tower::ServiceExt;
 
-use crate::recordpath::{parse_record_path, walk_path};
+use crate::recordpath::{RecordPath, walk_path};
 use crate::{AppState, SubjectShape, XrpcError, mirror_kind, subject_shape};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum Aggregation {
-    Count,
-    DistinctAuthors,
-    Viewer,
+pub const TYPE_COUNT: &str = "sh.tangled.query.enrichResponse#count";
+pub const TYPE_DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
+pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
+/// vendored from upstream com.bad-example.identity.resolveMiniDoc's output
+pub const TYPE_MINIDOC: &str = "com.bad-example.identity.miniDoc";
+
+const KNOWN_TYPES: [&str; 4] = [TYPE_COUNT, TYPE_DISTINCT_AUTHORS, TYPE_VIEWER, TYPE_MINIDOC];
+
+/// a payload type nsid, with an optional #fragment for lexicon defs. the raw
+/// string is kept because it echoes into the data map as the payload key
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct PayloadType {
+    raw: String,
+    nsid: Nsid<DefaultStr>,
+    #[allow(dead_code)]
+    fragment: Option<String>,
 }
 
-impl Aggregation {
-    fn key(self) -> &'static str {
-        match self {
-            Aggregation::Count => "count",
-            Aggregation::DistinctAuthors => "distinctAuthors",
-            Aggregation::Viewer => "viewer",
-        }
+impl PayloadType {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let (nsid, fragment) = match raw.split_once('#') {
+            Some((nsid, fragment)) => {
+                let valid = !fragment.is_empty()
+                    && fragment.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && fragment.chars().all(|c| c.is_ascii_alphanumeric());
+                if !valid {
+                    return Err(format!("invalid fragment #{fragment}"));
+                }
+                (nsid, Some(fragment.to_owned()))
+            }
+            None => (raw, None),
+        };
+        let nsid = Nsid::new_owned(nsid).map_err(|e| format!("invalid nsid: {e}"))?;
+        Ok(Self {
+            raw: raw.to_owned(),
+            nsid,
+            fragment,
+        })
+    }
+
+    fn as_str(&self) -> &str {
+        &self.raw
+    }
+}
+
+impl<'de> Deserialize<'de> for PayloadType {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Serialize for PayloadType {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.raw)
+    }
+}
+
+/// the paths the edge index can back: a record's reference field, or its
+/// authoring repo
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourcePath {
+    Subject,
+    Repo,
+}
+
+/// a "collection:path" link source. raw echoes into the data map verbatim
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct LinkSource {
+    raw: String,
+    collection: Nsid<DefaultStr>,
+    path: SourcePath,
+}
+
+impl LinkSource {
+    pub fn parse(raw: &str) -> Result<Self, String> {
+        let (collection, path) = match raw.split_once(':') {
+            Some((collection, path)) if !collection.is_empty() && !path.is_empty() => {
+                (collection, path)
+            }
+            _ => return Err("expected \"collection:path\"".to_owned()),
+        };
+        let collection =
+            Nsid::new_owned(collection).map_err(|e| format!("invalid collection: {e}"))?;
+        let path = match path {
+            "subject" => SourcePath::Subject,
+            ".repo" => SourcePath::Repo,
+            _ if path.starts_with('.') => {
+                return Err("envelope field not index-backed; try .repo".to_owned());
+            }
+            _ => {
+                return Err(
+                    "path not index-backed; only `subject` and `.repo` are supported".to_owned(),
+                );
+            }
+        };
+        Ok(Self {
+            raw: raw.to_owned(),
+            collection,
+            path,
+        })
+    }
+
+    fn as_str(&self) -> &str {
+        &self.raw
+    }
+}
+
+impl<'de> Deserialize<'de> for LinkSource {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: serde::Deserializer<'de>,
+    {
+        let raw = String::deserialize(deserializer)?;
+        Self::parse(&raw).map_err(serde::de::Error::custom)
+    }
+}
+
+impl Serialize for LinkSource {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: serde::Serializer,
+    {
+        serializer.serialize_str(&self.raw)
     }
 }
 
 #[derive(Debug, Deserialize)]
 pub struct LinkDescriptor {
     /// constellation link source
-    source: String,
+    source: LinkSource,
+    /// nsid of the sidecar payload to produce for this source
     #[serde(rename = "type")]
-    aggregation: Aggregation,
-}
-
-impl LinkDescriptor {
-    fn parts(&self) -> Result<(&str, &str, Aggregation), XrpcError> {
-        match self.source.split_once(':') {
-            Some((collection, path)) if !collection.is_empty() && !path.is_empty() => {
-                Ok((collection, path, self.aggregation))
-            }
-            _ => Err(XrpcError::InvalidParams(format!(
-                "enrich {:?}: expected \"collection:path\"",
-                self.source
-            ))),
-        }
-    }
+    ty: PayloadType,
 }
 
 #[derive(Debug, Deserialize)]
@@ -76,11 +181,14 @@ pub async fn enrich(
     Json(input): Json<EnrichInput>,
 ) -> Result<Json<Value>, XrpcError> {
     for descriptor in &input.enrich {
-        validate_descriptor(descriptor)?;
-        if descriptor.aggregation == Aggregation::Viewer && input.viewer.is_none() {
+        if !KNOWN_TYPES.contains(&descriptor.ty.as_str()) {
+            return Err(descriptor_error(&descriptor.source, "unknown enrich type"));
+        }
+        validate_source(&descriptor.source, &descriptor.ty)?;
+        if descriptor.ty.as_str() == TYPE_VIEWER && input.viewer.is_none() {
             return Err(descriptor_error(
-                descriptor,
-                "viewer aggregation requires a viewer param",
+                &descriptor.source,
+                "viewer payloads require a viewer param",
             ));
         }
     }
@@ -92,103 +200,176 @@ pub async fn enrich(
     match &input.sources {
         Some(sources) => {
             for (i, path) in sources.iter().enumerate() {
-                let segs = parse_record_path(path)
+                let path = RecordPath::parse(path)
                     .map_err(|e| XrpcError::InvalidParams(format!("sources[{i}] {path:?}: {e}")))?;
-                for node in walk_path(&segs, [&inner]) {
+                for node in walk_path(&path, [&inner]) {
                     collect_ref(node, &mut refs, &mut seen);
                 }
             }
         }
         None => discover_refs(&inner, &mut refs, &mut seen),
     }
+    // the authority of every at-uri is a reference too: it's embedded in the
+    // response, and it's the only way record authors get payloads
+    let authorities: Vec<SubjectRef> = refs
+        .iter()
+        .filter_map(|reference| repo_did(reference).map(SubjectRef::Did))
+        .collect();
+    for authority in authorities {
+        if seen.insert(authority.clone()) {
+            refs.push(authority);
+        }
+    }
 
-    let mut stats = Map::new();
-    for reference in &refs {
-        let mut per_ref = Map::new();
-        for descriptor in &input.enrich {
-            let (.., aggregation) = descriptor.parts()?;
-            let Some(kind) = resolve_descriptor(descriptor, reference)? else {
+    let mut data = Map::new();
+    let mut minidoc_targets: Vec<(Did<DefaultStr>, LinkSource)> = Vec::new();
+    for descriptor in &input.enrich {
+        for reference in &refs {
+            let Some(subject) = applicable_subject(descriptor, reference)? else {
                 continue;
             };
-            let key = EdgeKey::new(kind, reference.clone());
-            let result = match aggregation {
-                Aggregation::Count => Value::from(state.edges.count(&key)),
-                Aggregation::DistinctAuthors => {
-                    Value::from(state.edges.count_distinct_authors(&key))
+            match descriptor.ty.as_str() {
+                TYPE_COUNT | TYPE_DISTINCT_AUTHORS | TYPE_VIEWER => {
+                    let kind = edge_kind(&descriptor.source)?;
+                    let key = EdgeKey::new(kind, subject.clone());
+                    let result = match descriptor.ty.as_str() {
+                        TYPE_COUNT => Value::from(state.edges.count(&key)),
+                        TYPE_DISTINCT_AUTHORS => {
+                            Value::from(state.edges.count_distinct_authors(&key))
+                        }
+                        _ => {
+                            // viewer presence is validated up front
+                            let viewer = input.viewer.as_ref().expect("viewer param present");
+                            match state.edges.viewer_source(&key, viewer.as_str()) {
+                                Some(uri) => Value::String(uri.to_string()),
+                                None => Value::Null,
+                            }
+                        }
+                    };
+                    put(
+                        &mut data,
+                        subject.as_str(),
+                        descriptor.source.as_str(),
+                        descriptor.ty.as_str(),
+                        result,
+                    );
                 }
-                Aggregation::Viewer => {
-                    // viewer presence is validated up front
-                    let viewer = input.viewer.as_ref().expect("viewer param present");
-                    match state.edges.viewer_source(&key, viewer.as_str()) {
-                        Some(uri) => Value::String(uri.to_string()),
-                        None => Value::Null,
+                TYPE_MINIDOC => {
+                    if let Some(target) = repo_did(&subject) {
+                        minidoc_targets.push((target, descriptor.source.clone()));
                     }
                 }
-            };
-            let entry = per_ref
-                .entry(descriptor.source.clone())
-                .or_insert_with(|| Value::Object(Map::new()));
-            if let Value::Object(counts) = entry {
-                counts.insert(aggregation.key().to_owned(), result);
+                _ => unreachable!("validated up front"),
             }
         }
-        if !per_ref.is_empty() {
-            stats.insert(reference.as_str().to_owned(), Value::Object(per_ref));
-        }
     }
 
-    Ok(Json(json!({ "output": inner, "stats": stats })))
+    let docs = resolve_minidocs(&state, minidoc_targets).await;
+    for (target, source, doc) in docs {
+        put(
+            &mut data,
+            target.as_str(),
+            source.as_str(),
+            TYPE_MINIDOC,
+            doc,
+        );
+    }
+
+    Ok(Json(json!({ "output": inner, "data": data })))
 }
 
-fn descriptor_error(descriptor: &LinkDescriptor, msg: &str) -> XrpcError {
-    XrpcError::InvalidParams(format!("enrich {}: {msg}", descriptor.source))
-}
-
-fn validate_descriptor(descriptor: &LinkDescriptor) -> Result<(), XrpcError> {
-    let (collection, path, _) = descriptor.parts()?;
-    match path {
-        "subject" => subject_shape(collection)
-            .map(|_| ())
-            .ok_or_else(|| descriptor_error(descriptor, "unknown collection")),
-        ".repo" => mirror_kind(collection)
-            .map(|_| ())
-            .ok_or_else(|| descriptor_error(descriptor, "collection has no author index")),
-        _ if path.starts_with('.') => Err(descriptor_error(
-            descriptor,
-            "envelope field not index-backed; try .repo",
-        )),
-        _ => Err(descriptor_error(
-            descriptor,
-            "path not index-backed; only `subject` and `.repo` are supported",
-        )),
+fn put(data: &mut Map<String, Value>, reference: &str, source: &str, ty: &str, payload: Value) {
+    let per_ref = data
+        .entry(reference.to_owned())
+        .or_insert_with(|| Value::Object(Map::new()));
+    let Value::Object(per_ref) = per_ref else {
+        return;
+    };
+    let per_source = per_ref
+        .entry(source.to_owned())
+        .or_insert_with(|| Value::Object(Map::new()));
+    if let Value::Object(per_source) = per_source {
+        per_source.insert(ty.to_owned(), payload);
     }
 }
 
-/// the edge kind to look up for one reference, or None if the descriptor's shape
-/// doesn't apply to this ref kind, eg. a did-only descriptor asked about an at-uri
-fn resolve_descriptor(
+/// we drop failures, the client falls back to resolveMiniDoc for misses
+async fn resolve_minidocs(
+    state: &AppState,
+    targets: Vec<(Did<DefaultStr>, LinkSource)>,
+) -> Vec<(Did<DefaultStr>, LinkSource, Value)> {
+    futures::stream::iter(targets)
+        .map(|(did, source)| async move {
+            let doc = state
+                .slingshot
+                .resolve_mini_doc(&AtIdentifier::Did(did.clone()))
+                .await
+                .ok()
+                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+            (did, source, doc)
+        })
+        .buffered(crate::FETCH_CONCURRENCY)
+        .filter_map(|(did, source, doc)| async move { doc.map(|doc| (did, source, doc)) })
+        .collect()
+        .await
+}
+
+fn descriptor_error(source: &LinkSource, msg: &str) -> XrpcError {
+    XrpcError::InvalidParams(format!("enrich {}: {msg}", source.as_str()))
+}
+
+fn validate_source(source: &LinkSource, ty: &PayloadType) -> Result<(), XrpcError> {
+    match source.path {
+        SourcePath::Subject => subject_shape(source.collection.as_ref())
+            .map(|_| ())
+            .ok_or_else(|| descriptor_error(source, "unknown collection")),
+        // minidocs read the uri's authority straight out of the response, only
+        // edge payloads need the author index
+        SourcePath::Repo if ty.as_str() == TYPE_MINIDOC => Ok(()),
+        SourcePath::Repo => mirror_kind(source.collection.as_ref())
+            .map(|_| ())
+            .ok_or_else(|| descriptor_error(source, "collection has no author index")),
+    }
+}
+
+fn repo_did(reference: &SubjectRef) -> Option<Did<DefaultStr>> {
+    match reference {
+        SubjectRef::Did(did) => Some(did.clone()),
+        SubjectRef::Uri(uri) => match uri.authority() {
+            AtIdentifier::Did(did) => Some(did.clone().into_static()),
+            AtIdentifier::Handle(_) => None,
+        },
+        SubjectRef::Global => None,
+    }
+}
+
+/// the subject an edge lookup or payload should be keyed by, or None if the
+/// descriptor's shape doesn't apply to this ref, eg. a did-only source asked
+/// about an at-uri. `.repo` sources normalize to the repo did
+fn applicable_subject(
     descriptor: &LinkDescriptor,
     reference: &SubjectRef,
-) -> Result<Option<jacquard_common::types::nsid::Nsid<DefaultStr>>, XrpcError> {
-    let (collection, path, _) = descriptor.parts()?;
-    match path {
-        "subject" => {
-            let Some((nsid, shape)) = subject_shape(collection) else {
-                return Err(descriptor_error(descriptor, "unknown collection"));
-            };
-            Ok(shape_accepts(shape, reference).then(|| nsid_static(nsid)))
+) -> Result<Option<SubjectRef>, XrpcError> {
+    match descriptor.source.path {
+        SourcePath::Subject => {
+            let (_, shape) = subject_shape(descriptor.source.collection.as_ref())
+                .ok_or_else(|| descriptor_error(&descriptor.source, "unknown collection"))?;
+            Ok(shape_accepts(shape, reference).then(|| reference.clone()))
         }
-        ".repo" => {
-            let Some(kind) = mirror_kind(collection) else {
-                return Err(descriptor_error(
-                    descriptor,
-                    "collection has no author index",
-                ));
-            };
-            Ok(matches!(reference, SubjectRef::Did(_)).then(|| nsid_static(kind)))
-        }
-        _ => unreachable!("validated up front"),
+        SourcePath::Repo => Ok(repo_did(reference).map(SubjectRef::Did)),
     }
+}
+
+/// the edge kind behind a source for stats payloads
+fn edge_kind(source: &LinkSource) -> Result<Nsid<DefaultStr>, XrpcError> {
+    let kind = match source.path {
+        SourcePath::Subject => subject_shape(source.collection.as_ref())
+            .map(|(nsid, _)| nsid)
+            .ok_or_else(|| descriptor_error(source, "unknown collection"))?,
+        SourcePath::Repo => mirror_kind(source.collection.as_ref())
+            .ok_or_else(|| descriptor_error(source, "collection has no author index"))?,
+    };
+    Ok(nsid_static(kind))
 }
 
 /// mismatch means skip, not reject
@@ -361,5 +542,41 @@ mod tests {
         collect_ref(&json!("oppi.li"), &mut refs, &mut seen);
         collect_ref(&json!("did:plc:abc"), &mut refs, &mut seen);
         assert_eq!(refs.len(), 3);
+    }
+
+    #[test]
+    fn repo_did_normalizes_uri_authorities() {
+        let uri = SubjectRef::Uri(AtUri::new_owned("at://did:plc:abc/sh.tangled.repo/x").unwrap());
+        let bare = SubjectRef::Did(Did::new_owned("did:plc:abc").unwrap());
+        assert_eq!(
+            repo_did(&uri).as_ref().map(|d| d.as_str()),
+            Some("did:plc:abc")
+        );
+        assert_eq!(
+            repo_did(&bare).as_ref().map(|d| d.as_str()),
+            Some("did:plc:abc")
+        );
+        assert_eq!(repo_did(&SubjectRef::Global), None);
+    }
+
+    #[test]
+    fn parses_link_sources_and_payload_types() {
+        let source = LinkSource::parse("sh.tangled.feed.star:subject").unwrap();
+        assert_eq!(source.collection.as_ref(), "sh.tangled.feed.star");
+        assert_eq!(source.path, SourcePath::Subject);
+        let source = LinkSource::parse("sh.tangled.graph.follow:.repo").unwrap();
+        assert_eq!(source.path, SourcePath::Repo);
+        assert!(LinkSource::parse("sh.tangled.feed.star").is_err());
+        assert!(LinkSource::parse("sh.tangled.feed.star:.rkey").is_err());
+        assert!(LinkSource::parse("not an nsid:subject").is_err());
+
+        let ty = PayloadType::parse(TYPE_MINIDOC).unwrap();
+        assert_eq!(ty.nsid.as_ref(), "com.bad-example.identity.miniDoc");
+        assert_eq!(ty.fragment.as_deref(), None);
+        let ty = PayloadType::parse(TYPE_COUNT).unwrap();
+        assert_eq!(ty.nsid.as_ref(), "sh.tangled.query.enrichResponse");
+        assert_eq!(ty.fragment.as_deref(), Some("count"));
+        assert!(PayloadType::parse("sh.tangled.query.enrichResponse#").is_err());
+        assert!(PayloadType::parse("nope#count").is_err());
     }
 }

@@ -24,6 +24,11 @@ use wiremock::{Mock, MockServer, ResponseTemplate};
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
+const COUNT: &str = "sh.tangled.query.enrichResponse#count";
+const DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
+const VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
+const MINIDOC: &str = "com.bad-example.identity.miniDoc";
+
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()
 }
@@ -177,9 +182,9 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
             "enrich": [
-              { "source": "sh.tangled.feed.star:subject", "type": "count" },
-              { "source": "sh.tangled.feed.star:subject", "type": "distinctAuthors" },
-              { "source": "sh.tangled.repo.issue:subject", "type": "count" }
+              { "source": "sh.tangled.feed.star:subject", "type": COUNT },
+              { "source": "sh.tangled.feed.star:subject", "type": DISTINCT_AUTHORS },
+              { "source": "sh.tangled.repo.issue:subject", "type": COUNT }
             ]
         })))
         .await
@@ -189,17 +194,17 @@ async fn zero_config_counts_stars_and_issues_for_repo_did() {
 
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["output"]["items"].as_array().unwrap().len(), 1);
-    let stats = &body["stats"];
+    let stats = &body["data"];
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"]["count"],
+        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][COUNT],
         json!(3)
     );
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"]["distinctAuthors"],
+        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][DISTINCT_AUTHORS],
         json!(2)
     );
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.repo.issue:subject"]["count"],
+        stats["did:plc:limpet"]["sh.tangled.repo.issue:subject"][COUNT],
         json!(1)
     );
     assert!(stats["at://did:plc:nel/sh.tangled.repo/reef"].is_null());
@@ -236,7 +241,7 @@ async fn follow_counts_cover_both_directions() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.graph.listFollows",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.graph.follow:subject", "type": "count" }, { "source": "sh.tangled.graph.follow:.repo", "type": "count" }]
+            "enrich": [{ "source": "sh.tangled.graph.follow:subject", "type": COUNT }, { "source": "sh.tangled.graph.follow:.repo", "type": COUNT }]
         })))
         .await
         .unwrap(),
@@ -244,17 +249,77 @@ async fn follow_counts_cover_both_directions() {
     .await;
 
     assert_eq!(status, StatusCode::OK, "{body}");
-    let nel = &body["stats"]["did:plc:nel"];
+    let nel = &body["data"]["did:plc:nel"];
     assert_eq!(
-        nel["sh.tangled.graph.follow:subject"]["count"],
+        nel["sh.tangled.graph.follow:subject"][COUNT],
         json!(2),
         "{body}"
     );
     assert_eq!(
-        nel["sh.tangled.graph.follow:.repo"]["count"],
+        nel["sh.tangled.graph.follow:.repo"][COUNT],
         json!(1),
         "{body}"
     );
+}
+
+// at-uri authorities join the ref set, so record authors get stats keyed by
+// their bare did without appearing as a value anywhere in the response
+#[tokio::test]
+async fn authorities_of_record_uris_become_refs() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
+        h.add_edge(
+            "sh.tangled.graph.follow",
+            SubjectRef::Did(owner.clone()),
+            &at(&format!("at://{fan}/sh.tangled.graph.follow/f{i}")),
+        );
+        h.mount(
+            &did(fan),
+            "sh.tangled.graph.follow",
+            &format!("f{i}"),
+            follow_body(&owner),
+        )
+        .await;
+    }
+    // each fan also follows one other person
+    for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
+        h.add_edge(
+            "sh.tangled.graph.follow.by",
+            SubjectRef::Did(did(fan)),
+            &at(&format!("at://{fan}/sh.tangled.graph.follow/g{i}")),
+        );
+    }
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.graph.listFollows",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [
+                { "source": "sh.tangled.graph.follow:subject", "type": COUNT },
+                { "source": "sh.tangled.graph.follow:.repo", "type": COUNT }
+            ]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    for fan in ["did:plc:a", "did:plc:b"] {
+        let entry = &body["data"][fan];
+        assert_eq!(
+            entry["sh.tangled.graph.follow:subject"][COUNT],
+            json!(0),
+            "{body}"
+        );
+        assert_eq!(
+            entry["sh.tangled.graph.follow:.repo"][COUNT],
+            json!(1),
+            "{body}"
+        );
+    }
 }
 
 #[tokio::test]
@@ -269,7 +334,7 @@ async fn sources_scope_which_refs_get_enriched() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "count" }],
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
             "sources": ["items[].value.repoDid"]
         })))
         .await
@@ -277,9 +342,9 @@ async fn sources_scope_which_refs_get_enriched() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    let stats = &body["stats"];
+    let stats = &body["data"];
     assert_eq!(
-        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"]["count"],
+        stats["did:plc:limpet"]["sh.tangled.feed.star:subject"][COUNT],
         json!(3)
     );
     assert_eq!(stats.as_object().unwrap().len(), 1, "{body}");
@@ -290,7 +355,7 @@ async fn sources_scope_which_refs_get_enriched() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.listRepos",
             "params": { "subject": owner.as_ref() },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "count" }],
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
             "sources": ["items[].value.nope"]
         })))
         .await
@@ -298,7 +363,7 @@ async fn sources_scope_which_refs_get_enriched() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert_eq!(body["stats"], json!({}));
+    assert_eq!(body["data"], json!({}));
 }
 
 #[tokio::test]
@@ -309,7 +374,7 @@ async fn inner_record_miss_passes_through_as_404() {
         app.oneshot(enrich_request(json!({
             "xrpc": "sh.tangled.repo.getRepo",
             "params": { "repo": "at://did:plc:nel/sh.tangled.repo/absent" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "count" }]
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }]
         })))
         .await
         .unwrap(),
@@ -322,55 +387,62 @@ async fn inner_record_miss_passes_through_as_404() {
 #[tokio::test]
 async fn rejects_bad_requests() {
     let h = Harness::new().await;
-    let cases = [
+    // semantic rejections: the descriptor parses, the handler refuses it
+    let handler_cases = [
         json!({ "xrpc": "sh.tangled.nope.nope", "enrich": [] }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.nope:subject", "type": "count" }]
+            "enrich": [{ "source": "sh.tangled.nope:subject", "type": COUNT }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject.uri", "type": "count" }]
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "sh.tangled.query.enrichResponse#bogus" }]
         }),
         json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:.rkey", "type": "count" }]
-        }),
-        json!({
-            "xrpc": "sh.tangled.repo.countRepos",
-            "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "count" }],
+            "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": COUNT }],
             "sources": ["items["]
         }),
-        // no defaults, a source without a colon is rejected
-        json!({
-            "xrpc": "sh.tangled.repo.countRepos",
-            "params": { "subject": "did:plc:nel" },
-            "enrich": [{ "source": "sh.tangled.feed.star", "type": "count" }]
-        }),
     ];
-    for case in cases {
+    for case in handler_cases {
         let app = router(h.state.clone());
         let (status, body) = json_response(app.oneshot(enrich_request(case)).await.unwrap()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(body["error"], json!("InvalidRequest"), "{body}");
     }
 
-    // serde rejects a missing type before the handler sees it
-    // that returns plain-text 422, not our 400 json body
-    let app = router(h.state.clone());
-    let response = app
-        .oneshot(enrich_request(json!({
+    // structural rejections: serde refuses the descriptor before the handler
+    // sees it, which is plain-text 422 rather than our 400 json body
+    let serde_cases = [
+        json!({
             "xrpc": "sh.tangled.repo.countRepos",
             "params": { "subject": "did:plc:nel" },
             "enrich": [{ "source": "sh.tangled.feed.star:subject" }]
-        })))
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+        }),
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.feed.star", "type": COUNT }]
+        }),
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.feed.star:.rkey", "type": COUNT }]
+        }),
+        json!({
+            "xrpc": "sh.tangled.repo.countRepos",
+            "params": { "subject": "did:plc:nel" },
+            "enrich": [{ "source": "sh.tangled.feed.star:subject.uri", "type": COUNT }]
+        }),
+    ];
+    for case in serde_cases {
+        let app = router(h.state.clone());
+        let response = app.oneshot(enrich_request(case)).await.unwrap();
+        assert_eq!(response.status(), StatusCode::UNPROCESSABLE_ENTITY);
+    }
 }
 
 #[tokio::test]
@@ -395,7 +467,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     let no_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "viewer" }]
+        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }]
     });
     let (status, _) = json_response(
         app.clone()
@@ -410,7 +482,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     let starred_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "viewer" }],
+        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:nel"
     });
     let (status, resp) = json_response(
@@ -421,9 +493,9 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    let stats = &resp["stats"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
+    let stats = &resp["data"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
     assert_eq!(
-        stats["viewer"],
+        stats[VIEWER],
         json!("at://did:plc:nel/sh.tangled.feed.star/r99")
     );
 
@@ -431,12 +503,119 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
     let other_viewer = json!({
         "xrpc": "sh.tangled.repo.listRepos",
         "params": { "subject": owner.as_ref() },
-        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": "viewer" }],
+        "enrich": [{ "source": "sh.tangled.feed.star:subject", "type": VIEWER }],
         "viewer": "did:plc:someoneelse"
     });
     let (status, resp) =
         json_response(app.oneshot(enrich_request(other_viewer)).await.unwrap()).await;
     assert_eq!(status, StatusCode::OK);
-    let stats = &resp["stats"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
-    assert_eq!(stats["viewer"], Value::Null);
+    let stats = &resp["data"][repo_did.as_str()]["sh.tangled.feed.star:subject"];
+    assert_eq!(stats[VIEWER], Value::Null);
+}
+
+#[tokio::test]
+async fn minidoc_payloads_resolve_record_authors() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
+        h.add_edge(
+            "sh.tangled.graph.follow",
+            SubjectRef::Did(owner.clone()),
+            &at(&format!("at://{fan}/sh.tangled.graph.follow/f{i}")),
+        );
+        h.mount(
+            &did(fan),
+            "sh.tangled.graph.follow",
+            &format!("f{i}"),
+            follow_body(&owner),
+        )
+        .await;
+    }
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+        .and(query_param("identifier", "did:plc:a"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "did": "did:plc:a",
+            "handle": "a.example.com",
+            "pds": "https://pds.example.com"
+        })))
+        .mount(&h.server)
+        .await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+        .and(query_param("identifier", "did:plc:b"))
+        .respond_with(ResponseTemplate::new(404))
+        .mount(&h.server)
+        .await;
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.graph.listFollows",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [{ "source": "sh.tangled.graph.follow:.repo", "type": MINIDOC }]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["did:plc:a"]["sh.tangled.graph.follow:.repo"][MINIDOC]["handle"],
+        json!("a.example.com")
+    );
+    // resolution failures are dropped, the client falls back for misses
+    assert!(body["data"]["did:plc:b"].is_null(), "{body}");
+    // the profile owner authored nothing here, so it earns no minidoc
+    assert!(body["data"]["did:plc:nel"].is_null(), "{body}");
+}
+
+#[tokio::test]
+async fn minidoc_repo_sources_skip_the_author_index() {
+    let h = Harness::new().await;
+    let owner = did("did:plc:nel");
+    let repo_did = did("did:plc:limpet");
+    repo_fixture(&h, &owner, &repo_did).await;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+        .and(query_param("identifier", "did:plc:nel"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "did": "did:plc:nel",
+            "handle": "nel.example.com"
+        })))
+        .mount(&h.server)
+        .await;
+
+    let app = router(h.state.clone());
+    // sh.tangled.repo has no author mirror; stats would 400, minidocs must not
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.repo.listRepos",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [{ "source": "sh.tangled.repo:.repo", "type": MINIDOC }]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        body["data"]["did:plc:nel"]["sh.tangled.repo:.repo"][MINIDOC]["handle"],
+        json!("nel.example.com")
+    );
+
+    let app = router(h.state.clone());
+    let (status, body) = json_response(
+        app.oneshot(enrich_request(json!({
+            "xrpc": "sh.tangled.repo.listRepos",
+            "params": { "subject": owner.as_ref() },
+            "enrich": [{ "source": "sh.tangled.repo:.repo", "type": COUNT }]
+        })))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
 }

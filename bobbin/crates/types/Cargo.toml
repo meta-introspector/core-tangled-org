@@ -25,6 +25,6 @@ walkdir = { workspace = true }
 [features]
 default = ["sh_tangled"]
 com_atproto = []
+com_bad_example = []
 sh_tangled = ["com_atproto"]
 streaming = ["jacquard-common/websocket"]
-
