@@ -16,7 +16,7 @@
 </script>
 
 <div
-	class="flex w-fit items-center justify-center gap-2 rounded-sm border border-border-default bg-background-inset p-2 whitespace-nowrap {className}"
+	class="flex w-fit items-center justify-center gap-2 rounded-sm border border-border-default bg-background-canvas px-2 py-1 whitespace-nowrap {className}"
 >
 	<span class="text-foreground-muted">at</span>
 	<a href={treeHref} class="text-foreground-default no-underline hover:underline">{ref}</a>
