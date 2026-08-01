@@ -12,6 +12,7 @@
 	import SettingsSaveBar from "../SettingsSaveBar.svelte";
 	import CodeChip from "../CodeChip.svelte";
 	import ThemePicker from "../ThemePicker.svelte";
+	import { createLoad } from "$lib/action.svelte";
 	import Pencil from "$icon/pencil";
 	import Key from "$icon/key";
 	import Pause from "$icon/pause";
@@ -20,23 +21,12 @@
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
 
-	let pds = $state<string | null>(null);
-
-	$effect(() => {
+	const pds = createLoad(async () => {
 		const did = user?.did;
-		if (!did) return;
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		let cancelled = false;
-		resolveMiniDoc(ctx, did)
-			.then((doc) => {
-				if (!cancelled) pds = doc.pds ?? null;
-			})
-			.catch(() => {
-				if (!cancelled) pds = null;
-			});
-		return () => {
-			cancelled = true;
-		};
+		const serviceUrl = auth.bobbinUrl;
+		if (!did) return null;
+		const ctx = createBobbinClient({ serviceUrl });
+		return (await resolveMiniDoc(ctx, did)).pds ?? null;
 	});
 
 	// everything below is mocked — nothing is persisted yet
@@ -116,7 +106,7 @@
 			<CodeChip class="w-full break-all sm:w-auto">{user?.did ?? "…"}</CodeChip>
 		</SettingsRow>
 		<SettingsRow title="Personal Data Server (PDS)">
-			<CodeChip class="break-all">{pds ?? "…"}</CodeChip>
+			<CodeChip class="break-all">{pds.data ?? "…"}</CodeChip>
 		</SettingsRow>
 	</SettingsSection>
 
