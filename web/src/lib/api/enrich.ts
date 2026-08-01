@@ -16,6 +16,7 @@ export type LinkSource = `${Nsid}:${RecordPath | EnvelopePath}`;
 export interface LinkDescriptor {
 	source: LinkSource;
 	type: string;
+	targets?: RecordPath[];
 }
 
 // data[ref][source][type] = payload, payload shape depends on the type
@@ -30,7 +31,6 @@ export interface EnrichRequest {
 	xrpc: string;
 	params?: Record<string, unknown>;
 	enrich: LinkDescriptor[];
-	sources?: string[];
 	viewer?: string;
 }
 
