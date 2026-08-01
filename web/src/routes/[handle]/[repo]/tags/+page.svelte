@@ -1,19 +1,17 @@
 <script lang="ts">
+	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import ChevronLeft from "$icon/chevron-left";
-	import ChevronRight from "$icon/chevron-right";
 	import TagCard from "$lib/components/repo/TagCard.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
 
-	const hasPrev = $derived(data.page > 1);
-	const hasNext = $derived(data.page < data.pageCount);
-	const pageHref = (next: number) =>
+	const pageHref = (page: number) =>
 		resolve(
-			`/${data.repo.ownerHandle}/${data.repo.name}/tags${next > 1 ? `?page=${next}` : ""}` as "/"
+			`/${data.repo.ownerHandle}/${data.repo.name}/tags${page > 1 ? `?page=${page}` : ""}` as "/"
 		);
+	const changePage = (page: number) => void goto(pageHref(page));
 </script>
 
 <TabPanel>
@@ -29,13 +27,14 @@
 	</div>
 </TabPanel>
 
-{#if hasPrev || hasNext}
-	<div class="mt-4 flex justify-end gap-2">
-		{#if hasPrev}
-			<Button href={pageHref(data.page - 1)} icon={ChevronLeft} size="sm">Previous</Button>
-		{/if}
-		{#if hasNext}
-			<Button href={pageHref(data.page + 1)} icon={ChevronRight} iconSide="right" size="sm">Next</Button>
-		{/if}
+{#if data.pageCount > 1}
+	<div class="mt-4 flex justify-center">
+		<Pagination
+			page={data.page}
+			total={data.pageCount}
+			labels
+			onchange={changePage}
+			class="gap-5"
+		/>
 	</div>
 {/if}

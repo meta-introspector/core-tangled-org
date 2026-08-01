@@ -16,19 +16,26 @@
 		<RepoListTab
 			initial={data.repos}
 			cursor={data.cursor}
+			total={data.counts.repos}
 			did={data.identity.did}
 			handle={data.identity.handle}
 		/>
 	{/key}
 {:else if data.tab === "starred"}
 	{#key data.stars}
-		<StarredTab initial={data.stars} cursor={data.cursor} did={data.identity.did} />
+		<StarredTab
+			initial={data.stars}
+			cursor={data.cursor}
+			total={data.counts.stars}
+			did={data.identity.did}
+		/>
 	{/key}
 {:else if data.tab === "strings"}
 	{#key data.strings}
 		<StringListTab
 			initial={data.strings}
 			cursor={data.cursor}
+			total={data.counts.strings}
 			did={data.identity.did}
 			handle={data.identity.handle}
 		/>
@@ -38,6 +45,7 @@
 		<PeopleTab
 			initial={data.people}
 			cursor={data.cursor}
+			total={data.counts.followers}
 			did={data.identity.did}
 			direction="followers"
 			title="Followers"
@@ -49,6 +57,7 @@
 		<PeopleTab
 			initial={data.people}
 			cursor={data.cursor}
+			total={data.counts.following}
 			did={data.identity.did}
 			direction="following"
 			title="Following"
@@ -60,6 +69,7 @@
 		<VouchTab
 			initial={data.vouches}
 			cursors={data.cursors}
+			total={data.vouchTotal}
 			did={data.identity.did}
 			isSelf={data.isSelf}
 			profileHandle={data.profileHandle}
