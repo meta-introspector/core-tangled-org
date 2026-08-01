@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent } from "storybook/test";
+	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "./CommitLogView.svelte";
 	import type { CommitSummary } from "./types";
 
@@ -14,12 +14,19 @@
 		when: "2026-07-28T09:00:00Z"
 	});
 	const commits = Array.from({ length: 12 }, (_, index) => commit(index + 1));
+	const onPageChange = fn();
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const firstPage = async ({ canvas }: PlayContext) => {
-		await expect(canvas.queryByRole("link", { name: "Previous" })).toBeNull();
-		const next = canvas.getByRole("link", { name: "Next" });
-		await expect(next).toHaveAttribute("href", "/dawn/tangled/commits/main?page=2");
+		await expect(canvas.getByRole("button", { name: "Previous page" })).toBeDisabled();
+		const next = canvas.getByRole("button", { name: "Next page" });
+		await expect(next).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Page 1" })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
+		await userEvent.click(next);
+		await expect(onPageChange).toHaveBeenCalledWith(2);
 
 		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
 		await expect(canvas.getAllByTitle("Browse repository at this commit")).toHaveLength(
@@ -33,10 +40,12 @@
 	};
 
 	const middlePage = async ({ canvas }: PlayContext) => {
-		const prev = canvas.getByRole("link", { name: "Previous" });
-		const next = canvas.getByRole("link", { name: "Next" });
-		await expect(prev).toHaveAttribute("href", "/dawn/tangled/commits/main?page=3");
-		await expect(next).toHaveAttribute("href", "/dawn/tangled/commits/main?page=5");
+		await expect(canvas.getByRole("button", { name: "Previous page" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Next page" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Page 4" })).toHaveAttribute(
+			"aria-current",
+			"page"
+		);
 	};
 
 	const bodyExpand = async ({ canvas }: PlayContext) => {
@@ -50,7 +59,7 @@
 
 	const emptyLog = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("No commits at main.")).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: "Next" })).toBeNull();
+		await expect(canvas.queryByRole("navigation", { name: "Pagination" })).toBeNull();
 	};
 
 	const { Story } = defineMeta({
@@ -66,7 +75,8 @@
 				[commits[0].hash]: ["v1.0.0"]
 			},
 			page: 1,
-			pageCount: 5
+			pageCount: 5,
+			onPageChange
 		}
 	});
 </script>

@@ -3,56 +3,45 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
-	import { fetchVouchesPage, type VouchCursors } from "../pages";
 	import VouchCard from "../VouchCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
-	import LoadMore from "$lib/components/ui/LoadMore.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
+	import Error from "$lib/components/ui/Error.svelte";
+	import { createCursorPager, pageCount } from "../pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchVouchesPage, type VouchCursors } from "../pages";
 	import type { VouchData } from "../types";
 
 	interface Props {
 		initial: VouchData[];
 		cursors: VouchCursors;
+		total: number;
 		did: string;
 		isSelf: boolean;
 		profileHandle: string;
 	}
 
-	let { initial, cursors: initialCursors, did, isSelf, profileHandle }: Props = $props();
+	let { initial, cursors: initialCursors, total, did, isSelf, profileHandle }: Props = $props();
 
 	const auth = getAuth();
 
-	let extra = $state<VouchData[]>([]);
-	let cursors = $state(untrack(() => initialCursors));
-	let loading = $state(false);
-	let failed = $state(false);
 	// shared across pages so repeat dids only resolve once
 	let identityCache: IdentityCache | undefined;
 
 	const profileLabel = $derived(isSelf ? "you" : profileHandle);
-	// incoming and outgoing pages interleave, so the merged list re-sorts on append
-	const vouches = $derived(
-		[...initial, ...extra].sort(
-			(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-		)
-	);
-	const exhausted = $derived(cursors.incoming === null && cursors.outgoing === null);
-
-	const loadMore = async () => {
-		if (loading || exhausted) return;
-		loading = true;
-		failed = false;
-		try {
+	const pager = createCursorPager<VouchData, VouchCursors>(
+		{ items: untrack(() => initial), cursor: untrack(() => initialCursors) },
+		(cursors) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			identityCache ??= new IdentityCache(ctx);
-			const next = await fetchVouchesPage(ctx, { did, cursors, cache: identityCache });
-			extra = [...extra, ...next.items];
-			cursors = next.cursors;
-		} catch {
-			failed = true;
-		} finally {
-			loading = false;
-		}
-	};
+			return fetchVouchesPage(ctx, { did, cursors, cache: identityCache }).then((next) => ({
+				items: next.items,
+				cursor: next.cursors
+			}));
+		},
+		(cursors) => Boolean(cursors?.incoming ?? cursors?.outgoing)
+	);
+	const vouches = $derived(pager.items);
+	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>
 
 <Section
@@ -65,7 +54,21 @@
 	{#each vouches as vouch (vouch.uri)}
 		<VouchCard {vouch} {profileLabel} />
 	{/each}
-	{#if !exhausted}
-		<LoadMore {loading} {failed} onclick={loadMore} />
-	{/if}
+	{#snippet footer()}
+		{#if pages > 1}
+			<div class="mt-4 flex justify-center">
+				<Pagination
+					page={pager.state.page}
+					total={pages}
+					labels
+					disabled={pager.state.kind === "loading"}
+					onchange={pager.select}
+					class="gap-5"
+				/>
+			</div>
+		{/if}
+		{#if pager.state.kind === "failed"}
+			<Error label="couldn't load that page. try again." class="mt-2" />
+		{/if}
+	{/snippet}
 </Section>

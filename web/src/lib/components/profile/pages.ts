@@ -1,5 +1,5 @@
 // page fetchers for the profile tabs, shared between the route load (first
-// page) and the tab components (load more). identities come from the enrich
+// page) and the tab components (pagination). identities come from the enrich
 // sidecar's minidoc payloads, resolveMiniDoc only fires for sidecar misses
 
 import type { BobbinContext } from "$lib/api/client";
