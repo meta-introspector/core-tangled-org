@@ -18,6 +18,15 @@ pub(crate) struct Segment {
     modifier: Option<Modifier>,
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct RecordPath(Vec<Segment>);
+
+impl RecordPath {
+    pub(crate) fn parse(path: &str) -> Result<Self, String> {
+        parse_record_path(path).map(Self)
+    }
+}
+
 pub(crate) fn parse_record_path(path: &str) -> Result<Vec<Segment>, String> {
     let chars: Vec<char> = path.chars().collect();
     let mut segments = Vec::new();
@@ -116,11 +125,11 @@ pub(crate) fn type_tag(value: &Value) -> Option<&str> {
 }
 
 pub(crate) fn walk_path<'a>(
-    segments: &[Segment],
+    path: &RecordPath,
     roots: impl IntoIterator<Item = &'a Value>,
 ) -> Vec<&'a Value> {
     let mut nodes: Vec<&Value> = roots.into_iter().collect();
-    for segment in segments {
+    for segment in &path.0 {
         let mut next: Vec<&Value> = nodes
             .into_iter()
             .filter_map(|node| node.get(&segment.field))
@@ -281,8 +290,8 @@ mod tests {
             ],
             "owner": "did:plc:z",
         });
-        let segs = parse_ok("repos[].uri");
-        let found = walk_path(&segs, [&doc]);
+        let path = RecordPath::parse("repos[].uri").unwrap();
+        let found = walk_path(&path, [&doc]);
         assert_eq!(found.len(), 2);
     }
 
@@ -295,7 +304,7 @@ mod tests {
             ]
         });
         let segs = parse_ok("items[sh.tangled.repo].uri");
-        let found = walk_path(&segs, [&doc]);
+        let found = walk_path(&RecordPath(segs), [&doc]);
         assert_eq!(found, vec![&json!("at://did:plc:a/sh.tangled.repo/x")]);
     }
 }
