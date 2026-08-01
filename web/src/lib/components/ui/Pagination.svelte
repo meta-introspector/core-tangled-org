@@ -59,14 +59,23 @@
 		onchange?: (page: number) => void;
 		class?: string;
 		labels?: boolean;
+		disabled?: boolean;
 	}
 
-	let { page = $bindable(1), total, onchange, class: className, labels }: Props = $props();
+	let {
+		page = $bindable(1),
+		total,
+		onchange,
+		class: className,
+		labels,
+		disabled = false
+	}: Props = $props();
 
 	const count = $derived(Math.max(total, 1));
 	const items = $derived(getPageItems(Math.min(Math.max(page, 1), count), count));
 
 	function goTo(target: number) {
+		if (disabled) return;
 		const next = Math.min(Math.max(target, 1), count);
 		if (next === page) return;
 		page = next;
@@ -74,11 +83,15 @@
 	}
 </script>
 
-<nav aria-label="Pagination" class={pagination({ class: className })}>
+<nav
+	aria-label="Pagination"
+	aria-busy={disabled || undefined}
+	class={pagination({ class: className })}
+>
 	<Button
 		variant="ghost"
 		icon={ChevronLeft}
-		disabled={page <= 1}
+		disabled={disabled || page <= 1}
 		aria-label="Previous page"
 		onclick={() => goTo(page - 1)}
 	>
@@ -89,6 +102,7 @@
 		{#if typeof item === "number"}
 			<Button
 				variant={item === page ? "default" : "ghost"}
+				{disabled}
 				aria-current={item === page ? "page" : undefined}
 				aria-label={`Page ${item}`}
 				onclick={() => goTo(item)}
@@ -109,7 +123,7 @@
 		variant="ghost"
 		icon={ChevronRight}
 		iconSide="right"
-		disabled={page >= count}
+		disabled={disabled || page >= count}
 		aria-label="Next page"
 		onclick={() => goTo(page + 1)}
 	>

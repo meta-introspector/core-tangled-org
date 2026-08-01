@@ -4,53 +4,43 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
-	import { fetchStarredPage } from "../pages";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
-	import LoadMore from "$lib/components/ui/LoadMore.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
+	import Error from "$lib/components/ui/Error.svelte";
+	import { createCursorPager, pageCount } from "../pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "../pages";
 	import type { StarData } from "../types";
 
 	interface Props {
 		initial: StarData[];
 		cursor?: string;
+		total: number;
 		did: string;
 	}
 
-	let { initial, cursor: initialCursor, did }: Props = $props();
+	let { initial, cursor: initialCursor, total, did }: Props = $props();
 
 	const auth = getAuth();
 
-	let extra = $state<StarData[]>([]);
-	let cursor = $state(untrack(() => initialCursor));
-	let loading = $state(false);
-	let failed = $state(false);
 	// shared across pages so repeat repo owners only resolve once
 	let identityCache: IdentityCache | undefined;
-
-	const stars = $derived([...initial, ...extra]);
-
-	const loadMore = async () => {
-		if (loading || !cursor) return;
-		loading = true;
-		failed = false;
-		try {
+	const pager = createCursorPager(
+		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
+		(cursor) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			identityCache ??= new IdentityCache(ctx);
-			const next = await fetchStarredPage(ctx, {
+			return fetchStarredPage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
 				cursor,
 				cache: identityCache
 			});
-			extra = [...extra, ...next.items];
-			cursor = next.cursor;
-		} catch {
-			failed = true;
-		} finally {
-			loading = false;
 		}
-	};
+	);
+	const stars = $derived(pager.items);
+	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>
 
 <Section title="Starred" empty={stars.length === 0} emptyMessage="No stars yet.">
@@ -68,7 +58,21 @@
 			</Card>
 		{/if}
 	{/each}
-	{#if cursor}
-		<LoadMore {loading} {failed} onclick={loadMore} />
-	{/if}
+	{#snippet footer()}
+		{#if pages > 1}
+			<div class="mt-4 flex justify-center">
+				<Pagination
+					page={pager.state.page}
+					total={pages}
+					labels
+					disabled={pager.state.kind === "loading"}
+					onchange={pager.select}
+					class="gap-5"
+				/>
+			</div>
+		{/if}
+		{#if pager.state.kind === "failed"}
+			<Error label="couldn't load that page. try again." class="mt-2" />
+		{/if}
+	{/snippet}
 </Section>
