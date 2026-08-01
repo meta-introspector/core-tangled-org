@@ -30,7 +30,7 @@
 	);
 
 	const inputClasses = [
-		"peer absolute inset-0 size-full appearance-none rounded-full bg-background-muted",
+		"peer absolute inset-0 size-full appearance-none rounded-full bg-background-muted cursor-pointer",
 		"transition-colors duration-150",
 		"checked:bg-foreground-default",
 		"enabled:hover:bg-background-strong checked:enabled:hover:bg-foreground-muted",
