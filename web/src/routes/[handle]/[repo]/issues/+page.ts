@@ -28,7 +28,13 @@ export const load: PageLoad = async (event) => {
 		enrich<IssueListPage>(ctx, {
 			xrpc: "sh.tangled.repo.listIssues",
 			params: { subject: repoDid, state },
-			enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC }]
+			enrich: [
+				{
+					source: "sh.tangled.repo.issue:.repo",
+					type: TYPE_MINIDOC,
+					targets: ["items[].uri"]
+				}
+			]
 		}),
 		// the layout only knows the open count, the closed tab needs its own
 		count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" }).catch(() => null)
