@@ -1,13 +1,11 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import ChevronLeft from "$icon/chevron-left";
-	import ChevronRight from "$icon/chevron-right";
 	import Copy from "$icon/copy";
 	import CopyCheck from "$icon/copy-check";
 	import Ellipsis from "$icon/ellipsis";
 	import FolderCode from "$icon/folder-code";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { createCopyFeedback } from "$lib/copy.svelte";
@@ -21,17 +19,21 @@
 		tagsByCommit?: Record<string, string[]>;
 		page: number;
 		pageCount: number;
+		onPageChange?: (page: number) => void;
 	}
 
-	let { ownerHandle, repoName, ref, commits, tagsByCommit = {}, page, pageCount }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		ref,
+		commits,
+		tagsByCommit = {},
+		page,
+		pageCount,
+		onPageChange
+	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
-	const encodedRef = $derived(encodeURIComponent(ref));
-
-	const hasPrev = $derived(page > 1);
-	const hasNext = $derived(page < pageCount);
-	const pageHref = (next: number) =>
-		resolve(`${base}/commits/${encodedRef}${next > 1 ? `?page=${next}` : ""}` as "/");
 
 	let expanded = $state<Record<string, boolean>>({});
 	const copyFeedback = createCopyFeedback();
@@ -39,7 +41,7 @@
 
 {#snippet authorCell(commit: CommitSummary)}
 	<span class="flex items-center gap-1">
-<!-- no did/handle on a commit summary, always the placeholder -->
+		<!-- no did/handle on a commit summary, always the placeholder -->
 		<Avatar size="size-6" />
 		{#if commit.authorEmail}
 			<a href="mailto:{commit.authorEmail}" class="no-underline hover:underline">
@@ -206,13 +208,8 @@
 	{/if}
 </section>
 
-{#if hasPrev || hasNext}
-	<div class="mt-4 flex justify-end gap-2">
-		{#if hasPrev}
-			<Button href={pageHref(page - 1)} icon={ChevronLeft} size="sm">Previous</Button>
-		{/if}
-		{#if hasNext}
-			<Button href={pageHref(page + 1)} icon={ChevronRight} iconSide="right" size="sm">Next</Button>
-		{/if}
+{#if pageCount > 1}
+	<div class="mt-4 flex justify-center">
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-5" />
 	</div>
 {/if}

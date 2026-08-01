@@ -9,7 +9,8 @@
 		argTypes: {
 			page: { control: { type: "number" } },
 			total: { control: { type: "number" } },
-			labels: { control: { type: "boolean" } }
+			labels: { control: { type: "boolean" } },
+			disabled: { control: { type: "boolean" } }
 		},
 		args: {
 			page: 1,
@@ -25,3 +26,4 @@
 <Story name="SinglePage" args={{ page: 1, total: 1 }} />
 <Story name="ManyPages" args={{ page: 12, total: 40 }} />
 <Story name="WithLabels" args={{ page: 5, total: 10, labels: true }} />
+<Story name="Disabled" args={{ page: 5, total: 10, disabled: true }} />

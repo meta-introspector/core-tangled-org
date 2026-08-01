@@ -8,6 +8,7 @@
 		emptyMessage: string;
 		listClass?: string;
 		header?: Snippet;
+		footer?: Snippet;
 		children: Snippet;
 	}
 
@@ -17,6 +18,7 @@
 		emptyMessage,
 		listClass = "flex flex-col gap-4",
 		header,
+		footer,
 		children
 	}: Props = $props();
 </script>
@@ -32,5 +34,6 @@
 		<div class={listClass}>
 			{@render children()}
 		</div>
+		{@render footer?.()}
 	{/if}
 </section>
