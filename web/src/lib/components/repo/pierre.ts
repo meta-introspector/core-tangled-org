@@ -22,19 +22,19 @@ registerCustomCSSVariableTheme(PIERRE_THEME_NAME, {
 	// pierre.css defines the real tokens on diffs-container, these are just
 	// fallbacks for the generated bindings
 	background: "#ffffff",
-	foreground: "#111827",
-	"token-comment": "#6b7280",
-	"token-string": "#16a34a",
-	"token-string-expression": "#16a34a",
-	"token-keyword": "#c084fc",
-	"token-function": "#60a5fa",
-	"token-constant": "#f59e0b",
-	"token-parameter": "#111827",
-	"token-punctuation": "#4b5563",
-	"token-link": "#4338ca",
-	"token-inserted": "#16a34a",
-	"token-deleted": "#dc2626",
-	"token-changed": "#d97706"
+	foreground: "#4c4f69",
+	"token-comment": "#7c7f93",
+	"token-string": "#40a02b",
+	"token-string-expression": "#40a02b",
+	"token-keyword": "#8839ef",
+	"token-function": "#1e66f5",
+	"token-constant": "#fe640b",
+	"token-parameter": "#e64553",
+	"token-punctuation": "#7c7f93",
+	"token-link": "#1e66f5",
+	"token-inserted": "#40a02b",
+	"token-deleted": "#d20f39",
+	"token-changed": "#df8e1d"
 });
 
 // pierre skips highlighting lines past 1e3 chars by default.

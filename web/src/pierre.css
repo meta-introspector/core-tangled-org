@@ -12,7 +12,7 @@ diffs-container.diffs-container {
 	   forces color-scheme: dark. without them the bg chain goes
 	   guaranteed-invalid and light-dark() is stuck on the dark branch */
 	--diffs-background: var(--color-background-default);
-	--diffs-foreground: var(--color-foreground-default);
+	--diffs-foreground: #4c4f69;
 	color-scheme: light dark;
 	--diffs-light-bg: var(--color-background-default);
 	--diffs-dark-bg: var(--color-background-default);
@@ -27,19 +27,19 @@ diffs-container.diffs-container {
 	--diffs-addition-color-override: var(--color-foreground-success-strong);
 	--diffs-deletion-color-override: var(--color-foreground-danger-strong);
 
-	/* syntax palette for the "tangled" theme registered in pierre.ts */
-	--diffs-token-comment: var(--color-foreground-placeholder);
-	--diffs-token-string: var(--color-foreground-success);
-	--diffs-token-string-expression: var(--color-foreground-success);
-	--diffs-token-keyword: #c084fc;
-	--diffs-token-function: #60a5fa;
-	--diffs-token-constant: #f59e0b;
-	--diffs-token-parameter: var(--color-foreground-default);
-	--diffs-token-punctuation: var(--color-foreground-muted);
-	--diffs-token-link: var(--color-foreground-info);
-	--diffs-token-inserted: var(--color-foreground-success);
-	--diffs-token-deleted: var(--color-foreground-danger);
-	--diffs-token-changed: var(--color-foreground-warning);
+	/* syntax palette — catppuccin latte */
+	--diffs-token-comment: #7c7f93; /* overlay2 */
+	--diffs-token-string: #40a02b; /* green */
+	--diffs-token-string-expression: #40a02b; /* green */
+	--diffs-token-keyword: #8839ef; /* mauve */
+	--diffs-token-function: #1e66f5; /* blue */
+	--diffs-token-constant: #fe640b; /* peach */
+	--diffs-token-parameter: #e64553; /* maroon */
+	--diffs-token-punctuation: #7c7f93; /* overlay2 */
+	--diffs-token-link: #1e66f5; /* blue */
+	--diffs-token-inserted: #40a02b; /* green */
+	--diffs-token-deleted: #d20f39; /* red */
+	--diffs-token-changed: #df8e1d; /* yellow */
 }
 
 @media (prefers-color-scheme: dark) {
@@ -51,5 +51,22 @@ diffs-container.diffs-container {
 		--diffs-bg-deletion-override: var(--color-background-danger-subtle);
 		--diffs-addition-color-override: var(--color-foreground-success);
 		--diffs-deletion-color-override: var(--color-foreground-danger);
+
+		/* catppuccin mocha text (background stays on the app token) */
+		--diffs-foreground: #cdd6f4;
+
+		/* syntax palette — catppuccin mocha */
+		--diffs-token-comment: #9399b2; /* overlay2 */
+		--diffs-token-string: #a6e3a1; /* green */
+		--diffs-token-string-expression: #a6e3a1; /* green */
+		--diffs-token-keyword: #cba6f7; /* mauve */
+		--diffs-token-function: #89b4fa; /* blue */
+		--diffs-token-constant: #fab387; /* peach */
+		--diffs-token-parameter: #eba0ac; /* maroon */
+		--diffs-token-punctuation: #9399b2; /* overlay2 */
+		--diffs-token-link: #89b4fa; /* blue */
+		--diffs-token-inserted: #a6e3a1; /* green */
+		--diffs-token-deleted: #f38ba8; /* red */
+		--diffs-token-changed: #f9e2af; /* yellow */
 	}
 }
