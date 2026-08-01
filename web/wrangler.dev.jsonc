@@ -5,6 +5,9 @@
 	"workers_dev": false,
 	"compatibility_date": "2026-07-30",
 	"compatibility_flags": ["nodejs_compat"],
+	"placement": {
+		"region": "aws:eu-central-1"
+	},
 	"observability": {
 		"enabled": true
 	},
