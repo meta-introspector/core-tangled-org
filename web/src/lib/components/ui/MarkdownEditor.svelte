@@ -39,8 +39,7 @@
 	// height and inset — otherwise the whole editor resizes every time you switch tabs.
 	const pane = `rounded border border-border-default px-2.5 py-2 ${textareaMinHeight}`;
 
-	let previewHtml = $state<string | null>(null);
-	let previewing = $state(false);
+	let preview = $state<Promise<string> | null>(null);
 	let textareaEl = $state<HTMLTextAreaElement>();
 
 	// focus on mount (and when returning to the write tab) if requested
@@ -49,28 +48,16 @@
 	});
 
 	$effect(() => {
-		if (tab !== "preview") return;
-		const source = value;
-		if (!source.trim()) {
-			previewHtml = null;
-			previewing = false;
+		if (tab !== "preview") {
+			preview = null;
 			return;
 		}
-		let cancelled = false;
-		previewing = true;
-		renderMarkup(source, markup)
-			.then((html) => {
-				if (!cancelled) previewHtml = html;
-			})
-			.catch(() => {
-				if (!cancelled) previewHtml = null;
-			})
-			.finally(() => {
-				if (!cancelled) previewing = false;
-			});
-		return () => {
-			cancelled = true;
-		};
+		const source = value;
+		if (!source.trim()) {
+			preview = null;
+			return;
+		}
+		preview = renderMarkup(source, markup).then((html) => html ?? "");
 	});
 	// ctrl/cmd+enter submits the enclosing form, mirroring the old htmx editor
 	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
@@ -116,14 +103,24 @@
 			onkeydown={handleKeydown}
 			class={transparent ? "bg-transparent" : undefined}
 		/>
-	{:else if previewHtml}
-		<div class={`markup ${pane} ${surface}`}>
-			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-			{@html previewHtml}
-		</div>
 	{:else}
-		<div class={`${pane} ${surface} text-sm text-foreground-subtle italic`}>
-			{previewing ? "Rendering…" : "Nothing to preview."}
-		</div>
+		{#await preview}
+			<div class={`${pane} ${surface} text-sm text-foreground-subtle italic`}>Rendering…</div>
+		{:then html}
+			{#if html}
+				<div class={`markup ${pane} ${surface}`}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+					{@html html}
+				</div>
+			{:else}
+				<div class={`${pane} ${surface} text-sm text-foreground-subtle italic`}>
+					Nothing to preview.
+				</div>
+			{/if}
+		{:catch}
+			<div class={`${pane} ${surface} text-sm text-foreground-subtle italic`}>
+				Could not render preview.
+			</div>
+		{/await}
 	{/if}
 </div>

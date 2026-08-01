@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
+	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import CircleAlert from "$icon/circle-alert";
 	import { onMount } from "svelte";
@@ -13,7 +14,10 @@
 	const returnTo = $derived(page.url.searchParams.get("return_url") ?? "/");
 
 	let identifier = $state(page.url.searchParams.get("identifier") ?? "");
-	let isSubmitting = $state(false);
+	const login = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
+		await auth.signIn(identifier, returnTo);
+	});
 
 	onMount(() => {
 		if (browser && location.hostname === "localhost") {
@@ -22,16 +26,6 @@
 			location.replace(url);
 		}
 	});
-
-	const submit = async (event: SubmitEvent) => {
-		event.preventDefault();
-		isSubmitting = true;
-		try {
-			await auth.signIn(identifier, returnTo);
-		} finally {
-			isSubmitting = false;
-		}
-	};
 </script>
 
 <svelte:head>
@@ -48,13 +42,13 @@
 		</p>
 	</div>
 
-	<form class="mt-4" onsubmit={submit}>
+	<form class="mt-4" onsubmit={login.run}>
 		<div class="flex flex-col">
 			<label for="identifier" class="py-2 text-sm text-foreground-default">Handle</label>
 			<input
 				id="identifier"
 				bind:value={identifier}
-				disabled={isSubmitting}
+				disabled={login.loading}
 				type="text"
 				autocomplete="username"
 				autocapitalize="none"
@@ -68,12 +62,12 @@
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If
 				you're unsure, this is likely your Tangled
 				<code
-					class="rounded-sm bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 typography-monospace-small font-mono text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded-sm bg-background-inset px-1 font-mono typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 typography-monospace-small font-mono text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
@@ -83,10 +77,9 @@
 		<Button
 			type="submit"
 			size="sm"
-			disabled={isSubmitting}
-			loading={isSubmitting}
+			loading={login.loading}
 			spinnerClass="size-4"
-			aria-label={isSubmitting ? "Logging in" : undefined}
+			aria-label={login.loading ? "Logging in" : undefined}
 			class="my-2 mt-6 w-full typography-paragraph-large disabled:opacity-100"
 		>
 			Login
@@ -100,14 +93,14 @@
 		on Tangled now!
 	</p>
 
-	{#if auth.error}
+	{#if auth.state.kind === "failed"}
 		<div
 			class="my-2 flex gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 text-foreground-danger shadow-xs"
 		>
 			<span class="py-1" aria-hidden="true"><CircleAlert class="size-4" /></span>
 			<div>
 				<h5 class="font-medium">Login error</h5>
-				<p class="text-sm">{auth.error} Please try again.</p>
+				<p class="text-sm">{auth.state.message} Please try again.</p>
 			</div>
 		</div>
 	{/if}

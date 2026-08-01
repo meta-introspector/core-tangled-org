@@ -16,6 +16,7 @@
 	import SettingsEntry from "../SettingsEntry.svelte";
 	import FormRow from "../FormRow.svelte";
 	import DocsButton from "../DocsButton.svelte";
+	import { createAction, createLoad } from "$lib/action.svelte";
 	import Globe from "$icon/globe";
 	import Check from "$icon/check";
 	import Unlink from "$icon/unlink";
@@ -25,72 +26,58 @@
 	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
 	const sitesDomain = $derived((page.data.publicConfig?.sitesDomain as string | undefined) ?? "");
 
-	let domain = $state<string | null>(null);
-	let loading = $state(true);
-	let loadError = $state<string | null>(null);
-	let actionError = $state<string | null>(null);
 	let subdomain = $state("");
-	let claiming = $state(false);
-	let releasing = $state(false);
 
 	// prefer the xrpc error's message/name over a generic client error string.
 	const errMessage = (err: unknown, fallback: string): string => {
 		if (err instanceof ClientResponseError) return err.description || err.error || fallback;
 		return err instanceof Error ? err.message : fallback;
 	};
+	const loaded = createLoad(
+		async (): Promise<string | null> => {
+			const agent = auth.agent;
+			const url = apiUrl;
+			if (!agent || !url) return null;
+			const ctx = createAppviewClient({ apiUrl: url, agent });
+			return getDomainClaim(ctx);
+		},
+		(cause) => errMessage(cause, "Failed to load your sites domain.")
+	);
 
-	const load = async () => {
-		const agent = auth.agent;
-		if (!agent || !apiUrl) return;
-		loading = true;
-		loadError = null;
-		try {
-			const ctx = createAppviewClient({ apiUrl, agent });
-			domain = await getDomainClaim(ctx);
-		} catch (err) {
-			loadError = errMessage(err, "Failed to load your sites domain.");
-		} finally {
-			loading = false;
-		}
-	};
-
-	$effect(() => {
-		if (auth.agent && apiUrl) void load();
-	});
-
-	const claim = async () => {
-		const agent = auth.agent;
-		const sd = subdomain.trim();
-		if (!agent || !apiUrl || !sd || claiming) return;
-		claiming = true;
-		actionError = null;
-		try {
-			const ctx = createAppviewClient({ apiUrl, agent });
-			await claimDomain(ctx, sd);
+	const claim = createAction(
+		async (event: SubmitEvent) => {
+			event.preventDefault();
+			const agent = auth.agent;
+			const url = apiUrl;
+			const domain = subdomain.trim();
+			if (!agent || !url || !domain) return;
+			const ctx = createAppviewClient({ apiUrl: url, agent });
+			await claimDomain(ctx, domain);
 			subdomain = "";
-			await load();
-		} catch (err) {
-			actionError = errMessage(err, "Failed to claim domain.");
-		} finally {
-			claiming = false;
-		}
-	};
+			await loaded.run();
+		},
+		(cause) => errMessage(cause, "Failed to claim domain.")
+	);
 
-	const release = async () => {
-		const agent = auth.agent;
-		if (!agent || !apiUrl || !domain || releasing) return;
-		if (!confirm(`Release ${domain}? This removes all site data served from it.`)) return;
-		releasing = true;
-		actionError = null;
-		try {
-			const ctx = createAppviewClient({ apiUrl, agent });
+	const release = createAction(
+		async () => {
+			const agent = auth.agent;
+			const url = apiUrl;
+			const domain = loaded.data;
+			if (!agent || !url || !domain) return;
+			const ctx = createAppviewClient({ apiUrl: url, agent });
 			await releaseDomain(ctx, domain);
-			await load();
-		} catch (err) {
-			actionError = errMessage(err, "Failed to release domain.");
-		} finally {
-			releasing = false;
-		}
+			await loaded.run();
+		},
+		(cause) => errMessage(cause, "Failed to release domain.")
+	);
+	const actionError = $derived(claim.error ?? release.error);
+
+	const releaseDomainClaim = () => {
+		const domain = loaded.data;
+		if (!auth.agent || release.loading || !domain) return;
+		if (!confirm(`Release ${domain}? This removes all site data served from it.`)) return;
+		void release.run();
 	};
 </script>
 
@@ -106,48 +93,54 @@
 		{/snippet}
 	</SettingsToolbar>
 
-	{#if loadError}
-		<ErrorAlert label={loadError} />
-	{/if}
+	<ErrorAlert label={loaded.error} />
 	{#if actionError}
 		<ErrorAlert label={actionError} />
 	{/if}
 
-	{#if loading}
+	{#if loaded.loading}
 		<div class="flex items-center justify-center gap-2 p-4 text-sm text-foreground-subtle">
 			<Spinner /> Loading…
 		</div>
-	{:else if domain}
+	{:else if loaded.data}
 		<SettingsList>
-			<SettingsEntry icon={Globe} title={domain}>
+			<SettingsEntry icon={Globe} title={loaded.data}>
 				{#snippet tags()}
 					<Tag color="success" size="sm" icon={Check}>Active</Tag>
 				{/snippet}
 				{#snippet actions()}
-					<Button variant="danger" icon={Unlink} disabled={releasing} onclick={release}>
+					<Button
+						variant="danger"
+						icon={Unlink}
+						loading={release.loading}
+						onclick={releaseDomainClaim}
+					>
 						Release
 					</Button>
 				{/snippet}
 			</SettingsEntry>
 		</SettingsList>
-	{:else}
-		<form
-			class="flex w-full flex-col gap-4"
-			onsubmit={(e) => {
-				e.preventDefault();
-				void claim();
-			}}
-		>
-			<FormRow label="Subdomain" description="Lowercase letters, digits, and hyphens; 4–63 characters.">
+	{:else if loaded.data !== undefined}
+		<form class="flex w-full flex-col gap-4" onsubmit={claim.run}>
+			<FormRow
+				label="Subdomain"
+				description="Lowercase letters, digits, and hyphens; 4–63 characters."
+			>
 				<div class="flex items-center gap-2">
 					<Input
 						bind:value={subdomain}
 						placeholder="floo"
 						suffix={sitesDomain ? `.${sitesDomain}` : undefined}
-						disabled={claiming}
+						disabled={claim.loading}
 						class="flex-1"
 					/>
-					<Button type="submit" variant="primary" icon={Plus} disabled={claiming || !subdomain.trim()}>
+					<Button
+						type="submit"
+						variant="primary"
+						icon={Plus}
+						loading={claim.loading}
+						disabled={!subdomain.trim()}
+					>
 						Claim
 					</Button>
 				</div>
