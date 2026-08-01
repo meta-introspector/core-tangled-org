@@ -48,8 +48,8 @@ export const load: LayoutLoad = async (event) => {
 		xrpc: "com.bad-example.identity.resolveMiniDoc",
 		params: { identifier },
 		enrich: [
-			...COUNT_DESCRIPTORS,
-			...(viewerDid ? [{ source: FOLLOWERS, type: TYPE_VIEWER }] : [])
+			...COUNT_DESCRIPTORS.map((descriptor) => ({ ...descriptor, targets: ["did"] })),
+			...(viewerDid ? [{ source: FOLLOWERS, type: TYPE_VIEWER, targets: ["did"] }] : [])
 		],
 		...(viewerDid ? { viewer: viewerDid } : {})
 	}).catch((cause) => toHttpError(cause, "Could not resolve user"));

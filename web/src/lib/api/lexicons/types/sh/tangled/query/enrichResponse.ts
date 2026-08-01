@@ -7,9 +7,15 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("sh.tangled.query.enrichResponse#linkDescriptor"),
   ),
   /**
-   * Link source: collection whose records are linked, a colon, then an index-backed path (subject or .repo).
+   * Collection whose records are linked, a colon, then an index-backed path (subject or .repo).
    */
   source: /*#__PURE__*/ v.string(),
+  /**
+   * Record paths into the inner response selecting references for this payload. All references are considered when omitted.
+   */
+  targets: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  ),
   /**
    * NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].
    */
@@ -38,12 +44,6 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          * Parameters for the inner query, exactly as it declares them.
          */
         params: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.unknown()),
-        /**
-         * Record paths into the inner response restricting which references get payloads. All references are enriched when omitted.
-         */
-        sources: /*#__PURE__*/ v.optional(
-          /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
-        ),
         /**
          * DID whose own relation to each reference is looked up for viewer payloads. Required when any descriptor requests one.
          */
