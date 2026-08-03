@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/appview/pages"
 )
@@ -38,7 +38,7 @@ func webhookEventsFromForm(r *http.Request) []string {
 
 // webhookFromXrpc adapts a spindle listWebhooks item into the view model the
 // settings templates render.
-func webhookFromXrpc(wh *tangled.TempWebhookListWebhooks_Webhook) models.Webhook {
+func webhookFromXrpc(wh *org_tangled.TempWebhookListWebhooks_Webhook) models.Webhook {
 	m := models.Webhook{
 		Id:     wh.Id,
 		Url:    wh.Url,
@@ -56,7 +56,7 @@ func webhookFromXrpc(wh *tangled.TempWebhookListWebhooks_Webhook) models.Webhook
 	return m
 }
 
-func deliveryFromXrpc(d *tangled.TempWebhookGetDeliveriesForWebhooks_Delivery) models.WebhookDelivery {
+func deliveryFromXrpc(d *org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery) models.WebhookDelivery {
 	m := models.WebhookDelivery{
 		Id:         d.Id,
 		DeliveryId: d.DeliveryId,
@@ -102,14 +102,14 @@ func (rp *Repo) Webhooks(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookListWebhooksNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookListWebhooksNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
 
-	out, err := tangled.TempWebhookListWebhooks(r.Context(), client, f.RepoDid)
+	out, err := org_tangled.TempWebhookListWebhooks(r.Context(), client, f.RepoDid)
 	if err != nil {
 		l.Error("failed to list webhooks", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to load webhooks")
@@ -128,8 +128,8 @@ func (rp *Repo) Webhooks(w http.ResponseWriter, r *http.Request) {
 		ids = append(ids, webhook.Id)
 	}
 	if len(ids) > 0 {
-		if dclient, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookGetDeliveriesForWebhooksNSID); err == nil {
-			dout, err := tangled.TempWebhookGetDeliveriesForWebhooks(r.Context(), dclient, ids, deliveriesPerWebhook, f.RepoDid)
+		if dclient, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookGetDeliveriesForWebhooksNSID); err == nil {
+			dout, err := org_tangled.TempWebhookGetDeliveriesForWebhooks(r.Context(), dclient, ids, deliveriesPerWebhook, f.RepoDid)
 			if err != nil {
 				l.Error("failed to get webhook deliveries", "err", err)
 			} else {
@@ -180,7 +180,7 @@ func (rp *Repo) AddWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	active := r.FormValue("active") == "on"
-	input := &tangled.TempWebhookCreateWebhook_Input{
+	input := &org_tangled.TempWebhookCreateWebhook_Input{
 		RepoDid: f.RepoDid,
 		Url:     url,
 		Events:  events,
@@ -190,13 +190,13 @@ func (rp *Repo) AddWebhook(w http.ResponseWriter, r *http.Request) {
 		input.Secret = &secret
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookCreateWebhookNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookCreateWebhookNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	if _, err := tangled.TempWebhookCreateWebhook(r.Context(), client, input); err != nil {
+	if _, err := org_tangled.TempWebhookCreateWebhook(r.Context(), client, input); err != nil {
 		l.Error("failed to add webhook", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to create webhook")
 		return
@@ -228,7 +228,7 @@ func (rp *Repo) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 
 	active := r.FormValue("active") == "on"
-	input := &tangled.TempWebhookUpdateWebhook_Input{
+	input := &org_tangled.TempWebhookUpdateWebhook_Input{
 		Id:      id,
 		RepoDid: f.RepoDid,
 		Active:  &active,
@@ -248,13 +248,13 @@ func (rp *Repo) UpdateWebhook(w http.ResponseWriter, r *http.Request) {
 		input.Events = events
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookUpdateWebhookNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookUpdateWebhookNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	if err := tangled.TempWebhookUpdateWebhook(r.Context(), client, input); err != nil {
+	if err := org_tangled.TempWebhookUpdateWebhook(r.Context(), client, input); err != nil {
 		l.Error("failed to update webhook", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to update webhook")
 		return
@@ -285,13 +285,13 @@ func (rp *Repo) DeleteWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookDeleteWebhookNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookDeleteWebhookNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	if err := tangled.TempWebhookDeleteWebhook(r.Context(), client, &tangled.TempWebhookDeleteWebhook_Input{
+	if err := org_tangled.TempWebhookDeleteWebhook(r.Context(), client, &org_tangled.TempWebhookDeleteWebhook_Input{
 		Id:      id,
 		RepoDid: f.RepoDid,
 	}); err != nil {
@@ -325,13 +325,13 @@ func (rp *Repo) ToggleWebhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookToggleWebhookNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookToggleWebhookNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	if _, err := tangled.TempWebhookToggleWebhook(r.Context(), client, &tangled.TempWebhookToggleWebhook_Input{
+	if _, err := org_tangled.TempWebhookToggleWebhook(r.Context(), client, &org_tangled.TempWebhookToggleWebhook_Input{
 		Id:      id,
 		RepoDid: f.RepoDid,
 	}); err != nil {
@@ -368,13 +368,13 @@ func (rp *Repo) WebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 	user := rp.oauth.GetMultiAccountUser(r)
 
 	// look up the webhook (for its URL header) and its deliveries
-	listClient, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookListWebhooksNSID)
+	listClient, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookListWebhooksNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	listOut, err := tangled.TempWebhookListWebhooks(r.Context(), listClient, f.RepoDid)
+	listOut, err := org_tangled.TempWebhookListWebhooks(r.Context(), listClient, f.RepoDid)
 	if err != nil {
 		l.Error("failed to list webhooks", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to load deliveries")
@@ -393,13 +393,13 @@ func (rp *Repo) WebhookDeliveries(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, tangled.TempWebhookGetDeliveriesForWebhooksNSID)
+	client, err := rp.oauth.SpindleServiceClient(r, f.Spindle, org_tangled.TempWebhookGetDeliveriesForWebhooksNSID)
 	if err != nil {
 		l.Error("failed to build spindle client", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to authorize with spindle")
 		return
 	}
-	dout, err := tangled.TempWebhookGetDeliveriesForWebhooks(r.Context(), client, []int64{id}, 100, f.RepoDid)
+	dout, err := org_tangled.TempWebhookGetDeliveriesForWebhooks(r.Context(), client, []int64{id}, 100, f.RepoDid)
 	if err != nil {
 		l.Error("failed to get webhook deliveries", "err", err)
 		rp.pages.Notice(w, "webhooks-error", "Failed to load deliveries")
