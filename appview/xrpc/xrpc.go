@@ -51,9 +51,6 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
-		// code search is gated on login, matching the appview ui
-		r.Get("/"+tangled.TempSearchSearchCodeNSID, x.SearchSearchCode)
-
 		// notifications
 		r.Get("/"+tangled.TempNotificationListNotificationsNSID, x.NotificationList)
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)
