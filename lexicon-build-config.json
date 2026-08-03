@@ -13,10 +13,10 @@
     "gen-server": true
   },
   {
-    "package": "tangled",
+    "package": "org_tangled",
     "prefix": "org.tangled",
-    "outdir": "api/tangled",
-    "import": "tangled.org/core/api/tangled",
+    "outdir": "api/org_tangled",
+    "import": "tangled.org/core/api/org_tangled",
     "gen-server": true
   }
 ]

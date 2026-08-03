@@ -26,14 +26,17 @@ type LabelListDefinitions_ListItem struct {
 type LabelListDefinitions_Output struct {
 	Cursor *string                          `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*LabelListDefinitions_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // LabelListDefinitions calls the XRPC method "sh.tangled.label.listDefinitions".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Scope identifier whose label definitions to list.
-func LabelListDefinitions(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*LabelListDefinitions_Output, error) {
+func LabelListDefinitions(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*LabelListDefinitions_Output, error) {
 	var out LabelListDefinitions_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func LabelListDefinitions(ctx context.Context, c util.LexClient, cursor string, 
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

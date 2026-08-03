@@ -26,14 +26,17 @@ type RepoListRepos_ListItem struct {
 type RepoListRepos_Output struct {
 	Cursor *string                   `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*RepoListRepos_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // RepoListRepos calls the XRPC method "sh.tangled.repo.listRepos".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Owner DID whose repo records to list.
-func RepoListRepos(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*RepoListRepos_Output, error) {
+func RepoListRepos(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*RepoListRepos_Output, error) {
 	var out RepoListRepos_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func RepoListRepos(ctx context.Context, c util.LexClient, cursor string, limit i
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

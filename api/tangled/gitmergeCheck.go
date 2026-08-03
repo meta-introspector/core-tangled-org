@@ -27,15 +27,8 @@ type GitMergeCheck_Input struct {
 	// branch: Target branch to merge into
 	Branch string `json:"branch" cborgen:"branch"`
 	// repo: DID of Git repository
-	Repo   string                      `json:"repo" cborgen:"repo"`
-	Source *GitMergeCheck_Input_Source `json:"source" cborgen:"source"`
-}
-
-type GitMergeCheck_Input_Source struct {
-	// commit: Head commit ID of PR to merge
-	Commit string `json:"commit" cborgen:"commit"`
-	// repo: DID of source git repository
-	Repo string `json:"repo" cborgen:"repo"`
+	Repo   string                `json:"repo" cborgen:"repo"`
+	Source *GitMergeCheck_Source `json:"source" cborgen:"source"`
 }
 
 // GitMergeCheck_Output is the output of a sh.tangled.git.mergeCheck call.
@@ -46,6 +39,14 @@ type GitMergeCheck_Output struct {
 	IsConflicted bool `json:"isConflicted" cborgen:"isConflicted"`
 	// message: Additional message about the merge check
 	Message *string `json:"message,omitempty" cborgen:"message,omitempty"`
+}
+
+// GitMergeCheck_Source is a "source" in the sh.tangled.git.mergeCheck schema.
+type GitMergeCheck_Source struct {
+	// commit: Head commit ID of PR to merge
+	Commit string `json:"commit" cborgen:"commit"`
+	// repo: DID of source git repository
+	Repo string `json:"repo" cborgen:"repo"`
 }
 
 // GitMergeCheck calls the XRPC method "sh.tangled.git.mergeCheck".
