@@ -44,7 +44,7 @@
 				did={identity.did}
 				handle={identity.handle}
 				size="h-full w-full"
-				class="absolute inset-0 p-2"
+				class="absolute inset-0"
 			/>
 		</div>
 	</div>
