@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
 	import Select from "$lib/components/ui/Select.svelte";
+	import type { SelectOption } from "$lib/components/ui/selectField";
 
 	interface Props {
 		ownerHandle: string;
@@ -10,14 +11,27 @@
 		current: string;
 		branches: string[];
 		tags: string[];
+		defaultBranch?: string;
 	}
 
-	let { ownerHandle, repoName, current, branches, tags }: Props = $props();
+	let { ownerHandle, repoName, current, branches, tags, defaultBranch }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
-	const onchange = (event: Event) => {
-		const value = (event.currentTarget as HTMLSelectElement).value;
+	// no counts in the headings: the knot caps how many refs it hands back, so the length here
+	// is the loaded count rather than the repo's total, and it would not track the filter either
+	const options = $derived<SelectOption[]>([
+		...branches.map((branch) => ({
+			value: branch,
+			hint: branch === defaultBranch ? "default" : undefined,
+			group: "Branches"
+		})),
+		...(tags.length > 0
+			? tags.map((tag) => ({ value: tag, group: "Tags" }))
+			: [{ value: "No tags found", disabled: true, group: "Tags" }])
+	]);
+
+	const onSelect = (value: string) => {
 		if (value === current) return;
 		void goto(resolve(`${base}/tree/${encodeURIComponent(value)}` as "/"));
 	};
@@ -26,23 +40,21 @@
 <div class="flex min-w-0 flex-1 items-stretch gap-2">
 	<div class="max-w-32 sm:max-w-64">
 		<!-- the ref lives in the url so navigation updates it, no two way binding -->
-		<Select value={current} {onchange} aria-label="Switch branch or tag">
-			<!-- a commit sha or a ref past the knot's cap still needs a label -->
-			{#if !branches.includes(current) && !tags.includes(current)}
-				<option value={current}>{current}</option>
-			{/if}
-			<optgroup label={`Branches (${branches.length})`}>
-				{#each branches as branch (branch)}
-					<option value={branch}>{branch}</option>
-				{/each}
-			</optgroup>
-			<optgroup label={`Tags (${tags.length})`}>
-				{#each tags as tag (tag)}
-					<option value={tag}>{tag}</option>
-				{:else}
-					<option disabled>No tags found</option>
-				{/each}
-			</optgroup>
+		<Select
+			rich
+			{options}
+			value={current}
+			{onSelect}
+			label="Switch branch or tag"
+			searchPlaceholder="Find a branch or tag…"
+			emptyLabel="No branch or tag matches"
+		>
+			{#snippet footer()}
+				<div class="flex items-center gap-4 px-2 py-1.5">
+					<a href={resolve(`${base}/branches` as "/")} class="text-sm"> View all branches </a>
+					<a href={resolve(`${base}/tags` as "/")} class="text-sm">View all tags</a>
+				</div>
+			{/snippet}
 		</Select>
 	</div>
 	<a
