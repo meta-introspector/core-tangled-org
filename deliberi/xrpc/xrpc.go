@@ -8,7 +8,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	config "tangled.org/core/deliberi/config"
 	db "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/mailer"

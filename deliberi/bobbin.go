@@ -11,6 +11,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 )
 
 type recipientResolver interface {
@@ -32,9 +33,9 @@ func newBobbinClient(apiUrl string) *bobbinClient {
 }
 
 func (c *bobbinClient) ListRecipients(ctx context.Context, uri string, collection string) ([]string, error) {
-	out, err := tangled.TempNotificationListRecipients(ctx, c.xc, collection, uri)
+	out, err := org_tangled.TempNotificationListRecipients(ctx, c.xc, collection, uri)
 	if err != nil {
-		return nil, fmt.Errorf("calling %s: %w", tangled.TempNotificationListRecipientsNSID, err)
+		return nil, fmt.Errorf("calling %s: %w", org_tangled.TempNotificationListRecipientsNSID, err)
 	}
 	return out.Dids, nil
 }
