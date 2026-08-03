@@ -26,14 +26,17 @@ type GraphListFollows_ListItem struct {
 type GraphListFollows_Output struct {
 	Cursor *string                      `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*GraphListFollows_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // GraphListFollows calls the XRPC method "sh.tangled.graph.listFollows".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Followee DID whose inbound follows to list.
-func GraphListFollows(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*GraphListFollows_Output, error) {
+func GraphListFollows(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*GraphListFollows_Output, error) {
 	var out GraphListFollows_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func GraphListFollows(ctx context.Context, c util.LexClient, cursor string, limi
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

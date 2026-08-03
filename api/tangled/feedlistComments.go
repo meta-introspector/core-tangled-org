@@ -26,14 +26,17 @@ type FeedListComments_ListItem struct {
 type FeedListComments_Output struct {
 	Cursor *string                      `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*FeedListComments_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // FeedListComments calls the XRPC method "sh.tangled.feed.listComments".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Record AT-URI the comments attach to.
-func FeedListComments(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*FeedListComments_Output, error) {
+func FeedListComments(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*FeedListComments_Output, error) {
 	var out FeedListComments_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func FeedListComments(ctx context.Context, c util.LexClient, cursor string, limi
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

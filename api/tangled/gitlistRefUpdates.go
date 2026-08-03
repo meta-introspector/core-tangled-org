@@ -26,14 +26,17 @@ type GitListRefUpdates_ListItem struct {
 type GitListRefUpdates_Output struct {
 	Cursor *string                       `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*GitListRefUpdates_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // GitListRefUpdates calls the XRPC method "sh.tangled.git.listRefUpdates".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Repo DID whose ref-update records to list.
-func GitListRefUpdates(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*GitListRefUpdates_Output, error) {
+func GitListRefUpdates(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*GitListRefUpdates_Output, error) {
 	var out GitListRefUpdates_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func GitListRefUpdates(ctx context.Context, c util.LexClient, cursor string, lim
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

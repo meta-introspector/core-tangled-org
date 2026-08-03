@@ -37,11 +37,12 @@ type SearchQuery_Output struct {
 // author: Restrict to records authored by this DID.
 // cursor: Pagination cursor
 // nsid: Restrict to records of this collection.
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // q: Full-text search query.
 // repo: Restrict to records under this repo DID.
 // since: Restrict to records created at or after this time.
 // until: Restrict to records created at or before this time.
-func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor string, limit int64, nsid string, q string, repo string, since string, until string) (*SearchQuery_Output, error) {
+func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor string, limit int64, nsid string, offset int64, q string, repo string, since string, until string) (*SearchQuery_Output, error) {
 	var out SearchQuery_Output
 
 	params := map[string]interface{}{}
@@ -56,6 +57,9 @@ func SearchQuery(ctx context.Context, c util.LexClient, author string, cursor st
 	}
 	if nsid != "" {
 		params["nsid"] = nsid
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	params["q"] = q
 	if repo != "" {

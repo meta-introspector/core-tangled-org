@@ -14,13 +14,8 @@
         "properties": {
           "subject": {
             "type": "union",
-            "refs": ["#uri", "#repo"],
+            "refs": ["#record", "#repo"],
             "closed": true
-          },
-          "collections": {
-            "type": "array",
-            "items": { "type": "string" },
-            "description": "Optional collection NSIDs to filter which notifications are sent. Empty or absent means all collections."
           },
           "createdAt": {
             "type": "string",
@@ -29,7 +24,7 @@
         }
       }
     },
-    "uri": {
+    "record": {
       "type": "object",
       "required": ["uri"],
       "properties": {

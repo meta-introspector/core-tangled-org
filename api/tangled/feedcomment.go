@@ -24,9 +24,10 @@ func init() {
 } //
 // RECORDTYPE: FeedComment
 type FeedComment struct {
-	LexiconTypeID string            `json:"$type,const=sh.tangled.feed.comment" cborgen:"$type,const=sh.tangled.feed.comment"`
-	Body          *FeedComment_Body `json:"body" cborgen:"body"`
-	CreatedAt     string            `json:"createdAt" cborgen:"createdAt"`
+	LexiconTypeID string             `json:"$type,const=sh.tangled.feed.comment" cborgen:"$type,const=sh.tangled.feed.comment"`
+	Body          *FeedComment_Body  `json:"body" cborgen:"body"`
+	CreatedAt     string             `json:"createdAt" cborgen:"createdAt"`
+	Embed         *FeedComment_Embed `json:"embed,omitempty" cborgen:"embed,omitempty"`
 	// pullRoundIdx: optional pull submission round index. required when subject is sh.tangled.repo.pull
 	PullRoundIdx *int64                         `json:"pullRoundIdx,omitempty" cborgen:"pullRoundIdx,omitempty"`
 	ReplyTo      *comatprototypes.RepoStrongRef `json:"replyTo,omitempty" cborgen:"replyTo,omitempty"`
@@ -81,6 +82,60 @@ func (t *FeedComment_Body) UnmarshalCBOR(r io.Reader) error {
 	case "sh.tangled.markup.markdown":
 		t.MarkupMarkdown = new(MarkupMarkdown)
 		return t.MarkupMarkdown.UnmarshalCBOR(bytes.NewReader(b))
+
+	default:
+		return nil
+	}
+}
+
+type FeedComment_Embed struct {
+	EmbedCommit *EmbedCommit
+}
+
+func (t *FeedComment_Embed) MarshalJSON() ([]byte, error) {
+	if t.EmbedCommit != nil {
+		t.EmbedCommit.LexiconTypeID = "sh.tangled.embed.commit"
+		return json.Marshal(t.EmbedCommit)
+	}
+	return nil, fmt.Errorf("cannot marshal empty enum")
+}
+func (t *FeedComment_Embed) UnmarshalJSON(b []byte) error {
+	typ, err := util.TypeExtract(b)
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "sh.tangled.embed.commit":
+		t.EmbedCommit = new(EmbedCommit)
+		return json.Unmarshal(b, t.EmbedCommit)
+
+	default:
+		return nil
+	}
+}
+
+func (t *FeedComment_Embed) MarshalCBOR(w io.Writer) error {
+
+	if t == nil {
+		_, err := w.Write(cbg.CborNull)
+		return err
+	}
+	if t.EmbedCommit != nil {
+		return t.EmbedCommit.MarshalCBOR(w)
+	}
+	return fmt.Errorf("cannot cbor marshal empty enum")
+}
+func (t *FeedComment_Embed) UnmarshalCBOR(r io.Reader) error {
+	typ, b, err := util.CborTypeExtractReader(r)
+	if err != nil {
+		return err
+	}
+
+	switch typ {
+	case "sh.tangled.embed.commit":
+		t.EmbedCommit = new(EmbedCommit)
+		return t.EmbedCommit.UnmarshalCBOR(bytes.NewReader(b))
 
 	default:
 		return nil
