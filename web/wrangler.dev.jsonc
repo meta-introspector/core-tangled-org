@@ -32,7 +32,7 @@
 		"BOBBIN_URL": "https://next.tangled.org",
 		"KNOTMIRROR_URL": "https://mirror.tangled.network",
 		"TANGLED_API_URL": "https://tangled.org",
-		"CAMO_URL": "https://camo.tangled.sh",
-		"AVATAR_URL": "https://avatar.tangled.sh"
+		"CAMO_URL": "https://camo-dev.tangled.org",
+		"AVATAR_URL": "https://avatar-dev.tangled.org"
 	}
 }

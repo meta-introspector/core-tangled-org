@@ -7,6 +7,7 @@
 	"scripts": {
 		"dev": "vite dev",
 		"build": "vite build",
+		"deploy:cloudflare-dev": "./scripts/deploy-cloudflare-dev.sh",
 		"preview": "vite preview --host 0.0.0.0",
 		"start": "node build",
 		"prepare": "svelte-kit sync || echo ''",
