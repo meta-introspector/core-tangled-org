@@ -24,7 +24,7 @@
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">Create a new repository</h1>
-		<p class="mb-1 text-sm text-foreground-subtle">
+		<p class="mb-1 typography-paragraph-small text-foreground-subtle">
 			Repositories contain a project's files and version history. All repositories are publicly
 			accessible.
 		</p>
@@ -35,7 +35,7 @@
 			<div class="relative flex gap-4 border-l border-border-default pl-6">
 				<div class="absolute top-0 -left-3">
 					<div
-						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
+						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
 					>
 						1
 					</div>
@@ -43,16 +43,16 @@
 
 				<div class="flex-1 pb-12">
 					<h2 class="typography-paragraph-large font-medium text-foreground-default">General</h2>
-					<div class="mb-4 text-sm text-foreground-subtle">Basic repository information.</div>
+					<div class="mb-4 typography-paragraph-small text-foreground-subtle">Basic repository information.</div>
 
 					<div class="space-y-2">
 						<div>
-							<label class="mb-1 block text-sm font-bold text-foreground-default">
+							<label class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
 								Repository name
 							</label>
 							<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
 								<div
-									class="hidden shrink-0 items-center gap-1 p-2 text-sm text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
+									class="hidden shrink-0 items-center gap-1 p-2 typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
 								>
 									<Avatar did={user?.did} handle={user?.handle} size="size-5" tiny />
 									<span>{user?.handle ?? "…"}</span>
@@ -64,17 +64,17 @@
 									placeholder="repository-name"
 									bind:value={repoName}
 									required
-									class="flex-1 rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
+									class="flex-1 rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
 								/>
 							</div>
-							<p class="mt-1 text-sm text-foreground-subtle">
+							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 								Choose a unique, descriptive name for your repository. Use letters, numbers, and
 								hyphens.
 							</p>
 						</div>
 
 						<div>
-							<label for="description" class="mb-1 block text-sm font-bold text-foreground-default">
+							<label for="description" class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
 								Description
 							</label>
 							<input
@@ -84,9 +84,9 @@
 								placeholder="A brief description of your project..."
 								maxlength={140}
 								bind:value={description}
-								class="w-full rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+								class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
-							<p class="mt-1 text-sm text-foreground-subtle">
+							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 								Optional. A short description to help others understand what your project does (max
 								140 characters).
 							</p>
@@ -98,7 +98,7 @@
 			<div class="relative flex gap-4 border-l border-border-default pl-6">
 				<div class="absolute top-0 -left-3">
 					<div
-						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset text-sm font-medium text-foreground-muted"
+						class="mt-1 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
 					>
 						2
 					</div>
@@ -108,11 +108,11 @@
 					<h2 class="typography-paragraph-large font-medium text-foreground-default">
 						Configuration
 					</h2>
-					<div class="mb-4 text-sm text-foreground-subtle">Repository settings and hosting.</div>
+					<div class="mb-4 typography-paragraph-small text-foreground-subtle">Repository settings and hosting.</div>
 
 					<div class="space-y-2">
 						<div>
-							<label for="branch" class="mb-1 block text-sm font-bold text-foreground-default">
+							<label for="branch" class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
 								Default branch
 							</label>
 							<input
@@ -121,15 +121,15 @@
 								type="text"
 								bind:value={defaultBranch}
 								required
-								class="w-full rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+								class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
-							<p class="mt-1 text-sm text-foreground-subtle">
+							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 								The primary branch where development happens. Common choices are "main" or "master".
 							</p>
 						</div>
 
 						<div>
-							<label class="mb-1 block text-sm font-bold text-foreground-default">
+							<label class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
 								Select a knot
 							</label>
 							<div class="w-full space-y-2">
@@ -139,7 +139,7 @@
 									</Radio>
 								{/each}
 							</div>
-							<p class="mt-1 text-sm text-foreground-subtle">
+							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 								A knot hosts repository data and handles Git operations. You can also
 								<a href={resolve("/settings/knots" as "/")} class="underline"
 									>register your own knot</a

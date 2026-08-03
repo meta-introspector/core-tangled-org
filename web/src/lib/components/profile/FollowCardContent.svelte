@@ -30,11 +30,11 @@
 				{person.handle}
 			</a>
 			{#if person.description}
-				<p class="pb-2 text-sm wrap-break-word text-foreground-muted md:pb-2">
+				<p class="pb-2 typography-paragraph-small wrap-break-word text-foreground-muted md:pb-2">
 					{person.description}
 				</p>
 			{/if}
-			<div class="my-2 flex max-w-full items-center gap-2 truncate text-sm text-foreground-subtle">
+			<div class="my-2 flex max-w-full items-center gap-2 truncate typography-paragraph-small text-foreground-subtle">
 				<Users class="size-4 shrink-0" />
 				<span
 					><a

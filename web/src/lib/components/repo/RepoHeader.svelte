@@ -86,7 +86,7 @@
 			</div>
 
 			{#if repo.source}
-				<div class="flex flex-wrap items-center gap-1 text-sm text-foreground-muted">
+				<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted">
 					<GitFork class="size-3 shrink-0" aria-hidden="true" />
 					<span>forked from</span>
 					<a

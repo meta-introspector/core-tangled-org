@@ -70,7 +70,7 @@
 
 	<div class="px-2 py-3 md:col-span-10 md:py-0 md:pb-6">
 		{#if messageParts.length > 0}
-			<p class="text-lg font-bold">{messageParts[0]}</p>
+			<p class="typography-paragraph-large font-bold">{messageParts[0]}</p>
 			{#if messageParts.length > 1}
 				<p class="cursor-text py-2 whitespace-pre-wrap">{messageParts[1]}</p>
 			{/if}

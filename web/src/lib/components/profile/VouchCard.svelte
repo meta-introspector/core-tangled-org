@@ -45,10 +45,10 @@
 			{:else}
 				<span class="font-medium">{profileLabel}</span>
 			{/if}
-			<span class="text-sm text-foreground-placeholder">{relativeTime(vouch.createdAt)}</span>
+			<span class="typography-paragraph-small text-foreground-placeholder">{relativeTime(vouch.createdAt)}</span>
 		</div>
 		{#if vouch.reason}
-			<p class="text-sm text-foreground-subtle">{vouch.reason}</p>
+			<p class="typography-paragraph-small text-foreground-subtle">{vouch.reason}</p>
 		{/if}
 	</div>
 </div>
