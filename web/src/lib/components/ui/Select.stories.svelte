@@ -88,7 +88,7 @@
 		<div class="w-64">
 			<Select {...args}>
 				{#snippet footer()}
-					<a href={resolve("/")} class="block p-2 text-sm">View all branches</a>
+					<a href={resolve("/")} class="block p-2 typography-paragraph-small">View all branches</a>
 				{/snippet}
 			</Select>
 		</div>
