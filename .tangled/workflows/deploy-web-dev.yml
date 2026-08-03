@@ -36,12 +36,7 @@ steps:
       cd web
       pnpm run test:unit -- --run
 
-  - name: build web
+  - name: build and deploy web dev worker
     command: |
       cd web
-      pnpm run build
-
-  - name: deploy web dev worker
-    command: |
-      cd web
-      pnpm exec wrangler deploy --config wrangler.dev.jsonc
+      pnpm run deploy:cloudflare-dev
