@@ -71,7 +71,7 @@
 					required
 					bind:value={filename}
 					disabled={publish.loading}
-					class="rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50 md:max-w-64"
+					class="rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50 md:max-w-64"
 				/>
 				<input
 					type="text"
@@ -81,7 +81,7 @@
 					maxlength={280}
 					bind:value={description}
 					disabled={publish.loading}
-					class="flex-1 rounded-sm border border-border-default bg-background-default p-2 text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
+					class="flex-1 rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
 				/>
 			</div>
 
@@ -94,12 +94,12 @@
 				spellcheck={false}
 				bind:value={content}
 				disabled={publish.loading}
-				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 font-mono text-sm text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
+				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 font-mono typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
 			></textarea>
 		</div>
 
 		<div class="flex items-center justify-between px-4 py-3">
-			<div class="text-sm text-foreground-subtle">
+			<div class="typography-paragraph-small text-foreground-subtle">
 				<span>{lineCount} line{lineCount !== 1 ? "s" : ""}</span>
 				<span class="px-1 select-none">·</span>
 				<span>{byteCount} byte{byteCount !== 1 ? "s" : ""}</span>

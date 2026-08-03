@@ -74,7 +74,7 @@
 				onCancel={() => (editing = false)}
 			/>
 		{:else}
-			<div class="space-y-2 text-sm">
+			<div class="space-y-2 typography-paragraph-small">
 				{#if shown?.description}
 					<p class="pb-4 typography-paragraph-large md:pb-2">{shown.description}</p>
 				{/if}

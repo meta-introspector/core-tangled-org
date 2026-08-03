@@ -70,12 +70,12 @@
 
 <form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">
-		<label for="issue-title" class="text-sm text-foreground-default">Title</label>
+		<label for="issue-title" class="typography-paragraph-small text-foreground-default">Title</label>
 		<Input id="issue-title" name="title" required bind:value={title} disabled={save.loading} />
 	</div>
 
 	<div class="flex flex-col gap-1.5">
-		<span class="text-sm text-foreground-default">Body</span>
+		<span class="typography-paragraph-small text-foreground-default">Body</span>
 
 		<MarkdownEditor
 			id="issue-body"

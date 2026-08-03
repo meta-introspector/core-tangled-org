@@ -43,7 +43,7 @@
 			</div>
 
 			{#if commit.body && expanded[commit.hash]}
-				<p class="mt-1 pb-2 text-sm whitespace-pre-wrap text-foreground-muted">{commit.body}</p>
+				<p class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted">{commit.body}</p>
 			{/if}
 
 			<div

@@ -44,7 +44,7 @@
 
 	<form class="mt-4" onsubmit={login.run}>
 		<div class="flex flex-col">
-			<label for="identifier" class="py-2 text-sm text-foreground-default">Handle</label>
+			<label for="identifier" class="py-2 typography-paragraph-small text-foreground-default">Handle</label>
 			<input
 				id="identifier"
 				bind:value={identifier}
@@ -58,7 +58,7 @@
 				placeholder="akshay.tngl.sh"
 				class="w-full rounded-sm border border-border-default bg-background-default p-3 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 			/>
-			<p class="mt-1 text-sm text-foreground-subtle">
+			<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If
 				you're unsure, this is likely your Tangled
 				<code
@@ -86,7 +86,7 @@
 		</Button>
 	</form>
 
-	<p class="text-sm text-foreground-subtle">
+	<p class="typography-paragraph-small text-foreground-subtle">
 		Don't have an account? <a href={appPath("/signup")} class="text-foreground-default underline"
 			>Create an account</a
 		>
@@ -100,7 +100,7 @@
 			<span class="py-1" aria-hidden="true"><CircleAlert class="size-4" /></span>
 			<div>
 				<h5 class="font-medium">Login error</h5>
-				<p class="text-sm">{auth.state.message} Please try again.</p>
+				<p class="typography-paragraph-small">{auth.state.message} Please try again.</p>
 			</div>
 		</div>
 	{/if}

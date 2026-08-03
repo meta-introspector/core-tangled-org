@@ -64,7 +64,7 @@
 	{/snippet}
 
 	<div class="flex items-center justify-between">
-		<h3 class="text-sm font-medium text-foreground-default">Clone this repository</h3>
+		<h3 class="typography-paragraph-small font-medium text-foreground-default">Clone this repository</h3>
 		{#if repo.repoDid}
 			<Checkbox bind:checked={permalink} class="typography-paragraph-small text-foreground-muted">
 				Use permalink
@@ -82,7 +82,7 @@
 				class="flex items-stretch divide-x divide-border-default rounded-sm border border-border-default"
 			>
 				<span
-					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 font-mono text-sm whitespace-nowrap text-foreground-default select-all"
+					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 font-mono typography-paragraph-small whitespace-nowrap text-foreground-default select-all"
 					>{value}</span
 				>
 				<button
@@ -112,7 +112,7 @@
 			<a
 				href={archiveUrl(archive.format)}
 				rel="external noopener noreferrer"
-				class="flex flex-1 items-center justify-center gap-2 rounded-sm border border-border-default px-2 py-1.5 text-sm text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
+				class="flex flex-1 items-center justify-center gap-2 rounded-sm border border-border-default px-2 py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
 			>
 				<Download class="size-4" aria-hidden="true" />
 				{archive.format === "zip" ? ".zip" : archive.format}
