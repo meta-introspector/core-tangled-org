@@ -26,14 +26,17 @@ type KnotListKnots_ListItem struct {
 type KnotListKnots_Output struct {
 	Cursor *string                   `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*KnotListKnots_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // KnotListKnots calls the XRPC method "sh.tangled.knot.listKnots".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Owner DID whose knot records to list.
-func KnotListKnots(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*KnotListKnots_Output, error) {
+func KnotListKnots(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*KnotListKnots_Output, error) {
 	var out KnotListKnots_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func KnotListKnots(ctx context.Context, c util.LexClient, cursor string, limit i
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

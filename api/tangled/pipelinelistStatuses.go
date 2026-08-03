@@ -26,14 +26,17 @@ type PipelineListStatuses_ListItem struct {
 type PipelineListStatuses_Output struct {
 	Cursor *string                          `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*PipelineListStatuses_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // PipelineListStatuses calls the XRPC method "sh.tangled.pipeline.listStatuses".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Pipeline AT-URI whose status records to list.
-func PipelineListStatuses(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*PipelineListStatuses_Output, error) {
+func PipelineListStatuses(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*PipelineListStatuses_Output, error) {
 	var out PipelineListStatuses_Output
 
 	params := map[string]interface{}{}
@@ -42,6 +45,9 @@ func PipelineListStatuses(ctx context.Context, c util.LexClient, cursor string, 
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order

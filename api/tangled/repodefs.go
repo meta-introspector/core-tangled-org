@@ -11,6 +11,7 @@ type RepoDefs_RepoViewBasic struct {
 	CreatedAt   string                      `json:"createdAt" cborgen:"createdAt"`
 	Description *string                     `json:"description,omitempty" cborgen:"description,omitempty"`
 	Did         string                      `json:"did" cborgen:"did"`
+	ForkCount   *int64                      `json:"forkCount,omitempty" cborgen:"forkCount,omitempty"`
 	IsStarred   *bool                       `json:"isStarred,omitempty" cborgen:"isStarred,omitempty"`
 	Owner       *ActorDefs_ProfileViewBasic `json:"owner" cborgen:"owner"`
 	Slug        string                      `json:"slug" cborgen:"slug"`
@@ -22,5 +23,6 @@ type RepoDefs_RepoViewBasic struct {
 //
 // Metadata about the requesting account's relationship with the subject content. Only has meaningful content for authed requests.
 type RepoDefs_ViewerState struct {
+	Fork *string `json:"fork,omitempty" cborgen:"fork,omitempty"`
 	Star *string `json:"star,omitempty" cborgen:"star,omitempty"`
 }
