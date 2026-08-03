@@ -20,7 +20,7 @@ export type SelectAlign = "left" | "right";
  *  and only the border, fill and state colours live here. */
 export const selectField = tv({
 	slots: {
-		box: "w-full rounded-sm border bg-background-default text-sm transition-colors outline-none disabled:cursor-not-allowed",
+		box: "w-full rounded-sm border bg-background-default typography-paragraph-small transition-colors outline-none disabled:cursor-not-allowed",
 		chevron: "shrink-0 text-foreground-subtle"
 	},
 	variants: {
