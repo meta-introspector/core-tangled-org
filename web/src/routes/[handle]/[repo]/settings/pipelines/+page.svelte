@@ -51,11 +51,12 @@
 
 	<SettingsList>
 		<SettingsRow title="Spindle" stack>
-			<Select bind:value={spindle} aria-label="Spindle" class="w-full sm:w-80">
-				{#each spindles as option (option)}
-					<option value={option}>{option}</option>
-				{/each}
-			</Select>
+			<Select
+				bind:value={spindle}
+				options={spindles.map((option) => ({ value: option }))}
+				label="Spindle"
+				class="w-full sm:w-80"
+			/>
 		</SettingsRow>
 	</SettingsList>
 </SettingsBlock>

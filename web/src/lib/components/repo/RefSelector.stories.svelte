@@ -11,7 +11,8 @@
 			repoName: "tangled",
 			current: "main",
 			branches: ["main", "feature/storybook"],
-			tags: ["v1.0.0", "v0.9.0"]
+			tags: ["v1.0.0", "v0.9.0"],
+			defaultBranch: "main"
 		}
 	});
 </script>
