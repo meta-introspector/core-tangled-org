@@ -85,12 +85,12 @@
 		<SettingsRow title="Vanity stats" align="start" stack>
 			<div class="flex w-full flex-col gap-2 sm:w-80">
 				{#each form.stats.keys() as i (i)}
-					<Select bind:value={form.stats[i]} aria-label="Vanity stat {i + 1}">
-						<option value="">Choose stat</option>
-						{#each STATS as stat (stat)}
-							<option value={stat}>{stat}</option>
-						{/each}
-					</Select>
+					<Select
+						bind:value={form.stats[i]}
+						options={STATS.map((stat) => ({ value: stat }))}
+						placeholder="Choose stat"
+						label="Vanity stat {i + 1}"
+					/>
 				{/each}
 			</div>
 		</SettingsRow>

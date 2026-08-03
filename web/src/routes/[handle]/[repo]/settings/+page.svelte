@@ -104,11 +104,15 @@
 				]}
 				stack
 			>
-				<Select bind:value={form.defaultBranch} aria-label="Default branch" class="w-full sm:w-80">
-					{#each branches as branch (branch)}
-						<option value={branch}>{branch}</option>
-					{/each}
-				</Select>
+				<Select
+					rich
+					bind:value={form.defaultBranch}
+					options={branches.map((branch) => ({ value: branch }))}
+					label="Default branch"
+					searchPlaceholder="Find a branch…"
+					emptyLabel="No branch matches"
+					class="w-full sm:w-80"
+				/>
 			</SettingsRow>
 		</SettingsList>
 	</div>
