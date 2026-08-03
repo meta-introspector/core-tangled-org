@@ -18,6 +18,8 @@ const (
 type RepoListPulls_Output struct {
 	Cursor *string                       `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*RepoListPulls_PullListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // RepoListPulls_PullListItem is a "pullListItem" in the sh.tangled.repo.listPulls schema.
@@ -38,10 +40,11 @@ type RepoListPulls_PullListItem struct {
 //
 // author: Restrict to pulls authored by this user DID.
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // status: Restrict to pulls whose latest derived status matches.
 // subject: Repo DID to list pulls for
-func RepoListPulls(ctx context.Context, c util.LexClient, author string, cursor string, limit int64, order string, status string, subject string) (*RepoListPulls_Output, error) {
+func RepoListPulls(ctx context.Context, c util.LexClient, author string, cursor string, limit int64, offset int64, order string, status string, subject string) (*RepoListPulls_Output, error) {
 	var out RepoListPulls_Output
 
 	params := map[string]interface{}{}
@@ -53,6 +56,9 @@ func RepoListPulls(ctx context.Context, c util.LexClient, author string, cursor 
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order
