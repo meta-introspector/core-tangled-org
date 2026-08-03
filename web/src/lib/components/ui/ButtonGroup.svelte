@@ -44,11 +44,11 @@
 		children: Snippet;
 	}
 
-	let { spaced = false, class: className, children }: Props = $props();
+	let { spaced = false, class: className, children, ...rest }: Props = $props();
 
 	const classes = $derived(buttonGroup({ spaced, class: className }));
 </script>
 
-<div class={classes}>
+<div class={classes} {...rest}>
 	{@render children()}
 </div>
