@@ -69,7 +69,7 @@
 		{disabled}
 		aria-invalid={error}
 		aria-busy={loading}
-		class="flex-1 bg-transparent typography-paragraph-small outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed"
+		class="flex-1 bg-transparent typography-paragraph-small outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed mt-px"
 		{...rest}
 	/>
 	{#if suffix}
