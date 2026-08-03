@@ -48,13 +48,14 @@
 			</Button>
 		{/if}
 
-		<ButtonGroup>
+		<ButtonGroup class="flex-1">
 			<Button
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
 				size="sm"
 				insetShadow={true}
 				icon={GitFork}
+				class="flex-1"
 			>
 				Fork
 			</Button>
@@ -86,7 +87,9 @@
 			</div>
 
 			{#if repo.source}
-				<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted">
+				<div
+					class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
+				>
 					<GitFork class="size-3 shrink-0" aria-hidden="true" />
 					<span>forked from</span>
 					<a
@@ -99,10 +102,12 @@
 			{/if}
 		</div>
 
-		{@render repoActions("flex shrink-0 items-start gap-2 hidden sm:flex")}
+		{@render repoActions("hidden shrink-0 items-start gap-2 sm:flex")}
 	</div>
 
-	<div class="flex flex-wrap items-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted">
+	<div
+		class="flex flex-wrap items-center justify gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
+	>
 		{#if repo.description}
 			<span>{repo.description}</span>
 		{:else}
@@ -127,5 +132,5 @@
 		{/if}
 	</div>
 
-	{@render repoActions("mt-2 grid grid-cols-2 items-center gap-2 sm:hidden")}
+	{@render repoActions("mt-2 flex flex-wrap items-start justify-end gap-2 sm:hidden")}
 </section>
