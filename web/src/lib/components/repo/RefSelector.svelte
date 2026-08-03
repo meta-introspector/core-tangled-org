@@ -51,8 +51,8 @@
 		>
 			{#snippet footer()}
 				<div class="flex items-center gap-4 px-2 py-1.5">
-					<a href={resolve(`${base}/branches` as "/")} class="typography-paragraph-small"> View all branches </a>
-					<a href={resolve(`${base}/tags` as "/")} class="typography-paragraph-small">View all tags</a>
+					<a href={resolve(`${base}/branches` as "/")}> View all branches </a>
+					<a href={resolve(`${base}/tags` as "/")}>View all tags</a>
 				</div>
 			{/snippet}
 		</Select>
