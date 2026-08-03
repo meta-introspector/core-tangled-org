@@ -55,8 +55,8 @@ type RepoPull_Target struct {
 // RepoPull_Version is a "version" in the sh.tangled.repo.pull schema.
 type RepoPull_Version struct {
 	// base: merge-base commit ID for combined interdiff
-	Base      *string `json:"base,omitempty" cborgen:"base,omitempty"`
-	CreatedAt string  `json:"createdAt" cborgen:"createdAt"`
+	Base      string `json:"base" cborgen:"base"`
+	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
 	// head: HEAD commit ID
 	Head string `json:"head" cborgen:"head"`
 }

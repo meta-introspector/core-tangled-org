@@ -20,8 +20,6 @@ type QueryEnrichResponse_Input struct {
 	Enrich []*QueryEnrichResponse_LinkDescriptor `json:"enrich" cborgen:"enrich"`
 	// params: Parameters for the inner query, exactly as it declares them.
 	Params *util.LexiconTypeDecoder `json:"params,omitempty" cborgen:"params,omitempty"`
-	// sources: Record paths into the inner response restricting which references get payloads. All references are enriched when omitted.
-	Sources []string `json:"sources,omitempty" cborgen:"sources,omitempty"`
 	// viewer: DID whose own relation to each reference is looked up for viewer payloads. Required when any descriptor requests one.
 	Viewer *string `json:"viewer,omitempty" cborgen:"viewer,omitempty"`
 	// xrpc: NSID of the inner query to run, e.g. sh.tangled.repo.listRepos.
@@ -34,6 +32,8 @@ type QueryEnrichResponse_Input struct {
 type QueryEnrichResponse_LinkDescriptor struct {
 	// source: Collection whose records are linked, a colon, then an index-backed path (subject or .repo).
 	Source string `json:"source" cborgen:"source"`
+	// targets: Record paths into the inner response selecting references for this payload. All references are considered when omitted.
+	Targets []string `json:"targets,omitempty" cborgen:"targets,omitempty"`
 	// type: NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].
 	Type string `json:"type" cborgen:"type"`
 }

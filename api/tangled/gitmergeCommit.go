@@ -17,26 +17,30 @@ const (
 // GitMergeCommit_Input is the input argument to a sh.tangled.git.mergeCommit call.
 type GitMergeCommit_Input struct {
 	// mergeCommit: Merge commit content. Used when merge commit is created.
-	MergeCommit *GitMergeCommit_Input_MergeCommit `json:"mergeCommit,omitempty" cborgen:"mergeCommit,omitempty"`
-	Source      *GitMergeCommit_Input_Source      `json:"source" cborgen:"source"`
-	Style       string                            `json:"style" cborgen:"style"`
-	Target      *GitMergeCommit_Input_Target      `json:"target" cborgen:"target"`
+	MergeCommit *GitMergeCommit_MergeCommitContent `json:"mergeCommit,omitempty" cborgen:"mergeCommit,omitempty"`
+	Source      *GitMergeCommit_Source             `json:"source" cborgen:"source"`
+	Style       string                             `json:"style" cborgen:"style"`
+	Target      *GitMergeCommit_Target             `json:"target" cborgen:"target"`
 }
 
+// GitMergeCommit_MergeCommitContent is a "mergeCommitContent" in the sh.tangled.git.mergeCommit schema.
+//
 // Merge commit content. Used when merge commit is created.
-type GitMergeCommit_Input_MergeCommit struct {
+type GitMergeCommit_MergeCommitContent struct {
 	Author  *GitDefs_Signature `json:"author,omitempty" cborgen:"author,omitempty"`
 	Message *string            `json:"message,omitempty" cborgen:"message,omitempty"`
 }
 
-type GitMergeCommit_Input_Source struct {
+// GitMergeCommit_Source is a "source" in the sh.tangled.git.mergeCommit schema.
+type GitMergeCommit_Source struct {
 	// commit: Head commit ID to merge
 	Commit string `json:"commit" cborgen:"commit"`
 	// repo: DID of source git repository
 	Repo string `json:"repo" cborgen:"repo"`
 }
 
-type GitMergeCommit_Input_Target struct {
+// GitMergeCommit_Target is a "target" in the sh.tangled.git.mergeCommit schema.
+type GitMergeCommit_Target struct {
 	// branch: Target branch to merge into
 	Branch string `json:"branch" cborgen:"branch"`
 	// repo: DID of target git repository
