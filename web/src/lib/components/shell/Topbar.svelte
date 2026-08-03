@@ -66,7 +66,7 @@
 
 				<Button variant="ghost" href={resolve("/login")}>Login</Button>
 
-				<span class="text-sm text-foreground-muted">or</span>
+				<span class="typography-paragraph-small text-foreground-muted">or</span>
 
 				<Button variant="primary" href={resolve("/signup")} insetShadow={true}>
 					<span>Join now</span>
