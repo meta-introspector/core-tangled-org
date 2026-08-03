@@ -63,11 +63,14 @@
 <Story name="WithSelect">
 	{#snippet template(args)}
 		<Field {...args} for="field-select">
-			<Select id="field-select">
-				<option value="" disabled selected>Select</option>
-				<option value="one">One</option>
-				<option value="two">Two</option>
-			</Select>
+			<Select
+				id="field-select"
+				placeholder="Select"
+				options={[
+					{ value: "one", label: "One" },
+					{ value: "two", label: "Two" }
+				]}
+			/>
 		</Field>
 	{/snippet}
 </Story>

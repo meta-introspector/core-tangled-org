@@ -32,6 +32,7 @@
 		current={ref}
 		branches={refs.branches}
 		tags={refs.tags}
+		defaultBranch={repo.defaultBranch}
 	/>
 
 	<form
