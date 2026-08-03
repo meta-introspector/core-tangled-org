@@ -24,11 +24,19 @@ type RepoCountPulls_Output struct {
 
 // RepoCountPulls calls the XRPC method "sh.tangled.repo.countPulls".
 //
+// author: Restrict to pulls authored by this user DID.
+// status: Restrict to pulls whose latest derived status matches.
 // subject: Repo DID to list pulls for
-func RepoCountPulls(ctx context.Context, c util.LexClient, subject string) (*RepoCountPulls_Output, error) {
+func RepoCountPulls(ctx context.Context, c util.LexClient, author string, status string, subject string) (*RepoCountPulls_Output, error) {
 	var out RepoCountPulls_Output
 
 	params := map[string]interface{}{}
+	if author != "" {
+		params["author"] = author
+	}
+	if status != "" {
+		params["status"] = status
+	}
 	params["subject"] = subject
 	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.repo.countPulls", params, nil, &out); err != nil {
 		return nil, err

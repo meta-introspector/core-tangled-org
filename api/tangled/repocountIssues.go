@@ -24,11 +24,19 @@ type RepoCountIssues_Output struct {
 
 // RepoCountIssues calls the XRPC method "sh.tangled.repo.countIssues".
 //
+// author: Restrict to issues authored by this user DID.
+// state: Restrict to issues whose latest derived state matches.
 // subject: Repo DID to list issues for
-func RepoCountIssues(ctx context.Context, c util.LexClient, subject string) (*RepoCountIssues_Output, error) {
+func RepoCountIssues(ctx context.Context, c util.LexClient, author string, state string, subject string) (*RepoCountIssues_Output, error) {
 	var out RepoCountIssues_Output
 
 	params := map[string]interface{}{}
+	if author != "" {
+		params["author"] = author
+	}
+	if state != "" {
+		params["state"] = state
+	}
 	params["subject"] = subject
 	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.repo.countIssues", params, nil, &out); err != nil {
 		return nil, err

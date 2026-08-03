@@ -7,7 +7,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.string.getString", {
     /**
      * AT-URI of the sh.tangled.string record to fetch.
      */
-    string: /*#__PURE__*/ v.resourceUriString(),
+    uri: /*#__PURE__*/ v.resourceUriString(),
   }),
   output: {
     type: "lex",
