@@ -15,18 +15,18 @@
 		variants: {
 			size: {
 				small: {
-					header: "px-3 py-2 text-sm",
+					header: "px-3 py-2 typography-paragraph-small",
 					icon: "size-4",
-					toggle: "px-3 py-2 text-sm",
+					toggle: "px-3 py-2 typography-paragraph-small",
 					chevron: "size-4",
 					body: "px-3 py-2 typography-paragraph-small"
 				},
 				large: {
 					header: "px-4 py-3 typography-paragraph-large",
 					icon: "size-5",
-					toggle: "px-4 py-3 text-sm",
+					toggle: "px-4 py-3 typography-paragraph-small",
 					chevron: "size-4",
-					body: "px-4 py-3 text-sm"
+					body: "px-4 py-3 typography-paragraph-small"
 				}
 			}
 		},

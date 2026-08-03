@@ -16,7 +16,7 @@
 </script>
 
 <div
-	class="mb-3 hidden flex-wrap items-center justify-between gap-2 border-b border-border-default pb-2 text-sm md:flex"
+	class="mb-3 hidden flex-wrap items-center justify-between gap-2 border-b border-border-default pb-2 typography-paragraph-small md:flex"
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		{#if commit.authorName}

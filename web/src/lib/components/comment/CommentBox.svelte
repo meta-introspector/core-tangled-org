@@ -67,7 +67,7 @@
 			<Avatar did={authorDid} handle={authorHandle} size="size-8" tiny />
 		</div>
 		<div class="flex min-w-0 flex-1 flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-1 text-sm text-foreground-subtle">
+			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">
 				<span class="text-foreground-default">{authorHandle}</span>
 			</div>
 			{@render editor()}
@@ -75,7 +75,7 @@
 	</div>
 {:else}
 	<div class="rounded-sm border border-border-default bg-background-default p-4 drop-shadow-xs">
-		<div class="pb-2 text-sm text-foreground-subtle">
+		<div class="pb-2 typography-paragraph-small text-foreground-subtle">
 			<User handle={authorHandle} did={authorDid} />
 		</div>
 		{@render editor()}

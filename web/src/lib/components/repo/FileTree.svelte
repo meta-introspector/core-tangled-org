@@ -79,7 +79,7 @@
 			{/if}
 
 			<div
-				class={`text-right text-sm text-foreground-subtle ${
+				class={`text-right typography-paragraph-small text-foreground-subtle ${
 					withMessage ? "col-span-4 md:col-span-2" : "col-span-1"
 				}`}
 			>

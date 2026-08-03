@@ -56,7 +56,7 @@
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
-	<pre class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono text-sm">{lines.join(
+	<pre class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -66,7 +66,7 @@
 		<div class="py-6" aria-hidden="true"></div>
 	{:else if keyStatus.data}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-5 py-6 text-sm">
+			<div class="flex w-fit flex-col gap-5 py-6 typography-paragraph-small">
 				<p>This is an empty repository.</p>
 				<div class="flex flex-col gap-2">
 					<p class="text-foreground-subtle">…create a new repository on the command line</p>
@@ -94,7 +94,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-4 py-6 text-sm">
+			<div class="flex w-fit flex-col gap-4 py-6 typography-paragraph-small">
 				<p>This is an empty repository. To get started:</p>
 				<p>
 					{@render bullet(1)}First, generate a new

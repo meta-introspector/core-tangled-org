@@ -18,7 +18,7 @@
 	});
 
 	const chipClass = $derived(
-		`flex min-h-6 items-center justify-center gap-1.5 rounded border px-2 text-xs leading-4 text-foreground-default ${
+		`flex min-h-6 items-center justify-center gap-1.5 rounded border px-2 typography-paragraph-mini leading-4 text-foreground-default ${
 			reaction.isReacted
 				? "border-border-strong bg-background-info-subtle"
 				: "border-border-default"

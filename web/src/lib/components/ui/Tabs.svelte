@@ -32,7 +32,7 @@
 
 	const itemClass = (isActive: boolean) =>
 		vertical
-			? `flex items-center gap-3 px-3 py-2 text-sm no-underline hover:no-underline ${
+			? `flex items-center gap-3 px-3 py-2 typography-paragraph-small no-underline hover:no-underline ${
 					isActive
 						? "bg-background-default text-foreground-default dark:bg-background-inset"
 						: "bg-background-inset text-foreground-muted hover:text-foreground-default dark:bg-background-default"
@@ -67,7 +67,7 @@
 				</span>
 			{/if}
 			{#if tab.count}
-				<span class="rounded-sm bg-background-inset px-1 text-sm {vertical ? 'ml-auto' : 'ml-1'}"
+				<span class="rounded-sm bg-background-inset px-1 typography-paragraph-small {vertical ? 'ml-auto' : 'ml-1'}"
 					>{tab.count}</span
 				>
 			{/if}
