@@ -69,11 +69,11 @@
 		{disabled}
 		aria-invalid={error}
 		aria-busy={loading}
-		class="flex-1 bg-transparent text-sm outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed"
+		class="flex-1 bg-transparent typography-paragraph-small outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed"
 		{...rest}
 	/>
 	{#if suffix}
-		<span class="shrink-0 text-sm text-foreground-muted select-none">{suffix}</span>
+		<span class="shrink-0 typography-paragraph-small text-foreground-muted select-none">{suffix}</span>
 	{/if}
 	{#if loading}
 		<Spinner class="size-4 shrink-0" />
