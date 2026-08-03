@@ -773,7 +773,7 @@ struct GetPullQuery {
 
 #[derive(Debug, Deserialize)]
 struct GetStringQuery {
-    string: AtUri<DefaultStr>,
+    uri: AtUri<DefaultStr>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -1535,7 +1535,7 @@ async fn get_string(
     XrpcQuery(q): XrpcQuery<GetStringQuery>,
 ) -> Result<Json<Deduped<TangledStringGetRecordOutput<DefaultStr>>>, XrpcError> {
     let (body, value) =
-        fetch::<TangledStringRecord, TangledString<DefaultStr>>(&state, &q.string).await?;
+        fetch::<TangledStringRecord, TangledString<DefaultStr>>(&state, &q.uri).await?;
     Ok(Json(Deduped(TangledStringGetRecordOutput {
         cid: Some(body.cid.clone()),
         uri: body.uri.clone(),
