@@ -25,7 +25,7 @@
 	</a>
 </div>
 
-<div class="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-sm text-foreground-subtle">
+<div class="flex flex-wrap items-center gap-x-1 gap-y-1.5 typography-paragraph-small text-foreground-subtle">
 	<IssueStatePill state={issue.state} />
 
 	<span class="ml-1 flex items-center gap-1">

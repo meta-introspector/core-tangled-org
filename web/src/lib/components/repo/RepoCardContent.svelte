@@ -49,7 +49,7 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 text-sm text-foreground-muted">{repo.description}</p>
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">{repo.description}</p>
 	{/if}
 
 	{#if repo.language !== undefined || stats.length > 0}
