@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	db "tangled.org/core/deliberi/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
