@@ -60,7 +60,7 @@
 	aria-label="Add reaction"
 	class="flex cursor-pointer items-center justify-center rounded-sm py-2 text-foreground-subtle transition hover:text-foreground-default"
 >
-	<SmilePlus class="size-3" />
+	<SmilePlus class="size-3.5" />
 </button>
 
 <div
@@ -74,7 +74,6 @@
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
 			<Button
 				variant="ghost"
-				size="sm"
 				aria-label={`React with ${kind}`}
 				aria-pressed={reacted?.has(kind) ?? false}
 				disabled={pick.loading}
