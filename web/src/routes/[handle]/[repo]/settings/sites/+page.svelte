@@ -70,11 +70,15 @@
 
 <SettingsList>
 	<SettingsRow title="Branch" description="The branch to build and deploy the site from." stack>
-		<Select bind:value={form.branch} aria-label="Branch" class="w-full sm:w-80">
-			{#each branches as branch (branch.value)}
-				<option value={branch.value}>{branch.label}</option>
-			{/each}
-		</Select>
+		<Select
+			rich
+			bind:value={form.branch}
+			options={branches}
+			label="Branch"
+			searchPlaceholder="Find a branch…"
+			emptyLabel="No branch matches"
+			class="w-full sm:w-80"
+		/>
 	</SettingsRow>
 
 	<SettingsRow

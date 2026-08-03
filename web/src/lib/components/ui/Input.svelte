@@ -37,6 +37,8 @@
 		iconRight?: Component<SvelteHTMLElements["svg"]>;
 		/** static, non-editable trailing text shown inside the field, e.g. a domain suffix */
 		suffix?: string;
+		/** the input itself, for callers that have to focus or measure it */
+		element?: HTMLInputElement;
 		class?: string;
 	}
 
@@ -48,6 +50,7 @@
 		iconLeft,
 		iconRight,
 		suffix,
+		element = $bindable(),
 		class: className,
 		...rest
 	}: Props = $props();
@@ -61,6 +64,7 @@
 		<IconLeft class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 	{/if}
 	<input
+		bind:this={element}
 		bind:value
 		{disabled}
 		aria-invalid={error}
