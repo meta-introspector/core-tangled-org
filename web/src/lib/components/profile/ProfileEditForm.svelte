@@ -57,7 +57,7 @@
 	);
 </script>
 
-<form class="my-2 flex max-w-full flex-col gap-4 text-sm" onsubmit={save.run}>
+<form class="my-2 flex max-w-full flex-col gap-4 typography-paragraph-small" onsubmit={save.run}>
 	<div class="flex flex-col gap-1">
 		<label for="profile-bio">Bio</label>
 		<textarea
