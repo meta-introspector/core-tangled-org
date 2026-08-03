@@ -26,6 +26,7 @@ import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed
 import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
 import type { RepoCardData, StringCardData, PersonData, VouchData, StarData } from "./types";
+import { repoKey } from "./types";
 
 // same page size as the appview's lists
 export const PROFILE_PAGE_LIMIT = 30;
@@ -277,8 +278,13 @@ export const fetchReposPage = async (
 			enrich: targetAll(descriptors, ["items[].value.repoDid"]),
 			...(viewerDid ? { viewer: viewerDid } : {})
 		});
+		const cards = new Map<string, RepoCardData>();
+		for (const item of enriched.output.items) {
+			const card = resolveRepoCard(item, handle, enriched.data);
+			cards.set(repoKey(card), card);
+		}
 		return {
-			items: enriched.output.items.map((item) => resolveRepoCard(item, handle, enriched.data)),
+			items: Array.from(cards.values()),
 			cursor: enriched.output.cursor
 		};
 	}
