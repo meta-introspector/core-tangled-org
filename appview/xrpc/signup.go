@@ -10,7 +10,7 @@ import (
 	"net/url"
 	"strings"
 
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/email"
 	"tangled.org/core/appview/models"

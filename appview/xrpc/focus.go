@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
 	xrpcerr "tangled.org/core/xrpc/errors"

@@ -8,7 +8,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	"tangled.org/core/appview/cloudflare"
 	"tangled.org/core/appview/codesearch"
 	"tangled.org/core/appview/config"
