@@ -1,0 +1,19 @@
+/**
+ * Development worker for the sv-fe preview.
+ */
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "camo-svfe-dev",
+  "main": "src/index.js",
+  "compatibility_date": "2025-04-30",
+  "observability": {
+    "enabled": true,
+  },
+
+  "routes": [
+    {
+      "pattern": "camo-dev.tangled.org",
+      "custom_domain": true,
+    },
+  ],
+}
