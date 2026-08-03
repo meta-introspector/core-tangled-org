@@ -1,0 +1,15 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "avatar-svfe-dev",
+  "main": "src/index.js",
+  "compatibility_date": "2025-05-03",
+  "observability": {
+    "enabled": true,
+  },
+  "routes": [
+    {
+      "pattern": "avatar-dev.tangled.org",
+      "custom_domain": true,
+    },
+  ],
+}
