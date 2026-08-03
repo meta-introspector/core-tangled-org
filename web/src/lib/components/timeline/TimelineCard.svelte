@@ -7,7 +7,7 @@
 
 <Card border shadow background padding="none">
 	<div
-		class="flex flex-wrap items-center gap-2 border-b border-border-default px-6 py-3 text-sm text-foreground-muted"
+		class="flex flex-wrap items-center gap-2 border-b border-border-default px-6 py-3 typography-paragraph-small text-foreground-muted"
 	>
 		{@render header()}
 	</div>

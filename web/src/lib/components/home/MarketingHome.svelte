@@ -74,7 +74,7 @@
 		<div class="absolute inset-x-0 bottom-14 h-px bg-border-default"></div>
 		{#each activityCards as card, index (card.right)}
 			<div
-				class={`activity-card absolute ${card.x} ${card.y} ${card.width} overflow-hidden rounded-sm border border-border-strong bg-background-default/95 text-sm text-foreground-muted shadow-2xl`}
+				class={`activity-card absolute ${card.x} ${card.y} ${card.width} overflow-hidden rounded-sm border border-border-strong bg-background-default/95 typography-paragraph-small text-foreground-muted shadow-2xl`}
 			>
 				<div class="flex items-center gap-2 border-l border-border-strong px-4 py-3">
 					<span class="size-5 rounded-full bg-orange-300/90"></span>

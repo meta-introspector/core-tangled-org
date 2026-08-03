@@ -36,7 +36,7 @@
 
 {#if deleted}
 	<div
-		class={`text-sm text-foreground-subtle italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
+		class={`typography-paragraph-small text-foreground-subtle italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
 		This comment was deleted.
 	</div>
@@ -48,7 +48,7 @@
 			<Avatar did={authorDid} handle={authorHandle} size="size-8" tiny />
 		</div>
 		<div class="min-w-0 flex-1">
-			<div class="flex flex-wrap items-center gap-1 text-sm text-foreground-subtle">
+			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">
 				<span class="text-foreground-default">{authorHandle}</span>
 				<span class="before:mr-1 before:content-['·']">
 					<TimeAgo value={createdAt} />

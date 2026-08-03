@@ -99,7 +99,7 @@
 	{/if}
 
 	{#if loaded.loading}
-		<div class="flex items-center justify-center gap-2 p-4 text-sm text-foreground-subtle">
+		<div class="flex items-center justify-center gap-2 p-4 typography-paragraph-small text-foreground-subtle">
 			<Spinner /> Loading…
 		</div>
 	{:else if loaded.data}
