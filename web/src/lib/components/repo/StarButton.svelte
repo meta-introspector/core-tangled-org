@@ -65,16 +65,16 @@
 </script>
 
 {#if signedIn && repoDid}
-	<div class="flex flex-col items-end">
-		<ButtonGroup>
+	<div class="flex flex-col flex-1 items-start">
+		<ButtonGroup class="w-full">
 			<Button
 				variant="default"
 				size="sm"
 				{insetShadow}
-				class="flex-1"
 				loading={relation.loading}
 				disabled={!relation.known}
 				onclick={toggle}
+				class="flex-1"
 			>
 				<Star
 					class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
