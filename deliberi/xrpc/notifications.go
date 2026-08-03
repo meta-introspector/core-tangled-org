@@ -6,7 +6,7 @@ import (
 	"strconv"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
+	tangled "tangled.org/core/api/org_tangled"
 	db "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/models"
 	"tangled.org/core/orm"
