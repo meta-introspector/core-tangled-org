@@ -144,4 +144,52 @@ describe("fetchStarredPage", () => {
 			)
 		).toBe(true);
 	});
+
+	it("deduplicates repos returned by fetchReposPage by repoKey", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:alice/sh.tangled.repo/repo-one",
+							value: {
+								repoDid: "did:plc:repo-one",
+								name: "repo-one",
+								createdAt: "2026-08-01T00:00:00Z"
+							}
+						},
+						{
+							uri: "at://did:plc:alice/sh.tangled.repo/repo-one-dup",
+							value: {
+								repoDid: "did:plc:repo-one",
+								name: "repo-one-dup",
+								createdAt: "2026-08-02T00:00:00Z"
+							}
+						},
+						{
+							uri: "at://did:plc:alice/sh.tangled.repo/repo-two",
+							value: {
+								repoDid: "did:plc:repo-two",
+								name: "repo-two",
+								createdAt: "2026-08-03T00:00:00Z"
+							}
+						}
+					]
+				},
+				data: {}
+			})
+		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const result = await fetchReposPage(ctx, {
+			did: "did:plc:alice",
+			handle: "alice.test",
+			viewerDid: "did:plc:viewer"
+		});
+
+		expect(result.items).toHaveLength(2);
+		expect(result.items[0].repoDid).toBe("did:plc:repo-one");
+		expect(result.items[0].name).toBe("repo-one-dup");
+		expect(result.items[1].repoDid).toBe("did:plc:repo-two");
+	});
 });
