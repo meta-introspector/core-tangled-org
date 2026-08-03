@@ -78,7 +78,7 @@ type GitKeepCommit_Output struct {
 // RECORDTYPE: GitKeepCommit_Patches
 type GitKeepCommit_Patches struct {
 	LexiconTypeID string   `json:"$type,const=sh.tangled.git.keepCommit#patches" cborgen:"$type,const=sh.tangled.git.keepCommit#patches"`
-	Patches       []string `json:"patches,omitempty" cborgen:"patches,omitempty"`
+	Patches       []string `json:"patches" cborgen:"patches"`
 }
 
 // GitKeepCommit calls the XRPC method "sh.tangled.git.keepCommit".

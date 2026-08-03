@@ -2,6 +2,7 @@ package main
 
 import (
 	cbg "github.com/whyrusleeping/cbor-gen"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 )
 
@@ -23,14 +24,13 @@ func main() {
 		tangled.CiTrigger_Pair{},
 		tangled.CiTrigger_PullRequest{},
 		tangled.CiTrigger_Push{},
+		tangled.EmbedCommit{},
 		tangled.FeedComment{},
 		tangled.FeedReaction{},
 		tangled.FeedStar{},
 		tangled.FeedStar_Repo{},
 		tangled.FeedStar_String{},
-		tangled.FeedSubscription{},
-		tangled.FeedSubscription_Uri{},
-		tangled.FeedSubscription_Repo{},
+		tangled.GitOid{},
 		tangled.GitRefUpdate{},
 		tangled.GitRefUpdate_CommitCountBreakdown{},
 		tangled.GitRefUpdate_IndividualEmailCommitCount{},
@@ -73,6 +73,16 @@ func main() {
 		tangled.Spindle{},
 		tangled.SpindleMember{},
 		tangled.String{},
+	); err != nil {
+		panic(err)
+	}
+
+	if err := genCfg.WriteMapEncodersToFile(
+		"api/org_tangled/cbor_gen.go",
+		"org_tangled",
+		org_tangled.FeedSubscription{},
+		org_tangled.FeedSubscription_Record{},
+		org_tangled.FeedSubscription_Repo{},
 	); err != nil {
 		panic(err)
 	}

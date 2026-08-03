@@ -648,6 +648,7 @@
         program =
           (pkgs.writeShellApplication {
             name = "lexgen";
+            runtimeInputs = [pkgs.gnused];
             text = ''
               if ! command -v lexgen > /dev/null; then
                 echo "error: must be executed from devshell"
@@ -658,22 +659,22 @@
               cd "$rootDir"
 
               # *_ext.go are hand-written extensions; never remove or mutate them
-              find api/tangled -maxdepth 1 -type f -not -name '*_ext.go' -delete
+              find api/tangled api/org_tangled -maxdepth 1 -type f -not -name '*_ext.go' -delete
               lexgen --build-file lexicon-build-config.json lexicons
 
               # disable type registration temporarily while running cborgen
-              find api/tangled -maxdepth 1 -name '*.go' -not -name '*_ext.go' -exec \
+              find api/tangled api/org_tangled -maxdepth 1 -name '*.go' -not -name '*_ext.go' -exec \
                 sed -i.bak 's/\tutil/\/\/\tutil/' {} +
               # lexgen generates incomplete Marshaler/Unmarshaler for union types
-              find api/tangled -maxdepth 1 -name '*.go' -not -name '*_ext.go' -not -name "cbor_gen.go" -exec \
+              find api/tangled api/org_tangled -maxdepth 1 -name '*.go' -not -name '*_ext.go' -not -name "cbor_gen.go" -exec \
                 sed -i '/^func.*\(MarshalCBOR\|UnmarshalCBOR\)/,/^}/ s/^/\/\/ /' {} +
-              for f in api/tangled/*_ext.go; do [ -e "''$f" ] && mv "''$f" "''$f.bak"; done
-              ${pkgs.gotools}/bin/goimports -w api/tangled/*
+              for f in api/tangled/*_ext.go api/org_tangled/*_ext.go; do [ -e "''$f" ] || continue; mv "''$f" "''$f.bak"; done
+              ${pkgs.gotools}/bin/goimports -w api/tangled/* api/org_tangled/*
               CGO_ENABLED=0 go run ./cmd/cborgen/
-              for f in api/tangled/*_ext.go.bak; do [ -e "''$f" ] && mv "''$f" "''${f%.bak}"; done
+              for f in api/tangled/*_ext.go.bak api/org_tangled/*_ext.go.bak; do [ -e "''$f" ] || continue; mv "''$f" "''${f%.bak}"; done
 
               lexgen --build-file lexicon-build-config.json lexicons
-              rm api/tangled/*.bak
+              rm -f api/tangled/*.bak api/org_tangled/*.bak
             '';
           })
           + /bin/lexgen;

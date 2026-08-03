@@ -18,14 +18,17 @@ const (
 type RepoListArtifactsBy_Output struct {
 	Cursor *string                       `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
 	Items  []*RepoListArtifacts_ListItem `json:"items" cborgen:"items"`
+	// total: Total items in the full list; omitted for filtered or merged views
+	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
 
 // RepoListArtifactsBy calls the XRPC method "sh.tangled.repo.listArtifactsBy".
 //
 // cursor: Pagination cursor
+// offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
 // order: Sort direction by createdAt.
 // subject: Actor DID whose artifact authorings to list.
-func RepoListArtifactsBy(ctx context.Context, c util.LexClient, cursor string, limit int64, order string, subject string) (*RepoListArtifactsBy_Output, error) {
+func RepoListArtifactsBy(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*RepoListArtifactsBy_Output, error) {
 	var out RepoListArtifactsBy_Output
 
 	params := map[string]interface{}{}
@@ -34,6 +37,9 @@ func RepoListArtifactsBy(ctx context.Context, c util.LexClient, cursor string, l
 	}
 	if limit != 0 {
 		params["limit"] = limit
+	}
+	if offset != 0 {
+		params["offset"] = offset
 	}
 	if order != "" {
 		params["order"] = order
