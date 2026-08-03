@@ -6,9 +6,9 @@
       "type": "query",
       "parameters": {
         "type": "params",
-        "required": ["string"],
+        "required": ["uri"],
         "properties": {
-          "string": {
+          "uri": {
             "type": "string",
             "format": "at-uri",
             "description": "AT-URI of the sh.tangled.string record to fetch."
