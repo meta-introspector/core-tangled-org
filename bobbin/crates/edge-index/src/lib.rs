@@ -49,10 +49,12 @@ impl BucketKey {
 }
 
 pub mod coverage;
+pub mod settle;
 mod sorted_blocks;
 pub mod state_index;
 mod state_view;
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
+pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
 use sorted_blocks::{PageKey, SortedBlocks};
 pub use state_index::{
     ApplyOutcome, IssueStateKind, PullStatusKind, StateIndex, StateKind, apply_record_state,
@@ -158,7 +160,17 @@ pub enum PageCursor {
 }
 
 #[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Deserialize,
+    serde::Serialize,
 )]
 #[serde(transparent)]
 pub struct PageOffset(u64);
@@ -213,7 +225,17 @@ impl From<usize> for PageRank {
 }
 
 #[derive(
-    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    Eq,
+    Hash,
+    Ord,
+    PartialEq,
+    PartialOrd,
+    serde::Deserialize,
+    serde::Serialize,
 )]
 #[serde(transparent)]
 pub struct TotalCount(u64);
@@ -1479,7 +1501,12 @@ mod tests {
         rows.into_iter().map(|(_, i)| source_uri(i)).collect()
     }
 
-    fn paginate_all(store: &EdgeStore, key: &EdgeKey, dir: SortDir, page: PageLimit) -> Vec<String> {
+    fn paginate_all(
+        store: &EdgeStore,
+        key: &EdgeKey,
+        dir: SortDir,
+        page: PageLimit,
+    ) -> Vec<String> {
         std::iter::successors(
             Some(store.list(key, PageCursor::Start, page, dir)),
             |prev| {
@@ -1528,7 +1555,10 @@ mod tests {
         page: PageLimit,
     ) -> Vec<String> {
         std::iter::successors(
-            Some((PageOffset::ZERO, store.list(key, PageOffset::ZERO, page, dir))),
+            Some((
+                PageOffset::ZERO,
+                store.list(key, PageOffset::ZERO, page, dir),
+            )),
             |(offset, prev)| {
                 prev.next.map(|_| {
                     let next = PageOffset::from(offset.get() + page.get() as u64);
@@ -1564,14 +1594,24 @@ mod tests {
 
             for o in [1u64, 5, 63, 255, 256, 257, 999] {
                 let o = o.min(n as u64 - 1);
-                let page = store.list(&key, PageStart::Offset(PageOffset::from(o)), limit(10), SortDir::Asc);
+                let page = store.list(
+                    &key,
+                    PageStart::Offset(PageOffset::from(o)),
+                    limit(10),
+                    SortDir::Asc,
+                );
                 let want: Vec<String> = asc.iter().skip(o as usize).take(10).cloned().collect();
                 let got: Vec<String> = page.items.iter().map(|u| u.as_ref().to_owned()).collect();
                 assert_eq!(got, want, "asc offset {o} mismatch n={n}");
                 assert_eq!(page.total, Some(TotalCount::from(n as u64)), "total n={n}");
             }
 
-            let page = store.list(&key, PageStart::Offset(PageOffset::from(n as u64)), limit(10), SortDir::Asc);
+            let page = store.list(
+                &key,
+                PageStart::Offset(PageOffset::from(n as u64)),
+                limit(10),
+                SortDir::Asc,
+            );
             assert!(page.items.is_empty(), "offset==len must be empty n={n}");
             assert!(page.next.is_none());
             assert_eq!(page.total, Some(TotalCount::from(n as u64)));
@@ -1585,9 +1625,15 @@ mod tests {
         let key = fill_subject(&store, n);
         let asc = reference(0..n);
 
-        let first = store.list(&key, PageStart::Offset(PageOffset::new(600)), limit(7), SortDir::Asc);
+        let first = store.list(
+            &key,
+            PageStart::Offset(PageOffset::new(600)),
+            limit(7),
+            SortDir::Asc,
+        );
         let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Asc))
+            prev.next
+                .map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Asc))
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
@@ -1599,9 +1645,15 @@ mod tests {
         let key = fill_subject(&store, 5);
         let desc: Vec<String> = reference(0..5).into_iter().rev().collect();
 
-        let first = store.list(&key, PageStart::Offset(PageOffset::new(2)), limit(3), SortDir::Desc);
+        let first = store.list(
+            &key,
+            PageStart::Offset(PageOffset::new(2)),
+            limit(3),
+            SortDir::Desc,
+        );
         let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(3), SortDir::Desc))
+            prev.next
+                .map(|tok| store.list(&key, PageCursor::After(tok), limit(3), SortDir::Desc))
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
@@ -1614,9 +1666,15 @@ mod tests {
         let key = fill_subject(&store, n);
         let desc: Vec<String> = reference(0..n).into_iter().rev().collect();
 
-        let first = store.list(&key, PageStart::Offset(PageOffset::new(600)), limit(7), SortDir::Desc);
+        let first = store.list(
+            &key,
+            PageStart::Offset(PageOffset::new(600)),
+            limit(7),
+            SortDir::Desc,
+        );
         let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Desc))
+            prev.next
+                .map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Desc))
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
@@ -1634,15 +1692,30 @@ mod tests {
             for &(dir, ref_order, label) in
                 &[(SortDir::Asc, &asc, "asc"), (SortDir::Desc, &desc, "desc")]
             {
-                let p = store.list(&key, PageStart::Offset(PageOffset::ZERO), limit(n as u32), dir);
+                let p = store.list(
+                    &key,
+                    PageStart::Offset(PageOffset::ZERO),
+                    limit(n as u32),
+                    dir,
+                );
                 let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
                 assert_eq!(got, ref_order[..n].to_vec(), "n={n} {label} offset=0");
 
-                let p = store.list(&key, PageStart::Offset(PageOffset::new(1)), limit(n as u32), dir);
+                let p = store.list(
+                    &key,
+                    PageStart::Offset(PageOffset::new(1)),
+                    limit(n as u32),
+                    dir,
+                );
                 let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
                 assert_eq!(got, ref_order[1..].to_vec(), "n={n} {label} offset=1");
 
-                let p = store.list(&key, PageStart::Offset(PageOffset::from(n as u64 - 1)), limit(n as u32), dir);
+                let p = store.list(
+                    &key,
+                    PageStart::Offset(PageOffset::from(n as u64 - 1)),
+                    limit(n as u32),
+                    dir,
+                );
                 let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
                 assert_eq!(
                     got,
@@ -1651,9 +1724,18 @@ mod tests {
                 );
                 assert!(p.next.is_none(), "last item has no continuation");
 
-                let p = store.list(&key, PageStart::Offset(PageOffset::from(n as u64)), limit(n as u32), dir);
+                let p = store.list(
+                    &key,
+                    PageStart::Offset(PageOffset::from(n as u64)),
+                    limit(n as u32),
+                    dir,
+                );
                 assert!(p.items.is_empty(), "n={n} {label} offset=len is empty");
-                assert_eq!(p.total, Some(TotalCount::from(n as u64)), "past-end page still reports total");
+                assert_eq!(
+                    p.total,
+                    Some(TotalCount::from(n as u64)),
+                    "past-end page still reports total"
+                );
             }
         }
     }
@@ -1684,7 +1766,12 @@ mod tests {
             assert_eq!(got, expected, "descending cursor after index {target_idx}");
         }
 
-        let page = store.list(&key, PageStart::Offset(PageOffset::new(256)), limit(10), SortDir::Desc);
+        let page = store.list(
+            &key,
+            PageStart::Offset(PageOffset::new(256)),
+            limit(10),
+            SortDir::Desc,
+        );
         let got: Vec<String> = page.items.iter().map(|u| u.as_ref().to_owned()).collect();
         assert_eq!(got, desc[256..266].to_vec(), "descending offset 256");
     }
@@ -1757,9 +1844,11 @@ mod tests {
             for &(dir, ref_order, label) in
                 &[(SortDir::Asc, &asc, "asc"), (SortDir::Desc, &desc, "desc")]
             {
-                let first = store.list(&key, PageStart::Offset(PageOffset::from(o)), limit(25), dir);
+                let first =
+                    store.list(&key, PageStart::Offset(PageOffset::from(o)), limit(25), dir);
                 let got: Vec<String> = std::iter::successors(Some(first), |prev| {
-                    prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(25), dir))
+                    prev.next
+                        .map(|tok| store.list(&key, PageCursor::After(tok), limit(25), dir))
                 })
                 .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
                 .collect();
@@ -1816,7 +1905,11 @@ mod tests {
                 "select rank {rank}"
             );
         }
-        assert_eq!(blocks.select(PageRank::new(oracle.len())), None, "select past end");
+        assert_eq!(
+            blocks.select(PageRank::new(oracle.len())),
+            None,
+            "select past end"
+        );
 
         let asc: Vec<BucketKey> = blocks.directed(PageCursor::Start, SortDir::Asc).collect();
         assert_eq!(asc, oracle, "asc full iteration");
@@ -2149,10 +2242,7 @@ mod tests {
             SortDir::Asc,
             None,
         );
-        assert_eq!(
-            page.total,
-            Some(TotalCount::new(5)),
-        );
+        assert_eq!(page.total, Some(TotalCount::new(5)),);
         assert_eq!(
             page.items
                 .iter()

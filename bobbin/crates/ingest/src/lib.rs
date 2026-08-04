@@ -4,8 +4,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_edge_index::{
-    ApplyOutcome, Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind,
-    PromotionSignal, PullStatusKind, StateIndex, delete_record_indexes, upsert_record_indexes,
+    ApplyOutcome, Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind, ParsedCid,
+    PromotionSignal, PullStatusKind, RecordOutcome, Rejection, Settlement, Settlements, StateIndex,
+    delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
@@ -223,6 +224,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub warming_buffer: Option<Arc<WarmingBuffer>>,
     pub knot_registry: Option<Arc<KnotRegistry>>,
     pub knot_gate: Option<Arc<CapabilityGate>>,
+    pub settlements: Option<Arc<Settlements>>,
 }
 
 impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
@@ -245,6 +247,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             warming_buffer: self.warming_buffer.clone(),
             knot_registry: self.knot_registry.clone(),
             knot_gate: self.knot_gate.clone(),
+            settlements: self.settlements.clone(),
         }
     }
 }
@@ -263,6 +266,7 @@ impl<S: SearchSink + 'static> IngestRuntime<S> {
             buffer: self.warming_buffer.as_deref(),
             knot_registry: self.knot_registry.as_deref(),
             knot_gate: self.knot_gate.as_deref(),
+            settlements: self.settlements.as_deref(),
         }
     }
 }
@@ -279,6 +283,7 @@ struct PipelineCtx<'a, S: SearchSink + 'static> {
     buffer: Option<&'a WarmingBuffer>,
     knot_registry: Option<&'a KnotRegistry>,
     knot_gate: Option<&'a CapabilityGate>,
+    settlements: Option<&'a Settlements>,
 }
 
 pub async fn run<S: SearchSink + 'static>(
@@ -838,8 +843,10 @@ enum PendingOp {
     Noop,
     Identity(Option<IdentityFrame>),
     Account(Option<AccountFrame>),
-    ClearCache {
+    Rejected {
         source: AtUri<DefaultStr>,
+        cid: Option<Cid<DefaultStr>>,
+        outcome: RecordOutcome,
     },
     Upsert(Box<UpsertPieces>),
     Parked {
@@ -848,6 +855,13 @@ enum PendingOp {
     Delete {
         source: AtUri<DefaultStr>,
         nsid: Nsid<DefaultStr>,
+    },
+    // a native knot is authoritative for this record. any copy indexed
+    // while the knot was still legacy has to go too
+    KnotOwned {
+        source: AtUri<DefaultStr>,
+        nsid: Nsid<DefaultStr>,
+        cid: Option<Cid<DefaultStr>>,
     },
 }
 
@@ -868,12 +882,12 @@ struct Resolved {
 fn pending_nsid(op: &PendingOp) -> Option<&Nsid<DefaultStr>> {
     match op {
         PendingOp::Upsert(pieces) => Some(&pieces.nsid),
-        PendingOp::Delete { nsid, .. } => Some(nsid),
+        PendingOp::Delete { nsid, .. } | PendingOp::KnotOwned { nsid, .. } => Some(nsid),
         PendingOp::Parked { nsid, .. } => Some(nsid),
         PendingOp::Noop
         | PendingOp::Identity(_)
         | PendingOp::Account(_)
-        | PendingOp::ClearCache { .. } => None,
+        | PendingOp::Rejected { .. } => None,
     }
 }
 
@@ -927,7 +941,7 @@ async fn claim_pending<S: SearchSink + 'static>(
                 pieces.supersedes = claim_repo(&pieces.source, repo, ctx).await;
             }
         }
-        PendingOp::ClearCache { source } => evict_from_buffer(ctx.buffer, source).await,
+        PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Delete { source, nsid } => {
             evict_from_buffer(ctx.buffer, source).await;
             if nsid.as_ref() == "sh.tangled.repo"
@@ -936,6 +950,7 @@ async fn claim_pending<S: SearchSink + 'static>(
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
         }
+        PendingOp::KnotOwned { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Noop
         | PendingOp::Identity(_)
         | PendingOp::Account(_)
@@ -1013,7 +1028,7 @@ async fn commit_stage<S: SearchSink + 'static>(
         resolve_end,
     } = staged;
     let commit_start = rt.clock.now_instant();
-    commit_pending(
+    let settled = commit_pending(
         pending,
         &rt.store,
         &rt.issue_states,
@@ -1026,6 +1041,9 @@ async fn commit_stage<S: SearchSink + 'static>(
     )
     .await;
     let commit_end = rt.clock.now_instant();
+    if let Some((watch, settled)) = rt.settlements.as_deref().zip(settled) {
+        watch.settle(settled);
+    }
     tracing::trace!(
         target: "bobbin_ingest::stage",
         cursor,
@@ -1091,11 +1109,12 @@ async fn prepare_record<S: SearchSink + 'static>(
             return PendingOp::Noop;
         }
     };
+    let cid = record.cid.clone();
     match record.action {
         RecordAction::Create | RecordAction::Update => {
             let Some(raw) = record.record else {
                 debug!(collection = %nsid, "create/update missing record body, clearing cache");
-                return PendingOp::ClearCache { source };
+                return rejected(source, cid, Rejection::MissingBody, None);
             };
             let raw_bytes = Bytes::copy_from_slice(raw.get().as_bytes());
             let wire_bytes = match fallback_rfc3339(&record.rkey, &record.rev)
@@ -1120,11 +1139,16 @@ async fn prepare_record<S: SearchSink + 'static>(
                 }
                 Err(ExtractError::UnknownCollection(name)) => {
                     debug!(collection = %name, "unknown sh.tangled.* collection, clearing cache");
-                    return PendingOp::ClearCache { source };
+                    return rejected(source, cid, Rejection::UnknownCollection, Some(&name));
+                }
+                Err(ExtractError::UpgradeFailed(name)) => {
+                    debug!(collection = %name, "legacy record could not be upgraded, clearing cache");
+                    let detail = format!("no upgrade path from the legacy {name} shape");
+                    return rejected(source, cid, Rejection::Undecodable, Some(&detail));
                 }
                 Err(e) => {
                     warn!(?e, collection = %record.collection, "record decode failed, clearing cache");
-                    return PendingOp::ClearCache { source };
+                    return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
                 }
             };
             match acl_disposition(&parsed, ctx.knot_gate, ctx.knot_registry) {
@@ -1132,7 +1156,7 @@ async fn prepare_record<S: SearchSink + 'static>(
                     if let Some(registry) = ctx.knot_registry {
                         registry.forget_legacy_member(&source);
                     }
-                    return PendingOp::Delete { source, nsid };
+                    return PendingOp::KnotOwned { source, nsid, cid };
                 }
                 AclDisposition::LegacyMember { host } => {
                     if let Some(registry) = ctx.knot_registry {
@@ -1146,7 +1170,7 @@ async fn prepare_record<S: SearchSink + 'static>(
                 Ok(es) => es,
                 Err(e) => {
                     warn!(?e, "edge extraction failed, clearing cache");
-                    return PendingOp::ClearCache { source };
+                    return rejected(source, cid, Rejection::Undecodable, Some(&e.to_string()));
                 }
             };
             let _ = ctx.store.intern_source(&source);
@@ -1172,6 +1196,19 @@ async fn prepare_record<S: SearchSink + 'static>(
             debug!(collection = %nsid, "ignoring unknown record action");
             PendingOp::Noop
         }
+    }
+}
+
+fn rejected(
+    source: AtUri<DefaultStr>,
+    cid: Option<Cid<DefaultStr>>,
+    reason: Rejection,
+    detail: Option<&str>,
+) -> PendingOp {
+    PendingOp::Rejected {
+        source,
+        cid,
+        outcome: RecordOutcome::rejected(reason, detail),
     }
 }
 
@@ -1251,7 +1288,16 @@ async fn resolve_pending<S: SearchSink + 'static>(
     } = pending;
     let op = match op {
         PendingOp::Upsert(pieces) => match try_park_warming(ctx, cursor, pieces).await {
-            ParkOutcome::Parked { nsid } => PendingOp::Parked { nsid },
+            ParkOutcome::Parked { nsid } => {
+                // nothing is visible yet, finalize_drained settles it once the
+                // deps land
+                return Pending {
+                    cursor,
+                    signal,
+                    regime,
+                    op: PendingOp::Parked { nsid },
+                };
+            }
             ParkOutcome::Passthrough(mut pieces) => {
                 let edges = std::mem::take(&mut pieces.edges);
                 pieces.edges =
@@ -1392,6 +1438,7 @@ async fn finalize_drained<S: SearchSink + 'static>(
         } = upsert;
         let edges = normalize_subjects(edges, ctx.resolver, ctx.coverage, None).await;
         remove_superseded_source(ctx.store, ctx.records, ctx.search, supersedes.as_ref()).await;
+        let settled_cid = settle_cid(cid.as_ref());
         cache_body(ctx.records, &source, cid, bytes);
         let outcome = upsert_record_indexes(
             ctx.store,
@@ -1403,7 +1450,24 @@ async fn finalize_drained<S: SearchSink + 'static>(
         );
         log_unknown_state_variant(outcome, &source);
         index_search(ctx.search, ctx.resolver, &source, parsed).await;
+        if let Some(watch) = ctx.settlements {
+            watch.settle(Settlement {
+                source,
+                cid: settled_cid,
+                outcome: RecordOutcome::Indexed,
+            });
+        }
     }
+}
+
+// hydrant already decoded these cids from car bytes, so garbage here means a bug upstream
+fn settle_cid(cid: Option<&Cid<DefaultStr>>) -> Option<ParsedCid> {
+    cid.and_then(|c| {
+        c.to_ipld()
+            .map(ParsedCid::from)
+            .inspect_err(|e| warn!(?e, "unparseable frame cid, settling without it"))
+            .ok()
+    })
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1417,15 +1481,17 @@ async fn commit_pending<S: SearchSink>(
     records: &dyn RecordStore,
     resolver: &RepoIdResolver,
     identity: &IdentityResolver,
-) {
+) -> Option<Settlement> {
     let Pending {
         cursor,
         signal,
         regime: _,
         op,
     } = pending;
-    match op {
-        PendingOp::Noop | PendingOp::Parked { .. } => {}
+    // the settlement goes out only after its op is applied, so a writer asking
+    // about this record sees the same thing a reader would
+    let settled = match op {
+        PendingOp::Noop | PendingOp::Parked { .. } => None,
         PendingOp::Identity(observed) => {
             if let Some(observed) = observed {
                 match observed.handle {
@@ -1433,6 +1499,7 @@ async fn commit_pending<S: SearchSink>(
                     None => identity.refresh(&observed.did),
                 }
             }
+            None
         }
         PendingOp::Account(account) => {
             if let Some(account) = account
@@ -1440,8 +1507,20 @@ async fn commit_pending<S: SearchSink>(
             {
                 identity.deactivate(account.did);
             }
+            None
         }
-        PendingOp::ClearCache { source } => records.remove(&source),
+        PendingOp::Rejected {
+            source,
+            cid,
+            outcome,
+        } => {
+            records.remove(&source);
+            Some(Settlement {
+                source,
+                cid: settle_cid(cid.as_ref()),
+                outcome,
+            })
+        }
         PendingOp::Upsert(pieces) => {
             let UpsertPieces {
                 source,
@@ -1453,19 +1532,44 @@ async fn commit_pending<S: SearchSink>(
                 supersedes,
             } = *pieces;
             remove_superseded_source(store, records, search, supersedes.as_ref()).await;
+            let settled_cid = settle_cid(cid.as_ref());
             cache_body(records, &source, cid, bytes);
             let outcome =
                 upsert_record_indexes(store, issue_states, pull_statuses, &source, edges, &parsed);
             log_unknown_state_variant(outcome, &source);
             index_search(search, resolver, &source, parsed).await;
+            Some(Settlement {
+                source,
+                cid: settled_cid,
+                outcome: RecordOutcome::Indexed,
+            })
         }
         PendingOp::Delete { source, nsid } => {
             delete_record_indexes(store, issue_states, pull_statuses, &source, &nsid);
             records.remove(&source);
             search.remove(&source).await;
+            Some(Settlement {
+                source,
+                cid: None,
+                outcome: RecordOutcome::Deleted,
+            })
         }
-    }
+        PendingOp::KnotOwned { source, nsid, cid } => {
+            delete_record_indexes(store, issue_states, pull_statuses, &source, &nsid);
+            records.remove(&source);
+            search.remove(&source).await;
+            Some(Settlement {
+                source,
+                cid: settle_cid(cid.as_ref()),
+                outcome: RecordOutcome::rejected(
+                    Rejection::NotIndexed,
+                    Some("the knot is authoritative for this record"),
+                ),
+            })
+        }
+    };
     coverage.update(|c| c.advance(cursor).maybe_promote(signal));
+    settled
 }
 
 async fn index_search<S: SearchSink>(
@@ -1510,6 +1614,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         buffer: None,
         knot_registry: None,
         knot_gate: None,
+        settlements: None,
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx).await;
@@ -1783,6 +1888,7 @@ mod tests {
             buffer: None,
             knot_registry: Some(&registry),
             knot_gate: Some(&gate),
+            settlements: None,
         };
 
         let member_frame = |id: u64, rkey: &str, domain: &str| {
@@ -1809,7 +1915,7 @@ mod tests {
         let native =
             prepare_frame(member_frame(1, "aaaaaaaaaaaaz", &native_host), &ctx, now()).await;
         assert!(
-            matches!(native.op, PendingOp::Delete { .. }),
+            matches!(native.op, PendingOp::KnotOwned { .. }),
             "member record for a native knot must be dropped"
         );
 
@@ -1973,6 +2079,7 @@ mod tests {
             buffer: None,
             knot_registry: None,
             knot_gate: None,
+            settlements: None,
         };
         let mk = |live: bool| -> HydrantFrame {
             parse_frame(json!({
@@ -2611,6 +2718,7 @@ mod tests {
             buffer: None,
             knot_registry: None,
             knot_gate: None,
+            settlements: None,
         };
         let olaren = Did::new_static("did:plc:olaren").unwrap();
         let apply = async |frame: HydrantFrame| {
@@ -2736,6 +2844,7 @@ mod tests {
             warming_buffer: None,
             knot_registry: None,
             knot_gate: None,
+            settlements: None,
         }
     }
 
@@ -2865,6 +2974,7 @@ mod tests {
             buffer: None,
             knot_registry: None,
             knot_gate: None,
+            settlements: None,
         };
         let repo_frame = |id: u64, rkey: &str| {
             parse_frame(json!({
@@ -3700,6 +3810,7 @@ mod tests {
             warming_buffer: None,
             knot_registry: None,
             knot_gate: None,
+            settlements: None,
         };
 
         let parallelism = 4usize;
@@ -3762,5 +3873,169 @@ mod tests {
             "buffered(N) must preserve cursor order even when resolves complete out of order, with ~150ms slow vs cache-hit fast as the latency skew here",
         );
         assert_eq!(runtime.coverage.snapshot().last_cursor().raw(), 4);
+    }
+
+    fn settling_runtime(watch: &Arc<Settlements>) -> IngestRuntime<NoopSearchSink> {
+        IngestRuntime {
+            settlements: Some(watch.clone()),
+            ..fresh_runtime(CancellationToken::new())
+        }
+    }
+
+    async fn run_stages(frame: HydrantFrame, rt: &IngestRuntime<NoopSearchSink>) {
+        let staged = prep_stage(frame, rt.clone()).await;
+        let staged = claim_stage(staged, rt.clone()).await;
+        let staged = resolve_stage(staged, rt.clone()).await;
+        commit_stage(staged, rt.clone(), 1).await;
+    }
+
+    fn published(watch: &Arc<Settlements>, uri: &str) -> Option<RecordOutcome> {
+        match watch.watch(&AtUri::new_owned(uri).unwrap(), None) {
+            bobbin_edge_index::Watch::Settled(s) => Some(s.outcome),
+            bobbin_edge_index::Watch::Waiting(..) => None,
+        }
+    }
+
+    fn star_frame(collection: &str, action: &str, body: serde_json::Value) -> HydrantFrame {
+        parse_frame(json!({
+            "id": 1,
+            "type": "record",
+            "record": {
+                "live": true,
+                "did": "did:plc:nel",
+                "rev": fresh_tid().as_str(),
+                "collection": collection,
+                "rkey": "abcabcabcabcz",
+                "action": action,
+                "cid": VALID_CID,
+                "record": body,
+            }
+        }))
+    }
+
+    const STAR_URI: &str = "at://did:plc:nel/sh.tangled.feed.star/abcabcabcabcz";
+
+    #[tokio::test]
+    async fn an_indexed_record_is_published_as_indexed() {
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        let frame = star_frame(
+            "sh.tangled.feed.star",
+            "create",
+            json!({
+                "$type": "sh.tangled.feed.star",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "subject": "at://did:plc:olaren/sh.tangled.repo/reporkeyabcde",
+            }),
+        );
+        run_stages(frame, &rt).await;
+        assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Indexed));
+    }
+
+    #[tokio::test]
+    async fn a_deleted_record_is_published_as_deleted() {
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        let frame = star_frame("sh.tangled.feed.star", "delete", json!(null));
+        run_stages(frame, &rt).await;
+        assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Deleted));
+    }
+
+    #[tokio::test]
+    async fn a_collection_bobbin_does_not_index_is_published_as_rejected() {
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        let frame = star_frame(
+            "sh.tangled.nonsense",
+            "create",
+            json!({"$type": "sh.tangled.nonsense"}),
+        );
+        run_stages(frame, &rt).await;
+        let got = published(&watch, "at://did:plc:nel/sh.tangled.nonsense/abcabcabcabcz")
+            .expect("published");
+        assert_eq!(got.rejection(), Some(Rejection::UnknownCollection));
+        assert_eq!(got.detail(), Some("sh.tangled.nonsense"));
+    }
+
+    #[tokio::test]
+    async fn a_record_that_will_not_decode_is_published_as_rejected() {
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        let frame = star_frame(
+            "sh.tangled.feed.star",
+            "create",
+            json!({"$type": "sh.tangled.feed.star", "subject": 17}),
+        );
+        run_stages(frame, &rt).await;
+        let got = published(&watch, STAR_URI).expect("published");
+        assert_eq!(got.rejection(), Some(Rejection::Undecodable));
+        // the writer gets the bad value back and what was expected there
+        let detail = got.detail().unwrap_or_default();
+        assert!(detail.contains("17"), "detail was {detail:?}");
+        assert!(detail.contains("StarSubject"), "detail was {detail:?}");
+    }
+
+    // bobbin never sees these, so a writer waiting on one has to be told no by
+    // the endpoint rather than left hanging
+    #[tokio::test]
+    async fn a_foreign_collection_publishes_nothing() {
+        let watch = Arc::new(Settlements::new());
+        let rt = settling_runtime(&watch);
+        let frame = star_frame(
+            "app.bsky.feed.post",
+            "create",
+            json!({"$type": "app.bsky.feed.post", "text": "hi"}),
+        );
+        run_stages(frame, &rt).await;
+        assert_eq!(
+            published(&watch, "at://did:plc:nel/app.bsky.feed.post/abcabcabcabcz"),
+            None,
+        );
+    }
+
+    // a parked record is not visible yet, so it must not claim to be indexed
+    // until its deps land
+    #[tokio::test]
+    async fn a_parked_record_publishes_nothing_until_it_drains() {
+        let watch = Arc::new(Settlements::new());
+        let buffer = Arc::new(WarmingBuffer::new(RuntimeHasher::default()));
+        let rt = IngestRuntime {
+            warming_buffer: Some(buffer.clone()),
+            ..settling_runtime(&watch)
+        };
+        let frame = star_frame(
+            "sh.tangled.feed.star",
+            "create",
+            json!({
+                "$type": "sh.tangled.feed.star",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "subject": "at://did:plc:olaren/sh.tangled.repo/reporkeyabcde",
+            }),
+        );
+        run_stages(frame, &rt).await;
+        assert_eq!(published(&watch, STAR_URI), None);
+
+        let repo = parse_frame(json!({
+            "id": 2,
+            "type": "record",
+            "record": {
+                "live": true,
+                "did": "did:plc:olaren",
+                "rev": fresh_tid().as_str(),
+                "collection": "sh.tangled.repo",
+                "rkey": "reporkeyabcde",
+                "action": "create",
+                "cid": VALID_CID,
+                "record": {
+                    "$type": "sh.tangled.repo",
+                    "createdAt": "2026-05-01T00:00:00Z",
+                    "name": "hydrant",
+                    "knot": "knot.example",
+                    "owner": "did:plc:olaren",
+                }
+            }
+        }));
+        run_stages(repo, &rt).await;
+        assert_eq!(published(&watch, STAR_URI), Some(RecordOutcome::Indexed));
     }
 }

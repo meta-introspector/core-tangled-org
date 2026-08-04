@@ -813,10 +813,7 @@ async fn list_filtered_paginates_via_offset_with_total() {
                 .unwrap(),
         )
         .await;
-        assert_eq!(
-            page["total"],
-            json!(2),
-        );
+        assert_eq!(page["total"], json!(2),);
         closed_uris.extend(
             page["items"]
                 .as_array()

@@ -49,6 +49,8 @@ pub enum ExtractError {
     InvalidAtUri(#[from] AtStrError),
     #[error("unknown collection NSID: {0}")]
     UnknownCollection(alloc::string::String),
+    #[error("legacy record could not be upgraded: {0}")]
+    UpgradeFailed(alloc::string::String),
 }
 
 #[derive(Debug)]

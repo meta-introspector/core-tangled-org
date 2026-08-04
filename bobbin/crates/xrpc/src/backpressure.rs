@@ -2,6 +2,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bobbin_runtime::MemoryBudget;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::XrpcError;
 
@@ -121,6 +122,51 @@ impl HeavyLimiter {
     }
 }
 
+// a wait is idle, so this caps connection buildup rather than memory
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct MaxAwaiting(usize);
+
+impl MaxAwaiting {
+    pub const fn new(limit: usize) -> Self {
+        Self(limit)
+    }
+
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl Default for MaxAwaiting {
+    fn default() -> Self {
+        Self(1024)
+    }
+}
+
+// a wait is idle and must not spend the hydration budget, so it gets its own cap
+pub struct AwaitLimiter {
+    sem: Arc<Semaphore>,
+}
+
+pub struct AwaitPermit {
+    _permit: OwnedSemaphorePermit,
+}
+
+impl AwaitLimiter {
+    pub fn new(max: MaxAwaiting) -> Self {
+        Self {
+            sem: Arc::new(Semaphore::new(max.get())),
+        }
+    }
+
+    pub fn try_enter(&self) -> Result<AwaitPermit, XrpcError> {
+        self.sem
+            .clone()
+            .try_acquire_owned()
+            .map(|_permit| AwaitPermit { _permit })
+            .map_err(|_| XrpcError::overloaded())
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,5 +213,14 @@ mod tests {
         assert_eq!(limiter.limit(), 1);
         (0..20).for_each(|_| limiter.adjust(PressureVerdict::Relieve));
         assert_eq!(limiter.limit(), 8);
+    }
+
+    #[test]
+    fn await_limiter_limits_concurrency() {
+        let limiter = AwaitLimiter::new(MaxAwaiting::new(1));
+        let held = limiter.try_enter().expect("first permit enters");
+        assert!(matches!(limiter.try_enter(), Err(XrpcError::Overloaded)));
+        drop(held);
+        assert!(limiter.try_enter().is_ok());
     }
 }

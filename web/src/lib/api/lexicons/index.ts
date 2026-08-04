@@ -2,6 +2,7 @@ export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.js";
 export * as ShTangledActorGetProfiles from "./types/sh/tangled/actor/getProfiles.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
+export * as ShTangledBobbinAwaitRecord from "./types/sh/tangled/bobbin/awaitRecord.js";
 export * as ShTangledCiCancelPipeline from "./types/sh/tangled/ci/cancelPipeline.js";
 export * as ShTangledCiGetPipeline from "./types/sh/tangled/ci/getPipeline.js";
 export * as ShTangledCiPipeline from "./types/sh/tangled/ci/pipeline.js";
