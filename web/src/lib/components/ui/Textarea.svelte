@@ -9,14 +9,20 @@
 	export const textareaField = tv({
 		slots: {
 			root: "relative flex items-start gap-1 rounded-sm border bg-background-default transition-colors",
-			// the floor has to live on the textarea, not the root: the resize handle only ever
-			// shrinks the textarea, so a min-height on the root would let the handle drag past the
-			// box's own minimum and leave dead space under the field. keep this in sync with
-			// textareaMinHeight above — it's 2px shorter because the root's border sits outside it.
 			textarea:
-				"min-h-63.5 flex-1 self-stretch bg-transparent py-2 typography-paragraph-small leading-6 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
+				"flex-1 self-stretch bg-transparent py-2 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
 		variants: {
+			// the floor has to live on the textarea, not the root: the resize handle only ever
+			// shrinks the textarea, so a min-height on the root would let the handle drag past the
+			// box's own minimum and leave dead space under the field. `default` keeps
+			// textareaMinHeight above in sync — it's 2px shorter because the root's border sits
+			// outside it. `compact` is for short fields (an ssh key, a one-line note) where the
+			// editor-sized floor would swallow the form.
+			size: {
+				default: { textarea: "min-h-63.5" },
+				compact: { textarea: "min-h-20" }
+			},
 			error: {
 				false: {
 					root: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
@@ -46,7 +52,8 @@
 		defaultVariants: {
 			error: false,
 			disabled: false,
-			readonly: false
+			readonly: false,
+			size: "default"
 		}
 	});
 
@@ -65,6 +72,7 @@
 		loading?: boolean;
 		readonly?: boolean;
 		resizeable?: boolean;
+		size?: TextareaFieldVariants["size"];
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
 		iconRight?: Component<SvelteHTMLElements["svg"]>;
 		class?: string;
@@ -78,6 +86,7 @@
 		loading = false,
 		readonly = false,
 		resizeable = false,
+		size = "default",
 		iconLeft,
 		iconRight,
 		class: className,
@@ -85,7 +94,9 @@
 		...rest
 	}: Props = $props();
 
-	const { root, textarea } = $derived(textareaField({ error, disabled, readonly, resizeable }));
+	const { root, textarea } = $derived(
+		textareaField({ error, disabled, readonly, resizeable, size })
+	);
 
 	// The root no longer carries the text inset (so the scrollbar/resize handle can sit flush
 	// against the border) — the textarea itself owns its horizontal padding, collapsing to 0 on
