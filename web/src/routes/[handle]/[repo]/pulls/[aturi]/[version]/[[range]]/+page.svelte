@@ -1,0 +1,298 @@
+<script lang="ts">
+	import { resolve } from "$app/paths";
+	import { createBobbinClient } from "$lib/api/client";
+	import { mergeCheck } from "$lib/api/gitmirror";
+	import { getBranch } from "$lib/api/knotmirror";
+	import { activeCommitId, activeVersion, pullHref, seeAll } from "$lib/api/pullRoute";
+	import { createLoad } from "$lib/action.svelte";
+	import { resizable } from "$lib/actions/resizable";
+	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
+	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
+	import IssueBody from "$lib/components/repo/issues/IssueBody.svelte";
+	import IssueHeader from "$lib/components/repo/issues/IssueHeader.svelte";
+	import IssueLabelPanel from "$lib/components/repo/issues/IssueLabelPanel.svelte";
+	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
+	import PullDiffPanel from "$lib/components/repo/pulls/PullDiffPanel.svelte";
+	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
+	import PullInfoBar from "$lib/components/repo/pulls/PullInfoBar.svelte";
+	import PullMetaPanel from "$lib/components/repo/pulls/PullMetaPanel.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import type { PullState } from "$lib/api/records";
+	import type { Did } from "@atcute/lexicons/syntax";
+	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
+	import type { CommitSummary } from "$lib/components/repo/types";
+
+	let { data } = $props();
+
+	let pull = $derived(data.pull);
+	let view = $derived(data.view);
+	let active = $derived(activeVersion(view));
+
+	// close/merge/reopen flip the state optimistically: bobbin has no read-your-writes, so
+	// re-reading right after the write would still report the old state. the override only
+	// lives until the next load, which is when bobbin has caught up
+	let stateOverride = $state<PullState | undefined>();
+	$effect(() => {
+		void data.pull.state;
+		stateOverride = undefined;
+	});
+	const pullState = $derived(stateOverride ?? pull.state);
+
+	const head = $derived(pull.versions.at(-1)?.head);
+
+	// the mergeability check runs in the browser after paint rather than blocking the loader:
+	// it is a real 3-way merge on gitmirror. `createLoad` reruns when the pull's head moves
+	const check = createLoad(async () => {
+		if (pullState !== "open" || !data.repo.repoDid || !head) return undefined;
+		const mirror = createBobbinClient({
+			serviceUrl: data.publicConfig.knotMirrorUrl,
+			fetch: globalThis.fetch
+		});
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
+			fetch: globalThis.fetch
+		});
+		// gitmirror compares two commits, so the target branch has to be resolved to its tip
+		const target = await getBranch(mirror, {
+			repo: data.repo.repoDid,
+			name: pull.targetBranch
+		});
+		return await mergeCheck(bobbin, {
+			targetRepo: data.repo.repoDid as Did,
+			targetCommit: target.hash,
+			sourceRepo: data.sourceRepoDid as Did,
+			sourceCommit: head
+		});
+	});
+
+	// the appview shows one flat "merge check failed" for every failure mode
+	const actions = $derived({
+		...data.actions,
+		mergeCheck: check.error
+			? { error: "merge check failed" }
+			: check.data
+				? { conflicts: check.data.conflicts }
+				: undefined
+	});
+
+	// the rail's comments are bucketed by round, so the page keeps its own copy and
+	// patches the right bucket optimistically — same shape as the issue page's
+	// insert/update/remove, minus the reply threading pulls don't have
+	let versions = $derived(pull.versions);
+
+	const patchRound = (round: number, next: (comments: CommentView[]) => CommentView[]) => {
+		versions = versions.map((version, index) =>
+			index === round ? { ...version, comments: next(version.comments) } : version
+		);
+	};
+
+	const insertComment = (round: number, { comment }: ThreadInput) =>
+		patchRound(round, (comments) => [...comments, comment]);
+
+	const updateComment = ({ comment }: ThreadInput) => {
+		versions = versions.map((version) => ({
+			...version,
+			comments: version.comments.map((c) => (c.uri === comment.uri ? comment : c))
+		}));
+	};
+
+	const removeComment = (uri: string) => {
+		versions = versions.map((version) => ({
+			...version,
+			comments: version.comments.filter((c) => c.uri !== uri)
+		}));
+	};
+
+	const short = (hash: string) => hash.slice(0, 8);
+
+	let href = $derived((version?: number | string, range?: string) =>
+		resolve(
+			pullHref(`${data.repo.ownerHandle}/${data.repo.name}`, data.uri, version, range) as "/"
+		)
+	);
+	// the appview's interdiff button always steps back exactly one version
+	let interdiffRange = $derived(`${active - 1}..${active}`);
+
+	// a commit row narrows the current view: to its own range in a diff, to its
+	// change in an interdiff. the appview links 8-char hashes and resolves them
+	// server-side; `git.temp2.getDiff` only takes full shas, so link those
+	let commitHref = $derived((commit: CommitSummary) =>
+		view.mode === "interdiff"
+			? href(interdiffRange, commit.changeId)
+			: href(view.version, `${commit.parent ?? ""}..${commit.hash}`)
+	);
+	let seeAllHref = $derived(
+		view.mode === "interdiff"
+			? href(`${view.version1}..${view.version2}`, "all")
+			: href(view.version)
+	);
+
+	// the rail collapses on desktop and is a bottom sheet below lg, so the page
+	// owns the state the diff toolbar and the rail both read
+	let discussionOpen = $state(true);
+	let railOpen = $state(true);
+	let rail = $state<HTMLElement>();
+
+	// the sheet dims the page and locks its scroll while it is up on mobile
+	let sheetUp = $derived(discussionOpen && railOpen);
+	$effect(() => {
+		if (typeof document === "undefined") return;
+		const mobile = !window.matchMedia("(min-width: 1024px)").matches;
+		document.body.style.overflow = mobile && sheetUp ? "hidden" : "";
+		return () => (document.body.style.overflow = "");
+	});
+</script>
+
+<svelte:head>
+	<title
+		>{pull.title} &middot; Pull Request #{pull.rkey} &middot; {data.repo.ownerHandle}/{data.repo
+			.name} &middot; Tangled</title
+	>
+</svelte:head>
+
+<!--
+	unlike every other repo page this one is laid out by the page, not the layout:
+	the discussion rail runs the full page height beside the repo chrome, and the
+	diff below needs the whole viewport width, so only the conversation half stays
+	inside the reading column
+-->
+<div class="group/pr-layout flex px-1">
+	<div class="min-w-0 flex-1">
+		<!-- max-w-5xl is the layout's max-w-screen-lg, spelled the way the linter wants -->
+		<div class="mx-auto max-w-5xl">
+			<RepoHeader
+				repo={data.repo}
+				counts={data.counts}
+				viewerStarRkey={data.viewerStarRkey}
+			/>
+			<RepoTabs repo={data.repo} counts={data.counts} active="pulls" />
+
+			<div class="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[4fr_1fr]">
+				<div class="min-w-0">
+					<TabPanel>
+						<IssueHeader title={pull.title} rkey={pull.rkey} />
+						<PullInfoBar
+							state={pullState}
+							authorHandle={pull.author.handle}
+							authorDid={pull.author.did}
+							createdAt={pull.createdAt}
+							ownerHandle={data.repo.ownerHandle}
+							repoName={data.repo.name}
+							targetBranch={pull.targetBranch}
+							sourceBranch={pull.source?.branch}
+						/>
+						<!-- todo: reactions once the loader returns them -->
+						<IssueBody body={pull.body} bodyHtml={pull.bodyHtml} />
+					</TabPanel>
+				</div>
+
+				<div
+					class="flex min-w-0 flex-col gap-6 lg:col-start-2 lg:row-span-2 lg:row-start-1"
+				>
+					<IssueLabelPanel />
+					<PullMetaPanel
+						uri={data.uri}
+						repoFullName={`${data.repo.ownerHandle}/${data.repo.name}`}
+					/>
+				</div>
+
+				<div class="lg:col-start-1 lg:row-start-2">
+					<h2 id="commits" class="mb-2 typography-heading-4">Commits</h2>
+					{#if data.commitsError}
+						<div
+							class="flex min-h-32 w-full items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
+						>
+							<span>{data.commitsError}</span>
+						</div>
+					{:else}
+						<PullCommitList
+							commits={data.commits}
+							hrefFor={commitHref}
+							{seeAllHref}
+							seeAll={seeAll(view)}
+							activeCommitId={activeCommitId(view)}
+						/>
+					{/if}
+				</div>
+			</div>
+		</div>
+
+		<!-- full-bleed on purpose, it is the reason this page places its own repo
+		     header instead of taking the layout's -->
+		<PullDiffPanel
+			diff={data.diff}
+			diffError={data.diffError}
+			diffStyle={data.diffStyle}
+			isInterdiff={view.mode === "interdiff"}
+			version={view.mode === "diff" ? view.version : active}
+			version1={view.mode === "interdiff" ? view.version1 : undefined}
+			version2={view.mode === "interdiff" ? view.version2 : undefined}
+			baseLabel={view.mode === "diff"
+				? view.isDiffBase
+					? "base"
+					: short(view.base)
+				: undefined}
+			headLabel={view.mode === "diff"
+				? view.isDiffHead
+					? "head"
+					: short(view.head)
+				: undefined}
+			changeLabel={view.mode === "interdiff" && view.changeId
+				? short(view.changeId)
+				: undefined}
+			diffHref={href(active)}
+			interdiffHref={href(interdiffRange)}
+			canInterdiff={active > 0}
+			{discussionOpen}
+			onToggleDiscussion={() => (discussionOpen = true)}
+		/>
+	</div>
+
+	<!-- the mobile sheet's scrim, click it to put the sheet away -->
+	<div
+		class="fixed inset-0 z-20 bg-alpha-dark-50 transition-opacity duration-300 lg:hidden {sheetUp
+			? 'opacity-100'
+			: 'pointer-events-none opacity-0'}"
+		role="presentation"
+		onclick={() => (railOpen = false)}
+	></div>
+
+	{#if discussionOpen}
+		<div
+			class="group sticky top-12 hidden max-h-screen w-4 shrink-0 cursor-col-resize flex-col items-center justify-center lg:flex"
+			role="separator"
+			aria-orientation="vertical"
+			aria-label="Resize discussion panel"
+			use:resizable={{ target: () => rail, direction: "after" }}
+		>
+			<div
+				class="h-16 w-1 rounded-full bg-border-strong transition-all group-hover:h-24 group-hover:bg-foreground-subtle group-[.resizing]:h-24"
+			></div>
+		</div>
+
+		<div
+			bind:this={rail}
+			id="discussion"
+			class="fixed right-0 bottom-0 z-30 max-h-[calc(100vh-10rem)] w-full rounded-t-2xl bg-background-inset lg:sticky lg:top-0 lg:block lg:max-h-screen lg:w-[25vw] lg:max-w-[50vw] lg:bg-transparent"
+		>
+			<PullDiscussion
+				state={pullState}
+				{versions}
+				authorHandle={pull.author.handle}
+				authorDid={pull.author.did}
+				subjectUri={data.uri}
+				subjectCid={pull.cid}
+				activeVersion={active}
+				versionHref={href}
+				markup={data.markup}
+				{actions}
+				onstatechange={(next) => (stateOverride = next)}
+				onsubmitted={insertComment}
+				onedited={updateComment}
+				ondeleted={removeComment}
+				bind:open={railOpen}
+				onclose={() => (discussionOpen = false)}
+			/>
+		</div>
+	{/if}
+</div>

@@ -50,6 +50,17 @@ export interface IssueSummary {
 	commentCount: number;
 }
 
+export interface PullSummary {
+	uri: string;
+	rkey: string;
+	title: string;
+	state: "open" | "closed" | "merged";
+	authorHandle: string;
+	authorDid: string;
+	createdAt: string;
+	commentCount: number;
+}
+
 /** the spindle's workflow states, same strings as sh.tangled.ci.pipeline */
 export type PipelineStatus = "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";
 
