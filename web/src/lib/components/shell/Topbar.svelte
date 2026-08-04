@@ -18,9 +18,11 @@
 	import User from "../ui/User.svelte";
 	import TopbarSearch from "./TopbarSearch.svelte";
 	import type { CurrentUser } from "$lib/auth.svelte";
+	import Separator from "../ui/Separator.svelte";
 
 	interface Props {
-		variant: "marketing" | "app";
+		/** `bare` is the onboarding chrome: the wordmark alone, nothing to click away to */
+		variant: "marketing" | "app" | "bare";
 		onSignOut?: () => void | Promise<void>;
 		user: CurrentUser | null;
 		loading?: boolean;
@@ -39,7 +41,7 @@
 
 <nav
 	class={`h-11 w-full px-5
-	        ${variant === "marketing" ? "" : "border-b border-border-default bg-background-default shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]"}
+	        ${variant === "app" ? "border-b border-border-default bg-background-default shadow-[0_1px_1px_0_rgba(0,0,0,0.05)]" : ""}
 	      `}
 	aria-label="main"
 >
@@ -59,7 +61,9 @@
 		</div>
 
 		<div class={variant === "marketing" ? "flex items-center gap-3.5" : "flex items-center gap-4"}>
-			{#if variant === "marketing"}
+			{#if variant === "bare"}
+				<!-- nothing: onboarding has no escape hatches in the bar itself -->
+			{:else if variant === "marketing"}
 				<TopbarSearch />
 
 				{@render divider()}
@@ -124,10 +128,7 @@
 					{:else if user}
 						<Dropdown id="profile-menu" group="topbar" align="right">
 							{#snippet trigger()}
-								<User
-									did={user.did}
-									handle={user.handle}
-								/>
+								<User did={user.did} handle={user.handle} />
 							{/snippet}
 							<DropdownItem href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
 							<DropdownItem href={`/${user.handle}?tab=repos`} icon={BookMarked}>
@@ -137,6 +138,7 @@
 								Strings
 							</DropdownItem>
 							<DropdownItem href="/settings" icon={Cog}>Settings</DropdownItem>
+							<Separator/>
 							<DropdownItem danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
 						</Dropdown>
 					{:else}
