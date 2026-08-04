@@ -8,25 +8,36 @@
 	interface Props {
 		// message the fake agent rejects submissions with
 		failWith?: string;
+		// when false, injects a signed-out context (no agent / null did) so stories
+		// can exercise the logged-out affordance
+		signedIn?: boolean;
 		children: Snippet;
 	}
 
 	let {
 		failWith = "MockAuthProvider: network request failed, this error is intentional.",
+		signedIn = true,
 		children
 	}: Props = $props();
 
-	const agent = {
-		sub: "did:plc:alice",
-		handle: () => Promise.reject(new Error(failWith))
-	};
+	// props are fixed for this provider's lifetime, so a one-time snapshot is intended
+	// svelte-ignore state_referenced_locally
+	const agent = signedIn
+		? {
+				sub: "did:plc:alice",
+				handle: () => Promise.reject(new Error(failWith))
+			}
+		: null;
 
-	const auth = {
-		agent,
-		currentDid: "did:plc:alice",
-		currentUser: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
-		bobbinUrl: "https://bobbin.story"
-	} as unknown as Auth;
+	// svelte-ignore state_referenced_locally
+	const auth = (signedIn
+		? {
+				agent,
+				currentDid: "did:plc:alice",
+				currentUser: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
+				bobbinUrl: "https://bobbin.story"
+			}
+		: { agent: null, currentDid: null, currentUser: null }) as unknown as Auth;
 
 	setContext(AUTH_KEY, auth);
 </script>
