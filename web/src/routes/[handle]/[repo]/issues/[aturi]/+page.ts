@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { enrich, miniDocOf, TYPE_MINIDOC, type LinkSource, type Sidecar } from "$lib/api/enrich";
-import { IdentityCache, type MiniDoc } from "$lib/api/identity";
+import { enrich, handleOf, miniDocOf, TYPE_MINIDOC } from "$lib/api/enrich";
+import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import {
 	listIssueStates,
 	type CommentListPage,
@@ -33,23 +33,14 @@ export const load: PageLoad = async (event) => {
 
 	const record = issuePage.output;
 	const authorDid = didFromUri(record.uri);
-	const identities = new IdentityCache(ctx);
-	const docOrResolve = (
-		data: Sidecar,
-		source: LinkSource,
-		did: string
-	): Promise<MiniDoc | null> => {
-		const doc = miniDocOf(data, did, source);
-		return doc ? Promise.resolve(doc) : identities.resolve(did).catch(() => null);
-	};
 	const markupOpts = {
 		repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
 		ref: parent.repo.defaultBranch,
 		host: event.url.host
 	};
 
-	const [author, states, comments] = await Promise.all([
-		docOrResolve(issuePage.data, "sh.tangled.repo.issue:.repo", authorDid),
+	const authorHandle = handleOf(issuePage.data, authorDid, "sh.tangled.repo.issue:.repo");
+	const [states, comments] = await Promise.all([
 		listIssueStates(ctx, record.uri, { limit: 1, order: "desc" }).catch(() => null),
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
@@ -108,35 +99,33 @@ export const load: PageLoad = async (event) => {
 		}
 		return undefined;
 	};
-	const reactorHandles = new Map<string, string>();
-	await Promise.all(
-		[...reactorDids].map(async (did) => {
-			const doc = reactorDoc(did) ?? (await identities.resolve(did).catch(() => null));
-			reactorHandles.set(did, doc?.handle ?? did);
-		})
+	const reactorHandles = new Map(
+		[...reactorDids].map((did) => [did, reactorDoc(did)?.handle ?? INVALID_HANDLE] as const)
 	);
 	const reactionsFor = (subject: string): ReactionGroup[] =>
 		buildReactions(
 			reactionsBySubject.get(subject) ?? [],
 			viewerDid,
-			(did) => reactorHandles.get(did) ?? did
+			(did) => reactorHandles.get(did) ?? INVALID_HANDLE
 		);
 
 	const threadInputs: ThreadInput[] = await Promise.all(
 		commentItems.map(async (item): Promise<ThreadInput> => {
 			const commentDid = didFromUri(item.uri);
 			const commentBody = item.value.body?.text ?? "";
-			const [doc, commentBodyHtml] = await Promise.all([
-				docOrResolve(comments?.data ?? {}, "sh.tangled.feed.comment:.repo", commentDid),
-				commentBody ? renderMarkup(commentBody, markupOpts) : Promise.resolve(null)
-			]);
+			const authorHandle = handleOf(
+				comments?.data ?? {},
+				commentDid,
+				"sh.tangled.feed.comment:.repo"
+			);
+			const commentBodyHtml = commentBody ? await renderMarkup(commentBody, markupOpts) : null;
 			return {
 				comment: {
 					uri: item.uri,
 					cid: item.cid,
 					rkey: rkeyFromUri(item.uri),
 					authorDid: commentDid,
-					authorHandle: doc?.handle ?? commentDid,
+					authorHandle,
 					createdAt: item.value.createdAt,
 					body: commentBody,
 					bodyHtml: commentBodyHtml,
@@ -158,7 +147,7 @@ export const load: PageLoad = async (event) => {
 			bodyHtml,
 			state,
 			authorDid,
-			authorHandle: author?.handle ?? authorDid,
+			authorHandle,
 			createdAt: record.value.createdAt,
 			reactions: reactionsFor(record.uri)
 		},
