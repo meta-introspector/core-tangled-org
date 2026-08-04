@@ -9,6 +9,7 @@ export default defineLexiconConfig({
 		imports: ["@atcute/atproto"],
 		files: [
 			"../lexicons/*.json",
+			"../lexicons/bobbin/**/*.json",
 			"../lexicons/actor/**/*.json",
 			"../lexicons/ci/**/*.json",
 			"../lexicons/feed/**/*.json",
