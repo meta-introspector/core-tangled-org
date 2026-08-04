@@ -20,6 +20,8 @@
 		// when set, the comment strongRefs this parent comment (threaded reply)
 		replyToUri?: string;
 		replyToCid?: string;
+		// required by the lexicon when the subject is a pull: which round this lands in
+		pullRoundIdx?: number;
 		authorDid: string;
 		authorHandle: string;
 		// reused on edit so the record keeps its identity; omitted when composing
@@ -41,6 +43,7 @@
 		subjectCid,
 		replyToUri,
 		replyToCid,
+		pullRoundIdx,
 		authorDid,
 		authorHandle,
 		rkey,
@@ -74,6 +77,7 @@
 			body: { $type: "sh.tangled.markup.markdown", text: body },
 			createdAt: createdAtValue
 		};
+		if (pullRoundIdx !== undefined) record.pullRoundIdx = pullRoundIdx;
 		if (replyToUri && replyToCid) {
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}

@@ -3,10 +3,12 @@ import { jsonGet } from "./_request";
 import type * as ShTangledActorProfile from "./lexicons/types/sh/tangled/actor/profile";
 import type * as ShTangledFeedComment from "./lexicons/types/sh/tangled/feed/comment";
 import type * as ShTangledFeedReaction from "./lexicons/types/sh/tangled/feed/reaction";
+import type * as ShTangledPullGetPullView from "./lexicons/types/sh/tangled/pull/getPullView";
 import type * as ShTangledRepo from "./lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoIssue from "./lexicons/types/sh/tangled/repo/issue";
 import type * as ShTangledRepoIssueState from "./lexicons/types/sh/tangled/repo/issue/state";
 import type * as ShTangledRepoPull from "./lexicons/types/sh/tangled/repo/pull";
+import type * as ShTangledRepoPullStatus from "./lexicons/types/sh/tangled/repo/pull/status";
 import type * as ShTangledString from "./lexicons/types/sh/tangled/string";
 
 export interface RecordView<V> {
@@ -24,6 +26,7 @@ export type ProfileRecord = ShTangledActorProfile.Main;
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type IssueStateRecord = ShTangledRepoIssueState.Main;
 export type PullRecord = ShTangledRepoPull.Main;
+export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = ShTangledString.Main;
 export type CommentRecord = ShTangledFeedComment.Main;
 export type ReactionRecord = ShTangledFeedReaction.Main;
@@ -42,6 +45,18 @@ export const getRepoByName = (
 	name: string,
 	init?: XrpcRequestInit
 ) => jsonGet<RecordView<RepoRecord>>(ctx, "sh.tangled.repo.getRepoByName", { owner, name }, init);
+
+export interface RepoListPage {
+	cursor?: string | null;
+	items: RecordView<RepoRecord>[];
+}
+
+export const listRepos = (
+	ctx: BobbinContext,
+	subject: string,
+	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+	init?: XrpcRequestInit
+) => jsonGet<RepoListPage>(ctx, "sh.tangled.repo.listRepos", { subject, ...filter }, init);
 
 export const getProfile = (ctx: BobbinContext, did: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<ProfileRecord>>(
@@ -124,6 +139,27 @@ export const listReactions = (
 
 export const getPull = (ctx: BobbinContext, pull: string, init?: XrpcRequestInit) =>
 	jsonGet<RecordView<PullRecord>>(ctx, "sh.tangled.repo.getPull", { pull }, init);
+
+export type PullViewDetailed = ShTangledPullGetPullView.$output;
+
+export const getPullView = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
+	jsonGet<PullViewDetailed>(ctx, "sh.tangled.pull.getPullView", { uri }, init);
+
+export type PullState = "open" | "closed" | "merged";
+
+export interface PullListItem {
+	cid?: string;
+	commentCount: number;
+	state: string;
+	stateUpdatedAt?: string;
+	uri: string;
+	value: PullRecord;
+}
+
+export interface PullListPage {
+	cursor?: string | null;
+	items: PullListItem[];
+}
 
 export const getRepos = (ctx: BobbinContext, repos: readonly string[], init?: XrpcRequestInit) =>
 	jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getRepos", { repos }, init);
