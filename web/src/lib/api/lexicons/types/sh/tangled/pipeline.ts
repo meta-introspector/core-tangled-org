@@ -55,6 +55,18 @@ const _pullRequestTriggerDataSchema = /*#__PURE__*/ v.object({
     /*#__PURE__*/ v.literal("sh.tangled.pipeline#pullRequestTriggerData"),
   ),
   /**
+   * the pull request lifecycle action that produced this trigger
+   */
+  action: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literalEnum([
+      "closed",
+      "merged",
+      "opened",
+      "reopened",
+      "synchronize",
+    ]),
+  ),
+  /**
    * AT-URI of the sh.tangled.repo.pull record this run belongs to
    */
   pull: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
