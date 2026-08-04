@@ -40,12 +40,7 @@
 <div class="grid grid-cols-3 items-center gap-1 md:grid-cols-1">
 	<div class="col-span-1 flex items-center justify-center">
 		<div class="relative aspect-square w-3/4">
-			<Avatar
-				did={identity.did}
-				handle={identity.handle}
-				size="h-full w-full"
-				class="absolute inset-0"
-			/>
+			<Avatar did={identity.did} handle={identity.handle} size="full" class="absolute inset-0" />
 		</div>
 	</div>
 
