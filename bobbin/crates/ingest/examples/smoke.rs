@@ -4,6 +4,7 @@ use std::time::Duration;
 use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run};
 use bobbin_record_lru::{NoopRecordStore, RecordStore};
+use bobbin_resolver::IdentityResolver;
 use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, TungsteniteWs};
 use bobbin_types::search::NoopSearchSink;
 use futures::stream::{self, StreamExt};
@@ -38,7 +39,11 @@ async fn main() {
         coverage: coverage.clone(),
         search: Arc::new(NoopSearchSink),
         records: Arc::new(NoopRecordStore) as Arc<dyn RecordStore>,
-        resolver: Arc::new(RepoIdResolver::detached(hasher)),
+        resolver: Arc::new(RepoIdResolver::detached(hasher.clone())),
+        identity: Arc::new(IdentityResolver::detached(
+            hasher,
+            bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES,
+        )),
         clock: Arc::new(SystemClock::new()),
         entropy: Arc::new(OsEntropy),
         ws: TungsteniteWs::shared(),

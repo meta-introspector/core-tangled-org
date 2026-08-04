@@ -9,7 +9,11 @@ use bobbin_edge_index::{
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
-use bobbin_resolver::{NormalizeRepoRefs, decode_canon_or_upgrade_bytes, synthesize_created_at};
+#[cfg(test)]
+use bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES;
+use bobbin_resolver::{
+    IdentityResolver, NormalizeRepoRefs, decode_canon_or_upgrade_bytes, synthesize_created_at,
+};
 use bobbin_runtime::{
     Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
     WsTransport,
@@ -39,7 +43,7 @@ mod resolver;
 mod shadow;
 mod warming;
 use frame::HydrantStreamErrorFrame;
-pub use frame::{FrameKind, HydrantFrame, RecordAction, RecordFrame};
+pub use frame::{FrameKind, HydrantFrame, IdentityFrame, RecordAction, RecordFrame};
 pub use resolver::{RepoIdResolver, Resolution};
 pub use shadow::{WarmingShadowBuffer, WarmingShadowSnapshot};
 pub use warming::{ParkedUpsert, WarmingBuffer, WarmingBufferSnapshot};
@@ -210,6 +214,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub search: Arc<S>,
     pub records: Arc<dyn RecordStore>,
     pub resolver: Arc<RepoIdResolver>,
+    pub identity: Arc<IdentityResolver>,
     pub clock: Arc<dyn Clock>,
     pub entropy: Arc<dyn Entropy>,
     pub ws: Arc<dyn WsTransport>,
@@ -231,6 +236,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             search: self.search.clone(),
             records: self.records.clone(),
             resolver: self.resolver.clone(),
+            identity: self.identity.clone(),
             clock: self.clock.clone(),
             entropy: self.entropy.clone(),
             ws: self.ws.clone(),
@@ -828,6 +834,7 @@ struct Pending {
 
 enum PendingOp {
     Noop,
+    Identity(Option<IdentityFrame>),
     ClearCache {
         source: AtUri<DefaultStr>,
     },
@@ -867,7 +874,7 @@ fn pending_nsid(op: &PendingOp) -> Option<&Nsid<DefaultStr>> {
         PendingOp::Upsert { nsid, .. } => Some(nsid),
         PendingOp::Delete { nsid, .. } => Some(nsid),
         PendingOp::Parked { nsid, .. } => Some(nsid),
-        PendingOp::Noop | PendingOp::ClearCache { .. } => None,
+        PendingOp::Noop | PendingOp::Identity(_) | PendingOp::ClearCache { .. } => None,
     }
 }
 
@@ -937,6 +944,7 @@ async fn commit_stage<S: SearchSink + 'static>(
         &*rt.search,
         &*rt.records,
         &rt.resolver,
+        &rt.identity,
     )
     .await;
     let commit_end = rt.clock.now_instant();
@@ -971,7 +979,8 @@ async fn prepare_frame<S: SearchSink + 'static>(
     };
     let op = match frame.kind {
         FrameKind::Record => prepare_record(frame.record, ctx).await,
-        FrameKind::Identity | FrameKind::Account => PendingOp::Noop,
+        FrameKind::Identity => PendingOp::Identity(frame.identity),
+        FrameKind::Account => PendingOp::Noop,
         FrameKind::Other => {
             debug!(id = frame.id, "ignoring unknown hydrant frame kind");
             PendingOp::Noop
@@ -1382,6 +1391,7 @@ async fn commit_pending<S: SearchSink>(
     search: &S,
     records: &dyn RecordStore,
     resolver: &RepoIdResolver,
+    identity: &IdentityResolver,
 ) {
     let Pending {
         cursor,
@@ -1391,6 +1401,15 @@ async fn commit_pending<S: SearchSink>(
     } = pending;
     match op {
         PendingOp::Noop | PendingOp::Parked { .. } => {}
+        PendingOp::Identity(observed) => {
+            if let Some(observed) = observed {
+                if observed.is_active {
+                    identity.observe(observed.did, observed.handle);
+                } else {
+                    identity.deactivate(observed.did);
+                }
+            }
+        }
         PendingOp::ClearCache { source } => records.remove(&source),
         PendingOp::Upsert {
             source,
@@ -1460,6 +1479,8 @@ async fn handle_frame<S: SearchSink + 'static>(
     };
     let pending = prepare_frame(frame, &ctx, now).await;
     let pending = resolve_pending(pending, &ctx).await;
+    let identity =
+        IdentityResolver::detached(RuntimeHasher::default(), DEFAULT_IDENTITY_CACHE_ENTRIES);
     commit_pending(
         pending,
         store,
@@ -1469,6 +1490,7 @@ async fn handle_frame<S: SearchSink + 'static>(
         search,
         records,
         resolver,
+        &identity,
     )
     .await;
 }
@@ -2493,7 +2515,9 @@ mod tests {
             "type": "identity",
             "identity": {
                 "did": "did:plc:olaren",
-                "handle": "olaren.dev"
+                "handle": "olaren.dev",
+                "is_active": true,
+                "status": "active"
             }
         }));
         handle_frame(
@@ -2512,6 +2536,90 @@ mod tests {
         assert_eq!(store.key_count(), 0);
         assert_eq!(cov.snapshot().last_cursor(), HydrantCursor::new(5));
         assert!(!cov.snapshot().is_ready());
+    }
+
+    #[tokio::test]
+    async fn identity_frames_update_identity_resolver_lifecycle() {
+        let (store, issue_states, pull_statuses, coverage, resolver) = fresh();
+        let identity =
+            IdentityResolver::detached(RuntimeHasher::default(), DEFAULT_IDENTITY_CACHE_ENTRIES);
+        let records = NoopRecordStore;
+        let search = NoopSearchSink;
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            store: &store,
+            issue_states: &issue_states,
+            pull_statuses: &pull_statuses,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            knot_registry: None,
+            knot_gate: None,
+        };
+        let frame: HydrantFrame = parse_frame(json!({
+            "id": 5,
+            "type": "identity",
+            "identity": {
+                "did": "did:plc:olaren",
+                "handle": "olaren.dev",
+                "is_active": true,
+                "status": "active"
+            }
+        }));
+        let pending = prepare_frame(frame, &ctx, now()).await;
+        let pending = resolve_pending(pending, &ctx).await;
+        commit_pending(
+            pending,
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &coverage,
+            &search,
+            &records,
+            &resolver,
+            &identity,
+        )
+        .await;
+
+        let doc = identity
+            .resolve_by_did(&Did::new_static("did:plc:olaren").unwrap())
+            .await
+            .expect("identity frame should seed the resolver");
+        assert_eq!(doc.handle.as_ref(), "olaren.dev");
+
+        let frame: HydrantFrame = parse_frame(json!({
+            "id": 6,
+            "type": "identity",
+            "identity": {
+                "did": "did:plc:olaren",
+                "handle": "olaren.dev",
+                "is_active": false,
+                "status": "deactivated"
+            }
+        }));
+        let pending = prepare_frame(frame, &ctx, now()).await;
+        let pending = resolve_pending(pending, &ctx).await;
+        commit_pending(
+            pending,
+            &store,
+            &issue_states,
+            &pull_statuses,
+            &coverage,
+            &search,
+            &records,
+            &resolver,
+            &identity,
+        )
+        .await;
+
+        assert_eq!(
+            identity
+                .resolve_by_did(&Did::new_static("did:plc:olaren").unwrap())
+                .await,
+            Err(bobbin_resolver::IdentityResolveError::NotFound)
+        );
     }
 
     #[tokio::test]
@@ -2569,6 +2677,10 @@ mod tests {
             search: Arc::new(NoopSearchSink),
             records: Arc::new(NoopRecordStore) as Arc<dyn RecordStore>,
             resolver: Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
+            identity: Arc::new(IdentityResolver::detached(
+                RuntimeHasher::default(),
+                DEFAULT_IDENTITY_CACHE_ENTRIES,
+            )),
             clock: Arc::new(SystemClock::new()),
             entropy: Arc::new(OsEntropy),
             ws: TungsteniteWs::shared(),
@@ -3441,6 +3553,10 @@ mod tests {
             search: Arc::new(NoopSearchSink),
             records: capturing.clone() as Arc<dyn RecordStore>,
             resolver,
+            identity: Arc::new(IdentityResolver::detached(
+                RuntimeHasher::default(),
+                DEFAULT_IDENTITY_CACHE_ENTRIES,
+            )),
             clock,
             entropy: Arc::new(OsEntropy),
             ws: TungsteniteWs::shared(),

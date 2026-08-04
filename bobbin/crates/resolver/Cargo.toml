@@ -13,6 +13,8 @@ jacquard-common = { workspace = true }
 
 scc = { workspace = true }
 serde_json = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
 tokio = { workspace = true }
 tracing = { workspace = true }
 

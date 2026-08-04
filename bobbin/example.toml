@@ -135,6 +135,14 @@
 # Default value: 67108864
 #lru_bytes = 67108864
 
+[identity_cache]
+# Maximum number of DID entries retained by the in-process identity cache.
+#
+# Can also be specified via environment variable `BOBBIN_IDENTITY_CACHE_ENTRIES`.
+#
+# Default value: 100000
+#max_entries = 100000
+
 [search]
 # The heap size in bytes for the in-mem tantivy writer. Larger values
 # trade RAM for fewer segment merges - the index itself lives in

@@ -15,7 +15,6 @@ use bobbin_types::sh_tangled::repo::{self, Repo, RepoRecord, RepoViewBasic};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::string::{AtUri, Datetime, Did, Handle, UriValue};
 use jacquard_common::xrpc::XrpcResp;
-use jacquard_identity::resolver::IdentityResolver;
 
 use crate::{
     AppState, XrpcError, XrpcQuery, fetch, json_stream, paged_tail, parse_cursor, parse_limit,
@@ -350,17 +349,11 @@ fn build_actor_viewer_state(
 
 async fn resolve_handle(state: &AppState, did: &Did<DefaultStr>) -> Handle<DefaultStr> {
     state
-        .directory
-        .resolve_did_doc_owned(did)
+        .identity
+        .resolve_by_did(did)
         .await
         .ok()
-        .and_then(|doc| {
-            doc.handles()
-                .into_iter()
-                .next()
-                .map(|h| h.as_str().to_owned())
-        })
-        .and_then(|s| Handle::new_owned(s).ok())
+        .map(|doc| doc.handle)
         .unwrap_or_else(|| {
             Handle::new_static("handle.invalid").expect("handle.invalid is a valid handle")
         })

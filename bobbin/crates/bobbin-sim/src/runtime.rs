@@ -9,6 +9,7 @@ use bobbin_ingest::{
     WarmingBuffer, WarmingShadowBuffer, run as run_ingest,
 };
 use bobbin_record_lru::NoopRecordStore;
+use bobbin_resolver::IdentityResolver;
 use bobbin_runtime::{
     Clock, DEFAULT_MEM_WS_CAPACITY, MemHttpTransport, MemWsTransport, RuntimeHasher, SeededEntropy,
     SimClock, UnixMicros,
@@ -115,6 +116,10 @@ impl Sim {
             search: Arc::new(NoopSearchSink),
             records: records.clone() as Arc<dyn bobbin_record_lru::RecordStore>,
             resolver: resolver.clone(),
+            identity: Arc::new(IdentityResolver::detached(
+                hasher.clone(),
+                bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES,
+            )),
             clock: clock.clone(),
             entropy: entropy.clone(),
             ws: mem_ws,

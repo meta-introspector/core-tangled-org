@@ -6,6 +6,7 @@ use axum::routing::get;
 use axum::{Json, Router};
 use bobbin_edge_index::{EdgeStore, IssueStateKind, PullStatusKind, StateIndex};
 use bobbin_record_lru::RecordStore;
+use bobbin_resolver::IdentityResolver;
 use bobbin_search::SearchIndex;
 use serde::Serialize;
 use tikv_jemalloc_ctl::{epoch, stats};
@@ -15,6 +16,7 @@ pub struct MemProbe {
     pub edges: Arc<EdgeStore>,
     pub search: Arc<SearchIndex>,
     pub records: Arc<dyn RecordStore>,
+    pub identity: Arc<IdentityResolver>,
     pub issue_states: Arc<StateIndex<IssueStateKind>>,
     pub pull_statuses: Arc<StateIndex<PullStatusKind>>,
 }
@@ -83,6 +85,15 @@ struct Lru {
 }
 
 #[derive(Serialize)]
+struct Identity {
+    entries: usize,
+    capacity: usize,
+    hits: u64,
+    misses: u64,
+    upstream_requests: u64,
+}
+
+#[derive(Serialize)]
 struct Derived {
     known_bytes: u64,
     allocated_minus_known: u64,
@@ -95,6 +106,7 @@ struct MemSnapshot {
     edges: Edges,
     state: StateIdx,
     lru: Lru,
+    identity: Identity,
     derived: Derived,
 }
 
@@ -109,6 +121,7 @@ async fn mem_report(State(p): State<MemProbe>) -> Json<MemSnapshot> {
     let su = p.search.space_usage();
     let er = p.edges.mem_report();
     let lru = p.records.cache_stats().unwrap_or_default();
+    let identity = p.identity.stats();
 
     let known_bytes = su.total_bytes
         + er.source_interner_bytes
@@ -162,6 +175,13 @@ async fn mem_report(State(p): State<MemProbe>) -> Json<MemSnapshot> {
             weight: lru.weight,
             len: lru.len,
             capacity: lru.capacity,
+        },
+        identity: Identity {
+            entries: identity.entries,
+            capacity: identity.capacity,
+            hits: identity.hits,
+            misses: identity.misses,
+            upstream_requests: identity.upstream_requests,
         },
         derived: Derived {
             known_bytes,

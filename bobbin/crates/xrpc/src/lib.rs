@@ -28,7 +28,9 @@ use bobbin_edge_index::{
 };
 use bobbin_knot_proxy::{KnotHost, KnotProxy, KnotProxyError, ProxyResponse, RepoSlug};
 use bobbin_record_lru::RecordStore;
-use bobbin_resolver::RepoIdResolver;
+use bobbin_resolver::{
+    DEFAULT_IDENTITY_CACHE_ENTRIES, IdentityResolveError, IdentityResolver, RepoIdResolver,
+};
 use bobbin_runtime::ReqwestHttp;
 use bobbin_search::{
     SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset, SearchReader,
@@ -134,6 +136,7 @@ pub struct AppState {
     pub knots: Arc<KnotProxy>,
     pub search: Arc<dyn SearchReader>,
     pub resolver: Arc<RepoIdResolver>,
+    pub identity: Arc<IdentityResolver>,
     pub directory: Arc<Directory>,
     pub limiter: Option<Arc<HeavyLimiter>>,
     pub client_address: Arc<ClientAddress>,
@@ -154,6 +157,11 @@ impl AppState {
         resolver: Arc<RepoIdResolver>,
         directory: Arc<Directory>,
     ) -> Self {
+        let identity = Arc::new(IdentityResolver::with_slingshot(
+            slingshot.clone(),
+            bobbin_runtime::RuntimeHasher::default(),
+            DEFAULT_IDENTITY_CACHE_ENTRIES,
+        ));
         Self {
             records,
             slingshot,
@@ -164,6 +172,7 @@ impl AppState {
             knots,
             search,
             resolver,
+            identity,
             directory,
             limiter: None,
             client_address: Arc::new(ClientAddress::default()),
@@ -173,6 +182,11 @@ impl AppState {
 
     pub fn with_limiter(mut self, limiter: Option<Arc<HeavyLimiter>>) -> Self {
         self.limiter = limiter;
+        self
+    }
+
+    pub fn with_identity(mut self, identity: Arc<IdentityResolver>) -> Self {
+        self.identity = identity;
         self
     }
 
@@ -2597,12 +2611,16 @@ async fn resolve_mini_doc(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<ResolveMiniDocParams>,
 ) -> Result<Response, XrpcError> {
-    let body = state
-        .slingshot
-        .resolve_mini_doc(&q.identifier)
+    let doc = state
+        .identity
+        .resolve_minidoc(&q.identifier)
         .await
-        .map_err(map_slingshot)?;
-    Ok((StatusCode::OK, [(CONTENT_TYPE, "application/json")], body).into_response())
+        .map_err(|error| match error {
+            IdentityResolveError::NotFound => XrpcError::NotFound,
+            IdentityResolveError::Upstream(message) => XrpcError::UpstreamUnavailable(message),
+            IdentityResolveError::Decode(message) => XrpcError::InvalidRecord(message),
+        })?;
+    Ok(Json(doc).into_response())
 }
 
 async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
