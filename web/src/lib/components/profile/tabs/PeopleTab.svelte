@@ -2,7 +2,6 @@
 	import { untrack } from "svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import { IdentityCache } from "$lib/api/identity";
 	import FollowCard from "../FollowCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
@@ -33,19 +32,15 @@
 
 	const auth = getAuth();
 
-	// shared across pages so repeat dids only resolve once
-	let identityCache: IdentityCache | undefined;
 	const pager = createCursorPager(
 		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
 		(cursor) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			identityCache ??= new IdentityCache(ctx);
 			return fetchPeoplePage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
 				direction,
-				cursor,
-				cache: identityCache
+				cursor
 			});
 		}
 	);

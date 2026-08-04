@@ -1,11 +1,12 @@
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
+import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
-import { IdentityCache, resolveMiniDoc } from "$lib/api/identity";
+import { resolveMiniDoc } from "$lib/api/identity";
 import { parallel, toHttpError } from "$lib/api/load";
-import { getRepo } from "$lib/api/records";
+import type { RecordView, RepoRecord } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName } from "$lib/api/repo";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
@@ -20,10 +21,17 @@ const resolveSource = async (
 ): Promise<RepoSource | null> => {
 	if (!uri?.startsWith("at://")) return null;
 	try {
-		const view = await getRepo(ctx, uri);
+		const page = await enrich<RecordView<RepoRecord>>(ctx, {
+			xrpc: "sh.tangled.repo.getRepo",
+			params: { repo: uri },
+			enrich: [{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["uri"] }]
+		});
+		const view = page.output;
 		const ownerDid = didFromUri(view.uri);
-		const owner = await new IdentityCache(ctx).resolve(ownerDid).catch(() => null);
-		return { ownerHandle: owner?.handle ?? ownerDid, name: repoNameOf(view) };
+		return {
+			ownerHandle: handleOf(page.data, ownerDid, "sh.tangled.repo:.repo"),
+			name: repoNameOf(view)
+		};
 	} catch {
 		// a fork whose source is gone still renders, just without the attribution
 		return null;

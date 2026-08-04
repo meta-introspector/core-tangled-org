@@ -3,7 +3,6 @@
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import { IdentityCache } from "$lib/api/identity";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
@@ -24,18 +23,14 @@
 
 	const auth = getAuth();
 
-	// shared across pages so repeat repo owners only resolve once
-	let identityCache: IdentityCache | undefined;
 	const pager = createCursorPager(
 		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
 		(cursor) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			identityCache ??= new IdentityCache(ctx);
 			return fetchStarredPage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
-				cursor,
-				cache: identityCache
+				cursor
 			});
 		}
 	);

@@ -7,13 +7,11 @@ use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::string::Handle;
-use scc::hash_cache::Entry as CacheEntry;
-use scc::{HashCache as SccCache, HashMap as SccMap};
+use scc::HashMap as SccMap;
+use scc::hash_map::Entry as MapEntry;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use tokio::sync::OnceCell;
-
-pub const DEFAULT_IDENTITY_CACHE_ENTRIES: usize = 100_000;
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -66,7 +64,6 @@ impl IdentityState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct IdentityResolverStatsSnapshot {
     pub entries: usize,
-    pub capacity: usize,
     pub hits: u64,
     pub misses: u64,
     pub upstream_requests: u64,
@@ -79,8 +76,9 @@ struct IdentityResolverStats {
     upstream_requests: AtomicU64,
 }
 
+// in the future this would spill to disk probably
 pub struct IdentityResolver {
-    by_did: SccCache<Did<DefaultStr>, IdentityState, RuntimeHasher>,
+    by_did: SccMap<Did<DefaultStr>, IdentityState, RuntimeHasher>,
     by_handle: SccMap<Handle<DefaultStr>, Did<DefaultStr>, RuntimeHasher>,
     in_flight: SccMap<String, Arc<OnceCell<Result<MiniDoc, IdentityResolveError>>>, RuntimeHasher>,
     slingshot: Option<SlingshotClient>,
@@ -88,21 +86,17 @@ pub struct IdentityResolver {
 }
 
 impl IdentityResolver {
-    pub fn with_slingshot(
-        slingshot: SlingshotClient,
-        hasher: RuntimeHasher,
-        capacity: usize,
-    ) -> Self {
-        Self::new(Some(slingshot), hasher, capacity)
+    pub fn with_slingshot(slingshot: SlingshotClient, hasher: RuntimeHasher) -> Self {
+        Self::new(Some(slingshot), hasher)
     }
 
-    pub fn detached(hasher: RuntimeHasher, capacity: usize) -> Self {
-        Self::new(None, hasher, capacity)
+    pub fn detached(hasher: RuntimeHasher) -> Self {
+        Self::new(None, hasher)
     }
 
-    fn new(slingshot: Option<SlingshotClient>, hasher: RuntimeHasher, capacity: usize) -> Self {
+    fn new(slingshot: Option<SlingshotClient>, hasher: RuntimeHasher) -> Self {
         Self {
-            by_did: SccCache::with_capacity_and_hasher(0, capacity, hasher.clone()),
+            by_did: SccMap::with_hasher(hasher.clone()),
             by_handle: SccMap::with_hasher(hasher.clone()),
             in_flight: SccMap::with_hasher(hasher),
             slingshot,
@@ -113,7 +107,6 @@ impl IdentityResolver {
     pub fn stats(&self) -> IdentityResolverStatsSnapshot {
         IdentityResolverStatsSnapshot {
             entries: self.by_did.len(),
-            capacity: *self.by_did.capacity_range().end(),
             hits: self.stats.hits.load(Ordering::Relaxed),
             misses: self.stats.misses.load(Ordering::Relaxed),
             upstream_requests: self.stats.upstream_requests.load(Ordering::Relaxed),
@@ -121,10 +114,9 @@ impl IdentityResolver {
     }
 
     pub fn observe(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
-        let mut evicted = None;
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
-            CacheEntry::Occupied(mut occupied) => {
+            MapEntry::Occupied(mut occupied) => {
                 let (pds, fetched) = match occupied.get() {
                     IdentityState::Observed(previous) => {
                         previous_handle = Some(previous.handle.clone());
@@ -141,43 +133,36 @@ impl IdentityResolver {
                     handle: handle.clone(),
                     pds,
                 };
-                occupied.put(if fetched {
+                occupied.insert(if fetched {
                     IdentityState::Fetched(doc)
                 } else {
                     IdentityState::Observed(doc)
                 });
             }
-            CacheEntry::Vacant(vacant) => {
-                let (removed, occupied) = vacant.put_entry(IdentityState::Observed(MiniDoc {
+            MapEntry::Vacant(vacant) => {
+                vacant.insert_entry(IdentityState::Observed(MiniDoc {
                     did: did.clone(),
                     handle: handle.clone(),
                     pds: None,
                 }));
-                evicted = removed;
-                drop(occupied);
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
-        self.remove_by_handle_for_removed(evicted);
         self.insert_by_handle(did, handle);
     }
 
     pub fn deactivate(&self, did: Did<DefaultStr>) {
-        let mut evicted = None;
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
-            CacheEntry::Occupied(mut occupied) => {
+            MapEntry::Occupied(mut occupied) => {
                 previous_handle = occupied.get().doc().map(|doc| doc.handle.clone());
-                occupied.put(IdentityState::Inactive);
+                occupied.insert(IdentityState::Inactive);
             }
-            CacheEntry::Vacant(vacant) => {
-                let (removed, occupied) = vacant.put_entry(IdentityState::Inactive);
-                evicted = removed;
-                drop(occupied);
+            MapEntry::Vacant(vacant) => {
+                vacant.insert_entry(IdentityState::Inactive);
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
-        self.remove_by_handle_for_removed(evicted);
     }
 
     fn remove_by_handle_if_owned(
@@ -191,7 +176,7 @@ impl IdentityResolver {
         self.by_handle.remove_if_sync(handle, |owner| owner == did);
     }
 
-    fn remove_by_handle_for_removed(&self, removed: Option<(Did<DefaultStr>, IdentityState)>) {
+    fn remove_by_handle_for_removed_did(&self, removed: Option<(Did<DefaultStr>, IdentityState)>) {
         let Some((did, state)) = removed else {
             return;
         };
@@ -210,7 +195,7 @@ impl IdentityResolver {
             let removed = self.by_did.remove_if_sync(&displaced_did, |state| {
                 state.doc().is_some_and(|doc| doc.handle == handle)
             });
-            self.remove_by_handle_for_removed(removed);
+            self.remove_by_handle_for_removed_did(removed);
         }
 
         if self.by_did_matches_handle(&did, &handle) {
@@ -264,13 +249,23 @@ impl IdentityResolver {
         }
     }
 
-    /// Resolve a DID using Hydrant's partial identity data when available.
-    pub async fn resolve_by_did(
+    fn get_cached(
         &self,
-        did: &Did<DefaultStr>,
-    ) -> Result<MiniDoc, IdentityResolveError> {
-        self.resolve_with_cache(&AtIdentifier::Did(did.clone()), false)
-            .await
+        identifier: &AtIdentifier<DefaultStr>,
+        require_fetched: bool,
+    ) -> Result<Option<MiniDoc>, IdentityResolveError> {
+        let result = self.cached(identifier, require_fetched);
+        match &result {
+            Ok(Some(_)) | Err(_) => self.stats.hits.fetch_add(1, Ordering::Relaxed),
+            Ok(None) => self.stats.misses.fetch_add(1, Ordering::Relaxed),
+        };
+        result
+    }
+
+    /// Get a Hydrant-observed DID without waiting on Slingshot.
+    pub fn get_by_did(&self, did: &Did<DefaultStr>) -> Result<MiniDoc, IdentityResolveError> {
+        self.get_cached(&AtIdentifier::Did(did.clone()), false)?
+            .ok_or(IdentityResolveError::NotFound)
     }
 
     /// Resolve a minidoc, fetching Hydrant-only observations upstream first.
@@ -286,17 +281,9 @@ impl IdentityResolver {
         identifier: &AtIdentifier<DefaultStr>,
         require_fetched: bool,
     ) -> Result<MiniDoc, IdentityResolveError> {
-        match self.cached(identifier, require_fetched) {
-            Ok(Some(doc)) => {
-                self.stats.hits.fetch_add(1, Ordering::Relaxed);
-                return Ok(doc);
-            }
-            Err(error) => {
-                self.stats.hits.fetch_add(1, Ordering::Relaxed);
-                return Err(error);
-            }
-            Ok(None) => self.stats.misses.fetch_add(1, Ordering::Relaxed),
-        };
+        if let Some(doc) = self.get_cached(identifier, require_fetched)? {
+            return Ok(doc);
+        }
 
         let key = identifier.as_str().to_owned();
         let cell = self
@@ -335,10 +322,9 @@ impl IdentityResolver {
     fn insert_fetched_by_did(&self, doc: MiniDoc) -> Result<MiniDoc, IdentityResolveError> {
         let did = doc.did.clone();
         let handle = doc.handle.clone();
-        let mut evicted = None;
         let mut previous_handle = None;
         let stored = match self.by_did.entry_sync(did.clone()) {
-            CacheEntry::Occupied(mut occupied) => match occupied.get_mut() {
+            MapEntry::Occupied(mut occupied) => match occupied.get_mut() {
                 IdentityState::Inactive => return Err(IdentityResolveError::NotFound),
                 IdentityState::Observed(observed) if observed.handle != handle => {
                     observed.pds = doc.pds;
@@ -346,19 +332,16 @@ impl IdentityResolver {
                 }
                 IdentityState::Observed(previous) | IdentityState::Fetched(previous) => {
                     previous_handle = Some(previous.handle.clone());
-                    occupied.put(IdentityState::Fetched(doc.clone()));
+                    occupied.insert(IdentityState::Fetched(doc.clone()));
                     doc
                 }
             },
-            CacheEntry::Vacant(vacant) => {
-                let (removed, occupied) = vacant.put_entry(IdentityState::Fetched(doc.clone()));
-                evicted = removed;
-                drop(occupied);
+            MapEntry::Vacant(vacant) => {
+                vacant.insert_entry(IdentityState::Fetched(doc.clone()));
                 doc
             }
         };
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
-        self.remove_by_handle_for_removed(evicted);
         self.insert_by_handle(did, handle);
         Ok(stored)
     }
@@ -371,14 +354,12 @@ mod tests {
     use wiremock::matchers::{method, path, query_param};
     use wiremock::{Mock, MockServer, ResponseTemplate};
 
-    const TEST_CAPACITY: usize = 64;
-
     fn hasher() -> RuntimeHasher {
         RuntimeHasher::from_seeds(1, 2, 3, 4)
     }
 
     fn resolver() -> IdentityResolver {
-        IdentityResolver::detached(hasher(), TEST_CAPACITY)
+        IdentityResolver::detached(hasher())
     }
 
     fn did(value: &str) -> Did<DefaultStr> {
@@ -389,19 +370,19 @@ mod tests {
         Handle::new_owned(value).unwrap()
     }
 
-    #[tokio::test]
-    async fn observed_identity_resolves_by_did_without_upstream() {
+    #[test]
+    fn observed_identity_resolves_by_did_without_upstream() {
         let resolver = resolver();
         resolver.observe(did("did:plc:dawn"), handle("ptr.pet"));
 
-        let doc = resolver.resolve_by_did(&did("did:plc:dawn")).await.unwrap();
+        let doc = resolver.get_by_did(&did("did:plc:dawn")).unwrap();
         assert_eq!(doc.handle, handle("ptr.pet"));
         assert_eq!(doc.pds, None);
         assert_eq!(resolver.stats().hits, 1);
     }
 
-    #[tokio::test]
-    async fn observed_identity_updates_existing_did_and_removes_old_handle() {
+    #[test]
+    fn observed_identity_updates_existing_did_and_removes_old_handle() {
         let resolver = resolver();
         let identity = did("did:plc:dawn");
         resolver.observe(identity.clone(), handle("ptr.pet"));
@@ -413,12 +394,12 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-        let updated = resolver.resolve_by_did(&identity).await.unwrap();
+        let updated = resolver.get_by_did(&identity).unwrap();
         assert_eq!(updated.handle, handle("new.ptr.pet"));
     }
 
-    #[tokio::test]
-    async fn handle_reassignment_keeps_the_new_owner() {
+    #[test]
+    fn handle_reassignment_keeps_the_new_owner() {
         let resolver = resolver();
         let first = did("did:plc:first");
         let second = did("did:plc:second");
@@ -491,7 +472,7 @@ mod tests {
             .await;
         let client =
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap();
-        let resolver = IdentityResolver::with_slingshot(client, hasher(), TEST_CAPACITY);
+        let resolver = IdentityResolver::with_slingshot(client, hasher());
         let identity = did("did:plc:dawn");
         resolver.observe(identity.clone(), handle("ptr.pet"));
 
@@ -510,15 +491,15 @@ mod tests {
         assert_eq!(resolver.stats().upstream_requests, 1);
     }
 
-    #[tokio::test]
-    async fn inactive_identity_rejects_an_in_flight_result() {
+    #[test]
+    fn inactive_identity_rejects_an_in_flight_result() {
         let resolver = resolver();
         let identity = did("did:plc:dawn");
         resolver.observe(identity.clone(), handle("ptr.pet"));
         resolver.deactivate(identity.clone());
 
         assert_eq!(
-            resolver.resolve_by_did(&identity).await,
+            resolver.get_by_did(&identity),
             Err(IdentityResolveError::NotFound)
         );
         assert_eq!(
@@ -535,20 +516,5 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
-    }
-
-    #[test]
-    fn cache_capacity_bounds_forward_and_reverse_indexes() {
-        let resolver = resolver();
-        for n in 0..512 {
-            resolver.observe(
-                did(&format!("did:plc:user{n}")),
-                handle(&format!("user{n}.example.com")),
-            );
-        }
-
-        let stats = resolver.stats();
-        assert!(stats.entries <= stats.capacity);
-        assert!(resolver.by_handle.len() <= stats.capacity);
     }
 }

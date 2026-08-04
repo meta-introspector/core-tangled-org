@@ -87,7 +87,6 @@ struct Lru {
 #[derive(Serialize)]
 struct Identity {
     entries: usize,
-    capacity: usize,
     hits: u64,
     misses: u64,
     upstream_requests: u64,
@@ -178,7 +177,6 @@ async fn mem_report(State(p): State<MemProbe>) -> Json<MemSnapshot> {
         },
         identity: Identity {
             entries: identity.entries,
-            capacity: identity.capacity,
             hits: identity.hits,
             misses: identity.misses,
             upstream_requests: identity.upstream_requests,

@@ -16,6 +16,7 @@ path = "src/main.rs"
 bobbin-edge-index = { workspace = true }
 bobbin-ingest = { workspace = true }
 bobbin-record-lru = { workspace = true }
+bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
