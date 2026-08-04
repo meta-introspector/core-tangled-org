@@ -15,7 +15,9 @@
 	let { state, authorHandle, authorDid, createdAt, actions }: Props = $props();
 </script>
 
-<div class="flex flex-wrap items-center gap-x-1 gap-y-1.5 typography-paragraph-small text-foreground-muted">
+<div
+	class="flex flex-wrap items-center gap-x-1 gap-y-1.5 typography-paragraph-small text-foreground-muted"
+>
 	<IssueStatePill {state} />
 
 	<span class="ml-1 flex items-center gap-1">
