@@ -66,20 +66,6 @@
   padding-block: 3rem;
 }
 
-/* ascii dolly in the hero (see scripts/gen-ascii-dolly.mjs) */
-.ascii-dolly {
-  font-family: var(--sl-font-mono);
-  font-size: 0.55rem;
-  line-height: 1.2;
-  color: var(--sl-color-white);
-  background: none;
-  border: none;
-  padding: 0;
-  margin: 0;
-  overflow: hidden;
-  user-select: none;
-}
-
 [data-has-hero] .hero h1 {
   font-size: clamp(2rem, 5vw, 3.25rem);
   letter-spacing: -0.02em;
