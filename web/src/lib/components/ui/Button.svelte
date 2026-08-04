@@ -126,6 +126,7 @@
 		class?: string;
 		loading?: boolean;
 		spinnerClass?: string;
+		ref?: HTMLAnchorElement | HTMLButtonElement;
 		children?: Snippet;
 	}
 
@@ -141,6 +142,7 @@
 		class: className,
 		loading = false,
 		spinnerClass,
+		ref = $bindable(),
 		children,
 		...rest
 	}: Props = $props();
@@ -176,6 +178,7 @@
 
 {#if href}
 	<a
+		bind:this={ref}
 		{href}
 		class={classes}
 		data-variant={variant}
@@ -187,6 +190,7 @@
 	</a>
 {:else}
 	<button
+		bind:this={ref}
 		{type}
 		disabled={disabled || loading}
 		class={classes}

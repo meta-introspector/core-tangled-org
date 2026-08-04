@@ -53,6 +53,23 @@ export const compactRelativeTime = (input: string | Date, now: Date = new Date()
 	return `${Math.floor(duration)}y ${suffix}`;
 };
 
+// the appview's durationFmt: non-zero chunks, largest first ("1h 3m 20s").
+// under a second reads "0s", so an instant run still differs from one that never ran.
+export const formatDuration = (ms: number): string => {
+	if (!Number.isFinite(ms) || ms < 0) return "";
+	const total = Math.floor(ms / 1000);
+	const chunks: [number, string][] = [
+		[Math.floor(total / 86400), "d"],
+		[Math.floor(total / 3600) % 24, "h"],
+		[Math.floor(total / 60) % 60, "m"],
+		[total % 60, "s"]
+	];
+	const parts = chunks
+		.filter(([amount]) => amount !== 0)
+		.map(([amount, unit]) => `${amount}${unit}`);
+	return parts.length > 0 ? parts.join(" ") : "0s";
+};
+
 export const formatDate = (input: string | Date): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
