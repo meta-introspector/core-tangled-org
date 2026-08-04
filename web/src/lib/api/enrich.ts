@@ -1,6 +1,6 @@
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import type { Nsid } from "@atcute/lexicons/syntax";
-import type { MiniDoc } from "./identity";
+import { INVALID_HANDLE, type MiniDoc } from "./identity";
 import { jsonPost } from "./_request";
 
 // payload types, also the keys payloads land under in the data sidecar
@@ -64,3 +64,6 @@ export const miniDocOf = (
 	source: LinkSource
 ): MiniDoc | undefined =>
 	did !== undefined ? (data[did]?.[source]?.[TYPE_MINIDOC] as MiniDoc | undefined) : undefined;
+
+export const handleOf = (data: Sidecar, did: string | undefined, source: LinkSource): string =>
+	miniDocOf(data, did, source)?.handle ?? INVALID_HANDLE;

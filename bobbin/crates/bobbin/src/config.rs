@@ -26,7 +26,6 @@ const KNOWN_KEYS: &[&str] = &[
     "backpressure.reserved_index_bytes",
     "slingshot.url",
     "record_cache.lru_bytes",
-    "identity_cache.max_entries",
     "search.heap_bytes",
     "knot.allow_private",
     "knot.require_https",
@@ -51,7 +50,6 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_BACKPRESSURE_RESERVED_INDEX_BYTES",
     "BOBBIN_SLINGSHOT_URL",
     "BOBBIN_RECORD_LRU_BYTES",
-    "BOBBIN_IDENTITY_CACHE_ENTRIES",
     "BOBBIN_SEARCH_HEAP_BYTES",
     "BOBBIN_KNOT_ALLOW_PRIVATE",
     "BOBBIN_KNOT_REQUIRE_HTTPS",
@@ -79,9 +77,6 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub record_cache: RecordCacheConfig,
-
-    #[config(nested)]
-    pub identity_cache: IdentityCacheConfig,
 
     #[config(nested)]
     pub search: SearchConfig,
@@ -239,13 +234,6 @@ pub struct RecordCacheConfig {
     /// LRU policy keyed on URI plus payload length.
     #[config(env = "BOBBIN_RECORD_LRU_BYTES", default = 67_108_864)]
     pub lru_bytes: u64,
-}
-
-#[derive(Debug, Config)]
-pub struct IdentityCacheConfig {
-    /// Maximum number of (mini) DID doc entries that the identity cache will hold.
-    #[config(env = "BOBBIN_IDENTITY_CACHE_ENTRIES", default = 100_000)]
-    pub max_entries: usize,
 }
 
 #[derive(Debug, Config)]

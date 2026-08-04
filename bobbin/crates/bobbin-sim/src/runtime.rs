@@ -116,10 +116,7 @@ impl Sim {
             search: Arc::new(NoopSearchSink),
             records: records.clone() as Arc<dyn bobbin_record_lru::RecordStore>,
             resolver: resolver.clone(),
-            identity: Arc::new(IdentityResolver::detached(
-                hasher.clone(),
-                bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES,
-            )),
+            identity: Arc::new(IdentityResolver::detached(hasher.clone())),
             clock: clock.clone(),
             entropy: entropy.clone(),
             ws: mem_ws,
