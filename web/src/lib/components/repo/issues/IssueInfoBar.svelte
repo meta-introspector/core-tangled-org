@@ -20,7 +20,7 @@
 
 	<span class="ml-1 flex items-center gap-1">
 		opened by
-		<User handle={authorHandle} did={authorDid} />
+		<User size="small" handle={authorHandle} did={authorDid} />
 	</span>
 
 	<span class="before:mr-1 before:content-['·']">
