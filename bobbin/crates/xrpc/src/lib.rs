@@ -24,8 +24,8 @@ use axum::{
 };
 use bobbin_edge_index::{
     Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, IssueStateKind,
-    PageCursor, PageLimit, PageOffset, PageStart, PageToken, PullStatusKind, SortDir, StateIndex,
-    StateKind, TotalCount,
+    PageCursor, PageLimit, PageOffset, PageStart, PageToken, ParsedCid, PullStatusKind, Rejection,
+    Settlement, Settlements, SortDir, StateIndex, StateKind, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{
     KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
@@ -112,7 +112,8 @@ mod repo;
 mod view;
 
 pub use backpressure::{
-    HeavyLimiter, HeavyPermit, MaxInFlight, PerRequestAnonBytes, PressureVerdict, ReservedFloor,
+    AwaitLimiter, AwaitPermit, HeavyLimiter, HeavyPermit, MaxAwaiting, MaxInFlight,
+    PerRequestAnonBytes, PressureVerdict, ReservedFloor,
 };
 use client_address::X_FORWARDED_FOR;
 pub use client_address::{ClientAddress, SocketPeer};
@@ -121,6 +122,7 @@ use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
 const FETCH_CONCURRENCY: usize = 8;
+const TANGLED_NSID_PREFIX: &str = "sh.tangled.";
 
 pub type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -144,7 +146,9 @@ pub struct AppState {
     pub identity: Arc<IdentityResolver>,
     pub directory: Arc<Directory>,
     pub limiter: Option<Arc<HeavyLimiter>>,
+    pub awaiting: Arc<AwaitLimiter>,
     pub client_address: Arc<ClientAddress>,
+    pub settlements: Arc<Settlements>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
 }
 
@@ -182,13 +186,20 @@ impl AppState {
             identity,
             directory,
             limiter: None,
+            awaiting: Arc::new(AwaitLimiter::new(MaxAwaiting::default())),
             client_address: Arc::new(ClientAddress::default()),
+            settlements: Arc::new(Settlements::new()),
             enrich_router: Arc::new(std::sync::OnceLock::new()),
         }
     }
 
     pub fn with_limiter(mut self, limiter: Option<Arc<HeavyLimiter>>) -> Self {
         self.limiter = limiter;
+        self
+    }
+
+    pub fn with_max_awaiting(mut self, max: MaxAwaiting) -> Self {
+        self.awaiting = Arc::new(AwaitLimiter::new(max));
         self
     }
 
@@ -209,6 +220,11 @@ impl AppState {
 
     pub fn with_proxies(mut self, proxies: TrustedProxies) -> Self {
         self.client_address = Arc::new(ClientAddress::new(proxies));
+        self
+    }
+
+    pub fn with_settlements(mut self, settlements: Arc<Settlements>) -> Self {
+        self.settlements = settlements;
         self
     }
 
@@ -472,6 +488,7 @@ pub fn router(state: AppState) -> Router {
             axum::routing::post(enrich::enrich),
         )
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
+        .route("/xrpc/sh.tangled.bobbin.awaitRecord", get(await_record))
         .route(
             "/xrpc/blue.microcosm.identity.resolveMiniDoc",
             get(resolve_mini_doc),
@@ -813,6 +830,8 @@ pub enum XrpcError {
     Internal(String),
     #[error("overloaded, shedding under memory pressure")]
     Overloaded,
+    #[error("record has not been ingested yet")]
+    NotSettled,
 }
 
 impl XrpcError {
@@ -837,6 +856,7 @@ impl IntoResponse for XrpcError {
             Self::InvalidRecord(_) => (StatusCode::BAD_GATEWAY, "InvalidRecord"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "InternalError"),
             Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, "Overloaded"),
+            Self::NotSettled => (StatusCode::GATEWAY_TIMEOUT, "NotSettled"),
         };
         let body = ErrorBody {
             error,
@@ -1695,7 +1715,9 @@ fn drop_unhydratable<V>(
                 Ok(None)
             }
         },
-        Err(err @ (XrpcError::Internal(_) | XrpcError::Overloaded)) => Err(err),
+        Err(err @ (XrpcError::Internal(_) | XrpcError::Overloaded | XrpcError::NotSettled)) => {
+            Err(err)
+        }
     }
 }
 
@@ -2701,6 +2723,75 @@ async fn resolve_mini_doc(
 
 async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
     Json(state.coverage.snapshot().into())
+}
+
+// enough for a write to travel pds -> relay -> indexer -> bobbin, plus slack
+// for a slow hop
+const AWAIT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
+
+#[derive(Debug, Deserialize)]
+struct AwaitRecordQuery {
+    uri: AtUri<DefaultStr>,
+    cid: Option<ParsedCid>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct AwaitRecordResponse {
+    status: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cid: Option<ParsedCid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    detail: Option<Box<str>>,
+}
+
+impl From<Settlement> for AwaitRecordResponse {
+    fn from(s: Settlement) -> Self {
+        Self {
+            status: s.outcome.as_str(),
+            cid: s.cid,
+            reason: s.outcome.rejection().map(Rejection::as_str),
+            detail: s.outcome.detail().map(Box::from),
+        }
+    }
+}
+
+async fn await_record(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<AwaitRecordQuery>,
+) -> Result<Json<AwaitRecordResponse>, XrpcError> {
+    let Some((collection, _)) = q.uri.collection().zip(q.uri.rkey()) else {
+        return Err(XrpcError::InvalidParams(
+            "uri must be at://<did>/<collection>/<rkey>".into(),
+        ));
+    };
+    if !collection.as_str().starts_with(TANGLED_NSID_PREFIX) {
+        return Err(XrpcError::InvalidParams(format!(
+            "bobbin never sees {collection} records"
+        )));
+    }
+    // records are only ever indexed under their did, a handle would wait forever
+    if source_authority_did(&q.uri).is_none() {
+        return Err(XrpcError::InvalidParams(
+            "uri authority must be a did, not a handle".into(),
+        ));
+    }
+    // Drop releases the await slot when the handler returns
+    let _awaiting = state.awaiting.try_enter()?;
+    let settled = match state.settlements.watch(&q.uri, q.cid) {
+        Watch::Settled(s) => s,
+        // Drop removes the waiter from the list when the handler returns,
+        // so a timeout won't leave a channel no one is waiting on
+        Watch::Waiting(_registration, rx) => {
+            match tokio::time::timeout(AWAIT_RECORD_TIMEOUT, rx).await {
+                Ok(Ok(s)) => s,
+                Ok(Err(_)) | Err(_) => return Err(XrpcError::NotSettled),
+            }
+        }
+    };
+    Ok(Json(settled.into()))
 }
 
 async fn search_query(

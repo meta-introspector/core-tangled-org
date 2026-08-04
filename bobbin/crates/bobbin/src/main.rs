@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, anyhow};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, HydrantCursor, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex};
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
 };
@@ -219,6 +219,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let issue_states = Arc::new(StateIndex::new(hasher.clone()));
     let pull_statuses = Arc::new(StateIndex::new(hasher.clone()));
     let coverage = Arc::new(CoverageWatch::new());
+    let settlements = Arc::new(Settlements::new());
     let warming_buffer = Arc::new(WarmingBuffer::new(hasher.clone()));
     let knot_registry = Arc::new(KnotRegistry::new());
     let knots = Arc::new(KnotProxy::new(
@@ -321,6 +322,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         warming_buffer: Some(warming_buffer),
         knot_registry: Some(knot_registry.clone()),
         knot_gate: Some(knot_gate.clone()),
+        settlements: Some(settlements.clone()),
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
     let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
@@ -388,7 +390,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_limiter(limiter)
     .with_mirror(mirror)
     .with_mirror_v2(mirror_v2)
-    .with_proxies(trusted_proxies);
+    .with_proxies(trusted_proxies)
+    .with_settlements(settlements);
     let app = router(state);
 
     let _debug_server = match (debug_bind, mem_probe) {

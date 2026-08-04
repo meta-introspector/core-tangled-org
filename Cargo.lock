@@ -985,6 +985,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "bobbin-edge-index",
+ "bobbin-ingest",
  "bobbin-knot-proxy",
  "bobbin-record-lru",
  "bobbin-resolver",
@@ -1003,6 +1004,7 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
+ "tokio-util",
  "tower",
  "tower-http 0.7.0",
  "tracing",

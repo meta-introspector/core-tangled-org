@@ -50,6 +50,7 @@ async fn main() {
         warming_buffer: None,
         knot_registry: None,
         knot_gate: None,
+        settlements: None,
     };
     let task = tokio::spawn(async move {
         let _ = run(cfg, runtime).await;
