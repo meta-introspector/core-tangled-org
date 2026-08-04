@@ -15,6 +15,8 @@ const BRANCHES_NSID = "sh.tangled.git.temp.listBranches";
 const TAGS_NSID = "sh.tangled.git.temp.listTags";
 const LANGUAGES_NSID = "sh.tangled.git.temp.listLanguages";
 const GET_TAG_NSID = "sh.tangled.git.temp.getTag";
+const MERGE_BASE_NSID = "sh.tangled.git.temp.getMergeBase";
+const GET_BRANCH_NSID = "sh.tangled.git.temp.getBranch";
 
 const MAX_README_BYTES = 1 << 20;
 
@@ -196,3 +198,23 @@ export const languages = (
 	params: { repo: string; ref: string },
 	init?: XrpcRequestInit
 ) => jsonGet<KnotMirrorLanguagesResponse>(ctx, LANGUAGES_NSID, params, init);
+
+export const getMergeBase = (
+	ctx: BobbinContext,
+	params: { repo: string; base: string; head: string },
+	init?: XrpcRequestInit
+) => jsonGet<{ commit: string }>(ctx, MERGE_BASE_NSID, params, init);
+
+export interface KnotMirrorBranch {
+	name: string;
+	hash: string;
+	when: string;
+	message?: string;
+	author?: { name: string; email: string; when: string };
+}
+
+export const getBranch = (
+	ctx: BobbinContext,
+	params: { repo: string; name: string },
+	init?: XrpcRequestInit
+) => jsonGet<KnotMirrorBranch>(ctx, GET_BRANCH_NSID, params, init);

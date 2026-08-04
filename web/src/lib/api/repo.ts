@@ -150,6 +150,8 @@ export interface CommitSummary {
 	authorHandle?: string;
 	when: string;
 	changeId?: string;
+	// first parent, only filled in where a caller needs to link a commit range
+	parent?: string;
 }
 
 export const didFromSignature = (email: string): string | undefined =>
