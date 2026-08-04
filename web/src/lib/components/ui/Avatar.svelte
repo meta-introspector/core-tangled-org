@@ -78,7 +78,7 @@
 	<span
 		class={avatar({
 			size,
-			class: `flex items-center justify-center bg-background-inset text-foreground-default ${className}`
+			class: `flex items-center justify-center bg-background-canvas text-foreground-subtle ${className}`
 		})}
 		role={handle ? "img" : undefined}
 		aria-label={handle ? `${handle}'s avatar` : undefined}
