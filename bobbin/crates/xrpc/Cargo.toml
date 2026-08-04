@@ -30,12 +30,14 @@ tower-http = { workspace = true, features = ["trace"] }
 tracing = { workspace = true }
 trusted-proxies = { workspace = true }
 url = { workspace = true }
+tokio = { workspace = true, features = ["time"] }
 reqwest = { workspace = true }
 
 [dev-dependencies]
+bobbin-ingest = { workspace = true }
+tokio-util = { workspace = true }
 bobbin-runtime = { workspace = true }
 http = { workspace = true }
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
-trusted-proxies = { workspace = true }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 url = { workspace = true }
 wiremock = { workspace = true }

@@ -177,7 +177,7 @@ pub async fn upgrade_wire_bytes<S: BosStr + AsRef<str>>(
 }
 
 fn upgrade_failed<S: BosStr + AsRef<str>>(nsid: &Nsid<S>) -> ExtractError {
-    ExtractError::UnknownCollection(alloc::format!("{}: legacy upgrade failed", nsid.as_ref()))
+    ExtractError::UpgradeFailed(alloc::string::String::from(nsid.as_ref()))
 }
 
 pub async fn decode_canon_or_upgrade<S: BosStr + AsRef<str>>(
