@@ -5,8 +5,7 @@
 # - create system label definitions under SYSTEM_DID
 set -eu
 
-: "${PDS_URL:?PDS_URL must be set}"
-PASSWORD="password"
+. /scripts/lib.sh
 
 USERS="alice bob charlie david"
 OWNER_USER="${OWNER_USER:-alice}"
@@ -14,19 +13,6 @@ SYSTEM_USER="${SYSTEM_USER:-alice}"
 SHARED_DIR="${SHARED_DIR:-/shared}"
 
 # --- helpers ---
-
-# resolve_handle HANDLE → DID on stdout
-resolve_handle() {
-  resp=$(curl -sS -w '\n%{http_code}' \
-    "${PDS_URL}/xrpc/com.atproto.identity.resolveHandle?handle=$1")
-  body=$(printf '%s\n' "$resp" | sed '$d')
-  status=$(printf '%s\n' "$resp" | tail -n1)
-  case "$status" in
-    200) printf '%s\n' "$body" | jq -er '.did' ;;
-    400) : ;;  # not found — expected
-    *)   printf 'resolveHandle %s: HTTP %s: %s\n' "$1" "$status" "$body" >&2; return 1 ;;
-  esac
-}
 
 # ensure_account USERNAME → DID on stdout. Creates account if missing.
 ensure_account() {
@@ -56,34 +42,6 @@ ensure_account() {
   printf '%s\n' "$did"
 }
 
-# login DID/Handle → access JWT on stdout
-login() {
-  curl -fsS -H "Content-Type: application/json" \
-    -d "{\"identifier\":\"$1\",\"password\":\"${PASSWORD}\"}" \
-    "${PDS_URL}/xrpc/com.atproto.server.createSession" \
-    | jq -er '.accessJwt'
-}
-
-# put_record JWT DID COLLECTION RKEY RECORD_JSON
-put_record() {
-  jwt="$1"; did="$2"; collection="$3"; rkey="$4"; record="$5"
-
-  payload=$(jq -nc \
-    --arg repo "$did" \
-    --arg collection "$collection" \
-    --arg rkey "$rkey" \
-    --argjson record "$record" \
-    '{repo:$repo, collection:$collection, rkey:$rkey, record:$record}')
-
-  curl -fsS \
-    -H "Content-Type: application/json" \
-    -H "Authorization: Bearer ${jwt}" \
-    -d "$payload" \
-    "${PDS_URL}/xrpc/com.atproto.repo.putRecord" >/dev/null
-
-  printf '[record] at://%s/%s/%s\n' "$did" "$collection" "$rkey" >&2
-}
-
 # ensure accounts
 OWNER_DID=""
 SYSTEM_DID=""
@@ -107,11 +65,7 @@ printf '%s' "$SYSTEM_DID" > "${SHARED_DIR}/system-did"
 printf '[system] %s → %s/system-did\n' "$SYSTEM_USER" "$SHARED_DIR" >&2
 
 # label definitions (under SYSTEM_DID)
-JWT=$(login "$SYSTEM_DID")
-
-CREATED_AT="2025-09-22T11:14:35+01:00"
-
-put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "wontfix" "$(cat <<JSON
+put_record "at://$SYSTEM_DID/sh.tangled.label.definition/wontfix" "$(cat <<JSON
 {
   "name": "wontfix",
   "color": "#64748b",
@@ -121,9 +75,9 @@ put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "wontfix" "$(cat <
   "valueType": {"type": "null", "format": "any"}
 }
 JSON
-)"
+)" >/dev/null
 
-put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "good-first-issue" "$(cat <<JSON
+put_record "at://$SYSTEM_DID/sh.tangled.label.definition/good-first-issue" "$(cat <<JSON
 {
   "name": "good-first-issue",
   "color": "#8B5CF6",
@@ -133,9 +87,9 @@ put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "good-first-issue"
   "valueType": {"type": "null", "format": "any"}
 }
 JSON
-)"
+)" >/dev/null
 
-put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "duplicate" "$(cat <<JSON
+put_record "at://$SYSTEM_DID/sh.tangled.label.definition/duplicate" "$(cat <<JSON
 {
   "name": "duplicate",
   "color": "#ef4444",
@@ -145,9 +99,9 @@ put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "duplicate" "$(cat
   "valueType": {"type": "null", "format": "any"}
 }
 JSON
-)"
+)" >/dev/null
 
-put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "documentation" "$(cat <<JSON
+put_record "at://$SYSTEM_DID/sh.tangled.label.definition/documentation" "$(cat <<JSON
 {
   "name": "documentation",
   "color": "#06b6d4",
@@ -157,9 +111,9 @@ put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "documentation" "$
   "valueType": {"type": "null", "format": "any"}
 }
 JSON
-)"
+)" >/dev/null
 
-put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "assignee" "$(cat <<JSON
+put_record "at://$SYSTEM_DID/sh.tangled.label.definition/assignee" "$(cat <<JSON
 {
   "name": "assignee",
   "color": "#10B981",
@@ -169,7 +123,7 @@ put_record "$JWT" "$SYSTEM_DID" "sh.tangled.label.definition" "assignee" "$(cat 
   "valueType": {"type": "string", "format": "did"}
 }
 JSON
-)"
+)" >/dev/null
 
 # shared env values for appview
 LABEL_GFI=at://${SYSTEM_DID}/sh.tangled.label.definition/good-first-issue
@@ -184,9 +138,7 @@ printf '%s' "$LABEL_DEFAULTS" > "${SHARED_DIR}/label-defaults"
 printf '[env] wrote label-defaults, label-gfi\n' >&2
 
 # service definitions (under OWNER_DID)
-JWT=$(login "$OWNER_DID")
-
-put_record "$JWT" "$OWNER_DID" "sh.tangled.knot" $KNOT_HOSTNAME "{\"createdAt\": \"${CREATED_AT}\"}"
-put_record "$JWT" "$OWNER_DID" "sh.tangled.spindle" "$SPINDLE_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}"
+put_record "at://$OWNER_DID/sh.tangled.knot/$KNOT_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
+put_record "at://$OWNER_DID/sh.tangled.spindle/$SPINDLE_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
 
 printf 'done.\n' >&2
