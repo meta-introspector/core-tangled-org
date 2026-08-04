@@ -32,7 +32,7 @@
 	/>
 {:else}
 	<span
-		class={`${size} flex shrink-0 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-subtle ${className}`}
+		class={`${size} flex shrink-0 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-default ${className}`}
 		role={handle ? "img" : undefined}
 		aria-label={handle ? `${handle}'s avatar` : undefined}
 		aria-hidden={handle ? undefined : "true"}
