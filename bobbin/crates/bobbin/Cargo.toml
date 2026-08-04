@@ -15,6 +15,7 @@ bobbin-ingest = { workspace = true }
 bobbin-knot-ingest = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 bobbin-record-lru = { workspace = true }
+bobbin-resolver = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-search = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
