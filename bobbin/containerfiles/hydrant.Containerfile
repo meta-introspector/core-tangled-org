@@ -1,10 +1,17 @@
+FROM alpine:3.22 AS source
+ARG HYDRANT_REPO=https://tangled.org/ptr.pet/hydrant.git
+ARG HYDRANT_REF=main
+RUN apk add --no-cache git \
+    && git clone --depth 1 --branch "$HYDRANT_REF" "$HYDRANT_REPO" /hydrant
+
 FROM rust:1.96-slim-trixie AS builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates pkg-config perl make cmake clang mold \
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=mold"
 WORKDIR /src
-COPY . ./
+COPY --from=source /hydrant ./
+# remove hydrants wild linker config
 RUN rm -f .cargo/config.toml
 RUN cargo build --release --bin hydrant
 RUN strip target/release/hydrant
