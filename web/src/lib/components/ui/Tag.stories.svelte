@@ -10,7 +10,7 @@
 		argTypes: {
 			color: {
 				control: { type: "inline-radio" },
-				options: ["default", "gray"]
+				options: ["default", "gray", "success", "danger", "warning", "info"]
 			}
 		},
 		args: {
@@ -21,4 +21,8 @@
 
 <Story name="Default">Tag</Story>
 <Story name="Gray" args={{ color: "gray" }}>Tag</Story>
+<Story name="Success" args={{ color: "success" }}>Passed</Story>
+<Story name="Danger" args={{ color: "danger" }}>Failed</Story>
+<Story name="Warning" args={{ color: "warning" }}>Timed out</Story>
+<Story name="Info" args={{ color: "info" }}>Primary</Story>
 <Story name="WithIcon" args={{ icon: Hash }}>topic</Story>
