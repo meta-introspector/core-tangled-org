@@ -1,7 +1,6 @@
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { enrich, miniDocOf, TYPE_MINIDOC } from "$lib/api/enrich";
-import { IdentityCache } from "$lib/api/identity";
+import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
 import type { IssueListPage } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
@@ -40,25 +39,20 @@ export const load: PageLoad = async (event) => {
 		count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" }).catch(() => null)
 	]);
 
-	const identity = new IdentityCache(ctx);
-	const issues: IssueSummary[] = await Promise.all(
-		page.output.items.map(async (item): Promise<IssueSummary> => {
-			const authorDid = didFromUri(item.uri);
-			const author =
-				miniDocOf(page.data, authorDid, "sh.tangled.repo.issue:.repo") ??
-				(await identity.resolve(authorDid).catch(() => null));
-			return {
-				uri: item.uri,
-				rkey: rkeyFromUri(item.uri),
-				title: item.value.title,
-				state: item.state === "closed" ? "closed" : "open",
-				authorDid,
-				authorHandle: author?.handle ?? authorDid,
-				createdAt: item.value.createdAt,
-				commentCount: item.commentCount
-			};
-		})
-	);
+	const issues: IssueSummary[] = page.output.items.map((item): IssueSummary => {
+		const authorDid = didFromUri(item.uri);
+		const authorHandle = handleOf(page.data, authorDid, "sh.tangled.repo.issue:.repo");
+		return {
+			uri: item.uri,
+			rkey: rkeyFromUri(item.uri),
+			title: item.value.title,
+			state: item.state === "closed" ? "closed" : "open",
+			authorDid,
+			authorHandle,
+			createdAt: item.value.createdAt,
+			commentCount: item.commentCount
+		};
+	});
 
 	return {
 		state: state as "open" | "closed",
