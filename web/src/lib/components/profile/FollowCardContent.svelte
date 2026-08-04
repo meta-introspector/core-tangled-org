@@ -19,7 +19,7 @@
 <div class="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
 	<div class="flex min-w-0 flex-1 items-center gap-4">
 		<div class="flex size-24 shrink-0 items-center justify-center">
-			<Avatar did={person.did} handle={person.handle} size="size-24" class="p-2" />
+			<Avatar did={person.did} handle={person.handle} size="full" class="p-2" />
 		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">

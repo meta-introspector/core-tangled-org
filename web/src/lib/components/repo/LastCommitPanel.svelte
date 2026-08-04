@@ -21,7 +21,7 @@
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		{#if commit.authorName}
 		    <!-- no email→did mapping yet, always the placeholder -->
-			<Avatar size="size-5" />
+			<Avatar size="regular" />
 			<span class="truncate text-foreground-default">{commit.authorName}</span>
 			<span class="text-foreground-subtle" aria-hidden="true">&middot;</span>
 		{/if}
