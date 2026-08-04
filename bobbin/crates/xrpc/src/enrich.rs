@@ -8,7 +8,6 @@ use axum::{
     response::Response,
 };
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
-use futures::StreamExt;
 use jacquard_common::DefaultStr;
 use jacquard_common::IntoStatic;
 use jacquard_common::types::did::Did;
@@ -29,7 +28,6 @@ pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
 pub const TYPE_MINIDOC: &str = "com.bad-example.identity.miniDoc";
 
 const KNOWN_TYPES: [&str; 4] = [TYPE_COUNT, TYPE_DISTINCT_AUTHORS, TYPE_VIEWER, TYPE_MINIDOC];
-const MINIDOC_CONCURRENCY: usize = 32;
 
 /// a payload type nsid, with an optional #fragment for lexicon defs. the raw
 /// string is kept because it echoes into the data map as the payload key
@@ -300,7 +298,7 @@ pub async fn enrich(
         }
     }
 
-    let docs = resolve_minidocs(&state, minidoc_targets).await;
+    let docs = cached_minidocs(&state, minidoc_targets);
     for (target, sources, doc) in docs {
         for source in sources {
             put(
@@ -331,25 +329,21 @@ fn put(data: &mut Map<String, Value>, reference: &str, source: &str, ty: &str, p
     }
 }
 
-/// we drop failures, the client falls back to resolveMiniDoc for misses
-async fn resolve_minidocs(
+fn cached_minidocs(
     state: &AppState,
     targets: HashMap<Did<DefaultStr>, Vec<LinkSource>>,
 ) -> Vec<(Did<DefaultStr>, Vec<LinkSource>, Value)> {
-    futures::stream::iter(targets)
-        .map(|(did, sources)| async move {
-            let doc = state
+    targets
+        .into_iter()
+        .filter_map(|(did, sources)| {
+            state
                 .identity
-                .resolve_by_did(&did)
-                .await
+                .get_by_did(&did)
                 .ok()
-                .and_then(|doc| serde_json::to_value(doc).ok());
-            (did, sources, doc)
+                .and_then(|doc| serde_json::to_value(doc).ok())
+                .map(|doc| (did, sources, doc))
         })
-        .buffer_unordered(MINIDOC_CONCURRENCY)
-        .filter_map(|(did, sources, doc)| async move { doc.map(|doc| (did, sources, doc)) })
         .collect()
-        .await
 }
 
 fn descriptor_error(source: &LinkSource, msg: &str) -> XrpcError {

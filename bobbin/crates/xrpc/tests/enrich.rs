@@ -15,7 +15,7 @@ use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::types::string::AtUri;
+use jacquard_common::types::string::{AtUri, Handle};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
@@ -35,6 +35,10 @@ fn at(s: &str) -> AtUri<DefaultStr> {
 
 fn did(s: &str) -> Did<DefaultStr> {
     Did::new_owned(s).unwrap()
+}
+
+fn handle(s: &str) -> Handle<DefaultStr> {
+    Handle::new_owned(s).unwrap()
 }
 
 fn nsid(s: &'static str) -> Nsid<DefaultStr> {
@@ -542,7 +546,7 @@ async fn viewer_aggregation_uses_explicit_viewer_param() {
 }
 
 #[tokio::test]
-async fn minidoc_payloads_resolve_record_authors() {
+async fn minidoc_payloads_use_observed_record_authors() {
     let h = Harness::new().await;
     let owner = did("did:plc:nel");
     for (i, fan) in ["did:plc:a", "did:plc:b"].iter().enumerate() {
@@ -559,24 +563,9 @@ async fn minidoc_payloads_resolve_record_authors() {
         )
         .await;
     }
-    Mock::given(method("GET"))
-        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
-        .and(query_param("identifier", "did:plc:a"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "did": "did:plc:a",
-            "handle": "a.example.com",
-            "pds": "https://pds.example.com"
-        })))
-        .expect(1)
-        .mount(&h.server)
-        .await;
-    Mock::given(method("GET"))
-        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
-        .and(query_param("identifier", "did:plc:b"))
-        .respond_with(ResponseTemplate::new(404))
-        .expect(1)
-        .mount(&h.server)
-        .await;
+    h.state
+        .identity
+        .observe(did("did:plc:a"), handle("a.example.com"));
 
     let app = router(h.state.clone());
     let (status, body) = json_response(
@@ -603,10 +592,11 @@ async fn minidoc_payloads_resolve_record_authors() {
         body["data"]["did:plc:a"]["sh.tangled.feed.star:.repo"][MINIDOC]["handle"],
         json!("a.example.com")
     );
-    // resolution failures are dropped, the client falls back for misses
+    // missing observations are dropped without waiting on Slingshot
     assert!(body["data"]["did:plc:b"].is_null(), "{body}");
     // the profile owner authored nothing here, so it earns no minidoc
     assert!(body["data"]["did:plc:nel"].is_null(), "{body}");
+    assert_eq!(h.state.identity.stats().upstream_requests, 0);
 }
 
 #[tokio::test]
@@ -615,15 +605,9 @@ async fn minidoc_repo_sources_skip_the_author_index() {
     let owner = did("did:plc:nel");
     let repo_did = did("did:plc:limpet");
     repo_fixture(&h, &owner, &repo_did).await;
-    Mock::given(method("GET"))
-        .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
-        .and(query_param("identifier", "did:plc:nel"))
-        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-            "did": "did:plc:nel",
-            "handle": "nel.example.com"
-        })))
-        .mount(&h.server)
-        .await;
+    h.state
+        .identity
+        .observe(owner.clone(), handle("nel.example.com"));
 
     let app = router(h.state.clone());
     // sh.tangled.repo has no author mirror; stats would 400, minidocs must not
