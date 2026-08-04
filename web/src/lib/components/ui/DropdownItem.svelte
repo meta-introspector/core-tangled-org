@@ -2,10 +2,10 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const dropdownItem = tv({
-		base: "flex w-full cursor-pointer items-center gap-2 bg-transparent p-2 text-left no-underline hover:no-underline",
+		base: "flex w-full cursor-pointer items-center gap-2 bg-transparent p-2 text-left no-underline hover:bg-background-subtle hover:no-underline dark:hover:bg-background-muted",
 		variants: {
 			danger: {
-				false: "hover:bg-background-subtle dark:hover:bg-[rgb(55_65_81/0.5)]",
+				false: "",
 				true: "text-foreground-danger hover:bg-background-danger-subtle"
 			}
 		},
