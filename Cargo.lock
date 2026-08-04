@@ -857,6 +857,7 @@ dependencies = [
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-record-lru",
+ "bobbin-resolver",
  "bobbin-runtime",
  "bobbin-search",
  "bobbin-slingshot-client",

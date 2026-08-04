@@ -30,9 +30,7 @@ use bobbin_knot_proxy::{
     KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
 };
 use bobbin_record_lru::RecordStore;
-use bobbin_resolver::{
-    DEFAULT_IDENTITY_CACHE_ENTRIES, IdentityResolveError, IdentityResolver, RepoIdResolver,
-};
+use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::ReqwestHttp;
 use bobbin_search::{
     SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset, SearchReader,
@@ -163,7 +161,6 @@ impl AppState {
         let identity = Arc::new(IdentityResolver::with_slingshot(
             slingshot.clone(),
             bobbin_runtime::RuntimeHasher::default(),
-            DEFAULT_IDENTITY_CACHE_ENTRIES,
         ));
         Self {
             records,
