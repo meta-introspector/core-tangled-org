@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./language-colors";
 	import type { LanguageSlice } from "./types";
 
@@ -30,10 +31,7 @@
 	>
 		{#each languages as language (language.name)}
 			<div class="flex items-center gap-2 typography-paragraph-small">
-				<span
-					class="inline-block size-2.5 shrink-0 rounded-full"
-					style={`background-color: ${colorFor(language.name)}`}
-				></span>
+				<ColorBall color={colorFor(language.name)} class="size-2.5" />
 				<span>
 					{language.name}
 					<span class="text-foreground-subtle">{percent(language)}%</span>
