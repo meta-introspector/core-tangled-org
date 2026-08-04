@@ -60,7 +60,7 @@
 <div class="flex w-full flex-col gap-10">
 	<SettingsSection>
 		<div class="flex w-full flex-col items-center gap-2 pb-4">
-			<Avatar did={user?.did} handle={user?.handle} size="size-[158px]" />
+			<Avatar did={user?.did} handle={user?.handle} size="full" class="size-39.5" />
 			<Button icon={Pencil} href="/settings/profile/avatar">Edit</Button>
 		</div>
 		<SettingsRow title="Bio" stack>
