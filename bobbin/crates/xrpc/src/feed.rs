@@ -286,7 +286,7 @@ async fn build_profile_basic(
     viewer: Option<&Did<DefaultStr>>,
     did: &Did<DefaultStr>,
 ) -> ProfileViewBasic<DefaultStr> {
-    let handle = resolve_handle(state, did).await;
+    let handle = resolve_handle(state, did);
     let avatar = None; // state.avatar.as_ref().and_then(|s| s.url(did));
     let viewer_state = build_actor_viewer_state(&state.edges, viewer, did);
     ProfileViewBasic::new()
@@ -302,7 +302,7 @@ async fn build_profile_detailed(
     viewer: Option<&Did<DefaultStr>>,
     did: &Did<DefaultStr>,
 ) -> ProfileViewDetailed<DefaultStr> {
-    let handle = resolve_handle(state, did).await;
+    let handle = resolve_handle(state, did);
     let avatar = None; // state.avatar.as_ref().and_then(|s| s.url(did));
     let viewer_state = build_actor_viewer_state(&state.edges, viewer, did);
     let followers = state.edges.count(&EdgeKey::new(
@@ -347,11 +347,10 @@ fn build_actor_viewer_state(
     })
 }
 
-async fn resolve_handle(state: &AppState, did: &Did<DefaultStr>) -> Handle<DefaultStr> {
+fn resolve_handle(state: &AppState, did: &Did<DefaultStr>) -> Handle<DefaultStr> {
     state
         .identity
-        .resolve_by_did(did)
-        .await
+        .get_by_did(did)
         .ok()
         .map(|doc| doc.handle)
         .unwrap_or_else(|| {

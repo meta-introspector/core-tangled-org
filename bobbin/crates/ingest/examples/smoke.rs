@@ -40,10 +40,7 @@ async fn main() {
         search: Arc::new(NoopSearchSink),
         records: Arc::new(NoopRecordStore) as Arc<dyn RecordStore>,
         resolver: Arc::new(RepoIdResolver::detached(hasher.clone())),
-        identity: Arc::new(IdentityResolver::detached(
-            hasher,
-            bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES,
-        )),
+        identity: Arc::new(IdentityResolver::detached(hasher)),
         clock: Arc::new(SystemClock::new()),
         entropy: Arc::new(OsEntropy),
         ws: TungsteniteWs::shared(),
