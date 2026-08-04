@@ -3,6 +3,7 @@ import { jsonGet } from "./_request";
 import type * as ShTangledActorProfile from "./lexicons/types/sh/tangled/actor/profile";
 import type * as ShTangledPullGetPullView from "./lexicons/types/sh/tangled/pull/getPullView";
 import type * as ShTangledFeedStar from "./lexicons/types/sh/tangled/feed/star";
+import type * as ShTangledGraphVouch from "./lexicons/types/sh/tangled/graph/vouch";
 import type * as ShTangledRepo from "./lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoPull from "./lexicons/types/sh/tangled/repo/pull";
 import type * as ShTangledRepoPullStatus from "./lexicons/types/sh/tangled/repo/pull/status";
@@ -24,6 +25,7 @@ export type PullRecord = ShTangledRepoPull.Main;
 export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = ShTangledString.Main;
 export type StarRecord = ShTangledFeedStar.Main;
+export type VouchRecord = ShTangledGraphVouch.Main;
 
 export const BULK_LIMIT = 50;
 
