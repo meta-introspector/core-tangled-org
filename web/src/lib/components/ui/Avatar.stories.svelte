@@ -1,6 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Avatar from "./Avatar.svelte";
+	import Avatar, { avatarSizeNames } from "./Avatar.svelte";
+
+	// `full` takes its size from the layout, so it has nothing to show in a ramp
+	const scale = avatarSizeNames.filter((size) => size !== "full");
 
 	const { Story } = defineMeta({
 		title: "UI/Avatar",
@@ -10,8 +13,7 @@
 			did: { control: "text" },
 			src: { control: "text" },
 			handle: { control: "text" },
-			tiny: { control: "boolean" },
-			size: { control: "text" }
+			size: { control: "select", options: avatarSizeNames }
 		},
 		args: {
 			handle: "user.tld"
@@ -25,9 +27,12 @@
 <Story name="Broken image" args={{ src: "https://example.invalid/broken.png" }} />
 
 <Story name="Sizes" asChild>
-	<div class="flex items-center gap-3">
-		<Avatar handle="user.tld" size="size-6" />
-		<Avatar handle="user.tld" size="size-10" />
-		<Avatar handle="user.tld" size="size-16" />
+	<div class="flex items-end gap-3">
+		{#each scale as size (size)}
+			<div class="flex flex-col items-center gap-1">
+				<Avatar handle="user.tld" {size} />
+				<span class="typography-paragraph-mini text-foreground-muted">{size}</span>
+			</div>
+		{/each}
 	</div>
 </Story>

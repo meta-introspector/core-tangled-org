@@ -85,7 +85,7 @@
 							class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
 						>
 							{secret.added}
-							<Avatar handle={secret.by} size="size-4" />
+							<Avatar handle={secret.by} size="small" />
 							{secret.by}
 						</span>
 					</span>

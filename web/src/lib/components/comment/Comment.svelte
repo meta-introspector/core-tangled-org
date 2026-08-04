@@ -45,7 +45,7 @@
 		class={`flex gap-2 ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
 		<div class="shrink-0">
-			<Avatar did={authorDid} handle={authorHandle} size="size-8" tiny />
+			<Avatar did={authorDid} handle={authorHandle} size="large" />
 		</div>
 		<div class="min-w-0 flex-1">
 			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">

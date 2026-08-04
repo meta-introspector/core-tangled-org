@@ -1,37 +1,32 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
+	import type { AvatarSize } from "./Avatar.svelte";
 
 	export const user = tv({
 		slots: {
 			root: "inline-flex items-center",
-			avatar: "",
 			handle: "truncate"
 		},
 		variants: {
 			size: {
 				header: {
 					root: "gap-2",
-					avatar: "size-6.5",
 					handle: "typography-heading-4"
 				},
 				large: {
 					root: "gap-1.5",
-					avatar: "size-6.5",
 					handle: "typography-paragraph-large"
 				},
 				regular: {
 					root: "gap-1",
-					avatar: "size-5.25",
 					handle: "typography-paragraph-regular"
 				},
 				small: {
 					root: "gap-1",
-					avatar: "size-4.25",
 					handle: "typography-paragraph-small"
 				},
 				mini: {
 					root: "gap-1",
-					avatar: "size-3.25",
 					handle: "typography-paragraph-mini"
 				}
 			}
@@ -42,6 +37,17 @@
 	});
 
 	export type UserVariants = VariantProps<typeof user>;
+
+	// the avatar names its own size rather than taking a class through a slot, so
+	// that it can pick the image width it needs. header and large share a rung
+	// because in Figma they differ only in the text style beside the circle.
+	const avatarSize = {
+		header: "large",
+		large: "large",
+		regular: "regular",
+		small: "small",
+		mini: "mini"
+	} satisfies Record<NonNullable<UserVariants["size"]>, AvatarSize>;
 </script>
 
 <script lang="ts">
@@ -74,8 +80,7 @@
 
 <span class={slots.root({ class: className })}>
 	{#if showImage}
-		<!-- every variant here is size-8 or under, so the small image always fits -->
-		<Avatar {did} {handle} size={slots.avatar({ class: avatarClass })} tiny />
+		<Avatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
 	{/if}
 	{#if showText && handle}
 		<span class={slots.handle({ class: handleClass })}>{handle}</span>

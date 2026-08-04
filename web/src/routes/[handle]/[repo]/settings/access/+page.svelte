@@ -51,7 +51,7 @@
 			<SettingsRow stack>
 				{#snippet label()}
 					<span class="flex min-w-0 items-center gap-2">
-						<Avatar did={person.did} handle={person.handle} size="size-5" />
+						<Avatar did={person.did} handle={person.handle} size="regular" />
 						<span class="typography-paragraph-regular text-foreground-default">
 							{person.handle}
 						</span>

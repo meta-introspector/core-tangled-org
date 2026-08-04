@@ -79,7 +79,7 @@
 							class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
 						>
 							{hook.added}
-							<Avatar handle={hook.by} size="size-4" />
+							<Avatar handle={hook.by} size="small" />
 							{hook.by}
 						</span>
 					</div>

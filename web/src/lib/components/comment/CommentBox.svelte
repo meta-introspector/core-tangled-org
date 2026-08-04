@@ -64,7 +64,7 @@
 	<!-- two-column, mirroring Comment: avatar left, handle + editor right -->
 	<div class="flex gap-2 bg-background-default/50 px-6 py-3">
 		<div class="shrink-0">
-			<Avatar did={authorDid} handle={authorHandle} size="size-8" tiny />
+			<Avatar did={authorDid} handle={authorHandle} size="large" />
 		</div>
 		<div class="flex min-w-0 flex-1 flex-col gap-2">
 			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">

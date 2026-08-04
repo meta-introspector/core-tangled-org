@@ -42,7 +42,7 @@
 {#snippet authorCell(commit: CommitSummary)}
 	<span class="flex items-center gap-1">
 		<!-- no did/handle on a commit summary, always the placeholder -->
-		<Avatar size="size-6" />
+		<Avatar size="large" />
 		{#if commit.authorEmail}
 			<a href="mailto:{commit.authorEmail}" class="no-underline hover:underline">
 				{commit.authorName}
