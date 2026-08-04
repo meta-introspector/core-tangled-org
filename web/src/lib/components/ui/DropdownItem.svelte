@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const dropdownItem = tv({
-		base: "flex w-full cursor-pointer items-center gap-2 bg-transparent p-2 text-left no-underline hover:bg-background-subtle hover:no-underline dark:hover:bg-background-muted",
+		base: "w-full justify-start rounded-none p-2 text-left focus-visible:-outline-offset-2",
 		variants: {
 			danger: {
 				false: "",
@@ -22,6 +22,8 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
+	import Button from "./Button.svelte";
+
 	interface Props {
 		href?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
@@ -38,7 +40,7 @@
 		"dropdown-register"
 	);
 
-	let el = $state<HTMLElement>();
+	let el = $state<HTMLAnchorElement | HTMLButtonElement>();
 
 	$effect(() => {
 		if (!el || !registerItem) return;
@@ -51,34 +53,15 @@
 	};
 </script>
 
-{#if href}
-	<a
-		bind:this={el}
-		href={resolve(href as "/")}
-		class={classes}
-		role="menuitem"
-		tabindex={-1}
-		onclick={handleClick}
-	>
-		{#if icon}
-			{@const Glyph = icon}
-			<Glyph class="size-4" aria-hidden="true" />
-		{/if}
-		{@render children()}
-	</a>
-{:else}
-	<button
-		bind:this={el}
-		type="button"
-		class={classes}
-		role="menuitem"
-		tabindex={-1}
-		onclick={handleClick}
-	>
-		{#if icon}
-			{@const Glyph = icon}
-			<Glyph class="size-4" aria-hidden="true" />
-		{/if}
-		{@render children()}
-	</button>
-{/if}
+<Button
+	bind:ref={el}
+	variant="ghost"
+	href={href ? resolve(href as "/") : undefined}
+	class={classes}
+	{icon}
+	role="menuitem"
+	tabindex={-1}
+	onclick={handleClick}
+>
+	{@render children()}
+</Button>
