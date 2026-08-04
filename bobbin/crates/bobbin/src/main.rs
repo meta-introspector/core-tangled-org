@@ -13,6 +13,7 @@ use bobbin_ingest::{
 use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry, Orchestrator};
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, classify_ip};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
+use bobbin_resolver::IdentityResolver;
 use bobbin_runtime::{
     Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
     SystemClock, TungsteniteWs, WsTransport,
@@ -186,6 +187,11 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
     let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
+    let identity = Arc::new(IdentityResolver::with_slingshot(
+        slingshot.clone(),
+        hasher.clone(),
+        cfg.identity_cache.max_entries,
+    ));
     let mut resolver_opts = ResolverOptions::default();
     // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
     resolver_opts.did_order = vec![
@@ -287,6 +293,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         search: search.clone(),
         records: records.clone(),
         resolver: resolver.clone(),
+        identity: identity.clone(),
         clock: clock.clone(),
         entropy,
         ws: ws.clone(),
@@ -342,6 +349,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         edges: edges.clone(),
         search: search.clone(),
         records: records.clone(),
+        identity: identity.clone(),
         issue_states: issue_states.clone(),
         pull_statuses: pull_statuses.clone(),
     });
@@ -357,6 +365,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         resolver,
         directory,
     )
+    .with_identity(identity)
     .with_limiter(limiter)
     .with_mirror(mirror)
     .with_proxies(trusted_proxies);
