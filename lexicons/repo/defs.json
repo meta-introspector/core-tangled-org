@@ -11,6 +11,7 @@
         "slug": { "type": "string" },
         "description": { "type": "string" },
         "createdAt": { "type": "string", "format": "datetime" },
+        "forkCount": { "type": "integer" },
         "starCount": { "type": "integer" },
         "viewer": { "type": "ref", "ref": "#viewerState" },
         "isStarred": { "type": "boolean" }
@@ -20,6 +21,7 @@
       "type": "object",
       "description": "Metadata about the requesting account's relationship with the subject content. Only has meaningful content for authed requests.",
       "properties": {
+        "fork": { "type": "string", "format": "at-uri" },
         "star": { "type": "string", "format": "at-uri" }
       }
     }
