@@ -23,6 +23,10 @@ const _mainSchema = /*#__PURE__*/ v.record(
     references: /*#__PURE__*/ v.optional(
       /*#__PURE__*/ v.array(/*#__PURE__*/ v.resourceUriString()),
     ),
+    /**
+     * DEPRECATED: always empty
+     * @deprecated
+     */
     get rounds() {
       return /*#__PURE__*/ v.array(roundSchema);
     },
@@ -33,6 +37,9 @@ const _mainSchema = /*#__PURE__*/ v.record(
       return targetSchema;
     },
     title: /*#__PURE__*/ v.string(),
+    get versions() {
+      return /*#__PURE__*/ v.array(versionSchema);
+    },
   }),
 );
 const _roundSchema = /*#__PURE__*/ v.object({
@@ -61,26 +68,44 @@ const _targetSchema = /*#__PURE__*/ v.object({
   branch: /*#__PURE__*/ v.string(),
   repo: /*#__PURE__*/ v.didString(),
 });
+const _versionSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.repo.pull#version"),
+  ),
+  /**
+   * merge-base commit ID for combined interdiff
+   */
+  base: /*#__PURE__*/ v.string(),
+  createdAt: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * HEAD commit ID
+   */
+  head: /*#__PURE__*/ v.string(),
+});
 
 type main$schematype = typeof _mainSchema;
 type round$schematype = typeof _roundSchema;
 type source$schematype = typeof _sourceSchema;
 type target$schematype = typeof _targetSchema;
+type version$schematype = typeof _versionSchema;
 
 export interface mainSchema extends main$schematype {}
 export interface roundSchema extends round$schematype {}
 export interface sourceSchema extends source$schematype {}
 export interface targetSchema extends target$schematype {}
+export interface versionSchema extends version$schematype {}
 
 export const mainSchema = _mainSchema as mainSchema;
 export const roundSchema = _roundSchema as roundSchema;
 export const sourceSchema = _sourceSchema as sourceSchema;
 export const targetSchema = _targetSchema as targetSchema;
+export const versionSchema = _versionSchema as versionSchema;
 
 export interface Main extends v.InferInput<typeof mainSchema> {}
 export interface Round extends v.InferInput<typeof roundSchema> {}
 export interface Source extends v.InferInput<typeof sourceSchema> {}
 export interface Target extends v.InferInput<typeof targetSchema> {}
+export interface Version extends v.InferInput<typeof versionSchema> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface Records {
