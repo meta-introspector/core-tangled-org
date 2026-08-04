@@ -383,7 +383,6 @@ async fn upgrade_pull(
     };
     Some(Pull {
         created_at: l.created_at,
-        blobs: None,
         body: l.body,
         dependent_on: l.dependent_on,
         mentions: l.mentions,
