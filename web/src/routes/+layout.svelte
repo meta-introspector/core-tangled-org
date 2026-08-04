@@ -20,6 +20,8 @@
 
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const isAuthShell = $derived(page.url.pathname === "/login");
+	// the welcome flow runs its own steps chrome, so the bar and footer step aside
+	const isWelcomeShell = $derived(page.url.pathname === "/welcome");
 	const isMarketingShell = $derived(
 		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
 	);
@@ -37,7 +39,7 @@
 			? "flex min-h-screen flex-col bg-linear-to-b from-background-default to-background-canvas text-foreground-default"
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 >
-	{#if !isAuthShell}
+	{#if !isAuthShell && !isWelcomeShell}
 		<header
 			class={isMarketingShell
 				? "z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]"
@@ -56,7 +58,7 @@
 		{@render children()}
 	</main>
 
-	{#if !isAuthShell}
+	{#if !isAuthShell && !isWelcomeShell}
 		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
