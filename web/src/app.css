@@ -95,11 +95,15 @@
 	--color-shadow-inner-strong: #d1d5db;
 	--color-shadow-inner-strong-hover: #d1d5db;
 	--color-shadow-inner-subtle: #e5e7eb;
+	--color-shadow-ambient-strong: var(--color-alpha-dark-10);
+	--color-shadow-ambient-subtle: var(--color-alpha-dark-5);
 
 	/* --- shadow --- */
-	--shadow-small: 0 2px 4px var(--color-alpha-dark-10);
-	--shadow-regular: 0 4px 12px var(--color-alpha-dark-5), 0 2px 4px var(--color-alpha-dark-5);
-	--shadow-large: 0 6px 16px var(--color-alpha-dark-5), 0 4px 6px var(--color-alpha-dark-5);
+	--shadow-small: 0 2px 4px var(--color-shadow-ambient-strong);
+	--shadow-regular:
+		0 4px 12px var(--color-shadow-ambient-subtle), 0 2px 4px var(--color-shadow-ambient-subtle);
+	--shadow-large:
+		0 6px 16px var(--color-shadow-ambient-subtle), 0 4px 6px var(--color-shadow-ambient-subtle);
 
 	/* --- alpha --- */
 	--color-alpha-light-5: color-mix(in srgb, var(--color-background-default) 5%, transparent);
@@ -360,6 +364,8 @@
 			--color-shadow-inner-strong: #030712;
 			--color-shadow-inner-strong-hover: #1f2937;
 			--color-shadow-inner-subtle: #111827;
+			--color-shadow-ambient-strong: transparent;
+			--color-shadow-ambient-subtle: transparent;
 		}
 	}
 
