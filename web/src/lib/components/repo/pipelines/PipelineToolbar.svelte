@@ -8,7 +8,7 @@
 			search: "col-span-3 sm:col-span-1 sm:col-start-2",
 			group: "sm:row-start-1",
 			count:
-				"col-start-3 row-start-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1",
+				"col-start-3 row-start-2 flex items-center gap-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1 md:mr-2.5 md:ml-2",
 			qualifier: "hidden sm:inline"
 		}
 	});
@@ -19,6 +19,7 @@
 	import { resolve } from "$app/paths";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
+	import Play from "$icon/play";
 	import Layers2 from "$icon/layers-2";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
@@ -54,10 +55,11 @@
 
 	<ButtonGroup class={classes.group()}>
 		<!-- no manual segment: the appview only filters push and pull request -->
-		<Button href={segmentHref("all")} {...segmentProps(filter === "all")} icon={Layers2}>
+		<Button size="sm" href={segmentHref("all")} {...segmentProps(filter === "all")} icon={Layers2}>
 			All
 		</Button>
 		<Button
+			size="sm"
 			href={segmentHref("push")}
 			{...segmentProps(filter === "push")}
 			icon={GitCommitHorizontal}
@@ -65,6 +67,7 @@
 			Push
 		</Button>
 		<Button
+			size="sm"
 			href={segmentHref("pull_request")}
 			{...segmentProps(filter === "pull_request")}
 			icon={GitPullRequest}
@@ -74,7 +77,10 @@
 		</Button>
 	</ButtonGroup>
 
-	<span class={classes.count()}>
-		{total} pipeline {total === 1 ? "run" : "runs"}
-	</span>
+	{#if total > 0}
+		<span class={classes.count()}>
+			<Play />
+			{total} pipeline {total === 1 ? "run" : "runs"}
+		</span>
+	{/if}
 </div>
