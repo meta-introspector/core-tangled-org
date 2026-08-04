@@ -6,6 +6,7 @@ when:
       - flake.nix
       - flake.lock
       - nix/pkgs/web-static-files.nix
+      - .tangled/workflows/deploy-web-dev.yml
 
 engine: microvm
 image: alpine
@@ -39,4 +40,4 @@ steps:
   - name: build and deploy web dev worker
     command: |
       cd web
-      pnpm run deploy:cloudflare-dev
+      CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKER_DEPLOY_TOKEN pnpm run deploy:cloudflare-dev
