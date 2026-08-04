@@ -75,7 +75,7 @@
 	</div>
 {:else}
 	<div class="rounded-sm border border-border-default bg-background-default p-4 drop-shadow-xs">
-		<div class="pb-2 typography-paragraph-small text-foreground-subtle">
+		<div class="pb-2">
 			<User handle={authorHandle} did={authorDid} />
 		</div>
 		{@render editor()}
