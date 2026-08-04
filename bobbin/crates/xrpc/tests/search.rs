@@ -414,13 +414,8 @@ async fn pagination_offset_matches_cursor_walk() {
         if let Some(c) = &cursor {
             params.push(("cursor", c));
         }
-        let (_, page) = json_response(
-            app.clone()
-                .oneshot(search_request(&params))
-                .await
-                .unwrap(),
-        )
-        .await;
+        let (_, page) =
+            json_response(app.clone().oneshot(search_request(&params)).await.unwrap()).await;
         walked.extend(
             page["hits"]
                 .as_array()
@@ -437,7 +432,11 @@ async fn pagination_offset_matches_cursor_walk() {
 
     let (_, page) = json_response(
         app.clone()
-            .oneshot(search_request(&[("q", "anemone"), ("limit", "2"), ("offset", "2")]))
+            .oneshot(search_request(&[
+                ("q", "anemone"),
+                ("limit", "2"),
+                ("offset", "2"),
+            ]))
             .await
             .unwrap(),
     )
