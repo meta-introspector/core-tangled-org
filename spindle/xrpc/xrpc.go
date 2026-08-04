@@ -55,6 +55,7 @@ type Xrpc struct {
 
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
+	r.Use(x.cors)
 
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
@@ -73,6 +74,22 @@ func (x *Xrpc) Router() http.Handler {
 	r.Get("/"+tangled.CiGetPipelineNSID, x.HandleCiGetPipeline)
 
 	return r
+}
+
+// cors allows the browser origin to call these xrpc endpoints directly. auth is
+// via service-auth bearer tokens, not cookies, so a wildcard origin is safe.
+func (x *Xrpc) cors(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Access-Control-Allow-Origin", "*")
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+		w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization")
+		w.Header().Set("Access-Control-Max-Age", "86400")
+		if r.Method == http.MethodOptions {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // this is slightly different from http_util::write_error to follow the spec:
