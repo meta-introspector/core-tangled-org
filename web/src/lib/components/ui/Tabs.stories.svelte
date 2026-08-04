@@ -30,3 +30,20 @@
 <Story name="Default" />
 <Story name="SecondActive" args={{ active: "repos" }} />
 <Story name="WithoutIcons" args={{ tabs: plainTabs, active: "open" }} />
+<!-- the vertical variant is the settings sidebar shape: it stretches to its container
+     rather than hugging its items, so the stories give it a tall narrow box -->
+<Story name="Vertical" args={{ vertical: true }}>
+	{#snippet template(args)}
+		<div class="flex h-80 w-44 items-stretch">
+			<Tabs {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="VerticalSecondActive" args={{ vertical: true, active: "repos" }}>
+	{#snippet template(args)}
+		<div class="flex h-80 w-44 items-stretch">
+			<Tabs {...args} />
+		</div>
+	{/snippet}
+</Story>
