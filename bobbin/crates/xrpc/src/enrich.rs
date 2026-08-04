@@ -339,11 +339,11 @@ async fn resolve_minidocs(
     futures::stream::iter(targets)
         .map(|(did, sources)| async move {
             let doc = state
-                .slingshot
-                .resolve_mini_doc(&AtIdentifier::Did(did.clone()))
+                .identity
+                .resolve_by_did(&did)
                 .await
                 .ok()
-                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok());
+                .and_then(|doc| serde_json::to_value(doc).ok());
             (did, sources, doc)
         })
         .buffer_unordered(MINIDOC_CONCURRENCY)
