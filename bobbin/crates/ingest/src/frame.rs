@@ -2,7 +2,7 @@ use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
-use jacquard_common::types::string::Cid;
+use jacquard_common::types::string::{Cid, Handle};
 use jacquard_common::types::tid::Tid;
 use serde::Deserialize;
 use serde_json::value::RawValue;
@@ -14,6 +14,15 @@ pub struct HydrantFrame {
     pub kind: FrameKind,
     #[serde(default)]
     pub record: Option<RecordFrame>,
+    #[serde(default)]
+    pub identity: Option<IdentityFrame>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct IdentityFrame {
+    pub did: Did<DefaultStr>,
+    pub handle: Handle<DefaultStr>,
+    pub is_active: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
