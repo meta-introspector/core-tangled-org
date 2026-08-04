@@ -1,6 +1,11 @@
+mod identity;
 mod legacy_upgrade;
 mod normalize;
 
+pub use identity::{
+    DEFAULT_IDENTITY_CACHE_ENTRIES, IdentityResolveError, IdentityResolver,
+    IdentityResolverStatsSnapshot, MiniDoc,
+};
 pub use legacy_upgrade::{
     DecodedRecord, decode_canon_or_upgrade, decode_canon_or_upgrade_bytes, normalize_record_fields,
     scrub_record_bytes, synthesize_created_at, upgrade, upgrade_wire_bytes,
