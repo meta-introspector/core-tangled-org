@@ -52,11 +52,28 @@ services:
       KNOT_HOSTNAME: knot.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
     volumes:
-      - ./localinfra/scripts/init-accounts.sh:/init.sh:ro
+      - ./localinfra/scripts:/scripts:ro
       - init-state:/shared
-    command: sh -c "apk add --no-cache curl jq >/dev/null && sh /init.sh"
+    command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-accounts.sh"
     depends_on:
       pds:
+        condition: service_healthy
+    networks: [tngl]
+
+  init-data:
+    image: alpine:3.22
+    restart: "no"
+    env_file: localinfra/pds.env
+    environment:
+      PDS_URL: http://pds:3000
+      KNOT_URL: http://knot:5555
+      KNOT_HOSTNAME: knot.tngl.boltless.dev
+    volumes:
+      - ./localinfra/scripts:/scripts:ro
+      - init-state:/shared:ro
+    command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-data.sh"
+    depends_on:
+      knot:
         condition: service_healthy
     networks: [tngl]
 
