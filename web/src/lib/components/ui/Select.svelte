@@ -2,7 +2,8 @@
 	// SelectOption and SelectAlign live in ./selectField, which owns the shape both renderings
 	// read; re-exporting them from here trips eslint's no-import-assign on module scripts
 	import ChevronDown from "$icon/chevron-down";
-	import type { Snippet } from "svelte";
+	import type { Component, Snippet } from "svelte";
+	import type { SvelteHTMLElements } from "svelte/elements";
 	import Combobox from "./Combobox.svelte";
 	import { selectField, type SelectAlign, type SelectOption } from "./selectField";
 
@@ -19,6 +20,9 @@
 		placeholder?: string;
 		/** names the control for screen readers */
 		label?: string;
+		/** glyph pinned to the leading edge, mirroring the chevron. Decorative — it stands for
+		 *  the current selection, so keep it in step with `value` rather than the list. */
+		icon?: Component<SvelteHTMLElements["svg"]>;
 		error?: boolean;
 		disabled?: boolean;
 		/** goes on the control itself, so a Field's label can point at it */
@@ -43,6 +47,7 @@
 		onSelect,
 		placeholder,
 		label,
+		icon: Icon,
 		error = false,
 		disabled = false,
 		id,
@@ -69,6 +74,11 @@
 
 	const field = $derived(selectField({ error, disabled }));
 
+	// `pl-7` has to be able to beat this `px-2`, so it is merged after rather than interpolated
+	// into the same string — prettier's class sorter would hoist an inline conditional to the
+	// front, where tailwind-merge resolves it the other way and the label lands under the icon
+	const nativeBox = "min-h-9 appearance-none px-2 py-1 pr-8";
+
 	const onchange = (event: Event) => {
 		onSelect?.((event.currentTarget as HTMLSelectElement).value);
 	};
@@ -87,6 +97,7 @@
 		{onSelect}
 		{placeholder}
 		{label}
+		icon={Icon}
 		{error}
 		{disabled}
 		{id}
@@ -101,6 +112,12 @@
 	/>
 {:else}
 	<div class="relative {className ?? ''}">
+		{#if Icon}
+			<Icon
+				class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-foreground-default"
+				aria-hidden="true"
+			/>
+		{/if}
 		<select
 			bind:value
 			{id}
@@ -108,7 +125,7 @@
 			{onchange}
 			aria-label={label}
 			aria-invalid={error}
-			class={field.box({ class: "min-h-9 appearance-none px-2 py-1 pr-8" })}
+			class={field.box({ class: [nativeBox, Icon && "pl-7"] })}
 		>
 			{#if placeholder}
 				<option value="">{placeholder}</option>
