@@ -42,7 +42,7 @@
 			<span class="w-24 text-foreground-subtle select-none">{label}</span>
 			<!-- no email -> did mapping here, always the fallback form -->
 			<span class="flex items-center gap-1">
-				<Avatar size="size-6" />
+				<Avatar size="large" />
 				{#if email}
 					<a href="mailto:{email}" class="no-underline hover:underline">{name}</a>
 				{:else}
