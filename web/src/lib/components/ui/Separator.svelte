@@ -1,9 +1,14 @@
 <script lang="ts">
 	interface Props {
+		variant?: string;
 		class?: string;
 	}
 
-	let { class: className = "" }: Props = $props();
+	let { variant: variant = "line", class: className = "" }: Props = $props();
 </script>
 
-<hr class="border-none bg-border-default w-full min-h-px {className}" />
+{#if variant === "line"}
+	<hr class="min-h-px w-full border-none bg-border-default {className}" />
+{:else if variant === "dot"}
+	<span class="text-inherit {className}">·</span>
+{/if}
