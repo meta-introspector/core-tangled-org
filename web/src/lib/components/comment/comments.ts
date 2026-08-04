@@ -7,6 +7,8 @@ export interface CommentView {
 	authorDid: string;
 	authorHandle: string;
 	createdAt: string;
+	// the appview's comment header shows "Edited <time>" in place of the created one
+	editedAt?: string;
 	body: string;
 	bodyHtml: string | null;
 	reactions?: ReactionGroup[];
