@@ -9,6 +9,7 @@ const _repoViewBasicSchema = /*#__PURE__*/ v.object({
   createdAt: /*#__PURE__*/ v.datetimeString(),
   description: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
   did: /*#__PURE__*/ v.didString(),
+  forkCount: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   isStarred: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
   get owner() {
     return ShTangledActorDefs.profileViewBasicSchema;
@@ -23,6 +24,7 @@ const _viewerStateSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.repo.defs#viewerState"),
   ),
+  fork: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
   star: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
 });
 
