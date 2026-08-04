@@ -170,14 +170,14 @@ const resolveStars = async (
 	const enriched =
 		repoDids.length > 0
 			? await enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getReposByRepoDids",
-					params: { dids: repoDids },
-					enrich: [
-						...targetAll(starDescriptors(viewerDid), ["items[].value.repoDid"]),
-						target(REPO_OWNER_DOCS, ["items[].uri"])
-					],
-					...(viewerDid ? { viewer: viewerDid } : {})
-				})
+				xrpc: "sh.tangled.repo.getReposByRepoDids",
+				params: { dids: repoDids },
+				enrich: [
+					...targetAll(starDescriptors(viewerDid), ["items[].value.repoDid"]),
+					target(REPO_OWNER_DOCS, ["items[].uri"])
+				],
+				...(viewerDid ? { viewer: viewerDid } : {})
+			})
 			: { output: { items: [] }, data: {} as Sidecar };
 	const reposByDid = new Map(
 		enriched.output.items.map((item) => [(item.value as RepoRecord).repoDid, item])
@@ -376,19 +376,19 @@ export const fetchPinned = async (
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getReposByRepoDids",
-					params: { dids },
-					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
-				})
+				xrpc: "sh.tangled.repo.getReposByRepoDids",
+				params: { dids },
+				enrich: targetAll(descriptors, ["items[].value.repoDid"]),
+				...(viewerDid ? { viewer: viewerDid } : {})
+			})
 			: empty,
 		uris.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
-					xrpc: "sh.tangled.repo.getRepos",
-					params: { repos: uris },
-					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
-				})
+				xrpc: "sh.tangled.repo.getRepos",
+				params: { repos: uris },
+				enrich: targetAll(descriptors, ["items[].value.repoDid"]),
+				...(viewerDid ? { viewer: viewerDid } : {})
+			})
 			: empty
 	]);
 	const cards = new Map<string, RepoCardData>();
