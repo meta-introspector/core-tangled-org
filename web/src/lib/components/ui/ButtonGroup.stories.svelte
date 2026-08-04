@@ -54,8 +54,17 @@
 	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
 -->
 <Story name="Tab Switcher">
-	<ButtonGroup>
-		<Button {...segmentProps(true)}>Open</Button>
-		<Button {...segmentProps(false)}>Closed</Button>
-	</ButtonGroup>
+	<div class="flex flex-col items-start gap-4">
+		<ButtonGroup>
+			<Button {...segmentProps(true)}>Open</Button>
+			<Button {...segmentProps(false)}>Closed</Button>
+		</ButtonGroup>
+		<!-- selected in the middle: hovering either neighbour used to rub out the border on the
+		     edge they share, so this is the case to check when touching the group's layering -->
+		<ButtonGroup>
+			<Button {...segmentProps(false)}>All</Button>
+			<Button {...segmentProps(true)}>Push</Button>
+			<Button {...segmentProps(false)}>Pull request</Button>
+		</ButtonGroup>
+	</div>
 </Story>

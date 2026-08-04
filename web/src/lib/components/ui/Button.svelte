@@ -178,6 +178,7 @@
 	<a
 		{href}
 		class={classes}
+		data-variant={variant}
 		aria-disabled={disabled || loading ? "true" : undefined}
 		tabindex={disabled ? -1 : undefined}
 		{...rest}
@@ -185,7 +186,14 @@
 		{@render content()}
 	</a>
 {:else}
-	<button {type} disabled={disabled || loading} class={classes} aria-busy={loading} {...rest}>
+	<button
+		{type}
+		disabled={disabled || loading}
+		class={classes}
+		data-variant={variant}
+		aria-busy={loading}
+		{...rest}
+	>
 		{@render content()}
 	</button>
 {/if}
