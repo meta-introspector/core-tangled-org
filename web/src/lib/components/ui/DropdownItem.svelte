@@ -29,11 +29,13 @@
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];
 		onclick?: (event: MouseEvent) => void;
+		/** Button hugs its children, so a two-column row needs `[&>span]:w-full` here. */
+		class?: string;
 		children: Snippet;
 	}
 
-	let { href, icon, danger = false, onclick, children }: Props = $props();
-	const classes = $derived(dropdownItem({ danger }));
+	let { href, icon, danger = false, onclick, class: className, children }: Props = $props();
+	const classes = $derived(dropdownItem({ danger, class: className }));
 
 	const closeDropdown = getContext<(() => void) | undefined>("dropdown-close");
 	const registerItem = getContext<((el: HTMLElement) => () => void) | undefined>(

@@ -9,12 +9,15 @@
 				gray: "border border-transparent bg-background-inset text-foreground-default",
 				success:
 					"border border-transparent bg-background-success-subtle text-foreground-success-strong",
+				danger:
+					"border border-transparent bg-background-danger-subtle text-foreground-danger-strong",
 				warning: "border border-transparent bg-background-warning-subtle text-foreground-warning",
 				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
 				sm: "px-1 typography-paragraph-mini",
-				md: "px-1.5 py-0.5 typography-paragraph-small"
+				md: "px-1.5 py-0.5 typography-paragraph-small",
+				lg: "px-2 py-1 typography-paragraph-regular font-normal"
 			}
 		},
 		defaultVariants: {
@@ -55,7 +58,7 @@
 
 <span class={classes} {...rest}>
 	{#if Icon}
-		<Icon class="size-3" aria-hidden="true" />
+		<Icon class="size-3 mt-px" aria-hidden="true" />
 	{/if}
 	{#if children}
 		{@render children()}
