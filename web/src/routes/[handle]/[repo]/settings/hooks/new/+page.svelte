@@ -1,9 +1,15 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createAppviewClient } from "$lib/api/appview";
+	import { createWebhook, WEBHOOK_EVENTS } from "$lib/api/webhooks";
+	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -13,36 +19,42 @@
 
 	let { data } = $props();
 
+	const auth = getAuth();
+	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
+	const repoDid = $derived(data.repo.repoDid);
 	const back = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings/hooks`);
 
 	let url = $state("");
 	let secret = $state("");
-	// mocked — webhooks are not wired up yet. Push is preselected, as in the design.
-	let events = $state<Record<string, boolean>>({
-		push: true,
-		renamed: false,
-		opened: false,
-		resubmitted: false,
-		merged: false,
-		closed: false,
-		reopened: false
+	// canonical event ids -> selected; push is preselected, as in the design.
+	let events = $state<Record<string, boolean>>(
+		Object.fromEntries(WEBHOOK_EVENTS.map((e) => [e.id, e.id === "push"]))
+	);
+
+	const selected = $derived(WEBHOOK_EVENTS.filter((e) => events[e.id]).map((e) => e.id));
+	const valid = $derived(url.trim().length > 0 && selected.length > 0);
+
+	const create = createAction(async () => {
+		const agent = auth.agent;
+		const url_ = apiUrl;
+		const did = repoDid;
+		if (!agent || !url_ || !did) throw new Error("You must own this repository to add a webhook.");
+		const ctx = createAppviewClient({ apiUrl: url_, agent });
+		const trimmedSecret = secret.trim();
+		await createWebhook(ctx, did, {
+			url: url.trim(),
+			events: selected,
+			secret: trimmedSecret ? trimmedSecret : undefined
+		});
+		await goto(resolve(back as "/"));
 	});
-
-	const EVENTS: { id: string; label: string }[] = [
-		{ id: "push", label: "Push events" },
-		{ id: "renamed", label: "Repository renamed" },
-		{ id: "opened", label: "Pull request opened" },
-		{ id: "resubmitted", label: "Pull request resubmitted" },
-		{ id: "merged", label: "Pull request merged" },
-		{ id: "closed", label: "Pull request closed" },
-		{ id: "reopened", label: "Pull request reopened" }
-	];
-
-	const valid = $derived(url.trim().length > 0 && Object.values(events).some(Boolean));
-	const submit = () => goto(resolve(back as "/"));
 </script>
 
 <DrillDown backLabel="Hooks" backHref={back} title="New webhook">
+	{#if create.error}
+		<ErrorAlert label={create.error} />
+	{/if}
+
 	<SettingsList padding="tight">
 		<FormRow
 			label="Payload URL"
@@ -67,7 +79,7 @@
 			align="start"
 		>
 			<div class="flex flex-col gap-1">
-				{#each EVENTS as event (event.id)}
+				{#each WEBHOOK_EVENTS as event (event.id)}
 					<Checkbox bind:checked={events[event.id]}>{event.label}</Checkbox>
 				{/each}
 			</div>
@@ -76,6 +88,14 @@
 
 	<FormActions>
 		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
-		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
+		<Button
+			variant="primary"
+			icon={Plus}
+			loading={create.loading}
+			disabled={!valid}
+			onclick={create.run}
+		>
+			Add
+		</Button>
 	</FormActions>
 </DrillDown>
