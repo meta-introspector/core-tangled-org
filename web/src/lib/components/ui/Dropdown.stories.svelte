@@ -54,6 +54,25 @@
 	</Dropdown>
 </Story>
 
+<!-- `size` goes straight to the trigger Button, so it drives the trigger's height,
+	padding and label size the same way it does on a standalone Button. -->
+<Story name="Button trigger sizes" asChild>
+	<div class="flex items-center gap-3">
+		<Dropdown variant="button" size="sm" trigger={actionsTrigger} label="Actions">
+			<DropdownItem icon={Pencil}>Edit</DropdownItem>
+			<DropdownItem icon={Settings}>Settings</DropdownItem>
+		</Dropdown>
+		<Dropdown variant="button" size="md" trigger={actionsTrigger} label="Actions">
+			<DropdownItem icon={Pencil}>Edit</DropdownItem>
+			<DropdownItem icon={Settings}>Settings</DropdownItem>
+		</Dropdown>
+		<Dropdown variant="button" size="lg" trigger={actionsTrigger} label="Actions">
+			<DropdownItem icon={Pencil}>Edit</DropdownItem>
+			<DropdownItem icon={Settings}>Settings</DropdownItem>
+		</Dropdown>
+	</div>
+</Story>
+
 <!-- `align="right"` anchors the menu's right edge to the trigger, for triggers near
 	the right edge of the viewport (e.g. the topbar profile menu). Default is left. -->
 <Story name="Right aligned" asChild>
