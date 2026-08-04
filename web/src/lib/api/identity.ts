@@ -7,6 +7,8 @@ export interface MiniDoc {
 	pds?: string;
 }
 
+export const INVALID_HANDLE = "handle.invalid";
+
 export const resolveMiniDoc = (
 	ctx: BobbinContext,
 	identifier: string,

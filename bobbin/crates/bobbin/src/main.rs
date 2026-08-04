@@ -190,7 +190,6 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let identity = Arc::new(IdentityResolver::with_slingshot(
         slingshot.clone(),
         hasher.clone(),
-        cfg.identity_cache.max_entries,
     ));
     let mut resolver_opts = ResolverOptions::default();
     // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.

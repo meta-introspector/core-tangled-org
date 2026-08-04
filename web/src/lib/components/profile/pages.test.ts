@@ -111,6 +111,31 @@ describe("fetchStarredPage", () => {
 		);
 	});
 
+	it("does not retry missing enriched identities", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				output: {
+					items: [
+						{
+							uri: "at://did:plc:bob/sh.tangled.graph.follow/one",
+							value: { subject: "did:plc:alice", createdAt: "2026-08-01T00:00:00Z" }
+						}
+					]
+				},
+				data: {}
+			})
+		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const page = await fetchPeoplePage(ctx, {
+			did: "did:plc:alice",
+			direction: "followers"
+		});
+
+		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(page.items[0].handle).toBe("handle.invalid");
+	});
+
 	it("targets incoming vouch authors", async () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });

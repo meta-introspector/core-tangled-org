@@ -9,8 +9,6 @@ use bobbin_edge_index::{
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
-#[cfg(test)]
-use bobbin_resolver::DEFAULT_IDENTITY_CACHE_ENTRIES;
 use bobbin_resolver::{
     IdentityResolver, NormalizeRepoRefs, decode_canon_or_upgrade_bytes, synthesize_created_at,
 };
@@ -1508,8 +1506,7 @@ async fn handle_frame<S: SearchSink + 'static>(
     };
     let pending = claim_pending(prepare_frame(frame, &ctx, now).await, &ctx).await;
     let pending = resolve_pending(pending, &ctx).await;
-    let identity =
-        IdentityResolver::detached(RuntimeHasher::default(), DEFAULT_IDENTITY_CACHE_ENTRIES);
+    let identity = IdentityResolver::detached(RuntimeHasher::default());
     commit_pending(
         pending,
         store,
@@ -2578,8 +2575,7 @@ mod tests {
     #[tokio::test]
     async fn identity_frames_update_identity_resolver_lifecycle() {
         let (store, issue_states, pull_statuses, coverage, resolver) = fresh();
-        let identity =
-            IdentityResolver::detached(RuntimeHasher::default(), DEFAULT_IDENTITY_CACHE_ENTRIES);
+        let identity = IdentityResolver::detached(RuntimeHasher::default());
         let records = NoopRecordStore;
         let search = NoopSearchSink;
         let ctx = PipelineCtx {
@@ -2621,8 +2617,7 @@ mod tests {
         .await;
 
         let doc = identity
-            .resolve_by_did(&Did::new_static("did:plc:olaren").unwrap())
-            .await
+            .get_by_did(&Did::new_static("did:plc:olaren").unwrap())
             .expect("identity frame should seed the resolver");
         assert_eq!(doc.handle.as_ref(), "olaren.dev");
 
@@ -2652,9 +2647,7 @@ mod tests {
         .await;
 
         assert_eq!(
-            identity
-                .resolve_by_did(&Did::new_static("did:plc:olaren").unwrap())
-                .await,
+            identity.get_by_did(&Did::new_static("did:plc:olaren").unwrap()),
             Err(bobbin_resolver::IdentityResolveError::NotFound)
         );
     }
@@ -2714,10 +2707,7 @@ mod tests {
             search: Arc::new(NoopSearchSink),
             records: Arc::new(NoopRecordStore) as Arc<dyn RecordStore>,
             resolver: Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
-            identity: Arc::new(IdentityResolver::detached(
-                RuntimeHasher::default(),
-                DEFAULT_IDENTITY_CACHE_ENTRIES,
-            )),
+            identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock: Arc::new(SystemClock::new()),
             entropy: Arc::new(OsEntropy),
             ws: TungsteniteWs::shared(),
@@ -3678,10 +3668,7 @@ mod tests {
             search: Arc::new(NoopSearchSink),
             records: capturing.clone() as Arc<dyn RecordStore>,
             resolver,
-            identity: Arc::new(IdentityResolver::detached(
-                RuntimeHasher::default(),
-                DEFAULT_IDENTITY_CACHE_ENTRIES,
-            )),
+            identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock,
             entropy: Arc::new(OsEntropy),
             ws: TungsteniteWs::shared(),
