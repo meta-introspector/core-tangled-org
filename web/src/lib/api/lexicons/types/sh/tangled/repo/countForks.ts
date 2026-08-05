@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.countForks", {
   params: /*#__PURE__*/ v.object({
     /**
-     * Repo DID to count forks of. Repos that never got a DID cannot be counted.
+     * Repo DID to count forks of.
      */
     subject: /*#__PURE__*/ v.didString(),
   }),
