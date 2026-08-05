@@ -69,7 +69,7 @@
 		<ButtonGroup class="w-full">
 			<Button
 				variant="default"
-				size="sm"
+				size="small"
 				{insetShadow}
 				loading={relation.loading}
 				disabled={!relation.known}
@@ -85,7 +85,7 @@
 			<Button
 				href={`/${repoOwnerHandle}/${repoName}/stars`}
 				variant="ghost"
-				size="sm"
+				size="small"
 				title="Starred by"
 			>
 				{starCount.value}

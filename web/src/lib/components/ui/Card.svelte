@@ -17,8 +17,8 @@
 				false: ""
 			},
 			padding: {
-				default: "px-6 py-4",
-				sm: "p-4",
+				regular: "px-6 py-4",
+				small: "p-4",
 				none: ""
 			}
 		},
@@ -26,7 +26,7 @@
 			border: true,
 			shadow: false,
 			background: true,
-			padding: "default"
+			padding: "regular"
 		}
 	});
 
@@ -50,7 +50,7 @@
 		border = true,
 		shadow = false,
 		background = true,
-		padding = "default",
+		padding = "regular",
 		class: className,
 		children,
 		...rest

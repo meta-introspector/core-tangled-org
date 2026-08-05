@@ -62,9 +62,9 @@
 			// the two render at different heights side by side. py only takes over as the
 			// floor when a label wraps to a second line.
 			size: {
-				sm: "min-h-8 gap-1.5 px-2 py-1 typography-paragraph-small",
-				md: "min-h-9 gap-2 px-3 py-1 typography-paragraph-regular",
-				lg: "min-h-10 gap-2.5 px-4 py-1 typography-paragraph-large"
+				small: "min-h-8 gap-1.5 px-2 py-1 typography-paragraph-small",
+				regular: "min-h-9 gap-2 px-3 py-1 typography-paragraph-regular",
+				large: "min-h-10 gap-2.5 px-4 py-1 typography-paragraph-large"
 			},
 			insetShadow: {
 				true: "",
@@ -96,7 +96,7 @@
 		],
 		defaultVariants: {
 			variant: "default",
-			size: "md",
+			size: "regular",
 			insetShadow: false
 		}
 	});
@@ -132,7 +132,7 @@
 
 	let {
 		variant = "default",
-		size = "md",
+		size = "regular",
 		insetShadow = false,
 		href,
 		type = "button",
@@ -148,8 +148,8 @@
 	}: Props = $props();
 
 	const classes = $derived(button({ variant, size, insetShadow, class: className }));
-	const spinnerSize = $derived(spinnerClass ?? (size === "lg" ? "size-5" : "size-4"));
-	const iconSize = $derived(size === "lg" ? "size-5" : "size-4");
+	const spinnerSize = $derived(spinnerClass ?? (size === "large" ? "size-5" : "size-4"));
+	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
 	const Icon = $derived(icon);
 </script>
 

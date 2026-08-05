@@ -12,7 +12,7 @@
 		argTypes: {
 			size: {
 				control: { type: "inline-radio" },
-				options: ["sm", "md", "lg"]
+				options: ["small", "regular", "large"]
 			},
 			error: { control: "boolean" },
 			disabled: { control: "boolean" },
@@ -20,7 +20,7 @@
 			placeholder: { control: "text" }
 		},
 		args: {
-			size: "md",
+			size: "regular",
 			error: false,
 			disabled: false,
 			loading: false,
@@ -41,25 +41,25 @@
 <!-- 32/36/40, the same heights Button's sm/md/lg draw, so the two align in a row. -->
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-3">
-		<Input size="sm" placeholder="Small" />
-		<Input size="md" placeholder="Medium" />
-		<Input size="lg" placeholder="Large" />
+		<Input size="small" placeholder="Small" />
+		<Input size="regular" placeholder="Medium" />
+		<Input size="large" placeholder="Large" />
 	</div>
 </Story>
 
 <!-- the icon rides the size variant's gap and steps up to size-5 at lg, as in Button. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
-		<Input size="sm" iconLeft={Search} placeholder="Small" />
-		<Input size="md" iconLeft={Search} placeholder="Medium" />
-		<Input size="lg" iconLeft={Search} placeholder="Large" />
+		<Input size="small" iconLeft={Search} placeholder="Small" />
+		<Input size="regular" iconLeft={Search} placeholder="Medium" />
+		<Input size="large" iconLeft={Search} placeholder="Large" />
 	</div>
 </Story>
 
 <!-- proof of the alignment claim: matched sizes, identical box heights. -->
 <Story name="With Button" asChild>
 	<div class="flex flex-col items-start gap-3">
-		{#each ["sm", "md", "lg"] as const as s (s)}
+		{#each ["small", "regular", "large"] as const as s (s)}
 			<div class="flex items-center gap-2">
 				<Input size={s} placeholder="Repository name" />
 				<Button size={s}>Create</Button>

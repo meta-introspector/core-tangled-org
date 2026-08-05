@@ -13,7 +13,7 @@
 </script>
 
 <DrillDown backLabel="Profile" backHref="/settings" title="Change password">
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow
 			label="Current password"
 			description="Confirm your identity to proceed."

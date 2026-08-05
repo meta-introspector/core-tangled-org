@@ -15,14 +15,14 @@
 				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
-				sm: "px-1 typography-paragraph-mini",
-				md: "px-1.5 py-0.5 typography-paragraph-small",
-				lg: "px-2 py-1 typography-paragraph-regular font-normal gap-2"
+				small: "px-1 typography-paragraph-mini",
+				regular: "px-1.5 py-0.5 typography-paragraph-small",
+				large: "px-2 py-1 typography-paragraph-regular font-normal gap-2"
 			}
 		},
 		defaultVariants: {
 			color: "default",
-			size: "md"
+			size: "regular"
 		}
 	});
 
@@ -45,7 +45,7 @@
 
 	let {
 		color = "default",
-		size = "md",
+		size = "regular",
 		icon,
 		class: className,
 		children,

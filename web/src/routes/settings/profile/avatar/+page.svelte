@@ -24,7 +24,7 @@
 	title="Upload or remove avatar"
 	description="Upload a new image (PNG or JPEG, max 5MB) or remove your current avatar."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Avatar">
 			<div class="flex items-center justify-end gap-4">
 				<span class="typography-paragraph-regular text-foreground-muted">

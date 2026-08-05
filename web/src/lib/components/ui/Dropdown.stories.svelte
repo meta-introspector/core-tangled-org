@@ -58,15 +58,15 @@
 	padding and label size the same way it does on a standalone Button. -->
 <Story name="Button trigger sizes" asChild>
 	<div class="flex items-center gap-3">
-		<Dropdown variant="button" size="sm" trigger={actionsTrigger} label="Actions">
+		<Dropdown variant="button" size="small" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
 			<DropdownItem icon={Settings}>Settings</DropdownItem>
 		</Dropdown>
-		<Dropdown variant="button" size="md" trigger={actionsTrigger} label="Actions">
+		<Dropdown variant="button" size="regular" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
 			<DropdownItem icon={Settings}>Settings</DropdownItem>
 		</Dropdown>
-		<Dropdown variant="button" size="lg" trigger={actionsTrigger} label="Actions">
+		<Dropdown variant="button" size="large" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
 			<DropdownItem icon={Settings}>Settings</DropdownItem>
 		</Dropdown>
