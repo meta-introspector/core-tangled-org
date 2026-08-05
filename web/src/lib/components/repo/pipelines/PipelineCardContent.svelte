@@ -5,7 +5,7 @@
 		slots: {
 			// does not wrap: a long branch name wraps inside the trigger group instead, so the
 			// sha stays pinned top-right
-			header: "flex items-start justify-between gap-3 pb-2",
+			header: "flex items-start justify-between gap-3 pb-2 md:pb-0",
 			trigger: "ml-4 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1",
 			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-1 text-foreground-default",
 			triggerIcon: "size-4 shrink-0 text-foreground-muted",
@@ -139,19 +139,19 @@
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
 		<span class={classes.workflows()} title={longSummary(pipeline) || undefined}>
-			<PipelineWorkflows chevron={true} {ownerHandle} {repoName} {pipeline} />
+			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} />
 		</span>
 	</span>
 
 	<span class={classes.metaSub()}>
-		<TimeAgo value={pipeline.createdAt} />
-
 		{#if duration > 0}
-			<Separator variant="dot" />
 			<span class={classes.duration()}>
 				<Clock class={classes.durationIcon()} aria-hidden="true" />
 				{formatDuration(duration)}
 			</span>
+			<Separator variant="dot" />
 		{/if}
+
+		<TimeAgo value={pipeline.createdAt} />
 	</span>
 </div>
