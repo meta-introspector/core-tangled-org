@@ -21,19 +21,8 @@
               "description": "Target branch to merge into"
             },
             "source": {
-              "type": "object",
-              "required": ["repo", "commit"],
-              "properties": {
-                "repo": {
-                  "type": "string",
-                  "format": "did",
-                  "description": "DID of source git repository"
-                },
-                "commit": {
-                  "type": "string",
-                  "description": "Head commit ID of PR to merge"
-                }
-              }
+              "type": "ref",
+              "ref": "#source"
             }
           }
         }
@@ -77,6 +66,21 @@
           "description": "Commit is not found from source Repo"
         }
       ]
+    },
+    "source": {
+      "type": "object",
+      "required": ["repo", "commit"],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "did",
+          "description": "DID of source git repository"
+        },
+        "commit": {
+          "type": "string",
+          "description": "Head commit ID of PR to merge"
+        }
+      }
     },
     "conflictInfo": {
       "type": "object",
