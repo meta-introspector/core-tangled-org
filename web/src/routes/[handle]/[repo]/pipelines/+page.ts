@@ -1,25 +1,65 @@
-// TODO: mocked. swap for sh.tangled.pipeline.listPipelines via bobbin, the way
-// issues/+page.ts does. a real load hands `q` to the server instead of matching here.
-import { pipelines as mockPipelines } from "$lib/components/repo/pipelines/mock";
+import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
 import { matchesQuery, type PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
+import type { PipelineSummary } from "$lib/components/repo/types";
+import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 
+// the appview only offers these two, a manual run still shows up under "all"
 const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
 
+// same page size as the appview's pipelines tab
+const PIPELINE_LIMIT = 30;
+
 export const load: PageLoad = async (event) => {
+	const parent = await event.parent();
 	const requested = event.url.searchParams.get("trigger") as PipelineFilter | null;
 	const filter = requested && FILTERS.includes(requested) ? requested : "all";
 	const query = event.url.searchParams.get("q") ?? "";
 
-	const pipelines = mockPipelines
-		.filter((pipeline) => filter === "all" || pipeline.trigger.kind === filter)
+	const empty = {
+		filter,
+		query,
+		pipelines: [] as PipelineSummary[],
+		total: 0,
+		// the setup steps only make sense on the plain unfiltered view, otherwise
+		// an empty result reads as "nothing matched"
+		filtered: filter !== "all" || query !== "",
+		spindleError: null as string | null
+	};
+
+	const { spindle, repoDid } = parent.repo;
+
+	if (!spindle || !repoDid) return empty;
+
+	const ctx = createSpindleClient(spindle, event.fetch);
+
+	let page;
+	try {
+		page = await queryPipelines(ctx, {
+			repo: repoDid as Did,
+			kinds: filter === "all" ? undefined : [filter],
+			limit: PIPELINE_LIMIT
+		});
+	} catch {
+		// a spindle that is down or slow shouldn't take out the tab, say so instead
+		return { ...empty, spindleError: `Could not reach ${spindle}` };
+	}
+
+	// the lexicon says pipelines is required, but the spindle sends null for an
+	// empty result
+	const pipelines = (page.pipelines ?? [])
+		// a spindle answering for a different repo is misconfigured or lying
+		.filter((pipeline) => pipeline.repo === repoDid)
+		.map(toPipelineSummary)
 		.filter((pipeline) => matchesQuery(pipeline, query));
 
 	return {
 		filter,
 		query,
 		pipelines,
-		// lets the list tell "no runs at all" from "nothing matched"
-		hasAny: mockPipelines.length > 0
+		// the spindle counts every run matching the tab, the query narrows here
+		total: query === "" ? page.total : pipelines.length,
+		filtered: page.total > 0 || filter !== "all" || query !== "",
+		spindleError: null
 	};
 };
