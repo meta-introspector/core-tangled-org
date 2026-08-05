@@ -48,7 +48,7 @@
 					count: "bg-background-muted"
 				},
 				false: {
-					count: "bg-background-strong"
+					count: "bg-background-strong dark:bg-background-subtle"
 				}
 			},
 			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } },
