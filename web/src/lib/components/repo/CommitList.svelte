@@ -23,7 +23,7 @@
 	let expanded = $state<Record<string, boolean>>({});
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-4">
 	{#each commits as commit (commit.hash)}
 		<div>
 			<div class="flex items-start gap-1">
@@ -53,7 +53,7 @@
 			{/if}
 
 			<div
-				class="mt-2 flex flex-wrap items-center gap-2 typography-paragraph-small text-foreground-muted"
+				class="mt-1.25 flex flex-wrap items-center gap-2 typography-paragraph-small text-foreground-muted"
 			>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
@@ -81,6 +81,7 @@
 							<PipelineWorkflows
 								{ownerHandle}
 								{repoName}
+								size="small"
 								pipeline={statuses[commit.hash]}
 								variant="symbol"
 							/>
