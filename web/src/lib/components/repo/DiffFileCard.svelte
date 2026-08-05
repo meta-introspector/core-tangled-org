@@ -77,7 +77,7 @@
 					<Button
 						href={blobUrl as "/"}
 						variant="ghost"
-						size="sm"
+						size="small"
 						icon={Eye}
 						class="hidden md:inline-flex"
 						onclick={(event) => event.stopPropagation()}

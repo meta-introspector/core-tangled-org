@@ -4,15 +4,15 @@
 	export const inputField = tv({
 		base: "flex items-center rounded-sm border bg-background-default transition-colors",
 		variants: {
-			// same 32/36/40 heights as Button's sm/md/lg, so an input and a button of the same
-			// size line up in a row. line-height + py + border stays under each min-h, so the
-			// field sits exactly on that height whatever it holds. horizontal padding runs one
+			// same 32/36/40 heights as Button's small/regular/large, so an input and a button of
+			// the same size line up in a row. line-height + py + border stays under each min-h, so
+			// the field sits exactly on that height whatever it holds. horizontal padding runs one
 			// step tighter than Button's — a button centres its label and needs the room, a
 			// field's text is left-aligned against the border.
 			size: {
-				sm: "min-h-8 gap-1.5 px-1.5 py-1 typography-paragraph-small",
-				md: "min-h-9 gap-2 px-2 py-1 typography-paragraph-regular",
-				lg: "min-h-10 gap-2.5 px-3 py-1 typography-paragraph-large"
+				small: "min-h-8 gap-1.5 px-1.5 py-1 typography-paragraph-small",
+				regular: "min-h-9 gap-2 px-2 py-1 typography-paragraph-regular",
+				large: "min-h-10 gap-2.5 px-3 py-1 typography-paragraph-large"
 			},
 			error: {
 				false:
@@ -25,7 +25,7 @@
 			}
 		},
 		defaultVariants: {
-			size: "md",
+			size: "regular",
 			error: false,
 			disabled: false
 		}
@@ -58,7 +58,7 @@
 
 	let {
 		value = $bindable(""),
-		size = "md",
+		size = "regular",
 		error = false,
 		disabled = false,
 		loading = false,
@@ -71,8 +71,8 @@
 	}: Props = $props();
 
 	const classes = $derived(inputField({ size, error, disabled, class: className }));
-	// matches Button: the icon only steps up on lg
-	const iconSize = $derived(size === "lg" ? "size-5" : "size-4");
+	// matches Button: the icon only steps up on large
+	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
 </script>
 
 <div class={classes}>

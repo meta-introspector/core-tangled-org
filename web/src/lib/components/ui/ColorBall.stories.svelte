@@ -9,17 +9,17 @@
 		argTypes: {
 			size: {
 				control: { type: "inline-radio" },
-				options: ["sm", "md", "lg"]
+				options: ["small", "regular", "large"]
 			}
 		},
 		args: {
 			color: "#3178c6",
-			size: "sm"
+			size: "small"
 		}
 	});
 </script>
 
 <Story name="Default" />
-<Story name="Medium" args={{ size: "md" }} />
-<Story name="Large" args={{ size: "lg" }} />
-<Story name="Rust" args={{ color: "#dea584", size: "lg" }} />
+<Story name="Medium" args={{ size: "regular" }} />
+<Story name="Large" args={{ size: "large" }} />
+<Story name="Rust" args={{ color: "#dea584", size: "large" }} />

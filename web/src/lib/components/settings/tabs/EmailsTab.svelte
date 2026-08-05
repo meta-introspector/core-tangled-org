@@ -67,10 +67,10 @@
 				<SettingsEntry icon={Mail} title={email.address}>
 					{#snippet tags()}
 						{#if email.verified}
-							<Tag color="success" size="sm" icon={Check}>Verified</Tag>
+							<Tag color="success" size="small" icon={Check}>Verified</Tag>
 						{/if}
 						{#if email.primary}
-							<Tag color="info" size="sm" icon={Star}>Primary</Tag>
+							<Tag color="info" size="small" icon={Star}>Primary</Tag>
 						{/if}
 					{/snippet}
 					{#snippet meta()}

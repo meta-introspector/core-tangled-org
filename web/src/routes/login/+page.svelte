@@ -76,7 +76,7 @@
 
 		<Button
 			type="submit"
-			size="sm"
+			size="small"
 			loading={login.loading}
 			spinnerClass="size-4"
 			aria-label={login.loading ? "Logging in" : undefined}

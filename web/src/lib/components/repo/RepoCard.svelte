@@ -10,7 +10,7 @@
 		border = true,
 		shadow = false,
 		background = true,
-		padding = "default"
+		padding = "regular"
 	}: {
 		repo: RepoCardData;
 		starButton?: boolean;

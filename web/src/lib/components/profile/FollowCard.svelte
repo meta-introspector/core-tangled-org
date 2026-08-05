@@ -16,6 +16,6 @@
 	} = $props();
 </script>
 
-<Card {border} {shadow} {background} padding={border || background ? "default" : "none"}>
+<Card {border} {shadow} {background} padding={border || background ? "regular" : "none"}>
 	<FollowCardContent {person} />
 </Card>
