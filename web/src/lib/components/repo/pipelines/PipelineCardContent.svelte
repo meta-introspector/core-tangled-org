@@ -133,7 +133,7 @@
 	<span class={classes.metaSub()}>
 		<Tag
 			class="mt-px"
-			iconClass={STATUS_LABELS[status] === "Running" && "animate-[spin_2s_linear_infinite]"}
+			iconClass={status === "running" ? "animate-[spin_2s_linear_infinite]" : undefined}
 			size="large"
 			color={STATUS_TAG_COLORS[status]}
 			icon={STATUS_ICONS[status]}>{STATUS_LABELS[status]}</Tag
