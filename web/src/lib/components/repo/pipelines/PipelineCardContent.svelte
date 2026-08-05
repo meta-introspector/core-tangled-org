@@ -131,8 +131,12 @@
 
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
-		<Tag class="mt-px" size="large" color={STATUS_TAG_COLORS[status]} icon={STATUS_ICONS[status]}
-			>{STATUS_LABELS[status]}</Tag
+		<Tag
+			class="mt-px"
+			iconClass={STATUS_LABELS[status] === "Running" && "animate-[spin_2s_linear_infinite]"}
+			size="large"
+			color={STATUS_TAG_COLORS[status]}
+			icon={STATUS_ICONS[status]}>{STATUS_LABELS[status]}</Tag
 		>
 
 		<span class={classes.workflows()} title={longSummary(pipeline) || undefined}>
