@@ -25,6 +25,7 @@
 			repoName={data.repo.name}
 			pipelines={data.pipelines}
 			filtered={data.filtered}
+			forkLabels={data.forkLabels}
 		/>
 	{/if}
 </div>
