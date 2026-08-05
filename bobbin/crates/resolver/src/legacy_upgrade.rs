@@ -384,6 +384,7 @@ async fn upgrade_pull(
         mentions: l.mentions,
         references: l.references,
         rounds,
+        versions: vec![],
         source,
         target,
         title: l.title,
