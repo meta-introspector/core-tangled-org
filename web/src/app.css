@@ -145,6 +145,23 @@
 	--color-alpha-dark-85: color-mix(in srgb, var(--color-foreground-default) 85%, transparent);
 	--color-alpha-dark-90: color-mix(in srgb, var(--color-foreground-default) 90%, transparent);
 	--color-alpha-dark-95: color-mix(in srgb, var(--color-foreground-default) 95%, transparent);
+
+	/* --- animations --- */
+	--animate-spin-step: spin-step 2.5s infinite;
+
+	@keyframes spin-step {
+		0% {
+			transform: rotate(0deg);
+			animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+		}
+		50% {
+			transform: rotate(180deg);
+			animation-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+		}
+		100% {
+			transform: rotate(360deg);
+		}
+	}
 }
 
 @utility typography-heading-0 {
