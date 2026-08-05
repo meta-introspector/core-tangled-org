@@ -9,7 +9,7 @@
 			trigger: "flex min-h-9 cursor-pointer items-center gap-2 px-2.5 py-1",
 			value: "min-w-0 flex-1 truncate text-left typography-paragraph-regular",
 			panel:
-				"combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
+				"combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
 			search: "shrink-0 border-b border-border-default p-2",
 			list: "min-h-0 flex-1 overflow-y-auto p-1",
 			groupHeading: "px-2 pt-2 pb-1 font-semibold text-foreground-muted first:pt-1",
@@ -355,34 +355,6 @@
 
 		.combobox-panel[data-align="right"] {
 			position-area: block-end span-inline-start;
-		}
-	}
-
-	.combobox-panel {
-		opacity: 0;
-		scale: 0.98;
-		transition:
-			opacity 120ms ease-out,
-			scale 120ms ease-out,
-			overlay 120ms allow-discrete,
-			display 120ms allow-discrete;
-	}
-
-	.combobox-panel:popover-open {
-		opacity: 1;
-		scale: 1;
-	}
-
-	@starting-style {
-		.combobox-panel:popover-open {
-			opacity: 0;
-			scale: 0.98;
-		}
-	}
-
-	@media (prefers-reduced-motion: reduce) {
-		.combobox-panel {
-			transition: none;
 		}
 	}
 </style>
