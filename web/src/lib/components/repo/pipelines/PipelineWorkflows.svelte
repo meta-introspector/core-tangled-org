@@ -42,7 +42,7 @@
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
 	import PipelineSymbol from "./PipelineSymbol.svelte";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 
@@ -57,6 +57,7 @@
 		chevron?: boolean;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		iconClass?: string;
+		size?: ButtonVariants["size"];
 	}
 
 	let {
@@ -67,7 +68,8 @@
 		summary = "short",
 		chevron = false,
 		icon,
-		iconClass
+		iconClass,
+		size = "regular"
 	}: Props = $props();
 
 	const count = $derived(pipeline.workflows.length);
@@ -103,26 +105,22 @@
 		group="pipeline-workflows"
 		variant="button"
 		buttonVariant="ghost"
+		{size}
 		align="left"
 		menuClass="w-72"
 		label={longSummary(pipeline)}
-		xOffset={-8.5}
 	>
 		{#snippet trigger()}
 			<span class={classes.trigger()}>
+				{#if Icon}
+					<Icon class="size-3 {iconClass}" aria-hidden="true" />
+				{/if}
+				<PipelineSymbol {pipeline} class={classes.symbol()} />
+				<span class={classes.status()}>
+					{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+				</span>
 				{#if chevron}
-					{#if Icon}
-						<Icon class="size-3 {iconClass}" aria-hidden="true" />
-					{/if}
-					<span class={classes.status()}>
-						{label}
-					</span>
 					<ChevronDown class={classes.icon()} aria-hidden="true" />
-				{:else}
-					<PipelineSymbol {pipeline} class={classes.symbol()} />
-					<span class={classes.status()}>
-						{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
-					</span>
 				{/if}
 			</span>
 		{/snippet}
