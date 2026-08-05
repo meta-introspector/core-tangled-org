@@ -53,8 +53,11 @@
 		pipeline: PipelineSummary;
 		/** how the trigger reads: a workflow count, or a status ring plus a tally */
 		variant?: PipelineWorkflowsVariants["variant"];
-		/** symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown */
-		summary?: "short" | "long";
+		/**
+		 * symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown, or
+		 * "none" for a bare symbol where the column is too narrow to spell anything out
+		 */
+		summary?: "short" | "long" | "none";
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		iconClass?: string;
 		size?: ButtonVariants["size"];
@@ -116,9 +119,11 @@
 					<Icon class="size-3 {iconClass}" aria-hidden="true" />
 				{/if}
 				<PipelineSymbol {pipeline} class={classes.symbol()} />
-				<span class={classes.status()}>
-					{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
-				</span>
+				{#if summary !== "none"}
+					<span class={classes.status()}>
+						{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+					</span>
+				{/if}
 			</span>
 		{/snippet}
 
