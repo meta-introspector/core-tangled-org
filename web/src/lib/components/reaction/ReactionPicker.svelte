@@ -68,7 +68,7 @@
 	id={popoverId}
 	popover="auto"
 	style={`position-anchor: ${anchorName}`}
-	class="inset-auto mt-1 h-fit w-max rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular [position-area:bottom_center]"
+	class="inset-auto mt-1 h-fit w-max popover-transition rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular [position-area:bottom_center]"
 >
 	<div class="grid grid-cols-4 p-1">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
