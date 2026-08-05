@@ -18,7 +18,7 @@
 	title="Delete account"
 	description="This permanently deletes your account and all associated data. This cannot be undone."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Password" description="Confirm your identity to proceed." for="delete-password">
 			<Input id="delete-password" type="password" bind:value={password} />
 		</FormRow>

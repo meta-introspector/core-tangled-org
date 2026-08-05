@@ -40,7 +40,7 @@
 </script>
 
 <DrillDown backLabel="General" backHref={back} title="Add custom label">
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow
 			label="Label type"
 			description={[

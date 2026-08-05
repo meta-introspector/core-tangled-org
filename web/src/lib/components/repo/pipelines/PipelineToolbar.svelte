@@ -55,11 +55,16 @@
 
 	<ButtonGroup class={classes.group()}>
 		<!-- no manual segment: the appview only filters push and pull request -->
-		<Button size="sm" href={segmentHref("all")} {...segmentProps(filter === "all")} icon={Layers2}>
+		<Button
+			size="small"
+			href={segmentHref("all")}
+			{...segmentProps(filter === "all")}
+			icon={Layers2}
+		>
 			All
 		</Button>
 		<Button
-			size="sm"
+			size="small"
 			href={segmentHref("push")}
 			{...segmentProps(filter === "push")}
 			icon={GitCommitHorizontal}
@@ -67,7 +72,7 @@
 			Push
 		</Button>
 		<Button
-			size="sm"
+			size="small"
 			href={segmentHref("pull_request")}
 			{...segmentProps(filter === "pull_request")}
 			icon={GitPullRequest}

@@ -22,6 +22,6 @@
 	}: Props = $props();
 </script>
 
-<Card {border} {shadow} {background} padding="sm">
+<Card {border} {shadow} {background} padding="small">
 	<PipelineCardContent {ownerHandle} {repoName} {pipeline} />
 </Card>

@@ -56,9 +56,9 @@
 				<SettingsEntry icon={Spool} title={spindle.hostname}>
 					{#snippet tags()}
 						{#if spindle.verified}
-							<Tag color="success" size="sm" icon={Check}>Verified</Tag>
+							<Tag color="success" size="small" icon={Check}>Verified</Tag>
 						{:else}
-							<Tag color="warning" size="sm" icon={X}>Unverified</Tag>
+							<Tag color="warning" size="small" icon={X}>Unverified</Tag>
 						{/if}
 					{/snippet}
 					{#snippet meta()}
