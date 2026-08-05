@@ -53,6 +53,10 @@ export * as ShTangledGitTempListBranches from "./types/sh/tangled/git/temp/listB
 export * as ShTangledGitTempListCommits from "./types/sh/tangled/git/temp/listCommits.js";
 export * as ShTangledGitTempListLanguages from "./types/sh/tangled/git/temp/listLanguages.js";
 export * as ShTangledGitTempListTags from "./types/sh/tangled/git/temp/listTags.js";
+export * as ShTangledGitTemp2GetDiff from "./types/sh/tangled/git/temp2/getDiff.js";
+export * as ShTangledGitTemp2GetInterdiff from "./types/sh/tangled/git/temp2/getInterdiff.js";
+export * as ShTangledGitTemp2ListCommits from "./types/sh/tangled/git/temp2/listCommits.js";
+export * as ShTangledGitTemp2MergeCheck from "./types/sh/tangled/git/temp2/mergeCheck.js";
 export * as ShTangledGraphCountFollows from "./types/sh/tangled/graph/countFollows.js";
 export * as ShTangledGraphCountFollowsBy from "./types/sh/tangled/graph/countFollowsBy.js";
 export * as ShTangledGraphCountVouches from "./types/sh/tangled/graph/countVouches.js";
