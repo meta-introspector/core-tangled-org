@@ -86,3 +86,18 @@ export const pipelines: PipelineSummary[] = [
 		]
 	}
 ];
+
+/**
+ * fake per-commit runs for the repo overview's commit list. the appview asks its
+ * own /commit-statuses endpoint for these; bobbin's equivalent is
+ * sh.tangled.pipeline.listPipelines, the same call the pipelines tab still owes.
+ * every third commit is left without a run so the gap renders too.
+ */
+export const pipelinesByCommitHash = (hashes: string[]): Record<string, PipelineSummary> => {
+	const byHash: Record<string, PipelineSummary> = {};
+	hashes.forEach((hash, index) => {
+		if (index % 3 === 2) return;
+		byHash[hash] = { ...pipelines[index % pipelines.length], sha: hash };
+	});
+	return byHash;
+};
