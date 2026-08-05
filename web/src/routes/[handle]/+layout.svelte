@@ -38,6 +38,8 @@
 					followers={counts.followers}
 					following={counts.following}
 					viewerFollowRkey={data.viewerFollowRkey}
+					viewerVouch={data.viewerVouch}
+					networkVouches={data.networkVouches}
 				/>
 			</aside>
 			<div class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0">
