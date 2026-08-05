@@ -3,6 +3,7 @@ import {
 	coAuthorsFrom,
 	logFor,
 	repoNameOf,
+	resolveForkRepoLabels,
 	resolveRepoByName,
 	sortTreeEntries,
 	toBranchSummary,
@@ -287,5 +288,56 @@ describe("resolveRepoByName", () => {
 		await expect(resolveRepoByName(makeCtx(fetchMock), owner, "infra")).rejects.toBeInstanceOf(
 			ClientResponseError
 		);
+	});
+});
+
+describe("resolveForkRepoLabels", () => {
+	const enrichReply = jsonResponse({
+		output: {
+			items: [
+				{
+					uri: "at://did:plc:forkowner/sh.tangled.repo/core",
+					value: {
+						$type: "sh.tangled.repo",
+						knot: "knot.test",
+						name: "core",
+						repoDid: "did:plc:forkrepo"
+					}
+				}
+			]
+		},
+		data: {
+			"did:plc:forkowner": {
+				"sh.tangled.repo:.repo": {
+					"com.bad-example.identity.miniDoc": { handle: "fork.example" }
+				}
+			}
+		}
+	});
+
+	it("labels each fork did as owner/name from the enrich sidecar", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReply);
+		const labels = await resolveForkRepoLabels(makeCtx(fetchMock), ["did:plc:forkrepo"]);
+		expect(labels).toEqual({ "did:plc:forkrepo": "fork.example/core" });
+
+		const [url, request] = fetchMock.mock.calls[0];
+		expect(String(url)).toContain("/xrpc/sh.tangled.query.enrichResponse");
+		expect(JSON.parse(String(request?.body))).toMatchObject({
+			xrpc: "sh.tangled.repo.getReposByRepoDids",
+			params: { dids: ["did:plc:forkrepo"] }
+		});
+	});
+
+	it("skips dids bobbin has no repo for", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ output: { items: [] }, data: {} }));
+		expect(await resolveForkRepoLabels(makeCtx(fetchMock), ["did:plc:gone"])).toEqual({});
+	});
+
+	it("does not ask when there is nothing to label", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>();
+		expect(await resolveForkRepoLabels(makeCtx(fetchMock), [])).toEqual({});
+		expect(fetchMock).not.toHaveBeenCalled();
 	});
 });

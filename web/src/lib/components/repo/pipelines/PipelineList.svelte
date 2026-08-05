@@ -10,15 +10,17 @@
 		pipelines: PipelineSummary[];
 		/** repo has runs, they just do not match — show "no match" instead of the setup steps */
 		filtered?: boolean;
+		/** fork repo did -> `owner/name`, streams in behind the list */
+		forkLabels?: Promise<Record<string, string>>;
 	}
 
-	let { ownerHandle, repoName, pipelines, filtered = false }: Props = $props();
+	let { ownerHandle, repoName, pipelines, filtered = false, forkLabels }: Props = $props();
 </script>
 
 {#if pipelines.length > 0}
 	<div class="flex flex-col gap-2">
 		{#each pipelines as pipeline (pipeline.id)}
-			<PipelineCard {ownerHandle} {repoName} {pipeline} />
+			<PipelineCard {ownerHandle} {repoName} {pipeline} {forkLabels} />
 		{/each}
 	</div>
 {:else if filtered}
