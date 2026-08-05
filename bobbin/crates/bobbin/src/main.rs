@@ -245,6 +245,22 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         ),
         None => tracing::info!("we will forward git reads to knots, since mirror.url is unset"),
     }
+    let mirror_v2 = cfg
+        .mirror_v2
+        .url
+        .as_ref()
+        .map(|url| MirrorProxy::new(url, clock.clone(), hasher.clone()).map(Arc::new))
+        .transpose()
+        .context("mirror_v2.url")?;
+    match mirror_v2.as_ref() {
+        Some(m) => tracing::info!(
+            mirror_v2 = %m.host().url(),
+            "we will forward few sh.tangled.git.* to the v2 knotmirror",
+        ),
+        None => tracing::info!(
+            "some sh.tangled.git.* methods will fail, since mirror_v2.url is unset",
+        ),
+    }
     let search_heap = usize::try_from(search_heap_cap)
         .with_context(|| format!("search heap {search_heap_cap} exceeds usize"))?;
     let search = Arc::new(SearchIndex::new(search_heap, clock.clone())?);
@@ -371,6 +387,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_identity(identity)
     .with_limiter(limiter)
     .with_mirror(mirror)
+    .with_mirror_v2(mirror_v2)
     .with_proxies(trusted_proxies);
     let app = router(state);
 
