@@ -3,7 +3,7 @@
 
 	export const pipelineWorkflows = tv({
 		slots: {
-			waiting: "inline-flex items-center gap-1",
+			waiting: "pl-2.5",
 			waitingSymbol: "animate-spin-step",
 			trigger: "flex items-center gap-2",
 			icon: "size-3 shrink-0",
@@ -91,7 +91,7 @@
 		>
 			<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
 			{#if variant === "count"}
-				<span class={classes.status()}>Waiting for a spindle…</span>
+				<span class={classes.status()}>Waiting…</span>
 			{/if}
 		</Button>
 	</ShimmerText>
