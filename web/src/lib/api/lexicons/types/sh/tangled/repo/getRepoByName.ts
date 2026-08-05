@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.getRepoByName", {
   params: /*#__PURE__*/ v.object({
     /**
-     * Name of the repo as it appears in its url. Repos without a name are reachable by their rkey.
+     * Name of the repo as it appears in its url.
      */
     name: /*#__PURE__*/ v.string(),
     /**

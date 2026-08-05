@@ -100,7 +100,7 @@ export const tag = (target: GitTarget, name: string) =>
 export const languages = (
 	target: GitTarget,
 	ref: string
-): Promise<{ languages?: { name: string; size: number }[] }> =>
+): Promise<{ languages?: { name: string; size: number }[] | null }> =>
 	target.via === "mirror"
 		? knotMirrorLanguages(target.ctx, { repo: target.repo, ref })
 		: knotLanguages(target.ctx, { repo: target.repo, ref });
