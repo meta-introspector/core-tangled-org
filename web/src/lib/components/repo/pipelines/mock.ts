@@ -1,4 +1,5 @@
-// fake data for the pipelines tab until it is wired to bobbin
+// fixture pipelines for the stories and the commit list, the pipelines tab
+// reads from a spindle now
 
 import type { PipelineSummary } from "$lib/components/repo/types";
 
@@ -88,9 +89,8 @@ export const pipelines: PipelineSummary[] = [
 ];
 
 /**
- * fake per-commit runs for the repo overview's commit list. the appview asks its
- * own /commit-statuses endpoint for these; bobbin's equivalent is
- * sh.tangled.pipeline.listPipelines, the same call the pipelines tab still owes.
+ * fake per-commit runs for the repo overview's commit list. the real call is
+ * the spindle's ci.queryPipelines with a commits filter, one run per commit.
  * every third commit is left without a run so the gap renders too.
  */
 export const pipelinesByCommitHash = (hashes: string[]): Record<string, PipelineSummary> => {
