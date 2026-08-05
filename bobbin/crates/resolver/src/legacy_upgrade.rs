@@ -95,6 +95,7 @@ pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<all
 enum FieldRule {
     DropIfEmptyString,
     NullToEmptyArray,
+    EnsureArray,
 }
 
 fn scrub_rules(nsid: &str) -> &'static [(&'static str, FieldRule)] {
@@ -104,7 +105,10 @@ fn scrub_rules(nsid: &str) -> &'static [(&'static str, FieldRule)] {
             ("add", FieldRule::NullToEmptyArray),
             ("delete", FieldRule::NullToEmptyArray),
         ],
-        "sh.tangled.repo.pull" => &[("rounds", FieldRule::NullToEmptyArray)],
+        "sh.tangled.repo.pull" => &[
+            ("rounds", FieldRule::NullToEmptyArray),
+            ("versions", FieldRule::EnsureArray),
+        ],
         _ => &[],
     }
 }
@@ -126,6 +130,7 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
                 Some((*field, *rule))
             }
             (FieldRule::NullToEmptyArray, Some(serde_json::Value::Null)) => Some((*field, *rule)),
+            (FieldRule::EnsureArray, Some(serde_json::Value::Null) | None) => Some((*field, *rule)),
             _ => None,
         })
         .collect();
@@ -136,7 +141,7 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
         FieldRule::DropIfEmptyString => {
             obj.remove(*field);
         }
-        FieldRule::NullToEmptyArray => {
+        FieldRule::NullToEmptyArray | FieldRule::EnsureArray => {
             obj.insert(
                 (*field).to_owned(),
                 serde_json::Value::Array(alloc::vec::Vec::new()),
@@ -620,6 +625,21 @@ mod tests {
     fn scrub_passes_through_when_label_op_arrays_are_non_null() {
         let json = br#"{"$type":"sh.tangled.label.op","add":[],"delete":[],"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
         assert!(scrub_record_bytes(&nsid("sh.tangled.label.op"), json).is_none());
+    }
+
+    #[test]
+    fn pull_decodes_with_only_rounds_or_only_versions() {
+        // rounds-only (pre-versions), versions-only (current) and an explicit null must
+        // all decode canon: the lexicon requires both arrays but no writer emits both.
+        for json in [
+            br#"{"$type":"sh.tangled.repo.pull","title":"t","createdAt":"2026-05-01T00:00:00Z","target":{"branch":"main","repo":"did:plc:scallop"},"rounds":[]}"#.as_slice(),
+            br#"{"$type":"sh.tangled.repo.pull","title":"t","createdAt":"2026-05-01T00:00:00Z","target":{"branch":"main","repo":"did:plc:scallop"},"versions":[]}"#.as_slice(),
+            br#"{"$type":"sh.tangled.repo.pull","title":"t","createdAt":"2026-05-01T00:00:00Z","target":{"branch":"main","repo":"did:plc:scallop"},"rounds":[],"versions":null}"#.as_slice(),
+        ] {
+            let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.repo.pull"), json)
+                .expect("partial pull must scrub-recover");
+            assert!(matches!(decoded, DecodedRecord::Canon(Record::Pull(_))));
+        }
     }
 
     #[test]
