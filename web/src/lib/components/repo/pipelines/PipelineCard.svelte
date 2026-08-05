@@ -10,6 +10,8 @@
 		border?: CardVariants["border"];
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
+		/** fork repo did -> `owner/name`, streams in behind the list */
+		forkLabels?: Promise<Record<string, string>>;
 	}
 
 	let {
@@ -18,10 +20,11 @@
 		pipeline,
 		border = true,
 		shadow = false,
-		background = true
+		background = true,
+		forkLabels
 	}: Props = $props();
 </script>
 
 <Card {border} {shadow} {background} padding="small">
-	<PipelineCardContent {ownerHandle} {repoName} {pipeline} />
+	<PipelineCardContent {ownerHandle} {repoName} {pipeline} {forkLabels} />
 </Card>

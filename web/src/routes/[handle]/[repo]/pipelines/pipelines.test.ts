@@ -50,6 +50,7 @@ const makeEvent = ({
 			url: new URL(`http://web.test/tangled.org/core/pipelines${search}`),
 			fetch: fetchMock,
 			parent: async () => ({
+				publicConfig: { bobbinUrl: "https://bobbin.test" },
 				repo: {
 					spindle: spindle ?? undefined,
 					repoDid: REPO_DID,
@@ -128,5 +129,81 @@ describe("pipelines load", () => {
 			pipelines: [],
 			spindleError: "Could not reach spindle.tangled.sh"
 		});
+	});
+
+	it("streams fork labels for pulls that came from another repo", async () => {
+		const { event, fetchMock } = makeEvent();
+		fetchMock
+			.mockResolvedValueOnce(
+				jsonResponse({
+					pipelines: [
+						pushPipeline({
+							trigger: {
+								$type: "sh.tangled.ci.trigger#pullRequest",
+								targetBranch: "master",
+								sourceBranch: "fix",
+								sourceSha: "c".repeat(40),
+								sourceRepo: "did:plc:forkrepo"
+							}
+						})
+					],
+					total: 1
+				})
+			)
+			.mockResolvedValueOnce(
+				jsonResponse({
+					output: {
+						items: [
+							{
+								uri: "at://did:plc:forkowner/sh.tangled.repo/core",
+								value: {
+									$type: "sh.tangled.repo",
+									knot: "knot.test",
+									name: "core",
+									repoDid: "did:plc:forkrepo"
+								}
+							}
+						]
+					},
+					data: {
+						"did:plc:forkowner": {
+							"sh.tangled.repo:.repo": {
+								"com.bad-example.identity.miniDoc": { handle: "fork.example" }
+							}
+						}
+					}
+				})
+			);
+
+		const data = await runLoad(event);
+		expect(data.pipelines[0].trigger).toMatchObject({ sourceRepo: "did:plc:forkrepo" });
+		await expect(data.forkLabels).resolves.toEqual({ "did:plc:forkrepo": "fork.example/core" });
+		// one call to the spindle, one to bobbin's enrich
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it("resolves nothing for same-repo pulls", async () => {
+		const { event, fetchMock } = makeEvent();
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				pipelines: [
+					pushPipeline({
+						trigger: {
+							$type: "sh.tangled.ci.trigger#pullRequest",
+							targetBranch: "master",
+							sourceBranch: "fix",
+							sourceSha: "c".repeat(40),
+							sourceRepo: REPO_DID
+						}
+					})
+				],
+				total: 1
+			})
+		);
+
+		const data = await runLoad(event);
+		expect(data.pipelines[0].trigger).not.toHaveProperty("sourceRepo");
+		await expect(data.forkLabels).resolves.toEqual({});
+		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});
 });

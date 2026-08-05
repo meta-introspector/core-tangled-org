@@ -62,6 +62,47 @@ describe("toPipelineSummary", () => {
 		});
 	});
 
+	it("keeps a fork's repo did so the page can upgrade the label", () => {
+		const summary = toPipelineSummary(
+			pipeline({
+				trigger: {
+					$type: "sh.tangled.ci.trigger#pullRequest",
+					targetBranch: "master",
+					sourceBranch: "fix-timeout",
+					sourceSha: "c".repeat(40),
+					sourceRepo: "did:plc:forkowner"
+				}
+			}),
+			"did:plc:thisrepo"
+		);
+		expect(summary.trigger).toEqual({
+			kind: "pull_request",
+			targetRef: "master",
+			sourceLabel: "fix-timeout",
+			sourceRepo: "did:plc:forkowner"
+		});
+	});
+
+	it("drops the did when the pull came from the same repo", () => {
+		const summary = toPipelineSummary(
+			pipeline({
+				trigger: {
+					$type: "sh.tangled.ci.trigger#pullRequest",
+					targetBranch: "master",
+					sourceBranch: "fix-timeout",
+					sourceSha: "c".repeat(40),
+					sourceRepo: "did:plc:thisrepo"
+				}
+			}),
+			"did:plc:thisrepo"
+		);
+		expect(summary.trigger).toEqual({
+			kind: "pull_request",
+			targetRef: "master",
+			sourceLabel: "fix-timeout"
+		});
+	});
+
 	it("times a workflow from its own start and finish stamps", () => {
 		const summary = toPipelineSummary(
 			pipeline({
