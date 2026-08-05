@@ -18,7 +18,7 @@
 </script>
 
 {#if pipelines.length > 0}
-	<div class="flex flex-col gap-2">
+	<div class="flex flex-col divide-y divide-border-default bg-background-default border border-border-default rounded-sm">
 		{#each pipelines as pipeline (pipeline.id)}
 			<PipelineCard {ownerHandle} {repoName} {pipeline} {forkLabels} />
 		{/each}
