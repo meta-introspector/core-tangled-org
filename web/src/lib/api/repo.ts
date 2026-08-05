@@ -1,9 +1,10 @@
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "./client";
 import type { NiceCommit } from "./diff";
-import { getRepoByName, type RecordView, type RepoRecord } from "./records";
+import { enrich, handleOf, TYPE_MINIDOC } from "./enrich";
+import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "./records";
 import { branches as knotBranches, log as knotLog, tag as knotTag, tags as knotTags } from "./knot";
 import { httpStatusFor } from "./load";
-import { rkeyFromUri } from "./uri";
+import { didFromUri, rkeyFromUri } from "./uri";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
@@ -107,6 +108,32 @@ export const resolveRepoByName = async (
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
 		throw cause;
 	}
+};
+
+// bulk did -> `owner/name` for pipeline runs that came from a fork. repos that
+// resolve to nothing are left out, the card falls back to the bare branch
+export const resolveForkRepoLabels = async (
+	ctx: BobbinContext,
+	repoDids: readonly string[],
+	init?: XrpcRequestInit
+): Promise<Record<string, string>> => {
+	if (repoDids.length === 0) return {};
+	const page = await enrich<RecordList<RepoRecord>>(
+		ctx,
+		{
+			xrpc: "sh.tangled.repo.getReposByRepoDids",
+			params: { dids: repoDids },
+			enrich: [{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["items[].uri"] }]
+		},
+		init
+	);
+	const labels: Record<string, string> = {};
+	for (const item of page.output.items ?? []) {
+		if (!item.value.repoDid) continue;
+		const handle = handleOf(page.data, didFromUri(item.uri), "sh.tangled.repo:.repo");
+		labels[item.value.repoDid] = `${handle}/${repoNameOf(item)}`;
+	}
+	return labels;
 };
 
 export interface CommitSummary {

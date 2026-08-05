@@ -30,7 +30,7 @@ export const getPipeline = (
 	init?: XrpcRequestInit
 ) => jsonGet<GetPipeline.$output>(ctx, "sh.tangled.ci.getPipeline", asParams(params), init);
 
-const toTrigger = (trigger: Pipeline.Main["trigger"]): PipelineTrigger => {
+const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): PipelineTrigger => {
 	if ("newSha" in trigger) {
 		return {
 			kind: "push",
@@ -41,9 +41,11 @@ const toTrigger = (trigger: Pipeline.Main["trigger"]): PipelineTrigger => {
 		return {
 			kind: "pull_request",
 			targetRef: trigger.targetBranch,
-			// a fork reads `owner/repo:branch` in the appview, but that needs the
-			// source repo resolved and the spindle only gives us its did
-			sourceLabel: trigger.sourceBranch ?? ""
+			// fork ci labels are handled by the page resolving the name of the fork first
+			sourceLabel: trigger.sourceBranch ?? "",
+			...(trigger.sourceRepo && trigger.sourceRepo !== repoDid
+				? { sourceRepo: trigger.sourceRepo }
+				: {})
 		};
 	}
 	return { kind: "manual" };
@@ -57,11 +59,11 @@ const durationOf = (workflow: Pipeline.Workflow): number => {
 	return Math.max(0, finished - started);
 };
 
-export const toPipelineSummary = (pipeline: Pipeline.Main): PipelineSummary => ({
+export const toPipelineSummary = (pipeline: Pipeline.Main, repoDid?: string): PipelineSummary => ({
 	id: pipeline.id,
 	sha: pipeline.commit,
 	createdAt: pipeline.createdAt ?? "",
-	trigger: toTrigger(pipeline.trigger),
+	trigger: toTrigger(pipeline.trigger, repoDid),
 	workflows: (pipeline.workflows ?? []).map((workflow) => ({
 		name: workflow.name,
 		status: workflow.status as PipelineStatus,
