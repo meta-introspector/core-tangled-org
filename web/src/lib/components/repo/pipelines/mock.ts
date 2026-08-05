@@ -30,7 +30,8 @@ export const pipelines: PipelineSummary[] = [
 		trigger: {
 			kind: "pull_request",
 			targetRef: "master",
-			sourceLabel: "oppi.li/core:fix-packfile-timeout",
+			sourceLabel: "fix-packfile-timeout",
+			sourceRepo: "did:plc:mockfork",
 			pullPath: "/tangled.org/core/pulls/42"
 		},
 		workflows: [

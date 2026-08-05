@@ -69,6 +69,8 @@ export type PipelineTrigger =
 			targetRef: string;
 			/** where the head came from — `handle/repo:branch` when it is a fork */
 			sourceLabel: string;
+			/** the fork's repo did, only when the head came from another repo */
+			sourceRepo?: string;
 			/** the pull page, absent when the pull record is gone */
 			pullPath?: string;
 	  }
