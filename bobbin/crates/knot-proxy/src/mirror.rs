@@ -124,6 +124,15 @@ impl MirrorProxy {
         &self.host
     }
 
+    pub async fn forward_raw(
+        &self,
+        nsid: &Nsid<DefaultStr>,
+        query: &[(&str, &str)],
+        headers: HeaderMap,
+    ) -> Result<ProxyResponse, KnotProxyError> {
+        self.proxy.forward(&self.host, nsid, query, headers).await
+    }
+
     pub async fn forward<S: BosStr + AsRef<str>>(
         &self,
         nsid: &MirrorNsid,
@@ -137,9 +146,7 @@ impl MirrorProxy {
             .filter(|(k, _)| *k != REPO_PARAM)
             .chain(std::iter::once((REPO_PARAM, repo.as_ref())))
             .collect();
-        self.proxy
-            .forward(&self.host, &nsid.0, &keyed, headers)
-            .await
+        self.forward_raw(&nsid.0, &keyed, headers).await
     }
 }
 
