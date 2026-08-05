@@ -96,6 +96,25 @@
 	</button>
 {/snippet}
 
+{#snippet pipelineCell(commit: CommitSummary)}
+	{#if pipelineStatuses}
+		{#await pipelineStatuses then statuses}
+			{#if statuses[commit.hash]}
+				<!-- the column is a couple of glyphs wide, so the tally stays in the dropdown
+				     and in the trigger's own aria-label -->
+				<PipelineWorkflows
+					{ownerHandle}
+					{repoName}
+					pipeline={statuses[commit.hash]}
+					variant="symbol"
+					summary="none"
+					size="mini"
+				/>
+			{/if}
+		{/await}
+	{/if}
+{/snippet}
+
 {#snippet messageCell(commit: CommitSummary)}
 	<div>
 		<a
@@ -118,20 +137,6 @@
 		{#each tagsByCommit[commit.hash] ?? [] as name (name)}
 			<Tag color="gray" class="ml-2 font-mono">{name}</Tag>
 		{/each}
-		{#if pipelineStatuses}
-			{#await pipelineStatuses then statuses}
-				{#if statuses[commit.hash]}
-					<span class="ml-2 inline-flex">
-						<PipelineWorkflows
-							{ownerHandle}
-							{repoName}
-							pipeline={statuses[commit.hash]}
-							variant="symbol"
-						/>
-					</span>
-				{/if}
-			{/await}
-		{/if}
 	</div>
 	{#if commit.body && expanded[commit.hash]}
 		<p class="mt-1 typography-paragraph-regular whitespace-pre-wrap text-foreground-muted">
@@ -147,7 +152,7 @@
 		<p class="py-6 text-center text-foreground-subtle">No commits at {ref}.</p>
 	{:else}
 		<div class="hidden divide-y divide-border-default md:flex md:flex-col">
-			<div class="grid grid-cols-14 gap-4">
+			<div class="grid grid-cols-15 gap-4">
 				<div
 					class="col-span-3 py-2 text-left typography-paragraph-regular font-bold text-foreground-muted"
 				>
@@ -163,6 +168,11 @@
 				>
 					Message
 				</div>
+				<div class="col-span-1 py-2">
+					<!-- the symbols speak for themselves, so the header only labels the column
+					     for screen readers, and its width stays reserved either way -->
+					<span class="sr-only">Pipeline</span>
+				</div>
 				<div
 					class="col-span-2 justify-self-end py-2 text-left typography-paragraph-regular font-bold text-foreground-muted"
 				>
@@ -170,7 +180,7 @@
 				</div>
 			</div>
 			{#each commits as commit (commit.hash)}
-				<div class="grid grid-cols-14 gap-4 py-3">
+				<div class="grid grid-cols-15 gap-4 py-3">
 					<div class="col-span-3 align-top">
 						{@render authorCell(commit)}
 					</div>
@@ -186,6 +196,9 @@
 					</div>
 					<div class="col-span-6 align-top">
 						{@render messageCell(commit)}
+					</div>
+					<div class="col-span-1 flex items-start align-top">
+						{@render pipelineCell(commit)}
 					</div>
 					<div class="col-span-2 justify-self-end align-top text-foreground-muted">
 						<TimeAgo value={commit.when} />
@@ -219,6 +232,7 @@
 							<span aria-hidden="true">&middot;</span>
 							<TimeAgo value={commit.when} />
 						{/if}
+						{@render pipelineCell(commit)}
 					</div>
 				</div>
 			{/each}
