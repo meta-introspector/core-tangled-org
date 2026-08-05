@@ -3,6 +3,7 @@
 	import { expect } from "storybook/test";
 	import type { CommitDetail } from "$lib/api/repo";
 	import CommitHeader from "./CommitHeader.svelte";
+	import { pipelinesByCommitHash } from "./pipelines/mock";
 
 	const fullCommit: CommitDetail = {
 		hash: "0123456789abcdef0123456789abcdef01234567",
@@ -102,6 +103,13 @@
 </script>
 
 <Story name="Full metadata" play={fullMetadata} />
+
+<Story
+	name="Pipeline status"
+	args={{
+		pipelineStatuses: Promise.resolve(pipelinesByCommitHash([fullCommit.hash]))
+	}}
+/>
 
 <Story
 	name="Minimal commit"

@@ -49,7 +49,7 @@
 			tagsByCommit: {
 				"0123456789abcdef0123456789abcdef01234567": ["v1.0.0"]
 			},
-			pipelinesByCommit: pipelinesByCommitHash(commits.map((commit) => commit.hash))
+			pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((commit) => commit.hash)))
 		}
 	});
 </script>

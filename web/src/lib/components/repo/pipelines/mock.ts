@@ -89,11 +89,9 @@ export const pipelines: PipelineSummary[] = [
 	}
 ];
 
-/**
- * fake per-commit runs for the repo overview's commit list. the real call is
- * the spindle's ci.queryPipelines with a commits filter, one run per commit.
- * every third commit is left without a run so the gap renders too.
- */
+// fake per-commit runs for the commit list and header stories. the real call
+// is the spindle's ci.queryPipelines with a commits filter, one run per
+// commit. every third commit is left without a run so the gap renders too.
 export const pipelinesByCommitHash = (hashes: string[]): Record<string, PipelineSummary> => {
 	const byHash: Record<string, PipelineSummary> = {};
 	hashes.forEach((hash, index) => {
