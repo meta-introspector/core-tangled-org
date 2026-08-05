@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { commitStatuses } from "$lib/api/commitStatuses";
 	import { toCommitDetail } from "$lib/api/repo";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
@@ -12,6 +13,14 @@
 	// the load guarantees a commit, the fallback only satisfies the type
 	const wire = $derived(data.commitDiff.commit ?? {});
 	const commit = $derived(toCommitDetail(wire));
+	const pipelineStatuses = $derived(
+		commitStatuses(
+			data.repo.spindle,
+			data.repo.ownerHandle,
+			data.repo.name,
+			commit.hash ? [commit.hash] : []
+		)
+	);
 </script>
 
 <CommitView
@@ -25,4 +34,5 @@
 	stat={data.commitDiff.stat}
 	{diffStyle}
 	prerendered={data.prerendered}
+	{pipelineStatuses}
 />

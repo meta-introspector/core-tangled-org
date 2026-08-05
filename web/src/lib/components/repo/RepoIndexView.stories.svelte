@@ -58,8 +58,6 @@
 		readmeHtml: "<h1>tangled</h1>",
 		commits,
 		tagsByCommit: {},
-		// every third commit is left without a run, so all three cases show
-		pipelinesByCommit: pipelinesByCommitHash(commits.map((commit) => commit.hash)),
 		totalCommits: 42,
 		branches: [
 			{
@@ -92,7 +90,6 @@
 		readmeHtml: null,
 		commits: [],
 		tagsByCommit: {},
-		pipelinesByCommit: {},
 		totalCommits: 0,
 		branches: [],
 		totalBranches: 0,
@@ -106,7 +103,13 @@
 		title: "Repo/RepoIndexView",
 		component: RepoIndexView,
 		tags: ["autodocs"],
-		args: { repo, data, bobbinUrl: "https://bobbin.example.test" }
+		args: {
+			repo,
+			data,
+			bobbinUrl: "https://bobbin.example.test",
+			// every third commit is left without a run, so all three cases show
+			pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((commit) => commit.hash)))
+		}
 	});
 </script>
 

@@ -6,24 +6,18 @@
 	import User from "$lib/components/ui/User.svelte";
 	import Separator from "../ui/Separator.svelte";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary, PipelineSummary } from "./types";
+	import type { CommitSummary } from "./types";
+	import type { CommitStatuses } from "$lib/api/commitStatuses";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]>;
-		/** only repos with a spindle have any, and only some commits get one */
-		pipelinesByCommit?: Record<string, PipelineSummary>;
+		pipelineStatuses?: Promise<CommitStatuses>;
 	}
 
-	let {
-		ownerHandle,
-		repoName,
-		commits,
-		tagsByCommit = {},
-		pipelinesByCommit = {}
-	}: Props = $props();
+	let { ownerHandle, repoName, commits, tagsByCommit = {}, pipelineStatuses }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	let expanded = $state<Record<string, boolean>>({});
@@ -81,13 +75,17 @@
 						<Tag color="gray" class="font-mono">{name}</Tag>
 					{/each}
 				{/if}
-				{#if pipelinesByCommit[commit.hash]}
-					<PipelineWorkflows
-						{ownerHandle}
-						{repoName}
-						pipeline={pipelinesByCommit[commit.hash]}
-						variant="symbol"
-					/>
+				{#if pipelineStatuses}
+					{#await pipelineStatuses then statuses}
+						{#if statuses[commit.hash]}
+							<PipelineWorkflows
+								{ownerHandle}
+								{repoName}
+								pipeline={statuses[commit.hash]}
+								variant="symbol"
+							/>
+						{/if}
+					{/await}
 				{/if}
 			</div>
 		</div>
