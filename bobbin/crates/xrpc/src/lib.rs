@@ -136,6 +136,7 @@ pub struct AppState {
     pub coverage: Arc<CoverageWatch>,
     pub knots: Arc<KnotProxy>,
     pub mirror: Option<Arc<MirrorProxy>>,
+    pub mirror_v2: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
     pub resolver: Arc<RepoIdResolver>,
     pub identity: Arc<IdentityResolver>,
@@ -173,6 +174,7 @@ impl AppState {
             coverage,
             knots,
             mirror: None,
+            mirror_v2: None,
             search,
             resolver,
             identity,
@@ -190,6 +192,11 @@ impl AppState {
 
     pub fn with_mirror(mut self, mirror: Option<Arc<MirrorProxy>>) -> Self {
         self.mirror = mirror;
+        self
+    }
+
+    pub fn with_mirror_v2(mut self, mirror_v2: Option<Arc<MirrorProxy>>) -> Self {
+        self.mirror_v2 = mirror_v2;
         self
     }
 
@@ -524,6 +531,13 @@ const KNOT_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.knot.listKeys",
 ];
 
+const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
+    "sh.tangled.git.temp2.listCommits",
+    "sh.tangled.git.temp2.getDiff",
+    "sh.tangled.git.temp2.getInterdiff",
+    "sh.tangled.git.temp2.mergeCheck",
+];
+
 const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
     &CONTENT_TYPE,
     &CONTENT_LENGTH,
@@ -548,7 +562,12 @@ type ProxyParams = Vec<(String, String)>;
 
 fn knot_proxied_routes() -> Router<AppState> {
     let with_repo = register_proxied(Router::new(), REPO_PROXIED_NSIDS, proxy_repo_handler);
-    register_proxied(with_repo, KNOT_PROXIED_NSIDS, proxy_knot_handler)
+    let with_knot = register_proxied(with_repo, KNOT_PROXIED_NSIDS, proxy_knot_handler);
+    register_proxied(
+        with_knot,
+        MIRROR_V2_PROXIED_NSIDS,
+        proxy_mirror_v2_handler,
+    )
 }
 
 fn register_proxied<H, Fut>(
@@ -3031,4 +3050,33 @@ async fn proxy_knot_handler(
     let allowed = filter_request_headers(&headers, socket, &state.client_address);
     let forward: Vec<(&str, &str)> = rest.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
     dispatch_knot(&state, &nsid, &host, &forward, allowed).await
+}
+
+/// Hand the request to the v2 mirror unchanged. Deliberately shorter than its siblings: the origin
+/// is operator-configured rather than resolved per-repo, and the mirror answers the same nsid we
+/// were called on, so there is nothing to extract, rewrite, or validate.
+///
+/// Modelled on [`dispatch_knot`], not [`dispatch_mirror`]: there is no knot to fall back to, so a
+/// 4xx streams straight through and the mirror's own lexicon errors reach the client intact.
+async fn proxy_mirror_v2_handler(
+    state: AppState,
+    headers: HeaderMap,
+    socket: SocketPeer,
+    params: ProxyParams,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let mirror_v2 = state
+        .mirror_v2
+        .as_ref()
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror_v2.url is unset".into()))?;
+    let allowed = filter_request_headers(&headers, socket, &state.client_address);
+    let forward: Vec<(&str, &str)> = params
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_str()))
+        .collect();
+    mirror_v2
+        .forward_raw(&nsid, &forward, allowed)
+        .await
+        .map(upstream_to_axum)
+        .map_err(map_proxy_error)
 }

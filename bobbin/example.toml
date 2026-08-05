@@ -166,6 +166,10 @@
 # Can also be specified via environment variable `BOBBIN_MIRROR_URL`.
 #url =
 
+[mirror_v2]
+# Can also be specified via environment variable `BOBBIN_MIRROR_V2_URL`.
+#url =
+
 [log]
 # Log emitter format. `text` produces human-readable output for local
 # development. `json` emits one structured object per line for log

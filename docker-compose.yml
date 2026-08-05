@@ -456,6 +456,7 @@ services:
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_KNOT_REQUIRE_HTTPS: "false"
+      BOBBIN_MIRROR_V2_URL: http://gitmirror:9001
       BOBBIN_LOG: info
     volumes:
       - .:/src:cached
