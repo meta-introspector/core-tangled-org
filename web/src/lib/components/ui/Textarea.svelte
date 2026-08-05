@@ -15,13 +15,13 @@
 		variants: {
 			// the floor has to live on the textarea, not the root: the resize handle only ever
 			// shrinks the textarea, so a min-height on the root would let the handle drag past the
-			// box's own minimum and leave dead space under the field. `default` keeps
+			// box's own minimum and leave dead space under the field. `regular` keeps
 			// textareaMinHeight above in sync — it's 2px shorter because the root's border sits
-			// outside it. `compact` is for short fields (an ssh key, a one-line note) where the
+			// outside it. `small` is for short fields (an ssh key, a one-line note) where the
 			// editor-sized floor would swallow the form.
 			size: {
-				default: { textarea: "min-h-63.5" },
-				compact: { textarea: "min-h-20" }
+				regular: { textarea: "min-h-63.5" },
+				small: { textarea: "min-h-20" }
 			},
 			error: {
 				false: {
@@ -53,7 +53,7 @@
 			error: false,
 			disabled: false,
 			readonly: false,
-			size: "default"
+			size: "regular"
 		}
 	});
 
@@ -86,7 +86,7 @@
 		loading = false,
 		readonly = false,
 		resizeable = false,
-		size = "default",
+		size = "regular",
 		iconLeft,
 		iconRight,
 		class: className,

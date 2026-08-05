@@ -27,7 +27,7 @@
 	title="Add collaborator"
 	description="Collaborators can push to this repository."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="User" for="collaborator">
 			<Input id="collaborator" bind:value={user} placeholder="user.tngl.sh" />
 		</FormRow>

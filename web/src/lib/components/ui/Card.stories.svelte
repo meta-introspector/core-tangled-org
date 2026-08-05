@@ -10,13 +10,13 @@
 			border: { control: "boolean" },
 			shadow: { control: "boolean" },
 			background: { control: "boolean" },
-			padding: { control: { type: "select" }, options: ["default", "sm", "none"] }
+			padding: { control: { type: "select" }, options: ["regular", "small", "none"] }
 		},
 		args: {
 			border: true,
 			shadow: false,
 			background: true,
-			padding: "default"
+			padding: "regular"
 		}
 	});
 </script>

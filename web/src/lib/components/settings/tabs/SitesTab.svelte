@@ -113,7 +113,7 @@
 		<SettingsList>
 			<SettingsEntry icon={Globe} title={loaded.data}>
 				{#snippet tags()}
-					<Tag color="success" size="sm" icon={Check}>Active</Tag>
+					<Tag color="success" size="small" icon={Check}>Active</Tag>
 				{/snippet}
 				{#snippet actions()}
 					<Button

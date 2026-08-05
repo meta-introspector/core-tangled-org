@@ -71,7 +71,7 @@
 		variant = "plain",
 		buttonVariant = "default",
 		insetShadow = false,
-		size = "md",
+		size = "regular",
 		align = "left",
 		label,
 		menuClass,
@@ -213,7 +213,7 @@
 <style>
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.dropdown-menu {
-			margin: 0.5rem;
+			margin-top: 0.5rem;
 			position-try: flip-block;
 		}
 

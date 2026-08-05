@@ -28,7 +28,7 @@
 	title="Add secret"
 	description="Secrets are available as environment variables in the workflow."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Name" for="secret-name">
 			<Input id="secret-name" bind:value={name} placeholder="SECRET_NAME" />
 		</FormRow>

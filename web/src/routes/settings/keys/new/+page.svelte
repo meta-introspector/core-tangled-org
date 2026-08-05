@@ -37,7 +37,7 @@
 >
 	<ErrorAlert label={save.error} />
 
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Title" for="key-title">
 			<Input id="key-title" bind:value={name} placeholder="Work laptop" />
 		</FormRow>

@@ -44,7 +44,7 @@
 			{#if branch.name !== currentRef}
 				<Button
 					variant="ghost"
-					size="sm"
+					size="small"
 					icon={GitCompare}
 					href={resolve(
 						`${base}/compare/${encodeURIComponent(currentRef)}...${encodeURIComponent(branch.name)}` as "/"

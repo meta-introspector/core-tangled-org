@@ -34,7 +34,7 @@
 		<Button
 			href={resolve(`${base}?state=open` as "/")}
 			{...segmentProps(state === "open")}
-			size="sm"
+			size="small"
 			icon={CircleDot}
 		>
 			<span>
@@ -45,7 +45,7 @@
 		<Button
 			href={resolve(`${base}?state=closed` as "/")}
 			{...segmentProps(state === "closed")}
-			size="sm"
+			size="small"
 			icon={CircleX}
 		>
 			<span>
@@ -59,7 +59,7 @@
 	<Button
 		href={resolve(`${base}/new` as "/")}
 		variant="primary"
-		size="sm"
+		size="small"
 		icon={Plus}
 		class="col-start-3 row-start-2 sm:row-start-1"
 	>

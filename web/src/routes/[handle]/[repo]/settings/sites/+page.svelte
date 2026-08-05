@@ -136,8 +136,8 @@
 						<span class="font-mono typography-monospace-regular text-foreground-default">
 							{deploy.branch}
 						</span>
-						<Tag color="success" size="sm" icon={Check}>{deploy.status}</Tag>
-						<Tag color="gray" size="sm" icon={Settings2}>{deploy.reason}</Tag>
+						<Tag color="success" size="small" icon={Check}>{deploy.status}</Tag>
+						<Tag color="gray" size="small" icon={Settings2}>{deploy.reason}</Tag>
 					</span>
 				{/snippet}
 				<span class="typography-paragraph-regular text-foreground-subtle">{deploy.when}</span>

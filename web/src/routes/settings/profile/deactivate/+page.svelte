@@ -18,7 +18,7 @@
 	title="Deactivate account"
 	description="Your profile and repositories will become inaccessible. You can reactivate by logging in again."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow
 			label="Password"
 			description="Confirm your identity to proceed."

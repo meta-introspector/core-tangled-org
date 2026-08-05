@@ -43,7 +43,7 @@
 </script>
 
 <DrillDown backLabel="Hooks" backHref={back} title="New webhook">
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow
 			label="Payload URL"
 			description="The URL that will receive the webhook POST requests."
