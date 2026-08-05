@@ -10,5 +10,5 @@
 {#if variant === "line"}
 	<hr class="min-h-px w-full border-none bg-border-default {className}" />
 {:else if variant === "dot"}
-	<span class="text-inherit {className}">·</span>
+	<span class="text-inherit {className}">&middot</span>
 {/if}
