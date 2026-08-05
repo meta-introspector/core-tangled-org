@@ -15,7 +15,7 @@
 		slots: {
 			nav: "",
 			plate: "pointer-events-none absolute top-0 left-0",
-			item: "relative flex items-center no-underline hover:no-underline",
+			item: "group/item relative flex items-center no-underline hover:no-underline",
 			icon: "size-4",
 			label: "",
 			ghost: "invisible h-0 overflow-hidden font-medium select-none",
@@ -48,7 +48,7 @@
 					count: "bg-background-muted"
 				},
 				false: {
-					count: "bg-background-strong dark:bg-background-subtle"
+					count: "bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
 				}
 			},
 			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } },
