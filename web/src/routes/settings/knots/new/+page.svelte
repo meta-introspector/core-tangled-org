@@ -23,7 +23,7 @@
 	title="Register a knot"
 	description="Enter the hostname of your knot to get started."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Knot address" for="knot-address">
 			<Input id="knot-address" bind:value={address} placeholder="knot.example.com" />
 		</FormRow>

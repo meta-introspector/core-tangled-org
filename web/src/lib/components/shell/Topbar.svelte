@@ -114,7 +114,7 @@
 					<div class={style.action({ class: "order-1 md:order-3" })}>
 						<Dropdown
 							insetShadow={true}
-							size="sm"
+							size="small"
 							id="new-menu"
 							group="topbar"
 							variant="button"
@@ -134,7 +134,7 @@
 							variant="ghost"
 							href={appPath("/notifications")}
 							icon={Bell}
-							size="sm"
+							size="small"
 							aria-hidden="true"
 							aria-label="Notifications"
 						/>
@@ -145,7 +145,7 @@
 							variant="ghost"
 							href={appPath("/search")}
 							icon={Search}
-							size="sm"
+							size="small"
 							aria-hidden="true"
 							aria-label="Search"
 						/>
@@ -169,7 +169,7 @@
 							align="right"
 							variant="button"
 							buttonVariant="ghost"
-							size="sm"
+							size="small"
 						>
 							{#snippet trigger()}
 								<User did={user.did} handle={user.handle} />

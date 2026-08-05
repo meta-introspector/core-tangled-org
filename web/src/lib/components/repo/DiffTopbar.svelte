@@ -49,7 +49,7 @@
 >
 	{#if onToggleFiles}
 		<Button
-			size="sm"
+			size="small"
 			icon={PanelLeft}
 			onclick={onToggleFiles}
 			aria-expanded={filesOpen}
@@ -72,10 +72,10 @@
 	{#if downloadUrls}
 		<!-- below md these crowd the topbar into page-level horizontal scroll -->
 		<ButtonGroup spaced class="hidden md:inline-flex">
-			<Button href={downloadUrls.patch as "/"} data-sveltekit-reload size="sm" icon={Download}
+			<Button href={downloadUrls.patch as "/"} data-sveltekit-reload size="small" icon={Download}
 				>.patch</Button
 			>
-			<Button href={downloadUrls.diff as "/"} data-sveltekit-reload size="sm" icon={Download}
+			<Button href={downloadUrls.diff as "/"} data-sveltekit-reload size="small" icon={Download}
 				>.diff</Button
 			>
 		</ButtonGroup>
@@ -83,7 +83,7 @@
 
 	{#if onSetAllOpen}
 		<Button
-			size="sm"
+			size="small"
 			icon={allOpen ? FoldVertical : UnfoldVertical}
 			onclick={() => onSetAllOpen(!allOpen)}
 		>
@@ -96,7 +96,7 @@
 			href={"?diff=unified" as "/"}
 			data-sveltekit-replacestate
 			data-sveltekit-noscroll
-			size="sm"
+			size="small"
 			variant={diffStyle === "split" ? "ghost" : "default"}
 			icon={SquareSplitVertical}
 			aria-label="Unified diff"
@@ -106,7 +106,7 @@
 			href={"?diff=split" as "/"}
 			data-sveltekit-replacestate
 			data-sveltekit-noscroll
-			size="sm"
+			size="small"
 			variant={diffStyle === "split" ? "default" : "ghost"}
 			icon={SquareSplitHorizontal}
 			aria-label="Split diff"

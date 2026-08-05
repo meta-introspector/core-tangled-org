@@ -21,6 +21,6 @@
 		placeholder="Search"
 		iconLeft={Search}
 		class="w-80"
-		size="sm"
+		size="small"
 	/>
 </form>

@@ -5,13 +5,14 @@
 		base: "shrink-0 rounded-full",
 		variants: {
 			size: {
-				sm: "size-2",
-				md: "size-4",
-				lg: "size-8"
+				small: "size-2",
+				regular: "size-4",
+				large: "size-8"
 			}
 		},
+		// the language dot is by far the common case, so the smallest rung is the default here
 		defaultVariants: {
-			size: "sm"
+			size: "small"
 		}
 	});
 
@@ -26,7 +27,7 @@
 		class?: string;
 	}
 
-	let { color, size = "sm", class: className }: Props = $props();
+	let { color, size = "small", class: className }: Props = $props();
 
 	const classes = $derived(colorBall({ size, class: className }));
 	const sphere = $derived(
