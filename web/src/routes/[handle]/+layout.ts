@@ -14,7 +14,9 @@ import {
 import { toHttpError, httpStatusFor } from "$lib/api/load";
 import { ClientResponseError } from "$lib/api/client";
 import { rkeyFromUri } from "$lib/api/uri";
-import type { ProfileCounts } from "$lib/components/profile/types";
+import { getViewerVouch } from "$lib/api/graph";
+import { fetchVouchesPage } from "$lib/components/profile/pages";
+import type { ProfileCounts, DirectVouch, NetworkVouch } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
 const REPOS: LinkSource = "sh.tangled.repo:subject";
@@ -82,6 +84,23 @@ export const load: LayoutLoad = async (event) => {
 		viewerDid && viewerDid !== did ? viewerUriOf(resolved.data, did, FOLLOWERS) : null;
 	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
 
+	// vouches on this profile: the viewer's owndrives the button state) and the
+	// rest of the network
+	let viewerVouch: DirectVouch | null = null;
+	let networkVouches: NetworkVouch[] = [];
+	if (did !== viewerDid) {
+		const [vouchPage, viewer] = await Promise.all([
+			fetchVouchesPage(ctx, { did }).catch(() => null),
+			viewerDid ? getViewerVouch(ctx, viewerDid, did).catch(() => null) : Promise.resolve(null)
+		]);
+		viewerVouch = viewer;
+		if (vouchPage) {
+			networkVouches = vouchPage.items
+				.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
+				.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
+		}
+	}
+
 	const notJoined = !profile && Object.values(counts).every((n) => n === 0);
 
 	return {
@@ -89,6 +108,8 @@ export const load: LayoutLoad = async (event) => {
 		profile,
 		counts,
 		viewerFollowRkey,
+		viewerVouch,
+		networkVouches,
 		notJoined
 	};
 };
