@@ -18,7 +18,6 @@ import {
 	toTreeCommitSummary,
 	toTreeEntrySummary
 } from "$lib/api/repo";
-import { pipelinesByCommitHash } from "$lib/components/repo/pipelines/mock";
 import { renderDocument } from "$lib/markup";
 import type { LanguageSlice, RepoInfo } from "$lib/components/repo/types";
 // `/tree/{ref}` is this same page at another ref, so they share a load
@@ -168,11 +167,6 @@ export const loadRepoIndex = async (
 		readmeHtml,
 		commits,
 		tagsByCommit: tagsByCommitHash(commits, tags),
-		// TODO: mocked, like the pipelines tab. only repos with a spindle run CI,
-		// so the appview does not even ask for statuses without one
-		pipelinesByCommit: parent.repo.spindle
-			? pipelinesByCommitHash(commits.map((commit) => commit.hash))
-			: {},
 		totalCommits: results.log.value?.total ?? commits.length,
 		branches: branches.slice(0, BRANCH_LIMIT),
 		totalBranches: branches.length,
