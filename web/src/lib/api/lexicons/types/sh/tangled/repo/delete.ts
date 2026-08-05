@@ -12,13 +12,17 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.delete", {
        */
       did: /*#__PURE__*/ v.didString(),
       /**
+       * Admin-only. Delete even though the repository record still exists on the owner's PDS.
+       */
+      force: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
+      /**
        * Name of the repository to delete
        */
       name: /*#__PURE__*/ v.string(),
       /**
        * Rkey of the repository record
        */
-      rkey: /*#__PURE__*/ v.string(),
+      rkey: /*#__PURE__*/ v.recordKeyString(),
     }),
   },
   output: null,
