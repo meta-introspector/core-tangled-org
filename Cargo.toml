@@ -74,6 +74,7 @@ knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
+jacquard-axum = "0.12.1"
 jacquard-common = "0.12.1"
 jacquard-derive = "0.12.1"
 jacquard-lexicon = { version = "0.12.1", default-features = false }
