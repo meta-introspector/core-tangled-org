@@ -231,6 +231,7 @@ put_record "$PULL_2" "$(jq -nc \
   '{title:$title, body:$body, createdAt:$createdAt1,
     source:{repo:$repo, branch:"sl/ref-based-pr"},
     target:{repo:$repo, branch:"master"},
+    rounds:[],
     versions:[{head:$head1, base:$base, createdAt:$createdAt1},
               {head:$head2, base:$base, createdAt:$createdAt2}]}')" >/dev/null
 
