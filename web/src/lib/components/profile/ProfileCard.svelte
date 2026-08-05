@@ -1,5 +1,7 @@
 <script lang="ts">
 	import FollowButton from "./FollowButton.svelte";
+	import VouchButton from "./VouchButton.svelte";
+	import NetworkVouches from "./NetworkVouches.svelte";
 	import ProfileEditForm from "./ProfileEditForm.svelte";
 	import FollowerFollowing from "./FollowerFollowing.svelte";
 	import MapPin from "$icon/map-pin";
@@ -10,6 +12,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
+	import type { DirectVouch, NetworkVouch } from "./types";
 
 	interface Identity {
 		did: string;
@@ -22,9 +25,19 @@
 		followers: number;
 		following: number;
 		viewerFollowRkey?: string | null;
+		viewerVouch?: DirectVouch | null;
+		networkVouches?: NetworkVouch[];
 	}
 
-	let { identity, profile, followers, following, viewerFollowRkey }: Props = $props();
+	let {
+		identity,
+		profile,
+		followers,
+		following,
+		viewerFollowRkey,
+		viewerVouch = null,
+		networkVouches = []
+	}: Props = $props();
 
 	const auth = getAuth();
 	const isSelf = $derived(auth.currentDid === identity.did);
@@ -126,6 +139,20 @@
 						<Rss class="size-4" aria-hidden="true" />
 					</Button>
 				</div>
+
+				{#if !isSelf}
+					<div class="my-2 flex flex-col gap-2">
+						<VouchButton
+							profileDid={identity.did}
+							profileLabel={identity.handle}
+							initialVouch={viewerVouch}
+							{networkVouches}
+						/>
+						{#if networkVouches.length > 0}
+							<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
+						{/if}
+					</div>
+				{/if}
 			</div>
 		{/if}
 	</div>
