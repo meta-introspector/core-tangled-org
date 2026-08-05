@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "./CommitLogView.svelte";
+	import { pipelinesByCommitHash } from "./pipelines/mock";
 	import type { CommitSummary } from "./types";
 
 	const commit = (index: number): CommitSummary => ({
@@ -82,6 +83,12 @@
 </script>
 
 <Story name="First page" play={firstPage} />
+<Story
+	name="Pipeline statuses"
+	args={{
+		pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((c) => c.hash)))
+	}}
+/>
 <Story name="Middle page" args={{ page: 4 }} play={middlePage} />
 <Story name="Expandable body" play={bodyExpand} />
 <Story name="Empty log" args={{ commits: [], pageCount: 1 }} play={emptyLog} />
