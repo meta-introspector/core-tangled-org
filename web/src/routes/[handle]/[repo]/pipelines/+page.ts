@@ -1,4 +1,6 @@
 import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+import { createBobbinClient } from "$lib/api/client";
+import { resolveForkRepoLabels } from "$lib/api/repo";
 import { matchesQuery, type PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 import type { PipelineSummary } from "$lib/components/repo/types";
 import type { Did } from "@atcute/lexicons";
@@ -20,6 +22,7 @@ export const load: PageLoad = async (event) => {
 		filter,
 		query,
 		pipelines: [] as PipelineSummary[],
+		forkLabels: Promise.resolve({}),
 		total: 0,
 		// the setup steps only make sense on the plain unfiltered view, otherwise
 		// an empty result reads as "nothing matched"
@@ -50,13 +53,33 @@ export const load: PageLoad = async (event) => {
 	const pipelines = (page.pipelines ?? [])
 		// a spindle answering for a different repo is misconfigured or lying
 		.filter((pipeline) => pipeline.repo === repoDid)
-		.map(toPipelineSummary)
+		.map((pipeline) => toPipelineSummary(pipeline, repoDid))
 		.filter((pipeline) => matchesQuery(pipeline, query));
+
+	const forkDids = [
+		...new Set(
+			pipelines.flatMap((pipeline) =>
+				pipeline.trigger.kind === "pull_request" && pipeline.trigger.sourceRepo
+					? [pipeline.trigger.sourceRepo]
+					: []
+			)
+		)
+	];
+	// fork labels stream in behind the list, cards show a skeleton until bobbin
+	// answers. a failed resolve leaves the bare branch
+	const forkLabels =
+		forkDids.length > 0
+			? resolveForkRepoLabels(
+					createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch }),
+					forkDids
+				).catch(() => ({}))
+			: Promise.resolve({});
 
 	return {
 		filter,
 		query,
 		pipelines,
+		forkLabels,
 		// the spindle counts every run matching the tab, the query narrows here
 		total: query === "" ? page.total : pipelines.length,
 		filtered: page.total > 0 || filter !== "all" || query !== "",

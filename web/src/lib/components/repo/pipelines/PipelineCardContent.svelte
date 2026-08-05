@@ -62,14 +62,17 @@
 	import { STATUS_ICONS } from "./PipelineStatusIcon.svelte";
 	import PipelineWorkflows from "./PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import Skeleton from "$lib/components/ui/Skeleton.svelte";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		pipeline: PipelineSummary;
+		/** fork repo did -> `owner/name`, streams in behind the list */
+		forkLabels?: Promise<Record<string, string>>;
 	}
 
-	let { ownerHandle, repoName, pipeline }: Props = $props();
+	let { ownerHandle, repoName, pipeline, forkLabels }: Props = $props();
 
 	const status = $derived(aggregateStatus(pipeline));
 	const duration = $derived(totalDuration(pipeline));
@@ -98,7 +101,21 @@
 		<span class={classes.triggerVerb()}>Pull request</span>
 		<span class={classes.triggerRef()}>{pipeline.trigger.targetRef}</span>
 		<ArrowLeft class={classes.triggerArrow()} aria-hidden="true" />
-		<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
+		{#if pipeline.trigger.sourceRepo && forkLabels}
+			{#await forkLabels}
+				<Skeleton class="h-4.5 w-28 rounded-sm" />
+			{:then labels}
+				<span class={classes.triggerRef()}>
+					{labels[pipeline.trigger.sourceRepo]
+						? `${labels[pipeline.trigger.sourceRepo]}:${pipeline.trigger.sourceLabel}`
+						: pipeline.trigger.sourceLabel}
+				</span>
+			{:catch}
+				<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
+			{/await}
+		{:else}
+			<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
+		{/if}
 	{:else}
 		<CirclePlay class={classes.triggerIcon()} aria-hidden="true" />
 		<span class={classes.triggerVerb()}>Manual dispatch</span>
