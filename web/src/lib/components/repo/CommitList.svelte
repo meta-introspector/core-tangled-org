@@ -82,7 +82,6 @@
 					{/each}
 				{/if}
 				{#if pipelinesByCommit[commit.hash]}
-					<Separator variant="dot" />
 					<PipelineWorkflows
 						{ownerHandle}
 						{repoName}
