@@ -75,6 +75,10 @@ export const finishedCount = (pipeline: PipelineSummary): number => {
 	return counts.success + counts.failed + counts.timeout + counts.cancelled;
 };
 
+/** "2/3" — how many workflows passed, for spots too tight for the breakdown */
+export const shortSummary = (pipeline: PipelineSummary): string =>
+	`${statusCounts(pipeline).success}/${pipeline.workflows.length}`;
+
 /** "2/3 passed, 1/3 failed" */
 export const longSummary = (pipeline: PipelineSummary): string => {
 	const counts = statusCounts(pipeline);

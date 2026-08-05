@@ -12,7 +12,8 @@
 			row: "flex w-full items-center justify-between gap-2",
 			name: "flex min-w-0 items-center gap-1.5",
 			label: "truncate",
-			outcome: "shrink-0 text-foreground-muted"
+			outcome: "shrink-0 text-foreground-muted",
+			status: "mt-0.5"
 		},
 		variants: {
 			variant: {
@@ -39,6 +40,7 @@
 	import { finishedCount, longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
 	import PipelineSymbol from "./PipelineSymbol.svelte";
+	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -63,24 +65,36 @@
 
 {#if count === 0}
 	<!-- no workflows yet, so nothing to open -->
-	<span
-		class={classes.waiting()}
-		title={variant === "symbol" ? "Waiting for a spindle" : undefined}
-	>
-		<PipelineSymbol {pipeline} class={classes.symbol()} />
-		{#if variant === "count"}
-			Waiting for a spindle…
-		{/if}
-	</span>
+	<ShimmerText color="inherit" duration={3} delay={0}>
+		<span
+			class={classes.waiting()}
+			title={variant === "symbol" ? "Waiting for a spindle" : undefined}
+		>
+			<PipelineSymbol {pipeline} class={classes.symbol()} />
+			{#if variant === "count"}
+				<span class={classes.status()}>Waiting for a spindle…</span>
+			{/if}
+		</span>
+	</ShimmerText>
 {:else}
-	<Dropdown group="pipeline-workflows" align="left" menuClass="w-72" label={longSummary(pipeline)}>
+	<Dropdown
+		group="pipeline-workflows"
+		align="left"
+		menuClass="w-72"
+		label={longSummary(pipeline)}
+		xOffset={-8.5}
+	>
 		{#snippet trigger()}
 			<span class={classes.trigger()}>
 				{#if variant === "symbol"}
 					<PipelineSymbol {pipeline} class={classes.symbol()} />
-					{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+					<span class={classes.status()}>
+						{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+					</span>
 				{:else}
-					{label}
+					<span class={classes.status()}>
+						{label}
+					</span>
 					<ChevronDown class={classes.icon()} aria-hidden="true" />
 				{/if}
 			</span>
