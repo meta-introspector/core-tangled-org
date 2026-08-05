@@ -9,6 +9,8 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { createCopyFeedback } from "$lib/copy.svelte";
+	import type { CommitStatuses } from "$lib/api/commitStatuses";
+	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "./types";
 
 	interface Props {
@@ -17,6 +19,7 @@
 		ref: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]>;
+		pipelineStatuses?: Promise<CommitStatuses>;
 		page: number;
 		pageCount: number;
 		onPageChange?: (page: number) => void;
@@ -28,6 +31,7 @@
 		ref,
 		commits,
 		tagsByCommit = {},
+		pipelineStatuses,
 		page,
 		pageCount,
 		onPageChange
@@ -114,6 +118,20 @@
 		{#each tagsByCommit[commit.hash] ?? [] as name (name)}
 			<Tag color="gray" class="ml-2 font-mono">{name}</Tag>
 		{/each}
+		{#if pipelineStatuses}
+			{#await pipelineStatuses then statuses}
+				{#if statuses[commit.hash]}
+					<span class="ml-2 inline-flex">
+						<PipelineWorkflows
+							{ownerHandle}
+							{repoName}
+							pipeline={statuses[commit.hash]}
+							variant="symbol"
+						/>
+					</span>
+				{/if}
+			{/await}
+		{/if}
 	</div>
 	{#if commit.body && expanded[commit.hash]}
 		<p class="mt-1 typography-paragraph-regular whitespace-pre-wrap text-foreground-muted">
