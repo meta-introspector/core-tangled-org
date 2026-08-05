@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
+	import { pipelinesByCommitHash } from "./pipelines/mock";
 	import StoryAuthProvider from "../../../../.storybook/StoryAuthProvider.svelte";
 	import RepoIndexView from "./RepoIndexView.svelte";
 	import type { RepoInfo } from "./types";
@@ -16,6 +17,36 @@
 		defaultBranch: "main"
 	};
 
+	const commits = [
+		{
+			hash: "0123456789abcdef0123456789abcdef01234567",
+			shortHash: "01234567",
+			subject: "add the repository index",
+			body: "",
+			authorName: "dawn",
+			authorEmail: "dawn@example.test",
+			when: "2026-07-28T09:00:00Z"
+		},
+		{
+			hash: "89abcdef0123456789abcdef0123456789abcdef",
+			shortHash: "89abcdef",
+			subject: "sort tree entries with directories first",
+			body: "",
+			authorName: "dawn",
+			authorEmail: "dawn@example.test",
+			when: "2026-07-27T17:20:00Z"
+		},
+		{
+			hash: "456789abcdef0123456789abcdef0123456789ab",
+			shortHash: "456789ab",
+			subject: "drop the unused ref cache",
+			body: "",
+			authorName: "dawn",
+			authorEmail: "dawn@example.test",
+			when: "2026-07-27T11:05:00Z"
+		}
+	];
+
 	const data = {
 		ref: "main",
 		availability: "ok",
@@ -25,18 +56,10 @@
 		],
 		readme: { filename: "README.md", contents: "# tangled" },
 		readmeHtml: "<h1>tangled</h1>",
-		commits: [
-			{
-				hash: "0123456789abcdef0123456789abcdef01234567",
-				shortHash: "01234567",
-				subject: "add the repository index",
-				body: "",
-				authorName: "dawn",
-				authorEmail: "dawn@example.test",
-				when: "2026-07-28T09:00:00Z"
-			}
-		],
+		commits,
 		tagsByCommit: {},
+		// every third commit is left without a run, so all three cases show
+		pipelinesByCommit: pipelinesByCommitHash(commits.map((commit) => commit.hash)),
 		totalCommits: 42,
 		branches: [
 			{
@@ -69,6 +92,7 @@
 		readmeHtml: null,
 		commits: [],
 		tagsByCommit: {},
+		pipelinesByCommit: {},
 		totalCommits: 0,
 		branches: [],
 		totalBranches: 0,
