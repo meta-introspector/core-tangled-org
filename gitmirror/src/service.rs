@@ -5,6 +5,7 @@ use std::pin::Pin;
 use gix::bstr::ByteSlice as _;
 use gix::revision::plumbing::Spec as RevSpec;
 use gix::revision::walk::Sorting;
+use jacquard_common::types::did::validate_did;
 use tempfile::TempDir;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
@@ -30,13 +31,13 @@ type CommitLogResponseStream =
 const BLOB_CHUNK_SIZE: usize = 64 * 1024;
 const COMMIT_LOG_BATCH_SIZE: usize = 128;
 
-struct GitMirror {
+pub(crate) struct GitMirror {
     repo_base: PathBuf,
 }
 
 /// A [`gix::Repository`] backed by a temporary directory that is removed on drop. Derefs to
 /// `gix::Repository`, so it is used just like one; keeping it alive keeps the scratch dir alive.
-struct TempRepository {
+pub(crate) struct TempRepository {
     repo: gix::Repository,
     // Declared AFTER `repo` so `repo` drops first: any file handles into the scratch dir close
     // before the dir itself is removed (Rust drops struct fields in declaration order).
@@ -58,53 +59,57 @@ impl std::ops::Deref for TempRepository {
 
 impl GitMirror {
     fn open_repo(&self, did: &str) -> Result<gix::Repository, Status> {
-        if !did.starts_with("did:") {
-            return Err(Status::invalid_argument("repo must be a DID"));
-        }
+        validate_did(did).map_err(|_| Status::invalid_argument("repo must be a DID"))?;
         gix::open(self.repo_base.join(did))
             .map_err(|e| Status::not_found(format!("repo not found: {e}")))
     }
 
-    /// Build a throwaway bare repo whose `objects/info/alternates` points read-only at each of the
-    /// given git repositories, so a single `gix::Repository` can see objects from all of them
-    /// without ever mutating them.
     fn open_scratch(&self, dids: &[&str]) -> Result<TempRepository, Status> {
-        let mut seen: Vec<&str> = Vec::new();
-        let mut object_dirs = Vec::new();
-        for &did in dids {
-            if seen.contains(&did) {
-                continue
-            }
-            if !did.starts_with("did:") {
-                return Err(Status::invalid_argument("repo must be a DID"));
-            }
-            seen.push(did);
-            let object_dir = std::fs::canonicalize(self.repo_base.join(did).join("objects"))
-                .map_err(|_| Status::not_found(format!("repo not found: {did}")))?;
-            object_dirs.push(object_dir);
-        }
-        if object_dirs.is_empty() {
-            return Err(Status::internal("open_scratch requires at least one repo"));
-        }
-
-        let scratch = tempfile::tempdir().map_err(|e| Status::internal(e.to_string()))?;
-        gix::init_bare(scratch.path()).map_err(|e| Status::internal(e.to_string()))?;
-
-        let info_dir = scratch.path().join("objects").join("info");
-        std::fs::create_dir_all(&info_dir).map_err(|e| Status::internal(e.to_string()))?;
-        let alternates = object_dirs
-            .iter()
-            .map(|p| p.display().to_string())
-            .collect::<Vec<_>>()
-            .join("\n");
-        std::fs::write(info_dir.join("alternates"), format!("{alternates}\n"))
-            .map_err(|e| Status::internal(e.to_string()))?;
-
-        let repo = gix::open(scratch.path())
-            .map_err(|e| Status::internal(e.to_string()))?
-            .with_object_memory();
-        Ok(TempRepository::new(repo, scratch))
+        open_scratch(&self.repo_base, dids)
     }
+}
+
+/// Build a throwaway bare repo whose `objects/info/alternates` points read-only at each of the
+/// given git repositories, so a single `gix::Repository` can see objects from all of them
+/// without ever mutating them.
+pub(crate) fn open_scratch(
+    repo_base: &std::path::Path,
+    dids: &[&str],
+) -> Result<TempRepository, Status> {
+    let mut seen: Vec<&str> = Vec::new();
+    let mut object_dirs = Vec::new();
+    for &did in dids {
+        if seen.contains(&did) {
+            continue
+        }
+        // A DID has no `/`, so this is also what keeps `repo_base.join(did)` inside `repo_base`.
+        validate_did(did).map_err(|_| Status::invalid_argument("repo must be a DID"))?;
+        seen.push(did);
+        let object_dir = std::fs::canonicalize(repo_base.join(did).join("objects"))
+            .map_err(|_| Status::not_found(format!("repo not found: {did}")))?;
+        object_dirs.push(object_dir);
+    }
+    if object_dirs.is_empty() {
+        return Err(Status::internal("open_scratch requires at least one repo"));
+    }
+
+    let scratch = tempfile::tempdir().map_err(|e| Status::internal(e.to_string()))?;
+    gix::init_bare(scratch.path()).map_err(|e| Status::internal(e.to_string()))?;
+
+    let info_dir = scratch.path().join("objects").join("info");
+    std::fs::create_dir_all(&info_dir).map_err(|e| Status::internal(e.to_string()))?;
+    let alternates = object_dirs
+        .iter()
+        .map(|p| p.display().to_string())
+        .collect::<Vec<_>>()
+        .join("\n");
+    std::fs::write(info_dir.join("alternates"), format!("{alternates}\n"))
+        .map_err(|e| Status::internal(e.to_string()))?;
+
+    let repo = gix::open(scratch.path())
+        .map_err(|e| Status::internal(e.to_string()))?
+        .with_object_memory();
+    Ok(TempRepository::new(repo, scratch))
 }
 
 #[tonic::async_trait]
@@ -287,7 +292,7 @@ impl GitMirrorService for GitMirror {
                 let mut sent = 0usize;
                 let mut batch = Vec::with_capacity(COMMIT_LOG_BATCH_SIZE);
 
-                for info in commit_log_walk(&repo, &req)? {
+                for info in commit_log_walk(&repo, &req.ranges, req.all_refs)? {
                     let info = info?;
                     let commit_time = info.commit_time();
                     if before.is_some_and(|b| commit_time > b) {
@@ -413,14 +418,15 @@ fn find_commit_by_sha(repo: &gix::Repository, sha: &[u8]) -> Result<gix::ObjectI
     Ok(oid)
 }
 
-fn commit_log_walk<'repo>(
+pub(crate) fn commit_log_walk<'repo>(
     repo: &'repo gix::Repository,
-    req: &CommitLogRequest,
+    ranges: &[Vec<u8>],
+    all_refs: bool,
 ) -> anyhow::Result<gix::revision::Walk<'repo>> {
     let mut tips = Vec::new();
     let mut hidden = Vec::new();
 
-    if req.all_refs {
+    if all_refs {
         for r in repo.references()?.all()? {
             let mut r = r.map_err(|e| anyhow::anyhow!(e))?;
             if let Ok(commit) = r.peel_to_commit() {
@@ -428,7 +434,7 @@ fn commit_log_walk<'repo>(
             }
         }
     } else {
-        for range in &req.ranges {
+        for range in ranges {
             let revspec = repo.rev_parse(range.as_bstr())?;
             let spec = revspec.detach();
             match spec {
