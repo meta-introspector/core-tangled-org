@@ -62,6 +62,7 @@
 			// the two render at different heights side by side. py only takes over as the
 			// floor when a label wraps to a second line.
 			size: {
+				mini: "min-h-6 gap-1 px-1 py-0.5 typography-paragraph-mini",
 				small: "min-h-8 gap-1.5 px-2 py-1 typography-paragraph-small",
 				regular: "min-h-9 gap-2 px-3 py-1 typography-paragraph-regular",
 				large: "min-h-10 gap-2.5 px-4 py-1 typography-paragraph-large"
