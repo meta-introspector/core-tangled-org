@@ -185,7 +185,7 @@
 				<div class="group relative isolate -ml-4">
 					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
 					<div
-						class={`pointer-events-none absolute top-0 left-4 -z-10 w-0.5 -translate-x-1/2 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
+						class={`pointer-events-none absolute top-0 left-4 -z-10 w-0.5 -translate-x-1 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
 					></div>
 					<Comment
 						authorHandle={reply.authorHandle}
