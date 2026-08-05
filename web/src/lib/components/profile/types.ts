@@ -65,6 +65,19 @@ export interface VouchData {
 	createdAt: string;
 }
 
+// the viewer's own vouch on a profile, driving the vouch button state
+export interface DirectVouch {
+	kind: "vouch" | "denounce";
+	reason?: string;
+}
+
+// an indirect vouch/denounce on a profile from someone other than the viewer
+export interface NetworkVouch {
+	did: string;
+	handle?: string;
+	kind: "vouch" | "denounce";
+}
+
 export type StarData =
 	| { kind: "repo"; uri: string; createdAt: string; repo: RepoCardData }
 	| { kind: "string"; uri: string; createdAt: string; ownerHandle: string; rkey: string };
