@@ -16,7 +16,7 @@
 			},
 			size: {
 				control: { type: "inline-radio" },
-				options: ["sm", "md", "lg"]
+				options: ["small", "regular", "large"]
 			},
 			iconSide: {
 				control: { type: "inline-radio" },
@@ -28,7 +28,7 @@
 		},
 		args: {
 			variant: "default",
-			size: "md",
+			size: "regular",
 			iconSide: "left",
 			insetShadow: false,
 			disabled: false,
@@ -57,9 +57,9 @@
 
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-3">
-		<Button size="sm">Small</Button>
-		<Button size="md">Medium</Button>
-		<Button size="lg">Large</Button>
+		<Button size="small">Small</Button>
+		<Button size="regular">Medium</Button>
+		<Button size="large">Large</Button>
 	</div>
 </Story>
 
@@ -70,9 +70,9 @@
 <!-- the icon rides the same gap and scales with the size variant: size-4 up to lg, size-5 at lg. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
-		<Button size="sm" icon={Star}>Small</Button>
-		<Button size="md" icon={Star}>Medium</Button>
-		<Button size="lg" icon={Star}>Large</Button>
+		<Button size="small" icon={Star}>Small</Button>
+		<Button size="regular" icon={Star}>Medium</Button>
+		<Button size="large" icon={Star}>Large</Button>
 	</div>
 </Story>
 

@@ -1,38 +1,56 @@
 <script module lang="ts">
-	import { tv } from "tailwind-variants";
+	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const pipelineWorkflows = tv({
 		slots: {
-			waiting: "inline-flex items-center gap-1 italic",
+			waiting: "inline-flex items-center gap-1",
 			trigger: "flex items-center gap-1 text-foreground-muted hover:underline",
 			icon: "size-3 shrink-0",
+			symbol: "",
 			// Button hugs its children, so stretch that span to get a two-column row
 			item: "[&>span]:w-full",
 			row: "flex w-full items-center justify-between gap-2",
 			name: "flex min-w-0 items-center gap-1.5",
 			label: "truncate",
 			outcome: "shrink-0 text-foreground-muted"
+		},
+		variants: {
+			variant: {
+				// "2/3 workflows" with a chevron, for a card that has room to spell it out
+				count: { waiting: "italic", symbol: "size-3" },
+				// the appview's pipelineSymbol: a status ring plus a bare tally
+				symbol: { trigger: "gap-1.5" }
+			}
+		},
+		defaultVariants: {
+			variant: "count"
 		}
 	});
+
+	export type PipelineWorkflowsVariants = VariantProps<typeof pipelineWorkflows>;
 </script>
 
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
-	import Hourglass from "$icon/hourglass";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { finishedCount, longSummary, STATUS_LABELS } from "./pipeline";
+	import { finishedCount, longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
+	import PipelineSymbol from "./PipelineSymbol.svelte";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		pipeline: PipelineSummary;
+		/** how the trigger reads: a workflow count, or a status ring plus a tally */
+		variant?: PipelineWorkflowsVariants["variant"];
+		/** symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown */
+		summary?: "short" | "long";
 	}
 
-	let { ownerHandle, repoName, pipeline }: Props = $props();
+	let { ownerHandle, repoName, pipeline, variant = "count", summary = "short" }: Props = $props();
 
 	const count = $derived(pipeline.workflows.length);
 	const finished = $derived(finishedCount(pipeline));
@@ -40,21 +58,31 @@
 	// show the ratio only while something is still running
 	const label = $derived(finished === count ? `${count} ${noun}` : `${finished}/${count} ${noun}`);
 
-	const classes = pipelineWorkflows();
+	const classes = $derived(pipelineWorkflows({ variant }));
 </script>
 
 {#if count === 0}
 	<!-- no workflows yet, so nothing to open -->
-	<span class={classes.waiting()}>
-		<Hourglass class={classes.icon()} aria-hidden="true" />
-		Waiting for a spindle…
+	<span
+		class={classes.waiting()}
+		title={variant === "symbol" ? "Waiting for a spindle" : undefined}
+	>
+		<PipelineSymbol {pipeline} class={classes.symbol()} />
+		{#if variant === "count"}
+			Waiting for a spindle…
+		{/if}
 	</span>
 {:else}
 	<Dropdown group="pipeline-workflows" align="left" menuClass="w-72" label={longSummary(pipeline)}>
 		{#snippet trigger()}
 			<span class={classes.trigger()}>
-				{label}
-				<ChevronDown class={classes.icon()} aria-hidden="true" />
+				{#if variant === "symbol"}
+					<PipelineSymbol {pipeline} class={classes.symbol()} />
+					{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+				{:else}
+					{label}
+					<ChevronDown class={classes.icon()} aria-hidden="true" />
+				{/if}
 			</span>
 		{/snippet}
 

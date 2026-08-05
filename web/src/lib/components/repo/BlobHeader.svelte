@@ -92,14 +92,14 @@
 		{#if kind !== "submodule"}
 			<ButtonGroup>
 				{#if hasRenderedView(kind)}
-					<Button size="sm" onclick={() => (view = view === "code" ? "rendered" : "code")}>
+					<Button size="small" onclick={() => (view = view === "code" ? "rendered" : "code")}>
 						View {view === "rendered" ? "code" : "rendered"}
 					</Button>
 				{/if}
-				<Button size="sm" href={rawHref}>View raw</Button>
+				<Button size="small" href={rawHref}>View raw</Button>
 				{#if copyText !== null}
 					<Button
-						size="sm"
+						size="small"
 						onclick={copyContents}
 						title="Copy contents"
 						aria-label="Copy contents"
@@ -107,7 +107,7 @@
 					/>
 				{/if}
 				<Button
-					size="sm"
+					size="small"
 					href={rawHref}
 					download={fileName}
 					title="Download"

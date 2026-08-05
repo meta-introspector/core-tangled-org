@@ -23,7 +23,7 @@
 	title="Add email"
 	description="Commits using this email will be associated with your profile."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Email" for="email-address">
 			<Input id="email-address" type="email" bind:value={email} placeholder="your@email.com" />
 		</FormRow>
