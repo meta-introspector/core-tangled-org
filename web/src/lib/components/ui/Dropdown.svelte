@@ -63,6 +63,7 @@
 		menuClass?: string;
 		trigger: Snippet;
 		children: Snippet;
+		xOffset?: number;
 	}
 
 	let {
@@ -76,7 +77,8 @@
 		label,
 		menuClass,
 		trigger,
-		children
+		children,
+		xOffset
 	}: Props = $props();
 
 	let open = $state(false);
@@ -190,7 +192,7 @@
 		aria-expanded={open}
 		aria-controls={menuId}
 		aria-label={label}
-		insetShadow={insetShadow}
+		{insetShadow}
 	>
 		{@render trigger()}
 	</Button>
@@ -205,6 +207,7 @@
 		role="menu"
 		tabindex={-1}
 		onkeydown={onMenuKeydown}
+		style="transform: translateX({xOffset}px)"
 	>
 		{@render children()}
 	</div>
