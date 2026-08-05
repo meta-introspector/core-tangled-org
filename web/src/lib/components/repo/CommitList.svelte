@@ -4,16 +4,26 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import type { CommitSummary } from "./types";
+	import Separator from "../ui/Separator.svelte";
+	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary, PipelineSummary } from "./types";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]>;
+		/** only repos with a spindle have any, and only some commits get one */
+		pipelinesByCommit?: Record<string, PipelineSummary>;
 	}
 
-	let { ownerHandle, repoName, commits, tagsByCommit = {} }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		commits,
+		tagsByCommit = {},
+		pipelinesByCommit = {}
+	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	let expanded = $state<Record<string, boolean>>({});
@@ -43,7 +53,9 @@
 			</div>
 
 			{#if commit.body && expanded[commit.hash]}
-				<p class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted">{commit.body}</p>
+				<p class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted">
+					{commit.body}
+				</p>
 			{/if}
 
 			<div
@@ -63,9 +75,21 @@
 					<span aria-hidden="true">&middot;</span>
 					<TimeAgo value={commit.when} />
 				{/if}
-				{#each tagsByCommit[commit.hash] ?? [] as name (name)}
-					<Tag color="gray" class="font-mono">{name}</Tag>
-				{/each}
+				{#if (tagsByCommit[commit.hash] ?? []).length > 0}
+					<Separator variant="dot" />
+					{#each tagsByCommit[commit.hash] as name (name)}
+						<Tag color="gray" class="font-mono">{name}</Tag>
+					{/each}
+				{/if}
+				{#if pipelinesByCommit[commit.hash]}
+					<Separator variant="dot" />
+					<PipelineWorkflows
+						{ownerHandle}
+						{repoName}
+						pipeline={pipelinesByCommit[commit.hash]}
+						variant="symbol"
+					/>
+				{/if}
 			</div>
 		</div>
 	{/each}

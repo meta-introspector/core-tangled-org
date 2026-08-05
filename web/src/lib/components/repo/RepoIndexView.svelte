@@ -95,6 +95,7 @@
 							repoName={repo.name}
 							commits={data.commits}
 							tagsByCommit={data.tagsByCommit}
+							pipelinesByCommit={data.pipelinesByCommit}
 						/>
 					</div>
 				{/if}
