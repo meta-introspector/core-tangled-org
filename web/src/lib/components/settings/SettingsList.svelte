@@ -10,12 +10,12 @@
 		base: "flex w-full flex-col divide-y divide-border-default rounded-sm border border-border-default py-1 *:py-2",
 		variants: {
 			padding: {
-				default: "px-4",
-				tight: "px-3"
+				regular: "px-4",
+				small: "px-3"
 			}
 		},
 		defaultVariants: {
-			padding: "default"
+			padding: "regular"
 		}
 	});
 
@@ -31,7 +31,7 @@
 		children: Snippet;
 	}
 
-	let { padding = "default", class: className, children }: Props = $props();
+	let { padding = "regular", class: className, children }: Props = $props();
 
 	const classes = $derived(settingsList({ padding, class: className }));
 </script>

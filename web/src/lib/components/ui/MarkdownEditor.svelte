@@ -72,7 +72,7 @@
 	<ButtonGroup class="self-start">
 		<Button
 			type="button"
-			size="sm"
+			size="small"
 			icon={Pencil}
 			{...segmentProps(tab === "write")}
 			onclick={() => (tab = "write")}
@@ -81,7 +81,7 @@
 		</Button>
 		<Button
 			type="button"
-			size="sm"
+			size="small"
 			icon={Eye}
 			{...segmentProps(tab === "preview")}
 			onclick={() => (tab = "preview")}

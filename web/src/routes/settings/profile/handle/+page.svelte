@@ -23,7 +23,7 @@
 </script>
 
 <DrillDown backLabel="Profile" backHref="/settings" title="Change handle">
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="I have my own domain">
 			<div class="flex sm:justify-end">
 				<Toggle bind:checked={ownDomain} aria-label="I have my own domain" />
