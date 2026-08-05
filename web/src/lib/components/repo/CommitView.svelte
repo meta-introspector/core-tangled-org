@@ -7,6 +7,7 @@
 	import DiffView from "./DiffView.svelte";
 	import type { DiffStyle } from "./pierre";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import type { CommitStatuses } from "$lib/api/commitStatuses";
 
 	interface Props {
 		ownerHandle: string;
@@ -23,6 +24,7 @@
 		diffStyle?: DiffStyle;
 		// server-prerendered shadow dom per row key, only for the initial ssr
 		prerendered?: Record<string, string>;
+		pipelineStatuses?: Promise<CommitStatuses>;
 	}
 
 	let {
@@ -35,7 +37,8 @@
 		files,
 		stat,
 		diffStyle = "unified",
-		prerendered
+		prerendered,
+		pipelineStatuses
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
@@ -54,7 +57,7 @@
 
 <div class="flex flex-col gap-4">
 	<TabPanel>
-		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} />
+		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
 	</TabPanel>
 	<DiffView {files} {stat} {diffStyle} {downloadUrls} {blobBase} {prerendered} />
 </div>

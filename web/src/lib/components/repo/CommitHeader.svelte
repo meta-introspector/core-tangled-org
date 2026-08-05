@@ -4,6 +4,8 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "$lib/format";
+	import type { CommitStatuses } from "$lib/api/commitStatuses";
+	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -12,9 +14,17 @@
 		// empty for a root commit
 		parent?: string;
 		changeId?: string;
+		pipelineStatuses?: Promise<CommitStatuses>;
 	}
 
-	let { ownerHandle, repoName, commit, parent = "", changeId = "" }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		commit,
+		parent = "",
+		changeId = "",
+		pipelineStatuses
+	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
@@ -113,4 +123,20 @@
 			{/if}
 		</div>
 	</div>
+
+	{#if pipelineStatuses}
+		{#await pipelineStatuses then statuses}
+			{#if statuses[commit.hash]}
+				<div class="pt-4">
+					<PipelineWorkflows
+						{ownerHandle}
+						{repoName}
+						pipeline={statuses[commit.hash]}
+						variant="symbol"
+						summary="long"
+					/>
+				</div>
+			{/if}
+		{/await}
+	{/if}
 </section>

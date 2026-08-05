@@ -14,15 +14,17 @@
 	import TagList from "./TagList.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
+	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { RepoInfo } from "./types";
 
 	interface Props {
 		repo: RepoInfo;
 		data: Awaited<ReturnType<typeof loadRepoIndex>>;
 		bobbinUrl: string;
+		pipelineStatuses?: Promise<CommitStatuses>;
 	}
 
-	let { repo, data, bobbinUrl }: Props = $props();
+	let { repo, data, bobbinUrl, pipelineStatuses }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const encodedRef = $derived(encodeURIComponent(data.ref));
@@ -95,7 +97,7 @@
 							repoName={repo.name}
 							commits={data.commits}
 							tagsByCommit={data.tagsByCommit}
-							pipelinesByCommit={data.pipelinesByCommit}
+							{pipelineStatuses}
 						/>
 					</div>
 				{/if}
