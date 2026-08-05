@@ -8,11 +8,12 @@ import { createClient } from "$lib/auth/agent";
 import { ClientResponseError, type BobbinContext } from "./client";
 import { jsonGet } from "./_request";
 import { httpStatusFor } from "./load";
-import { rkeyFromUri } from "./uri";
+import { didFromUri, rkeyFromUri } from "./uri";
 import type { VouchRecord } from "./records";
 import type * as ShTangledFeedGetStar from "./lexicons/types/sh/tangled/feed/getStar";
 import type * as ShTangledGraphFollow from "./lexicons/types/sh/tangled/graph/follow";
 import type * as ShTangledGraphGetFollow from "./lexicons/types/sh/tangled/graph/getFollow";
+import type * as ShTangledGraphListNetworkVouches from "./lexicons/types/sh/tangled/graph/listNetworkVouches";
 
 export type FollowRecord = ShTangledGraphFollow.Main;
 export type { VouchRecord };
@@ -146,3 +147,21 @@ export const putVouch = (
 
 export const deleteVouch = (agent: OAuthUserAgent, subject: string): Promise<void> =>
 	deleteGenericRecord(agent, VOUCH_COLLECTION, subject);
+
+export const getViewerVouch = async (
+	ctx: BobbinContext,
+	viewer: string,
+	subject: string
+): Promise<VouchInput | null> => {
+	const { items } = await jsonGet<ShTangledGraphListNetworkVouches.$output>(
+		ctx,
+		"sh.tangled.graph.listNetworkVouches",
+		{ actor: viewer as Did, limit: 100 } satisfies ShTangledGraphListNetworkVouches.$params
+	);
+	const match = items.find(
+		(item) => didFromUri(item.uri) === viewer && rkeyFromUri(item.uri) === subject
+	);
+	if (!match) return null;
+	const value = match.value as VouchRecord;
+	return { kind: value.kind === "denounce" ? "denounce" : "vouch", reason: value.reason };
+};
