@@ -23,7 +23,7 @@
 	title="Register a spindle"
 	description="Enter the hostname of your spindle to get started."
 >
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Spindle address" for="spindle-address">
 			<Input id="spindle-address" bind:value={address} placeholder="spindle.example.com" />
 		</FormRow>

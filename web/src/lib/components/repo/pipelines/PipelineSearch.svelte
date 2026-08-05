@@ -67,7 +67,7 @@
 			<Button
 				type="button"
 				variant="ghost"
-				size="sm"
+				size="small"
 				icon={X}
 				onclick={clear}
 				aria-label="Clear search"

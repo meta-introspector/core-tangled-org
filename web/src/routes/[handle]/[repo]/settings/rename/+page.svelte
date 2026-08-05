@@ -61,7 +61,7 @@
 		{/each}
 	</div>
 
-	<SettingsList padding="tight">
+	<SettingsList padding="small">
 		<FormRow label="Name" for="repo-name">
 			<Input id="repo-name" bind:value={name} placeholder="great-project" />
 		</FormRow>

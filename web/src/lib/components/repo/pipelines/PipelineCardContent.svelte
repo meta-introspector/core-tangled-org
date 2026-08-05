@@ -131,7 +131,7 @@
 
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
-		<Tag class="mt-px" size="lg" color={STATUS_TAG_COLORS[status]} icon={STATUS_ICONS[status]}
+		<Tag class="mt-px" size="large" color={STATUS_TAG_COLORS[status]} icon={STATUS_ICONS[status]}
 			>{STATUS_LABELS[status]}</Tag
 		>
 

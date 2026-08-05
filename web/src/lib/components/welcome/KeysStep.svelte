@@ -54,7 +54,7 @@
 			{#snippet children({ id })}
 				<Textarea
 					{id}
-					size="compact"
+					size="small"
 					rows={3}
 					required
 					placeholder="ssh-ed25519 AAAA..."
