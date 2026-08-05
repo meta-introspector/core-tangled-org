@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import CommitList from "./CommitList.svelte";
+	import { pipelinesByCommitHash } from "./pipelines/mock";
 	import type { CommitSummary } from "./types";
 
 	const commits: CommitSummary[] = [
@@ -47,7 +48,8 @@
 			commits,
 			tagsByCommit: {
 				"0123456789abcdef0123456789abcdef01234567": ["v1.0.0"]
-			}
+			},
+			pipelinesByCommit: pipelinesByCommitHash(commits.map((commit) => commit.hash))
 		}
 	});
 </script>
