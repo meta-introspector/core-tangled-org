@@ -18,13 +18,13 @@
 		ownerHandle,
 		repoName,
 		pipeline,
-		border = true,
+		border = false,
 		shadow = false,
-		background = true,
+		background = false,
 		forkLabels
 	}: Props = $props();
 </script>
 
-<Card {border} {shadow} {background} padding="small" class="pt-5.5 pr-4 pl-2">
+<Card {border} {shadow} {background} padding="none" class="pb-4 pt-5.5 pr-4 pl-2 rounded-none md:flex md:flex-row md:items-center md:justify-between">
 	<PipelineCardContent {ownerHandle} {repoName} {pipeline} {forkLabels} />
 </Card>

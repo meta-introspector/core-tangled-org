@@ -81,7 +81,7 @@
 							<PipelineWorkflows
 								{ownerHandle}
 								{repoName}
-								size="small"
+								size="mini"
 								pipeline={statuses[commit.hash]}
 								variant="symbol"
 							/>
