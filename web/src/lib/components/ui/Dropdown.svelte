@@ -72,7 +72,7 @@
 		variant = "plain",
 		buttonVariant = "default",
 		insetShadow = false,
-		size = "regular",
+		size,
 		align = "left",
 		label,
 		menuClass,
@@ -183,7 +183,7 @@
 	<Button
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}
-		{size}
+		size={size}
 		class={variant === "button" ? undefined : classes.plainTrigger()}
 		popovertarget={menuId}
 		popovertargetaction="toggle"
