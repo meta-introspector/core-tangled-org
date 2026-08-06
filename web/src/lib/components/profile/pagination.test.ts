@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createCursorPager, discoveredPageCount, pageCount } from "./pagination.svelte";
+import { createOffsetPager, discoveredPageCount, pageCount } from "./pagination.svelte";
 
 describe("profile pagination counts", () => {
 	it("uses the known total for profile lists", () => {
@@ -14,20 +14,39 @@ describe("profile pagination counts", () => {
 		expect(discoveredPageCount(2, true)).toBe(3);
 	});
 
+	it("jumps to a page in one fetch", async () => {
+		const requested: number[] = [];
+		const pager = createOffsetPager(["first"], 30, async (offset) => {
+			requested.push(offset);
+			return [`page at ${offset}`];
+		});
+
+		await pager.select(40);
+		expect(requested).toEqual([1170]);
+		expect(pager.items).toEqual(["page at 1170"]);
+		expect(pager.state).toEqual({ kind: "at-page", page: 40 });
+
+		await pager.select(40);
+		await pager.select(1);
+		expect(requested).toEqual([1170]);
+		expect(pager.items).toEqual(["first"]);
+	});
+
 	it("keeps pager lifecycle in one state", async () => {
-		let release!: (page: { items: string[] }) => void;
-		const pager = createCursorPager(
-			{ items: ["first"], cursor: "next" },
-			() => new Promise<{ items: string[] }>((resolve) => (release = resolve))
+		let release!: (items: string[]) => void;
+		const pager = createOffsetPager(
+			["first"],
+			30,
+			() => new Promise<string[]>((resolve) => (release = resolve))
 		);
 
 		const loading = pager.select(2);
 		expect(pager.state).toEqual({ kind: "loading", page: 1 });
-		release({ items: ["second"] });
+		release(["second"]);
 		await loading;
 		expect(pager.state).toEqual({ kind: "at-page", page: 2 });
 
-		const failing = createCursorPager({ items: ["first"], cursor: "next" }, async () => {
+		const failing = createOffsetPager(["first"], 30, async () => {
 			throw new Error("nope");
 		});
 		await failing.select(2);
