@@ -932,7 +932,7 @@ async fn claim_pending<S: SearchSink + 'static>(
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
         }
-        PendingOp::Noop | PendingOp::Parked { .. } => {}
+        PendingOp::Noop | PendingOp::Identity(_) | PendingOp::Parked { .. } => {}
     }
     pending
 }
@@ -2825,6 +2825,7 @@ mod tests {
     #[tokio::test]
     async fn out_of_order_repo_preps_cannot_steal_a_rename() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let identity = IdentityResolver::detached(RuntimeHasher::default());
         let search = NoopSearchSink;
         let records = NoopRecordStore;
         let ctx = PipelineCtx {
@@ -2875,6 +2876,7 @@ mod tests {
             &search,
             &records,
             &resolver,
+            &identity,
         )
         .await;
         let new_pending = resolve_pending(new_pending, &ctx).await;
@@ -2887,6 +2889,7 @@ mod tests {
             &search,
             &records,
             &resolver,
+            &identity,
         )
         .await;
 
