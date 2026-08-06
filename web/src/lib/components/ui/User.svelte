@@ -18,21 +18,27 @@
 					handle: "typography-paragraph-large"
 				},
 				regular: {
-					root: "gap-1",
+					root: "gap-1.5",
 					handle: "typography-paragraph-regular"
 				},
 				small: {
-					root: "gap-1",
+					root: "gap-1.5",
 					handle: "typography-paragraph-small"
 				},
 				mini: {
 					root: "gap-1",
 					handle: "typography-paragraph-mini"
 				}
+			},
+			link: {
+				true: {
+					root: "text-foreground-default hover:underline"
+				}
 			}
 		},
 		defaultVariants: {
-			size: "regular"
+			size: "regular",
+			link: false
 		}
 	});
 
@@ -51,6 +57,7 @@
 </script>
 
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import Avatar from "./Avatar.svelte";
 
 	interface Props {
@@ -62,6 +69,7 @@
 		class?: string;
 		avatarClass?: string;
 		handleClass?: string;
+		link?: boolean;
 	}
 
 	let {
@@ -72,17 +80,30 @@
 		showText = true,
 		class: className,
 		avatarClass,
-		handleClass
+		handleClass,
+		link = false
 	}: Props = $props();
 
-	const slots = $derived(user({ size }));
+	const actor = $derived(handle ?? did);
+	const linked = $derived(link && actor !== undefined);
+	const slots = $derived(user({ size, link: linked }));
 </script>
 
-<span class={slots.root({ class: className })}>
+{#snippet body()}
 	{#if showImage}
 		<Avatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
 	{/if}
 	{#if showText && handle}
 		<span class={slots.handle({ class: handleClass })}>{handle}</span>
 	{/if}
-</span>
+{/snippet}
+
+{#if linked}
+	<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
+		{@render body()}
+	</a>
+{:else}
+	<span class={slots.root({ class: className })}>
+		{@render body()}
+	</span>
+{/if}

@@ -11,7 +11,7 @@
 
 <TimelineCard>
 	{#snippet header()}
-		<User handle={event.actor.handle} did={event.actor.did} />
+		<User handle={event.actor.handle} did={event.actor.did} link />
 		<span>starred</span>
 		<a href={repoHref(event.repo)} class="text-foreground-default"
 			>{event.repo.owner.handle}/{event.repo.slug}</a
