@@ -42,16 +42,16 @@ export const load: PageLoad = async (event) => {
 			case "repos": {
 				const q = event.url.searchParams.get("q")?.trim();
 				const page = await fetchReposPage(ctx, { did, handle, viewerDid, q: q || undefined });
-				return { tab: "repos" as const, repos: page.items, cursor: page.cursor };
+				return { tab: "repos" as const, repos: page.items };
 			}
 			case "strings": {
 				const page = await fetchStringsPage(ctx, { did, handle });
-				return { tab: "strings" as const, strings: page.items, cursor: page.cursor };
+				return { tab: "strings" as const, strings: page.items };
 			}
 			case "followers":
 			case "following": {
 				const page = await fetchPeoplePage(ctx, { did, viewerDid, direction: tab });
-				return { tab, people: page.items, cursor: page.cursor } as const;
+				return { tab, people: page.items } as const;
 			}
 			case "vouches": {
 				const page = await fetchVouchesPage(ctx, { did });
@@ -59,7 +59,7 @@ export const load: PageLoad = async (event) => {
 				return {
 					tab: "vouches" as const,
 					vouches: page.items,
-					cursors: page.cursors,
+					vouchExhausted: page.exhausted,
 					vouchTotal: parent.counts.vouches + outgoing.count,
 					isSelf: viewerDid === did,
 					profileHandle: handle
@@ -67,7 +67,7 @@ export const load: PageLoad = async (event) => {
 			}
 			case "starred": {
 				const page = await fetchStarredPage(ctx, { did, viewerDid });
-				return { tab: "starred" as const, stars: page.items, cursor: page.cursor };
+				return { tab: "starred" as const, stars: page.items };
 			}
 			case "overview":
 			default: {

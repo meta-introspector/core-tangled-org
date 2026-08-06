@@ -1,7 +1,3 @@
-// page fetchers for the profile tabs, shared between the route load (first
-// page) and the tab components (pagination). identities come from the enrich
-// sidecar's minidoc payloads; misses render as handle.invalid without retrying
-
 import type { BobbinContext } from "$lib/api/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import {
@@ -28,7 +24,6 @@ import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/g
 import type { RepoCardData, StringCardData, PersonData, VouchData, StarData } from "./types";
 import { repoKey } from "./types";
 
-// same page size as the appview's lists
 export const PROFILE_PAGE_LIMIT = 30;
 
 export interface ListPage<T> {
@@ -41,7 +36,6 @@ interface ListItem {
 	value: unknown;
 }
 
-// the hand-rolled RecordList omits the cursor the wire output carries
 type RecordPage<V> = {
 	items: RecordView<V>[];
 	cursor?: string;
@@ -228,19 +222,19 @@ export interface ReposPageOptions {
 	handle: string;
 	viewerDid?: string;
 	q?: string;
-	cursor?: string;
+	offset?: number;
 	limit?: number;
 }
 
 export const fetchReposPage = async (
 	ctx: BobbinContext,
-	{ did, handle, viewerDid, q, cursor, limit = PROFILE_PAGE_LIMIT }: ReposPageOptions
+	{ did, handle, viewerDid, q, offset, limit = PROFILE_PAGE_LIMIT }: ReposPageOptions
 ): Promise<ListPage<RepoCardData>> => {
 	const descriptors = starDescriptors(viewerDid);
 	if (!q) {
 		const enriched = await enrich<RecordPage<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.listRepos",
-			params: { subject: did, limit, cursor },
+			params: { subject: did, limit, offset },
 			enrich: targetAll(descriptors, ["items[].value.repoDid"]),
 			...(viewerDid ? { viewer: viewerDid } : {})
 		});
@@ -256,7 +250,7 @@ export const fetchReposPage = async (
 	}
 	const enriched = await enrich<SearchPage>(ctx, {
 		xrpc: "sh.tangled.search.query",
-		params: { q, nsid: "sh.tangled.repo", author: did, limit, cursor },
+		params: { q, nsid: "sh.tangled.repo", author: did, limit, offset },
 		enrich: targetAll(descriptors, ["hits[].value.repoDid"]),
 		...(viewerDid ? { viewer: viewerDid } : {})
 	});
@@ -269,18 +263,18 @@ export const fetchReposPage = async (
 export interface StringsPageOptions {
 	did: string;
 	handle: string;
-	cursor?: string;
+	offset?: number;
 	limit?: number;
 }
 
 export const fetchStringsPage = async (
 	ctx: BobbinContext,
-	{ did, handle, cursor, limit = PROFILE_PAGE_LIMIT }: StringsPageOptions
+	{ did, handle, offset, limit = PROFILE_PAGE_LIMIT }: StringsPageOptions
 ): Promise<ListPage<StringCardData>> => {
 	const page = await fetchPage(ctx, "sh.tangled.string.listStrings", {
 		subject: did as Did,
 		limit,
-		cursor
+		offset
 	});
 	return { items: page.items.map((item) => toStringCard(item, handle)), cursor: page.cursor };
 };
@@ -288,17 +282,17 @@ export const fetchStringsPage = async (
 export interface StarredPageOptions {
 	did: string;
 	viewerDid?: string;
-	cursor?: string;
+	offset?: number;
 	limit?: number;
 }
 
 export const fetchStarredPage = async (
 	ctx: BobbinContext,
-	{ did, viewerDid, cursor, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
+	{ did, viewerDid, offset, limit = PROFILE_PAGE_LIMIT }: StarredPageOptions
 ): Promise<ListPage<StarData>> => {
 	const page = await enrich<RecordPage<ShTangledFeedStar.Main>>(ctx, {
 		xrpc: "sh.tangled.feed.listStarsBy",
-		params: { subject: did, limit, cursor },
+		params: { subject: did, limit, offset },
 		enrich: [target(STAR_SUBJECT_DOCS, ["items[].value.subject.uri"])]
 	});
 	return {
@@ -311,20 +305,20 @@ export interface PeoplePageOptions {
 	did: string;
 	viewerDid?: string;
 	direction: "followers" | "following";
-	cursor?: string;
+	offset?: number;
 	limit?: number;
 }
 
 export const fetchPeoplePage = async (
 	ctx: BobbinContext,
-	{ did, viewerDid, direction, cursor, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
+	{ did, viewerDid, direction, offset, limit = PROFILE_PAGE_LIMIT }: PeoplePageOptions
 ): Promise<ListPage<PersonData>> => {
 	const docs = direction === "followers" ? FOLLOWER_DOCS : FOLLOWING_DOCS;
 	const targets = direction === "followers" ? ["items[].uri"] : ["items[].value.subject"];
 	const enriched = await enrich<RecordPage<ShTangledGraphFollow.Main>>(ctx, {
 		xrpc:
 			direction === "followers" ? "sh.tangled.graph.listFollows" : "sh.tangled.graph.listFollowsBy",
-		params: { subject: did, limit, cursor },
+		params: { subject: did, limit, offset },
 		enrich: targetAll(
 			viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
 			targets
@@ -342,42 +336,42 @@ export const fetchPeoplePage = async (
 };
 
 // null marks an exhausted direction, absent means not started yet
-export interface VouchCursors {
-	incoming?: string | null;
-	outgoing?: string | null;
+export interface VouchOffsets {
+	incoming?: number | null;
+	outgoing?: number | null;
 }
 
 export interface VouchesPage {
 	items: VouchData[];
-	cursors: VouchCursors;
+	exhausted: { incoming: boolean; outgoing: boolean };
 }
 
 export interface VouchesPageOptions {
 	did: string;
-	cursors?: VouchCursors;
+	offsets?: VouchOffsets;
 	cache?: IdentityCache;
 	limit?: number;
 }
 
 export const fetchVouchesPage = async (
 	ctx: BobbinContext,
-	{ did, cursors = {}, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
+	{ did, offsets = {}, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
 ): Promise<VouchesPage> => {
 	const identity = cache ?? new IdentityCache(ctx);
 	const [incoming, outgoingPage] = await Promise.all([
-		cursors.incoming === null
+		offsets.incoming === null
 			? { output: { items: [], cursor: undefined }, data: {} as Sidecar }
 			: enrich<RecordPage<VouchRecord>>(ctx, {
 					xrpc: "sh.tangled.graph.listVouches",
-					params: { subject: did, limit, cursor: cursors.incoming },
+					params: { subject: did, limit, offset: offsets.incoming },
 					enrich: [target(VOUCHER_DOCS, ["items[].uri"])]
 				}),
-		cursors.outgoing === null
+		offsets.outgoing === null
 			? { items: [], cursor: undefined }
 			: fetchPage(ctx, "sh.tangled.graph.listVouchesBy", {
 					subject: did as Did,
 					limit,
-					cursor: cursors.outgoing
+					offset: offsets.outgoing
 				})
 	]);
 	const [incomingVouches, outgoingVouches] = await Promise.all([
@@ -388,9 +382,9 @@ export const fetchVouchesPage = async (
 		items: [...incomingVouches, ...outgoingVouches].sort(
 			(a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
 		),
-		cursors: {
-			incoming: incoming.output.cursor ?? null,
-			outgoing: outgoingPage.cursor ?? null
+		exhausted: {
+			incoming: incoming.output.items.length < limit,
+			outgoing: outgoingPage.items.length < limit
 		}
 	};
 };
