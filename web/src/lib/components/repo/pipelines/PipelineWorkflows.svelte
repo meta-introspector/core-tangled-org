@@ -69,7 +69,7 @@
 		pipeline,
 		variant = "count",
 		summary = "short",
-		icon,
+		icon: Icon,
 		iconClass,
 		size = "regular"
 	}: Props = $props();
@@ -77,9 +77,6 @@
 	const count = $derived(pipeline.workflows.length);
 	const finished = $derived(finishedCount(pipeline));
 	const noun = $derived(count === 1 ? "workflow" : "workflows");
-	// show the ratio only while something is still running
-	const label = $derived(finished === count ? `${count} ${noun}` : `${finished}/${count} ${noun}`);
-	const Icon = $derived(icon);
 
 	const classes = $derived(pipelineWorkflows({ variant }));
 </script>
@@ -128,7 +125,6 @@
 		{/snippet}
 
 		{#each pipeline.workflows as workflow (workflow.name)}
-			<!-- TODO: the workflow log route does not exist in the svelte app yet -->
 			<DropdownItem
 				href={`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${workflow.name}`}
 				class={classes.item()}
