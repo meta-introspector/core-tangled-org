@@ -143,9 +143,17 @@ export interface CommitSummary {
 	body: string;
 	authorName: string;
 	authorEmail: string;
+	// a commit made through tangled signs with the author's did instead of an
+	// email, so unlike a git name that author is an account we can link to
+	authorDid?: string;
+	// filled in by the loader, since resolving the did takes a round trip
+	authorHandle?: string;
 	when: string;
 	changeId?: string;
 }
+
+export const didFromSignature = (email: string): string | undefined =>
+	email.startsWith("did:") ? email : undefined;
 
 export const splitMessage = (message: string): [string, string] => {
 	const separator = message.indexOf("\n\n");
@@ -173,13 +181,15 @@ export const coAuthorsFrom = (message: string, when: string): GitSignature[] => 
 export const toCommitSummary = (commit: LogCommit): CommitSummary => {
 	const [subject, body] = splitMessage(commit.message ?? "");
 	const hash = commit.this ?? "";
+	const authorEmail = commit.author?.Email ?? "";
 	return {
 		hash,
 		shortHash: hash.slice(0, 8),
 		subject,
 		body,
 		authorName: commit.author?.Name ?? "",
-		authorEmail: commit.author?.Email ?? "",
+		authorEmail,
+		authorDid: didFromSignature(authorEmail),
 		when: commit.committer?.When ?? commit.author?.When ?? "",
 		changeId: commit.change_id
 	};
