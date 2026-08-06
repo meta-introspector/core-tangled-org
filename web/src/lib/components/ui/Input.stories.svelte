@@ -2,8 +2,11 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Search from "$icon/search";
 	import Mail from "$icon/mail";
+	import Tag from "$icon/tag";
 	import Button from "./Button.svelte";
 	import Input from "./Input.svelte";
+	import User from "./User.svelte";
+	import type { InputTag } from "./inputField";
 
 	const { Story } = defineMeta({
 		title: "UI/Input",
@@ -17,6 +20,7 @@
 			error: { control: "boolean" },
 			disabled: { control: "boolean" },
 			loading: { control: "boolean" },
+			rich: { control: "boolean" },
 			placeholder: { control: "text" }
 		},
 		args: {
@@ -24,9 +28,29 @@
 			error: false,
 			disabled: false,
 			loading: false,
+			rich: false,
 			placeholder: "Placeholder"
 		}
 	});
+</script>
+
+<script lang="ts">
+	let topics = $state<InputTag[]>([{ value: "svelte" }, { value: "motion" }]);
+	let filters = $state<InputTag[]>([
+		{ field: "author", value: "eti", color: "info" },
+		{ field: "label", value: "needs-review", color: "warning" }
+	]);
+	let reviewers = $state<InputTag[]>([{ value: "eti.tf" }]);
+	let capped = $state<InputTag[]>([{ value: "one" }, { value: "two" }]);
+
+	const people = [
+		"eti.tf",
+		"oppi.li",
+		"icyphox.sh",
+		"seongmin.bsky.social",
+		"akshay.tangled.sh",
+		"nikhil.tangled.sh"
+	].map((handle) => ({ value: handle }));
 </script>
 
 <Story name="Default" />
@@ -65,5 +89,100 @@
 				<Button size={s}>Create</Button>
 			</div>
 		{/each}
+	</div>
+</Story>
+
+<!-- rich mode: Enter or a comma commits the draft, Backspace highlights the last chip and a
+     second Backspace takes it. -->
+<Story name="Rich" asChild>
+	<div class="max-w-md">
+		<Input
+			rich
+			bind:tags={topics}
+			label="Topics"
+			placeholder="Add a topic"
+			hint="Enter adds · Backspace removes"
+		/>
+	</div>
+</Story>
+
+<!-- a `field` on a tag renders as a dim prefix, which is all it takes for the same array to read
+     as a filter bar. -->
+<Story name="Rich filters" asChild>
+	<div class="max-w-lg">
+		<Input
+			rich
+			bind:tags={filters}
+			iconLeft={Search}
+			label="Filters"
+			placeholder="Filter issues"
+			separators={[","]}
+		/>
+	</div>
+</Story>
+
+<!-- the point of the `tag` snippet: chips are whatever you render, here a typeahead over
+     User.svelte. Anything already picked drops out of the suggestions. -->
+<Story name="Rich user typeahead" asChild>
+	<div class="max-w-md">
+		<Input
+			rich
+			bind:tags={reviewers}
+			suggestions={people}
+			label="Reviewers"
+			placeholder="Add a reviewer"
+			hint="Pick from the list, or type a handle"
+			emptyLabel="No one left to add"
+		>
+			{#snippet tag(t)}
+				<User handle={t.value} size="regular" link={false} />
+			{/snippet}
+			{#snippet suggestion(t)}
+				<User handle={t.value} size="regular" link={false} />
+			{/snippet}
+		</Input>
+	</div>
+</Story>
+
+<!-- max shows a counter and turns further drafts away; validate vets the rest. Both cross-fade
+     their reason over the hint and put it back after a moment. -->
+<Story name="Rich limits" asChild>
+	<div class="max-w-md">
+		<Input
+			rich
+			bind:tags={capped}
+			maxTags={4}
+			hint="Up to four, 12 characters each"
+			placeholder="Add a tag"
+			validate={(v) => (v.length <= 12 ? true : "Keep it under 12 characters")}
+		/>
+	</div>
+</Story>
+
+<!-- the box is the same recipe either way, so the size ladder and the states carry over. -->
+<Story name="Rich sizes" asChild>
+	<div class="flex max-w-md flex-col gap-3">
+		{#each ["small", "regular", "large"] as const as s (s)}
+			<Input
+				rich
+				size={s}
+				iconLeft={Tag}
+				tags={[{ value: "svelte" }, { value: "tailwind" }]}
+				placeholder={s}
+			/>
+		{/each}
+	</div>
+</Story>
+
+<Story name="Rich states" asChild>
+	<div class="flex max-w-md flex-col gap-3">
+		<Input rich error tags={[{ value: "bad-input" }]} placeholder="Add a tag" />
+		<Input
+			rich
+			disabled
+			tags={[{ value: "locked" }, { value: "read-only" }]}
+			placeholder="Add a tag"
+		/>
+		<Input rich loading tags={[{ value: "checking" }]} placeholder="Add a tag" />
 	</div>
 </Story>
