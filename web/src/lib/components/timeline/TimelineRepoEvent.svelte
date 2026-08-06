@@ -11,7 +11,7 @@
 
 <TimelineCard>
 	{#snippet header()}
-		<User handle={event.repo.owner.handle} did={event.repo.owner.did} />
+		<User handle={event.repo.owner.handle} did={event.repo.owner.did} link />
 		{#if event.source}
 			<span>forked</span>
 			<a href={repoHref(event.source)} class="text-foreground-default"
