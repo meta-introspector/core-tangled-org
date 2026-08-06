@@ -1,7 +1,9 @@
+mod hydrant;
 mod identity;
 mod legacy_upgrade;
 mod normalize;
 
+pub use hydrant::{HydrantClient, HydrantError, RepoIdentity};
 pub use identity::{
     IdentityResolveError, IdentityResolver, IdentityResolverStatsSnapshot, MiniDoc,
 };
@@ -165,9 +167,9 @@ impl ResolverStats {
     }
 }
 
-struct SlingshotProbe {
-    client: SlingshotClient,
-    clock: Arc<dyn Clock>,
+pub(crate) struct SlingshotProbe {
+    pub(crate) client: SlingshotClient,
+    pub(crate) clock: Arc<dyn Clock>,
 }
 
 pub struct RepoIdResolver {

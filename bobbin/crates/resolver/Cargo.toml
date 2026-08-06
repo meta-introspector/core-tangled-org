@@ -11,15 +11,19 @@ bobbin-runtime = { workspace = true }
 bobbin-slingshot-client = { workspace = true }
 jacquard-common = { workspace = true }
 
+bytes = { workspace = true }
+futures = { workspace = true }
+http = { workspace = true }
+url = { workspace = true }
 scc = { workspace = true }
 serde_json = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
+tokio-util = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
 tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
 wiremock = { workspace = true }
-url = { workspace = true }
 serde_json = { workspace = true }
