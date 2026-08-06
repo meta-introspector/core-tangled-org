@@ -31,6 +31,11 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listRepos", {
       50,
     ),
     /**
+     * Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
+     * @minimum 0
+     */
+    offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+    /**
      * Sort direction by createdAt.
      * @default "desc"
      */
@@ -50,6 +55,10 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listRepos", {
       get items() {
         return /*#__PURE__*/ v.array(listItemSchema);
       },
+      /**
+       * Total items in the full list; omitted for filtered or merged views
+       */
+      total: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
     }),
   },
 });
