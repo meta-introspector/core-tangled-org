@@ -42,7 +42,7 @@ mod resolver;
 mod shadow;
 mod warming;
 use frame::HydrantStreamErrorFrame;
-pub use frame::{FrameKind, HydrantFrame, IdentityFrame, RecordAction, RecordFrame};
+pub use frame::{AccountFrame, FrameKind, HydrantFrame, IdentityFrame, RecordAction, RecordFrame};
 pub use resolver::{RepoIdResolver, Resolution};
 pub use shadow::{WarmingShadowBuffer, WarmingShadowSnapshot};
 pub use warming::{ParkedUpsert, WarmingBuffer, WarmingBufferSnapshot};
@@ -837,6 +837,7 @@ struct Pending {
 enum PendingOp {
     Noop,
     Identity(Option<IdentityFrame>),
+    Account(Option<AccountFrame>),
     ClearCache {
         source: AtUri<DefaultStr>,
     },
@@ -869,7 +870,10 @@ fn pending_nsid(op: &PendingOp) -> Option<&Nsid<DefaultStr>> {
         PendingOp::Upsert(pieces) => Some(&pieces.nsid),
         PendingOp::Delete { nsid, .. } => Some(nsid),
         PendingOp::Parked { nsid, .. } => Some(nsid),
-        PendingOp::Noop | PendingOp::Identity(_) | PendingOp::ClearCache { .. } => None,
+        PendingOp::Noop
+        | PendingOp::Identity(_)
+        | PendingOp::Account(_)
+        | PendingOp::ClearCache { .. } => None,
     }
 }
 
@@ -932,7 +936,10 @@ async fn claim_pending<S: SearchSink + 'static>(
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
         }
-        PendingOp::Noop | PendingOp::Identity(_) | PendingOp::Parked { .. } => {}
+        PendingOp::Noop
+        | PendingOp::Identity(_)
+        | PendingOp::Account(_)
+        | PendingOp::Parked { .. } => {}
     }
     pending
 }
@@ -1051,7 +1058,7 @@ async fn prepare_frame<S: SearchSink + 'static>(
     let op = match frame.kind {
         FrameKind::Record => prepare_record(frame.record, ctx).await,
         FrameKind::Identity => PendingOp::Identity(frame.identity),
-        FrameKind::Account => PendingOp::Noop,
+        FrameKind::Account => PendingOp::Account(frame.account),
         FrameKind::Other => {
             debug!(id = frame.id, "ignoring unknown hydrant frame kind");
             PendingOp::Noop
@@ -1421,11 +1428,17 @@ async fn commit_pending<S: SearchSink>(
         PendingOp::Noop | PendingOp::Parked { .. } => {}
         PendingOp::Identity(observed) => {
             if let Some(observed) = observed {
-                if observed.is_active {
-                    identity.observe(observed.did, observed.handle);
-                } else {
-                    identity.deactivate(observed.did);
+                match observed.handle {
+                    Some(handle) => identity.observe(observed.did, handle),
+                    None => identity.refresh(&observed.did),
                 }
+            }
+        }
+        PendingOp::Account(account) => {
+            if let Some(account) = account
+                && !account.active
+            {
+                identity.deactivate(account.did);
             }
         }
         PendingOp::ClearCache { source } => records.remove(&source),
@@ -2254,6 +2267,20 @@ mod tests {
     }
 
     #[test]
+    fn classify_hydrant_identity_and_account_frames() {
+        for text in [
+            r#"{"id":1,"type":"account","account":{"did":"did:web:guestbook.gaze.systems","active":true,"status":"desynchronized"}}"#,
+            r#"{"id":2,"type":"identity","identity":{"did":"did:web:guestbook.gaze.systems","handle":"guestbook.gaze.systems"}}"#,
+            r#"{"id":43,"type":"identity","identity":{"did":"did:plc:olaren"}}"#,
+            r#"{"id":44,"type":"account","account":{"did":"did:plc:olaren","active":false}}"#,
+        ] {
+            let frame = classify_text_frame(text)
+                .unwrap_or_else(|e| panic!("hydrant frame must parse: {text} -> {e:?}"));
+            assert!(frame.identity.is_some() || frame.account.is_some());
+        }
+    }
+
+    #[test]
     fn classify_garbage_object_returns_decode_error() {
         let text = r#"{"random":"object","without":"required fields"}"#;
         match classify_text_frame(text) {
@@ -2567,7 +2594,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn identity_frames_update_identity_resolver_lifecycle() {
+    async fn identity_and_account_frames_drive_the_identity_resolver() {
         let (store, issue_states, pull_statuses, coverage, resolver) = fresh();
         let identity = IdentityResolver::detached(RuntimeHasher::default());
         let records = NoopRecordStore;
@@ -2585,64 +2612,62 @@ mod tests {
             knot_registry: None,
             knot_gate: None,
         };
-        let frame: HydrantFrame = parse_frame(json!({
+        let olaren = Did::new_static("did:plc:olaren").unwrap();
+        let apply = async |frame: HydrantFrame| {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = resolve_pending(pending, &ctx).await;
+            commit_pending(
+                pending,
+                &store,
+                &issue_states,
+                &pull_statuses,
+                &coverage,
+                &search,
+                &records,
+                &resolver,
+                &identity,
+            )
+            .await;
+        };
+
+        apply(parse_frame(json!({
             "id": 5,
             "type": "identity",
-            "identity": {
-                "did": "did:plc:olaren",
-                "handle": "olaren.dev",
-                "is_active": true,
-                "status": "active"
-            }
-        }));
-        let pending = prepare_frame(frame, &ctx, now()).await;
-        let pending = resolve_pending(pending, &ctx).await;
-        commit_pending(
-            pending,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &coverage,
-            &search,
-            &records,
-            &resolver,
-            &identity,
-        )
+            "identity": {"did": "did:plc:olaren", "handle": "olaren.dev"}
+        })))
         .await;
-
         let doc = identity
-            .get_by_did(&Did::new_static("did:plc:olaren").unwrap())
+            .get_by_did(&olaren)
             .expect("identity frame should seed the resolver");
         assert_eq!(doc.handle.as_ref(), "olaren.dev");
 
-        let frame: HydrantFrame = parse_frame(json!({
+        apply(parse_frame(json!({
             "id": 6,
             "type": "identity",
-            "identity": {
-                "did": "did:plc:olaren",
-                "handle": "olaren.dev",
-                "is_active": false,
-                "status": "deactivated"
-            }
-        }));
-        let pending = prepare_frame(frame, &ctx, now()).await;
-        let pending = resolve_pending(pending, &ctx).await;
-        commit_pending(
-            pending,
-            &store,
-            &issue_states,
-            &pull_statuses,
-            &coverage,
-            &search,
-            &records,
-            &resolver,
-            &identity,
-        )
+            "identity": {"did": "did:plc:olaren"}
+        })))
         .await;
+        let kept = identity
+            .get_by_did(&olaren)
+            .expect("a missing handle must not drop the cached one");
+        assert_eq!(kept.handle.as_ref(), "olaren.dev");
 
+        apply(parse_frame(json!({
+            "id": 7,
+            "type": "identity",
+            "identity": {"did": "did:plc:olaren", "handle": "olaren.dev"}
+        })))
+        .await;
+        apply(parse_frame(json!({
+            "id": 8,
+            "type": "account",
+            "account": {"did": "did:plc:olaren", "active": false, "status": "deactivated"}
+        })))
+        .await;
         assert_eq!(
-            identity.get_by_did(&Did::new_static("did:plc:olaren").unwrap()),
-            Err(bobbin_resolver::IdentityResolveError::NotFound)
+            identity.get_by_did(&olaren),
+            Err(bobbin_resolver::IdentityResolveError::NotFound),
+            "an inactive account frame is the only liveness signal hydrant sends",
         );
     }
 

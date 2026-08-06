@@ -161,6 +161,7 @@ impl AppState {
     ) -> Self {
         let identity = Arc::new(IdentityResolver::with_slingshot(
             slingshot.clone(),
+            Arc::new(bobbin_runtime::SystemClock::new()),
             bobbin_runtime::RuntimeHasher::default(),
         ));
         Self {

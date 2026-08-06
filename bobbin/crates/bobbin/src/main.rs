@@ -13,7 +13,7 @@ use bobbin_ingest::{
 use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry, Orchestrator};
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy, classify_ip};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
-use bobbin_resolver::IdentityResolver;
+use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
     Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
     SystemClock, TungsteniteWs, WsTransport,
@@ -187,10 +187,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
     let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
-    let identity = Arc::new(IdentityResolver::with_slingshot(
-        slingshot.clone(),
-        hasher.clone(),
-    ));
+    let identity = Arc::new(
+        IdentityResolver::with_slingshot(slingshot.clone(), clock.clone(), hasher.clone())
+            .with_hydrant(HydrantClient::new(
+                cfg.hydrant.url.clone(),
+                ReqwestHttp::shared(default_http_client()?),
+            )?),
+    );
     let mut resolver_opts = ResolverOptions::default();
     // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
     resolver_opts.did_order = vec![
@@ -304,6 +307,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         knot_gate: Some(knot_gate.clone()),
     };
     let mut ingest_handle = tokio::spawn(run_ingest(ingest_cfg, ingest_runtime));
+    let _identity_warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
 
     let knot_orchestrator = Orchestrator {
         client: Arc::new(knot_client),
