@@ -22,6 +22,7 @@ import (
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/webhook"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -66,6 +67,7 @@ type Xrpc struct {
 	Resolver       *idresolver.Resolver
 	Vault          secrets.Manager
 	Notifier       *notifier.Notifier
+	Webhooks       *webhook.Service
 	ServiceAuth    *serviceauth.ServiceAuth
 	Trigger        PipelineTrigger
 	QuotaStore     quota.Store
@@ -92,6 +94,14 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+tangled.TempSpindleModerationUnbanNSID, x.Unban)
 		r.Get("/"+tangled.TempSpindleModerationGetBanNSID, x.GetBan)
 		r.Get("/"+tangled.TempSpindleModerationListBansNSID, x.ListBans)
+
+		r.Post("/"+tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
+		r.Post("/"+tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)
+		r.Post("/"+tangled.TempWebhookDeleteWebhookNSID, x.WebhookDelete)
+		r.Post("/"+tangled.TempWebhookToggleWebhookNSID, x.WebhookToggle)
+		r.Post("/"+tangled.TempWebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
+		r.Get("/"+tangled.TempWebhookListWebhooksNSID, x.WebhookList)
+		r.Get("/"+tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
 	})
 
 	// service query endpoints (no auth required)

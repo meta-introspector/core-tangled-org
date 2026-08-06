@@ -619,6 +619,9 @@ func (d *QuotaStore) ListUsage(ctx context.Context) ([]quota.Usage, error) {
 				SELECT repo_did, resource, kind, key, amount
 				FROM quota_reservations
 				WHERE phase IN ('reserved', 'publishing', 'active')
+				UNION
+				SELECT repo_did, '`+quota.ResourceWebhooks+`', 'webhook', cast(id as text), 1
+				FROM webhooks
 			)
 			ORDER BY repo_did, resource
 		`); err != nil {
@@ -637,6 +640,13 @@ func (d *QuotaStore) ListUsage(ctx context.Context) ([]quota.Usage, error) {
 				SELECT owner_did, resource, kind, key, amount
 				FROM quota_reservations
 				WHERE phase IN ('reserved', 'publishing', 'active')
+				UNION
+				SELECT coalesce(owners.owner_did, repos.owner) as owner_did,
+					'`+quota.ResourceWebhooks+`', 'webhook', cast(webhooks.id as text), 1
+				FROM webhooks
+				JOIN repos ON repos.repo_did = webhooks.repo_did
+				LEFT JOIN quota_repo_owners AS owners
+					ON owners.repo_did = webhooks.repo_did
 			)
 			ORDER BY owner_did, resource
 		`)

@@ -152,6 +152,7 @@ type Quota struct {
 		VCPUs           int64 `env:"VCPUS, default=0"`
 		MemoryMiB       int64 `env:"MEMORY_MIB, default=0"`
 		DiskMiB         int64 `env:"DISK_MIB, default=0"`
+		Webhooks        int64 `env:"WEBHOOKS, default=0"`
 	} `env:",prefix=USER_"`
 	Repo struct {
 		CacheStorageMiB int64 `env:"CACHE_STORAGE_MIB, default=0"`
@@ -159,6 +160,7 @@ type Quota struct {
 		VCPUs           int64 `env:"VCPUS, default=0"`
 		MemoryMiB       int64 `env:"MEMORY_MIB, default=0"`
 		DiskMiB         int64 `env:"DISK_MIB, default=0"`
+		Webhooks        int64 `env:"WEBHOOKS, default=0"`
 	} `env:",prefix=REPO_"`
 }
 
@@ -333,6 +335,8 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 		{scope: "user", resource: quota.ResourceMemoryMiB, limit: c.Quota.User.MemoryMiB},
 		{scope: "user", resource: quota.ResourceDiskMiB, limit: c.Quota.User.DiskMiB},
 		{scope: "repo", resource: quota.ResourceWorkflows, limit: c.Quota.Repo.Workflows},
+		{scope: "repo", resource: quota.ResourceWebhooks, limit: c.Quota.Repo.Webhooks},
+		{scope: "user", resource: quota.ResourceWebhooks, limit: c.Quota.User.Webhooks},
 		{scope: "repo", resource: quota.ResourceVCPUs, limit: c.Quota.Repo.VCPUs},
 		{scope: "repo", resource: quota.ResourceMemoryMiB, limit: c.Quota.Repo.MemoryMiB},
 		{scope: "repo", resource: quota.ResourceDiskMiB, limit: c.Quota.Repo.DiskMiB},
@@ -359,6 +363,7 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 			quota.ResourceVCPUs:             c.Quota.User.VCPUs,
 			quota.ResourceMemoryMiB:         c.Quota.User.MemoryMiB,
 			quota.ResourceDiskMiB:           c.Quota.User.DiskMiB,
+			quota.ResourceWebhooks:          c.Quota.User.Webhooks,
 		},
 		quota.ScopeRepo: quota.Resources{
 			quota.ResourceCacheStorageBytes: repoCacheBytes,
@@ -366,6 +371,7 @@ func (c *Config) ToDefaults() (quota.Defaults, error) {
 			quota.ResourceVCPUs:             c.Quota.Repo.VCPUs,
 			quota.ResourceMemoryMiB:         c.Quota.Repo.MemoryMiB,
 			quota.ResourceDiskMiB:           c.Quota.Repo.DiskMiB,
+			quota.ResourceWebhooks:          c.Quota.Repo.Webhooks,
 		},
 	}, nil
 }

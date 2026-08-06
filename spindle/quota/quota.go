@@ -25,6 +25,7 @@ const (
 	ResourceVCPUs             = "vcpus"
 	ResourceMemoryMiB         = "memory_mib"
 	ResourceDiskMiB           = "disk_mib"
+	ResourceWebhooks          = "webhooks"
 )
 
 const (

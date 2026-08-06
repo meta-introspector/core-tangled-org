@@ -61,6 +61,11 @@ var RepoNotFoundError = NewXrpcError(
 	WithMessage("failed to access repository"),
 )
 
+var WebhookLimitExceededError = NewXrpcError(
+	WithTag("WebhookLimitExceeded"),
+	WithMessage("this repository or account has reached its webhook limit"),
+)
+
 var RefNotFoundError = NewXrpcError(
 	WithTag("RefNotFound"),
 	WithMessage("failed to access ref"),
