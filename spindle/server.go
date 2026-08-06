@@ -41,6 +41,7 @@ import (
 	"tangled.org/core/spindle/git"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/webhook"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
@@ -62,6 +63,7 @@ type Spindle struct {
 	e        *rbac.Enforcer
 	l        *slog.Logger
 	n        *notifier.Notifier
+	wh       *webhook.Service
 	engs     map[string]models.Engine
 	cfg      *config.Config
 	ks       *eventconsumer.Consumer
@@ -158,6 +160,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:      d,
 		l:       logger,
 		n:       &n,
+		wh:      webhook.New(d, cfg.Server.Dev),
 		engs:    engines,
 		cfg:     cfg,
 		res:     resolver,
@@ -398,6 +401,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Resolver:    s.res,
 		Vault:       s.vault,
 		Notifier:    s.Notifier(),
+		Webhooks:    s.wh,
 		ServiceAuth: serviceAuth,
 		Trigger:     s,
 	}
@@ -429,6 +433,10 @@ func (s *Spindle) processKnotStream(ctx context.Context, src eventconsumer.Sourc
 		if src.Host != repo.Knot {
 			return fmt.Errorf("repo knot does not match event source: %s != %s", src.Host, repo.Knot)
 		}
+
+		// deliver push webhooks independently of CI; a skip-ci push option
+		// should not suppress webhook notifications
+		s.wh.FirePush(ctx, repo, event.CommitterDid, event.Ref, event.OldSha, event.NewSha)
 
 		if kgit.HasSkipCIPushOption(event.PushOptions) {
 			l.Info("push event requested ci skip, skipping the event")
