@@ -24,7 +24,8 @@ use axum::{
 };
 use bobbin_edge_index::{
     Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, IssueStateKind,
-    PageCursor, PageLimit, PageToken, PullStatusKind, SortDir, StateIndex, StateKind,
+    PageCursor, PageLimit, PageOffset, PageStart, PageToken, PullStatusKind, SortDir, StateIndex,
+    StateKind, TotalCount,
 };
 use bobbin_knot_proxy::{
     KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
@@ -113,7 +114,7 @@ pub use backpressure::{
 };
 use client_address::X_FORWARDED_FOR;
 pub use client_address::{ClientAddress, SocketPeer};
-use filter::{CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter};
+use filter::{CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery};
 use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -710,6 +711,7 @@ impl From<Order> for SortDir {
 struct TypedListQuery<F> {
     subject: SubjectQuery,
     cursor: Option<String>,
+    offset: Option<PageOffset>,
     limit: Option<u32>,
     #[serde(default)]
     order: Order,
@@ -750,6 +752,7 @@ struct SearchQueryParams {
     since: Option<String>,
     until: Option<String>,
     cursor: Option<String>,
+    offset: Option<PageOffset>,
     limit: Option<u32>,
 }
 
@@ -1153,16 +1156,24 @@ pub(crate) fn parse_cursor(raw: Option<&str>) -> Result<PageCursor, XrpcError> {
         .map_err(|e: CursorParseError| XrpcError::InvalidParams(format!("cursor: {e}")))
 }
 
+// cursor and offset are mutually exclusive, offset pages return a cursor for follow-up
+pub(crate) fn parse_start(
+    cursor: Option<&str>,
+    offset: Option<PageOffset>,
+) -> Result<PageStart, XrpcError> {
+    match (cursor, offset) {
+        (Some(_), Some(_)) => Err(XrpcError::InvalidParams(
+            "cursor and offset are mutually exclusive".into(),
+        )),
+        (Some(c), None) => Ok(PageStart::Cursor(parse_cursor(Some(c))?)),
+        (None, Some(o)) => Ok(PageStart::Offset(o)),
+        (None, None) => Ok(PageStart::Cursor(PageCursor::Start)),
+    }
+}
+
 pub(crate) fn parse_limit(raw: Option<u32>) -> Result<PageLimit, XrpcError> {
     PageLimit::new(raw.unwrap_or(DEFAULT_LIMIT))
         .map_err(|e| XrpcError::InvalidParams(format!("limit: {e}")))
-}
-
-pub(crate) fn at_uri_owned_by(uri: &AtUri<DefaultStr>, author: &Did<DefaultStr>) -> bool {
-    match uri.authority() {
-        AtIdentifier::Did(d) => d.as_ref() == author.as_ref(),
-        AtIdentifier::Handle(_) => false,
-    }
 }
 
 async fn resolve_for_view(
@@ -1718,9 +1729,12 @@ struct PageState<S> {
     permit: Option<HeavyPermit>,
 }
 
-pub(crate) fn paged_tail(cursor: Option<String>) -> Vec<u8> {
+pub(crate) fn paged_tail(cursor: Option<String>, total: Option<TotalCount>) -> Vec<u8> {
     let encoded = serde_json::to_string(&cursor).unwrap_or_else(|_| "null".to_owned());
-    format!("],\"cursor\":{encoded}}}").into_bytes()
+    match total {
+        Some(t) => format!("],\"cursor\":{encoded},\"total\":{}}}", t.get()).into_bytes(),
+        None => format!("],\"cursor\":{encoded}}}").into_bytes(),
+    }
 }
 
 fn unpaged_tail() -> Vec<u8> {
@@ -1858,17 +1872,32 @@ where
     F: ListFilter,
 {
     let subject = parse_subject(&q.subject, R::SHAPE)?;
-    let cursor = parse_cursor(q.cursor.as_deref())?;
+    let start = parse_start(q.cursor.as_deref(), q.offset)?;
     let limit = parse_limit(q.limit)?;
     let dir = q.dir();
     let nsid = nsid_static(R::NSID);
-    let page = if q.filter.is_identity() {
-        let key = EdgeKey::new(nsid.clone(), subject);
-        state.edges.list(&key, cursor, limit, dir)
-    } else {
-        let pred = q.filter.predicate(state, &subject);
-        let key = EdgeKey::new(nsid.clone(), subject);
-        state.edges.list_filtered(&key, cursor, limit, dir, pred)
+    let page = match (q.filter.is_identity(), q.filter.state_view()) {
+        (true, _) => {
+            let key = EdgeKey::new(nsid.clone(), subject);
+            state.edges.list(&key, start, limit, dir)
+        }
+        (_, Some(StateViewQuery::Issue { kind, author })) => {
+            let key = EdgeKey::new(nsid.clone(), subject);
+            state
+                .edges
+                .page_issue_state(&key, kind, start, limit, dir, author.as_ref())
+        }
+        (_, Some(StateViewQuery::Pull { kind, author })) => {
+            let key = EdgeKey::new(nsid.clone(), subject);
+            state
+                .edges
+                .page_pull_status(&key, kind, start, limit, dir, author.as_ref())
+        }
+        (_, None) => {
+            return Err(XrpcError::Internal(
+                "non-identity filter did not resolve to a state view".into(),
+            ));
+        }
     };
     Ok((page, nsid))
 }
@@ -1888,7 +1917,7 @@ where
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -1945,17 +1974,32 @@ where
     F: ListFilter,
 {
     let subject = parse_subject(&q.subject, M::SHAPE)?;
-    let cursor = parse_cursor(q.cursor.as_deref())?;
+    let start = parse_start(q.cursor.as_deref(), q.offset)?;
     let limit = parse_limit(q.limit)?;
     let dir = q.dir();
     let edge_nsid = nsid_static(M::EDGE_KIND);
-    let page = if q.filter.is_identity() {
-        let key = EdgeKey::new(edge_nsid, subject);
-        state.edges.list(&key, cursor, limit, dir)
-    } else {
-        let pred = q.filter.predicate(state, &subject);
-        let key = EdgeKey::new(edge_nsid, subject);
-        state.edges.list_filtered(&key, cursor, limit, dir, pred)
+    let page = match (q.filter.is_identity(), q.filter.state_view()) {
+        (true, _) => {
+            let key = EdgeKey::new(edge_nsid, subject);
+            state.edges.list(&key, start, limit, dir)
+        }
+        (_, Some(StateViewQuery::Issue { kind, author })) => {
+            let key = EdgeKey::new(edge_nsid, subject);
+            state
+                .edges
+                .page_issue_state(&key, kind, start, limit, dir, author.as_ref())
+        }
+        (_, Some(StateViewQuery::Pull { kind, author })) => {
+            let key = EdgeKey::new(edge_nsid, subject);
+            state
+                .edges
+                .page_pull_status(&key, kind, start, limit, dir, author.as_ref())
+        }
+        (_, None) => {
+            return Err(XrpcError::Internal(
+                "non-identity filter did not resolve to a state view".into(),
+            ));
+        }
     };
     let record_nsid = nsid_static(<M::Record as XrpcResp>::NSID);
     Ok((page, record_nsid))
@@ -1973,7 +2017,7 @@ where
     Ok(json_stream::<RecordView<V>, _>(
         "items",
         views,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -2046,7 +2090,7 @@ async fn list_issues(
     Ok(json_stream::<StatefulItem<Issue<DefaultStr>>, _>(
         "items",
         items,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -2071,7 +2115,7 @@ async fn list_pulls(
     Ok(json_stream::<StatefulItem<Pull<DefaultStr>>, _>(
         "items",
         items,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -2411,7 +2455,7 @@ async fn list_issues_by(
     Ok(json_stream::<StatefulItem<Issue<DefaultStr>>, _>(
         "items",
         items,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -2461,7 +2505,7 @@ async fn list_pulls_by(
     Ok(json_stream::<StatefulItem<Pull<DefaultStr>>, _>(
         "items",
         items,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }
@@ -2642,8 +2686,17 @@ async fn search_query(
     if q.q.trim().is_empty() {
         return Err(XrpcError::InvalidParams("q must not be empty".into()));
     }
-    let cursor = SearchCursor::from_token(q.cursor.as_deref())
-        .map_err(|e| XrpcError::InvalidParams(format!("cursor: {e}")))?;
+    let cursor = match (q.cursor.as_deref(), q.offset) {
+        (Some(_), Some(_)) => {
+            return Err(XrpcError::InvalidParams(
+                "cursor and offset are mutually exclusive".into(),
+            ));
+        }
+        (Some(c), None) => SearchCursor::from_token(Some(c))
+            .map_err(|e| XrpcError::InvalidParams(format!("cursor: {e}")))?,
+        (None, Some(o)) => SearchCursor::At(SearchOffset::new(o.get() as u32)),
+        (None, None) => SearchCursor::Start,
+    };
     let limit = parse_limit(q.limit)?;
     let filters = build_search_filters(&q)?;
     let permit = state.heavy_permit()?;
@@ -2666,7 +2719,7 @@ async fn search_query(
     Ok(json_stream::<SearchHitView, _>(
         "hits",
         hits,
-        paged_tail(next),
+        paged_tail(next, None),
         permit,
     ))
 }

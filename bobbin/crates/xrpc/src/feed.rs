@@ -84,7 +84,7 @@ pub(crate) async fn get_timeline(
     Ok(json_stream::<TimelineItem<DefaultStr>, _>(
         "feed",
         items,
-        paged_tail(page.next.map(PageToken::encode_token)),
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
         permit,
     ))
 }

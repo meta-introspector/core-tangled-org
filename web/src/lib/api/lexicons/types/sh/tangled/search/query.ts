@@ -47,6 +47,11 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.search.query", {
      */
     nsid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.nsidString()),
     /**
+     * Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
+     * @minimum 0
+     */
+    offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
+    /**
      * Full-text search query.
      * @minLength 1
      */
