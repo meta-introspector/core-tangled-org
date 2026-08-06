@@ -599,6 +599,369 @@ async fn list_paginates_via_cursor() {
 }
 
 #[tokio::test]
+async fn list_paginates_via_offset() {
+    let h = Harness::new().await;
+    let subject = at("at://did:plc:abalone");
+    let repo = did("did:plc:abalone");
+    let owners = [
+        ("did:plc:nel", "i1"),
+        ("did:plc:olaren", "i2"),
+        ("did:plc:teq", "i3"),
+        ("did:plc:lyna", "i4"),
+        ("did:plc:bailey", "i5"),
+    ];
+    stream::iter(owners)
+        .for_each(|(d, r)| {
+            let h = &h;
+            let subject = subject.clone();
+            let repo = repo.clone();
+            async move {
+                let d_did = did(d);
+                let rk = rkey(r);
+                h.add_edge(
+                    &nsid("sh.tangled.repo.issue"),
+                    &subject,
+                    &at(&format!(
+                        "at://{}/sh.tangled.repo.issue/{}",
+                        d_did.as_ref(),
+                        rk.as_ref()
+                    )),
+                );
+                h.mount(
+                    &d_did,
+                    &nsid("sh.tangled.repo.issue"),
+                    &rk,
+                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                )
+                .await;
+            }
+        })
+        .await;
+
+    let app = router(h.state.clone());
+
+    // offset walk covers the same union as a cursor walk
+    let mut offset_items: Vec<serde_json::Value> = Vec::new();
+    for o in [0u64, 2, 4] {
+        let (_, page) = json_response(
+            app.clone()
+                .oneshot(list_request(
+                    "sh.tangled.repo.listIssues",
+                    subject.as_ref(),
+                    &[("limit", "2"), ("offset", &o.to_string())],
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(page["total"], json!(5), "total rides every offset page");
+        offset_items.extend(page["items"].as_array().unwrap().clone());
+    }
+    let mut uris: Vec<&str> = offset_items
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap())
+        .collect();
+    uris.sort();
+    uris.dedup();
+    assert_eq!(uris.len(), owners.len(), "offset walk covers every issue");
+
+    // an offset page's cursor continues keyset-style from the same position
+    let (_, page) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.repo.listIssues",
+                subject.as_ref(),
+                &[("limit", "2"), ("offset", "2")],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let cursor = page["cursor"]
+        .as_str()
+        .expect("offset page must yield a keyset cursor")
+        .to_owned();
+    let (_, tail) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.repo.listIssues",
+                subject.as_ref(),
+                &[("limit", "10"), ("cursor", &cursor)],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let tail_uris: Vec<&str> = tail["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap())
+        .collect();
+    let offset_uris: Vec<&str> = offset_items[4..]
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(tail_uris, offset_uris, "cursor continues after offset page");
+
+    // past-the-end offset is empty but keeps the total
+    let (_, page) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.repo.listIssues",
+            subject.as_ref(),
+            &[("offset", "5")],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(page["items"].as_array().unwrap().len(), 0);
+    assert_eq!(page["total"], json!(5));
+    assert!(page["cursor"].is_null());
+}
+
+#[tokio::test]
+async fn list_filtered_paginates_via_offset_with_total() {
+    let h = Harness::new().await;
+    let subject = at("at://did:plc:abalone");
+    let repo = did("did:plc:abalone");
+    let owners = [
+        ("did:plc:nel", "i1", IssueStateKind::Open),
+        ("did:plc:olaren", "i2", IssueStateKind::Closed),
+        ("did:plc:teq", "i3", IssueStateKind::Open),
+        ("did:plc:lyna", "i4", IssueStateKind::Closed),
+        ("did:plc:bailey", "i5", IssueStateKind::Open),
+    ];
+    stream::iter(owners)
+        .for_each(|(d, r, state)| {
+            let h = &h;
+            let subject = subject.clone();
+            let repo = repo.clone();
+            async move {
+                let d_did = did(d);
+                let rk = rkey(r);
+                let uri = at(&format!(
+                    "at://{}/sh.tangled.repo.issue/{}",
+                    d_did.as_ref(),
+                    rk.as_ref()
+                ));
+                h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &uri);
+                h.mount(
+                    &d_did,
+                    &nsid("sh.tangled.repo.issue"),
+                    &rk,
+                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                )
+                .await;
+                if state == IssueStateKind::Closed {
+                    h.upsert_issue_state(
+                        at(&format!(
+                            "at://{}/sh.tangled.repo.issue.state/s-{}",
+                            repo.as_ref(),
+                            rk.as_ref()
+                        )),
+                        uri,
+                        next_sort_micros(),
+                        IssueStateKind::Closed,
+                    );
+                }
+            }
+        })
+        .await;
+
+    let app = router(h.state.clone());
+
+    // the default-open view pages by rank and knows its total
+    let (_, page) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.repo.listIssues",
+                subject.as_ref(),
+                &[("state", "open"), ("limit", "2"), ("offset", "2")],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(
+        page["total"],
+        json!(3),
+        "open view counts state-less issues"
+    );
+    let open_uris: Vec<&str> = page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(open_uris.len(), 1, "third open issue is alone on its page");
+
+    let mut closed_uris: Vec<String> = Vec::new();
+    for o in [0u64, 1] {
+        let (_, page) = json_response(
+            app.clone()
+                .oneshot(list_request(
+                    "sh.tangled.repo.listIssues",
+                    subject.as_ref(),
+                    &[
+                        ("state", "closed"),
+                        ("limit", "1"),
+                        ("offset", &o.to_string()),
+                    ],
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(
+            page["total"],
+            json!(2),
+        );
+        closed_uris.extend(
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["uri"].as_str().unwrap().to_owned()),
+        );
+    }
+    assert_eq!(
+        closed_uris,
+        vec![
+            "at://did:plc:lyna/sh.tangled.repo.issue/i4".to_owned(),
+            "at://did:plc:olaren/sh.tangled.repo.issue/i2".to_owned(),
+        ],
+    );
+
+    let (_, page) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.repo.listIssues",
+            subject.as_ref(),
+            &[
+                ("state", "open"),
+                ("author", "did:plc:nel"),
+                ("limit", "5"),
+                ("offset", "0"),
+            ],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(page["total"], json!(1));
+    assert_eq!(
+        page["items"][0]["uri"],
+        json!("at://did:plc:nel/sh.tangled.repo.issue/i1"),
+    );
+}
+
+#[tokio::test]
+async fn list_author_only_paginates_via_any_kind_view() {
+    let h = Harness::new().await;
+    let subject = at("at://did:plc:abalone");
+    let repo = did("did:plc:abalone");
+    let specs = [
+        ("did:plc:nel", "i1", IssueStateKind::Open),
+        ("did:plc:nel", "i2", IssueStateKind::Closed),
+        ("did:plc:wren", "i3", IssueStateKind::Open),
+        ("did:plc:nel", "i4", IssueStateKind::Open),
+    ];
+    stream::iter(specs)
+        .for_each(|(d, r, state)| {
+            let h = &h;
+            let subject = subject.clone();
+            let repo = repo.clone();
+            async move {
+                let d_did = did(d);
+                let rk = rkey(r);
+                let uri = at(&format!(
+                    "at://{}/sh.tangled.repo.issue/{}",
+                    d_did.as_ref(),
+                    rk.as_ref()
+                ));
+                h.add_edge(&nsid("sh.tangled.repo.issue"), &subject, &uri);
+                h.mount(
+                    &d_did,
+                    &nsid("sh.tangled.repo.issue"),
+                    &rk,
+                    issue_body(&repo, &format!("issue-{}", rk.as_ref())),
+                )
+                .await;
+                if state == IssueStateKind::Closed {
+                    h.upsert_issue_state(
+                        at(&format!(
+                            "at://{}/sh.tangled.repo.issue.state/s-{}",
+                            repo.as_ref(),
+                            rk.as_ref()
+                        )),
+                        uri,
+                        next_sort_micros(),
+                        IssueStateKind::Closed,
+                    );
+                }
+            }
+        })
+        .await;
+
+    let app = router(h.state.clone());
+
+    // author-only: no state param, closed issue still shows, offset is exact
+    let mut uris: Vec<String> = Vec::new();
+    for o in [0u64, 2] {
+        let (_, page) = json_response(
+            app.clone()
+                .oneshot(list_request(
+                    "sh.tangled.repo.listIssues",
+                    subject.as_ref(),
+                    &[
+                        ("author", "did:plc:nel"),
+                        ("limit", "2"),
+                        ("offset", &o.to_string()),
+                    ],
+                ))
+                .await
+                .unwrap(),
+        )
+        .await;
+        assert_eq!(page["total"], json!(3), "any-kind author view total");
+        uris.extend(
+            page["items"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|item| item["uri"].as_str().unwrap().to_owned()),
+        );
+    }
+    assert_eq!(
+        uris,
+        vec![
+            "at://did:plc:nel/sh.tangled.repo.issue/i4".to_owned(),
+            "at://did:plc:nel/sh.tangled.repo.issue/i2".to_owned(),
+            "at://did:plc:nel/sh.tangled.repo.issue/i1".to_owned(),
+        ],
+        "nel's issues page newest-first across states",
+    );
+}
+
+#[tokio::test]
+async fn list_rejects_cursor_and_offset_together() {
+    let h = Harness::new().await;
+    let subject = at("at://did:plc:abalone");
+    let app = router(h.state.clone());
+    let resp = app
+        .oneshot(list_request(
+            "sh.tangled.repo.listIssues",
+            subject.as_ref(),
+            &[("cursor", "000000000000000000000000"), ("offset", "2")],
+        ))
+        .await
+        .unwrap();
+    let (status, body) = json_response(resp).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "InvalidRequest");
+}
+
+#[tokio::test]
 async fn pagination_unaffected_by_coverage_promotion() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
