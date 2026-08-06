@@ -142,7 +142,7 @@ describe("fetchStarredPage", () => {
 
 		await fetchVouchesPage(ctx, {
 			did: "did:plc:alice",
-			cursors: { outgoing: null }
+			offsets: { outgoing: null }
 		});
 
 		expect(requestBody(fetchMock).enrich[0].targets).toEqual(["items[].uri"]);
