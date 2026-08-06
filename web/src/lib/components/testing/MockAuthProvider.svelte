@@ -11,7 +11,10 @@
 		children: Snippet;
 	}
 
-	let { failWith = "MockAuthProvider: network request failed, this error is intentional.", children }: Props = $props();
+	let {
+		failWith = "MockAuthProvider: network request failed, this error is intentional.",
+		children
+	}: Props = $props();
 
 	const agent = {
 		sub: "did:plc:alice",
@@ -21,7 +24,8 @@
 	const auth = {
 		agent,
 		currentDid: "did:plc:alice",
-		currentUser: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" }
+		currentUser: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
+		bobbinUrl: "https://bobbin.story"
 	} as unknown as Auth;
 
 	setContext(AUTH_KEY, auth);

@@ -6,27 +6,27 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
-	import { createCursorPager, pageCount } from "../pagination.svelte";
+	import { createOffsetPager, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "../pages";
 	import type { StringCardData } from "../types";
 
 	interface Props {
 		initial: StringCardData[];
-		cursor?: string;
 		total: number;
 		did: string;
 		handle: string;
 	}
 
-	let { initial, cursor: initialCursor, total, did, handle }: Props = $props();
+	let { initial, total, did, handle }: Props = $props();
 
 	const auth = getAuth();
 
-	const pager = createCursorPager(
-		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
-		(cursor) => {
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			return fetchStringsPage(ctx, { did, handle, cursor });
+			return fetchStringsPage(ctx, { did, handle, offset }).then((p) => p.items);
 		}
 	);
 	const strings = $derived(pager.items);
