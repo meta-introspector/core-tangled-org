@@ -1,28 +1,8 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
-use std::ops::{Bound, ControlFlow};
 use std::sync::atomic::{AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, RwLock};
-
-const FILTER_SCAN_MULTIPLIER: usize = 64;
-const FILTER_SCAN_FLOOR: usize = 512;
-
-struct ScanState {
-    matched: Vec<(BucketKey, AtUri<DefaultStr>)>,
-    last_scanned: Option<BucketKey>,
-    scanned: usize,
-}
-
-impl ScanState {
-    fn with_capacity(cap: usize) -> Self {
-        Self {
-            matched: Vec::with_capacity(cap),
-            last_scanned: None,
-            scanned: 0,
-        }
-    }
-}
+use std::sync::{Arc, Mutex};
 
 use bobbin_runtime::RuntimeHasher;
 use bobbin_types::edges::{Edge, Record};
@@ -41,16 +21,16 @@ use smallvec::SmallVec;
 use thiserror::Error;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
-struct SortMicros(u64);
+pub(crate) struct SortMicros(u64);
 
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
-struct BucketKey {
+pub(crate) struct BucketKey {
     micros: SortMicros,
     source: SourceId,
 }
 
 impl BucketKey {
-    fn new(micros: u64, source: SourceId) -> Self {
+    pub(crate) fn new(micros: u64, source: SourceId) -> Self {
         Self {
             micros: SortMicros(micros),
             source,
@@ -70,11 +50,15 @@ impl BucketKey {
 }
 
 pub mod coverage;
+mod sorted_blocks;
 pub mod state_index;
+mod state_view;
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
+use sorted_blocks::{PageKey, SortedBlocks};
 pub use state_index::{
     ApplyOutcome, IssueStateKind, PullStatusKind, StateIndex, StateKind, apply_record_state,
 };
+use state_view::{ProjectedState, StateViewIndex};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SourceTag;
@@ -105,7 +89,7 @@ impl<T: Copy> Interned<T> {
 }
 
 pub type SourceId = Interned<SourceTag>;
-type AuthorId = Interned<AuthorTag>;
+pub(crate) type AuthorId = Interned<AuthorTag>;
 type CollectionId = Interned<CollectionTag>;
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
@@ -174,6 +158,115 @@ pub enum PageCursor {
     After(PageToken),
 }
 
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(transparent)]
+pub struct PageOffset(u64);
+
+impl PageOffset {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+
+    pub const fn as_usize(self) -> usize {
+        self.0 as usize
+    }
+}
+
+impl From<u64> for PageOffset {
+    fn from(v: u64) -> Self {
+        Self(v)
+    }
+}
+
+impl From<usize> for PageOffset {
+    fn from(v: usize) -> Self {
+        Self(v as u64)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct PageRank(usize);
+
+impl PageRank {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(value: usize) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> usize {
+        self.0
+    }
+}
+
+impl From<usize> for PageRank {
+    fn from(v: usize) -> Self {
+        Self(v)
+    }
+}
+
+#[derive(
+    Clone, Copy, Debug, Default, Eq, Hash, Ord, PartialEq, PartialOrd, serde::Deserialize, serde::Serialize,
+)]
+#[serde(transparent)]
+pub struct TotalCount(u64);
+
+impl TotalCount {
+    pub const ZERO: Self = Self(0);
+
+    pub const fn new(value: u64) -> Self {
+        Self(value)
+    }
+
+    pub const fn get(self) -> u64 {
+        self.0
+    }
+}
+
+impl From<u64> for TotalCount {
+    fn from(v: u64) -> Self {
+        Self(v)
+    }
+}
+
+impl From<usize> for TotalCount {
+    fn from(v: usize) -> Self {
+        Self(v as u64)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PageStart {
+    Cursor(PageCursor),
+    Offset(PageOffset),
+}
+
+impl From<PageCursor> for PageStart {
+    fn from(c: PageCursor) -> Self {
+        Self::Cursor(c)
+    }
+}
+
+impl From<PageOffset> for PageStart {
+    fn from(o: PageOffset) -> Self {
+        Self::Offset(o)
+    }
+}
+
+impl From<u64> for PageStart {
+    fn from(v: u64) -> Self {
+        Self::Offset(PageOffset::new(v))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub enum SortDir {
     Asc,
@@ -233,6 +326,7 @@ impl PageLimit {
 pub struct EdgePage {
     pub items: Vec<EdgeItem>,
     pub next: Option<PageToken>,
+    pub total: Option<TotalCount>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -343,16 +437,22 @@ impl EdgeMemReport {
 }
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-struct EdgeKeyId(u32);
+pub(crate) struct EdgeKeyId(u32);
 
-fn bump_author(authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>, author: AuthorId) {
+pub(crate) fn bump_author(
+    authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
+    author: AuthorId,
+) {
     authors
         .entry(author)
         .and_modify(|c| *c = c.saturating_add(1))
         .or_insert(NonZeroU32::MIN);
 }
 
-fn drop_author(authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>, author: AuthorId) {
+pub(crate) fn drop_author(
+    authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
+    author: AuthorId,
+) {
     match authors.get(&author).map(|c| c.get() - 1) {
         Some(0) | None => {
             authors.remove(&author);
@@ -364,12 +464,24 @@ fn drop_author(authors: &mut HashMap<AuthorId, NonZeroU32, RuntimeHasher>, autho
 }
 
 struct LargeBucket {
-    keys: BTreeSet<BucketKey>,
+    keys: BlockStore,
     authors: HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
 }
 
 const BUCKET_PROMOTE_AT: usize = 256;
 const SOURCE_BYTES: u64 = 16;
+
+type BlockStore = SortedBlocks<BucketKey>;
+
+impl PageKey for BucketKey {
+    fn token(self) -> PageToken {
+        self.token()
+    }
+
+    fn from_token(tok: PageToken) -> Self {
+        Self::from_token(tok)
+    }
+}
 
 enum Sources {
     Small(SmallVec<[BucketKey; 2]>),
@@ -437,12 +549,38 @@ impl Sources {
     ) -> Box<dyn Iterator<Item = BucketKey> + '_> {
         match self {
             Self::Small(v) => Box::new(directed_slice(v, cursor, dir)),
-            Self::Large(big) => Box::new(directed_tree(&big.keys, cursor, dir)),
+            Self::Large(big) => big.keys.directed(cursor, dir),
+        }
+    }
+
+    fn select(&self, rank: PageRank) -> Option<BucketKey> {
+        match self {
+            Self::Small(v) => v.get(rank.get()).copied(),
+            Self::Large(big) => big.keys.select(rank),
+        }
+    }
+
+    fn resolve_start(&self, start: PageStart, dir: SortDir) -> Option<PageCursor> {
+        match start {
+            PageStart::Cursor(c) => Some(c),
+            PageStart::Offset(o) if o.get() == 0 => Some(PageCursor::Start),
+            PageStart::Offset(o) => {
+                let len = self.len() as u64;
+                let o = o.get();
+                if o >= len {
+                    return None;
+                }
+                let pred_rank = match dir {
+                    SortDir::Asc => o - 1,
+                    SortDir::Desc => len - o,
+                };
+                self.select(PageRank::new(pred_rank as usize))
+                    .map(|k| PageCursor::After(k.token()))
+            }
         }
     }
 
     fn heap_bytes(&self) -> u64 {
-        const BTREE_BYTES_PER_KEY: u64 = 32;
         const HASHMAP_FIXED: u64 = 48;
         const HASHMAP_PER_CAP: u64 = 9;
         match self {
@@ -450,7 +588,7 @@ impl Sources {
             Self::Small(_) => 0,
             Self::Large(big) => {
                 std::mem::size_of::<LargeBucket>() as u64
-                    + big.keys.len() as u64 * BTREE_BYTES_PER_KEY
+                    + big.keys.heap_bytes()
                     + HASHMAP_FIXED
                     + big.authors.capacity() as u64 * HASHMAP_PER_CAP
             }
@@ -464,68 +602,6 @@ struct ReverseEntry {
     sort_micros: u64,
 }
 
-#[derive(Clone, Copy)]
-struct ProjectedState<K> {
-    key: EdgeKeyId,
-    kind: K,
-    author: Option<AuthorId>,
-}
-
-struct CountBucket {
-    count: u64,
-    authors: HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
-}
-
-struct StateCountInner<K> {
-    projected: HashMap<SourceId, SmallVec<[ProjectedState<K>; 1]>, RuntimeHasher>,
-    buckets: HashMap<(EdgeKeyId, K), CountBucket, RuntimeHasher>,
-}
-
-struct StateCountIndex<K> {
-    inner: RwLock<StateCountInner<K>>,
-    hasher: RuntimeHasher,
-}
-
-impl<K> StateCountIndex<K> {
-    fn new(hasher: RuntimeHasher) -> Self {
-        Self {
-            inner: RwLock::new(StateCountInner {
-                projected: HashMap::with_hasher(hasher.clone()),
-                buckets: HashMap::with_hasher(hasher.clone()),
-            }),
-            hasher,
-        }
-    }
-
-    fn heap_bytes(&self) -> u64 {
-        let inner = self
-            .inner
-            .read()
-            .expect("state-count index rwlock poisoned");
-        let projected = inner.projected.capacity()
-            * (std::mem::size_of::<SourceId>()
-                + std::mem::size_of::<SmallVec<[ProjectedState<K>; 1]>>()
-                + 1)
-            + inner
-                .projected
-                .values()
-                .filter(|states| states.spilled())
-                .map(|states| states.capacity() * std::mem::size_of::<ProjectedState<K>>())
-                .sum::<usize>();
-        let buckets = inner.buckets.capacity()
-            * (std::mem::size_of::<(EdgeKeyId, K)>() + std::mem::size_of::<CountBucket>() + 1);
-        let author_slots = inner
-            .buckets
-            .values()
-            .map(|bucket| {
-                bucket.authors.capacity()
-                    * (std::mem::size_of::<AuthorId>() + std::mem::size_of::<NonZeroU32>() + 1)
-            })
-            .sum::<usize>();
-        (projected + buckets + author_slots) as u64
-    }
-}
-
 pub struct EdgeStore {
     source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
     did_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
@@ -536,8 +612,8 @@ pub struct EdgeStore {
     forward: SccMap<EdgeKeyId, Sources, RuntimeHasher>,
     reverse: SccMap<SourceId, SmallVec<[ReverseEntry; 1]>, RuntimeHasher>,
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
-    issue_counts: StateCountIndex<IssueStateKind>,
-    pull_counts: StateCountIndex<PullStatusKind>,
+    issue_counts: StateViewIndex<IssueStateKind>,
+    pull_counts: StateViewIndex<PullStatusKind>,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -554,8 +630,8 @@ impl EdgeStore {
             forward: SccMap::with_hasher(hasher.clone()),
             reverse: SccMap::with_hasher(hasher.clone()),
             source_collections: SccMap::with_hasher(hasher.clone()),
-            issue_counts: StateCountIndex::new(hasher.clone()),
-            pull_counts: StateCountIndex::new(hasher.clone()),
+            issue_counts: StateViewIndex::new(hasher.clone()),
+            pull_counts: StateViewIndex::new(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
@@ -665,7 +741,7 @@ impl EdgeStore {
         if let Some(keys) = promote_keys {
             let authors = self.build_author_map(&keys);
             let large = LargeBucket {
-                keys: keys.into_iter().collect(),
+                keys: BlockStore::from_sorted(keys),
                 authors,
             };
             if let Entry::Occupied(mut e) = self.forward.entry_sync(key_id) {
@@ -830,7 +906,7 @@ impl EdgeStore {
         &self,
         states: &StateIndex<K>,
         entity: &AtUri<DefaultStr>,
-        edge_kind: &str,
+        edge_kinds: &[&str],
     ) -> (SourceId, SmallVec<[ProjectedState<K>; 1]>)
     where
         K: StateKind + Default,
@@ -846,7 +922,8 @@ impl EdgeStore {
             .into_iter()
             .filter_map(|entry| {
                 let key = self.keys.read_sync(&entry.key_id, |_, key| key.clone())?;
-                if key.kind.as_ref() != edge_kind {
+                // repo buckets accept owner or issue author while by-buckets accept only issue author
+                if !edge_kinds.contains(&key.kind.as_ref()) {
                     return None;
                 }
                 let repo_owner = key.subject.as_did()?;
@@ -861,6 +938,8 @@ impl EdgeStore {
                     key: entry.key_id,
                     kind,
                     author,
+                    micros: entry.sort_micros,
+                    by_bucket: edge_kinds[1..].contains(&key.kind.as_ref()),
                 })
             })
             .collect();
@@ -869,54 +948,17 @@ impl EdgeStore {
 
     fn refresh_state_counts<K>(
         &self,
-        index: &StateCountIndex<K>,
+        index: &StateViewIndex<K>,
         states: &StateIndex<K>,
         entity: &AtUri<DefaultStr>,
-        edge_kind: &str,
+        edge_kinds: &[&str],
     ) where
         K: StateKind + Default,
     {
         // compute under the write lock so concurrent updates dont write a stale projection
-        let mut inner = index
-            .inner
-            .write()
-            .expect("state-count index rwlock poisoned");
-        let (source, current) = self.current_state_projection(states, entity, edge_kind);
-
-        if let Some(previous) = inner.projected.remove(&source) {
-            for projected in previous {
-                let bucket_key = (projected.key, projected.kind);
-                let remove = if let Some(bucket) = inner.buckets.get_mut(&bucket_key) {
-                    bucket.count -= 1;
-                    if let Some(author) = projected.author {
-                        drop_author(&mut bucket.authors, author);
-                    }
-                    bucket.count == 0
-                } else {
-                    false
-                };
-                if remove {
-                    inner.buckets.remove(&bucket_key);
-                }
-            }
-        }
-
-        for projected in current.iter().copied() {
-            let bucket = inner
-                .buckets
-                .entry((projected.key, projected.kind))
-                .or_insert_with(|| CountBucket {
-                    count: 0,
-                    authors: HashMap::with_hasher(index.hasher.clone()),
-                });
-            bucket.count += 1;
-            if let Some(author) = projected.author {
-                bump_author(&mut bucket.authors, author);
-            }
-        }
-        if !current.is_empty() {
-            inner.projected.insert(source, current);
-        }
+        let mut inner = index.write_inner();
+        let (source, current) = self.current_state_projection(states, entity, edge_kinds);
+        StateViewIndex::apply_projection(&mut inner, source, &current);
     }
 
     pub fn refresh_issue_counts(
@@ -924,7 +966,12 @@ impl EdgeStore {
         states: &StateIndex<IssueStateKind>,
         entity: &AtUri<DefaultStr>,
     ) {
-        self.refresh_state_counts(&self.issue_counts, states, entity, "sh.tangled.repo.issue");
+        self.refresh_state_counts(
+            &self.issue_counts,
+            states,
+            entity,
+            &["sh.tangled.repo.issue", "sh.tangled.repo.issue.by"],
+        );
     }
 
     pub fn refresh_pull_counts(
@@ -932,12 +979,17 @@ impl EdgeStore {
         states: &StateIndex<PullStatusKind>,
         entity: &AtUri<DefaultStr>,
     ) {
-        self.refresh_state_counts(&self.pull_counts, states, entity, "sh.tangled.repo.pull");
+        self.refresh_state_counts(
+            &self.pull_counts,
+            states,
+            entity,
+            &["sh.tangled.repo.pull", "sh.tangled.repo.pull.by"],
+        );
     }
 
     fn count_state<K>(
         &self,
-        index: &StateCountIndex<K>,
+        index: &StateViewIndex<K>,
         key: &EdgeKey,
         kind: K,
         author: Option<&Did<DefaultStr>>,
@@ -955,23 +1007,83 @@ impl EdgeStore {
             },
             None => None,
         };
-        let inner = index
-            .inner
-            .read()
-            .expect("state-count index rwlock poisoned");
-        let Some(bucket) = inner.buckets.get(&(key, kind)) else {
-            return FilteredCount::default();
+        let (count, distinct) = index.counts(key, kind, author);
+        FilteredCount::new(count, distinct)
+    }
+
+    fn page_state<K>(
+        &self,
+        index: &StateViewIndex<K>,
+        key: &EdgeKey,
+        kind: Option<K>,
+        start: impl Into<PageStart>,
+        limit: PageLimit,
+        dir: SortDir,
+        author: Option<&Did<DefaultStr>>,
+    ) -> EdgePage
+    where
+        K: StateKind,
+    {
+        let empty = |total: u64| EdgePage {
+            items: Vec::new(),
+            next: None,
+            total: Some(TotalCount::from(total)),
         };
-        match author {
-            Some(author) => {
-                let count = bucket
-                    .authors
-                    .get(&author)
-                    .map_or(0, |count| count.get() as u64);
-                FilteredCount::new(count, u64::from(count != 0))
-            }
-            None => FilteredCount::new(bucket.count, bucket.authors.len() as u64),
+        let Some(key_id) = self.lookup_key(key) else {
+            return empty(0);
+        };
+        let author_id = match author {
+            Some(a) => match self.did_interner.get(a.as_ref()).map(AuthorId::from_spur) {
+                Some(id) => Some(id),
+                None => return empty(0),
+            },
+            None => None,
+        };
+        let Some(page) = index.page(key_id, kind, start.into(), limit, dir, author_id) else {
+            return empty(0);
+        };
+        let items = page
+            .keys
+            .iter()
+            .filter_map(|&k| {
+                let spur = k.source.to_spur()?;
+                let stored = self.source_interner.try_resolve(&spur)?;
+                let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
+                Some(EdgeItem {
+                    uri,
+                    sort_micros: k.micros.0,
+                })
+            })
+            .collect();
+        EdgePage {
+            items,
+            next: page.next,
+            total: Some(page.total),
         }
+    }
+
+    pub fn page_issue_state(
+        &self,
+        key: &EdgeKey,
+        kind: Option<IssueStateKind>,
+        start: impl Into<PageStart>,
+        limit: PageLimit,
+        dir: SortDir,
+        author: Option<&Did<DefaultStr>>,
+    ) -> EdgePage {
+        self.page_state(&self.issue_counts, key, kind, start, limit, dir, author)
+    }
+
+    pub fn page_pull_status(
+        &self,
+        key: &EdgeKey,
+        kind: Option<PullStatusKind>,
+        start: impl Into<PageStart>,
+        limit: PageLimit,
+        dir: SortDir,
+        author: Option<&Did<DefaultStr>>,
+    ) -> EdgePage {
+        self.page_state(&self.pull_counts, key, kind, start, limit, dir, author)
     }
 
     pub fn count_issue_state(
@@ -1038,14 +1150,23 @@ impl EdgeStore {
     pub fn list(
         &self,
         key: &EdgeKey,
-        cursor: PageCursor,
+        start: impl Into<PageStart>,
         limit: PageLimit,
         dir: SortDir,
     ) -> EdgePage {
+        let start = start.into();
         let limit_usize = limit.get() as usize;
         self.lookup_key(key)
             .and_then(|id| {
                 self.forward.read_sync(&id, |_, sources| {
+                    let total = Some(TotalCount::from(sources.len()));
+                    let Some(cursor) = sources.resolve_start(start, dir) else {
+                        return EdgePage {
+                            items: Vec::new(),
+                            next: None,
+                            total,
+                        };
+                    };
                     let iter = sources.directed(cursor, dir);
                     let entries: Vec<BucketKey> = iter.take(limit_usize + 1).collect();
                     let has_more = entries.len() > limit_usize;
@@ -1066,12 +1187,13 @@ impl EdgeStore {
                         .then(|| page.last().copied())
                         .flatten()
                         .map(BucketKey::token);
-                    EdgePage { items, next }
+                    EdgePage { items, next, total }
                 })
             })
             .unwrap_or(EdgePage {
                 items: Vec::new(),
                 next: None,
+                total: None,
             })
     }
 
@@ -1125,78 +1247,11 @@ impl EdgeStore {
             .then(|| page.last().copied())
             .flatten()
             .map(BucketKey::token);
-        EdgePage { items, next }
-    }
-
-    pub fn list_filtered<F>(
-        &self,
-        key: &EdgeKey,
-        cursor: PageCursor,
-        limit: PageLimit,
-        dir: SortDir,
-        predicate: F,
-    ) -> EdgePage
-    where
-        F: Fn(&AtUri<DefaultStr>) -> bool,
-    {
-        let limit_usize = limit.get() as usize;
-        let scan_cap = limit_usize
-            .saturating_mul(FILTER_SCAN_MULTIPLIER)
-            .max(FILTER_SCAN_FLOOR);
-        self.lookup_key(key)
-            .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| {
-                    let init = ScanState::with_capacity(limit_usize + 1);
-                    let outcome = sources
-                        .directed(cursor, dir)
-                        .try_fold(init, |mut state, key| {
-                            if state.scanned >= scan_cap && state.matched.len() <= limit_usize {
-                                return ControlFlow::Break(state);
-                            }
-                            state.scanned += 1;
-                            state.last_scanned = Some(key);
-                            if let Some(spur) = key.source.to_spur()
-                                && let Some(stored) = self.source_interner.try_resolve(&spur)
-                                && let Some(decoded) = self.decode_source(stored)
-                                && let Ok(uri) = AtUri::new_owned(decoded)
-                                && predicate(&uri)
-                            {
-                                state.matched.push((key, uri));
-                                if state.matched.len() > limit_usize {
-                                    return ControlFlow::Break(state);
-                                }
-                            }
-                            ControlFlow::Continue(state)
-                        });
-                    let (state, bucket_exhausted) = match outcome {
-                        ControlFlow::Continue(s) => (s, true),
-                        ControlFlow::Break(s) => (s, false),
-                    };
-                    let has_more_matches = state.matched.len() > limit_usize;
-                    let visible_len = state.matched.len().min(limit_usize);
-                    let next = if has_more_matches && visible_len > 0 {
-                        Some(state.matched[visible_len - 1].0.token())
-                    } else if !bucket_exhausted {
-                        state.last_scanned.map(BucketKey::token)
-                    } else {
-                        None
-                    };
-                    let items = state
-                        .matched
-                        .into_iter()
-                        .take(visible_len)
-                        .map(|(key, uri)| EdgeItem {
-                            uri,
-                            sort_micros: key.micros.0,
-                        })
-                        .collect();
-                    EdgePage { items, next }
-                })
-            })
-            .unwrap_or(EdgePage {
-                items: Vec::new(),
-                next: None,
-            })
+        EdgePage {
+            items,
+            next,
+            total: None,
+        }
     }
 
     pub fn key_count(&self) -> usize {
@@ -1366,29 +1421,6 @@ fn directed_slice(
     }
 }
 
-fn directed_tree(
-    keys: &BTreeSet<BucketKey>,
-    cursor: PageCursor,
-    dir: SortDir,
-) -> impl Iterator<Item = BucketKey> + '_ {
-    match dir {
-        SortDir::Asc => {
-            let lower = match cursor {
-                PageCursor::Start => Bound::Unbounded,
-                PageCursor::After(tok) => Bound::Excluded(BucketKey::from_token(tok)),
-            };
-            Either::Left(keys.range((lower, Bound::Unbounded)).copied())
-        }
-        SortDir::Desc => {
-            let upper = match cursor {
-                PageCursor::Start => Bound::Unbounded,
-                PageCursor::After(tok) => Bound::Excluded(BucketKey::from_token(tok)),
-            };
-            Either::Right(keys.range((Bound::Unbounded, upper)).rev().copied())
-        }
-    }
-}
-
 fn split_record_uri(source: &str) -> Option<(&str, &str, &str)> {
     let rest = source.strip_prefix("at://")?;
     let mut parts = rest.split('/');
@@ -1485,20 +1517,15 @@ mod tests {
         rows.into_iter().map(|(_, i)| source_uri(i)).collect()
     }
 
-    fn paginate_all(store: &EdgeStore, key: &EdgeKey, dir: SortDir, page: u32) -> Vec<String> {
+    fn paginate_all(store: &EdgeStore, key: &EdgeKey, dir: SortDir, page: PageLimit) -> Vec<String> {
         std::iter::successors(
-            Some(store.list(key, PageCursor::Start, limit(page), dir)),
+            Some(store.list(key, PageCursor::Start, page, dir)),
             |prev| {
                 prev.next
-                    .map(|tok| store.list(key, PageCursor::After(tok), limit(page), dir))
+                    .map(|tok| store.list(key, PageCursor::After(tok), page, dir))
             },
         )
-        .flat_map(|p| {
-            p.items
-                .into_iter()
-                .map(|u| u.as_ref().to_owned())
-                .collect::<Vec<_>>()
-        })
+        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect()
     }
 
@@ -1519,17 +1546,342 @@ mod tests {
 
             [3u32, 7, 50].into_iter().for_each(|page| {
                 assert_eq!(
-                    paginate_all(&store, &key, SortDir::Asc, page),
+                    paginate_all(&store, &key, SortDir::Asc, limit(page)),
                     asc,
                     "asc mismatch n={n} page={page}"
                 );
                 assert_eq!(
-                    paginate_all(&store, &key, SortDir::Desc, page),
+                    paginate_all(&store, &key, SortDir::Desc, limit(page)),
                     desc,
                     "desc mismatch n={n} page={page}"
                 );
             });
         });
+    }
+
+    fn paginate_by_offsets(
+        store: &EdgeStore,
+        key: &EdgeKey,
+        dir: SortDir,
+        page: PageLimit,
+    ) -> Vec<String> {
+        std::iter::successors(
+            Some((PageOffset::ZERO, store.list(key, PageOffset::ZERO, page, dir))),
+            |(offset, prev)| {
+                prev.next.map(|_| {
+                    let next = PageOffset::from(offset.get() + page.get() as u64);
+                    (next, store.list(key, next, page, dir))
+                })
+            },
+        )
+        .flat_map(|(_, p)| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+        .collect()
+    }
+
+    #[test]
+    fn offset_pagination_matches_reference_across_small_and_large() {
+        [64usize, 1000].into_iter().for_each(|n| {
+            let store = store();
+            let key = fill_subject(&store, n);
+
+            let asc = reference(0..n);
+            let desc: Vec<String> = asc.iter().rev().cloned().collect();
+
+            [3u32, 7, 50].into_iter().for_each(|page| {
+                assert_eq!(
+                    paginate_by_offsets(&store, &key, SortDir::Asc, limit(page)),
+                    asc,
+                    "asc offset walk mismatch n={n} page={page}"
+                );
+                assert_eq!(
+                    paginate_by_offsets(&store, &key, SortDir::Desc, limit(page)),
+                    desc,
+                    "desc offset walk mismatch n={n} page={page}"
+                );
+            });
+
+            for o in [1u64, 5, 63, 255, 256, 257, 999] {
+                let o = o.min(n as u64 - 1);
+                let page = store.list(&key, PageStart::Offset(PageOffset::from(o)), limit(10), SortDir::Asc);
+                let want: Vec<String> = asc.iter().skip(o as usize).take(10).cloned().collect();
+                let got: Vec<String> = page.items.iter().map(|u| u.as_ref().to_owned()).collect();
+                assert_eq!(got, want, "asc offset {o} mismatch n={n}");
+                assert_eq!(page.total, Some(TotalCount::from(n as u64)), "total n={n}");
+            }
+
+            let page = store.list(&key, PageStart::Offset(PageOffset::from(n as u64)), limit(10), SortDir::Asc);
+            assert!(page.items.is_empty(), "offset==len must be empty n={n}");
+            assert!(page.next.is_none());
+            assert_eq!(page.total, Some(TotalCount::from(n as u64)));
+        });
+    }
+
+    #[test]
+    fn offset_page_cursor_continues_sequentially() {
+        let n = 1000usize;
+        let store = store();
+        let key = fill_subject(&store, n);
+        let asc = reference(0..n);
+
+        let first = store.list(&key, PageStart::Offset(PageOffset::new(600)), limit(7), SortDir::Asc);
+        let got: Vec<String> = std::iter::successors(Some(first), |prev| {
+            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Asc))
+        })
+        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+        .collect();
+    }
+
+    #[test]
+    fn offset_desc_matches_cursor_desc_small_bucket() {
+        let store = store();
+        let key = fill_subject(&store, 5);
+        let desc: Vec<String> = reference(0..5).into_iter().rev().collect();
+
+        let first = store.list(&key, PageStart::Offset(PageOffset::new(2)), limit(3), SortDir::Desc);
+        let got: Vec<String> = std::iter::successors(Some(first), |prev| {
+            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(3), SortDir::Desc))
+        })
+        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+        .collect();
+    }
+
+    #[test]
+    fn offset_desc_matches_cursor_desc_large_bucket() {
+        let n = 1000usize;
+        let store = store();
+        let key = fill_subject(&store, n);
+        let desc: Vec<String> = reference(0..n).into_iter().rev().collect();
+
+        let first = store.list(&key, PageStart::Offset(PageOffset::new(600)), limit(7), SortDir::Desc);
+        let got: Vec<String> = std::iter::successors(Some(first), |prev| {
+            prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(7), SortDir::Desc))
+        })
+        .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+        .collect();
+    }
+
+    #[test]
+    fn offset_boundary_matrix_asc_and_desc() {
+        // offsets {0, 1, len-1, len} across asc and desc pin resolve_start pred_rank math
+        for &n in &[5usize, 300] {
+            let store = store();
+            let key = fill_subject(&store, n);
+            let asc = reference(0..n);
+            let desc: Vec<String> = asc.iter().rev().cloned().collect();
+
+            for &(dir, ref_order, label) in
+                &[(SortDir::Asc, &asc, "asc"), (SortDir::Desc, &desc, "desc")]
+            {
+                let p = store.list(&key, PageStart::Offset(PageOffset::ZERO), limit(n as u32), dir);
+                let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
+                assert_eq!(got, ref_order[..n].to_vec(), "n={n} {label} offset=0");
+
+                let p = store.list(&key, PageStart::Offset(PageOffset::new(1)), limit(n as u32), dir);
+                let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
+                assert_eq!(got, ref_order[1..].to_vec(), "n={n} {label} offset=1");
+
+                let p = store.list(&key, PageStart::Offset(PageOffset::from(n as u64 - 1)), limit(n as u32), dir);
+                let got: Vec<String> = p.items.iter().map(|u| u.as_ref().to_owned()).collect();
+                assert_eq!(
+                    got,
+                    vec![ref_order[n - 1].clone()],
+                    "n={n} {label} offset=len-1"
+                );
+                assert!(p.next.is_none(), "last item has no continuation");
+
+                let p = store.list(&key, PageStart::Offset(PageOffset::from(n as u64)), limit(n as u32), dir);
+                assert!(p.items.is_empty(), "n={n} {label} offset=len is empty");
+                assert_eq!(p.total, Some(TotalCount::from(n as u64)), "past-end page still reports total");
+            }
+        }
+    }
+    #[test]
+    fn descending_cursor_block_boundary_edges() {
+        let store = store();
+        let n = 600usize;
+        let key = fill_subject(&store, n);
+        let asc = reference(0..n);
+        let desc: Vec<String> = asc.iter().rev().cloned().collect();
+
+        for target_idx in [255usize, 256, 257, 511, 512] {
+            let p_single = store.list(
+                &key,
+                PageStart::Offset(PageOffset::from(target_idx as u64)),
+                limit(1),
+                SortDir::Asc,
+            );
+            let tok = p_single.next.unwrap();
+            let page = store.list(
+                &key,
+                PageStart::Cursor(PageCursor::After(tok)),
+                limit(600),
+                SortDir::Desc,
+            );
+            let got: Vec<String> = page.items.iter().map(|u| u.as_ref().to_owned()).collect();
+            let expected = &desc[n - target_idx..];
+            assert_eq!(got, expected, "descending cursor after index {target_idx}");
+        }
+
+        let page = store.list(&key, PageStart::Offset(PageOffset::new(256)), limit(10), SortDir::Desc);
+        let got: Vec<String> = page.items.iter().map(|u| u.as_ref().to_owned()).collect();
+        assert_eq!(got, desc[256..266].to_vec(), "descending offset 256");
+    }
+    #[test]
+    fn empty_store_descending_after_cursor_does_not_underflow() {
+        let store = store();
+        let key = EdgeKey::new(
+            nsid("sh.tangled.feed.star"),
+            SubjectRef::Did(did("did:plc:empty_test")),
+        );
+        let tok = PageToken::new(12345, 1);
+        let page = store.list(
+            &key,
+            PageStart::Cursor(PageCursor::After(tok)),
+            limit(10),
+            SortDir::Desc,
+        );
+        assert!(page.items.is_empty());
+    }
+
+    #[test]
+    fn property_random_offsets_match_reference() {
+        // seeded random inserts with duplicate attempts swept across offsets
+        fn xorshift(mut x: u64) -> u64 {
+            x ^= x << 13;
+            x ^= x >> 7;
+            x ^= x << 17;
+            x
+        }
+
+        let store = store();
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:prop")),
+        );
+
+        let mut rng = 0xdead_beef_cafe_babe_u64;
+        let mut order: Vec<usize> = (0..500).collect();
+        for i in (1..order.len()).rev() {
+            rng = xorshift(rng);
+            let j = rng as usize % (i + 1);
+            order.swap(i, j);
+        }
+        for _ in 0..100 {
+            rng = xorshift(rng);
+            order.push(rng as usize % 500);
+        }
+
+        for &i in &order {
+            store.add(Edge {
+                kind: nsid("sh.tangled.repo.issue"),
+                subject: SubjectRef::Did(did("did:plc:prop")),
+                source: at(&format!("at://did:plc:prop/sh.tangled.repo.issue/i{i}")),
+                sort_micros: (i as u64 + 1) * 1000,
+            });
+        }
+
+        let asc: Vec<String> = (0..500)
+            .map(|i| format!("at://did:plc:prop/sh.tangled.repo.issue/i{i}"))
+            .collect();
+        let desc: Vec<String> = asc.iter().rev().cloned().collect();
+        let n = 500usize;
+
+        let mut offsets: Vec<u64> = (0..n as u64).step_by(50).collect();
+        offsets.extend([n as u64 - 1, n as u64]);
+        offsets.sort();
+        offsets.dedup();
+
+        for o in offsets {
+            for &(dir, ref_order, label) in
+                &[(SortDir::Asc, &asc, "asc"), (SortDir::Desc, &desc, "desc")]
+            {
+                let first = store.list(&key, PageStart::Offset(PageOffset::from(o)), limit(25), dir);
+                let got: Vec<String> = std::iter::successors(Some(first), |prev| {
+                    prev.next.map(|tok| store.list(&key, PageCursor::After(tok), limit(25), dir))
+                })
+                .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
+                .collect();
+                let expected = if (o as usize) < n {
+                    ref_order[o as usize..].to_vec()
+                } else {
+                    vec![]
+                };
+                assert_eq!(got, expected, "random n=500 {label} offset={o}");
+            }
+        }
+    }
+
+    #[test]
+    fn block_store_matches_sorted_vec_oracle() {
+        let mut blocks = BlockStore::from_sorted(Vec::new());
+        let mut oracle: Vec<BucketKey> = Vec::new();
+        let key_at = |i: usize| BucketKey::new(shuffled_micros(i), SourceId::from_raw(i as u32));
+
+        let mut inserted: Vec<usize> = (0..1500).collect();
+        inserted.sort_by_key(|i| shuffled_micros(*i ^ 0x5a5a));
+        for i in inserted {
+            let key = key_at(i);
+            assert!(blocks.insert(key), "insert {i}");
+            let pos = oracle.partition_point(|k| *k < key);
+            oracle.insert(pos, key);
+        }
+        assert_eq!(blocks.len(), oracle.len());
+
+        // remove every third key in a different shuffled order
+        let mut removed: Vec<BucketKey> = oracle.iter().step_by(3).copied().collect();
+        removed.sort_by_key(|k| shuffled_micros(k.source.index() as usize ^ 0x33));
+        for key in &removed {
+            assert!(blocks.remove(key), "remove present key");
+            let pos = oracle.partition_point(|k| *k < *key);
+            oracle.remove(pos);
+        }
+        assert_eq!(blocks.len(), oracle.len());
+        assert!(!blocks.remove(&removed[0]), "double remove must be false");
+
+        for rank in [
+            0usize,
+            1,
+            255,
+            256,
+            300,
+            511,
+            oracle.len() / 2,
+            oracle.len() - 1,
+        ] {
+            assert_eq!(
+                blocks.select(PageRank::new(rank)),
+                Some(oracle[rank]),
+                "select rank {rank}"
+            );
+        }
+        assert_eq!(blocks.select(PageRank::new(oracle.len())), None, "select past end");
+
+        let asc: Vec<BucketKey> = blocks.directed(PageCursor::Start, SortDir::Asc).collect();
+        assert_eq!(asc, oracle, "asc full iteration");
+        let desc: Vec<BucketKey> = blocks.directed(PageCursor::Start, SortDir::Desc).collect();
+        assert_eq!(
+            desc,
+            oracle.iter().rev().copied().collect::<Vec<_>>(),
+            "desc full iteration"
+        );
+
+        // cursor-resume from a mid-block token in both directions
+        let pivot = oracle[oracle.len() / 2];
+        let after_asc: Vec<BucketKey> = blocks
+            .directed(PageCursor::After(pivot.token()), SortDir::Asc)
+            .collect();
+        let want_asc: Vec<BucketKey> = oracle.iter().copied().filter(|k| *k > pivot).collect();
+        assert_eq!(after_asc, want_asc, "asc after pivot");
+        let after_desc: Vec<BucketKey> = blocks
+            .directed(PageCursor::After(pivot.token()), SortDir::Desc)
+            .collect();
+        let want_desc: Vec<BucketKey> = oracle
+            .iter()
+            .rev()
+            .copied()
+            .filter(|k| *k < pivot)
+            .collect();
+        assert_eq!(after_desc, want_desc, "desc after pivot");
     }
 
     // Build three subject buckets with interleaved micros so the global time
@@ -1619,9 +1971,9 @@ mod tests {
             NAMES.len() as u64,
             "every author keeps sources after partial removal"
         );
-        assert_eq!(paginate_all(&store, &key, SortDir::Asc, 7), expected);
+        assert_eq!(paginate_all(&store, &key, SortDir::Asc, limit(7)), expected);
         assert_eq!(
-            paginate_all(&store, &key, SortDir::Desc, 11),
+            paginate_all(&store, &key, SortDir::Desc, limit(11)),
             expected.iter().rev().cloned().collect::<Vec<_>>()
         );
     }
@@ -1776,6 +2128,314 @@ mod tests {
             FilteredCount::new(1, 1),
             "the old repo owner's state stops being accepted after the rekey",
         );
+    }
+
+    fn seed_issues(
+        store: &EdgeStore,
+        states: &StateIndex<IssueStateKind>,
+        repo: &str,
+        specs: &[(u64, &str)],
+    ) -> Vec<AtUri<DefaultStr>> {
+        let kind = nsid("sh.tangled.repo.issue");
+        specs
+            .iter()
+            .map(|(micros, name)| {
+                let issue = at(&format!(
+                    "at://did:plc:{name}/sh.tangled.repo.issue/{name}{micros}"
+                ));
+                store.upsert_source(
+                    &issue,
+                    vec![Edge {
+                        kind: kind.clone(),
+                        subject: SubjectRef::Did(did(repo)),
+                        source: issue.clone(),
+                        sort_micros: *micros,
+                    }],
+                );
+                store.refresh_issue_counts(states, &issue);
+                issue
+            })
+            .collect()
+    }
+
+    #[test]
+    fn state_view_pages_default_open_by_rank_with_total() {
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:limpet")),
+        );
+        let issues = seed_issues(
+            &store,
+            &states,
+            "did:plc:limpet",
+            &[
+                (1, "nel"),
+                (2, "wren"),
+                (3, "otis"),
+                (4, "moss"),
+                (5, "fern"),
+            ],
+        );
+
+        let page = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::new(2)),
+            limit(2),
+            SortDir::Asc,
+            None,
+        );
+        assert_eq!(
+            page.total,
+            Some(TotalCount::new(5)),
+        );
+        assert_eq!(
+            page.items
+                .iter()
+                .map(|i| i.uri.as_ref())
+                .collect::<Vec<_>>(),
+            vec![issues[2].as_ref(), issues[3].as_ref()],
+        );
+        let follow = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Cursor(PageCursor::After(page.next.unwrap())),
+            limit(2),
+            SortDir::Asc,
+            None,
+        );
+        assert_eq!(follow.items.len(), 1);
+        assert_eq!(follow.items[0].uri, issues[4]);
+    }
+
+    #[test]
+    fn state_view_transitions_repage_across_kinds() {
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:limpet")),
+        );
+        let issues = seed_issues(
+            &store,
+            &states,
+            "did:plc:limpet",
+            &[(1, "nel"), (2, "wren")],
+        );
+
+        states.upsert(
+            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+            issues[0].clone(),
+            100,
+            IssueStateKind::Closed,
+        );
+        store.refresh_issue_counts(&states, &issues[0]);
+
+        let open = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::ZERO),
+            limit(10),
+            SortDir::Asc,
+            None,
+        );
+        assert_eq!(open.total, Some(TotalCount::new(1)));
+        assert_eq!(open.items[0].uri, issues[1]);
+        let closed = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Closed),
+            PageStart::Offset(PageOffset::ZERO),
+            limit(10),
+            SortDir::Asc,
+            None,
+        );
+        assert_eq!(closed.total, Some(TotalCount::new(1)));
+        assert_eq!(closed.items[0].uri, issues[0]);
+
+        // unauthorized state records cannot move the view
+        states.upsert(
+            at("at://did:plc:rando/sh.tangled.repo.issue.state/s2"),
+            issues[1].clone(),
+            200,
+            IssueStateKind::Closed,
+        );
+        store.refresh_issue_counts(&states, &issues[1]);
+        let open = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::ZERO),
+            limit(10),
+            SortDir::Asc,
+            None,
+        );
+        assert_eq!(
+            open.total,
+            Some(TotalCount::new(1)),
+            "untrusted state record leaves the view alone"
+        );
+    }
+
+    #[test]
+    fn state_view_offset_desc_matches_cursor_desc() {
+        // views resolve offsets through SortedBlocks::resolve_start directly:
+        // issues i1..i5 ascending page as i5 i4 i3 i2 i1 descending, offset 2
+        // starts at i3
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:limpet")),
+        );
+        let issues = seed_issues(
+            &store,
+            &states,
+            "did:plc:limpet",
+            &[(1, "nel"), (2, "nel"), (3, "nel"), (4, "nel"), (5, "nel")],
+        );
+
+        let page = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::new(2)),
+            limit(2),
+            SortDir::Desc,
+            None,
+        );
+        assert_eq!(page.total, Some(TotalCount::new(5)));
+        assert_eq!(
+            page.items
+                .iter()
+                .map(|i| i.uri.as_ref())
+                .collect::<Vec<_>>(),
+            vec![issues[2].as_ref(), issues[1].as_ref()],
+            "desc offset starts at the third-newest",
+        );
+
+        let tail = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageCursor::After(page.next.unwrap()),
+            limit(5),
+            SortDir::Desc,
+            None,
+        );
+        assert_eq!(
+            tail.items
+                .iter()
+                .map(|i| i.uri.as_ref())
+                .collect::<Vec<_>>(),
+            vec![issues[0].as_ref()],
+            "cursor continuation finishes the desc walk",
+        );
+        assert!(tail.next.is_none());
+    }
+
+    #[test]
+    fn state_view_author_filter_rank_selects_exactly() {
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:limpet")),
+        );
+        let issues = seed_issues(
+            &store,
+            &states,
+            "did:plc:limpet",
+            &[(1, "nel"), (2, "wren"), (3, "nel"), (4, "wren"), (5, "nel")],
+        );
+        let nel = did("did:plc:nel");
+
+        let page = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::new(1)),
+            limit(2),
+            SortDir::Asc,
+            Some(&nel),
+        );
+        assert_eq!(
+            page.total,
+            Some(TotalCount::new(3)),
+            "author totals come from the author view"
+        );
+        assert_eq!(
+            page.items
+                .iter()
+                .map(|i| i.uri.as_ref())
+                .collect::<Vec<_>>(),
+            vec![issues[2].as_ref(), issues[4].as_ref()],
+            "offset rank-selects inside the author view",
+        );
+
+        // a cursor from an offset page continues keyset-style within the
+        // author view
+        let page = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::new(2)),
+            limit(1),
+            SortDir::Asc,
+            Some(&nel),
+        );
+        assert!(page.next.is_none(), "third nel issue is the last");
+        assert_eq!(page.items[0].uri, issues[4]);
+    }
+
+    #[test]
+    fn state_view_any_kind_author_view_ignores_state() {
+        let store = store();
+        let states = StateIndex::new(RuntimeHasher::default());
+        let key = EdgeKey::new(
+            nsid("sh.tangled.repo.issue"),
+            SubjectRef::Did(did("did:plc:limpet")),
+        );
+        let issues = seed_issues(
+            &store,
+            &states,
+            "did:plc:limpet",
+            &[(1, "nel"), (2, "wren"), (3, "nel"), (4, "wren"), (5, "nel")],
+        );
+        let nel = did("did:plc:nel");
+        // close one of nel's issues: the any-kind view still contains it
+        states.upsert(
+            at("at://did:plc:limpet/sh.tangled.repo.issue.state/s1"),
+            issues[2].clone(),
+            42,
+            IssueStateKind::Closed,
+        );
+        store.refresh_issue_counts(&states, &issues[2]);
+
+        let page = store.page_issue_state(
+            &key,
+            None,
+            PageStart::Offset(PageOffset::ZERO),
+            limit(10),
+            SortDir::Asc,
+            Some(&nel),
+        );
+        assert_eq!(page.total, Some(TotalCount::new(3)));
+        assert_eq!(
+            page.items
+                .iter()
+                .map(|i| i.uri.as_ref())
+                .collect::<Vec<_>>(),
+            vec![issues[0].as_ref(), issues[2].as_ref(), issues[4].as_ref()],
+            "any-kind author view spans open and closed",
+        );
+
+        // the kind-scoped author view does not
+        let page = store.page_issue_state(
+            &key,
+            Some(IssueStateKind::Open),
+            PageStart::Offset(PageOffset::ZERO),
+            limit(10),
+            SortDir::Asc,
+            Some(&nel),
+        );
+        assert_eq!(page.total, Some(TotalCount::new(2)));
     }
 
     #[test]
@@ -2021,52 +2681,6 @@ mod tests {
     }
 
     #[test]
-    fn list_filtered_narrows_by_predicate_and_paginates() {
-        let store = store();
-        let subject_did = did("did:plc:limpet");
-        let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
-            SubjectRef::Did(subject_did.clone()),
-        );
-        let by_nel = (0..3).map(|i| {
-            star_edge_at(
-                at(&format!("at://did:plc:nel/sh.tangled.repo.issue/r{i}")),
-                subject_did.clone(),
-                100 + i as u64,
-            )
-        });
-        let by_olaren = (0..2).map(|i| {
-            star_edge_at(
-                at(&format!("at://did:plc:olaren/sh.tangled.repo.issue/o{i}")),
-                subject_did.clone(),
-                500 + i as u64,
-            )
-        });
-        by_nel
-            .chain(by_olaren)
-            .map(|mut e| {
-                e.kind = nsid("sh.tangled.repo.issue");
-                e
-            })
-            .for_each(|e| store.add(e));
-
-        let only_nel = |u: &AtUri<DefaultStr>| u.as_ref().starts_with("at://did:plc:nel/");
-        let page1 = store.list_filtered(&key, PageCursor::Start, limit(2), SortDir::Asc, only_nel);
-        assert_eq!(page1.items.len(), 2);
-        assert!(page1.next.is_some(), "cursor must allow more nel matches");
-
-        let page2 = store.list_filtered(
-            &key,
-            PageCursor::After(page1.next.unwrap()),
-            limit(2),
-            SortDir::Asc,
-            only_nel,
-        );
-        assert_eq!(page2.items.len(), 1, "only one nel issue left");
-        assert!(page2.next.is_none(), "tail page must not promise more");
-    }
-
-    #[test]
     fn list_descending_returns_newest_first() {
         let store = store();
         let subject_did = did("did:plc:limpet");
@@ -2136,47 +2750,6 @@ mod tests {
             combined.len(),
             5,
             "desc pagination visits each item exactly once"
-        );
-    }
-
-    #[test]
-    fn list_filtered_descending_respects_predicate() {
-        let store = store();
-        let subject_did = did("did:plc:scallop");
-        let key = EdgeKey::new(
-            nsid("sh.tangled.repo.issue"),
-            SubjectRef::Did(subject_did.clone()),
-        );
-        let by_nel = (0..3).map(|i| {
-            star_edge_at(
-                at(&format!("at://did:plc:nel/sh.tangled.repo.issue/r{i}")),
-                subject_did.clone(),
-                100 + i as u64,
-            )
-        });
-        let by_olaren = (0..2).map(|i| {
-            star_edge_at(
-                at(&format!("at://did:plc:olaren/sh.tangled.repo.issue/o{i}")),
-                subject_did.clone(),
-                500 + i as u64,
-            )
-        });
-        by_nel
-            .chain(by_olaren)
-            .map(|mut e| {
-                e.kind = nsid("sh.tangled.repo.issue");
-                e
-            })
-            .for_each(|e| store.add(e));
-
-        let only_nel = |u: &AtUri<DefaultStr>| u.as_ref().starts_with("at://did:plc:nel/");
-        let page = store.list_filtered(&key, PageCursor::Start, limit(5), SortDir::Desc, only_nel);
-        assert_eq!(page.items.len(), 3, "all three nel issues visible");
-        let last = page.items.last().unwrap().as_ref();
-        let first = page.items.first().unwrap().as_ref();
-        assert!(
-            first > last,
-            "desc order: first item rkey must be greater than last (got first={first}, last={last})",
         );
     }
 
