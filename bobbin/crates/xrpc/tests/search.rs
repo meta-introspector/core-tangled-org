@@ -393,6 +393,76 @@ async fn hit_set_stable_across_coverage_promotion() {
 }
 
 #[tokio::test]
+async fn pagination_offset_matches_cursor_walk() {
+    let h = Harness::new().await;
+    let names = ["nel", "olaren", "teq", "lyna", "bailey"];
+    for (i, owner) in names.iter().enumerate() {
+        h.index_issue(
+            &did(&format!("did:plc:{owner}")),
+            &rkey(&format!("r{i}")),
+            "anemone tides",
+            "shell",
+        )
+        .await;
+    }
+    let app = router(h.state.clone());
+
+    let mut walked: Vec<String> = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let mut params = vec![("q", "anemone"), ("limit", "2")];
+        if let Some(c) = &cursor {
+            params.push(("cursor", c));
+        }
+        let (_, page) = json_response(
+            app.clone()
+                .oneshot(search_request(&params))
+                .await
+                .unwrap(),
+        )
+        .await;
+        walked.extend(
+            page["hits"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|hit| hit["uri"].as_str().unwrap().to_owned()),
+        );
+        cursor = page["cursor"].as_str().map(str::to_owned);
+        if cursor.is_none() {
+            break;
+        }
+    }
+    assert_eq!(walked.len(), names.len());
+
+    let (_, page) = json_response(
+        app.clone()
+            .oneshot(search_request(&[("q", "anemone"), ("limit", "2"), ("offset", "2")]))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let slice: Vec<&str> = page["hits"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|hit| hit["uri"].as_str().unwrap())
+        .collect();
+    assert_eq!(slice, walked[2..4].to_vec(), "offset page matches walk");
+
+    let resp = app
+        .oneshot(search_request(&[
+            ("q", "anemone"),
+            ("cursor", "deadbeef0"),
+            ("offset", "1"),
+        ]))
+        .await
+        .unwrap();
+    let (status, _) = json_response(resp).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+}
+
+#[tokio::test]
 async fn pagination_round_trips_via_cursor() {
     let h = Harness::new().await;
     let names = ["nel", "olaren", "teq", "lyna", "bailey"];
