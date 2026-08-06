@@ -19,6 +19,18 @@ export interface InputTag {
 /** why a draft was turned away: the footer says which, and a duplicate flashes the chip it hit */
 export type TagRejection = "duplicate" | "limit" | "invalid";
 
+/** what turns a draft into a chip. Pick any mix: `space` suits one-word tags, `comma` suits
+ *  values that can hold spaces, `enter` is the safe default that never eats a keystroke. */
+export type TagCommitKey = "enter" | "space" | "comma";
+
+/** the character each key stands for. Typing one commits, and a pasted one splits — which is why
+ *  `enter` maps to a newline: you can't type one into a single-line input, but you can paste one. */
+export const TAG_COMMIT_CHARS: Record<TagCommitKey, string> = {
+	enter: "\n",
+	space: " ",
+	comma: ","
+};
+
 export const inputField = tv({
 	base: "flex items-center rounded-sm border bg-background-default transition-colors",
 	variants: {
