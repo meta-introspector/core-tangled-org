@@ -1,0 +1,101 @@
+/* ansi_up's palette classes, mapped onto the terminal tokens in app.css.
+   only the 16 base colours get classes; 256-colour and truecolor sgr codes
+   come through as inline rgb, same as the appview's terminal-to-html. */
+
+.ansi-black-fg {
+	color: var(--color-ansi-black);
+}
+.ansi-red-fg {
+	color: var(--color-ansi-red);
+}
+.ansi-green-fg {
+	color: var(--color-ansi-green);
+}
+.ansi-yellow-fg {
+	color: var(--color-ansi-yellow);
+}
+.ansi-blue-fg {
+	color: var(--color-ansi-blue);
+}
+.ansi-magenta-fg {
+	color: var(--color-ansi-magenta);
+}
+.ansi-cyan-fg {
+	color: var(--color-ansi-cyan);
+}
+.ansi-white-fg {
+	color: var(--color-ansi-white);
+}
+.ansi-bright-black-fg {
+	color: var(--color-ansi-bright-black);
+}
+.ansi-bright-red-fg {
+	color: var(--color-ansi-bright-red);
+}
+.ansi-bright-green-fg {
+	color: var(--color-ansi-bright-green);
+}
+.ansi-bright-yellow-fg {
+	color: var(--color-ansi-bright-yellow);
+}
+.ansi-bright-blue-fg {
+	color: var(--color-ansi-bright-blue);
+}
+.ansi-bright-magenta-fg {
+	color: var(--color-ansi-bright-magenta);
+}
+.ansi-bright-cyan-fg {
+	color: var(--color-ansi-bright-cyan);
+}
+.ansi-bright-white-fg {
+	color: var(--color-ansi-bright-white);
+}
+
+.ansi-black-bg {
+	background-color: var(--color-ansi-black);
+}
+.ansi-red-bg {
+	background-color: var(--color-ansi-red);
+}
+.ansi-green-bg {
+	background-color: var(--color-ansi-green);
+}
+.ansi-yellow-bg {
+	background-color: var(--color-ansi-yellow);
+}
+.ansi-blue-bg {
+	background-color: var(--color-ansi-blue);
+}
+.ansi-magenta-bg {
+	background-color: var(--color-ansi-magenta);
+}
+.ansi-cyan-bg {
+	background-color: var(--color-ansi-cyan);
+}
+.ansi-white-bg {
+	background-color: var(--color-ansi-white);
+}
+.ansi-bright-black-bg {
+	background-color: var(--color-ansi-bright-black);
+}
+.ansi-bright-red-bg {
+	background-color: var(--color-ansi-bright-red);
+}
+.ansi-bright-green-bg {
+	background-color: var(--color-ansi-bright-green);
+}
+.ansi-bright-yellow-bg {
+	background-color: var(--color-ansi-bright-yellow);
+}
+.ansi-bright-blue-bg {
+	background-color: var(--color-ansi-bright-blue);
+}
+.ansi-bright-magenta-bg {
+	background-color: var(--color-ansi-bright-magenta);
+}
+.ansi-bright-cyan-bg {
+	background-color: var(--color-ansi-bright-cyan);
+}
+.ansi-bright-white-bg {
+	background-color: var(--color-ansi-bright-white);
+}
