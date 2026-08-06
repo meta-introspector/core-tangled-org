@@ -8,32 +8,28 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
-	import { createCursorPager, pageCount } from "../pagination.svelte";
+	import { createOffsetPager, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "../pages";
 	import type { StarData } from "../types";
 
 	interface Props {
 		initial: StarData[];
-		cursor?: string;
 		total: number;
 		did: string;
 	}
 
-	let { initial, cursor: initialCursor, total, did }: Props = $props();
+	let { initial, total, did }: Props = $props();
 
 	const auth = getAuth();
 
-	const pager = createCursorPager(
-		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
-		(cursor) => {
-			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-			return fetchStarredPage(ctx, {
-				did,
-				viewerDid: auth.currentDid ?? undefined,
-				cursor
-			});
-		}
-	);
+	const pager = createOffsetPager(untrack(() => initial), PROFILE_PAGE_LIMIT, (offset) => {
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		return fetchStarredPage(ctx, {
+			did,
+			viewerDid: auth.currentDid ?? undefined,
+			offset
+		}).then((p) => p.items);
+	});
 	const stars = $derived(pager.items);
 	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>

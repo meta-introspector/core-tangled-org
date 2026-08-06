@@ -8,7 +8,7 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
-	import { createCursorPager, discoveredPageCount, pageCount } from "../pagination.svelte";
+	import { createOffsetPager, discoveredPageCount, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchReposPage } from "../pages";
 	import { repoKey, type RepoCardData } from "../types";
 	import Search from "$icon/search";
@@ -16,28 +16,28 @@
 
 	interface Props {
 		initial: RepoCardData[];
-		cursor?: string;
 		total: number;
 		did: string;
 		handle: string;
 	}
 
-	let { initial, cursor: initialCursor, total, did, handle }: Props = $props();
+	let { initial, total, did, handle }: Props = $props();
 
 	const auth = getAuth();
 
 	let searchQuery = $derived(page.url.searchParams.get("q") ?? "");
-	const pager = createCursorPager(
-		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
-		(cursor) => {
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			return fetchReposPage(ctx, {
 				did,
 				handle,
 				viewerDid: auth.currentDid ?? undefined,
 				q: searchQuery || undefined,
-				cursor
-			});
+				offset
+			}).then((p) => p.items);
 		}
 	);
 	const repos = $derived(pager.items);

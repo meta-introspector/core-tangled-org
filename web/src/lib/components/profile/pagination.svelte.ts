@@ -1,9 +1,4 @@
-export interface CursorPage<T, C> {
-	items: T[];
-	cursor?: C;
-}
-
-type CursorPagerState =
+type PagerState =
 	| { kind: "at-page"; page: number }
 	| { kind: "loading"; page: number }
 	| { kind: "failed"; page: number };
@@ -11,17 +6,16 @@ type CursorPagerState =
 export const pageCount = (total: number, limit: number): number =>
 	Math.max(1, Math.ceil(Math.max(total, 0) / limit));
 
-// search uses this since there isn't a known limit
 export const discoveredPageCount = (page: number, hasNext: boolean): number =>
 	Math.max(1, page + (hasNext ? 1 : 0));
 
-export const createCursorPager = <T, C>(
-	initial: CursorPage<T, C>,
-	load: (cursor: C) => Promise<CursorPage<T, C>>,
-	hasNext: (cursor: C | undefined) => boolean = (cursor) => cursor !== undefined
+export const createOffsetPager = <T>(
+	initial: T[],
+	limit: number,
+	load: (offset: number) => Promise<T[]>
 ) => {
-	let state = $state<CursorPagerState>({ kind: "at-page", page: 1 });
-	let pages = $state<Record<number, CursorPage<T, C>>>({ 1: initial });
+	let state = $state<PagerState>({ kind: "at-page", page: 1 });
+	let pages = $state<Record<number, T[]>>({ 1: initial });
 
 	const select = async (target: number) => {
 		if (state.kind === "loading" || target < 1 || target === state.page) return;
@@ -29,16 +23,10 @@ export const createCursorPager = <T, C>(
 		const currentPage = state.page;
 		state = { kind: "loading", page: currentPage };
 		try {
-			const loaded = { ...pages };
-			for (let next = 2; next <= target; next++) {
-				if (loaded[next]) continue;
-				const cursor = loaded[next - 1]?.cursor;
-				if (!hasNext(cursor)) break;
-				loaded[next] = await load(cursor as C);
+			if (!pages[target]) {
+				pages = { ...pages, [target]: await load((target - 1) * limit) };
 			}
-
-			pages = loaded;
-			state = { kind: "at-page", page: loaded[target] ? target : currentPage };
+			state = { kind: "at-page", page: target };
 		} catch {
 			state = { kind: "failed", page: currentPage };
 		}
@@ -49,10 +37,10 @@ export const createCursorPager = <T, C>(
 			return state;
 		},
 		get items() {
-			return pages[state.page]?.items ?? [];
+			return pages[state.page] ?? [];
 		},
 		get hasNext() {
-			return hasNext(pages[state.page]?.cursor);
+			return (pages[state.page]?.length ?? 0) >= limit;
 		},
 		select
 	};
