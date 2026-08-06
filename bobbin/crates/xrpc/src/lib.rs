@@ -108,6 +108,8 @@ mod enrich;
 mod feed;
 mod filter;
 mod recordpath;
+mod repo;
+mod view;
 
 pub use backpressure::{
     HeavyLimiter, HeavyPermit, MaxInFlight, PerRequestAnonBytes, PressureVerdict, ReservedFloor,
@@ -410,6 +412,8 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.repo.pull.countStatusesBy",
             get(count_pull_statuses_by),
         )
+        .route("/xrpc/sh.tangled.pull.getPullView", get(repo::get_pull_view))
+        // .route("/xrpc/sh.tangled.pull.listPullViews", get(repo::list_pull_views))
         .route(
             "/xrpc/sh.tangled.spindle.listMembersBy",
             get(list_spindle_members_by),
