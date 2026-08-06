@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import type { InputTag } from "$lib/components/ui/inputField";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -66,6 +67,8 @@
 	};
 
 	const branches = $derived([data.repo.defaultBranch, "develop", "trunk"]);
+
+	let topics = $state<InputTag[]>([{ value: "svelte" }, { value: "motion" }]);
 </script>
 
 <div class="flex min-h-9 w-full items-center justify-between gap-4">
@@ -89,8 +92,11 @@
 			</SettingsRow>
 			<SettingsRow title="Topics" description="List of topics separated by spaces." stack>
 				<Input
-					bind:value={form.topics}
-					placeholder="infra, social, decentralized"
+					rich
+					bind:tags={topics}
+					commitOn={["space", "enter"]}
+					label="Topics"
+					placeholder="Add a topic"
 					class="w-full sm:w-80"
 				/>
 			</SettingsRow>
