@@ -30,7 +30,7 @@
 	<IssueStatePill state={issue.state} />
 
 	<span class="ml-1 flex items-center gap-1">
-		<User handle={issue.authorHandle} did={issue.authorDid} />
+		<User handle={issue.authorHandle} did={issue.authorDid} link />
 	</span>
 
 	<Separator variant="dot" />

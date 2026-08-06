@@ -11,9 +11,9 @@
 
 <TimelineCard>
 	{#snippet header()}
-		<User handle={event.actor.handle} did={event.actor.did} />
+		<User handle={event.actor.handle} did={event.actor.did} link />
 		<span>followed</span>
-		<User handle={event.subject.handle} did={event.subject.did} />
+		<User handle={event.subject.handle} did={event.subject.did} link />
 		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
 	{/snippet}
 
