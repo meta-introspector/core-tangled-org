@@ -19,6 +19,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/webhook"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
 )
@@ -49,6 +50,7 @@ type Xrpc struct {
 	Resolver    *idresolver.Resolver
 	Vault       secrets.Manager
 	Notifier    *notifier.Notifier
+	Webhooks    *webhook.Service
 	ServiceAuth *serviceauth.ServiceAuth
 	Trigger     PipelineTrigger
 }
@@ -64,6 +66,14 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.RepoListSecretsNSID, x.ListSecrets)
 		r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
 		r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
+
+		r.Post("/"+tangled.WebhookCreateWebhookNSID, x.WebhookCreate)
+		r.Post("/"+tangled.WebhookUpdateWebhookNSID, x.WebhookUpdate)
+		r.Post("/"+tangled.WebhookDeleteWebhookNSID, x.WebhookDelete)
+		r.Post("/"+tangled.WebhookToggleWebhookNSID, x.WebhookToggle)
+		r.Post("/"+tangled.WebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
+		r.Get("/"+tangled.WebhookListWebhooksNSID, x.WebhookList)
+		r.Get("/"+tangled.WebhookListDeliveriesNSID, x.WebhookListDeliveries)
 	})
 
 	// service query endpoints (no auth required)
