@@ -11,6 +11,7 @@ type Repo struct {
 	Owner     syntax.DID
 	Rkey      syntax.RecordKey
 	RepoDid   syntax.DID
+	Name      string
 	CreatedAt string
 }
 
@@ -19,14 +20,19 @@ func (d *DB) AddRepo(repo Repo) error {
 	if repo.CreatedAt != "" {
 		createdAt = sql.NullString{String: repo.CreatedAt, Valid: true}
 	}
+	var name sql.NullString
+	if repo.Name != "" {
+		name = sql.NullString{String: repo.Name, Valid: true}
+	}
 	_, err := d.Exec(
-		`insert into repos (knot, owner, rkey, repo_did, created_at)
-		 values (?, ?, ?, ?, ?)
+		`insert into repos (knot, owner, rkey, repo_did, name, created_at)
+		 values (?, ?, ?, ?, ?, ?)
 		 on conflict(owner, rkey) do update set
 		     knot       = excluded.knot,
 		     repo_did   = excluded.repo_did,
+		     name       = coalesce(excluded.name, repos.name),
 		     created_at = coalesce(excluded.created_at, repos.created_at)`,
-		repo.Knot, repo.Owner.String(), repo.Rkey.String(), repo.RepoDid.String(), createdAt,
+		repo.Knot, repo.Owner.String(), repo.Rkey.String(), repo.RepoDid.String(), name, createdAt,
 	)
 	return err
 }
@@ -81,8 +87,8 @@ func (d *DB) Knots() ([]string, error) {
 }
 
 func scanRepo(row interface{ Scan(...any) error }) (*Repo, error) {
-	var knot, owner, rkey, repoDid string
-	if err := row.Scan(&knot, &owner, &rkey, &repoDid); err != nil {
+	var knot, owner, rkey, repoDid, name string
+	if err := row.Scan(&knot, &owner, &rkey, &repoDid, &name); err != nil {
 		return nil, err
 	}
 	return &Repo{
@@ -90,6 +96,7 @@ func scanRepo(row interface{ Scan(...any) error }) (*Repo, error) {
 		Owner:   syntax.DID(owner),
 		Rkey:    syntax.RecordKey(rkey),
 		RepoDid: syntax.DID(repoDid),
+		Name:    name,
 	}, nil
 }
 
@@ -122,20 +129,20 @@ func (d *DB) SiblingRkeysForRepoDid(owner, repoDid syntax.DID, excludeRkey synta
 
 func (d *DB) GetRepoByDid(repoDid syntax.DID) (*Repo, error) {
 	return scanRepo(d.QueryRow(
-		`select knot, owner, rkey, coalesce(repo_did, '') from repos where repo_did = ?`,
+		`select knot, owner, rkey, coalesce(repo_did, ''), coalesce(name, '') from repos where repo_did = ?`,
 		repoDid.String(),
 	))
 }
 
 func (d *DB) GetRepoByOwnerRkey(owner syntax.DID, rkey syntax.RecordKey) (*Repo, error) {
 	return scanRepo(d.QueryRow(
-		`select knot, owner, rkey, coalesce(repo_did, '') from repos where owner = ? and rkey = ?`,
+		`select knot, owner, rkey, coalesce(repo_did, ''), coalesce(name, '') from repos where owner = ? and rkey = ?`,
 		owner.String(), rkey.String(),
 	))
 }
 
 func (d *DB) AllRepos() ([]Repo, error) {
-	rows, err := d.Query(`select knot, owner, rkey, coalesce(repo_did, '') from repos`)
+	rows, err := d.Query(`select knot, owner, rkey, coalesce(repo_did, ''), coalesce(name, '') from repos`)
 	if err != nil {
 		return nil, err
 	}
