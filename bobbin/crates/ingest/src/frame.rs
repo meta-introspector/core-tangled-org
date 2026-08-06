@@ -16,13 +16,22 @@ pub struct HydrantFrame {
     pub record: Option<RecordFrame>,
     #[serde(default)]
     pub identity: Option<IdentityFrame>,
+    #[serde(default)]
+    pub account: Option<AccountFrame>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
 pub struct IdentityFrame {
     pub did: Did<DefaultStr>,
-    pub handle: Handle<DefaultStr>,
-    pub is_active: bool,
+    // omitted when the did has no currently resolving handle
+    #[serde(default)]
+    pub handle: Option<Handle<DefaultStr>>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct AccountFrame {
+    pub did: Did<DefaultStr>,
+    pub active: bool,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
