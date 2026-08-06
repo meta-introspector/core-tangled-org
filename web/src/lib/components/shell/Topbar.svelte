@@ -167,23 +167,23 @@
 							id="profile-menu"
 							group="topbar"
 							align="right"
-							variant="button"
 							buttonVariant="ghost"
+							variant="button"
 							size="small"
 						>
 							{#snippet trigger()}
 								<User did={user.did} handle={user.handle} />
 							{/snippet}
-							<DropdownItem href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
-							<DropdownItem href={`/${user.handle}?tab=repos`} icon={BookMarked}>
+							<DropdownItem size="small" href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
+							<DropdownItem size="small" href={`/${user.handle}?tab=repos`} icon={BookMarked}>
 								Repositories
 							</DropdownItem>
-							<DropdownItem href={`/${user.handle}?tab=strings`} icon={LineSquiggle}>
+							<DropdownItem size="small" href={`/${user.handle}?tab=strings`} icon={LineSquiggle}>
 								Strings
 							</DropdownItem>
-							<DropdownItem href="/settings" icon={Cog}>Settings</DropdownItem>
+							<DropdownItem size="small" href="/settings" icon={Cog}>Settings</DropdownItem>
 							<Separator />
-							<DropdownItem danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
+							<DropdownItem size="small" danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
 						</Dropdown>
 					{:else}
 						<div class={style.identity()} aria-hidden="true">

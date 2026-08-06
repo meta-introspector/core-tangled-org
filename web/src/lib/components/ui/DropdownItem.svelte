@@ -22,7 +22,7 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
-	import Button from "./Button.svelte";
+	import Button, { type ButtonVariants} from "./Button.svelte";
 
 	interface Props {
 		href?: string;
@@ -32,9 +32,10 @@
 		/** Button hugs its children, so a two-column row needs `[&>span]:w-full` here. */
 		class?: string;
 		children: Snippet;
+		size?: ButtonVariants["size"];
 	}
 
-	let { href, icon, danger = false, onclick, class: className, children }: Props = $props();
+	let { href, icon, danger = false, onclick, class: className, children, size }: Props = $props();
 	const classes = $derived(dropdownItem({ danger, class: className }));
 
 	const closeDropdown = getContext<(() => void) | undefined>("dropdown-close");
@@ -64,6 +65,7 @@
 	role="menuitem"
 	tabindex={-1}
 	onclick={handleClick}
+	size={size}
 >
 	{@render children()}
 </Button>
