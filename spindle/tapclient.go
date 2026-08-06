@@ -191,6 +191,22 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return nil
 		}
 
+		// a rename changes the record key while the repoDid stays constant, so
+		// the repoDid already existing under a different rkey signals a rename.
+		repoName := rkey.String()
+		if record.Name != nil && *record.Name != "" {
+			repoName = *record.Name
+		}
+		renamed := false
+		oldName := ""
+		if !knownRepo && existingRepo != nil && existingRepo.Owner == ownerDid && existingRepo.Rkey != rkey {
+			renamed = true
+			oldName = existingRepo.Name
+			if oldName == "" {
+				oldName = existingRepo.Rkey.String()
+			}
+		}
+
 		if err := t.spindle.e.AddRepo(ownerDid.String(), rbac.ThisServer, repoDid.String()); err != nil {
 			l.Error("failed to add repo policy", "err", err)
 			return fmt.Errorf("add repo policy: %w", err)
@@ -204,6 +220,7 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			Owner:     ownerDid,
 			Rkey:      rkey,
 			RepoDid:   repoDid,
+			Name:      repoName,
 			CreatedAt: record.CreatedAt,
 		}
 
@@ -229,6 +246,11 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			l.Warn("collapse rename siblings failed", "err", err)
 		} else if removed > 0 {
 			l.Info("collapsed rename leftovers", "owner", ownerDid, "repo_did", repoDid, "removed", removed)
+		}
+
+		if renamed {
+			l.Info("repo renamed, firing webhook", "old", oldName, "new", repoName)
+			t.spindle.wh.FireRename(ctx, ownerDid, &repo, oldName, repoName)
 		}
 
 		if e := t.spindle.embedTap; e == nil || !e.closed.Load() {
@@ -383,6 +405,24 @@ func (s *Spindle) processPull(ctx context.Context, evt *tapc.RecordEventData) er
 
 		// for open/synchronize the event author is the pull record author.
 		pullAuthor := evt.Did.String()
+
+		appended := false
+		if record.Target != nil {
+			var err error
+			appended, err = s.db.ObservePullRounds(
+				syntax.DID(record.Target.Repo), evt.Rkey.String(), len(record.Rounds),
+			)
+			if err != nil {
+				l.Warn("failed to record pull rounds", "err", err)
+			}
+		}
+		switch {
+		case evt.Action == tapc.RecordCreateAction:
+			s.firePullWebhook(ctx, models.WebhookEventPullRequestCreated, "created", evt.Did, evt.Did, &record)
+		case appended:
+			s.firePullWebhook(ctx, models.WebhookEventPullRequestResubmitted, "resubmitted", evt.Did, evt.Did, &record)
+		}
+
 		return s.triggerPullRequestPipeline(ctx, l, pullAuthor, pullAuthor, evt.Rkey.String(), &record, action)
 	case tapc.RecordDeleteAction:
 		// no-op
@@ -441,7 +481,46 @@ func (s *Spindle) processPullStatus(ctx context.Context, evt *tapc.RecordEventDa
 	}
 
 	l = l.With("pull", record.Pull, "action", action, "actor", actorDid)
+
+	if whEvent, ok := pullStatusWebhookEvent(record.Status); ok {
+		s.firePullWebhook(ctx, whEvent, action, syntax.DID(pullDid), evt.Did, pull)
+	}
+
 	return s.triggerPullRequestPipeline(ctx, l, actorDid, pullDid, pullRkey, pull, action)
+}
+
+// pullStatusWebhookEvent maps a pull.status variant to its webhook event.
+func pullStatusWebhookEvent(status string) (models.WebhookEvent, bool) {
+	switch status {
+	case tangled.RepoPullStatusOpen:
+		return models.WebhookEventPullRequestReopened, true
+	case tangled.RepoPullStatusClosed:
+		return models.WebhookEventPullRequestClosed, true
+	case tangled.RepoPullStatusMerged:
+		return models.WebhookEventPullRequestMerged, true
+	default:
+		return "", false
+	}
+}
+
+// firePullWebhook delivers a pull_request:* webhook for the target repo, if that
+// repo is served by this spindle and has matching webhooks configured.
+func (s *Spindle) firePullWebhook(ctx context.Context, event models.WebhookEvent, action string, pullAuthor, sender syntax.DID, record *tangled.RepoPull) {
+	if record.Target == nil {
+		return
+	}
+	repo, err := s.db.GetRepoByDid(syntax.DID(record.Target.Repo))
+	if err != nil {
+		// target repo is not served by this spindle; nothing to deliver
+		return
+	}
+	if ban, err := s.db.IsBanned(repo.RepoDid, repo.Owner); err != nil {
+		s.l.Warn("failed to check bans before firing webhook", "repo", repo.RepoDid, "err", err)
+		return
+	} else if ban != nil {
+		return
+	}
+	s.wh.FirePullRequest(ctx, event, action, repo, record, pullAuthor, sender)
 }
 
 // pullStatusAction maps a sh.tangled.repo.pull.status variant to the

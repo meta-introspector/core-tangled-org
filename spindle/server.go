@@ -53,6 +53,7 @@ import (
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/storage"
+	"tangled.org/core/spindle/webhook"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
 	"tangled.org/core/workflow"
@@ -86,6 +87,7 @@ type Spindle struct {
 	e          *rbac.Enforcer
 	l          *slog.Logger
 	n          *notifier.Notifier
+	wh         *webhook.Service
 	metrics    *observability.Metrics
 	engs       map[string]models.Engine
 	jobWake    chan struct{}
@@ -163,6 +165,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:         d,
 		l:          logger,
 		n:          &n,
+		wh:         webhook.New(d, cfg.Server.Dev),
 		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
@@ -495,6 +498,12 @@ func (s *Spindle) Start(ctx context.Context) error {
 		cancelDrain()
 	}
 
+	if s.cfg.Role != config.RoleExecutor {
+		webhookCtx, cancelWebhooks := context.WithTimeout(context.Background(), serverShutdownTimeout)
+		s.wh.Close(webhookCtx)
+		cancelWebhooks()
+	}
+
 	cancelRun()
 	waitCtx, cancelWait := context.WithTimeout(context.Background(), executorShutdownTimeout)
 	if err := waitForExecutor(waitCtx); err != nil {
@@ -802,6 +811,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		Resolver:       s.res,
 		Vault:          s.vault,
 		Notifier:       s.Notifier(),
+		Webhooks:       s.wh,
 		ServiceAuth:    serviceAuth,
 		Trigger:        s,
 		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
@@ -858,6 +868,10 @@ func (s *Spindle) processKnotStreamInner(ctx context.Context, src eventconsumer.
 		if src.Host != repo.Knot {
 			return fmt.Errorf("repo knot does not match event source: %s != %s", src.Host, repo.Knot)
 		}
+
+		// deliver push webhooks independently of CI; a skip-ci push option
+		// should not suppress webhook notifications
+		s.wh.FirePush(ctx, repo, event.CommitterDid, event.Ref, event.OldSha, event.NewSha)
 
 		if kgit.HasSkipCIPushOption(event.PushOptions) {
 			l.Info("push event requested ci skip, skipping the event")

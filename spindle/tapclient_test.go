@@ -25,6 +25,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/spindle/webhook"
 	"tangled.org/core/tapc"
 	"tangled.org/core/workflow"
 )
@@ -56,6 +57,7 @@ func TestDeclareTapInterestBootstrapsConfiguredOwner(t *testing.T) {
 		db:  d,
 		l:   slog.Default(),
 		cfg: cfg,
+		wh:  webhook.New(d, false),
 	}
 	tapClient := tapc.NewClient(server.URL, "")
 	s.tap = &Tap{spindle: s, tap: tapClient}
@@ -94,6 +96,7 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 		ks:      ks,
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -182,6 +185,7 @@ func TestProcessPull_PushAllowedCheck(t *testing.T) {
 		res:     idresolver.DefaultResolver("https://plc.test"),
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	repoOwnerDid := syntax.DID("did:plc:repoowner")
@@ -273,6 +277,7 @@ func TestProcessRepo_HijackRepoDidCheck(t *testing.T) {
 		ks:      ks,
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -368,6 +373,7 @@ func TestProcessCollaborator_RBAC(t *testing.T) {
 		res:     resolver,
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -510,6 +516,7 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 		n:       ptr(notifier.New()),
 		engs:    map[string]models.Engine{},
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -622,6 +629,7 @@ func TestProcessRepo_ForgeDeleteRejection(t *testing.T) {
 		cfg:     cfg,
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -691,6 +699,7 @@ func TestProcessCollaborator_ForgeDeleteRejection(t *testing.T) {
 		res:     idresolver.DefaultResolver("https://plc.test"),
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	tap := &Tap{
@@ -802,6 +811,7 @@ func TestProcessPullStatus(t *testing.T) {
 		res:     idresolver.DefaultResolver("https://plc.test"),
 		jc:      jc,
 		rootCtx: context.Background(),
+		wh:      webhook.New(d, false),
 	}
 
 	statusRecord := func(status, pullUri string) []byte {
@@ -888,6 +898,7 @@ func TestIsPullTriggerAuthorized(t *testing.T) {
 		db: d,
 		e:  e,
 		l:  slog.Default(),
+		wh: webhook.New(d, false),
 	}
 
 	repoDid := syntax.DID("did:plc:targetrepo")
