@@ -5,6 +5,8 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
+	import { profileTabs } from "$lib/components/profile/tabs/defs";
+	import TabContent from "$lib/components/ui/TabContent.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { children, data } = $props();
@@ -15,6 +17,7 @@
 	);
 	setContext(PROFILE_COUNTS_KEY, profileCounts);
 	const counts = $derived(profileCounts.value);
+	const tabs = $derived(profileTabs(data.identity.handle, counts));
 	const tabParam = $derived(page.url.searchParams.get("tab") ?? "overview");
 	const activeTab = $derived(
 		["repos", "starred", "strings", "vouches"].includes(tabParam) ? tabParam : "overview"
@@ -40,9 +43,15 @@
 					viewerFollowRkey={data.viewerFollowRkey}
 				/>
 			</aside>
-			<div class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0">
+			<!-- only the right column moves: the profile card beside it is the same on
+			     every tab, so the region goes here rather than around the panel -->
+			<TabContent
+				{tabs}
+				active={activeTab}
+				class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0"
+			>
 				{@render children()}
-			</div>
+			</TabContent>
 		</TabPanel>
 	{/if}
 </section>

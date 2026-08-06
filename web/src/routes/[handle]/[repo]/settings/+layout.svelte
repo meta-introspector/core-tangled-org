@@ -2,6 +2,7 @@
 	import { page } from "$app/state";
 	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
+	import TabContent from "$lib/components/ui/TabContent.svelte";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
 	import UsersRound from "$icon/users-round";
 	import Layers from "$icon/layers";
@@ -26,6 +27,12 @@
 	const active = $derived(items.some((i) => i.id === segment) ? segment : "general");
 </script>
 
+<!-- the sub-nav is its own tab set, so it needs its own transition: the repo tabs
+     above resolve every settings subpage to the one "settings" tab and sit this
+     move out. travel is vertical here to follow the sidebar's plate, and the flex
+     column has to live on the region itself or the sections inside lose their gap -->
 <SettingsPanel {items} {active} label="Repository settings">
-	{@render children()}
+	<TabContent tabs={items} {active} vertical class="flex w-full min-w-0 flex-col gap-6 md:gap-8">
+		{@render children()}
+	</TabContent>
 </SettingsPanel>

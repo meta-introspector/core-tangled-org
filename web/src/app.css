@@ -253,18 +253,61 @@
 	line-height: 1.25rem;
 }
 
+/* One tab's content giving way to another's. TabContent publishes the motion as
+   custom properties on the region it wraps; the rules below decide which boxes
+   actually travel, because a panel welded to the tab bar above it has to hold
+   still — a border sliding out from under the active tab breaks the join. */
+@keyframes tab-in {
+	from {
+		translate: var(--tab-from, 0);
+		opacity: 0;
+	}
+}
+
+@layer components {
+	/* everything a tab route lays down travels as one, so a page carrying content
+	   below its card — an overview's readme, an issue list — moves with it. only a
+	   panel's own box is held back, which means everything inside it still travels:
+	   a settings sidebar is chrome for its own sub-nav but content for this move,
+	   arriving on screen for the first time along with the rest */
+	[data-tab-motion] > *:not([data-tab-panel]),
+	[data-tab-motion] > [data-tab-panel] > * {
+		translate: var(--tab-shift, 0);
+		opacity: var(--tab-fade, 1);
+		transition:
+			translate var(--tab-out-duration, 0ms) var(--tab-out-ease, linear),
+			opacity var(--tab-out-duration, 0ms) var(--tab-out-ease, linear);
+		animation: var(--tab-enter, none) var(--tab-in-duration, 0ms) var(--tab-in-ease, linear) both;
+	}
+
+	/* the panel keeps its box and clips whatever its body slides past. `clip` and
+	   not `hidden`, so the vertical axis stays visible and the sticky diff headers
+	   inside still resolve against the document */
+	[data-tab-motion] > [data-tab-panel] {
+		overflow-x: clip;
+	}
+}
+
 @utility popover-transition {
 	opacity: 0;
 	scale: 0.98;
+	/* a transition reads off the state it lands on, so this one is the exit. the
+	   two discrete properties are what keep a closing panel painted long enough
+	   to run it, and firefox has neither — it leans on the popoverExit
+	   attachment instead, which every panel using this utility needs */
 	transition:
-		opacity 120ms ease-out,
-		scale 120ms ease-out,
-		overlay 120ms allow-discrete,
-		display 120ms allow-discrete;
+		opacity 100ms ease-in,
+		scale 100ms ease-in,
+		overlay 100ms allow-discrete,
+		display 100ms allow-discrete;
 
 	&:popover-open {
 		opacity: 1;
 		scale: 1;
+		/* and this one is the entry */
+		transition:
+			opacity 75ms ease-out,
+			scale 75ms ease-out;
 	}
 
 	@starting-style {

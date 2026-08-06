@@ -4,8 +4,12 @@
 	import { page } from "$app/state";
 	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
+	import { repoTabs } from "$lib/components/repo/tabs";
+	import TabContent from "$lib/components/ui/TabContent.svelte";
 
 	let { children, data } = $props();
+
+	const tabs = $derived(repoTabs(data.repo, data.counts));
 
 	const fullName = $derived(`${data.repo.ownerHandle}/${data.repo.name}`);
 	const repoUrl = $derived(`${page.url.origin}/${fullName}`);
@@ -51,5 +55,7 @@
 		<RepoHeader repo={data.repo} counts={data.counts} viewerStarRkey={data.viewerStarRkey} />
 		<RepoTabs repo={data.repo} counts={data.counts} active={activeTab} />
 	{/if}
-	{@render children()}
+	<TabContent {tabs} active={activeTab}>
+		{@render children()}
+	</TabContent>
 </section>

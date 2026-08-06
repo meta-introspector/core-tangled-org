@@ -1,4 +1,6 @@
 <script module lang="ts">
+	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tv, type VariantProps } from "tailwind-variants";
@@ -10,6 +12,35 @@
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		count?: number;
 	}
+
+	export interface ResolvedTab extends TabDef {
+		url: ResolvedPathname;
+	}
+
+	// resolved up front so a destination url can be matched against a tab's href
+	export const resolveTabs = (defs: TabDef[]): ResolvedTab[] =>
+		defs.map((tab) => ({
+			...tab,
+			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
+		}));
+
+	/** which tab owns a url, or undefined when none of them does */
+	export const tabForUrl = (items: ResolvedTab[], url: URL): string | undefined => {
+		let best: string | undefined;
+		let bestLength = -1;
+		for (const item of items) {
+			if (item.url === url.pathname + url.search) return item.id;
+			// a plain path also owns everything nested under it, so an issue page
+			// keeps the issues tab lit; a query-scoped tab only matches exactly
+			if (item.url.includes("?")) continue;
+			const owns = url.pathname === item.url || url.pathname.startsWith(`${item.url}/`);
+			if (owns && item.url.length > bestLength) {
+				best = item.id;
+				bestLength = item.url.length;
+			}
+		}
+		return best;
+	};
 
 	export const tabs = tv({
 		slots: {
@@ -47,7 +78,8 @@
 					count: "bg-background-muted"
 				},
 				false: {
-					count: "bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
+					count:
+						"bg-background-muted group-hover/item:bg-background-strong dark:bg-background-subtle group-hover/item:dark:bg-background-subtle"
 				}
 			},
 			ready: { true: { plate: "opacity-100" }, false: { plate: "opacity-0" } },
@@ -91,9 +123,7 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import { navigating } from "$app/state";
-	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
 
 	interface Props {
@@ -114,13 +144,7 @@
 		class: navClass
 	}: Props = $props();
 
-	// resolved up front so the plate can match hrefs against the destination url
-	const items = $derived(
-		defs.map((tab) => ({
-			...tab,
-			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
-		}))
-	);
+	const items = $derived(resolveTabs(defs));
 
 	// the plate follows where we're heading rather than where we are, so it leaves
 	// the moment you click instead of waiting on the route's load; aria-current
@@ -128,19 +152,7 @@
 	const selected = $derived.by(() => {
 		const dest = navigating.to?.url;
 		if (!dest) return active;
-
-		let best: string | undefined;
-		let bestLength = -1;
-		for (const item of items) {
-			if (item.url === dest.pathname + dest.search) return item.id;
-			if (item.url.includes("?")) continue;
-			const owns = dest.pathname === item.url || dest.pathname.startsWith(`${item.url}/`);
-			if (owns && item.url.length > bestLength) {
-				best = item.id;
-				bestLength = item.url.length;
-			}
-		}
-		return best ?? active;
+		return tabForUrl(items, dest) ?? active;
 	});
 
 	let nav = $state<HTMLElement>();
