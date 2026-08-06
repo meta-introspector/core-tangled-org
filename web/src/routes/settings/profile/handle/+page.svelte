@@ -2,7 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Input, { inputField } from "$lib/components/ui/Input.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import { inputField } from "$lib/components/ui/inputField";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
