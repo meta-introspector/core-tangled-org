@@ -62,31 +62,20 @@
 				>
 					{commit.shortHash}
 				</a>
-				{#if commit.authorName}
-					<!-- a git author is a name and an email. commits made through tangled
-					sign with the did, and those we can point at a profile; for a plain
-					email address there's nothing to resolve it to, so we mail them
-					instead, same as the commit log does -->
-					{@const authorDid = commit.authorEmail.startsWith("did:")
-						? commit.authorEmail
-						: undefined}
-					{#if authorDid}
-						<a
-							href={resolve(`/${authorDid}` as "/")}
-							class="inline-flex items-center text-inherit hover:underline"
-						>
-							<User did={authorDid} handle={commit.authorName} size="small" link={false} />
-						</a>
-					{:else if commit.authorEmail}
-						<a
-							href="mailto:{commit.authorEmail}"
-							class="inline-flex items-center text-inherit hover:underline"
-						>
-							<User handle={commit.authorName} size="small" link={false} />
-						</a>
-					{:else}
+				<!-- an author we resolved to an account gets their handle and a link to
+				it. a plain email address resolves to nobody, so the git name stays and
+				the chip mails them instead, same as the commit log does -->
+				{#if commit.authorHandle}
+					<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
+				{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
+					<a
+						href="mailto:{commit.authorEmail}"
+						class="inline-flex items-center text-inherit hover:underline"
+					>
 						<User handle={commit.authorName} size="small" link={false} />
-					{/if}
+					</a>
+				{:else if commit.authorName}
+					<User did={commit.authorDid} handle={commit.authorName} size="small" link={false} />
 				{/if}
 				{#if commit.when}
 					<span aria-hidden="true">&middot;</span>
