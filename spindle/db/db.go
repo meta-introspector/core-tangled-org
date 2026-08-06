@@ -238,6 +238,41 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			mill_records_terminal_metrics integer not null default 0
 		);
 
+		create table if not exists webhooks (
+			id         integer primary key autoincrement,
+			repo_did   text not null,
+			url        text not null,
+			secret     text,
+			active     integer not null default 1,
+			events     text not null, -- comma-separated event types
+			created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+			updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+		);
+		create index if not exists idx_webhooks_repo_did on webhooks(repo_did);
+
+		create table if not exists webhook_deliveries (
+			id            integer primary key autoincrement,
+			webhook_id    integer not null references webhooks(id) on delete cascade,
+			event         text not null,
+			delivery_id   text not null,
+			url           text not null,
+			request_body  text,
+			response_code integer,
+			response_body text,
+			success       integer not null default 0,
+			created_at    text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+		);
+		create index if not exists idx_webhook_deliveries_webhook_id on webhook_deliveries(webhook_id);
+		create unique index if not exists idx_webhook_deliveries_delivery_id on webhook_deliveries(delivery_id);
+
+		create table if not exists pull_rounds (
+			repo_did   text not null,
+			rkey       text not null,
+			rounds     integer not null,
+			updated_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+			primary key (repo_did, rkey)
+		);
+
 		create table if not exists migrations (
 			id integer primary key autoincrement,
 			name text unique
@@ -840,6 +875,27 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			alter table mill_leases
 			add column mill_records_terminal_metrics integer not null default 0
 		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	// re-introduce a repo display name, needed to build repository:renamed
+	// webhook payloads. the earlier repos-to-repo-did migration dropped the
+	// legacy name column; this adds it back as nullable metadata.
+	if err := orm.RunMigration(conn, logger, "repos-add-name-column", func(tx *sql.Tx) error {
+		var hasName int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('repos') where name = 'name'`,
+		).Scan(&hasName); err != nil {
+			return err
+		}
+		if hasName == 0 {
+			if _, err := tx.Exec(`alter table repos add column name text`); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`update repos set name = rkey where name is null`)
 		return err
 	}); err != nil {
 		return err

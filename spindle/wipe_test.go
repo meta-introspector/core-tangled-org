@@ -101,6 +101,15 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if _, err := s.db.Exec(`insert into quota_allocations (repo_did, resource, kind, key, amount) values (?, 'compute', 'generic', 'k', 1)`, repoDid.String()); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := s.db.Exec(`insert into webhooks (repo_did, url, events) values (?, 'https://example.com/hook', 'push')`, repoDid.String()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`insert into webhook_deliveries (webhook_id, event, delivery_id, url, success) values ((select max(id) from webhooks), 'push', ?, 'https://example.com/hook', 1)`, "d"+sfx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`insert into pull_rounds (repo_did, rkey, rounds) values (?, 'pull1', 2)`, repoDid.String()); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.vault.AddSecret(ctx, secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +154,7 @@ func TestWipeRepoRemovesAllState(t *testing.T) {
 	}
 
 	var n int
-	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "events"} {
+	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "events", "webhooks", "webhook_deliveries", "pull_rounds"} {
 		if err := s.db.QueryRow(`select count(*) from ` + table).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

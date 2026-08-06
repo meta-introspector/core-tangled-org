@@ -65,6 +65,8 @@ func (s *Spindle) WipeRepo(ctx context.Context, repoDid syntax.DID, reason strin
 	fail("delete queued jobs", s.db.DeleteJobsByRepo(ctx, repoDid.String()))
 	fail("delete quota state", s.db.DeleteQuotaStateForRepo(ctx, repoDid.String()))
 	fail("delete secrets", s.vault.RemoveAllSecrets(ctx, secrets.RepoIdentifier(repoDid.String())))
+	fail("delete webhooks", s.db.DeleteWebhooksByRepo(repoDid))
+	fail("delete pull rounds", s.db.DeletePullRoundsByRepo(repoDid))
 
 	collabs, err := s.db.ListCollaboratorsByRepoDid(repoDid)
 	fail("list collaborators", err)
