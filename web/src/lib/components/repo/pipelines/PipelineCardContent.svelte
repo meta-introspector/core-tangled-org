@@ -63,7 +63,6 @@
 	const duration = $derived(totalDuration(pipeline));
 
 	// links to the first workflow's logs, plain text until a spindle reports one
-	// TODO: the workflow log route does not exist in the svelte app yet
 	const href = $derived(
 		pipeline.workflows.length > 0
 			? resolve(

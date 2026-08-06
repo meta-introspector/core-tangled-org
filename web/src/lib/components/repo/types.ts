@@ -60,6 +60,10 @@ export interface WorkflowSummary {
 	duration: number;
 	/** first line of the spindle's error, when it failed before running */
 	error?: string;
+	/** absent until the spindle picks the workflow up */
+	startedAt?: string;
+	/** absent while the workflow is still going */
+	finishedAt?: string;
 }
 
 export type PipelineTrigger =
