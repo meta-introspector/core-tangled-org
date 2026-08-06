@@ -2,6 +2,8 @@
 // reads from a spindle now
 
 import type { PipelineSummary } from "$lib/components/repo/types";
+import type { LogControl, LogFrame } from "$lib/api/spindleLogs";
+import { createLogAccumulator, type LogStep } from "./logs";
 
 const minutes = (n: number) => n * 60_000;
 
@@ -100,3 +102,84 @@ export const pipelinesByCommitHash = (hashes: string[]): Record<string, Pipeline
 	});
 	return byHash;
 };
+
+// log fixtures, built through the real accumulator so the stories exercise the
+// same ansi rendering the stream does. shaped after a live spindle tail: a
+// runner-injected setup step, then the workflow's own steps.
+const control = (step: number, content: string, over: Partial<LogControl> = {}): LogFrame => ({
+	kind: "control",
+	control: { time: ago(6), workflow: "build", step, content, status: "start", ...over }
+});
+
+const finish = (step: number, seconds: number): LogFrame => ({
+	kind: "control",
+	control: {
+		time: new Date(base - minutes(6) + seconds * 1000).toISOString(),
+		workflow: "build",
+		step,
+		content: "",
+		status: "end"
+	}
+});
+
+const output = (step: number, content: string): LogFrame => ({
+	kind: "data",
+	data: { time: ago(6), workflow: "build", step, content, stream: "stdout" }
+});
+
+const drain = (frames: LogFrame[]): LogStep[] => {
+	const accumulator = createLogAccumulator();
+	for (const frame of frames) accumulator.push(frame);
+	return accumulator.steps;
+};
+
+export const workflowLog: LogStep[] = drain([
+	control(-1, "microVM setup", { kind: "system" }),
+	output(0, "starting microVM image alpine\n"),
+	output(0, "agent connected; serial log: /tmp/spindle-microvm-knot1.tangled.sh-3msfzd67fzh22-deploy-web-dev.yml-95471715/serial.log\n"),
+	finish(-1, 3),
+	control(0, "Clone repository into workspace", {
+		kind: "system",
+		command: "git init\ngit fetch --depth=1 origin 9f2c1ab\ngit checkout FETCH_HEAD"
+	}),
+	output(0, "warning: templates not found\n"),
+	output(0, "HEAD is now at 9f2c1ab\n"),
+	finish(0, 9),
+	control(1, "install dependencies", { command: "pnpm install --frozen-lockfile" }),
+	...Array.from({ length: 12 }, (_, index) =>
+		output(1, `\u001b[90m+\u001b[0m package-${index} \u001b[32m1.${index}.0\u001b[0m\n`)
+	),
+	finish(1, 41),
+	control(2, "run tests", { command: "pnpm test" }),
+	output(2, "\u001b[1mRUN\u001b[0m  v4.1.10\n"),
+	output(2, "\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n"),
+	output(2, "\u001b[31m✗\u001b[0m src/lib/api/spindle.test.ts (1 failed)\n"),
+	output(2, "\u001b[31mAssertionError: expected 'pending' to be 'running'\u001b[0m\n"),
+	output(
+		2,
+		"  a line long enough to wrap on a narrow viewport, which is what the log rows measure themselves for\n"
+	),
+	finish(2, 96)
+]);
+
+/** the same run mid-flight: the last step is open, so its timer keeps counting */
+export const runningWorkflowLog: LogStep[] = drain([
+	control(0, "Clone repository into workspace", { kind: "system", command: "git init" }),
+	output(0, "HEAD is now at 9f2c1ab\n"),
+	finish(0, 9),
+	// the one stamp that has to be live, so the ticking timer shows something sane
+	control(1, "run tests", {
+		time: new Date(Date.now() - 12_000).toISOString(),
+		command: "pnpm test"
+	}),
+	output(1, "\u001b[1mRUN\u001b[0m  v4.1.10\n"),
+	output(1, "\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n")
+]);
+
+/** a step big enough that the viewport can only hold a slice of it */
+export const longWorkflowLog: LogStep[] = drain([
+	control(1, "build everything", { command: "make -j8" }),
+	...Array.from({ length: 4_000 }, (_, index) =>
+		output(1, `[${index}] \u001b[36mCC\u001b[0m src/module-${index}.c\n`)
+	)
+]);
