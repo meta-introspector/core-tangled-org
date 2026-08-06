@@ -140,14 +140,16 @@
 					</Button>
 				</div>
 
-				{#if !isSelf}
+				{#if !isSelf || networkVouches.length > 0}
 					<div class="my-2 flex flex-col gap-2">
-						<VouchButton
-							profileDid={identity.did}
-							profileLabel={identity.handle}
-							initialVouch={viewerVouch}
-							{networkVouches}
-						/>
+						{#if !isSelf}
+							<VouchButton
+								profileDid={identity.did}
+								profileLabel={identity.handle}
+								initialVouch={viewerVouch}
+								{networkVouches}
+							/>
+						{/if}
 						{#if networkVouches.length > 0}
 							<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 						{/if}
