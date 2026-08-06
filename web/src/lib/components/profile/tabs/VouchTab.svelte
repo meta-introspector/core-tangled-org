@@ -7,38 +7,49 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
-	import { createCursorPager, pageCount } from "../pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchVouchesPage, type VouchCursors } from "../pages";
+	import { createOffsetPager, pageCount } from "../pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchVouchesPage } from "../pages";
 	import type { VouchData } from "../types";
 
 	interface Props {
 		initial: VouchData[];
-		cursors: VouchCursors;
+		initialExhausted: { incoming: boolean; outgoing: boolean };
 		total: number;
 		did: string;
 		isSelf: boolean;
 		profileHandle: string;
 	}
 
-	let { initial, cursors: initialCursors, total, did, isSelf, profileHandle }: Props = $props();
+	let { initial, initialExhausted, total, did, isSelf, profileHandle }: Props = $props();
 
 	const auth = getAuth();
 
 	// shared across pages so repeat dids only resolve once
 	let identityCache: IdentityCache | undefined;
 
+	let exhausted = $state(untrack(() => initialExhausted));
+
 	const profileLabel = $derived(isSelf ? "you" : profileHandle);
-	const pager = createCursorPager<VouchData, VouchCursors>(
-		{ items: untrack(() => initial), cursor: untrack(() => initialCursors) },
-		(cursors) => {
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		async (offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			identityCache ??= new IdentityCache(ctx);
-			return fetchVouchesPage(ctx, { did, cursors, cache: identityCache }).then((next) => ({
-				items: next.items,
-				cursor: next.cursors
-			}));
-		},
-		(cursors) => Boolean(cursors?.incoming ?? cursors?.outgoing)
+			const next = await fetchVouchesPage(ctx, {
+				did,
+				offsets: {
+					incoming: exhausted.incoming ? null : offset,
+					outgoing: exhausted.outgoing ? null : offset
+				},
+				cache: identityCache
+			});
+			exhausted = {
+				incoming: exhausted.incoming || next.exhausted.incoming,
+				outgoing: exhausted.outgoing || next.exhausted.outgoing
+			};
+			return next.items;
+		}
 	);
 	const vouches = $derived(pager.items);
 	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect } from "storybook/test";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import type { RepoCardData } from "../types";
 	import RepoListTab from "./RepoListTab.svelte";
@@ -27,6 +27,33 @@
 		await expect(canvas.queryByRole("navigation", { name: "Pagination" })).toBeNull();
 	};
 
+	const manyRepos = Array.from({ length: 30 }, (_, i) => repo(`repo-${i}`, i));
+	const straggler = { name: "straggler", repoDid: "did:plc:repo30" };
+
+	const pageTwo = async ({ canvas }: PlayContext) => {
+		const seen: string[] = [];
+		const originalFetch = window.fetch;
+		window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+			seen.push(String(init?.body ?? input));
+			return Response.json({
+				output: {
+					items: [{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }],
+					total: 31
+				},
+				data: {}
+			});
+		}) as typeof fetch;
+		try {
+			await userEvent.click(canvas.getByRole("button", { name: "Page 2" }));
+			await waitFor(() => expect(canvas.getByRole("link", { name: "straggler" })).toBeVisible());
+			await expect(canvas.queryByRole("link", { name: "repo-0" })).toBeNull();
+			expect(seen.join(" ")).toContain('"offset":30');
+			expect(seen.join(" ")).not.toContain("cursor");
+		} finally {
+			window.fetch = originalFetch;
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/RepoListTab",
 		component: RepoListTab,
@@ -41,6 +68,18 @@
 </script>
 
 <Story name="Four repositories fit on one page" play={onePage}>
+	{#snippet template(args)}
+		<MockAuthProvider>
+			<RepoListTab {...args} />
+		</MockAuthProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="Page two loads in one offset fetch"
+	play={pageTwo}
+	args={{ initial: manyRepos, total: 31 }}
+>
 	{#snippet template(args)}
 		<MockAuthProvider>
 			<RepoListTab {...args} />

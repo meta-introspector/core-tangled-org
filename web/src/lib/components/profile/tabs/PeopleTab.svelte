@@ -6,13 +6,12 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
-	import { createCursorPager, pageCount } from "../pagination.svelte";
+	import { createOffsetPager, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "../pages";
 	import type { PersonData } from "../types";
 
 	interface Props {
 		initial: PersonData[];
-		cursor?: string;
 		total: number;
 		did: string;
 		direction: "followers" | "following";
@@ -20,28 +19,21 @@
 		emptyMessage: string;
 	}
 
-	let {
-		initial,
-		cursor: initialCursor,
-		total,
-		did,
-		direction,
-		title,
-		emptyMessage
-	}: Props = $props();
+	let { initial, total, did, direction, title, emptyMessage }: Props = $props();
 
 	const auth = getAuth();
 
-	const pager = createCursorPager(
-		{ items: untrack(() => initial), cursor: untrack(() => initialCursor) },
-		(cursor) => {
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		(offset) => {
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			return fetchPeoplePage(ctx, {
 				did,
 				viewerDid: auth.currentDid ?? undefined,
 				direction,
-				cursor
-			});
+				offset
+			}).then((p) => p.items);
 		}
 	);
 	const people = $derived(pager.items);
