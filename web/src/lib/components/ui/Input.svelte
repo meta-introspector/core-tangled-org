@@ -3,7 +3,12 @@
 	// re-exporting them from here trips eslint's no-import-assign on module scripts
 	import type { Component, Snippet } from "svelte";
 	import type { HTMLInputAttributes, SvelteHTMLElements } from "svelte/elements";
-	import { inputField, type InputFieldVariants, type InputTag } from "./inputField";
+	import {
+		inputField,
+		type InputFieldVariants,
+		type InputTag,
+		type TagCommitKey
+	} from "./inputField";
 	import Spinner from "./Spinner.svelte";
 	import TagInput from "./TagInput.svelte";
 
@@ -27,7 +32,9 @@
 		tags?: InputTag[];
 		/** hard ceiling on tags; native `max` still reaches the plain input */
 		maxTags?: number;
-		separators?: string[];
+		/** what commits the draft: Enter, a typed space, a typed comma, or any mix. Defaults to
+		 *  Enter alone. Whatever's in here splits a paste too. */
+		commitOn?: TagCommitKey[];
 		allowDuplicates?: boolean;
 		/** vet a candidate before it lands; return a string to say why it didn't */
 		validate?: (value: string) => boolean | string;
@@ -62,7 +69,7 @@
 		rich = false,
 		tags = $bindable([]),
 		maxTags,
-		separators,
+		commitOn,
 		allowDuplicates,
 		validate,
 		suggestions,
@@ -93,7 +100,7 @@
 		{loading}
 		{iconLeft}
 		{maxTags}
-		{separators}
+		{commitOn}
 		{allowDuplicates}
 		{validate}
 		{suggestions}
