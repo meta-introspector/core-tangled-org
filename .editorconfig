@@ -19,3 +19,11 @@ indent_size = 2
 [*.rs]
 indent_style = space
 indent_size = 4
+
+[*.ts]
+indent_style = tab
+indent_size = 4
+
+[*.svelte]
+indent_style = tab
+indent_size = 4
