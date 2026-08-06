@@ -21,6 +21,10 @@
 			disabled: { control: "boolean" },
 			loading: { control: "boolean" },
 			rich: { control: "boolean" },
+			commitOn: {
+				control: { type: "inline-check" },
+				options: ["enter", "space", "comma"]
+			},
 			placeholder: { control: "text" }
 		},
 		args: {
@@ -40,6 +44,9 @@
 		{ field: "author", value: "eti", color: "info" },
 		{ field: "label", value: "needs-review", color: "warning" }
 	]);
+	let entered = $state<InputTag[]>([{ value: "svelte" }]);
+	let spaced = $state<InputTag[]>([{ value: "motion" }]);
+	let phrases = $state<InputTag[]>([{ value: "needs a review" }]);
 	let reviewers = $state<InputTag[]>([{ value: "eti.tf" }]);
 	let capped = $state<InputTag[]>([{ value: "one" }, { value: "two" }]);
 
@@ -92,8 +99,8 @@
 	</div>
 </Story>
 
-<!-- rich mode: Enter or a comma commits the draft, Backspace highlights the last chip and a
-     second Backspace takes it. -->
+<!-- rich mode: Enter commits the draft, Backspace highlights the last chip and a second Backspace
+     takes it. -->
 <Story name="Rich" asChild>
 	<div class="max-w-md">
 		<Input
@@ -116,7 +123,32 @@
 			iconLeft={Search}
 			label="Filters"
 			placeholder="Filter issues"
-			separators={[","]}
+			commitOn={["enter", "comma"]}
+		/>
+	</div>
+</Story>
+
+<!-- `commitOn` says what turns a draft into a chip. Space suits one-word tags, comma suits values
+     that can hold spaces, and the same characters split a paste — so pasting "a, b" into the comma
+     field lands two chips while the space field takes it as one. -->
+<Story name="Rich commit keys" asChild>
+	<div class="flex max-w-md flex-col gap-4">
+		<Input rich bind:tags={entered} label="Enter" placeholder="Enter adds" hint="commitOn: enter" />
+		<Input
+			rich
+			bind:tags={spaced}
+			commitOn={["space", "enter"]}
+			label="Space"
+			placeholder="Space adds"
+			hint="commitOn: space, enter"
+		/>
+		<Input
+			rich
+			bind:tags={phrases}
+			commitOn={["comma", "enter"]}
+			label="Comma"
+			placeholder="Comma adds"
+			hint="commitOn: comma, enter — a value can hold spaces"
 		/>
 	</div>
 </Story>
