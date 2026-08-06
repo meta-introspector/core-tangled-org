@@ -13,7 +13,6 @@ import (
 	"tangled.org/core/appview/codesearch"
 	"tangled.org/core/appview/config"
 	"tangled.org/core/appview/db"
-	whnotify "tangled.org/core/appview/notify/webhook"
 	"tangled.org/core/idresolver"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
@@ -29,7 +28,6 @@ type Xrpc struct {
 	IdResolver  *idresolver.Resolver
 	Cloudflare  *cloudflare.Client
 	CodeSearch  *codesearch.CodeSearch
-	Webhooks    *whnotify.Notifier
 
 	// reserved usernames rejected at signup completion
 	DisallowedNicknames map[string]bool
@@ -75,14 +73,8 @@ func (x *Xrpc) Router() http.Handler {
 		r.Post("/"+tangled.TempAccountSubscribeNewsletterNSID, x.AccountSubscribeNewsletter)
 		r.Post("/"+tangled.TempAccountDismissNewsletterNSID, x.AccountDismissNewsletter)
 
-		// webhooks
-		r.Get("/"+tangled.TempRepoListWebhooksNSID, x.WebhookList)
-		r.Post("/"+tangled.TempRepoCreateWebhookNSID, x.WebhookCreate)
-		r.Post("/"+tangled.TempRepoUpdateWebhookNSID, x.WebhookUpdate)
-		r.Post("/"+tangled.TempRepoDeleteWebhookNSID, x.WebhookDelete)
-		r.Post("/"+tangled.TempRepoToggleWebhookNSID, x.WebhookToggle)
-		r.Get("/"+tangled.TempRepoListWebhookDeliveriesNSID, x.WebhookListDeliveries)
-		r.Post("/"+tangled.TempRepoRetryWebhookDeliveryNSID, x.WebhookRetryDelivery)
+		// webhooks moved to spindle (org.tangled.webhook.*); the appview UI
+		// proxies to the repo's spindle rather than serving them here.
 
 		// sites
 		r.Get("/"+tangled.TempSiteGetDomainClaimNSID, x.SiteGetDomainClaim)

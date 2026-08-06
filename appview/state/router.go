@@ -18,7 +18,6 @@ import (
 	"tangled.org/core/appview/middleware"
 	"tangled.org/core/appview/migration"
 	"tangled.org/core/appview/notifications"
-	whnotify "tangled.org/core/appview/notify/webhook"
 	"tangled.org/core/appview/pipelines"
 	"tangled.org/core/appview/pulls"
 	"tangled.org/core/appview/repo"
@@ -502,7 +501,6 @@ func (s *State) XrpcRouter() http.Handler {
 		IdResolver:          s.idResolver,
 		Cloudflare:          s.cfClient,
 		CodeSearch:          s.codesearch,
-		Webhooks:            whnotify.NewNotifier(s.db, s.config.Core.BaseUrl(), s.config.Core.Dev),
 		DisallowedNicknames: userutil.LoadDisallowedNicknames(s.config.Core.DisallowedNicknamesFile, xlogger),
 	}
 	return x.Router()

@@ -30,7 +30,6 @@ import (
 	emaildispatch "tangled.org/core/appview/notify/email"
 	lognotify "tangled.org/core/appview/notify/logging"
 	phnotify "tangled.org/core/appview/notify/posthog"
-	whnotify "tangled.org/core/appview/notify/webhook"
 	"tangled.org/core/appview/oauth"
 	"tangled.org/core/appview/pages"
 	pipelinessh "tangled.org/core/appview/pipelines/ssh"
@@ -178,7 +177,8 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 	}
 	notifiers = append(notifiers, indexer)
 
-	notifiers = append(notifiers, whnotify.NewNotifier(d, config.Core.BaseUrl(), config.Core.Dev))
+	// webhook delivery now lives in spindle; the appview no longer fans out
+	// repo events to a webhook notifier.
 
 	notifier := notify.NewMergedNotifier(notifiers)
 	notifier = lognotify.NewLoggingNotifier(notifier, tlog.SubLogger(logger, "notify"))
