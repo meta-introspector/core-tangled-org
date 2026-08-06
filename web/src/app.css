@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "./markup.css";
 @import "./pierre.css";
+@import "./logs.css";
 
 @theme {
 	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
@@ -145,6 +146,25 @@
 	--color-alpha-dark-85: color-mix(in srgb, var(--color-foreground-default) 85%, transparent);
 	--color-alpha-dark-90: color-mix(in srgb, var(--color-foreground-default) 90%, transparent);
 	--color-alpha-dark-95: color-mix(in srgb, var(--color-foreground-default) 95%, transparent);
+
+	/* --- terminal (pipeline logs) --- catppuccin latte, same values the
+	   appview's terminal-to-html palette uses. dark is macchiato, below. */
+	--color-ansi-black: #6c6f85;
+	--color-ansi-red: #d20f39;
+	--color-ansi-green: #40a02b;
+	--color-ansi-yellow: #df8e1d;
+	--color-ansi-blue: #1e66f5;
+	--color-ansi-magenta: #8839ef;
+	--color-ansi-cyan: #179299;
+	--color-ansi-white: #4c4f69;
+	--color-ansi-bright-black: #8c8fa1;
+	--color-ansi-bright-red: #e64553;
+	--color-ansi-bright-green: #40a02b;
+	--color-ansi-bright-yellow: #e5c890;
+	--color-ansi-bright-blue: #209fb5;
+	--color-ansi-bright-magenta: #ea76cb;
+	--color-ansi-bright-cyan: #04a5e5;
+	--color-ansi-bright-white: #bcc0cc;
 
 	/* --- animations --- */
 	--animate-spin-step: spin-step 2.5s infinite;
@@ -409,6 +429,24 @@
 			--color-shadow-inner-subtle: #111827;
 			--color-shadow-ambient-strong: transparent;
 			--color-shadow-ambient-subtle: transparent;
+
+			/* --- terminal (Dark) --- catppuccin macchiato */
+			--color-ansi-black: #a5adcb;
+			--color-ansi-red: #ed8796;
+			--color-ansi-green: #a6da95;
+			--color-ansi-yellow: #eed49f;
+			--color-ansi-blue: #8aadf4;
+			--color-ansi-magenta: #c6a0f6;
+			--color-ansi-cyan: #8bd5ca;
+			--color-ansi-white: #cad3f5;
+			--color-ansi-bright-black: #8087a2;
+			--color-ansi-bright-red: #f5bde6;
+			--color-ansi-bright-green: #a6da95;
+			--color-ansi-bright-yellow: #f5a97f;
+			--color-ansi-bright-blue: #7dc4e4;
+			--color-ansi-bright-magenta: #f4dbd6;
+			--color-ansi-bright-cyan: #91d7e3;
+			--color-ansi-bright-white: #f0c6c6;
 		}
 	}
 

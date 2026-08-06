@@ -91,3 +91,18 @@ export const longSummary = (pipeline: PipelineSummary): string => {
 /** sum of the workflows, not wall time across the run */
 export const totalDuration = (pipeline: PipelineSummary): number =>
 	pipeline.workflows.reduce((sum, workflow) => sum + workflow.duration, 0);
+
+/** the spindle's error, first line only — mirrors WorkflowStatus.ErrorMessage */
+export const errorMessage = (error: string): string => error.split("\n", 1)[0];
+
+/** everything under the first line, capped the way the appview caps it */
+export const errorDetails = (error: string): string => {
+	const lines = error.split("\n").slice(1);
+	if (lines.length === 0) return "";
+	const capped = lines.slice(0, 15);
+	return lines.length > capped.length ? `${capped.join("\n")}\n…` : capped.join("\n");
+};
+
+/** whether the workflow can still produce log output */
+export const isLive = (status: PipelineStatus): boolean =>
+	status === "pending" || status === "running";

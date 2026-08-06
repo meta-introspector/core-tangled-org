@@ -68,6 +68,8 @@ export const toPipelineSummary = (pipeline: Pipeline.Main, repoDid?: string): Pi
 		name: workflow.name,
 		status: workflow.status as PipelineStatus,
 		duration: durationOf(workflow),
-		error: workflow.error
+		error: workflow.error,
+		startedAt: workflow.startedAt,
+		finishedAt: workflow.finishedAt
 	}))
 });
