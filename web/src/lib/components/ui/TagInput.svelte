@@ -20,9 +20,9 @@
 			field: "shrink-0 opacity-70",
 			label: "truncate",
 			remove:
-				"-mr-0.5 flex shrink-0 p-0 min-h-0 rounded-xs text-foreground-inherit transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
+				"text-foreground-inherit -mr-0.5 flex min-h-0 shrink-0 rounded-xs p-0 transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
 			draft:
-				"w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed",
+				"w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
 			panel:
 				"tag-panel fixed z-50 m-0 hidden max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default open:flex",
 			options: "min-h-0 flex-1 overflow-y-auto p-1",
@@ -60,10 +60,18 @@
 					footer: "typography-paragraph-small",
 					panel: "typography-paragraph-regular"
 				}
+			},
+			// once a chip is in the row it says what the field is for better than the placeholder
+			// does, so the placeholder gets out of the way — fading, since the chip it makes room
+			// for arrives on a spring rather than appearing
+			hasTags: {
+				true: { draft: "placeholder:opacity-0" },
+				false: {}
 			}
 		},
 		defaultVariants: {
-			size: "regular"
+			size: "regular",
+			hasTags: false
 		}
 	});
 
@@ -93,8 +101,10 @@
 	import { Spring, prefersReducedMotion } from "svelte/motion";
 	import {
 		inputField,
+		TAG_COMMIT_CHARS,
 		type InputFieldVariants,
 		type InputTag,
+		type TagCommitKey,
 		type TagRejection
 	} from "$lib/components/ui/inputField";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -114,8 +124,9 @@
 		/** hard ceiling; shows a counter and turns further drafts away. Not `max`, which stays the
 		 *  native numeric attribute the plain rendering forwards. */
 		maxTags?: number;
-		/** characters that commit the draft as they're typed, and split a paste */
-		separators?: string[];
+		/** what commits the draft: hitting Enter, typing a space, typing a comma, or any mix of
+		 *  the three. Whatever's in here splits a paste too. */
+		commitOn?: TagCommitKey[];
 		allowDuplicates?: boolean;
 		/** vet a candidate before it lands; return a string to say why it didn't */
 		validate?: (value: string) => boolean | string;
@@ -149,7 +160,7 @@
 		loading = false,
 		iconLeft,
 		maxTags,
-		separators = [","],
+		commitOn = ["enter"],
 		allowDuplicates = false,
 		validate,
 		suggestions = [],
@@ -230,13 +241,17 @@
 	});
 
 	const box = $derived(inputField({ size, error, disabled, rich: true, class: className }));
-	const slots = $derived(tagInput({ size }));
+	const slots = $derived(tagInput({ size, hasTags: tags.length > 0 }));
 	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
 	const glyphSize = $derived(size === "large" ? "size-3.5" : "size-3");
 
-	const splitter = $derived(
-		new RegExp(`[${separators.map((s) => s.replace(/[.*+?^${}()|[\]\\-]/g, "\\$&")).join("")}]`)
-	);
+	// Enter is a key, so the keydown handler takes it; space and comma arrive as text, so they're
+	// caught as the draft changes. Both readings come off the same list.
+	const commitsOnEnter = $derived(commitOn.includes("enter"));
+	const separators = $derived(commitOn.map((key) => TAG_COMMIT_CHARS[key]));
+	// newline, space and comma all stand for themselves inside a character class, so there is
+	// nothing to escape — and an empty list gives `[]`, which matches nothing, as it should
+	const splitter = $derived(new RegExp(`[${separators.join("")}]`));
 
 	const clean = (raw: string) => raw.trim().replace(/\s+/g, " ");
 	const labelOf = (tag: InputTag) => tag.label ?? tag.value;
@@ -370,11 +385,18 @@
 				move(-1);
 				break;
 			case "Enter": {
-				// a bare Enter in a form would submit it, whether or not anything commits
-				event.preventDefault();
 				const option = open ? visible[activeIndex] : undefined;
-				if (option) pick(option);
-				else if (add(value)) setDraft("");
+				// taking the highlighted suggestion is what the panel is there for, no matter what
+				// commits a typed draft
+				if (option) {
+					event.preventDefault();
+					pick(option);
+				} else if (commitsOnEnter) {
+					// a bare Enter in a form would submit it, whether or not the draft lands
+					event.preventDefault();
+					if (add(value)) setDraft("");
+				}
+				// otherwise Enter isn't ours: let the form have it
 				break;
 			}
 			case "Backspace":
