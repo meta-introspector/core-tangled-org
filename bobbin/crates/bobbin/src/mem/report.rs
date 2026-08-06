@@ -90,6 +90,10 @@ struct Identity {
     hits: u64,
     misses: u64,
     upstream_requests: u64,
+    warm_queued: u64,
+    warm_dropped: u64,
+    warm_resolved: u64,
+    warm_failed: u64,
 }
 
 #[derive(Serialize)]
@@ -180,6 +184,10 @@ async fn mem_report(State(p): State<MemProbe>) -> Json<MemSnapshot> {
             hits: identity.hits,
             misses: identity.misses,
             upstream_requests: identity.upstream_requests,
+            warm_queued: identity.warm_queued,
+            warm_dropped: identity.warm_dropped,
+            warm_resolved: identity.warm_resolved,
+            warm_failed: identity.warm_failed,
         },
         derived: Derived {
             known_bytes,
