@@ -995,6 +995,7 @@ dependencies = [
  "chrono",
  "futures",
  "http",
+ "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
  "reqwest 0.13.1",
