@@ -1,20 +1,29 @@
-use std::sync::Arc;
-
-use bobbin_edge_index::{FilteredCount, IssueStateKind, PullStatusKind, StateIndex};
-use bobbin_types::ids::{EdgeKey, SubjectRef};
+use bobbin_edge_index::{FilteredCount, IssueStateKind, PullStatusKind};
+use bobbin_types::ids::EdgeKey;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use jacquard_common::types::string::AtUri;
 use serde::Deserialize;
 
 use crate::AppState;
-use crate::{accept_state_source, at_uri_owned_by, source_authority_did};
 
-pub type FilterPredicate = Box<dyn Fn(&AtUri<DefaultStr>) -> bool + Send + Sync + 'static>;
+// kind is None for author-only queries which hit the any-kind view
+#[derive(Clone, Debug)]
+pub enum StateViewQuery {
+    Issue {
+        kind: Option<IssueStateKind>,
+        author: Option<Did<DefaultStr>>,
+    },
+    Pull {
+        kind: Option<PullStatusKind>,
+        author: Option<Did<DefaultStr>>,
+    },
+}
 
 pub trait ListFilter: serde::de::DeserializeOwned + Send + Sync + 'static {
-    fn predicate(&self, state: &AppState, subject: &SubjectRef) -> FilterPredicate;
     fn is_identity(&self) -> bool;
+
+    // non-identity filters must resolve to a view or xrpc returns an error
+    fn state_view(&self) -> Option<StateViewQuery>;
 }
 
 pub trait CountFilter: ListFilter {
@@ -25,12 +34,12 @@ pub trait CountFilter: ListFilter {
 pub struct NoFilter;
 
 impl ListFilter for NoFilter {
-    fn predicate(&self, _: &AppState, _: &SubjectRef) -> FilterPredicate {
-        Box::new(|_| true)
-    }
-
     fn is_identity(&self) -> bool {
         true
+    }
+
+    fn state_view(&self) -> Option<StateViewQuery> {
+        None
     }
 }
 
@@ -57,17 +66,15 @@ pub struct IssueFilter {
 }
 
 impl ListFilter for IssueFilter {
-    fn predicate(&self, state: &AppState, subject: &SubjectRef) -> FilterPredicate {
-        compose_state_filter::<IssueStateKind>(
-            self.author.clone(),
-            self.state.map(Into::into),
-            state.issue_states.clone(),
-            subject.as_did().cloned(),
-        )
-    }
-
     fn is_identity(&self) -> bool {
         self.author.is_none() && self.state.is_none()
+    }
+
+    fn state_view(&self) -> Option<StateViewQuery> {
+        (!self.is_identity()).then(|| StateViewQuery::Issue {
+            kind: self.state.map(Into::into),
+            author: self.author.clone(),
+        })
     }
 }
 
@@ -107,17 +114,15 @@ pub struct PullFilter {
 }
 
 impl ListFilter for PullFilter {
-    fn predicate(&self, state: &AppState, subject: &SubjectRef) -> FilterPredicate {
-        compose_state_filter::<PullStatusKind>(
-            self.author.clone(),
-            self.status.map(Into::into),
-            state.pull_statuses.clone(),
-            subject.as_did().cloned(),
-        )
-    }
-
     fn is_identity(&self) -> bool {
         self.author.is_none() && self.status.is_none()
+    }
+
+    fn state_view(&self) -> Option<StateViewQuery> {
+        (!self.is_identity()).then(|| StateViewQuery::Pull {
+            kind: self.status.map(Into::into),
+            author: self.author.clone(),
+        })
     }
 }
 
@@ -147,36 +152,4 @@ fn count_by_author(
             state.edges.count_distinct_authors(key),
         ),
     }
-}
-
-fn compose_state_filter<K>(
-    author: Option<Did<DefaultStr>>,
-    want: Option<K>,
-    index: Arc<StateIndex<K>>,
-    repo_owner: Option<Did<DefaultStr>>,
-) -> FilterPredicate
-where
-    K: bobbin_edge_index::StateKind + Default + 'static,
-{
-    Box::new(move |uri| {
-        if let Some(a) = &author
-            && !at_uri_owned_by(uri, a)
-        {
-            return false;
-        }
-        let Some(want) = want else {
-            return true;
-        };
-        let Some(repo_owner) = repo_owner.as_ref() else {
-            return false;
-        };
-        let entity_author = source_authority_did(uri);
-        let accept =
-            |src: &AtUri<DefaultStr>| accept_state_source(src, entity_author.as_ref(), repo_owner);
-        let effective = index
-            .latest_by(uri, accept)
-            .map(|(k, _)| k)
-            .unwrap_or_default();
-        effective == want
-    })
 }
