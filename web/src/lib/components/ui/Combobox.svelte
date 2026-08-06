@@ -9,7 +9,7 @@
 			trigger: "flex min-h-9 cursor-pointer items-center gap-2 px-2.5 py-1",
 			value: "min-w-0 flex-1 truncate text-left typography-paragraph-regular",
 			panel:
-				"combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
+				"combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
 			search: "shrink-0 border-b border-border-default p-2",
 			list: "min-h-0 flex-1 overflow-y-auto p-1",
 			groupHeading: "px-2 pt-2 pb-1 font-semibold text-foreground-muted first:pt-1",
