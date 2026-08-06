@@ -1,5 +1,6 @@
 import { error } from "@sveltejs/kit";
-import { ClientResponseError } from "$lib/api/client";
+import { ClientResponseError, createBobbinClient } from "$lib/api/client";
+import { resolveMiniDoc } from "$lib/api/identity";
 import {
 	branches as gitBranches,
 	gitTarget,
@@ -19,7 +20,7 @@ import {
 	toTreeEntrySummary
 } from "$lib/api/repo";
 import { renderDocument } from "$lib/markup";
-import type { LanguageSlice, RepoInfo } from "$lib/components/repo/types";
+import type { CommitSummary, LanguageSlice, RepoInfo } from "$lib/components/repo/types";
 // `/tree/{ref}` is this same page at another ref, so they share a load
 
 const COMMIT_LIMIT = 10;
@@ -119,6 +120,29 @@ export interface RepoIndexOptions {
 	requireRef?: boolean;
 }
 
+// a did-signed commit points at a real account, so trade the git author name
+// for the handle and the row reads like the rest of the site. one round trip
+// per distinct author, and a name we can't resolve just stays a name
+const withAuthorHandles = async (
+	commits: CommitSummary[],
+	bobbinUrl: string,
+	fetch: typeof globalThis.fetch
+): Promise<CommitSummary[]> => {
+	const dids = [...new Set(commits.flatMap((commit) => commit.authorDid ?? []))];
+	if (dids.length === 0) return commits;
+
+	const ctx = createBobbinClient({ serviceUrl: bobbinUrl, fetch });
+	const docs = await Promise.all(dids.map((did) => orNull(resolveMiniDoc(ctx, did))));
+	const handles = new Map<string, string>();
+	for (const doc of docs) {
+		if (doc && !doc.handle.endsWith(".invalid")) handles.set(doc.did, doc.handle);
+	}
+
+	return commits.map((commit) =>
+		commit.authorDid ? { ...commit, authorHandle: handles.get(commit.authorDid) } : commit
+	);
+};
+
 export const loadRepoIndex = async (
 	event: RepoLoadEvent,
 	parent: RepoParent,
@@ -140,7 +164,11 @@ export const loadRepoIndex = async (
 
 	const branches = (results.branches.value?.branches ?? []).map(toBranchSummary);
 	const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
-	const commits = (results.log.value?.commits ?? []).map(toCommitSummary);
+	const commits = await withAuthorHandles(
+		(results.log.value?.commits ?? []).map(toCommitSummary),
+		parent.publicConfig.bobbinUrl,
+		event.fetch
+	);
 	const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
 
 	const languages = toLanguageSlices(results.languages.value?.languages ?? []);
