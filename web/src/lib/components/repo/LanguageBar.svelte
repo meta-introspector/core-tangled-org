@@ -20,10 +20,12 @@
 		class="flex h-4 origin-top scale-y-50 cursor-pointer gap-px overflow-hidden rounded-t transition-transform group-open:scale-y-100 hover:scale-y-100"
 	>
 		{#each languages as language (language.name)}
-			<div
-				title={label(language)}
-				style={`background-color: ${colorFor(language.name)}; flex: ${language.share} 0 0px`}
-			></div>
+			{#if language.share > 0.5}
+				<div
+					title={label(language)}
+					style={`background-color: ${colorFor(language.name)}; flex: ${language.share} 0 0px`}
+				></div>
+			{/if}
 		{/each}
 	</summary>
 	<div
