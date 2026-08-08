@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.event.pullRequest",
+  "needsCbor": true,
+  "needsType": true,
+  "defs": {
+    "main": {
+      "type": "object",
+      "description": "When pull request is created or resubmitted.",
+      "properties": {}
+    }
+  }
+}
