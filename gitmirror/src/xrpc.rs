@@ -17,7 +17,7 @@ use serde_json::json;
 use tracing::{error, info};
 
 use crate::diff;
-use crate::service::{commit_log_walk, open_scratch};
+use crate::git::{commit_log_walk, open_scratch};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
@@ -28,26 +28,13 @@ struct XrpcState {
 }
 
 #[derive(Debug)]
-enum XrpcError {
+pub(crate) enum XrpcError {
     InvalidRequest(String),
     RepoNotFound { detail: String },
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
     CompareError(String),
     Internal(String),
-}
-
-// TODO(boltless): this is stupid. deprecate grpc
-impl From<tonic::Status> for XrpcError {
-    fn from(status: tonic::Status) -> Self {
-        match status.code() {
-            tonic::Code::NotFound => Self::RepoNotFound {
-                detail: status.message().to_owned(),
-            },
-            tonic::Code::InvalidArgument => Self::InvalidRequest(status.message().to_owned()),
-            _ => Self::Internal(status.message().to_owned()),
-        }
-    }
 }
 
 impl IntoResponse for XrpcError {
@@ -208,27 +195,6 @@ impl From<crate::diff::Diff> for sh_tangled::git::FileDiff {
     }
 }
 
-// the merge check itself still speaks protobuf; convert at the edge rather than
-// duplicating it, same as the `From<tonic::Status>` above
-impl From<crate::protocol::v1::MergeCheckResponse> for merge_check::MergeCheckOutput {
-    fn from(out: crate::protocol::v1::MergeCheckResponse) -> Self {
-        Self {
-            is_conflicted: out.is_conflicted,
-            conflicts: out
-                .conflicts
-                .into_iter()
-                .map(|c| merge_check::Conflict {
-                    filename: c.filename.into(),
-                    reason: c.reason.into(),
-                    extra_data: Default::default(),
-                })
-                .collect(),
-            message: out.message.map(Into::into),
-            extra_data: Default::default(),
-        }
-    }
-}
-
 /// Resolve a full hex oid to a commit that actually exists in `repo`.
 fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
     let oid = gix::ObjectId::from_hex(sha.as_bytes())
@@ -291,7 +257,7 @@ async fn merge_check(
     tokio::task::spawn_blocking(move || crate::merge::merge_check(&scratch, target, source))
         .await
         .map_err(|e| XrpcError::Internal(e.to_string()))?
-        .map(|out| XrpcResponse(out.into()))
+        .map(XrpcResponse)
         .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
@@ -585,7 +551,7 @@ mod tests {
         let repo_base = root.path().join("repos");
         assert!(matches!(
             open_scratch(&repo_base, &["../../etc"]).map(|_| ()),
-            Err(status) if status.code() == tonic::Code::InvalidArgument
+            Err(XrpcError::InvalidRequest(_))
         ));
     }
 }

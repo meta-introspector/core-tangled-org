@@ -4,13 +4,12 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 mod diff;
+mod git;
 mod merge;
-mod protocol;
-mod service;
 mod xrpc;
 
 #[derive(Parser)]
-#[command(name = "gitmirror", about = "Git mirror gRPC service")]
+#[command(name = "gitmirror", about = "Git mirror service")]
 struct Cli {
     #[command(subcommand)]
     cmd: Command,
@@ -18,18 +17,14 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Run the gRPC and XRPC servers.
+    /// Run the XRPC server.
     Serve(ServeArgs),
 }
 
 #[derive(clap::Args)]
 struct ServeArgs {
-    /// Address to bind the gRPC server to.
-    #[arg(long, env = "GITMIRROR_ADDR", default_value = "127.0.0.1:9000")]
-    addr: SocketAddr,
-
     /// Address to bind the HTTP XRPC server to.
-    #[arg(long, env = "GITMIRROR_XRPC_ADDR", default_value = "127.0.0.1:9001")]
+    #[arg(long, env = "GITMIRROR_ADDR", default_value = "127.0.0.1:9001")]
     xrpc_addr: SocketAddr,
 
     /// Base directory holding bare mirror repos, one per DID (<base>/<did>).
@@ -46,12 +41,6 @@ async fn main() -> anyhow::Result<()> {
         .init();
 
     match Cli::parse().cmd {
-        Command::Serve(args) => {
-            tokio::try_join!(
-                service::serve(args.addr, args.repo_base.clone()),
-                xrpc::serve(args.xrpc_addr, args.repo_base),
-            )
-            .map(|_| ())
-        }
+        Command::Serve(args) => xrpc::serve(args.xrpc_addr, args.repo_base).await,
     }
 }
