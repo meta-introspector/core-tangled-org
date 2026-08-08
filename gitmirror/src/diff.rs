@@ -20,47 +20,11 @@ pub struct FileContent {
     pub(crate) content: Option<Vec<u8>>,
 }
 
-impl From<FileContent> for crate::protocol::v1::FileContent {
-    fn from(f: FileContent) -> Self {
-        Self {
-            path: f.path,
-            oid: f.oid,
-            size: f.size as u64,
-            is_binary: f.is_binary,
-            is_submodule: f.is_submodule,
-            content: f.content,
-        }
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Hunk {
     pub(crate) novel_lhs: FxHashSet<LineNumber>,
     pub(crate) novel_rhs: FxHashSet<LineNumber>,
     pub(crate) lines: Vec<(Option<LineNumber>, Option<LineNumber>)>,
-}
-
-impl From<Hunk> for crate::protocol::v1::Hunk {
-    fn from(h: Hunk) -> Self {
-        // Sort the novel line sets for deterministic output.
-        let sorted = |set: FxHashSet<LineNumber>| -> Vec<u32> {
-            let mut v: Vec<u32> = set.into_iter().map(|n| n.0).collect();
-            v.sort_unstable();
-            v
-        };
-        Self {
-            novel_lhs: sorted(h.novel_lhs),
-            novel_rhs: sorted(h.novel_rhs),
-            lines: h
-                .lines
-                .into_iter()
-                .map(|(lhs, rhs)| crate::protocol::v1::LinePair {
-                    lhs: lhs.map(|n| n.0),
-                    rhs: rhs.map(|n| n.0),
-                })
-                .collect(),
-        }
-    }
 }
 
 /// A matched token (an atom, a delimiter, or a comment word).
@@ -90,23 +54,6 @@ pub struct Diff {
     /// number of bytes in each file.
     pub(crate) has_byte_changes: Option<(usize, usize)>,
     pub(crate) has_syntactic_changes: bool,
-}
-
-impl From<Diff> for crate::protocol::v1::FileDiff {
-    fn from(d: Diff) -> Self {
-        Self {
-            lhs_src: Some(d.lhs_src.into()),
-            rhs_src: Some(d.rhs_src.into()),
-            hunks: d.hunks.into_iter().map(Into::into).collect(),
-            has_byte_changes: d.has_byte_changes.map(|(lhs, rhs)| {
-                crate::protocol::v1::ByteChanges {
-                    lhs: lhs as u64,
-                    rhs: rhs as u64,
-                }
-            }),
-            has_syntactic_changes: d.has_syntactic_changes,
-        }
-    }
 }
 
 /// Diff two trees, yielding one [`Diff`] per changed file (line-level [`Hunk`]s included).
