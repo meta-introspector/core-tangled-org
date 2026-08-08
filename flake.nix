@@ -583,8 +583,6 @@
               cd "$rootDir"
               echo ">>> regenerating protobuf files.."
               buf generate
-              echo ">>> regenerating gitmirror go stubs..."
-              buf generate gitmirror --template gitmirror/buf.gen.yaml
               echo ">>> generating file descriptor set for shuttle..."
               buf build -o shuttle/src/gen/file_descriptor_set.bin
               echo ">>> done"
