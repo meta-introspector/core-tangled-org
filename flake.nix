@@ -127,6 +127,7 @@
                 ./shuttle
                 ./bobbin
                 ./knot2
+                ./gitmirror
               ]);
           };
         buildGoApplication =
@@ -188,6 +189,9 @@
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
         tap = self.callPackage ./nix/pkgs/tap.nix {};
         knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {};
+        gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
+          src = self.rustSrc;
+        };
         bobbin = self.callPackage ./nix/pkgs/bobbin.nix {};
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {};
@@ -210,6 +214,7 @@
         dolly
         tap
         knotmirror
+        gitmirror
         bobbin
         zoekt-webserver
         zoekt-tngl-indexserver
@@ -250,6 +255,7 @@
         dolly
         tap
         knotmirror
+        gitmirror
         bobbin
         zoekt-webserver
         zoekt-tngl-indexserver
@@ -681,6 +687,7 @@
 
       services.tangled.knotmirror.tap-package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.tap;
       services.tangled.knotmirror.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.knotmirror;
+      services.tangled.knotmirror.v2.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.gitmirror;
     };
     nixosModules.zoekt-tnglserver = {
       lib,
