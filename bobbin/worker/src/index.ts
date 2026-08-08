@@ -5,6 +5,7 @@ export interface Env {
   RATE_LIMITER: RateLimit;
   BOBBIN_HYDRANT_URL: string;
   BOBBIN_SLINGSHOT_URL: string;
+  BOBBIN_MIRROR_V2_URL: string;
   BOBBIN_LOG: string;
 }
 
@@ -21,6 +22,7 @@ export class BobbinContainer extends Container<Env> {
       envVars: {
         BOBBIN_HYDRANT_URL: env.BOBBIN_HYDRANT_URL,
         BOBBIN_SLINGSHOT_URL: env.BOBBIN_SLINGSHOT_URL,
+        BOBBIN_MIRROR_V2_URL: env.BOBBIN_MIRROR_V2_URL,
         BOBBIN_LOG: env.BOBBIN_LOG,
         BOBBIN_LOG_FORMAT: "json",
       },
