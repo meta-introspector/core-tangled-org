@@ -11,12 +11,25 @@ in
       enable = mkOption {
         type = types.bool;
         default = false;
-        description = "Enable a tangled knot";
+        description = "Enable a tangled knotmirror";
       };
 
       package = mkOption {
         type = types.package;
         description = "Package to use for the knotmirror";
+      };
+
+      v2 = {
+        package = mkOption {
+          type = types.package;
+          description = "Package to use for the knotmirror/v2";
+        };
+
+        listenAddr = mkOption {
+          type = types.str;
+          default = "127.0.0.1:9001";
+          description = "Address to listen on";
+        };
       };
 
       tap-package = mkOption {
@@ -165,8 +178,25 @@ in
             "MIRROR_ADMIN_LISTEN=${cfg.adminListenAddr}"
             "MIRROR_SLURPER_CONCURRENCY=4"
             "MIRROR_SEARCH_ZOEKT_URL=${cfg.zoektUrl}"
+            "MIRROR_V2_HOST=http://${cfg.v2.listenAddr}"
           ];
           ExecStart = "${getExe cfg.package} serve";
+          Restart = "always";
+        };
+      };
+
+      systemd.services.gitmirror = {
+        description = "gitmirror service";
+        after = ["network.target" "knotmirror.service"];
+        wantedBy = ["multi-user.target"];
+        serviceConfig = {
+          LogsDirectory = "gitmirror";
+          StateDirectory = "gitmirror";
+          Environment = [
+            "GITMIRROR_ADDR=${cfg.v2.listenAddr}"
+            "GITMIRROR_REPO_BASE=/var/lib/knotmirror/repos"
+          ];
+          ExecStart = "${getExe cfg.v2.package} serve";
           Restart = "always";
         };
       };
