@@ -303,6 +303,7 @@ services:
       MIRROR_RESYNC_PARALLELISM: "4"
       MIRROR_APPVIEW_URL: http://appview:3000
       MIRROR_SEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev/indexserver
+      MIRROR_V2_HOST: http://gitmirror:9001
     volumes:
       - knotmirror-data:/data
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
@@ -506,7 +507,7 @@ services:
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_KNOT_REQUIRE_HTTPS: "false"
-      BOBBIN_MIRROR_V2_URL: http://gitmirror:9001
+      BOBBIN_MIRROR_V2_URL: http://knotmirror:7000
       BOBBIN_LOG: info
     volumes:
       - .:/src:cached
