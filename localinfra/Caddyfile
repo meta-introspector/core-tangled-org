@@ -13,6 +13,27 @@
     }
 }
 
+# permissive CORS for the vhosts web/ hits cross-origin from the browser, for the ones
+# that serve no CORS headers of their own. prod puts the same header set at the edge in
+# front of these services, so localinfra matches it here rather than in each service.
+# import it only where the upstream is silent, since duplicate headers fail the check.
+(cors) {
+    @cors_preflight method OPTIONS
+    handle @cors_preflight {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        header Access-Control-Max-Age "86400"
+        respond 204
+    }
+    handle {
+        header Access-Control-Allow-Origin "*"
+        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
+        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
+        reverse_proxy {args[0]}
+    }
+}
+
 # did-method-plc
 plc.tngl.boltless.dev {
     tls internal
@@ -31,10 +52,18 @@ jetstream.tngl.boltless.dev {
     reverse_proxy jetstream:6008
 }
 
-# knot
+# knot. no cors import: the go knot sets its own headers (knotserver/middleware.go),
+# and a second set here would send duplicates, which browsers reject outright.
 knot.tngl.boltless.dev {
     tls internal
     reverse_proxy knot:5555
+}
+
+# knot2 serves no cors headers of its own, and web/ posts sh.tangled.git.keepCommit to
+# whichever knot hosts the repo, straight from the browser.
+knot2.tngl.boltless.dev {
+    tls internal
+    import cors knot2:5555
 }
 
 # spindle
@@ -50,20 +79,7 @@ spindle.tngl.boltless.dev {
 # knotmirror
 mirror.tngl.boltless.dev {
     tls internal
-    @cors_preflight method OPTIONS
-    handle @cors_preflight {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        header Access-Control-Max-Age "86400"
-        respond 204
-    }
-    handle {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        reverse_proxy knotmirror:7000
-    }
+    import cors knotmirror:7000
 }
 
 gitmirror.tngl.boltless.dev {
@@ -108,41 +124,13 @@ avatar.tngl.boltless.dev {
     reverse_proxy avatar:8787
 }
 
-# bobbin (read appview / xrpc). permissive CORS so the web/ frontend in the
-# browser can hit it cross-origin (bobbin serves no CORS headers itself).
+# bobbin (read appview / xrpc)
 bobbin.tngl.boltless.dev {
     tls internal
-    @cors_preflight method OPTIONS
-    handle @cors_preflight {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        header Access-Control-Max-Age "86400"
-        respond 204
-    }
-    handle {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        reverse_proxy bobbin:8090
-    }
+    import cors bobbin:8090
 }
 
-# bobbin over plain http on :8090 with permissive CORS, for local web/ dev.
-# bobbin serves no CORS headers itself (prod adds them at its reverse proxy).
+# bobbin over plain http on :8090, for local web/ dev
 :8090 {
-    @cors_preflight method OPTIONS
-    handle @cors_preflight {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        header Access-Control-Max-Age "86400"
-        respond 204
-    }
-    handle {
-        header Access-Control-Allow-Origin "*"
-        header Access-Control-Allow-Methods "GET, POST, OPTIONS"
-        header Access-Control-Allow-Headers "Content-Type, authorization, atproto-proxy"
-        reverse_proxy bobbin:8090
-    }
+    import cors bobbin:8090
 }

@@ -50,6 +50,7 @@ services:
       PDS_URL: http://pds:3000
       OWNER_USER: alice
       KNOT_HOSTNAME: knot.tngl.boltless.dev
+      KNOT2_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
@@ -68,12 +69,16 @@ services:
       PDS_URL: http://pds:3000
       KNOT_URL: http://knot:5555
       KNOT_HOSTNAME: knot.tngl.boltless.dev
+      KNOT2_URL: http://knot2:5555
+      KNOT2_HOSTNAME: knot2.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared:ro
     command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-data.sh"
     depends_on:
       knot:
+        condition: service_healthy
+      knot2:
         condition: service_healthy
     networks: [tngl]
 
@@ -108,6 +113,48 @@ services:
     depends_on:
       pds:
         condition: service_healthy
+    networks: [tngl]
+
+  knot2:
+    build:
+      context: .
+      dockerfile: localinfra/knot2.Dockerfile
+    restart: unless-stopped
+    environment:
+      KNOT_HOSTNAME: knot2.tngl.boltless.dev
+      KNOT_SCAN_PATH: /home/git/repositories
+      KNOT_SSH_HOST_KEY_FILE: /home/git/keys/host_key
+      KNOT_SEALED_KEY_FILE: /home/git/keys/sealed.bin
+      KNOT_MASTER_KEY_ENV: KNOT_MASTER_KEY
+      KNOT_MASTER_KEY: "9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4=" # dev only
+      KNOT_PLC_DIRECTORY: https://plc.tngl.boltless.dev
+      KNOT_APPVIEW_ENDPOINT: https://tngl.boltless.dev
+      KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
+      KNOT_XRPC_TRUSTED_PROXY_HEADER: x-forwarded-for
+      KNOT_XRPC_TRUSTED_PROXIES: 11.0.0.0/24
+      KNOT_TLS_HTTP3: "false"
+      RUST_LOG: info
+    ports:
+      - "2223:2222"
+    volumes:
+      - knot2-data:/home/git
+      - init-state:/shared:ro
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl.crt:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost:5555/"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+      start_period: 30s
+    depends_on:
+      plc:
+        condition: service_started
+      pds:
+        condition: service_healthy
+      caddy:
+        condition: service_started
+      init-accounts:
+        condition: service_completed_successfully
     networks: [tngl]
 
   knot:
@@ -639,6 +686,7 @@ services:
           - david.pds.tngl.boltless.dev
           - jetstream.tngl.boltless.dev
           - knot.tngl.boltless.dev
+          - knot2.tngl.boltless.dev
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
           - mirror.tngl.boltless.dev
@@ -713,6 +761,7 @@ volumes:
   jetstream-data:
   knot-data:
   knot-ssh-keys:
+  knot2-data:
   knotmirror-data:
   zoekt-index:
   spindle-data:
