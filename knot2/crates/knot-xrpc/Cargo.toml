@@ -25,6 +25,9 @@ knot-postreceive = { workspace = true }
 knot-messages = { workspace = true }
 knot-receive = { workspace = true }
 knot-maintenance = { workspace = true }
+lexicons = { workspace = true }
+jacquard-axum = { workspace = true }
+jacquard-common = { workspace = true }
 tracing = { workspace = true }
 axum = { workspace = true, features = ["ws"] }
 tower = { workspace = true }

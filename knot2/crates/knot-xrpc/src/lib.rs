@@ -6,6 +6,7 @@ mod collaborators;
 mod error;
 mod events;
 mod forks;
+mod git;
 pub mod legacy_admin;
 mod lfs;
 mod lists;
@@ -298,6 +299,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
             branches::DELETE_ROUTE,
             post(branches::delete_branch::<H, C>),
         )
+        .route(git::KEEP_COMMIT_ROUTE, post(git::keep_commit::<H, C>))
         .route(forks::SYNC_ROUTE, post(forks::fork_sync::<H, C>))
         .route(forks::HIDDEN_REF_ROUTE, post(forks::hidden_ref::<H, C>))
         .route(reads::TREE_ROUTE, get(reads::repo_tree::<H, C>))
