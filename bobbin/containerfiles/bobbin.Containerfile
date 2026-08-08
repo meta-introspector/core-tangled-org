@@ -21,6 +21,7 @@ COPY bobbin ./bobbin
 # does however need some cargo toml patchings
 RUN sed -i \
       -e 's/, "shuttle"//' \
+      -e 's/, "gitmirror"//' \
       -e 's/, "knot2\/crates\/\*"//' \
       -e '/^knot-[a-z0-9-]* = { path = "knot2\/crates\//d' \
       -e '/^gix-pack = { path = "knot2\/third_party\/gix-pack" }/d' \
