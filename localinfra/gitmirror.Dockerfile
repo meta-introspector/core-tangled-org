@@ -2,9 +2,6 @@
 
 FROM rust:1.96-bookworm AS build
 
-RUN apt-get update && apt-get install -y --no-install-recommends protobuf-compiler libprotobuf-dev \
-    && rm -rf /var/lib/apt/lists/*
-
 WORKDIR /src
 COPY . .
 
@@ -23,7 +20,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git ca-certific
 
 COPY --from=build /usr/local/bin/gitmirror /usr/local/bin/gitmirror
 
-EXPOSE 9000 9001
+EXPOSE 9001
 
 ENTRYPOINT ["/usr/bin/tini", "--"]
 CMD ["sh", "-c", "if [ -f /usr/local/share/ca-certificates/caddy.crt ]; then update-ca-certificates; fi && exec /usr/local/bin/gitmirror serve"]

@@ -328,8 +328,7 @@ services:
     restart: unless-stopped
     environment:
       RUST_LOG: gitmirror=debug
-      GITMIRROR_ADDR: 0.0.0.0:9000
-      GITMIRROR_XRPC_ADDR: 0.0.0.0:9001
+      GITMIRROR_ADDR: 0.0.0.0:9001
       GITMIRROR_REPO_BASE: /data/repos
     volumes:
       - knotmirror-data:/data
