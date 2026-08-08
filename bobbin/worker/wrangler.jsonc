@@ -47,6 +47,7 @@
   "vars": {
     "BOBBIN_HYDRANT_URL": "https://hyd.bob.oyster.cafe",
     "BOBBIN_SLINGSHOT_URL": "https://slng.bob.oyster.cafe",
+    "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_LOG": "info",
   },
 }
