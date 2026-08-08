@@ -1,0 +1,34 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.key.unspecced.gpgKey",
+  "defs": {
+    "main": {
+      "type": "record",
+      "description": "gpg public key",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": [
+          "name",
+          "payload",
+          "createdAt"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "human-readable name for this key"
+          },
+          "payload": {
+            "type": "string",
+            "maxLength": 8192
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "datetime"
+          }
+        }
+      }
+    }
+  }
+}
