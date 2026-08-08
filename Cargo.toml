@@ -170,11 +170,6 @@ tikv-jemalloc-ctl = "0.7"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 
-tonic = "0.14"
-tonic-prost = "0.14"
-tonic-prost-build = "0.14"
-prost = "0.14"
-
 thiserror = "2"
 
 confique = { version = "0.4", default-features = false, features = ["toml"] }

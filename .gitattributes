@@ -3,4 +3,3 @@ api/tangled/*_ext.go -linguist-generated diff
 flake.lock -diff
 web/src/lib/api/lexicons/** linguist-generated -diff
 Cargo.lock -diff
-gitmirror/proto/gen/** linguist-generated -diff
