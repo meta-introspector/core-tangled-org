@@ -507,6 +507,17 @@ impl Repo {
         self.git.git_dir().join("objects")
     }
 
+    pub fn set_reference(&self, name: &RefName, target: Oid) -> Result<(), GitError> {
+        self.git.reference(
+            name.as_str(),
+            target,
+            PreviousValue::Any,
+            "update ref to target commit",
+        )
+        .map_err(|error| GitError::Backend(error.to_string()))?;
+        Ok(())
+    }
+
     pub fn references(&self) -> Result<Vec<RefRecord>, GitError> {
         self.git
             .references()
