@@ -1,0 +1,13 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.event.push",
+  "needsCbor": true,
+  "needsType": true,
+  "defs": {
+    "main": {
+      "type": "object",
+      "description": "When a repository ref is updated.",
+      "properties": {}
+    }
+  }
+}
