@@ -1,0 +1,111 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.ci.pipeline",
+  "defs": {
+    "main": {
+      "type": "object",
+      "description": "A CI pipeline. Record-like, but owned by the spindle rather than a PDS.",
+      "required": [
+        "id",
+        "repo",
+        "trigger",
+        "commit",
+        "workflows"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Spindle-local pipeline id"
+        },
+        "repo": {
+          "type": "string",
+          "format": "did",
+          "description": "Repository DID"
+        },
+        "trigger": {
+          "type": "union",
+          "closed": false,
+          "refs": [
+            "org.tangled.event.push",
+            "org.tangled.event.pullRequest",
+            "org.tangled.ci.trigger.manual"
+          ],
+          "description": "Trigger event that triggered this pipeline."
+        },
+        "commit": {
+          "type": "string",
+          "description": "Commit Id this pipeline is running on"
+        },
+        "sourceRepo": {
+          "type": "string",
+          "format": "did",
+          "description": "Repository DID that the commit was checked out from, if different from repo (e.g. a fork for a fork-based pull request)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "workflows": {
+          "type": "array",
+          "description": "Triggered workflows",
+          "minLength": 1,
+          "maxLength": 50,
+          "items": {
+            "type": "ref",
+            "ref": "#workflow"
+          }
+        }
+      }
+    },
+    "workflow": {
+      "type": "object",
+      "required": [
+        "definition",
+        "id",
+        "status"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Pipeline-local workflow id, usually same as name.",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the workflow",
+          "maxLength": 128
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow status",
+          "enum": [
+            "pending",
+            "scheduled",
+            "running",
+            "failed",
+            "timeout",
+            "cancelled",
+            "success"
+          ]
+        },
+        "startedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "finishedAt": {
+          "type": "string",
+          "format": "datetime"
+        },
+        "error": {
+          "type": "string"
+        },
+        "definition": {
+          "type": "ref",
+          "ref": "org.tangled.ci.workflow",
+          "description": "Workflow definition where this workflow run is originated from."
+        }
+      }
+    }
+  }
+}
