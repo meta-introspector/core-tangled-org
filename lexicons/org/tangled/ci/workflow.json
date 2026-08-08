@@ -1,0 +1,91 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.ci.workflow",
+  "defs": {
+    "main": {
+      "type": "object",
+      "description": "A workflow definition",
+      "required": ["id", "source", "triggers"],
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "hash": {
+          "type": "string",
+          "description": "Fingerprint of the workflow definition as resolved by the spindle."
+        },
+        "name": {
+          "type": "string",
+          "description": "Human-readable name of the workflow",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "source": {
+          "type": "union",
+          "refs": ["#fileSource", "#externalSource"]
+        },
+        "triggers": {
+          "type": "array",
+          "description": "Event types that triggers this workflow.",
+          "items": {
+            "type": "string",
+            "knownValues": [
+              "org.tangled.event.push",
+              "org.tangled.event.pullRequest",
+              "org.tangled.ci.trigger.manual"
+            ]
+          }
+        }
+      }
+    },
+    "fileSource": {
+      "type": "object",
+      "required": ["repo", "commit", "path"],
+      "properties": {
+        "repo": {
+          "type": "string",
+          "format": "did"
+        },
+        "commit": {
+          "type": "string",
+          "minLength": 40,
+          "maxLength": 128
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1
+        },
+        "lines": {
+          "type": "object",
+          "required": ["start", "end"],
+          "properties": {
+            "start": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "end": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        }
+      }
+    },
+    "externalSource": {
+      "type": "object",
+      "required": ["link"],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "human-readable name of external source"
+        },
+        "link": {
+          "type": "string",
+          "format": "uri"
+        }
+      }
+    }
+  }
+}
