@@ -26,6 +26,16 @@ login() {
     | jq -er '.accessJwt'
 }
 
+# service_token JWT LXM → service auth JWT for the knot, on stdout.
+service_token() {
+  : "${KNOT_HOSTNAME:?KNOT_HOSTNAME must be set}"
+  aud="did:web:$(printf '%s' "$KNOT_HOSTNAME" | sed 's/:/%3A/g')"
+
+  curl -fsS -H "Authorization: Bearer $1" \
+    "${PDS_URL}/xrpc/com.atproto.server.getServiceAuth?aud=${aud}&lxm=$2&exp=$(( $(date +%s) + 240 ))" \
+    | jq -er '.token'
+}
+
 # put_record at://DID/COLLECTION/RKEY RECORD_JSON
 # → the record's cid on stdout, for use in a strongRef (comment subject, replyTo).
 #   callers that don't need it can ignore stdout.
