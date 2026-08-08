@@ -1,0 +1,20 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.repo.defs",
+  "defs": {
+    "sourceTangled": {
+      "type": "object",
+      "required": ["did"],
+      "properties": {
+        "did": { "type": "string", "format": "did", "description": "DID of the repo identity" }
+      }
+    },
+    "sourceExternal": {
+      "type": "object",
+      "required": ["uri"],
+      "properties": {
+        "uri": { "type": "string", "format": "uri", "description": "git-clone uri of the repo" }
+      }
+    }
+  }
+}
