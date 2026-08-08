@@ -1,0 +1,28 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.git.refs",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "literal:self",
+      "record": {
+        "type": "object",
+        "required": [
+          "digest",
+          "blocks"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string",
+            "description": "Digest hash of the git repository.\nNOTE: we might want to split this by refs/heads, refs/tags, refs/tngl/keep and so on."
+          },
+          "blocks": {
+            "type": "bytes",
+            "description": "List of git refs in `git show-ref` format.",
+            "maxLength": 1000000
+          }
+        }
+      }
+    }
+  }
+}

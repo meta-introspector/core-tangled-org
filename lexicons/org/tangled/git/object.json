@@ -1,0 +1,25 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.git.object",
+  "description": "Git object reference similar to concrete `blob` type. This is not same as 'git reference'.",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": ["oid", "kind", "size"],
+      "properties": {
+        "oid": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 64
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["blob", "commit", "tag", "tree"]
+        },
+        "size": {
+          "type": "integer"
+        }
+      }
+    }
+  }
+}

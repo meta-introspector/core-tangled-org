@@ -1,0 +1,20 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.cob.attestation",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "record": {
+        "type": "object",
+        "required": ["record"],
+        "properties": {
+          "record": {
+            "type": "ref",
+            "ref": "com.atproto.repo.strongRef"
+          }
+        }
+      }
+    }
+  }
+}
