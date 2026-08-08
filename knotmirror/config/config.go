@@ -25,6 +25,7 @@ type Config struct {
 	Listen              string        `env:"MIRROR_LISTEN, default=:7000"`
 	MetricsListen       string        `env:"MIRROR_METRICS_LISTEN, default=127.0.0.1:7100"`
 	AdminListen         string        `env:"MIRROR_ADMIN_LISTEN, default=127.0.0.1:7200"`
+	V2Host              string        `env:"MIRROR_V2_HOST"`
 }
 
 func (c *Config) BaseUrl() string {

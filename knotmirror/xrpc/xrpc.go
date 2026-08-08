@@ -4,8 +4,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atclient"
@@ -29,6 +31,7 @@ type Xrpc struct {
 	ks         *knotstream.KnotStream
 	logger     *slog.Logger
 	httpClient *http.Client
+	v2Client   *http.Client
 	inflight   *inflightTracker
 }
 
@@ -48,6 +51,7 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		ks:         ks,
 		logger:     log.SubLogger(logger, "xrpc"),
 		httpClient: httpClient,
+		v2Client:   &http.Client{Timeout: 10 * time.Second},
 		inflight:   newInflightTracker(),
 	}
 }
@@ -76,9 +80,70 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.GitTempListLanguagesNSID, x.ListLanguages)
 		r.Get("/"+tangled.GitTempListTagsNSID, x.ListTags)
 		r.Post("/"+tangled.SyncRequestCrawlNSID, x.RequestCrawl)
+
+		r.Get("/sh.tangled.git.temp2.getBlob", x.proxyV2)
+		r.Get("/sh.tangled.git.temp2.getDiff", x.proxyV2)
+		r.Get("/sh.tangled.git.temp2.getInterdiff", x.proxyV2)
+		r.Get("/sh.tangled.git.temp2.listCommits", x.proxyV2)
+		r.Get("/sh.tangled.git.temp2.mergeCheck", x.proxyV2)
 	})
 
 	return r
+}
+
+func (x *Xrpc) proxyV2(w http.ResponseWriter, r *http.Request) {
+	x.logger.Debug("v2", "host", x.cfg.V2Host)
+	u, err := url.Parse(x.cfg.V2Host)
+	if err != nil {
+		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "failed to proxy to v2 mirror"})
+		return
+	}
+	x.proxyRequest(w, r, u.Host, u.Scheme)
+}
+
+func (x *Xrpc) proxyRequest(w http.ResponseWriter, r *http.Request, hostname, scheme string) {
+	req := r
+	respWriter := w
+
+	u := req.URL
+	u.Scheme = scheme
+	u.Host = hostname
+	upstreamReq, err := http.NewRequest(req.Method, u.String(), req.Body)
+	if err != nil {
+		x.logger.Warn("proxy request failed", "err", err)
+		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "failed to proxy to v2 mirror"})
+		return
+	}
+
+	// copy subset of request headers
+	for _, hdr := range []string{"Accept", "User-Agent", "Authorization", "Via", "Content-Type", "Content-Length"} {
+		val := req.Header.Get(hdr)
+		if val != "" {
+			upstreamReq.Header.Set(hdr, val)
+		}
+	}
+
+	upstreamResp, err := x.v2Client.Do(upstreamReq)
+	if err != nil {
+		x.logger.Warn("proxy request failed", "err", err)
+		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "failed to proxy to v2 mirror"})
+		return
+	}
+	defer upstreamResp.Body.Close()
+
+	// copy a subset of response headers
+	for _, hdr := range []string{"Content-Type", "Content-Length", "Location"} {
+		val := upstreamResp.Header.Get(hdr)
+		if val != "" {
+			respWriter.Header().Set(hdr, val)
+		}
+	}
+	respWriter.WriteHeader(upstreamResp.StatusCode)
+
+	_, err = io.Copy(respWriter, upstreamResp.Body)
+	if err != nil {
+		x.logger.Error("error copying proxy body", "err", err)
+	}
 }
 
 func writeJson(w http.ResponseWriter, status int, response any) error {
