@@ -1,0 +1,15 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.repo.track.unspecced.milestone",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "tid",
+      "description": "TBD",
+      "record": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  }
+}

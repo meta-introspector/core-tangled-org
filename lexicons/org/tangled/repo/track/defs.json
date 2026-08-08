@@ -1,0 +1,14 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.repo.track.defs",
+  "defs": {
+    "ticketState": {
+      "type": "string",
+      "enum": [
+        "open",
+        "closed",
+        "merged"
+      ]
+    }
+  }
+}

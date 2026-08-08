@@ -1,0 +1,30 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.repo.review.patch",
+  "defs": {
+    "main": {
+      "type": "record",
+      "key": "any",
+      "description": "Immutable patch attached to the ticket. Record-key must be CID of this record.",
+      "record": {
+        "type": "object",
+        "required": [
+          "ticket",
+          "base",
+          "head",
+          "createdAt"
+        ],
+        "properties": {
+          "ticket": {
+            "type": "string",
+            "format": "record-key",
+            "description": "ticket-id"
+          },
+          "base": { "type": "ref", "ref": "org.tangled.git.object" },
+          "head": { "type": "ref", "ref": "org.tangled.git.object" },
+          "createdAt": { "type": "string", "format": "datetime" }
+        }
+      }
+    }
+  }
+}
