@@ -2,7 +2,9 @@ use gix::bstr::ByteSlice as _;
 use gix::diff::tree_with_rewrites::Change;
 use gix::merge::tree::{Conflict, TreatAsUnresolved};
 
-use crate::protocol::v1::{MergeCheckResponse, MergeConflict};
+use bobbin_types::sh_tangled::git::temp2::merge_check::{
+    Conflict as MergeConflict, MergeCheckOutput,
+};
 
 /// Perform a 3-way merge check between `target` (ours) and `source` (theirs), using their
 /// merge base as the common ancestor.
@@ -15,7 +17,7 @@ pub fn merge_check(
     repo: &gix::Repository,
     target_oid: gix::ObjectId,
     source_oid: gix::ObjectId,
-) -> anyhow::Result<MergeCheckResponse> {
+) -> anyhow::Result<MergeCheckOutput> {
     let our_tree = repo.find_commit(target_oid)?.tree_id()?.detach();
     let their_tree = repo.find_commit(source_oid)?.tree_id()?.detach();
 
@@ -45,8 +47,9 @@ pub fn merge_check(
             continue;
         }
         conflicts.push(MergeConflict {
-            filename: conflict.ours.location().to_string(),
-            reason: conflict_reason(conflict).to_string(),
+            filename: conflict.ours.location().to_string().into(),
+            reason: conflict_reason(conflict).into(),
+            extra_data: Default::default(),
         });
     }
 
@@ -61,10 +64,11 @@ pub fn merge_check(
         (false, false) => None,
     };
 
-    Ok(MergeCheckResponse {
+    Ok(MergeCheckOutput {
         is_conflicted,
         conflicts,
-        message,
+        message: message.map(Into::into),
+        extra_data: Default::default(),
     })
 }
 
@@ -162,7 +166,7 @@ mod tests {
         gix::open(dir).unwrap().with_object_memory()
     }
 
-    /// Mirror of `GitMirror::open_merge_scratch`: a throwaway repo whose alternates point at the
+    /// Mirror of `crate::git::open_scratch`: a throwaway repo whose alternates point at the
     /// given object dirs, opened in-memory.
     fn scratch_with_alternates(object_dirs: &[std::path::PathBuf]) -> (tempfile::TempDir, gix::Repository) {
         let scratch = tempfile::tempdir().unwrap();
