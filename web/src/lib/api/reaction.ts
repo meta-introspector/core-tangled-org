@@ -13,6 +13,20 @@ export type ReactionRecord = ShTangledFeedReaction.Main;
 
 const REACTION_COLLECTION = "sh.tangled.feed.reaction" as Nsid;
 
+/** The record we put for one reaction.
+ *
+ *  Both casts live here rather than at the call sites because they say the same thing in one
+ *  place: `sh.tangled.feed.reaction` still declares `reaction` as an enum of the original eight
+ *  emoji, and the codegen turns that into a union, so any other emoji has to be smuggled past
+ *  the generated type. The appview's ingester checks the same list, so widening the picker for
+ *  real means widening the lexicon and `models.ParseReactionKind` with it. */
+export const reactionRecord = (subjectUri: string, kind: string): ReactionRecord => ({
+	$type: "sh.tangled.feed.reaction",
+	subject: subjectUri as ReactionRecord["subject"],
+	reaction: kind as ReactionRecord["reaction"],
+	createdAt: new Date().toISOString()
+});
+
 export const putReaction = async (
 	agent: OAuthUserAgent,
 	rkey: string,

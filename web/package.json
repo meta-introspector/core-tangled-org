@@ -86,6 +86,7 @@
 		"@pierre/diffs": "^1.2.12",
 		"@tanstack/svelte-virtual": "^3.13.35",
 		"ansi_up": "^6.0.6",
+		"emojibase-data": "^17.0.0",
 		"markdown-it": "^14.3.0",
 		"markdown-it-anchor": "^9.2.1",
 		"markdown-it-emoji": "^3.1.0",

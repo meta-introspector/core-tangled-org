@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { SvelteSet } from "svelte/reactivity";
 	import { now as tidNow } from "@atcute/tid";
-	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { putReaction, deleteReaction, reactionRecord } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Reaction from "./Reaction.svelte";
@@ -62,18 +62,14 @@
 				if (group.viewerRkey) await deleteReaction(agent, group.viewerRkey);
 				commit(
 					groups
-						.map((g) => (g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g))
+						.map((g) =>
+							g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g
+						)
 						.filter((g) => g.count > 0)
 				);
 			} else {
 				const rkey = tidNow();
-				const record: ReactionRecord = {
-					$type: "sh.tangled.feed.reaction",
-					subject: subjectUri as ReactionRecord["subject"],
-					reaction: group.kind,
-					createdAt: new Date().toISOString()
-				};
-				await putReaction(agent, rkey, record);
+				await putReaction(agent, rkey, reactionRecord(subjectUri, group.kind));
 				commit(
 					groups.map((g) =>
 						g.kind === group.kind ? withViewerReaction(g, viewer.handle, rkey) : g

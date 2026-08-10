@@ -2,11 +2,15 @@
 	import { now as tidNow } from "@atcute/tid";
 	import SmilePlus from "$icon/smile-plus";
 	import { createAction } from "$lib/action.svelte";
-	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { putReaction, deleteReaction, reactionRecord } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "./reactions";
+	import { normalizeEmoji } from "$lib/emoji/emoji";
+	import { frequentEmoji, recordEmojiUse } from "$lib/emoji/recents.svelte";
+	import EmojiPicker from "$lib/components/ui/EmojiPicker.svelte";
+	import { DEFAULT_REACTION_KINDS, type ReactionKind } from "./reactions";
 
 	interface Props {
 		subjectUri: string;
@@ -25,31 +29,31 @@
 	const anchorName = `--${popoverId}`;
 
 	let panel = $state<HTMLElement>();
+	let open = $state(false);
 
-	const pick = createAction(async (kind: ReactionKind) => {
+	const selected = $derived([...(reacted?.keys() ?? [])]);
+	const frequent = $derived(frequentEmoji([...DEFAULT_REACTION_KINDS]));
+
+	const pick = createAction(async (raw: string) => {
 		const agent = auth?.agent;
 		if (!agent) return;
 
+		const kind = normalizeEmoji(raw);
 		const existingRkey = reacted?.get(kind);
 		if (existingRkey) {
 			await deleteReaction(agent, existingRkey);
 			onunreacted?.(kind);
 		} else {
 			const rkey = tidNow();
-			const record: ReactionRecord = {
-				$type: "sh.tangled.feed.reaction",
-				subject: subjectUri as ReactionRecord["subject"],
-				reaction: kind,
-				createdAt: new Date().toISOString()
-			};
-			await putReaction(agent, rkey, record);
+			await putReaction(agent, rkey, reactionRecord(subjectUri, kind));
+			recordEmojiUse(kind);
 			onreacted?.(kind, rkey);
 		}
 		panel?.hidePopover();
 	});
 
-	const handlePick = (kind: ReactionKind) => {
-		if (!pick.loading) void pick.run(kind);
+	const handlePick = (char: string) => {
+		if (!pick.loading) void pick.run(char);
 	};
 </script>
 
@@ -67,20 +71,32 @@
 	bind:this={panel}
 	id={popoverId}
 	popover="auto"
+	ontoggle={(event: ToggleEvent) => (open = event.newState === "open")}
 	style={`position-anchor: ${anchorName}`}
-	class="inset-auto mt-1 h-fit w-max popover-transition rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular [position-area:bottom_center]"
+	class="reaction-picker-panel fixed inset-auto m-0 hidden h-fit max-h-[min(22rem,calc(100dvh-1rem))] popover-transition rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none"
 >
-	<div class="grid grid-cols-4 p-1">
-		{#each ORDERED_REACTION_KINDS as kind (kind)}
-			<Button
-				variant="ghost"
-				aria-label={`React with ${kind}`}
-				aria-pressed={reacted?.has(kind) ?? false}
-				disabled={pick.loading}
-				onclick={() => handlePick(kind)}
-			>
-				{kind}
-			</Button>
-		{/each}
-	</div>
+	<!-- mounting only while open keeps the emoji dataset off the wire for anyone who never
+	     opens a picker, and starts every visit at the top of the list -->
+	{#if open}
+		<EmojiPicker
+			autofocus
+			onpick={handlePick}
+			{selected}
+			{frequent}
+			busy={pick.loading}
+			onclose={() => panel?.hidePopover()}
+		/>
+	{/if}
 </div>
+
+<style>
+	/* anchor positioning went Baseline in early 2026; without it the popover falls back to the
+	   UA's centred position, the same trade-off Dropdown already takes. */
+	@supports (position-area: bottom) and (position-try: flip-block) {
+		.reaction-picker-panel {
+			margin-top: 0.25rem;
+			position-area: block-end span-inline-end;
+			position-try: flip-block;
+		}
+	}
+</style>
