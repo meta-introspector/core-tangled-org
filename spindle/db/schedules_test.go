@@ -32,8 +32,9 @@ func TestWorkflowSchedulesTrackIndexedRepositoriesIncludingEmptyManifests(t *tes
 	}
 
 	schedules := []WorkflowSchedule{
-		{RepoDid: repo.RepoDid.String(), Workflow: "build.yml", Expression: "0 9 * * *"},
-		{RepoDid: repo.RepoDid.String(), Workflow: "build.yml", Expression: "0 9 * * *"},
+		{RepoDid: repo.RepoDid.String(), Workflow: "build.yml", Expression: "0 9 * * *", Timezone: "UTC"},
+		{RepoDid: repo.RepoDid.String(), Workflow: "build.yml", Expression: "0 9 * * *", Timezone: "UTC"},
+		{RepoDid: repo.RepoDid.String(), Workflow: "build.yml", Expression: "0 9 * * *", Timezone: "America/New_York"},
 		{RepoDid: repo.RepoDid.String(), Workflow: "nightly.yml", Expression: "0 3 * * *"},
 	}
 	if err := d.ReplaceWorkflowSchedules(ctx, ScheduledRepo{
@@ -47,8 +48,11 @@ func TestWorkflowSchedulesTrackIndexedRepositoriesIncludingEmptyManifests(t *tes
 	if err != nil {
 		t.Fatalf("WorkflowSchedules: %v", err)
 	}
-	if len(persisted) != 2 {
-		t.Fatalf("persisted schedules = %d, want 2 deduplicated definitions", len(persisted))
+	if len(persisted) != 3 {
+		t.Fatalf("persisted schedules = %d, want 3 deduplicated definitions", len(persisted))
+	}
+	if persisted[0].Timezone != "America/New_York" || persisted[1].Timezone != "UTC" || persisted[2].Timezone != "UTC" {
+		t.Fatalf("persisted timezones = %q, %q, %q", persisted[0].Timezone, persisted[1].Timezone, persisted[2].Timezone)
 	}
 	for i, schedule := range persisted {
 		if schedule.Branch != "main" || schedule.SHA != "sha-1" {
@@ -100,7 +104,7 @@ func TestWorkflowSchedulesTrackIndexedRepositoriesIncludingEmptyManifests(t *tes
 	}
 }
 
-func TestWorkflowSchedulesMigrationBackfillsIncompleteRevisions(t *testing.T) {
+func TestWorkflowSchedulesMigrationDefaultsTimezoneToUTC(t *testing.T) {
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "spindle.db")
 	legacy, err := sql.Open("sqlite3", path)
@@ -142,6 +146,17 @@ func TestWorkflowSchedulesMigrationBackfillsIncompleteRevisions(t *testing.T) {
 	}
 	if err := d.AddRepo(repo); err != nil {
 		t.Fatalf("AddRepo: %v", err)
+	}
+
+	var timezone string
+	if err := d.QueryRow(
+		`select timezone from workflow_schedules where repo_did = ?`,
+		repo.RepoDid.String(),
+	).Scan(&timezone); err != nil {
+		t.Fatalf("query migrated timezone: %v", err)
+	}
+	if timezone != "UTC" {
+		t.Fatalf("migrated timezone = %q, want UTC", timezone)
 	}
 
 	var branch, sha string

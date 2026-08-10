@@ -1196,10 +1196,11 @@ has the following fields:
   field is required for `schedule` events and invalid for
   other events. Each entry requires a `cron` field containing
   a five-field expression (`minute hour day-of-month month
-  day-of-week`). Expressions are evaluated in UTC. Hashed `H`
-  fields are supported; seconds, nicknames such as `@daily`,
-  and timezone prefixes are not. A condition containing
-  `schedule` cannot also specify `branch`, `tag`, `types`, or `paths`.
+  day-of-week`) and accepts an optional IANA `timezone`,
+  which defaults to `UTC`. Hashed `H` fields are supported;
+  seconds, nicknames such as `@daily`, and timezone prefixes
+  are not. A condition containing `schedule` cannot also
+  specify `branch`, `tag`, `types`, or `paths`.
 
 For example, if you'd like to define a workflow that runs
 when commits are pushed to the `main` and `develop`
@@ -1235,16 +1236,19 @@ when:
 ```
 
 Scheduled workflows use the saved default-branch revision,
-including after a spindle restart. For example, this runs at a
-stable minute during the 02:00 UTC hour every day and at 09:00 UTC
-on weekdays:
+including after a spindle restart. A condition can contain
+multiple schedule entries, each with its own timezone.
+For example, this runs at a stable minute during the 02:00
+hour in New York and at 09:00 on weekdays in London:
 
 ```yaml
 when:
   - event: schedule
     schedule:
       - cron: "H 2 * * *"
+        timezone: America/New_York
       - cron: "0 9 * * 1-5"
+        timezone: Europe/London
 ```
 
 `H` spreads scheduled work using a deterministic hash of the
@@ -1255,12 +1259,12 @@ or `H/15`. Unbounded day-of-month hashes use days 1–28.
 Exact expressions remain exact; spindle logs a warning
 recommending `H` rather than silently changing their timing.
 
-Spindle evaluates schedules once per minute. Occurrences
-while the spindle is offline are not replayed.
+Spindle checks schedules once per minute.
 
 `SPINDLE_SCHEDULE_CONCURRENCY` controls parallel repository
 dispatches and startup schedule refreshes (default `4`).
 Dispatch finishes each minute's batch before starting the next.
+Occurrences while spindle is offline are not replayed.
 
 To skip CI for a push, pass a Git push option:
 

@@ -29,6 +29,7 @@ type scheduledWorkflow struct {
 	scheduledRepo db.ScheduledRepo
 	name          string
 	expression    string
+	timezone      string
 	schedule      cron.Schedule
 	next          time.Time
 	index         int
@@ -173,6 +174,7 @@ func (s *pipelineScheduler) restoreSchedules(ctx context.Context) error {
 		repo       string
 		workflow   string
 		expression string
+		timezone   string
 	}]struct{})
 	for _, definition := range definitions {
 		repo, ok := repoByDid[definition.RepoDid]
@@ -182,21 +184,27 @@ func (s *pipelineScheduler) restoreSchedules(ctx context.Context) error {
 		if _, ok := grouped[definition.RepoDid]; !ok {
 			grouped[definition.RepoDid] = nil
 		}
+		timezone := definition.Timezone
+		if timezone == "" {
+			timezone = "UTC"
+		}
 		key := struct {
 			repo       string
 			workflow   string
 			expression string
-		}{definition.RepoDid, definition.Workflow, definition.Expression}
+			timezone   string
+		}{definition.RepoDid, definition.Workflow, definition.Expression, timezone}
 		if _, ok := seen[key]; ok {
 			continue
 		}
 		seen[key] = struct{}{}
 		schedule, err := workflow.ParseCron(
 			definition.Expression,
+			timezone,
 			definition.RepoDid+"\x00"+definition.Workflow,
 		)
 		if err != nil {
-			s.l.Warn("ignoring invalid persisted schedule", "repo", definition.RepoDid, "workflow", definition.Workflow, "expression", definition.Expression, "err", err)
+			s.l.Warn("ignoring invalid persisted schedule", "repo", definition.RepoDid, "workflow", definition.Workflow, "expression", definition.Expression, "timezone", timezone, "err", err)
 			continue
 		}
 		grouped[definition.RepoDid] = append(grouped[definition.RepoDid], scheduledWorkflow{
@@ -208,6 +216,7 @@ func (s *pipelineScheduler) restoreSchedules(ctx context.Context) error {
 			},
 			name:       definition.Workflow,
 			expression: definition.Expression,
+			timezone:   timezone,
 			schedule:   schedule,
 		})
 	}
@@ -324,6 +333,7 @@ func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error
 			RepoDid:    repo.RepoDid.String(),
 			Workflow:   entries[i].name,
 			Expression: entries[i].expression,
+			Timezone:   entries[i].timezone,
 			Branch:     scheduledRepo.Branch,
 			SHA:        scheduledRepo.SHA,
 		})
@@ -549,24 +559,29 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 	}
 
 	var entries []scheduledWorkflow
-	seen := make(map[struct{ name, expression string }]struct{})
+	seen := make(map[struct{ name, expression, timezone string }]struct{})
 	for _, wf := range parsed {
 		var workflowEntries []scheduledWorkflow
 		invalid := false
 		for _, constraint := range wf.When {
 			for _, definition := range constraint.Schedule {
 				expression := definition.Cron
-				key := struct{ name, expression string }{wf.Name, expression}
+				timezone := definition.Timezone
+				if timezone == "" {
+					timezone = "UTC"
+				}
+				key := struct{ name, expression, timezone string }{wf.Name, expression, timezone}
 				if _, ok := seen[key]; ok {
 					continue
 				}
 				seen[key] = struct{}{}
 				schedule, err := workflow.ParseCron(
 					expression,
+					timezone,
 					repo.RepoDid.String()+"\x00"+wf.Name,
 				)
 				if err != nil {
-					s.l.Warn("ignoring invalid workflow schedule", "repo", repo.RepoDid, "workflow", wf.Name, "expression", expression, "err", err)
+					s.l.Warn("ignoring invalid workflow schedule", "repo", repo.RepoDid, "workflow", wf.Name, "expression", expression, "timezone", timezone, "err", err)
 					invalid = true
 					continue
 				}
@@ -578,6 +593,7 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 					scheduledRepo: scheduledRepo,
 					name:          wf.Name,
 					expression:    expression,
+					timezone:      timezone,
 					schedule:      schedule,
 				})
 			}

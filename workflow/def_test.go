@@ -638,12 +638,14 @@ when:
   - event: schedule
     schedule:
       - cron: "30 2 * * *"
+        timezone: America/New_York
       - cron: "0 9 * * 1-5"
+        timezone: Europe/London
 `))
 	assert.NoError(t, err)
 	assert.Equal(t, []Schedule{
-		{Cron: "30 2 * * *"},
-		{Cron: "0 9 * * 1-5"},
+		{Cron: "30 2 * * *", Timezone: "America/New_York"},
+		{Cron: "0 9 * * 1-5", Timezone: "Europe/London"},
 	}, wf.When[0].Schedule)
 }
 
@@ -668,8 +670,8 @@ func TestUnmarshalWorkflowRejectsInvalidCronSchedule(t *testing.T) {
 			yaml: "when:\n  - event: schedule\n",
 		},
 		{
-			name: "schedule entry without event",
-			yaml: "when:\n  - event: push\n    branch: main\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+			name: "schedule entry with timezone without event",
+			yaml: "when:\n  - event: push\n    branch: main\n    schedule:\n      - cron: \"0 9 * * *\"\n        timezone: America/New_York\n",
 		},
 		{
 			name: "schedule entry without cron",
@@ -686,6 +688,10 @@ func TestUnmarshalWorkflowRejectsInvalidCronSchedule(t *testing.T) {
 		{
 			name: "impossible date",
 			yaml: "when:\n  - event: schedule\n    schedule:\n      - cron: \"0 0 30 2 *\"\n",
+		},
+		{
+			name: "invalid timezone",
+			yaml: "when:\n  - event: schedule\n    schedule:\n      - cron: \"0 9 * * *\"\n        timezone: Mars/Olympus_Mons\n",
 		},
 	}
 
@@ -732,31 +738,38 @@ func TestUnmarshalWorkflowRejectsScheduleFilters(t *testing.T) {
 	}
 }
 
+func TestParseCronUsesTimezone(t *testing.T) {
+	after := time.Date(2026, time.August, 10, 9, 29, 0, 0, time.UTC)
+	schedule, err := ParseCron("30 5 * * 1-5", "America/New_York", "timezone-test")
+	assert.NoError(t, err)
+	assert.Equal(t, time.Date(2026, time.August, 10, 9, 30, 0, 0, time.UTC), schedule.Next(after))
+}
+
 func TestParseCronKeepsExactExpressionsIndependentOfSeed(t *testing.T) {
 	after := time.Date(2026, time.August, 10, 9, 29, 0, 0, time.UTC)
-	first, err := ParseCron("30 5 * * 1-5", "first-seed")
+	first, err := ParseCron("30 5 * * 1-5", "UTC", "first-seed")
 	assert.NoError(t, err)
-	second, err := ParseCron("30 5 * * 1-5", "second-seed")
+	second, err := ParseCron("30 5 * * 1-5", "UTC", "second-seed")
 	assert.NoError(t, err)
 	assert.Equal(t, first.Next(after), second.Next(after))
 }
 
 func TestParseCronPreservesNamedWeekdaysAlongsideHashedTerms(t *testing.T) {
 	after := time.Date(2026, time.January, 1, 2, 59, 0, 0, time.UTC)
-	named, err := ParseCron("0 3 * * THU", "named-weekday-seed")
+	named, err := ParseCron("0 3 * * THU", "UTC", "named-weekday-seed")
 	assert.NoError(t, err)
 	assert.Equal(t, time.Thursday, named.Next(after).Weekday())
 
-	mixed, err := ParseCron("0 3 * * THU,H", "named-weekday-seed")
+	mixed, err := ParseCron("0 3 * * THU,H", "UTC", "named-weekday-seed")
 	assert.NoError(t, err)
 	assert.NotZero(t, mixed.Next(after))
 }
 
 func TestParseCronHashedFieldsAreStableAndBounded(t *testing.T) {
 	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	first, err := ParseCron("H H H H *", "stable-seed")
+	first, err := ParseCron("H H H H *", "UTC", "stable-seed")
 	assert.NoError(t, err)
-	second, err := ParseCron("H H H H *", "stable-seed")
+	second, err := ParseCron("H H H H *", "UTC", "stable-seed")
 	assert.NoError(t, err)
 
 	firstOccurrence := first.Next(after)
@@ -777,7 +790,7 @@ func TestParseCronHashedFieldsAreStableAndBounded(t *testing.T) {
 
 func TestParseCronHashedRangeAndStep(t *testing.T) {
 	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	schedule, err := ParseCron("H(10-20)/5 * * * *", "range-step-seed")
+	schedule, err := ParseCron("H(10-20)/5 * * * *", "UTC", "range-step-seed")
 
 	assert.NoError(t, err)
 
@@ -794,7 +807,7 @@ func TestParseCronHashedRangeAndStep(t *testing.T) {
 
 func TestParseCronHashedStepOneKeepsJenkinsSingleValueSemantics(t *testing.T) {
 	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
-	schedule, err := ParseCron("H/1 * * * *", "step-one-seed")
+	schedule, err := ParseCron("H/1 * * * *", "UTC", "step-one-seed")
 	assert.NoError(t, err)
 
 	first := schedule.Next(after)
@@ -812,7 +825,7 @@ func TestParseCronRejectsMalformedHashedFields(t *testing.T) {
 		"5H * * * *",
 	} {
 		t.Run(expression, func(t *testing.T) {
-			_, err := ParseCron(expression, "malformed-seed")
+			_, err := ParseCron(expression, "UTC", "malformed-seed")
 			assert.Error(t, err)
 		})
 	}

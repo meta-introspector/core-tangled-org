@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	_ "time/tzdata"
 
 	"tangled.org/core/api/tangled"
 
@@ -49,7 +50,8 @@ type (
 	}
 
 	Schedule struct {
-		Cron string `yaml:"cron"`
+		Cron     string `yaml:"cron"`
+		Timezone string `yaml:"timezone"` // optional; IANA timezone, defaults to UTC
 	}
 
 	CloneOpts struct {
@@ -111,13 +113,13 @@ func HasHashedCron(expression string) bool {
 	return false
 }
 
-// ParseCron parses a five-field UTC cron expression using seed to
+// ParseCron parses a five-field cron expression in timezone using seed to
 // deterministically expand Jenkins-style hashed fields.
-func ParseCron(expression, seed string) (cron.Schedule, error) {
-	return parseCron(expression, seed, true)
+func ParseCron(expression, timezone, seed string) (cron.Schedule, error) {
+	return parseCron(expression, timezone, seed, true)
 }
 
-func parseCron(expression, seed string, validateOccurrence bool) (cron.Schedule, error) {
+func parseCron(expression, timezone, seed string, validateOccurrence bool) (cron.Schedule, error) {
 	if len(strings.Fields(expression)) != 5 {
 		return nil, fmt.Errorf("expected exactly 5 fields")
 	}
@@ -134,7 +136,14 @@ func parseCron(expression, seed string, validateOccurrence bool) (cron.Schedule,
 		expression = strings.Join(fields, " ")
 	}
 
-	schedule, err := cronParser.Parse("CRON_TZ=UTC " + expression)
+	if timezone == "" {
+		timezone = "UTC"
+	}
+	location, err := time.LoadLocation(timezone)
+	if err != nil {
+		return nil, fmt.Errorf("invalid timezone %q: %w", timezone, err)
+	}
+	schedule, err := cronParser.Parse("CRON_TZ=" + location.String() + " " + expression)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +353,7 @@ func (w Workflow) validateSchedules() error {
 			if entry.Cron == "" {
 				return fmt.Errorf("when[%d].schedule[%d]: cron is required", i, j)
 			}
-			if _, err := parseCron(entry.Cron, w.Name, !HasHashedCron(entry.Cron)); err != nil {
+			if _, err := parseCron(entry.Cron, entry.Timezone, w.Name, !HasHashedCron(entry.Cron)); err != nil {
 				return fmt.Errorf("when[%d].schedule[%d]: invalid cron expression %q: %w", i, j, entry.Cron, err)
 			}
 		}
