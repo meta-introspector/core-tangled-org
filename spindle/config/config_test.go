@@ -72,6 +72,9 @@ func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
 	for _, tc := range []struct{ name, key, value string }{
+		{"disabled interval", "SPINDLE_SCHEDULE_MINIMUM_INTERVAL", "0s"},
+		{"sub-minute interval", "SPINDLE_SCHEDULE_MINIMUM_INTERVAL", "30s"},
+		{"fractional minute", "SPINDLE_SCHEDULE_MINIMUM_INTERVAL", "90s"},
 		{"no workers", "SPINDLE_SCHEDULE_CONCURRENCY", "0"},
 		{"negative workers", "SPINDLE_SCHEDULE_CONCURRENCY", "-1"},
 	} {

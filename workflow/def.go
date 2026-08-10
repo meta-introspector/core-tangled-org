@@ -302,6 +302,92 @@ func validateCronHasOccurrence(schedule cron.Schedule) error {
 	return nil
 }
 
+const (
+	// ValidateScheduleInterval examines a bounded future window of roughly 400
+	// days and at most 4096 merged occurrences total. This best-effort bound
+	// covers dense and ordinary sparse calendars while preventing pathological
+	// schedules from hanging validation.
+	scheduleValidationHorizon        = 400 * 24 * time.Hour
+	scheduleValidationMaxOccurrences = 4096
+)
+
+type scheduleCursor struct {
+	index    int
+	schedule cron.Schedule
+	next     time.Time
+}
+
+// ValidateScheduleInterval merges actual future occurrences from all schedules,
+// collapsing identical instants, and rejects distinct occurrences that are
+// closer than minimum. It scans roughly 400 days and at most 4096 merged
+// occurrences, returning nil when either bound is reached.
+func ValidateScheduleInterval(schedules []cron.Schedule, minimum time.Duration, after time.Time) error {
+	if minimum <= 0 {
+		return fmt.Errorf("minimum schedule interval must be positive")
+	}
+
+	horizon := after.Add(scheduleValidationHorizon)
+	cursors := make([]scheduleCursor, 0, len(schedules))
+	for index, schedule := range schedules {
+		if schedule == nil {
+			return fmt.Errorf("schedule[%d] is nil", index)
+		}
+		next := schedule.Next(after)
+		if next.IsZero() || next.After(horizon) {
+			continue
+		}
+		if !next.After(after) {
+			return fmt.Errorf("schedule[%d] did not advance beyond %s", index, after)
+		}
+		cursors = append(cursors, scheduleCursor{index: index, schedule: schedule, next: next})
+	}
+
+	var previous time.Time
+	havePrevious := false
+	for range scheduleValidationMaxOccurrences {
+		if len(cursors) == 0 {
+			break
+		}
+
+		earliestIndex := 0
+		for index := 1; index < len(cursors); index++ {
+			if cursors[index].next.Before(cursors[earliestIndex].next) {
+				earliestIndex = index
+			}
+		}
+		current := cursors[earliestIndex].next
+		if !havePrevious || !current.Equal(previous) {
+			if havePrevious {
+				interval := current.Sub(previous)
+				if interval < minimum {
+					return fmt.Errorf("schedule occurrences %s and %s are %s apart, below minimum %s", previous, current, interval, minimum)
+				}
+			}
+			previous = current
+			havePrevious = true
+		}
+
+		for index := 0; index < len(cursors); {
+			if !cursors[index].next.Equal(current) {
+				index++
+				continue
+			}
+			prior := cursors[index].next
+			next := cursors[index].schedule.Next(prior)
+			if next.IsZero() || next.After(horizon) {
+				cursors = append(cursors[:index], cursors[index+1:]...)
+				continue
+			}
+			if !next.After(prior) {
+				return fmt.Errorf("schedule[%d] did not advance beyond %s", cursors[index].index, prior)
+			}
+			cursors[index].next = next
+			index++
+		}
+	}
+	return nil
+}
+
 // matchesPattern checks if a name matches any of the given patterns.
 // Patterns can be exact matches or glob patterns using * and **.
 // * matches any sequence of non-separator characters

@@ -5,11 +5,23 @@ import (
 	"time"
 )
 
-func (d *DB) ClaimScheduleRun(ctx context.Context, repoDid, workflow string, scheduledAt time.Time) (bool, error) {
+func (d *DB) ClaimScheduleRun(ctx context.Context, repoDid, workflow string, scheduledAt time.Time, minimumInterval time.Duration) (bool, error) {
+	scheduledAtUnix := scheduledAt.Unix()
 	result, err := d.ExecContext(ctx, `
 		insert or ignore into schedule_runs (repo_did, workflow, scheduled_at)
-		values (?, ?, ?)
-	`, repoDid, workflow, scheduledAt.Unix())
+		select ?, ?, ?
+		where not exists (
+			select 1
+			from schedule_runs
+			where repo_did = ?
+			  and workflow = ?
+			  and scheduled_at > ?
+			  and scheduled_at <= ?
+		)
+	`,
+		repoDid, workflow, scheduledAtUnix,
+		repoDid, workflow, scheduledAt.Add(-minimumInterval).Unix(), scheduledAtUnix,
+	)
 	if err != nil {
 		return false, err
 	}

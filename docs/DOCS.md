@@ -1259,7 +1259,15 @@ or `H/15`. Unbounded day-of-month hashes use days 1–28.
 Exact expressions remain exact; spindle logs a warning
 recommending `H` rather than silently changing their timing.
 
-Spindle checks schedules once per minute.
+Spindle checks schedules once per minute. The minimum interval
+defaults to five minutes and is configured with
+`SPINDLE_SCHEDULE_MINIMUM_INTERVAL` (for example `10m`).
+It must be a positive whole number of minutes. Spindle rejects
+workflows whose combined schedule entries have distinct
+occurrences closer than this interval. Validation is best-effort:
+it examines up to 400 days or 4096 merged occurrences, whichever
+comes first. Simultaneous entries count as one run. Runtime claims
+also enforce the minimum interval.
 
 `SPINDLE_SCHEDULE_CONCURRENCY` controls parallel repository
 dispatches and startup schedule refreshes (default `4`).

@@ -73,8 +73,9 @@ func TestPipelineSchedulerDueUsesUTCMinuteAndDeduplicatesWorkflows(t *testing.T)
 	noon.name = "noon.yml"
 
 	scheduler := &pipelineScheduler{
-		byRepo:      make(map[string][]*scheduledWorkflow),
-		concurrency: 1,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
 	}
 	scheduler.replaceCachedSchedules(
 		scheduleTestRepo().RepoDid.String(),
@@ -113,11 +114,12 @@ func TestPipelineSchedulerDispatchDueClaimsOccurrenceOnce(t *testing.T) {
 	}
 	for range 2 {
 		scheduler := &pipelineScheduler{
-			db:          d,
-			l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-			byRepo:      make(map[string][]*scheduledWorkflow),
-			concurrency: 1,
-			dispatch:    dispatch,
+			db:              d,
+			l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+			byRepo:          make(map[string][]*scheduledWorkflow),
+			minimumInterval: 5 * time.Minute,
+			concurrency:     1,
+			dispatch:        dispatch,
 		}
 
 		scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
@@ -148,10 +150,11 @@ func TestPipelineSchedulerBoundsConcurrentRepositoryDispatches(t *testing.T) {
 	var mu sync.Mutex
 	active, maxActive := 0, 0
 	scheduler := &pipelineScheduler{
-		db:          d,
-		l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		concurrency: 2,
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     2,
+		byRepo:          make(map[string][]*scheduledWorkflow),
 		dispatch: func(_ context.Context, repo db.Repo, _ db.ScheduledRepo, _ []string, _ time.Time) (models.PipelineId, error) {
 			mu.Lock()
 			active++
@@ -205,10 +208,11 @@ func TestPipelineSchedulerReleasesClaimWhenDispatchIsCanceled(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	scheduler := &pipelineScheduler{
-		db:          d,
-		l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		concurrency: 1,
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		byRepo:          make(map[string][]*scheduledWorkflow),
 		dispatch: func(ctx context.Context, _ db.Repo, _ db.ScheduledRepo, _ []string, _ time.Time) (models.PipelineId, error) {
 			close(started)
 			<-ctx.Done()
@@ -228,12 +232,45 @@ func TestPipelineSchedulerReleasesClaimWhenDispatchIsCanceled(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("canceled dispatch did not finish")
 	}
-	reclaimed, err := d.ClaimScheduleRun(context.Background(), entry.repo.RepoDid.String(), entry.name, at)
+	reclaimed, err := d.ClaimScheduleRun(context.Background(), entry.repo.RepoDid.String(), entry.name, at, scheduler.minimumInterval)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reclaimed {
 		t.Fatal("canceled dispatch left its schedule claim")
+	}
+}
+
+func TestPipelineSchedulerEnforcesMinimumRunIntervalAcrossSchedules(t *testing.T) {
+	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
+	entries := make([]scheduledWorkflow, 0, 3)
+	for _, expression := range []string{"0 9 * * *", "5 9 * * *", "10 9 * * *"} {
+		entry := mustCron(t, expression)
+		entry.name = "build.yml"
+		entries = append(entries, entry)
+	}
+
+	d := newScheduleTestDB(t)
+	var dispatched []time.Time
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 10 * time.Minute,
+		concurrency:     1,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		dispatch: func(_ context.Context, repo db.Repo, _ db.ScheduledRepo, _ []string, scheduledAt time.Time) (models.PipelineId, error) {
+			dispatched = append(dispatched, scheduledAt)
+			return models.PipelineId{Knot: repo.Knot, Rkey: "pipeline"}, nil
+		},
+	}
+	scheduler.replaceCachedSchedules(scheduleTestRepo().RepoDid.String(), entries, at.Add(-time.Minute))
+	scheduler.dispatchDue(context.Background(), at)
+	scheduler.dispatchDue(context.Background(), at.Add(5*time.Minute))
+	scheduler.dispatchDue(context.Background(), at.Add(10*time.Minute))
+
+	want := []time.Time{at, at.Add(10 * time.Minute)}
+	if !slices.Equal(dispatched, want) {
+		t.Fatalf("scheduled dispatches = %v, want %v", dispatched, want)
 	}
 }
 
@@ -258,10 +295,11 @@ func TestPipelineSchedulerDispatchFailureClaimLifecycle(t *testing.T) {
 			at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
 
 			scheduler := &pipelineScheduler{
-				db:          d,
-				l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-				concurrency: 1,
-				byRepo:      make(map[string][]*scheduledWorkflow),
+				db:              d,
+				l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+				minimumInterval: 5 * time.Minute,
+				concurrency:     1,
+				byRepo:          make(map[string][]*scheduledWorkflow),
 				dispatch: func(context.Context, db.Repo, db.ScheduledRepo, []string, time.Time) (models.PipelineId, error) {
 					return test.pipelineID, errors.New("temporary failure")
 				},
@@ -269,7 +307,7 @@ func TestPipelineSchedulerDispatchFailureClaimLifecycle(t *testing.T) {
 			scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
 			scheduler.dispatchDue(context.Background(), at)
 
-			reclaimed, err := d.ClaimScheduleRun(context.Background(), entry.repo.RepoDid.String(), entry.name, at)
+			reclaimed, err := d.ClaimScheduleRun(context.Background(), entry.repo.RepoDid.String(), entry.name, at, scheduler.minimumInterval)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -316,11 +354,12 @@ func TestPipelineSchedulerRestoresPersistedSchedulesWithoutLoadingRepository(t *
 
 	at := time.Date(2026, time.August, 10, 9, 30, 0, 0, time.UTC)
 	scheduler := &pipelineScheduler{
-		db:          d,
-		l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		concurrency: 1,
-		now:         func() time.Time { return at.Add(-time.Minute) },
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             func() time.Time { return at.Add(-time.Minute) },
+		byRepo:          make(map[string][]*scheduledWorkflow),
 	}
 	if err := scheduler.restoreSchedules(ctx); err != nil {
 		t.Fatalf("restoreSchedules: %v", err)
@@ -360,8 +399,9 @@ func TestPipelineSchedulerDoesNotEvaluateNonDueSchedulesEachMinute(t *testing.T)
 	}
 
 	scheduler := &pipelineScheduler{
-		byRepo:      make(map[string][]*scheduledWorkflow),
-		concurrency: 1,
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
 	}
 	scheduler.replaceCachedSchedules(scheduleTestRepo().RepoDid.String(), entries, now)
 	for _, schedule := range schedules {
@@ -410,8 +450,9 @@ func TestPipelineSchedulerDropsSchedulesThatDoNotAdvance(t *testing.T) {
 				schedule:      &sequenceSchedule{next: test.next},
 			}
 			scheduler := &pipelineScheduler{
-				byRepo:      make(map[string][]*scheduledWorkflow),
-				concurrency: 1,
+				byRepo:          make(map[string][]*scheduledWorkflow),
+				minimumInterval: 5 * time.Minute,
+				concurrency:     1,
 			}
 			scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
 			due := scheduler.due(at)
@@ -446,11 +487,12 @@ func TestPipelineSchedulerSerializesRepositoryRefreshes(t *testing.T) {
 	var callMu sync.Mutex
 	calls := 0
 	scheduler := &pipelineScheduler{
-		db:          d,
-		l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		concurrency: 1,
-		now:         time.Now,
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
 		load: func(context.Context, db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error) {
 			callMu.Lock()
 			calls++
@@ -513,11 +555,12 @@ func TestPipelineSchedulerRemovalWaitsForInflightRefresh(t *testing.T) {
 	release := func() { releaseOnce.Do(func() { close(releaseLoad) }) }
 	defer release()
 	scheduler := &pipelineScheduler{
-		db:          d,
-		l:           slog.New(slog.NewTextHandler(io.Discard, nil)),
-		concurrency: 1,
-		now:         time.Now,
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		now:             time.Now,
+		byRepo:          make(map[string][]*scheduledWorkflow),
 		load: func(context.Context, db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error) {
 			close(loadStarted)
 			<-releaseLoad
