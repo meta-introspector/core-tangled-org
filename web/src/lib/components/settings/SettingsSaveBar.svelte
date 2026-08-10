@@ -12,8 +12,6 @@
 	let { dirty, onreset, onsave }: Props = $props();
 </script>
 
-<!-- Figma keeps Save disabled until something changed, and only then reveals Reset
-     and the "Unsaved changes" note beside it -->
 <div class="flex shrink-0 items-center gap-4">
 	{#if dirty}
 		<Button icon={RotateCcw} onclick={onreset}>Reset</Button>

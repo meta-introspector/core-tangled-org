@@ -3,7 +3,7 @@ import { tv, type VariantProps } from "tailwind-variants";
 /** one row of a Select, in either rendering */
 export interface SelectOption {
 	value: string;
-	/** shown instead of `value`; `value` is still matched when filtering */
+	/** `value` is still matched when filtering */
 	label?: string;
 	/** right-aligned secondary text, e.g. "default" on a repo's default branch. rich only:
 	 *  a native `<option>` has nowhere to put it */

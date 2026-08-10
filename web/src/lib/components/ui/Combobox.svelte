@@ -47,13 +47,10 @@
 		 *  elsewhere — a ref in the url, say — and let `onSelect` do the navigating. */
 		value?: string;
 		onSelect?: (value: string) => void;
-		/** trigger text while nothing is selected */
 		placeholder?: string;
 		searchPlaceholder?: string;
 		emptyLabel?: string;
-		/** names the trigger and the listbox for screen readers */
 		label?: string;
-		/** decorative glyph on the trigger's leading edge, standing for the current selection */
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		/** take filtering over, e.g. to query a server: `options` is then rendered as given */
 		onSearch?: (query: string) => void;
@@ -61,11 +58,10 @@
 		error?: boolean;
 		disabled?: boolean;
 		align?: SelectAlign;
-		/** goes on the trigger, so a Field's label can point at it */
+		/** lets a Field's label point at this control */
 		id?: string;
 		class?: string;
 		panelClass?: string;
-		/** pinned below the list, e.g. a "view all branches" link */
 		footer?: Snippet;
 	}
 
@@ -120,8 +116,6 @@
 				)
 	);
 
-	// a heading per run of same-group options, so grouping falls out of the array's order
-	// instead of needing a nested shape
 	const rows = $derived(
 		visible.map((option, index) => ({
 			option,
@@ -153,7 +147,6 @@
 	const move = (delta: number) => {
 		if (selectable.length === 0) return;
 		const current = selectable.indexOf(activeIndex);
-		// from nowhere, ArrowDown lands on the first option and ArrowUp on the last
 		const next =
 			current === -1
 				? delta > 0
@@ -180,7 +173,6 @@
 		open = newState === "open";
 		if (!open) return;
 
-		// every open starts from a clean slate, with the current selection under the cursor
 		search = "";
 		onSearch?.("");
 		const selectedIndex = options.findIndex((option) => option.value === value);
@@ -198,7 +190,6 @@
 	const onSearchInput = (event: Event) => {
 		search = (event.currentTarget as HTMLInputElement).value;
 		onSearch?.(search.trim());
-		// the old active row is gone or has moved: start over at the top of what is left
 		setActive(selectable[0] ?? -1, true);
 	};
 
