@@ -64,7 +64,7 @@ describe("fetchStarredPage", () => {
 			},
 			{
 				source: "sh.tangled.repo:.repo",
-				type: "com.bad-example.identity.miniDoc",
+				type: "blue.microcosm.identity.resolveMiniDoc",
 				targets: ["items[].uri"]
 			}
 		]);

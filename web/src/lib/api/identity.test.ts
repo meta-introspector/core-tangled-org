@@ -2,7 +2,12 @@ import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient, type BobbinContext } from "./client";
 import { IdentityCache, type MiniDoc } from "./identity";
 
-const DOC: MiniDoc = { did: "did:plc:x", handle: "alice.test" };
+const DOC: MiniDoc = {
+	did: "did:plc:x",
+	handle: "alice.test",
+	pds: "https://pds.example",
+	signing_key: "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ"
+};
 
 const docResponse = (doc: MiniDoc): Response =>
 	new Response(JSON.stringify(doc), {
@@ -32,7 +37,9 @@ describe("IdentityCache.resolve", () => {
 		expect(first).toEqual(DOC);
 		expect(second).toEqual(DOC);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe("alice.test");
+		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe(
+			"alice.test"
+		);
 	});
 
 	it("coalesces concurrent misses for the same key into one in-flight fetch", async () => {
@@ -56,7 +63,14 @@ describe("IdentityCache.resolve", () => {
 		const cache = new IdentityCache(makeCtx(fetchMock));
 
 		await cache.resolve("bob.test");
-		fetchMock.mockResolvedValueOnce(docResponse({ did: "did:plc:y", handle: "carol.test" }));
+		fetchMock.mockResolvedValueOnce(
+			docResponse({
+				did: "did:plc:y",
+				handle: "carol.test",
+				pds: "https://pds.example",
+				signing_key: "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ"
+			})
+		);
 		await cache.resolve("carol.test");
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 	});
@@ -92,9 +106,18 @@ describe("IdentityCache.prime & map selection", () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 
 		// unknown dids miss the handle map and fetch.
-		fetchMock.mockResolvedValueOnce(docResponse({ did: "did:plc:z", handle: "dan.test" }));
+		fetchMock.mockResolvedValueOnce(
+			docResponse({
+				did: "did:plc:z",
+				handle: "dan.test",
+				pds: "https://pds.example",
+				signing_key: "zQ3shSiLsnqpyQ4SfDTT1D8qzFEoeYT8rSDXW6o8pVY7VcRBJ"
+			})
+		);
 		await cache.resolve("did:plc:z");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
-		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe("did:plc:z");
+		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe(
+			"did:plc:z"
+		);
 	});
 });

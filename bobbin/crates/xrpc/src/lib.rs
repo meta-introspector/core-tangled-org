@@ -477,7 +477,7 @@ pub fn router(state: AppState) -> Router {
             get(list_recipients),
         )
         .route(
-            "/xrpc/com.bad-example.identity.resolveMiniDoc",
+            "/xrpc/blue.microcosm.identity.resolveMiniDoc",
             get(resolve_mini_doc),
         )
         .merge(knot_proxied_routes())
