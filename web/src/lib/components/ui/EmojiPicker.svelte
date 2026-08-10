@@ -3,13 +3,13 @@
 
 	export const emojiPicker = tv({
 		slots: {
-			root: "flex max-h-[min(22rem,calc(100dvh-1rem))] w-78 max-w-[calc(100vw-1rem)] flex-col",
+			root: "flex max-h-[min(22rem,calc(100dvh-1rem))] w-78 max-w-[calc(100vw-1rem)] flex-col scrollbar-thin scrollbar-gutter-stable",
 			search: "shrink-0 border-b border-border-default p-2",
-			scroller: "min-h-0 flex-1 overflow-y-auto overscroll-contain p-1",
+			scroller: "min-h-0 flex-1 overflow-y-auto overscroll-contain",
 			section: "emoji-section",
 			heading:
-				"sticky top-0 z-10 bg-background-default px-1 pt-2 pb-1 typography-paragraph-small font-semibold text-foreground-muted",
-			grid: "grid grid-cols-9",
+				"sticky top-0 z-10 bg-background-default p-1 px-2 typography-paragraph-small font-medium text-foreground-muted",
+			grid: "grid grid-cols-9 p-1",
 			cell: "flex h-8 w-full cursor-pointer items-center justify-center rounded-sm text-lg/none transition-colors hover:bg-background-subtle disabled:cursor-not-allowed disabled:opacity-50 aria-selected:bg-background-info-subtle data-active:bg-background-subtle",
 			status: "px-2 py-6 text-center typography-paragraph-small text-foreground-muted"
 		}
