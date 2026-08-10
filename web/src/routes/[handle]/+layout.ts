@@ -45,7 +45,7 @@ export const load: LayoutLoad = async (event) => {
 	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
 	const viewerDid = parent.auth?.did;
 	const resolved = await enrich<MiniDoc>(ctx, {
-		xrpc: "com.bad-example.identity.resolveMiniDoc",
+		xrpc: "blue.microcosm.identity.resolveMiniDoc",
 		params: { identifier },
 		enrich: [
 			...COUNT_DESCRIPTORS.map((descriptor) => ({ ...descriptor, targets: ["did"] })),

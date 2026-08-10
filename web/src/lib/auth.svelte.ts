@@ -147,7 +147,7 @@ const resolveProfile = async (
 	bobbinUrl: string
 ): Promise<AuthProfile | null> => {
 	try {
-		const url = new URL("/xrpc/com.bad-example.identity.resolveMiniDoc", bobbinUrl);
+		const url = new URL("/xrpc/blue.microcosm.identity.resolveMiniDoc", bobbinUrl);
 		url.searchParams.set("identifier", identifier);
 		const response = await fetch(url, { headers: { accept: "application/json" } });
 		if (response.ok) {

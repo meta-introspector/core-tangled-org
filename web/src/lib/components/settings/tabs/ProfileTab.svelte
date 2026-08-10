@@ -26,7 +26,7 @@
 		const serviceUrl = auth.bobbinUrl;
 		if (!did) return null;
 		const ctx = createBobbinClient({ serviceUrl });
-		return (await resolveMiniDoc(ctx, did)).pds ?? null;
+		return (await resolveMiniDoc(ctx, did)).pds;
 	});
 
 	// everything below is mocked — nothing is persisted yet
