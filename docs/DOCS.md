@@ -1173,6 +1173,9 @@ has the following fields:
   - `pull_request`: The workflow should run every time a
     pull request is made or updated.
   - `manual`: The workflow can be triggered manually.
+  - `schedule`: The workflow runs according to its `cron`
+    expressions on the repository's latest default-branch
+    commit.
 - `branch`: Defines which branches the workflow should run
   for. If used with the `push` event, commits to the
   branch(es) listed here will trigger the workflow. If used
@@ -1189,6 +1192,14 @@ has the following fields:
   `manual` events. Supports glob patterns using `*` and `**`
   (e.g., `v*`, `v1.*`, `release-**`). Either `branch` or
   `tag` (or both) must be specified for `push` events.
+- `schedule`: A list of scheduled trigger entries. This
+  field is required for `schedule` events and invalid for
+  other events. Each entry requires a `cron` field containing
+  a five-field expression (`minute hour day-of-month month
+  day-of-week`). Expressions are evaluated in UTC. Hashed `H`
+  fields are supported; seconds, nicknames such as `@daily`,
+  and timezone prefixes are not. A condition containing
+  `schedule` cannot also specify `branch`, `tag`, `types`, or `paths`.
 
 For example, if you'd like to define a workflow that runs
 when commits are pushed to the `main` and `develop`
@@ -1222,6 +1233,28 @@ when:
     branch: ["main", "release-*"]
     tag: ["v*", "stable"]
 ```
+
+Scheduled workflows run on the latest commit of the default
+branch. For example, this runs at a stable minute during the
+02:00 UTC hour every day and at 09:00 UTC on weekdays:
+
+```yaml
+when:
+  - event: schedule
+    schedule:
+      - cron: "H 2 * * *"
+      - cron: "0 9 * * 1-5"
+```
+
+`H` spreads scheduled work using a deterministic hash of the
+repository DID and workflow filename. The minute stays stable
+across restarts; changing either identity changes the hash.
+Ranges and steps are supported, for example `H(0-29)/10`
+or `H/15`. Unbounded day-of-month hashes use days 1–28.
+Exact expressions remain exact.
+
+Spindle evaluates schedules once per minute. Occurrences
+while the spindle is offline are not replayed.
 
 To skip CI for a push, pass a Git push option:
 
@@ -1314,8 +1347,8 @@ By default, the following environment variables are set:
 
 - `CI` - Always set to `true` to indicate a CI environment
 - `TANGLED_PIPELINE_ID` - The AT URI of the current pipeline
-- `TANGLED_PIPELINE_KIND` - One of `push`, `pull_request` or
-  `manual`
+- `TANGLED_PIPELINE_KIND` - One of `push`, `pull_request`,
+  `manual` or `schedule`
 - `TANGLED_REPO_KNOT` - The repository's knot hostname
 - `TANGLED_REPO_DID` - The DID of the repository owner
 - `TANGLED_REPO_NAME` - The name of the repository
@@ -1323,8 +1356,10 @@ By default, the following environment variables are set:
   repository
 - `TANGLED_REPO_URL` - The full URL to the repository
 
-These variables are only available when the pipeline is
-triggered by a push:
+These variables identify the selected git revision. SHA
+variables are available for every trigger kind; ref variables
+are available for pushes, pull requests, schedules, and manual
+runs that specify a ref:
 
 - `TANGLED_REF` - The full git reference (e.g.,
   `refs/heads/main` or `refs/tags/v1.0.0`)
@@ -1334,6 +1369,11 @@ triggered by a push:
   `branch` or `tag`
 - `TANGLED_SHA` - The commit SHA that triggered the pipeline
 - `TANGLED_COMMIT_SHA` - Alias for `TANGLED_SHA`
+
+Schedule triggers additionally provide:
+
+- `TANGLED_SCHEDULED_AT` - The UTC minute selected by the
+  cron expression
 
 These variables are only available when the pipeline is
 triggered by a pull request:

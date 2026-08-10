@@ -2,6 +2,7 @@ package workflow
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"tangled.org/core/api/tangled"
@@ -629,4 +630,198 @@ func TestMatch_ManualDispatch(t *testing.T) {
 		assert.NoError(t, err)
 		assert.True(t, result, "workflow %d should match a manual dispatch", i)
 	}
+}
+
+func TestUnmarshalWorkflowWithScheduleEntries(t *testing.T) {
+	wf, err := FromFile("nightly.yml", []byte(`
+when:
+  - event: schedule
+    schedule:
+      - cron: "30 2 * * *"
+      - cron: "0 9 * * 1-5"
+`))
+	assert.NoError(t, err)
+	assert.Equal(t, []Schedule{
+		{Cron: "30 2 * * *"},
+		{Cron: "0 9 * * 1-5"},
+	}, wf.When[0].Schedule)
+}
+
+func TestUnmarshalWorkflowUsesNameBeforeHashedCronValidation(t *testing.T) {
+	wf, err := FromFile("hashed.yml", []byte(`
+when:
+  - event: schedule
+    schedule:
+      - cron: "0 0 31 H *"
+`))
+	assert.NoError(t, err)
+	assert.Equal(t, "hashed.yml", wf.Name)
+}
+
+func TestUnmarshalWorkflowRejectsInvalidCronSchedule(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+	}{
+		{
+			name: "schedule event without entries",
+			yaml: "when:\n  - event: schedule\n",
+		},
+		{
+			name: "schedule entry without event",
+			yaml: "when:\n  - event: push\n    branch: main\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+		{
+			name: "schedule entry without cron",
+			yaml: "when:\n  - event: schedule\n    schedule:\n      - {}\n",
+		},
+		{
+			name: "six field cron",
+			yaml: "when:\n  - event: schedule\n    schedule:\n      - cron: \"0 0 9 * * *\"\n",
+		},
+		{
+			name: "invalid cron value",
+			yaml: "when:\n  - event: schedule\n    schedule:\n      - cron: \"70 9 * * *\"\n",
+		},
+		{
+			name: "impossible date",
+			yaml: "when:\n  - event: schedule\n    schedule:\n      - cron: \"0 0 30 2 *\"\n",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := FromFile("invalid.yml", []byte(test.yaml))
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestUnmarshalWorkflowRejectsScheduleFilters(t *testing.T) {
+	tests := []struct {
+		name string
+		yaml string
+	}{
+		{
+			name: "branch",
+			yaml: "when:\n  - event: schedule\n    branch: main\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+		{
+			name: "tag",
+			yaml: "when:\n  - event: schedule\n    tag: v*\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+		{
+			name: "types",
+			yaml: "when:\n  - event: schedule\n    types: opened\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+		{
+			name: "paths",
+			yaml: "when:\n  - event: schedule\n    paths: '**/*.go'\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+		{
+			name: "schedule in event list",
+			yaml: "when:\n  - event: [push, schedule]\n    branch: main\n    schedule:\n      - cron: \"0 9 * * *\"\n",
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, err := FromFile("invalid.yml", []byte(test.yaml))
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestParseCronKeepsExactExpressionsIndependentOfSeed(t *testing.T) {
+	after := time.Date(2026, time.August, 10, 9, 29, 0, 0, time.UTC)
+	first, err := ParseCron("30 5 * * 1-5", "first-seed")
+	assert.NoError(t, err)
+	second, err := ParseCron("30 5 * * 1-5", "second-seed")
+	assert.NoError(t, err)
+	assert.Equal(t, first.Next(after), second.Next(after))
+}
+
+func TestParseCronPreservesNamedWeekdaysAlongsideHashedTerms(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 2, 59, 0, 0, time.UTC)
+	named, err := ParseCron("0 3 * * THU", "named-weekday-seed")
+	assert.NoError(t, err)
+	assert.Equal(t, time.Thursday, named.Next(after).Weekday())
+
+	mixed, err := ParseCron("0 3 * * THU,H", "named-weekday-seed")
+	assert.NoError(t, err)
+	assert.NotZero(t, mixed.Next(after))
+}
+
+func TestParseCronHashedFieldsAreStableAndBounded(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	first, err := ParseCron("H H H H *", "stable-seed")
+	assert.NoError(t, err)
+	second, err := ParseCron("H H H H *", "stable-seed")
+	assert.NoError(t, err)
+
+	firstOccurrence := first.Next(after)
+	secondOccurrence := second.Next(after)
+	assert.Equal(t, firstOccurrence, secondOccurrence)
+	assert.NotZero(t, firstOccurrence)
+	assert.GreaterOrEqual(t, firstOccurrence.Minute(), 0)
+	assert.LessOrEqual(t, firstOccurrence.Minute(), 59)
+	assert.GreaterOrEqual(t, firstOccurrence.Hour(), 0)
+	assert.LessOrEqual(t, firstOccurrence.Hour(), 23)
+	assert.GreaterOrEqual(t, firstOccurrence.Day(), 1)
+	assert.LessOrEqual(t, firstOccurrence.Day(), 28)
+	assert.GreaterOrEqual(t, int(firstOccurrence.Month()), 1)
+	assert.LessOrEqual(t, int(firstOccurrence.Month()), 12)
+	assert.GreaterOrEqual(t, int(firstOccurrence.Weekday()), 0)
+	assert.LessOrEqual(t, int(firstOccurrence.Weekday()), 6)
+}
+
+func TestParseCronHashedRangeAndStep(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	schedule, err := ParseCron("H(10-20)/5 * * * *", "range-step-seed")
+
+	assert.NoError(t, err)
+
+	occurrence := schedule.Next(after)
+	assert.NotZero(t, occurrence)
+	offset := occurrence.Minute() % 5
+	for range 8 {
+		assert.GreaterOrEqual(t, occurrence.Minute(), 10)
+		assert.LessOrEqual(t, occurrence.Minute(), 20)
+		assert.Equal(t, offset, occurrence.Minute()%5)
+		occurrence = schedule.Next(occurrence)
+	}
+}
+
+func TestParseCronHashedStepOneKeepsJenkinsSingleValueSemantics(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	schedule, err := ParseCron("H/1 * * * *", "step-one-seed")
+	assert.NoError(t, err)
+
+	first := schedule.Next(after)
+	second := schedule.Next(first)
+	assert.Equal(t, time.Hour, second.Sub(first))
+}
+
+func TestParseCronRejectsMalformedHashedFields(t *testing.T) {
+	for _, expression := range []string{
+		"H(foo) * * * *",
+		"H(20-10) * * * *",
+		"H(0-60) * * * *",
+		"H/0 * * * *",
+		"H(0-5)/7 * * * *",
+		"5H * * * *",
+	} {
+		t.Run(expression, func(t *testing.T) {
+			_, err := ParseCron(expression, "malformed-seed")
+			assert.Error(t, err)
+		})
+	}
+}
+
+func TestHasHashedCron(t *testing.T) {
+	assert.True(t, HasHashedCron("H(0-29)/10 * * * *"))
+	assert.True(t, HasHashedCron("H * * * *"))
+	assert.True(t, HasHashedCron("0 3 * * THU,H"))
+	assert.False(t, HasHashedCron("0 3 * * THU"))
+	assert.False(t, HasHashedCron("*/5 * * * *"))
 }

@@ -1087,7 +1087,7 @@ func (t *CiPipeline_Trigger) MarshalCBOR(w io.Writer) error {
 
 	cw := cbg.NewCborWriter(w)
 
-	if _, err := cw.Write([]byte{163}); err != nil {
+	if _, err := cw.Write([]byte{164}); err != nil {
 		return err
 	}
 
@@ -1120,6 +1120,22 @@ func (t *CiPipeline_Trigger) MarshalCBOR(w io.Writer) error {
 	}
 
 	if err := t.CiTrigger_Manual.MarshalCBOR(cw); err != nil {
+		return err
+	}
+
+	// t.CiTrigger_Schedule (tangled.CiTrigger_Schedule) (struct)
+	if len("CiTrigger_Schedule") > 1000000 {
+		return xerrors.Errorf("Value in field \"CiTrigger_Schedule\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("CiTrigger_Schedule"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("CiTrigger_Schedule")); err != nil {
+		return err
+	}
+
+	if err := t.CiTrigger_Schedule.MarshalCBOR(cw); err != nil {
 		return err
 	}
 
@@ -1218,6 +1234,26 @@ func (t *CiPipeline_Trigger) UnmarshalCBOR(r io.Reader) (err error) {
 					t.CiTrigger_Manual = new(CiTrigger_Manual)
 					if err := t.CiTrigger_Manual.UnmarshalCBOR(cr); err != nil {
 						return xerrors.Errorf("unmarshaling t.CiTrigger_Manual pointer: %w", err)
+					}
+				}
+
+			}
+			// t.CiTrigger_Schedule (tangled.CiTrigger_Schedule) (struct)
+		case "CiTrigger_Schedule":
+
+			{
+
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+					t.CiTrigger_Schedule = new(CiTrigger_Schedule)
+					if err := t.CiTrigger_Schedule.UnmarshalCBOR(cr); err != nil {
+						return xerrors.Errorf("unmarshaling t.CiTrigger_Schedule pointer: %w", err)
 					}
 				}
 
@@ -3271,6 +3307,204 @@ func (t *CiTrigger_Push) UnmarshalCBOR(r io.Reader) (err error) {
 				}
 
 				t.OldSha = string(sval)
+			}
+
+		default:
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(r, func(cid.Cid) {}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
+func (t *CiTrigger_Schedule) MarshalCBOR(w io.Writer) error {
+	if t == nil {
+		_, err := w.Write(cbg.CborNull)
+		return err
+	}
+
+	cw := cbg.NewCborWriter(w)
+
+	if _, err := cw.Write([]byte{164}); err != nil {
+		return err
+	}
+
+	// t.Ref (string) (string)
+	if len("ref") > 1000000 {
+		return xerrors.Errorf("Value in field \"ref\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("ref"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("ref")); err != nil {
+		return err
+	}
+
+	if len(t.Ref) > 1000000 {
+		return xerrors.Errorf("Value in field t.Ref was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Ref))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Ref)); err != nil {
+		return err
+	}
+
+	// t.Sha (string) (string)
+	if len("sha") > 1000000 {
+		return xerrors.Errorf("Value in field \"sha\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sha"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("sha")); err != nil {
+		return err
+	}
+
+	if len(t.Sha) > 1000000 {
+		return xerrors.Errorf("Value in field t.Sha was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Sha))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Sha)); err != nil {
+		return err
+	}
+
+	// t.LexiconTypeID (string) (string)
+	if len("$type") > 1000000 {
+		return xerrors.Errorf("Value in field \"$type\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("$type"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("$type")); err != nil {
+		return err
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sh.tangled.ci.trigger#schedule"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("sh.tangled.ci.trigger#schedule")); err != nil {
+		return err
+	}
+
+	// t.ScheduledAt (string) (string)
+	if len("scheduledAt") > 1000000 {
+		return xerrors.Errorf("Value in field \"scheduledAt\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("scheduledAt"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("scheduledAt")); err != nil {
+		return err
+	}
+
+	if len(t.ScheduledAt) > 1000000 {
+		return xerrors.Errorf("Value in field t.ScheduledAt was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.ScheduledAt))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.ScheduledAt)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *CiTrigger_Schedule) UnmarshalCBOR(r io.Reader) (err error) {
+	*t = CiTrigger_Schedule{}
+
+	cr := cbg.NewCborReader(r)
+
+	maj, extra, err := cr.ReadHeader()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}()
+
+	if maj != cbg.MajMap {
+		return fmt.Errorf("cbor input should be of type map")
+	}
+
+	if extra > cbg.MaxLength {
+		return fmt.Errorf("CiTrigger_Schedule: map struct too large (%d)", extra)
+	}
+
+	n := extra
+
+	nameBuf := make([]byte, 11)
+	for i := uint64(0); i < n; i++ {
+		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(cr, func(cid.Cid) {}); err != nil {
+				return err
+			}
+			continue
+		}
+
+		switch string(nameBuf[:nameLen]) {
+		// t.Ref (string) (string)
+		case "ref":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Ref = string(sval)
+			}
+			// t.Sha (string) (string)
+		case "sha":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Sha = string(sval)
+			}
+			// t.LexiconTypeID (string) (string)
+		case "$type":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.LexiconTypeID = string(sval)
+			}
+			// t.ScheduledAt (string) (string)
+		case "scheduledAt":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.ScheduledAt = string(sval)
 			}
 
 		default:
@@ -9655,6 +9889,174 @@ func (t *Pipeline_PushTriggerData) UnmarshalCBOR(r io.Reader) (err error) {
 
 	return nil
 }
+func (t *Pipeline_ScheduleTriggerData) MarshalCBOR(w io.Writer) error {
+	if t == nil {
+		_, err := w.Write(cbg.CborNull)
+		return err
+	}
+
+	cw := cbg.NewCborWriter(w)
+
+	if _, err := cw.Write([]byte{163}); err != nil {
+		return err
+	}
+
+	// t.Ref (string) (string)
+	if len("ref") > 1000000 {
+		return xerrors.Errorf("Value in field \"ref\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("ref"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("ref")); err != nil {
+		return err
+	}
+
+	if len(t.Ref) > 1000000 {
+		return xerrors.Errorf("Value in field t.Ref was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Ref))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Ref)); err != nil {
+		return err
+	}
+
+	// t.Sha (string) (string)
+	if len("sha") > 1000000 {
+		return xerrors.Errorf("Value in field \"sha\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sha"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("sha")); err != nil {
+		return err
+	}
+
+	if len(t.Sha) > 1000000 {
+		return xerrors.Errorf("Value in field t.Sha was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.Sha))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.Sha)); err != nil {
+		return err
+	}
+
+	// t.ScheduledAt (string) (string)
+	if len("scheduledAt") > 1000000 {
+		return xerrors.Errorf("Value in field \"scheduledAt\" was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("scheduledAt"))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string("scheduledAt")); err != nil {
+		return err
+	}
+
+	if len(t.ScheduledAt) > 1000000 {
+		return xerrors.Errorf("Value in field t.ScheduledAt was too long")
+	}
+
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len(t.ScheduledAt))); err != nil {
+		return err
+	}
+	if _, err := cw.WriteString(string(t.ScheduledAt)); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (t *Pipeline_ScheduleTriggerData) UnmarshalCBOR(r io.Reader) (err error) {
+	*t = Pipeline_ScheduleTriggerData{}
+
+	cr := cbg.NewCborReader(r)
+
+	maj, extra, err := cr.ReadHeader()
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err == io.EOF {
+			err = io.ErrUnexpectedEOF
+		}
+	}()
+
+	if maj != cbg.MajMap {
+		return fmt.Errorf("cbor input should be of type map")
+	}
+
+	if extra > cbg.MaxLength {
+		return fmt.Errorf("Pipeline_ScheduleTriggerData: map struct too large (%d)", extra)
+	}
+
+	n := extra
+
+	nameBuf := make([]byte, 11)
+	for i := uint64(0); i < n; i++ {
+		nameLen, ok, err := cbg.ReadFullStringIntoBuf(cr, nameBuf, 1000000)
+		if err != nil {
+			return err
+		}
+
+		if !ok {
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(cr, func(cid.Cid) {}); err != nil {
+				return err
+			}
+			continue
+		}
+
+		switch string(nameBuf[:nameLen]) {
+		// t.Ref (string) (string)
+		case "ref":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Ref = string(sval)
+			}
+			// t.Sha (string) (string)
+		case "sha":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.Sha = string(sval)
+			}
+			// t.ScheduledAt (string) (string)
+		case "scheduledAt":
+
+			{
+				sval, err := cbg.ReadStringWithMax(cr, 1000000)
+				if err != nil {
+					return err
+				}
+
+				t.ScheduledAt = string(sval)
+			}
+
+		default:
+			// Field doesn't exist on this type, so ignore it
+			if err := cbg.ScanForLinks(r, func(cid.Cid) {}); err != nil {
+				return err
+			}
+		}
+	}
+
+	return nil
+}
 func (t *PipelineStatus) MarshalCBOR(w io.Writer) error {
 	if t == nil {
 		_, err := w.Write(cbg.CborNull)
@@ -10024,7 +10426,7 @@ func (t *Pipeline_TriggerMetadata) MarshalCBOR(w io.Writer) error {
 	}
 
 	cw := cbg.NewCborWriter(w)
-	fieldCount := 6
+	fieldCount := 7
 
 	if t.Manual == nil {
 		fieldCount--
@@ -10035,6 +10437,10 @@ func (t *Pipeline_TriggerMetadata) MarshalCBOR(w io.Writer) error {
 	}
 
 	if t.Push == nil {
+		fieldCount--
+	}
+
+	if t.Schedule == nil {
 		fieldCount--
 	}
 
@@ -10119,6 +10525,25 @@ func (t *Pipeline_TriggerMetadata) MarshalCBOR(w io.Writer) error {
 		}
 
 		if err := t.Manual.MarshalCBOR(cw); err != nil {
+			return err
+		}
+	}
+
+	// t.Schedule (tangled.Pipeline_ScheduleTriggerData) (struct)
+	if t.Schedule != nil {
+
+		if len("schedule") > 1000000 {
+			return xerrors.Errorf("Value in field \"schedule\" was too long")
+		}
+
+		if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("schedule"))); err != nil {
+			return err
+		}
+		if _, err := cw.WriteString(string("schedule")); err != nil {
+			return err
+		}
+
+		if err := t.Schedule.MarshalCBOR(cw); err != nil {
 			return err
 		}
 	}
@@ -10284,6 +10709,26 @@ func (t *Pipeline_TriggerMetadata) UnmarshalCBOR(r io.Reader) (err error) {
 					t.Manual = new(Pipeline_ManualTriggerData)
 					if err := t.Manual.UnmarshalCBOR(cr); err != nil {
 						return xerrors.Errorf("unmarshaling t.Manual pointer: %w", err)
+					}
+				}
+
+			}
+			// t.Schedule (tangled.Pipeline_ScheduleTriggerData) (struct)
+		case "schedule":
+
+			{
+
+				b, err := cr.ReadByte()
+				if err != nil {
+					return err
+				}
+				if b != cbg.CborNull[0] {
+					if err := cr.UnreadByte(); err != nil {
+						return err
+					}
+					t.Schedule = new(Pipeline_ScheduleTriggerData)
+					if err := t.Schedule.UnmarshalCBOR(cr); err != nil {
+						return xerrors.Errorf("unmarshaling t.Schedule pointer: %w", err)
 					}
 				}
 
