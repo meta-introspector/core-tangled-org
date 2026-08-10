@@ -5,7 +5,6 @@
 	interface Props extends Omit<HTMLInputAttributes, "type" | "class" | "checked" | "children"> {
 		checked?: boolean;
 		disabled?: boolean;
-		/** `inline` hugs the label, `block` stretches it to fill the row. */
 		layout?: "inline" | "block";
 		class?: string;
 		children?: Snippet;

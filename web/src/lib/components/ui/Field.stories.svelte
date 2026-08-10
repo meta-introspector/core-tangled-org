@@ -20,8 +20,7 @@
 	});
 </script>
 
-<!-- Field wraps any form control via its `children` snippet, which receives the id the
-     label points at, so the control never has to hardcode one. The snippet goes through
+<!-- The snippet goes through
      `args` like any other prop, which also keeps it out of the controls' way. -->
 {#snippet textInput({ id }: { id: string })}
 	<input

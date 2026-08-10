@@ -5,8 +5,6 @@
 		slots: {
 			root: "overflow-hidden rounded-sm border border-border-default bg-background-default shadow-xs",
 			header: "overflow-x-auto border-b border-border-default px-6 py-5",
-			// grid so the outgoing and incoming panes share one cell and cross-fade in
-			// place; overflow-hidden is what keeps the swipe inside the card
 			body: "grid overflow-hidden p-6",
 			pane: "col-start-1 row-start-1 min-w-0",
 			footer: "flex items-center justify-between gap-4 border-t border-border-default px-6 py-4"

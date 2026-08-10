@@ -27,7 +27,6 @@
 	});
 </script>
 
-<!-- Link content comes through its `children` snippet, provided here as Story slot content. -->
 <Story name="Default">Link</Story>
 <Story name="Success" args={{ variant: "success" }}>Confirmed</Story>
 <Story name="Warning" args={{ variant: "warning" }}>Careful</Story>

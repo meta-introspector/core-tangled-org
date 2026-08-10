@@ -1,4 +1,4 @@
-// stand-in data for the welcome flow. the appview fills these from
+// the appview fills these lists from
 // OnboardingSocial / OnboardingKeys; nothing here is wired to an api yet, so the
 // step components read from this module and a real load later replaces it.
 
@@ -13,7 +13,7 @@ export interface MockKey {
 
 const did = (name: string) => `did:plc:${name.replace(/[^a-z0-9]/g, "")}welcome`;
 
-/** OnboardingSocial's People — suggested accounts to follow */
+/** OnboardingSocial's People */
 export const people: PersonData[] = [
 	{
 		did: did("alphaone"),
@@ -78,7 +78,7 @@ export const trendingRepos: RepoCardData[] = [
 	}
 ];
 
-/** OnboardingKeys' PubKeys — starts empty, the step adds to it */
+/** OnboardingKeys' PubKeys */
 export const initialKeys: MockKey[] = [];
 
 /**
