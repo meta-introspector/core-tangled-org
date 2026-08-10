@@ -53,7 +53,7 @@ export const compactRelativeTime = (input: string | Date, now: Date = new Date()
 	return `${Math.floor(duration)}y ${suffix}`;
 };
 
-// the appview's durationFmt: non-zero chunks, largest first ("1h 3m 20s").
+// mirrors the appview's durationFmt.
 // under a second reads "0s", so an instant run still differs from one that never ran.
 export const formatDuration = (ms: number): string => {
 	if (!Number.isFinite(ms) || ms < 0) return "";

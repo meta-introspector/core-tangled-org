@@ -2,9 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	// the numbered rail from Figma node 191:6514 — same shape as the appview's
-	// onboarding/fragments/steps, restyled onto the design-system tokens. the three
-	// states differ only in the marker fill and the label colour, so they are one
-	// variant across two slots rather than three hand-written class strings.
+	// onboarding/fragments/steps, restyled onto the design-system tokens.
 	export const steps = tv({
 		slots: {
 			root: "flex w-full items-center gap-2",
@@ -51,7 +49,6 @@
 
 	let { items, current }: Props = $props();
 
-	// root and connector take no variant, so they resolve once
 	const shell = steps();
 
 	const stateOf = (index: number): StepState =>

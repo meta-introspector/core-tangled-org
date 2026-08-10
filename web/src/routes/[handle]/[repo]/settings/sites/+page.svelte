@@ -37,7 +37,6 @@
 	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
 	const reset = () => (form = { ...initial });
 
-	// the "(default)" marker is display-only; the value stays the plain branch name
 	const branches = $derived([
 		{ value: data.repo.defaultBranch, label: `${data.repo.defaultBranch} (default)` },
 		{ value: "develop", label: "develop" }

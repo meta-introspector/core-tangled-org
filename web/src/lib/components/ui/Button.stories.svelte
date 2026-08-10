@@ -67,7 +67,7 @@
 <Story name="Icon right" args={{ icon: ChevronRight, iconSide: "right" }}>Next</Story>
 <Story name="Icon only" args={{ icon: Star, "aria-label": "Star" }} />
 
-<!-- the icon rides the same gap and scales with the size variant: size-4 up to lg, size-5 at lg. -->
+<!-- the icon rides the same gap and scales with the size variant. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Button size="small" icon={Star}>Small</Button>
