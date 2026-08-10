@@ -309,7 +309,7 @@ describe("resolveForkRepoLabels", () => {
 		data: {
 			"did:plc:forkowner": {
 				"sh.tangled.repo:.repo": {
-					"com.bad-example.identity.miniDoc": { handle: "fork.example" }
+					"blue.microcosm.identity.resolveMiniDoc": { handle: "fork.example" }
 				}
 			}
 		}
