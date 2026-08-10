@@ -65,6 +65,16 @@ type Pipeline_PushTriggerData struct {
 	Ref    string `json:"ref" cborgen:"ref"`
 }
 
+// Pipeline_ScheduleTriggerData is a "scheduleTriggerData" in the sh.tangled.pipeline schema.
+type Pipeline_ScheduleTriggerData struct {
+	// ref: default branch ref resolved for the scheduled run
+	Ref string `json:"ref" cborgen:"ref"`
+	// scheduledAt: UTC minute selected by the cron schedule
+	ScheduledAt string `json:"scheduledAt" cborgen:"scheduledAt"`
+	// sha: commit SHA the scheduled run targets
+	Sha string `json:"sha" cborgen:"sha"`
+}
+
 // Pipeline_TriggerMetadata is a "triggerMetadata" in the sh.tangled.pipeline schema.
 type Pipeline_TriggerMetadata struct {
 	Kind        string                           `json:"kind" cborgen:"kind"`
@@ -72,6 +82,7 @@ type Pipeline_TriggerMetadata struct {
 	PullRequest *Pipeline_PullRequestTriggerData `json:"pullRequest,omitempty" cborgen:"pullRequest,omitempty"`
 	Push        *Pipeline_PushTriggerData        `json:"push,omitempty" cborgen:"push,omitempty"`
 	Repo        *Pipeline_TriggerRepo            `json:"repo" cborgen:"repo"`
+	Schedule    *Pipeline_ScheduleTriggerData    `json:"schedule,omitempty" cborgen:"schedule,omitempty"`
 	// sourceRepo: Repository DID that code and workflow definitions are checked out from, when different from repo (e.g. a fork's commit for a fork-based manual trigger). If absent, source uses repo itself.
 	SourceRepo *string `json:"sourceRepo,omitempty" cborgen:"sourceRepo,omitempty"`
 }

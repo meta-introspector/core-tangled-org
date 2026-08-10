@@ -39,6 +39,7 @@ type CiPipeline_Trigger struct {
 	CiTrigger_Push        *CiTrigger_Push
 	CiTrigger_PullRequest *CiTrigger_PullRequest
 	CiTrigger_Manual      *CiTrigger_Manual
+	CiTrigger_Schedule    *CiTrigger_Schedule
 }
 
 func (t *CiPipeline_Trigger) MarshalJSON() ([]byte, error) {
@@ -53,6 +54,10 @@ func (t *CiPipeline_Trigger) MarshalJSON() ([]byte, error) {
 	if t.CiTrigger_Manual != nil {
 		t.CiTrigger_Manual.LexiconTypeID = "sh.tangled.ci.trigger#manual"
 		return json.Marshal(t.CiTrigger_Manual)
+	}
+	if t.CiTrigger_Schedule != nil {
+		t.CiTrigger_Schedule.LexiconTypeID = "sh.tangled.ci.trigger#schedule"
+		return json.Marshal(t.CiTrigger_Schedule)
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
 }
@@ -72,6 +77,9 @@ func (t *CiPipeline_Trigger) UnmarshalJSON(b []byte) error {
 	case "sh.tangled.ci.trigger#manual":
 		t.CiTrigger_Manual = new(CiTrigger_Manual)
 		return json.Unmarshal(b, t.CiTrigger_Manual)
+	case "sh.tangled.ci.trigger#schedule":
+		t.CiTrigger_Schedule = new(CiTrigger_Schedule)
+		return json.Unmarshal(b, t.CiTrigger_Schedule)
 
 	default:
 		return nil

@@ -53,3 +53,16 @@ type CiTrigger_Push struct {
 	OldSha        string `json:"oldSha" cborgen:"oldSha"`
 	Ref           string `json:"ref" cborgen:"ref"`
 }
+
+// CiTrigger_Schedule is a "schedule" in the sh.tangled.ci.trigger schema.
+//
+// RECORDTYPE: CiTrigger_Schedule
+type CiTrigger_Schedule struct {
+	LexiconTypeID string `json:"$type,const=sh.tangled.ci.trigger#schedule" cborgen:"$type,const=sh.tangled.ci.trigger#schedule"`
+	// ref: default branch ref resolved for the scheduled run
+	Ref string `json:"ref" cborgen:"ref"`
+	// scheduledAt: UTC minute selected by the cron schedule
+	ScheduledAt string `json:"scheduledAt" cborgen:"scheduledAt"`
+	// sha: commit SHA the scheduled run targets
+	Sha string `json:"sha" cborgen:"sha"`
+}

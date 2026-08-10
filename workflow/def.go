@@ -1,15 +1,21 @@
 package workflow
 
 import (
+	"crypto/sha256"
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"tangled.org/core/api/tangled"
 
 	"github.com/bmatcuk/doublestar/v4"
+
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/robfig/cron/v3"
 	"gopkg.in/yaml.v3"
 )
 
@@ -34,11 +40,16 @@ type (
 	}
 
 	Constraint struct {
-		Event  StringList `yaml:"event"`
-		Types  StringList `yaml:"types"`  // optional; only applies to pull_request events. defaults to opened, reopened and synchronize
-		Branch StringList `yaml:"branch"` // required for pull_request; for push, either branch or tag must be specified
-		Tag    StringList `yaml:"tag"`    // optional; only applies to push events
-		Paths  StringList `yaml:"paths"`  // optional; only run if any changed file matches a glob pattern
+		Event    StringList `yaml:"event"`
+		Types    StringList `yaml:"types"`    // optional; only applies to pull_request events. defaults to opened, reopened and synchronize
+		Branch   StringList `yaml:"branch"`   // required for pull_request; for push, either branch or tag must be specified
+		Tag      StringList `yaml:"tag"`      // optional; only applies to push events
+		Paths    StringList `yaml:"paths"`    // optional; only run if any changed file matches a glob pattern
+		Schedule []Schedule `yaml:"schedule"` // required for schedule events
+	}
+
+	Schedule struct {
+		Cron string `yaml:"cron"`
 	}
 
 	CloneOpts struct {
@@ -59,6 +70,7 @@ const (
 	TriggerKindPush        TriggerKind = "push"
 	TriggerKindPullRequest TriggerKind = "pull_request"
 	TriggerKindManual      TriggerKind = "manual"
+	TriggerKindSchedule    TriggerKind = "schedule"
 
 	// pull_request lifecycle actions, carried in the trigger metadata and
 	// matched against a constraint's `types` list.
@@ -83,6 +95,204 @@ func (t TriggerKind) String() string {
 	return strings.ReplaceAll(string(t), "_", " ")
 }
 
+var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow)
+
+// HasHashedCron reports whether a comma-separated cron term starts with
+// Jenkins-style hashed syntax. It intentionally reports malformed uses of H
+// such as Hfoo as well, so a caller can warn before ParseCron returns its error.
+func HasHashedCron(expression string) bool {
+	for _, field := range strings.Fields(expression) {
+		for _, term := range strings.Split(field, ",") {
+			if strings.HasPrefix(term, "H") {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ParseCron parses a five-field UTC cron expression using seed to
+// deterministically expand Jenkins-style hashed fields.
+func ParseCron(expression, seed string) (cron.Schedule, error) {
+	return parseCron(expression, seed, true)
+}
+
+func parseCron(expression, seed string, validateOccurrence bool) (cron.Schedule, error) {
+	if len(strings.Fields(expression)) != 5 {
+		return nil, fmt.Errorf("expected exactly 5 fields")
+	}
+
+	if HasHashedCron(expression) {
+		fields := strings.Fields(expression)
+		for i, field := range fields {
+			expanded, err := expandHashedCronField(field, i, seed)
+			if err != nil {
+				return nil, err
+			}
+			fields[i] = expanded
+		}
+		expression = strings.Join(fields, " ")
+	}
+
+	schedule, err := cronParser.Parse("CRON_TZ=UTC " + expression)
+	if err != nil {
+		return nil, err
+	}
+	if validateOccurrence {
+		if err := validateCronHasOccurrence(schedule); err != nil {
+			return nil, err
+		}
+	}
+	return schedule, nil
+}
+
+// cronFieldBounds returns the bounds accepted for a hashed term. Jenkins
+// limits an unbounded day-of-month hash to 1..28 so it is safe in every month.
+func cronFieldBounds(field int, explicitRange bool) (int, int, error) {
+	switch field {
+	case 0:
+		return 0, 59, nil
+	case 1:
+		return 0, 23, nil
+	case 2:
+		if !explicitRange {
+			return 1, 28, nil
+		}
+		return 1, 31, nil
+	case 3:
+		return 1, 12, nil
+	case 4:
+		return 0, 6, nil
+	default:
+		return 0, 0, fmt.Errorf("invalid cron field index %d", field)
+	}
+}
+
+func hashedCronValue(seed string, field int) uint64 {
+	digest := sha256.Sum256([]byte(seed + "\x00" + strconv.Itoa(field)))
+	return binary.BigEndian.Uint64(digest[:8])
+}
+
+func parseHashedCronNumber(value string) (int, error) {
+	if value == "" {
+		return 0, fmt.Errorf("number is required")
+	}
+	for i := range value {
+		if value[i] < '0' || value[i] > '9' {
+			return 0, fmt.Errorf("%q is not a non-negative integer", value)
+		}
+	}
+	number, err := strconv.Atoi(value)
+	if err != nil {
+		return 0, fmt.Errorf("invalid number %q: %w", value, err)
+	}
+	return number, nil
+}
+
+func expandHashedCronField(field string, fieldIndex int, seed string) (string, error) {
+	terms := strings.Split(field, ",")
+	hashed := false
+	for i, term := range terms {
+		if !strings.HasPrefix(term, "H") {
+			continue
+		}
+		hashed = true
+		expanded, err := expandHashedCronTerm(term, fieldIndex, seed)
+		if err != nil {
+			return "", err
+		}
+		terms[i] = expanded
+	}
+	if !hashed {
+		return field, nil
+	}
+	return strings.Join(terms, ","), nil
+}
+
+func expandHashedCronTerm(term string, fieldIndex int, seed string) (string, error) {
+	if !strings.HasPrefix(term, "H") {
+		return "", fmt.Errorf("malformed hashed cron term %q", term)
+	}
+
+	rest := term[1:]
+	explicitRange := false
+	lo, hi, err := cronFieldBounds(fieldIndex, false)
+	if err != nil {
+		return "", err
+	}
+
+	if strings.HasPrefix(rest, "(") {
+		close := strings.IndexByte(rest, ')')
+		if close < 0 {
+			return "", fmt.Errorf("malformed hashed cron term %q: missing ')'", term)
+		}
+		rangeParts := strings.Split(rest[1:close], "-")
+		if len(rangeParts) != 2 {
+			return "", fmt.Errorf("malformed hashed cron term %q: expected H(lo-hi)", term)
+		}
+		lo, err = parseHashedCronNumber(rangeParts[0])
+		if err != nil {
+			return "", fmt.Errorf("malformed hashed cron term %q: %w", term, err)
+		}
+		hi, err = parseHashedCronNumber(rangeParts[1])
+		if err != nil {
+			return "", fmt.Errorf("malformed hashed cron term %q: %w", term, err)
+		}
+		explicitRange = true
+		boundLo, boundHi, err := cronFieldBounds(fieldIndex, explicitRange)
+		if err != nil {
+			return "", err
+		}
+		if lo < boundLo || hi > boundHi {
+			return "", fmt.Errorf("hashed cron range %q is outside %d-%d", term, boundLo, boundHi)
+		}
+		if lo > hi {
+			return "", fmt.Errorf("hashed cron range %q is reversed", term)
+		}
+		rest = rest[close+1:]
+	} else if rest != "" && !strings.HasPrefix(rest, "/") {
+		return "", fmt.Errorf("malformed hashed cron term %q", term)
+	}
+
+	step := 0
+	if rest != "" {
+		if !strings.HasPrefix(rest, "/") || len(rest) == 1 {
+			return "", fmt.Errorf("malformed hashed cron term %q: expected /step", term)
+		}
+		step, err = parseHashedCronNumber(rest[1:])
+		if err != nil {
+			return "", fmt.Errorf("malformed hashed cron term %q: %w", term, err)
+		}
+		if step == 0 {
+			return "", fmt.Errorf("hashed cron step must be positive")
+		}
+	}
+
+	hash := hashedCronValue(seed, fieldIndex)
+	width := hi - lo + 1
+	if step == 0 || step == 1 {
+		return strconv.Itoa(lo + int(hash%uint64(width))), nil
+	}
+	if step > width {
+		return "", fmt.Errorf("hashed cron step %d exceeds range %d-%d", step, lo, hi)
+	}
+
+	offset := int(hash % uint64(step))
+	values := make([]string, 0, (width+step-1)/step)
+	for value := lo + offset; value <= hi; value += step {
+		values = append(values, strconv.Itoa(value))
+	}
+	return strings.Join(values, ","), nil
+}
+
+func validateCronHasOccurrence(schedule cron.Schedule) error {
+	anchor := time.Now().Add(-time.Minute)
+	if schedule.Next(anchor).IsZero() {
+		return fmt.Errorf("expression has no satisfiable occurrence")
+	}
+	return nil
+}
+
 // matchesPattern checks if a name matches any of the given patterns.
 // Patterns can be exact matches or glob patterns using * and **.
 // * matches any sequence of non-separator characters
@@ -101,17 +311,45 @@ func matchesPattern(name string, patterns []string) (bool, error) {
 }
 
 func FromFile(name string, contents []byte) (Workflow, error) {
-	var wf Workflow
+	wf := Workflow{Name: name}
 
-	err := yaml.Unmarshal(contents, &wf)
-	if err != nil {
+	if err := yaml.Unmarshal(contents, &wf); err != nil {
+		return wf, err
+	}
+	if err := wf.validateSchedules(); err != nil {
 		return wf, err
 	}
 
-	wf.Name = name
 	wf.Raw = string(contents)
 
 	return wf, nil
+}
+
+func (w Workflow) validateSchedules() error {
+	for i, constraint := range w.When {
+		isSchedule := slices.Contains(constraint.Event, string(TriggerKindSchedule))
+		switch {
+		case isSchedule && len(constraint.Schedule) == 0:
+			return fmt.Errorf("when[%d]: schedule event requires schedule entries", i)
+		case !isSchedule && len(constraint.Schedule) > 0:
+			return fmt.Errorf("when[%d]: schedule entries require schedule event", i)
+		}
+		if isSchedule && (len(constraint.Branch) > 0 ||
+			len(constraint.Tag) > 0 ||
+			len(constraint.Types) > 0 ||
+			len(constraint.Paths) > 0) {
+			return fmt.Errorf("when[%d]: schedule constraints cannot specify branch, tag, types, or paths", i)
+		}
+		for j, entry := range constraint.Schedule {
+			if entry.Cron == "" {
+				return fmt.Errorf("when[%d].schedule[%d]: cron is required", i, j)
+			}
+			if _, err := parseCron(entry.Cron, w.Name, !HasHashedCron(entry.Cron)); err != nil {
+				return fmt.Errorf("when[%d].schedule[%d]: invalid cron expression %q: %w", i, j, entry.Cron, err)
+			}
+		}
+	}
+	return nil
 }
 
 // if any of the constraints on a workflow is true, return true
