@@ -121,8 +121,7 @@ export interface RepoIndexOptions {
 }
 
 // a did-signed commit points at a real account, so trade the git author name
-// for the handle and the row reads like the rest of the site. one round trip
-// per distinct author, and a name we can't resolve just stays a name
+// for the handle and the row reads like the rest of the site.
 const withAuthorHandles = async (
 	commits: CommitSummary[],
 	bobbinUrl: string,

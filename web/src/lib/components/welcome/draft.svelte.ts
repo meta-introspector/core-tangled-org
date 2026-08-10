@@ -1,4 +1,4 @@
-// what the user has entered so far. the step panes are destroyed and recreated on
+// the step panes are destroyed and recreated on
 // every transition, so this cannot live inside them — the appview has the same
 // split for a different reason, keeping progress in the `onboarding` table and the
 // profile/keys on the record, so wiring this up later means replacing the module

@@ -19,7 +19,6 @@
 	});
 </script>
 
-<!-- Toggle content comes through its `children` snippet, provided here as Story slot content. -->
 <Story name="Default">Label</Story>
 <Story name="Checked" args={{ checked: true }}>Label</Story>
 <Story name="Disabled" args={{ disabled: true }}>Label</Story>

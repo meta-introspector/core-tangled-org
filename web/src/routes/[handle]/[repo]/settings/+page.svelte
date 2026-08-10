@@ -77,7 +77,6 @@
 </div>
 
 <div class="flex w-full flex-col gap-10">
-	<!-- the leading pair of cards carries no heading in the design -->
 	<div class="flex w-full flex-col gap-4">
 		<SettingsList>
 			<SettingsRow title="Description" stack>

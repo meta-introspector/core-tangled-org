@@ -23,7 +23,6 @@
 			}
 		},
 		compoundVariants: [
-			// raised variants draw inset depth via a ::before layer.
 			{
 				variant: "default",
 				insetShadow: true,

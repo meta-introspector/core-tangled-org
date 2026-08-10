@@ -22,8 +22,7 @@
 
 	const slot = avatarPicker();
 
-	// no upload endpoint wired up: the preview is a local object url, which is all
-	// the appview shows before its hx-post to /profile/avatar comes back
+	// no upload endpoint wired up here; the appview hx-posts to /profile/avatar
 	const pick = (event: Event) => {
 		const file = (event.currentTarget as HTMLInputElement).files?.[0];
 		if (!file) return;

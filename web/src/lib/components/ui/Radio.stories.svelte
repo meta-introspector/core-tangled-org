@@ -19,7 +19,6 @@
 	});
 </script>
 
-<!-- Radio content comes through its `children` snippet, provided here as Story slot content. -->
 <Story name="Default">Option</Story>
 <Story name="Checked" args={{ group: "a" }}>Option</Story>
 <Story name="Disabled" args={{ disabled: true }}>Option</Story>

@@ -25,7 +25,7 @@
 					actions: "gap-2"
 				}
 			},
-			// The signing-in placeholder wraps a spinner, so its ball gets a border and tighter gap.
+			// The signing-in placeholder wraps a spinner.
 			pending: {
 				true: {
 					identity: "gap-1",

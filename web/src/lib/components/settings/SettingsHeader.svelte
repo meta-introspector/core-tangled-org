@@ -4,7 +4,6 @@
 	interface Props {
 		title: string;
 		description?: string;
-		/** right-aligned control that sits on the title's baseline row */
 		action?: Snippet;
 	}
 

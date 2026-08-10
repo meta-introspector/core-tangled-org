@@ -19,7 +19,6 @@
 	});
 </script>
 
-<!-- Checkbox content comes through its `children` snippet, provided here as Story slot content. -->
 <Story name="Default">Item</Story>
 <Story name="Checked" args={{ checked: true }}>Item</Story>
 <Story name="Indeterminate" args={{ indeterminate: true }}>Item</Story>

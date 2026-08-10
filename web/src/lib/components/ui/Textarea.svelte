@@ -98,9 +98,8 @@
 		textareaField({ error, disabled, readonly, resizeable, size })
 	);
 
-	// The root no longer carries the text inset (so the scrollbar/resize handle can sit flush
-	// against the border) — the textarea itself owns its horizontal padding, collapsing to 0 on
-	// whichever side an icon (or the loading spinner) already provides the inset instead.
+	// the root carries no text inset, so the scrollbar and the resize handle sit flush
+	// against the border.
 	const textareaPadding = $derived(
 		[iconLeft ? "" : "pl-2.5", loading ? "pr-[1.875rem]" : iconRight ? "" : "pr-2.5"]
 			.filter(Boolean)
