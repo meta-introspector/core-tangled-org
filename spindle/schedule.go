@@ -69,7 +69,8 @@ type pipelineScheduler struct {
 	dispatch scheduleDispatcher
 	now      func() time.Time
 
-	concurrency int
+	minimumInterval time.Duration
+	concurrency     int
 
 	mu     sync.Mutex
 	byRepo map[string][]*scheduledWorkflow
@@ -81,18 +82,20 @@ type pipelineScheduler struct {
 }
 
 func newPipelineScheduler(s *Spindle) *pipelineScheduler {
+	minimumInterval := s.cfg.Schedule.MinimumInterval
 	concurrency := s.cfg.Schedule.Concurrency
 	if concurrency < 1 {
 		concurrency = 1
 	}
 	return &pipelineScheduler{
-		db:          s.db,
-		l:           log.SubLogger(s.l, "schedule"),
-		load:        s.loadRepoSchedules,
-		dispatch:    s.dispatchScheduledPipeline,
-		now:         time.Now,
-		concurrency: concurrency,
-		byRepo:      make(map[string][]*scheduledWorkflow),
+		db:              s.db,
+		l:               log.SubLogger(s.l, "schedule"),
+		load:            s.loadRepoSchedules,
+		dispatch:        s.dispatchScheduledPipeline,
+		now:             time.Now,
+		minimumInterval: minimumInterval,
+		concurrency:     concurrency,
+		byRepo:          make(map[string][]*scheduledWorkflow),
 	}
 }
 
@@ -108,7 +111,7 @@ func (s *pipelineScheduler) run(ctx context.Context) {
 	dispatches := make(chan time.Time, scheduleDispatchBacklog)
 	go s.runDispatches(ctx, dispatches)
 
-	if err := s.db.PruneScheduleRuns(ctx, s.now().UTC().Add(-24*time.Hour)); err != nil {
+	if err := s.db.PruneScheduleRuns(ctx, s.schedulePruneBefore(s.now())); err != nil {
 		s.l.Error("failed to prune schedule claims", "err", err)
 	}
 	pruneTicker := time.NewTicker(scheduleRunPruneInterval)
@@ -130,11 +133,19 @@ func (s *pipelineScheduler) run(ctx context.Context) {
 			}
 			timer.Reset(time.Until(nextScheduleMinute(s.now())))
 		case <-pruneTicker.C:
-			if err := s.db.PruneScheduleRuns(ctx, s.now().UTC().Add(-24*time.Hour)); err != nil {
+			if err := s.db.PruneScheduleRuns(ctx, s.schedulePruneBefore(s.now())); err != nil {
 				s.l.Error("failed to prune schedule claims", "err", err)
 			}
 		}
 	}
+}
+
+func (s *pipelineScheduler) schedulePruneBefore(now time.Time) time.Time {
+	retention := 24 * time.Hour
+	if s.minimumInterval > retention {
+		retention = s.minimumInterval
+	}
+	return now.UTC().Add(-retention)
 }
 
 func nextScheduleMinute(now time.Time) time.Time {
@@ -170,6 +181,7 @@ func (s *pipelineScheduler) restoreSchedules(ctx context.Context) error {
 		return fmt.Errorf("listing workflow schedules: %w", err)
 	}
 	grouped := make(map[string][]scheduledWorkflow)
+	groupedSchedules := make(map[string]map[string][]cron.Schedule)
 	seen := make(map[struct {
 		repo       string
 		workflow   string
@@ -219,10 +231,31 @@ func (s *pipelineScheduler) restoreSchedules(ctx context.Context) error {
 			timezone:   timezone,
 			schedule:   schedule,
 		})
+		if groupedSchedules[definition.RepoDid] == nil {
+			groupedSchedules[definition.RepoDid] = make(map[string][]cron.Schedule)
+		}
+		groupedSchedules[definition.RepoDid][definition.Workflow] = append(
+			groupedSchedules[definition.RepoDid][definition.Workflow],
+			schedule,
+		)
 	}
 	now := s.now()
 	for repoDid, entries := range grouped {
-		s.replaceCachedSchedules(repoDid, entries, now)
+		invalidWorkflows := make(map[string]struct{})
+		for workflowName, schedules := range groupedSchedules[repoDid] {
+			if err := workflow.ValidateScheduleInterval(schedules, s.minimumInterval, now); err != nil {
+				s.l.Warn("ignoring invalid persisted workflow schedules", "repo", repoDid, "workflow", workflowName, "minimumInterval", s.minimumInterval, "err", err)
+				invalidWorkflows[workflowName] = struct{}{}
+			}
+		}
+		valid := make([]scheduledWorkflow, 0, len(entries))
+		for _, entry := range entries {
+			if _, invalid := invalidWorkflows[entry.name]; invalid {
+				continue
+			}
+			valid = append(valid, entry)
+		}
+		s.replaceCachedSchedules(repoDid, valid, now)
 	}
 	s.l.Info("restored persisted schedules", "repositories", len(grouped), "schedules", len(definitions))
 	return nil
@@ -492,7 +525,7 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 
 	claimed := names[:0]
 	for _, name := range names {
-		ok, err := s.db.ClaimScheduleRun(ctx, repoDid, name, at)
+		ok, err := s.db.ClaimScheduleRun(ctx, repoDid, name, at, s.minimumInterval)
 		if err != nil {
 			s.l.Error("failed to claim scheduled workflow", "repo", repoDid, "workflow", name, "scheduledAt", at, "err", err)
 			continue
@@ -558,9 +591,12 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 		s.l.Warn("scheduled workflow manifest is invalid", "repo", repo.RepoDid, "diagnostic", diagnostic.String())
 	}
 
+	minimumInterval := s.cfg.Schedule.MinimumInterval
+	after := time.Now()
 	var entries []scheduledWorkflow
 	seen := make(map[struct{ name, expression, timezone string }]struct{})
 	for _, wf := range parsed {
+		var workflowSchedules []cron.Schedule
 		var workflowEntries []scheduledWorkflow
 		invalid := false
 		for _, constraint := range wf.When {
@@ -588,6 +624,7 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 				if !workflow.HasHashedCron(expression) {
 					s.l.Warn("scheduled workflow uses exact cron fields; consider H for load spreading", "repo", repo.RepoDid, "workflow", wf.Name, "expression", expression)
 				}
+				workflowSchedules = append(workflowSchedules, schedule)
 				workflowEntries = append(workflowEntries, scheduledWorkflow{
 					repo:          repo,
 					scheduledRepo: scheduledRepo,
@@ -600,6 +637,10 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 		}
 		if invalid {
 			s.l.Warn("ignoring workflow with invalid schedule", "repo", repo.RepoDid, "workflow", wf.Name)
+			continue
+		}
+		if err := workflow.ValidateScheduleInterval(workflowSchedules, minimumInterval, after); err != nil {
+			s.l.Warn("ignoring workflow with schedules that are too close", "repo", repo.RepoDid, "workflow", wf.Name, "minimumInterval", minimumInterval, "err", err)
 			continue
 		}
 		entries = append(entries, workflowEntries...)

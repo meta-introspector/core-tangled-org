@@ -208,7 +208,8 @@ type Logging struct {
 }
 
 type Schedule struct {
-	Concurrency int `env:"CONCURRENCY, default=4"`
+	MinimumInterval time.Duration `env:"MINIMUM_INTERVAL, default=5m"`
+	Concurrency     int           `env:"CONCURRENCY, default=4"`
 }
 
 type Config struct {
@@ -248,6 +249,9 @@ func (c *Config) validate() error {
 	}
 	if c.Mill.DrainTimeout <= 0 {
 		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
+	}
+	if c.Schedule.MinimumInterval < time.Minute || c.Schedule.MinimumInterval%time.Minute != 0 {
+		return fmt.Errorf("SPINDLE_SCHEDULE_MINIMUM_INTERVAL must be a positive whole number of minutes")
 	}
 	if c.Schedule.Concurrency < 1 {
 		return fmt.Errorf("SPINDLE_SCHEDULE_CONCURRENCY must be greater than zero")

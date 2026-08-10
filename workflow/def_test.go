@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/robfig/cron/v3"
 	"github.com/stretchr/testify/assert"
 	"tangled.org/core/api/tangled"
 )
@@ -863,4 +864,44 @@ func TestHasHashedCron(t *testing.T) {
 	assert.True(t, HasHashedCron("0 3 * * THU,H"))
 	assert.False(t, HasHashedCron("0 3 * * THU"))
 	assert.False(t, HasHashedCron("*/5 * * * *"))
+}
+
+func TestParseCronAllowsIntervalsBelowHostedMinimum(t *testing.T) {
+	_, err := ParseCron("*/4 * * * *", "UTC", "interval-seed")
+	assert.NoError(t, err)
+}
+
+type stuckCronSchedule struct {
+	at time.Time
+}
+
+func (s stuckCronSchedule) Next(time.Time) time.Time {
+	return s.at
+}
+
+func TestValidateScheduleIntervalRejectsNonAdvancingSchedule(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	schedule := stuckCronSchedule{at: after.Add(time.Minute)}
+	assert.Error(t, ValidateScheduleInterval([]cron.Schedule{schedule}, 5*time.Minute, after))
+}
+
+func TestValidateScheduleInterval(t *testing.T) {
+	after := time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)
+	closeFirst, err := ParseCron("0 * * * *", "UTC", "close-first")
+	assert.NoError(t, err)
+	closeSecond, err := ParseCron("2 * * * *", "UTC", "close-second")
+	assert.NoError(t, err)
+	assert.Error(t, ValidateScheduleInterval([]cron.Schedule{closeFirst, closeSecond}, 5*time.Minute, after))
+
+	boundary, err := ParseCron("5 * * * *", "UTC", "boundary")
+	assert.NoError(t, err)
+	assert.NoError(t, ValidateScheduleInterval([]cron.Schedule{closeFirst, boundary}, 5*time.Minute, after))
+
+	duplicate, err := ParseCron("0 9 * * *", "UTC", "duplicate")
+	assert.NoError(t, err)
+	assert.NoError(t, ValidateScheduleInterval([]cron.Schedule{duplicate, duplicate}, 5*time.Minute, after))
+
+	sparse, err := ParseCron("0 0 29 2 *", "UTC", "sparse")
+	assert.NoError(t, err)
+	assert.NoError(t, ValidateScheduleInterval([]cron.Schedule{sparse}, 5*time.Minute, after))
 }
