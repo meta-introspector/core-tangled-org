@@ -78,6 +78,7 @@
 		"@atcute/client": "^5.1.1",
 		"@atcute/identity-resolver": "^2.0.1",
 		"@atcute/lexicons": "^2.0.2",
+		"@atcute/microcosm": "^2.0.2",
 		"@atcute/oauth-browser-client": "^4.0.1",
 		"@atcute/tid": "^1.1.4",
 		"@mdit/plugin-alert": "^1.0.1",

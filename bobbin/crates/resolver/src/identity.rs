@@ -36,7 +36,6 @@ enum WarmKind {
 type WarmItem = (Did<DefaultStr>, WarmKind);
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
-#[serde(rename_all = "camelCase")]
 pub struct MiniDoc {
     pub did: Did<DefaultStr>,
     pub handle: Handle<DefaultStr>,
@@ -631,7 +630,7 @@ mod tests {
         };
 
         let json = serde_json::to_value(&doc).unwrap();
-        assert_eq!(json["signingKey"], serde_json::json!(encoded));
+        assert_eq!(json["signing_key"], serde_json::json!(encoded));
         assert_eq!(json["pds"], serde_json::json!("https://gaze.systems/"));
         assert_eq!(serde_json::from_value::<MiniDoc>(json).unwrap(), doc);
     }
@@ -646,7 +645,7 @@ mod tests {
         };
 
         let json = serde_json::to_value(&doc).unwrap();
-        assert!(json.get("signingKey").is_none());
+        assert!(json.get("signing_key").is_none());
         assert!(json.get("pds").is_none());
         assert_eq!(serde_json::from_value::<MiniDoc>(json).unwrap(), doc);
     }
@@ -676,7 +675,7 @@ mod tests {
     async fn resolve_serves_a_hydrant_observed_entry_from_cache() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .respond_with(ResponseTemplate::new(500))
             .expect(0)
             .mount(&server)
@@ -729,7 +728,7 @@ mod tests {
     async fn warming_resolves_a_did_we_only_saw_on_a_record() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .and(query_param("identifier", "did:plc:dawn"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:dawn",
@@ -822,7 +821,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .respond_with(ResponseTemplate::new(500))
             .expect(0)
             .mount(&server)
@@ -853,7 +852,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .and(query_param("identifier", "did:plc:stranger"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:stranger",
@@ -885,7 +884,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .and(query_param("identifier", "did:plc:dawn"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:dawn",
@@ -917,7 +916,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .and(query_param("identifier", "did:plc:dawn"))
             .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
                 "did": "did:plc:dawn",
@@ -956,7 +955,7 @@ mod tests {
     async fn a_failed_refresh_leaves_the_cached_handle_alone() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .respond_with(ResponseTemplate::new(500))
             .mount(&server)
             .await;
@@ -988,7 +987,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/com.bad-example.identity.resolveMiniDoc"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
             .respond_with(ResponseTemplate::new(500))
             .expect(0)
             .mount(&server)
