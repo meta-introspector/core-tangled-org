@@ -1,3 +1,6 @@
 *
 !.gitignore
 !robots.txt
+!pwa-manifest.json
+!pwa-icons/
+!pwa-icons/**

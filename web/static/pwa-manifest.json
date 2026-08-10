@@ -1,0 +1,26 @@
+{
+	"name": "tangled",
+	"description": "tightly-knit social coding.",
+	"icons": [
+		{
+			"src": "/pwa-icons/android/144.png",
+			"sizes": "144x144",
+			"type": "image/png"
+		},
+		{
+			"src": "/pwa-icons/android/192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "/pwa-icons/android/512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		}
+	],
+	"start_url": "/",
+	"id": "https://tangled.org",
+	"display": "standalone",
+	"background_color": "#111827",
+	"theme_color": "#111827"
+}
