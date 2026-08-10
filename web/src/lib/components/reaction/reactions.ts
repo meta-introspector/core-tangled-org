@@ -1,6 +1,4 @@
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import type { ReactionRecord } from "$lib/api/reaction";
-import type { RecordView } from "$lib/api/records";
 import { isEmoji, normalizeEmoji } from "$lib/emoji/emoji";
 import type { ReactionRecord, RecordView } from "$lib/api/records";
 

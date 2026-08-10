@@ -6,11 +6,10 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
-	import { ORDERED_REACTION_KINDS, type ReactionKind } from "./reactions";
+	import { DEFAULT_REACTION_KINDS, type ReactionKind } from "./reactions";
 	import { normalizeEmoji } from "$lib/emoji/emoji";
 	import { frequentEmoji, recordEmojiUse } from "$lib/emoji/recents.svelte";
 	import EmojiPicker from "$lib/components/ui/EmojiPicker.svelte";
-	import { DEFAULT_REACTION_KINDS, type ReactionKind } from "./reactions";
 
 	interface Props {
 		subjectUri: string;
