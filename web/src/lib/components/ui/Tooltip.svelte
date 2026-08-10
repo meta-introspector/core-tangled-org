@@ -42,7 +42,6 @@
 	import { onMount } from "svelte";
 
 	interface Props {
-		/** Tooltip body: a plain string for the common case, a snippet for rich content. */
 		content: string | Snippet;
 		side?: TooltipVariants["side"];
 		/** ms to wait before opening on hover. Keyboard focus always opens immediately. */
@@ -51,7 +50,6 @@
 		disabled?: boolean;
 		/** Two-way: set it to drive the tooltip yourself, e.g. a transient "Copied!". */
 		open?: boolean;
-		/** Draw the little pointer at the trigger. */
 		arrow?: boolean;
 		id?: string;
 		class?: string;

@@ -7,7 +7,6 @@
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2",
-			// each variant paints its own disabled surface (see the variant blocks) —
 			// Figma models disabled as a distinct fill/text pair, not a dimmed enabled state
 			"disabled:pointer-events-none aria-disabled:pointer-events-none"
 		],
@@ -33,10 +32,8 @@
 					"focus-visible:outline-border-focus",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
-				// danger / success / warning are outline buttons in Figma: default surface +
-				// border, colored text only (bound to the fg-* tokens), no accent fill. They
-				// keep that surface when disabled and only fade the label — the outline is
-				// what carries the variant, so dropping it would read as a different button.
+				// the outline is what carries the variant, so dropping it would read as a
+				// different button.
 				danger: [
 					"border border-border-default bg-background-default text-foreground-danger",
 					"hover:bg-background-subtle",
@@ -73,8 +70,6 @@
 			}
 		},
 		compoundVariants: [
-			// raised variants draw inset depth via a ::before layer. pressing shifts the
-			// content wrapper rather than the button itself, so the box stays put.
 			{
 				variant: "default",
 				insetShadow: true,
@@ -156,8 +151,7 @@
 
 {#snippet content()}
 	<!-- single wrapper so the press animation moves the label/icon, not the button box.
-	     gap-[inherit] keeps the size variant's gap working across the extra level, and the
-	     transition matches the ::before shadow's so both halves of the press ease together. -->
+	     the transition matches the ::before shadow's so both halves of the press ease together. -->
 	<span
 		class="inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out"
 	>

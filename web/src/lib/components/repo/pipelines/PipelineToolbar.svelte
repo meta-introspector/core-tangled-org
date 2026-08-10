@@ -3,7 +3,7 @@
 
 	export const pipelineToolbar = tv({
 		slots: {
-			// same grid as IssueToolbar: group, search, count. search gets its own row on mobile.
+			// same grid as IssueToolbar
 			root: "grid grid-cols-[auto_1fr_auto] gap-2",
 			search: "col-span-3 sm:col-span-1 sm:col-start-2",
 			group: "sm:row-start-1",

@@ -5,11 +5,9 @@
 	interface Props {
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		title: string;
-		/** badges rendered inline after the title */
 		tags?: Snippet;
 		/** secondary lines under the title — fingerprints, "added 2 months ago" */
 		meta?: Snippet;
-		/** trailing buttons */
 		actions?: Snippet;
 	}
 
