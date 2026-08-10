@@ -1174,8 +1174,8 @@ has the following fields:
     pull request is made or updated.
   - `manual`: The workflow can be triggered manually.
   - `schedule`: The workflow runs according to its `cron`
-    expressions on the repository's latest default-branch
-    commit.
+    expressions using the default-branch name and commit
+    saved when spindle last refreshed the repository's schedules.
 - `branch`: Defines which branches the workflow should run
   for. If used with the `push` event, commits to the
   branch(es) listed here will trigger the workflow. If used
@@ -1234,9 +1234,10 @@ when:
     tag: ["v*", "stable"]
 ```
 
-Scheduled workflows run on the latest commit of the default
-branch. For example, this runs at a stable minute during the
-02:00 UTC hour every day and at 09:00 UTC on weekdays:
+Scheduled workflows use the saved default-branch revision,
+including after a spindle restart. For example, this runs at a
+stable minute during the 02:00 UTC hour every day and at 09:00 UTC
+on weekdays:
 
 ```yaml
 when:
@@ -1251,10 +1252,15 @@ repository DID and workflow filename. The minute stays stable
 across restarts; changing either identity changes the hash.
 Ranges and steps are supported, for example `H(0-29)/10`
 or `H/15`. Unbounded day-of-month hashes use days 1–28.
-Exact expressions remain exact.
+Exact expressions remain exact; spindle logs a warning
+recommending `H` rather than silently changing their timing.
 
 Spindle evaluates schedules once per minute. Occurrences
 while the spindle is offline are not replayed.
+
+`SPINDLE_SCHEDULE_CONCURRENCY` controls parallel repository
+dispatches and startup schedule refreshes (default `4`).
+Dispatch finishes each minute's batch before starting the next.
 
 To skip CI for a push, pass a Git push option:
 

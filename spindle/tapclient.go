@@ -133,7 +133,7 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		if record.Spindle == nil || *record.Spindle != hostname {
 			if knownRepo {
 				l.Info("tearing down repo reassigned from this spindle", "newSpindle", record.Spindle)
-				return t.teardownRepo(l, prior, ownerDid, rkey)
+				return t.teardownRepo(ctx, l, prior, ownerDid, rkey)
 			}
 			return nil
 		}
@@ -260,6 +260,11 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		t.spindle.jc.AddDid(ownerDid.String())
 
 		t.drainPendingCollabs(ctx, repoDid)
+		if t.spindle.scheduler != nil {
+			if err := t.spindle.scheduler.RefreshRepo(ctx, repo); err != nil {
+				l.Warn("failed to refresh repository schedules", "err", err)
+			}
+		}
 
 	case tapc.RecordDeleteAction:
 		repo, err := t.spindle.db.GetRepoByOwnerRkey(ownerDid, rkey)
@@ -267,12 +272,12 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			l.Info("skipping delete for unknown repo")
 			return nil
 		}
-		return t.teardownRepo(l, repo, ownerDid, rkey)
+		return t.teardownRepo(ctx, l, repo, ownerDid, rkey)
 	}
 	return nil
 }
 
-func (t *Tap) teardownRepo(l *slog.Logger, repo *db.Repo, ownerDid syntax.DID, rkey syntax.RecordKey) error {
+func (t *Tap) teardownRepo(ctx context.Context, l *slog.Logger, repo *db.Repo, ownerDid syntax.DID, rkey syntax.RecordKey) error {
 	if repo.RepoDid != "" {
 		if err := t.spindle.WipeRepo(context.Background(), repo.RepoDid, "repo record removed"); err != nil {
 			return err

@@ -16,6 +16,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
+	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/storage"
@@ -191,6 +192,60 @@ func TestCachePlanPreservesRestoreAtEntryQuota(t *testing.T) {
 	}
 	if len(bindings) != 1 || bindings[0].RestoreID != old.ID || bindings[0].SaveKey != "" {
 		t.Fatalf("quota binding = %+v, want restore-only %q", bindings, old.ID)
+	}
+}
+
+func TestScheduledCacheRestoresPushCacheOnSameRef(t *testing.T) {
+	ctx := context.Background()
+	d := newCacheTestDB(t)
+	repoDid, _ := addCacheTestRepo(t, d)
+	base := &fakeStorage{objects: make(map[string][]byte)}
+	controller := NewLocalCacheController(d, base, "", 0, 0, discardLogger)
+	wf := &models.Workflow{
+		Name: "build.yml", Engine: "microvm",
+		Caches: []models.CacheEntry{{Key: "deps", Paths: []string{"deps"}}},
+	}
+	sha := strings.Repeat("a", 40)
+	push, err := controller.Plan(ctx, &models.Pipeline{
+		RepoDid: repoDid,
+		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+			Kind: "push",
+			Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main", NewSha: sha},
+		},
+	}, wf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(push) != 1 || push[0].SaveKey == "" {
+		t.Fatalf("push did not reserve a cache: %+v", push)
+	}
+	store := newTrackedCacheStore(base, controller, discardLogger, push)
+	if err := store.Put(ctx, push[0].SaveKey, strings.NewReader("push cache")); err != nil {
+		t.Fatal(err)
+	}
+	for _, ref := range []string{"refs/heads/main", "refs/heads/other"} {
+		t.Run(ref, func(t *testing.T) {
+			bindings, err := controller.Plan(ctx, &models.Pipeline{
+				RepoDid: repoDid,
+				TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+					Kind:     "schedule",
+					Schedule: &tangled.Pipeline_ScheduleTriggerData{Ref: ref, Sha: sha},
+				},
+			}, wf)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(bindings) != 1 {
+				t.Fatalf("cache bindings = %+v", bindings)
+			}
+			want := ""
+			if ref == "refs/heads/main" {
+				want = push[0].SaveKey
+			}
+			if bindings[0].RestoreKey != want {
+				t.Fatalf("restore key = %q, want %q", bindings[0].RestoreKey, want)
+			}
+		})
 	}
 }
 

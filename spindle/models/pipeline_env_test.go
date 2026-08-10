@@ -288,3 +288,35 @@ func TestPipelineEnvVars_NilPushData(t *testing.T) {
 		t.Error("Should not have TANGLED_REF when push data is nil")
 	}
 }
+
+func TestPipelineEnvVars_Schedule(t *testing.T) {
+	tr := &tangled.Pipeline_TriggerMetadata{
+		Kind: string(workflow.TriggerKindSchedule),
+		Schedule: &tangled.Pipeline_ScheduleTriggerData{
+			Sha:         "scheduledsha123",
+			Ref:         "refs/heads/main",
+			ScheduledAt: "2026-08-10T09:00:00Z",
+		},
+		Repo: &tangled.Pipeline_TriggerRepo{
+			Knot:    "example.com",
+			Did:     "did:plc:user123",
+			RepoDid: sp("did:plc:boltless"),
+		},
+	}
+
+	env := PipelineEnvVars(tr, PipelineId{Knot: "example.com", Rkey: "pipeline"})
+	expected := map[string]string{
+		"TANGLED_PIPELINE_KIND": "schedule",
+		"TANGLED_REF":           "refs/heads/main",
+		"TANGLED_REF_NAME":      "main",
+		"TANGLED_REF_TYPE":      "branch",
+		"TANGLED_SHA":           "scheduledsha123",
+		"TANGLED_COMMIT_SHA":    "scheduledsha123",
+		"TANGLED_SCHEDULED_AT":  "2026-08-10T09:00:00Z",
+	}
+	for key, value := range expected {
+		if env[key] != value {
+			t.Errorf("%s = %q, want %q", key, env[key], value)
+		}
+	}
+}

@@ -19,6 +19,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -89,6 +90,7 @@ type Spindle struct {
 	engs       map[string]models.Engine
 	jobWake    chan struct{}
 	jobWorkers sync.WaitGroup
+	scheduler  *pipelineScheduler
 	cfg        *config.Config
 	feed       *feed.Feed
 	res        *idresolver.Resolver
@@ -287,6 +289,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	spindle.verify = repoverify.New(spindle.res, cfg.Server.Dev)
+	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)
 	if err != nil {
@@ -381,6 +384,9 @@ func (s *Spindle) Start(ctx context.Context) error {
 	_, err := observability.StartMetricsServer(runCtx, s.cfg.Server.MetricsListenAddr, s.l, s.metrics.Registry())
 	if err != nil {
 		return fmt.Errorf("starting metrics listener: %w", err)
+	}
+	if s.scheduler != nil {
+		s.scheduler.Start(runCtx)
 	}
 
 	// an executor dials out to its mill and takes work from it

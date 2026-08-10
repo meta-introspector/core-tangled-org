@@ -103,6 +103,12 @@ func ExtractCommitSHA(tr tangled.Pipeline_TriggerMetadata) (string, error) {
 		}
 		return tr.Manual.Sha, nil
 
+	case workflow.TriggerKindSchedule:
+		if tr.Schedule == nil {
+			return "", fmt.Errorf("schedule trigger metadata is nil")
+		}
+		return tr.Schedule.Sha, nil
+
 	default:
 		return "", fmt.Errorf("unknown trigger kind: %s", tr.Kind)
 	}
