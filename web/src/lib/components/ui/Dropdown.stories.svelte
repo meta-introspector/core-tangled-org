@@ -14,9 +14,7 @@
 	});
 </script>
 
-<!-- Dropdown's `trigger` and `children` are snippet props, so the trigger content is
-	declared once below and passed by reference; every story renders via `asChild` rather
-	than through the args table. Click the trigger in the canvas to open the menu —
+<!-- Click the trigger in the canvas to open the menu —
 	`open` is internal state, not a prop. -->
 
 {#snippet menuTrigger()}
@@ -84,7 +82,6 @@
 	</div>
 </Story>
 
-<!-- DropdownItem states: plain text, with icon, as a link (href), and the danger variant. -->
 <Story name="Item states" asChild>
 	<Dropdown trigger={menuTrigger} label="Menu">
 		<DropdownItem>Plain item</DropdownItem>

@@ -5,7 +5,7 @@
 		label: string;
 		/** renders a muted "(optional)" after the label, as on the webhook secret */
 		optional?: boolean;
-		/** helper copy under the label; pass an array to get one line each */
+		/** pass an array to get one line each */
 		description?: string | string[];
 		for?: string;
 		/** top-align the control when it is taller than the label, e.g. a checkbox list */

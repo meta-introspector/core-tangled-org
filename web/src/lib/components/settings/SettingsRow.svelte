@@ -5,12 +5,11 @@
 	interface Props {
 		/** plain-text label — omit and render whatever you need through `label` */
 		title?: string;
-		/** muted explanation under the title; pass an array to get one line each */
+		/** pass an array to get one line each */
 		description?: string | string[];
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		/** replaces `title`/`icon` when the leading side is more than a label */
 		label?: Snippet;
-		/** trailing controls: buttons, toggles, code chips */
 		children?: Snippet;
 		/** top-align the control instead of centring it, for tall right-hand content */
 		align?: "center" | "start";
@@ -71,8 +70,7 @@
 		</span>
 	{/if}
 	{#if children}
-		<!-- stacked, the controls take the full line and align right; a field that wants
-		     the whole width says so with `w-full sm:w-80` and fills it instead -->
+		<!-- a field that wants the whole width says so with `w-full sm:w-80` and fills it instead -->
 		<div
 			class="flex items-center gap-2 {stack
 				? 'w-full justify-end sm:w-auto sm:shrink-0'

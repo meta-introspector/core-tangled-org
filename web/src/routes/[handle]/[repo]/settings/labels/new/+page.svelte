@@ -16,7 +16,6 @@
 
 	const back = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 
-	// the eight swatches from the design
 	const COLORS = [
 		"#ef4444",
 		"#3b82f6",

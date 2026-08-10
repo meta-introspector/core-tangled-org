@@ -4,7 +4,6 @@
 	import ArrowLeft from "$icon/arrow-left";
 
 	interface Props {
-		/** label of the tab being returned to, e.g. "Keys" */
 		backLabel: string;
 		backHref: string;
 		title: string;

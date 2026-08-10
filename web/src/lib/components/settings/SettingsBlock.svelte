@@ -5,11 +5,9 @@
 		/** Figma uses 16px on General's label blocks and 14px on Access/Pipelines */
 		title?: string;
 		titleSize?: "regular" | "large";
-		/** muted copy under the title; pass an array to get one line each */
+		/** pass an array to get one line each */
 		description?: string | string[];
-		/** trailing action, bottom-aligned against the description */
 		action?: Snippet;
-		/** the hairline between the header and the content */
 		separator?: boolean;
 		children?: Snippet;
 	}

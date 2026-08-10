@@ -51,7 +51,6 @@
 		ownerHandle: string;
 		repoName: string;
 		pipeline: PipelineSummary;
-		/** how the trigger reads: a workflow count, or a status ring plus a tally */
 		variant?: PipelineWorkflowsVariants["variant"];
 		/**
 		 * symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown, or

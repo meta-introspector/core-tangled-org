@@ -41,7 +41,7 @@
 <script lang="ts">
 	interface Props {
 		status: PipelineStatus;
-		/** colour the icon itself; off inside a Tag */
+		/** off inside a Tag */
 		colored?: boolean;
 		class?: string;
 	}
