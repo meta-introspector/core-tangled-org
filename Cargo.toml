@@ -179,6 +179,15 @@ toml = { version = "0.9", default-features = false, features = ["parse"] }
 [patch.crates-io]
 gix-pack = { path = "knot2/third_party/gix-pack" }
 
+jacquard = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-api = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-axum = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-common = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-derive = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-identity = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-lexicon = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+jacquard-oauth = { git = "https://tangled.org/oppi.li/jacquard", rev = "bb32de36f1cc2727954fba6377e0433c391d34f3" }
+
 [profile.dev]
 opt-level = 1
 
