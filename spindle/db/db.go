@@ -174,8 +174,9 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			repo_did   text not null,
 			workflow   text not null,
 			expression text not null,
+			timezone   text not null default 'UTC',
 
-			primary key (repo_did, workflow, expression),
+			primary key (repo_did, workflow, expression, timezone),
 			foreign key (repo_did) references scheduled_repos(repo_did) on delete cascade
 		);
 
@@ -1126,6 +1127,35 @@ func migratePipelineIdentityColumns(tx *sql.Tx) error {
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "workflow-schedules-timezone", func(tx *sql.Tx) error {
+		var hasTimezone int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('workflow_schedules') where name = 'timezone'`,
+		).Scan(&hasTimezone); err != nil {
+			return err
+		}
+		if hasTimezone > 0 {
+			return nil
+		}
+		_, err := tx.Exec(`
+			create table workflow_schedules_new (
+				repo_did   text not null,
+				workflow   text not null,
+				expression text not null,
+				timezone   text not null default 'UTC',
+
+				primary key (repo_did, workflow, expression, timezone),
+				foreign key (repo_did) references scheduled_repos(repo_did) on delete cascade
+			);
+			insert into workflow_schedules_new (repo_did, workflow, expression, timezone)
+			select repo_did, workflow, expression, 'UTC' from workflow_schedules;
+			drop table workflow_schedules;
+			alter table workflow_schedules_new rename to workflow_schedules;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
 	if err := orm.RunMigration(conn, logger, "scheduled-repos-revision", func(tx *sql.Tx) error {
 		for _, column := range []string{"branch", "sha"} {
 			var present int

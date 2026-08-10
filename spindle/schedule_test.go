@@ -48,7 +48,7 @@ func scheduleTestSnapshot() db.ScheduledRepo {
 func mustCron(t *testing.T, expression string) scheduledWorkflow {
 	t.Helper()
 	repo := scheduleTestRepo()
-	schedule, err := workflow.ParseCron(expression, repo.RepoDid.String()+"\x00build.yml")
+	schedule, err := workflow.ParseCron(expression, "", repo.RepoDid.String()+"\x00build.yml")
 	if err != nil {
 		t.Fatalf("ParseCron(%q, UTC): %v", expression, err)
 	}
@@ -308,7 +308,8 @@ func TestPipelineSchedulerRestoresPersistedSchedulesWithoutLoadingRepository(t *
 	}, []db.WorkflowSchedule{{
 		RepoDid:    repo.RepoDid.String(),
 		Workflow:   "build.yml",
-		Expression: "30 9 * * 1-5",
+		Expression: "30 5 * * 1-5",
+		Timezone:   "America/New_York",
 	}}, time.Now()); err != nil {
 		t.Fatalf("ReplaceWorkflowSchedules: %v", err)
 	}

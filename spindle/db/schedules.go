@@ -15,6 +15,7 @@ type WorkflowSchedule struct {
 	RepoDid    string
 	Workflow   string
 	Expression string
+	Timezone   string
 	Branch     string
 	SHA        string
 }
@@ -40,10 +41,14 @@ func (d *DB) ReplaceWorkflowSchedules(ctx context.Context, repo ScheduledRepo, s
 		return err
 	}
 	for _, schedule := range schedules {
+		timezone := schedule.Timezone
+		if timezone == "" {
+			timezone = "UTC"
+		}
 		if _, err := tx.ExecContext(ctx, `
-			insert or ignore into workflow_schedules (repo_did, workflow, expression)
-			values (?, ?, ?)
-		`, repo.RepoDid, schedule.Workflow, schedule.Expression); err != nil {
+			insert or ignore into workflow_schedules (repo_did, workflow, expression, timezone)
+			values (?, ?, ?, ?)
+		`, repo.RepoDid, schedule.Workflow, schedule.Expression, timezone); err != nil {
 			return err
 		}
 	}
@@ -52,13 +57,13 @@ func (d *DB) ReplaceWorkflowSchedules(ctx context.Context, repo ScheduledRepo, s
 
 func (d *DB) WorkflowSchedules(ctx context.Context) ([]WorkflowSchedule, error) {
 	rows, err := d.QueryContext(ctx, `
-		select ws.repo_did, ws.workflow, ws.expression,
+		select ws.repo_did, ws.workflow, ws.expression, ws.timezone,
 		       coalesce(sr.branch, ''), coalesce(sr.sha, '')
 		from workflow_schedules ws
 		join scheduled_repos sr on sr.repo_did = ws.repo_did
 		where coalesce(sr.branch, '') <> ''
 		  and coalesce(sr.sha, '') <> ''
-		order by ws.repo_did, ws.workflow, ws.expression
+		order by ws.repo_did, ws.workflow, ws.expression, ws.timezone
 	`)
 	if err != nil {
 		return nil, err
@@ -72,6 +77,7 @@ func (d *DB) WorkflowSchedules(ctx context.Context) ([]WorkflowSchedule, error) 
 			&schedule.RepoDid,
 			&schedule.Workflow,
 			&schedule.Expression,
+			&schedule.Timezone,
 			&schedule.Branch,
 			&schedule.SHA,
 		); err != nil {
