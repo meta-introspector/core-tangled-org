@@ -1,8 +1,7 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the finish bento: a two-column grid where one tile runs the full width and
-	// another spans both rows (appview onboarding/fragments/finish.html)
+	// mirrors the appview's onboarding/fragments/finish.html
 	export const tile = tv({
 		slots: {
 			root: "flex flex-col gap-2 rounded-sm border border-border-default p-4",
@@ -17,8 +16,6 @@
 				tall: { root: "sm:row-span-2" },
 				single: { root: "" }
 			},
-			// the community row's tiles are themselves the link, so they need the hover
-			// surface and the tighter gap the four bento tiles don't want
 			link: {
 				true: {
 					root: "flex-1 gap-1 no-underline transition-colors hover:bg-background-subtle hover:no-underline"

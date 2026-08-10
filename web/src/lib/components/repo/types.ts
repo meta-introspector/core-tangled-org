@@ -95,7 +95,6 @@ export type PipelineTriggerKind = PipelineTrigger["kind"];
 
 export interface PipelineSummary {
 	id: string;
-	/** the commit the spindle checked out */
 	sha: string;
 	createdAt: string;
 	trigger: PipelineTrigger;

@@ -37,7 +37,6 @@
 	interface Props extends Omit<HTMLAttributes<HTMLSpanElement>, "class" | "children"> {
 		color?: TagVariants["color"];
 		size?: TagVariants["size"];
-		/** Optional leading icon component (e.g. `import Hash from "$icon/hash"`). */
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		class?: string;
 		iconClass?: string;
