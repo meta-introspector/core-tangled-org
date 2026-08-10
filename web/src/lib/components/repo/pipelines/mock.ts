@@ -12,7 +12,6 @@ const base = Date.parse("2026-08-04T09:00:00Z");
 const ago = (mins: number) => new Date(base - minutes(mins)).toISOString();
 
 export const pipelines: PipelineSummary[] = [
-	// a run still in flight
 	{
 		id: "01K1XJ4WPQ0000000000000001",
 		sha: "9f2c1ab4d8e7350f6b1c2d9e4a5b6c7d8e9f0a1b",
@@ -24,7 +23,6 @@ export const pipelines: PipelineSummary[] = [
 			{ name: "lint", status: "pending", duration: 0 }
 		]
 	},
-	// mixed outcome
 	{
 		id: "01K1XJ4WPQ0000000000000002",
 		sha: "3d7e91c05fa2b8461d0e5c7a9b3f2e1d4c6a8b0f",
@@ -42,7 +40,6 @@ export const pipelines: PipelineSummary[] = [
 			{ name: "lint", status: "success", duration: 41_000 }
 		]
 	},
-	// all green
 	{
 		id: "01K1XJ4WPQ0000000000000003",
 		sha: "c1b4a7e2f9308d65b2a1c4e7f0d3b6a9c2e5f8b1",
@@ -54,7 +51,6 @@ export const pipelines: PipelineSummary[] = [
 			{ name: "lint", status: "success", duration: 39_000 }
 		]
 	},
-	// a spindle that never answered
 	{
 		id: "01K1XJ4WPQ0000000000000004",
 		sha: "7a0f3b8c1d2e4f5a6b7c8d9e0f1a2b3c4d5e6f70",
@@ -62,7 +58,6 @@ export const pipelines: PipelineSummary[] = [
 		trigger: { kind: "manual" },
 		workflows: []
 	},
-	// timed out
 	{
 		id: "01K1XJ4WPQ0000000000000005",
 		sha: "e5d4c3b2a1908f7e6d5c4b3a2918f7e6d5c4b3a2",
@@ -77,7 +72,6 @@ export const pipelines: PipelineSummary[] = [
 			{ name: "e2e", status: "timeout", duration: minutes(30) }
 		]
 	},
-	// cancelled mid-run
 	{
 		id: "01K1XJ4WPQ0000000000000006",
 		sha: "b8c7d6e5f4a3b2c1d0e9f8a7b6c5d4e3f2a1b0c9",

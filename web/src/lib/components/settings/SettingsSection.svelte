@@ -7,7 +7,6 @@
 		title?: string;
 		/** gap between the heading and its card — 12px on the user pages, 16 on repo */
 		headingGap?: "3" | "4";
-		/** set false when the children provide their own container(s) */
 		framed?: boolean;
 		children: Snippet;
 	}

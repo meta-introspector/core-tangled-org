@@ -16,19 +16,17 @@
 		 *  once a list is long enough that scanning it beats reading it. */
 		rich?: boolean;
 		onSelect?: (value: string) => void;
-		/** empty-value row shown first, e.g. "Choose stat". Selectable, so it also clears. */
+		/** the empty row shown first, e.g. "Choose stat"; picking it clears the value */
 		placeholder?: string;
-		/** names the control for screen readers */
 		label?: string;
-		/** glyph pinned to the leading edge, mirroring the chevron. Decorative — it stands for
-		 *  the current selection, so keep it in step with `value` rather than the list. */
+		/** the icon stands for the current selection, so keep it in step with `value`
+		 *  rather than the list. */
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		error?: boolean;
 		disabled?: boolean;
-		/** goes on the control itself, so a Field's label can point at it */
+		/** lets a Field's label point at this control */
 		id?: string;
 		class?: string;
-		// rich only
 		searchPlaceholder?: string;
 		emptyLabel?: string;
 		/** take filtering over, e.g. to query a server: `options` is then rendered as given */
@@ -36,7 +34,6 @@
 		loading?: boolean;
 		align?: SelectAlign;
 		panelClass?: string;
-		/** pinned below the list, e.g. a "view all branches" link */
 		footer?: Snippet;
 	}
 
@@ -61,7 +58,7 @@
 		footer
 	}: Props = $props();
 
-	// a native optgroup has to nest, so the flat array is folded into runs of the same group.
+	// a native optgroup has to nest.
 	// the rich rendering keeps the array flat and emits headings between rows instead.
 	const groups = $derived(
 		options.reduce<{ label?: string; options: SelectOption[] }[]>((groups, option) => {

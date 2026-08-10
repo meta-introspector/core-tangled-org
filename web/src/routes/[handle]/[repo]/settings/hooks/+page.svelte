@@ -63,9 +63,6 @@
 	{:else}
 		<SettingsList>
 			{#each hooks as hook (hook.id)}
-				<!-- the toggle rides the top-right corner while the actions sit under it,
-				     so this row is a two-column block rather than a SettingsRow. On a
-				     phone the two columns stack and the actions spread across the width. -->
 				<div class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
 					<div class="flex min-w-0 flex-col gap-1">
 						<CodeChip class="w-fit break-all">{hook.url}</CodeChip>

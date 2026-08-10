@@ -2,7 +2,6 @@
 	import type { Snippet } from "svelte";
 
 	interface Props {
-		/** left-hand actions — omit and the trailing actions stay flush right */
 		start?: Snippet;
 		end?: Snippet;
 		/** the hairline under the toolbar, drawn in every Figma tab that has one */

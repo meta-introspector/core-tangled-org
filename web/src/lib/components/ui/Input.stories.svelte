@@ -78,7 +78,7 @@
 	</div>
 </Story>
 
-<!-- the icon rides the size variant's gap and steps up to size-5 at lg, as in Button. -->
+<!-- the icon rides the size variant's gap, as in Button. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Input size="small" iconLeft={Search} placeholder="Small" />
@@ -87,7 +87,6 @@
 	</div>
 </Story>
 
-<!-- proof of the alignment claim: matched sizes, identical box heights. -->
 <Story name="With Button" asChild>
 	<div class="flex flex-col items-start gap-3">
 		{#each ["small", "regular", "large"] as const as s (s)}

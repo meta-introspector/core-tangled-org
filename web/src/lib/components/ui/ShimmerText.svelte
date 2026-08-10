@@ -2,12 +2,10 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const shimmerText = tv({
-		// w-fit keeps the box hugging the glyphs inside a stretching flex or grid
-		// parent, so the sweep is sized by the text rather than by the column
+		// the sweep is sized by the text rather than by the column
 		base: "inline-block w-fit",
 		variants: {
 			color: {
-				/** keep whatever colour the surrounding text already has */
 				inherit: "",
 				default: "text-foreground-default",
 				muted: "text-foreground-muted",
@@ -70,7 +68,6 @@
 		from {
 			background-position-x: -100%;
 		}
-		/* the sweep is done at the halfway mark; the rest of the cycle is a pause */
 		50%,
 		to {
 			background-position-x: 250%;
