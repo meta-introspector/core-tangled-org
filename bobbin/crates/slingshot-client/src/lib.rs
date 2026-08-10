@@ -22,7 +22,7 @@ const USER_AGENT: &str = concat!("bobbin/", env!("CARGO_PKG_VERSION"));
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
 const GET_RECORD_PATH: &str = "xrpc/com.atproto.repo.getRecord";
-const RESOLVE_MINI_DOC_PATH: &str = "xrpc/com.bad-example.identity.resolveMiniDoc";
+const RESOLVE_MINI_DOC_PATH: &str = "xrpc/blue.microcosm.identity.resolveMiniDoc";
 pub const MAX_BODY_BYTES: u64 = 4 * 1024 * 1024;
 
 #[derive(Clone)]

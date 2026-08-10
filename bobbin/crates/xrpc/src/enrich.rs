@@ -24,8 +24,8 @@ use crate::{AppState, SubjectShape, XrpcError, mirror_kind, subject_shape};
 pub const TYPE_COUNT: &str = "sh.tangled.query.enrichResponse#count";
 pub const TYPE_DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
 pub const TYPE_VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
-/// vendored from upstream com.bad-example.identity.resolveMiniDoc's output
-pub const TYPE_MINIDOC: &str = "com.bad-example.identity.miniDoc";
+/// output of upstream blue.microcosm.identity.resolveMiniDoc
+pub const TYPE_MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 
 const KNOWN_TYPES: [&str; 4] = [TYPE_COUNT, TYPE_DISTINCT_AUTHORS, TYPE_VIEWER, TYPE_MINIDOC];
 
@@ -603,7 +603,7 @@ mod tests {
         assert!(LinkSource::parse("not an nsid:subject").is_err());
 
         let ty = PayloadType::parse(TYPE_MINIDOC).unwrap();
-        assert_eq!(ty.nsid.as_ref(), "com.bad-example.identity.miniDoc");
+        assert_eq!(ty.nsid.as_ref(), "blue.microcosm.identity.resolveMiniDoc");
         assert_eq!(ty.fragment.as_deref(), None);
         let ty = PayloadType::parse(TYPE_COUNT).unwrap();
         assert_eq!(ty.nsid.as_ref(), "sh.tangled.query.enrichResponse");

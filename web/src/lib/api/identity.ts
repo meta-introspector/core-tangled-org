@@ -1,11 +1,8 @@
+import type * as BlueMicrocosmIdentityResolveMiniDoc from "@atcute/microcosm/types/blue/microcosm/identity/resolveMiniDoc";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import { jsonGet } from "./_request";
 
-export interface MiniDoc {
-	did: string;
-	handle: string;
-	pds?: string;
-}
+export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 
 export const INVALID_HANDLE = "handle.invalid";
 
@@ -14,7 +11,7 @@ export const resolveMiniDoc = (
 	identifier: string,
 	init?: XrpcRequestInit
 ): Promise<MiniDoc> =>
-	jsonGet<MiniDoc>(ctx, "com.bad-example.identity.resolveMiniDoc", { identifier }, init);
+	jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init);
 
 // did/handle cache with in-flight de-dupe.
 export class IdentityCache {

@@ -20,7 +20,7 @@ const _linkDescriptorSchema = /*#__PURE__*/ v.object({
    * NSID of the payload type to produce, which also defines the payload's shape. Results land at data[ref][source][type].
    */
   type: /*#__PURE__*/ v.string<
-    | "com.bad-example.identity.miniDoc"
+    | "blue.microcosm.identity.resolveMiniDoc"
     | "sh.tangled.query.enrichResponse#count"
     | "sh.tangled.query.enrichResponse#distinctAuthors"
     | "sh.tangled.query.enrichResponse#viewer"
