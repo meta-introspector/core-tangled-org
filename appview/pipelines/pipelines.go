@@ -155,7 +155,7 @@ func (p *Pipelines) Index(w http.ResponseWriter, r *http.Request) {
 	filterKind := r.URL.Query().Get("trigger")
 	var kinds []string
 	switch filterKind {
-	case "push", "pull_request":
+	case "push", "pull_request", "schedule":
 		kinds = []string{filterKind}
 	default:
 		filterKind = "all"

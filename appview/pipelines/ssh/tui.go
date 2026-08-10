@@ -463,6 +463,9 @@ func triggerLine(r *lipgloss.Renderer, t *tangled.CiPipeline_Trigger, sha string
 		}
 		return t.CiTrigger_PullRequest.TargetBranch + dim.Render(" <- "+source+"@"+hash) + dim.Render(" (pull-request)")
 	}
+	if t.CiTrigger_Schedule != nil {
+		return t.CiTrigger_Schedule.Ref + dim.Render("@"+hash) + dim.Render(" (schedule)")
+	}
 	return dim.Render(hash)
 }
 
