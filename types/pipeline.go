@@ -119,6 +119,10 @@ func (t Trigger) IsManual() bool {
 	return t.CiPipeline_Trigger != nil && t.CiPipeline_Trigger.CiTrigger_Manual != nil
 }
 
+func (t Trigger) IsSchedule() bool {
+	return t.CiPipeline_Trigger != nil && t.CiPipeline_Trigger.CiTrigger_Schedule != nil
+}
+
 func (t Trigger) TargetRef() string {
 	if t.CiPipeline_Trigger == nil {
 		return ""
@@ -135,6 +139,13 @@ func (t Trigger) TargetRef() string {
 	}
 	if t.CiPipeline_Trigger.CiTrigger_PullRequest != nil {
 		return t.CiPipeline_Trigger.CiTrigger_PullRequest.TargetBranch
+	}
+	if t.CiPipeline_Trigger.CiTrigger_Schedule != nil {
+		ref := t.CiPipeline_Trigger.CiTrigger_Schedule.Ref
+		if after, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			return after
+		}
+		return ref
 	}
 	return ""
 }

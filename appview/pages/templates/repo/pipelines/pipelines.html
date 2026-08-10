@@ -27,7 +27,13 @@
        "Value" "Pull request"
        "Icon" "git-pull-request"
        "Meta" "") }}
-  {{ $values := list $all $push $pr }}
+  {{ $schedule :=
+     (dict
+       "Key" "schedule"
+       "Value" "Schedule"
+       "Icon" "calendar-clock"
+       "Meta" "") }}
+  {{ $values := list $all $push $pr $schedule }}
 
   <div class="flex justify-between items-center gap-4">
     <div>
@@ -121,6 +127,10 @@
         {{ else if .Trigger.IsManual }}
           {{ i "circle-play" "size-4 text-gray-500 dark:text-gray-400 shrink-0" }}
           <span class="text-sm text-gray-600 dark:text-gray-400">Manual dispatch</span>
+        {{ else if .Trigger.IsSchedule }}
+          {{ i "calendar-clock" "size-4 text-gray-500 dark:text-gray-400 shrink-0" }}
+          <span class="text-sm text-gray-600 dark:text-gray-400">Scheduled run on</span>
+          <span class="font-semibold dark:text-white">{{ $target }}</span>
         {{ end }}
         {{ if .IsResponding }}
           </a>
