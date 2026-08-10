@@ -169,6 +169,9 @@ func pipelineRef(metadata *tangled.Pipeline_TriggerMetadata) string {
 	if metadata.Manual != nil && metadata.Manual.Ref != nil {
 		return *metadata.Manual.Ref
 	}
+	if metadata.Schedule != nil {
+		return metadata.Schedule.Ref
+	}
 	return ""
 }
 

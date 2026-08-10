@@ -21,6 +21,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-chi/chi/v5"
+	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -92,6 +93,7 @@ type Spindle struct {
 	engs       map[string]models.Engine
 	jobWake    chan struct{}
 	jobWorkers sync.WaitGroup
+	scheduler  *pipelineScheduler
 	cfg        *config.Config
 	ks         *eventconsumer.Consumer
 	res        *idresolver.Resolver
@@ -288,6 +290,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 
 	spindle.res = idresolver.DefaultResolver(cfg.Server.PlcUrl)
 	spindle.verify = repoverify.New(spindle.res, cfg.Server.Dev)
+	spindle.scheduler = newPipelineScheduler(spindle)
 
 	err = e.AddSpindle(rbacDomain)
 	if err != nil {
@@ -394,6 +397,9 @@ func (s *Spindle) Start(ctx context.Context) error {
 	_, err := observability.StartMetricsServer(runCtx, s.cfg.Server.MetricsListenAddr, s.l, s.metrics.Registry())
 	if err != nil {
 		return fmt.Errorf("starting metrics listener: %w", err)
+	}
+	if s.scheduler != nil {
+		s.scheduler.Start(runCtx)
 	}
 
 	// an executor dials out to its mill and takes work from it
@@ -873,22 +879,26 @@ func (s *Spindle) processKnotStreamInner(ctx context.Context, src eventconsumer.
 		// should not suppress webhook notifications
 		s.wh.FirePush(ctx, repo, event.CommitterDid, event.Ref, event.OldSha, event.NewSha)
 
-		if kgit.HasSkipCIPushOption(event.PushOptions) {
-			l.Info("push event requested ci skip, skipping the event")
-			return nil
-		}
+		skipPipeline := kgit.HasSkipCIPushOption(event.PushOptions)
 
-		// NOTE: we are blindly trusting the knot that it will return only repos it own
 		repoCloneUri := s.newRepoCloneUrl(src.Host, repoDid)
 		repoPath := s.newRepoPath(repoDid)
 		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, event.NewSha, sparseWorkflowDir); err != nil {
 			return fmt.Errorf("sync git repo: %w", err)
 		}
-		l.Info("synced git repo")
 
 		triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 		if err != nil {
 			return fmt.Errorf("building trigger repo: %w", err)
+		}
+		if s.scheduler != nil && event.Ref == plumbing.NewBranchReferenceName(triggerRepo.DefaultBranch).String() {
+			if err := s.scheduler.RefreshRepo(ctx, *repo); err != nil {
+				l.Warn("failed to refresh schedules after default-branch push", "err", err)
+			}
+		}
+		if skipPipeline {
+			l.Info("push event requested ci skip, skipping pipeline")
+			return nil
 		}
 
 		trigger := tangled.Pipeline_TriggerMetadata{

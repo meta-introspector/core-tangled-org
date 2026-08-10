@@ -37,7 +37,8 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDid string, commits []strin
 		query += ` and coalesce(
 			json_extract(event, '$.triggerMetadata.push.newSha'),
 			json_extract(event, '$.triggerMetadata.pullRequest.sourceSha'),
-			json_extract(event, '$.triggerMetadata.manual.sha')
+			json_extract(event, '$.triggerMetadata.manual.sha'),
+			json_extract(event, '$.triggerMetadata.schedule.sha')
 		) in (` + strings.Join(placeholders, ",") + ")"
 	}
 
@@ -196,6 +197,15 @@ func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (
 					Ref:        raw.TriggerMetadata.Manual.Ref,
 					Sha:        raw.TriggerMetadata.Manual.Sha,
 					SourceRepo: raw.TriggerMetadata.SourceRepo,
+				}
+			}
+		case workflow.TriggerKindSchedule:
+			if raw.TriggerMetadata.Schedule != nil {
+				commitSha = raw.TriggerMetadata.Schedule.Sha
+				trigger.CiTrigger_Schedule = &tangled.CiTrigger_Schedule{
+					Ref:         raw.TriggerMetadata.Schedule.Ref,
+					ScheduledAt: raw.TriggerMetadata.Schedule.ScheduledAt,
+					Sha:         raw.TriggerMetadata.Schedule.Sha,
 				}
 			}
 		}

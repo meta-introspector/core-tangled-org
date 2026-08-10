@@ -24,6 +24,12 @@ func seedPipelineEvent(t *testing.T, d *DB, rkey, repoDid, kind string, created 
 		tm.PullRequest = &tangled.Pipeline_PullRequestTriggerData{SourceSha: "sha-" + rkey, SourceBranch: "feature", TargetBranch: "main"}
 	case "manual":
 		tm.Manual = &tangled.Pipeline_ManualTriggerData{Sha: "sha-" + rkey}
+	case "schedule":
+		tm.Schedule = &tangled.Pipeline_ScheduleTriggerData{
+			Sha:         "sha-" + rkey,
+			Ref:         "refs/heads/main",
+			ScheduledAt: "2026-08-10T09:00:00Z",
+		}
 	}
 	raw := tangled.Pipeline{
 		TriggerMetadata: tm,
@@ -50,16 +56,18 @@ func TestQueryPipelines_FilterByKind(t *testing.T) {
 	seedPipelineEvent(t, d, "p-push", repo, "push", base+1)
 	seedPipelineEvent(t, d, "p-pull", repo, "pull_request", base+2)
 	seedPipelineEvent(t, d, "p-manual", repo, "manual", base+3)
+	seedPipelineEvent(t, d, "p-schedule", repo, "schedule", base+4)
 
 	cases := []struct {
 		kinds     []string
 		wantTotal int64
 		wantKinds []string
 	}{
-		{nil, 3, []string{"manual", "pull_request", "push"}},
+		{nil, 4, []string{"manual", "pull_request", "push", "schedule"}},
 		{[]string{"push"}, 1, []string{"push"}},
 		{[]string{"pull_request"}, 1, []string{"pull_request"}},
 		{[]string{"manual"}, 1, []string{"manual"}},
+		{[]string{"schedule"}, 1, []string{"schedule"}},
 		{[]string{"push", "pull_request"}, 2, []string{"pull_request", "push"}},
 	}
 
@@ -113,6 +121,8 @@ func triggerKindOf(p *tangled.CiPipeline) string {
 		return "pull_request"
 	case p.Trigger.CiTrigger_Manual != nil:
 		return "manual"
+	case p.Trigger.CiTrigger_Schedule != nil:
+		return "schedule"
 	}
 	return ""
 }

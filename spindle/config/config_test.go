@@ -68,6 +68,22 @@ func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
 	}
 }
 
+func TestLoadRejectsInvalidScheduleLimits(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	for _, tc := range []struct{ name, key, value string }{
+		{"no workers", "SPINDLE_SCHEDULE_CONCURRENCY", "0"},
+		{"negative workers", "SPINDLE_SCHEDULE_CONCURRENCY", "-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv(tc.key, tc.value)
+			if _, err := Load(context.Background()); err == nil {
+				t.Fatalf("Load accepted %s=%s", tc.key, tc.value)
+			}
+		})
+	}
+}
+
 func TestLoadRequiresJumpHostKey(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")

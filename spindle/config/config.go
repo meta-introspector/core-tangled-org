@@ -207,6 +207,10 @@ type Logging struct {
 	Insecure    bool   `env:"INSECURE, default=false"`
 }
 
+type Schedule struct {
+	Concurrency int `env:"CONCURRENCY, default=4"`
+}
+
 type Config struct {
 	Role             Role             `env:"SPINDLE_ROLE, default=standalone"`
 	Server           Server           `env:",prefix=SPINDLE_SERVER_"`
@@ -220,6 +224,7 @@ type Config struct {
 	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
 	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
 	Cache            Cache            `env:",prefix=SPINDLE_CACHE_"`
+	Schedule         Schedule         `env:",prefix=SPINDLE_SCHEDULE_"`
 }
 
 func (c *Config) validate() error {
@@ -243,6 +248,9 @@ func (c *Config) validate() error {
 	}
 	if c.Mill.DrainTimeout <= 0 {
 		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
+	}
+	if c.Schedule.Concurrency < 1 {
+		return fmt.Errorf("SPINDLE_SCHEDULE_CONCURRENCY must be greater than zero")
 	}
 	if c.NixCache.MaxStagedMiB <= 0 || c.NixCache.MaxStagedMiB > math.MaxInt64>>20 {
 		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_MIB must be greater than zero and fit in bytes")

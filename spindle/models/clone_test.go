@@ -420,3 +420,24 @@ func TestBuildCloneStep_NilCloneOpts(t *testing.T) {
 		t.Error("Commands should contain 'git init'")
 	}
 }
+
+func TestBuildCloneStep_ScheduleTrigger(t *testing.T) {
+	tr := tangled.Pipeline_TriggerMetadata{
+		Kind: string(workflow.TriggerKindSchedule),
+		Schedule: &tangled.Pipeline_ScheduleTriggerData{
+			Sha:         "scheduledsha123",
+			Ref:         "refs/heads/main",
+			ScheduledAt: "2026-08-10T09:00:00Z",
+		},
+		Repo: &tangled.Pipeline_TriggerRepo{
+			Knot:    "example.com",
+			Did:     "did:plc:user123",
+			RepoDid: sp("did:plc:boltless"),
+		},
+	}
+
+	step := BuildCloneStep(tangled.Pipeline_Workflow{}, tr, false)
+	if commands := strings.Join(step.Commands(), " "); !strings.Contains(commands, "scheduledsha123") {
+		t.Fatalf("clone commands do not target scheduled SHA: %s", commands)
+	}
+}

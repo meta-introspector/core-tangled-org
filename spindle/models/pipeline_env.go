@@ -102,7 +102,17 @@ func PipelineEnvVarsForSource(tr *tangled.Pipeline_TriggerMetadata, pipelineId P
 				env["TANGLED_INPUT_"+strings.ToUpper(pair.Key)] = pair.Value
 			}
 		}
-	}
 
+	case workflow.TriggerKindSchedule:
+		if tr.Schedule != nil {
+			refName := plumbing.ReferenceName(tr.Schedule.Ref)
+			env["TANGLED_REF"] = tr.Schedule.Ref
+			env["TANGLED_REF_NAME"] = refName.Short()
+			env["TANGLED_REF_TYPE"] = "branch"
+			env["TANGLED_SHA"] = tr.Schedule.Sha
+			env["TANGLED_COMMIT_SHA"] = tr.Schedule.Sha
+			env["TANGLED_SCHEDULED_AT"] = tr.Schedule.ScheduledAt
+		}
+	}
 	return env
 }

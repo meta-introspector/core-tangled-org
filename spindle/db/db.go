@@ -140,6 +140,30 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			created_at_ns integer not null default 0
 		);
 
+		create table if not exists schedule_runs (
+			repo_did     text not null,
+			workflow     text not null,
+			scheduled_at integer not null,
+			pipeline_id  text,
+
+			primary key (repo_did, workflow, scheduled_at)
+		);
+
+		create table if not exists scheduled_repos (
+			repo_did     text primary key,
+			branch       text not null default '',
+			sha          text not null default '',
+			refreshed_at integer not null
+		);
+		create table if not exists workflow_schedules (
+			repo_did   text not null,
+			workflow   text not null,
+			expression text not null,
+
+			primary key (repo_did, workflow, expression),
+			foreign key (repo_did) references scheduled_repos(repo_did) on delete cascade
+		);
+
 		create table if not exists workflows (
 			id          integer primary key autoincrement,
 			pipeline_id text    not null,
@@ -901,6 +925,45 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "events-pipeline-schedule-index", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			drop index if exists idx_events_pipeline_lookup;
+			create index idx_events_pipeline_lookup on events(
+				coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
+				         json_extract(event, '$.triggerMetadata.repo.did')),
+				coalesce(json_extract(event, '$.triggerMetadata.push.newSha'),
+				         json_extract(event, '$.triggerMetadata.pullRequest.sourceSha'),
+				         json_extract(event, '$.triggerMetadata.manual.sha'),
+				         json_extract(event, '$.triggerMetadata.schedule.sha'))
+			) where nsid = 'sh.tangled.pipeline';
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "scheduled-repos-revision", func(tx *sql.Tx) error {
+		for _, column := range []string{"branch", "sha"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('scheduled_repos') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(
+				`alter table scheduled_repos add column ` + column + ` text not null default ''`,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
