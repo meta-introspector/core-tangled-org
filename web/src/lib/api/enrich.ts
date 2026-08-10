@@ -7,7 +7,7 @@ import { jsonPost } from "./_request";
 export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";
 export const TYPE_DISTINCT_AUTHORS = "sh.tangled.query.enrichResponse#distinctAuthors";
 export const TYPE_VIEWER = "sh.tangled.query.enrichResponse#viewer";
-export const TYPE_MINIDOC = "com.bad-example.identity.miniDoc";
+export const TYPE_MINIDOC = "blue.microcosm.identity.resolveMiniDoc";
 
 export type RecordPath = string & {};
 export type EnvelopePath = ".repo" | ".collection" | ".rkey" | ".";

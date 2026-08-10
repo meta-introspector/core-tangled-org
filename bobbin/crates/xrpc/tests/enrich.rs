@@ -27,7 +27,7 @@ const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 const COUNT: &str = "sh.tangled.query.enrichResponse#count";
 const DISTINCT_AUTHORS: &str = "sh.tangled.query.enrichResponse#distinctAuthors";
 const VIEWER: &str = "sh.tangled.query.enrichResponse#viewer";
-const MINIDOC: &str = "com.bad-example.identity.miniDoc";
+const MINIDOC: &str = "blue.microcosm.identity.resolveMiniDoc";
 
 fn at(s: &str) -> AtUri<DefaultStr> {
     AtUri::new_owned(s).unwrap()

@@ -473,7 +473,7 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
         .route(
-            "/xrpc/com.bad-example.identity.resolveMiniDoc",
+            "/xrpc/blue.microcosm.identity.resolveMiniDoc",
             get(resolve_mini_doc),
         )
         .merge(knot_proxied_routes())
