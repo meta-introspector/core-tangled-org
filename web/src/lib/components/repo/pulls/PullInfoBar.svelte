@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
@@ -17,6 +18,7 @@
 		sourceBranch?: string;
 		// set only when the source branch lives in a fork, as `owner/repo` or a did
 		sourceRepo?: string;
+		actions?: Snippet;
 	}
 
 	let {
@@ -28,7 +30,8 @@
 		repoName,
 		targetBranch,
 		sourceBranch,
-		sourceRepo
+		sourceRepo,
+		actions
 	}: Props = $props();
 
 	const treeHref = (repo: string, ref: string) =>
@@ -75,5 +78,11 @@
 				>
 			</span>
 		</span>
+	{/if}
+
+	{#if actions}
+		<div class="ml-auto flex items-center gap-2">
+			{@render actions()}
+		</div>
 	{/if}
 </div>
