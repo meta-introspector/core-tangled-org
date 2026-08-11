@@ -5,7 +5,7 @@
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import { getBranch } from "$lib/api/knotmirror";
 	import { editPull } from "$lib/api/pull";
-	import { activeCommitId, activeVersion, pullHref, seeAll } from "$lib/api/pullRoute";
+	import { activeCommitId, activeVersion, seeAll } from "$lib/api/pullRoute";
 	import { createLoad } from "$lib/action.svelte";
 	import { resizable } from "$lib/actions/resizable";
 	import { getAuth } from "$lib/auth.svelte";
@@ -22,6 +22,7 @@
 	import PullInfoBar from "$lib/components/repo/pulls/PullInfoBar.svelte";
 	import PullMetaPanel from "$lib/components/repo/pulls/PullMetaPanel.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import type { ResolvedPathname } from "$app/types";
 	import type { PullState } from "$lib/api/records";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
@@ -138,10 +139,11 @@
 
 	const short = (hash: string) => hash.slice(0, 8);
 
-	let href = $derived((version?: number | string, range?: string) =>
-		resolve(
-			pullHref(`${data.repo.ownerHandle}/${data.repo.name}`, data.uri, version, range) as "/"
-		)
+	// the at-uri sits outside `resolve`, which would drop the empty segment in `at://`
+	let pullsBase = $derived(resolve(`/${data.repo.ownerHandle}/${data.repo.name}/pulls` as "/"));
+	let href = $derived(
+		(version: number | string, range?: string) =>
+			`${pullsBase}/${data.uri}/${version}${range ? `/${range}` : ""}` as ResolvedPathname
 	);
 	// the appview's interdiff button always steps back exactly one version
 	let interdiffRange = $derived(`${active - 1}..${active}`);
