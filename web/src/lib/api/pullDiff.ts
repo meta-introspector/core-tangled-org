@@ -4,6 +4,7 @@ import { blob } from "./gitclient";
 import {
 	diffFileKind,
 	diffFileStat,
+	diffSideExists,
 	getDiff,
 	getInterdiff,
 	type MirrorFileDiff,
@@ -44,9 +45,14 @@ export interface PullDiff {
 // the diff endpoint answers metadata only — `diffSrc` is path/oid/size/flags and
 // a hunk is aligned line numbers — so the text comes from the blob endpoint and
 // pierre diffs the two sides itself
-const sideContents = async (git: GitTarget, ref: string, path: string): Promise<string | null> => {
-	if (!path) return "";
-	const output = await blob(git, { ref, path }, MAX_INLINE_SIZE).catch(() => null);
+const sideContents = async (
+	git: GitTarget,
+	ref: string,
+	src: MirrorFileDiff["lhsSrc"]
+): Promise<string | null> => {
+	// a side that doesn't exist at this ref is an empty side, not a failed fetch
+	if (!diffSideExists(src)) return "";
+	const output = await blob(git, { ref, path: src.path }, MAX_INLINE_SIZE).catch(() => null);
 	if (!output || output.encoding !== "utf-8") return null;
 	return output.content ?? "";
 };
@@ -120,8 +126,8 @@ export const loadPullDiff = async (
 			// the left side is read at baseCommit, while gitmirror diffs from
 			// merge_base(base, head). identical when base is the merge base, which
 			// is what a pull version stores
-			sideContents(git, params.baseCommit, file.lhsSrc.path),
-			sideContents(git, params.headCommit, file.rhsSrc.path)
+			sideContents(git, params.baseCommit, file.lhsSrc),
+			sideContents(git, params.headCommit, file.rhsSrc)
 		])
 	);
 };
@@ -137,8 +143,8 @@ export const loadPullInterdiff = async (
 ): Promise<PullDiff> => {
 	const { diffs } = await getInterdiff(ctx, params);
 	return buildDiff(diffs, style, async (file) => [
-		file.lhsSrc.path ? (file.lhsSrc.content ?? null) : "",
-		await sideContents(git, params.headCommit2, file.rhsSrc.path)
+		diffSideExists(file.lhsSrc) ? (file.lhsSrc.content ?? null) : "",
+		await sideContents(git, params.headCommit2, file.rhsSrc)
 	]);
 };
 
