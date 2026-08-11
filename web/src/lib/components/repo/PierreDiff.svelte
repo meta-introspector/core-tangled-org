@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { FileDiff, type FileDiffMetadata } from "@pierre/diffs";
-	import { pierreDiffOptions, type DiffStyle } from "./pierre";
+	import { clearPierreRender, pierreDiffOptions, type DiffStyle } from "./pierre";
 
 	interface Props {
 		files: FileDiffMetadata[];
@@ -33,9 +33,10 @@
 		mounted = source.map((file, index) => {
 			const element = host.children[index] as HTMLElement;
 			// the html prop never reaches the client, pierre marks its ssr
-			// output with data-dehydrated
+			// output with data-dehydrated. a style toggle lands here with the
+			// previous style's render: drop it, keep pierre's own style nodes
 			if (html[index] === undefined && element.shadowRoot?.querySelector("[data-dehydrated]") == null)
-				element.shadowRoot?.replaceChildren();
+				clearPierreRender(element);
 			const instance = new FileDiff(pierreDiffOptions(untrack(() => diffStyle)), undefined, true);
 			instance.hydrate({ fileDiff: file, fileContainer: element, prerenderedHTML: html[index] });
 			return { instance, file };

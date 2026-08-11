@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { File, type FileOptions } from "@pierre/diffs";
-	import { pierreFileOptions } from "./pierre";
+	import { clearPierreRender, pierreFileOptions } from "./pierre";
 
 	interface Props {
 		// used for the header and to infer the highlighting language
@@ -34,9 +34,10 @@
 		};
 
 		// sveltekit re-runs the load on hydration, the prop never reaches the
-		// client. pierre marks its ssr output with data-dehydrated
+		// client. pierre marks its ssr output with data-dehydrated. a wrap toggle
+		// lands here with the previous render: drop it, keep pierre's style nodes
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
-		if (prerenderedHTML === undefined && !dehydrated) host.shadowRoot?.replaceChildren();
+		if (prerenderedHTML === undefined && !dehydrated) clearPierreRender(host);
 		const created = new File(options, undefined, true);
 		// untracked, the render effect below owns updates
 		created.hydrate({

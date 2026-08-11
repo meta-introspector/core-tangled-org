@@ -106,11 +106,16 @@ describe("gitmirror diff mappers", () => {
 		expect(diffFileName(fileDiff("", "added.ts"))).toBe("added.ts");
 	});
 
-	it("reads the change kind off the two paths", () => {
+	it("reads the change kind off the two sides", () => {
 		expect(diffFileKind(fileDiff("a.ts", "a.ts"))).toBe("changed");
 		expect(diffFileKind(fileDiff("", "a.ts"))).toBe("new");
 		expect(diffFileKind(fileDiff("a.ts", ""))).toBe("deleted");
 		expect(diffFileKind(fileDiff("a.ts", "b.ts"))).toBe("renamed");
+
+		// what gitmirror actually sends: both sides named, the absent one a null oid
+		const absent = src("a.ts", { oid: "0".repeat(40), size: 0 });
+		expect(diffFileKind({ ...fileDiff("a.ts", "a.ts"), lhsSrc: absent })).toBe("new");
+		expect(diffFileKind({ ...fileDiff("a.ts", "a.ts"), rhsSrc: absent })).toBe("deleted");
 	});
 
 	it("counts line pairs: one side is pure, both sides is a replacement", () => {
