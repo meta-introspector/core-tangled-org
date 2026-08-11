@@ -1,6 +1,7 @@
 import { ok } from "@atcute/client";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
+import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
@@ -23,6 +24,36 @@ export const putPull = async (
 				repo: agent.sub,
 				collection: PULL_COLLECTION,
 				rkey: rkey as RecordKey,
+				record
+			}
+		})
+	);
+	return { uri, cid, value: record };
+};
+
+export const editPull = async (
+	agent: OAuthUserAgent,
+	rkey: string,
+	patch: { title: string; body: string }
+): Promise<RecordView<PullRecord>> => {
+	const rpc = createClient(agent);
+	const existing = await ok(
+		rpc.call(getRecordSchema, {
+			params: {
+				repo: agent.sub,
+				collection: PULL_COLLECTION,
+				rkey: rkey as RecordKey
+			}
+		})
+	);
+	const record = { ...(existing.value as PullRecord), ...patch };
+	const { uri, cid } = await ok(
+		rpc.call(putRecordSchema, {
+			input: {
+				repo: agent.sub,
+				collection: PULL_COLLECTION,
+				rkey: rkey as RecordKey,
+				swapRecord: existing.cid,
 				record
 			}
 		})

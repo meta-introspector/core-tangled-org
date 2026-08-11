@@ -176,6 +176,11 @@
 		]);
 
 		// pin before the record lands, so gc can't drop the head in between
+		console.log("keepCommit", {
+			repo: compose.sourceRepoDid,
+			oid: head.hash,
+			record: uri
+		});
 		await keepCommit(agent, compose.sourceKnot, {
 			repo: compose.sourceRepoDid,
 			oid: head.hash,
