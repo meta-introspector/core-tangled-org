@@ -45,12 +45,17 @@ export const mergeCheck = (
 
 export type MirrorFileKind = "new" | "deleted" | "renamed" | "changed";
 
-// a side with no path is a side that doesn't exist: the file was added or deleted
+// an add or delete carries the same path on both sides — gix names both resources
+// after the change's location — so the side that doesn't exist is the one whose oid
+// is null, not the one whose path is empty
+export const diffSideExists = (src: ShTangledGitDefs.DiffSrc): boolean =>
+	src.path !== "" && !/^0+$/.test(src.oid);
+
 export const diffFileName = (file: MirrorFileDiff): string => file.rhsSrc.path || file.lhsSrc.path;
 
 export const diffFileKind = (file: MirrorFileDiff): MirrorFileKind => {
-	if (!file.lhsSrc.path) return "new";
-	if (!file.rhsSrc.path) return "deleted";
+	if (!diffSideExists(file.lhsSrc)) return "new";
+	if (!diffSideExists(file.rhsSrc)) return "deleted";
 	return file.lhsSrc.path === file.rhsSrc.path ? "changed" : "renamed";
 };
 

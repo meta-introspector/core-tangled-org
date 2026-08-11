@@ -13,6 +13,10 @@ const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	...extra
 });
 
+// gitmirror names both sides of an add or delete after the same path and marks the
+// side that doesn't exist with a null oid
+const absent = (path: string) => src(path, { oid: "0".repeat(40), size: 0 });
+
 const json = (body: unknown) =>
 	new Response(JSON.stringify(body), {
 		status: 200,
@@ -61,18 +65,29 @@ describe("loadPullDiff", () => {
 					hasSyntacticChanges: false
 				},
 				{
-					lhsSrc: src(""),
+					lhsSrc: absent("new.ts"),
 					rhsSrc: src("new.ts"),
 					hunks: [{ novelLhs: [], novelRhs: [0], lines: [{ rhs: 0 }] }],
 					hasSyntacticChanges: false
+				},
+				{
+					lhsSrc: src("gone.ts"),
+					rhsSrc: absent("gone.ts"),
+					hunks: [{ novelLhs: [0], novelRhs: [], lines: [{ lhs: 0 }] }],
+					hasSyntacticChanges: false
 				}
 			],
-			{ "base:a.ts": "one\n", "head:a.ts": "two\nthree\n", "head:new.ts": "hello\n" }
+			{
+				"base:a.ts": "one\n",
+				"head:a.ts": "two\nthree\n",
+				"head:new.ts": "hello\n",
+				"base:gone.ts": "bye\n"
+			}
 		);
 
 		const diff = await loadPullDiff(ctx, git, params, "unified");
 
-		expect(diff.stat).toEqual({ insertions: 3, deletions: 1, files_changed: 2 });
+		expect(diff.stat).toEqual({ insertions: 3, deletions: 2, files_changed: 3 });
 		expect(diff.truncated).toBe(0);
 		expect(diff.files[0]).toMatchObject({
 			name: "a.ts",
@@ -87,7 +102,15 @@ describe("loadPullDiff", () => {
 			oldFile: { contents: "" },
 			newFile: { contents: "hello\n" }
 		});
-		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(3);
+		expect(diff.files[2]).toMatchObject({
+			name: "gone.ts",
+			kind: "deleted",
+			oldFile: { contents: "bye\n" },
+			newFile: { contents: "" }
+		});
+		// two for the changed file, one each for the sides that exist: the absent side
+		// is never fetched, it would 404
+		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(4);
 		// the server prerenders each pair so the first paint ships highlighted
 		expect(diff.prerendered?.["a.ts→a.ts"]).toContain("three");
 	});
@@ -155,9 +178,16 @@ describe("loadPullInterdiff", () => {
 					rhsSrc: src("b.ts"),
 					hunks: [],
 					hasSyntacticChanges: false
+				},
+				// an added file has no left side to inline in the first place
+				{
+					lhsSrc: absent("c.ts"),
+					rhsSrc: src("c.ts"),
+					hunks: [{ novelLhs: [], novelRhs: [0], lines: [{ rhs: 0 }] }],
+					hasSyntacticChanges: false
 				}
 			],
-			{ "v2head:a.ts": "two\n", "v2head:b.ts": "two\n" }
+			{ "v2head:a.ts": "two\n", "v2head:b.ts": "two\n", "v2head:c.ts": "new\n" }
 		);
 
 		const diff = await loadPullInterdiff(ctx, git, interdiffParams, "unified");
@@ -167,7 +197,12 @@ describe("loadPullInterdiff", () => {
 			newFile: { name: "a.ts", contents: "two\n" }
 		});
 		expect(diff.files[1].note).toBe("Contents could not be loaded.");
+		expect(diff.files[2]).toMatchObject({
+			kind: "new",
+			oldFile: { contents: "" },
+			newFile: { name: "c.ts", contents: "new\n" }
+		});
 		// one blob per file, the right side only
-		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(2);
+		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(3);
 	});
 });
