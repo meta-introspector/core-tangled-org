@@ -26,7 +26,8 @@
 		body?: string;
 		submitLabel?: string;
 		bodyPlaceholder?: string;
-		onsaved: (saved: RecordView<IssueRecord>) => void;
+		submit?: (input: { title: string; body: string }) => Promise<void>;
+		onsaved?: (saved: RecordView<IssueRecord>) => void;
 		oncancel: () => void;
 	}
 
@@ -40,6 +41,7 @@
 		body: initialBody = "",
 		submitLabel,
 		bodyPlaceholder = "Describe your issue. Markdown is supported.",
+		submit,
 		onsaved,
 		oncancel
 	}: Props = $props();
@@ -55,6 +57,10 @@
 		event.preventDefault();
 		const agent = auth.agent;
 		if (!agent || title.trim() === "") return;
+		if (submit) {
+			await submit({ title, body });
+			return;
+		}
 		const targetRkey = rkey ?? tidNow();
 		const record: IssueRecord = {
 			$type: "sh.tangled.repo.issue",
@@ -64,7 +70,7 @@
 			createdAt: createdAt ?? new Date().toISOString()
 		};
 		const saved = await putIssue(agent, targetRkey, record);
-		onsaved(saved);
+		onsaved?.(saved);
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
