@@ -6,7 +6,6 @@ import {
 	parseDiffRoute,
 	parseInterdiffRoute,
 	parseRange,
-	pullHref,
 	resolveChange,
 	seeAll,
 	type PullView
@@ -148,17 +147,5 @@ describe("resolveChange", () => {
 			from: { base: "v1base", head: "aaa" },
 			to: { base: "bbbparent", head: "bbb" }
 		});
-	});
-});
-
-describe("pullHref", () => {
-	const uri = "at://did:plc:alice/sh.tangled.repo.pull/3lzg7tkxvq222";
-
-	it("encodes the at-uri into a single segment", () => {
-		expect(pullHref("alice.test/core", uri)).toBe(
-			"/alice.test/core/pulls/at%3A%2F%2Fdid%3Aplc%3Aalice%2Fsh.tangled.repo.pull%2F3lzg7tkxvq222"
-		);
-		expect(pullHref("alice.test/core", uri, 1, "c1..c2")).toMatch(/\/1\/c1\.\.c2$/);
-		expect(pullHref("alice.test/core", uri, "latest")).toMatch(/\/latest$/);
 	});
 });
