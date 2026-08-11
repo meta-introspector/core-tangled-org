@@ -14,8 +14,9 @@
 
 	let { ownerHandle, repoName, pull }: Props = $props();
 
+	// the at-uri is appended after `resolve`, which would drop the empty segment in `at://`
 	const href = $derived(
-		resolve(`/${ownerHandle}/${repoName}/pulls/${encodeURIComponent(pull.uri)}/latest` as "/")
+		`${resolve(`/${ownerHandle}/${repoName}/pulls` as "/")}/${pull.uri}/latest`
 	);
 </script>
 

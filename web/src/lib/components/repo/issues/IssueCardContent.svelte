@@ -14,9 +14,8 @@
 
 	let { ownerHandle, repoName, issue }: Props = $props();
 
-	const href = $derived(
-		resolve(`/${ownerHandle}/${repoName}/issues/${encodeURIComponent(issue.uri)}` as "/")
-	);
+	// the at-uri is appended after `resolve`, which would drop the empty segment in `at://`
+	const href = $derived(`${resolve(`/${ownerHandle}/${repoName}/issues` as "/")}/${issue.uri}`);
 </script>
 
 <div class="pb-2">
