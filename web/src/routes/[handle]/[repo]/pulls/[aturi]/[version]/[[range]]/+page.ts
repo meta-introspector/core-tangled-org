@@ -3,7 +3,7 @@ import { createBobbinClient } from "$lib/api/client";
 import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
 import { gitTarget } from "$lib/api/gitclient";
 import { prepareDiff, prepareInterdiff, type PullPageDeps } from "$lib/api/pullPage";
-import { isRedirect, parseDiffRoute, parseInterdiffRoute, pullHref } from "$lib/api/pullRoute";
+import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import {
 	getPullView,
 	type CommentListPage,
@@ -21,7 +21,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const uri = decodeURIComponent(event.params.aturi);
+	const uri = event.params.aturi;
 
 	if (!uri.startsWith("at://")) error(404, "Pull request not found");
 
@@ -85,7 +85,7 @@ export const load: PageLoad = async (event) => {
 	if (isRedirect(route)) {
 		// a bad version falls back to the newest one, a bad range only drops itself
 		const target = route.redirect === "latest" ? "latest" : event.params.version;
-		redirect(307, pullHref(`${event.params.handle}/${event.params.repo}`, uri, target));
+		redirect(307, `/${event.params.handle}/${event.params.repo}/pulls/${uri}/${target}`);
 	}
 
 	const diffStyle: DiffStyle = event.url.searchParams.get("diff") === "split" ? "split" : "unified";
