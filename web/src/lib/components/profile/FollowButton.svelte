@@ -72,10 +72,9 @@
 			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
 		</Button>
 	{:else}
-		<div class="w-full">
+		<div class="flex w-full flex-col items-end">
 			<Button
 				variant="default"
-				class="w-full gap-2"
 				insetShadow={true}
 				loading={relation.loading}
 				disabled={!relation.known}
