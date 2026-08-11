@@ -1,14 +1,19 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Pencil from "$icon/pencil";
 	import { createBobbinClient } from "$lib/api/client";
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import { getBranch } from "$lib/api/knotmirror";
+	import { editPull } from "$lib/api/pull";
 	import { activeCommitId, activeVersion, pullHref, seeAll } from "$lib/api/pullRoute";
 	import { createLoad } from "$lib/action.svelte";
 	import { resizable } from "$lib/actions/resizable";
+	import { getAuth } from "$lib/auth.svelte";
+	import { renderMarkup } from "$lib/markup";
 	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import IssueBody from "$lib/components/repo/issues/IssueBody.svelte";
+	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
 	import IssueHeader from "$lib/components/repo/issues/IssueHeader.svelte";
 	import IssueLabelPanel from "$lib/components/repo/issues/IssueLabelPanel.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
@@ -24,6 +29,8 @@
 
 	let { data } = $props();
 
+	const auth = getAuth();
+
 	let pull = $derived(data.pull);
 	let view = $derived(data.view);
 	let active = $derived(activeVersion(view));
@@ -37,6 +44,32 @@
 		stateOverride = undefined;
 	});
 	const pullState = $derived(stateOverride ?? pull.state);
+
+	// an edit overrides title/body for the same reason: bobbin only has the new record once it
+	// has ingested it. reassigning `pull` would also reset `versions`, which holds optimistically
+	// inserted comments, so the edit keeps its own override instead
+	let editing = $state(false);
+	let edited = $state<{ title: string; body: string; bodyHtml: string | null }>();
+	$effect(() => {
+		void data.pull.title;
+		edited = undefined;
+	});
+	const title = $derived(edited?.title ?? pull.title);
+	const body = $derived(edited?.body ?? pull.body);
+	const bodyHtml = $derived(edited ? edited.bodyHtml : pull.bodyHtml);
+
+	const savePull = async (input: { title: string; body: string }) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		await editPull(agent, pull.rkey, input);
+		edited = {
+			...input,
+			bodyHtml: input.body
+				? await renderMarkup(input.body, data.markup).catch(() => null)
+				: null
+		};
+		editing = false;
+	};
 
 	const head = $derived(pull.versions.at(-1)?.head);
 
@@ -145,10 +178,21 @@
 
 <svelte:head>
 	<title
-		>{pull.title} &middot; Pull Request #{pull.rkey} &middot; {data.repo.ownerHandle}/{data.repo
+		>{title} &middot; Pull Request #{pull.rkey} &middot; {data.repo.ownerHandle}/{data.repo
 			.name} &middot; Tangled</title
 	>
 </svelte:head>
+
+{#snippet pullActions()}
+	<button
+		type="button"
+		aria-label="Edit pull request"
+		class="cursor-pointer text-foreground-subtle hover:text-foreground-default"
+		onclick={() => (editing = true)}
+	>
+		<Pencil class="size-3" />
+	</button>
+{/snippet}
 
 <!--
 	unlike every other repo page this one is laid out by the page, not the layout:
@@ -170,19 +214,33 @@
 			<div class="mb-4 grid grid-cols-1 gap-4 lg:grid-cols-[4fr_1fr]">
 				<div class="min-w-0">
 					<TabPanel>
-						<IssueHeader title={pull.title} rkey={pull.rkey} />
-						<PullInfoBar
-							state={pullState}
-							authorHandle={pull.author.handle}
-							authorDid={pull.author.did}
-							createdAt={pull.createdAt}
-							ownerHandle={data.repo.ownerHandle}
-							repoName={data.repo.name}
-							targetBranch={pull.targetBranch}
-							sourceBranch={pull.source?.branch}
-						/>
-						<!-- todo: reactions once the loader returns them -->
-						<IssueBody body={pull.body} bodyHtml={pull.bodyHtml} />
+						{#if editing}
+							<IssueForm
+								mode="edit"
+								repoDid={data.repo.repoDid ?? ""}
+								markup={data.markup}
+								{title}
+								{body}
+								bodyPlaceholder="Describe your pull request. Markdown is supported."
+								submit={savePull}
+								oncancel={() => (editing = false)}
+							/>
+						{:else}
+							<IssueHeader {title} rkey={pull.rkey} />
+							<PullInfoBar
+								state={pullState}
+								authorHandle={pull.author.handle}
+								authorDid={pull.author.did}
+								createdAt={pull.createdAt}
+								ownerHandle={data.repo.ownerHandle}
+								repoName={data.repo.name}
+								targetBranch={pull.targetBranch}
+								sourceBranch={pull.source?.branch}
+								actions={data.actions.isAuthor ? pullActions : undefined}
+							/>
+							<!-- todo: reactions once the loader returns them -->
+							<IssueBody {body} {bodyHtml} />
+						{/if}
 					</TabPanel>
 				</div>
 
