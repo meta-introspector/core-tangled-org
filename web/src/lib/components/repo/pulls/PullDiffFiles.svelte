@@ -4,7 +4,11 @@
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
-	import { pierreDiffOptions, type DiffStyle } from "$lib/components/repo/pierre";
+	import {
+		clearPierreRender,
+		pierreDiffOptions,
+		type DiffStyle
+	} from "$lib/components/repo/pierre";
 	import type { PullDiffFile } from "$lib/api/pullDiff";
 
 	interface Props {
@@ -39,9 +43,10 @@
 			const element = hosts[index];
 			const html = prerendered[file.key];
 			// the html prop never reaches the client, pierre marks its ssr output
-			// with data-dehydrated
+			// with data-dehydrated. a style toggle lands here with the previous
+			// style's render: drop it, keep pierre's own style nodes
 			if (html === undefined && element.shadowRoot?.querySelector("[data-dehydrated]") == null)
-				element.shadowRoot?.replaceChildren();
+				clearPierreRender(element);
 			const instance = new FileDiff(pierreDiffOptions(untrack(() => diffStyle)), undefined, true);
 			instance.hydrate({
 				oldFile: file.oldFile,
