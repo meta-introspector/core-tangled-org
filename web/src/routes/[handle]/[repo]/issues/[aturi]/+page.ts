@@ -14,7 +14,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const uri = decodeURIComponent(event.params.aturi);
+	const uri = event.params.aturi;
 
 	if (!uri.startsWith("at://")) error(404, "Issue not found");
 

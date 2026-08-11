@@ -1,4 +1,5 @@
-// the pull page's url grammar:
+// the pull page's url grammar, where <aturi> goes in raw and `reroute` in
+// src/hooks.ts folds its segments back together before routing:
 //
 //   /pulls/<aturi>/latest              diff of the newest version
 //   /pulls/<aturi>/1                   diff of version 1
@@ -160,18 +161,4 @@ export const resolveChange = (
 	return from
 		? { kind: "interdiff", from: spec(from, bases.from), to: spec(to, bases.to) }
 		: { kind: "diff", spec: spec(to, bases.to) };
-};
-
-// `/<owner>/<repo>/pulls/<aturi>/<version>[/<range>]`, the only place the at-uri
-// gets re-encoded. generated links use numbers, `latest` is only ever typed
-export const pullHref = (
-	repoBase: string,
-	uri: string,
-	version?: number | string,
-	range?: string
-): string => {
-	const parts = [repoBase, "pulls", encodeURIComponent(uri)];
-	if (version !== undefined) parts.push(String(version));
-	if (range) parts.push(range);
-	return `/${parts.join("/")}`;
 };
