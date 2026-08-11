@@ -88,6 +88,18 @@ export const pierreDiffOptions = (style: DiffStyle): FileDiffOptions<undefined> 
 	unsafeCSS: PIERRE_SEPARATOR_CSS
 });
 
+// pierre's core stylesheet reaches a container two ways: the `diffs-container`
+// custom element adopts it in its constructor, but bails when the element already
+// has a shadow root — which an ssr'd `<template shadowrootmode>` gives it — and the
+// ssr preloads embed it as a `<style data-core-css>` child instead. so clearing
+// every child of an ssr'd shadow root leaves each later client render unstyled:
+// pierre rebuilds the <pre> but never re-emits core css for a managed container.
+// one sheet covers unified, split and wrap, so the ssr'd one stays correct.
+export const clearPierreRender = (host: HTMLElement): void => {
+	for (const node of [...(host.shadowRoot?.children ?? [])])
+		if (node instanceof HTMLPreElement) node.remove();
+};
+
 export const pierreFileOptions = (wrap: boolean): FileOptions<undefined> => ({
 	...PIERRE_BASE_OPTIONS,
 	disableFileHeader: true,
