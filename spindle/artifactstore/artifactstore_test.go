@@ -1,182 +1,130 @@
 package artifactstore
 
 import (
-	"bytes"
 	"context"
+	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
-	"github.com/aws/aws-sdk-go-v2/service/s3"
+	spindleconfig "tangled.org/core/spindle/config"
 )
 
-type mockS3Client struct {
-	mu    sync.Mutex
-	store map[string][]byte
+type memoryStore struct {
+	objects map[string][]byte
+	putErr  error
+	openErr error
 }
 
-func newMockS3Client() *mockS3Client {
-	return &mockS3Client{
-		store: make(map[string][]byte),
+func (s *memoryStore) Put(_ context.Context, ref string, r io.Reader) error {
+	if s.putErr != nil {
+		return s.putErr
 	}
-}
-
-func (m *mockS3Client) PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	b, err := io.ReadAll(params.Body)
+	data, err := io.ReadAll(r)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	key := *params.Bucket + "/" + *params.Key
-	m.store[key] = b
-	return &s3.PutObjectOutput{}, nil
+	s.objects[ref] = data
+	return nil
 }
 
-func (m *mockS3Client) DeleteObject(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	key := *params.Bucket + "/" + *params.Key
-	delete(m.store, key)
-	return &s3.DeleteObjectOutput{}, nil
-}
-
-func (m *mockS3Client) GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	key := *params.Bucket + "/" + *params.Key
-	data, ok := m.store[key]
+func (s *memoryStore) Open(_ context.Context, ref string) (io.ReadCloser, error) {
+	if s.openErr != nil {
+		return nil, s.openErr
+	}
+	data, ok := s.objects[ref]
 	if !ok {
 		return nil, os.ErrNotExist
 	}
-	return &s3.GetObjectOutput{
-		Body: io.NopCloser(bytes.NewReader(data)),
-	}, nil
+	return io.NopCloser(strings.NewReader(string(data))), nil
 }
 
-func TestDiskStore(t *testing.T) {
-	tempDir := t.TempDir()
-	store, err := NewDiskStore(tempDir)
+func (s *memoryStore) Delete(_ context.Context, ref string) error {
+	delete(s.objects, ref)
+	return nil
+}
+
+func TestStoresDiskRoundTrip(t *testing.T) {
+	root := t.TempDir()
+	stores, err := NewStores(spindleconfig.ArtifactStores{
+		Disk: spindleconfig.ArtifactStoreDisk{Dir: root},
+	}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := context.Background()
-	ref := "logs/test.log"
-	content := "hello world log content"
-
-	if err := store.Put(ctx, ref, strings.NewReader(content)); err != nil {
-		t.Fatalf("Put failed: %v", err)
+	source := filepath.Join(t.TempDir(), "source.log")
+	if err := os.WriteFile(source, []byte("hello world log content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if errs := stores.PutFile(context.Background(), "logs/test.log", source); len(errs) != 0 {
+		t.Fatalf("PutFile errors = %v", errs)
 	}
 
-	rc, err := store.Open(ctx, ref)
+	rc, err := stores.Open(context.Background(), "logs/test.log")
 	if err != nil {
-		t.Fatalf("Open failed: %v", err)
+		t.Fatal(err)
 	}
 	defer rc.Close()
-
 	got, err := io.ReadAll(rc)
 	if err != nil {
-		t.Fatalf("ReadAll failed: %v", err)
+		t.Fatal(err)
 	}
-	if string(got) != content {
-		t.Fatalf("got content %q, want %q", string(got), content)
+	if string(got) != "hello world log content" {
+		t.Fatalf("content = %q", got)
 	}
 }
 
-func TestDiskStoreTraversalProtection(t *testing.T) {
-	tempDir := t.TempDir()
-	store, err := NewDiskStore(tempDir)
+func TestStoresRejectTraversal(t *testing.T) {
+	stores, err := NewStores(spindleconfig.ArtifactStores{
+		Disk: spindleconfig.ArtifactStoreDisk{Dir: t.TempDir()},
+	}, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	ctx := context.Background()
-	badRef := "../outside"
-
-	err = store.Put(ctx, badRef, strings.NewReader("bad"))
-	if err == nil {
-		t.Fatal("expected error putting file outside diskDir, got nil")
+	source := filepath.Join(t.TempDir(), "source.log")
+	if err := os.WriteFile(source, []byte("bad"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-
-	_, err = store.Open(ctx, badRef)
-	if err == nil {
-		t.Fatal("expected error opening file outside diskDir, got nil")
+	if errs := stores.PutFile(context.Background(), "../outside", source); len(errs) != 1 {
+		t.Fatalf("PutFile errors = %v, want one", errs)
+	}
+	if _, err := stores.Open(context.Background(), "../outside"); err == nil {
+		t.Fatal("Open with traversal ref succeeded")
 	}
 }
 
-func TestS3Store(t *testing.T) {
-	mock := newMockS3Client()
-	store, err := NewS3Store(mock, "mybucket")
-	if err != nil {
+func TestStoresFanOutAndReadFallback(t *testing.T) {
+	firstErr := errors.New("first store unavailable")
+	first := &memoryStore{objects: make(map[string][]byte), putErr: firstErr, openErr: firstErr}
+	second := &memoryStore{objects: make(map[string][]byte)}
+	stores := &Stores{
+		order:  []string{"first", "second"},
+		stores: map[string]Store{"first": first, "second": second},
+	}
+
+	source := filepath.Join(t.TempDir(), "source.log")
+	if err := os.WriteFile(source, []byte("fallback content"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-
-	ctx := context.Background()
-	ref := "logs/run1.log"
-	content := "s3 log payload"
-
-	if err := store.Put(ctx, ref, strings.NewReader(content)); err != nil {
-		t.Fatalf("Put to S3 failed: %v", err)
+	errs := stores.PutFile(context.Background(), "logs/test.log", source)
+	if len(errs) != 1 || !errors.Is(errs[0], firstErr) {
+		t.Fatalf("PutFile errors = %v", errs)
 	}
 
-	rc, err := store.Open(ctx, ref)
+	rc, err := stores.Open(context.Background(), "logs/test.log")
 	if err != nil {
-		t.Fatalf("Open from S3 failed: %v", err)
+		t.Fatal(err)
 	}
 	defer rc.Close()
-
 	got, err := io.ReadAll(rc)
 	if err != nil {
-		t.Fatalf("ReadAll failed: %v", err)
+		t.Fatal(err)
 	}
-	if string(got) != content {
-		t.Fatalf("got content %q, want %q", string(got), content)
+	if string(got) != "fallback content" {
+		t.Fatalf("content = %q", got)
 	}
-}
-
-func TestStoreDelete(t *testing.T) {
-	ctx := context.Background()
-
-	t.Run("disk", func(t *testing.T) {
-		store, err := NewDiskStore(t.TempDir())
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Put(ctx, "logs/l1.log", strings.NewReader("data")); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.Open(ctx, "logs/l1.log"); err == nil {
-			t.Fatal("expected open to fail after delete")
-		}
-		// deleting a missing ref is fine
-		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
-			t.Fatal(err)
-		}
-	})
-
-	t.Run("s3", func(t *testing.T) {
-		mock := newMockS3Client()
-		store, err := NewS3Store(mock, "bucket")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Put(ctx, "logs/l1.log", strings.NewReader("data")); err != nil {
-			t.Fatal(err)
-		}
-		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := store.Open(ctx, "logs/l1.log"); err == nil {
-			t.Fatal("expected open to fail after delete")
-		}
-		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
-			t.Fatal(err)
-		}
-	})
 }
