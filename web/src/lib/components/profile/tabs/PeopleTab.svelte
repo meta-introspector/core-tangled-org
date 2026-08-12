@@ -42,7 +42,7 @@
 
 <Section {title} empty={people.length === 0} {emptyMessage} listClass="flex flex-col gap-8">
 	{#each people as person (person.did)}
-		<FollowCard {person} />
+		<FollowCard {person} border={true} />
 	{/each}
 	{#snippet footer()}
 		{#if pages > 1}

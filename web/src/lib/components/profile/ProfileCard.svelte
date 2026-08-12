@@ -54,17 +54,22 @@
 <div class="grid grid-cols-3 items-center gap-1 md:grid-cols-1">
 	<div class="col-span-1 flex items-center justify-center">
 		<div class="relative aspect-square w-3/4">
-			<Avatar did={identity.did} handle={identity.handle} size="full" class="absolute inset-0" />
+			<Avatar
+				did={identity.did}
+				handle={identity.handle}
+				size="full"
+				class="absolute inset-0"
+			/>
 		</div>
 	</div>
 
 	<div class="col-span-2">
 		<div class="flex flex-row flex-nowrap items-center gap-2">
-			<h1 title={identity.handle} class="truncate typography-heading-4 font-bold">
+			<h1 title={identity.handle} class="min-w-0 truncate typography-heading-4 font-bold">
 				{identity.handle}
 			</h1>
 			{#if shown?.pronouns}
-				<p class="text-foreground-subtle">{shown.pronouns}</p>
+				<p class="shrink-0 whitespace-nowrap text-foreground-muted">{shown.pronouns}</p>
 			{/if}
 		</div>
 		<div class="md:hidden">
@@ -96,24 +101,31 @@
 					<div class="mb-2 flex max-w-full flex-col gap-2 truncate">
 						{#if shown?.location}
 							<div class="flex items-center gap-2">
-								<span class="shrink-0"><MapPin class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"
+									><MapPin class="size-4" aria-hidden="true" /></span
+								>
 								<span>{shown.location}</span>
 							</div>
 						{/if}
 						{#if blueskyUrl}
 							<div class="flex items-center gap-2">
-								<span class="shrink-0"><Link class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"
+									><Link class="size-4" aria-hidden="true" /></span
+								>
 								<a
 									href={blueskyUrl}
 									target="_blank"
 									rel="external noopener noreferrer"
-									class="truncate no-underline hover:underline">{identity.handle}</a
+									class="truncate no-underline hover:underline"
+									>{identity.handle}</a
 								>
 							</div>
 						{/if}
 						{#each links as link, index (index)}
 							<div class="flex items-center gap-2">
-								<span class="shrink-0"><Link class="size-4" aria-hidden="true" /></span>
+								<span class="shrink-0"
+									><Link class="size-4" aria-hidden="true" /></span
+								>
 								<a
 									href={link}
 									target="_blank"
@@ -127,16 +139,27 @@
 
 				<div class="my-2 flex items-center gap-2">
 					{#if isSelf}
-						<Button variant="default" class="w-full gap-2" onclick={() => (editing = true)}>
+						<Button
+							variant="default"
+							class="w-full gap-2"
+							onclick={() => (editing = true)}
+						>
 							<Pencil class="size-3" aria-hidden="true" />
 							Edit
 						</Button>
 					{:else}
 						<div class="w-full">
-							<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
+							<FollowButton
+								profileDid={identity.did}
+								initialRkey={viewerFollowRkey}
+							/>
 						</div>
 					{/if}
-					<Button href={`/${identity.handle}/feed.atom`} variant="default" aria-label="RSS feed">
+					<Button
+						href={`/${identity.handle}/feed.atom`}
+						variant="default"
+						aria-label="RSS feed"
+					>
 						<Rss class="size-4" aria-hidden="true" />
 					</Button>
 				</div>
@@ -152,7 +175,10 @@
 							/>
 						{/if}
 						{#if networkVouches.length > 0}
-							<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
+							<NetworkVouches
+								subjectHandle={identity.handle}
+								vouches={networkVouches}
+							/>
 						{/if}
 					</div>
 				{/if}
