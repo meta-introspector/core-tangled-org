@@ -192,6 +192,7 @@
         gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
           src = self.rustSrc;
         };
+        deliberi = self.callPackage ./nix/pkgs/deliberi.nix {};
         bobbin = self.callPackage ./nix/pkgs/bobbin.nix {};
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {};
@@ -221,6 +222,7 @@
         tap
         knotmirror
         gitmirror
+        deliberi
         bobbin
         zoekt-webserver
         zoekt-tngl-indexserver
@@ -264,6 +266,7 @@
         tap
         knotmirror
         gitmirror
+        deliberi
         bobbin
         zoekt-webserver
         zoekt-tngl-indexserver
@@ -685,6 +688,15 @@
       imports = [./nix/modules/appview.nix];
 
       services.tangled.appview.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.appview;
+    };
+    nixosModules.deliberi = {
+      lib,
+      pkgs,
+      ...
+    }: {
+      imports = [./nix/modules/deliberi.nix];
+
+      services.tangled.deliberi.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.deliberi;
     };
     nixosModules.knotmirror = {
       lib,
