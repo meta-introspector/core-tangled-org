@@ -26,14 +26,14 @@
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { PullRecord } from "$lib/api/records";
-	import type { BranchEntry, CommitSummary } from "$lib/api/repo";
+	import type { BranchEntry, BranchSummary, CommitSummary } from "$lib/api/repo";
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import type { MarkupContext } from "$lib/markup";
 	import type { ForkOption } from "../../../../routes/[handle]/[repo]/pulls/new/+page";
 
 	/** everything the route's load derived, passed through whole */
 	interface Compose {
-		branches: BranchEntry[];
+		branches: BranchSummary[];
 		sourceBranches: BranchEntry[];
 		forkBranches: BranchEntry[];
 		forks: ForkOption[];
@@ -102,10 +102,10 @@
 			const isSource =
 				compose.source === "branch" &&
 				Boolean(compose.sourceBranch) &&
-				branch.reference.name === compose.sourceBranch;
+				branch.name === compose.sourceBranch;
 			return {
-				value: branch.reference.name,
-				hint: isSource ? "source" : defaultHint(branch),
+				value: branch.name,
+				hint: isSource ? "source" : branch.isDefault ? "default" : undefined,
 				disabled: isSource
 			};
 		})
