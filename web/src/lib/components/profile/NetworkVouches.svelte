@@ -7,9 +7,11 @@
 		// handle of the profile these vouches are about
 		subjectHandle: string;
 		vouches: NetworkVouch[];
+		// forwarded to the avatar lists; off inside a hovercard to avoid nesting
+		popover?: boolean;
 	}
 
-	let { subjectHandle, vouches }: Props = $props();
+	let { subjectHandle, vouches, popover = true }: Props = $props();
 
 	const vouchers = $derived(vouches.filter((v) => v.kind === "vouch"));
 	const denouncers = $derived(vouches.filter((v) => v.kind === "denounce"));
@@ -40,7 +42,7 @@
 					Vouched for by {vouchers.length}
 					{plural(vouchers.length)}
 				</a>
-				<AvatarList people={vouchers} />
+				<AvatarList people={vouchers} {popover} />
 			</div>
 		{/if}
 
@@ -52,7 +54,7 @@
 					Denounced by {denouncers.length}
 					{plural(denouncers.length)}
 				</a>
-				<AvatarList people={denouncers} />
+				<AvatarList people={denouncers} {popover} />
 			</div>
 		{/if}
 	</div>

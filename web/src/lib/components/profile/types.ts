@@ -78,6 +78,20 @@ export interface NetworkVouch {
 	kind: "vouch" | "denounce";
 }
 
+// the on-demand payload behind the profile hovercard: enough to render a compact
+// card without loading the full profile route
+export interface ProfileCardData {
+	did: string;
+	handle: string;
+	description?: string;
+	pronouns?: string;
+	followers: number;
+	following: number;
+	viewerFollowRkey?: string | null;
+	isSelf: boolean;
+	viewerVouch: DirectVouch | null;
+}
+
 export type StarData =
 	| { kind: "repo"; uri: string; createdAt: string; repo: RepoCardData }
 	| { kind: "string"; uri: string; createdAt: string; ownerHandle: string; rkey: string };
