@@ -49,6 +49,7 @@ export interface PersonData {
 	did: string;
 	handle: string;
 	description?: string;
+	pronouns?: string;
 	followers?: number;
 	following?: number;
 	viewerFollowRkey?: string | null;
