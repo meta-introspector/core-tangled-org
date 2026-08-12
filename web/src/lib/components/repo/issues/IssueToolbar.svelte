@@ -6,6 +6,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import IssueSearch from "./IssueSearch.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -38,7 +39,7 @@
 			icon={CircleDot}
 		>
 			<span>
-				<span class="hidden sm:inline">{openCount}</span>
+				<span class="hidden sm:inline">{formatCount(openCount)}</span>
 				Open
 			</span>
 		</Button>
@@ -49,7 +50,7 @@
 			icon={CircleX}
 		>
 			<span>
-				<span class="hidden sm:inline">{closedCount}</span>
+				<span class="hidden sm:inline">{formatCount(closedCount)}</span>
 				Closed
 			</span>
 		</Button>
