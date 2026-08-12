@@ -6,6 +6,7 @@
 	import PullStatePill from "./PullStatePill.svelte";
 	import type { PullSummary } from "$lib/components/repo/types";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -44,7 +45,7 @@
 	<Separator variant="dot" />
 
 	<a {href} class="text-foreground-muted no-underline hover:underline">
-		{pull.commentCount}
+		{formatCount(pull.commentCount)}
 		{pull.commentCount === 1 ? "comment" : "comments"}
 	</a>
 </div>

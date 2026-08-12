@@ -79,3 +79,11 @@ export const formatDateTime = (input: string | Date): string => {
 	const date = typeof input === "string" ? new Date(input) : input;
 	return Number.isNaN(date.getTime()) ? "" : dtfFull.format(date);
 };
+
+export const formatCount = (n: number | undefined | null): string => {
+	if (n == null) return "";
+	if (n < 1000) return String(n);
+	const k = n / 1000;
+	const formatted = k.toFixed(1);
+	return `${formatted.replace(/\.0$/, "")}k`;
+};

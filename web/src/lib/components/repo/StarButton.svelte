@@ -6,6 +6,7 @@
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		repoDid: string;
@@ -88,7 +89,7 @@
 				size="small"
 				title="Starred by"
 			>
-				{starCount.value}
+				{formatCount(starCount.value)}
 			</Button>
 		</ButtonGroup>
 		{#if failed}

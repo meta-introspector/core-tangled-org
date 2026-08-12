@@ -7,6 +7,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import PullSearch from "./PullSearch.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -39,7 +40,7 @@
 			icon={GitPullRequest}
 		>
 			<span>
-				<span class="hidden sm:inline">{openCount}</span>
+				<span class="hidden sm:inline">{formatCount(openCount)}</span>
 				Open
 			</span>
 		</Button>
@@ -50,7 +51,7 @@
 			icon={GitMerge}
 		>
 			<span>
-				<span class="hidden sm:inline">{mergedCount}</span>
+				<span class="hidden sm:inline">{formatCount(mergedCount)}</span>
 				Merged
 			</span>
 		</Button>
@@ -61,7 +62,7 @@
 			icon={GitPullRequestClosed}
 		>
 			<span>
-				<span class="hidden sm:inline">{closedCount}</span>
+				<span class="hidden sm:inline">{formatCount(closedCount)}</span>
 				Closed
 			</span>
 		</Button>
