@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
@@ -45,10 +46,14 @@
 		class={`flex gap-2 ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
 		<div class="shrink-0">
-			<Avatar did={authorDid} handle={authorHandle} size="large" />
+			<ProfilePopover did={authorDid}>
+				<Avatar did={authorDid} handle={authorHandle} size="large" />
+			</ProfilePopover>
 		</div>
 		<div class="min-w-0 flex-1">
-			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">
+			<div
+				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle"
+			>
 				<span class="text-foreground-default">{authorHandle}</span>
 				<span class="before:mr-1 before:content-['·']">
 					<TimeAgo value={createdAt} />
