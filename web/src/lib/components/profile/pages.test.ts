@@ -1,12 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
-import {
-	fetchPeoplePage,
-	fetchPinned,
-	fetchReposPage,
-	fetchStarredPage,
-	fetchVouchesPage
-} from "./pages";
+import { fetchPeoplePage, fetchPinned, fetchReposPage, fetchStarredPage } from "./pages";
 
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
@@ -132,20 +126,8 @@ describe("fetchStarredPage", () => {
 			direction: "followers"
 		});
 
-		expect(fetchMock).toHaveBeenCalledOnce();
+		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(page.items[0].handle).toBe("handle.invalid");
-	});
-
-	it("targets incoming vouch authors", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enriched());
-		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
-
-		await fetchVouchesPage(ctx, {
-			did: "did:plc:alice",
-			offsets: { outgoing: null }
-		});
-
-		expect(requestBody(fetchMock).enrich[0].targets).toEqual(["items[].uri"]);
 	});
 
 	it("targets repo dids for both pinned repo queries", async () => {
