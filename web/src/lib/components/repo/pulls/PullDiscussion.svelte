@@ -21,6 +21,7 @@
 	import type { ResolvedPathname } from "$app/types";
 	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
 	import type { MarkupContext } from "$lib/markup";
+	import { formatCount } from "$lib/format";
 
 	interface PullVersion {
 		base: string;
@@ -77,7 +78,7 @@
 
 	const latest = $derived(versions.length - 1);
 	const comments = $derived(versions.reduce((total, v) => total + (v.comments?.length ?? 0), 0));
-	const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
+	const plural = (n: number, noun: string) => `${formatCount(n)} ${noun}${n === 1 ? "" : "s"}`;
 	const profileHref = (handle: string) => resolve(`/${handle}` as "/");
 
 	const isConflicted = $derived((actions?.mergeCheck?.conflicts?.length ?? 0) > 0);

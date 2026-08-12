@@ -10,6 +10,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCounts, RepoInfo } from "./types";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		repo: RepoInfo;
@@ -44,7 +45,7 @@
 				icon={Star}
 				title="Starred by"
 			>
-				{counts.stars}
+				{formatCount(counts.stars)}
 			</Button>
 		{/if}
 
@@ -60,7 +61,7 @@
 				Fork
 			</Button>
 			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="small" title="Forked by">
-				{counts.forks}
+				{formatCount(counts.forks)}
 			</Button>
 		</ButtonGroup>
 	</div>
