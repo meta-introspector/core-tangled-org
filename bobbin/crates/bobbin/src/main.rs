@@ -22,7 +22,7 @@ use bobbin_search::{SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::default_http_client;
 use bobbin_xrpc::{
-    AppState, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, ReservedFloor, router,
+    AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, ReservedFloor, router,
 };
 use clap::{Parser, Subcommand};
 use jacquard_common::deps::fluent_uri::Uri;
@@ -262,6 +262,19 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             tracing::info!("some sh.tangled.git.* methods will fail, since mirror_v2.url is unset",)
         }
     }
+    let codesearch = cfg
+        .codesearch
+        .zoekt_url
+        .as_ref()
+        .map(|url| CodeSearch::new(url).map(Arc::new))
+        .transpose()
+        .context("codesearch.zoekt_url")?;
+    match cfg.codesearch.zoekt_url.as_ref() {
+        Some(url) => tracing::info!(zoekt = %url, "code search enabled"),
+        None => tracing::info!(
+            "org.tangled.temp.search.searchCode will fail, since codesearch.zoekt_url is unset",
+        ),
+    }
     let search_heap = usize::try_from(search_heap_cap)
         .with_context(|| format!("search heap {search_heap_cap} exceeds usize"))?;
     let search = Arc::new(SearchIndex::new(search_heap, clock.clone())?);
@@ -386,6 +399,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         resolver,
         directory,
     )
+    .with_codesearch(codesearch)
     .with_identity(identity)
     .with_limiter(limiter)
     .with_mirror(mirror)
