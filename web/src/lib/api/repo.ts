@@ -272,6 +272,22 @@ export const toBranchSummary = (branch: BranchEntry): BranchSummary => ({
 	message: branch.commit?.Message
 });
 
+// canonical order for branch lists: default branch first, then newest commit first
+export const sortBranches = <T extends { isDefault: boolean; when?: string }>(
+	branches: readonly T[]
+): T[] =>
+	branches
+		.map((branch, index) => ({ branch, index }))
+		.sort((a, b) => {
+			if (a.branch.isDefault !== b.branch.isDefault) return a.branch.isDefault ? -1 : 1;
+			const at = a.branch.when ? Date.parse(a.branch.when) : NaN;
+			const bt = b.branch.when ? Date.parse(b.branch.when) : NaN;
+			const av = Number.isNaN(at) ? -Infinity : at;
+			const bv = Number.isNaN(bt) ? -Infinity : bt;
+			return bv - av || a.index - b.index;
+		})
+		.map(({ branch }) => branch);
+
 export interface TagSummary {
 	name: string;
 	hash: string;

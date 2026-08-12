@@ -11,7 +11,7 @@ import {
 	type PullSource
 } from "$lib/api/pullCompose";
 import { listRepos } from "$lib/api/records";
-import { repoNameOf } from "$lib/api/repo";
+import { repoNameOf, sortBranches, toBranchSummary } from "$lib/api/repo";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { BranchEntry, CommitSummary } from "$lib/api/repo";
 import type { PageLoad } from "./$types";
@@ -120,7 +120,7 @@ export const load: PageLoad = async (event) => {
 		sourceRepoPath: forkRepo
 			? `${parent.auth?.handle ?? parent.repo.ownerHandle}/${forkRepo.name}`
 			: `${parent.repo.ownerHandle}/${parent.repo.name}`,
-		branches: branchList,
+		branches: sortBranches(branchList.map(toBranchSummary)),
 		sourceBranches,
 		forkBranches,
 		forks: forkList,
