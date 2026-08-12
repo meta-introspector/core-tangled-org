@@ -126,6 +126,11 @@
 # Default value: "http://127.0.0.1:13011"
 #url = "http://127.0.0.1:13011"
 
+[service_auth]
+# Can also be specified via environment variable `BOBBIN_SERVICE_DID`.
+# Required! This value must be specified.
+#did =
+
 [record_cache]
 # Bound of bytes on the in-process record LRU. Records evict on a weighted
 # LRU policy keyed on URI plus payload length.
@@ -144,6 +149,13 @@
 #
 # Default value: 50000000
 #heap_bytes = 50000000
+
+[codesearch]
+# Origin of a zoekt-webserver with its JSON api enabled.
+# Unset disables `org.tangled.temp.search.searchCode`.
+#
+# Can also be specified via environment variable `BOBBIN_CODESEARCH_ZOEKT_URL`.
+#zoekt_url =
 
 [knot]
 # Whether to allow the knot proxy to dial private/loopback addresses. Off in
@@ -167,6 +179,8 @@
 #url =
 
 [mirror_v2]
+# Origin of a v2 mirror (gitmirror) XRPC server.
+#
 # Can also be specified via environment variable `BOBBIN_MIRROR_V2_URL`.
 #url =
 

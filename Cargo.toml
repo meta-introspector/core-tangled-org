@@ -33,6 +33,7 @@ lexicons = { path = "crates/lexicons" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 
 bobbin-types = { path = "bobbin/crates/types" }
+bobbin-codesearch = { path = "bobbin/crates/codesearch" }
 bobbin-edge-index = { path = "bobbin/crates/edge-index" }
 bobbin-ingest = { path = "bobbin/crates/ingest" }
 bobbin-resolver = { path = "bobbin/crates/resolver" }
