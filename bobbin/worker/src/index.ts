@@ -6,6 +6,7 @@ export interface Env {
   BOBBIN_HYDRANT_URL: string;
   BOBBIN_SLINGSHOT_URL: string;
   BOBBIN_MIRROR_V2_URL: string;
+  BOBBIN_SERVICE_DID: string;
   BOBBIN_LOG: string;
 }
 
@@ -23,6 +24,7 @@ export class BobbinContainer extends Container<Env> {
         BOBBIN_HYDRANT_URL: env.BOBBIN_HYDRANT_URL,
         BOBBIN_SLINGSHOT_URL: env.BOBBIN_SLINGSHOT_URL,
         BOBBIN_MIRROR_V2_URL: env.BOBBIN_MIRROR_V2_URL,
+        BOBBIN_SERVICE_DID: env.BOBBIN_SERVICE_DID,
         BOBBIN_LOG: env.BOBBIN_LOG,
         BOBBIN_LOG_FORMAT: "json",
       },
