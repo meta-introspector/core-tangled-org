@@ -37,7 +37,7 @@
 
 {#if deleted}
 	<div
-		class={`typography-paragraph-small text-foreground-subtle italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
+		class={`text-foreground-subtle italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
 		This comment was deleted.
 	</div>

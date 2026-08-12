@@ -20,18 +20,25 @@
 <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
 	<div class="flex min-w-0 flex-1 items-center gap-4">
 		<div class="flex size-24 shrink-0 items-center justify-center">
-			<Avatar did={person.did} handle={person.handle} size="full" class="p-2" />
+			<Avatar did={person.did} handle={person.handle} size="full" />
 		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">
-			<a
-				href={resolve(`/${person.handle}` as "/")}
-				class="max-w-full truncate font-bold text-foreground-default hover:underline"
-			>
-				{person.handle}
-			</a>
+			<div class="flex max-w-full items-center gap-2">
+				<a
+					href={resolve(`/${person.handle}` as "/")}
+					class="min-w-0 truncate font-bold text-foreground-default hover:underline"
+				>
+					{person.handle}
+				</a>
+				{#if person.pronouns}
+					<span class="shrink-0 whitespace-nowrap text-foreground-muted"
+						>{person.pronouns}</span
+					>
+				{/if}
+			</div>
 			{#if person.description}
-				<p class="pb-2 typography-paragraph-small wrap-break-word text-foreground-muted md:pb-2">
+				<p class="pb-2 wrap-break-word md:pb-2">
 					{person.description}
 				</p>
 			{/if}
@@ -40,14 +47,16 @@
 				<span
 					><a
 						href={resolve(`/${person.handle}?tab=followers` as "/")}
-						class="hover:text-foreground-default hover:underline">{followerCount.value} followers</a
+						class="hover:text-foreground-default hover:underline"
+						>{followerCount.value} followers</a
 					></span
 				>
-				<Separator variant="dot"/>
+				<Separator variant="dot" />
 				<span
 					><a
 						href={resolve(`/${person.handle}?tab=following` as "/")}
-						class="hover:text-foreground-default hover:underline">{person.following} following</a
+						class="hover:text-foreground-default hover:underline"
+						>{person.following} following</a
 					></span
 				>
 			</div>
