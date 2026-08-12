@@ -6,6 +6,7 @@
 	import IssueStatePill from "./IssueStatePill.svelte";
 	import type { IssueSummary } from "$lib/components/repo/types";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -42,7 +43,7 @@
 	<Separator variant="dot" />
 
 	<a {href} class="text-foreground-muted no-underline hover:underline">
-		{issue.commentCount}
+		{formatCount(issue.commentCount)}
 		{issue.commentCount === 1 ? "comment" : "comments"}
 	</a>
 </div>
