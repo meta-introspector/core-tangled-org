@@ -95,6 +95,7 @@
 	import { navigating } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		tabs: TabDef[];
@@ -221,7 +222,7 @@
 				{/if}
 			</span>
 			{#if tab.count}
-				<span class={style.count({ selected: isSelected })}>{tab.count}</span>
+				<span class={style.count({ selected: isSelected })}>{formatCount(tab.count)}</span>
 			{/if}
 		</a>
 	{/each}

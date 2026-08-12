@@ -30,6 +30,7 @@
 	import type { SelectOption } from "$lib/components/ui/selectField";
 	import type { MarkupContext } from "$lib/markup";
 	import type { ForkOption } from "../../../../routes/[handle]/[repo]/pulls/new/+page";
+	import { formatCount } from "$lib/format";
 
 	/** everything the route's load derived, passed through whole */
 	interface Compose {
@@ -426,7 +427,7 @@
 						class="flex min-w-0 items-center justify-between gap-3 typography-paragraph-small text-foreground-muted"
 					>
 						<span class="shrink-0">
-							{compose.commits.length}
+							{formatCount(compose.commits.length)}
 							{compose.commits.length === 1 ? "commit" : "commits"}
 						</span>
 						<span

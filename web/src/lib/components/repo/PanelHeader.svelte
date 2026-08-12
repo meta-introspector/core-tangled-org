@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		title: string;
@@ -23,7 +24,7 @@
 	{title}
 	{#if count !== undefined}
 		<span class="rounded-sm bg-background-inset px-1 mt-px typography-paragraph-small">
-			{approximate && count > 0 ? `${count}+` : count}
+			{approximate && count > 0 ? `${formatCount(count)}+` : formatCount(count)}
 		</span>
 	{/if}
 </a>
