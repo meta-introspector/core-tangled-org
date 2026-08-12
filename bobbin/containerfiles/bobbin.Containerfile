@@ -15,6 +15,7 @@ ARG BOBBIN_PROFILE=release
 WORKDIR /src
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY lexicons ./lexicons
+COPY crates/lexicons ./crates/lexicons
 COPY crates/trusted-proxies ./crates/trusted-proxies
 COPY bobbin ./bobbin
 # keep image lighter by not copying in shittle, knot2
