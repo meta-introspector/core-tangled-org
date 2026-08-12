@@ -27,8 +27,6 @@ pub enum MirrorProxyError {
     Host(#[from] KnotHostError),
     #[error("mirror http client: {0}")]
     Http(#[from] reqwest::Error),
-    #[error("mirror proxy: {0}")]
-    Proxy(#[from] crate::KnotProxyBuildError),
     #[error("mirror url must be a bare origin, got {0}")]
     NotAnOrigin(String),
 }
