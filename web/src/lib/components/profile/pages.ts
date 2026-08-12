@@ -13,15 +13,30 @@ import {
 	type LinkSource
 } from "$lib/api/enrich";
 import { fetchPage } from "$lib/api/pagination";
-import { IdentityCache, INVALID_HANDLE } from "$lib/api/identity";
-import type { RecordView, RepoRecord } from "$lib/api/records";
+import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
+import {
+	getProfile,
+	getProfiles,
+	type RecordView,
+	type RepoRecord,
+	type ProfileRecord
+} from "$lib/api/records";
+import { getViewerVouch } from "$lib/api/graph";
 import type { SearchPage } from "$lib/api/search";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { VouchRecord } from "$lib/api/graph";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
 import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
-import type { RepoCardData, StringCardData, PersonData, VouchData, StarData } from "./types";
+import type {
+	RepoCardData,
+	StringCardData,
+	PersonData,
+	VouchData,
+	StarData,
+	ProfileCardData,
+	DirectVouch
+} from "./types";
 import { repoKey } from "./types";
 
 export const PROFILE_PAGE_LIMIT = 30;
@@ -354,6 +369,69 @@ export const fetchVouchesPage = async (
 	});
 	const items = await resolveVouches(page.items, did, identity);
 	return { items };
+};
+
+const FOLLOWERS_SOURCE: LinkSource = "sh.tangled.graph.follow:subject";
+const FOLLOWING_SOURCE: LinkSource = "sh.tangled.graph.follow:.repo";
+
+export interface ProfileCardOptions {
+	// a did or handle; resolveMiniDoc accepts either
+	identifier: string;
+	viewerDid?: string;
+}
+
+// the data behind the profile hovercard, fetched on demand when a card first
+// opens. mirrors the profile route load but folded into one resolveMiniDoc call
+// (handle, follower/following counts and the viewer's follow, in one round trip)
+// plus the profile record for bio/pronouns. network vouches are viewer-scoped and
+// need the authed agent, so they're fetched separately by the caller.
+export const fetchProfileCard = async (
+	ctx: BobbinContext,
+	{ identifier, viewerDid }: ProfileCardOptions
+): Promise<ProfileCardData> => {
+	const enriched = await enrich<MiniDoc>(ctx, {
+		xrpc: "blue.microcosm.identity.resolveMiniDoc",
+		params: { identifier },
+		enrich: [
+			{ source: FOLLOWERS_SOURCE, type: TYPE_COUNT, targets: ["did"] },
+			{ source: FOLLOWING_SOURCE, type: TYPE_COUNT, targets: ["did"] },
+			...(viewerDid
+				? [{ source: FOLLOWERS_SOURCE, type: TYPE_VIEWER, targets: ["did"] }]
+				: [])
+		],
+		...(viewerDid ? { viewer: viewerDid } : {})
+	});
+	const doc = enriched.output;
+	const did = doc.did;
+	const isSelf = viewerDid === did;
+
+	const [profile, viewerVouch] = await Promise.all([
+		getProfile(ctx, did)
+			.then((view) => view.value)
+			.catch(() => null),
+		viewerDid && !isSelf
+			? getViewerVouch(ctx, viewerDid, did)
+					.then((v): DirectVouch | null =>
+						v ? { kind: v.kind, reason: v.reason } : null
+					)
+					.catch(() => null)
+			: Promise.resolve<DirectVouch | null>(null)
+	]);
+
+	const viewerFollowUri = isSelf ? null : viewerUriOf(enriched.data, did, FOLLOWERS_SOURCE);
+	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
+
+	return {
+		did,
+		handle: doc.handle,
+		description: profile?.description,
+		pronouns: profile?.pronouns,
+		followers: countOf(enriched.data, did, FOLLOWERS_SOURCE),
+		following: countOf(enriched.data, did, FOLLOWING_SOURCE),
+		viewerFollowRkey,
+		isSelf,
+		viewerVouch
+	};
 };
 
 export interface PinnedOptions {
