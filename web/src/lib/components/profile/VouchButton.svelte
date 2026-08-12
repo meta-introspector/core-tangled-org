@@ -46,7 +46,10 @@
 	let reason = $state("");
 
 	let popoverEl = $state<HTMLDivElement>();
-	const popoverId = $derived(`vouch-popover-${profileDid.replace(/[^a-zA-Z0-9]/g, "-")}`);
+	// unique per instance: the same subject can render more than one vouch button on a
+	// page (e.g. several profile hovercards), and a did-derived id would collide
+	const uid = $props.id();
+	const popoverId = `vouch-popover-${uid}`;
 
 	const label = $derived(profileLabel ?? "this user");
 
@@ -71,10 +74,20 @@
 				? look.vouch
 				: current?.kind === "denounce"
 					? look.denounce
-					: ({ icon: ShieldQuestionMark, text: "Vouch", variant: "default", color: "" } as const);
+					: ({
+							icon: ShieldQuestionMark,
+							text: "Vouch",
+							variant: "default",
+							color: ""
+						} as const);
 		return bordered
 			? { icon: base.icon, text: base.text, variant: base.variant, colorClass: "" }
-			: { icon: base.icon, text: base.text, variant: "ghost" as const, colorClass: base.color };
+			: {
+					icon: base.icon,
+					text: base.text,
+					variant: "ghost" as const,
+					colorClass: base.color
+				};
 	});
 
 	const onToggle = (event: ToggleEvent) => {
@@ -116,100 +129,100 @@
 		{trigger.text}
 	</Button>
 
-		<div
-			bind:this={popoverEl}
-			id={popoverId}
-			popover="auto"
-			ontoggle={onToggle}
-			class="m-auto w-[95%] space-y-4 rounded-lg border border-border-default bg-background-default p-4 text-foreground-default shadow-lg backdrop:bg-black/40 md:w-96"
-		>
-			<div>
-				<p class="typography-paragraph-large font-semibold">Vouch for {label}</p>
-				<p class="typography-paragraph-small text-foreground-subtle">
-					{#if current}
-						You {current.kind === "vouch" ? "vouched for" : "denounced"}
-						{label}. You can change your decision below.
-					{:else}
-						Vouching builds a web-of-trust across Tangled. Vouch for users you have had positive
-						interactions with.
-						<a
-							href="https://blog.tangled.org/vouching"
-							target="_blank"
-							rel="external noopener noreferrer"
-							class="inline-flex items-center gap-1 hover:underline"
-						>
-							Read more <ArrowRight class="size-3" aria-hidden="true" />
-						</a>
-					{/if}
-				</p>
-			</div>
-
-			{#if networkVouches.length > 0}
-				<div class="space-y-1">
-					<p class="typography-paragraph-small font-semibold">From your network</p>
-					<NetworkVouches subjectHandle={label} vouches={networkVouches} />
-				</div>
-			{/if}
-
-			<div class="grid grid-cols-3 gap-2">
-				{#each choices as option (option.value)}
-					{@const Icon = option.icon}
-					{@const active = choice === option.value}
-					<button
-						type="button"
-						onclick={() => (choice = option.value)}
-						disabled={save.loading}
-						aria-pressed={active}
-						class={[
-							"flex flex-col items-center gap-1 rounded-sm border p-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-							active
-								? option.value === "vouch"
-									? "border-border-success bg-background-success-subtle text-foreground-success"
-									: option.value === "denounce"
-										? "border-border-danger bg-background-danger-subtle text-foreground-danger"
-										: "border-border-strong bg-background-subtle text-foreground-default"
-								: "border-border-default hover:bg-background-subtle"
-						]}
+	<div
+		bind:this={popoverEl}
+		id={popoverId}
+		popover="auto"
+		ontoggle={onToggle}
+		class="m-auto w-[95%] space-y-4 rounded-lg border border-border-default bg-background-default p-4 text-foreground-default shadow-lg backdrop:bg-black/40 md:w-96"
+	>
+		<div>
+			<p class="typography-paragraph-large font-semibold">Vouch for {label}</p>
+			<p class="typography-paragraph-small text-foreground-subtle">
+				{#if current}
+					You {current.kind === "vouch" ? "vouched for" : "denounced"}
+					{label}. You can change your decision below.
+				{:else}
+					Vouching builds a web-of-trust across Tangled. Vouch for users you have had
+					positive interactions with.
+					<a
+						href="https://blog.tangled.org/vouching"
+						target="_blank"
+						rel="external noopener noreferrer"
+						class="inline-flex items-center gap-1 hover:underline"
 					>
-						<Icon class="size-5" aria-hidden="true" />
-						<span class="typography-paragraph-small font-medium">{option.text}</span>
-					</button>
-				{/each}
-			</div>
-
-			{#if choice !== "none"}
-				<textarea
-					bind:value={reason}
-					rows={2}
-					maxlength={256}
-					placeholder="Write a reason..."
-					disabled={save.loading}
-					class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small outline-none placeholder:text-foreground-placeholder focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong disabled:cursor-not-allowed disabled:opacity-60"
-				></textarea>
-			{/if}
-
-			<ErrorAlert label={save.error} />
-
-			<div class="flex gap-2">
-				<Button
-					variant="default"
-					class="flex-1 gap-2"
-					icon={X}
-					disabled={save.loading}
-					popovertarget={popoverId}
-					popovertargetaction="hide"
-				>
-					Cancel
-				</Button>
-				<Button
-					variant="primary"
-					class="flex-1 gap-2"
-					icon={Check}
-					loading={save.loading}
-					onclick={() => save.run()}
-				>
-					{current ? "Update" : "Save"}
-				</Button>
-			</div>
+						Read more <ArrowRight class="size-3" aria-hidden="true" />
+					</a>
+				{/if}
+			</p>
 		</div>
+
+		{#if networkVouches.length > 0}
+			<div class="space-y-1">
+				<p class="typography-paragraph-small font-semibold">From your network</p>
+				<NetworkVouches subjectHandle={label} vouches={networkVouches} popover={false} />
+			</div>
+		{/if}
+
+		<div class="grid grid-cols-3 gap-2">
+			{#each choices as option (option.value)}
+				{@const Icon = option.icon}
+				{@const active = choice === option.value}
+				<button
+					type="button"
+					onclick={() => (choice = option.value)}
+					disabled={save.loading}
+					aria-pressed={active}
+					class={[
+						"flex flex-col items-center gap-1 rounded-sm border p-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+						active
+							? option.value === "vouch"
+								? "border-border-success bg-background-success-subtle text-foreground-success"
+								: option.value === "denounce"
+									? "border-border-danger bg-background-danger-subtle text-foreground-danger"
+									: "border-border-strong bg-background-subtle text-foreground-default"
+							: "border-border-default hover:bg-background-subtle"
+					]}
+				>
+					<Icon class="size-5" aria-hidden="true" />
+					<span class="typography-paragraph-small font-medium">{option.text}</span>
+				</button>
+			{/each}
+		</div>
+
+		{#if choice !== "none"}
+			<textarea
+				bind:value={reason}
+				rows={2}
+				maxlength={256}
+				placeholder="Write a reason..."
+				disabled={save.loading}
+				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small outline-none placeholder:text-foreground-placeholder focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong disabled:cursor-not-allowed disabled:opacity-60"
+			></textarea>
+		{/if}
+
+		<ErrorAlert label={save.error} />
+
+		<div class="flex gap-2">
+			<Button
+				variant="default"
+				class="flex-1 gap-2"
+				icon={X}
+				disabled={save.loading}
+				popovertarget={popoverId}
+				popovertargetaction="hide"
+			>
+				Cancel
+			</Button>
+			<Button
+				variant="primary"
+				class="flex-1 gap-2"
+				icon={Check}
+				loading={save.loading}
+				onclick={() => save.run()}
+			>
+				{current ? "Update" : "Save"}
+			</Button>
+		</div>
+	</div>
 {/if}
