@@ -23,8 +23,10 @@ jacquard-lexicon = { workspace = true, features = ["codegen"] }
 walkdir = { workspace = true }
 
 [features]
-default = ["sh_tangled"]
+default = ["sh_tangled", "org_tangled"]
 com_atproto = []
 com_bad_example = []
 sh_tangled = ["com_atproto"]
+# org.tangled.temp.search.searchCode#fileResult.repo refs sh.tangled.repo.defs#repoViewBasic
+org_tangled = ["sh_tangled"]
 streaming = ["jacquard-common/websocket"]
