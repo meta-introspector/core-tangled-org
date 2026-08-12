@@ -556,6 +556,7 @@ services:
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_KNOT_REQUIRE_HTTPS: "false"
       BOBBIN_MIRROR_V2_URL: http://knotmirror:7000
+      BOBBIN_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
       BOBBIN_LOG: info
     volumes:
       - .:/src:cached

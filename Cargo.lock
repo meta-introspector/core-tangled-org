@@ -776,6 +776,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "bobbin-codesearch"
+version = "0.0.1"
+dependencies = [
+ "base64",
+ "http",
+ "jacquard-common",
+ "reqwest 0.13.1",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "tracing",
+ "url",
+]
+
+[[package]]
 name = "bobbin-edge-index"
 version = "0.0.1"
 dependencies = [
@@ -992,6 +1007,7 @@ version = "0.0.1"
 dependencies = [
  "axum",
  "base64",
+ "bobbin-codesearch",
  "bobbin-edge-index",
  "bobbin-ingest",
  "bobbin-knot-proxy",
@@ -1007,6 +1023,7 @@ dependencies = [
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
+ "lexicons",
  "reqwest 0.13.1",
  "scc",
  "serde",
