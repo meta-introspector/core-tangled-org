@@ -8,6 +8,7 @@
 	import CloneDropdown from "./CloneDropdown.svelte";
 	import RefSelector from "./RefSelector.svelte";
 	import type { RepoInfo } from "./types";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		repo: RepoInfo;
@@ -56,21 +57,21 @@
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitCommitHorizontal class="size-4" aria-hidden="true" />
-			{totalCommits}
+			{formatCount(totalCommits)}
 		</a>
 		<a
 			href={resolve(`${base}/branches` as "/")}
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitBranch class="size-4" aria-hidden="true" />
-			{totalBranches}
+			{formatCount(totalBranches)}
 		</a>
 		<a
 			href={resolve(`${base}/tags` as "/")}
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<Tags class="size-4" aria-hidden="true" />
-			{totalTags}
+			{formatCount(totalTags)}
 		</a>
 		<CloneDropdown {repo} {ref} {bobbinUrl} />
 	</div>

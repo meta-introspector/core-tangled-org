@@ -7,6 +7,7 @@
 	import GitPullRequest from "$icon/git-pull-request";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
+	import { formatCount } from "$lib/format";
 	let {
 		repo,
 		starButton = true,
@@ -68,7 +69,7 @@
 			{#each stats as stat (stat.Icon)}
 				<span class="flex items-center gap-1">
 					<stat.Icon class="size-3.5 shrink-0" aria-hidden="true" />
-					<span>{stat.value}</span>
+					<span>{formatCount(stat.value)}</span>
 				</span>
 			{/each}
 		</div>
