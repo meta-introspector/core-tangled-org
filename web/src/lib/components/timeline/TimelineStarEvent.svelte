@@ -1,5 +1,6 @@
 <script lang="ts">
 	import User from "$lib/components/ui/User.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import TimelineCard from "./TimelineCard.svelte";
 	import { relativeTime } from "$lib/format";
@@ -11,7 +12,9 @@
 
 <TimelineCard>
 	{#snippet header()}
-		<User handle={event.actor.handle} did={event.actor.did} link />
+		<ProfilePopover did={event.actor.did}>
+			<User handle={event.actor.handle} did={event.actor.did} link />
+		</ProfilePopover>
 		<span>starred</span>
 		<a href={repoHref(event.repo)} class="text-foreground-default"
 			>{event.repo.owner.handle}/{event.repo.slug}</a
