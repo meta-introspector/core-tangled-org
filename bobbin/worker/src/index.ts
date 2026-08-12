@@ -8,6 +8,7 @@ export interface Env {
   BOBBIN_MIRROR_V2_URL: string;
   BOBBIN_SERVICE_DID: string;
   BOBBIN_LOG: string;
+  BOBBIN_CODESEARCH_ZOEKT_URL?: string;
 }
 
 export class BobbinContainer extends Container<Env> {
@@ -27,6 +28,9 @@ export class BobbinContainer extends Container<Env> {
         BOBBIN_SERVICE_DID: env.BOBBIN_SERVICE_DID,
         BOBBIN_LOG: env.BOBBIN_LOG,
         BOBBIN_LOG_FORMAT: "json",
+        ...(env.BOBBIN_CODESEARCH_ZOEKT_URL
+          ? { BOBBIN_CODESEARCH_ZOEKT_URL: env.BOBBIN_CODESEARCH_ZOEKT_URL }
+          : {}),
       },
     });
   }

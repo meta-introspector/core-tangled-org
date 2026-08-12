@@ -22,6 +22,7 @@ use axum::{
     response::{IntoResponse, Json, Response},
     routing::get,
 };
+pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
     Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, IssueStateKind,
     PageCursor, PageLimit, PageOffset, PageStart, PageToken, ParsedCid, PullStatusKind, Rejection,
@@ -110,6 +111,7 @@ use tracing::{Level, Span};
 mod actor;
 mod backpressure;
 mod client_address;
+mod codesearch;
 mod enrich;
 mod feed;
 mod filter;
@@ -150,6 +152,8 @@ pub struct AppState {
     pub mirror: Option<Arc<MirrorProxy>>,
     pub mirror_v2: Option<Arc<MirrorProxy>>,
     pub search: Arc<dyn SearchReader>,
+    /// Zoekt-backed code search. `None` when unconfigured, and the endpoint answers 501.
+    pub codesearch: Option<Arc<CodeSearch>>,
     pub resolver: Arc<RepoIdResolver>,
     pub identity: Arc<IdentityResolver>,
     pub directory: Arc<Directory>,
@@ -192,6 +196,7 @@ impl AppState {
             mirror: None,
             mirror_v2: None,
             search,
+            codesearch: None,
             resolver,
             identity,
             directory: directory.clone(),
@@ -225,6 +230,11 @@ impl AppState {
 
     pub fn with_mirror_v2(mut self, mirror_v2: Option<Arc<MirrorProxy>>) -> Self {
         self.mirror_v2 = mirror_v2;
+        self
+    }
+
+    pub fn with_codesearch(mut self, codesearch: Option<Arc<CodeSearch>>) -> Self {
+        self.codesearch = codesearch;
         self
     }
 
@@ -530,6 +540,10 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.string.listStrings", get(list_strings))
         .route("/xrpc/sh.tangled.string.countStrings", get(count_strings))
         .route("/xrpc/sh.tangled.search.query", get(search_query))
+        .route(
+            "/xrpc/org.tangled.temp.search.searchCode",
+            get(codesearch::search_code),
+        )
         .route(
             "/xrpc/sh.tangled.query.enrichResponse",
             axum::routing::post(enrich::enrich),
@@ -889,6 +903,8 @@ pub enum XrpcError {
     Overloaded,
     #[error("record has not been ingested yet")]
     NotSettled,
+    #[error("not implemented: {0}")]
+    NotImplemented(&'static str),
 }
 
 impl XrpcError {
@@ -915,6 +931,7 @@ impl IntoResponse for XrpcError {
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "InternalError"),
             Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, "Overloaded"),
             Self::NotSettled => (StatusCode::GATEWAY_TIMEOUT, "NotSettled"),
+            Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "MethodNotImplemented"),
         };
         let body = ErrorBody {
             error,
@@ -1778,7 +1795,8 @@ fn drop_unhydratable<V>(
             err @ (XrpcError::Internal(_)
             | XrpcError::Overloaded
             | XrpcError::NotSettled
-            | XrpcError::AuthRequired(_)),
+            | XrpcError::AuthRequired(_)
+            | XrpcError::NotImplemented(_)),
         ) => Err(err),
     }
 }
