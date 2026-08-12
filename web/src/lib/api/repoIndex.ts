@@ -11,6 +11,7 @@ import {
 } from "$lib/api/gitclient";
 import { parallel } from "$lib/api/load";
 import {
+	sortBranchesByDateDesc,
 	sortTreeEntries,
 	tagsByCommitHash,
 	toBranchSummary,
@@ -161,7 +162,9 @@ export const loadRepoIndex = async (
 		languages: attempt(gitLanguages(git, ref))
 	});
 
-	const branches = (results.branches.value?.branches ?? []).map(toBranchSummary);
+	const branches = sortBranchesByDateDesc(
+		(results.branches.value?.branches ?? []).map(toBranchSummary)
+	);
 	const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
 	const commits = await withAuthorHandles(
 		(results.log.value?.commits ?? []).map(toCommitSummary),
