@@ -1,5 +1,6 @@
 <script lang="ts">
 	import User from "$lib/components/ui/User.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
 	import TimelineCard from "./TimelineCard.svelte";
 	import { relativeTime } from "$lib/format";
@@ -11,9 +12,13 @@
 
 <TimelineCard>
 	{#snippet header()}
-		<User handle={event.actor.handle} did={event.actor.did} link />
+		<ProfilePopover did={event.actor.did}>
+			<User handle={event.actor.handle} did={event.actor.did} link />
+		</ProfilePopover>
 		<span>followed</span>
-		<User handle={event.subject.handle} did={event.subject.did} link />
+		<ProfilePopover did={event.subject.did}>
+			<User handle={event.subject.handle} did={event.subject.did} link />
+		</ProfilePopover>
 		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
 	{/snippet}
 

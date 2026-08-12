@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import User from "$lib/components/ui/User.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import PullStatePill from "./PullStatePill.svelte";
 	import type { PullSummary } from "$lib/components/repo/types";
@@ -31,7 +32,9 @@
 	<PullStatePill state={pull.state} />
 
 	<span class="ml-1 flex items-center gap-1">
-		<User handle={pull.authorHandle} did={pull.authorDid} link />
+		<ProfilePopover did={pull.authorDid}>
+			<User handle={pull.authorHandle} did={pull.authorDid} link />
+		</ProfilePopover>
 	</span>
 
 	<Separator variant="dot" />
