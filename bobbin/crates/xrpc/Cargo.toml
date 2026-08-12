@@ -7,6 +7,8 @@ rust-version.workspace = true
 
 [dependencies]
 bobbin-types = { workspace = true }
+bobbin-codesearch = { workspace = true }
+lexicons = { workspace = true, features = ["org_tangled"] }
 bobbin-edge-index = { workspace = true }
 bobbin-record-lru = { workspace = true }
 bobbin-resolver = { workspace = true }

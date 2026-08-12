@@ -29,6 +29,7 @@ const KNOWN_KEYS: &[&str] = &[
     "service_auth.did",
     "record_cache.lru_bytes",
     "search.heap_bytes",
+    "codesearch.zoekt_url",
     "knot.allow_private",
     "knot.require_https",
     "mirror.url",
@@ -55,6 +56,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_SERVICE_DID",
     "BOBBIN_RECORD_LRU_BYTES",
     "BOBBIN_SEARCH_HEAP_BYTES",
+    "BOBBIN_CODESEARCH_ZOEKT_URL",
     "BOBBIN_KNOT_ALLOW_PRIVATE",
     "BOBBIN_KNOT_REQUIRE_HTTPS",
     "BOBBIN_MIRROR_URL",
@@ -88,6 +90,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub search: SearchConfig,
+
+    #[config(nested)]
+    pub codesearch: CodeSearchConfig,
 
     #[config(nested)]
     pub knot: KnotConfig,
@@ -260,6 +265,14 @@ pub struct SearchConfig {
     /// `RamDirectory` and is rebuilt from hydrant replay on every restart.
     #[config(env = "BOBBIN_SEARCH_HEAP_BYTES", default = 50_000_000)]
     pub heap_bytes: u64,
+}
+
+#[derive(Debug, Config)]
+pub struct CodeSearchConfig {
+    /// Origin of a zoekt-webserver with its JSON api enabled.
+    /// Unset disables `org.tangled.temp.search.searchCode`.
+    #[config(env = "BOBBIN_CODESEARCH_ZOEKT_URL")]
+    pub zoekt_url: Option<Url>,
 }
 
 #[derive(Debug, Config)]
