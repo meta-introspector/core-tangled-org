@@ -56,7 +56,7 @@
 				inputmode="url"
 				required
 				placeholder="akshay.tngl.sh"
-				class="w-full rounded-sm border border-border-default bg-background-default p-3 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+				class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 			/>
 			<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in. If
@@ -76,7 +76,6 @@
 
 		<Button
 			type="submit"
-			size="small"
 			loading={login.loading}
 			spinnerClass="size-4"
 			aria-label={login.loading ? "Logging in" : undefined}

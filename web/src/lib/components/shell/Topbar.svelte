@@ -174,16 +174,16 @@
 							{#snippet trigger()}
 								<User did={user.did} handle={user.handle} />
 							{/snippet}
-							<DropdownItem size="small" href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
-							<DropdownItem size="small" href={`/${user.handle}?tab=repos`} icon={BookMarked}>
+							<DropdownItem href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
+							<DropdownItem href={`/${user.handle}?tab=repos`} icon={BookMarked}>
 								Repositories
 							</DropdownItem>
-							<DropdownItem size="small" href={`/${user.handle}?tab=strings`} icon={LineSquiggle}>
+							<DropdownItem href={`/${user.handle}?tab=strings`} icon={LineSquiggle}>
 								Strings
 							</DropdownItem>
-							<DropdownItem size="small" href="/settings" icon={Cog}>Settings</DropdownItem>
+							<DropdownItem href="/settings" icon={Cog}>Settings</DropdownItem>
 							<Separator />
-							<DropdownItem size="small" danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
+							<DropdownItem danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
 						</Dropdown>
 					{:else}
 						<div class={style.identity()} aria-hidden="true">
