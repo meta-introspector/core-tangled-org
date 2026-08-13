@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "org.tangled.repo.track.unspecced.milestone",
+  "id": "org.tangled.track.unspecced.milestone",
   "defs": {
     "main": {
       "type": "record",

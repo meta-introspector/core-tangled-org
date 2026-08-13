@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "org.tangled.repo.review.unspecced.defs",
+  "id": "org.tangled.review.unspecced.defs",
   "defs": {
     "reviewState": {
       "type": "string",
