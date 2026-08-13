@@ -11,7 +11,7 @@ in
 
     inherit src;
 
-    cargoLock.lockFile = "${src}/Cargo.lock";
+    cargoLock = import ../cargo-lock.nix src;
 
     cargoBuildFlags = flags;
     cargoTestFlags = flags;

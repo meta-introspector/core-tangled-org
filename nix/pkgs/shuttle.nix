@@ -12,7 +12,7 @@ in
 
     inherit src;
 
-    cargoLock.lockFile = "${src}/Cargo.lock";
+    cargoLock = import ../cargo-lock.nix src;
 
     nativeBuildInputs = [
       protobuf
