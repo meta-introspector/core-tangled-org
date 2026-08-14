@@ -1,0 +1,61 @@
+<script lang="ts">
+	import SendHorizontal from "$icon/send-horizontal";
+	import { createAction } from "$lib/action.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
+
+	interface Props {
+		currentCommit: string;
+		pinToCommit?: boolean;
+		placeholder?: string;
+		disabled?: boolean;
+		onsubmit: (body: string, commit?: string) => void | Promise<void>;
+	}
+
+	let {
+		currentCommit,
+		pinToCommit = $bindable(false),
+		placeholder = "Write your comment here",
+		disabled = false,
+		onsubmit
+	}: Props = $props();
+
+	let draft = $state("");
+
+	const publish = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
+		const body = draft.trim();
+		if (!body) return;
+		await onsubmit(body, pinToCommit ? currentCommit : undefined);
+		// cleared only once the handler resolves, so a failed write doesn't eat what was typed
+		draft = "";
+	});
+
+	const short = (hash: string) => hash.slice(0, 8);
+</script>
+
+<form onsubmit={publish.run} class="space-y-2">
+	<Checkbox bind:checked={pinToCommit}>
+		<span>Pin comment to <Tag>{short(currentCommit)}</Tag></span>
+	</Checkbox>
+	<ButtonGroup class="w-full">
+		<Input
+			class="flex-1"
+			bind:value={draft}
+			{placeholder}
+			disabled={disabled || publish.loading}
+		/>
+		<Button
+			type="submit"
+			icon={publish.loading ? Spinner : SendHorizontal}
+			aria-label="Comment"
+			disabled={disabled || publish.loading || draft.trim() === ""}
+		/>
+	</ButtonGroup>
+	<ErrorAlert label={publish.error} />
+</form>

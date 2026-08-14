@@ -6,7 +6,7 @@
 		variants: {
 			// the common surface padding; turn off to lay out children yourself
 			padded: {
-				true: "px-6 py-4",
+				true: "p-4",
 				false: ""
 			}
 		},

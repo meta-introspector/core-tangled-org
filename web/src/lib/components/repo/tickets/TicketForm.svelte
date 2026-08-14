@@ -1,0 +1,99 @@
+<script lang="ts">
+	import { untrack } from "svelte";
+	import CirclePlus from "$icon/circle-plus";
+	import Pencil from "$icon/pencil";
+	import X from "$icon/x";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import { type MarkupContext } from "$lib/markup";
+	import { createAction } from "$lib/action.svelte";
+
+	interface Props {
+		markup: MarkupContext;
+		mode?: "create" | "edit";
+		title?: string;
+		body?: string;
+		bodyPlaceholder?: string;
+		targetBranch?: string;
+		submitLabel?: string;
+		onsubmit: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
+		oncancel: () => void;
+	}
+
+	let {
+		markup,
+		mode = "create",
+		title: initialTitle = "",
+		body: initialBody = "",
+		bodyPlaceholder = "Describe your ticket. Markdown is supported.",
+		targetBranch: initialTargetBranch,
+		submitLabel,
+		onsubmit,
+		oncancel
+	}: Props = $props();
+
+	let title = $state(untrack(() => initialTitle));
+	let body = $state(untrack(() => initialBody));
+	let targetBranch = $state(untrack(() => initialTargetBranch));
+	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
+	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
+
+	const save = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
+		if (title.trim() === "") return;
+		await onsubmit({ title, body });
+	});
+	const canSubmit = $derived(title.trim() !== "" && !save.loading);
+</script>
+
+<form onsubmit={save.run} class="flex flex-col gap-4">
+	<div class="flex flex-col gap-1.5">
+		<label>
+			<span class="typograph-paragraph-small text-foreground-default">Title</span>
+			<Input
+				id="ticket-title"
+				name="title"
+				required
+				bind:value={title}
+				disabled={save.loading}
+			/>
+		</label>
+	</div>
+
+	{#if targetBranch}
+		<div class="p-2 debug-border">todo: target branch selector</div>
+	{/if}
+
+	<div class="flex flex-col gap-1.5">
+		<span class="typography-paragraph-small text-foreground-default">Body</span>
+
+		<MarkdownEditor
+			id="ticket-body"
+			name="body"
+			rows={12}
+			placeholder={bodyPlaceholder}
+			{markup}
+			bind:value={body}
+			disabled={save.loading}
+		/>
+	</div>
+
+	<ErrorAlert label={save.error} />
+
+	<div class="flex items-center justify-end gap-2">
+		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
+			Cancel
+		</Button>
+		<Button
+			type="submit"
+			variant="primary"
+			icon={save.loading ? Spinner : submitIcon}
+			disabled={!canSubmit}
+		>
+			{submitText}
+		</Button>
+	</div>
+</form>
