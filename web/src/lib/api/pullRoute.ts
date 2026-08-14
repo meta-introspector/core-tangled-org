@@ -30,19 +30,14 @@ export interface PullDiffView {
 	version: number;
 	base: string;
 	head: string;
-	// true when that side was defaulted, which is what makes the commit card's
-	// "See all changes" row the active one
-	isDiffBase: boolean;
-	isDiffHead: boolean;
 }
 
 export interface PullInterdiffView {
 	mode: "interdiff";
-	version1: number;
-	version2: number;
-	// the two versions' own ends, resolved here so nothing downstream re-indexes
-	from: Revspec;
-	to: Revspec;
+	oldVersion: number;
+	version: number;
+	from: Revspec; // oldVersion {base, head}
+	to: Revspec; // version {base, head}
 	// "" means all changes
 	changeId: string;
 }
@@ -72,17 +67,14 @@ export const parseInterdiffRoute = (
 	if (!range) return { redirect: "latest" };
 	const version1 = index(range.base, versions.length);
 	const version2 = index(range.head, versions.length);
-	// the appview indexes its versions raw here and panics on a bad number
 	if (version1 === null || version2 === null) return { redirect: "latest" };
 	const changeId = rangeParam === "all" ? "" : (rangeParam ?? "");
 	return {
 		mode: "interdiff",
-		version1,
-		version2,
-		// copied field by field: a version carries its comments too, and `view` is
-		// serialized to the page
-		from: { base: versions[version1].base, head: versions[version1].head },
-		to: { base: versions[version2].base, head: versions[version2].head },
+		oldVersion: version1,
+		version: version2,
+		from: versions[version1],
+		to: versions[version2],
 		changeId
 	};
 };
@@ -100,65 +92,12 @@ export const parseDiffRoute = (
 	const spec = parseRange(rangeParam ?? "");
 	if (!spec) return { redirect: "version" };
 
-	// `base` and `head` are the appview's magic words for the version's own ends
 	const isDiffBase = spec.base === "" || spec.base === "base";
 	const isDiffHead = spec.head === "" || spec.head === "head";
 	return {
 		mode: "diff",
 		version,
 		base: isDiffBase ? versions[version].base : spec.base,
-		head: isDiffHead ? versions[version].head : spec.head,
-		isDiffBase,
-		isDiffHead
+		head: isDiffHead ? versions[version].head : spec.head
 	};
-};
-
-// the version whose commits are listed, and whose card the rail highlights
-export const activeVersion = (view: PullView): number =>
-	view.mode === "diff" ? view.version : view.version2;
-
-// the commit row to mark, compared on short hashes like the appview does
-export const activeCommitId = (view: PullView): string =>
-	view.mode === "diff" ? view.head : view.changeId;
-
-export const seeAll = (view: PullView): boolean =>
-	view.mode === "diff" ? view.isDiffBase && view.isDiffHead : view.changeId === "";
-
-// only the fields a change-id lookup reads, so this module keeps no deps
-interface ChangeCommit {
-	hash: string;
-	parent?: string;
-	changeId?: string;
-}
-
-export type ChangeTarget =
-	| { kind: "missing" }
-	// the change is new in the second version, so there is nothing to interdiff
-	| { kind: "diff"; spec: Revspec }
-	| { kind: "interdiff"; from: Revspec; to: Revspec };
-
-// `/<v1>..<v2>/<change-id>` narrows an interdiff to the one commit carrying that
-// jj change id on each side, exactly as `appview/pulls/single.go` does
-export const resolveChange = (
-	changeId: string,
-	fromCommits: readonly ChangeCommit[],
-	toCommits: readonly ChangeCommit[],
-	bases: { from: string; to: string }
-): ChangeTarget => {
-	const find = (commits: readonly ChangeCommit[]) =>
-		commits.find((commit) => commit.changeId === changeId);
-	const to = find(toCommits);
-	// the row was picked from the second version's log, so this is a typed url
-	if (!to) return { kind: "missing" };
-
-	// the appview takes the first parent, which is the zero hash on a root commit
-	// and would be rejected; the version's own base stands in for that
-	const spec = (commit: ChangeCommit, base: string): Revspec => ({
-		base: commit.parent ?? base,
-		head: commit.hash
-	});
-	const from = find(fromCommits);
-	return from
-		? { kind: "interdiff", from: spec(from, bases.from), to: spec(to, bases.to) }
-		: { kind: "diff", spec: spec(to, bases.to) };
 };

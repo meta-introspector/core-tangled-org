@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import { MAX_INLINE_SIZE } from "./blob";
 import { blob } from "./gitclient";
 import {
@@ -7,166 +6,270 @@ import {
 	diffSideExists,
 	getDiff,
 	getInterdiff,
+	listLog,
 	type MirrorFileDiff,
 	type MirrorFileKind
 } from "./gitmirror";
-import { pierreDiffOptions, type DiffStyle } from "$lib/components/repo/pierre";
 import type { FileContents } from "@pierre/diffs";
+import type * as ShTangledGitDefs from "./lexicons/types/sh/tangled/git/defs";
+import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "./client";
 import type { GitTarget } from "./gitclient";
 import type { DiffStat } from "./diff";
-import type * as GetDiff from "./lexicons/types/sh/tangled/git/temp2/getDiff";
-import type * as GetInterdiff from "./lexicons/types/sh/tangled/git/temp2/getInterdiff";
+import type { Revspec } from "./pullRoute";
+import type { CommitSummary } from "./repo";
 
-const FILE_LIMIT = 25;
+type DiffSrc = ShTangledGitDefs.DiffSrc;
+
+// a sanity ceiling, not a render budget: contents are fetched per card on demand,
+// so this only stops a pathological diff from queueing unbounded work
+const FILE_LIMIT = 300;
+
+// pierre renders roughly one row per line pair, plus a little chrome per hunk. only
+// used to reserve height under a pending card, so an estimate is enough
+const HUNK_CHROME_LINES = 2;
+
+// what the page asks for: one version's diff, or the interdiff between two of
+// them. `repo` is the source repo -- gitmirror unions both dids' object dirs
+// into one scratch repo, so a fork's head and its base share one did here
+export interface DiffSpec {
+	kind: "diff";
+	repo: Did;
+	version: Revspec;
+}
+
+export interface InterdiffSpec {
+	kind: "interdiff";
+	repo: Did;
+	oldVersion: Revspec;
+	version: Revspec;
+	// narrows the interdiff to the one commit carrying this change id
+	changeId?: string;
+}
+
+export type PullDiffSpec = DiffSpec | InterdiffSpec;
+
+export interface PullDiffDeps {
+	ctx: BobbinContext;
+	// where the blob text comes from; the diff payload carries line numbers only
+	git: GitTarget;
+}
 
 export interface PullDiffFile {
-	// stable across sides, used for anchors and the prerender map
+	// stable across sides, used for anchors
 	key: string;
 	name: string;
 	oldName?: string;
 	kind: MirrorFileKind;
 	stat: { insertions: number; deletions: number };
-	// set when there is nothing to render: binary, submodule, or over the cap
+	// rough rendered height, so a card can reserve space before its text lands
+	lines: number;
+	// set when there is nothing to render: binary, submodule, too large, or past
+	// the ceiling. a file with a note has no `sides` to fetch
 	note?: string;
-	oldFile?: FileContents;
-	newFile?: FileContents;
+	sides?: { lhs: DiffSrc; rhs: DiffSrc };
 }
+
+// where the two sides' text comes from. an interdiff's lhs is a tree gitmirror
+// rebased in memory for that one request, reachable by no ref, so its text can
+// only arrive inlined on the payload
+export type ContentsSource =
+	{ inlineOld?: false; oldRef: string; newRef: string } | { inlineOld: true; newRef: string };
 
 export interface PullDiff {
 	files: PullDiffFile[];
 	stat: DiffStat;
-	// how many files were listed but not fetched
+	// how many files were listed but left unrendered by the ceiling
 	truncated: number;
-	// server-prerendered shadow dom per file key, only for the initial ssr
-	prerendered?: Record<string, string>;
+	contents: ContentsSource;
 }
 
-// the diff endpoint answers metadata only — `diffSrc` is path/oid/size/flags and
-// a hunk is aligned line numbers — so the text comes from the blob endpoint and
+// one file's two sides, ready for pierre to diff
+export interface FilePair {
+	oldFile: FileContents;
+	newFile: FileContents;
+}
+
+export type FileContentsResult = FilePair | { note: string };
+
+export const loadDiff = (deps: PullDiffDeps, spec: PullDiffSpec): Promise<PullDiff> => {
+	if (spec.kind === "diff") return plainDiff(deps, spec.repo, spec.version);
+	if (!spec.changeId) return interdiff(deps, spec.repo, spec.oldVersion, spec.version);
+	return oneChange(deps, spec);
+};
+
+const plainDiff = async (deps: PullDiffDeps, repo: Did, version: Revspec): Promise<PullDiff> => {
+	const { diffs } = await getDiff(deps.ctx, {
+		baseRepo: repo,
+		baseCommit: version.base,
+		headRepo: repo,
+		headCommit: version.head
+	});
+	// the left side is read at `base`, while gitmirror diffs from
+	// merge_base(base, head). identical when base is the merge base, which is
+	// what a pull version stores
+	return buildDiff(diffs, { oldRef: version.base, newRef: version.head });
+};
+
+// an interdiff's right side is the new version's head tree, so it reads like any
+// other diff -- its left side comes inlined, see `ContentsSource`
+const interdiff = async (
+	deps: PullDiffDeps,
+	repo: Did,
+	oldVersion: Revspec,
+	version: Revspec
+): Promise<PullDiff> => {
+	const { diffs } = await getInterdiff(deps.ctx, {
+		baseRepo: repo,
+		baseCommit1: oldVersion.base,
+		baseCommit2: oldVersion.head,
+		headRepo: repo,
+		headCommit1: version.base,
+		headCommit2: version.head
+	});
+	return buildDiff(diffs, { inlineOld: true, newRef: version.head });
+};
+
+// a change id names the same logical commit in both versions, so narrowing to it
+// means interdiffing that one commit's span on each side
+const oneChange = async (deps: PullDiffDeps, spec: InterdiffSpec): Promise<PullDiff> => {
+	const [oldCommits, newCommits] = await Promise.all([
+		listLog(deps.ctx, spec.repo, spec.oldVersion),
+		listLog(deps.ctx, spec.repo, spec.version)
+	]);
+
+	const target = resolveChange(spec.changeId ?? "", oldCommits, newCommits, spec);
+	switch (target.kind) {
+		case "missing":
+			throw new Error("Can't find a commit with that change-id in this version.");
+		case "diff":
+			return plainDiff(deps, spec.repo, target.version);
+		case "interdiff":
+			return interdiff(deps, spec.repo, target.oldVersion, target.version);
+	}
+};
+
+export type ChangeTarget =
+	// the change is missing in the newer version, so there is nothing to interdiff
+	| { kind: "missing" }
+	// the change is new in the newer version, so we just diff since its parent
+	| { kind: "diff"; version: Revspec }
+	| { kind: "interdiff"; oldVersion: Revspec; version: Revspec };
+
+// a root commit has no parent to diff against, so it falls back to the base of
+// the version it belongs to
+const single = (commit: CommitSummary, fallbackBase: string): Revspec => ({
+	base: commit.parent ?? fallbackBase,
+	head: commit.hash
+});
+
+export const resolveChange = (
+	changeId: string,
+	oldCommits: readonly CommitSummary[],
+	newCommits: readonly CommitSummary[],
+	bases: { oldVersion: Revspec; version: Revspec }
+): ChangeTarget => {
+	const find = (commits: readonly CommitSummary[]) =>
+		commits.find((commit) => commit.changeId === changeId);
+
+	const to = find(newCommits);
+	if (!to) return { kind: "missing" };
+
+	const from = find(oldCommits);
+	if (!from) return { kind: "diff", version: single(to, bases.version.base) };
+
+	return {
+		kind: "interdiff",
+		oldVersion: single(from, bases.oldVersion.base),
+		version: single(to, bases.version.base)
+	};
+};
+
+// the diff endpoint answers metadata only -- `diffSrc` is path/oid/size/flags and
+// a hunk is aligned line numbers -- so the text comes from the blob endpoint and
 // pierre diffs the two sides itself
+const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): PullDiff => {
+	const stat: DiffStat = { insertions: 0, deletions: 0, files_changed: diffs.length };
+	const files = diffs.map((file, index): PullDiffFile => {
+		const fileStat = diffFileStat(file);
+		stat.insertions += fileStat.insertions;
+		stat.deletions += fileStat.deletions;
+
+		const kind = diffFileKind(file);
+		const name = file.rhsSrc.path || file.lhsSrc.path;
+		const base: PullDiffFile = {
+			key: `${file.lhsSrc.path}→${file.rhsSrc.path}`,
+			name,
+			oldName: kind === "renamed" ? file.lhsSrc.path : undefined,
+			kind,
+			stat: fileStat,
+			lines: renderedLines(file)
+		};
+
+		if (file.lhsSrc.isSubmodule || file.rhsSrc.isSubmodule) {
+			return { ...base, note: "Submodule pointer, not shown." };
+		}
+		if (file.lhsSrc.isBinary || file.rhsSrc.isBinary) {
+			return { ...base, note: "This is a binary file and will not be displayed." };
+		}
+		// the payload carries each side's size, so a file the blob endpoint would
+		// refuse never costs a request
+		if (tooLarge(file.lhsSrc) || tooLarge(file.rhsSrc)) {
+			return { ...base, note: "This file is too large to display." };
+		}
+		if (index >= FILE_LIMIT) {
+			return { ...base, note: "Not rendered: too many files in this diff." };
+		}
+
+		return { ...base, sides: { lhs: file.lhsSrc, rhs: file.rhsSrc } };
+	});
+
+	return { files, stat, truncated: Math.max(diffs.length - FILE_LIMIT, 0), contents };
+};
+
+const tooLarge = (src: DiffSrc): boolean => src.size > MAX_INLINE_SIZE;
+
+const renderedLines = (file: MirrorFileDiff): number =>
+	file.hunks.reduce((total, hunk) => total + hunk.lines.length + HUNK_CHROME_LINES, 0);
+
+// one side's text: inlined when gitmirror already sent it, otherwise a blob read.
+// `null` is a side that could not be read, which is not the same as an empty side
 const sideContents = async (
 	git: GitTarget,
-	ref: string,
-	src: MirrorFileDiff["lhsSrc"]
+	ref: string | undefined,
+	src: DiffSrc
 ): Promise<string | null> => {
 	// a side that doesn't exist at this ref is an empty side, not a failed fetch
 	if (!diffSideExists(src)) return "";
+	if (src.content !== undefined) return src.content;
+	// the rebased tree an interdiff diffs against is reachable by no ref, so a
+	// missing inline side there can never be recovered
+	if (ref === undefined) return null;
 	const output = await blob(git, { ref, path: src.path }, MAX_INLINE_SIZE).catch(() => null);
 	if (!output || output.encoding !== "utf-8") return null;
 	return output.content ?? "";
 };
 
-// both sides of one file, `null` for a side whose text could not be read
-type Sides = (file: MirrorFileDiff) => Promise<[string | null, string | null]>;
+// phase two: one file's text, fetched when its card asks for it
+export const fetchSides = async (
+	deps: PullDiffDeps,
+	contents: ContentsSource,
+	file: PullDiffFile
+): Promise<FileContentsResult> => {
+	const sides = file.sides;
+	if (!sides) return { note: file.note ?? "Contents could not be loaded." };
 
-const buildDiff = async (
-	diffs: MirrorFileDiff[],
-	style: DiffStyle,
-	sides: Sides
-): Promise<PullDiff> => {
-	const stat: DiffStat = { insertions: 0, deletions: 0, files_changed: diffs.length };
-	const files = await Promise.all(
-		diffs.map(async (file, index): Promise<PullDiffFile> => {
-			const fileStat = diffFileStat(file);
-			stat.insertions += fileStat.insertions;
-			stat.deletions += fileStat.deletions;
-
-			const kind = diffFileKind(file);
-			const name = file.rhsSrc.path || file.lhsSrc.path;
-			const base: PullDiffFile = {
-				key: `${file.lhsSrc.path}→${file.rhsSrc.path}`,
-				name,
-				oldName: kind === "renamed" ? file.lhsSrc.path : undefined,
-				kind,
-				stat: fileStat
-			};
-
-			if (file.lhsSrc.isSubmodule || file.rhsSrc.isSubmodule) {
-				return { ...base, note: "Submodule pointer, not shown." };
-			}
-			if (file.lhsSrc.isBinary || file.rhsSrc.isBinary) {
-				return { ...base, note: "This is a binary file and will not be displayed." };
-			}
-			if (index >= FILE_LIMIT) {
-				return { ...base, note: "Not rendered: too many files in this diff." };
-			}
-
-			const [oldContents, newContents] = await sides(file);
-			if (oldContents === null || newContents === null) {
-				return { ...base, note: "Contents could not be loaded." };
-			}
-
-			return {
-				...base,
-				// pierre infers the language from the name, same as the blob page
-				oldFile: { name: file.lhsSrc.path || name, contents: oldContents },
-				newFile: { name, contents: newContents }
-			};
-		})
-	);
+	const [oldContents, newContents] = await Promise.all([
+		sideContents(deps.git, contents.inlineOld ? undefined : contents.oldRef, sides.lhs),
+		sideContents(deps.git, contents.newRef, sides.rhs)
+	]);
+	if (oldContents === null || newContents === null) {
+		return { note: "Contents could not be loaded." };
+	}
 
 	return {
-		files,
-		stat,
-		truncated: Math.max(diffs.length - FILE_LIMIT, 0),
-		prerendered: await prerender(files, style)
+		// pierre infers the language from the name, same as the blob page
+		oldFile: { name: sides.lhs.path || file.name, contents: oldContents },
+		newFile: { name: file.name, contents: newContents }
 	};
-};
-
-export const loadPullDiff = async (
-	ctx: BobbinContext,
-	git: GitTarget,
-	params: GetDiff.$params,
-	style: DiffStyle
-): Promise<PullDiff> => {
-	const { diffs } = await getDiff(ctx, params);
-	return buildDiff(diffs, style, (file) =>
-		Promise.all([
-			// the left side is read at baseCommit, while gitmirror diffs from
-			// merge_base(base, head). identical when base is the merge base, which
-			// is what a pull version stores
-			sideContents(git, params.baseCommit, file.lhsSrc),
-			sideContents(git, params.headCommit, file.rhsSrc)
-		])
-	);
-};
-
-// an interdiff's right side is version2's head tree, so it reads like any other
-// diff — but its left side is a tree gitmirror rebased in memory for this one
-// request, reachable by no ref, so that text can only arrive inlined
-export const loadPullInterdiff = async (
-	ctx: BobbinContext,
-	git: GitTarget,
-	params: GetInterdiff.$params,
-	style: DiffStyle
-): Promise<PullDiff> => {
-	const { diffs } = await getInterdiff(ctx, params);
-	return buildDiff(diffs, style, async (file) => [
-		diffSideExists(file.lhsSrc) ? (file.lhsSrc.content ?? null) : "",
-		await sideContents(git, params.headCommit2, file.rhsSrc)
-	]);
-};
-
-// the first paint ships highlighted, like the commit page does
-const prerender = async (
-	files: PullDiffFile[],
-	style: DiffStyle
-): Promise<Record<string, string> | undefined> => {
-	if (browser) return undefined;
-	const { preloadMultiFileDiff } = await import("@pierre/diffs/ssr");
-	const options = pierreDiffOptions(style);
-	const entries = await Promise.all(
-		files
-			.filter((file) => file.oldFile && file.newFile)
-			.map(async (file) => {
-				const { prerenderedHTML } = await preloadMultiFileDiff({
-					oldFile: file.oldFile as FileContents,
-					newFile: file.newFile as FileContents,
-					options
-				});
-				return [file.key, prerenderedHTML] as const;
-			})
-	);
-	return Object.fromEntries(entries);
 };
