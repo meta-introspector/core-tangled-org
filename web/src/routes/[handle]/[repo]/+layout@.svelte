@@ -18,9 +18,8 @@
 			: "overview";
 	});
 
-	// the pull page runs a discussion rail down the full page height, so it places
-	// the repo header and tabs inside its own column instead of taking them here
-	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[aturi]"));
+	// the pull page is full screen view
+	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/"));
 
 	// commit and pull pages break out of the reading column, everything else
 	// stays capped
@@ -46,9 +45,9 @@
 	/>
 </svelte:head>
 
-<section class={fullWidth ? "w-full px-2 py-6 sm:px-4" : "mx-auto w-full max-w-screen-lg py-6"}>
+<section class={fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-screen-lg py-6"}>
+	<RepoHeader repo={data.repo} counts={data.counts} viewerStarRkey={data.viewerStarRkey} />
 	{#if !bare}
-		<RepoHeader repo={data.repo} counts={data.counts} viewerStarRkey={data.viewerStarRkey} />
 		<RepoTabs repo={data.repo} counts={data.counts} active={activeTab} />
 	{/if}
 	{@render children()}
