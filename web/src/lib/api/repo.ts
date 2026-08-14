@@ -137,6 +137,13 @@ export const resolveForkRepoLabels = async (
 	return labels;
 };
 
+// org.tangled.review.patch record
+export interface PullSubmission {
+	head: string;
+	base: string;
+	createdAt: string;
+}
+
 export interface CommitSummary {
 	hash: string;
 	shortHash: string;
@@ -153,6 +160,8 @@ export interface CommitSummary {
 	changeId?: string;
 	// first parent, only filled in where a caller needs to link a commit range
 	parent?: string;
+	// pinned comments referencing this commit
+	commentCount?: number;
 }
 
 export const didFromSignature = (email: string): string | undefined =>
