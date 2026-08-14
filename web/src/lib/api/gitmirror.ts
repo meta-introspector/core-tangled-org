@@ -1,6 +1,8 @@
 import { jsonGet } from "./_request";
 import { splitMessage, type CommitSummary } from "./repo";
+import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "./client";
+import type { Revspec } from "./pullRoute";
 import type * as ShTangledGitDefs from "./lexicons/types/sh/tangled/git/defs";
 import type * as GetDiff from "./lexicons/types/sh/tangled/git/temp2/getDiff";
 import type * as GetInterdiff from "./lexicons/types/sh/tangled/git/temp2/getInterdiff";
@@ -21,6 +23,23 @@ export const listCommits = (
 	params: ListCommits.$params,
 	init?: XrpcRequestInit
 ) => jsonGet<ListCommits.$output>(ctx, LIST_COMMITS_NSID, params, init);
+
+const LOG_LIMIT = 100;
+
+// every commit a pull version brought, newest first
+export const listLog = async (
+	ctx: BobbinContext,
+	repo: Did,
+	range: Revspec,
+	init?: XrpcRequestInit
+): Promise<CommitSummary[]> => {
+	const page = await listCommits(
+		ctx,
+		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT },
+		init
+	);
+	return page.commits.map(toMirrorCommitSummary);
+};
 
 export type MirrorFileDiff = ShTangledGitDefs.FileDiff;
 
