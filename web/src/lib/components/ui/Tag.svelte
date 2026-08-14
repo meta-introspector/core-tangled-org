@@ -7,6 +7,7 @@
 			color: {
 				default: "border border-border-default bg-background-default text-foreground-default",
 				gray: "border border-transparent bg-background-inset text-foreground-default",
+				highlight: "border border-transparent bg-background-highlight text-foreground-highlight",
 				success:
 					"border border-transparent bg-background-success-subtle text-foreground-success-strong",
 				danger:

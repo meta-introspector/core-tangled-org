@@ -31,10 +31,11 @@ export const putPull = async (
 	return { uri, cid, value: record };
 };
 
-export const editPull = async (
+/** read-modify-write against the live record */
+const updatePull = async (
 	agent: OAuthUserAgent,
 	rkey: string,
-	patch: { title: string; body: string }
+	mutate: (record: PullRecord) => PullRecord
 ): Promise<RecordView<PullRecord>> => {
 	const rpc = createClient(agent);
 	const existing = await ok(
@@ -46,7 +47,7 @@ export const editPull = async (
 			}
 		})
 	);
-	const record = { ...(existing.value as PullRecord), ...patch };
+	const record = mutate(existing.value as PullRecord);
 	const { uri, cid } = await ok(
 		rpc.call(putRecordSchema, {
 			input: {
@@ -60,6 +61,19 @@ export const editPull = async (
 	);
 	return { uri, cid, value: record };
 };
+
+export const editPull = (
+	agent: OAuthUserAgent,
+	rkey: string,
+	ticket: { title: string; body: string }
+): Promise<RecordView<PullRecord>> => updatePull(agent, rkey, (record) => ({ ...record, ...ticket }));
+
+export const resubmitPull = (
+	agent: OAuthUserAgent,
+	rkey: string,
+	version: PullRecord["versions"][number]
+): Promise<RecordView<PullRecord>> =>
+	updatePull(agent, rkey, (record) => ({ ...record, versions: [...record.versions, version] }));
 
 export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
 	const rpc = createClient(agent);
@@ -138,4 +152,41 @@ export const keepCommit = async (
 	});
 	if (!response.ok) throw await toResponseError(response);
 	return (await response.json()) as { commit: string };
+};
+
+const MERGE_COMMIT_NSID = "sh.tangled.git.mergeCommit";
+
+export interface MergeCommitInput {
+	/** the repo and branch being merged into */
+	target: { repo: string; branch: string };
+	/** the repo the head commit lives in, and the commit itself */
+	source: { repo: string; commit: string };
+	style: "rebase";
+}
+
+/** Runs on the target repo's knot, which authorizes it with the repo's push acl. */
+export const mergeCommit = async (
+	agent: OAuthUserAgent,
+	knot: string,
+	input: MergeCommitInput,
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<void> => {
+	const token = await mintServiceAuth(agent, {
+		aud: serviceDidForHost(knot),
+		lxm: MERGE_COMMIT_NSID
+	});
+	const response = await fetch(`https://${knot}/xrpc/${MERGE_COMMIT_NSID}`, {
+		method: "POST",
+		headers: {
+			"content-type": "application/json",
+			accept: "application/json",
+			authorization: `Bearer ${token}`
+		},
+		body: JSON.stringify({
+			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
+			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
+			style: input.style
+		})
+	});
+	if (!response.ok) throw await toResponseError(response);
 };
