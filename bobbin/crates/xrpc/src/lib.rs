@@ -98,12 +98,14 @@ use serde::{Deserialize, Serialize};
 use std::convert::Infallible;
 use std::time::Duration;
 use thiserror::Error;
+use tokio::time::Instant;
 use url::form_urlencoded;
 
 use tower_http::classify::ServerErrorsFailureClass;
 use tower_http::trace::{DefaultMakeSpan, OnFailure, OnResponse, TraceLayer};
 use tracing::{Level, Span};
 
+mod actor;
 mod backpressure;
 mod client_address;
 mod enrich;
@@ -155,6 +157,7 @@ pub struct AppState {
     pub settlements: Arc<Settlements>,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
+    trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
 }
 
 impl AppState {
@@ -199,6 +202,7 @@ impl AppState {
                 directory,
             ),
             enrich_router: Arc::new(std::sync::OnceLock::new()),
+            trending_cache: Arc::new(tokio::sync::Mutex::new(None)),
         }
     }
 
@@ -292,6 +296,10 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.getRepoByName", get(get_repo_by_name))
         .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
+        .route(
+            "/xrpc/sh.tangled.actor.getTrending",
+            get(actor::get_trending),
+        )
         .route("/xrpc/sh.tangled.repo.getIssue", get(get_issue))
         .route("/xrpc/sh.tangled.repo.getIssues", get(get_issues))
         .route("/xrpc/sh.tangled.repo.getPull", get(get_pull))

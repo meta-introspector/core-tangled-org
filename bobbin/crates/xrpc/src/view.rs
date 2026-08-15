@@ -35,6 +35,30 @@ pub(crate) async fn build_profile_basic(
         .build()
 }
 
+pub(crate) async fn build_profile_detailed(
+    state: &AppState,
+    viewer: Option<&Did>,
+    did: &Did,
+) -> actor::ProfileViewDetailed {
+    let basic = build_profile_basic(state, viewer, did).await;
+    let followers = state.edges.count(&EdgeKey::new(
+        nsid_static(FollowRecord::NSID),
+        SubjectRef::Did(did.clone()),
+    )) as i64;
+    let follows = state.edges.count(&EdgeKey::new(
+        nsid_static("sh.tangled.graph.follow.by"),
+        SubjectRef::Did(did.clone()),
+    )) as i64;
+    actor::ProfileViewDetailed::new()
+        .did(basic.did)
+        .handle(basic.handle)
+        .followers_count(followers)
+        .follows_count(follows)
+        .maybe_avatar(basic.avatar)
+        .maybe_viewer(basic.viewer)
+        .build()
+}
+
 fn build_actor_viewer_state(edges: &EdgeStore, viewer: &Did, subject: &Did) -> actor::ViewerState {
     let following = edges.viewer_source(
         &EdgeKey::new(
