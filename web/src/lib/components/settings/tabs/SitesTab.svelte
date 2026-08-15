@@ -23,15 +23,16 @@
 	import Plus from "$icon/plus";
 
 	const auth = getAuth();
-	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
-	const sitesDomain = $derived((page.data.publicConfig?.sitesDomain as string | undefined) ?? "");
+	const apiUrl = $derived(page.data.publicConfig?.apiUrl);
+	const sitesDomain = $derived(page.data.publicConfig?.sitesDomain ?? "");
 
 	let subdomain = $state("");
 
 	// prefer the xrpc error's message/name over a generic client error string.
-	const errMessage = (err: unknown, fallback: string): string => {
-		if (err instanceof ClientResponseError) return err.description || err.error || fallback;
-		return err instanceof Error ? err.message : fallback;
+	const errMessage = (cause: unknown, fallback: string): string => {
+		if (cause instanceof ClientResponseError)
+			return cause.description || cause.error || fallback;
+		return cause instanceof Error ? cause.message : fallback;
 	};
 	const loaded = createLoad(
 		async (): Promise<string | null> => {

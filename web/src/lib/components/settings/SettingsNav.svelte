@@ -6,7 +6,7 @@
 
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Tabs from "$lib/components/ui/Tabs.svelte";
 
@@ -23,7 +23,7 @@
 
 	const jump = (id: string) => {
 		const item = items.find((i) => i.id === id);
-		if (item) void goto(resolve(item.href as "/"));
+		if (item) void goto(routePath(item.href));
 	};
 </script>
 

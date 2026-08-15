@@ -1,11 +1,11 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { goto } from "$app/navigation";
 	import { getAuth } from "$lib/auth.svelte";
 	import { onMount } from "svelte";
 
 	const auth = getAuth();
-	const appPath = (path: string) => resolve(path as "/");
+	const appPath = (path: string) => routePath(path);
 
 	onMount(() => {
 		void (async () => {

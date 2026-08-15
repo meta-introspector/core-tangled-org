@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import type { InputTag } from "$lib/components/ui/inputField";
@@ -20,7 +20,7 @@
 	let { data } = $props();
 
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
-	const path = (p: string) => resolve(p as "/");
+	const path = (p: string) => routePath(p);
 
 	// mocked — repo settings have no write path in the rewrite yet, so the form is
 	// seeded from the repo once rather than tracking it
@@ -53,7 +53,12 @@
 			meta: "Basic · sh.tangled.repo.issue",
 			subscribed: true
 		},
-		{ name: "wontfix", color: "#3b82f6", meta: "Basic · sh.tangled.repo.issue", subscribed: true },
+		{
+			name: "wontfix",
+			color: "#3b82f6",
+			meta: "Basic · sh.tangled.repo.issue",
+			subscribed: true
+		},
 		{
 			name: "assignee",
 			color: "#10b981",
@@ -147,11 +152,15 @@
 											style="background-color: {item.color}"
 											aria-hidden="true"
 										></span>
-										<span class="typography-paragraph-regular text-foreground-default">
+										<span
+											class="typography-paragraph-regular text-foreground-default"
+										>
 											{item.name}
 										</span>
 									</span>
-									<span class="typography-paragraph-regular text-foreground-muted">
+									<span
+										class="typography-paragraph-regular text-foreground-muted"
+									>
 										{item.meta}
 									</span>
 								</span>

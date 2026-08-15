@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { createAction } from "$lib/action.svelte";
@@ -43,6 +43,7 @@
 
 	// kinds the viewer reacted with, mapped to their record's rkey so the header
 	// picker can toggle one back off
+	// SAFETY: the filter below keeps only groups that carry a viewerRkey.
 	const reacted = $derived(
 		new Map(
 			reactions
@@ -76,13 +77,18 @@
 		void remove.run();
 	};
 
-	const profileHref = (handle: string) => resolve(`/${handle}` as "/");
+	const profileHref = (handle: string) => routePath(`/${handle}`);
 </script>
 
 <div class="group/comment mx-auto -ml-4 flex w-full gap-2 py-4">
 	<div class="relative h-fit shrink-0">
 		<a href={profileHref(comment.authorHandle)} class="no-underline">
-			<Avatar handle={comment.authorHandle} did={comment.authorDid} size="full" class="size-8" />
+			<Avatar
+				handle={comment.authorHandle}
+				did={comment.authorDid}
+				size="full"
+				class="size-8"
+			/>
 		</a>
 	</div>
 	<div class="min-w-0 flex-1">
@@ -107,9 +113,16 @@
 				{/if}
 			</a>
 			{#if !comment.deleted}
-				<div class="ml-auto flex items-center gap-4 opacity-0 group-hover/comment:opacity-100">
+				<div
+					class="ml-auto flex items-center gap-4 opacity-0 group-hover/comment:opacity-100"
+				>
 					{#if currentUser}
-						<ReactionPicker subjectUri={comment.uri} {reacted} {onreacted} {onunreacted} />
+						<ReactionPicker
+							subjectUri={comment.uri}
+							{reacted}
+							{onreacted}
+							{onunreacted}
+						/>
 					{/if}
 					{#if isAuthor}
 						<button
@@ -165,9 +178,15 @@
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					<article class="markup mb-1">{@html comment.bodyHtml}</article>
 				{:else}
-					<article class="mb-1 whitespace-pre-wrap text-foreground-default">{comment.body}</article>
+					<article class="mb-1 whitespace-pre-wrap text-foreground-default">
+						{comment.body}
+					</article>
 				{/if}
-				<Reactions {reactions} subjectUri={comment.uri} onchange={(next) => (reactions = next)} />
+				<Reactions
+					{reactions}
+					subjectUri={comment.uri}
+					onchange={(next) => (reactions = next)}
+				/>
 			{/if}
 			{#if remove.error}
 				<ErrorAlert label={remove.error} />

@@ -20,7 +20,11 @@
 	/>
 
 	{#if data.lastCommit}
-		<LastCommitPanel ownerHandle={repo.ownerHandle} repoName={repo.name} commit={data.lastCommit} />
+		<LastCommitPanel
+			ownerHandle={repo.ownerHandle}
+			repoName={repo.name}
+			commit={data.lastCommit}
+		/>
 	{/if}
 
 	<!-- one column, the commit and ref panels describe the repo not a folder -->
@@ -35,5 +39,9 @@
 </TabPanel>
 
 {#if data.readme}
-	<Readme filename={data.readme.filename} contents={data.readme.contents} html={data.readmeHtml} />
+	<Readme
+		filename={data.readme.filename}
+		contents={data.readme.contents}
+		html={data.readmeHtml}
+	/>
 {/if}

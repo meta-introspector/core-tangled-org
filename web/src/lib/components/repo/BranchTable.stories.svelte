@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import BranchTable from "./BranchTable.svelte";
 	import type { BranchSummary } from "./types";
@@ -20,8 +21,6 @@
 			message: "add stories for everything"
 		}
 	];
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const rowsLinkOut = async ({ canvas }: PlayContext) => {
 		const treeLinks = canvas.getAllByRole("link", { name: "main" });

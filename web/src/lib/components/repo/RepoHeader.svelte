@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
 	import Star from "$icon/star";
@@ -39,7 +39,7 @@
 			/>
 		{:else}
 			<Button
-				href={resolve(`${base}/stars` as "/")}
+				href={routePath(`${base}/stars`)}
 				variant="default"
 				size="small"
 				icon={Star}
@@ -51,7 +51,7 @@
 
 		<ButtonGroup class="flex-1">
 			<Button
-				href={resolve(`${base}/fork` as "/")}
+				href={routePath(`${base}/fork`)}
 				variant="default"
 				size="small"
 				insetShadow={true}
@@ -60,7 +60,12 @@
 			>
 				Fork
 			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="small" title="Forked by">
+			<Button
+				href={routePath(`${base}/forks`)}
+				variant="ghost"
+				size="small"
+				title="Forked by"
+			>
 				{formatCount(counts.forks)}
 			</Button>
 		</ButtonGroup>
@@ -72,7 +77,7 @@
 		<div class="flex min-w-0 flex-col gap-2">
 			<div class="flex flex-wrap items-center gap-2 typography-paragraph-large font-normal">
 				<a
-					href={resolve(`/${repo.ownerHandle}` as "/")}
+					href={routePath(`/${repo.ownerHandle}`)}
 					class="flex items-center gap-2 text-foreground-default no-underline hover:underline"
 				>
 					<Avatar did={repo.ownerDid} handle={repo.ownerHandle} size="large" />
@@ -80,7 +85,7 @@
 				</a>
 				<span class="text-foreground-subtle select-none">/</span>
 				<a
-					href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+					href={routePath(`/${repo.ownerHandle}/${repo.name}`)}
 					class="font-bold text-foreground-default no-underline hover:underline"
 				>
 					{repo.name}
@@ -94,7 +99,7 @@
 					<GitFork class="size-3 shrink-0" aria-hidden="true" />
 					<span>forked from</span>
 					<a
-						href={resolve(`/${repo.source.ownerHandle}/${repo.source.name}` as "/")}
+						href={routePath(`/${repo.source.ownerHandle}/${repo.source.name}`)}
 						class="underline"
 					>
 						{repo.source.ownerHandle}/{repo.source.name}
@@ -107,7 +112,7 @@
 	</div>
 
 	<div
-		class="flex flex-wrap items-center justify gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
+		class="justify flex flex-wrap items-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
 	>
 		{#if repo.description}
 			<span>{repo.description}</span>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "./types";
@@ -13,8 +13,8 @@
 	let { ownerHandle, repoName, branches }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
-	const treeHref = (name: string) => resolve(`${base}/tree/${encodeURIComponent(name)}` as "/");
-	const logHref = (name: string) => resolve(`${base}/commits/${encodeURIComponent(name)}` as "/");
+	const treeHref = (name: string) => routePath(`${base}/tree/${encodeURIComponent(name)}`);
+	const logHref = (name: string) => routePath(`${base}/commits/${encodeURIComponent(name)}`);
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
@@ -77,7 +77,11 @@
 
 		<div class="md:hidden">
 			{#each branches as branch, index (branch.name)}
-				<div class="p-2 {index < branches.length - 1 ? 'border-b border-border-default' : ''}">
+				<div
+					class="p-2 {index < branches.length - 1
+						? 'border-b border-border-default'
+						: ''}"
+				>
 					<div class="flex items-center gap-2">
 						<a
 							href={treeHref(branch.name)}
@@ -92,7 +96,10 @@
 					<div
 						class="mt-1 flex items-center gap-1 typography-paragraph-small text-foreground-muted"
 					>
-						<a href={logHref(branch.name)} class="font-mono no-underline hover:underline">
+						<a
+							href={logHref(branch.name)}
+							class="font-mono no-underline hover:underline"
+						>
 							{branch.hash.slice(0, 8)}
 						</a>
 						{#if branch.when}

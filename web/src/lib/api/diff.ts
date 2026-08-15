@@ -23,6 +23,12 @@ export interface DiffStat {
 	files_changed: number;
 }
 
+// the same tally for a single file
+export interface FileStat {
+	insertions: number;
+	deletions: number;
+}
+
 export const LineOp = { Context: 0, Delete: 1, Add: 2 } as const;
 export type LineOp = (typeof LineOp)[keyof typeof LineOp];
 

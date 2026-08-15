@@ -50,7 +50,8 @@
 			<Topbar
 				user={auth.currentUser}
 				variant={topbarVariant}
-				loading={auth.state.kind === "authenticating" || auth.state.kind === "profile-loading"}
+				loading={auth.state.kind === "authenticating" ||
+					auth.state.kind === "profile-loading"}
 				onSignOut={auth.signOut}
 			/>
 		</header>

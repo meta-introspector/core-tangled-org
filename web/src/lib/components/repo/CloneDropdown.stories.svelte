@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import CloneDropdown from "./CloneDropdown.svelte";
 	import type { RepoInfo } from "./types";
@@ -17,15 +18,15 @@
 
 	const selfHostedRepo = { ...repo, knot: "https://git.example.test:8443" };
 	const repoWithoutDid = { ...repo, repoDid: undefined };
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 
 	const openMenu = async ({ canvas, userEvent }: PlayContext) => {
 		await userEvent.click(canvas.getByRole("button", { name: "Clone this repository" }));
 		await expect(canvas.getByRole("menu")).toBeVisible();
 	};
 
-	const selectPermalink = async ({ canvas, userEvent }: PlayContext) => {
-		await openMenu({ canvas, userEvent });
+	const selectPermalink = async (context: PlayContext) => {
+		await openMenu(context);
+		const { canvas, userEvent } = context;
 		await userEvent.click(canvas.getByRole("checkbox", { name: "Use permalink" }));
 		await expect(canvas.getByText("git@tangled.org:did:plc:repo")).toBeVisible();
 	};

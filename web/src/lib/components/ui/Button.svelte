@@ -110,7 +110,10 @@
 	} from "svelte/elements";
 	import Spinner from "./Spinner.svelte";
 
-	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
+	interface Props extends Omit<
+		HTMLAnchorAttributes & HTMLButtonAttributes,
+		"class" | "children"
+	> {
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		insetShadow?: boolean;

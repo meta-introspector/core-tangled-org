@@ -58,8 +58,8 @@
 		>
 			<p>The next-generation social coding platform.</p>
 			<p>
-				We envision a place where developers have ownership of their code, communities can freely
-				self-govern and most importantly, coding can be social and fun again.
+				We envision a place where developers have ownership of their code, communities can
+				freely self-govern and most importantly, coding can be social and fun again.
 			</p>
 			{@render signupForm("hero-email", "Join now", true, "flex max-w-lg gap-2", "")}
 		</div>
@@ -93,7 +93,8 @@
 			Stay in the loop
 		</h2>
 		<p class="mt-6 max-w-2xl typography-heading-4 leading-8 font-normal text-foreground-muted">
-			We've got a newsletter. Punch in your email to stay updated on what we're shipping at Tangled.
+			We've got a newsletter. Punch in your email to stay updated on what we're shipping at
+			Tangled.
 		</p>
 		{@render signupForm(
 			"newsletter-email",

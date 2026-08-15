@@ -14,7 +14,7 @@ import { pierreDiffOptions, type DiffStyle } from "$lib/components/repo/pierre";
 import type { FileContents } from "@pierre/diffs";
 import type { BobbinContext } from "./client";
 import type { GitTarget } from "./gitclient";
-import type { DiffStat } from "./diff";
+import type { DiffStat, FileStat } from "./diff";
 import type * as GetDiff from "./lexicons/types/sh/tangled/git/temp2/getDiff";
 import type * as GetInterdiff from "./lexicons/types/sh/tangled/git/temp2/getInterdiff";
 
@@ -26,7 +26,7 @@ export interface PullDiffFile {
 	name: string;
 	oldName?: string;
 	kind: MirrorFileKind;
-	stat: { insertions: number; deletions: number };
+	stat: FileStat;
 	// set when there is nothing to render: binary, submodule, or over the cap
 	note?: string;
 	oldFile?: FileContents;
@@ -160,6 +160,7 @@ const prerender = async (
 		files
 			.filter((file) => file.oldFile && file.newFile)
 			.map(async (file) => {
+				// SAFETY: the filter above kept only files that have both sides.
 				const { prerenderedHTML } = await preloadMultiFileDiff({
 					oldFile: file.oldFile as FileContents,
 					newFile: file.newFile as FileContents,

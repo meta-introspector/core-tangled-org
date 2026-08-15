@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitCompare from "$icon/git-compare";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
@@ -23,7 +23,7 @@
 		<div class="flex items-center justify-between overflow-hidden">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
 				<a
-					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}
+					href={routePath(`${base}/tree/${encodeURIComponent(branch.name)}`)}
 					class="truncate text-foreground-default no-underline hover:underline"
 				>
 					{branch.name}
@@ -46,8 +46,8 @@
 					variant="ghost"
 					size="small"
 					icon={GitCompare}
-					href={resolve(
-						`${base}/compare/${encodeURIComponent(currentRef)}...${encodeURIComponent(branch.name)}` as "/"
+					href={routePath(
+						`${base}/compare/${encodeURIComponent(currentRef)}...${encodeURIComponent(branch.name)}`
 					)}
 					class="ml-2 shrink-0"
 					title="Compare branches or tags"

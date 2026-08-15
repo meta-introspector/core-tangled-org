@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
@@ -18,11 +18,11 @@
 
 	// no issue detail route yet, so land back on the list after creating
 	const handleSaved = async () => {
-		await goto(resolve(base as "/"));
+		await goto(routePath(base));
 	};
 
 	const handleCancel = () => {
-		void goto(resolve(base as "/"));
+		void goto(routePath(base));
 	};
 </script>
 

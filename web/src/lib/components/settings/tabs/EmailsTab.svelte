@@ -74,13 +74,19 @@
 						{/if}
 					{/snippet}
 					{#snippet meta()}
-						<span class="typography-paragraph-regular text-foreground-muted">{email.added}</span>
+						<span class="typography-paragraph-regular text-foreground-muted"
+							>{email.added}</span
+						>
 					{/snippet}
 					{#snippet actions()}
 						{#if !email.primary}
-							<Button icon={Star} onclick={() => setPrimary(email.id)}>Set as primary</Button>
+							<Button icon={Star} onclick={() => setPrimary(email.id)}
+								>Set as primary</Button
+							>
 						{/if}
-						<Button variant="danger" icon={Trash} onclick={() => remove(email.id)}>Delete</Button>
+						<Button variant="danger" icon={Trash} onclick={() => remove(email.id)}
+							>Delete</Button
+						>
 					{/snippet}
 				</SettingsEntry>
 			{/each}

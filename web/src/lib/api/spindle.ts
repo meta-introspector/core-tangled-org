@@ -1,13 +1,10 @@
-import { createBobbinClient, type BobbinContext, type QueryValue } from "./client";
+import { createBobbinClient, type BobbinContext } from "./client";
 import type { XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
+import { asParams, jsonGet } from "./_request";
 import type * as GetPipeline from "./lexicons/types/sh/tangled/ci/getPipeline";
 import type * as Pipeline from "./lexicons/types/sh/tangled/ci/pipeline";
 import type * as QueryPipelines from "./lexicons/types/sh/tangled/ci/queryPipelines";
 import type { PipelineStatus, PipelineSummary, PipelineTrigger } from "$lib/components/repo/types";
-
-const asParams = (params: object): Record<string, QueryValue> =>
-	params as unknown as Record<string, QueryValue>;
 
 export const spindleUrl = (host: string): string => {
 	const raw = host.trim().replace(/\/+$/, "");
@@ -38,15 +35,17 @@ const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): Pipelin
 		};
 	}
 	if ("targetBranch" in trigger) {
-		return {
+		const pullRequest: PipelineTrigger = {
 			kind: "pull_request",
 			targetRef: trigger.targetBranch,
 			// fork ci labels are handled by the page resolving the name of the fork first
-			sourceLabel: trigger.sourceBranch ?? "",
-			...(trigger.sourceRepo && trigger.sourceRepo !== repoDid
-				? { sourceRepo: trigger.sourceRepo }
-				: {})
+			sourceLabel: trigger.sourceBranch ?? ""
 		};
+		// only a fork carries a source repo, so a same-repo pull leaves it off
+		if (trigger.sourceRepo && trigger.sourceRepo !== repoDid) {
+			pullRequest.sourceRepo = trigger.sourceRepo;
+		}
+		return pullRequest;
 	}
 	return { kind: "manual" };
 };
@@ -66,6 +65,7 @@ export const toPipelineSummary = (pipeline: Pipeline.Main, repoDid?: string): Pi
 	trigger: toTrigger(pipeline.trigger, repoDid),
 	workflows: (pipeline.workflows ?? []).map((workflow) => ({
 		name: workflow.name,
+		// SAFETY: the ci lexicon's workflow status enum is the same set PipelineStatus lists.
 		status: workflow.status as PipelineStatus,
 		duration: durationOf(workflow),
 		error: workflow.error,

@@ -1,12 +1,12 @@
 import type { BranchEntry } from "./repo";
 
-export type PullSource = "patch" | "branch" | "fork";
+const SOURCES = ["patch", "branch", "fork"] as const;
 
-const SOURCES: PullSource[] = ["patch", "branch", "fork"];
+export type PullSource = (typeof SOURCES)[number];
 
 export const parseSource = (raw: string | null | undefined): PullSource | null => {
-	const value = raw?.toLowerCase() as PullSource | undefined;
-	return value && SOURCES.includes(value) ? value : null;
+	const value = raw?.toLowerCase();
+	return SOURCES.find((source) => source === value) ?? null;
 };
 
 const branchTime = (branch: BranchEntry): number => {

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
 	import GitFork from "$icon/git-fork";
@@ -29,7 +29,7 @@
 		<div class="mt-1 mr-2 flex min-w-0 flex-1 items-center">
 			<BookMarked class="mr-1.5 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<a
-				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
+				href={routePath(`/${repo.ownerHandle}/${repo.name}`)}
 				class="min-w-0 truncate text-foreground-default no-underline hover:underline"
 			>
 				{showOwner ? `${repo.ownerHandle}/${repo.name}` : repo.name}
@@ -50,12 +50,14 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">{repo.description}</p>
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+			{repo.description}
+		</p>
 	{/if}
 
 	{#if repo.language !== undefined || stats.length > 0}
 		<div
-			class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono typography-monospace-small text-foreground-subtle"
+			class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-subtle"
 		>
 			{#if repo.language}
 				<span class="flex items-center gap-2">

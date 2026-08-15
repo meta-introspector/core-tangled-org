@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitBranch from "$icon/git-branch";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import SearchCode from "$icon/search-code";
@@ -39,7 +39,7 @@
 	<form
 		class="order-last w-full md:order-0 md:w-64"
 		method="GET"
-		action={resolve(`${base}/search` as "/")}
+		action={routePath(`${base}/search`)}
 	>
 		<Input
 			class="w-full"
@@ -53,21 +53,21 @@
 
 	<div class="flex items-center gap-3">
 		<a
-			href={resolve(`${base}/commits/${encodedRef}` as "/")}
+			href={routePath(`${base}/commits/${encodedRef}`)}
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitCommitHorizontal class="size-4" aria-hidden="true" />
 			{formatCount(totalCommits)}
 		</a>
 		<a
-			href={resolve(`${base}/branches` as "/")}
+			href={routePath(`${base}/branches`)}
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<GitBranch class="size-4" aria-hidden="true" />
 			{formatCount(totalBranches)}
 		</a>
 		<a
-			href={resolve(`${base}/tags` as "/")}
+			href={routePath(`${base}/tags`)}
 			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
 		>
 			<Tags class="size-4" aria-hidden="true" />

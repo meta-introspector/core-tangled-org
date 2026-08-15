@@ -1,9 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import DiffStatPill from "./DiffStatPill.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 
 	const showsBoth = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("+12")).toBeVisible();

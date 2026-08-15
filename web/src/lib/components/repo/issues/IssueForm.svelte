@@ -64,6 +64,7 @@
 		const targetRkey = rkey ?? tidNow();
 		const record: IssueRecord = {
 			$type: "sh.tangled.repo.issue",
+			// SAFETY: repoDid is the repo record's own did, minted and served by bobbin.
 			repo: repoDid as IssueRecord["repo"],
 			title,
 			body,
@@ -77,7 +78,9 @@
 
 <form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">
-		<label for="issue-title" class="typography-paragraph-small text-foreground-default">Title</label>
+		<label for="issue-title" class="typography-paragraph-small text-foreground-default"
+			>Title</label
+		>
 		<Input id="issue-title" name="title" required bind:value={title} disabled={save.loading} />
 	</div>
 

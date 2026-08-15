@@ -7,8 +7,7 @@
 			root: "flex flex-col gap-2 rounded-sm border border-border-default p-4",
 			heading: "flex items-center gap-2 typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",
-			action:
-				"ml-auto flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
+			action: "ml-auto flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
 		},
 		variants: {
 			span: {
@@ -36,6 +35,7 @@
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import GitPullRequest from "$icon/git-pull-request";
@@ -50,7 +50,7 @@
 
 	// the appview links /core, a shortcut route it owns; the svelte app addresses
 	// repositories as /[handle]/[repo]
-	const coreHref = resolve("/tangled.org/core" as "/");
+	const coreHref = routePath("/tangled.org/core");
 	const newRepoHref = resolve("/repo/new");
 
 	const docs: {
@@ -130,7 +130,12 @@
 			<div class={slot.root()}>
 				{@render heading(doc.icon, doc.title)}
 				<p class={slot.body()}>{doc.body}</p>
-				<a href={doc.href} target="_blank" rel="external noopener noreferrer" class={slot.action()}>
+				<a
+					href={doc.href}
+					target="_blank"
+					rel="external noopener noreferrer"
+					class={slot.action()}
+				>
 					Read the docs
 					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
 				</a>

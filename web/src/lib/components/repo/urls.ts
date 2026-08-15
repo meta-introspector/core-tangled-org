@@ -1,4 +1,4 @@
-import { resolve } from "$app/paths";
+import { routePath } from "$lib/routes";
 
 // rest params arrive decoded, re-encode per segment or `#`/`?`/`%` corrupt
 // the url
@@ -8,6 +8,6 @@ export const encodePathSegments = (path: string): string =>
 export const baseName = (path: string): string => path.split("/").pop() ?? path;
 
 export const rawBlobHref = (ownerHandle: string, repoName: string, ref: string, path: string) =>
-	resolve(
-		`/${ownerHandle}/${repoName}/raw/${encodeURIComponent(ref)}/${encodePathSegments(path)}` as "/"
+	routePath(
+		`/${ownerHandle}/${repoName}/raw/${encodeURIComponent(ref)}/${encodePathSegments(path)}`
 	);

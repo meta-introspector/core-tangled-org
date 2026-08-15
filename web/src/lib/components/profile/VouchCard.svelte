@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
 	import { relativeTime } from "$lib/format";
@@ -33,19 +33,21 @@
 			{#if outgoing}
 				<span class="font-medium">{profileLabel}</span>
 			{:else}
-				<a href={resolve(`/${vouch.handle}` as "/")} class="font-medium hover:underline"
+				<a href={routePath(`/${vouch.handle}`)} class="font-medium hover:underline"
 					>{vouch.handle}</a
 				>
 			{/if}
 			<span class="text-foreground-subtle">{denounce ? "denounced" : "vouched for"}</span>
 			{#if outgoing}
-				<a href={resolve(`/${vouch.handle}` as "/")} class="font-medium hover:underline"
+				<a href={routePath(`/${vouch.handle}`)} class="font-medium hover:underline"
 					>{vouch.handle}</a
 				>
 			{:else}
 				<span class="font-medium">{profileLabel}</span>
 			{/if}
-			<span class="typography-paragraph-small text-foreground-placeholder">{relativeTime(vouch.createdAt)}</span>
+			<span class="typography-paragraph-small text-foreground-placeholder"
+				>{relativeTime(vouch.createdAt)}</span
+			>
 		</div>
 		{#if vouch.reason}
 			<p class="typography-paragraph-small text-foreground-subtle">{vouch.reason}</p>

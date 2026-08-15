@@ -69,6 +69,7 @@
 <diffs-container bind:this={element} class="diffs-container">
 	{#if prerenderedHTML}
 		<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		<template shadowrootmode="open">{@html prerenderedHTML}</template>
 	{/if}
 </diffs-container>

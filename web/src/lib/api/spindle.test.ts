@@ -20,6 +20,8 @@ const workflow = (over: Partial<Pipeline.Workflow> = {}): Pipeline.Workflow => (
 	...over
 });
 
+// SAFETY: the literal below covers every required field of Pipeline.Main; the spread of a
+// Partial override is what stops TS from seeing that.
 const pipeline = (over: Partial<Pipeline.Main>): Pipeline.Main =>
 	({
 		id: "3lz",
@@ -111,7 +113,11 @@ describe("toPipelineSummary", () => {
 						startedAt: "2026-08-04T09:00:00.000Z",
 						finishedAt: "2026-08-04T09:01:12.000Z"
 					}),
-					workflow({ name: "test", status: "running", startedAt: "2026-08-04T09:00:00.000Z" })
+					workflow({
+						name: "test",
+						status: "running",
+						startedAt: "2026-08-04T09:00:00.000Z"
+					})
 				]
 			})
 		);

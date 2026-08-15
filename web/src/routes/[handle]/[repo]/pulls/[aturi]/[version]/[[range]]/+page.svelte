@@ -1,5 +1,6 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { browser } from "$app/environment";
+	import { rawHref, routePath } from "$lib/routes";
 	import Pencil from "$icon/pencil";
 	import { createBobbinClient } from "$lib/api/client";
 	import { mergeCheck } from "$lib/api/gitmirror";
@@ -22,7 +23,6 @@
 	import PullInfoBar from "$lib/components/repo/pulls/PullInfoBar.svelte";
 	import PullMetaPanel from "$lib/components/repo/pulls/PullMetaPanel.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import type { ResolvedPathname } from "$app/types";
 	import type { PullState } from "$lib/api/records";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
@@ -91,6 +91,7 @@
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
+		// SAFETY: both are repo record dids, minted and served by bobbin.
 		return await mergeCheck(bobbin, {
 			targetRepo: data.repo.repoDid as Did,
 			targetCommit: target.hash,
@@ -140,10 +141,9 @@
 	const short = (hash: string) => hash.slice(0, 8);
 
 	// the at-uri sits outside `resolve`, which would drop the empty segment in `at://`
-	let pullsBase = $derived(resolve(`/${data.repo.ownerHandle}/${data.repo.name}/pulls` as "/"));
-	let href = $derived(
-		(version: number | string, range?: string) =>
-			`${pullsBase}/${data.uri}/${version}${range ? `/${range}` : ""}` as ResolvedPathname
+	let pullsBase = $derived(routePath(`/${data.repo.ownerHandle}/${data.repo.name}/pulls`));
+	let href = $derived((version: number | string, range?: string) =>
+		rawHref(`${pullsBase}/${data.uri}/${version}${range ? `/${range}` : ""}`)
 	);
 	// the appview's interdiff button always steps back exactly one version
 	let interdiffRange = $derived(`${active - 1}..${active}`);
@@ -171,7 +171,7 @@
 	// the sheet dims the page and locks its scroll while it is up on mobile
 	let sheetUp = $derived(discussionOpen && railOpen);
 	$effect(() => {
-		if (typeof document === "undefined") return;
+		if (!browser) return;
 		const mobile = !window.matchMedia("(min-width: 1024px)").matches;
 		document.body.style.overflow = mobile && sheetUp ? "hidden" : "";
 		return () => (document.body.style.overflow = "");

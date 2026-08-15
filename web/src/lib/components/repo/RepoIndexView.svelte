@@ -32,7 +32,7 @@
 </script>
 
 <TabPanel class="relative mx-auto w-full">
- 	{#if data.needsUpgrade}
+	{#if data.needsUpgrade}
 		<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 			<div>
 				<span class="flex items-center justify-center gap-2">
@@ -85,7 +85,9 @@
 
 			<div>
 				{#if data.commits.length > 0}
-					<div class="border-border-default pr-2 pb-4 max-md:border-t max-md:pt-4 md:px-2">
+					<div
+						class="border-border-default pr-2 pb-4 max-md:border-t max-md:pt-4 md:px-2"
+					>
 						<PanelHeader
 							title="Commits"
 							icon={Logs}
@@ -129,7 +131,11 @@
 							count={data.totalTags}
 							approximate={refsCapped}
 						/>
-						<TagList ownerHandle={repo.ownerHandle} repoName={repo.name} tags={data.tags} />
+						<TagList
+							ownerHandle={repo.ownerHandle}
+							repoName={repo.name}
+							tags={data.tags}
+						/>
 					</div>
 				{/if}
 			</div>
@@ -138,5 +144,9 @@
 </TabPanel>
 
 {#if data.readme}
-	<Readme filename={data.readme.filename} contents={data.readme.contents} html={data.readmeHtml} />
+	<Readme
+		filename={data.readme.filename}
+		contents={data.readme.contents}
+		html={data.readmeHtml}
+	/>
 {/if}

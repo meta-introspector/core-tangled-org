@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { now as tidNow } from "@atcute/tid";
 	import ArrowLeftRight from "$icon/arrow-left-right";
 	import Copy from "$icon/copy";
@@ -88,7 +88,7 @@
 		if (change.source && change.source !== compose.source) next.sourceBranch = "";
 		if (change.fork && change.fork !== compose.fork) next.sourceBranch = "";
 		const query = composeQuery(next);
-		void goto(resolve(`${base}/new${query ? `?${query}` : ""}` as "/"), {
+		void goto(routePath(`${base}/new${query ? `?${query}` : ""}`), {
 			replaceState: true,
 			noScroll: true,
 			keepFocus: true
@@ -193,18 +193,21 @@
 			$type: "sh.tangled.repo.pull",
 			title,
 			body,
+			// SAFETY: repoDid is the repo record's own did, and the branch comes off its ref list.
 			target: { repo: repoDid, branch: compose.targetBranch } as PullRecord["target"],
+			// SAFETY: the source repo did and branch come off the fork the user picked.
 			source: {
 				repo: compose.sourceRepoDid,
 				branch: compose.sourceBranch
 			} as PullRecord["source"],
 			rounds: [],
 			versions: [{ base: mergeBase.commit, head: head.hash, createdAt }],
+			// SAFETY: createdAt is an ISO string, the format the lexicon brands.
 			createdAt: createdAt as PullRecord["createdAt"]
 		};
 		await putPull(agent, rkey, record);
 
-		await goto(resolve(base as "/"));
+		await goto(routePath(base));
 	});
 
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
@@ -475,8 +478,8 @@
 										{/if}
 									</button>
 									<a
-										href={resolve(
-											`/${compose.sourceRepoPath}/tree/${commit.hash}` as "/"
+										href={routePath(
+											`/${compose.sourceRepoPath}/tree/${commit.hash}`
 										)}
 										class="rounded-sm p-1 text-foreground-subtle hover:bg-background-muted"
 										title="Browse repository at this commit"

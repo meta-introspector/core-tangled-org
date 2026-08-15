@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import TagCard from "$lib/components/repo/TagCard.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
@@ -8,8 +8,8 @@
 	let { data } = $props();
 
 	const pageHref = (page: number) =>
-		resolve(
-			`/${data.repo.ownerHandle}/${data.repo.name}/tags${page > 1 ? `?page=${page}` : ""}` as "/"
+		routePath(
+			`/${data.repo.ownerHandle}/${data.repo.name}/tags${page > 1 ? `?page=${page}` : ""}`
 		);
 	const changePage = (page: number) => void goto(pageHref(page));
 </script>

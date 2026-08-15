@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
@@ -34,7 +34,7 @@
 
 	<ButtonGroup class="sm:row-start-1">
 		<Button
-			href={resolve(`${base}?state=open` as "/")}
+			href={routePath(`${base}?state=open`)}
 			{...segmentProps(state === "open")}
 			size="small"
 			icon={GitPullRequest}
@@ -45,7 +45,7 @@
 			</span>
 		</Button>
 		<Button
-			href={resolve(`${base}?state=merged` as "/")}
+			href={routePath(`${base}?state=merged`)}
 			{...segmentProps(state === "merged")}
 			size="small"
 			icon={GitMerge}
@@ -56,7 +56,7 @@
 			</span>
 		</Button>
 		<Button
-			href={resolve(`${base}?state=closed` as "/")}
+			href={routePath(`${base}?state=closed`)}
 			{...segmentProps(state === "closed")}
 			size="small"
 			icon={GitPullRequestClosed}
@@ -69,7 +69,7 @@
 	</ButtonGroup>
 
 	<Button
-		href={resolve(`${base}/new` as "/")}
+		href={routePath(`${base}/new`)}
 		variant="primary"
 		size="small"
 		icon={Plus}

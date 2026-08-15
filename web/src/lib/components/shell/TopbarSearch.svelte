@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Search from "$icon/search";
 	import Input from "../ui/Input.svelte";
 
@@ -9,7 +9,7 @@
 
 	let { class: className = "" }: Props = $props();
 
-	const appPath = (path: string) => resolve(path as "/");
+	const appPath = (path: string) => routePath(path);
 </script>
 
 <form action={appPath("/search")} method="GET" class={`relative hidden md:block ${className}`}>

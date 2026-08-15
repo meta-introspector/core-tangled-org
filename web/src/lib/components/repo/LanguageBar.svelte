@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./language-colors";
+	import { languageColor } from "./language-colors";
 	import type { LanguageSlice } from "./types";
 
 	interface Props {
@@ -9,7 +9,7 @@
 
 	let { languages }: Props = $props();
 
-	const colorFor = (name: string) => LANGUAGE_COLORS[name] ?? LANGUAGE_COLOR_FALLBACK;
+	const colorFor = (name: string) => languageColor(name);
 	const percent = (language: LanguageSlice) =>
 		language.share < 1 ? "<1" : String(language.percentage);
 	const label = (language: LanguageSlice) => `${language.name} ${percent(language)}%`;

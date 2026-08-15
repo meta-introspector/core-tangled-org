@@ -38,7 +38,7 @@
 	}
 
 	const auth = getAuth();
-	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
+	const apiUrl = $derived(page.data.publicConfig?.apiUrl);
 
 	// row definitions map the design-system UI onto the api's preference keys.
 	let prefs = $state<Pref[]>([
@@ -168,14 +168,22 @@
 			<div class="flex min-w-0 flex-col gap-1">
 				<span class="flex items-center gap-2">
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
-					<span class="typography-paragraph-regular text-foreground-default">{pref.label}</span>
+					<span class="typography-paragraph-regular text-foreground-default"
+						>{pref.label}</span
+					>
 				</span>
-				<span class="typography-paragraph-regular text-foreground-muted">{pref.description}</span>
+				<span class="typography-paragraph-regular text-foreground-muted"
+					>{pref.description}</span
+				>
 			</div>
 			{#if loaded.loading}
 				<Skeleton class="h-4.5 w-8.25 shrink-0 rounded-full" />
 			{:else}
-				<Toggle bind:checked={pref.enabled} disabled={save.loading} aria-label={pref.label} />
+				<Toggle
+					bind:checked={pref.enabled}
+					disabled={save.loading}
+					aria-label={pref.label}
+				/>
 			{/if}
 		</div>
 	{/each}

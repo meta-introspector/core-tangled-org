@@ -21,7 +21,7 @@ import { ClientResponseError, createBobbinClient, type BobbinContext } from "./c
 import type { NiceCommit } from "./diff";
 import type { RecordView, RepoRecord } from "./records";
 
-const jsonResponse = (body: unknown): Response =>
+const jsonResponse = <TBody>(body: TBody): Response =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" }
@@ -31,13 +31,16 @@ const makeCtx = (fetchMock: typeof globalThis.fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 describe("repoNameOf", () => {
+	// SAFETY: RecordView brands uri as an at-uri, and every fixture below passes one.
 	const view = (uri: string, name?: string): RecordView<RepoRecord> => ({
 		uri: uri as RecordView<RepoRecord>["uri"],
 		value: { $type: "sh.tangled.repo", createdAt: "", knot: "knot.test", name }
 	});
 
 	it("prefers the record's cosmetic name over a tid rkey", () => {
-		expect(repoNameOf(view("at://did:plc:o/sh.tangled.repo/3lzg6enurmo22", "infra"))).toBe("infra");
+		expect(repoNameOf(view("at://did:plc:o/sh.tangled.repo/3lzg6enurmo22", "infra"))).toBe(
+			"infra"
+		);
 	});
 
 	it("falls back to the rkey for unnamed records", () => {
@@ -69,7 +72,12 @@ describe("sortTreeEntries", () => {
 			entry(".gitignore", "file"),
 			entry("vendor", "submodule")
 		]);
-		expect(sorted.map((item) => item.name)).toEqual(["src", "vendor", ".gitignore", "readme.md"]);
+		expect(sorted.map((item) => item.name)).toEqual([
+			"src",
+			"vendor",
+			".gitignore",
+			"readme.md"
+		]);
 	});
 });
 
@@ -198,7 +206,9 @@ describe("toBranchSummary", () => {
 	});
 
 	it("treats a missing is_default as not default", () => {
-		expect(toBranchSummary({ reference: { name: "topic", hash: "abc" } }).isDefault).toBe(false);
+		expect(toBranchSummary({ reference: { name: "topic", hash: "abc" } }).isDefault).toBe(
+			false
+		);
 	});
 });
 

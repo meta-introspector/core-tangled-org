@@ -2,15 +2,15 @@ import { ok } from "@atcute/client";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { toResponseError } from "./_request";
 import type { PullRecord, PullState, PullStatusRecord, RecordView } from "./records";
 
-const PULL_COLLECTION = "sh.tangled.repo.pull" as Nsid;
-const PULL_STATUS_COLLECTION = "sh.tangled.repo.pull.status" as Nsid;
+const PULL_COLLECTION: Nsid = "sh.tangled.repo.pull";
+const PULL_STATUS_COLLECTION: Nsid = "sh.tangled.repo.pull.status";
 
 export const putPull = async (
 	agent: OAuthUserAgent,
@@ -23,7 +23,7 @@ export const putPull = async (
 			input: {
 				repo: agent.sub,
 				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				record
 			}
 		})
@@ -42,17 +42,19 @@ export const editPull = async (
 			params: {
 				repo: agent.sub,
 				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey
+				rkey: rkey
 			}
 		})
 	);
+	// SAFETY: we just read this record out of the pull collection, so it is a pull record.
+	// getRecord types its value as an open record because it serves every collection.
 	const record = { ...(existing.value as PullRecord), ...patch };
 	const { uri, cid } = await ok(
 		rpc.call(putRecordSchema, {
 			input: {
 				repo: agent.sub,
 				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				swapRecord: existing.cid,
 				record
 			}
@@ -65,7 +67,7 @@ export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<v
 	const rpc = createClient(agent);
 	await ok(
 		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: PULL_COLLECTION, rkey: rkey as RecordKey }
+			input: { repo: agent.sub, collection: PULL_COLLECTION, rkey: rkey }
 		})
 	);
 };
@@ -76,8 +78,10 @@ export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<v
  */
 export const pullStatusRecord = (pull: string, status: PullState): PullStatusRecord => ({
 	$type: "sh.tangled.repo.pull.status",
+	// SAFETY: pull is the at-uri of the pull record this status belongs to.
 	pull: pull as PullStatusRecord["pull"],
 	status: `sh.tangled.repo.pull.status.${status}`,
+	// SAFETY: toISOString emits exactly the datetime format the lexicon brands.
 	createdAt: new Date().toISOString() as PullStatusRecord["createdAt"]
 });
 
@@ -94,7 +98,7 @@ export const putPullStatus = async (
 			input: {
 				repo: agent.sub,
 				collection: PULL_STATUS_COLLECTION,
-				rkey: tidNow() as RecordKey,
+				rkey: tidNow(),
 				record
 			}
 		})
@@ -137,5 +141,6 @@ export const keepCommit = async (
 		})
 	});
 	if (!response.ok) throw await toResponseError(response);
+	// SAFETY: the knot answers a successful keep-commit with the oid it wrote.
 	return (await response.json()) as { commit: string };
 };

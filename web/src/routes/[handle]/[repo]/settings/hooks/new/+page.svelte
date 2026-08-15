@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
@@ -39,7 +39,7 @@
 	];
 
 	const valid = $derived(url.trim().length > 0 && Object.values(events).some(Boolean));
-	const submit = () => goto(resolve(back as "/"));
+	const submit = () => goto(routePath(back));
 </script>
 
 <DrillDown backLabel="Hooks" backHref={back} title="New webhook">
@@ -58,7 +58,11 @@
 			description="If provided, webhook payloads will be signed with HMAC-SHA256. Leave blank to send unsigned webhooks."
 			for="hook-secret"
 		>
-			<Input id="hook-secret" bind:value={secret} placeholder="A secret for signed webhooks" />
+			<Input
+				id="hook-secret"
+				bind:value={secret}
+				placeholder="A secret for signed webhooks"
+			/>
 		</FormRow>
 
 		<FormRow
@@ -75,7 +79,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button href={routePath(back)} icon={X}>Cancel</Button>
 		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
 	</FormActions>
 </DrillDown>

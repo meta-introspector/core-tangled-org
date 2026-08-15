@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import DiffFileList from "./DiffFileList.svelte";
 
@@ -9,11 +10,6 @@
 		{ name: "src/lib/api/diff.ts" },
 		{ name: "package.json" }
 	];
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	const nestedTree = async ({ canvas, canvasElement, userEvent }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "DiffView.svelte" })).toHaveAttribute(

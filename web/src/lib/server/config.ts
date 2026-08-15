@@ -50,7 +50,10 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? ""
 });
 
-export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
+export const getConfig = (): WebConfig =>
+	// SAFETY: sveltekit types $env/dynamic/private as an open string map; WebConfigEnv names
+	// the keys this app reads, and resolveConfig treats every one of them as optional.
+	resolveConfig(env as WebConfigEnv);
 
 // listed one by one, so anything new in WebConfig stays private until it is
 // named here

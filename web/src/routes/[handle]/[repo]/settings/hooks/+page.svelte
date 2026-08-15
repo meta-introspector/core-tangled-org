@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
@@ -17,7 +17,7 @@
 	let { data } = $props();
 
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
-	const path = (p: string) => resolve(p as "/");
+	const path = (p: string) => routePath(p);
 
 	// mocked — webhooks are not wired up yet
 	let hooks = $state([
@@ -63,7 +63,9 @@
 	{:else}
 		<SettingsList>
 			{#each hooks as hook (hook.id)}
-				<div class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
+				<div
+					class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+				>
 					<div class="flex min-w-0 flex-col gap-1">
 						<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
 						<span
@@ -82,10 +84,14 @@
 					</div>
 					<div class="flex flex-col items-end gap-4 sm:shrink-0">
 						<Toggle bind:checked={hook.enabled} aria-label="Enable {hook.url}" />
-						<div class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end">
+						<div
+							class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end"
+						>
 							<Button icon={Inbox}>Deliveries</Button>
 							<Button icon={Pencil}>Edit</Button>
-							<Button variant="danger" icon={Trash} onclick={() => remove(hook.id)}>Delete</Button>
+							<Button variant="danger" icon={Trash} onclick={() => remove(hook.id)}
+								>Delete</Button
+							>
 						</div>
 					</div>
 				</div>

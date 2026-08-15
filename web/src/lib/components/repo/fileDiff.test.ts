@@ -13,7 +13,7 @@ import { toFileDiffMetadata } from "./fileDiff";
 const matchesParsedPatch = (file: DiffFile) => {
 	const parsed = processFile(renderUnifiedDiff({ diff: [file] }));
 	expect(parsed).toBeDefined();
-	const stripKeys = (value: object, keys: string[]): Record<string, unknown> =>
+	const stripKeys = <T extends object>(value: T, keys: string[]) =>
 		Object.fromEntries(Object.entries(value).filter(([key]) => !keys.includes(key)));
 	const strip = (meta: FileDiffMetadata) => ({
 		...stripKeys(meta, ["type", "prevName", "mode", "cacheKey"]),
@@ -130,7 +130,9 @@ describe("toFileDiffMetadata", () => {
 	});
 
 	it("marks the file type from the wire flags", () => {
-		expect(toFileDiffMetadata({ name: { old: "", new: "n.go" }, is_new: true }).type).toBe("new");
+		expect(toFileDiffMetadata({ name: { old: "", new: "n.go" }, is_new: true }).type).toBe(
+			"new"
+		);
 		expect(toFileDiffMetadata({ name: { old: "o.go", new: "" }, is_delete: true }).type).toBe(
 			"deleted"
 		);

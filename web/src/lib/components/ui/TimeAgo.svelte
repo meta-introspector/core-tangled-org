@@ -10,7 +10,7 @@
 	let { value, variant = "compact", class: className }: Props = $props();
 
 	const text = $derived(variant === "compact" ? compactRelativeTime(value) : relativeTime(value));
-	const iso = $derived(typeof value === "string" ? value : value.toISOString());
+	const iso = $derived(value instanceof Date ? value.toISOString() : value);
 </script>
 
 {#if text}

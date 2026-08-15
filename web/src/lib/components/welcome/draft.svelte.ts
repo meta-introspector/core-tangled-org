@@ -11,8 +11,9 @@ export const draft = $state({
 	pronouns: "",
 	website: "",
 	/** a local object url until there is an upload endpoint to post to */
+	// SAFETY: starts empty, and the picture step fills it with an object url.
 	picture: undefined as string | undefined,
-	keys: [...initialKeys] as MockKey[]
+	keys: [...initialKeys] satisfies MockKey[]
 });
 
 /** the appview greens Next once any profile field has something in it */

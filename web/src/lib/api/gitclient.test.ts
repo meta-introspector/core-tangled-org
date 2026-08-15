@@ -16,7 +16,7 @@ const repo = {
 	repoDid: "did:plc:reporepo"
 };
 
-const jsonResponse = (body: unknown): Response =>
+const jsonResponse = <TBody>(body: TBody): Response =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" }

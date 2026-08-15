@@ -57,7 +57,7 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "./Avatar.svelte";
 
 	interface Props {
@@ -99,7 +99,7 @@
 {/snippet}
 
 {#if linked}
-	<a href={resolve(`/${actor}` as "/")} class={slots.root({ class: className })}>
+	<a href={routePath(`/${actor}`)} class={slots.root({ class: className })}>
 		{@render body()}
 	</a>
 {:else}

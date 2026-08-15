@@ -8,6 +8,8 @@ const DIVISIONS: { amount: number; unit: Intl.RelativeTimeFormatUnit }[] = [
 	{ amount: Number.POSITIVE_INFINITY, unit: "years" }
 ];
 
+const toDate = (input: string | Date): Date => (input instanceof Date ? input : new Date(input));
+
 const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
 const dtf = new Intl.DateTimeFormat("en", { year: "numeric", month: "short", day: "numeric" });
 // the appview's longTimeFmt ("Jan 2, 2006, 3:04 PM MST")
@@ -22,7 +24,7 @@ const dtfFull = new Intl.DateTimeFormat("en", {
 
 // "3 days ago", "in 2 hours", etc.
 export const relativeTime = (input: string | Date, now: Date = new Date()): string => {
-	const date = typeof input === "string" ? new Date(input) : input;
+	const date = toDate(input);
 	if (Number.isNaN(date.getTime())) return "";
 	let duration = (date.getTime() - now.getTime()) / 1000;
 	for (const division of DIVISIONS) {
@@ -33,7 +35,7 @@ export const relativeTime = (input: string | Date, now: Date = new Date()): stri
 	return rtf.format(Math.round(duration), "years");
 };
 export const compactRelativeTime = (input: string | Date, now: Date = new Date()): string => {
-	const date = typeof input === "string" ? new Date(input) : input;
+	const date = toDate(input);
 	if (Number.isNaN(date.getTime())) return "";
 	let duration = Math.abs((now.getTime() - date.getTime()) / 1000);
 	const suffix = date.getTime() > now.getTime() ? "from now" : "ago";
@@ -71,12 +73,12 @@ export const formatDuration = (ms: number): string => {
 };
 
 export const formatDate = (input: string | Date): string => {
-	const date = typeof input === "string" ? new Date(input) : input;
+	const date = toDate(input);
 	return Number.isNaN(date.getTime()) ? "" : dtf.format(date);
 };
 
 export const formatDateTime = (input: string | Date): string => {
-	const date = typeof input === "string" ? new Date(input) : input;
+	const date = toDate(input);
 	return Number.isNaN(date.getTime()) ? "" : dtfFull.format(date);
 };
 

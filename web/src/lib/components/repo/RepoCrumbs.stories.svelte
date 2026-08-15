@@ -1,9 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import RepoCrumbs from "./RepoCrumbs.svelte";
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const nestedPath = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "tangled" })).toHaveAttribute(

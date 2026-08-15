@@ -38,6 +38,7 @@
 			const rkey = tidNow();
 			const record: ReactionRecord = {
 				$type: "sh.tangled.feed.reaction",
+				// SAFETY: subjectUri is the at-uri of the record being reacted to.
 				subject: subjectUri as ReactionRecord["subject"],
 				reaction: kind,
 				createdAt: new Date().toISOString()

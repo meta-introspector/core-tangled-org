@@ -25,8 +25,7 @@
 			vertical: {
 				true: {
 					nav: "relative flex w-full flex-col gap-1 bg-background-navigation-frame p-2",
-					plate:
-						"rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
+					plate: "rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-3 py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					// Figma clips the item rather than letting a long label wrap it taller
@@ -91,9 +90,8 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { rawHref, routePath } from "$lib/routes";
 	import { navigating } from "$app/state";
-	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
 	import { formatCount } from "$lib/format";
 
@@ -119,7 +117,7 @@
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
-			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
+			url: tab.href.startsWith("/") ? routePath(tab.href) : rawHref(tab.href)
 		}))
 	);
 
@@ -185,9 +183,12 @@
 	let placed = false;
 	$effect(() => {
 		if (!box) return;
-		plate.set(vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width }, {
-			instant: !placed || prefersReducedMotion.current
-		});
+		plate.set(
+			vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width },
+			{
+				instant: !placed || prefersReducedMotion.current
+			}
+		);
 		placed = true;
 		ready = true;
 	});

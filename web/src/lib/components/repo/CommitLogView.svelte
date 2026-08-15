@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Copy from "$icon/copy";
 	import CopyCheck from "$icon/copy-check";
 	import Ellipsis from "$icon/ellipsis";
@@ -59,7 +59,7 @@
 
 {#snippet shaChip(commit: CommitSummary, mobile: boolean)}
 	<a
-		href={resolve(`${base}/commit/${commit.hash}` as "/")}
+		href={routePath(`${base}/commit/${commit.hash}`)}
 		title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
 		class="flex items-center gap-2 rounded-sm bg-background-inset px-2 {mobile
 			? 'py-1'
@@ -71,7 +71,7 @@
 
 {#snippet treeLink(commit: CommitSummary)}
 	<a
-		href={resolve(`${base}/tree/${commit.hash}` as "/")}
+		href={routePath(`${base}/tree/${commit.hash}`)}
 		class="rounded-sm p-1 hover:bg-background-inset"
 		title="Browse repository at this commit"
 		aria-label="Browse repository at this commit"
@@ -111,7 +111,7 @@
 {#snippet messageCell(commit: CommitSummary)}
 	<div>
 		<a
-			href={resolve(`${base}/commit/${commit.hash}` as "/")}
+			href={routePath(`${base}/commit/${commit.hash}`)}
 			class="text-foreground-default no-underline hover:underline"
 		>
 			{commit.subject}

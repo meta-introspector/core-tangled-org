@@ -53,13 +53,14 @@ export const authedGet = async <T>(
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
+	// SAFETY: the appview answers each nsid with its declared output, named by the caller in T.
 	return (await response.json()) as T;
 };
 
-export const authedPost = async <T>(
+export const authedPost = async <T, TBody>(
 	ctx: AppviewContext,
 	nsid: string,
-	body: unknown,
+	body: TBody,
 	init?: XrpcRequestInit
 ): Promise<T | null> => {
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
@@ -76,5 +77,6 @@ export const authedPost = async <T>(
 	if (!response.ok) throw await toResponseError(response);
 	// most temp procedures return no body (200 with empty payload)
 	const text = await response.text();
+	// SAFETY: same contract as authedGet — a non-empty body is this nsid's declared output.
 	return text ? (JSON.parse(text) as T) : null;
 };

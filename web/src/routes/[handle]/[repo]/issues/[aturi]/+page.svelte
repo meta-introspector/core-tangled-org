@@ -13,7 +13,7 @@
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { renderMarkup } from "$lib/markup";
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
 	import type { RecordView } from "$lib/api/records";
@@ -40,7 +40,9 @@
 			comments = [...comments, { self: comment, replies: [] }];
 		} else {
 			comments = comments.map((thread) =>
-				thread.self.uri === replyTo ? { ...thread, replies: [...thread.replies, comment] } : thread
+				thread.self.uri === replyTo
+					? { ...thread, replies: [...thread.replies, comment] }
+					: thread
 			);
 		}
 	};
@@ -59,7 +61,10 @@
 				// replies remain grouped; otherwise drop it entirely
 				if (thread.self.uri === uri) {
 					return thread.replies.length
-						? { ...thread, self: { ...thread.self, body: "", bodyHtml: null, deleted: true } }
+						? {
+								...thread,
+								self: { ...thread.self, body: "", bodyHtml: null, deleted: true }
+							}
 						: null;
 				}
 				return { ...thread, replies: thread.replies.filter((reply) => reply.uri !== uri) };
@@ -78,7 +83,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		await deleteIssue(agent, issue.rkey);
-		await goto(resolve(issuesBase as "/"));
+		await goto(routePath(issuesBase));
 	});
 
 	const handleDelete = () => {
@@ -90,7 +95,8 @@
 
 <svelte:head>
 	<title
-		>{issue.title} &middot; Issue #{issue.rkey} &middot; {data.repo.ownerHandle}/{data.repo.name}
+		>{issue.title} &middot; Issue #{issue.rkey} &middot; {data.repo.ownerHandle}/{data.repo
+			.name}
 		&middot; Tangled</title
 	>
 </svelte:head>
@@ -141,7 +147,12 @@
 					actions={isAuthor ? issueActions : undefined}
 				/>
 				<IssueBody body={issue.body} bodyHtml={issue.bodyHtml} />
-				<Reactions reactions={issue.reactions} subjectUri={issue.uri} alwaysShow class="mt-2" />
+				<Reactions
+					reactions={issue.reactions}
+					subjectUri={issue.uri}
+					alwaysShow
+					class="mt-2"
+				/>
 				{#if removeIssue.error}
 					<div class="mt-3">
 						<ErrorAlert label={removeIssue.error} />

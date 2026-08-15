@@ -44,6 +44,7 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "../ui/Button.svelte";
 	import Dropdown from "../ui/Dropdown.svelte";
 	import DropdownItem from "../ui/DropdownItem.svelte";
@@ -73,7 +74,7 @@
 
 	let { variant, onSignOut, user, loading = false }: Props = $props();
 
-	const appPath = (path: string) => resolve(path as "/");
+	const appPath = (path: string) => routePath(path);
 
 	const style = $derived(topbar({ variant }));
 </script>
@@ -124,8 +125,12 @@
 								<Plus class="size-3.5" aria-hidden="true" />
 								<span class="hidden md:inline">New</span>
 							{/snippet}
-							<DropdownItem href="/repo/new" icon={BookPlus}>New repository</DropdownItem>
-							<DropdownItem href="/strings/new" icon={LineSquiggle}>New string</DropdownItem>
+							<DropdownItem href="/repo/new" icon={BookPlus}
+								>New repository</DropdownItem
+							>
+							<DropdownItem href="/strings/new" icon={LineSquiggle}
+								>New string</DropdownItem
+							>
 						</Dropdown>
 					</div>
 
@@ -156,7 +161,11 @@
 
 				<div class={style.action({ class: "order-4 md:order-5" })}>
 					{#if loading}
-						<div class={style.identity({ pending: true })} role="status" aria-label="Signing in">
+						<div
+							class={style.identity({ pending: true })}
+							role="status"
+							aria-label="Signing in"
+						>
 							<span class={style.ball({ pending: true })}>
 								<Spinner class="size-4" />
 							</span>
@@ -174,7 +183,9 @@
 							{#snippet trigger()}
 								<User did={user.did} handle={user.handle} />
 							{/snippet}
-							<DropdownItem href={`/${user.handle}`} icon={UserIcon}>Profile</DropdownItem>
+							<DropdownItem href={`/${user.handle}`} icon={UserIcon}
+								>Profile</DropdownItem
+							>
 							<DropdownItem href={`/${user.handle}?tab=repos`} icon={BookMarked}>
 								Repositories
 							</DropdownItem>
@@ -183,7 +194,9 @@
 							</DropdownItem>
 							<DropdownItem href="/settings" icon={Cog}>Settings</DropdownItem>
 							<Separator />
-							<DropdownItem danger icon={LogOut} onclick={onSignOut}>Logout</DropdownItem>
+							<DropdownItem danger icon={LogOut} onclick={onSignOut}
+								>Logout</DropdownItem
+							>
 						</Dropdown>
 					{:else}
 						<div class={style.identity()} aria-hidden="true">

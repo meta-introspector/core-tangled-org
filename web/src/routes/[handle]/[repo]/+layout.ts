@@ -50,7 +50,10 @@ export const load: LayoutLoad = async (event) => {
 		error(404, "Not found");
 	}
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 	const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
 		toHttpError(cause, "Could not resolve user")
 	);
@@ -80,10 +83,14 @@ export const load: LayoutLoad = async (event) => {
 			: Promise.resolve(null),
 		// the tabs count what is still open, closed ones matter on their own pages
 		issues: repoDid
-			? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(() => null)
+			? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
+					() => null
+				)
 			: Promise.resolve(null),
 		pulls: repoDid
-			? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(() => null)
+			? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
+					() => null
+				)
 			: Promise.resolve(null),
 		forks: repoDid
 			? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)

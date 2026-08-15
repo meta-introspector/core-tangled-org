@@ -8,7 +8,7 @@
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./language-colors";
+	import { languageColor as colorOfLanguage } from "./language-colors";
 	import RefChip from "./RefChip.svelte";
 	import RepoCrumbs from "./RepoCrumbs.svelte";
 	import { baseName, rawBlobHref } from "./urls";
@@ -49,9 +49,7 @@
 
 	const showLines = $derived(lines !== null && view === "code");
 	const showWrapToggle = $derived(showWrap && hasTextView(kind) && view === "code");
-	const languageColor = $derived(
-		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
-	);
+	const languageColor = $derived(language ? colorOfLanguage(language) : null);
 
 	const copyFeedback = createCopyFeedback();
 	const copyContents = () => {
@@ -92,7 +90,10 @@
 		{#if kind !== "submodule"}
 			<ButtonGroup>
 				{#if hasRenderedView(kind)}
-					<Button size="small" onclick={() => (view = view === "code" ? "rendered" : "code")}>
+					<Button
+						size="small"
+						onclick={() => (view = view === "code" ? "rendered" : "code")}
+					>
 						View {view === "rendered" ? "code" : "rendered"}
 					</Button>
 				{/if}

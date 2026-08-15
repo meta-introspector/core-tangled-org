@@ -8,13 +8,11 @@
 			root: "relative inline-block w-full",
 			trigger: "flex min-h-9 cursor-pointer items-center gap-2 px-2.5 py-1",
 			value: "min-w-0 flex-1 truncate text-left typography-paragraph-regular",
-			panel:
-				"combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
+			panel: "combobox-panel fixed z-50 m-0 hidden max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
 			search: "shrink-0 border-b border-border-default p-2",
 			list: "min-h-0 flex-1 overflow-y-auto p-1",
 			groupHeading: "px-2 pt-2 pb-1 font-semibold text-foreground-muted first:pt-1",
-			option:
-				"flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left aria-disabled:cursor-not-allowed aria-disabled:text-foreground-disabled data-active:bg-background-subtle dark:data-active:bg-background-subtle",
+			option: "flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left aria-disabled:cursor-not-allowed aria-disabled:text-foreground-disabled data-active:bg-background-subtle dark:data-active:bg-background-subtle",
 			check: "size-4 shrink-0 text-foreground-default",
 			optionLabel: "min-w-0 flex-1 truncate",
 			hint: "shrink-0 text-foreground-subtle",
@@ -169,6 +167,7 @@
 	};
 
 	const onToggle = (event: Event) => {
+		// SAFETY: bound to a [popover] element, whose toggle event is a ToggleEvent.
 		const { newState } = event as ToggleEvent;
 		open = newState === "open";
 		if (!open) return;
@@ -188,6 +187,7 @@
 	};
 
 	const onSearchInput = (event: Event) => {
+		// SAFETY: this handler is bound to the combobox's own input element.
 		search = (event.currentTarget as HTMLInputElement).value;
 		onSearch?.(search.trim());
 		setActive(selectable[0] ?? -1, true);
@@ -289,7 +289,13 @@
 			/>
 		</div>
 
-		<div bind:this={listEl} id={listId} role="listbox" aria-label={label} class={classes.list()}>
+		<div
+			bind:this={listEl}
+			id={listId}
+			role="listbox"
+			aria-label={label}
+			class={classes.list()}
+		>
 			{#each rows as { option, index, heading } (option.value)}
 				{#if heading}
 					<div class={classes.groupHeading()}>{heading}</div>

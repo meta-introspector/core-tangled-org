@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 
@@ -18,7 +18,7 @@
 	</div>
 	<div class="min-w-0 flex-1">
 		<a
-			href={resolve(`/${handle}` as "/")}
+			href={routePath(`/${handle}`)}
 			class="block truncate text-foreground-default no-underline hover:underline"
 		>
 			{handle}

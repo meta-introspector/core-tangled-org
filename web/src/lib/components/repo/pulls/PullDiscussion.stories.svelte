@@ -1,14 +1,12 @@
 <script module lang="ts">
+	import { rawHref } from "$lib/routes";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { sampleComments } from "$lib/components/comment/sampleComments";
 	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import PullDiscussion from "./PullDiscussion.svelte";
-	import type { ResolvedPathname } from "$app/types";
 	import type { ComponentProps } from "svelte";
 
 	type Args = ComponentProps<typeof PullDiscussion>;
-
-	const href = (path: string) => path as ResolvedPathname;
 
 	// the same two versions the pull page's loader fixtures describe
 	const versions = [
@@ -43,7 +41,7 @@
 			authorDid: "did:plc:bob",
 			subjectUri: "at://did:plc:bob/sh.tangled.pull/123",
 			activeVersion: 1,
-			versionHref: (v: number) => href(`/tangled.org/core/pulls/at%3A%2F%2Fpull/${v}`),
+			versionHref: (v: number) => rawHref(`/tangled.org/core/pulls/at%3A%2F%2Fpull/${v}`),
 			markup: { repo: "tangled.org/core", ref: "master" }
 		}
 	});

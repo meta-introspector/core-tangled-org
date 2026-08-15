@@ -3,8 +3,7 @@
 
 	export const avatarPicker = tv({
 		slots: {
-			label:
-				"flex size-40 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-full border border-border-default text-foreground-subtle transition-colors hover:bg-background-subtle",
+			label: "flex size-40 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-full border border-border-default text-foreground-subtle transition-colors hover:bg-background-subtle",
 			image: "size-full rounded-full object-cover",
 			placeholder: "flex flex-col items-center justify-center gap-1"
 		}
@@ -24,6 +23,7 @@
 
 	// no upload endpoint wired up here; the appview hx-posts to /profile/avatar
 	const pick = (event: Event) => {
+		// SAFETY: this handler is bound to the picture field's own file input.
 		const file = (event.currentTarget as HTMLInputElement).files?.[0];
 		if (!file) return;
 		if (draft.picture) URL.revokeObjectURL(draft.picture);
@@ -32,7 +32,10 @@
 </script>
 
 <div class="flex flex-col gap-6">
-	<StepHeader title="Welcome!" subtitle="Let's get your profile ready. All fields are optional." />
+	<StepHeader
+		title="Welcome!"
+		subtitle="Let's get your profile ready. All fields are optional."
+	/>
 
 	<div class="flex flex-col gap-6 md:flex-row">
 		<div class="flex shrink-0 justify-center md:block">
@@ -52,7 +55,11 @@
 		<div class="flex min-w-0 flex-1 flex-col gap-4">
 			<Field label="Bio" labelCase="normal">
 				{#snippet children({ id })}
-					<Input {id} placeholder="Tell us about yourself" bind:value={draft.description} />
+					<Input
+						{id}
+						placeholder="Tell us about yourself"
+						bind:value={draft.description}
+					/>
 				{/snippet}
 			</Field>
 

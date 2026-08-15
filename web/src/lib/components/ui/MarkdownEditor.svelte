@@ -105,7 +105,11 @@
 		/>
 	{:else}
 		{#await preview}
-			<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>Rendering…</div>
+			<div
+				class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+			>
+				Rendering…
+			</div>
 		{:then html}
 			{#if html}
 				<div class={`markup ${pane} ${surface}`}>
@@ -113,12 +117,16 @@
 					{@html html}
 				</div>
 			{:else}
-				<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>
+				<div
+					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+				>
 					Nothing to preview.
 				</div>
 			{/if}
 		{:catch}
-			<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>
+			<div
+				class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+			>
 				Could not render preview.
 			</div>
 		{/await}

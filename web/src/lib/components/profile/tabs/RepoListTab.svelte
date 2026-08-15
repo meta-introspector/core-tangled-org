@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { page } from "$app/state";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
@@ -50,7 +50,9 @@
 
 <Section
 	empty={repos.length === 0}
-	emptyMessage={searchQuery ? `No repositories match "${searchQuery}".` : "No repositories found."}
+	emptyMessage={searchQuery
+		? `No repositories match "${searchQuery}".`
+		: "No repositories found."}
 >
 	{#snippet header()}
 		<div class="mb-4">
@@ -65,7 +67,7 @@
 						placeholder="Search repositories..."
 					/>
 					<a
-						href={resolve(`${page.url.pathname}?tab=repos` as "/")}
+						href={routePath(`${page.url.pathname}?tab=repos`)}
 						class="absolute top-1/2 right-3 hidden -translate-y-1/2 text-foreground-subtle peer-not-placeholder-shown:block hover:text-foreground-default"
 					>
 						<X class="size-4" />

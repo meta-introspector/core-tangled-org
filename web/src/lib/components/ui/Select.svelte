@@ -77,13 +77,16 @@
 	const nativeBox = "min-h-9 appearance-none px-2 py-1 pr-8";
 
 	const onchange = (event: Event) => {
+		// SAFETY: this handler is bound to the field's own select element.
 		onSelect?.((event.currentTarget as HTMLSelectElement).value);
 	};
 </script>
 
 {#snippet nativeOptions(items: SelectOption[])}
 	{#each items as option (option.value)}
-		<option value={option.value} disabled={option.disabled}>{option.label ?? option.value}</option>
+		<option value={option.value} disabled={option.disabled}
+			>{option.label ?? option.value}</option
+		>
 	{/each}
 {/snippet}
 

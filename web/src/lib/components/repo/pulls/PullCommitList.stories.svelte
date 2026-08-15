@@ -1,17 +1,16 @@
 <script module lang="ts">
+	import { rawHref } from "$lib/routes";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PullCommitList from "./PullCommitList.svelte";
-	import type { ResolvedPathname } from "$app/types";
-
-	const href = (path: string) => path as ResolvedPathname;
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullCommitList",
 		component: PullCommitList,
 		tags: ["autodocs"],
 		args: {
-			hrefFor: (commit) => href(`/tangled.org/core/pulls/at%3A%2F%2Fpull/1/${commit.shortHash}`),
-			seeAllHref: href("/tangled.org/core/pulls/at%3A%2F%2Fpull/1"),
+			hrefFor: (commit) =>
+				rawHref(`/tangled.org/core/pulls/at%3A%2F%2Fpull/1/${commit.shortHash}`),
+			seeAllHref: rawHref("/tangled.org/core/pulls/at%3A%2F%2Fpull/1"),
 			seeAll: true,
 			activeCommitId: "",
 			commits: [

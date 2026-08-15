@@ -18,9 +18,7 @@ export const commitStatuses = (
 	const params = new URLSearchParams();
 	for (const sha of new Set(shas)) params.append("sha", sha);
 	const path = `/${encodeURIComponent(ownerHandle)}/${encodeURIComponent(repoName)}/commit-statuses?${params}`;
-	return (
-		fetch(path)
-			.then((res) => (res.ok ? (res.json() as Promise<CommitStatuses>) : ({} as CommitStatuses)))
-			.catch(() => ({}))
-	);
+	return fetch(path)
+		.then(async (res): Promise<CommitStatuses> => (res.ok ? await res.json() : {}))
+		.catch(() => ({}));
 };

@@ -82,7 +82,9 @@ describe("renderMarkdown", () => {
 	});
 
 	it("leaves off-site images alone when there is no camo", () => {
-		expect(render("![x](https://example.com/a.png)")).toContain('src="https://example.com/a.png"');
+		expect(render("![x](https://example.com/a.png)")).toContain(
+			'src="https://example.com/a.png"'
+		);
 	});
 
 	describe("with camo", () => {
@@ -102,12 +104,18 @@ describe("renderMarkdown", () => {
 		});
 
 		it("leaves our own images and repo files direct", () => {
-			expect(camo("![x](https://tangled.org/a.png)")).toContain('src="https://tangled.org/a.png"');
-			expect(camo("![x](assets/a.png)")).toContain('src="/ada.test/infra/raw/main/assets/a.png"');
+			expect(camo("![x](https://tangled.org/a.png)")).toContain(
+				'src="https://tangled.org/a.png"'
+			);
+			expect(camo("![x](assets/a.png)")).toContain(
+				'src="/ada.test/infra/raw/main/assets/a.png"'
+			);
 		});
 
 		it("does not proxy links, only what the page loads by itself", () => {
-			expect(camo("[x](https://example.com/a.png)")).toContain('href="https://example.com/a.png"');
+			expect(camo("[x](https://example.com/a.png)")).toContain(
+				'href="https://example.com/a.png"'
+			);
 		});
 	});
 

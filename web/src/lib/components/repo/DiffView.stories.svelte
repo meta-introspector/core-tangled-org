@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, waitFor } from "storybook/test";
 	import type { DiffFile } from "$lib/api/diff";
 	import DiffView from "./DiffView.svelte";
@@ -36,11 +37,6 @@
 	};
 
 	const blobBase = "/dawn/tangled/blob/0123456789abcdef0123456789abcdef01234567";
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	// pierre renders inside a shadow root, diff content is invisible to canvas
 	const shadowText = (canvasElement: HTMLElement) =>

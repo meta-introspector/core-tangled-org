@@ -28,10 +28,12 @@ export function buildReactions(
 		const kind = item.value.reaction;
 		if (!KIND_SET.has(kind)) continue;
 		const did = didFromUri(item.uri);
-		let group = groups.get(kind as ReactionKind);
+		// SAFETY: bobbin only stores reactions whose kind the lexicon enumerates.
+		const reactionKind = kind as ReactionKind;
+		let group = groups.get(reactionKind);
 		if (!group) {
-			group = { kind: kind as ReactionKind, count: 0, users: [], isReacted: false };
-			groups.set(kind as ReactionKind, group);
+			group = { kind: reactionKind, count: 0, users: [], isReacted: false };
+			groups.set(reactionKind, group);
 		}
 		group.count++;
 		group.users.push(handleOf ? handleOf(did) : did);
@@ -85,7 +87,7 @@ export function upsertViewerReaction(
 	const next = exists
 		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewerHandle, rkey) : g))
 		: [...groups, { kind, count: 1, users: [viewerHandle], isReacted: true, viewerRkey: rkey }];
-	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map(
-		(k) => next.find((g) => g.kind === k)!
+	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map((k) =>
+		next.find((g) => g.kind === k)!
 	);
 }

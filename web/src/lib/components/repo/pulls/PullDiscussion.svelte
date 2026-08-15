@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onMount } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Check from "$icon/check";
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronUp from "$icon/chevron-up";
@@ -79,7 +79,7 @@
 	const latest = $derived(versions.length - 1);
 	const comments = $derived(versions.reduce((total, v) => total + (v.comments?.length ?? 0), 0));
 	const plural = (n: number, noun: string) => `${formatCount(n)} ${noun}${n === 1 ? "" : "s"}`;
-	const profileHref = (handle: string) => resolve(`/${handle}` as "/");
+	const profileHref = (handle: string) => routePath(`/${handle}`);
 
 	const isConflicted = $derived((actions?.mergeCheck?.conflicts?.length ?? 0) > 0);
 	const needsWorkflowApproval = $derived(

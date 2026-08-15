@@ -26,7 +26,8 @@ const mentions = (md: MarkdownIt): void => {
 	md.inline.ruler.before("link", "mention", (state, silent) => {
 		// inside a link label a mention would nest an anchor in an anchor. markdown-it
 		// tracks this but its published types leave the field out
-		if ((state as unknown as { linkLevel: number }).linkLevel > 0) return false;
+		// SAFETY: markdown-it sets linkLevel on the inline state it hands each rule.
+		if ((state as typeof state & { linkLevel: number }).linkLevel > 0) return false;
 		if (state.src.charCodeAt(state.pos) !== 0x40) return false;
 		const before = state.pos === 0 ? " " : state.src[state.pos - 1];
 		if (before !== " " && before !== "\n" && before !== "(") return false;
@@ -74,7 +75,8 @@ const commitLinks =
 					// only bare urls, a link someone gave a label to keeps it
 					if (open.type !== "link_open" || open.info !== "auto") continue;
 					const text = token.children[i + 1];
-					if (text?.type !== "text" || token.children[i + 2]?.type !== "link_close") continue;
+					if (text?.type !== "text" || token.children[i + 2]?.type !== "link_close")
+						continue;
 					const sha = shortSha(open.attrGet("href") ?? "", host);
 					if (!sha) continue;
 					const code = new state.Token("code_inline", "code", 0);

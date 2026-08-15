@@ -16,6 +16,8 @@
 		starCount: 42
 	};
 
+	// SAFETY: a storybook fixture. the lexicon brands the did and uri fields, and Timeline
+	// only reads the fields set here.
 	const feed = [
 		{
 			event: {
@@ -62,7 +64,7 @@
 			},
 			eventAt: "2025-06-01T08:00:00Z"
 		}
-	] as unknown as ShTangledFeedGetTimeline.$output["feed"];
+	] as ShTangledFeedGetTimeline.$output["feed"];
 
 	const { Story } = defineMeta({
 		title: "Timeline/Timeline",

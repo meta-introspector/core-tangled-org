@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import ArrowLeft from "$icon/arrow-left";
 
 	interface Props {
@@ -23,7 +23,7 @@
      tab stays active, so the only wayfinding is this back link above the title. -->
 <div class="flex items-center gap-2">
 	<a
-		href={resolve(backHref as "/")}
+		href={routePath(backHref)}
 		class="inline-flex items-center gap-1.5 typography-paragraph-regular text-foreground-link-default no-underline hover:text-foreground-link-hover hover:no-underline"
 	>
 		<ArrowLeft class="size-3.5 shrink-0" aria-hidden="true" />

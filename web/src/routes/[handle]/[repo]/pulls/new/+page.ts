@@ -40,10 +40,12 @@ export const load: PageLoad = async (event) => {
 	const source: PullSource = parseSource(params.get("source")) ?? "branch";
 	const viewerDid = parent.auth?.did;
 
+	const noBranches: BranchEntry[] = [];
+	const noForks: ForkOption[] = [];
 	const [branchList, forkList] = await Promise.all([
 		listBranches(gitTarget(parent.publicConfig, parent.repo, event.fetch), BRANCH_LIMIT)
 			.then((page) => page.branches ?? [])
-			.catch(() => [] as BranchEntry[]),
+			.catch(() => noBranches),
 		viewerDid
 			? listRepos(ctx, viewerDid, { limit: 100 })
 					.then((page) =>
@@ -56,13 +58,14 @@ export const load: PageLoad = async (event) => {
 							)
 							.map((item): ForkOption => ({
 								uri: item.uri,
+								// SAFETY: the filter above kept only items that carry a repoDid.
 								repoDid: item.value.repoDid as string,
 								name: repoNameOf(item),
 								knot: item.value.knot
 							}))
 					)
-					.catch(() => [] as ForkOption[])
-			: Promise.resolve([] as ForkOption[])
+					.catch(() => noForks)
+			: Promise.resolve(noForks)
 	]);
 
 	let fork = params.get("fork") ?? "";
@@ -103,6 +106,7 @@ export const load: PageLoad = async (event) => {
 	let commitsError = "";
 	if (hasComparison && source !== "patch") {
 		try {
+			// SAFETY: sourceRepoDid is a repo record's own did, minted and served by bobbin.
 			const page = await listCommits(ctx, {
 				repo: sourceRepoDid as Did,
 				ranges: [`${targetBranch}..${sourceBranch}`],

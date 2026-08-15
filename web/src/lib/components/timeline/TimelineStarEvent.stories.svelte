@@ -6,6 +6,8 @@
 
 	const owner = { did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "tangled.org" };
 
+	// SAFETY: a storybook fixture. the lexicon brands the did and uri fields, and the
+	// component only reads the fields set here.
 	const event = {
 		$type: "sh.tangled.feed.getTimeline#starEvent",
 		cid: "bafyreib2",
@@ -19,7 +21,7 @@
 			description: "The knot server, appview, and everything that makes tangled tick.",
 			starCount: 42
 		}
-	} as unknown as StarEvent;
+	} as StarEvent;
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineStarEvent",

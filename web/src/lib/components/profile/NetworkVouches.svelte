@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import AvatarList from "./AvatarList.svelte";
 	import type { NetworkVouch } from "./types";
 
@@ -15,7 +15,7 @@
 
 	const vouchers = $derived(vouches.filter((v) => v.kind === "vouch"));
 	const denouncers = $derived(vouches.filter((v) => v.kind === "denounce"));
-	const href = $derived(resolve(`/${subjectHandle}?tab=vouches` as "/"));
+	const href = $derived(routePath(`/${subjectHandle}?tab=vouches`));
 
 	const plural = (n: number) => (n === 1 ? "user" : "users");
 

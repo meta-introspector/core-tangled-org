@@ -125,7 +125,8 @@ export const loadRepoBlob = async (
 	const kind = classifyBlob(output);
 	const size = output.size ?? null;
 	const fileTooLarge =
-		output.fileTooLarge === true || (hasTextView(kind) && size !== null && size > MAX_INLINE_SIZE);
+		output.fileTooLarge === true ||
+		(hasTextView(kind) && size !== null && size > MAX_INLINE_SIZE);
 
 	const contents =
 		hasTextView(kind) && !fileTooLarge && output.encoding === "utf-8"
@@ -169,7 +170,9 @@ export const loadRepoBlob = async (
 				? "code"
 				: "rendered"
 			: "code",
-		submodule: output.submodule ? { name: output.submodule.name, url: output.submodule.url } : null,
+		submodule: output.submodule
+			? { name: output.submodule.name, url: output.submodule.url }
+			: null,
 		lastCommit
 	};
 };

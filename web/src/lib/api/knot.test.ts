@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import * as knot from "./knot";
 import { ClientResponseError, createBobbinClient, type BobbinContext } from "./client";
 
-const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
+const jsonResponse = <TBody>(body: TBody, init: ResponseInit = {}): Response =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" },
@@ -19,8 +19,9 @@ describe("knot.archive (binary passthrough)", () => {
 			.mockResolvedValue(jsonResponse({ error: "UpstreamGone" }, { status: 502 }));
 		const err = await knot
 			.archive(makeCtx(fetchMock), { repo: "did:plc:x/r", ref: "main" })
-			.catch((e: unknown) => e);
+			.catch((cause: unknown) => cause);
 		expect(err).toBeInstanceOf(ClientResponseError);
+		// SAFETY: the toBeInstanceOf above already asserted this.
 		expect((err as ClientResponseError).status).toBe(502);
 	});
 });

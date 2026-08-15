@@ -56,7 +56,8 @@
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
-	<pre class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
+	<pre
+		class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -69,7 +70,9 @@
 			<div class="flex w-fit flex-col gap-5 py-6 typography-paragraph-small">
 				<p>This is an empty repository.</p>
 				<div class="flex flex-col gap-2">
-					<p class="text-foreground-subtle">…create a new repository on the command line</p>
+					<p class="text-foreground-subtle">
+						…create a new repository on the command line
+					</p>
 					{@render codeBlock([
 						`echo "# ${repo.name}" >> README.md`,
 						"git init",

@@ -30,14 +30,18 @@
 		: null;
 
 	// svelte-ignore state_referenced_locally
-	const auth = (signedIn
+	// SAFETY: a story stub. it carries only the members the components under test read,
+	// and its agent stands in for an OAuthUserAgent without being one.
+	const stub: unknown = signedIn
 		? {
 				agent,
 				currentDid: "did:plc:alice",
 				currentUser: { did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
 				bobbinUrl: "https://bobbin.story"
 			}
-		: { agent: null, currentDid: null, currentUser: null }) as unknown as Auth;
+		: { agent: null, currentDid: null, currentUser: null };
+	// SAFETY: see the stub above.
+	const auth = stub as Auth;
 
 	setContext(AUTH_KEY, auth);
 </script>

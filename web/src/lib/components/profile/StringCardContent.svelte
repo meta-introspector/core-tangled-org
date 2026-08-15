@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { compactRelativeTime } from "$lib/format";
 	import type { StringCardData } from "./types";
 
@@ -10,7 +10,7 @@
 	<div class="flex items-center justify-between font-medium text-foreground-default">
 		<div class="mr-2 flex min-w-0 flex-1 items-center">
 			<a
-				href={resolve(`/${entry.ownerHandle}/strings/${entry.rkey}` as "/")}
+				href={routePath(`/${entry.ownerHandle}/strings/${entry.rkey}`)}
 				class="min-w-0 truncate font-bold text-foreground-default no-underline hover:underline"
 			>
 				{entry.filename}
@@ -19,11 +19,13 @@
 	</div>
 
 	{#if entry.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">{entry.description}</p>
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+			{entry.description}
+		</p>
 	{/if}
 
 	<div
-		class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono typography-monospace-small text-foreground-subtle"
+		class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-subtle"
 	>
 		<span class="shrink-0"
 			>{entry.lines} line{entry.lines === 1 ? "" : "s"} &middot; {compactRelativeTime(

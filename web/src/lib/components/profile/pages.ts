@@ -8,6 +8,7 @@ import {
 	TYPE_COUNT,
 	TYPE_VIEWER,
 	TYPE_MINIDOC,
+	type Enriched,
 	type Sidecar,
 	type LinkDescriptor,
 	type LinkSource
@@ -46,10 +47,19 @@ export interface ListPage<T> {
 	cursor?: string;
 }
 
-interface ListItem {
+interface ListItem<V> {
 	uri: string;
-	value: unknown;
+	value: V;
 }
+
+type RepoListItem = ListItem<RepoRecord>;
+
+const EMPTY_SIDECAR: Sidecar = {};
+const NO_REPO_ITEMS: RepoListItem[] = [];
+const EMPTY_REPO_PAGE: Enriched<{ items: RepoListItem[] }> = {
+	output: { items: NO_REPO_ITEMS },
+	data: EMPTY_SIDECAR
+};
 
 type RecordPage<V> = {
 	items: RecordView<V>[];
@@ -93,8 +103,8 @@ const targetAll = (
 	targets: NonNullable<LinkDescriptor["targets"]>
 ): LinkDescriptor[] => descriptors.map((descriptor) => target(descriptor, targets));
 
-const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
-	const value = item.value as RepoRecord;
+const toRepoCard = (item: RepoListItem, ownerHandle: string): RepoCardData => {
+	const value = item.value;
 	return {
 		rkey: rkeyFromUri(item.uri),
 		name: value.name ?? rkeyFromUri(item.uri),
@@ -106,7 +116,7 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	};
 };
 
-const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): RepoCardData => {
+const resolveRepoCard = (item: RepoListItem, ownerHandle: string, data: Sidecar): RepoCardData => {
 	const repo = toRepoCard(item, ownerHandle);
 	if (!repo.repoDid) return { ...repo, stars: 0, viewerStarRkey: null };
 	const stars = countOf(data, repo.repoDid, STAR_COUNT.source);
@@ -114,8 +124,11 @@ const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): Re
 	return { ...repo, stars, viewerStarRkey: viewerUri ? rkeyFromUri(viewerUri) : viewerUri };
 };
 
-const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
-	const value = item.value as ShTangledString.Main;
+const toStringCard = (
+	item: ListItem<ShTangledString.Main>,
+	ownerHandle: string
+): StringCardData => {
+	const value = item.value;
 	return {
 		rkey: rkeyFromUri(item.uri),
 		ownerHandle,
@@ -155,13 +168,13 @@ const resolvePeople = (
 };
 
 const resolveVouches = async (
-	items: ListItem[],
+	items: ListItem<VouchRecord>[],
 	profileDid: string,
 	cache: IdentityCache
 ): Promise<VouchData[]> => {
 	return Promise.all(
 		items.map(async (item): Promise<VouchData> => {
-			const value = item.value as VouchRecord;
+			const value = item.value;
 			// the record's author is the voucher: if that's the profile itself
 			// the vouch is outgoing, otherwise someone vouched for the profile
 			const direction = didFromUri(item.uri) === profileDid ? "outgoing" : "incoming";
@@ -185,33 +198,31 @@ const resolveVouches = async (
 const resolveStars = async (
 	ctx: BobbinContext,
 	starData: Sidecar,
-	items: ListItem[],
+	items: ListItem<ShTangledFeedStar.Main>[],
 	viewerDid?: string
 ): Promise<StarData[]> => {
 	const repoDids = [
 		...new Set(
 			items
-				.map((item) => (item.value as ShTangledFeedStar.Main).subject)
+				.map((item) => item.value.subject)
 				.flatMap((s) => (s && "did" in s && s.did ? [s.did] : []))
 		)
 	];
 	const enriched =
 		repoDids.length > 0
-			? await enrich<{ items: ListItem[] }>(ctx, {
+			? await enrich<{ items: RepoListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
 					enrich: [
 						...targetAll(starDescriptors(viewerDid), ["items[].value.repoDid"]),
 						target(REPO_OWNER_DOCS, ["items[].uri"])
 					],
-					...(viewerDid ? { viewer: viewerDid } : {})
+					viewer: viewerDid
 				})
-			: { output: { items: [] }, data: {} as Sidecar };
-	const reposByDid = new Map(
-		enriched.output.items.map((item) => [(item.value as RepoRecord).repoDid, item])
-	);
+			: EMPTY_REPO_PAGE;
+	const reposByDid = new Map(enriched.output.items.map((item) => [item.value.repoDid, item]));
 	const resolved = items.map((item): StarData | null => {
-		const value = item.value as ShTangledFeedStar.Main;
+		const value = item.value;
 		const subject = value.subject;
 		if (subject && "did" in subject && subject.did) {
 			const repo = reposByDid.get(subject.did);
@@ -260,7 +271,7 @@ export const fetchReposPage = async (
 			xrpc: "sh.tangled.repo.listRepos",
 			params: { subject: did, limit, offset },
 			enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-			...(viewerDid ? { viewer: viewerDid } : {})
+			viewer: viewerDid
 		});
 		const cards = new Map<string, RepoCardData>();
 		for (const item of enriched.output.items) {
@@ -276,10 +287,13 @@ export const fetchReposPage = async (
 		xrpc: "sh.tangled.search.query",
 		params: { q, nsid: "sh.tangled.repo", author: did, limit, offset },
 		enrich: targetAll(descriptors, ["hits[].value.repoDid"]),
-		...(viewerDid ? { viewer: viewerDid } : {})
+		viewer: viewerDid
 	});
+	// SAFETY: the query pins nsid to sh.tangled.repo, so every hit carries a repo record.
+	// the search lexicon types a hit value as an open record because it serves every nsid.
+	const hits = enriched.output.hits as RepoListItem[];
 	return {
-		items: enriched.output.hits.map((item) => resolveRepoCard(item, handle, enriched.data)),
+		items: hits.map((item) => resolveRepoCard(item, handle, enriched.data)),
 		cursor: enriched.output.cursor ?? undefined
 	};
 };
@@ -295,12 +309,17 @@ export const fetchStringsPage = async (
 	ctx: BobbinContext,
 	{ did, handle, offset, limit = PROFILE_PAGE_LIMIT }: StringsPageOptions
 ): Promise<ListPage<StringCardData>> => {
+	// SAFETY: did reaches this page loader from an already-resolved identity, so it is a
+	// well-formed did. the lexicon params ask for the branded Did, which plain strings miss.
 	const page = await fetchPage(ctx, "sh.tangled.string.listStrings", {
 		subject: did as Did,
 		limit,
 		offset
 	});
-	return { items: page.items.map((item) => toStringCard(item, handle)), cursor: page.cursor };
+	// SAFETY: listStrings only returns sh.tangled.string records. its lexicon types the page
+	// item value as an open record, so name the record type once here for the whole page.
+	const items = page.items as ListItem<ShTangledString.Main>[];
+	return { items: items.map((item) => toStringCard(item, handle)), cursor: page.cursor };
 };
 
 export interface StarredPageOptions {
@@ -349,14 +368,12 @@ export const fetchPeoplePage = async (
 			viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
 			targets
 		),
-		...(viewerDid ? { viewer: viewerDid } : {})
+		viewer: viewerDid
 	});
 	const dids =
 		direction === "followers"
 			? enriched.output.items.map((item) => didFromUri(item.uri))
-			: enriched.output.items.map(
-					(item) => (item.value as ShTangledGraphFollow.Main).subject
-				);
+			: enriched.output.items.map((item) => item.value.subject);
 	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
 	// records for this page's dids and merge them in. getProfiles takes the profile
 	// record at-uris, not bare dids
@@ -394,11 +411,16 @@ export const fetchVouchesPage = async (
 	{ did, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
 ): Promise<VouchesPage> => {
 	const identity = cache ?? new IdentityCache(ctx);
+	// SAFETY: same as fetchStringsPage — did arrives already resolved, and the lexicon
+	// params ask for the branded Did.
 	const page = await fetchPage(ctx, "sh.tangled.graph.listNetworkVouches", {
 		actor: did as Did,
 		limit
 	});
-	const items = await resolveVouches(page.items, did, identity);
+	// SAFETY: listNetworkVouches only returns sh.tangled.graph.vouch records. its lexicon
+	// types the page item value as an open record, so name it once here.
+	const vouches = page.items as ListItem<VouchRecord>[];
+	const items = await resolveVouches(vouches, did, identity);
 	return { items };
 };
 
@@ -430,7 +452,7 @@ export const fetchProfileCard = async (
 				? [{ source: FOLLOWERS_SOURCE, type: TYPE_VIEWER, targets: ["did"] }]
 				: [])
 		],
-		...(viewerDid ? { viewer: viewerDid } : {})
+		viewer: viewerDid
 	});
 	const doc = enriched.output;
 	const did = doc.did;
@@ -481,28 +503,27 @@ export const fetchPinned = async (
 	const dids = keys.filter((key) => key.startsWith("did:"));
 	const uris = keys.filter((key) => key.startsWith("at://"));
 	const descriptors = starDescriptors(viewerDid);
-	const empty = { output: { items: [] as ListItem[] }, data: {} as Sidecar };
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
-			? enrich<{ items: ListItem[] }>(ctx, {
+			? enrich<{ items: RepoListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids },
 					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
+					viewer: viewerDid
 				})
-			: empty,
+			: EMPTY_REPO_PAGE,
 		uris.length > 0
-			? enrich<{ items: ListItem[] }>(ctx, {
+			? enrich<{ items: RepoListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getRepos",
 					params: { repos: uris },
 					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
+					viewer: viewerDid
 				})
-			: empty
+			: EMPTY_REPO_PAGE
 	]);
 	const cards = new Map<string, RepoCardData>();
 	for (const item of byDid.output.items) {
-		const repoDid = (item.value as RepoRecord).repoDid;
+		const repoDid = item.value.repoDid;
 		if (repoDid) cards.set(repoDid, resolveRepoCard(item, handle, byDid.data));
 	}
 	for (const item of byUri.output.items) {

@@ -11,7 +11,7 @@ import ts from "typescript-eslint";
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
 
 export default defineConfig(
-	{ ignores: ["src/lib/api/lexicons/"] },
+	{ ignores: ["src/lib/api/lexicons/", "tools/oxlint/anti-slop/"] },
 	includeIgnoreFile(gitignorePath),
 	js.configs.recommended,
 	ts.configs.recommended,

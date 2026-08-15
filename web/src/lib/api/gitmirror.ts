@@ -1,6 +1,7 @@
 import { jsonGet } from "./_request";
 import { splitMessage, type CommitSummary } from "./repo";
 import type { BobbinContext, XrpcRequestInit } from "./client";
+import type { FileStat } from "./diff";
 import type * as ShTangledGitDefs from "./lexicons/types/sh/tangled/git/defs";
 import type * as GetDiff from "./lexicons/types/sh/tangled/git/temp2/getDiff";
 import type * as GetInterdiff from "./lexicons/types/sh/tangled/git/temp2/getInterdiff";
@@ -61,7 +62,7 @@ export const diffFileKind = (file: MirrorFileDiff): MirrorFileKind => {
 
 // the payload has no line text, only aligned line numbers: a pair with one side
 // missing is a pure insertion or deletion, a pair with both is a replaced line
-export const diffFileStat = (file: MirrorFileDiff): { insertions: number; deletions: number } => {
+export const diffFileStat = (file: MirrorFileDiff): FileStat => {
 	let insertions = 0;
 	let deletions = 0;
 	for (const hunk of file.hunks) {

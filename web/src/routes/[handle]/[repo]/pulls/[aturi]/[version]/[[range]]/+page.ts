@@ -28,7 +28,10 @@ export const load: PageLoad = async (event) => {
 	const repoDid = parent.repo.repoDid;
 	if (!repoDid) error(404, "Pull request not found");
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 
 	const viewerDid = parent.auth?.did;
 
@@ -63,14 +66,21 @@ export const load: PageLoad = async (event) => {
 			cid: item.cid,
 			rkey: rkeyFromUri(item.uri),
 			authorDid,
-			authorHandle: handleOf(commentPage?.data ?? {}, authorDid, "sh.tangled.feed.comment:.repo"),
+			authorHandle: handleOf(
+				commentPage?.data ?? {},
+				authorDid,
+				"sh.tangled.feed.comment:.repo"
+			),
 			createdAt: item.value.createdAt,
 			body,
 			bodyHtml: body ? await renderMarkup(body, markup).catch(() => null) : null
 		};
 	};
 
-	const versions = pull.versions.map((version) => ({ ...version, comments: [] as CommentView[] }));
+	const versions = pull.versions.map((version) => {
+		const comments: CommentView[] = [];
+		return { ...version, comments };
+	});
 	for (const item of commentPage?.output.items ?? []) {
 		const round = Math.min(item.value.pullRoundIdx ?? 0, versions.length - 1);
 		versions[round].comments.push(await toCommentView(item));
@@ -88,10 +98,12 @@ export const load: PageLoad = async (event) => {
 		redirect(307, `/${event.params.handle}/${event.params.repo}/pulls/${uri}/${target}`);
 	}
 
-	const diffStyle: DiffStyle = event.url.searchParams.get("diff") === "split" ? "split" : "unified";
+	const diffStyle: DiffStyle =
+		event.url.searchParams.get("diff") === "split" ? "split" : "unified";
 	const deps: PullPageDeps = {
 		ctx,
 		git: gitTarget(parent.publicConfig, parent.repo, event.fetch),
+		// SAFETY: repoDid is the repo record's own did, minted and served by bobbin.
 		repo: repoDid as Did,
 		diffStyle
 	};
@@ -115,6 +127,7 @@ export const load: PageLoad = async (event) => {
 		pull: {
 			...pull,
 			rkey: rkeyFromUri(pull.uri),
+			// SAFETY: the pull lexicon enumerates exactly the states PullState lists.
 			state: (pull.state ?? "open") as PullState,
 			body,
 			bodyHtml,

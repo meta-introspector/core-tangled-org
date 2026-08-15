@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { routePath } from "$lib/routes";
 	import { tv } from "tailwind-variants";
 
 	export const workflowSidebar = tv({
@@ -13,7 +14,7 @@
 			bottom: "flex items-center justify-between gap-2",
 			status: "flex min-w-0 items-center gap-1.5",
 			label: "truncate font-semibold text-foreground-default",
-			duration: "shrink-0 tabular-nums text-foreground-muted"
+			duration: "shrink-0 text-foreground-muted tabular-nums"
 		},
 		variants: {
 			active: {
@@ -50,7 +51,9 @@
 
 	// preserve order returned by spindle
 	const href = (name: string) =>
-		`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}`;
+		routePath(
+			`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}`
+		);
 </script>
 
 <div class={classes().list()}>

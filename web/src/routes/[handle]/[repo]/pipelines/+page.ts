@@ -7,27 +7,29 @@ import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 
 // the appview only offers these two, a manual run still shows up under "all"
-const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
+const FILTERS = ["all", "push", "pull_request"] as const satisfies readonly PipelineFilter[];
 
 // same page size as the appview's pipelines tab
 const PIPELINE_LIMIT = 30;
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const requested = event.url.searchParams.get("trigger") as PipelineFilter | null;
-	const filter = requested && FILTERS.includes(requested) ? requested : "all";
+	const requested = event.url.searchParams.get("trigger");
+	const filter: PipelineFilter = FILTERS.find((candidate) => candidate === requested) ?? "all";
 	const query = event.url.searchParams.get("q") ?? "";
 
+	const noPipelines: PipelineSummary[] = [];
+	const noSpindleError: string | null = null;
 	const empty = {
 		filter,
 		query,
-		pipelines: [] as PipelineSummary[],
+		pipelines: noPipelines,
 		forkLabels: Promise.resolve({}),
 		total: 0,
 		// the setup steps only make sense on the plain unfiltered view, otherwise
 		// an empty result reads as "nothing matched"
 		filtered: filter !== "all" || query !== "",
-		spindleError: null as string | null
+		spindleError: noSpindleError
 	};
 
 	const { spindle, repoDid } = parent.repo;
@@ -38,6 +40,7 @@ export const load: PageLoad = async (event) => {
 
 	let page;
 	try {
+		// SAFETY: repoDid is the repo record's own did, minted and served by bobbin.
 		page = await queryPipelines(ctx, {
 			repo: repoDid as Did,
 			kinds: filter === "all" ? undefined : [filter],
@@ -70,7 +73,10 @@ export const load: PageLoad = async (event) => {
 	const forkLabels =
 		forkDids.length > 0
 			? resolveForkRepoLabels(
-					createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch }),
+					createBobbinClient({
+						serviceUrl: parent.publicConfig.bobbinUrl,
+						fetch: event.fetch
+					}),
 					forkDids
 				).catch(() => ({}))
 			: Promise.resolve({});

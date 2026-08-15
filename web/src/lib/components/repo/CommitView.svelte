@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import type { DiffFile, DiffStat } from "$lib/api/diff";
 	import type { CommitDetail } from "$lib/api/repo";
 	import { FULL_HASH_RE } from "$lib/api/repo";
@@ -47,12 +47,12 @@
 	const downloadUrls = $derived(
 		FULL_HASH_RE.test(ref)
 			? {
-					patch: resolve(`${base}/commit/${ref}.patch` as "/"),
-					diff: resolve(`${base}/commit/${ref}.diff` as "/")
+					patch: routePath(`${base}/commit/${ref}.patch`),
+					diff: routePath(`${base}/commit/${ref}.diff`)
 				}
 			: undefined
 	);
-	const blobBase = $derived(resolve(`${base}/blob/${encodeURIComponent(ref)}` as "/"));
+	const blobBase = $derived(routePath(`${base}/blob/${encodeURIComponent(ref)}`));
 </script>
 
 <div class="flex flex-col gap-4">

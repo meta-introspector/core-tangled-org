@@ -18,7 +18,10 @@ export const load: PageLoad = async (event) => {
 
 	if (!uri.startsWith("at://")) error(404, "Issue not found");
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 
 	const issuePage = await enrich<RecordView<IssueRecord>>(ctx, {
 		xrpc: "sh.tangled.repo.getIssue",
@@ -114,7 +117,9 @@ export const load: PageLoad = async (event) => {
 				commentDid,
 				"sh.tangled.feed.comment:.repo"
 			);
-			const commentBodyHtml = commentBody ? await renderMarkup(commentBody, markupOpts) : null;
+			const commentBodyHtml = commentBody
+				? await renderMarkup(commentBody, markupOpts)
+				: null;
 			return {
 				comment: {
 					uri: item.uri,

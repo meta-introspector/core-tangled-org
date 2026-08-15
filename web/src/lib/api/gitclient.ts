@@ -25,17 +25,18 @@ export interface GitServiceConfig {
 	knotMirrorUrl: string;
 }
 
-export interface GitTarget {
-	ctx: BobbinContext;
-	repo: Did | ResourceUri;
-	via: "mirror" | "bobbin";
-}
+// the mirror addresses a repo by its did, bobbin by its record uri
+export type GitTarget =
+	| { ctx: BobbinContext; repo: Did; via: "mirror" }
+	| { ctx: BobbinContext; repo: ResourceUri; via: "bobbin" };
 
 export const gitTarget = (
 	config: GitServiceConfig,
 	repo: { uri: string; repoDid?: string },
 	fetch: typeof globalThis.fetch
 ): GitTarget =>
+	// SAFETY: repoDid and uri come straight off a repo record bobbin served, so they already
+	// hold a did and an at-uri. the record types them as plain strings.
 	config.knotMirrorUrl && repo.repoDid
 		? {
 				ctx: createKnotMirrorClient(config.knotMirrorUrl, fetch),
@@ -110,7 +111,7 @@ export const languages = (
 export const blob = (target: GitTarget, params: { ref: string; path: string }, maxBytes: number) =>
 	target.via === "mirror"
 		? knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes)
-		: knotBlob(target.ctx, { repo: target.repo as ResourceUri, ...params });
+		: knotBlob(target.ctx, { repo: target.repo, ...params });
 
 export const blobRawUrl = (target: GitTarget, params: { ref: string; path: string }): string =>
 	target.via === "mirror"

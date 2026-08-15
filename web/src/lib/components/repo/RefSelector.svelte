@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitCompare from "$icon/git-compare";
 	import Select from "$lib/components/ui/Select.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
@@ -33,7 +33,7 @@
 
 	const onSelect = (value: string) => {
 		if (value === current) return;
-		void goto(resolve(`${base}/tree/${encodeURIComponent(value)}` as "/"));
+		void goto(routePath(`${base}/tree/${encodeURIComponent(value)}`));
 	};
 </script>
 
@@ -52,14 +52,14 @@
 		>
 			{#snippet footer()}
 				<div class="flex items-center gap-4 px-2 py-1.5">
-					<a href={resolve(`${base}/branches` as "/")}> View all branches </a>
-					<a href={resolve(`${base}/tags` as "/")}>View all tags</a>
+					<a href={routePath(`${base}/branches`)}> View all branches </a>
+					<a href={routePath(`${base}/tags`)}>View all tags</a>
 				</div>
 			{/snippet}
 		</Select>
 	</div>
 	<a
-		href={resolve(`${base}/compare?base=${encodeURIComponent(current)}` as "/")}
+		href={routePath(`${base}/compare?base=${encodeURIComponent(current)}`)}
 		class="flex items-center rounded-sm border border-border-default px-2 text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
 		title="Compare branches or tags"
 		aria-label="Compare branches or tags"

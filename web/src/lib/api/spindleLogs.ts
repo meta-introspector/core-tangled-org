@@ -2,8 +2,9 @@
 // replays from line one on connect and closes when all workflows settle
 
 import { decodeFirst } from "@atcute/cbor";
+import * as v from "@atcute/lexicons/validations";
 import { spindleUrl } from "./spindle";
-import type * as SubscribeLogs from "./lexicons/types/sh/tangled/ci/subscribePipelineLogs";
+import * as SubscribeLogs from "./lexicons/types/sh/tangled/ci/subscribePipelineLogs";
 
 export type LogControl = SubscribeLogs.Control;
 
@@ -18,29 +19,40 @@ export type LogFrame =
 const OP_MESSAGE = 1;
 const OP_ERROR = -1;
 
-const asRecord = (value: unknown): Record<string, unknown> =>
-	typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+// v.integer() rejects negatives, and the indigo error op is -1
+const headerSchema = v.object({
+	op: v.literalEnum([OP_MESSAGE, OP_ERROR]),
+	t: v.optional(v.string())
+});
+const errorBodySchema = v.object({
+	error: v.optional(v.string()),
+	message: v.optional(v.string())
+});
 
-const str = (value: unknown): string => (typeof value === "string" ? value : "");
-
-// decodes binary websocket frame into dag-cbor header and body
+// decodes binary websocket frame into dag-cbor header and body. a frame that does not
+// match its lexicon is dropped rather than passed on half-decoded
 export const decodeLogFrame = (bytes: Uint8Array): LogFrame | null => {
 	const [rawHeader, rest] = decodeFirst(bytes);
-	const header = asRecord(rawHeader);
-	if (header.op !== OP_MESSAGE && header.op !== OP_ERROR) return null;
+	const header = v.safeParse(headerSchema, rawHeader);
+	if (!header.ok) return null;
 
 	const [rawBody] = decodeFirst(rest);
-	const body = asRecord(rawBody);
 
-	if (header.op === OP_ERROR) {
-		return { kind: "error", error: str(body.error), message: str(body.message) };
+	if (header.value.op === OP_ERROR) {
+		const body = v.safeParse(errorBodySchema, rawBody);
+		if (!body.ok) return null;
+		return { kind: "error", error: body.value.error ?? "", message: body.value.message ?? "" };
 	}
 
-	switch (header.t) {
-		case "#control":
-			return { kind: "control", control: body as unknown as LogControl };
-		case "#data":
-			return { kind: "data", data: body as unknown as LogData };
+	switch (header.value.t) {
+		case "#control": {
+			const body = v.safeParse(SubscribeLogs.controlSchema, rawBody);
+			return body.ok ? { kind: "control", control: body.value } : null;
+		}
+		case "#data": {
+			const body = v.safeParse(SubscribeLogs.dataSchema, rawBody);
+			return body.ok ? { kind: "data", data: body.value } : null;
+		}
 		default:
 			return null;
 	}
@@ -73,7 +85,7 @@ export const subscribePipelineLogs = (
 	let live = true;
 
 	socket.onmessage = (event: MessageEvent<ArrayBuffer | string>) => {
-		if (!live || typeof event.data === "string") return;
+		if (!live || !(event.data instanceof ArrayBuffer)) return;
 		const frame = decodeLogFrame(new Uint8Array(event.data));
 		if (frame) handlers.onFrame(frame);
 	};

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { encodePathSegments } from "./urls";
 
 	interface Props {
@@ -35,7 +35,7 @@
 			<span class="text-foreground-default" aria-current="page">{crumb.name}</span>
 		{:else}
 			<a
-				href={resolve(crumb.href as "/")}
+				href={routePath(crumb.href)}
 				class="text-foreground-muted no-underline hover:underline">{crumb.name}</a
 			>
 			<span class="text-foreground-muted" aria-hidden="true">/</span>

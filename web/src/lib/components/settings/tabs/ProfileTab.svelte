@@ -39,6 +39,7 @@
 		stats: ["", ""],
 		hideMine: false,
 		hideOthers: false,
+		// SAFETY: the three literals are the only themes the picker offers.
 		theme: "light" as "auto" | "light" | "dark"
 	};
 
@@ -137,7 +138,9 @@
 			</Button>
 		</SettingsRow>
 		<SettingsRow title="Delete">
-			<Button variant="danger" icon={Trash} href="/settings/profile/delete">Delete account</Button>
+			<Button variant="danger" icon={Trash} href="/settings/profile/delete"
+				>Delete account</Button
+			>
 		</SettingsRow>
 	</SettingsSection>
 </div>

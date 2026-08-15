@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import CommitList from "./CommitList.svelte";
 	import { pipelinesByCommitHash } from "./pipelines/mock";
@@ -27,7 +28,6 @@
 		}
 	];
 	const minimalCommit = { ...commits[1], authorName: "", when: "", changeId: undefined };
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 
 	const expandBody = async ({ canvas, userEvent }: PlayContext) => {
 		const toggle = canvas.getByRole("button", { name: "Toggle commit body" });
@@ -49,7 +49,9 @@
 			tagsByCommit: {
 				"0123456789abcdef0123456789abcdef01234567": ["v1.0.0"]
 			},
-			pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((commit) => commit.hash)))
+			pipelineStatuses: Promise.resolve(
+				pipelinesByCommitHash(commits.map((commit) => commit.hash))
+			)
 		}
 	});
 </script>

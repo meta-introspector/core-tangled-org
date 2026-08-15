@@ -73,12 +73,14 @@
 		const targetRkey = rkey ?? tidNow();
 		const record: CommentRecord = {
 			$type: "sh.tangled.feed.comment",
+			// SAFETY: the pair is the at-uri and cid of the record being commented on.
 			subject: { uri: subjectUri, cid: subjectCid } as CommentRecord["subject"],
 			body: { $type: "sh.tangled.markup.markdown", text: body },
 			createdAt: createdAtValue
 		};
 		if (pullRoundIdx !== undefined) record.pullRoundIdx = pullRoundIdx;
 		if (replyToUri && replyToCid) {
+			// SAFETY: both come off the comment being replied to.
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
 		const saved = await putComment(agent, targetRkey, record);

@@ -18,7 +18,12 @@ const docResponse = (doc: MiniDoc): Response =>
 const makeCtx = (fetchMock: typeof globalThis.fetch): BobbinContext =>
 	createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
-const deferred = <T>(): { promise: Promise<T>; resolve: (value: T) => void } => {
+interface Deferred<T> {
+	promise: Promise<T>;
+	resolve: (value: T) => void;
+}
+
+const deferred = <T>(): Deferred<T> => {
 	let resolve!: (value: T) => void;
 	const promise = new Promise<T>((r) => {
 		resolve = r;
@@ -37,6 +42,7 @@ describe("IdentityCache.resolve", () => {
 		expect(first).toEqual(DOC);
 		expect(second).toEqual(DOC);
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+		// SAFETY: jsonGet always builds a URL before calling fetch.
 		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe(
 			"alice.test"
 		);
@@ -116,6 +122,7 @@ describe("IdentityCache.prime & map selection", () => {
 		);
 		await cache.resolve("did:plc:z");
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+		// SAFETY: jsonGet always builds a URL before calling fetch.
 		expect((fetchMock.mock.calls[0][0] as URL).searchParams.get("identifier")).toBe(
 			"did:plc:z"
 		);

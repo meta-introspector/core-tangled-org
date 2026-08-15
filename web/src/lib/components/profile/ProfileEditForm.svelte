@@ -28,6 +28,7 @@
 	let bluesky = $state(seed?.bluesky ?? false);
 	let links = $state(
 		Array.from({ length: 5 }, (_, index) => ({
+			// SAFETY: the profile lexicon types links as a list of strings.
 			value: (seed?.links?.[index] as string | undefined) ?? ""
 		}))
 	);
@@ -48,6 +49,7 @@
 				description: description.trim() || undefined,
 				pronouns: pronouns.trim() || undefined,
 				location: location.trim() || undefined,
+				// SAFETY: the lexicon caps the list length; cleanLinks is already trimmed to it.
 				links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
 			};
 			await putProfile(agent, record);

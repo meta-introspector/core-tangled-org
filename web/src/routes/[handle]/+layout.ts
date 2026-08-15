@@ -43,7 +43,10 @@ export const load: LayoutLoad = async (event) => {
 		error(404, "Not found");
 	}
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 	const viewerDid = parent.auth?.did;
 	const resolved = await enrich<MiniDoc>(ctx, {
 		xrpc: "blue.microcosm.identity.resolveMiniDoc",
@@ -52,7 +55,7 @@ export const load: LayoutLoad = async (event) => {
 			...COUNT_DESCRIPTORS.map((descriptor) => ({ ...descriptor, targets: ["did"] })),
 			...(viewerDid ? [{ source: FOLLOWERS, type: TYPE_VIEWER, targets: ["did"] }] : [])
 		],
-		...(viewerDid ? { viewer: viewerDid } : {})
+		viewer: viewerDid
 	}).catch((cause) => toHttpError(cause, "Could not resolve user"));
 	const doc = resolved.output;
 

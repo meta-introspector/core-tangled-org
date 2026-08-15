@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
@@ -18,7 +18,7 @@
 	const valid = $derived(user.trim().length > 0);
 
 	// mocked — collaborator management is not wired up yet
-	const submit = () => goto(resolve(back as "/"));
+	const submit = () => goto(routePath(back));
 </script>
 
 <DrillDown
@@ -34,7 +34,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button href={routePath(back)} icon={X}>Cancel</Button>
 		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
 	</FormActions>
 </DrillDown>

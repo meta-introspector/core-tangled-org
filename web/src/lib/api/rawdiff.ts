@@ -1,4 +1,10 @@
-import { diffFileName, type DiffFile, type NiceDiff, type TextFragment } from "./diff";
+import {
+	diffFileName,
+	type DiffFile,
+	type FileStat,
+	type NiceDiff,
+	type TextFragment
+} from "./diff";
 import { hexFromBytes } from "./repo";
 
 // port of appview/repo/rawdiff.go
@@ -23,7 +29,7 @@ const fragmentString = (fragment: TextFragment): string => {
 	return out;
 };
 
-export const fileStats = (file: DiffFile): { insertions: number; deletions: number } => {
+export const fileStats = (file: DiffFile): FileStat => {
 	let insertions = 0;
 	let deletions = 0;
 	for (const fragment of file.text_fragments ?? []) {

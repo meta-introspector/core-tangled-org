@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
@@ -14,7 +14,7 @@
 	let { data } = $props();
 
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
-	const path = (p: string) => resolve(p as "/");
+	const path = (p: string) => routePath(p);
 
 	// mocked — spindle selection and secrets are not wired up yet
 	let spindle = $state(untrack(() => data.repo.spindle) ?? "spindle.tangled.sh");
@@ -78,7 +78,9 @@
 			<SettingsRow stack>
 				{#snippet label()}
 					<span class="flex min-w-0 flex-col gap-1">
-						<span class="font-mono typography-monospace-regular break-all text-foreground-default">
+						<span
+							class="typography-monospace-regular font-mono break-all text-foreground-default"
+						>
 							{secret.name}
 						</span>
 						<span
@@ -90,7 +92,9 @@
 						</span>
 					</span>
 				{/snippet}
-				<Button variant="danger" icon={Trash} onclick={() => remove(secret.name)}>Delete</Button>
+				<Button variant="danger" icon={Trash} onclick={() => remove(secret.name)}
+					>Delete</Button
+				>
 			</SettingsRow>
 		{/each}
 	</SettingsList>

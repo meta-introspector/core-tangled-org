@@ -81,7 +81,9 @@
 					{networkVouches}
 				/>
 			</aside>
-			<div class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0">
+			<div
+				class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0"
+			>
 				{@render children()}
 			</div>
 		</TabPanel>

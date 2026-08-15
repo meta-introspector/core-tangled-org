@@ -50,6 +50,7 @@
 	};
 
 	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
+	// SAFETY: the filter below keeps only groups that carry a viewerRkey.
 	const reactedMap = (uri: string): Map<ReactionKind, string> =>
 		new Map(
 			(reactionsByUri[uri] ?? [])
@@ -60,7 +61,10 @@
 	const onReacted = (uri: string) => (kind: ReactionKind, rkey: string) => {
 		const viewer = currentUser;
 		if (!viewer) return;
-		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey));
+		setReactions(
+			uri,
+			upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey)
+		);
 	};
 
 	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
@@ -111,7 +115,8 @@
 				<button
 					type="button"
 					aria-label="Delete comment"
-					disabled={deleteSelected.loading && deleteSelected.args?.[0].uri === comment.uri}
+					disabled={deleteSelected.loading &&
+						deleteSelected.args?.[0].uri === comment.uri}
 					class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
 					onclick={() => handleDelete(comment)}
 				>

@@ -130,8 +130,14 @@ const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 			// a mention already points at a profile
 			const rewritten =
 				isRepoRelative(href) && attribs.class !== "mention" ? treeUrl(href, ctx) : href;
+			// only an outbound link earns a rel, so a local one keeps the attribute off
 			const rel = externalRel(rewritten);
-			return { tagName, attribs: { ...attribs, href: rewritten, ...(rel ? { rel } : {}) } };
+			return {
+				tagName,
+				attribs: rel
+					? { ...attribs, href: rewritten, rel }
+					: { ...attribs, href: rewritten }
+			};
 		},
 		img: (tagName, attribs) => ({ tagName, attribs: resolveMedia(attribs, ctx) }),
 		source: (tagName, attribs) => ({ tagName, attribs: resolveMedia(attribs, ctx) }),
@@ -141,10 +147,7 @@ const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 	exclusiveFilter: (frame) => frame.tag === "input" && frame.attribs.type !== "checkbox"
 });
 
-const resolveMedia = (
-	attribs: Record<string, string>,
-	ctx: MarkupContext
-): Record<string, string> => {
+const resolveMedia = (attribs: Record<string, string>, ctx: MarkupContext) => {
 	const resolved = { ...attribs };
 	for (const key of ["src", "poster"]) {
 		const value = resolved[key];

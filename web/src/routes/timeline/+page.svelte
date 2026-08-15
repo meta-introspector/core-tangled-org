@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
@@ -13,20 +13,20 @@
 	<title>Timeline &middot; Tangled</title>
 </svelte:head>
 
-<section class="mx-auto flex w-full max-w-screen-md flex-col gap-4 px-2 md:px-6 py-8">
+<section class="mx-auto flex w-full max-w-screen-md flex-col gap-4 px-2 py-8 md:px-6">
 	<div class="flex items-center justify-between">
-		<h1 class="flex items-center gap-2 text-2xl font-semibold pl-2">
+		<h1 class="flex items-center gap-2 pl-2 text-2xl font-semibold">
 			<GalleryVertical class="size-5 text-foreground-subtle" aria-hidden="true" />
 			Timeline
 		</h1>
 		{#if data.signedIn}
 			<ButtonGroup>
 				<Button
-					href={resolve("/timeline" as "/")}
+					href={routePath("/timeline")}
 					variant={data.followingOnly ? "ghost" : "default"}>Global</Button
 				>
 				<Button
-					href={resolve("/timeline?following=true" as "/")}
+					href={routePath("/timeline?following=true")}
 					variant={data.followingOnly ? "default" : "ghost"}>Following</Button
 				>
 			</ButtonGroup>

@@ -33,6 +33,9 @@ export interface PaginateOptions extends XrpcRequestInit {
 	maxPages?: number;
 }
 
+// SAFETY: atcute types xrpc.get per literal nsid, so it cannot follow TName while it is
+// still generic. TName is constrained to PaginatedQuery, which only admits registered
+// queries, so the options match the call and the result is that query's declared output.
 const requestPage = <TName extends PaginatedQuery>(
 	ctx: BobbinContext,
 	name: TName,
@@ -62,6 +65,8 @@ export async function* pages<TName extends PaginatedQuery>(
 	let cursor: string | undefined;
 	let seen = 0;
 	do {
+		// SAFETY: PageParams<TName> omits cursor, so adding it back rebuilds exactly the
+		// parameter type requestPage asks for. TS cannot spread into a generic mapped type.
 		const data = await requestPage(
 			ctx,
 			name,
@@ -69,6 +74,7 @@ export async function* pages<TName extends PaginatedQuery>(
 			options
 		);
 		yield data;
+		// SAFETY: PaginatedQuery only admits queries whose output extends CursorPage.
 		const next = (data as CursorPage).cursor;
 		if (next !== undefined && next === cursor) break;
 		cursor = next;
@@ -83,7 +89,12 @@ export async function* items<TName extends PaginatedQuery>(
 	options: PaginateOptions = {}
 ): AsyncGenerator<PageItem<TName>, void, unknown> {
 	for await (const data of pages(ctx, name, params, options)) {
-		for (const item of (data as CursorPage).items) yield item as PageItem<TName>;
+		// SAFETY: PaginatedQuery only admits queries whose output extends CursorPage.
+		const page = data as CursorPage;
+		for (const item of page.items) {
+			// SAFETY: PageItem<TName> is the element type of that same output's items.
+			yield item as PageItem<TName>;
+		}
 	}
 }
 

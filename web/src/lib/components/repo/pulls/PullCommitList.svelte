@@ -49,12 +49,18 @@
 		<div class="px-2 typography-paragraph-small {active ? 'bg-background-inset' : ''}">
 			<div class="relative">
 				{#if active}
-					<ArrowRight class="absolute top-2.5 left-0 size-4 shrink-0" aria-hidden="true" />
+					<ArrowRight
+						class="absolute top-2.5 left-0 size-4 shrink-0"
+						aria-hidden="true"
+					/>
 				{/if}
 				<div class="ml-6 flex flex-wrap items-center gap-1 py-2">
 					<code class="{chip} text-foreground-muted">{commit.shortHash}</code>
 					{#if commit.changeId}
-						<code class="{chip} text-foreground-muted" title="jj change id: {commit.changeId}">
+						<code
+							class="{chip} text-foreground-muted"
+							title="jj change id: {commit.changeId}"
+						>
 							{short(commit.changeId)}
 						</code>
 					{/if}

@@ -179,15 +179,23 @@
 			</ButtonGroup>
 
 			<ButtonGroup>
-				<Button size="small" icon={Diff} href={diffHref} {...segmentProps(!isInterdiff)}>Diff</Button>
+				<Button size="small" icon={Diff} href={diffHref} {...segmentProps(!isInterdiff)}
+					>Diff</Button
+				>
 				{#if canInterdiff}
 					<Button size="small" href={interdiffHref} {...segmentProps(isInterdiff)}>
-						<ChevronsLeftRightEllipsis class="size-4 shrink-0 rotate-90" aria-hidden="true" />
+						<ChevronsLeftRightEllipsis
+							class="size-4 shrink-0 rotate-90"
+							aria-hidden="true"
+						/>
 						Interdiff
 					</Button>
 				{:else}
 					<Button type="button" size="small" {...segmentProps(isInterdiff)} disabled>
-						<ChevronsLeftRightEllipsis class="size-4 shrink-0 rotate-90" aria-hidden="true" />
+						<ChevronsLeftRightEllipsis
+							class="size-4 shrink-0 rotate-90"
+							aria-hidden="true"
+						/>
 						Interdiff
 					</Button>
 				{/if}
@@ -222,7 +230,10 @@
 								<PullFileTree files={diff.files} />
 							{:else}
 								<span class="text-foreground-subtle">
-									<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
+									<LoaderCircle
+										class="inline-flex size-4 animate-spin"
+										aria-hidden="true"
+									/>
 									loading...
 								</span>
 							{/if}
@@ -254,7 +265,12 @@
 					<span>{diffError}</span>
 				</div>
 			{:else if diff && diff.files.length > 0}
-				<PullDiffFiles files={diff.files} prerendered={diff.prerendered} {diffStyle} {allOpen} />
+				<PullDiffFiles
+					files={diff.files}
+					prerendered={diff.prerendered}
+					{diffStyle}
+					{allOpen}
+				/>
 			{:else if diff}
 				<div
 					class="flex min-h-32 w-full items-center justify-center rounded-sm border border-border-default bg-background-info-subtle p-4 typography-paragraph-regular text-foreground-info"

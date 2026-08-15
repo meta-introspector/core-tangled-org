@@ -15,18 +15,22 @@
 		starCount: 42
 	};
 
+	// SAFETY: a storybook fixture. the lexicon brands the did and uri fields, and the
+	// component only reads the fields set here.
 	const created = {
 		$type: "sh.tangled.feed.getTimeline#repoEvent",
 		cid: "bafyreib2",
 		uri: "at://did:plc:3p7ejjxnufohsygt5vbyxb2i/sh.tangled.repo/core",
 		repo
-	} as unknown as RepoEvent;
+	} as RepoEvent;
 
+	// SAFETY: a storybook fixture. the lexicon brands the did and uri fields, and the
+	// component only reads the fields set here.
 	const forked = {
 		...created,
 		repo: { ...repo, slug: "core-fork" },
 		source: repo
-	} as unknown as RepoEvent;
+	} as RepoEvent;
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineRepoEvent",

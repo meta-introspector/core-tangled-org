@@ -43,7 +43,10 @@
 				<VouchButton
 					{...args}
 					profileDid="did:plc:vouched000000000000000"
-					initialVouch={{ kind: "vouch", reason: "Reviewed a tricky PR with care and patience." }}
+					initialVouch={{
+						kind: "vouch",
+						reason: "Reviewed a tricky PR with care and patience."
+					}}
 				/>
 			</div>
 		</MockAuthProvider>
@@ -73,7 +76,9 @@
 			<div class="grid grid-cols-2 gap-4">
 				{#each [{ label: "Bordered", bordered: true, insetShadow: true }, { label: "Borderless", bordered: false, insetShadow: true }] as look (look.label)}
 					<div class="space-y-3">
-						<p class="typography-paragraph-small text-foreground-subtle">{look.label}</p>
+						<p class="typography-paragraph-small text-foreground-subtle">
+							{look.label}
+						</p>
 						<VouchButton
 							{...args}
 							profileDid={`did:plc:variant-none-${look.label}`}
@@ -107,7 +112,11 @@
 	{#snippet template(args)}
 		<MockAuthProvider>
 			<div class="w-64">
-				<VouchButton {...args} profileDid="did:plc:borderless00000000000" initialVouch={null} />
+				<VouchButton
+					{...args}
+					profileDid="did:plc:borderless00000000000"
+					initialVouch={null}
+				/>
 			</div>
 		</MockAuthProvider>
 	{/snippet}
@@ -118,7 +127,11 @@
 	{#snippet template(args)}
 		<MockAuthProvider>
 			<div class="w-64">
-				<VouchButton {...args} profileDid="did:plc:shadow0000000000000000" initialVouch={null} />
+				<VouchButton
+					{...args}
+					profileDid="did:plc:shadow0000000000000000"
+					initialVouch={null}
+				/>
 			</div>
 		</MockAuthProvider>
 	{/snippet}
@@ -130,7 +143,11 @@
 	{#snippet template(args)}
 		<MockAuthProvider>
 			<div class="w-64">
-				<VouchButton {...args} profileDid="did:plc:failure00000000000000" initialVouch={null} />
+				<VouchButton
+					{...args}
+					profileDid="did:plc:failure00000000000000"
+					initialVouch={null}
+				/>
 			</div>
 		</MockAuthProvider>
 	{/snippet}

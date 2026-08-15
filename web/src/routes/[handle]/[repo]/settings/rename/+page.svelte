@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
@@ -27,7 +27,7 @@
 	const valid = $derived(name.trim().length > 0 && name.trim() !== data.repo.name);
 
 	// mocked — renaming is not wired up yet
-	const submit = () => goto(resolve(back as "/"));
+	const submit = () => goto(routePath(back));
 </script>
 
 <DrillDown
@@ -42,7 +42,9 @@
 	<div class="flex w-full flex-col gap-1">
 		{#each stableUrls as url (url)}
 			<div class="flex items-center gap-2">
-				<code class="font-mono typography-monospace-regular break-all text-foreground-default">
+				<code
+					class="typography-monospace-regular font-mono break-all text-foreground-default"
+				>
 					{url}
 				</code>
 				<button
@@ -68,7 +70,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button href={routePath(back)} icon={X}>Cancel</Button>
 		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
 	</FormActions>
 </DrillDown>

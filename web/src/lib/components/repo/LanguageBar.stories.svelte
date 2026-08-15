@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import LanguageBar from "./LanguageBar.svelte";
 
@@ -9,10 +10,6 @@
 		{ name: "CSS", percentage: 10, share: 10.1 },
 		{ name: "Other", percentage: 0, share: 0.4 }
 	];
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	const expandBreakdown = async ({ canvas, canvasElement, userEvent }: PlayContext) => {
 		const details = canvasElement.querySelector("details");

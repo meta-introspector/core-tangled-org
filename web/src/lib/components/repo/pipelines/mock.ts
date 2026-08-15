@@ -36,7 +36,12 @@ export const pipelines: PipelineSummary[] = [
 		},
 		workflows: [
 			{ name: "build", status: "success", duration: minutes(2) + 4_000 },
-			{ name: "test", status: "failed", duration: minutes(6) + 31_000, error: "3 tests failed" },
+			{
+				name: "test",
+				status: "failed",
+				duration: minutes(6) + 31_000,
+				error: "3 tests failed"
+			},
 			{ name: "lint", status: "success", duration: 41_000 }
 		]
 	},
@@ -88,7 +93,7 @@ export const pipelines: PipelineSummary[] = [
 // fake per-commit runs for the commit list and header stories. the real call
 // is the spindle's ci.queryPipelines with a commits filter, one run per
 // commit. every third commit is left without a run so the gap renders too.
-export const pipelinesByCommitHash = (hashes: string[]): Record<string, PipelineSummary> => {
+export const pipelinesByCommitHash = (hashes: string[]) => {
 	const byHash: Record<string, PipelineSummary> = {};
 	hashes.forEach((hash, index) => {
 		if (index % 3 === 2) return;
@@ -130,7 +135,10 @@ const drain = (frames: LogFrame[]): LogStep[] => {
 export const workflowLog: LogStep[] = drain([
 	control(-1, "microVM setup", { kind: "system" }),
 	output(0, "starting microVM image alpine\n"),
-	output(0, "agent connected; serial log: /tmp/spindle-microvm-knot1.tangled.sh-3msfzd67fzh22-deploy-web-dev.yml-95471715/serial.log\n"),
+	output(
+		0,
+		"agent connected; serial log: /tmp/spindle-microvm-knot1.tangled.sh-3msfzd67fzh22-deploy-web-dev.yml-95471715/serial.log\n"
+	),
 	finish(-1, 3),
 	control(0, "Clone repository into workspace", {
 		kind: "system",

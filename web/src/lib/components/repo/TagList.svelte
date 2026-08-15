@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { TagSummary } from "./types";
@@ -20,7 +20,7 @@
 		<div>
 			<div class="flex items-center">
 				<a
-					href={resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/")}
+					href={routePath(`${base}/tags/${encodeURIComponent(tag.name)}`)}
 					class="truncate no-underline hover:underline"
 				>
 					{tag.name}
@@ -29,7 +29,10 @@
 			{#if tag.when || index === 0}
 				<div class="flex items-center gap-2">
 					{#if tag.when}
-						<TimeAgo value={tag.when} class="typography-paragraph-regular text-foreground-muted" />
+						<TimeAgo
+							value={tag.when}
+							class="typography-paragraph-regular text-foreground-muted"
+						/>
 					{/if}
 					{#if index === 0}
 						<Tag color="gray" class="typography-monospace-regular">Latest</Tag>

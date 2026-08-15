@@ -7,6 +7,7 @@ import {
 	XrpcHandleResolver
 } from "@atcute/identity-resolver";
 import type { ActorIdentifier, Did } from "@atcute/lexicons/syntax";
+import * as v from "@atcute/lexicons/validations";
 import {
 	OAuthUserAgent,
 	configureOAuth,
@@ -37,12 +38,8 @@ const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_RE
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
 const HANDLE_RESOLVER_URL =
-	(import.meta.env.VITE_HANDLE_RESOLVER_URL as string | undefined)?.replace(/\/+$/, "") ??
-	"https://public.api.bsky.app";
-const PLC_DIRECTORY_URL = (import.meta.env.VITE_PLC_DIRECTORY_URL as string | undefined)?.replace(
-	/\/+$/,
-	""
-);
+	import.meta.env.VITE_HANDLE_RESOLVER_URL?.replace(/\/+$/, "") ?? "https://public.api.bsky.app";
+const PLC_DIRECTORY_URL = import.meta.env.VITE_PLC_DIRECTORY_URL?.replace(/\/+$/, "");
 
 const identityResolver = new LocalActorResolver({
 	handleResolver: new XrpcHandleResolver({ serviceUrl: HANDLE_RESOLVER_URL }),
@@ -103,23 +100,26 @@ export interface Auth {
 	signOutAll(): Promise<void>;
 }
 
-type MiniDoc = {
-	did: Did;
-	handle: string;
-	pds?: string;
-};
+const miniDocSchema = v.object({
+	did: v.didString(),
+	handle: v.string(),
+	pds: v.optional(v.string())
+});
+
+// the oauth `state` we hand to createAuthorizationUrl and read back on the callback
+const authorizationStateSchema = v.object({ returnTo: v.optional(v.string()) });
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
-const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
+const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI;
 const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
 const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
 	? DEV_CLIENT_ID
-	: ((import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ?? DEV_CLIENT_ID);
+	: (import.meta.env.VITE_OAUTH_CLIENT_ID ?? DEV_CLIENT_ID);
 const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
 	? DEV_REDIRECT_URI
 	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
-const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
+const OAUTH_SCOPE = import.meta.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope;
 
 const configure = () => {
 	if (!browser || configured) return;
@@ -151,47 +151,43 @@ const resolveProfile = async (
 		url.searchParams.set("identifier", identifier);
 		const response = await fetch(url, { headers: { accept: "application/json" } });
 		if (response.ok) {
-			const profile = (await response.json()) as MiniDoc;
-			return {
-				did: profile.did,
-				handle: profile.handle
-			};
+			const profile = v.safeParse(miniDocSchema, await response.json());
+			if (profile.ok) {
+				return {
+					did: profile.value.did,
+					handle: profile.value.handle
+				};
+			}
 		}
 	} catch {
 		// try local resolver next.
 	}
 
 	try {
+		// SAFETY: the caller passes a handle or a did typed in by the user. the resolver
+		// rejects anything it cannot parse, so a bad identifier lands in the catch below.
 		const identity = await identityResolver.resolve(identifier as ActorIdentifier);
-		return {
-			did: identity.did as Did,
-			handle: identity.handle
-		};
+		const did = v.safeParse(v.didString(), identity.did);
+		return did.ok ? { did: did.value, handle: identity.handle } : null;
 	} catch {
 		return null;
 	}
-};
-
-const returnToFromState = (state: object | null): string => {
-	if (state && typeof state === "object" && "returnTo" in state) {
-		const returnTo = state.returnTo;
-		if (typeof returnTo === "string") return returnTo;
-	}
-	return "/";
 };
 
 export const createAuth = (
 	bobbinUrl: string,
 	initial?: { did: string; handle: string } | null
 ): Auth => {
-	const seed = initial ?? null;
+	// the seed did comes off a cookie, so a malformed one starts us logged out
+	const seedDid = v.safeParse(v.didString(), initial?.did);
+	const seed = initial && seedDid.ok ? { did: seedDid.value, handle: initial.handle } : null;
 	const bobbinUrlValue = bobbinUrl;
 	let state = $state<AuthState>(
 		seed
 			? {
 					kind: "loading",
-					did: seed.did as Did,
-					profile: { did: seed.did as Did, handle: seed.handle }
+					did: seed.did,
+					profile: { did: seed.did, handle: seed.handle }
 				}
 			: { kind: "logged-out" }
 	);
@@ -244,6 +240,8 @@ export const createAuth = (
 
 	const adoptSession = (session: OAuthSession) => {
 		const nextAgent = new OAuthUserAgent(session);
+		// SAFETY: an oauth session's subject is the account did that the pds issued it for.
+		// atcute types sub as a plain string.
 		const did = nextAgent.sub as Did;
 		state = { kind: "profile-loading", agent: nextAgent, did };
 		const known = loadAccounts().find((account) => account.did === did);
@@ -281,6 +279,8 @@ export const createAuth = (
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
 			if (await activate(candidate)) return;
+			// SAFETY: activate reassigns state on failure, so it is no longer the "loading"
+			// value TS narrowed it to above.
 			const nextState = state as AuthState;
 			if (nextState.kind === "failed") lastFailure = nextState.message;
 		}
@@ -298,6 +298,12 @@ export const createAuth = (
 			return;
 		}
 
+		const target = v.safeParse(v.actorIdentifierString(), trimmed);
+		if (!target.ok) {
+			state = failureState("That does not look like a handle or a DID");
+			return;
+		}
+
 		if (location.hostname === "localhost") {
 			const url = new SvelteURL(location.href);
 			url.hostname = "127.0.0.1";
@@ -311,7 +317,7 @@ export const createAuth = (
 			const url = await createAuthorizationUrl({
 				target: {
 					type: "account",
-					identifier: trimmed as ActorIdentifier
+					identifier: target.value
 				},
 				scope: OAUTH_SCOPE,
 				state: { returnTo }
@@ -336,7 +342,8 @@ export const createAuth = (
 			const { session, state } = await finalizeAuthorization(params);
 			adoptSession(session);
 
-			return returnToFromState(state);
+			const parsed = v.safeParse(authorizationStateSchema, state);
+			return parsed.ok ? (parsed.value.returnTo ?? "/") : "/";
 		} catch (cause) {
 			state = failureState(errorMessage(cause));
 			throw cause;

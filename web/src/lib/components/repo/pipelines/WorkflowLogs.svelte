@@ -4,19 +4,17 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport: "overflow-y-auto typography-monospace-regular rounded",
+			viewport: "overflow-y-auto rounded typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
-			header:
-				"sticky top-0 z-10 flex w-full items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left transition-colors hover:bg-background-subtle shadow-xs",
+			header: "sticky top-0 z-10 flex w-full items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left shadow-xs transition-colors hover:bg-background-subtle",
 			chevron: "size-4 shrink-0 text-foreground-muted",
 			name: "truncate font-semibold text-foreground-default",
-			elapsed: "ml-auto shrink-0 tabular-nums text-foreground-muted",
+			elapsed: "ml-auto shrink-0 text-foreground-muted tabular-nums",
 			body: "w-full min-w-0 border-x border-border-default bg-background-subtle px-3",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
-			empty:
-				"flex items-center justify-center gap-2 rounded border border-border-default p-12 text-base italic text-foreground-muted",
+			empty: "flex items-center justify-center gap-2 rounded border border-border-default p-12 text-base text-foreground-muted italic",
 			status: "flex items-center gap-2 px-1 py-2 text-foreground-muted"
 		},
 		variants: {
@@ -30,18 +28,22 @@
 	});
 
 	// initial row heights, measurement corrects wrapped lines after mount
-	const ROW_HEIGHT: Record<LogRow["kind"], number> = {
+	const ROW_HEIGHT = {
 		step: 44,
 		command: 22,
 		line: 22,
 		gap: 12
-	};
+	} satisfies Record<LogRow["kind"], number>;
 </script>
 
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { SvelteSet } from "svelte/reactivity";
-	import { createVirtualizer, defaultRangeExtractor, type SvelteVirtualizer } from "@tanstack/svelte-virtual";
+	import {
+		createVirtualizer,
+		defaultRangeExtractor,
+		type SvelteVirtualizer
+	} from "@tanstack/svelte-virtual";
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
 	import TriangleAlert from "$icon/triangle-alert";
@@ -104,8 +106,9 @@
 			$virtualizer.setOptions({
 				count: current.length,
 				getScrollElement: () => scroller,
-				estimateSize: (index) => (current[index] ? ROW_HEIGHT[current[index].kind] : ROW_HEIGHT.line),
-				getItemKey: (index) => (current[index] ? rowKey(current[index], index) : index),
+				estimateSize: (index) =>
+					current[index] ? ROW_HEIGHT[current[index].kind] : ROW_HEIGHT.line,
+				getItemKey: (index) => (current[index] ? rowKey(current[index]) : index),
 				rangeExtractor
 			})
 		);
@@ -144,7 +147,8 @@
 		}
 
 		if (!activeStep) return null;
-		const offset = nextStepStart !== null ? Math.min(0, nextStepStart - ROW_HEIGHT.step - scrollTop) : 0;
+		const offset =
+			nextStepStart !== null ? Math.min(0, nextStepStart - ROW_HEIGHT.step - scrollTop) : 0;
 		return { ...activeStep, offset };
 	});
 	type LogVirtualizer = SvelteVirtualizer<HTMLDivElement, HTMLElement>;
@@ -171,7 +175,12 @@
 		{/if}
 	</div>
 {:else}
-	<div bind:this={viewport} {onscroll} class={classes().viewport()} style="height: min(70dvh, 60rem)">
+	<div
+		bind:this={viewport}
+		{onscroll}
+		class={classes().viewport()}
+		style="height: min(70dvh, 60rem)"
+	>
 		{#if stickyInfo}
 			{@const slots = classes({
 				collapsed: collapsed.has(stickyInfo.step.id),
@@ -179,7 +188,7 @@
 				last: isLastRow(rows, stickyInfo.index)
 			})}
 			<div
-				class="sticky top-0 z-20 -mb-11 w-full pointer-events-auto"
+				class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
 				style="transform: translateY({stickyInfo.offset}px)"
 			>
 				<button
@@ -195,7 +204,11 @@
 						<ChevronDown class={slots.chevron()} aria-hidden="true" />
 					{/if}
 					<span class={slots.name()}>{stickyInfo.step.name}</span>
-					<Elapsed start={stickyInfo.step.startedAt} end={stickyInfo.step.finishedAt} class={slots.elapsed()} />
+					<Elapsed
+						start={stickyInfo.step.startedAt}
+						end={stickyInfo.step.finishedAt}
+						class={slots.elapsed()}
+					/>
 				</button>
 			</div>
 		{/if}
@@ -228,7 +241,11 @@
 									<ChevronDown class={slots.chevron()} aria-hidden="true" />
 								{/if}
 								<span class={slots.name()}>{row.step.name}</span>
-								<Elapsed start={row.step.startedAt} end={row.step.finishedAt} class={slots.elapsed()} />
+								<Elapsed
+									start={row.step.startedAt}
+									end={row.step.finishedAt}
+									class={slots.elapsed()}
+								/>
 							</button>
 						{:else if row.kind === "command"}
 							<div class={slots.body()}>
@@ -237,6 +254,7 @@
 						{:else if row.kind === "line"}
 							<div class={slots.body()}>
 								<!-- ansi_up escapes the log text; the only markup is its own spans -->
+								<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 								<div class={slots.line()}>{@html row.html}</div>
 							</div>
 						{:else if row.kind === "gap"}

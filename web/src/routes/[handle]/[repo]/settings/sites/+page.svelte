@@ -1,7 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
@@ -30,6 +29,7 @@
 	const initial = {
 		branch: untrack(() => data.repo.defaultBranch),
 		directory: "/",
+		// SAFETY: the two literals are the only site types the form offers.
 		type: "index" as "index" | "subpath",
 		disabled: false
 	};
@@ -54,8 +54,9 @@
 
 <div class="flex w-full flex-col gap-4">
 	<p class="typography-paragraph-regular text-foreground-muted">
-		Serve a static site directly from this repository. Choose a branch and the directory containing
-		your <code class="font-mono typography-monospace-regular">index.html</code>.<br />
+		Serve a static site directly from this repository. Choose a branch and the directory
+		containing your <code class="typography-monospace-regular font-mono">index.html</code>.<br
+		/>
 		Only repository owners can configure sites.
 	</p>
 
@@ -132,14 +133,18 @@
 			<SettingsRow>
 				{#snippet label()}
 					<span class="flex min-w-0 items-center gap-2">
-						<span class="font-mono typography-monospace-regular text-foreground-default">
+						<span
+							class="typography-monospace-regular font-mono text-foreground-default"
+						>
 							{deploy.branch}
 						</span>
 						<Tag color="success" size="small" icon={Check}>{deploy.status}</Tag>
 						<Tag color="gray" size="small" icon={Settings2}>{deploy.reason}</Tag>
 					</span>
 				{/snippet}
-				<span class="typography-paragraph-regular text-foreground-subtle">{deploy.when}</span>
+				<span class="typography-paragraph-regular text-foreground-subtle"
+					>{deploy.when}</span
+				>
 			</SettingsRow>
 		{/each}
 	{/if}

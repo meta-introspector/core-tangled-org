@@ -52,7 +52,10 @@
 		SvelteHTMLElements
 	} from "svelte/elements";
 
-	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
+	interface Props extends Omit<
+		HTMLAnchorAttributes & HTMLButtonAttributes,
+		"class" | "children"
+	> {
 		variant?: ButtonCardVariants["variant"];
 		insetShadow?: boolean;
 		href?: ResolvedPathname;
@@ -90,7 +93,9 @@
 				{#if Icon}
 					<Icon class="size-4 shrink-0" aria-hidden="true" />
 				{/if}
-				<span class="typography-paragraph-small font-medium text-foreground-default">{title}</span>
+				<span class="typography-paragraph-small font-medium text-foreground-default"
+					>{title}</span
+				>
 			</div>
 		{/if}
 		{#if description}

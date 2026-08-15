@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, waitFor } from "storybook/test";
 	import type { DiffFile } from "$lib/api/diff";
 	import { toFileDiffMetadata } from "./fileDiff";
@@ -56,11 +57,6 @@
 		[...canvasElement.querySelectorAll("diffs-container")]
 			.map((host) => host.shadowRoot?.textContent ?? "")
 			.join("\n");
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	const { Story } = defineMeta({
 		title: "Repo/DiffFileCard",

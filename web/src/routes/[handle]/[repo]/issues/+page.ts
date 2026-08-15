@@ -8,20 +8,25 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const state = event.url.searchParams.get("state") === "closed" ? "closed" : "open";
+	const state: "open" | "closed" =
+		event.url.searchParams.get("state") === "closed" ? "closed" : "open";
 	const repoDid = parent.repo.repoDid;
 
 	// no repoDid means bobbin never indexed this repo, so there is nothing to list
 	if (!repoDid) {
+		const issues: IssueSummary[] = [];
 		return {
-			state: state as "open" | "closed",
-			issues: [] as IssueSummary[],
+			state,
+			issues,
 			openCount: parent.counts.issues,
 			closedCount: 0
 		};
 	}
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 
 	const [page, closed] = await Promise.all([
 		enrich<IssueListPage>(ctx, {
@@ -55,7 +60,7 @@ export const load: PageLoad = async (event) => {
 	});
 
 	return {
-		state: state as "open" | "closed",
+		state,
 		issues,
 		openCount: parent.counts.issues,
 		closedCount: closed?.count ?? 0

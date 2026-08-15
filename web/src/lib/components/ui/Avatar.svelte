@@ -36,7 +36,9 @@
 		full: undefined
 	} satisfies Record<AvatarSize, number | undefined>;
 
-	export const avatarSizeNames = Object.keys(sizePx) as AvatarSize[];
+	export const avatarSizeNames =
+		// SAFETY: sizePx is keyed by AvatarSize, but Object.keys widens to string[].
+		Object.keys(sizePx) as AvatarSize[];
 </script>
 
 <script lang="ts">

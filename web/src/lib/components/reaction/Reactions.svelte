@@ -62,13 +62,16 @@
 				if (group.viewerRkey) await deleteReaction(agent, group.viewerRkey);
 				commit(
 					groups
-						.map((g) => (g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g))
+						.map((g) =>
+							g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g
+						)
 						.filter((g) => g.count > 0)
 				);
 			} else {
 				const rkey = tidNow();
 				const record: ReactionRecord = {
 					$type: "sh.tangled.feed.reaction",
+					// SAFETY: subjectUri is the at-uri of the record being reacted to.
 					subject: subjectUri as ReactionRecord["subject"],
 					reaction: group.kind,
 					createdAt: new Date().toISOString()
@@ -90,6 +93,7 @@
 	const canReact = $derived(auth.currentUser !== null);
 
 	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
+	// SAFETY: the filter below keeps only groups that carry a viewerRkey.
 	const reacted = $derived(
 		new Map(
 			groups

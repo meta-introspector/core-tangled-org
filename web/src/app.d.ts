@@ -17,6 +17,16 @@ declare global {
 			};
 		}
 	}
+
+	// vite types every VITE_* key as any through an index signature; naming the ones we
+	// read gives them a real type at the point of use
+	interface ImportMetaEnv {
+		readonly VITE_HANDLE_RESOLVER_URL?: string;
+		readonly VITE_PLC_DIRECTORY_URL?: string;
+		readonly VITE_OAUTH_CLIENT_ID?: string;
+		readonly VITE_OAUTH_REDIRECT_URI?: string;
+		readonly VITE_OAUTH_SCOPE?: string;
+	}
 }
 
 export {};

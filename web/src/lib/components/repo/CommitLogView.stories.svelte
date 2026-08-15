@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "./CommitLogView.svelte";
 	import { pipelinesByCommitHash } from "./pipelines/mock";
@@ -16,7 +17,6 @@
 	});
 	const commits = Array.from({ length: 12 }, (_, index) => commit(index + 1));
 	const onPageChange = fn();
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const firstPage = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("button", { name: "Previous page" })).toBeDisabled();

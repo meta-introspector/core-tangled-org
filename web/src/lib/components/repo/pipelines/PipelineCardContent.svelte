@@ -35,7 +35,7 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import ArrowLeft from "$icon/arrow-left";
 	import CirclePlay from "$icon/circle-play";
 	import Clock from "$icon/clock";
@@ -65,12 +65,12 @@
 	// links to the first workflow's logs, plain text until a spindle reports one
 	const href = $derived(
 		pipeline.workflows.length > 0
-			? resolve(
-					`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${pipeline.workflows[0].name}` as "/"
+			? routePath(
+					`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${pipeline.workflows[0].name}`
 				)
 			: undefined
 	);
-	const commitHref = $derived(resolve(`/${ownerHandle}/${repoName}/commit/${pipeline.sha}` as "/"));
+	const commitHref = $derived(routePath(`/${ownerHandle}/${repoName}/commit/${pipeline.sha}`));
 
 	const classes = $derived(pipelineCardContent({ linked: href !== undefined }));
 </script>
@@ -120,7 +120,7 @@
 
 		{#if pipeline.trigger.kind === "pull_request" && pipeline.trigger.pullPath}
 			<Button
-				href={resolve(pipeline.trigger.pullPath as "/")}
+				href={routePath(pipeline.trigger.pullPath)}
 				icon={GitPullRequest}
 				size="small"
 				variant="ghost">Open PR</Button

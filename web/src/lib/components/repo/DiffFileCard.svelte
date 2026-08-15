@@ -95,6 +95,10 @@
 			This is a binary file and will not be displayed.
 		</p>
 	{:else}
-		<PierreDiff files={fileDiff ? [fileDiff] : []} {diffStyle} prerenderedHTML={[prerenderedHTML]} />
+		<PierreDiff
+			files={fileDiff ? [fileDiff] : []}
+			{diffStyle}
+			prerenderedHTML={[prerenderedHTML]}
+		/>
 	{/if}
 </details>

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import File from "$icon/file";
 	import FileSymlink from "$icon/file-symlink";
 	import Folder from "$icon/folder";
@@ -54,7 +54,7 @@
 		{@const Glyph = iconFor(entry)}
 		<div class={`grid items-center gap-4 py-1 ${withMessage ? "grid-cols-12" : "grid-cols-3"}`}>
 			<a
-				href={resolve(linkFor(entry) as "/")}
+				href={routePath(linkFor(entry))}
 				class={`flex min-w-0 items-center gap-2 text-foreground-default no-underline hover:underline ${
 					withMessage ? "col-span-8 md:col-span-4" : "col-span-2"
 				}`}
@@ -69,7 +69,7 @@
 				<div class="hidden min-w-0 md:col-span-6 md:block">
 					{#if entry.lastCommitHash && entry.lastCommitMessage}
 						<a
-							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
+							href={routePath(`${base}/commit/${entry.lastCommitHash}`)}
 							class="block truncate text-foreground-subtle no-underline hover:underline"
 						>
 							{splitMessage(entry.lastCommitMessage)[0]}
@@ -85,7 +85,7 @@
 			>
 				{#if entry.lastCommitHash && entry.lastCommitWhen}
 					<a
-						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
+						href={routePath(`${base}/commit/${entry.lastCommitHash}`)}
 						class="text-foreground-subtle no-underline hover:underline"
 						title={entry.lastCommitMessage}
 					>

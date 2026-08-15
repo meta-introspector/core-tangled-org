@@ -33,7 +33,10 @@ describe("pages / items / collect follow the cursor", () => {
 	it("pages() yields every page then stops when a page omits the cursor", async () => {
 		const fetchMock = threePageFetch();
 		const seen: Page[] = [];
-		for await (const p of pages(makeCtx(fetchMock), NAME, PARAMS)) seen.push(p as Page);
+		for await (const p of pages(makeCtx(fetchMock), NAME, PARAMS)) {
+			// SAFETY: threePageFetch serves exactly the Page shape this query returns.
+			seen.push(p as Page);
+		}
 		expect(fetchMock).toHaveBeenCalledTimes(3);
 		expect(seen.map((p) => p.cursor)).toEqual(["c1", "c2", undefined]);
 		expect(cursorOf(fetchMock, 0)).toBeNull();
@@ -46,7 +49,9 @@ describe("pagination caps", () => {
 	it("maxPages caps the number of network round-trips even with unbounded cursors", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
-			.mockImplementation(async () => pageResponse({ items: [{ uri: "x" }], cursor: "always" }));
+			.mockImplementation(async () =>
+				pageResponse({ items: [{ uri: "x" }], cursor: "always" })
+			);
 		const out = await collect(makeCtx(fetchMock), NAME, PARAMS, { maxPages: 2 });
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(out).toHaveLength(2);

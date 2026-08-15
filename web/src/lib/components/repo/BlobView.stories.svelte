@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, waitFor } from "storybook/test";
 	import type { RepoBlobView } from "$lib/api/blob";
 	import BlobView from "./BlobView.svelte";
@@ -27,11 +28,6 @@
 		submodule: null,
 		lastCommit
 	};
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	// pierre renders inside a shadow root, findByText cannot see the code
 	const shadowText = (canvasElement: HTMLElement) =>
@@ -106,7 +102,9 @@
 		}
 	}}
 	play={async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByText("Previews are not supported for this file type.")).toBeVisible();
+		await expect(
+			canvas.getByText("Previews are not supported for this file type.")
+		).toBeVisible();
 	}}
 />
 

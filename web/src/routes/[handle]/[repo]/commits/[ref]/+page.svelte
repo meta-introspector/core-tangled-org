@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { commitStatuses } from "$lib/api/commitStatuses";
 	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
 
@@ -16,8 +16,8 @@
 	);
 
 	const pageHref = (page: number) =>
-		resolve(
-			`/${data.repo.ownerHandle}/${data.repo.name}/commits/${encodeURIComponent(data.ref)}${page > 1 ? `?page=${page}` : ""}` as "/"
+		routePath(
+			`/${data.repo.ownerHandle}/${data.repo.name}/commits/${encodeURIComponent(data.ref)}${page > 1 ? `?page=${page}` : ""}`
 		);
 	const changePage = (page: number) => void goto(pageHref(page));
 </script>

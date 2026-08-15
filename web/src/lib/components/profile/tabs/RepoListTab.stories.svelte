@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, userEvent, waitFor } from "storybook/test";
 	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import type { RepoCardData } from "../types";
@@ -18,7 +19,6 @@
 		repo("agv5di3saewnn", 3),
 		repo("wetsuit", 4)
 	];
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const onePage = async ({ canvas }: PlayContext) => {
 		for (const { name } of repos) {
@@ -33,11 +33,14 @@
 	const pageTwo = async ({ canvas }: PlayContext) => {
 		const seen: string[] = [];
 		const originalFetch = window.fetch;
+		// SAFETY: a story-local stub, narrower than the full fetch overload set.
 		window.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 			seen.push(String(init?.body ?? input));
 			return Response.json({
 				output: {
-					items: [{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }],
+					items: [
+						{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }
+					],
 					total: 31
 				},
 				data: {}
@@ -45,7 +48,9 @@
 		}) as typeof fetch;
 		try {
 			await userEvent.click(canvas.getByRole("button", { name: "Page 2" }));
-			await waitFor(() => expect(canvas.getByRole("link", { name: "straggler" })).toBeVisible());
+			await waitFor(() =>
+				expect(canvas.getByRole("link", { name: "straggler" })).toBeVisible()
+			);
 			await expect(canvas.queryByRole("link", { name: "repo-0" })).toBeNull();
 			expect(seen.join(" ")).toContain('"offset":30');
 			expect(seen.join(" ")).not.toContain("cursor");

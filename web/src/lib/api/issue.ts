@@ -1,7 +1,7 @@
 import { ok } from "@atcute/client";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import type { BobbinContext, XrpcRequestInit } from "./client";
@@ -13,7 +13,7 @@ import type * as ShTangledRepoIssueState from "./lexicons/types/sh/tangled/repo/
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type IssueStateRecord = ShTangledRepoIssueState.Main;
 
-const ISSUE_COLLECTION = "sh.tangled.repo.issue" as Nsid;
+const ISSUE_COLLECTION: Nsid = "sh.tangled.repo.issue";
 
 export const putIssue = async (
 	agent: OAuthUserAgent,
@@ -26,7 +26,7 @@ export const putIssue = async (
 			input: {
 				repo: agent.sub,
 				collection: ISSUE_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				record
 			}
 		})
@@ -38,7 +38,7 @@ export const deleteIssue = async (agent: OAuthUserAgent, rkey: string): Promise<
 	const rpc = createClient(agent);
 	await ok(
 		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: ISSUE_COLLECTION, rkey: rkey as RecordKey }
+			input: { repo: agent.sub, collection: ISSUE_COLLECTION, rkey: rkey }
 		})
 	);
 };

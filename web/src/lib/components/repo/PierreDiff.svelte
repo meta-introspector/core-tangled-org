@@ -31,14 +31,26 @@
 		mounted = [];
 
 		mounted = source.map((file, index) => {
+			// SAFETY: the map walks source in order, so each index has its own mounted child.
 			const element = host.children[index] as HTMLElement;
 			// the html prop never reaches the client, pierre marks its ssr
 			// output with data-dehydrated. a style toggle lands here with the
 			// previous style's render: drop it, keep pierre's own style nodes
-			if (html[index] === undefined && element.shadowRoot?.querySelector("[data-dehydrated]") == null)
+			if (
+				html[index] === undefined &&
+				element.shadowRoot?.querySelector("[data-dehydrated]") == null
+			)
 				clearPierreRender(element);
-			const instance = new FileDiff(pierreDiffOptions(untrack(() => diffStyle)), undefined, true);
-			instance.hydrate({ fileDiff: file, fileContainer: element, prerenderedHTML: html[index] });
+			const instance = new FileDiff(
+				pierreDiffOptions(untrack(() => diffStyle)),
+				undefined,
+				true
+			);
+			instance.hydrate({
+				fileDiff: file,
+				fileContainer: element,
+				prerenderedHTML: html[index]
+			});
 			return { instance, file };
 		});
 		mountedStyle = untrack(() => diffStyle);
@@ -64,10 +76,11 @@
 </script>
 
 <div bind:this={container} class="flex flex-col gap-4">
-	{#each files as file, index (index)}
+	{#each [...files.keys()] as index (index)}
 		<diffs-container class="diffs-container">
 			{#if prerenderedHTML[index]}
 				<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 				<template shadowrootmode="open">{@html prerenderedHTML[index]}</template>
 			{/if}
 		</diffs-container>

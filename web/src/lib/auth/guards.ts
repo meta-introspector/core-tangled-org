@@ -22,6 +22,7 @@ export const requireAuth = (event: RequestEvent): RequireAuthResult => {
 
 export const requireAuthClient = (auth: Auth, url: URL): boolean => {
 	if (auth.currentDid) return true;
+	// SAFETY: loginWithReturn always builds a /login path, with the return url as a query.
 	void goto(resolve(loginWithReturn(url.pathname + url.search) as "/login"), {
 		replaceState: true
 	});

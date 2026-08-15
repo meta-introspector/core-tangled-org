@@ -5,7 +5,9 @@ import { fetchPeoplePage, fetchPinned, fetchReposPage, fetchStarredPage } from "
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
 const requestBody = (fetchMock: ReturnType<typeof vi.fn>, index = 0) => {
+	// SAFETY: vitest types a mock call arg as unknown; enrich() always posts an init.
 	const init = fetchMock.mock.calls[index][1] as RequestInit;
+	// SAFETY: enrich() serialises exactly this request shape.
 	return JSON.parse(String(init.body)) as {
 		xrpc: string;
 		enrich: { source: string; type: string; targets?: string[] }[];
@@ -37,7 +39,10 @@ describe("fetchStarredPage", () => {
 						items: [
 							{
 								uri: "at://did:plc:alice/sh.tangled.feed.star/one",
-								value: { subject: { did: "did:plc:repo" }, createdAt: "2026-08-01T00:00:00Z" }
+								value: {
+									subject: { did: "did:plc:repo" },
+									createdAt: "2026-08-01T00:00:00Z"
+								}
 							}
 						]
 					},
@@ -131,7 +136,9 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("targets repo dids for both pinned repo queries", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => enriched());
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockImplementation(async () => enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchPinned(ctx, {
@@ -147,7 +154,9 @@ describe("fetchStarredPage", () => {
 		]);
 		expect(
 			bodies.every((body) =>
-				body.enrich.every((descriptor) => descriptor.targets?.[0] === "items[].value.repoDid")
+				body.enrich.every(
+					(descriptor) => descriptor.targets?.[0] === "items[].value.repoDid"
+				)
 			)
 		).toBe(true);
 	});

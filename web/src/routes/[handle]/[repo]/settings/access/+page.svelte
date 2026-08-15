@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
@@ -12,7 +12,7 @@
 	let { data } = $props();
 
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
-	const path = (p: string) => resolve(p as "/");
+	const path = (p: string) => routePath(p);
 
 	// mocked — collaborator management is not wired up yet
 	let collaborators = $state([
@@ -55,7 +55,9 @@
 						<span class="typography-paragraph-regular text-foreground-default">
 							{person.handle}
 						</span>
-						<span class="typography-paragraph-regular text-foreground-muted">{person.role}</span>
+						<span class="typography-paragraph-regular text-foreground-muted"
+							>{person.role}</span
+						>
 					</span>
 				{/snippet}
 				{#if !person.owner}

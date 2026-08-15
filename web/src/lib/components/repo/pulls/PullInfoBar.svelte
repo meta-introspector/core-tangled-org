@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import PullStatePill, { type PullStatePillVariants } from "./PullStatePill.svelte";
@@ -35,7 +35,7 @@
 	}: Props = $props();
 
 	const treeHref = (repo: string, ref: string) =>
-		resolve(`/${repo}/tree/${encodeURIComponent(ref)}` as "/");
+		routePath(`/${repo}/tree/${encodeURIComponent(ref)}`);
 	const target = $derived(`${ownerHandle}/${repoName}`);
 	const chip =
 		"inline-flex items-center gap-0.5 rounded-sm bg-background-inset px-2 typography-monospace-small";
@@ -71,10 +71,13 @@
 			from
 			<span class={chip}>
 				{#if sourceRepo}
-					<a href={resolve(`/${sourceRepo}` as "/")} class="no-underline hover:underline">fork</a>:
+					<a href={routePath(`/${sourceRepo}`)} class="no-underline hover:underline"
+						>fork</a
+					>:
 				{/if}
-				<a href={treeHref(sourceRepo ?? target, sourceBranch)} class="no-underline hover:underline"
-					>{sourceBranch}</a
+				<a
+					href={treeHref(sourceRepo ?? target, sourceBranch)}
+					class="no-underline hover:underline">{sourceBranch}</a
 				>
 			</span>
 		</span>

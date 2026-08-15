@@ -1,9 +1,7 @@
 <script module lang="ts">
+	import { rawHref } from "$lib/routes";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PullDiffPanel from "./PullDiffPanel.svelte";
-	import type { ResolvedPathname } from "$app/types";
-
-	const href = (path: string) => path as ResolvedPathname;
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullDiffPanel",
@@ -14,8 +12,8 @@
 			version: 1,
 			baseLabel: "base",
 			headLabel: "head",
-			diffHref: href("/tangled.org/core/pulls/at%3A%2F%2Fpull/1"),
-			interdiffHref: href("/tangled.org/core/pulls/at%3A%2F%2Fpull/0..1"),
+			diffHref: rawHref("/tangled.org/core/pulls/at%3A%2F%2Fpull/1"),
+			interdiffHref: rawHref("/tangled.org/core/pulls/at%3A%2F%2Fpull/0..1"),
 			canInterdiff: true,
 			diff: {
 				files: [

@@ -14,16 +14,20 @@ export const load: PageLoad = async (event) => {
 
 	// no repoDid means bobbin never indexed this repo, so there is nothing to list
 	if (!repoDid) {
+		const pulls: PullSummary[] = [];
 		return {
 			state,
-			pulls: [] as PullSummary[],
+			pulls,
 			openCount: parent.counts.pulls,
 			mergedCount: 0,
 			closedCount: 0
 		};
 	}
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 
 	const [page, closed, merged] = await Promise.all([
 		enrich<PullListPage>(ctx, {

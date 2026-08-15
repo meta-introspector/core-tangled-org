@@ -55,9 +55,11 @@
 			>
 				<TriangleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 				<div class="min-w-0 flex-1">
-					<div class="break-words whitespace-pre-wrap">{errorMessage(data.workflow.error)}</div>
+					<div class="break-words whitespace-pre-wrap">
+						{errorMessage(data.workflow.error)}
+					</div>
 					{#if errorDetails(data.workflow.error)}
-						<div class="break-words whitespace-pre-wrap typography-monospace-small">
+						<div class="typography-monospace-small break-words whitespace-pre-wrap">
 							{errorDetails(data.workflow.error)}
 						</div>
 					{/if}

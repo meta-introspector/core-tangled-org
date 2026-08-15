@@ -7,8 +7,7 @@
 			root: "grid grid-cols-[auto_1fr_auto] gap-2",
 			search: "col-span-3 sm:col-span-1 sm:col-start-2",
 			group: "sm:row-start-1",
-			count:
-				"col-start-3 row-start-2 flex items-center gap-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1 md:mr-2.5 md:ml-2",
+			count: "col-start-3 row-start-2 flex items-center gap-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1 md:mr-2.5 md:ml-2",
 			qualifier: "hidden sm:inline"
 		}
 	});
@@ -16,7 +15,7 @@
 
 <script lang="ts">
 	import { page } from "$app/state";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import GitPullRequest from "$icon/git-pull-request";
 	import Play from "$icon/play";
@@ -42,7 +41,7 @@
 	const segmentHref = (kind: PipelineFilter) => {
 		const query = page.url.searchParams.get("q");
 		const suffix = query ? `&q=${encodeURIComponent(query)}` : "";
-		return resolve(`${base}?trigger=${kind}${suffix}` as "/");
+		return routePath(`${base}?trigger=${kind}${suffix}`);
 	};
 
 	const classes = pipelineToolbar();

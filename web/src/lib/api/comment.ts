@@ -1,7 +1,7 @@
 import { ok } from "@atcute/client";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import type { BobbinContext, XrpcRequestInit } from "./client";
@@ -11,7 +11,7 @@ import type * as ShTangledFeedComment from "./lexicons/types/sh/tangled/feed/com
 
 export type CommentRecord = ShTangledFeedComment.Main;
 
-const COMMENT_COLLECTION = "sh.tangled.feed.comment" as Nsid;
+const COMMENT_COLLECTION: Nsid = "sh.tangled.feed.comment";
 
 export const putComment = async (
 	agent: OAuthUserAgent,
@@ -24,7 +24,7 @@ export const putComment = async (
 			input: {
 				repo: agent.sub,
 				collection: COMMENT_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				record
 			}
 		})
@@ -36,7 +36,7 @@ export const deleteComment = async (agent: OAuthUserAgent, rkey: string): Promis
 	const rpc = createClient(agent);
 	await ok(
 		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: COMMENT_COLLECTION, rkey: rkey as RecordKey }
+			input: { repo: agent.sub, collection: COMMENT_COLLECTION, rkey: rkey }
 		})
 	);
 };

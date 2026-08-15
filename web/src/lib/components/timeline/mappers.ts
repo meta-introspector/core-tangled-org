@@ -1,4 +1,4 @@
-import { resolve } from "$app/paths";
+import { routePath } from "$lib/routes";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { RepoCardData, PersonData } from "$lib/components/profile/types";
 import type * as ShTangledRepoDefs from "$lib/api/lexicons/types/sh/tangled/repo/defs";
@@ -23,4 +23,4 @@ export const toPerson = (profile: ShTangledActorDefs.ProfileViewDetailed): Perso
 });
 
 export const repoHref = (repo: ShTangledRepoDefs.RepoViewBasic) =>
-	resolve(`/${repo.owner.handle}/${repo.slug}` as "/");
+	routePath(`/${repo.owner.handle}/${repo.slug}`);

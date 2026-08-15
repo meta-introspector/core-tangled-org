@@ -2,7 +2,7 @@
 // LanguagesColor, itself extracted from github/linguist 537297cdae3a
 // the knot names languages with enry too, so these keys line up
 
-export const LANGUAGE_COLORS: Record<string, string> = {
+const LANGUAGE_COLORS = {
 	"1C Enterprise": "#814CCC",
 	"2-Dimensional Array": "#38761D",
 	"4D": "#004289",
@@ -667,13 +667,21 @@ export const LANGUAGE_COLORS: Record<string, string> = {
 	vCard: "#ee2647",
 	wisp: "#7582D1",
 	xBase: "#403a40"
-};
+} satisfies Record<string, string>;
 
 export const LANGUAGE_COLOR_FALLBACK = "#cccccc";
 
+// the tables are keyed by names the knot sends, so every lookup is a plain string
+const colorsByLanguage = new Map<string, string>(Object.entries(LANGUAGE_COLORS));
+
+/** enry's colour for a language name, or the fallback when we do not know the name. */
+export const languageColor = (name: string | null | undefined): string =>
+	(name === null || name === undefined ? undefined : colorsByLanguage.get(name)) ??
+	LANGUAGE_COLOR_FALLBACK;
+
 // the blob xrpc doesn't carry a language, fall back to extension and
 // special-filename guesses
-const EXTENSION_LANGUAGES: Record<string, string> = {
+const EXTENSION_LANGUAGES = {
 	astro: "Astro",
 	c: "C",
 	cc: "C++",
@@ -729,21 +737,24 @@ const EXTENSION_LANGUAGES: Record<string, string> = {
 	yaml: "YAML",
 	yml: "YAML",
 	zig: "Zig"
-};
+} satisfies Record<string, string>;
 
-const FILENAME_LANGUAGES: Record<string, string> = {
+const FILENAME_LANGUAGES = {
 	dockerfile: "Dockerfile",
 	makefile: "Makefile",
 	justfile: "Just",
 	"flake.lock": "JSON",
 	"cargo.lock": "TOML"
-};
+} satisfies Record<string, string>;
+
+const languagesByExtension = new Map<string, string>(Object.entries(EXTENSION_LANGUAGES));
+const languagesByFilename = new Map<string, string>(Object.entries(FILENAME_LANGUAGES));
 
 // best-effort enry name for a path, null when nothing matches
 export const languageForPath = (path: string): string | null => {
 	const filename = (path.split("/").pop() ?? path).toLowerCase();
-	const byName = FILENAME_LANGUAGES[filename];
+	const byName = languagesByFilename.get(filename);
 	if (byName) return byName;
 	const ext = filename.includes(".") ? filename.slice(filename.lastIndexOf(".") + 1) : "";
-	return EXTENSION_LANGUAGES[ext] ?? null;
+	return languagesByExtension.get(ext) ?? null;
 };

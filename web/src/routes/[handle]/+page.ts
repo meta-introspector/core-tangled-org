@@ -21,8 +21,7 @@ const TABS = [
 ] as const;
 type Tab = (typeof TABS)[number];
 
-const normalizeTab = (raw: string | null): Tab =>
-	TABS.includes(raw as Tab) ? (raw as Tab) : "overview";
+const normalizeTab = (raw: string | null): Tab => TABS.find((tab) => tab === raw) ?? "overview";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
@@ -30,7 +29,11 @@ export const load: PageLoad = async (event) => {
 
 	if (parent.notJoined) return { tab: "overview" as const, overview: { pinned: [] } };
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
+	// SAFETY: the layout resolved this identity before the page loaded, so did is a real did.
 	const did = parent.identity.did as Did;
 	const handle = parent.identity.handle;
 	const viewerDid = parent.auth?.did;
@@ -39,7 +42,12 @@ export const load: PageLoad = async (event) => {
 		switch (tab) {
 			case "repos": {
 				const q = event.url.searchParams.get("q")?.trim();
-				const page = await fetchReposPage(ctx, { did, handle, viewerDid, q: q || undefined });
+				const page = await fetchReposPage(ctx, {
+					did,
+					handle,
+					viewerDid,
+					q: q || undefined
+				});
 				return { tab: "repos" as const, repos: page.items };
 			}
 			case "strings": {

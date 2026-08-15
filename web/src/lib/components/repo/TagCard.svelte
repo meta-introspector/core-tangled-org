@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import TagIcon from "$icon/tag";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -14,8 +14,8 @@
 	let { ownerHandle, repoName, tag }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
-	const tagHref = $derived(resolve(`${base}/tags/${encodeURIComponent(tag.name)}` as "/"));
-	const commitHref = $derived(resolve(`${base}/commit/${tag.commitHash}` as "/"));
+	const tagHref = $derived(routePath(`${base}/tags/${encodeURIComponent(tag.name)}`));
+	const commitHref = $derived(routePath(`${base}/commit/${tag.commitHash}`));
 	const shortHash = $derived(tag.commitHash.slice(0, 8));
 	const messageParts = $derived(tag.message?.split("\n\n") ?? []);
 </script>
@@ -54,7 +54,10 @@
 				{tag.name}
 			</a>
 			<div class="flex flex-col typography-paragraph-regular text-foreground-muted">
-				<a href={commitHref} class="flex items-center gap-2 font-mono no-underline hover:underline">
+				<a
+					href={commitHref}
+					class="flex items-center gap-2 font-mono no-underline hover:underline"
+				>
 					<GitCommitHorizontal class="size-4" aria-hidden="true" />
 					{shortHash}
 				</a>

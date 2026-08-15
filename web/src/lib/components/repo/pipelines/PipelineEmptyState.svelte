@@ -10,8 +10,7 @@
 			body: "max-w-md typography-paragraph-small text-foreground-muted",
 			steps: "flex max-w-md flex-col gap-3 text-left",
 			step: "flex items-start gap-3",
-			badge:
-				"flex size-6 shrink-0 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-semibold text-foreground-default",
+			badge: "flex size-6 shrink-0 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-semibold text-foreground-default",
 			stepBody: "typography-paragraph-small text-foreground-muted",
 			link: "text-foreground-default underline hover:no-underline"
 		}
@@ -19,7 +18,7 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Layers2 from "$icon/layers-2";
 	import type { Snippet } from "svelte";
 
@@ -30,7 +29,7 @@
 
 	let { ownerHandle, repoName }: Props = $props();
 
-	const settingsHref = $derived(resolve(`/${ownerHandle}/${repoName}/settings/pipelines` as "/"));
+	const settingsHref = $derived(routePath(`/${ownerHandle}/${repoName}/settings/pipelines`));
 	const classes = pipelineEmptyState();
 </script>
 

@@ -136,7 +136,9 @@ describe("resolveChange", () => {
 	it("reports a change the newer version does not have", () => {
 		expect(resolveChange("zzzzzzzz", older, newer, bases)).toEqual({ kind: "missing" });
 		// a repo without jj change ids can never match
-		expect(resolveChange("kmzwvxqo", older, [{ hash: "bbb" }], bases)).toEqual({ kind: "missing" });
+		expect(resolveChange("kmzwvxqo", older, [{ hash: "bbb" }], bases)).toEqual({
+			kind: "missing"
+		});
 	});
 
 	it("falls back to the version base for a root commit", () => {

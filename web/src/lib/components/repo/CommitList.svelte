@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Ellipsis from "$icon/ellipsis";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -28,7 +28,7 @@
 		<div>
 			<div class="flex items-start gap-1">
 				<a
-					href={resolve(`${base}/commit/${commit.hash}` as "/")}
+					href={routePath(`${base}/commit/${commit.hash}`)}
 					class="no-underline hover:underline"
 				>
 					{commit.subject}
@@ -47,7 +47,9 @@
 			</div>
 
 			{#if commit.body && expanded[commit.hash]}
-				<p class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted">
+				<p
+					class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
+				>
 					{commit.body}
 				</p>
 			{/if}
@@ -56,7 +58,7 @@
 				class="mt-1.25 flex flex-wrap items-center gap-2 typography-paragraph-small text-foreground-muted"
 			>
 				<a
-					href={resolve(`${base}/commit/${commit.hash}` as "/")}
+					href={routePath(`${base}/commit/${commit.hash}`)}
 					title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
 					class="rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline"
 				>
@@ -75,7 +77,12 @@
 						<User handle={commit.authorName} size="small" link={false} />
 					</a>
 				{:else if commit.authorName}
-					<User did={commit.authorDid} handle={commit.authorName} size="small" link={false} />
+					<User
+						did={commit.authorDid}
+						handle={commit.authorName}
+						size="small"
+						link={false}
+					/>
 				{/if}
 				{#if commit.when}
 					<span aria-hidden="true">&middot;</span>

@@ -2,7 +2,7 @@ import { ok } from "@atcute/client";
 import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
-import type { Did, Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { ClientResponseError, type BobbinContext } from "./client";
@@ -18,9 +18,9 @@ import type * as ShTangledGraphListNetworkVouches from "./lexicons/types/sh/tang
 export type FollowRecord = ShTangledGraphFollow.Main;
 export type { VouchRecord };
 
-const FOLLOW_COLLECTION = "sh.tangled.graph.follow" as Nsid;
-const STAR_COLLECTION = "sh.tangled.feed.star" as Nsid;
-const VOUCH_COLLECTION = "sh.tangled.graph.vouch" as Nsid;
+const FOLLOW_COLLECTION: Nsid = "sh.tangled.graph.follow";
+const STAR_COLLECTION: Nsid = "sh.tangled.feed.star";
+const VOUCH_COLLECTION: Nsid = "sh.tangled.graph.vouch";
 
 // 404 means no follow exists, other errors propagate
 export const getFollowRkey = async (
@@ -29,10 +29,15 @@ export const getFollowRkey = async (
 	subject: string
 ): Promise<string | null> => {
 	try {
+		// SAFETY: both dids come from identities the app already resolved. bobbin answers 404
+		// for anything it cannot match, which the catch below turns into null.
 		const { uri } = await jsonGet<ShTangledGraphGetFollow.$output>(
 			ctx,
 			"sh.tangled.graph.getFollow",
-			{ actor: actor as Did, subject: subject as Did } satisfies ShTangledGraphGetFollow.$params
+			{
+				actor: actor as Did,
+				subject: subject as Did
+			} satisfies ShTangledGraphGetFollow.$params
 		);
 		return rkeyFromUri(uri);
 	} catch (cause) {
@@ -48,10 +53,15 @@ export const getStarRkey = async (
 	subject: string
 ): Promise<string | null> => {
 	try {
-		const { uri } = await jsonGet<ShTangledFeedGetStar.$output>(ctx, "sh.tangled.feed.getStar", {
-			actor: actor as Did,
-			subject
-		} satisfies ShTangledFeedGetStar.$params);
+		// SAFETY: actor is the signed-in viewer's did, already resolved.
+		const { uri } = await jsonGet<ShTangledFeedGetStar.$output>(
+			ctx,
+			"sh.tangled.feed.getStar",
+			{
+				actor: actor as Did,
+				subject
+			} satisfies ShTangledFeedGetStar.$params
+		);
 		return rkeyFromUri(uri);
 	} catch (cause) {
 		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
@@ -82,7 +92,7 @@ const putGenericRecord = async <T extends { $type: string }>(
 	const rpc = createClient(agent);
 	const result = await ok(
 		rpc.call(putRecordSchema, {
-			input: { repo: agent.sub, collection, rkey: rkey as RecordKey, record }
+			input: { repo: agent.sub, collection, rkey, record }
 		})
 	);
 	return rkeyFromUri(result.uri);
@@ -96,12 +106,13 @@ const deleteGenericRecord = async (
 	const rpc = createClient(agent);
 	await ok(
 		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection, rkey: rkey as RecordKey }
+			input: { repo: agent.sub, collection, rkey }
 		})
 	);
 };
 
 export const createFollow = (agent: OAuthUserAgent, subject: string): Promise<string> =>
+	// SAFETY: subject is the did of the profile being followed, resolved before this call.
 	createGenericRecord(agent, FOLLOW_COLLECTION, {
 		$type: "sh.tangled.graph.follow",
 		subject: subject as Did,
@@ -112,6 +123,7 @@ export const deleteFollow = (agent: OAuthUserAgent, rkey: string): Promise<void>
 	deleteGenericRecord(agent, FOLLOW_COLLECTION, rkey);
 
 export const createStar = (agent: OAuthUserAgent, repoDid: string): Promise<string> =>
+	// SAFETY: repoDid is the repo record's own did, which bobbin minted and served.
 	createGenericRecord(agent, STAR_COLLECTION, {
 		$type: "sh.tangled.feed.star",
 		subject: {
@@ -132,18 +144,29 @@ export interface VouchInput {
 	evidences?: string[];
 }
 
+interface VouchRecordInput {
+	$type: "sh.tangled.graph.vouch";
+	kind: VouchKind;
+	createdAt: string;
+	reason?: string;
+	evidences?: string[];
+}
+
 export const putVouch = (
 	agent: OAuthUserAgent,
 	subject: string,
 	input: VouchInput
-): Promise<string> =>
-	putGenericRecord(agent, VOUCH_COLLECTION, subject, {
+): Promise<string> => {
+	const record: VouchRecordInput = {
 		$type: "sh.tangled.graph.vouch",
 		kind: input.kind,
-		...(input.reason ? { reason: input.reason } : {}),
-		...(input.evidences?.length ? { evidences: input.evidences } : {}),
 		createdAt: new Date().toISOString()
-	});
+	};
+	// an empty reason or evidence list stays off the record entirely
+	if (input.reason) record.reason = input.reason;
+	if (input.evidences?.length) record.evidences = input.evidences;
+	return putGenericRecord(agent, VOUCH_COLLECTION, subject, record);
+};
 
 export const deleteVouch = (agent: OAuthUserAgent, subject: string): Promise<void> =>
 	deleteGenericRecord(agent, VOUCH_COLLECTION, subject);
@@ -153,6 +176,7 @@ export const getViewerVouch = async (
 	viewer: string,
 	subject: string
 ): Promise<VouchInput | null> => {
+	// SAFETY: viewer is the signed-in account's did, already resolved.
 	const { items } = await jsonGet<ShTangledGraphListNetworkVouches.$output>(
 		ctx,
 		"sh.tangled.graph.listNetworkVouches",
@@ -162,6 +186,8 @@ export const getViewerVouch = async (
 		(item) => didFromUri(item.uri) === viewer && rkeyFromUri(item.uri) === subject
 	);
 	if (!match) return null;
+	// SAFETY: listNetworkVouches only returns sh.tangled.graph.vouch records; its lexicon
+	// types the item value as an open record.
 	const value = match.value as VouchRecord;
 	return { kind: value.kind === "denounce" ? "denounce" : "vouch", reason: value.reason };
 };

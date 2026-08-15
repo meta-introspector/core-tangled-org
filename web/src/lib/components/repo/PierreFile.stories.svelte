@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, waitFor } from "storybook/test";
 	import PierreFile from "./PierreFile.svelte";
 
@@ -11,14 +12,16 @@ export const main = () => {
 };
 `;
 
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvasElement">;
-
 	// pierre renders into a shadow root, testing library cannot see through
 	const rendersContents = async ({ canvasElement }: PlayContext) => {
 		const host = canvasElement.querySelector("diffs-container");
 		await expect(host?.shadowRoot).toBeTruthy();
-		await waitFor(() => expect(host?.shadowRoot?.textContent).toContain("serve({ port: 5555 })"));
-		await waitFor(() => expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull());
+		await waitFor(() =>
+			expect(host?.shadowRoot?.textContent).toContain("serve({ port: 5555 })")
+		);
+		await waitFor(() =>
+			expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull()
+		);
 	};
 
 	const { Story } = defineMeta({

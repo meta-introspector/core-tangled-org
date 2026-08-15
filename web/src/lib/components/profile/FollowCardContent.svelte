@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Users from "$icon/users";
 	import FollowButton from "./FollowButton.svelte";
@@ -26,7 +26,7 @@
 		<div class="flex min-w-0 flex-1 flex-col justify-around">
 			<div class="flex max-w-full items-center gap-2">
 				<a
-					href={resolve(`/${person.handle}` as "/")}
+					href={routePath(`/${person.handle}`)}
 					class="min-w-0 truncate font-bold text-foreground-default hover:underline"
 				>
 					{person.handle}
@@ -46,7 +46,7 @@
 				<Users class="size-4 shrink-0" />
 				<span
 					><a
-						href={resolve(`/${person.handle}?tab=followers` as "/")}
+						href={routePath(`/${person.handle}?tab=followers`)}
 						class="hover:text-foreground-default hover:underline"
 						>{followerCount.value} followers</a
 					></span
@@ -54,7 +54,7 @@
 				<Separator variant="dot" />
 				<span
 					><a
-						href={resolve(`/${person.handle}?tab=following` as "/")}
+						href={routePath(`/${person.handle}?tab=following`)}
 						class="hover:text-foreground-default hover:underline"
 						>{person.following} following</a
 					></span

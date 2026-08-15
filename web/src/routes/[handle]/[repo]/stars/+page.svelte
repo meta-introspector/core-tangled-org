@@ -13,7 +13,11 @@
 	{:else}
 		<div class="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
 			{#each data.starrers as starrer (starrer.did)}
-				<StarredBy did={starrer.did} handle={starrer.handle} createdAt={starrer.createdAt} />
+				<StarredBy
+					did={starrer.did}
+					handle={starrer.handle}
+					createdAt={starrer.createdAt}
+				/>
 			{/each}
 		</div>
 	{/if}

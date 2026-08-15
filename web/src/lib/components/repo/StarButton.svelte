@@ -66,7 +66,7 @@
 </script>
 
 {#if signedIn && repoDid}
-	<div class="flex flex-col flex-1 items-start">
+	<div class="flex flex-1 flex-col items-start">
 		<ButtonGroup class="w-full">
 			<Button
 				variant="default"

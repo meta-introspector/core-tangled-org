@@ -7,7 +7,7 @@
 	let { data } = $props();
 </script>
 
-<TabPanel padded={false} class="flex flex-col p-4 gap-3">
+<TabPanel padded={false} class="flex flex-col gap-3 p-4">
 	<PipelineToolbar
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}

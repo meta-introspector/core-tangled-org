@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Hovercard from "$lib/components/ui/Hovercard.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -94,12 +94,12 @@
 			{@const cardHandle = card.handle}
 			<div class="space-y-2">
 				<div class="flex items-center gap-2">
-					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
+					<a href={routePath(`/${cardHandle}`)} class="block size-12 shrink-0">
 						<Avatar did={card.did} handle={cardHandle} size="full" />
 					</a>
 					<div class="min-w-0">
 						<a
-							href={resolve(`/${cardHandle}` as "/")}
+							href={routePath(`/${cardHandle}`)}
 							title={cardHandle}
 							class="block truncate font-bold text-foreground-default hover:underline"
 						>

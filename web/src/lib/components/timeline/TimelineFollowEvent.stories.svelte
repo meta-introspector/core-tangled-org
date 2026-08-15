@@ -4,6 +4,8 @@
 	import TimelineFollowEvent from "./TimelineFollowEvent.svelte";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
+	// SAFETY: a storybook fixture. the lexicon brands the did and uri fields, and the
+	// component only reads the fields set here.
 	const event = {
 		$type: "sh.tangled.feed.getTimeline#followEvent",
 		cid: "bafyreib2",
@@ -16,7 +18,7 @@
 			followersCount: 128,
 			followsCount: 87
 		}
-	} as unknown as FollowEvent;
+	} as FollowEvent;
 
 	const { Story } = defineMeta({
 		title: "Timeline/TimelineFollowEvent",

@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import type { CommitDetail } from "$lib/api/repo";
 	import CommitHeader from "./CommitHeader.svelte";
@@ -40,11 +41,6 @@
 		authorEmail: "",
 		committerEmail: ""
 	};
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	const fullMetadata = async ({ canvas, canvasElement }: PlayContext) => {
 		await expect(canvas.queryByRole("button")).toBeNull();

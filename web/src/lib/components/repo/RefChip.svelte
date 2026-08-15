@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 
 	interface Props {
 		ownerHandle: string;
@@ -11,7 +11,7 @@
 	let { ownerHandle, repoName, ref, class: className = "" }: Props = $props();
 
 	const treeHref = $derived(
-		resolve(`/${ownerHandle}/${repoName}/tree/${encodeURIComponent(ref)}` as "/")
+		routePath(`/${ownerHandle}/${repoName}/tree/${encodeURIComponent(ref)}`)
 	);
 </script>
 

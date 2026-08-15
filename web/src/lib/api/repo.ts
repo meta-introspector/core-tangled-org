@@ -123,7 +123,9 @@ export const resolveForkRepoLabels = async (
 		{
 			xrpc: "sh.tangled.repo.getReposByRepoDids",
 			params: { dids: repoDids },
-			enrich: [{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["items[].uri"] }]
+			enrich: [
+				{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["items[].uri"] }
+			]
 		},
 		init
 	);

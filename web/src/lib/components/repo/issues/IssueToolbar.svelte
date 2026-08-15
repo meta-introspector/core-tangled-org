@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import CircleDot from "$icon/circle-dot";
 	import CircleX from "$icon/circle-x";
 	import Plus from "$icon/plus";
@@ -33,7 +33,7 @@
 	<ButtonGroup class="sm:row-start-1">
 		<!-- TODO: wire up state filter navigation -->
 		<Button
-			href={resolve(`${base}?state=open` as "/")}
+			href={routePath(`${base}?state=open`)}
 			{...segmentProps(state === "open")}
 			size="small"
 			icon={CircleDot}
@@ -44,7 +44,7 @@
 			</span>
 		</Button>
 		<Button
-			href={resolve(`${base}?state=closed` as "/")}
+			href={routePath(`${base}?state=closed`)}
 			{...segmentProps(state === "closed")}
 			size="small"
 			icon={CircleX}
@@ -58,7 +58,7 @@
 
 	<!-- TODO: point at the new issue route once it exists -->
 	<Button
-		href={resolve(`${base}/new` as "/")}
+		href={routePath(`${base}/new`)}
 		variant="primary"
 		size="small"
 		icon={Plus}

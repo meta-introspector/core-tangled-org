@@ -52,6 +52,7 @@
 			keys.map(async (k) => [k.rkey, await sshFingerprint(k.value.key)] as const)
 		);
 		const fingerprints = Object.fromEntries(
+			// SAFETY: the filter drops every pair whose fingerprint is null.
 			entries.filter(([, fp]) => fp !== null) as [string, string][]
 		);
 		return { keys, fingerprints };
@@ -115,7 +116,9 @@
 				<SettingsEntry icon={Key} title={k.value.name}>
 					{#snippet meta()}
 						{#if data.fingerprints[k.rkey]}
-							<span class="typography-monospace-regular font-mono break-all text-foreground-muted">
+							<span
+								class="typography-monospace-regular font-mono break-all text-foreground-muted"
+							>
 								{data.fingerprints[k.rkey]}
 							</span>
 						{/if}

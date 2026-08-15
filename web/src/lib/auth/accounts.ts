@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import type { Did } from "@atcute/lexicons/syntax";
+import * as v from "@atcute/lexicons/validations";
 
 // atcute owns oauth sessions; this stores metadata/order and active-account cookies.
 
@@ -17,27 +18,31 @@ export interface AuthAccount {
 	addedAt: number;
 }
 
-const isDid = (value: unknown): value is Did =>
-	typeof value === "string" && value.startsWith("did:");
-
-const isAccount = (value: unknown): value is AuthAccount =>
-	!!value &&
-	typeof value === "object" &&
-	isDid((value as AuthAccount).did) &&
-	typeof (value as AuthAccount).handle === "string";
+// the parser for whatever localStorage hands back: entries that fail it are dropped
+const accountSchema = v.object({
+	did: v.didString(),
+	handle: v.string(),
+	addedAt: v.optional(v.integer())
+});
 
 export const loadAccounts = (): AuthAccount[] => {
 	if (!browser) return [];
 	try {
 		const raw = localStorage.getItem(ACCOUNTS_KEY);
 		if (!raw) return [];
-		const parsed = JSON.parse(raw) as unknown;
+		const parsed: unknown = JSON.parse(raw);
 		if (!Array.isArray(parsed)) return [];
-		return parsed.filter(isAccount).map((account) => ({
-			did: account.did,
-			handle: account.handle,
-			addedAt: typeof account.addedAt === "number" ? account.addedAt : 0
-		}));
+		const accounts: AuthAccount[] = [];
+		for (const entry of parsed) {
+			const result = v.safeParse(accountSchema, entry);
+			if (!result.ok) continue;
+			accounts.push({
+				did: result.value.did,
+				handle: result.value.handle,
+				addedAt: result.value.addedAt ?? 0
+			});
+		}
+		return accounts;
 	} catch {
 		return [];
 	}
@@ -103,5 +108,6 @@ export const clearActive = (): void => {
 export const readActiveDid = (): Did | null => {
 	if (!browser) return null;
 	const value = localStorage.getItem(CURRENT_DID_KEY);
-	return isDid(value) ? value : null;
+	const result = v.safeParse(v.didString(), value);
+	return result.ok ? result.value : null;
 };

@@ -23,6 +23,8 @@ export const mintServiceAuth = async (
 ): Promise<string> => {
 	const client = createClient(agent);
 	const exp = Math.floor(Date.now() / 1000) + Math.max(expiresInSeconds, 60);
+	// SAFETY: callers pass the nsid of the method the token is minted for, always a literal
+	// in this codebase. the pds rejects a malformed one.
 	const { token } = await ok(
 		client.call(getServiceAuthSchema, {
 			params: { aud, exp, lxm: lxm as Nsid }

@@ -20,6 +20,12 @@ export const buildUrl = (
 	return url;
 };
 
+// lexicon $params are interfaces, so they carry no index signature; rebuilding the object
+// hands buildUrl the plain string-keyed record it iterates
+export const asParams = <T extends Record<string, QueryValue>>(
+	params: T
+): Record<string, QueryValue> => Object.fromEntries(Object.entries(params));
+
 export const toResponseError = async (response: Response): Promise<ClientResponseError> => {
 	let data: XRPCErrorPayload = { error: "XRPCError", message: response.statusText };
 	try {
@@ -42,22 +48,31 @@ export const jsonGet = async <T>(
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
+	// SAFETY: bobbin answers each nsid with its lexicon-declared output, and the caller
+	// names that shape in T. nothing revalidates it here, so a lexicon change shows up
+	// as a type error at the call site rather than a throw.
 	return (await response.json()) as T;
 };
 
-export const jsonPost = async <T>(
+export const jsonPost = async <T, TBody>(
 	ctx: BobbinContext,
 	nsid: string,
-	body: unknown,
+	body: TBody,
 	init?: XrpcRequestInit
 ): Promise<T> => {
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
 		method: "POST",
-		headers: { "content-type": "application/json", accept: "application/json", ...init?.headers },
+		headers: {
+			"content-type": "application/json",
+			accept: "application/json",
+			...init?.headers
+		},
 		body: JSON.stringify(body),
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
+	// SAFETY: same contract as jsonGet — bobbin returns the lexicon output for this nsid
+	// and the caller names it in T.
 	return (await response.json()) as T;
 };
 

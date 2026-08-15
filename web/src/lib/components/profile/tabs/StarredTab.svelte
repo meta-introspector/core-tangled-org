@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
@@ -22,14 +22,18 @@
 
 	const auth = getAuth();
 
-	const pager = createOffsetPager(untrack(() => initial), PROFILE_PAGE_LIMIT, (offset) => {
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		return fetchStarredPage(ctx, {
-			did,
-			viewerDid: auth.currentDid ?? undefined,
-			offset
-		}).then((p) => p.items);
-	});
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		(offset) => {
+			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+			return fetchStarredPage(ctx, {
+				did,
+				viewerDid: auth.currentDid ?? undefined,
+				offset
+			}).then((p) => p.items);
+		}
+	);
 	const stars = $derived(pager.items);
 	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>
@@ -41,7 +45,7 @@
 		{:else}
 			<Card shadow={false} class="flex items-center gap-2">
 				<a
-					href={resolve(`/${star.ownerHandle}/strings/${star.rkey}` as "/")}
+					href={routePath(`/${star.ownerHandle}/strings/${star.rkey}`)}
 					class="truncate font-bold text-foreground-default no-underline hover:underline"
 				>
 					{star.ownerHandle}/{star.rkey}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import type { CommitDetail } from "$lib/api/repo";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -90,7 +90,7 @@
 				<span class="inline-flex flex-wrap items-center">
 					<span class="w-24 text-foreground-subtle select-none">commit</span>
 					<a
-						href={resolve(`${base}/commit/${commit.hash}` as "/")}
+						href={routePath(`${base}/commit/${commit.hash}`)}
 						class="break-all no-underline hover:underline"
 					>
 						<span class="md:hidden">{commit.shortHash}</span>
@@ -103,7 +103,7 @@
 				<span class="inline-flex flex-wrap items-center">
 					<span class="w-24 text-foreground-subtle select-none">parent</span>
 					<a
-						href={resolve(`${base}/commit/${parent}` as "/")}
+						href={routePath(`${base}/commit/${parent}`)}
 						class="break-all no-underline hover:underline"
 					>
 						<span class="md:hidden">{parentShort}</span>

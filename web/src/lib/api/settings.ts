@@ -2,7 +2,7 @@ import { ok } from "@atcute/client";
 import { now as tidNow } from "@atcute/tid";
 import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { jsonGet } from "./_request";
@@ -12,7 +12,7 @@ import type * as ShTangledPublicKey from "./lexicons/types/sh/tangled/publicKey"
 
 export type PublicKeyRecord = ShTangledPublicKey.Main;
 
-const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
+const PUBLIC_KEY_COLLECTION: Nsid = "sh.tangled.publicKey";
 
 export interface ListedRecord<V> {
 	uri: string;
@@ -20,9 +20,9 @@ export interface ListedRecord<V> {
 	value: V;
 }
 
-interface ListResponse {
+interface ListResponse<V> {
 	cursor?: string;
-	items: { uri: string; cid?: string; value: unknown }[];
+	items: { uri: string; cid?: string; value: V }[];
 }
 
 const listRecords = async <V>(
@@ -31,11 +31,11 @@ const listRecords = async <V>(
 	did: string,
 	init?: XrpcRequestInit
 ): Promise<ListedRecord<V>[]> => {
-	const res = await jsonGet<ListResponse>(ctx, nsid, { subject: did }, init);
+	const res = await jsonGet<ListResponse<V>>(ctx, nsid, { subject: did }, init);
 	return res.items.map((item) => ({
 		uri: item.uri,
 		rkey: rkeyFromUri(item.uri),
-		value: item.value as V
+		value: item.value
 	}));
 };
 
@@ -55,7 +55,7 @@ export const createPubKey = async (
 			input: {
 				repo: agent.sub,
 				collection: PUBLIC_KEY_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				record: {
 					$type: "sh.tangled.publicKey",
 					name,
@@ -72,7 +72,7 @@ export const deletePubKey = async (agent: OAuthUserAgent, rkey: string): Promise
 	const rpc = createClient(agent);
 	await ok(
 		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: PUBLIC_KEY_COLLECTION, rkey: rkey as RecordKey }
+			input: { repo: agent.sub, collection: PUBLIC_KEY_COLLECTION, rkey: rkey }
 		})
 	);
 };

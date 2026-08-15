@@ -17,12 +17,13 @@ const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 // side that doesn't exist with a null oid
 const absent = (path: string) => src(path, { oid: "0".repeat(40), size: 0 });
 
-const json = (body: unknown) =>
+const json = <TBody>(body: TBody) =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" }
 	});
 
+// SAFETY: the lexicon brands these repo fields; the fixtures are well-formed dids.
 const params = {
 	baseRepo: "did:plc:repo" as never,
 	baseCommit: "base",
@@ -46,6 +47,7 @@ const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 	});
 
 	const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+	// SAFETY: gitTarget only reads bobbinUrl and knotMirrorUrl off the config.
 	const git = gitTarget(
 		{ bobbinUrl: "https://bobbin.test", knotMirrorUrl: "" } as never,
 		{ uri: "at://did:plc:alice/sh.tangled.repo/core", repoDid: "did:plc:repo" },
@@ -61,7 +63,9 @@ describe("loadPullDiff", () => {
 				{
 					lhsSrc: src("a.ts"),
 					rhsSrc: src("a.ts"),
-					hunks: [{ novelLhs: [0], novelRhs: [0, 1], lines: [{ lhs: 0, rhs: 0 }, { rhs: 1 }] }],
+					hunks: [
+						{ novelLhs: [0], novelRhs: [0, 1], lines: [{ lhs: 0, rhs: 0 }, { rhs: 1 }] }
+					],
 					hasSyntacticChanges: false
 				},
 				{
@@ -153,6 +157,7 @@ describe("loadPullDiff", () => {
 });
 
 describe("loadPullInterdiff", () => {
+	// SAFETY: as above — branded repo fields fed a well-formed did fixture.
 	const interdiffParams = {
 		baseRepo: "did:plc:repo" as never,
 		baseCommit1: "v1base",

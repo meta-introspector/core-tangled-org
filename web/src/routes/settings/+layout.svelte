@@ -16,7 +16,12 @@
 		{ id: "profile", label: "Profile", href: "/settings", icon: User },
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
 		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail },
-		{ id: "notifications", label: "Notifications", href: "/settings/notifications", icon: Bell },
+		{
+			id: "notifications",
+			label: "Notifications",
+			href: "/settings/notifications",
+			icon: Bell
+		},
 		{ id: "knots", label: "Knots", href: "/settings/knots", icon: Volleyball },
 		{ id: "spindles", label: "Spindles", href: "/settings/spindles", icon: Spool },
 		{ id: "sites", label: "Sites", href: "/settings/sites", icon: Globe }

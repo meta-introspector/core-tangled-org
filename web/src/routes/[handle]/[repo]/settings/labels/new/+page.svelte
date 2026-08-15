@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
@@ -35,7 +35,7 @@
 	let color = $state(COLORS[0]);
 
 	const valid = $derived(name.trim().length > 0 && (scopeIssues || scopePulls));
-	const submit = () => goto(resolve(back as "/"));
+	const submit = () => goto(routePath(back));
 </script>
 
 <DrillDown backLabel="General" backHref={back} title="Add custom label">
@@ -73,7 +73,8 @@
 						onclick={() => (color = swatch)}
 						aria-label="Use colour {swatch}"
 						aria-pressed={color === swatch}
-						class="size-5 cursor-pointer rounded-full transition-shadow {color === swatch
+						class="size-5 cursor-pointer rounded-full transition-shadow {color ===
+						swatch
 							? 'ring-2 ring-foreground-default ring-offset-2 ring-offset-background-default'
 							: ''}"
 						style="background-color: {swatch}"
@@ -84,7 +85,7 @@
 	</SettingsList>
 
 	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button href={routePath(back)} icon={X}>Cancel</Button>
 		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
 	</FormActions>
 </DrillDown>

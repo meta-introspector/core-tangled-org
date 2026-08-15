@@ -1,12 +1,8 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect } from "storybook/test";
 	import BlobHeader from "./BlobHeader.svelte";
-
-	type PlayContext = Pick<
-		StoryContext<Record<string, unknown>>,
-		"canvas" | "canvasElement" | "userEvent"
-	>;
 
 	const copiesContents = async ({ canvas, userEvent }: PlayContext) => {
 		const written: string[] = [];
@@ -79,7 +75,13 @@
 
 <Story
 	name="Submodule"
-	args={{ kind: "submodule", path: "vendor/spindle", sizeLabel: null, lines: null, copyText: null }}
+	args={{
+		kind: "submodule",
+		path: "vendor/spindle",
+		sizeLabel: null,
+		lines: null,
+		copyText: null
+	}}
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("spindle")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "View raw" })).toBeNull();

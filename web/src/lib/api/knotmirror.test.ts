@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import * as knotmirror from "./knotmirror";
 
-const jsonResponse = (body: unknown): Response =>
+const jsonResponse = <TBody>(body: TBody): Response =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" }
@@ -78,7 +78,7 @@ describe("knotmirror.blob", () => {
 		}
 	};
 
-	const blobFetch = (content: Uint8Array, entry: unknown = entryBody) =>
+	const blobFetch = (content: Uint8Array, entry: typeof entryBody = entryBody) =>
 		vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
 			const url = new URL(String(input));
 			return url.pathname.endsWith("getEntry")
@@ -107,7 +107,10 @@ describe("knotmirror.blob", () => {
 	});
 
 	it("skips the content fetch when the entry is over the inline cap", async () => {
-		const fetchMock = blobFetch(new TextEncoder().encode("hello"), { ...entryBody, size: 2048 });
+		const fetchMock = blobFetch(new TextEncoder().encode("hello"), {
+			...entryBody,
+			size: 2048
+		});
 		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
 
 		const output = await knotmirror.blob(

@@ -104,6 +104,7 @@
 	const keepOpen = () => clearTimeout(closeTimer);
 
 	const onToggle = (event: Event) => {
+		// SAFETY: bound to a [popover] element, whose toggle event is a ToggleEvent.
 		const isOpen = (event as ToggleEvent).newState === "open";
 		open = isOpen;
 		if (isOpen) onOpen?.();

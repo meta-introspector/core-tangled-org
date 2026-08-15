@@ -33,16 +33,16 @@ export const STATUS_ORDER: PipelineStatus[] = [
 	"pending"
 ];
 
-export const STATUS_LABELS: Record<PipelineStatus, string> = {
+export const STATUS_LABELS = {
 	pending: "Pending",
 	running: "Running",
 	success: "Passed",
 	failed: "Failed",
 	timeout: "Timed out",
 	cancelled: "Cancelled"
-};
+} satisfies Record<PipelineStatus, string>;
 
-export const statusCounts = (pipeline: PipelineSummary): Record<PipelineStatus, number> => {
+export const statusCounts = (pipeline: PipelineSummary) => {
 	const counts = {
 		pending: 0,
 		running: 0,
@@ -50,7 +50,7 @@ export const statusCounts = (pipeline: PipelineSummary): Record<PipelineStatus, 
 		failed: 0,
 		timeout: 0,
 		cancelled: 0
-	};
+	} satisfies Record<PipelineStatus, number>;
 	for (const workflow of pipeline.workflows) counts[workflow.status]++;
 	return counts;
 };

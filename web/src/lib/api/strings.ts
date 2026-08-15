@@ -1,11 +1,11 @@
 import { ok } from "@atcute/client";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import type { StringRecord } from "./records";
 
-const STRING_COLLECTION = "sh.tangled.string" as Nsid;
+const STRING_COLLECTION: Nsid = "sh.tangled.string";
 
 // strings live at a generated tid rkey; put upserts the record at `rkey`.
 export const putString = async (
@@ -19,7 +19,7 @@ export const putString = async (
 			input: {
 				repo: agent.sub,
 				collection: STRING_COLLECTION,
-				rkey: rkey as RecordKey,
+				rkey: rkey,
 				record
 			}
 		})

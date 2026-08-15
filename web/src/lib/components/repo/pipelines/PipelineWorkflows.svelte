@@ -34,12 +34,11 @@
 </script>
 
 <script lang="ts">
-	import ChevronDown from "$icon/chevron-down";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { finishedCount, longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
+	import { longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
 	import PipelineSymbol from "./PipelineSymbol.svelte";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
@@ -74,8 +73,6 @@
 	}: Props = $props();
 
 	const count = $derived(pipeline.workflows.length);
-	const finished = $derived(finishedCount(pipeline));
-	const noun = $derived(count === 1 ? "workflow" : "workflows");
 
 	const classes = $derived(pipelineWorkflows({ variant }));
 </script>

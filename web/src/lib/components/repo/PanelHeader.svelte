@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { formatCount } from "$lib/format";
@@ -17,13 +17,13 @@
 </script>
 
 <a
-	href={resolve(href as "/")}
+	href={routePath(href)}
 	class="flex items-center gap-2 pb-2 font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
 >
 	<Glyph class="size-4 shrink-0" aria-hidden="true" />
 	{title}
 	{#if count !== undefined}
-		<span class="rounded-sm bg-background-inset px-1 mt-px typography-paragraph-small">
+		<span class="mt-px rounded-sm bg-background-inset px-1 typography-paragraph-small">
 			{approximate && count > 0 ? `${formatCount(count)}+` : formatCount(count)}
 		</span>
 	{/if}

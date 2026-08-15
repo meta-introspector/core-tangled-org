@@ -45,9 +45,16 @@
 			// the html prop never reaches the client, pierre marks its ssr output
 			// with data-dehydrated. a style toggle lands here with the previous
 			// style's render: drop it, keep pierre's own style nodes
-			if (html === undefined && element.shadowRoot?.querySelector("[data-dehydrated]") == null)
+			if (
+				html === undefined &&
+				element.shadowRoot?.querySelector("[data-dehydrated]") == null
+			)
 				clearPierreRender(element);
-			const instance = new FileDiff(pierreDiffOptions(untrack(() => diffStyle)), undefined, true);
+			const instance = new FileDiff(
+				pierreDiffOptions(untrack(() => diffStyle)),
+				undefined,
+				true
+			);
 			instance.hydrate({
 				oldFile: file.oldFile,
 				newFile: file.newFile,
@@ -88,8 +95,14 @@
 						class="flex justify-between rounded-sm border border-border-default bg-background-default group-open:rounded-b-none"
 					>
 						<div class="flex items-center gap-2 p-2 typography-paragraph-small">
-							<ChevronRight class="inline size-4 shrink-0 group-open:hidden" aria-hidden="true" />
-							<ChevronDown class="hidden size-4 shrink-0 group-open:inline" aria-hidden="true" />
+							<ChevronRight
+								class="inline size-4 shrink-0 group-open:hidden"
+								aria-hidden="true"
+							/>
+							<ChevronDown
+								class="hidden size-4 shrink-0 group-open:inline"
+								aria-hidden="true"
+							/>
 							<DiffStatPill stat={{ ...file.stat, files_changed: 1 }} />
 							<span>{file.name}</span>
 						</div>
@@ -101,14 +114,18 @@
 
 				<div class="overflow-clip rounded-b-sm border-x border-b border-border-default">
 					{#if file.note}
-						<div class="p-4 text-center typography-paragraph-small text-foreground-placeholder">
+						<div
+							class="p-4 text-center typography-paragraph-small text-foreground-placeholder"
+						>
 							{file.note}
 						</div>
 					{:else}
 						<diffs-container class="diffs-container">
 							{#if prerendered[file.key]}
-								<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-								<template shadowrootmode="open">{@html prerendered[file.key]}</template>
+								{@const html = prerendered[file.key]}
+								<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+								<!-- eslint-disable-next-line svelte/no-at-html-tags -->
+								<template shadowrootmode="open">{@html html}</template>
 							{/if}
 						</diffs-container>
 					{/if}

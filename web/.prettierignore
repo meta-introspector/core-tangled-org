@@ -7,3 +7,5 @@ bun.lockb
 /static/
 
 /src/lib/api/lexicons/
+
+/tools/oxlint/anti-slop/

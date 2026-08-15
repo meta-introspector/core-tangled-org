@@ -18,11 +18,11 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
-	import Button, { type ButtonVariants} from "./Button.svelte";
+	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
 		href?: string;
@@ -59,13 +59,13 @@
 <Button
 	bind:ref={el}
 	variant="ghost"
-	href={href ? resolve(href as "/") : undefined}
+	href={href ? routePath(href) : undefined}
 	class={classes}
 	{icon}
 	role="menuitem"
 	tabindex={-1}
 	onclick={handleClick}
-	size={size}
+	{size}
 >
 	{@render children()}
 </Button>

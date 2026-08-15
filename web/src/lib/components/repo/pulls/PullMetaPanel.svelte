@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import Ban from "$icon/ban";
 	import Bell from "$icon/bell";
@@ -76,7 +76,7 @@
 		</div>
 		<div class="inline-flex items-center -space-x-3">
 			{#each shown as person, index (person.did)}
-				<a href={resolve(`/${person.handle}` as "/")} class="{zIndex[index]} no-underline">
+				<a href={routePath(`/${person.handle}`)} class="{zIndex[index]} no-underline">
 					<Avatar handle={person.handle} did={person.did} size="full" class="size-8" />
 				</a>
 			{/each}
@@ -123,9 +123,7 @@
 								<badge.icon class="size-3" aria-hidden="true" />
 							</span>
 							<a
-								href={resolve(
-									`/${link.repo}/${link.kind}/${link.subjectId}` as "/"
-								)}
+								href={routePath(`/${link.repo}/${link.kind}/${link.subjectId}`)}
 								class="line-clamp-1 typography-paragraph-small no-underline hover:underline"
 							>
 								<span class="text-foreground-subtle">#{link.subjectId}</span>
@@ -136,7 +134,7 @@
 							<div>
 								<span>
 									on <a
-										href={resolve(`/${link.repo}` as "/")}
+										href={routePath(`/${link.repo}`)}
 										class="no-underline hover:underline"
 									>
 										{link.repo}

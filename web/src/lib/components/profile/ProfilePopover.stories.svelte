@@ -84,11 +84,7 @@
 		<MockAuthProvider>
 			<div class="flex justify-center p-24">
 				<ProfilePopover did={minimalCard.did} preview={{ card: minimalCard }}>
-					<Avatar
-						did={minimalCard.did}
-						handle={minimalCard.handle}
-						size="large"
-					/>
+					<Avatar did={minimalCard.did} handle={minimalCard.handle} size="large" />
 				</ProfilePopover>
 			</div>
 		</MockAuthProvider>

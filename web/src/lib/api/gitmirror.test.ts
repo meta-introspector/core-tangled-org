@@ -33,6 +33,7 @@ describe("gitmirror.listCommits", () => {
 		);
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
+		// SAFETY: the lexicon brands repo as a did; this fixture is one.
 		const page = await listCommits(ctx, {
 			repo: "did:plc:repo" as never,
 			ranges: ["base..head"],
@@ -133,7 +134,10 @@ describe("gitmirror diff mappers", () => {
 				lines: [{ lhs: 9 }]
 			}
 		];
-		expect(diffFileStat(fileDiff("a.ts", "a.ts", hunks))).toEqual({ insertions: 2, deletions: 2 });
+		expect(diffFileStat(fileDiff("a.ts", "a.ts", hunks))).toEqual({
+			insertions: 2,
+			deletions: 2
+		});
 		expect(diffFileStat(fileDiff("a.ts", "a.ts"))).toEqual({ insertions: 0, deletions: 0 });
 	});
 });

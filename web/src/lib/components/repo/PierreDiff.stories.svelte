@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import type { PlayContext } from "$lib/storyContext";
 	import { expect, waitFor } from "storybook/test";
 	import { LineOp, type DiffFile } from "$lib/api/diff";
 	import { toFileDiffMetadata } from "./fileDiff";
@@ -83,8 +84,6 @@
 			]
 		}
 	];
-
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvasElement">;
 
 	const hostsOf = (canvasElement: HTMLElement) => [
 		...canvasElement.querySelectorAll("diffs-container")

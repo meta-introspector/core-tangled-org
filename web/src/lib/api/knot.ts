@@ -1,5 +1,5 @@
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
-import { buildUrl, jsonGet, rawGet } from "./_request";
+import type { BobbinContext, XrpcRequestInit } from "./client";
+import { asParams, buildUrl, jsonGet, rawGet } from "./_request";
 import type * as Archive from "./lexicons/types/sh/tangled/repo/archive";
 import type * as Blob_ from "./lexicons/types/sh/tangled/repo/blob";
 import type * as Branch from "./lexicons/types/sh/tangled/repo/branch";
@@ -16,9 +16,6 @@ import type * as Tags from "./lexicons/types/sh/tangled/repo/tags";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
 
 // wrappers for bobbin's knot-proxied repo endpoints.
-
-const asParams = (params: object): Record<string, QueryValue> =>
-	params as unknown as Record<string, QueryValue>;
 
 export const tree = (ctx: BobbinContext, params: Tree.$params, init?: XrpcRequestInit) =>
 	jsonGet<Tree.$output>(ctx, "sh.tangled.repo.tree", asParams(params), init);

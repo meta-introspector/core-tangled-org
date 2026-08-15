@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import { routePath } from "$lib/routes";
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -17,7 +17,7 @@
 	let { ownerHandle, repoName, issue }: Props = $props();
 
 	// the at-uri is appended after `resolve`, which would drop the empty segment in `at://`
-	const href = $derived(`${resolve(`/${ownerHandle}/${repoName}/issues` as "/")}/${issue.uri}`);
+	const href = $derived(routePath(`/${ownerHandle}/${repoName}/issues/${issue.uri}`));
 </script>
 
 <div class="pb-2">

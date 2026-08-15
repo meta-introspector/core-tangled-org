@@ -5,6 +5,8 @@ import type { PipelineSummary } from "$lib/components/repo/types";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
 
+// SAFETY: the literal below covers every required field of Pipeline.Main; the spread of a
+// Partial override is what stops TS from seeing that.
 const pushPipeline = (overrides: Partial<Pipeline.Main> = {}): Pipeline.Main =>
 	({
 		id: "3mrf4wqyxv22",
@@ -29,7 +31,7 @@ const pushPipeline = (overrides: Partial<Pipeline.Main> = {}): Pipeline.Main =>
 		...overrides
 	}) as Pipeline.Main;
 
-const jsonResponse = (body: unknown): Response =>
+const jsonResponse = <TBody>(body: TBody): Response =>
 	new Response(JSON.stringify(body), {
 		status: 200,
 		headers: { "content-type": "application/json" }
@@ -46,6 +48,7 @@ const makeEvent = ({
 	const fetchMock = vi.fn<typeof fetch>();
 	return {
 		fetchMock,
+		// SAFETY: the loader only reads the url, fetch and parent members stubbed here.
 		event: {
 			url: new URL(`http://web.test/tangled.org/core/pipelines${search}`),
 			fetch: fetchMock,
@@ -74,7 +77,12 @@ describe("pipelines load", () => {
 		const { event, fetchMock } = makeEvent({ spindle: null });
 		const data = await runLoad(event);
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(data).toMatchObject({ pipelines: [], total: 0, filtered: false, spindleError: null });
+		expect(data).toMatchObject({
+			pipelines: [],
+			total: 0,
+			filtered: false,
+			spindleError: null
+		});
 	});
 
 	it("maps a real push run and marks the plain view unfiltered", async () => {
@@ -104,7 +112,10 @@ describe("pipelines load", () => {
 		const { event, fetchMock } = makeEvent();
 		fetchMock.mockResolvedValue(
 			jsonResponse({
-				pipelines: [pushPipeline(), pushPipeline({ id: "other", repo: "did:plc:someoneelse" })],
+				pipelines: [
+					pushPipeline(),
+					pushPipeline({ id: "other", repo: "did:plc:someoneelse" })
+				],
 				total: 2
 			})
 		);
