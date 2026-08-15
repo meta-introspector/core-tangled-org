@@ -13,6 +13,19 @@ import type * as ShTangledPublicKey from "./lexicons/types/sh/tangled/publicKey"
 export type PublicKeyRecord = ShTangledPublicKey.Main;
 
 const PUBLIC_KEY_COLLECTION = "sh.tangled.publicKey" as Nsid;
+// ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
+export const sshFingerprint = async (pubkey: string): Promise<string | null> => {
+	const parts = pubkey.trim().split(/\s+/);
+	const blob = parts.length >= 2 ? parts[1] : parts[0];
+	try {
+		const bytes = Uint8Array.from(atob(blob), (character) => character.charCodeAt(0));
+		const digest = await crypto.subtle.digest("SHA-256", bytes);
+		const encoded = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/, "");
+		return `SHA256:${encoded}`;
+	} catch {
+		return null;
+	}
+};
 
 export interface ListedRecord<V> {
 	uri: string;
