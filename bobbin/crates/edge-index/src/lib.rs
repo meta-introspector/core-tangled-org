@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use bobbin_runtime::RuntimeHasher;
 use bobbin_types::edges::{Edge, Record};
-use bobbin_types::ids::EdgeKey;
+use bobbin_types::ids::{EdgeKey, SubjectRef};
 use either::Either;
 use itertools::Itertools;
 use jacquard_common::DefaultStr;
@@ -879,6 +879,58 @@ impl EdgeStore {
             },
         )
     }
+    fn distinct_authors(&self, sources: &Sources) -> u64 {
+        match sources {
+            Sources::Large(big) => big.authors.len() as u64,
+            Sources::Small(keys) => self.distinct_authors_small(keys),
+        }
+    }
+
+    fn distinct_authors_since(&self, sources: &Sources, since_micros: u64) -> u64 {
+        sources
+            .directed(PageCursor::Start, SortDir::Asc)
+            .filter(|key| key.micros.0 >= since_micros)
+            .filter_map(|key| self.author_of(key.source))
+            .collect::<std::collections::HashSet<AuthorId>>()
+            .len() as u64
+    }
+
+    fn ranked_dids(&self, kind: &str, since_micros: Option<u64>, limit: usize) -> Vec<Did> {
+        let mut ranked = Vec::with_capacity(self.forward.len());
+        self.forward.iter_sync(|key_id, sources| {
+            let Some(key) = self.keys.read_sync(key_id, |_, key| key.clone()) else {
+                return true;
+            };
+            let SubjectRef::Did(did) = key.subject else {
+                return true;
+            };
+            if key.kind.as_ref() != kind {
+                return true;
+            }
+            let count = since_micros.map_or_else(
+                || self.distinct_authors(sources),
+                |since| self.distinct_authors_since(sources, since),
+            );
+            if count > 0 {
+                ranked.push((count, did));
+            }
+            true
+        });
+        ranked.sort_unstable_by(|(left_count, left_did), (right_count, right_did)| {
+            right_count
+                .cmp(left_count)
+                .then_with(|| left_did.as_str().cmp(right_did.as_str()))
+        });
+        ranked.into_iter().take(limit).map(|(_, did)| did).collect()
+    }
+
+    pub fn most_followed(&self, limit: usize) -> Vec<Did> {
+        self.ranked_dids("sh.tangled.graph.follow", None, limit)
+    }
+
+    pub fn top_starred_since(&self, since_micros: u64, limit: usize) -> Vec<Did> {
+        self.ranked_dids("sh.tangled.feed.star", Some(since_micros), limit)
+    }
 
     pub fn count(&self, key: &EdgeKey) -> u64 {
         self.lookup_key(key)
@@ -892,10 +944,8 @@ impl EdgeStore {
     pub fn count_distinct_authors(&self, key: &EdgeKey) -> u64 {
         self.lookup_key(key)
             .and_then(|id| {
-                self.forward.read_sync(&id, |_, sources| match sources {
-                    Sources::Large(big) => big.authors.len() as u64,
-                    Sources::Small(v) => self.distinct_authors_small(v),
-                })
+                self.forward
+                    .read_sync(&id, |_, sources| self.distinct_authors(sources))
             })
             .unwrap_or(0)
     }
@@ -1504,6 +1554,19 @@ mod tests {
     fn star_edge_at(source: AtUri<DefaultStr>, subject: Did<DefaultStr>, sort_micros: u64) -> Edge {
         Edge {
             kind: nsid("sh.tangled.feed.star"),
+            subject: SubjectRef::Did(subject),
+            source,
+            sort_micros,
+        }
+    }
+
+    fn follow_edge_at(
+        source: AtUri<DefaultStr>,
+        subject: Did<DefaultStr>,
+        sort_micros: u64,
+    ) -> Edge {
+        Edge {
+            kind: nsid("sh.tangled.graph.follow"),
             subject: SubjectRef::Did(subject),
             source,
             sort_micros,
@@ -2910,6 +2973,63 @@ mod tests {
             got.contains(issue_src.as_ref()),
             "issue-collection source must keep its own collection, not borrow the star one"
         );
+    }
+
+    #[test]
+    fn most_followed_ranks_distinct_current_followers() {
+        let store = store();
+        let alpha = did("did:plc:alpha");
+        let beta = did("did:plc:beta");
+        let gamma = did("did:plc:gamma");
+        [
+            ("did:plc:nel", "a1", alpha.clone()),
+            ("did:plc:nel", "a2", alpha.clone()),
+            ("did:plc:olaren", "a3", alpha.clone()),
+            ("did:plc:nel", "b1", beta.clone()),
+            ("did:plc:olaren", "b2", beta.clone()),
+            ("did:plc:teq", "b3", beta.clone()),
+            ("did:plc:nel", "g1", gamma.clone()),
+            ("did:plc:olaren", "g2", gamma.clone()),
+        ]
+        .into_iter()
+        .enumerate()
+        .for_each(|(index, (author, rkey, subject))| {
+            store.add(follow_edge_at(
+                at(&format!("at://{author}/sh.tangled.graph.follow/{rkey}")),
+                subject,
+                index as u64,
+            ));
+        });
+
+        assert_eq!(store.most_followed(3), vec![beta, alpha, gamma]);
+    }
+
+    #[test]
+    fn top_starred_since_counts_distinct_recent_starrers() {
+        let store = store();
+        let recent = did("did:plc:recent");
+        let one = did("did:plc:one");
+        let old = did("did:plc:old");
+        [
+            ("did:plc:nel", "r1", recent.clone(), 100),
+            ("did:plc:nel", "r2", recent.clone(), 110),
+            ("did:plc:olaren", "r3", recent.clone(), 120),
+            ("did:plc:teq", "o1", one.clone(), 130),
+            ("did:plc:nel", "x1", old.clone(), 1),
+            ("did:plc:olaren", "x2", old.clone(), 2),
+            ("did:plc:teq", "x3", old.clone(), 3),
+        ]
+        .into_iter()
+        .for_each(|(author, rkey, subject, micros)| {
+            store.add(star_edge_at(
+                at(&format!("at://{author}/sh.tangled.feed.star/{rkey}")),
+                subject,
+                micros,
+            ));
+        });
+
+        assert_eq!(store.top_starred_since(100, 5), vec![recent, one]);
+        assert_eq!(store.top_starred_since(100, 1).len(), 1);
     }
 
     #[test]
