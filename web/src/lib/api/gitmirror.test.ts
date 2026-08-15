@@ -42,7 +42,8 @@ describe("gitmirror.listCommits", () => {
 
 		const url = new URL(String(fetchMock.mock.calls[0][0]));
 		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp2.listCommits");
-		// ranges is an array param, so it repeats rather than joining
+		// ranges is an array parameter. the url has the key one time for each value,
+		// not one string that joins every value.
 		expect(url.searchParams.getAll("ranges")).toEqual(["base..head"]);
 		expect(Object.fromEntries(url.searchParams)).toMatchObject({
 			repo: "did:plc:repo",
@@ -71,7 +72,8 @@ describe("gitmirror.toMirrorCommitSummary", () => {
 			body: "the lexicon has no range param",
 			authorName: "alice",
 			authorEmail: "alice@example.com",
-			// the committer date wins, like the other commit converters
+			// the code uses the committer date, not the author date, the same as
+			// the other commit converters.
 			when: "2025-09-22T10:44:00+09:00",
 			changeId: "kmzwvxqouwxnvzsnvtwyprxlpuoymqrt"
 		});
@@ -113,7 +115,8 @@ describe("gitmirror diff mappers", () => {
 		expect(diffFileKind(fileDiff("a.ts", ""))).toBe("deleted");
 		expect(diffFileKind(fileDiff("a.ts", "b.ts"))).toBe("renamed");
 
-		// what gitmirror actually sends: both sides named, the absent one a null oid
+		// gitmirror sends the same path on both sides. the side that does not exist
+		// has a null oid, not an empty path.
 		const absent = src("a.ts", { oid: "0".repeat(40), size: 0 });
 		expect(diffFileKind({ ...fileDiff("a.ts", "a.ts"), lhsSrc: absent })).toBe("new");
 		expect(diffFileKind({ ...fileDiff("a.ts", "a.ts"), rhsSrc: absent })).toBe("deleted");
@@ -124,13 +127,13 @@ describe("gitmirror diff mappers", () => {
 			{
 				novelLhs: [3],
 				novelRhs: [3, 4],
-				// line 3 replaced, line 4 added
+				// line 3 is a replacement, and line 4 is new.
 				lines: [{ lhs: 3, rhs: 3 }, { rhs: 4 }]
 			},
 			{
 				novelLhs: [9],
 				novelRhs: [],
-				// line 9 deleted
+				// line 9 is removed.
 				lines: [{ lhs: 9 }]
 			}
 		];

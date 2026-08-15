@@ -27,7 +27,7 @@
 		/>
 	{/if}
 
-	<!-- one column, the commit and ref panels describe the repo not a folder -->
+	<!-- one column, because the commit and ref panels describe the repo, not a folder -->
 	<FileTree
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}

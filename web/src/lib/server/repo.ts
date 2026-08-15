@@ -14,7 +14,7 @@ export interface ResolvedRepo {
 	view: RecordView<RepoRecord>;
 }
 
-// the handle/repo preamble shared by the raw-content routes, params arrive
+// the handle/repo preamble that the raw-content routes share. the params arrive
 // already decoded
 export const resolveRepoFromParams = async (event: {
 	params: { handle?: string; repo?: string };

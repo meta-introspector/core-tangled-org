@@ -17,14 +17,14 @@ export const GET: RequestHandler = async (event) => {
 		commits: shas,
 		limit: shas.length
 	}).catch(() => null);
-	// don't fail whole commit list page if we fail statuses
+	// a failed status lookup must not break the whole commit list page
 	if (!page) return json({});
 
 	const statuses: CommitStatuses = {};
 	// the lexicon says pipelines is required, but the spindle sends null for an
 	// empty result
 	for (const pipeline of page.pipelines ?? []) {
-		// a spindle answering for another repo is misconfigured or lying
+		// a spindle that answers for a different repo is misconfigured or hostile
 		if (pipeline.repo !== repoDid) continue;
 		const summary = toPipelineSummary(pipeline, repoDid);
 		statuses[summary.sha] = summary;

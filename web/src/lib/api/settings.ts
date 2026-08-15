@@ -48,7 +48,7 @@ export const createPubKey = async (
 	key: string
 ): Promise<string> => {
 	const rpc = createClient(agent);
-	// the client mints the rkey (a TID) rather than letting the PDS assign one.
+	// the client mints the rkey (a TID) itself, so the PDS does not assign one.
 	const rkey = tidNow();
 	await ok(
 		rpc.call(createRecordSchema, {

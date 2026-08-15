@@ -2,7 +2,8 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import IssueBody from "./IssueBody.svelte";
 
-	// normally produced by $lib/markup (sanitised); inlined here for the story
+	// $lib/markup normally produces this and sanitizes it. this story inlines
+	// the html directly instead
 	const sampleHtml = `<p>I'd like a <code>/trending</code> view that shows more than the five repositories currently listed in the timeline sidebar.</p>
 <ul><li>discover active projects</li><li>understand what's happening</li></ul>
 <pre><code>curl https://tangled.org/trending</code></pre>`;
@@ -22,10 +23,11 @@
 	});
 </script>
 
-<!-- rendered markdown (bodyHtml present) -->
+<!-- rendered markdown, when bodyHtml is present -->
 <Story name="Rendered" />
 
-<!-- fallback to raw source when rendering was skipped (body too large / null html) -->
+<!-- shows the raw source when the renderer skips html, because the body is
+	too large or the html is null -->
 <Story
 	name="Plain fallback"
 	args={{ body: "raw markdown that was not rendered\n\n- item one\n- item two", bodyHtml: null }}

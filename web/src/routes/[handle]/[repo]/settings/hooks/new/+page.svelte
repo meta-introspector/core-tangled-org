@@ -17,7 +17,7 @@
 
 	let url = $state("");
 	let secret = $state("");
-	// mocked — webhooks are not wired up yet. Push is preselected, as in the design.
+	// mocked — the webhooks are not connected yet. push is selected first, as in the design
 	let events = $state<Record<string, boolean>>({
 		push: true,
 		renamed: false,

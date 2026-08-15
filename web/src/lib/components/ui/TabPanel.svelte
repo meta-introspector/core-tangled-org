@@ -4,7 +4,7 @@
 	export const tabPanel = tv({
 		base: "rounded-sm border border-border-default bg-background-default text-foreground-default",
 		variants: {
-			// the common surface padding; turn off to lay out children yourself
+			// the common surface padding. turn it off to lay out children without it
 			padded: {
 				true: "px-6 py-4",
 				false: ""
@@ -20,7 +20,7 @@
 	import type { Snippet } from "svelte";
 
 	interface Props {
-		// tag to render as; a semantic <section> by default
+		// the tag to render as. a semantic <section> is the default
 		as?: string;
 		padded?: boolean;
 		class?: string;

@@ -7,7 +7,8 @@
 		// handle of the profile these vouches are about
 		subjectHandle: string;
 		vouches: NetworkVouch[];
-		// forwarded to the avatar lists; off inside a hovercard to avoid nesting
+		// forwarded to the avatar lists. Turn it off inside a hovercard, to prevent nested
+		// hovercards.
 		popover?: boolean;
 	}
 

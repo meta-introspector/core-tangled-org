@@ -42,8 +42,9 @@
 	});
 </script>
 
-<!-- Narrow the browser under 768px to see the nav collapse into its select and the
-     panel go full-bleed; under 640px the rows drop their controls onto a second line. -->
+<!-- make the browser more narrow than 768px to see the nav collapse into its select and
+     the panel go edge to edge. below 640px each row moves its controls to a second
+     line. -->
 <Story name="User settings">
 	<SettingsPanel items={userItems} active="keys">
 		<SettingsHeader

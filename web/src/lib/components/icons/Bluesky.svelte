@@ -1,7 +1,7 @@
 <script lang="ts">
-	// lucide carries no Bluesky mark, so this is the vector the appview already
-	// ships at appview/pages/static/icons/bluesky.svg — kept identical so both
-	// front ends draw the same butterfly.
+	// lucide has no Bluesky mark, so this is the vector that the appview already
+	// ships at appview/pages/static/icons/bluesky.svg — kept the same, so both
+	// front ends make the same butterfly shape.
 	import type { SVGAttributes } from "svelte/elements";
 
 	let { class: className = "size-4", ...rest }: SVGAttributes<SVGSVGElement> = $props();

@@ -20,11 +20,13 @@
 		// when set, the comment strongRefs this parent comment (threaded reply)
 		replyToUri?: string;
 		replyToCid?: string;
-		// required by the lexicon when the subject is a pull: which round this lands in
+		// required by the lexicon when the subject is a pull. It gives the index of the round
+		// that contains this comment.
 		pullRoundIdx?: number;
 		authorDid: string;
 		authorHandle: string;
-		// reused on edit so the record keeps its identity; omitted when composing
+		// used again on edit, so the record keeps its identity. It is not included when the
+		// comment is new.
 		rkey?: string;
 		createdAt?: string;
 		body?: string;
@@ -84,7 +86,7 @@
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
 		const saved = await putComment(agent, targetRkey, record);
-		// render markdown client-side so the optimistic comment matches a real one
+		// render markdown client-side, so the optimistic comment aligns with a real one
 		const bodyHtml = await renderMarkup(body, markup).catch(() => null);
 		onsubmitted?.({
 			comment: {
@@ -99,7 +101,8 @@
 			},
 			replyTo: replyToUri ?? null
 		});
-		// keep the prefilled body when editing; reset when composing a fresh comment
+		// keep the prefilled body when the user edits an existing comment. Set it again for a new
+		// comment.
 		if (!rkey) {
 			body = "";
 			tab = "write";

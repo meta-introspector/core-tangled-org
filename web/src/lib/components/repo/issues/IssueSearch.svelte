@@ -6,7 +6,8 @@
 	import Input from "$lib/components/ui/Input.svelte";
 
 	let form: HTMLFormElement;
-	// seed from the url so the query (and the clear button) survive a submit
+	// the value starts from the url, so the query and the clear button stay
+	// after a form submit
 	let value = $state(page.url.searchParams.get("q") ?? "");
 
 	const clear = () => {
@@ -16,7 +17,7 @@
 </script>
 
 <form bind:this={form} class="flex w-full" method="GET">
-	<!-- TODO: wire up search query submission -->
+	<!-- TODO: connect the search query submission -->
 	<div class="relative flex w-full items-center">
 		<Input
 			bind:value

@@ -10,7 +10,7 @@
 				large: "size-8"
 			}
 		},
-		// the language dot is by far the common case, so the smallest rung is the default here
+		// the language dot is the frequent case, so the smallest size is the default here
 		defaultVariants: {
 			size: "small"
 		}
@@ -21,7 +21,7 @@
 
 <script lang="ts">
 	interface Props {
-		/** any CSS colour, e.g. a language colour or a label's hex */
+		/** any CSS color, for example a language color or a label's hex value */
 		color: string;
 		size?: ColorBallVariants["size"];
 		class?: string;

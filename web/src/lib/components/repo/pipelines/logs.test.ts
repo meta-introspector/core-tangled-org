@@ -94,7 +94,7 @@ describe("LogAccumulator", () => {
 		const accumulator = createLogAccumulator();
 		expect(accumulator.push(start(1, "Run"))).toBe(true);
 		expect(accumulator.push({ kind: "error", error: "Boom", message: "boom" })).toBe(false);
-		// a control frame with no status only names a step we already know about
+		// a control frame with no status only names a step from an earlier frame
 		expect(
 			accumulator.push({
 				kind: "control",
@@ -136,7 +136,7 @@ describe("toRows", () => {
 
 	it("closes a card on its last row", () => {
 		const rows = toRows(steps, new Set());
-		// the second "b" line ends the first card, the gap doesn't
+		// the second "b" line ends the first card, but the gap does not
 		expect(isLastRow(rows, 3)).toBe(true);
 		expect(isLastRow(rows, 2)).toBe(false);
 		expect(isLastRow(rows, rows.length - 1)).toBe(true);

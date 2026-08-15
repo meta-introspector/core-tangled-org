@@ -107,7 +107,7 @@
 	id="bottom-sheet"
 	bind:open
 	ontoggle={(e) => {
-		// the appview's desktop guard: the summary can't collapse the rail
+		// the appview has the same guard on desktop: the summary cannot collapse the column
 		if (desktop && !e.currentTarget.open) open = true;
 	}}
 	class="group/history flex flex-col {accent}"
@@ -209,8 +209,8 @@
 							</div>
 
 							<!--
-								the appview swaps the merge check into this banner out of band
-								once `/<version>/_/actions` answers
+								the appview puts the merge check into this banner in a separate
+								request, after `/<version>/_/actions` answers
 							-->
 							{#if index === latest}
 								<div id="mergecheck-banner" class="flex flex-col gap-2">
@@ -387,7 +387,7 @@
 						{/if}
 					</summary>
 
-					<!-- todo: the loader buckets no comments by version yet, these are fixtures -->
+					<!-- todo: the loader does not group comments by version yet, so these are fixtures -->
 					<div id="pull-comments-{index}">
 						{#each versionComments as comment (comment.uri)}
 							<PullComment

@@ -16,7 +16,7 @@
 
 	let { ownerHandle, repoName, pull }: Props = $props();
 
-	// the at-uri is appended after `resolve`, which would drop the empty segment in `at://`
+	// the at-uri is appended after `resolve`, which removes the empty segment in `at://`
 	const href = $derived(routePath(`/${ownerHandle}/${repoName}/pulls/${pull.uri}/latest`));
 </script>
 

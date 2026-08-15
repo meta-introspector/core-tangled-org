@@ -1,7 +1,7 @@
 import { routePath } from "$lib/routes";
 
-// rest params arrive decoded, re-encode per segment or `#`/`?`/`%` corrupt
-// the url
+// a rest param arrives decoded, so this code encodes each segment again. without that
+// step a `#`, a `?` or a `%` in the path corrupts the url
 export const encodePathSegments = (path: string): string =>
 	path.split("/").map(encodeURIComponent).join("/");
 

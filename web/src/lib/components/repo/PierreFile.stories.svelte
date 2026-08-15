@@ -12,7 +12,7 @@ export const main = () => {
 };
 `;
 
-	// pierre renders into a shadow root, testing library cannot see through
+	// pierre renders into a shadow root, and the testing library cannot see through it
 	const rendersContents = async ({ canvasElement }: PlayContext) => {
 		const host = canvasElement.querySelector("diffs-container");
 		await expect(host?.shadowRoot).toBeTruthy();

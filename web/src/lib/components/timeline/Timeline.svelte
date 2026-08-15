@@ -16,7 +16,7 @@
 		{#each feed as item, i (item.event.uri)}
 			{@const event = item.event}
 			<div class="relative">
-				<!-- connector bridging the gap up to the previous card -->
+				<!-- the line that connects this card to the card above it -->
 				{#if i !== 0}
 					<div
 						class="absolute -top-4 left-8 h-4 w-0.5 bg-border-default"

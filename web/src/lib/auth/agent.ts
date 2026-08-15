@@ -6,17 +6,17 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 export const createClient = (agent: OAuthUserAgent): Client => new Client({ handler: agent });
 
 export interface ServiceAuthOptions {
-	// service did for the jwt aud claim
+	// the service did for the jwt aud claim.
 	aud: string;
 	lxm: string;
-	// clamped to at least 60s, matching appview's service client.
+	// clamped to at least 60s. This aligns with the appview's service client.
 	expiresInSeconds?: number;
 }
 
-// did:web service id, with ports percent-encoded like serviceauth didweb.
+// a did:web service id, with the ports percent-encoded like serviceauth didweb.
 export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, "%3A")}`;
 
-// mint a service-auth jwt for knot/spindle xrpc calls.
+// mint a service-auth jwt for knot and spindle xrpc calls.
 export const mintServiceAuth = async (
 	agent: OAuthUserAgent,
 	{ aud, lxm, expiresInSeconds = 60 }: ServiceAuthOptions

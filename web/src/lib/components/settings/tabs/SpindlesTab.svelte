@@ -21,7 +21,7 @@
 		added: string;
 	}
 
-	// mocked — spindle registration is not wired up yet
+	// mocked — spindle registration is not connected yet
 	let spindles = $state<MockSpindle[]>([
 		{ id: "1", hostname: "spindle.user.tld", verified: true, added: "Added 5 hours ago" },
 		{ id: "2", hostname: "spindle2.user.tld", verified: false, added: "Added 6 months ago" }

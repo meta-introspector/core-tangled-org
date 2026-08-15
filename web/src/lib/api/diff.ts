@@ -74,7 +74,6 @@ export interface RepoCommitResponse {
 	diff?: NiceDiff;
 }
 
-// the mirror's temp surface has no diff endpoint, diffs go through
-// bobbin's knot proxy
+// the mirror's temp surface has no diff endpoint. Diffs use bobbin's knot proxy instead.
 export const diffFor = (ctx: BobbinContext, repo: string, ref: string, init?: XrpcRequestInit) =>
 	knotDiff<RepoCommitResponse>(ctx, { repo, ref }, init);

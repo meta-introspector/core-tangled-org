@@ -21,7 +21,8 @@
 	</Section>
 </Story>
 
-<!-- With `empty`, children are ignored and EmptyState renders with `emptyMessage`. -->
+<!-- when `empty` is set, the component ignores children and renders EmptyState with
+     `emptyMessage`. -->
 <Story name="Empty" asChild>
 	<Section title="Repositories" empty emptyMessage="No repositories yet.">
 		{@render items()}
@@ -34,7 +35,7 @@
 	</Section>
 </Story>
 
-<!-- `header` renders between the title and the list; `listClass` overrides the list layout. -->
+<!-- `header` renders between the title and the list. `listClass` overrides the list layout. -->
 <Story name="Header and custom list" asChild>
 	<Section
 		title="Pinned"

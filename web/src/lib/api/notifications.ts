@@ -24,7 +24,7 @@ export const getNotificationPreferences = (
 ): Promise<NotificationPreferences> =>
 	authedGet<NotificationPreferences>(ctx, GET_PREFERENCES, undefined, init);
 
-// only the provided fields are updated server-side.
+// the server updates only the fields that the patch provides.
 export const updateNotificationPreferences = (
 	ctx: AppviewContext,
 	patch: Partial<NotificationPreferences>,

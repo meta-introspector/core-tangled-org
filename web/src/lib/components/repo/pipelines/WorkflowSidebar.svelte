@@ -39,9 +39,9 @@
 		repoName: string;
 		pipelineId: string;
 		workflows: WorkflowSummary[];
-		/** the workflow whose logs are on screen */
+		/** the workflow with its logs on screen */
 		active: string;
-		/** falls back to the run's own stamp for a workflow the spindle hasn't started */
+		/** the run's own date and time, used when spindle has not started the workflow */
 		createdAt: string;
 	}
 
@@ -49,7 +49,7 @@
 
 	const classes = workflowSidebar;
 
-	// preserve order returned by spindle
+	// keep the order that spindle returns
 	const href = (name: string) =>
 		routePath(
 			`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}`

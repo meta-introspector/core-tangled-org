@@ -21,7 +21,7 @@
 		added: string;
 	}
 
-	// mocked — knot registration is not wired up yet
+	// mocked — knot registration is not connected yet
 	let knots = $state<MockKnot[]>([
 		{ id: "1", hostname: "knot2.user.tld", verified: true, added: "Added 5 hours ago" },
 		{ id: "2", hostname: "knot.user.tld", verified: false, added: "Added 6 months ago" }

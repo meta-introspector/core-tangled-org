@@ -20,7 +20,7 @@
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		{#if commit.authorName}
-			<!-- no email→did mapping yet, always the placeholder -->
+			<!-- there is no email-to-did mapping yet, so this always shows the placeholder avatar -->
 			<Avatar size="regular" />
 			<span class="truncate text-foreground-default">{commit.authorName}</span>
 			<span class="text-foreground-subtle" aria-hidden="true">&middot;</span>

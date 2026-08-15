@@ -111,7 +111,7 @@ describe("IdentityCache.prime & map selection", () => {
 		await expect(cache.resolve("alice.test")).resolves.toEqual(DOC);
 		expect(fetchMock).not.toHaveBeenCalled();
 
-		// unknown dids miss the handle map and fetch.
+		// the cache does not find an unknown did in the handle map, so it fetches the identity.
 		fetchMock.mockResolvedValueOnce(
 			docResponse({
 				did: "did:plc:z",

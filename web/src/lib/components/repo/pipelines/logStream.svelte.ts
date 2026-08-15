@@ -10,10 +10,10 @@ export interface LogStreamTarget {
 	live: boolean;
 }
 
-// reconnects replay from line one, so keep retries short
+// a reconnect replays the log from line one, so keep the retry delays short
 const RETRY_DELAYS = [1_000, 2_000, 4_000];
 
-// workflow live log subscription state
+// holds the state of a live log subscription for one workflow
 export class LogStream {
 	steps = $state.raw<LogStep[]>([]);
 	status = $state<LogStreamStatus>("connecting");
@@ -75,7 +75,7 @@ export class LogStream {
 		this.status = "connecting";
 		this.#retry = window.setTimeout(() => {
 			this.#retry = undefined;
-			// clear accumulator before replay
+			// start a new accumulator before the replay
 			this.#accumulator = createLogAccumulator();
 			this.steps = [];
 			this.open();
@@ -93,7 +93,7 @@ export class LogStream {
 	#render(): void {
 		if (!this.#dirty) return;
 		this.#dirty = false;
-		// trigger view update with fresh array reference
+		// this causes a view update by giving svelte a new array reference
 		this.steps = [...this.#accumulator.steps];
 	}
 }

@@ -1,4 +1,4 @@
-// at-uri helpers: at://<authority>/<collection>/<rkey>
+// this file has functions for at-uris, in the format at://<authority>/<collection>/<rkey>.
 
 export const didFromUri = (uri: string): string => {
 	const rest = uri.startsWith("at://") ? uri.slice(5) : uri;

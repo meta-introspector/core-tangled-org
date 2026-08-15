@@ -25,7 +25,7 @@ export interface GitServiceConfig {
 	knotMirrorUrl: string;
 }
 
-// the mirror addresses a repo by its did, bobbin by its record uri
+// the mirror uses a repo's did, but bobbin uses its record uri
 export type GitTarget =
 	| { ctx: BobbinContext; repo: Did; via: "mirror" }
 	| { ctx: BobbinContext; repo: ResourceUri; via: "bobbin" };
@@ -49,8 +49,8 @@ export const gitTarget = (
 				via: "bobbin"
 			};
 
-// the mirror has no getDefaultBranch, the default falls out of the branch
-// list's is_default flag instead
+// the mirror has no getDefaultBranch. This code gets the default branch from the is_default
+// flag in the branch list instead.
 export const resolveDefaultBranch = (
 	target: GitTarget,
 	init?: { signal?: AbortSignal }
@@ -106,8 +106,8 @@ export const languages = (
 		? knotMirrorLanguages(target.ctx, { repo: target.repo, ref })
 		: knotLanguages(target.ctx, { repo: target.repo, ref });
 
-// only the mirror needs the inline cap, the knot enforces its own and 413s
-// past it
+// only the mirror needs the inline cap. The knot has its own cap, and it returns 413 for a
+// request that is larger than that.
 export const blob = (target: GitTarget, params: { ref: string; path: string }, maxBytes: number) =>
 	target.via === "mirror"
 		? knotMirrorBlob(target.ctx, { repo: target.repo, ...params }, maxBytes)

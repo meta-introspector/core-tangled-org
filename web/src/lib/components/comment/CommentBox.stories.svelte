@@ -20,7 +20,7 @@
 
 <Story name="Default" />
 
-<!-- types a comment and submits with ctrl+enter against a fake agent that rejects, showing the error alert -->
+<!-- types a comment, submits it with ctrl+enter to a fake agent that rejects it, and shows the error alert -->
 <Story
 	name="Failed submission"
 	play={async ({ canvasElement }) => {

@@ -107,7 +107,7 @@
 			repo,
 			data,
 			bobbinUrl: "https://bobbin.example.test",
-			// every third commit is left without a run, so all three cases show
+			// every third commit has no run, which shows all three cases
 			pipelineStatuses: Promise.resolve(
 				pipelinesByCommitHash(commits.map((commit) => commit.hash))
 			)

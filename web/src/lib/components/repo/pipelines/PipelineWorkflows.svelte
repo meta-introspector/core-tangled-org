@@ -9,7 +9,7 @@
 			trigger: "flex items-center gap-2",
 			icon: "size-3 shrink-0",
 			symbol: "",
-			// Button hugs its children, so stretch that span to get a two-column row
+			// Button is only as wide as its children, so stretch that span to get a two-column row
 			item: "[&>span]:w-full",
 			row: "flex w-full items-center justify-between gap-2",
 			name: "flex min-w-0 items-center gap-1.5",
@@ -19,7 +19,7 @@
 		},
 		variants: {
 			variant: {
-				// "2/3 workflows" with a chevron, for a card that has room to spell it out
+				// "2/3 workflows" with a chevron, for a card that has room to show it in full
 				count: { symbol: "size-3" },
 				// the appview's pipelineSymbol: a status ring plus a bare tally
 				symbol: { trigger: "gap-1.5" }
@@ -53,7 +53,7 @@
 		variant?: PipelineWorkflowsVariants["variant"];
 		/**
 		 * symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown, or
-		 * "none" for a bare symbol where the column is too narrow to spell anything out
+		 * "none" for a bare symbol where the column is too narrow to show any text
 		 */
 		summary?: "short" | "long" | "none";
 		icon?: Component<SvelteHTMLElements["svg"]>;
@@ -94,9 +94,10 @@
 		</Button>
 	</ShimmerText>
 {:else}
-	<!-- the ghost button is Dropdown's own trigger: a Button inside the trigger
-	     snippet nests a <button> in a <button>, which the parser unnests, leaving
-	     the visible content outside the element that carries popovertarget -->
+	<!-- the ghost button is Dropdown's own trigger. a Button inside the trigger
+	     snippet puts a <button> inside another <button>. the html parser does not
+	     keep that nesting, so it moves the visible content outside the element
+	     that carries popovertarget -->
 	<Dropdown
 		group="pipeline-workflows"
 		variant="button"

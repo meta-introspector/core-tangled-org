@@ -64,9 +64,9 @@
 				>
 					{commit.shortHash}
 				</a>
-				<!-- an author we resolved to an account gets their handle and a link to
-				it. a plain email address resolves to nobody, so the git name stays and
-				the chip mails them instead, same as the commit log does -->
+				<!-- an author with an account gets a handle and a link to it. a plain email
+				address has no account, so the git name stays and the chip becomes a mailto
+				link. the commit log does the same. -->
 				{#if commit.authorHandle}
 					<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
 				{:else if commit.authorName && commit.authorEmail && !commit.authorDid}

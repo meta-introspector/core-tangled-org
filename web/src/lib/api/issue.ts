@@ -51,7 +51,8 @@ export const getIssues = (ctx: BobbinContext, issues: readonly string[], init?: 
 
 export type IssueState = "open" | "closed";
 
-// a listIssues row: the embedded issue record plus bobbin-derived state/counts.
+// a row from listIssues: the embedded issue record, plus the state and counts that
+// bobbin adds.
 export interface IssueListItem {
 	cid?: string;
 	commentCount: number;

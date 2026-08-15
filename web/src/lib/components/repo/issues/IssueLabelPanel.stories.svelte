@@ -9,5 +9,5 @@
 	});
 </script>
 
-<!-- stub component; renders placeholder text until labels/area/assignee are wired up -->
+<!-- stub component. it shows placeholder text until it supports labels, area, and assignee -->
 <Story name="Default" />

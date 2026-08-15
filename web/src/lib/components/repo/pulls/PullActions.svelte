@@ -40,12 +40,13 @@
 
 	interface Props {
 		roundIdx: number;
-		// merge, resubmit, close and reopen only act on the newest version
+		// merge, resubmit, close and reopen apply only to the newest version
 		latest: boolean;
 		state: PullStatePillVariants["state"];
 		markup: MarkupContext;
 		actions?: PullActionsState;
-		// the pull the comment hangs off; the record needs both to strongRef it
+		// subjectUri and subjectCid identify the pull this comment attaches to. the
+		// record needs the two values to make a strongRef.
 		subjectUri: string;
 		subjectCid?: string;
 		onstatechange?: (state: PullState) => void;
@@ -68,8 +69,8 @@
 
 	let composing = $state(false);
 
-	// close and reopen are a single append-only status record; the caller flips the displayed
-	// state optimistically because bobbin will not serve the write back immediately
+	// close and reopen add to one append-only status record. the caller shows the new
+	// state before bobbin returns it, because bobbin does not send the write back immediately
 	const transition = createAction(async (next: PullState) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("You must be signed in.");
@@ -231,7 +232,7 @@
 			{/if}
 		{/if}
 
-		<!-- the merge check itself lives in the round header's `#mergecheck-banner`,
+		<!-- the merge check is in the round header's `#mergecheck-banner`,
 		     the same place the appview swaps it into -->
 
 		{#if showRunCi}

@@ -12,9 +12,9 @@
 	import { profileFilled } from "$lib/components/welcome/draft.svelte";
 	import { LAST_STEP, WELCOME_TOTAL } from "$lib/components/welcome/steps";
 
-	// the appview keeps the index in the onboarding table and gives each step its
-	// own GET route; with nothing wired up yet this is local state, so wiring it
-	// later means splitting this into /welcome/[step] and reading the record.
+	// the appview keeps the index in the onboarding table, and gives each step its own
+	// GET route. nothing is connected yet, so the index is local state here. a later
+	// connection needs a split into /welcome/[step] and a read of the record
 	let step = $state(0);
 	let direction = $state(1);
 
@@ -24,7 +24,8 @@
 		step = to;
 	};
 
-	// the appview greens Next on every step past the profile, where it is earned
+	// the appview enables Next on every step after the profile step, which is the only
+	// step with a condition
 	const nextReady = $derived(step === 0 ? profileFilled() : true);
 
 	const leave = () => goto(resolve("/"));

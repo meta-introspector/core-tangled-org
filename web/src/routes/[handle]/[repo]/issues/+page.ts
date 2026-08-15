@@ -40,7 +40,7 @@ export const load: PageLoad = async (event) => {
 				}
 			]
 		}),
-		// the layout only knows the open count, the closed tab needs its own
+		// the layout knows only the open count, so the closed tab needs its own count
 		count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" }).catch(() => null)
 	]);
 

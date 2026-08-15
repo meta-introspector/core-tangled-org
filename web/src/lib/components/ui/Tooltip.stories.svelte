@@ -11,9 +11,9 @@
 	});
 </script>
 
-<!-- Hover or tab to the trigger in the canvas — `open`
-	is internal state unless you bind it. The stories pad generously because the bubble is
-	a popover in the top layer and would otherwise sit over the canvas edge. -->
+<!-- Hover or tab to the trigger in the canvas. `open` is internal state unless you bind it.
+	The bubble is a popover in the top layer, so the stories use large padding to keep it
+	off the edge of the canvas. -->
 
 {#snippet richContent()}
 	<span class="font-medium">Sign the commit</span>
@@ -30,7 +30,7 @@
 	</div>
 </Story>
 
-<!-- `side` picks the preferred edge; the bubble still flips to the opposite one when the
+<!-- `side` picks the preferred edge. The bubble still flips to the opposite edge when the
 	preferred side would overflow the viewport. -->
 <Story name="Sides" asChild>
 	<div class="flex justify-center gap-2 p-16">
@@ -58,8 +58,8 @@
 	</div>
 </Story>
 
-<!-- Note that once any tooltip has been shown,
-	moving to a neighbouring trigger opens instantly regardless of delay. -->
+<!-- After any tooltip opens, a move to a neighboring trigger opens the next tooltip
+	immediately. The delay value does not apply in this case. -->
 <Story name="No delay" asChild>
 	<div class="flex justify-center gap-2 p-16">
 		<Tooltip content="Opens immediately" delay={0}>
@@ -71,8 +71,8 @@
 	</div>
 </Story>
 
-<!-- the arrow points at whichever edge the bubble actually landed on, so it stays correct
-	even when the preferred side had to flip. -->
+<!-- the arrow points at the edge where the bubble actually lands, so it stays correct even
+	when the bubble must flip away from the preferred side. -->
 <Story name="No arrow" asChild>
 	<div class="flex justify-center p-16">
 		<Tooltip content="No pointer" arrow={false}>
@@ -81,7 +81,7 @@
 	</div>
 </Story>
 
-<!-- `disabled` skips the tooltip without changing the markup around the trigger -->
+<!-- `disabled` deactivates the tooltip, and the markup around the trigger stays the same. -->
 <Story name="Disabled" asChild>
 	<div class="flex justify-center p-16">
 		<Tooltip content="You will not see this" disabled>

@@ -14,8 +14,8 @@
 		people: AvatarPerson[];
 		size?: AvatarSize;
 		class?: string;
-		// hovering an avatar opens a profile card; turn off inside a popover to
-		// avoid nesting one hovercard within another
+		// a pointer over an avatar opens a profile card. Turn this off inside a popover, so a
+		// hovercard does not appear inside another hovercard.
 		popover?: boolean;
 	}
 
@@ -36,7 +36,7 @@
 
 <div class="inline-flex items-center -space-x-3 {className ?? ''}">
 	{#each shown as person, i (person.did)}
-		<!-- the z-index lives on the flex child so earlier avatars stack on top -->
+		<!-- this code sets the z-index on the flex child, so earlier avatars stack on top -->
 		<div class="relative inline-block {Z[i]}">
 			{#if popover}
 				<ProfilePopover did={person.did}>

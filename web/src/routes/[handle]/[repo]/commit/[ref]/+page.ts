@@ -7,8 +7,8 @@ import { diffRowKey, toFileDiffMetadata } from "$lib/components/repo/fileDiff";
 import { pierreDiffOptions, type DiffStyle } from "$lib/components/repo/pierre";
 import type { PageLoad } from "./$types";
 
-// the first paint ships highlighted: prerender each file's shadow dom on
-// the server. skipped on client navigations, pierre paints those itself
+// the first paint arrives with syntax colors, because the server prerenders each
+// file's shadow dom. a client navigation skips this, pierre paints it itself
 const prerenderDiffs = async (
 	files: DiffFile[],
 	style: DiffStyle

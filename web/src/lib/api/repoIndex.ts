@@ -147,8 +147,8 @@ export const loadRepoIndex = async (
 	event: RepoLoadEvent,
 	parent: RepoParent,
 	ref: string,
-	// a ref from the url has to resolve or a typo looks like a repo with no
-	// files. the default branch renders whatever the knot managed to answer
+	// a ref from the url must resolve, or a typo looks like a repo with no
+	// files. the default branch renders whatever the knot answers
 	{ requireRef = false }: RepoIndexOptions = {}
 ) => {
 	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);

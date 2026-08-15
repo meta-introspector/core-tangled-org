@@ -1,6 +1,6 @@
 /* ansi_up's palette classes, mapped onto the terminal tokens in app.css.
-   only the 16 base colours get classes; 256-colour and truecolor sgr codes
-   come through as inline rgb, same as the appview's terminal-to-html. */
+   only the 16 base colors get classes. 256-color and truecolor sgr codes
+   come through as inline rgb, the same as the appview's terminal-to-html. */
 
 .ansi-black-fg {
 	color: var(--color-ansi-black);

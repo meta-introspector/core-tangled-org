@@ -21,7 +21,7 @@
 	}
 
 	interface Props {
-		// the pull's at-uri, the only block that always has something to show
+		// the at-uri of the pull. this is the only block that always has content
 		uri: string;
 		repoFullName: string;
 		// each block hides itself until its data exists
@@ -42,7 +42,7 @@
 
 	const shown = $derived((participants ?? []).slice(0, 5));
 	const overflow = $derived(Math.max((participants?.length ?? 0) - 5, 0));
-	// the appview stacks the five avatars back to front
+	// the appview puts the five avatars in a stack, from the back to the front
 	const zIndex = ["z-50", "z-40", "z-30", "z-20", "z-10"];
 
 	const backlinkIcon = (link: Backlink) =>
@@ -64,7 +64,7 @@
 		setTimeout(() => (copied = false), 1000);
 	};
 
-	// todo: none of this is loaded yet — participants, the subscription state and
+	// todo: no part of this loads yet. the participants, the subscription state and the
 	//       backlinks each need their own bobbin query
 </script>
 

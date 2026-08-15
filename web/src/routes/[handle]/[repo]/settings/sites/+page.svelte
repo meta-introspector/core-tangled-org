@@ -21,9 +21,9 @@
 	const domain = "user.tngl.sh";
 	const subPath = $derived(`${domain}/${data.repo.name}`);
 
-	// mocked — sites config is backed by G7 and has no write path here. Rendering
-	// the deployed state so the live-status pair and Disable row are visible; an
-	// undeployed repo drops both, as in the first Figma frame.
+	// mocked — G7 holds the sites config, and there is no write path here. this page
+	// shows the deployed state, which makes the live-status pair and the Disable row
+	// visible. a repo with no deployment shows neither, as in the first Figma frame
 	const deployed = true;
 
 	const initial = {

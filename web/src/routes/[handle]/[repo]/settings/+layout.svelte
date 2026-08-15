@@ -20,8 +20,8 @@
 		{ id: "sites", label: "Sites", href: `${base}/sites`, icon: Globe }
 	]);
 
-	// route ids look like /[handle]/[repo]/settings/<tab>/…, and a drill-down keeps
-	// its parent tab active, so only the segment right after `settings` matters
+	// a route id has the form /[handle]/[repo]/settings/<tab>/…, and a drill-down keeps
+	// its parent tab active, so only the segment directly after `settings` is necessary
 	const segment = $derived(page.route.id?.split("/")[4] ?? "");
 	const active = $derived(items.some((i) => i.id === segment) ? segment : "general");
 </script>

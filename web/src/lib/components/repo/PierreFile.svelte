@@ -4,14 +4,14 @@
 	import { clearPierreRender, pierreFileOptions } from "./pierre";
 
 	interface Props {
-		// used for the header and to infer the highlighting language
+		// the name shows in the header, and it helps find the highlighting language
 		name: string;
 		contents: string;
-		// pierre's native overflow: wrap keeps highlighting instead of scrolling
+		// pierre's native overflow: wrap keeps the syntax highlighting, but it does not scroll
 		wrap?: boolean;
-		// server-prerendered shadow dom, only set for the initial ssr
+		// this holds the server-prerendered shadow dom, and only the initial ssr render sets it
 		prerenderedHTML?: string;
-		// forwarded to pierre, fires after every (async-safe) render pass
+		// pierre receives this callback, and it fires after each async-safe render pass
 		onPostRender?: FileOptions<undefined>["onPostRender"];
 	}
 
@@ -21,25 +21,26 @@
 
 	let instance: File | undefined;
 
-	// same manual updates as PierreDiff, this effect owns the instance,
-	// a contents swap re-renders in place instead of a shadow dom teardown
+	// this effect owns the instance, the same way PierreDiff does its manual updates.
+	// a change in contents re-renders it in place, and does not replace the shadow dom
 	$effect(() => {
 		const host = element;
 		if (!host) return;
-		// scroll and wrap lay out differently enough in grid to re-hydrate on
-		// toggle, and the toggle is rare
+		// scroll and wrap produce different enough layouts in the grid to need a
+		// re-hydrate on toggle, and the toggle is rare
 		const options: FileOptions<undefined> = {
 			...pierreFileOptions(wrap),
 			onPostRender
 		};
 
-		// sveltekit re-runs the load on hydration, the prop never reaches the
-		// client. pierre marks its ssr output with data-dehydrated. a wrap toggle
-		// lands here with the previous render: drop it, keep pierre's style nodes
+		// sveltekit runs the load function again on hydration, so this prop never
+		// reaches the client. pierre marks its ssr output with data-dehydrated. a
+		// wrap toggle runs this effect again with the previous render still
+		// present, so this code removes it, but keeps pierre's style nodes
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
 		if (prerenderedHTML === undefined && !dehydrated) clearPierreRender(host);
 		const created = new File(options, undefined, true);
-		// untracked, the render effect below owns updates
+		// untracked here, because the render effect below owns updates
 		created.hydrate({
 			file: untrack(() => ({ name, contents })),
 			fileContainer: host,
@@ -53,8 +54,8 @@
 		};
 	});
 
-	// hydrate paints the initial file, this pass covers later name/contents
-	// changes
+	// hydrate paints the initial file. this effect covers later changes to
+	// name and contents
 	let firstRender = true;
 	$effect(() => {
 		const file = { name, contents };
@@ -68,7 +69,7 @@
 
 <diffs-container bind:this={element} class="diffs-container">
 	{#if prerenderedHTML}
-		<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+		<!-- this is pierre's own renderer output, and its hast builder escapes the token text -->
 		<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 		<template shadowrootmode="open">{@html prerenderedHTML}</template>
 	{/if}

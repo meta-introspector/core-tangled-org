@@ -12,19 +12,20 @@
 	interface Props {
 		files: DiffFile[];
 		stat?: DiffStat;
-		// side-by-side or stacked, persisted by the route in ?diff=
+		// side-by-side or stacked, and the route keeps this choice in ?diff=
 		diffStyle?: DiffStyle;
-		// raw .patch/.diff targets, only present for full-hash refs
+		// the raw .patch and .diff targets, available only for full-hash refs
 		downloadUrls?: { patch: string; diff: string };
-		// blob route prefix for the per-file "view file" links, hidden when absent
+		// the blob route prefix for each file's "view file" link. the link does
+		// not show when this prop is missing
 		blobBase?: string;
-		// server-prerendered shadow dom per row key, only for the initial ssr
+		// the server-prerendered shadow dom per row key, available only for the initial ssr
 		prerendered?: Record<string, string>;
-		// round/interdiff indicator slot in the topbar (pull pages)
+		// the round or interdiff indicator slot in the topbar (pull pages)
 		topbarCenter?: Snippet;
-		// subscription-toggle slot at the topbar's far end (pull review panel)
+		// the subscription-toggle slot at the topbar's far end (pull review panel)
 		topbarActions?: Snippet;
-		// review-button slot on each file header (pull pages)
+		// the review-button slot on each file header (pull pages)
 		fileHeaderActions?: Snippet<[DiffFile]>;
 	}
 
@@ -40,8 +41,8 @@
 		fileHeaderActions
 	}: Props = $props();
 
-	// one structured diff per text file, binary notes stay
-	// interleaved in the original diff order
+	// this builds one structured diff for each text file. the binary file
+	// entries keep their place in the original diff order
 	const rows = $derived(
 		files.map((file) => ({
 			file,
@@ -57,7 +58,6 @@
 		}))
 	);
 
-	// cards default to open
 	let openStates = $state<Record<string, boolean>>({});
 	const isOpen = (key: string) => openStates[key] ?? true;
 	const allOpen = $derived(rows.every((row) => isOpen(row.key)));

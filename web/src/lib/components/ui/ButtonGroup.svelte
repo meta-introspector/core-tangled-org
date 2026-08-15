@@ -13,14 +13,16 @@
 					"[&>*:first-child]:-ml-px [&>*:last-child]:-mr-px",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",
-					// children overlap by 1px so adjacent borders collapse into a single seam, which
-					// also means a child's fill paints into its neighbour's border column. ghost
-					// segments have a transparent border and nothing to repaint there, so every
-					// bordered child has to sit above them — otherwise hovering a ghost rubs out the
-					// selected segment's border on whichever edge they share.
+					// children overlap by 1px, so adjacent borders collapse into a single seam.
+					// this also means a child's fill paints into its neighbor's border column.
+					// ghost segments have a transparent border, so they have nothing to paint
+					// there. every bordered child must sit above the ghost segments in the stack
+					// order. if a bordered child does not sit above them, a hover on a ghost
+					// segment erases the shared border.
 					"[&>*:not([data-variant=ghost])]:z-10",
-					// the group clips overflow, so an outward focus ring gets cut off at its edges and
-					// by bordered neighbours. draw it inside the child instead.
+					// the group clips overflow, so an outward focus ring loses part of itself at the
+					// group's edges, and bordered neighbors cover the rest. draw the ring inside the
+					// child.
 					"[&>*:focus-visible]:-outline-offset-2"
 				]
 			}

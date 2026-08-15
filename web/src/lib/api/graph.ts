@@ -22,7 +22,7 @@ const FOLLOW_COLLECTION: Nsid = "sh.tangled.graph.follow";
 const STAR_COLLECTION: Nsid = "sh.tangled.feed.star";
 const VOUCH_COLLECTION: Nsid = "sh.tangled.graph.vouch";
 
-// 404 means no follow exists, other errors propagate
+// a 404 response means there is no follow record. all other errors propagate.
 export const getFollowRkey = async (
 	ctx: BobbinContext,
 	actor: string,
@@ -46,7 +46,7 @@ export const getFollowRkey = async (
 	}
 };
 
-// 404 means no star exists, other errors propagate
+// a 404 response means there is no star record. all other errors propagate.
 export const getStarRkey = async (
 	ctx: BobbinContext,
 	actor: string,
@@ -162,7 +162,7 @@ export const putVouch = (
 		kind: input.kind,
 		createdAt: new Date().toISOString()
 	};
-	// an empty reason or evidence list stays off the record entirely
+	// the record does not include an empty reason or an empty evidence list.
 	if (input.reason) record.reason = input.reason;
 	if (input.evidences?.length) record.evidences = input.evidences;
 	return putGenericRecord(agent, VOUCH_COLLECTION, subject, record);

@@ -55,9 +55,9 @@ export const statusCounts = (pipeline: PipelineSummary) => {
 	return counts;
 };
 
-/** one status for the whole run. anything still going wins, so an in-flight run says so. */
+/** one status for the whole run. anything still running wins, so a run still in progress reports running too. */
 export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
-	// no workflows yet means no spindle has picked it up
+	// no workflows yet means no spindle started this run
 	if (pipeline.workflows.length === 0) return "pending";
 
 	const counts = statusCounts(pipeline);
@@ -69,13 +69,13 @@ export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
 	return "success";
 };
 
-/** how many workflows are done — everything except pending and running */
+/** how many workflows finished. this count does not include pending or running. */
 export const finishedCount = (pipeline: PipelineSummary): number => {
 	const counts = statusCounts(pipeline);
 	return counts.success + counts.failed + counts.timeout + counts.cancelled;
 };
 
-/** "2/3" — how many workflows passed, for spots too tight for the breakdown */
+/** "2/3" — how many workflows passed, for locations too small for the breakdown */
 export const shortSummary = (pipeline: PipelineSummary): string =>
 	`${statusCounts(pipeline).success}/${pipeline.workflows.length}`;
 
@@ -103,6 +103,6 @@ export const errorDetails = (error: string): string => {
 	return lines.length > capped.length ? `${capped.join("\n")}\n…` : capped.join("\n");
 };
 
-/** whether the workflow can still produce log output */
+/** if the workflow can still produce log output */
 export const isLive = (status: PipelineStatus): boolean =>
 	status === "pending" || status === "running";

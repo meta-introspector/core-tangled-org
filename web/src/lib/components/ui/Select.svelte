@@ -1,6 +1,7 @@
 <script lang="ts">
-	// SelectOption and SelectAlign live in ./selectField, which owns the shape both renderings
-	// read; re-exporting them from here trips eslint's no-import-assign on module scripts
+	// SelectOption and SelectAlign live in ./selectField, and that file owns the shape both
+	// renderings read. re-exporting them from here trips eslint's no-import-assign rule on
+	// module scripts
 	import ChevronDown from "$icon/chevron-down";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
@@ -9,14 +10,15 @@
 
 	interface Props {
 		options: SelectOption[];
-		/** two-way; the selected option's value. Pass without `bind:` when the truth lives
-		 *  elsewhere — a ref in the url, say — and let `onSelect` do the navigating. */
+		/** two-way binding for the selected option's value. omit `bind:` when the true value lives
+		 *  elsewhere, for example a ref in the URL, and let `onSelect` handle the navigation. */
 		value?: string;
-		/** Swap the native control for a searchable listbox. Same options, same box: reach for it
-		 *  once a list is long enough that scanning it beats reading it. */
+		/** swaps the native control for a searchable listbox. the options and the box stay the
+		 *  same, so use this prop when a list is long enough to scan instead of read. */
 		rich?: boolean;
 		onSelect?: (value: string) => void;
-		/** the empty row shown first, e.g. "Choose stat"; picking it clears the value */
+		/** the empty row shown first, for example "Choose stat". if the user picks this row, the
+		 *  value clears */
 		placeholder?: string;
 		label?: string;
 		/** the icon stands for the current selection, so keep it in step with `value`
@@ -29,7 +31,8 @@
 		class?: string;
 		searchPlaceholder?: string;
 		emptyLabel?: string;
-		/** take filtering over, e.g. to query a server: `options` is then rendered as given */
+		/** override filtering, for example to query a server. `options` then renders exactly
+		 *  as given */
 		onSearch?: (query: string) => void;
 		loading?: boolean;
 		align?: SelectAlign;
@@ -58,8 +61,8 @@
 		footer
 	}: Props = $props();
 
-	// a native optgroup has to nest.
-	// the rich rendering keeps the array flat and emits headings between rows instead.
+	// a native optgroup must nest.
+	// the rich rendering keeps the array flat, and emits headings between rows instead.
 	const groups = $derived(
 		options.reduce<{ label?: string; options: SelectOption[] }[]>((groups, option) => {
 			const last = groups.at(-1);
@@ -71,9 +74,10 @@
 
 	const field = $derived(selectField({ error, disabled }));
 
-	// `pl-7` has to be able to beat this `px-2`, so it is merged after rather than interpolated
-	// into the same string — prettier's class sorter would hoist an inline conditional to the
-	// front, where tailwind-merge resolves it the other way and the label lands under the icon
+	// `pl-7` must be able to override this `px-2`, so it is merged after rather than interpolated
+	// into the same string. prettier's class sorter would move an inline conditional to the
+	// front. tailwind-merge would then resolve the conflict the other way, so the label would
+	// land under the icon
 	const nativeBox = "min-h-9 appearance-none px-2 py-1 pr-8";
 
 	const onchange = (event: Event) => {

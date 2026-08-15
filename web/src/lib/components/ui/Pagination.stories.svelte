@@ -29,5 +29,5 @@
 <Story name="Disabled" args={{ page: 5, total: 10, disabled: true }} />
 
 <!-- slots are sized from `total`, so a four-digit range keeps one width across the
-     whole row instead of widening as the current page gains a digit -->
+     whole row. the width does not grow when the current page gains a digit. -->
 <Story name="FourDigitRange" args={{ page: 1234, total: 5000 }} />

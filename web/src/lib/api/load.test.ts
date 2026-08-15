@@ -11,7 +11,7 @@ describe("httpStatusFor", () => {
 	});
 
 	it("prefers an in-band status over the error-name mapping", () => {
-		// status 503 is in [400,599] so it wins even though the name maps to 404.
+		// the status 503 is in the range 400-599, so the code uses it, although the name maps to 404.
 		expect(httpStatusFor(cre(503, "RecordNotFound"))).toBe(503);
 	});
 
@@ -67,7 +67,7 @@ describe("toHttpError", () => {
 
 describe("parallel", () => {
 	it("preserves key/value pairing regardless of settle order", async () => {
-		// deferred across a few microtasks (no real timer) so it settles after `fast`.
+		// `slow` resolves across a few microtasks (with no real timer), so it settles after `fast`.
 		const slow = Promise.resolve()
 			.then(() => Promise.resolve())
 			.then(() => "slow");

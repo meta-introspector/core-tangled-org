@@ -1,4 +1,4 @@
-// converts log frames into step cards and line rows
+// changes log frames into step cards and line rows
 
 import { AnsiUp } from "ansi_up";
 import type { LogFrame } from "$lib/api/spindleLogs";
@@ -7,11 +7,11 @@ export interface LogStep {
 	id: number;
 	name: string;
 	command?: string;
-	// runner-injected steps fold by default
+	// steps that the runner puts in fold by default
 	system: boolean;
 	startedAt: number;
 	finishedAt?: number;
-	// ansi resolved to html
+	// each line holds text changed from ansi to html
 	lines: string[];
 }
 
@@ -24,13 +24,12 @@ const newAnsi = (): AnsiUp => {
 	return ansi;
 };
 
-// accumulates a workflow log stream
+// collects a workflow log stream
 export interface LogAccumulator {
 	steps: LogStep[];
 	push: (frame: LogFrame) => boolean;
 }
 
-// accumulates a workflow log stream
 export const createLogAccumulator = (): LogAccumulator => {
 	const steps: LogStep[] = [];
 	const byId = new Map<number, LogStep>();
@@ -88,7 +87,7 @@ export type LogRow =
 	// gap between step cards
 	| { kind: "gap"; stepId: number };
 
-// flattens steps into virtualized rows
+// changes the steps into a flat list of rows for the virtualizer
 export const toRows = (steps: LogStep[], collapsed: ReadonlySet<number>): LogRow[] => {
 	const rows: LogRow[] = [];
 	for (const step of steps) {
@@ -107,7 +106,7 @@ export const toRows = (steps: LogStep[], collapsed: ReadonlySet<number>): LogRow
 export const isLastRow = (rows: readonly LogRow[], index: number): boolean =>
 	index === rows.length - 1 || rows[index + 1].kind === "gap";
 
-// stable key for virtualizer row heights
+// gives a stable key for the virtualizer row heights
 export const rowKey = (row: LogRow): string => {
 	switch (row.kind) {
 		case "step":

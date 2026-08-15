@@ -9,7 +9,7 @@ export type WebConfig = {
 	bobbinUrl: string;
 	knotMirrorUrl: string;
 	apiUrl: string;
-	/** the domain user sites are served under, e.g. "tngl.io" */
+	/** the domain that serves the user sites, for example "tngl.io" */
 	sitesDomain: string;
 	camoUrl: string;
 	avatarUrl: string;

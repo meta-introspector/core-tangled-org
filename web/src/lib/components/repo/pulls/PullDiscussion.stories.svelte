@@ -47,8 +47,9 @@
 	});
 </script>
 
-<!-- the rail is `sticky` inside a 25vw column on the real page; the wrapper stands
-     in for that so the round cards don't stretch to the docs page's full width -->
+<!-- on the real page the discussion column is `sticky` inside a 25vw column. this
+     wrapper takes that place, so the round cards do not stretch to the full width of
+     the docs page -->
 {#snippet rail(args: Args)}
 	<div class="w-md max-w-full">
 		<MockAuthProvider>
@@ -69,13 +70,13 @@
 	{#snippet template(args)}{@render rail(args)}{/snippet}
 </Story>
 
-<!-- viewing the older round: its Diff button disappears, the newest keeps its own -->
+<!-- on the older round the Diff button disappears, but the newest round keeps its own -->
 <Story name="Older round active" args={{ activeVersion: 0 }}>
 	{#snippet template(args)}{@render rail(args)}{/snippet}
 </Story>
 
-<!-- logged out: the action strip disappears entirely, same as the appview's
-     `action-card-N` going `hidden` without a LoggedInUser -->
+<!-- signed out: the action strip disappears completely. in the appview the
+     `action-card-N` element becomes `hidden` without a LoggedInUser -->
 <Story name="Logged out">
 	{#snippet template(args)}
 		<div class="w-md max-w-full"><PullDiscussion {...args} /></div>

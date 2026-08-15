@@ -62,7 +62,7 @@
 			{#if editor}
 				<div class="mt-1">{@render editor()}</div>
 			{:else if bodyHtml}
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in $lib/markup -->
 				<article class="markup mt-1">{@html bodyHtml}</article>
 			{:else if body}
 				<article class="mt-1 whitespace-pre-wrap text-foreground-default">{body}</article>

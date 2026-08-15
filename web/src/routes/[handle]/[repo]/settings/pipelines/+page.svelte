@@ -16,7 +16,7 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const path = (p: string) => routePath(p);
 
-	// mocked — spindle selection and secrets are not wired up yet
+	// mocked — spindle selection and secrets are not connected yet
 	let spindle = $state(untrack(() => data.repo.spindle) ?? "spindle.tangled.sh");
 	const spindles = $derived([spindle, "spindle.user.tld"]);
 

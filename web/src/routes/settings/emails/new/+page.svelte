@@ -13,7 +13,7 @@
 	let email = $state("");
 	const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()));
 
-	// mocked — sends nothing until the G4 email service is wired up
+	// mocked — this sends nothing until the G4 email service is connected
 	const submit = () => goto(resolve("/settings/emails"));
 </script>
 

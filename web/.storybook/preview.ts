@@ -1,7 +1,7 @@
 import type { Preview } from "@storybook/sveltekit";
 
-// Load the app's global styles (Tailwind + theme tokens) so components
-// render with real styling inside Storybook.
+// Load the global CSS of the app (Tailwind and theme tokens) so components
+// look correct inside Storybook.
 import "../src/app.css";
 
 const preview: Preview = {
@@ -14,9 +14,9 @@ const preview: Preview = {
 		},
 
 		a11y: {
-			// 'todo' - show a11y violations in the test UI only
-			// 'error' - fail CI on a11y violations
-			// 'off' - skip a11y checks entirely
+			// 'todo': show accessibility problems only in the test UI.
+			// 'error': CI does not pass if it finds an accessibility problem.
+			// 'off': the tool does not do accessibility checks.
 			test: "todo"
 		}
 	}

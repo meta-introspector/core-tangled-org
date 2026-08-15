@@ -34,8 +34,8 @@
 			href: `${base}/pulls`
 		},
 		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },
-		// todo: only show this to collaborators — needs the viewer's push access on
-		// RepoInfo, which the layout load doesn't resolve yet
+		// todo: show this to a collaborator only. this needs the push access of the viewer
+		// on RepoInfo, which the layout load does not resolve yet
 		{ id: "settings", label: "Settings", icon: Settings, href: `${base}/settings` }
 	]);
 </script>

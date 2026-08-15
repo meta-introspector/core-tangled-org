@@ -15,18 +15,18 @@
 	interface Props {
 		stat?: DiffStat;
 		fileCount: number;
-		// side-by-side or stacked, persisted by the route in ?diff=
+		// side-by-side or stacked. the route keeps this value in ?diff=
 		diffStyle?: DiffStyle;
-		// raw .patch/.diff targets, only present for full-hash refs
+		// the raw .patch and .diff targets. only a full-hash ref has them
 		downloadUrls?: { patch: string; diff: string };
-		// the sidebar can be hidden to give diffs the room
+		// the user can close the sidebar to give the diff more width
 		filesOpen?: boolean;
 		onToggleFiles?: () => void;
 		allOpen?: boolean;
 		onSetAllOpen?: (open: boolean) => void;
-		// round/interdiff indicator slot, sits after the stats
+		// the slot for the round or interdiff indicator. it comes after the stats
 		center?: Snippet;
-		// subscription-toggle slot, pinned to the far end (pull review panel)
+		// the slot for the subscription toggle, at the far end of the pull review panel
 		actions?: Snippet;
 	}
 
@@ -70,7 +70,7 @@
 	<div class="grow"></div>
 
 	{#if downloadUrls}
-		<!-- below md these crowd the topbar into page-level horizontal scroll -->
+		<!-- below md these push the topbar wide enough to scroll the whole page sideways -->
 		<ButtonGroup spaced class="hidden md:inline-flex">
 			<Button
 				href={downloadUrls.patch as "/"}

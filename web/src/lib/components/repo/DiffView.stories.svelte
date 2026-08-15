@@ -38,7 +38,7 @@
 
 	const blobBase = "/dawn/tangled/blob/0123456789abcdef0123456789abcdef01234567";
 
-	// pierre renders inside a shadow root, diff content is invisible to canvas
+	// pierre renders inside a shadow root, so the canvas cannot see the diff content
 	const shadowText = (canvasElement: HTMLElement) =>
 		[...canvasElement.querySelectorAll("diffs-container")]
 			.map((host) => host.shadowRoot?.textContent ?? "")
@@ -51,7 +51,7 @@
 				host.shadowRoot?.querySelector("[data-additions]")
 		);
 
-	// the per-file cards, excluding the file tree's directory <details>
+	// the per-file cards only, not the file tree's directory <details> element
 	const fileCards = (canvasElement: HTMLElement) => [
 		...canvasElement.querySelectorAll<HTMLDetailsElement>("details[id^='file-']")
 	];

@@ -16,8 +16,8 @@
 
 	let { repo, ref, bobbinUrl }: Props = $props();
 
-	// ssh for knot1 goes through the main domain, other knots serve their own. the
-	// knot field is usually a bare host but a scheme and port are both allowed
+	// ssh for knot1 goes through the primary domain. another knot serves its own domain.
+	// the knot field is usually a bare host, but a scheme and a port are also permitted.
 	const sshHost = $derived(
 		(repo.knot === "knot1.tangled.sh" ? "tangled.org" : repo.knot)
 			.replace(/^[a-z]+:\/\//, "")

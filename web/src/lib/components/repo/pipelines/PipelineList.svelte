@@ -8,7 +8,7 @@
 		ownerHandle: string;
 		repoName: string;
 		pipelines: PipelineSummary[];
-		/** repo has runs, they just do not match — show "no match" instead of the setup steps */
+		/** repo has runs, but they do not match — show "no match" instead of the setup steps */
 		filtered?: boolean;
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Promise<Record<string, string>>;

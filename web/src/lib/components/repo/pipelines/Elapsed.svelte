@@ -3,9 +3,9 @@
 	import { formatDuration } from "$lib/format";
 
 	interface Props {
-		/** epoch ms; nothing renders until the spindle has reported a start */
+		/** the start time in epoch milliseconds. nothing renders until the spindle reports a start time. */
 		start?: number;
-		/** epoch ms; while absent the timer keeps counting */
+		/** the end time in epoch milliseconds. while it is missing, the timer keeps counting. */
 		end?: number;
 		class?: ClassValue | null;
 	}

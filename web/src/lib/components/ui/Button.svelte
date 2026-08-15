@@ -7,7 +7,8 @@
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2",
-			// Figma models disabled as a distinct fill/text pair, not a dimmed enabled state
+			// Figma defines the disabled state with its own colors for fill and text, not as
+			// a dimmed version of the enabled state
 			"disabled:pointer-events-none aria-disabled:pointer-events-none"
 		],
 		variants: {
@@ -32,8 +33,8 @@
 					"focus-visible:outline-border-focus",
 					"disabled:text-foreground-disabled aria-disabled:text-foreground-disabled"
 				],
-				// the outline is what carries the variant, so dropping it would read as a
-				// different button.
+				// only the outline sets this variant apart from the default button. without
+				// it, this reads like a different button.
 				danger: [
 					"border border-border-default bg-background-default text-foreground-danger",
 					"hover:bg-background-subtle",
@@ -53,11 +54,12 @@
 					"disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
 				]
 			},
-			// the min-h is the button's real height (32/36/40 in Figma), so py has to stay
-			// small enough that line-height + padding + border never exceeds it — otherwise a
-			// button with a label grows past the min-h while an icon-only one stays on it, and
-			// the two render at different heights side by side. py only takes over as the
-			// floor when a label wraps to a second line.
+			// the min-h sets the button's real height (32/36/40 in Figma). py must stay small
+			// enough that the line-height, padding, and border together do not go above the
+			// min-h. if they go above it, a labeled button grows taller than the min-h, but an
+			// icon-only button stays at the min-h. then the two buttons show at different
+			// heights next to each other. py becomes the floor only when a label wraps to a
+			// second line.
 			size: {
 				mini: "min-h-6 gap-1 px-1 py-0.5 typography-paragraph-mini",
 				small: "min-h-8 gap-1.5 px-2 py-1 typography-paragraph-small",
@@ -153,8 +155,9 @@
 </script>
 
 {#snippet content()}
-	<!-- single wrapper so the press animation moves the label/icon, not the button box.
-	     the transition matches the ::before shadow's so both halves of the press ease together. -->
+	<!-- one wrapper span, so the press animation moves the label or icon, and not the button box.
+	     the transition matches the ::before shadow's transition, so the two halves of the press
+	     ease together. -->
 	<span
 		class="inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out"
 	>

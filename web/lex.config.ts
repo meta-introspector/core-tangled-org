@@ -1,6 +1,6 @@
 import { defineLexiconConfig } from "@atcute/lex-cli";
 
-// generate sh.tangled types; resolve com.atproto refs from @atcute/atproto.
+// this generates types for sh.tangled and resolves com.atproto references with @atcute/atproto.
 export default defineLexiconConfig({
 	formatter: { type: "prettier" },
 	generate: {

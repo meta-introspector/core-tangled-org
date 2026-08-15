@@ -74,7 +74,7 @@ export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<v
 
 /**
  * Build the status record for a pull transition. Statuses are append-only: every transition is
- * a fresh record at a new tid, and readers take the newest one they trust.
+ * a new record at a new tid, and readers accept the newest one they find.
  */
 export const pullStatusRecord = (pull: string, status: PullState): PullStatusRecord => ({
 	$type: "sh.tangled.repo.pull.status",
@@ -85,7 +85,7 @@ export const pullStatusRecord = (pull: string, status: PullState): PullStatusRec
 	createdAt: new Date().toISOString() as PullStatusRecord["createdAt"]
 });
 
-/** Writes into the acting user's repo, not the pull author's. */
+/** This function writes into the acting user's repo, not the pull author's repo. */
 export const putPullStatus = async (
 	agent: OAuthUserAgent,
 	pull: string,
@@ -109,11 +109,11 @@ export const putPullStatus = async (
 const KEEP_COMMIT_NSID = "sh.tangled.git.keepCommit";
 
 export interface KeepCommitInput {
-	/** repo did the commit lives in */
+	/** the did of the repo where the commit lives */
 	repo: string;
 	/** the commit to pin */
 	oid: string;
-	/** at-uri of the record that owns the keep ref; the rkey has to be final */
+	/** the at-uri of the record that owns the keep ref. the rkey must be final. */
 	record: string;
 }
 

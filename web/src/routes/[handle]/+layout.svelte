@@ -21,11 +21,11 @@
 	setContext(PROFILE_COUNTS_KEY, profileCounts);
 	const counts = $derived(profileCounts.value);
 
-	// network vouches are viewer-specific: bobbin derives the trust network from
-	// the authenticated viewer, so this is a service-auth'd call that can only run
-	// client-side (the oauth agent lives in the browser). anonymous viewers have no
-	// network and see nothing. identity resolution stays on an unauthed client since
-	// it's public and would otherwise need its own rpc scope.
+	// the network vouches are specific to the viewer, because bobbin builds the trust
+	// network from the authenticated viewer. this call needs service auth, so it runs
+	// only in the browser, where the oauth agent is. an anonymous viewer has no network
+	// and sees nothing. the identity resolution stays on a client with no auth, because
+	// it is public and a second path would need its own rpc scope.
 	const auth = getAuth();
 	let networkVouches = $state<NetworkVouch[]>([]);
 

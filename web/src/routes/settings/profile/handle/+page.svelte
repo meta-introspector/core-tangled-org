@@ -34,8 +34,8 @@
 			{#if ownDomain}
 				<Input id="handle" bind:value={handle} placeholder="example.com" />
 			{:else}
-				<!-- the subdomain suffix lives inside the field, so borrow Input's own
-				     surface styling rather than re-deriving it -->
+				<!-- the subdomain suffix goes inside the field, so this markup uses Input's
+				     own surface styles instead of a second copy of them -->
 				<div class={inputField({ class: "gap-0 overflow-hidden py-0 pr-0" })}>
 					<input
 						id="handle"

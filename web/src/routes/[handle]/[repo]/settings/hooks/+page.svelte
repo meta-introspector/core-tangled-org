@@ -19,7 +19,7 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const path = (p: string) => routePath(p);
 
-	// mocked — webhooks are not wired up yet
+	// mocked — webhooks are not connected yet
 	let hooks = $state([
 		{
 			id: "1",

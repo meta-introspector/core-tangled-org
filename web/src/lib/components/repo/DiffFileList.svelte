@@ -13,7 +13,7 @@
 
 	type TreeNode = TreeDir | TreeFile;
 
-	// first-seen order (the diff's file order), no re-sorting
+	// the order the files come in, which is the diff's own order. nothing sorts them again
 	const buildTree = (paths: string[]): TreeNode[] => {
 		const roots: TreeNode[] = [];
 		const dirs: Record<string, TreeDir> = Object.create(null);
@@ -43,7 +43,7 @@
 	import FolderOpen from "$icon/folder-open";
 
 	interface Props {
-		// full slash-separated paths. anchors point at `#file-<path>`
+		// the full paths, with a slash between the parts. an anchor points at `#file-<path>`
 		files: { name: string }[];
 	}
 

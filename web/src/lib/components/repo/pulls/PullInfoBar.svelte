@@ -9,14 +9,14 @@
 		state: PullStatePillVariants["state"];
 		authorHandle: string;
 		authorDid: string;
-		// absent on the mock loader for now, the separator hides with it
+		// the mock loader does not give this yet, and the separator hides with it
 		createdAt?: string;
 		ownerHandle: string;
 		repoName: string;
 		targetBranch: string;
-		// missing on patch-based pulls, which have no branch to point at
+		// a patch-based pull does not have this, because it has no branch to point at
 		sourceBranch?: string;
-		// set only when the source branch lives in a fork, as `owner/repo` or a did
+		// set only when the source branch is in a fork, as `owner/repo` or as a did
 		sourceRepo?: string;
 		actions?: Snippet;
 	}

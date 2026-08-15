@@ -27,7 +27,7 @@
 		"#6b7280"
 	];
 
-	// mocked — custom labels are not wired up yet
+	// mocked — custom labels are not connected yet
 	let type = $state<"basic" | "key-value">("basic");
 	let name = $state("");
 	let scopeIssues = $state(true);

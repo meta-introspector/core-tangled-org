@@ -34,7 +34,7 @@
 
 	const auth = getAuth();
 
-	// vouch button only renders when signed in
+	// the vouch button renders only when the viewer is signed in
 	const signedIn = $derived(Boolean(auth?.currentDid));
 
 	type Status = "idle" | "loading" | "loaded" | "error";
@@ -67,7 +67,7 @@
 			status = "loaded";
 		} catch {
 			status = "error";
-			requested = false; // let a later hover retry
+			requested = false; // this lets a later hover retry the load
 			return;
 		}
 

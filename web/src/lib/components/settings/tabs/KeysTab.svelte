@@ -62,7 +62,7 @@
 		const agent = auth.agent;
 		if (!agent) return;
 		await deletePubKey(agent, key.rkey);
-		// drop just this key from local state instead of refetching everything.
+		// remove only this key from the local state, and do not read the list again.
 		loaded.update((data) => ({
 			...data,
 			keys: data.keys.filter((candidate) => candidate.rkey !== key.rkey)
@@ -92,7 +92,7 @@
 	<ErrorAlert label={removeKey.error} />
 
 	{#if loaded.loading}
-		<!-- skeleton rows hold the list's height so it doesn't collapse then expand -->
+		<!-- the skeleton rows keep the height of the list, so it does not collapse and expand -->
 		<SettingsList>
 			{#each [0, 1] as row (row)}
 				<div class="flex w-full items-center justify-between gap-4">

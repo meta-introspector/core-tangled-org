@@ -3,11 +3,11 @@
 
 	export const tooltip = tv({
 		slots: {
-			// the wrapper is the anchor: it has to hug its child so the tooltip lines up with
-			// the trigger and not with a full-width box around it
+			// the wrapper is the anchor. it must match the size of its child, so the tooltip
+			// aligns with the trigger and not with a full-width box around it
 			wrapper: "inline-flex",
-			// overflow-visible undoes the UA stylesheet's `overflow: auto` on [popover], which
-			// would otherwise clip the arrow off at the bubble's padding box
+			// overflow-visible cancels the UA stylesheet's `overflow: auto` rule on `[popover]`.
+			// without it, the padding box of the bubble would clip the arrow
 			bubble: "tooltip-bubble fixed z-50 m-0 w-max max-w-64 overflow-visible rounded-sm bg-background-emphasis px-2 pt-1.5 pb-1 typography-paragraph-small text-foreground-inverted shadow-regular"
 		},
 		variants: {
@@ -25,13 +25,15 @@
 
 	export type TooltipVariants = VariantProps<typeof tooltip>;
 
-	// hovering a second trigger while one tooltip is up should swap them, not stack them.
-	// `popover="hint"` would do this natively but is not widely supported yet, so keep a
-	// module-level singleton the way Dropdown keeps its groups.
+	// a pointer that moves to a second trigger must swap the tooltips, not stack them.
+	// `popover="hint"` does this natively, but browser support is not sufficient yet, so
+	// this module keeps one open tooltip in a module-level variable, as Dropdown does for
+	// its groups.
 	let openTooltip: (() => void) | undefined;
 
-	// once a tooltip has been shown, moving to a neighbouring trigger inside this window
-	// opens instantly — a toolbar of icon buttons feels broken if every hop re-waits.
+	// after a tooltip opens, a move to a neighboring trigger inside this window opens
+	// instantly. without this, a toolbar of icon buttons would seem defective, because
+	// each move would wait for the delay again.
 	const SKIP_DELAY = 300;
 	let lastHiddenAt = 0;
 </script>
@@ -43,11 +45,14 @@
 	interface Props {
 		content: string | Snippet;
 		side?: TooltipVariants["side"];
-		/** ms to wait before opening on hover. Keyboard focus always opens immediately. */
+		/** the delay in milliseconds before the tooltip opens on hover. Keyboard focus opens
+		 *  it immediately. */
 		delay?: number;
-		/** Skip the tooltip entirely — handy when the label is only useful in some states. */
+		/** deactivates the tooltip fully. Use it when the label is useful in only some
+		 *  states of the component. */
 		disabled?: boolean;
-		/** Two-way: set it to drive the tooltip yourself, e.g. a transient "Copied!". */
+		/** two-way. set it to control the tooltip yourself, for example to show a temporary
+		 *  message such as "Copied!". */
 		open?: boolean;
 		arrow?: boolean;
 		id?: string;
@@ -72,24 +77,27 @@
 	const classes = $derived(tooltip({ side }));
 	const fallbackId = $props.id();
 	const bubbleId = $derived(id ?? fallbackId);
-	// anchor-name has to be a custom ident and unique per instance, so it cannot live in the
-	// stylesheet — derive it from the same id the bubble is labelled with
+	// anchor-name must be a custom ident, and no two instances can share the same value.
+	// because of this, it cannot be in the stylesheet, so the code gets it from the same
+	// id that identifies the bubble
 	const anchorName = $derived(`--tooltip-${bubbleId.replace(/[^a-zA-Z0-9_-]/g, "-")}`);
 
 	let wrapperEl = $state<HTMLElement>();
 	let bubbleEl = $state<HTMLElement>();
 	let timer: ReturnType<typeof setTimeout> | undefined;
 
-	// The arrow cannot be driven off `side`: position-try flips the bubble to the opposite
-	// edge without touching any attribute, so a preference of "top" can render below the
-	// trigger and the arrow would point away from it. Both the edge the bubble actually
-	// landed on and the arrow's offset along that edge are therefore measured from geometry.
-	// undefined until the first measurement, so `side` stays the honest answer until then
+	// the arrow cannot use `side` alone, because position-try flips the bubble to the
+	// opposite edge without a change to any attribute. a preference of "top" can put the
+	// bubble below the trigger, and then the arrow would no longer point at the trigger.
+	// because of this, the code measures the edge where the bubble actually lands and the
+	// arrow's offset along that edge. it gets the two values from the real geometry, not
+	// from `side`. `measuredSide` stays undefined until the first measurement runs, so the
+	// code uses `side` as the value until then
 	let measuredSide = $state<TooltipVariants["side"] | undefined>();
 	const resolvedSide = $derived(measuredSide ?? side);
 	let arrowOffset = $state(0);
 
-	// keeps the arrow clear of the bubble's rounded corners when the trigger sits near one end
+	// keeps the arrow clear of the bubble's rounded corners when the trigger is near one end
 	const ARROW_INSET = 8;
 
 	const measureArrow = () => {
@@ -98,7 +106,8 @@
 		const trigger = wrapperEl.getBoundingClientRect();
 		if (bubble.width === 0) return;
 
-		// only the axis the preferred side lives on can flip, so one comparison settles it
+		// only the axis of the preferred side can flip, so a single comparison finds the
+		// resolved side
 		const vertical = side === "top" || side === "bottom";
 		measuredSide = vertical
 			? bubble.top >= trigger.bottom - 1
@@ -108,8 +117,8 @@
 				? "right"
 				: "left";
 
-		// centre the arrow on the trigger rather than on the bubble: near a viewport edge the
-		// bubble slides sideways to stay visible while the trigger stays put
+		// the arrow centers on the trigger, not on the bubble. near the edge of the viewport,
+		// the bubble moves laterally to stay in view, but the trigger does not move
 		const along = vertical
 			? trigger.left + trigger.width / 2 - bubble.left
 			: trigger.top + trigger.height / 2 - bubble.top;
@@ -151,15 +160,16 @@
 	};
 
 	const onPointerEnter = (event: PointerEvent) => {
-		// touch has no hover: the tap would open the tooltip and swallow the visual feedback
-		// of whatever was actually tapped
+		// touch has no hover state, so a tap would open the tooltip and prevent the usual
+		// visual feedback for whatever the user tapped
 		if (event.pointerType === "touch") return;
 		scheduleShow();
 	};
 
 	const onFocusIn = () => {
-		// no delay on focus: aria-describedby only resolves while the bubble is rendered, so
-		// it has to be up by the time a keyboard user lands on the trigger
+		// focus has no delay, because aria-describedby only resolves while the bubble is in
+		// the document. the bubble must be open by the time a keyboard user gets to the
+		// trigger
 		if (!disabled) show();
 	};
 
@@ -172,8 +182,8 @@
 
 	$effect(() => {
 		if (!bubbleEl) return;
-		// keeps a consumer-driven `open` in sync with the popover; both calls are no-ops when
-		// the state already matches, so this cannot ping-pong with onToggle
+		// keeps a consumer-driven `open` in sync with the popover. the two calls are no-ops
+		// when the state already matches, so this cannot create a loop with onToggle
 		if (open) bubbleEl.showPopover();
 		else bubbleEl.hidePopover();
 	});
@@ -182,8 +192,9 @@
 		if (disabled) hide();
 	});
 
-	// declared after the sync effect above so the popover is already rendered by the time this
-	// one measures — effects in the same flush run in declaration order
+	// this effect is declared after the sync effect above, so the popover is already in the
+	// document by the time this effect measures it. effects in the same flush run in the
+	// order in which they are declared
 	$effect(() => {
 		if (!open) return;
 		measureArrow();
@@ -191,8 +202,9 @@
 		const onKeydown = (event: KeyboardEvent) => {
 			if (event.key === "Escape") hide();
 		};
-		// the bubble tracks its anchor on scroll for free, but a flip mid-scroll would leave the
-		// arrow on the wrong edge, so re-measure whenever the geometry can have changed
+		// the browser moves the bubble to follow its anchor on scroll, without extra code. but
+		// a flip during a scroll would put the arrow on the incorrect edge, so the code
+		// re-measures whenever the geometry can change
 		document.addEventListener("keydown", onKeydown);
 		document.addEventListener("scroll", measureArrow, { capture: true, passive: true });
 		window.addEventListener("resize", measureArrow);
@@ -207,19 +219,21 @@
 		const wrapper = wrapperEl;
 		if (!wrapper) return;
 
-		// the handlers go on the wrapper rather than in the markup because a span carrying
-		// pointer handlers has no honest ARIA role to give the a11y lint — the interactive
-		// element is the consumer's child. pointerenter/leave don't bubble but do fire on the
-		// wrapper's own boundary, which encloses the trigger, so this is equivalent.
+		// the handlers are on the wrapper, not in the markup. a span with pointer handlers in
+		// the markup has no correct ARIA role for the a11y lint. the real interactive element
+		// is the child from the consumer. pointerenter and pointerleave do not bubble, but
+		// they do fire at the wrapper's own boundary, which encloses the trigger, so the
+		// result is the same.
 		wrapper.addEventListener("pointerenter", onPointerEnter);
 		wrapper.addEventListener("pointerleave", hide);
 		wrapper.addEventListener("focusin", onFocusIn);
 		wrapper.addEventListener("focusout", hide);
-		// a click means the user acted; the label has served its purpose and is now in the way
+		// a click shows that the user already acted. the label already served its purpose, so
+		// the code hides the tooltip, because it would only block the view now.
 		wrapper.addEventListener("click", hide);
 
-		// point aria-describedby at whatever interactive element is inside rather than at the
-		// wrapper span, which AT ignores
+		// aria-describedby must point at the interactive element inside, not at the wrapper
+		// span, because AT ignores the wrapper span
 		const target =
 			wrapper.querySelector<HTMLElement>(
 				'button, a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
@@ -269,11 +283,12 @@
 </div>
 
 <style>
-	/* anchor positioning went Baseline in early 2026; without it the popover falls back to
-	   the UA's centred position, same trade-off Dropdown already takes */
+	/* anchor positioning became part of Baseline in early 2026. without it, the popover
+	   falls back to the UA's centered position. Dropdown accepts the same trade-off already */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.tooltip-bubble {
-			/* the gap between trigger and bubble — margin, because position-area owns inset */
+			/* margin sets the gap between the trigger and the bubble, because position-area
+			   already controls inset */
 			margin: 0.25rem;
 			position-try: flip-block, flip-inline;
 		}
@@ -295,8 +310,9 @@
 		}
 	}
 
-	/* the arrow exactly fills the 0.25rem gap, so its tip meets the trigger's edge.
-	   background-color: inherit keeps it in step with a bubbleClass that repaints the bubble. */
+	/* the arrow fills the 0.25rem gap exactly, so its tip touches the edge of the trigger.
+	   background-color: inherit keeps the arrow's color the same as a bubbleClass that
+	   repaints the bubble. */
 	.tooltip-bubble[data-arrow]::after {
 		content: "";
 		position: absolute;

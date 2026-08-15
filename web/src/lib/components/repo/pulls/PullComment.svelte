@@ -19,12 +19,13 @@
 	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
 	import type { MarkupContext } from "$lib/markup";
 
-	// the appview's `fragments/comment/pullComment`: flat, no card, no replies.
-	// pull comments never thread — `submissionComments` just ranges over the round's
-	// comments — so this is deliberately not `CommentCard`, which is the issue UI
+	// this component is the same as the appview's `fragments/comment/pullComment`: flat, with
+	// no card and no replies. pull comments never thread, because `submissionComments` gives
+	// only a flat list of the round's comments. because of this, it is not `CommentCard`, the
+	// component for the issue UI.
 	interface Props {
 		comment: CommentView;
-		// the pull the comment hangs off, which an edited record still points at
+		// the pull this comment attaches to. an edited record points at the same pull.
 		subjectUri: string;
 		subjectCid?: string;
 		markup: MarkupContext;
@@ -41,8 +42,8 @@
 	let editing = $state(false);
 	let reactions = $derived(comment.reactions ?? []);
 
-	// kinds the viewer reacted with, mapped to their record's rkey so the header
-	// picker can toggle one back off
+	// the kinds the viewer reacted with, each one connected to its record's rkey. the
+	// header picker needs this connection to remove a reaction the viewer added before.
 	// SAFETY: the filter below keeps only groups that carry a viewerRkey.
 	const reacted = $derived(
 		new Map(
@@ -99,8 +100,8 @@
 				{comment.authorHandle}
 			</a>
 			<span class="select-none before:content-['·']"></span>
-			<!-- the timestamp is its own permalink target, which the rail's hash
-			     reveal in PullDiscussion looks for -->
+			<!-- the timestamp is a permalink target. PullDiscussion's rail looks for this
+			     hash to reveal the comment -->
 			<a
 				id="comment-{comment.rkey}"
 				href="#comment-{comment.rkey}"
@@ -175,7 +176,7 @@
 				/>
 			{:else}
 				{#if comment.bodyHtml}
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in $lib/markup -->
 					<article class="markup mb-1">{@html comment.bodyHtml}</article>
 				{:else}
 					<article class="mb-1 whitespace-pre-wrap text-foreground-default">

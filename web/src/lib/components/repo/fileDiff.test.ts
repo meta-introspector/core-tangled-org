@@ -4,12 +4,13 @@ import { LineOp, type DiffFile } from "$lib/api/diff";
 import { renderUnifiedDiff } from "$lib/api/rawdiff";
 import { toFileDiffMetadata } from "./fileDiff";
 
-// the mapper must produce exactly what pierre's own parser
-// produces from the rendered text!
+// the mapper must produce exactly what pierre's own parser produces from
+// the rendered text.
 //
-// excluded: type/prevName, the parser
-// can only get it from git header lines the renderer doesn't emit (mode too),
-// cacheKey, only worker pools use it, and hunkSpecs
+// this test excludes type, prevName, and mode. the parser can get these
+// only from git header lines that the renderer does not emit. it also
+// excludes cacheKey, because only worker pools use that field, and it
+// excludes hunkSpecs
 const matchesParsedPatch = (file: DiffFile) => {
 	const parsed = processFile(renderUnifiedDiff({ diff: [file] }));
 	expect(parsed).toBeDefined();

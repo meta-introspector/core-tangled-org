@@ -24,7 +24,7 @@ export interface RepoBlobView {
 	lastCommit: CommitSummary | null;
 }
 
-// same 1MiB inline cap as the appview's maxBlobSize
+// this uses the same 1MiB inline cap as the appview's maxBlobSize.
 export const MAX_INLINE_SIZE = 1 << 20;
 
 // go-humanize's Bytes
@@ -39,8 +39,9 @@ export const formatBytes = (bytes: number): string => {
 		unit = next;
 	}
 	let rendered = value < 10 ? value.toFixed(1) : String(Math.round(value));
-	// rounding can spill over the boundary ("1000 kB"), promote to the
-	// next unit and render again ("1.0 MB")
+	// rounding can push the value up to 1000 in the current unit, for example "1000 kB". When
+	// this happens, the code moves to the next unit and formats the value again, for example
+	// "1.0 MB".
 	if (Number.parseFloat(rendered) >= 1000 && unit !== "EB") {
 		value /= 1000;
 		unit = units[units.indexOf(unit) + 1];
@@ -49,8 +50,8 @@ export const formatBytes = (bytes: number): string => {
 	return `${rendered} ${unit}`;
 };
 
-// textual application/* types (json, toml, ...) arrive with isBinary=false
-// instead of a text/* mime
+// some application/* types are textual, for example json and toml. These get isBinary=false,
+// although their MIME type is not text/*.
 export const classifyBlob = (blob: {
 	path: string;
 	mimeType?: string;
@@ -73,7 +74,7 @@ export const hasTextView = (kind: BlobKind): boolean =>
 
 export const hasRenderedView = (kind: BlobKind): boolean => kind === "markup" || kind === "svg";
 
-// a trailing newline terminates the last line instead of starting a new one
+// a trailing newline stops the last line. It does not start a new line.
 const countLines = (text: string): number => {
 	if (text === "") return 0;
 	const lines = text.split("\n").length;
@@ -88,9 +89,9 @@ export const loadRepoBlob = async (
 ): Promise<RepoBlobView> => {
 	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
 
-	// the knot 404s directories and missing paths alike
-	// knot2's repo_blob answers 413 over its serving limit instead of
-	// sending size json (knot-xrpc reads.rs)
+	// the knot returns 404 for a directory and for a missing path in the same way. When
+	// knot2's repo_blob is larger than its serving limit, it returns 413 instead of size json
+	// data (knot-xrpc reads.rs).
 	const output = await gitBlob(git, { ref, path }, MAX_INLINE_SIZE).catch(
 		(cause: unknown): Awaited<ReturnType<typeof gitBlob>> | null => {
 			if (cause instanceof ClientResponseError && cause.status === 404) {
@@ -144,7 +145,8 @@ export const loadRepoBlob = async (
 				)
 			: null;
 
-	// renderReadme gives up over its source limit, fall back to code
+	// renderReadme returns null if the content is larger than its source limit. In that case,
+	// the view uses the code kind instead of markup.
 	const viewKind = kind === "markup" && renderedHtml === null ? "code" : kind;
 
 	const lastCommit = output.lastCommit

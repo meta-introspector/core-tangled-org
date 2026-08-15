@@ -37,8 +37,8 @@
 	args={{ vouches: [vouch(1), vouch(2), vouch(3), vouch(4), denounce(1), denounce(2)] }}
 />
 
-<!-- more than fit: avatars collapse into +N -->
+<!-- more avatars than fit: they show as a +N count -->
 <Story name="Many vouches" args={{ vouches: Array.from({ length: 8 }, (_, i) => vouch(i + 1)) }} />
 
-<!-- nothing to show: renders empty -->
+<!-- there is nothing to show, and the component renders nothing -->
 <Story name="Empty" args={{ vouches: [] }} />

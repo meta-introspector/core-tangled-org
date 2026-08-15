@@ -22,7 +22,7 @@
 
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const isAuthShell = $derived(page.url.pathname === "/login");
-	// the welcome flow runs its own steps chrome, so the bar and footer step aside
+	// the welcome flow draws its own step header, so the topbar and the footer stay hidden
 	const isWelcomeShell = $derived(page.url.pathname === "/welcome");
 	const isMarketingShell = $derived(
 		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")

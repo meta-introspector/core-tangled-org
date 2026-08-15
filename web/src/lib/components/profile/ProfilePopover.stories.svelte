@@ -5,13 +5,13 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import type { ProfileCardData, NetworkVouch } from "./types";
 
-	// the trigger's own display handle — the card resolves its own from the did
+	// the trigger shows this handle. the card resolves its own handle from the did.
 	const HANDLE = "example.tngl.sh";
 	const DID = "did:plc:3p7ejjxnufohsygt5vbyxb2i";
 
-	// mock payloads so the card renders populated offline. pass one via `preview` to
-	// skip the on-demand bobbin fetch; leave it off to exercise the live loading/error
-	// path against a running app.
+	// the mock payloads fill the card with data, so it renders without a network connection.
+	// pass one through `preview` to skip the bobbin fetch. leave it out to show the live
+	// loading and error path when a real app runs.
 	const fullCard: ProfileCardData = {
 		did: DID,
 		handle: HANDLE,
@@ -31,7 +31,7 @@
 		{ did: "did:plc:dave", handle: "dave.tngl.sh", kind: "denounce" }
 	];
 
-	// a sparse profile: no bio, no pronouns, small counts
+	// a profile with no bio, no pronouns, and small counts
 	const minimalCard: ProfileCardData = {
 		did: DID,
 		handle: "newcomer.tngl.sh",
@@ -52,7 +52,7 @@
 	});
 </script>
 
-<!-- populated card behind an avatar trigger -->
+<!-- a full card behind an avatar trigger -->
 <Story name="Avatar trigger">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -65,7 +65,7 @@
 	{/snippet}
 </Story>
 
-<!-- the same populated card behind an inline handle -->
+<!-- the same full card behind an inline handle -->
 <Story name="Name trigger">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -78,7 +78,7 @@
 	{/snippet}
 </Story>
 
-<!-- sparse profile: no bio or pronouns, no network vouches -->
+<!-- a card with no bio, no pronouns, and no network vouches -->
 <Story name="Minimal card">
 	{#snippet template()}
 		<MockAuthProvider>
@@ -91,7 +91,7 @@
 	{/snippet}
 </Story>
 
-<!-- signed-out viewer: follow becomes a login CTA, vouch button hidden -->
+<!-- a signed-out viewer: follow becomes a login link, and the vouch button is hidden -->
 <Story name="Signed out">
 	{#snippet template(args)}
 		<MockAuthProvider signedIn={false}>
@@ -104,7 +104,7 @@
 	{/snippet}
 </Story>
 
-<!-- disabled skips the card without changing the markup around the trigger -->
+<!-- the disabled prop skips the card, without a change to the markup around the trigger -->
 <Story name="Disabled">
 	{#snippet template(args)}
 		<MockAuthProvider>

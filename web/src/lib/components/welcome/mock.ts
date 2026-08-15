@@ -1,6 +1,6 @@
-// the appview fills these lists from
-// OnboardingSocial / OnboardingKeys; nothing here is wired to an api yet, so the
-// step components read from this module and a real load later replaces it.
+// the appview fills these lists from OnboardingSocial and OnboardingKeys. nothing here
+// connects to an api yet, so the step components read from this module, and a real
+// load later replaces it.
 
 import type { PersonData, RepoCardData } from "$lib/components/profile/types";
 
@@ -82,10 +82,10 @@ export const trendingRepos: RepoCardData[] = [
 export const initialKeys: MockKey[] = [];
 
 /**
- * Builds the row the appview would get back from `PUT /settings/keys`. It lives
- * here rather than in draft.svelte.ts because svelte/prefer-svelte-reactivity
- * rejects a plain `Date` inside a rune module, and this one is a throwaway — the
- * timestamp is read once, never held.
+ * Builds the row that the appview would return from `PUT /settings/keys`. This
+ * function is here, not in draft.svelte.ts, because svelte/prefer-svelte-reactivity
+ * rejects a plain `Date` inside a rune module. This object is temporary: the code
+ * reads the timestamp once, and never holds it.
  */
 export const newKey = (id: number, name: string, key: string): MockKey => ({
 	id,

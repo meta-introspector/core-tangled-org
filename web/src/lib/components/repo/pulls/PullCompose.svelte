@@ -32,7 +32,7 @@
 	import type { ForkOption } from "../../../../routes/[handle]/[repo]/pulls/new/+page";
 	import { formatCount } from "$lib/format";
 
-	/** everything the route's load derived, passed through whole */
+	/** everything the route's load function derived, passed through in full */
 	interface Compose {
 		branches: BranchSummary[];
 		sourceBranches: BranchEntry[];
@@ -69,10 +69,10 @@
 
 	let title = $state("");
 	let body = $state("");
-	// patch mode is not supported
+	// there is no support for patch mode yet
 	let patch = $state(untrack(() => compose.patch));
 
-	// selects rewrite the url and the load recomputes
+	// select components change the url, and the load function runs again
 	const navigate = (
 		change: Partial<Pick<Compose, "source" | "sourceBranch" | "targetBranch" | "fork">>
 	) => {
@@ -83,8 +83,8 @@
 			fork: compose.fork,
 			...change
 		};
-		// a mode change drops the other mode's branch pick, which no longer names
-		// anything the new candidate list has
+		// a mode change removes the other mode's branch pick. this pick no longer
+		// names anything in the new candidate list
 		if (change.source && change.source !== compose.source) next.sourceBranch = "";
 		if (change.fork && change.fork !== compose.fork) next.sourceBranch = "";
 		const query = composeQuery(next);
@@ -99,7 +99,7 @@
 
 	const targetOptions = $derived(
 		compose.branches.map((branch): SelectOption => {
-			// picking the source as the target would compare a branch with itself
+			// the source branch cannot be the target too, because that compares a branch with itself
 			const isSource =
 				compose.source === "branch" &&
 				Boolean(compose.sourceBranch) &&
@@ -118,7 +118,7 @@
 				Boolean(compose.targetBranch) && branch.reference.name === compose.targetBranch;
 			return {
 				value: branch.reference.name,
-				// the list is recency sorted, so the head of it is the newest branch
+				// because the list is sorted by recency, the first item is the newest branch
 				hint: isTarget ? "target" : index === 0 ? "new" : defaultHint(branch),
 				disabled: isTarget
 			};
@@ -132,7 +132,7 @@
 		}))
 	);
 
-	// shared by every branch picker, so the copy cannot drift between them
+	// every branch picker uses this same object. this keeps the copy the same across all of them
 	const branchSearch = {
 		rich: true,
 		searchPlaceholder: "Find a branch…",
@@ -162,7 +162,7 @@
 			throw new Error("No knot mirror is configured, so branch refs can't be resolved.");
 		}
 
-		// keepCommit pins against the record's at-uri, so the rkey is minted first
+		// keepCommit pins against the record's at-uri. because of this, the code mints the rkey first
 		const rkey = tidNow();
 		const uri = `at://${agent.sub}/sh.tangled.repo.pull/${rkey}`;
 		const mirror = createBobbinClient({ serviceUrl: knotMirrorUrl, fetch: globalThis.fetch });
@@ -176,7 +176,7 @@
 			getBranch(mirror, { repo: compose.sourceRepoDid, name: compose.sourceBranch })
 		]);
 
-		// pin before the record lands, so gc can't drop the head in between
+		// the code pins the commit before the record is written, because gc can remove the head in between
 		console.log("keepCommit", {
 			repo: compose.sourceRepoDid,
 			oid: head.hash,
@@ -212,7 +212,7 @@
 
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 
-	// hash of the row whose copy button last fired, so its icon can flip
+	// the hash of the row where the copy button last fired. this lets that row's icon flip
 	let copied = $state("");
 	const copySha = async (hash: string) => {
 		await navigator.clipboard.writeText(hash);
@@ -416,7 +416,7 @@
 							: "Pick a source and target above to see a comparison."
 					)}
 				{:else if compose.source === "patch"}
-					<!-- TODO: implement patch based PR -->
+					<!-- TODO: add support for patch based PR -->
 				{:else if compose.commitsError}
 					{@render notice(compose.commitsError, true)}
 				{:else if compose.commits.length === 0}

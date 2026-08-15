@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// mirrors the appview's onboarding/fragments/finish.html
+	// aligns with the appview's onboarding/fragments/finish.html
 	export const tile = tv({
 		slots: {
 			root: "flex flex-col gap-2 rounded-sm border border-border-default p-4",
@@ -48,8 +48,8 @@
 
 	const slot = tile();
 
-	// the appview links /core, a shortcut route it owns; the svelte app addresses
-	// repositories as /[handle]/[repo]
+	// the appview links to /core, a shortcut route only the appview has. the svelte app
+	// uses /[handle]/[repo] for repositories
 	const coreHref = routePath("/tangled.org/core");
 	const newRepoHref = resolve("/repo/new");
 

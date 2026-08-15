@@ -38,7 +38,7 @@ const toTrigger = (trigger: Pipeline.Main["trigger"], repoDid?: string): Pipelin
 		const pullRequest: PipelineTrigger = {
 			kind: "pull_request",
 			targetRef: trigger.targetBranch,
-			// fork ci labels are handled by the page resolving the name of the fork first
+			// the page resolves a fork's name first and labels the ci trigger with it
 			sourceLabel: trigger.sourceBranch ?? ""
 		};
 		// only a fork carries a source repo, so a same-repo pull leaves it off

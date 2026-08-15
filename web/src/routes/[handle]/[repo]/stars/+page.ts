@@ -16,7 +16,7 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repoDid = parent.repo.repoDid;
 
-	// no repoDid means bobbin never indexed this repo, so there is nothing to list
+	// if repoDid is missing, bobbin did not index this repo, so there is nothing to list
 	if (!repoDid) {
 		const starrers: Starrer[] = [];
 		return { starrers };

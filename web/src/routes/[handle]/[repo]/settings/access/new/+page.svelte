@@ -17,7 +17,7 @@
 	let user = $state("");
 	const valid = $derived(user.trim().length > 0);
 
-	// mocked — collaborator management is not wired up yet
+	// mocked — collaborator management is not connected yet
 	const submit = () => goto(routePath(back));
 </script>
 

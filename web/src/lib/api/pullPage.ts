@@ -17,12 +17,12 @@ const COMMIT_LIMIT = 100;
 export interface PullPageDeps {
 	ctx: BobbinContext;
 	git: GitTarget;
-	// todo: fork-based pulls read their head side from the source repo
+	// todo: a fork-based pull must read its head side from the source repo
 	repo: Did;
 	diffStyle: DiffStyle;
 }
 
-// what either mode hands the page
+// this interface lists the data that the two modes give to the page
 export interface PullPageDiff {
 	commits: CommitSummary[];
 	commitsError?: string;
@@ -54,7 +54,7 @@ const diffOf = (deps: PullPageDeps, spec: Revspec) =>
 		deps.diffStyle
 	);
 
-// both dids feed one scratch repo, so the pair is the same as a diff's
+// the two dids feed one scratch repo, so the pair here has the same shape as a diff's pair
 const interdiffOf = (deps: PullPageDeps, a: Revspec, b: Revspec) =>
 	loadPullInterdiff(
 		deps.ctx,
@@ -70,8 +70,8 @@ const interdiffOf = (deps: PullPageDeps, a: Revspec, b: Revspec) =>
 		deps.diffStyle
 	);
 
-// `version` is the whole round being viewed: the commit list always covers it,
-// whatever range the diff itself was narrowed to
+// `version` is the whole round the user views: the commit list always covers the
+// round, even when the diff itself covers only a smaller range
 export const prepareDiff = async (
 	deps: PullPageDeps,
 	view: PullDiffView,
@@ -79,7 +79,7 @@ export const prepareDiff = async (
 ): Promise<PullPageDiff> => {
 	const result: PullPageDiff = { commits: [] };
 
-	// the two failures are independent — a dead log still leaves a readable diff
+	// the two failures are independent: if the log request does not work, the diff still shows
 	await Promise.all([
 		listLog(deps, version).then(
 			(commits) => (result.commits = commits),

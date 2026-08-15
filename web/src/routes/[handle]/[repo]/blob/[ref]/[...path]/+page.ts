@@ -13,8 +13,8 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const blob = await loadRepoBlob(event, parent, event.params.ref, event.params.path);
 
-	// same deal as the commit page: prerender the code view's shadow dom on
-	// the server, pierre paints client navigations itself
+	// as on the commit page, the server prerenders the code view's shadow dom.
+	// pierre paints a client navigation itself
 	let prerenderedHTML: string | undefined;
 	if (
 		!browser &&

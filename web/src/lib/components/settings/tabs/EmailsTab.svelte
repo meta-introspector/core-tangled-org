@@ -20,7 +20,7 @@
 		added: string;
 	}
 
-	// mocked — email management is backed by G4 (see TAN-575)
+	// mocked — G4 holds the email management (see TAN-575)
 	let emails = $state<MockEmail[]>([
 		{
 			id: "1",

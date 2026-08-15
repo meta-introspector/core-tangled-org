@@ -21,7 +21,7 @@
 </script>
 
 <Story name="Default" />
-<!-- failed run showing error badge in sidebar -->
+<!-- the story shows a failed run, with an error badge in the sidebar -->
 <Story
 	name="Mixed outcomes"
 	args={{ workflows: pipelines[1].workflows, active: "test", createdAt: pipelines[1].createdAt }}

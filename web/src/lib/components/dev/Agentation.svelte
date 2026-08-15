@@ -1,7 +1,8 @@
 <script lang="ts">
-	// agentation ships as a react component, so we hand it a throwaway react root.
+	// agentation ships as a react component, so this code gives it a throwaway react root.
 	// it portals its toolbar into <body>, so this host div stays empty.
-	// everything is dynamically imported and gated on dev, so prod never sees react.
+	// this code dynamically imports everything and gates it on dev, so production never sees
+	// react.
 	import { onMount } from "svelte";
 	import type { Root } from "react-dom/client";
 
@@ -24,7 +25,7 @@
 
 		return () => {
 			disposed = true;
-			// react yells if you unmount while it is still rendering, so let it finish
+			// react gives an error if this code unmounts it while it still renders, so let it finish
 			queueMicrotask(() => root?.unmount());
 		};
 	});

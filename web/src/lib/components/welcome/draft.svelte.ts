@@ -1,8 +1,8 @@
-// the step panes are destroyed and recreated on
-// every transition, so this cannot live inside them — the appview has the same
-// split for a different reason, keeping progress in the `onboarding` table and the
-// profile/keys on the record, so wiring this up later means replacing the module
-// rather than moving state around the components.
+// the step panes are destroyed and created again on each transition, so the state
+// cannot live inside them. the appview has the same split, for a different reason: it
+// keeps progress in the `onboarding` table and the profile and keys on the record.
+// because of this, when this module connects to real storage later, the change will
+// replace the module, not move the state into the components.
 
 import { initialKeys, newKey, type MockKey } from "./mock";
 
@@ -16,13 +16,14 @@ export const draft = $state({
 	keys: [...initialKeys] satisfies MockKey[]
 });
 
-/** the appview greens Next once any profile field has something in it */
+/** the appview activates the Next button and shows it in green, after any profile
+ *  field has text in it */
 export const profileFilled = () =>
 	[draft.description, draft.pronouns, draft.website].some((value) => value.trim() !== "");
 
-// the counter lives here rather than in KeysStep: the pane is recreated on every
-// transition, so a component-local counter would restart and collide with the ids
-// already in the list
+// the counter is in this module, not in KeysStep, because the pane is created again
+// on every transition. a counter local to the component would restart and collide
+// with the ids already in the list
 let nextKeyId = 1;
 
 export const addKey = (name: string, key: string) => {

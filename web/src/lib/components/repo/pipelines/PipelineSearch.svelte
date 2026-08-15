@@ -9,7 +9,7 @@
 			clear: "absolute right-0.5"
 		},
 		variants: {
-			// room for the clear button so the text does not run under it
+			// room for the clear button so the text does not extend under it
 			filled: {
 				true: { input: "pr-9" },
 				false: {}
@@ -37,7 +37,7 @@
 	let { filter }: Props = $props();
 
 	let form: HTMLFormElement;
-	// seed from the url so the query (and the clear button) survive a submit
+	// seed from the url so the query (and the clear button) stay correct after a submit
 	let value = $state(page.url.searchParams.get("q") ?? "");
 
 	const clear = () => {

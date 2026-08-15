@@ -23,8 +23,8 @@ export const GET: RequestHandler = ({ params }) => {
 		error(400, "Not a camo url");
 	}
 
-	// redirecting unsigned would make this an open redirect, so no secret means
-	// no images at all
+	// a redirect without a signature makes this an open redirect, so with no secret
+	// the route serves no image
 	const { camoUrl, camoSecret } = getConfig();
 	if (!camoSecret) error(404, "Camo is not configured");
 

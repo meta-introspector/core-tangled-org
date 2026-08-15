@@ -63,8 +63,8 @@
 		}
 	];
 
-	// the hunk starts deep in the file, the leading unmodified region collapses into a
-	// top separator
+	// the hunk starts deep in the file, so the leading unmodified region collapses
+	// into a top separator
 	const offsetFiles: DiffFile[] = [
 		{
 			name: { old: "src/deep.ts", new: "src/deep.ts" },
@@ -89,7 +89,8 @@
 		...canvasElement.querySelectorAll("diffs-container")
 	];
 
-	// pierre renders into shadow roots, testing library cannot see through
+	// pierre renders into shadow roots, and the testing library cannot query them
+	// directly
 	const shadowText = (canvasElement: HTMLElement) =>
 		hostsOf(canvasElement)
 			.map((host) => host.shadowRoot?.textContent ?? "")
@@ -109,7 +110,8 @@
 			expect(host.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull();
 			expect(host.shadowRoot?.querySelector("[data-indicators='classic']")).not.toBeNull();
 		}
-		// the hunks cover old lines 1-5 and 10-12, 4 collapse between
+		// the hunks cover old lines 1 to 5 and 10 to 12, and 4 lines collapse
+		// between them
 		expect(hosts[0].shadowRoot?.querySelector("[data-separator='line-info']")).not.toBeNull();
 		await waitFor(() => expect(shadowText(canvasElement)).toContain("4 unmodified lines"));
 	};
@@ -128,9 +130,9 @@
 		};
 	};
 
-	// the separator bar must span the diff instead of clipping in the 44px
-	// gutter. the additions-side copy hides its text, only measure
-	// non-zero spans
+	// the separator bar must span the diff and must not clip inside the 44px
+	// gutter. the additions-side copy hides its text, so this code measures
+	// only non-zero-width spans
 	const separatorNotClipped = async ({ canvasElement }: PlayContext) => {
 		const hosts = await rendersPatch(canvasElement);
 		await waitFor(() => {

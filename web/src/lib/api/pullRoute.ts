@@ -12,7 +12,7 @@ export interface Revspec {
 	head: string;
 }
 
-// parses `<base>..<head>`, where either side may be missing
+// parses `<base>..<head>`, where either side can be missing
 export const parseRange = (input: string): Revspec | null => {
 	const spec = input.trim();
 	if (spec === "") return { base: "", head: "" };
@@ -30,8 +30,8 @@ export interface PullDiffView {
 	version: number;
 	base: string;
 	head: string;
-	// true when that side was defaulted, which is what makes the commit card's
-	// "See all changes" row the active one
+	// true when the caller leaves that side blank. That state activates the commit
+	// card's "See all changes" row.
 	isDiffBase: boolean;
 	isDiffHead: boolean;
 }
@@ -72,7 +72,7 @@ export const parseInterdiffRoute = (
 	if (!range) return { redirect: "latest" };
 	const version1 = index(range.base, versions.length);
 	const version2 = index(range.head, versions.length);
-	// the appview indexes its versions raw here and panics on a bad number
+	// the appview indexes its versions raw here and rejects a bad number
 	if (version1 === null || version2 === null) return { redirect: "latest" };
 	const changeId = rangeParam === "all" ? "" : (rangeParam ?? "");
 	return {
@@ -100,7 +100,7 @@ export const parseDiffRoute = (
 	const spec = parseRange(rangeParam ?? "");
 	if (!spec) return { redirect: "version" };
 
-	// `base` and `head` are the appview's magic words for the version's own ends
+	// `base` and `head` are the appview's reserved words for the version's own ends
 	const isDiffBase = spec.base === "" || spec.base === "base";
 	const isDiffHead = spec.head === "" || spec.head === "head";
 	return {
@@ -113,7 +113,7 @@ export const parseDiffRoute = (
 	};
 };
 
-// the version whose commits are listed, and whose card the rail highlights
+// the version whose commits appear in the list, and whose card the rail highlights
 export const activeVersion = (view: PullView): number =>
 	view.mode === "diff" ? view.version : view.version2;
 
@@ -124,7 +124,7 @@ export const activeCommitId = (view: PullView): string =>
 export const seeAll = (view: PullView): boolean =>
 	view.mode === "diff" ? view.isDiffBase && view.isDiffHead : view.changeId === "";
 
-// only the fields a change-id lookup reads, so this module keeps no deps
+// only the fields a change-id lookup reads, so this module keeps no dependencies
 interface ChangeCommit {
 	hash: string;
 	parent?: string;
@@ -148,11 +148,11 @@ export const resolveChange = (
 	const find = (commits: readonly ChangeCommit[]) =>
 		commits.find((commit) => commit.changeId === changeId);
 	const to = find(toCommits);
-	// the row was picked from the second version's log, so this is a typed url
+	// this row comes from the second version's log, so this is a typed url
 	if (!to) return { kind: "missing" };
 
-	// the appview takes the first parent, which is the zero hash on a root commit
-	// and would be rejected; the version's own base stands in for that
+	// the appview takes the first parent. On a root commit, that parent is the zero hash,
+	// which the appview rejects, so the version's own base stands in for it
 	const spec = (commit: ChangeCommit, base: string): Revspec => ({
 		base: commit.parent ?? base,
 		head: commit.hash

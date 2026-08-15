@@ -18,8 +18,9 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
-	// no counts in the headings: the knot caps how many refs it hands back, so the length here
-	// is the loaded count rather than the repo's total, and it would not track the filter either
+	// the headings show no count. the knot limits how many refs it gives, so the length here
+	// is the loaded count and not the repo total. the length also does not change with the
+	// filter
 	const options = $derived<SelectOption[]>([
 		...branches.map((branch) => ({
 			value: branch,
@@ -39,7 +40,7 @@
 
 <div class="flex min-w-0 flex-1 items-stretch gap-2">
 	<div class="max-w-32 sm:max-w-64">
-		<!-- the ref lives in the url so navigation updates it, no two way binding -->
+		<!-- the ref is in the url, so a navigation updates it. there is no two-way binding -->
 		<Select
 			rich
 			{options}

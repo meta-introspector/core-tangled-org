@@ -20,7 +20,7 @@
 			durationIcon: "size-3 shrink-0"
 		},
 		variants: {
-			// the trigger line is only a link once a workflow exists to open
+			// the trigger line is only a link after a workflow exists to open
 			linked: {
 				true: { triggerRow: "no-underline hover:underline" },
 				false: {}

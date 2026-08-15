@@ -1,5 +1,5 @@
-/* styles for rendered markdown, see $lib/markup. the html is sanitised to a known
-   set of tags and classes, so everything here is addressed by element */
+/* styles for rendered markdown, see $lib/markup. the sanitizer limits the html to a
+   known set of tags and classes, so everything here is addressed by element */
 @layer components {
 	.markup {
 		@apply typography-paragraph-regular text-foreground-default;
@@ -152,7 +152,7 @@
 		@apply list-none pl-0;
 	}
 
-	/* only the outermost list gives up its indent, a nested one still steps in */
+	/* only the outermost list drops its indent, a nested one keeps one */
 	.markup li > ul.task-list-container {
 		@apply pl-6;
 	}
@@ -163,7 +163,7 @@
 		@apply mr-1 translate-y-0.5;
 	}
 
-	/* a footnote you jump to lands mid screen rather than up against the top */
+	/* a footnote link puts its target at the middle of the screen, not at the top edge */
 	.markup :is(a.footnote-anchor, li.footnote-item)[id] {
 		scroll-margin-top: 48vh;
 	}
@@ -180,7 +180,7 @@
 		@apply typography-paragraph-small text-foreground-muted;
 	}
 
-	/* github style alerts, `> [!NOTE]` and friends */
+	/* github style alerts, `> [!NOTE]` and the other alert kinds */
 	.markup .markdown-alert {
 		@apply my-3 border-l-2 border-border-default pl-4;
 	}

@@ -29,7 +29,7 @@
 		lastCommit
 	};
 
-	// pierre renders inside a shadow root, findByText cannot see the code
+	// pierre renders inside a shadow root. findByText cannot see the code there.
 	const shadowText = (canvasElement: HTMLElement) =>
 		canvasElement.querySelector("diffs-container")?.shadowRoot?.textContent ?? "";
 

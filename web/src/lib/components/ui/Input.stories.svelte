@@ -69,7 +69,8 @@
 <Story name="With left icon" args={{ iconLeft: Search, placeholder: "Search" }} />
 <Story name="With right icon" args={{ iconRight: Mail, placeholder: "you@example.com" }} />
 
-<!-- 32/36/40, the same heights Button's sm/md/lg draw, so the two align in a row. -->
+<!-- 32, 36, and 40 pixels are the same heights Button draws for its small, medium, and large
+     sizes. this lets the two components align in a row. -->
 <Story name="Sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Input size="small" placeholder="Small" />
@@ -78,7 +79,7 @@
 	</div>
 </Story>
 
-<!-- the icon rides the size variant's gap, as in Button. -->
+<!-- the icon uses the gap set by the size variant, the same as in Button. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Input size="small" iconLeft={Search} placeholder="Small" />
@@ -98,8 +99,8 @@
 	</div>
 </Story>
 
-<!-- rich mode: Enter commits the draft, Backspace highlights the last chip and a second Backspace
-     takes it. -->
+<!-- in rich mode, the Enter key commits the draft. the Backspace key highlights the last chip,
+     and a second press of Backspace removes it. -->
 <Story name="Rich" asChild>
 	<div class="max-w-md">
 		<Input
@@ -112,8 +113,8 @@
 	</div>
 </Story>
 
-<!-- a `field` on a tag renders as a dim prefix, which is all it takes for the same array to read
-     as a filter bar. -->
+<!-- a `field` value on a tag renders as a dim prefix, and that is sufficient to make the same
+     array of tags read as a filter bar. -->
 <Story name="Rich filters" asChild>
 	<div class="max-w-lg">
 		<Input
@@ -127,9 +128,9 @@
 	</div>
 </Story>
 
-<!-- `commitOn` says what turns a draft into a chip. Space suits one-word tags, comma suits values
-     that can hold spaces, and the same characters split a paste — so pasting "a, b" into the comma
-     field lands two chips while the space field takes it as one. -->
+<!-- `commitOn` sets what turns a draft into a chip. space suits tags of one word, and comma suits
+     values that can hold spaces. the same characters also split a pasted value, so a paste of
+     "a, b" gives two chips in the comma field, but only one chip in the space field. -->
 <Story name="Rich commit keys" asChild>
 	<div class="flex max-w-md flex-col gap-4">
 		<Input
@@ -158,8 +159,8 @@
 	</div>
 </Story>
 
-<!-- the point of the `tag` snippet: chips are whatever you render, here a typeahead over
-     User.svelte. Anything already picked drops out of the suggestions. -->
+<!-- the point of the `tag` snippet: a chip can render anything, here a typeahead over
+     User.svelte. any tag already picked drops out of the suggestion list. -->
 <Story name="Rich user typeahead" asChild>
 	<div class="max-w-md">
 		<Input
@@ -181,8 +182,8 @@
 	</div>
 </Story>
 
-<!-- max shows a counter and turns further drafts away; validate vets the rest. Both cross-fade
-     their reason over the hint and put it back after a moment. -->
+<!-- `maxTags` shows a counter and turns away further drafts. `validate` checks the rest. both
+     cross-fade their reason over the hint, then restore the hint after a moment. -->
 <Story name="Rich limits" asChild>
 	<div class="max-w-md">
 		<Input
@@ -196,7 +197,7 @@
 	</div>
 </Story>
 
-<!-- the box is the same recipe either way, so the size ladder and the states carry over. -->
+<!-- the box uses the same recipe either way, so the size range and the states carry over. -->
 <Story name="Rich sizes" asChild>
 	<div class="flex max-w-md flex-col gap-3">
 		{#each ["small", "regular", "large"] as const as s (s)}

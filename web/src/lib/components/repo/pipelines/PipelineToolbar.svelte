@@ -37,7 +37,7 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}/pipelines`);
 
-	// keep the query when switching tabs
+	// keep the query when the tab changes
 	const segmentHref = (kind: PipelineFilter) => {
 		const query = page.url.searchParams.get("q");
 		const suffix = query ? `&q=${encodeURIComponent(query)}` : "";
@@ -76,7 +76,7 @@
 			{...segmentProps(filter === "pull_request")}
 			icon={GitPullRequest}
 		>
-			<!-- nbsp: a plain space between the spans gets collapsed away -->
+			<!-- nbsp: a browser removes a plain space between the spans -->
 			<span>Pull<span class={classes.qualifier()}>&nbsp;request</span></span>
 		</Button>
 	</ButtonGroup>

@@ -46,7 +46,7 @@ diffs-container.diffs-container {
 	diffs-container.diffs-container {
 		--diffs-fg-number-override: var(--color-foreground-subtle);
 
-		/* the dark blend is 80/20, hence the subtle backgrounds */
+		/* the dark blend is 80/20, and this is why the backgrounds are subtle */
 		--diffs-bg-addition-override: var(--color-background-success-subtle);
 		--diffs-bg-deletion-override: var(--color-background-danger-subtle);
 		--diffs-addition-color-override: var(--color-foreground-success);

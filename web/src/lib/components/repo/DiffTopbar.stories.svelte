@@ -37,8 +37,8 @@
 			"href",
 			expect.stringContaining(".diff")
 		);
-		// reloads on purpose, the client router would shadow the endpoint with the
-		// commit page's [ref] route and 404
+		// this reloads the page on purpose. the client router would send the request to
+		// the commit page's [ref] route instead of the endpoint, and answer 404
 		for (const link of canvas.getAllByRole("link", { name: /^\./ })) {
 			await expect(link).toHaveAttribute("data-sveltekit-reload");
 		}
@@ -76,7 +76,7 @@
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByTitle("Unified diff")).toHaveAttribute("href", "?diff=unified");
 		await expect(canvas.getByTitle("Split diff")).toHaveAttribute("href", "?diff=split");
-		// replacestate navigation, no noscroll means it jumps to top
+		// a replaceState navigation without noscroll sends the page back to the top
 		for (const link of [canvas.getByTitle("Unified diff"), canvas.getByTitle("Split diff")]) {
 			await expect(link).toHaveAttribute("data-sveltekit-noscroll");
 		}

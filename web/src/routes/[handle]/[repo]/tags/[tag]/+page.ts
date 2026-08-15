@@ -6,7 +6,7 @@ import type { PageLoad } from "./$types";
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
-	// the params arrive decoded, the wire names are raw
+	// the params arrive decoded, but the names on the wire are raw
 	const name = event.params.tag;
 	let entry = await tag(git, name)
 		.then((result) => result.tag)

@@ -19,7 +19,7 @@ export type QueryParams<TName extends keyof XRPCQueries> =
 
 type CursorPage = { items: readonly unknown[]; cursor?: string };
 
-// registered queries whose output is an { items, cursor? } page.
+// this type selects the registered queries whose output is an { items, cursor? } page.
 export type PaginatedQuery = {
 	[K in keyof XRPCQueries]: QueryOutput<K> extends CursorPage ? K : never;
 }[keyof XRPCQueries];

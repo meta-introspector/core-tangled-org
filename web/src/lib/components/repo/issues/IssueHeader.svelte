@@ -1,7 +1,7 @@
 <script lang="ts">
 	interface Props {
 		title: string;
-		// short identifier shown after the title, i.e. the issue record's rkey
+		// short identifier shown after the title, that is, the issue record's rkey
 		rkey: string;
 	}
 

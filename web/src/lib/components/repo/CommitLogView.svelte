@@ -45,7 +45,7 @@
 
 {#snippet authorCell(commit: CommitSummary)}
 	<span class="flex items-center gap-1">
-		<!-- no did/handle on a commit summary, always the placeholder -->
+		<!-- a commit summary has no did or handle, so the avatar always shows the placeholder -->
 		<Avatar size="large" />
 		{#if commit.authorEmail}
 			<a href="mailto:{commit.authorEmail}" class="no-underline hover:underline">
@@ -182,9 +182,9 @@
 					</div>
 					<div class="col-span-3 flex items-start align-top font-mono">
 						{@render shaChip(commit, false)}
-						<!-- TODO: unverified rows indent the actions by a verified-shield
-							width, but no shield renders yet. drop the ml-6 or render the
-							shield once commit verification lands -->
+						<!-- TODO: an unverified row indents the actions by the width of the
+							verified shield, but no shield appears. remove the ml-6, or draw the
+							shield after commit verification arrives. -->
 						<div class="ml-6 inline-flex">
 							{@render copyButton(commit)}
 							{@render treeLink(commit)}

@@ -30,13 +30,13 @@
 <Story name="Empty" args={{ threads: [] }} />
 <Story name="Multiple replies" args={{ threads: [multiReplyThread] }} />
 
-<!-- logged in as alice: her reply in the middle of the thread is being edited inline -->
+<!-- logged in as alice: this story edits her reply in the middle of the thread, inline -->
 <Story
 	name="Editing a mid-thread reply"
 	args={{ threads: [longThread] }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		// only alice's (middle) reply exposes an edit control
+		// only alice's (middle) reply gets an edit control
 		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
 		const textarea = await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
 		await expect(textarea).toHaveValue(sampleComments.mine.body);

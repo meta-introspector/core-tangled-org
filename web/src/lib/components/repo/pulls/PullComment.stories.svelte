@@ -19,7 +19,7 @@
 	});
 </script>
 
-<!-- the rail indents its comment gutter, so the component's own -ml-4 has room -->
+<!-- the rail indents its comment gutter. this gives space for the component's -ml-4 -->
 {#snippet comment(args: Args)}
 	<div class="w-104 max-w-full pl-10">
 		<MockAuthProvider>
@@ -32,7 +32,7 @@
 	{#snippet template(args)}{@render comment(args)}{/snippet}
 </Story>
 
-<!-- authored by the mock viewer: the pencil and trash appear on hover -->
+<!-- authored by the mock viewer: the pencil and trash show on hover -->
 <Story name="Own comment" args={{ comment: sampleComments.mine }}>
 	{#snippet template(args)}{@render comment(args)}{/snippet}
 </Story>

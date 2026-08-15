@@ -20,7 +20,7 @@
 		cancelled: CircleSlash
 	} satisfies Record<PipelineStatus, Component<SvelteHTMLElements["svg"]>>;
 
-	// leave `status` off to let the icon inherit its colour, e.g. inside a Tag
+	// leave `status` off to let the icon inherit its color, for example, inside a Tag
 	export const pipelineStatusIcon = tv({
 		base: "size-3 shrink-0",
 		variants: {

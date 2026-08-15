@@ -33,8 +33,8 @@ const splitSuffix = (url: string): [string, string] => {
 	return at === -1 ? [url, ""] : [url.slice(0, at), url.slice(at)];
 };
 
-// markdown-it percent-encodes destinations before we ever see them, so only the
-// ref still needs encoding
+// markdown-it percent-encodes a destination before this code sees it, so only the
+// ref still needs an encode step
 const repoUrl = (kind: string, url: string, ctx: MarkupContext): string => {
 	const [path, suffix] = splitSuffix(url);
 	if (path === "") return url;
@@ -48,14 +48,14 @@ export const rawUrl = (url: string, ctx: MarkupContext): string => repoUrl("raw"
 
 const hostOf = (url: string): string | null => {
 	try {
-		// the base only matters for protocol relative urls, which have a host anyway
+		// the base is necessary only for a protocol relative url, which already has a host
 		return new URL(url, "https://invalid.").host;
 	} catch {
 		return null;
 	}
 };
 
-// camo wants the target hex encoded
+// camo needs the target in hex
 const toHex = (value: string): string =>
 	Array.from(new TextEncoder().encode(value), (byte) => byte.toString(16).padStart(2, "0")).join(
 		""

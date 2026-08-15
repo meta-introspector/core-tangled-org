@@ -13,8 +13,8 @@ const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	...extra
 });
 
-// gitmirror names both sides of an add or delete after the same path and marks the
-// side that doesn't exist with a null oid
+// gitmirror names both sides of an add or a delete after the same path, and identifies
+// the missing side with a null oid.
 const absent = (path: string) => src(path, { oid: "0".repeat(40), size: 0 });
 
 const json = <TBody>(body: TBody) =>
@@ -31,7 +31,7 @@ const params = {
 	headCommit: "head"
 };
 
-// contents keyed by `<ref>:<path>`, so each side can differ
+// contents are keyed by `<ref>:<path>`, so each side can be different
 const harness = (diffs: MirrorFileDiff[], contents: Record<string, string>) => {
 	const calls: string[] = [];
 	const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
@@ -112,10 +112,10 @@ describe("loadPullDiff", () => {
 			oldFile: { contents: "bye\n" },
 			newFile: { contents: "" }
 		});
-		// two for the changed file, one each for the sides that exist: the absent side
-		// is never fetched, it would 404
+		// two fetches are for the changed file, and one fetch each is for the sides that are
+		// not missing. the missing side is not fetched, because it would give a 404.
 		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(4);
-		// the server prerenders each pair so the first paint ships highlighted
+		// the server prerenders each pair, so the first paint shows highlighted code
 		expect(diff.prerendered?.["a.ts→a.ts"]).toContain("three");
 	});
 
@@ -149,7 +149,7 @@ describe("loadPullDiff", () => {
 		expect(diff.files.map((file) => file.note)).toEqual([
 			"This is a binary file and will not be displayed.",
 			"Submodule pointer, not shown.",
-			// both blob fetches 404
+			// both blob fetches give a 404 status
 			"Contents could not be loaded."
 		]);
 		expect(diff.files.every((file) => file.oldFile === undefined)).toBe(true);
@@ -176,15 +176,15 @@ describe("loadPullInterdiff", () => {
 					hunks: [{ novelLhs: [0], novelRhs: [0], lines: [{ lhs: 0, rhs: 0 }] }],
 					hasSyntacticChanges: false
 				},
-				// the rebased tree only exists inside one gitmirror request, so a left
-				// side with no inline text can never be recovered
+				// the rebased tree is only inside one gitmirror request, so a left side with
+				// no inline text cannot be recovered
 				{
 					lhsSrc: src("b.ts"),
 					rhsSrc: src("b.ts"),
 					hunks: [],
 					hasSyntacticChanges: false
 				},
-				// an added file has no left side to inline in the first place
+				// an added file has no left side to show inline
 				{
 					lhsSrc: absent("c.ts"),
 					rhsSrc: src("c.ts"),
@@ -207,7 +207,7 @@ describe("loadPullInterdiff", () => {
 			oldFile: { contents: "" },
 			newFile: { name: "c.ts", contents: "new\n" }
 		});
-		// one blob per file, the right side only
+		// this fetches one blob for each file, for the right side only
 		expect(calls.filter((path) => path.endsWith("repo.blob"))).toHaveLength(3);
 	});
 });

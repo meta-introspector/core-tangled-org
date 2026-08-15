@@ -28,7 +28,7 @@
 					plate: "rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-3 py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
-					// Figma clips the item rather than letting a long label wrap it taller
+					// in Figma, the item clips a long label instead of growing taller to wrap it
 					label: "min-w-0 truncate",
 					count: "ml-auto"
 				},
@@ -113,7 +113,7 @@
 		class: navClass
 	}: Props = $props();
 
-	// resolved up front so the plate can match hrefs against the destination url
+	// resolved up front, so the plate can match hrefs against the destination URL
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
@@ -121,9 +121,9 @@
 		}))
 	);
 
-	// the plate follows where we're heading rather than where we are, so it leaves
-	// the moment you click instead of waiting on the route's load; aria-current
-	// stays behind on the page that's still on screen
+	// the plate follows the destination of the navigation, not the current page. it moves as
+	// soon as a click happens, and does not wait for the route to load. aria-current stays on
+	// the page that is still on screen
 	const selected = $derived.by(() => {
 		const dest = navigating.to?.url;
 		if (!dest) return active;
@@ -167,8 +167,9 @@
 		measure();
 	});
 
-	// watch every tab, not just the row: a preceding tab changing width (a count
-	// arriving, a webfont landing) shifts the plate without resizing the row
+	// watch every tab, not only the row. when a tab before the selected one changes width, for
+	// example because a count value appears or a web font loads, the plate must move even if
+	// the row itself does not resize
 	$effect(() => {
 		if (!nav) return;
 		const observer = new ResizeObserver(measure);
@@ -177,9 +178,9 @@
 		return () => observer.disconnect();
 	});
 
-	// the first placement lands instantly so the plate never slides in from nowhere;
-	// until it happens the selected tab wears the chrome itself, which is also what
-	// server-rendered and script-less pages get
+	// the first placement lands instantly, so the plate never slides in from nowhere. until
+	// that happens, the selected tab shows the chrome by itself, which is also what a
+	// server-rendered or script-less page gets
 	let placed = false;
 	$effect(() => {
 		if (!box) return;

@@ -55,14 +55,14 @@ const create = <T, Args extends unknown[] = []>(
 	};
 };
 
-// loads run automatically and rerun when reactive values change:
+// a load runs automatically, and it runs again when a reactive value inside it changes:
 // const post = createLoad(() => api.getPost(id));
 //
-// actions only run when called:
+// an action runs only when called:
 // const save = createAction(api.savePost);
 // await save.run(draft);
 //
-// both expose .data, .error, .loading, and .args.
+// both have .data, .error, .loading, and .args.
 export const createAction = <T, Args extends unknown[] = []>(
 	operation: Operation<T, Args>,
 	toError: typeof defaultError = defaultError

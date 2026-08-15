@@ -1,9 +1,10 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the field's resting height, exported so anything that swaps itself in for the field —
-	// MarkdownEditor's preview pane — can match it and avoid resizing the box as you toggle
-	// between them.
+	// this constant sets the height of the field when it is idle. the export lets a
+	// different component, such as the preview pane in MarkdownEditor, replace the field
+	// and match the same height. this prevents a change in the size of the box when the
+	// user moves between the field and the other component.
 	export const textareaMinHeight = "min-h-64";
 
 	export const textareaField = tv({
@@ -13,12 +14,13 @@
 				"flex-1 self-stretch bg-transparent py-2 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
 		variants: {
-			// the floor has to live on the textarea, not the root: the resize handle only ever
-			// shrinks the textarea, so a min-height on the root would let the handle drag past the
-			// box's own minimum and leave dead space under the field. `regular` keeps
-			// textareaMinHeight above in sync — it's 2px shorter because the root's border sits
-			// outside it. `small` is for short fields (an ssh key, a one-line note) where the
-			// editor-sized floor would swallow the form.
+			// the minimum height must be on the textarea element, not on the root element. the
+			// resize handle only decreases the size of the textarea. a minimum height on the root
+			// would let a user drag the textarea below its own minimum height. this would leave
+			// empty space under the field. the `regular` variant aligns with `textareaMinHeight`
+			// above, minus 2 pixels, because the border of the root sits outside the textarea. the
+			// `small` variant is for short fields, for example an SSH key or a note of one line.
+			// there, the full editor minimum height would take too much space in the form.
 			size: {
 				regular: { textarea: "min-h-63.5" },
 				small: { textarea: "min-h-20" }
@@ -98,8 +100,8 @@
 		textareaField({ error, disabled, readonly, resizeable, size })
 	);
 
-	// the root carries no text inset, so the scrollbar and the resize handle sit flush
-	// against the border.
+	// the root element has no padding for text. this lets the scrollbar and the resize
+	// handle sit flush against the border.
 	const textareaPadding = $derived(
 		[iconLeft ? "" : "pl-2.5", loading ? "pr-[1.875rem]" : iconRight ? "" : "pr-2.5"]
 			.filter(Boolean)

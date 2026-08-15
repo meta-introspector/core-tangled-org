@@ -114,7 +114,7 @@
 		}
 	]);
 
-	// last-saved values; Save lights up when the toggles drift from these.
+	// the values from the last save. Save becomes active when a toggle differs from these.
 	let baseline = $state<NotificationPreferences | null>(null);
 
 	const dirty = $derived(baseline !== null && prefs.some((p) => p.enabled !== baseline![p.key]));
@@ -158,9 +158,9 @@
 <ErrorAlert label={loaded.error} />
 <ErrorAlert label={save.error} />
 
-<!-- the full list renders immediately (even server-side) so the layout is
-	stable; only the toggle values fill in once loaded, swapping a same-size
-	skeleton for the real control to avoid a spinner and any bounding-box shift. -->
+<!-- the full list renders immediately, on the server too, which keeps the layout
+	stable. only the toggle values arrive after the load, and a skeleton of the same size
+	holds the place of each control. this prevents a spinner and a change of the box size. -->
 <SettingsList>
 	{#each prefs as pref (pref.key)}
 		{@const Glyph = pref.icon}

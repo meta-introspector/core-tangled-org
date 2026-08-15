@@ -2,8 +2,8 @@ import { dev } from "$app/environment";
 import dolly from "../../../static/logos/dolly.svg?raw";
 import type { RequestHandler } from "./$types";
 
-// the logo is monochrome and tracks the color scheme, so we repaint the favicon
-// per environment to tell a local or next tab apart from production at a glance
+// the logo is monochrome and takes the color scheme, so each environment paints its
+// own favicon. this makes a local tab or a next tab easy to see next to production
 const devTint = "#d97706"; // --color-foreground-warning
 const nextTint = "#4338ca"; // --color-foreground-info
 

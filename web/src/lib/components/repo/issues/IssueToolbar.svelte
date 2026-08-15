@@ -22,8 +22,9 @@
 </script>
 
 <!--
-	grid mirrors the appview: [group | search | new]. on mobile the search spans the
-	full width on its own row while the group and new button share the row below it.
+	this grid has the same layout as the appview: group, search, new. on a mobile
+	screen, the search spans the full row width alone, while the group and the new
+	button share the row below it.
 -->
 <div class="grid grid-cols-[auto_1fr_auto] gap-2">
 	<div class="col-span-3 sm:col-span-1 sm:col-start-2">
@@ -31,7 +32,7 @@
 	</div>
 
 	<ButtonGroup class="sm:row-start-1">
-		<!-- TODO: wire up state filter navigation -->
+		<!-- TODO: connect the state filter navigation -->
 		<Button
 			href={routePath(`${base}?state=open`)}
 			{...segmentProps(state === "open")}
@@ -56,7 +57,7 @@
 		</Button>
 	</ButtonGroup>
 
-	<!-- TODO: point at the new issue route once it exists -->
+	<!-- TODO: point at the new issue route after it exists -->
 	<Button
 		href={routePath(`${base}/new`)}
 		variant="primary"

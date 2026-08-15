@@ -19,7 +19,7 @@
 		ref: string;
 		path: string;
 		kind: BlobKind;
-		// enry language name. the blob xrpc does not expose one yet
+		// the enry language name. the blob xrpc does not give this value.
 		language?: string | null;
 		sizeLabel?: string | null;
 		lines?: number | null;

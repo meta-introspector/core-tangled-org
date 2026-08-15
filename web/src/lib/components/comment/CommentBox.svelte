@@ -15,7 +15,8 @@
 		authorDid: string;
 		authorHandle: string;
 		markup: MarkupContext;
-		// "thread" tucks the box into a comment card, matching its canvas background
+		// the "thread" variant puts the box into a comment card, and aligns with its canvas
+		// background.
 		variant?: "default" | "thread";
 		autofocus?: boolean;
 		onsubmitted?: (submitted: ThreadInput) => void;
@@ -61,7 +62,7 @@
 {/snippet}
 
 {#if isThread}
-	<!-- two-column, mirroring Comment: avatar left, handle + editor right -->
+	<!-- two-column, like Comment: avatar left, handle and editor right -->
 	<div class="flex gap-2 bg-background-default/50 px-6 py-3">
 		<div class="shrink-0">
 			<Avatar did={authorDid} handle={authorHandle} size="large" />

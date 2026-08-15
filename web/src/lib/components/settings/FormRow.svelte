@@ -3,14 +3,15 @@
 
 	interface Props {
 		label: string;
-		/** renders a muted "(optional)" after the label, as on the webhook secret */
+		/** renders a muted "(optional)" mark after the label, as the webhook secret field does */
 		optional?: boolean;
-		/** pass an array to get one line each */
+		/** give an array to get one line for each item */
 		description?: string | string[];
 		for?: string;
-		/** top-align the control when it is taller than the label, e.g. a checkbox list */
+		/** put the control at the top when it is taller than the label, for example a
+		 *  checkbox list */
 		align?: "center" | "start";
-		/** the control — Figma sizes these to 320px on the right of the row */
+		/** the control — the Figma design sets it to 320px wide, at the right of the row */
 		children: Snippet;
 	}
 

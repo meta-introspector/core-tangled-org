@@ -8,8 +8,8 @@ import type * as GetInterdiff from "./lexicons/types/sh/tangled/git/temp2/getInt
 import type * as ListCommits from "./lexicons/types/sh/tangled/git/temp2/listCommits";
 import type * as MergeCheck from "./lexicons/types/sh/tangled/git/temp2/mergeCheck";
 
-// gitmirror's own xrpc surface, proxied through bobbin — its grpc service is
-// internal and streaming, so the read paths the frontend needs live here
+// this is gitmirror's xrpc surface, proxied through bobbin. gitmirror's grpc
+// service is internal and streaming, so the frontend gets its read paths from here.
 const LIST_COMMITS_NSID = "sh.tangled.git.temp2.listCommits";
 const GET_DIFF_NSID = "sh.tangled.git.temp2.getDiff";
 const GET_INTERDIFF_NSID = "sh.tangled.git.temp2.getInterdiff";
@@ -28,8 +28,8 @@ export type MirrorFileDiff = ShTangledGitDefs.FileDiff;
 export const getDiff = (ctx: BobbinContext, params: GetDiff.$params, init?: XrpcRequestInit) =>
 	jsonGet<GetDiff.$output>(ctx, GET_DIFF_NSID, params, init);
 
-// `base*` is the older version's span, `head*` the newer one's: gitmirror
-// rebases base1..base2 onto head1 and diffs the result against head2
+// `base*` identifies the older version's span. `head*` identifies the newer version's
+// span. gitmirror rebases base1..base2 onto head1 and diffs the result against head2.
 export const getInterdiff = (
 	ctx: BobbinContext,
 	params: GetInterdiff.$params,
@@ -46,9 +46,8 @@ export const mergeCheck = (
 
 export type MirrorFileKind = "new" | "deleted" | "renamed" | "changed";
 
-// an add or delete carries the same path on both sides — gix names both resources
-// after the change's location — so the side that doesn't exist is the one whose oid
-// is null, not the one whose path is empty
+// an add or a delete keeps the same path on both sides. gix names each side after
+// the location of the change, so the missing side has a null oid, not an empty path.
 export const diffSideExists = (src: ShTangledGitDefs.DiffSrc): boolean =>
 	src.path !== "" && !/^0+$/.test(src.oid);
 
@@ -60,8 +59,8 @@ export const diffFileKind = (file: MirrorFileDiff): MirrorFileKind => {
 	return file.lhsSrc.path === file.rhsSrc.path ? "changed" : "renamed";
 };
 
-// the payload has no line text, only aligned line numbers: a pair with one side
-// missing is a pure insertion or deletion, a pair with both is a replaced line
+// the payload has no line text, only aligned line numbers. a pair with one side
+// missing is an insertion or a deletion, a pair with both sides is a replaced line.
 export const diffFileStat = (file: MirrorFileDiff): FileStat => {
 	let insertions = 0;
 	let deletions = 0;
@@ -86,7 +85,7 @@ export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 		when: commit.committer.when ?? commit.author.when,
 		// the pull page links a commit row as `firstParent..commit`
 		parent: commit.parents[0],
-		// jj stashes the change id in a commit header, same lookup the appview does
+		// jj keeps the change id in a commit header. the appview uses this same lookup.
 		changeId: commit.extraHeaders.find((header) => header.key === "change-id")?.value
 	};
 };

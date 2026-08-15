@@ -20,8 +20,8 @@ export const buildUrl = (
 	return url;
 };
 
-// lexicon $params are interfaces, so they carry no index signature; rebuilding the object
-// hands buildUrl the plain string-keyed record it iterates
+// A lexicon's $params type is an interface, so it has no index signature. This function makes
+// a plain, string-keyed object from it, so buildUrl can go through the entries.
 export const asParams = <T extends Record<string, QueryValue>>(
 	params: T
 ): Record<string, QueryValue> => Object.fromEntries(Object.entries(params));
@@ -32,7 +32,7 @@ export const toResponseError = async (response: Response): Promise<ClientRespons
 		const body: unknown = await response.json();
 		if (isXRPCErrorPayload(body)) data = body;
 	} catch {
-		// keeps the status-line fallback for non-json bodies
+		// this keeps the status-line fallback error for a body that is not JSON.
 	}
 	return new ClientResponseError({ status: response.status, headers: response.headers, data });
 };

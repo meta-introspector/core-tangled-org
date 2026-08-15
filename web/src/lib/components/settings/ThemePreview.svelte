@@ -1,13 +1,12 @@
 <script module lang="ts">
 	/**
-	 * The Light and Dark thumbnails in Figma are a little mock of the UI built from
-	 * plain rectangles. Both share one geometry and differ only in palette, so the
-	 * shapes live here once and the colours come in as a literal map.
+	 * in Figma the Light and Dark thumbnails are a small mock of the UI, made from plain
+	 * rectangles. the two have the same geometry and differ only in the palette, so the
+	 * shapes are here one time and the colors arrive as a literal map.
 	 *
-	 * Those literals are deliberate: a Light thumbnail has to keep looking light
-	 * while the app itself is in dark mode, so it cannot use semantic tokens. The
-	 * Auto thumbnail is the exception and does use them — following the system is
-	 * the whole point of that option.
+	 * those literals are on purpose. a Light thumbnail must stay light while the app is
+	 * in dark mode, so it cannot use the semantic tokens. the Auto thumbnail is the one
+	 * exception and does use them, because that option exists to obey the system.
 	 */
 	type Role = "surface" | "strong" | "placeholder" | "muted" | "subtle" | "success" | "faint";
 
@@ -63,7 +62,7 @@
 			surface: "#1f2937",
 			strong: "#f3f4f6",
 			placeholder: "#9ca3af",
-			// dark drops the muted/subtle distinction — both resolve to gray-400
+			// dark mode has no difference between muted and subtle, the two are gray-400
 			muted: "#9ca3af",
 			subtle: "#9ca3af",
 			success: "#4ade80",

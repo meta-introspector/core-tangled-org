@@ -3,20 +3,21 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 
 	interface Props {
-		/** plain-text label — omit and render whatever you need through `label` */
+		/** a plain-text label. leave it out and draw your own content through `label` */
 		title?: string;
-		/** pass an array to get one line each */
+		/** give an array to get one line for each item */
 		description?: string | string[];
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		/** replaces `title`/`icon` when the leading side is more than a label */
+		/** this replaces `title` and `icon` when the leading side is more than a label */
 		label?: Snippet;
 		children?: Snippet;
-		/** top-align the control instead of centring it, for tall right-hand content */
+		/** put the control at the top and not at the center, for tall content on the right */
 		align?: "center" | "start";
 		/**
-		 * drop the trailing controls onto their own line below sm. Set it wherever the
-		 * design does: rows carrying a 320px field, a long identifier, or a labelled
-		 * button next to a wide leading block. Short label/toggle pairs stay on one line.
+		 * move the trailing controls to their own line below sm. set this where the design
+		 * does. that is a row with a 320px field, a row with a long identifier, or a row
+		 * with a labeled button next to a wide leading block. a short label with a toggle
+		 * stays on one line.
 		 */
 		stack?: boolean;
 		class?: string;
@@ -70,7 +71,7 @@
 		</span>
 	{/if}
 	{#if children}
-		<!-- a field that wants the whole width says so with `w-full sm:w-80` and fills it instead -->
+		<!-- a field that needs the whole width sets `w-full sm:w-80` and fills the row -->
 		<div
 			class="flex items-center gap-2 {stack
 				? 'w-full justify-end sm:w-auto sm:shrink-0'

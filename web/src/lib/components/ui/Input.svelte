@@ -1,6 +1,6 @@
 <script lang="ts">
-	// inputField and InputTag live in ./inputField, which owns what both renderings read;
-	// re-exporting them from here trips eslint's no-import-assign on module scripts
+	// inputField and InputTag live in ./inputField, and that file owns what both renderings read.
+	// re-exporting them from here trips eslint's no-import-assign rule on module scripts.
 	import type { Component, Snippet } from "svelte";
 	import type { HTMLInputAttributes, SvelteHTMLElements } from "svelte/elements";
 	import {
@@ -23,35 +23,38 @@
 		suffix?: string;
 		element?: HTMLInputElement;
 		class?: string;
-		/** Turn the field into a token editor: it still takes a draft, but what's committed lands
-		 *  as a removable chip beside the caret. Same box, same states — reach for it once one
-		 *  value stops being enough. */
+		/** turns the field into a token editor. the field still takes a draft, but each committed
+		 *  value lands as a removable chip beside the caret. the box and the states stay the same,
+		 *  so use this prop when a single value is not sufficient. */
 		rich?: boolean;
 		// rich only
-		/** two-way; the tokens the field holds. A bare `value` is a tag, a `field` makes it a filter. */
+		/** two-way binding for the tokens the field holds. a bare `value` renders as a tag, and a
+		 *  `field` makes it a filter. */
 		tags?: InputTag[];
-		/** hard ceiling on tags; native `max` still reaches the plain input */
+		/** hard limit on the number of tags. the native `max` attribute still applies to the plain
+		 *  input. */
 		maxTags?: number;
-		/** what commits the draft: Enter, a typed space, a typed comma, or any mix. Defaults to
-		 *  Enter alone. Whatever's in here splits a paste too. */
+		/** sets what commits the draft: Enter, a typed space, a typed comma, or any mix of them.
+		 *  Enter alone is the default. the characters set here also split a pasted value. */
 		commitOn?: TagCommitKey[];
 		allowDuplicates?: boolean;
-		/** vet a candidate before it lands; return a string to say why it didn't */
+		/** checks a candidate value before it becomes a chip. return a string to say why it failed. */
 		validate?: (value: string) => boolean | string;
-		/** typeahead source. Anything already added is dropped from the list. */
+		/** typeahead source. the field drops anything already added from the list. */
 		suggestions?: InputTag[];
-		/** take filtering over, e.g. to query a server: `suggestions` is then rendered as given */
+		/** override filtering, for example to query a server. `suggestions` then renders exactly
+		 *  as given. */
 		onSearch?: (query: string) => void;
 		onAdd?: (tag: InputTag) => void;
 		onRemove?: (tag: InputTag) => void;
-		/** persistent helper text; a rejection cross-fades over it */
+		/** persistent helper text. a rejection message cross-fades over it. */
 		hint?: string;
 		emptyLabel?: string;
 		label?: string;
 		panelClass?: string;
-		/** the body of a chip — this is where a User, a ColorBall, an avatar stack goes */
+		/** the body of a chip. this is where a User, a ColorBall, or an avatar stack goes. */
 		tag?: Snippet<[InputTag]>;
-		/** the body of a suggestion row; defaults to the chip's rendering */
+		/** the body of a suggestion row. it defaults to the rendering used for the chip. */
 		suggestion?: Snippet<[InputTag]>;
 	}
 

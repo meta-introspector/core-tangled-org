@@ -13,19 +13,19 @@
 
 	interface Props {
 		file: DiffFile;
-		// resolved display path (new name, falling back to old)
+		// the path to show. this is the new name, or the old name when there is no new one
 		name: string;
 		stat: DiffStat;
-		// pierre's structured diff, absent for binaries
+		// pierre's structured diff. a binary file has none
 		fileDiff?: FileDiffMetadata;
-		// server-prerendered shadow dom for fileDiff
+		// the shadow dom for fileDiff, prerendered on the server
 		prerenderedHTML?: string;
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
-		// blob route for the "view file" link, hidden when absent
+		// the blob route for the "view file" link. without it the link stays hidden
 		blobUrl?: string;
 		open?: boolean;
-		// review-button slot on the file header (pull pages)
+		// the slot for the review button in the file header, used on a pull page
 		headerActions?: Snippet<[DiffFile]>;
 	}
 
@@ -42,9 +42,9 @@
 	}: Props = $props();
 </script>
 
-<!-- the summary sticks below the topbar and needs a solid bg
-     or the diff shows through. z-[5] keeps it under the z-10 topbar it
-     shares its sticky band with -->
+<!-- the summary stays below the topbar and needs a solid background, or the diff
+     shows through it. z-[5] keeps it under the z-10 topbar, which shares the same
+     sticky band -->
 <details
 	bind:open
 	id="file-{name}"

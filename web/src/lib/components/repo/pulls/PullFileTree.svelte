@@ -14,7 +14,7 @@
 
 	type TreeNode = TreeDir | TreeFile;
 
-	// first-seen order (the diff's file order), no re-sorting
+	// the order the files come in, which is the diff's own order. nothing sorts them again
 	const buildTree = (paths: string[]): TreeNode[] => {
 		const roots: TreeNode[] = [];
 		const dirs: Record<string, TreeDir> = Object.create(null);
@@ -44,7 +44,7 @@
 	import FolderOpen from "$icon/folder-open";
 
 	interface Props {
-		// full slash-separated paths, anchors point at `#file-<path>`
+		// the full paths, with a slash between the parts. an anchor points at `#file-<path>`
 		files: { name: string }[];
 	}
 
@@ -52,9 +52,9 @@
 
 	const tree = $derived(buildTree(files.map((file) => file.name)));
 
-	// the appview names a tailwind group per nesting level (`group/level-3`) so a
-	// folder icon only follows its own <details>; tracking open state per path is
-	// the same result without the twelve-deep safelist
+	// the appview names a tailwind group for each nesting level (`group/level-3`), so a
+	// folder icon obeys only its own <details>. an open state for each path gives the
+	// same result and needs no safelist twelve levels deep
 	let closed = $state<Record<string, boolean>>({});
 </script>
 

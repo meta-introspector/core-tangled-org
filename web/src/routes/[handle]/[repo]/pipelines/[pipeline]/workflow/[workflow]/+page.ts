@@ -11,11 +11,11 @@ export const load: PageLoad = async (event) => {
 	const ctx = createSpindleClient(spindle, event.fetch);
 
 	const result = await getPipeline(ctx, { pipeline: event.params.pipeline }).catch(() => {
-		// unknown id or dead spindle is a 404 for this page
+		// an unknown id, or a spindle that does not answer, is a 404 for this page
 		error(404, `Could not load pipeline ${event.params.pipeline} from ${spindle}`);
 	});
 
-	// spindle returning another repo is invalid
+	// a spindle that answers for a different repo is invalid
 	if (result.repo !== repoDid) error(404, "Pipeline belongs to another repo");
 
 	const pipeline = toPipelineSummary(result, repoDid);

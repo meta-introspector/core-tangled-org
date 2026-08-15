@@ -1,4 +1,4 @@
-// view models produced by the profile route loads and consumed by the cards.
+// the profile route's load functions make these view models. the cards use them.
 
 export interface ProfileCounts {
 	repos: number;
@@ -25,7 +25,7 @@ export interface RepoCardData {
 	viewerStarRkey?: string | null;
 }
 
-// legacy repos have no repoDid
+// some repos have no repoDid
 export const repoKey = (repo: RepoCardData): string => repo.repoDid || repo.rkey || repo.name;
 
 export interface StringCardData {
@@ -66,21 +66,21 @@ export interface VouchData {
 	createdAt: string;
 }
 
-// the viewer's own vouch on a profile, driving the vouch button state
+// the viewer's own vouch on a profile. it drives the vouch button state.
 export interface DirectVouch {
 	kind: "vouch" | "denounce";
 	reason?: string;
 }
 
-// an indirect vouch/denounce on a profile from someone other than the viewer
+// an indirect vouch or denounce on a profile, from a person other than the viewer
 export interface NetworkVouch {
 	did: string;
 	handle?: string;
 	kind: "vouch" | "denounce";
 }
 
-// the on-demand payload behind the profile hovercard: enough to render a compact
-// card without loading the full profile route
+// the payload the profile hovercard loads when it opens. it has enough data to
+// render a compact card without a call to the full profile route.
 export interface ProfileCardData {
 	did: string;
 	handle: string;

@@ -53,11 +53,11 @@ export const blobRawUrl = (
 	params: { repo: string; ref: string; path: string }
 ): string => buildUrl(serviceUrl, BLOB_NSID, params).toString();
 
-// same heuristic as git: a null byte in the first chunk means binary
+// this uses the same heuristic as git: a null byte in the first chunk means the file is binary.
 const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);
 
-// temp.getBlob answers raw bytes only, metadata comes from getEntry and
-// the binary flag from a content sniff
+// temp.getBlob gives raw bytes only. metadata comes from getEntry, and the binary
+// flag comes from a content sniff.
 export const blob = async (
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path: string },

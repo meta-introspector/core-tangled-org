@@ -28,15 +28,15 @@
 	import type { Snippet } from "svelte";
 	import type { HTMLAttributes } from "svelte/elements";
 
-	// text whose own colour is swept by a lighter (or, in dark mode, darker)
-	// highlight — for pending states like "cloning", "running", "waiting for a
-	// runner". Ported from spelte.dev/docs/shimmer-text, with the js animation
-	// dropped for plain css and the palette swapped for our semantic tokens.
+	// text whose own color is swept by a lighter highlight in light mode, or a darker highlight
+	// in dark mode. it suits pending states such as "cloning", "running", or "waiting for a
+	// runner". this component started as a port of spelte.dev/docs/shimmer-text, with the
+	// JavaScript animation replaced by plain CSS and the palette replaced by our semantic tokens.
 	interface Props extends Omit<HTMLAttributes<HTMLSpanElement>, "class" | "children"> {
 		color?: ShimmerTextVariants["color"];
-		/** seconds for one full cycle — the sweep takes half of it, then it rests */
+		/** seconds for one full cycle. the sweep takes half of it, then the text rests */
 		duration?: number;
-		/** seconds to wait before the first sweep, for staggering several lines */
+		/** seconds to wait before the first sweep, so several lines can start one after another */
 		delay?: number;
 		class?: string;
 		children: Snippet;
@@ -75,9 +75,9 @@
 	}
 
 	.shimmer {
-		/* mixing towards the page colour lightens the highlight in light mode and
-		   darkens it in dark mode, so no dark: override is needed. override the
-		   custom property when the text sits on a non-default surface. */
+		/* the highlight color mixes toward the page color. this lightens it in light mode and
+		   darkens it in dark mode, so no dark: override is needed. override the custom property
+		   when the text sits on a non-default surface. */
 		--shimmer-highlight: color-mix(in srgb, currentColor 40%, var(--color-background-default));
 
 		background-color: currentColor;
@@ -97,8 +97,8 @@
 		animation: shimmer var(--shimmer-duration) linear var(--shimmer-delay) infinite;
 	}
 
-	/* parked off to the left, the gradient never shows and the flat
-	   background-color paints the text in its own colour */
+	/* with the animation off, the background stays at its start position on the left. the
+	   gradient never shows, so the flat background-color paints the text in its own color */
 	@media (prefers-reduced-motion: reduce) {
 		.shimmer {
 			animation: none;

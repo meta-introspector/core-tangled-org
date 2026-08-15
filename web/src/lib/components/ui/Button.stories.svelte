@@ -37,7 +37,7 @@
 	});
 </script>
 
-<!-- Button content comes through its `children` snippet, provided here as Story slot content. -->
+<!-- the button's content comes through the `children` snippet, which the Story component supplies here as slot content. -->
 <Story name="Default">Button</Story>
 <Story name="Primary" args={{ variant: "primary" }}>Save</Story>
 <Story name="Ghost" args={{ variant: "ghost" }}>Cancel</Story>
@@ -67,7 +67,7 @@
 <Story name="Icon right" args={{ icon: ChevronRight, iconSide: "right" }}>Next</Story>
 <Story name="Icon only" args={{ icon: Star, "aria-label": "Star" }} />
 
-<!-- the icon rides the same gap and scales with the size variant. -->
+<!-- the icon uses the same gap as the label, and scales with the size variant. -->
 <Story name="Icon sizes" asChild>
 	<div class="flex items-center gap-3">
 		<Button size="small" icon={Star}>Small</Button>
@@ -76,7 +76,7 @@
 	</div>
 </Story>
 
-<!-- press these: the icon and label sink together while the button box stays put. -->
+<!-- when you press these buttons, the icon and label move down together, but the button box does not move. -->
 <Story name="Icons with inset shadow" asChild>
 	<div class="flex items-center gap-3">
 		<Button insetShadow icon={Star}>Star</Button>

@@ -3,9 +3,10 @@
 	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import VouchButton from "./VouchButton.svelte";
 
-	// distinct dids per story keep the derived popover ids unique on the autodocs
-	// page (several triggers render there at once). none match the mock user's did
-	// (did:plc:alice), so the button always shows — except the "Self" story.
+	// each story uses a different did. this keeps the derived popover ids different on
+	// the autodocs page, where several triggers render at the same time. none of the dids
+	// match the mock user's did (did:plc:alice), so the button always shows, except in
+	// the "Self" story.
 	const { Story } = defineMeta({
 		title: "Profile/VouchButton",
 		component: VouchButton,
@@ -24,7 +25,7 @@
 	});
 </script>
 
-<!-- signed in, no existing vouch: neutral trigger, popover opens on "None" -->
+<!-- signed in, with no vouch. the trigger is neutral, and the popover opens with "None" selected. -->
 <Story name="Undecided">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -35,7 +36,7 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has vouched: success trigger, popover preselects "Vouch" + reason -->
+<!-- the trigger shows success, and the popover opens with "Vouch" selected and shows the existing reason -->
 <Story name="Vouched">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -53,7 +54,7 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has denounced: danger trigger, popover preselects "Denounce" -->
+<!-- the trigger shows danger, and the popover opens with "Denounce" selected -->
 <Story name="Denounced">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -68,8 +69,8 @@
 	{/snippet}
 </Story>
 
-<!-- the appearance matrix: bordered vs borderless (both raised), across all three
-	 vouch states. tweak the `bordered`/`insetShadow` controls to compare. -->
+<!-- the appearance grid: bordered and borderless triggers, the two of them raised, across all three
+	 vouch states. adjust the `bordered` and `insetShadow` controls to compare them. -->
 <Story name="Appearance variants">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -107,7 +108,7 @@
 	{/snippet}
 </Story>
 
-<!-- borderless ghost trigger: no outline, state carried by icon + label color -->
+<!-- a borderless ghost trigger, with no outline. the icon and label color show the state. -->
 <Story name="Borderless" args={{ bordered: false }}>
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -122,7 +123,7 @@
 	{/snippet}
 </Story>
 
-<!-- flat trigger, opting out of the default inset shadow -->
+<!-- a flat trigger, without the default inset shadow -->
 <Story name="Without shadow" args={{ insetShadow: false }}>
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -137,8 +138,8 @@
 	{/snippet}
 </Story>
 
-<!-- submitting hits the mock agent's rejecting fetch, so the popover shows the
-	 error state after pressing Save -->
+<!-- the mock agent's fetch always fails. after the user presses Save, the popover
+	 shows the error state. -->
 <Story name="Submission fails">
 	{#snippet template(args)}
 		<MockAuthProvider>
@@ -153,7 +154,7 @@
 	{/snippet}
 </Story>
 
-<!-- signed out: falls back to a login call-to-action -->
+<!-- signed out: the button becomes a login link -->
 <Story name="Signed out">
 	{#snippet template(args)}
 		<MockAuthProvider signedIn={false}>
@@ -164,7 +165,7 @@
 	{/snippet}
 </Story>
 
-<!-- viewing your own profile: the button is hidden entirely (renders nothing) -->
+<!-- for the viewer's own profile, the button is fully hidden and renders nothing -->
 <Story name="Self (hidden)">
 	{#snippet template(args)}
 		<MockAuthProvider>

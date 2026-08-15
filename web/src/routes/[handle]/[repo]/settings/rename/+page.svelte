@@ -18,7 +18,8 @@
 	const back = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const did = $derived(data.repo.ownerDid);
 
-	// the point of the screen: these survive a rename, the handle-based ones don't
+	// this is the point of the screen. these urls stay valid after a rename, but a url
+	// built on the handle does not
 	const stableUrls = $derived([`https://tangled.org/${did}`, `git@tangled.org:${did}`]);
 
 	const copyFeedback = createCopyFeedback();
@@ -26,7 +27,7 @@
 	let name = $state("");
 	const valid = $derived(name.trim().length > 0 && name.trim() !== data.repo.name);
 
-	// mocked — renaming is not wired up yet
+	// mocked — renaming is not connected yet
 	const submit = () => goto(routePath(back));
 </script>
 

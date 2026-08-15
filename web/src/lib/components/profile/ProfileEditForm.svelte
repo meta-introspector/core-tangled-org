@@ -20,7 +20,7 @@
 
 	const auth = getAuth();
 
-	// seed once; the profile prop can't change while the form is open.
+	// this sets the initial value one time. the profile prop cannot change while the form is open.
 	const seed = untrack(() => profile);
 	let description = $state(seed?.description ?? "");
 	let pronouns = $state(seed?.pronouns ?? "");
@@ -41,7 +41,8 @@
 			const agent = auth.agent;
 			if (!agent) return;
 			const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
-			// put replaces the whole record, so carry unedited fields (avatar, pins, stats).
+			// put replaces the whole record, so keep the fields the form does not edit (avatar,
+			// pins, stats).
 			const record: ProfileRecord = {
 				...profile,
 				$type: "sh.tangled.actor.profile",

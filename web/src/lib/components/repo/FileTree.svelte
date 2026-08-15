@@ -29,8 +29,9 @@
 		return `${base}/${kind}/${encodedRef}/${encodePathSegments(target)}`;
 	};
 
-	// lucide puts fill="none" on the path itself, which beats anything inherited
-	// from the svg, so the class has to reach the path
+	// lucide sets fill="none" on the path itself, and this setting overrides any
+	// fill inherited from the svg. because of this, the class must target the
+	// path directly
 	const iconClassFor = (entry: TreeEntrySummary) =>
 		entry.kind === "directory" ? "size-4 shrink-0 [&_path]:fill-current" : "size-4 shrink-0";
 
@@ -48,7 +49,7 @@
 	};
 </script>
 
-<!-- the divider belongs to whatever column the tree is sat in -->
+<!-- the divider belongs to the column that holds the tree, not to this component -->
 <div class="min-w-0">
 	{#each entries as entry (entry.name)}
 		{@const Glyph = iconFor(entry)}

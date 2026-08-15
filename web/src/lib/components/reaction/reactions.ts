@@ -15,8 +15,9 @@ export interface ReactionGroup {
 	viewerRkey?: string;
 }
 
-// groups flat reaction records by emoji, keeping OrderedReactionKinds order and
-// dropping kinds nobody used. handleOf resolves a reactor did to a display handle.
+// this function groups flat reaction records by emoji. it keeps the order from
+// ORDERED_REACTION_KINDS, and drops kinds with no reactions. handleOf turns a reactor's
+// did into a display handle.
 export function buildReactions(
 	items: RecordView<ReactionRecord>[],
 	viewerDid?: string,
@@ -46,7 +47,7 @@ export function buildReactions(
 	return ORDERED_REACTION_KINDS.filter((k) => groups.has(k)).map((k) => groups.get(k)!);
 }
 
-// optimistic addition for a reaction group
+// adds an optimistic reaction to a group, before the server write completes
 export function withViewerReaction(
 	group: ReactionGroup,
 	viewerHandle: string,
@@ -61,9 +62,9 @@ export function withViewerReaction(
 	};
 }
 
-// optimistic removal for a reaction group
+// removes an optimistic reaction from a group, before the server write completes
 export function withoutViewerReaction(group: ReactionGroup, viewerHandle: string): ReactionGroup {
-	// drop one occurrence of the viewer; count never dips below zero
+	// drop one occurrence of the viewer. the count never goes below zero.
 	const idx = group.users.indexOf(viewerHandle);
 	const users = idx === -1 ? group.users : group.users.filter((_, i) => i !== idx);
 	return {
@@ -75,8 +76,9 @@ export function withoutViewerReaction(group: ReactionGroup, viewerHandle: string
 	};
 }
 
-// optimistic add of a fresh reaction (e.g. from the picker): bumps the group if the
-// kind is already present, otherwise inserts a new one, keeping canonical emoji order.
+// adds an optimistic reaction, for example one from the picker. it increases the count
+// of the group with that kind, or puts in a new group when no group has that kind. the
+// result keeps the standard emoji order.
 export function upsertViewerReaction(
 	groups: ReactionGroup[],
 	kind: ReactionKind,

@@ -36,7 +36,7 @@ export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
 const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
-// local dev (localinfra) points these at the local pds/plc; defaults are the public network.
+// local dev (localinfra) points these at the local pds and plc. The defaults are the public network.
 const HANDLE_RESOLVER_URL =
 	import.meta.env.VITE_HANDLE_RESOLVER_URL?.replace(/\/+$/, "") ?? "https://public.api.bsky.app";
 const PLC_DIRECTORY_URL = import.meta.env.VITE_PLC_DIRECTORY_URL?.replace(/\/+$/, "");
@@ -106,7 +106,7 @@ const miniDocSchema = v.object({
 	pds: v.optional(v.string())
 });
 
-// the oauth `state` we hand to createAuthorizationUrl and read back on the callback
+// the oauth `state` value that this code gives to createAuthorizationUrl, and reads back in the callback.
 const authorizationStateSchema = v.object({ returnTo: v.optional(v.string()) });
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
@@ -178,7 +178,7 @@ export const createAuth = (
 	bobbinUrl: string,
 	initial?: { did: string; handle: string } | null
 ): Auth => {
-	// the seed did comes off a cookie, so a malformed one starts us logged out
+	// the seed did comes from a cookie. A bad did makes the initial state logged-out.
 	const seedDid = v.safeParse(v.didString(), initial?.did);
 	const seed = initial && seedDid.ok ? { did: seedDid.value, handle: initial.handle } : null;
 	const bobbinUrlValue = bobbinUrl;
@@ -193,7 +193,7 @@ export const createAuth = (
 	);
 	let accounts = $state<AuthAccount[]>([]);
 
-	// merge atcute's stored sessions with persisted account metadata.
+	// merge atcute's stored sessions with the saved account data.
 	const syncAccounts = () => {
 		accounts = reconcileAccounts(browser ? listStoredSessions() : [], loadAccounts());
 		saveAccounts(accounts);
@@ -249,7 +249,7 @@ export const createAuth = (
 		void hydrateProfile(did, nextAgent);
 	};
 
-	// prune dead sessions when re-adoption fails.
+	// remove a dead session when activate fails to adopt it again.
 	const activate = async (did: Did): Promise<boolean> => {
 		try {
 			const session = await getSession(did, { allowStale: true });

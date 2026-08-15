@@ -1,8 +1,8 @@
 import type { Handle } from "@sveltejs/kit";
 
 export const handle: Handle = async ({ event, resolve }) => {
-	// Keep bobbin off the public network. In Cloudflare this is a Worker
-	// service binding; the browser only ever sees the web origin.
+	// Keep bobbin off the public network. In Cloudflare, this is a Worker
+	// service binding. The browser only sees the web origin.
 	if (event.url.pathname === "/xrpc" || event.url.pathname.startsWith("/xrpc/")) {
 		const bobbin = event.platform?.env?.BOBBIN;
 		if (bobbin) {
@@ -13,12 +13,11 @@ export const handle: Handle = async ({ event, resolve }) => {
 	}
 
 	return resolve(event, {
-		// sveltekit blocks atcute fetch handler from reading headers
-		// because it assumes backend APIs might return sensitive headers.
-		// this happens when during CSR we run a fetch that was the same
-		// as one ran during SSR, so sveltekit tries to give that fetch
-		// the data we already had.
-		// so we allow these headers to have atcute function properly.
+		// sveltekit blocks the atcute fetch handler from reading response headers. it assumes
+		// a backend API can return sensitive headers. this happens when a fetch during CSR is
+		// the same request as one that ran during SSR. in this case, sveltekit tries to give
+		// the CSR fetch the data from the SSR fetch. this filter lets these two headers
+		// through, so atcute works correctly.
 		filterSerializedResponseHeaders(name) {
 			return name === "content-type" || name === "content-length";
 		}

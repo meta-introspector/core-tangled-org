@@ -2,23 +2,24 @@ import { browser } from "$app/environment";
 import type { Did } from "@atcute/lexicons/syntax";
 import * as v from "@atcute/lexicons/validations";
 
-// atcute owns oauth sessions; this stores metadata/order and active-account cookies.
+// atcute owns the oauth sessions. This file stores the account metadata, the order, and the
+// active-account cookies.
 
 export const CURRENT_DID_KEY = "tangled.currentDid";
 export const CURRENT_HANDLE_KEY = "tangled.currentHandle";
 const ACCOUNTS_KEY = "tangled.accounts";
 
-// appview account cap parity
+// this aligns with the account cap of the appview.
 export const MAX_ACCOUNTS = 20;
 
 export interface AuthAccount {
 	did: Did;
 	handle: string;
-	// unix seconds; appview parity
+	// in unix seconds, to align with the appview.
 	addedAt: number;
 }
 
-// the parser for whatever localStorage hands back: entries that fail it are dropped
+// the parser for whatever localStorage returns. An entry that fails it is dropped.
 const accountSchema = v.object({
 	did: v.didString(),
 	handle: v.string(),
@@ -53,7 +54,7 @@ export const saveAccounts = (accounts: readonly AuthAccount[]): void => {
 	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
 };
 
-// stored sessions are authoritative, metadata only supplies order and handle
+// the stored sessions decide which accounts exist. The metadata only gives the order and the handle.
 export const reconcileAccounts = (
 	stored: readonly Did[],
 	meta: readonly AuthAccount[]
@@ -69,7 +70,7 @@ export const reconcileAccounts = (
 	return ordered;
 };
 
-// dedupe by did, preserve insertion order, and keep the original addedAt.
+// remove a duplicate account by did, keep the insertion order, and keep the original addedAt.
 export const upsertAccount = (
 	accounts: readonly AuthAccount[],
 	account: AuthAccount

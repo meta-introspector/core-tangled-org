@@ -7,7 +7,7 @@ import type { StringRecord } from "./records";
 
 const STRING_COLLECTION: Nsid = "sh.tangled.string";
 
-// strings live at a generated tid rkey; put upserts the record at `rkey`.
+// strings live at a generated tid rkey. put upserts the record at `rkey`.
 export const putString = async (
 	agent: OAuthUserAgent,
 	rkey: string,

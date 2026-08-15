@@ -36,9 +36,9 @@
 	let view = $derived(data.view);
 	let active = $derived(activeVersion(view));
 
-	// close/merge/reopen flip the state optimistically: bobbin has no read-your-writes, so
-	// re-reading right after the write would still report the old state. the override only
-	// lives until the next load, which is when bobbin has caught up
+	// close, merge and reopen change the state locally first, because bobbin has no
+	// read-your-writes. a read directly after the write still gives the old state. the
+	// override stays only until the next load, when bobbin is in sync again
 	let stateOverride = $state<PullState | undefined>();
 	$effect(() => {
 		void data.pull.state;
@@ -46,9 +46,9 @@
 	});
 	const pullState = $derived(stateOverride ?? pull.state);
 
-	// an edit overrides title/body for the same reason: bobbin only has the new record once it
-	// has ingested it. reassigning `pull` would also reset `versions`, which holds optimistically
-	// inserted comments, so the edit keeps its own override instead
+	// an edit overrides the title and the body for the same reason, because bobbin gets the
+	// new record only after it ingests the write. a new value for `pull` would also reset
+	// `versions`, which holds the local comments, so the edit keeps its own override
 	let editing = $state(false);
 	let edited = $state<{ title: string; body: string; bodyHtml: string | null }>();
 	$effect(() => {
@@ -74,8 +74,9 @@
 
 	const head = $derived(pull.versions.at(-1)?.head);
 
-	// the mergeability check runs in the browser after paint rather than blocking the loader:
-	// it is a real 3-way merge on gitmirror. `createLoad` reruns when the pull's head moves
+	// the merge check runs in the browser after the paint, and does not hold up the loader,
+	// because it is a real 3-way merge on gitmirror. `createLoad` runs it again when the
+	// head of the pull moves
 	const check = createLoad(async () => {
 		if (pullState !== "open" || !data.repo.repoDid || !head) return undefined;
 		const mirror = createBobbinClient({
@@ -86,7 +87,8 @@
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		// gitmirror compares two commits, so the target branch has to be resolved to its tip
+		// gitmirror compares two commits, so this code first resolves the target branch to
+		// its tip
 		const target = await getBranch(mirror, {
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
@@ -110,9 +112,9 @@
 				: undefined
 	});
 
-	// the rail's comments are bucketed by round, so the page keeps its own copy and
-	// patches the right bucket optimistically — same shape as the issue page's
-	// insert/update/remove, minus the reply threading pulls don't have
+	// the comments in the discussion column are grouped by round, so the page keeps its
+	// own copy and patches the correct group locally. this is the same shape as the
+	// insert, update and remove on the issue page, but a pull has no reply threads
 	let versions = $derived(pull.versions);
 
 	const patchRound = (round: number, next: (comments: CommentView[]) => CommentView[]) => {
@@ -148,9 +150,10 @@
 	// the appview's interdiff button always steps back exactly one version
 	let interdiffRange = $derived(`${active - 1}..${active}`);
 
-	// a commit row narrows the current view: to its own range in a diff, to its
-	// change in an interdiff. the appview links 8-char hashes and resolves them
-	// server-side; `git.temp2.getDiff` only takes full shas, so link those
+	// a commit row narrows the current view. in a diff it narrows to its own range, in
+	// an interdiff to its own change. the appview links 8-character hashes and resolves
+	// them on the server, but `git.temp2.getDiff` takes a full sha only, so these links
+	// carry the full sha
 	let commitHref = $derived((commit: CommitSummary) =>
 		view.mode === "interdiff"
 			? href(interdiffRange, commit.changeId)
@@ -162,13 +165,13 @@
 			: href(view.version)
 	);
 
-	// the rail collapses on desktop and is a bottom sheet below lg, so the page
-	// owns the state the diff toolbar and the rail both read
+	// the discussion column collapses on desktop, and below lg it is a bottom sheet, so
+	// the page holds the state that the diff toolbar and the column read
 	let discussionOpen = $state(true);
 	let railOpen = $state(true);
 	let rail = $state<HTMLElement>();
 
-	// the sheet dims the page and locks its scroll while it is up on mobile
+	// while the sheet is open on mobile, it dims the page and stops the page scroll
 	let sheetUp = $derived(discussionOpen && railOpen);
 	$effect(() => {
 		if (!browser) return;
@@ -197,14 +200,14 @@
 {/snippet}
 
 <!--
-	unlike every other repo page this one is laid out by the page, not the layout:
-	the discussion rail runs the full page height beside the repo chrome, and the
-	diff below needs the whole viewport width, so only the conversation half stays
+	this page builds its own layout, which no other repo page does. the discussion
+	column goes down the full page height next to the repo header and tabs, and the
+	diff below it needs the full viewport width, so only the conversation half stays
 	inside the reading column
 -->
 <div class="group/pr-layout flex px-1">
 	<div class="min-w-0 flex-1">
-		<!-- max-w-5xl is the layout's max-w-screen-lg, spelled the way the linter wants -->
+		<!-- max-w-5xl is the layout's max-w-screen-lg, in the spelling the linter accepts -->
 		<div class="mx-auto max-w-5xl">
 			<RepoHeader
 				repo={data.repo}
@@ -240,7 +243,7 @@
 								sourceBranch={pull.source?.branch}
 								actions={data.actions.isAuthor ? pullActions : undefined}
 							/>
-							<!-- todo: reactions once the loader returns them -->
+							<!-- todo: reactions, after the loader returns them -->
 							<IssueBody {body} {bodyHtml} />
 						{/if}
 					</TabPanel>
@@ -277,8 +280,8 @@
 			</div>
 		</div>
 
-		<!-- full-bleed on purpose, it is the reason this page places its own repo
-		     header instead of taking the layout's -->
+		<!-- this panel goes edge to edge on purpose, and that is why the page draws its
+		     own repo header in place of the layout header -->
 		<PullDiffPanel
 			diff={data.diff}
 			diffError={data.diffError}
@@ -308,7 +311,7 @@
 		/>
 	</div>
 
-	<!-- the mobile sheet's scrim, click it to put the sheet away -->
+	<!-- the scrim of the mobile sheet. a click on it closes the sheet -->
 	<div
 		class="fixed inset-0 z-20 bg-alpha-dark-50 transition-opacity duration-300 lg:hidden {sheetUp
 			? 'opacity-100'

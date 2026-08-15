@@ -3,8 +3,8 @@ import { blobRawUrl } from "$lib/api/gitclient";
 import { resolveRepoFromParams } from "$lib/server/repo";
 import type { RequestHandler } from "./$types";
 
-// redirecting instead of proxying keeps repo content off our own origin, same
-// as camo and avatar
+// a redirect keeps the repo content away from our own origin, and a proxy would not.
+// camo and avatar do the same
 export const GET: RequestHandler = async (event) => {
 	const { ref, path } = event.params;
 

@@ -2,10 +2,10 @@
 	import type { Snippet } from "svelte";
 
 	interface Props {
-		/** Figma uses 16px on General's label blocks and 14px on Access/Pipelines */
+		/** Figma uses 16px on the label blocks in General, and 14px in Access and Pipelines */
 		title?: string;
 		titleSize?: "regular" | "large";
-		/** pass an array to get one line each */
+		/** give an array to get one line for each item */
 		description?: string | string[];
 		action?: Snippet;
 		separator?: boolean;
@@ -28,8 +28,9 @@
 
 <div class="flex w-full flex-col gap-4">
 	{#if title || lines.length > 0 || action}
-		<!-- the action sits on the last line of the description, not its middle — until
-		     the description needs the whole phone width, where it drops below instead -->
+		<!-- the action aligns with the last line of the description, not the vertical
+		     middle. it moves to a new line below only when the description must have
+		     the full width of a phone. -->
 		<div
 			class="flex w-full flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-16"
 		>

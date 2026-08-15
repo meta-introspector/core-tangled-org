@@ -60,8 +60,9 @@ export const load: PageLoad = async (event) => {
 				return { tab, people: page.items } as const;
 			}
 			case "vouches": {
-				// the vouch network is viewer-scoped and needs a service-auth'd request,
-				// so it's fetched client-side in VouchTab. nothing to prefetch here.
+				// the vouch network is specific to the viewer and needs a request with
+				// service auth, so VouchTab reads it in the browser. this load has
+				// nothing to prefetch for it.
 				return {
 					tab: "vouches" as const,
 					isSelf: viewerDid === did,

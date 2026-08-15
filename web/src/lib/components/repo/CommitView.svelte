@@ -12,17 +12,17 @@
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
-		// the ref the page was loaded with. raw downloads only work for full hashes
+		// the ref used to load the page. raw downloads work only for full hashes
 		ref: string;
 		commit: CommitDetail;
-		// hex of the first parent, empty for a root commit
+		// the hex of the first parent. this is empty for a root commit
 		parent?: string;
 		changeId?: string;
 		files: DiffFile[];
 		stat?: DiffStat;
-		// side-by-side or stacked
+		// this diff shows as side-by-side or stacked
 		diffStyle?: DiffStyle;
-		// server-prerendered shadow dom per row key, only for the initial ssr
+		// the server-prerendered shadow dom, keyed per row. it exists only for the initial ssr
 		prerendered?: Record<string, string>;
 		pipelineStatuses?: Promise<CommitStatuses>;
 	}
@@ -43,7 +43,7 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
-	// the raw commit route only accepts full sha1/sha256 hex, anything shorter 404s
+	// the raw commit route accepts full sha1 or sha256 hex only. a shorter ref gets a 404
 	const downloadUrls = $derived(
 		FULL_HASH_RE.test(ref)
 			? {

@@ -2,8 +2,8 @@
 	import type { Snippet } from "svelte";
 
 	interface Props {
-		/** destructive escape hatch that sits opposite the confirm pair, as on the
-		 *  avatar screen's "Remove avatar" */
+		/** the `start` prop holds a high-risk action away from the confirm and cancel
+		 *  buttons, as the avatar screen does for its "Remove avatar" button */
 		start?: Snippet;
 		children: Snippet;
 	}

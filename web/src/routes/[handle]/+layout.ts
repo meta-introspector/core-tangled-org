@@ -86,11 +86,11 @@ export const load: LayoutLoad = async (event) => {
 		viewerDid && viewerDid !== did ? viewerUriOf(resolved.data, did, FOLLOWERS) : null;
 	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
 
-	// the viewer's own vouch drives the button state. it's readable without auth
-	// via the viewer's own outgoing vouches, so it stays in the server load. the
-	// network-vouches list is viewer-scoped and needs a service-auth'd request
-	// (bobbin derives the network from the authenticated viewer), so it's fetched
-	// client-side in the layout component where the oauth agent is available.
+	// the vouch of the viewer sets the button state. a read with no auth gets it from
+	// the outgoing vouches of the viewer, so it stays in the server load. the list of
+	// network vouches is specific to the viewer and needs a request with service auth,
+	// because bobbin builds the network from the authenticated viewer. the layout
+	// component reads that list in the browser, where the oauth agent is.
 	const viewerVouch: DirectVouch | null =
 		viewerDid && did !== viewerDid
 			? await getViewerVouch(ctx, viewerDid, did).catch(() => null)

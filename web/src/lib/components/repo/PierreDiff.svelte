@@ -5,10 +5,10 @@
 
 	interface Props {
 		files: FileDiffMetadata[];
-		// side-by-side vs stacked
+		// side-by-side or stacked
 		diffStyle?: DiffStyle;
-		// server-prerendered shadow dom, aligned with files. only set for the
-		// initial ssr, client navigations let pierre paint on its own
+		// server-prerendered shadow dom, aligned with files. this prop is set only
+		// for the initial ssr. client navigations then let pierre paint on its own
 		prerenderedHTML?: (string | undefined)[];
 	}
 
@@ -17,13 +17,14 @@
 	let container: HTMLElement | undefined = $state();
 
 	let mounted: { instance: FileDiff; file: FileDiffMetadata }[] = [];
-	// the style at hydrate time, the options effect skips right after a
-	// (re)mount
+	// this holds the style at hydrate time, so the options effect skips right
+	// after a mount or a remount
 	let mountedStyle: DiffStyle | undefined;
 
-	// pierre does not update on its own. hydrate paints once per file, prop
-	// changes re-render. diffStyle is read untracked so a toggle re-renders
-	// through the effect below, a remount would lose expanded hunks
+	// pierre does not update on its own: hydrate paints once per file, and prop
+	// changes trigger a re-render. this code reads diffStyle untracked, so a
+	// toggle re-renders through the effect below instead of a remount, and a
+	// remount loses expanded hunks
 	const mountAll = (source: FileDiffMetadata[], html: (string | undefined)[]) => {
 		const host = container;
 		if (!host) return;
@@ -33,9 +34,10 @@
 		mounted = source.map((file, index) => {
 			// SAFETY: the map walks source in order, so each index has its own mounted child.
 			const element = host.children[index] as HTMLElement;
-			// the html prop never reaches the client, pierre marks its ssr
-			// output with data-dehydrated. a style toggle lands here with the
-			// previous style's render: drop it, keep pierre's own style nodes
+			// the html prop never reaches the client, and pierre marks its own ssr
+			// output with data-dehydrated. when a style toggle arrives with the render
+			// of the previous style, this code removes that render but keeps pierre's
+			// own style nodes
 			if (
 				html[index] === undefined &&
 				element.shadowRoot?.querySelector("[data-dehydrated]") == null
@@ -79,7 +81,7 @@
 	{#each [...files.keys()] as index (index)}
 		<diffs-container class="diffs-container">
 			{#if prerenderedHTML[index]}
-				<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+				<!-- this is pierre's own renderer output. its hast builder escapes the token text -->
 				<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 				<template shadowrootmode="open">{@html prerenderedHTML[index]}</template>
 			{/if}

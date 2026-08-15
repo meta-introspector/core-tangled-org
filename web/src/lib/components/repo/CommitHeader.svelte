@@ -11,7 +11,7 @@
 		ownerHandle: string;
 		repoName: string;
 		commit: CommitDetail;
-		// empty for a root commit
+		// this is empty for a root commit
 		parent?: string;
 		changeId?: string;
 		pipelineStatuses?: Promise<CommitStatuses>;
@@ -50,7 +50,7 @@
 	{#snippet attribution(label: string, name: string, email: string)}
 		<span class="inline-flex flex-wrap items-center">
 			<span class="w-24 text-foreground-subtle select-none">{label}</span>
-			<!-- no email -> did mapping here, always the fallback form -->
+			<!-- there is no email-to-did mapping here, so the avatar always uses the fallback form -->
 			<span class="flex items-center gap-1">
 				<Avatar size="large" />
 				{#if email}

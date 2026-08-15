@@ -93,7 +93,7 @@ export const load: PageLoad = async (event) => {
 		? parseInterdiffRoute(pull.versions, event.params.version, event.params.range)
 		: parseDiffRoute(pull.versions, event.params.version, event.params.range);
 	if (isRedirect(route)) {
-		// a bad version falls back to the newest one, a bad range only drops itself
+		// an invalid version falls back to the newest one. an invalid range drops only itself
 		const target = route.redirect === "latest" ? "latest" : event.params.version;
 		redirect(307, `/${event.params.handle}/${event.params.repo}/pulls/${uri}/${target}`);
 	}

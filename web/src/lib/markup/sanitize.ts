@@ -4,9 +4,9 @@ import type { MarkupContext } from "./paths";
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 
-// mirrors appview/pages/markup/sanitizer, which is bluemonday's UGC policy plus
-// the elements our own extensions emit. markdown renders with raw html enabled,
-// so anything hand written in a readme lands here too
+// this policy mirrors appview/pages/markup/sanitizer, which is bluemonday's UGC
+// policy plus the elements our own extensions emit. the markdown renderer keeps raw
+// html, so hand written html in a readme also comes through this policy
 const ALLOWED_TAGS = [
 	...HEADINGS,
 	"p",
@@ -122,15 +122,15 @@ const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 	allowedClasses: ALLOWED_CLASSES,
 	allowedSchemes: ["http", "https", "mailto"],
 	allowedSchemesAppliedToAttributes: ["href", "src", "srcset", "poster"],
-	// resolving urls here rather than in a renderer rule catches the ones
-	// written as raw html too
+	// this step resolves a url here and not in a renderer rule, because it must also
+	// find a url written as raw html
 	transformTags: {
 		a: (tagName, attribs) => {
 			const href = attribs.href ?? "";
 			// a mention already points at a profile
 			const rewritten =
 				isRepoRelative(href) && attribs.class !== "mention" ? treeUrl(href, ctx) : href;
-			// only an outbound link earns a rel, so a local one keeps the attribute off
+			// only an outbound link gets a rel, a local link stays without the attribute
 			const rel = externalRel(rewritten);
 			return {
 				tagName,

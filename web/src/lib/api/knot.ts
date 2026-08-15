@@ -15,7 +15,7 @@ import type * as Tag from "./lexicons/types/sh/tangled/repo/tag";
 import type * as Tags from "./lexicons/types/sh/tangled/repo/tags";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
 
-// wrappers for bobbin's knot-proxied repo endpoints.
+// these functions wrap bobbin's knot-proxied repo endpoints.
 
 export const tree = (ctx: BobbinContext, params: Tree.$params, init?: XrpcRequestInit) =>
 	jsonGet<Tree.$output>(ctx, "sh.tangled.repo.tree", asParams(params), init);
@@ -53,7 +53,7 @@ export const listSecrets = (
 	init?: XrpcRequestInit
 ) => jsonGet<ListSecrets.$output>(ctx, "sh.tangled.repo.listSecrets", asParams(params), init);
 
-// schema-less json passthroughs; callers supply the shape.
+// these are json passthroughs with no fixed schema. callers supply the shape.
 
 export const log = <T = unknown>(ctx: BobbinContext, params: Log.$params, init?: XrpcRequestInit) =>
 	jsonGet<T>(ctx, "sh.tangled.repo.log", asParams(params), init);
@@ -85,16 +85,16 @@ export const tags = <T = unknown>(
 export const tag = <T = unknown>(ctx: BobbinContext, params: Tag.$params, init?: XrpcRequestInit) =>
 	jsonGet<T>(ctx, "sh.tangled.repo.tag", asParams(params), init);
 
-// raw response for streaming/download.
+// this returns the raw response, for streaming or for download.
 
 export const archive = (ctx: BobbinContext, params: Archive.$params, init?: XrpcRequestInit) =>
 	rawGet(ctx, "sh.tangled.repo.archive", asParams(params), init);
 
-// the knot picks the content type and only serves images, video and text, so a
-// reader can go straight here instead of us proxying it
+// the knot selects the content type and serves only images, video, and text. a reader
+// can link directly here, and it is not necessary for this app to relay the bytes.
 export const blobRawUrl = (
 	serviceUrl: string,
-	// not `Blob_.$params`, the record wrappers hand back plain strings and
-	// nothing here would satisfy the generated at-uri brand
+	// this uses plain strings, not `Blob_.$params`. the record wrappers return plain
+	// strings, and none of them would satisfy the generated at-uri brand.
 	params: { repo: string; ref: string; path: string }
 ): string => buildUrl(serviceUrl, "sh.tangled.repo.blob", { ...params, raw: true }).toString();

@@ -114,7 +114,7 @@
 		);
 	});
 
-	// scroll to bottom directly as new lines land and remeasure
+	// scroll to bottom directly as new lines come, and remeasure
 	$effect(() => {
 		const scroller = viewport;
 		const bottom = $virtualizer.getTotalSize();
@@ -253,7 +253,7 @@
 							</div>
 						{:else if row.kind === "line"}
 							<div class={slots.body()}>
-								<!-- ansi_up escapes the log text; the only markup is its own spans -->
+								<!-- ansi_up escapes the log text. the only markup is its own spans -->
 								<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 								<div class={slots.line()}>{@html row.html}</div>
 							</div>

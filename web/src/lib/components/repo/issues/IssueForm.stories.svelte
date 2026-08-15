@@ -4,7 +4,8 @@
 	import IssueForm from "./IssueForm.svelte";
 	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 
-	// no-ops; submitting is inert here (needs an authed agent context)
+	// no-op functions. submitting stays inert here, because it needs an
+	// authenticated agent context
 	const noop = () => undefined;
 
 	const { Story } = defineMeta({
@@ -37,7 +38,8 @@
 	}}
 />
 
-<!-- fills the form and submits with ctrl+enter against a fake agent that rejects, showing the error alert -->
+<!-- fills the form and submits it with ctrl+enter against a fake agent that
+	rejects the request. the form then shows the error alert -->
 <Story
 	name="Failed submission"
 	play={async ({ canvasElement }) => {

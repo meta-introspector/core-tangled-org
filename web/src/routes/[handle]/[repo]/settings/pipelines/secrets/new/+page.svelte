@@ -18,7 +18,7 @@
 	let value = $state("");
 	const valid = $derived(name.trim().length > 0 && value.length > 0);
 
-	// mocked — secrets are not wired up yet
+	// mocked — secrets are not connected yet
 	const submit = () => goto(routePath(back));
 </script>
 

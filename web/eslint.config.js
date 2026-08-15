@@ -22,7 +22,7 @@ export default defineConfig(
 	{
 		languageOptions: { globals: { ...globals.browser, ...globals.node } },
 		rules: {
-			// typescript owns undefined-name checks.
+			// TypeScript checks for undefined names, so this rule is off.
 			"no-undef": "off"
 		}
 	},
@@ -42,7 +42,8 @@ export default defineConfig(
 		settings: {
 			"better-tailwindcss": {
 				entryPoint: "src/app.css",
-				// without this the rule silently skips px -> spacing-scale rewrites.
+				// without this setting, the rule does not rewrite px values to spacing-scale
+				// tokens, and it gives no warning.
 				rootFontSize: 16
 			}
 		},

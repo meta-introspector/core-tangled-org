@@ -19,7 +19,7 @@ export interface OptimisticCount {
 
 export const createOptimisticCount = (options: OptimisticCountOptions): OptimisticCount => {
 	let failed = $state(false);
-	// a bump is a bound: fresher data may pass it, never regress across it.
+	// a bump is a bound. fresher data can pass it, but never goes back across it.
 	let held = $state<null | { key: string; value: number; up: boolean }>(null);
 	const currentKey = $derived(options.key());
 	const loaded = $derived(Math.max(0, options.loaded() ?? 0));

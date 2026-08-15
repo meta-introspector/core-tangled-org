@@ -17,7 +17,7 @@
 		placeholder?: string;
 		disabled?: boolean;
 		autofocus?: boolean;
-		// drop the textarea/preview background so the editor blends into its surroundings
+		// drops the textarea and preview background, so the editor blends into its surroundings
 		transparent?: boolean;
 	}
 
@@ -35,8 +35,8 @@
 	}: Props = $props();
 
 	const surface = $derived(transparent ? "bg-transparent" : "bg-background-default");
-	// the preview pane replaces the field in place, so it has to carry the field's own
-	// height and inset — otherwise the whole editor resizes every time you switch tabs.
+	// the preview pane replaces the field in place, so it must carry the same height and inset
+	// as the field. otherwise, the whole editor resizes each time the tab changes.
 	const pane = `rounded border border-border-default px-2.5 py-2 ${textareaMinHeight}`;
 
 	let preview = $state<Promise<string> | null>(null);
@@ -59,7 +59,8 @@
 		}
 		preview = renderMarkup(source, markup).then((html) => html ?? "");
 	});
-	// ctrl/cmd+enter submits the enclosing form, mirroring the old htmx editor
+	// ctrl+enter or cmd+enter submits the enclosing form, to match the htmx editor used
+	// elsewhere in the app
 	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
 		if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
 			e.preventDefault();
@@ -113,7 +114,7 @@
 		{:then html}
 			{#if html}
 				<div class={`markup ${pane} ${surface}`}>
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in $lib/markup -->
 					{@html html}
 				</div>
 			{:else}

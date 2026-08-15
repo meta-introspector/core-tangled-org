@@ -5,7 +5,7 @@ import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 export { ClientResponseError, isXRPCErrorPayload, ok } from "@atcute/client";
 export type { XRPCErrorPayload } from "@atcute/client";
 
-// generated lexicons register ambient types; don't import the barrel at runtime.
+// generated lexicons register ambient types. Do not import the barrel file at runtime.
 
 export interface BobbinContext {
 	readonly xrpc: Client;
@@ -16,7 +16,7 @@ export interface BobbinContext {
 export interface CreateBobbinOptions {
 	serviceUrl: string;
 	fetch?: typeof globalThis.fetch;
-	/** when set, every xrpc request carries a freshly minted service-auth jwt */
+	/** when set, every xrpc request has a new service-auth jwt */
 	agent?: OAuthUserAgent;
 }
 

@@ -1,7 +1,8 @@
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import { jsonGet } from "./_request";
 
-// count endpoints share { subject } params and { count, distinctAuthors } output.
+// count endpoints all have the same { subject } params and the same { count,
+// distinctAuthors } output.
 export type CountName =
 	| "sh.tangled.feed.countStars"
 	| "sh.tangled.feed.countStarsBy"

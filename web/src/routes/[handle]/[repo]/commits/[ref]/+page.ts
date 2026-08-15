@@ -4,7 +4,7 @@ import { REF_LIMIT } from "$lib/api/repoIndex";
 import { tagsByCommitHash, toBranchSummary, toCommitSummary, toTagSummary } from "$lib/api/repo";
 import type { PageLoad } from "./$types";
 
-// same page size as the appview's log
+// the same page size as the appview's log
 const COMMIT_LIMIT = 60;
 
 export const load: PageLoad = async (event) => {
@@ -12,8 +12,8 @@ export const load: PageLoad = async (event) => {
 	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
 	const ref = event.params.ref;
 
-	// Number accepts hex/exponents/whitespace that the appview's Atoi rejects,
-	// gate first
+	// Number accepts hex, exponents and spaces that the appview's Atoi rejects, so the
+	// pattern test comes first
 	const rawPage = event.url.searchParams.get("page") ?? "";
 	const parsed = /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
 	const page = parsed >= 1 ? parsed : 1;
@@ -28,8 +28,8 @@ export const load: PageLoad = async (event) => {
 
 	const commits = (results.log.commits ?? []).map(toCommitSummary);
 	const totalCommits = results.log.total ?? 0;
-	// knot2 answers an exact total when it can, without one a full page hints
-	// at another
+	// knot2 gives an exact total when it can. without a total, a full page is the sign
+	// that one more page exists
 	const pageCount =
 		totalCommits > 0
 			? Math.ceil(totalCommits / COMMIT_LIMIT)

@@ -18,7 +18,7 @@ export interface RepoInfo {
 	defaultBranch: string;
 }
 
-/** the repo this one was forked from */
+/** the repo that is the source of this fork */
 export interface RepoSource {
 	ownerHandle: string;
 	name: string;
@@ -26,9 +26,9 @@ export interface RepoSource {
 
 export interface RepoCounts {
 	stars: number;
-	/** open only, same as the appview's tabs. drop the filter for the total */
+	/** open issues only, the same as the appview tabs. remove the filter to get the total */
 	issues: number;
-	/** open only, so neither merged nor closed */
+	/** open pulls only, so this count includes no merged pull and no closed pull */
 	pulls: number;
 	forks: number;
 }
@@ -61,19 +61,19 @@ export interface PullSummary {
 	commentCount: number;
 }
 
-/** the spindle's workflow states, same strings as sh.tangled.ci.pipeline */
+/** the workflow states of the spindle, the same strings as sh.tangled.ci.pipeline */
 export type PipelineStatus = "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";
 
 export interface WorkflowSummary {
 	name: string;
 	status: PipelineStatus;
-	/** wall time in ms; 0 until the workflow finishes */
+	/** the elapsed time in milliseconds. it stays 0 until the workflow finishes */
 	duration: number;
-	/** first line of the spindle's error, when it failed before running */
+	/** the first line of the spindle error, when the workflow failed before its start */
 	error?: string;
-	/** absent until the spindle picks the workflow up */
+	/** missing until the spindle starts the workflow */
 	startedAt?: string;
-	/** absent while the workflow is still going */
+	/** missing while the workflow is still in progress */
 	finishedAt?: string;
 }
 
@@ -82,11 +82,11 @@ export type PipelineTrigger =
 	| {
 			kind: "pull_request";
 			targetRef: string;
-			/** where the head came from — `handle/repo:branch` when it is a fork */
+			/** the source of the head. for a fork it is `handle/repo:branch` */
 			sourceLabel: string;
-			/** the fork's repo did, only when the head came from another repo */
+			/** the repo did of the fork, set only when the head comes from another repo */
 			sourceRepo?: string;
-			/** the pull page, absent when the pull record is gone */
+			/** the pull page. it is missing after the pull record goes away */
 			pullPath?: string;
 	  }
 	| { kind: "manual" };
@@ -98,6 +98,6 @@ export interface PipelineSummary {
 	sha: string;
 	createdAt: string;
 	trigger: PipelineTrigger;
-	/** empty while the spindle has not reported back yet */
+	/** empty until the spindle sends its first report */
 	workflows: WorkflowSummary[];
 }

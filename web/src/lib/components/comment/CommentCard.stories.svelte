@@ -32,7 +32,7 @@
 <Story name="Top level only" />
 <Story name="With replies" args={{ thread: sampleThread }} />
 
-<!-- logged in: clicking "Leave a reply" opens an inline reply box -->
+<!-- logged in: a click on "Leave a reply" opens an inline reply box -->
 <Story
 	name="Replying"
 	play={async ({ canvasElement }) => {
@@ -41,7 +41,7 @@
 		const textarea = await waitFor(() => canvas.getByPlaceholderText(/write a reply/i));
 		await expect(canvas.getByRole("button", { name: "Reply" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
-		// the editor should be focused so the user can type immediately
+		// the editor must be focused, so the user can type immediately
 		await waitFor(() => expect(textarea).toHaveFocus());
 	}}
 >

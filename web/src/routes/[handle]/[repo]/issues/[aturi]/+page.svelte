@@ -34,7 +34,8 @@
 
 	let comments = $derived(data.comments);
 
-	// optimistic update
+	// these three patch the local thread list before bobbin ingests the write, because a
+	// reload right after the write still gives the old list
 	const insertComment = ({ comment, replyTo }: ThreadInput) => {
 		if (replyTo === null) {
 			comments = [...comments, { self: comment, replies: [] }];
@@ -57,8 +58,8 @@
 	const removeComment = (uri: string) => {
 		comments = comments
 			.map((thread) => {
-				// a deleted parent that still has replies stays as a tombstone so its
-				// replies remain grouped; otherwise drop it entirely
+				// a deleted parent that still has replies stays as a tombstone, which keeps
+				// its replies grouped. a parent with no replies goes away completely
 				if (thread.self.uri === uri) {
 					return thread.replies.length
 						? {
@@ -122,7 +123,6 @@
 {/snippet}
 
 <div class="grid grid-cols-1 gap-4 lg:grid-cols-10">
-	<!-- conversation -->
 	<div class="lg:col-span-8">
 		<TabPanel>
 			{#if editing}
@@ -187,7 +187,6 @@
 		</div>
 	</div>
 
-	<!-- label panel -->
 	<div class="lg:col-span-2">
 		<IssueLabelPanel />
 	</div>

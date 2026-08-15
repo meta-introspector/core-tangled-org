@@ -3,12 +3,12 @@ import { error } from "@sveltejs/kit";
 import { getConfig } from "$lib/server/config";
 import type { RequestHandler } from "./$types";
 
-// half a day, the same as what the service puts on the image
+// half a day, the same value that the service puts on the image
 const MAX_AGE = 43200;
 
 const DID = /^did:[a-z]+:[a-zA-Z0-9._:%-]{1,256}$/;
 
-// the service ignores anything else, so there is no point passing it on
+// the service ignores every other parameter, so this route does not send one
 const PASSED_THROUGH = ["size", "format"];
 
 export const GET: RequestHandler = ({ params, url }) => {

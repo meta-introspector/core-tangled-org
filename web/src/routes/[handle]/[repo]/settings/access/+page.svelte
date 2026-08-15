@@ -14,7 +14,7 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const path = (p: string) => routePath(p);
 
-	// mocked — collaborator management is not wired up yet
+	// mocked — collaborator management is not connected yet
 	let collaborators = $state([
 		{
 			handle: untrack(() => data.repo.ownerHandle),

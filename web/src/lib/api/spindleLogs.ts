@@ -15,11 +15,11 @@ export type LogFrame =
 	| { kind: "data"; data: LogData }
 	| { kind: "error"; error: string; message: string };
 
-// indigo event header ops
+// these codes come from indigo's event header format
 const OP_MESSAGE = 1;
 const OP_ERROR = -1;
 
-// v.integer() rejects negatives, and the indigo error op is -1
+// v.integer() rejects negative numbers, but indigo's error operation code is -1
 const headerSchema = v.object({
 	op: v.literalEnum([OP_MESSAGE, OP_ERROR]),
 	t: v.optional(v.string())
@@ -29,8 +29,8 @@ const errorBodySchema = v.object({
 	message: v.optional(v.string())
 });
 
-// decodes binary websocket frame into dag-cbor header and body. a frame that does not
-// match its lexicon is dropped rather than passed on half-decoded
+// decodes a binary websocket frame into a dag-cbor header and a body. if a frame does not
+// match its lexicon, this function drops it and never returns a half-decoded frame
 export const decodeLogFrame = (bytes: Uint8Array): LogFrame | null => {
 	const [rawHeader, rest] = decodeFirst(bytes);
 	const header = v.safeParse(headerSchema, rawHeader);
@@ -73,7 +73,7 @@ export interface LogStreamHandlers {
 	onClose?: (clean: boolean) => void;
 }
 
-// opens log subscription, returns teardown function
+// opens a log subscription, and returns a teardown function
 export const subscribePipelineLogs = (
 	host: string,
 	pipeline: string,
@@ -96,7 +96,8 @@ export const subscribePipelineLogs = (
 		handlers.onClose?.(event.wasClean);
 	};
 
-	// refused upgrades trigger an error then close, close handler handles it
+	// a refused upgrade triggers an error, then a close event, which the close handler already
+	// handles
 	socket.onerror = () => {};
 
 	return () => {

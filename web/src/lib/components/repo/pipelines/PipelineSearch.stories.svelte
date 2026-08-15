@@ -13,5 +13,5 @@
 </script>
 
 <Story name="Default" />
-<!-- a non-default tab rides along in a hidden field so searching keeps the filter -->
+<!-- a non-default tab moves with the request in a hidden field, so a search keeps the filter -->
 <Story name="Within a trigger tab" args={{ filter: "pull_request" }} />

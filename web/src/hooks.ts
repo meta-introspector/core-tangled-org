@@ -1,6 +1,6 @@
 import type { Reroute } from "@sveltejs/kit";
 
-// small hack to support raw at-uri as path segment:
+// this lets a path segment contain a raw at-uri, for example:
 // `/issues/at://did:example:repo/org.tangled.repo.ticket/123`
 const RAW_ATURI = /\/(pulls|issues)\/at:\/\/?([^/]+)\/([^/]+)\/([^/]+)/;
 

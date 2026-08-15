@@ -6,7 +6,7 @@
 		ownerHandle: string;
 		repoName: string;
 		ref: string;
-		// repo-relative path, empty at the tree root
+		// the path relative to the repo. at the tree root it is empty
 		path: string;
 	}
 

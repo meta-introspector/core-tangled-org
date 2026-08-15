@@ -3,7 +3,8 @@ import type { Nsid } from "@atcute/lexicons/syntax";
 import { INVALID_HANDLE, type MiniDoc } from "./identity";
 import { jsonPost } from "./_request";
 
-// payload types, also the keys payloads land under in the data sidecar
+// these are the payload types. The code also stores payloads under these same keys in the
+// data sidecar.
 export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";
 export const TYPE_DISTINCT_AUTHORS = "sh.tangled.query.enrichResponse#distinctAuthors";
 export const TYPE_VIEWER = "sh.tangled.query.enrichResponse#viewer";
@@ -23,7 +24,7 @@ export interface LinkDescriptor {
 // none), or a resolved identity document
 export type EnrichPayload = number | string | null | MiniDoc;
 
-// data[ref][source][type] = payload, payload shape depends on the type
+// data[ref][source][type] holds a payload. The shape of the payload changes with the type.
 export type Sidecar = Record<string, Record<string, Record<string, EnrichPayload>>>;
 
 export interface Enriched<O> {
@@ -59,7 +60,8 @@ export const distinctAuthorsOf = (
 	(ref !== undefined && (data[ref]?.[source]?.[TYPE_DISTINCT_AUTHORS] as number | undefined)) ||
 	0;
 
-// undefined means no viewer or inapplicable descriptor, null means no matching record
+// undefined means there is no viewer, or the descriptor does not apply. null means there is
+// no record for this link.
 export const viewerUriOf = (
 	data: Sidecar,
 	ref: string | undefined,

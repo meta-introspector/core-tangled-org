@@ -28,7 +28,7 @@
 
 	let subdomain = $state("");
 
-	// prefer the xrpc error's message/name over a generic client error string.
+	// use the message or the name from the xrpc error, and not a generic client error text.
 	const errMessage = (cause: unknown, fallback: string): string => {
 		if (cause instanceof ClientResponseError)
 			return cause.description || cause.error || fallback;
@@ -100,7 +100,7 @@
 	{/if}
 
 	{#if loaded.loading}
-		<!-- stable-height skeleton row so the box doesn't collapse then expand -->
+		<!-- the skeleton row keeps its height, so the box does not collapse and expand -->
 		<SettingsList>
 			<div class="flex w-full items-center justify-between gap-4">
 				<div class="flex items-center gap-2">

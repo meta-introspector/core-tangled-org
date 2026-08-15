@@ -14,7 +14,7 @@
 
 	const { mine } = sampleComments;
 
-	// edit-mode args reused by the Editing and Failed edit stories
+	// the edit-mode args, reused by the Editing and Failed edit stories
 	const editArgs = {
 		rkey: mine.rkey,
 		createdAt: mine.createdAt,
@@ -43,13 +43,13 @@
 	});
 </script>
 
-<!-- composing a new comment: empty, "Comment" label, no cancel -->
+<!-- this writes a new comment: it starts empty, with a "Comment" label, and no cancel -->
 <Story name="Compose" />
 
-<!-- editing an existing comment: prefilled body, "Save" label, cancel available -->
+<!-- this edits an existing comment: the body is prefilled, with a "Save" label, and cancel is available -->
 <Story name="Editing" args={editArgs} />
 
-<!-- editing then failing to save against a fake agent that rejects -->
+<!-- this edits a comment, then fails to save it, against a fake agent that rejects it -->
 <Story
 	name="Failed edit"
 	args={editArgs}

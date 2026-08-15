@@ -22,7 +22,7 @@
 		</span>
 	</div>
 	{#if html}
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in $lib/markup -->
 		<div class="markup overflow-x-auto px-6 py-4">{@html html}</div>
 	{:else}
 		<div class="overflow-x-auto px-6 py-4">

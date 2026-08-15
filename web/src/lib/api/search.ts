@@ -7,7 +7,7 @@ export interface SearchHit {
 	cid?: string;
 	nsid: string;
 	score: number;
-	/** the indexed record; shape varies by `nsid`. */
+	/** the indexed record. its shape varies by `nsid`. */
 	value: unknown;
 }
 

@@ -17,7 +17,7 @@
 <Story name="Default" />
 <!-- active step timer ticks while setup step stays folded -->
 <Story name="Streaming" args={{ steps: runningWorkflowLog, status: "streaming" }} />
-<!-- socket dropped mid-stream and attempting reconnect -->
+<!-- the socket dropped while streaming, and it tries to reconnect -->
 <Story name="Reconnecting" args={{ steps: workflowLog, status: "connecting" }} />
 <!-- no frames received yet -->
 <Story name="Waiting" args={{ steps: [], status: "connecting" }} />

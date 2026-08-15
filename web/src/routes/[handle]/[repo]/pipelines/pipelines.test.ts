@@ -37,7 +37,7 @@ const jsonResponse = <TBody>(body: TBody): Response =>
 		headers: { "content-type": "application/json" }
 	});
 
-// the load event boiled down to what the loader actually reads
+// the load event reduced to the members that the loader reads
 const makeEvent = ({
 	spindle = "spindle.tangled.sh",
 	search = ""
@@ -65,7 +65,7 @@ const makeEvent = ({
 	};
 };
 
-// PageLoad's return type allows void, but this loader always answers
+// the PageLoad return type includes void, but this loader always gives a result
 const runLoad = async (event: never) => {
 	const data = await load(event);
 	expect(data).toBeDefined();
@@ -96,8 +96,8 @@ describe("pipelines load", () => {
 			workflows: [{ name: "build.yml", status: "success", duration: 120_000 }]
 		});
 		expect(data.total).toBe(1);
-		// setup steps belong to a repo that never ran anything, with runs the
-		// flag just has to keep them hidden
+		// the setup steps belong to a repo that never ran a pipeline. when runs exist,
+		// the flag only has to keep the steps hidden
 		expect(data.filtered).toBe(true);
 	});
 

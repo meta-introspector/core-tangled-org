@@ -40,7 +40,7 @@
 	</li>
 {/snippet}
 
-<!-- an empty tab almost always means CI was never set up, so show the setup steps -->
+<!-- an empty tab almost always means CI was never configured, so show the setup steps -->
 <div class={classes.root()}>
 	<Layers2 class={classes.icon()} aria-hidden="true" />
 

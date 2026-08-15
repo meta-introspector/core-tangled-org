@@ -93,7 +93,7 @@ const pad = (value: number): string => String(value).padStart(2, "0");
 // RFC1123Z, always utc
 const formatPatchDate = (input: string): string => {
 	const date = new Date(input);
-	// a missing When is go's zero time, formats to this exact string
+	// a missing When is Go's zero time, which formats to this exact string
 	if (Number.isNaN(date.getTime())) return "Mon, 01 Jan 0001 00:00:00 +0000";
 	return (
 		`${WEEKDAYS[date.getUTCDay()]}, ${pad(date.getUTCDate())} ${MONTHS[date.getUTCMonth()]} ` +
@@ -106,8 +106,8 @@ export const renderFormatPatch = (niceDiff: NiceDiff | null | undefined): string
 	const commit = niceDiff.commit ?? {};
 	const message = commit.message ?? "";
 
-	// format-patch takes the first LINE as the subject, unlike splitMessage's
-	// first paragraph
+	// format-patch takes the first line as the subject. splitMessage takes the first
+	// paragraph instead
 	const newline = message.indexOf("\n");
 	const subject = newline === -1 ? message : message.slice(0, newline);
 

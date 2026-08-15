@@ -23,7 +23,7 @@ export interface CommentThread {
 export interface ThreadInput {
 	comment: CommentView;
 	replyTo: string | null;
-	// lets us reply to a parent even after it's deleted
+	// lets a reply point to a parent, even after the parent is deleted
 	replyToCid?: string;
 }
 

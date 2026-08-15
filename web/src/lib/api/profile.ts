@@ -7,7 +7,7 @@ import type { ProfileRecord } from "./records";
 
 const PROFILE_COLLECTION: Nsid = "sh.tangled.actor.profile";
 
-// the profile record lives at the fixed rkey `self`; put upserts it.
+// the profile record lives at the fixed rkey `self`. put upserts it.
 export const putProfile = async (agent: OAuthUserAgent, record: ProfileRecord): Promise<void> => {
 	const rpc = createClient(agent);
 	await ok(

@@ -1,5 +1,5 @@
-// fixture pipelines for the stories and the commit list, the pipelines tab
-// reads from a spindle now
+// fixture pipelines for the stories and the commit list. the pipelines tab
+// reads from a spindle
 
 import type { PipelineSummary } from "$lib/components/repo/types";
 import type { LogControl, LogFrame } from "$lib/api/spindleLogs";
@@ -92,7 +92,7 @@ export const pipelines: PipelineSummary[] = [
 
 // fake per-commit runs for the commit list and header stories. the real call
 // is the spindle's ci.queryPipelines with a commits filter, one run per
-// commit. every third commit is left without a run so the gap renders too.
+// commit. every third commit has no run, so the gap renders too.
 export const pipelinesByCommitHash = (hashes: string[]) => {
 	const byHash: Record<string, PipelineSummary> = {};
 	hashes.forEach((hash, index) => {
@@ -104,7 +104,7 @@ export const pipelinesByCommitHash = (hashes: string[]) => {
 
 // log fixtures, built through the real accumulator so the stories exercise the
 // same ansi rendering the stream does. shaped after a live spindle tail: a
-// runner-injected setup step, then the workflow's own steps.
+// setup step the runner puts in, then the workflow's own steps.
 const control = (step: number, content: string, over: Partial<LogControl> = {}): LogFrame => ({
 	kind: "control",
 	control: { time: ago(6), workflow: "build", step, content, status: "start", ...over }
@@ -164,12 +164,12 @@ export const workflowLog: LogStep[] = drain([
 	finish(2, 96)
 ]);
 
-/** the same run mid-flight: the last step is open, so its timer keeps counting */
+/** the same run while it is still going. the last step is open, so its timer keeps counting. */
 export const runningWorkflowLog: LogStep[] = drain([
 	control(0, "Clone repository into workspace", { kind: "system", command: "git init" }),
 	output(0, "HEAD is now at 9f2c1ab\n"),
 	finish(0, 9),
-	// the one stamp that has to be live, so the ticking timer shows something sane
+	// the one stamp that has to be live, so the timer shows a correct value
 	control(1, "run tests", {
 		time: new Date(Date.now() - 12_000).toISOString(),
 		command: "pnpm test"
@@ -178,7 +178,7 @@ export const runningWorkflowLog: LogStep[] = drain([
 	output(1, "\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n")
 ]);
 
-/** a step big enough that the viewport can only hold a slice of it */
+/** a step big enough that the viewport can only hold a part of it */
 export const longWorkflowLog: LogStep[] = drain([
 	control(1, "build everything", { command: "make -j8" }),
 	...Array.from({ length: 4_000 }, (_, index) =>

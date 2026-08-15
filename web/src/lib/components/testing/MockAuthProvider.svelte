@@ -1,15 +1,15 @@
 <script lang="ts">
-	// story-only helper: injects a fake auth context so form stories can exercise
-	// a real (failing) submission without a live session. the fake agent's fetch
-	// handler always rejects, so putIssue/putComment land in the form's catch block.
+	// a helper for the stories only. it puts a fake auth context in place, so a form story
+	// can run a real submission that fails, with no live session. the fetch handler of the
+	// fake agent always rejects, so putIssue and putComment go to the form's catch block.
 	import { setContext, type Snippet } from "svelte";
 	import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
 
 	interface Props {
-		// message the fake agent rejects submissions with
+		// the message that the fake agent rejects a submission with
 		failWith?: string;
-		// when false, injects a signed-out context (no agent / null did) so stories
-		// can exercise the logged-out affordance
+		// when this is false, the context is a signed-out one, with no agent and a null
+		// did, so a story can show the signed-out controls
 		signedIn?: boolean;
 		children: Snippet;
 	}
@@ -20,7 +20,7 @@
 		children
 	}: Props = $props();
 
-	// props are fixed for this provider's lifetime, so a one-time snapshot is intended
+	// the props do not change while this provider exists, so one snapshot is correct here
 	// svelte-ignore state_referenced_locally
 	const agent = signedIn
 		? {

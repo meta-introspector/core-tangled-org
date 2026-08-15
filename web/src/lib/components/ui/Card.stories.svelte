@@ -21,7 +21,7 @@
 	});
 </script>
 
-<!-- Card content comes through its `children` snippet, provided here as Story slot content. -->
+<!-- the card's content comes through the `children` snippet, which the Story component supplies here as slot content. -->
 <Story name="Default">Card content</Story>
 <Story name="Elevated" args={{ shadow: true }}>Bordered card with shadow</Story>
 <Story name="Plain" args={{ border: false, background: false, shadow: false, padding: "none" }}>

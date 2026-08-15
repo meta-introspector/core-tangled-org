@@ -25,7 +25,7 @@
 					actions: "gap-2"
 				}
 			},
-			// The signing-in placeholder wraps a spinner.
+			// the placeholder for the sign-in state holds a spinner.
 			pending: {
 				true: {
 					identity: "gap-1",

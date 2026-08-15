@@ -11,15 +11,16 @@ declare global {
 		}
 
 		interface Platform {
-			// worker service bindings, only present when running on Cloudflare
+			// this is a worker service binding. It is available only when the app runs on Cloudflare.
 			env?: {
 				BOBBIN?: { fetch(request: Request): Promise<Response> };
 			};
 		}
 	}
 
-	// vite types every VITE_* key as any through an index signature; naming the ones we
-	// read gives them a real type at the point of use
+	// Vite gives every VITE_* key the any type, through an index signature. This file declares
+	// the names of the keys this app reads, so each of them gets a correct type where the code
+	// uses it.
 	interface ImportMetaEnv {
 		readonly VITE_HANDLE_RESOLVER_URL?: string;
 		readonly VITE_PLC_DIRECTORY_URL?: string;

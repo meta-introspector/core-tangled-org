@@ -21,7 +21,7 @@
 	import type { PullDiff } from "$lib/api/pullDiff";
 
 	interface Props {
-		// absent while loading, on an error, or in interdiff mode
+		// missing during a load, after an error, or in interdiff mode
 		diff?: PullDiff;
 		diffError?: string;
 		diffStyle?: DiffStyle;
@@ -30,7 +30,7 @@
 		version: number;
 		version1?: number;
 		version2?: number;
-		// a diff shows base → head, an interdiff shows which change it is filtered to
+		// a diff shows base → head. an interdiff shows the change the filter selects
 		baseLabel?: string;
 		headLabel?: string;
 		changeLabel?: string;
@@ -38,7 +38,7 @@
 		interdiffHref: ResolvedPathname;
 		// version 0 has nothing before it to compare against
 		canInterdiff: boolean;
-		// the rail is a sibling of this panel, so the page owns its open state
+		// the discussion column is a sibling of this panel, so the page holds its open state
 		discussionOpen?: boolean;
 		onToggleDiscussion?: () => void;
 	}
@@ -72,9 +72,9 @@
 </script>
 
 <!--
-	skipped from the appview: the per-file `Reviewed` state, the active-file
-	scroll highlight, and the line-quote button (pierre renders into a shadow dom
-	with no per-line anchors to hang it off)
+	this panel does not have three parts of the appview: the `Reviewed` state for each
+	file, the scroll highlight on the active file, and the line-quote button. pierre
+	renders into a shadow dom that has no anchor on each line to attach that button to
 -->
 <div class="group/diff-layout min-h-[50vh]">
 	<header

@@ -16,7 +16,7 @@
 		camo: data.publicConfig?.camoEnabled
 	});
 
-	// no issue detail route yet, so land back on the list after creating
+	// there is no issue detail route yet, so a new issue goes back to the list
 	const handleSaved = async () => {
 		await goto(routePath(base));
 	};

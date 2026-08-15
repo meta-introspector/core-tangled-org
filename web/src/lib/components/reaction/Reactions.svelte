@@ -18,10 +18,10 @@
 		reactions: ReactionGroup[];
 		subjectUri: string;
 		class?: string;
-		// controlled mode: report changes up instead of keeping them only in local state
+		// in controlled mode, the component reports changes to the parent, and does not keep them only in local state
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
-		// keep the bar mounted even with no reactions yet
+		// keep the bar mounted, even with no reactions
 		alwaysShow?: boolean;
 	}
 
@@ -36,9 +36,10 @@
 
 	const auth = getAuth();
 
-	// seeded from the prop, reassigned optimistically, reset by svelte on fresh reactions
+	// groups starts from the prop. the code reassigns it after an optimistic update, and
+	// svelte resets it when the reactions prop changes.
 	let groups = $derived(reactions);
-	// kinds with an in-flight PDS write, disabled until it settles
+	// kinds with an active PDS write. the code disables them until the write settles.
 	const pending = new SvelteSet<ReactionKind>();
 
 	const commit = (next: ReactionGroup[]) => {
@@ -84,7 +85,7 @@
 				);
 			}
 		} catch {
-			// leave the rendered state untouched on failure; a reload reconciles it
+			// leave the rendered state untouched on failure. a reload reconciles it.
 		} finally {
 			setPending(group.kind, false);
 		}
@@ -92,7 +93,8 @@
 
 	const canReact = $derived(auth.currentUser !== null);
 
-	// kinds the viewer reacted with, mapped to their record's rkey so the picker can toggle
+	// the kinds the viewer reacted with, mapped to their record's rkey. the picker uses this
+	// map to toggle a reaction off.
 	// SAFETY: the filter below keeps only groups that carry a viewerRkey.
 	const reacted = $derived(
 		new Map(

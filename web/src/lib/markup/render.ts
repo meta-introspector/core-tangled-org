@@ -12,8 +12,8 @@ export const renderDocument = async (
 	return renderMarkdown(contents, ctx);
 };
 
-// like renderDocument, but for content that is always markdown (issue and
-// comment bodies) rather than a repo file with an extension to sniff
+// the same as renderDocument, but for content that is always markdown (an issue
+// body or a comment body) and not a repo file with an extension to examine
 export const renderMarkup = async (
 	contents: string,
 	ctx: MarkupContext

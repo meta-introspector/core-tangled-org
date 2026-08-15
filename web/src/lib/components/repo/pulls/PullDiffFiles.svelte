@@ -14,22 +14,22 @@
 	interface Props {
 		files: PullDiffFile[];
 		diffStyle?: DiffStyle;
-		// server-prerendered shadow dom per file key, only for the initial ssr
+		// the shadow dom for each file key, prerendered on the server for the initial ssr only
 		prerendered?: Record<string, string>;
-		// every card follows the toolbar's expand/collapse
+		// every card obeys the expand and collapse control in the toolbar
 		allOpen?: boolean;
 	}
 
 	let { files, diffStyle = "unified", prerendered = {}, allOpen = true }: Props = $props();
 
-	// the diff endpoint hands us metadata only, so unlike the commit page we give
-	// pierre both file contents and let it diff them — which is also what makes
-	// hunk expansion work
+	// the diff endpoint gives metadata only. the commit page is different, because here
+	// this code gives pierre the two file contents and pierre makes the diff itself.
+	// this is also the reason hunk expansion works
 	let rendered = $derived(files.filter((file) => file.oldFile && file.newFile));
 
 	let container: HTMLElement | undefined = $state();
 	let mounted: { instance: FileDiff; file: PullDiffFile }[] = [];
-	// the style at hydrate time, so the options effect skips right after a mount
+	// the style at hydrate time, so the options effect does nothing directly after a mount
 	let mountedStyle: DiffStyle | undefined;
 
 	const mountAll = (source: PullDiffFile[]) => {
@@ -37,14 +37,15 @@
 		if (!host) return;
 		for (const { instance } of mounted) instance.cleanUp();
 
-		// one host per renderable file, in document order
+		// one host for each file this code can render, in document order
 		const hosts = host.querySelectorAll<HTMLElement>("diffs-container");
 		mounted = source.map((file, index) => {
 			const element = hosts[index];
 			const html = prerendered[file.key];
-			// the html prop never reaches the client, pierre marks its ssr output
-			// with data-dehydrated. a style toggle lands here with the previous
-			// style's render: drop it, keep pierre's own style nodes
+			// the html prop never reaches the client, and pierre marks its own ssr
+			// output with data-dehydrated. when a style toggle arrives with the render
+			// of the previous style, this code removes that render but keeps pierre's
+			// own style nodes
 			if (
 				html === undefined &&
 				element.shadowRoot?.querySelector("[data-dehydrated]") == null
@@ -106,8 +107,8 @@
 							<DiffStatPill stat={{ ...file.stat, files_changed: 1 }} />
 							<span>{file.name}</span>
 						</div>
-						<!-- the appview's `Reviewed` checkbox goes here, with the localStorage
-						     review state that drives it -->
+						<!-- the appview's `Reviewed` checkbox goes here, with the review state
+						     in localStorage that sets it -->
 						<div class="flex items-center gap-2 px-2"></div>
 					</div>
 				</summary>
@@ -123,7 +124,7 @@
 						<diffs-container class="diffs-container">
 							{#if prerendered[file.key]}
 								{@const html = prerendered[file.key]}
-								<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+								<!-- this is pierre's own renderer output. its hast builder escapes the token text -->
 								<!-- eslint-disable-next-line svelte/no-at-html-tags -->
 								<template shadowrootmode="open">{@html html}</template>
 							{/if}

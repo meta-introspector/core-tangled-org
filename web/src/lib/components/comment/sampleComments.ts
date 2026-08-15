@@ -121,7 +121,7 @@ And just personally, it's a URL eyesore for me.`,
 // a top-level comment on its own
 export const soloThread: CommentThread = { self: sampleComments.byjp, replies: [] };
 
-// a thread with a couple of replies
+// a thread with two replies
 export const sampleThread: CommentThread = {
 	self: sampleComments.byjp,
 	replies: [sampleComments.cam, sampleComments.samuel]
@@ -132,13 +132,13 @@ export const sampleThreads: CommentThread[] = [
 	{ self: sampleComments.knowtheory, replies: [] }
 ];
 
-// more than one reply, to show the connector line running down the replies
+// more than one reply, to show the connector line that runs down the replies
 export const multiReplyThread: CommentThread = {
 	self: sampleComments.byjp,
 	replies: [sampleComments.cam, sampleComments.samuel, sampleComments.moth]
 };
 
-// a long thread whose middle reply belongs to the logged-in user (for edit-in-place)
+// a long thread whose middle reply the logged-in user owns (for edit-in-place)
 export const longThread: CommentThread = {
 	self: sampleComments.byjp,
 	replies: [

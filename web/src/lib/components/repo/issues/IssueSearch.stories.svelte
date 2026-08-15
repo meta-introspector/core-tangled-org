@@ -9,7 +9,8 @@
 	});
 </script>
 
-<!-- seeds its value from the url ?q= param; the clear button appears once typed into -->
+<!-- seeds its value from the url's ?q= param, and the clear button appears
+	after text enters the field -->
 <Story name="Default">
 	<div class="max-w-sm">
 		<IssueSearch />

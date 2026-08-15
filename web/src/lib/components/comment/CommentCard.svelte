@@ -188,7 +188,7 @@
 					{@render commentEditor(reply, thread.self.uri, thread.self.cid)}
 				{/snippet}
 				<div class="group relative isolate -ml-4">
-					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
+					<!-- thread connector. On the last reply, it stops at the avatar's center (h-8). -->
 					<div
 						class={`pointer-events-none absolute top-0 left-4 -z-10 w-0.5 -translate-x-1 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
 					></div>
@@ -219,7 +219,7 @@
 	{/if}
 
 	{#if thread.self.deleted && !thread.self.cid}
-		<!-- deleted parent with no recoverable strongRef; nothing to reply against -->
+		<!-- deleted parent with no recoverable strongRef. There is nothing to reply against. -->
 	{:else if replying && currentUser}
 		<div class={thread.replies.length ? "border-t border-border-default" : ""}>
 			<CommentBox

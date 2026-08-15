@@ -13,7 +13,8 @@ export const resolveMiniDoc = (
 ): Promise<MiniDoc> =>
 	jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init);
 
-// did/handle cache with in-flight de-dupe.
+// this cache keeps documents by did and by handle. calls for the same identifier
+// during a fetch use that one in-flight request.
 export class IdentityCache {
 	readonly #ctx: BobbinContext;
 	readonly #byDid = new Map<string, MiniDoc>();

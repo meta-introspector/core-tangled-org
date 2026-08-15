@@ -27,11 +27,11 @@
 	};
 </script>
 
-<!-- Below md the panel is only as wide as the phone, so the sidebar collapses into
-     a native picker rather than seven rows that push the page content off-screen.
-     The hairline under it stands in for the sidebar's edge. -->
+<!-- below md the panel is only as wide as the phone, so the sidebar collapses into a
+     native picker. seven rows would push the page content off the screen. the hairline
+     below the picker takes the place of the sidebar edge. -->
 <div class="flex w-full flex-col gap-4 md:hidden">
-	<!-- the active tab lives in the url, so navigation is what updates it: no two way binding -->
+	<!-- the active tab is in the url, so a navigation updates it. there is no two-way binding -->
 	<Select {options} value={active} onSelect={jump} {label} icon={ActiveGlyph} />
 	<hr class="w-full border-0 border-t border-border-default" />
 </div>

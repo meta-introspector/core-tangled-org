@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { decodeLogFrame, pipelineLogsUrl } from "./spindleLogs";
 
-// captured off the spindle's own serializer: CiSubscribePipelineLogs_Event
-// .Serialize in api/tangled/cisubscribePipelineLogs_ext.go, hex-dumped
+// captured from the spindle's own serializer, CiSubscribePipelineLogs_Event
+// .Serialize in api/tangled/cisubscribePipelineLogs_ext.go, and hex-dumped
 const frames = {
 	controlStart:
 		"a261746823636f6e74726f6c626f7001a7646b696e6464757365726473746570016474696d6574323032362d30382d30365431323a30303a30305a6673746174757365737461727467636f6d6d616e64676563686f20686967636f6e74656e746952756e20746573747368776f726b666c6f77656275696c64",
@@ -66,7 +66,7 @@ describe("decodeLogFrame", () => {
 	});
 
 	it("ignores a message type it doesn't know", () => {
-		// same header shape, unknown t
+		// same header shape, but the `t` value is unknown
 		const unknown = "a2617464236e6577626f7001a0";
 		expect(decodeLogFrame(bytes(unknown))).toBeNull();
 	});

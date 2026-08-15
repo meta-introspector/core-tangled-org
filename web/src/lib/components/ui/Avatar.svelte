@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the sizes the design system names, from Figma's User component (node 723:254).
-	// Size=Header is not a rung here: it draws the same 26px circle as Size=Large
-	// and differs only in the text style beside it.
+	// the sizes that the design system names, from Figma's User component (node
+	// 723:254). Size=Header is not one of these sizes. it draws the same 26px
+	// circle that Size=Large draws, and differs only in the text style beside it.
 	export const avatar = tv({
 		base: "shrink-0 rounded-full border border-border-default",
 		variants: {
@@ -12,9 +12,10 @@
 				small: "size-4.25",
 				regular: "size-5.25",
 				large: "size-6.5",
-				// for a size off the scale: `full` fills the parent, and a size class
-				// passed by the caller replaces it, since tv() merges the two rather
-				// than leaving both to fight in the class string
+				// for a size not in this group, `full` fills the parent. tv() merges the
+				// default class with a caller's size class. this makes the caller's class
+				// replace the default, so the two classes do not stay together in the
+				// string.
 				full: "size-full"
 			}
 		},
@@ -25,9 +26,9 @@
 
 	export type AvatarSize = NonNullable<VariantProps<typeof avatar>["size"]>;
 
-	// the spacing unit is 4px, so these are the class numbers times four. the avatar is
-	// fetched at twice this so that it stays sharp at 2x. `full` has no size of its own,
-	// the layout decides it, so there is nothing to fetch at.
+	// the spacing unit is 4px, so these are the class numbers times four. avatarUrl
+	// fetches the image at twice this size, so it stays sharp at 2x. `full` has no
+	// size of its own. the layout decides it, so there is nothing to fetch for it.
 	const sizePx = {
 		mini: 13,
 		small: 17,
@@ -60,7 +61,7 @@
 		src ?? (did ? avatarUrl(did, px === undefined ? undefined : px * 2) : undefined)
 	);
 
-	// an unconfigured avatar service 404s, same as a broken image
+	// an avatar service that is not configured sends a 404, the same as a broken image
 	let failed = $state(false);
 
 	$effect(() => {

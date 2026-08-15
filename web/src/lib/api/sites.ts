@@ -10,7 +10,7 @@ const GET_DOMAIN_CLAIM = "org.tangled.temp.site.getDomainClaim";
 const CLAIM_DOMAIN = "org.tangled.temp.site.claimDomain";
 const RELEASE_DOMAIN = "org.tangled.temp.site.releaseDomain";
 
-// returns the user's active sites domain, or null when none is claimed.
+// returns the user's active sites domain, or null when unclaimed.
 export const getDomainClaim = async (
 	ctx: AppviewContext,
 	init?: XrpcRequestInit
@@ -19,7 +19,7 @@ export const getDomainClaim = async (
 	return res.domain ?? null;
 };
 
-// claims <subdomain>.<sites domain>; the server appends the configured suffix.
+// claims <subdomain>.<sites domain>. the server appends the configured suffix.
 export const claimDomain = (
 	ctx: AppviewContext,
 	subdomain: string,

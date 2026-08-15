@@ -22,8 +22,8 @@
 	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings`);
 	const path = (p: string) => routePath(p);
 
-	// mocked — repo settings have no write path in the rewrite yet, so the form is
-	// seeded from the repo once rather than tracking it
+	// mocked — the repo settings have no write path yet, so the form takes its values
+	// from the repo one time and keeps them after the repo changes
 	const initial = {
 		description: "",
 		website: "",

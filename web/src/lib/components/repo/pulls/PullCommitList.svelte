@@ -9,15 +9,15 @@
 		// narrows the diff to one commit (or, in an interdiff, one change)
 		hrefFor: (commit: CommitSummary) => ResolvedPathname;
 		seeAllHref: ResolvedPathname;
-		// true when the whole version is on screen, which marks the first row
+		// true when the full version is on screen, which identifies the first row
 		seeAll: boolean;
-		// the commit or change the diff is currently narrowed to
+		// the commit or change the diff is narrowed to
 		activeCommitId: string;
 	}
 
 	let { commits, hrefFor, seeAllHref, seeAll, activeCommitId }: Props = $props();
 
-	// the appview compares (and displays) hashes and change ids at 8 chars
+	// the appview compares (and shows) hashes and change ids at 8 characters
 	const short = (id: string) => id.slice(0, 8);
 	const isActive = (commit: CommitSummary) =>
 		!seeAll &&

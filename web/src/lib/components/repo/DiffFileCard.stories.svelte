@@ -52,7 +52,7 @@
 
 	const diffFor = (file: DiffFile) => toFileDiffMetadata(file);
 
-	// pierre renders inside a shadow root, invisible to canvas queries
+	// pierre renders inside a shadow root, where a canvas query cannot see it
 	const shadowText = (canvasElement: HTMLElement) =>
 		[...canvasElement.querySelectorAll("diffs-container")]
 			.map((host) => host.shadowRoot?.textContent ?? "")
@@ -99,7 +99,7 @@
 		fileDiff: diffFor(renamedFile)
 	}}
 	play={async ({ canvasElement }: PlayContext) => {
-		// both names live in the same flex row, match the joined text
+		// the two names are in the same flex row, so this test matches the joined text
 		const header = canvasElement.querySelector("summary")!;
 		await expect(header.textContent).toContain("src/old-name.ts");
 		await expect(header.textContent).toContain("src/new-name.ts");

@@ -38,8 +38,8 @@ const resolveSource = async (
 	}
 };
 
-// the layout reset also cuts us off from `[handle]/+layout.ts`, so identity gets
-// resolved again here
+// the layout reset also disconnects this route from `[handle]/+layout.ts`, so this
+// load resolves the identity again
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
 	const identifier = decodeURIComponent(event.params.handle);
@@ -75,8 +75,8 @@ export const load: LayoutLoad = async (event) => {
 	const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
 
 	const stats = await parallel({
-		// only the git backend knows the default branch, and one that is down
-		// or still syncing shouldn't take out the whole layout
+		// only the git backend knows the default branch. a backend that is down
+		// or not in sync yet must not break the whole layout
 		defaultBranch: resolveDefaultBranch(git),
 		stars: repoDid
 			? count(ctx, "sh.tangled.feed.countStars", repoDid).catch(() => null)

@@ -50,8 +50,9 @@ export const load: PageLoad = async (event) => {
 			? listRepos(ctx, viewerDid, { limit: 100 })
 					.then((page) =>
 						page.items
-							// `source` is any uri: an at-uri means a fork, anything else is
-							// an import, same test the repo layout's resolveSource makes
+							// `source` is any uri. an at-uri means a fork, and any other uri
+							// means an import. resolveSource in the repo layout uses the
+							// same test
 							.filter(
 								(item) =>
 									item.value.source?.startsWith("at://") && item.value.repoDid

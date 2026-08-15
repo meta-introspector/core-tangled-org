@@ -29,10 +29,10 @@
 	});
 </script>
 
-<!-- more than five: the surplus collapses into a +N count -->
+<!-- more than five: the avatars past the cap show as a +N count -->
 <Story name="Overflow" />
 
-<!-- a handful, all shown -->
+<!-- a small number of avatars, all shown -->
 <Story name="A few" args={{ people: people.slice(0, 3) }} />
 
 <!-- exactly at the cap, no overflow -->
@@ -41,6 +41,5 @@
 <!-- a single avatar -->
 <Story name="Single" args={{ people: people.slice(0, 1) }} />
 
-<!-- size variants -->
 <Story name="Small" args={{ size: "small" }} />
 <Story name="Large" args={{ size: "large" }} />

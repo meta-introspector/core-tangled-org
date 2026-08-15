@@ -15,7 +15,7 @@ const branch = (name: string, when?: string, isDefault = false): BranchEntry => 
 	is_default: isDefault
 });
 
-// main is the default; feat is the newest of the rest
+// main is the default. feat is the newest of the rest.
 const branches = [
 	branch("main", "2024-01-01T00:00:00Z", true),
 	branch("old", "2024-01-02T00:00:00Z"),
@@ -72,7 +72,7 @@ describe("defaultSourceBranch", () => {
 	});
 
 	it("replaces a value that is not a candidate", () => {
-		// main is the default branch, so it never appears in the source list
+		// main is the default branch, so it does not appear in the source list
 		expect(defaultSourceBranch("branch", "main", choices, [])).toBe("feat");
 	});
 

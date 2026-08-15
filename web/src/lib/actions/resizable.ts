@@ -3,9 +3,10 @@ import type { Action } from "svelte/action";
 // port of the appview's `fragments/resizable` ResizablePanel: a grip that drags
 // a sibling panel's width, and resets it on double click
 export interface ResizableOptions {
-	// the panel this grip sizes; looked up lazily so it can mount after the grip
+	// a function that returns the panel this grip resizes. It runs lazily, so the panel can
+	// mount after the grip does.
 	target: () => HTMLElement | null | undefined;
-	// `before` when the panel sits left of the grip, `after` when it sits right
+	// `before` when the panel is to the left of the grip. `after` when it is to the right.
 	direction?: "before" | "after";
 	min?: number;
 	max?: number;

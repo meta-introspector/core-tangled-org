@@ -10,7 +10,7 @@
 
 	interface Props {
 		subjectUri: string;
-		// kinds the viewer reacted with, mapped to their record's rkey so a repeat pick deletes it
+		// the kinds the viewer reacted with, mapped to their record's rkey. a repeat pick deletes it.
 		reacted?: Map<ReactionKind, string>;
 		onreacted?: (kind: ReactionKind, rkey: string) => void;
 		onunreacted?: (kind: ReactionKind) => void;

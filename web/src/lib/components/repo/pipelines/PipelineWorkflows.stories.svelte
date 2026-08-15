@@ -17,7 +17,7 @@
 	});
 </script>
 
-<!-- the card's trigger: how many workflows, and how many have settled -->
+<!-- the card's trigger: how many workflows, and how many finished -->
 <Story name="Count" />
 <Story name="Count waiting" args={{ pipeline: waiting }} />
 

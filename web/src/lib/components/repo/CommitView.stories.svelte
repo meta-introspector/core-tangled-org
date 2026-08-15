@@ -60,8 +60,7 @@
 			"/dawn/tangled/commit/0123456789abcdef0123456789abcdef01234567.patch"
 		);
 
-		// the filename is in the light-dom card header, the diff body in the
-		// shadow root
+		// the filename is in the light-dom card header. the diff body is in the shadow root.
 		await expect(canvas.getByText("src/colors.ts")).toBeVisible();
 		await waitFor(() => expect(shadowText(canvasElement)).toContain("palette"));
 		await expect(

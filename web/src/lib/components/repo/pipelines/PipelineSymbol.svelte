@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 	import type { PipelineStatus } from "$lib/components/repo/types";
 
-	/** the ring reuses the icon colours, so a status reads the same either way */
+	/** the ring reuses the icon colors, so a status reads the same either way */
 	export const STATUS_STROKES = {
 		pending: "stroke-foreground-placeholder",
 		running: "stroke-foreground-warning",
@@ -14,7 +14,7 @@
 
 	export const pipelineSymbol = tv({
 		slots: {
-			// the glyph that stands in when the ring would be one flat colour
+			// the glyph shown instead of the ring when the ring would be one flat color
 			icon: "size-4 shrink-0",
 			waiting: "size-4 shrink-0 text-foreground-muted",
 			// -rotate-90 puts the first arc at twelve o'clock instead of three
@@ -39,7 +39,7 @@
 
 	let { pipeline, class: className }: Props = $props();
 
-	// one arc per status that actually occurs, laid out clockwise in STATUS_ORDER
+	// one arc per status that occurs, laid out clockwise in STATUS_ORDER
 	const arcs = $derived.by(() => {
 		const counts = statusCounts(pipeline);
 		const total = pipeline.workflows.length;
@@ -56,17 +56,17 @@
 </script>
 
 {#if arcs.length === 0}
-	<!-- no spindle has reported a workflow yet, so there is nothing to apportion -->
+	<!-- no spindle reported a workflow, so there is nothing to divide -->
 	<Hourglass class={classes.waiting({ class: className })} aria-hidden="true" />
 {:else if arcs.length === 1}
-	<!-- every workflow agrees: a full ring of one colour says less than the status' own icon -->
+	<!-- every workflow agrees: a full ring of one color says less than the status' own icon -->
 	<PipelineStatusIcon
 		status={arcs[0].status}
 		colored
 		class={classes.icon({ class: className })}
 	/>
 {:else}
-	<!-- the arcs always add up to the whole circle, so the ring needs no track under them -->
+	<!-- the arcs are always equal to the whole circle, so the ring needs no track under them -->
 	<svg class={classes.ring({ class: className })} viewBox="0 0 20 20" aria-hidden="true">
 		{#each arcs as arc (arc.status)}
 			<circle

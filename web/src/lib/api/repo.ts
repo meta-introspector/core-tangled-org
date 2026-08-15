@@ -8,7 +8,7 @@ import { didFromUri, rkeyFromUri } from "./uri";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
-// from core/types by hand. anything go-git touches keeps its go field names and
+// from core/types by hand. anything go-git touches keeps its Go field names and
 // writes hashes as byte arrays, so the hex comes from a sibling field
 
 export interface GitSignature {
@@ -95,7 +95,7 @@ export interface RepoTagResponse {
 export const repoNameOf = (view: RecordView<RepoRecord>): string =>
 	view.value.name ?? rkeyFromUri(view.uri);
 
-// a repo bobbin has never indexed is a miss, not an error
+// a repo bobbin never indexed is a miss, not an error
 export const resolveRepoByName = async (
 	ctx: BobbinContext,
 	ownerDid: string,
@@ -110,8 +110,8 @@ export const resolveRepoByName = async (
 	}
 };
 
-// bulk did -> `owner/name` for pipeline runs that came from a fork. repos that
-// resolve to nothing are left out, the card falls back to the bare branch
+// bulk did -> `owner/name` for pipeline runs that came from a fork. this skips
+// repos that resolve to nothing, and the card falls back to the bare branch
 export const resolveForkRepoLabels = async (
 	ctx: BobbinContext,
 	repoDids: readonly string[],
@@ -146,7 +146,8 @@ export interface CommitSummary {
 	authorName: string;
 	authorEmail: string;
 	// a commit made through tangled signs with the author's did instead of an
-	// email, so unlike a git name that author is an account we can link to
+	// email. a git name does not identify an account, but a did does, so a page
+	// can link to it
 	authorDid?: string;
 	// filled in by the loader, since resolving the did takes a round trip
 	authorHandle?: string;
@@ -167,8 +168,8 @@ export const splitMessage = (message: string): [string, string] => {
 
 const coAuthorPattern = /^Co-authored-by:\s*(.+?)\s*<([^>]+)>/gim;
 
-// trailers carry no date of their own, like types/commit.go every
-// co-author gets stamped with the committer's When
+// trailers carry no date of their own. as in types/commit.go, every co-author
+// gets stamped with the committer's When
 export const coAuthorsFrom = (message: string, when: string): GitSignature[] => {
 	const seen = new Set<string>();
 	const coAuthors: GitSignature[] = [];
@@ -213,8 +214,8 @@ export interface CommitDetail {
 	coAuthors: { name: string; email: string }[];
 }
 
-// the diff endpoint's commit carries both signatures, unlike the log's
-// summary shape
+// the diff endpoint's commit carries both signatures, but the log's summary
+// shape does not
 export const toCommitDetail = (commit: NiceCommit): CommitDetail => {
 	const [subject, body] = splitMessage(commit.message ?? "");
 	const hash = commit.this ?? "";
@@ -237,7 +238,7 @@ export const toCommitDetail = (commit: NiceCommit): CommitDetail => {
 	};
 };
 
-// the tree endpoint uses lexicon casing where the log ones pass through go field
+// the tree endpoint uses lexicon casing where the log ones pass through Go field
 // names, so this cannot share `toCommitSummary`
 export const toTreeCommitSummary = (commit: {
 	hash: string;
@@ -293,7 +294,7 @@ export const sortBranches = <T extends { isDefault: boolean; when?: string }>(
 export interface TagSummary {
 	name: string;
 	hash: string;
-	// an annotated tag has its own hash, this is the commit it points at
+	// an annotated tag has its own hash. this is the commit it points at
 	commitHash: string;
 	when?: string;
 	message?: string;

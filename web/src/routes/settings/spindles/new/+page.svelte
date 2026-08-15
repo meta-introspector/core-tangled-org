@@ -13,7 +13,7 @@
 	let address = $state("");
 	const valid = $derived(address.trim().length > 0);
 
-	// mocked — spindle registration is not wired up yet
+	// mocked — spindle registration is not connected yet
 	const submit = () => goto(resolve("/settings/spindles"));
 </script>
 

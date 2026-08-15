@@ -35,9 +35,10 @@
 <span class={issueStatePill({ state, class: className })}>
 	<Icon class="size-3 shrink-0" aria-hidden="true" />
 	<!--
-		Inter's ascent/descent split isn't symmetric in the line box, so a mathematically
-		centred label reads high. nudge the text alone (a transform, so the icon and the
-		pill's height are untouched) to land it on the optical centre.
+		the ascent and the descent of Inter are not symmetric in the line box, so a label at
+		the mathematical center looks too high. this rule moves only the text, with a
+		transform, so the icon and the height of the pill stay the same. the result puts the
+		label at its optical center.
 	-->
 	<span>{label}</span>
 </span>

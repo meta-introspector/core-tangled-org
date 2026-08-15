@@ -17,7 +17,7 @@
 		committerName: "cheri",
 		committerEmail: "cheri@example.test",
 		committerWhen: "2026-07-28T10:00:00Z",
-		// the api layer already dedupes repeated trailers
+		// the api layer removes a repeated trailer
 		coAuthors: [{ name: "riley", email: "riley@example.test" }]
 	};
 
@@ -63,7 +63,7 @@
 
 		await expect(canvas.getByText("change-id")).toBeVisible();
 
-		// anchored so the commit's own hash doesn't match too
+		// this pattern is anchored, so it does not also match the commit's own hash
 		const parent = canvas.getByRole("link", { name: /^abcdef01/ });
 		await expect(parent).toHaveAttribute(
 			"href",

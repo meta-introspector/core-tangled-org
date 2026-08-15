@@ -18,7 +18,7 @@
 		profileDid: string;
 		profileLabel?: string;
 		initialVouch?: DirectVouch | null;
-		// indirect vouches from the viewer's network, shown inside the popover
+		// indirect vouches from the viewer's network. the popover shows them.
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
 		insetShadow?: boolean;
@@ -40,20 +40,19 @@
 	let committed = $state<{ did: string; vouch: DirectVouch | null } | null>(null);
 	const current = $derived(committed?.did === profileDid ? committed.vouch : initialVouch);
 
-	// popover form state
 	type Choice = VouchKind | "none";
 	let choice = $state<Choice>("none");
 	let reason = $state("");
 
 	let popoverEl = $state<HTMLDivElement>();
-	// unique per instance: the same subject can render more than one vouch button on a
-	// page (e.g. several profile hovercards), and a did-derived id would collide
+	// this id must differ for each instance. the same subject can render more than one
+	// vouch button on a page, for example in several profile hovercards. an id made only
+	// from the did would be the same for all of them.
 	const uid = $props.id();
 	const popoverId = `vouch-popover-${uid}`;
 
 	const label = $derived(profileLabel ?? "this user");
 
-	// vouch/denounce carries a color
 	const trigger = $derived.by(() => {
 		const look = {
 			vouch: {

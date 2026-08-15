@@ -3,12 +3,13 @@ import type { SvelteHTMLElements } from "svelte/elements";
 import { tv, type VariantProps } from "tailwind-variants";
 import type { TagVariants } from "./Tag.svelte";
 
-/** One token in a rich Input. On its own a tag is just a word; give it a `field` and it reads as
- *  a filter — `author: eti` — so tags and filters sit in the same array and remove the same way. */
+/** one token in a rich Input. by itself, a tag is only a word. give it a `field`, and it reads
+ *  as a filter, for example `author: eti`. so tags and filters sit in the same array, and the
+ *  same action removes both. */
 export interface InputTag {
 	/** identity: what a duplicate check compares, and what a committed draft becomes */
 	value: string;
-	/** shown instead of `value`; `value` is still what gets matched */
+	/** shown instead of `value`. `value` is still what the field matches against */
 	label?: string;
 	/** dim prefix inside the chip, which is what turns a tag into a filter */
 	field?: string;
@@ -16,15 +17,18 @@ export interface InputTag {
 	icon?: Component<SvelteHTMLElements["svg"]>;
 }
 
-/** why a draft was turned away: the footer says which, and a duplicate flashes the chip it hit */
+/** why the component turned away a draft: the footer names the reason, and a duplicate flashes
+ *  the chip it matched. */
 export type TagRejection = "duplicate" | "limit" | "invalid";
 
-/** what turns a draft into a chip. Pick any mix: `space` suits one-word tags, `comma` suits
- *  values that can hold spaces, `enter` is the safe default that never eats a keystroke. */
+/** what turns a draft into a chip. pick any mix: `space` suits tags of one word, `comma` suits
+ *  values that can hold spaces, and `enter` is the safe default, because it never removes a
+ *  character the user wants to type. */
 export type TagCommitKey = "enter" | "space" | "comma";
 
-/** the character each key stands for. Typing one commits, and a pasted one splits — which is why
- *  `enter` maps to a newline: you can't type one into a single-line input, but you can paste one. */
+/** the character each key stands for. typing one commits the draft, and a pasted one splits it.
+ *  this is why `enter` maps to a newline: a single-line input cannot accept a typed newline, but
+ *  it can accept a pasted one. */
 export const TAG_COMMIT_CHARS = {
 	enter: "\n",
 	space: " ",
@@ -48,9 +52,10 @@ export const inputField = tv({
 			true: "cursor-not-allowed bg-background-inset text-foreground-disabled"
 		},
 		rich: {
-			// tags wrap onto more rows, so the box has to be free to grow past the min-h its size
-			// sets. items-stretch hands the full height to the tag list, which then centres its
-			// own rows — that way one row of tags sits exactly where a plain input's text sits.
+			// tags wrap onto more rows, so the box must be free to grow past the min-h its size
+			// sets. items-stretch gives the full height to the tag list, and the list then
+			// centers its own rows. that way, one row of tags sits exactly where a plain input's
+			// text sits.
 			true: "items-center",
 			false: ""
 		}

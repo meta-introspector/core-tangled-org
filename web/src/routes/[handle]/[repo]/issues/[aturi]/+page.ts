@@ -61,10 +61,10 @@ export const load: PageLoad = async (event) => {
 	const viewerDid = parent.auth?.did;
 	const commentItems = comments?.output.items ?? [];
 
-	// reactions: one listReactions per subject (the issue itself + each comment).
-	// bobbin has no batch-by-subject query and enrich can't break counts down by
-	// emoji, so fan out and group client-side. reactor docs ride along in the
-	// same enrich calls
+	// reactions need one listReactions call for each subject, that is the issue and
+	// each comment. bobbin has no batch query by subject, and enrich cannot divide the
+	// counts by emoji, so this load makes the calls in parallel and groups the results
+	// in the client. the same enrich calls also give the reactor documents
 	const subjects = [record.uri, ...commentItems.map((item) => item.uri)];
 	const reactionPages = await Promise.all(
 		subjects.map((subject) =>
@@ -90,7 +90,7 @@ export const load: PageLoad = async (event) => {
 	for (const items of reactionsBySubject.values()) {
 		for (const item of items) reactorDids.add(didFromUri(item.uri));
 	}
-	// a reactor's doc can land in any subject's sidecar
+	// the document for one reactor can appear in the sidecar of any subject
 	const reactorDoc = (did: string): MiniDoc | undefined => {
 		for (const page of reactionPages) {
 			const doc = page && miniDocOf(page.data, did, "sh.tangled.feed.reaction:.repo");

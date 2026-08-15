@@ -1,6 +1,6 @@
-// language colours as the appview renders them, ported from go-enry's
-// LanguagesColor, itself extracted from github/linguist 537297cdae3a
-// the knot names languages with enry too, so these keys line up
+// language colors as the appview renders them, ported from go-enry's
+// LanguagesColor, itself extracted from github/linguist 537297cdae3a.
+// the knot also names languages with enry, so these keys are the same
 
 const LANGUAGE_COLORS = {
 	"1C Enterprise": "#814CCC",
@@ -671,16 +671,16 @@ const LANGUAGE_COLORS = {
 
 export const LANGUAGE_COLOR_FALLBACK = "#cccccc";
 
-// the tables are keyed by names the knot sends, so every lookup is a plain string
+// the tables are keyed by the names that the knot sends, so every lookup is a plain string
 const colorsByLanguage = new Map<string, string>(Object.entries(LANGUAGE_COLORS));
 
-/** enry's colour for a language name, or the fallback when we do not know the name. */
+/** enry's color for a language name, or the fallback color for an unknown name. */
 export const languageColor = (name: string | null | undefined): string =>
 	(name === null || name === undefined ? undefined : colorsByLanguage.get(name)) ??
 	LANGUAGE_COLOR_FALLBACK;
 
-// the blob xrpc doesn't carry a language, fall back to extension and
-// special-filename guesses
+// the blob xrpc does not carry a language, so this code falls back to
+// extension and special-filename guesses
 const EXTENSION_LANGUAGES = {
 	astro: "Astro",
 	c: "C",
@@ -750,7 +750,7 @@ const FILENAME_LANGUAGES = {
 const languagesByExtension = new Map<string, string>(Object.entries(EXTENSION_LANGUAGES));
 const languagesByFilename = new Map<string, string>(Object.entries(FILENAME_LANGUAGES));
 
-// best-effort enry name for a path, null when nothing matches
+// a best-effort enry name for a path, or null when nothing matches
 export const languageForPath = (path: string): string | null => {
 	const filename = (path.split("/").pop() ?? path).toLowerCase();
 	const byName = languagesByFilename.get(filename);

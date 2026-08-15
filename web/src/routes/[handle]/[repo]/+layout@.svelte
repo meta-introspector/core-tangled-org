@@ -1,6 +1,6 @@
 <script lang="ts">
-	// the @ resets out of the profile shell, repo pages want their own header and
-	// tabs instead of the profile card
+	// the @ resets away from the profile shell, because a repo page shows its own header
+	// and tabs in place of the profile card
 	import { page } from "$app/state";
 	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
@@ -18,12 +18,12 @@
 			: "overview";
 	});
 
-	// the pull page runs a discussion rail down the full page height, so it places
-	// the repo header and tabs inside its own column instead of taking them here
+	// the pull page puts a discussion column down the full page height, so it draws
+	// the repo header and tabs inside its own column instead of here
 	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[aturi]"));
 
-	// commit and pull pages break out of the reading column, everything else
-	// stays capped
+	// a commit page and a pull page use the full width, every other page keeps the
+	// reading column width
 	const fullWidth = $derived(bare || (page.route.id ?? "").includes("/commit/"));
 </script>
 

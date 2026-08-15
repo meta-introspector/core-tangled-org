@@ -46,7 +46,7 @@ export const parallel = async <T extends Record<string, Promise<unknown>>>(
 	return out;
 };
 
-// per-request promise de-dupe cache.
+// this cache keeps one promise for each request key, so concurrent calls share it.
 export interface RequestCache {
 	run<T>(key: string, load: () => Promise<T>): Promise<T>;
 }

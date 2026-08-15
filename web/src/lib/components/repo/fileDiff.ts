@@ -1,12 +1,13 @@
 import type { ChangeContent, ContextContent, FileDiffMetadata, Hunk } from "@pierre/diffs";
 import { LineOp, type DiffFile } from "$lib/api/diff";
 
-// old alone collides when one file is deleted and another renamed onto its
-// path in the same commit so we need new too
+// old alone can collide: a commit can delete one file and rename another
+// file onto the same path. adding new keeps each key unique
 export const diffRowKey = (file: DiffFile): string => `${file.name.old}→${file.name.new}`;
 
-// pierre parses patch text into FileDiffMetadata, but the wire already hands
-// us hunks, so we can skip the text roundtrip by mapping
+// pierre parses patch text into FileDiffMetadata, but the wire already
+// supplies hunks, so this function maps them directly and skips the text
+// round trip
 export const toFileDiffMetadata = (file: DiffFile): FileDiffMetadata => {
 	const fragments = file.text_fragments ?? [];
 
@@ -87,8 +88,8 @@ export const toFileDiffMetadata = (file: DiffFile): FileDiffMetadata => {
 			lastOp = op;
 		}
 
-		// a line without a trailing newline is the patch's "\ No newline"
-		// marker, only possible at the end of the file
+		// a line without a trailing newline shows the patch's "\ No newline"
+		// marker, and this happens only at the end of the file
 		const last = fragment.Lines?.[fragment.Lines.length - 1];
 		if (last && !last.Line.endsWith("\n")) {
 			if (last.Op === LineOp.Context) {

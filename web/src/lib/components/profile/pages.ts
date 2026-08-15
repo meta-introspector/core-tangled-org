@@ -175,8 +175,8 @@ const resolveVouches = async (
 	return Promise.all(
 		items.map(async (item): Promise<VouchData> => {
 			const value = item.value;
-			// the record's author is the voucher: if that's the profile itself
-			// the vouch is outgoing, otherwise someone vouched for the profile
+			// the record's author is the voucher. If the author is the profile itself, the vouch
+			// is outgoing. Otherwise, someone vouched for the profile.
 			const direction = didFromUri(item.uri) === profileDid ? "outgoing" : "incoming";
 			const otherDid =
 				direction === "incoming" ? didFromUri(item.uri) : rkeyFromUri(item.uri);
@@ -374,9 +374,9 @@ export const fetchPeoplePage = async (
 		direction === "followers"
 			? enriched.output.items.map((item) => didFromUri(item.uri))
 			: enriched.output.items.map((item) => item.value.subject);
-	// the enrich minidocs give handles but not bio/pronouns, so pull the profile
-	// records for this page's dids and merge them in. getProfiles takes the profile
-	// record at-uris, not bare dids
+	// the enrich minidocs give handles, but not bio and pronouns. This code pulls the
+	// profile records for this page's dids, and merges them in. getProfiles needs the
+	// profile record at-uris, not bare dids.
 	const uniqueDids = [...new Set(dids)];
 	const profileUris = uniqueDids.map((d) => `at://${d}/sh.tangled.actor.profile/self`);
 	const profiles =
@@ -404,8 +404,8 @@ export interface VouchesPageOptions {
 	limit?: number;
 }
 
-// listNetworkVouches returns incoming and outgoing vouches interleaved in one
-// list; pagination is disabled for now, so fetch a single page
+// listNetworkVouches returns incoming and outgoing vouches, interleaved in one list.
+// Pagination is disabled for now, so this code fetches a single page.
 export const fetchVouchesPage = async (
 	ctx: BobbinContext,
 	{ did, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
@@ -428,16 +428,16 @@ const FOLLOWERS_SOURCE: LinkSource = "sh.tangled.graph.follow:subject";
 const FOLLOWING_SOURCE: LinkSource = "sh.tangled.graph.follow:.repo";
 
 export interface ProfileCardOptions {
-	// a did or handle; resolveMiniDoc accepts either
+	// a did or handle. resolveMiniDoc accepts either.
 	identifier: string;
 	viewerDid?: string;
 }
 
-// the data behind the profile hovercard, fetched on demand when a card first
-// opens. mirrors the profile route load but folded into one resolveMiniDoc call
-// (handle, follower/following counts and the viewer's follow, in one round trip)
-// plus the profile record for bio/pronouns. network vouches are viewer-scoped and
-// need the authed agent, so they're fetched separately by the caller.
+// the data behind the profile hovercard, fetched on demand when a card first opens. This
+// aligns with the profile route load, but folds it into one resolveMiniDoc call (handle,
+// follower and following counts, and the viewer's follow, in one round trip), plus the
+// profile record for bio and pronouns. Network vouches are viewer-scoped and need the
+// authenticated agent, so the caller fetches them separately.
 export const fetchProfileCard = async (
 	ctx: BobbinContext,
 	{ identifier, viewerDid }: ProfileCardOptions
@@ -493,9 +493,8 @@ export interface PinnedOptions {
 	viewerDid?: string;
 }
 
-// pinned keys are repoDids or record uris, fetch them directly instead of
-// paging the owner's whole repo list. bobbin drops records it can no longer
-// hydrate
+// pinned keys are repoDids or record uris. This code fetches them directly, and does not page
+// through the owner's whole repo list. bobbin drops a record that it can no longer hydrate.
 export const fetchPinned = async (
 	ctx: BobbinContext,
 	{ keys, handle, viewerDid }: PinnedOptions

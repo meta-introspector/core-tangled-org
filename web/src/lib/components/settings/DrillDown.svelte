@@ -7,7 +7,7 @@
 		backLabel: string;
 		backHref: string;
 		title: string;
-		/** pass an array to get one line each */
+		/** give an array to get one line for each item */
 		description?: string | string[];
 		children: Snippet;
 	}
@@ -19,8 +19,9 @@
 	);
 </script>
 
-<!-- Drill-downs are in-place content swaps: the sidebar stays put and the parent
-     tab stays active, so the only wayfinding is this back link above the title. -->
+<!-- A drill-down swaps its content in place. The sidebar does not move, and the
+     parent tab stays active. This back link above the title is the only sign of
+     the current location. -->
 <div class="flex items-center gap-2">
 	<a
 		href={routePath(backHref)}

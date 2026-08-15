@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Avatar, { avatarSizeNames } from "./Avatar.svelte";
 
-	// `full` takes its size from the layout, so it has nothing to show in a ramp
+	// `full` takes its size from the layout, so it has nothing to show in this group of sizes
 	const scale = avatarSizeNames.filter((size) => size !== "full");
 
 	const { Story } = defineMeta({

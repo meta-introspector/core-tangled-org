@@ -14,7 +14,10 @@ const branchTime = (branch: BranchEntry): number => {
 	return when ? Date.parse(when) : NaN;
 };
 
-/** newest commit first; branches with no commit sort last, order otherwise kept */
+/**
+ * this sorts branches by newest commit first. a branch with no commit sorts last, and the
+ * sort keeps the input order between branches with the same time.
+ */
 export const sortBranchesByRecency = (branches: readonly BranchEntry[]): BranchEntry[] =>
 	branches
 		.map((branch, index) => ({ branch, index, time: branchTime(branch) }))
@@ -27,7 +30,7 @@ export const sortBranchesByRecency = (branches: readonly BranchEntry[]): BranchE
 		})
 		.map((entry) => entry.branch);
 
-/** you can't open a PR from the default branch, so it never appears as a source */
+/** you cannot open a PR from the default branch, so it does not appear as a source. */
 export const sourceBranchChoices = (branches: readonly BranchEntry[]): BranchEntry[] =>
 	sortBranchesByRecency(branches.filter((branch) => !branch.is_default));
 

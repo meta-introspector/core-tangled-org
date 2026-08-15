@@ -13,10 +13,9 @@ const dirname = path.dirname(fileURLToPath(import.meta.url));
 // More info at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon
 const devHost = process.env.VITE_DEV_HOST ?? "127.0.0.1";
 const devPort = Number(process.env.VITE_DEV_PORT ?? 5173);
-// docker desktop's macos file sharing never forwards inotify to the container,
-// so an edit on the host lands on disk but the watcher never fires and hmr goes
-// stale. polling is the only way to see those writes, and only the container
-// needs it
+// the macos file sharing in docker desktop never sends inotify to the container, so an
+// edit on the host writes to disk, but the watcher does not fire and hmr stops. only a
+// poll finds those writes, and only the container needs the poll
 const watch =
 	process.env.VITE_WATCH_POLL === "true" ? { usePolling: true, interval: 300 } : undefined;
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
@@ -68,8 +67,7 @@ export default defineConfig({
 			{
 				extends: true,
 				plugins: [
-					// The plugin will run tests for the stories defined in your Storybook config
-					// See options at: https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
+					// see the options at https://storybook.js.org/docs/next/writing-tests/integrations/vitest-addon#storybooktest
 					storybookTest({
 						configDir: path.join(dirname, ".storybook")
 					})

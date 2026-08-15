@@ -9,8 +9,8 @@
 	interface Props {
 		repo: RepoInfo;
 		/**
-		 * Overrides the SSH key lookup, for deterministic stories/tests.
-		 * Left unset in real usage, in which case it's figured out from the API.
+		 * Overrides the SSH key lookup, for deterministic stories and tests.
+		 * Leave it unset in real use, and the API then finds the value.
 		 */
 		hasSshKey?: boolean;
 	}
@@ -19,7 +19,7 @@
 
 	const auth = getAuth();
 	const isOwner = $derived(auth.currentDid === repo.ownerDid);
-	// same host rewrite as the clone urls
+	// this uses the same host rewrite as the clone urls
 	const sshHost = $derived(
 		(repo.knot === "knot1.tangled.sh" ? "tangled.org" : repo.knot)
 			.replace(/^[a-z]+:\/\//, "")
@@ -41,7 +41,7 @@
 			const result = await count(ctx, "sh.tangled.publicKey.countKeys", did);
 			return result.count > 0;
 		} catch {
-			// safe fallback: guide the owner through generating a key.
+			// safe fallback: this shows the owner the steps to make a new key
 			return false;
 		}
 	});

@@ -12,9 +12,9 @@
 		ownerHandle: string;
 		repoName: string;
 		blob: RepoBlobView;
-		// server-prerendered shadow dom for the code view, only for the initial ssr
+		// the server-prerendered shadow dom for the code view. it exists only for the initial ssr.
 		prerenderedHTML?: string;
-		// enry language name override, defaults to the extension guess
+		// an enry language name. it overrides the default, which comes from the file extension.
 		language?: string | null;
 	}
 
@@ -22,11 +22,12 @@
 
 	const rawHref = $derived(rawBlobHref(ownerHandle, repoName, blob.ref, blob.path));
 	const fileName = $derived(baseName(blob.path));
-	// the xrpc doesn't name a language, fall back to the extension map
+	// if the xrpc does not name a language, the code falls back to the extension map
 	const languageName = $derived(language ?? languageForPath(blob.path));
 
-	// view is seeded from the load and reseeds only when the kind category
-	// changes, a "rendered" view must not leak onto a plain code file
+	// view starts from the initial load. it changes again only when the kind category
+	// changes. this stops a "rendered" view from staying on a plain code file after
+	// sveltekit reuses this component for a new blob.
 	type ViewCategory = "code" | "markup" | "media" | "other";
 	const categoryOf = (kind: BlobKind): ViewCategory => {
 		switch (kind) {
@@ -64,19 +65,18 @@
 
 	let overflows = $state(false);
 
-	// pierre renders into a shadow root, measure its scroller element
-	// directly
+	// pierre renders into a shadow root, so this function measures its scroller element directly
 	const measure = (host: HTMLElement | undefined) => {
 		const scroller = host?.shadowRoot?.querySelector("[data-code]");
 		overflows = scroller ? scroller.scrollWidth > scroller.clientWidth : false;
 	};
 
-	// rAF races pierre's async shiki pass, the measurement happens in
-	// pierre's own post-render hook
+	// a rAF callback can run before pierre finishes its shiki pass, so the measurement
+	// happens in pierre's own post-render hook.
 	const onPostRender = (node: HTMLElement) => measure(node);
 
-	// sveltekit reuses this component across [...path] navigations, drop the
-	// previous file's measurement before pierre reports the new one
+	// sveltekit reuses this component across [...path] navigations. drop the previous
+	// file's measurement before pierre reports the new one.
 	$effect(() => {
 		void blob.path;
 		void blob.contents;
@@ -147,7 +147,7 @@
 			</video>
 		</div>
 	{:else if blob.kind === "markup" && view === "rendered" && blob.renderedHtml !== null}
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitized in $lib/markup -->
 		<div class="markup overflow-x-auto">{@html blob.renderedHtml}</div>
 	{:else if blob.contents !== null}
 		<div bind:this={codeHost}>

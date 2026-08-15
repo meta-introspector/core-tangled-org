@@ -16,7 +16,7 @@
 	});
 </script>
 
-<!-- ButtonGroup content comes through its `children` snippet, provided here as Story slot content. -->
+<!-- the button group's content comes through the `children` snippet, which the Story component supplies here as slot content. -->
 <Story name="Joined">
 	<ButtonGroup>
 		<Button>Button</Button>
@@ -49,9 +49,10 @@
 </Story>
 
 <!--
-	The tab/segment-switcher recipe (Open/Closed issue filters, Write/Preview editor tabs):
-	the selected segment gets the `default` variant + insetShadow, unselected segments are
-	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
+	the tab and segment-switcher pattern (Open/Closed issue filters, Write/Preview editor tabs)
+	works like this. the selected segment gets the `default` variant plus insetShadow. unselected
+	segments get the `ghost` variant. do not use the plain `default` variant on an unselected
+	segment: it reads as the hovered state.
 -->
 <Story name="Tab Switcher">
 	<div class="flex flex-col items-start gap-4">
@@ -59,8 +60,9 @@
 			<Button {...segmentProps(true)}>Open</Button>
 			<Button {...segmentProps(false)}>Closed</Button>
 		</ButtonGroup>
-		<!-- selected in the middle: hovering either neighbour used to rub out the border on the
-		     edge they share, so this is the case to check when touching the group's layering -->
+		<!-- the selected segment sits in the middle. if you hover either neighbor, it must not
+		     remove the border on the edge they share. when you change the group's layering,
+		     check this layout -->
 		<ButtonGroup>
 			<Button {...segmentProps(false)}>All</Button>
 			<Button {...segmentProps(true)}>Push</Button>
