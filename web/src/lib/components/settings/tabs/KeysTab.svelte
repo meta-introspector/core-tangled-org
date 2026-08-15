@@ -4,6 +4,7 @@
 	import {
 		listPubKeys,
 		deletePubKey,
+		sshFingerprint,
 		type ListedRecord,
 		type PublicKeyRecord
 	} from "$lib/api/settings";
@@ -27,19 +28,6 @@
 	type KeysData = {
 		keys: ListedRecord<PublicKeyRecord>[];
 		fingerprints: Record<string, string>;
-	};
-	// ssh SHA256 fingerprint of the base64 key blob, matching `ssh-keygen -lf`.
-	const sshFingerprint = async (pubkey: string): Promise<string | null> => {
-		const parts = pubkey.trim().split(/\s+/);
-		const blob = parts.length >= 2 ? parts[1] : parts[0];
-		try {
-			const bytes = Uint8Array.from(atob(blob), (c) => c.charCodeAt(0));
-			const digest = await crypto.subtle.digest("SHA-256", bytes);
-			const b64 = btoa(String.fromCharCode(...new Uint8Array(digest))).replace(/=+$/, "");
-			return `SHA256:${b64}`;
-		} catch {
-			return null;
-		}
 	};
 
 	const loaded = createLoad(async (): Promise<KeysData> => {
@@ -115,7 +103,9 @@
 				<SettingsEntry icon={Key} title={k.value.name}>
 					{#snippet meta()}
 						{#if data.fingerprints[k.rkey]}
-							<span class="typography-monospace-regular font-mono break-all text-foreground-muted">
+							<span
+								class="typography-monospace-regular font-mono break-all text-foreground-muted"
+							>
 								{data.fingerprints[k.rkey]}
 							</span>
 						{/if}

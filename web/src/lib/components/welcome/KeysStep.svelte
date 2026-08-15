@@ -1,24 +1,67 @@
+<script module lang="ts">
+	export interface WelcomeKey {
+		rkey: string;
+		name: string;
+		fingerprint?: string;
+		createdAt: string;
+	}
+</script>
+
 <script lang="ts">
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import KeyCard from "$lib/components/settings/KeyCard.svelte";
 	import StepHeader from "./StepHeader.svelte";
-	import { addKey, draft, removeKey } from "./draft.svelte";
+
+	let {
+		keys,
+		onAdd,
+		onDelete
+	}: {
+		keys: WelcomeKey[];
+		onAdd: (name: string, key: string) => Promise<void>;
+		onDelete: (rkey: string) => Promise<void>;
+	} = $props();
 
 	let name = $state("");
 	let key = $state("");
+	let adding = $state(false);
+	let deleting = $state<string>();
+	let error = $state<string>();
 
 	const canAdd = $derived(name.trim() !== "" && key.trim() !== "");
 
-	const add = (event: SubmitEvent) => {
+	const add = async (event: SubmitEvent) => {
 		event.preventDefault();
-		if (!canAdd) return;
-		addKey(name.trim(), key.trim());
-		name = "";
-		key = "";
+		if (!canAdd || adding) return;
+		adding = true;
+		error = undefined;
+		try {
+			await onAdd(name.trim(), key.trim());
+			name = "";
+			key = "";
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : "Could not add key. Try again.";
+		} finally {
+			adding = false;
+		}
+	};
+
+	const remove = async (pubkey: WelcomeKey) => {
+		if (deleting || !confirm(`Are you sure you want to delete the key ${pubkey.name}?`)) return;
+		deleting = pubkey.rkey;
+		error = undefined;
+		try {
+			await onDelete(pubkey.rkey);
+		} catch (cause) {
+			error = cause instanceof Error ? cause.message : "Could not delete key. Try again.";
+		} finally {
+			deleting = undefined;
+		}
 	};
 </script>
 
@@ -28,15 +71,18 @@
 		subtitle="Add a public SSH key to push to your repositories over SSH."
 	/>
 
-	{#if draft.keys.length > 0}
+	<ErrorAlert label={error} />
+
+	{#if keys.length > 0}
 		<ul class="flex flex-col gap-3">
-			{#each draft.keys as pubkey (pubkey.id)}
+			{#each keys as pubkey (pubkey.rkey)}
 				<li>
 					<KeyCard
 						name={pubkey.name}
 						fingerprint={pubkey.fingerprint}
 						createdAt={pubkey.createdAt}
-						onDelete={() => removeKey(pubkey.id)}
+						deleting={deleting === pubkey.rkey}
+						onDelete={() => void remove(pubkey)}
 					/>
 				</li>
 			{/each}
@@ -63,6 +109,8 @@
 			{/snippet}
 		</Field>
 
-		<Button type="submit" icon={Plus} disabled={!canAdd} class="ml-auto">Add key</Button>
+		<Button type="submit" icon={Plus} disabled={!canAdd} loading={adding} class="ml-auto">
+			Add key
+		</Button>
 	</form>
 </div>
