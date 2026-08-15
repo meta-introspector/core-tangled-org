@@ -33,13 +33,22 @@
 		direction: number;
 		/** the appview greens Next once the step has something worth saving */
 		nextReady?: boolean;
+		nextLoading?: boolean;
 		onBack: () => void;
 		onNext: () => void;
 		/** rendered per step index, frozen at pane creation so the outgoing pane keeps its own content */
 		children: Snippet<[number]>;
 	}
 
-	let { step, direction, nextReady = false, onBack, onNext, children }: Props = $props();
+	let {
+		step,
+		direction,
+		nextReady = false,
+		nextLoading = false,
+		onBack,
+		onNext,
+		children
+	}: Props = $props();
 
 	const slot = welcomeCard();
 
@@ -85,6 +94,8 @@
 		<Button
 			variant={nextReady ? "primary" : "default"}
 			icon={isLast ? Check : ArrowRight}
+			loading={nextLoading}
+			disabled={nextLoading}
 			iconSide={isLast ? "left" : "right"}
 			onclick={onNext}
 		>
