@@ -1,6 +1,7 @@
 export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.js";
 export * as ShTangledActorGetProfiles from "./types/sh/tangled/actor/getProfiles.js";
+export * as ShTangledActorGetTrending from "./types/sh/tangled/actor/getTrending.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
 export * as ShTangledBobbinAwaitRecord from "./types/sh/tangled/bobbin/awaitRecord.js";
 export * as ShTangledCiCancelPipeline from "./types/sh/tangled/ci/cancelPipeline.js";
@@ -138,7 +139,6 @@ export * as ShTangledRepoDelete from "./types/sh/tangled/repo/delete.js";
 export * as ShTangledRepoDeleteBranch from "./types/sh/tangled/repo/deleteBranch.js";
 export * as ShTangledRepoDescribeRepo from "./types/sh/tangled/repo/describeRepo.js";
 export * as ShTangledRepoDiff from "./types/sh/tangled/repo/diff.js";
-export * as ShTangledRepoForkStatus from "./types/sh/tangled/repo/forkStatus.js";
 export * as ShTangledRepoForkSync from "./types/sh/tangled/repo/forkSync.js";
 export * as ShTangledRepoGetDefaultBranch from "./types/sh/tangled/repo/getDefaultBranch.js";
 export * as ShTangledRepoGetIssue from "./types/sh/tangled/repo/getIssue.js";
