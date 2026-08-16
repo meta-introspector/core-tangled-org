@@ -1,0 +1,203 @@
+package quota
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+	"unicode/utf8"
+)
+
+type Scope string
+
+const (
+	ScopeUser Scope = "user"
+	ScopeRepo Scope = "repo"
+)
+
+const (
+	ResourceCacheStorageBytes = "cache_storage_bytes"
+	ResourceWorkflows         = "workflows"
+	ResourceVCPUs             = "vcpus"
+	ResourceMemoryMiB         = "memory_mib"
+	ResourceDiskMiB           = "disk_mib"
+)
+
+const (
+	MaxResourcePairs    = 16
+	MaxResourceKeyBytes = 64
+	MaxResourceAmount   = int64(1 << 62)
+)
+
+type Kind string
+
+const (
+	KindWorkflow     Kind = "workflow"
+	KindNixCache     Kind = "nix_cache"
+	KindGenericCache Kind = "generic_cache"
+)
+
+const (
+	ReasonUnlimited          = "unlimited"
+	ReasonWithinLimit        = "within_limit"
+	ReasonUserLimit          = "user_limit"
+	ReasonRepoLimit          = "repo_limit"
+	ReasonAllowedImmediately = "allowed_immediately"
+)
+
+type Identity struct {
+	OwnerDID string
+	RepoDID  string
+}
+
+type Resources = map[string]int64
+
+type Defaults map[Scope]Resources
+
+type ReserveRequest struct {
+	ID        string
+	Kind      Kind
+	Key       string
+	Identity  Identity
+	Resources Resources
+}
+
+type Reservation struct {
+	ID        string
+	Allowed   bool
+	Temporary bool
+	Reason    string
+	Resource  string
+}
+
+type Lease interface {
+	ID() string
+	Release()
+	ReleaseWithError() error
+}
+
+type ReservationStore interface {
+	Reserve(ctx context.Context, req ReserveRequest) (Reservation, error)
+	BeginPublish(ctx context.Context, reservationID string) error
+	Commit(ctx context.Context, reservationID string) error
+	Release(ctx context.Context, reservationID string) error
+}
+
+// the did is unique across repo and user axes
+type Limit struct {
+	DID      string
+	Resource string
+	Limit    int64
+}
+
+type Usage struct {
+	Scope    Scope
+	DID      string
+	Resource string
+	Used     int64
+}
+
+type MetricsSnapshot struct {
+	Usage    map[Scope]map[string]float64
+	Subjects map[Scope]map[string]map[string]int64
+}
+
+type Observer interface {
+	RecordDecision(kind, resource string, allowed, temporary bool, reason string)
+	SetWaitDepth(kind string, depth int64)
+	RecordWait(kind, resource string, duration time.Duration)
+}
+
+type Store interface {
+	ReservationStore
+	Recover(ctx context.Context, liveIDs []string) error
+	SetLimit(ctx context.Context, did string, resource string, limit int64) error
+	GetLimit(ctx context.Context, did string, resource string) (*Limit, error)
+	UnsetLimit(ctx context.Context, did string, resource string) error
+	ListLimits(ctx context.Context) ([]Limit, error)
+	ListUsage(ctx context.Context) ([]Usage, error)
+	MetricsSnapshot(ctx context.Context) (MetricsSnapshot, error)
+}
+
+func Validate(req ReserveRequest) error {
+	if req.Kind != KindWorkflow && req.Kind != KindNixCache && req.Kind != KindGenericCache {
+		return fmt.Errorf("invalid kind: %s", req.Kind)
+	}
+	if req.Key == "" {
+		return errors.New("empty key")
+	}
+	if len(req.Resources) == 0 {
+		return errors.New("empty resources")
+	}
+	if err := ValidateResources(req.Resources); err != nil {
+		return err
+	}
+	if req.Identity.OwnerDID == "" {
+		return errors.New("empty owner DID")
+	}
+	if req.Identity.RepoDID == "" {
+		return errors.New("empty repo DID")
+	}
+	if !strings.HasPrefix(req.Identity.OwnerDID, "did:") {
+		return fmt.Errorf("invalid owner DID format: %s", req.Identity.OwnerDID)
+	}
+	if !strings.HasPrefix(req.Identity.RepoDID, "did:") {
+		return fmt.Errorf("invalid repo DID format: %s", req.Identity.RepoDID)
+	}
+	return nil
+}
+
+func ValidateOverride(did string, resource string) error {
+	if did == "" || !strings.HasPrefix(did, "did:") {
+		return fmt.Errorf("invalid DID: %s", did)
+	}
+	if err := validateResourceName(resource); err != nil {
+		return err
+	}
+	return nil
+}
+
+func ValidateResources(resources Resources) error {
+	if len(resources) > MaxResourcePairs {
+		return fmt.Errorf("too many resource pairs: %d (max %d)", len(resources), MaxResourcePairs)
+	}
+	for resource, amount := range resources {
+		if err := validateResourceName(resource); err != nil {
+			return err
+		}
+		if amount < 0 || amount > MaxResourceAmount {
+			return fmt.Errorf("invalid resource amount for %s: %d", resource, amount)
+		}
+	}
+	return nil
+}
+
+func validateResourceName(resource string) error {
+	if resource == "" || len(resource) > MaxResourceKeyBytes || !utf8.ValidString(resource) {
+		return fmt.Errorf("invalid resource: %q", resource)
+	}
+	// control runes break terminals and log scrapers
+	for _, r := range resource {
+		if unicode.IsControl(r) {
+			return fmt.Errorf("invalid resource: %q", resource)
+		}
+	}
+	return nil
+}
+
+func WorkflowReservationID(runID, owner, repoDid, knot, rkey, name string) string {
+	raw := fmt.Sprintf("%d:%s:%d:%s:%d:%s:%d:%s:%d:%s:%d:%s",
+		len(runID), runID,
+		len(owner), owner,
+		len(repoDid), repoDid,
+		len(knot), knot,
+		len(rkey), rkey,
+		len(name), name,
+	)
+	hash := sha256.Sum256([]byte(raw))
+	return "workflow:" + hex.EncodeToString(hash[:])
+}

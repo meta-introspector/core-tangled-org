@@ -388,6 +388,178 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "cache-quotas-schema", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists cache_objects (
+				repo_did text not null,
+				object_key text not null,
+				byte_size integer not null check (byte_size >= 0),
+				primary key (repo_did, object_key)
+			);
+			create index if not exists idx_cache_objects_key on cache_objects(object_key);
+
+			create table if not exists cache_repo_owners (
+				repo_did text primary key,
+				owner_did text not null
+			);
+			create index if not exists idx_cache_repo_owners_owner on cache_repo_owners(owner_did);
+
+			create table if not exists cache_reservations (
+				id text primary key,
+				object_key text not null,
+				byte_size integer not null check (byte_size >= 0),
+				repo_did text not null,
+				owner_did text not null,
+				phase text not null check (phase in ('reserved', 'publishing')),
+				created_at integer not null
+			);
+			create index if not exists idx_cache_reservations_repo on cache_reservations(repo_did);
+			create index if not exists idx_cache_reservations_owner on cache_reservations(owner_did);
+
+			create table if not exists cache_overrides (
+				scope text not null check (scope in ('user', 'repo')),
+				did text not null,
+				max_bytes integer check (max_bytes >= 0 or max_bytes is null),
+				primary key (scope, did)
+			);
+			create index if not exists idx_cache_overrides_scope on cache_overrides(scope);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "quota-schema", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists quota_limits (
+				did text not null,
+				resource text not null,
+				max_amount integer check (max_amount >= 0 or max_amount is null),
+				primary key (did, resource)
+			);
+
+			create table if not exists quota_reservations (
+				id text not null,
+				resource text not null,
+				kind text not null,
+				key text not null,
+				amount integer not null check (amount >= 0),
+				repo_did text not null,
+				owner_did text not null,
+				phase text not null check (phase in ('reserved', 'publishing', 'active')),
+				created_at integer not null,
+				primary key (id, resource)
+			);
+			create index if not exists idx_quota_reservations_repo on quota_reservations(repo_did);
+			create index if not exists idx_quota_reservations_owner on quota_reservations(owner_did);
+
+			create table if not exists quota_allocations (
+				repo_did text not null,
+				resource text not null,
+				kind text not null,
+				key text not null,
+				amount integer not null check (amount >= 0),
+				primary key (repo_did, resource, kind, key)
+			);
+			create index if not exists idx_quota_allocations_key on quota_allocations(key);
+
+			create table if not exists quota_repo_owners (
+				repo_did text primary key,
+				owner_did text not null
+			);
+			create index if not exists idx_quota_repo_owners_owner on quota_repo_owners(owner_did);
+		`)
+		if err != nil {
+			return err
+		}
+
+		var hasOverrides int
+		err = tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='cache_overrides'`).Scan(&hasOverrides)
+		if err != nil {
+			return err
+		}
+		if hasOverrides > 0 {
+			_, err = tx.Exec(`
+				insert or ignore into quota_limits (did, resource, max_amount)
+				select did, 'cache_storage_bytes', max_bytes from cache_overrides
+			`)
+			if err != nil {
+				return err
+			}
+		}
+
+		var hasReservations int
+		err = tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='cache_reservations'`).Scan(&hasReservations)
+		if err != nil {
+			return err
+		}
+		if hasReservations > 0 {
+			_, err = tx.Exec(`
+				insert or ignore into quota_reservations (id, resource, kind, key, amount, repo_did, owner_did, phase, created_at)
+				select id, 'cache_storage_bytes', 'nix_cache', object_key, byte_size, repo_did, owner_did, phase, created_at from cache_reservations
+			`)
+			if err != nil {
+				return err
+			}
+		}
+
+		var hasObjects int
+		err = tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='cache_objects'`).Scan(&hasObjects)
+		if err != nil {
+			return err
+		}
+		if hasObjects > 0 {
+			_, err = tx.Exec(`
+				insert or ignore into quota_allocations (repo_did, resource, kind, key, amount)
+				select repo_did, 'cache_storage_bytes', 'nix_cache', object_key, byte_size from cache_objects
+			`)
+			if err != nil {
+				return err
+			}
+		}
+
+		var hasRepoOwners int
+		err = tx.QueryRow(`select count(*) from sqlite_master where type='table' and name='cache_repo_owners'`).Scan(&hasRepoOwners)
+		if err != nil {
+			return err
+		}
+		if hasRepoOwners > 0 {
+			_, err = tx.Exec(`
+				insert or ignore into quota_repo_owners (repo_did, owner_did)
+				select repo_did, owner_did from cache_repo_owners
+			`)
+			if err != nil {
+				return err
+			}
+		}
+
+		_, err = tx.Exec(`
+			drop index if exists idx_cache_objects_key;
+			drop index if exists idx_cache_repo_owners_owner;
+			drop index if exists idx_cache_reservations_repo;
+			drop index if exists idx_cache_reservations_owner;
+			drop index if exists idx_cache_overrides_scope;
+			drop table if exists cache_objects;
+			drop table if exists cache_repo_owners;
+			drop table if exists cache_reservations;
+			drop table if exists cache_overrides;
+		`)
+		if err != nil {
+			return err
+		}
+
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "quota-zero-means-unlimited", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`update quota_limits set max_amount = null where max_amount = 0`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	return nil
 }
 

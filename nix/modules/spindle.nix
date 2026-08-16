@@ -403,6 +403,63 @@ in
           };
         };
 
+        quota = {
+          user = {
+            cacheStorageMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default cache storage limit for users in MiB. Zero is unlimited.";
+            };
+            workflows = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default concurrent workflows limit for users. Zero is unlimited.";
+            };
+            vCPUs = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default vCPU limit for users. Zero is unlimited.";
+            };
+            memoryMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default memory limit for users in MiB. Zero is unlimited.";
+            };
+            diskMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default disk limit for users in MiB. Zero is unlimited.";
+            };
+          };
+          repo = {
+            cacheStorageMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default cache storage limit for repositories in MiB. Zero is unlimited.";
+            };
+            workflows = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default concurrent workflows limit for repositories. Zero is unlimited.";
+            };
+            vCPUs = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default vCPU limit for repositories. Zero is unlimited.";
+            };
+            memoryMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default memory limit for repositories in MiB. Zero is unlimited.";
+            };
+            diskMiB = mkOption {
+              type = types.int;
+              default = 0;
+              description = "Default disk limit for repositories in MiB. Zero is unlimited.";
+            };
+          };
+        };
+
         environmentFile = mkOption {
           type = with types; nullOr path;
           default = null;
@@ -673,6 +730,16 @@ in
         "SPINDLE_NIX_CACHE_READ_URLS=${concatStringsSep "," instance.pipelines.nixCache.readUrls}"
         "SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS=${concatStringsSep "," instance.pipelines.nixCache.trustedPublicKeys}"
         "SPINDLE_NIX_CACHE_UPLOAD_URL=${instance.pipelines.nixCache.uploadUrl}"
+        "SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB=${toString instance.quota.user.cacheStorageMiB}"
+        "SPINDLE_QUOTA_USER_WORKFLOWS=${toString instance.quota.user.workflows}"
+        "SPINDLE_QUOTA_USER_VCPUS=${toString instance.quota.user.vCPUs}"
+        "SPINDLE_QUOTA_USER_MEMORY_MIB=${toString instance.quota.user.memoryMiB}"
+        "SPINDLE_QUOTA_USER_DISK_MIB=${toString instance.quota.user.diskMiB}"
+        "SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB=${toString instance.quota.repo.cacheStorageMiB}"
+        "SPINDLE_QUOTA_REPO_WORKFLOWS=${toString instance.quota.repo.workflows}"
+        "SPINDLE_QUOTA_REPO_VCPUS=${toString instance.quota.repo.vCPUs}"
+        "SPINDLE_QUOTA_REPO_MEMORY_MIB=${toString instance.quota.repo.memoryMiB}"
+        "SPINDLE_QUOTA_REPO_DISK_MIB=${toString instance.quota.repo.diskMiB}"
         "SPINDLE_ARTIFACT_STORES_DISK_DIR=${instance.artifactStores.disk.dir}"
         "SPINDLE_ARTIFACT_STORES_S3_BUCKET=${instance.artifactStores.s3.bucket}"
         "SPINDLE_ARTIFACT_STORES_S3_REGION=${instance.artifactStores.s3.region}"

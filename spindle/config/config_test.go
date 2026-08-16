@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"tangled.org/core/spindle/quota"
 )
 
 func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
@@ -180,6 +182,154 @@ func TestLoadTracingConfigValidation(t *testing.T) {
 	}
 }
 
+func TestLoadQuotaLimitsValidation(t *testing.T) {
+	tests := []struct {
+		name    string
+		envs    map[string]string
+		wantErr bool
+	}{
+		{
+			name: "valid defaults",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "0",
+				"SPINDLE_QUOTA_USER_WORKFLOWS":         "0",
+				"SPINDLE_QUOTA_USER_VCPUS":             "0",
+				"SPINDLE_QUOTA_USER_MEMORY_MIB":        "0",
+				"SPINDLE_QUOTA_USER_DISK_MIB":          "0",
+				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "0",
+				"SPINDLE_QUOTA_REPO_WORKFLOWS":         "0",
+				"SPINDLE_QUOTA_REPO_VCPUS":             "0",
+				"SPINDLE_QUOTA_REPO_MEMORY_MIB":        "0",
+				"SPINDLE_QUOTA_REPO_DISK_MIB":          "0",
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid positive values",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "100",
+				"SPINDLE_QUOTA_USER_WORKFLOWS":         "5",
+				"SPINDLE_QUOTA_USER_VCPUS":             "4",
+				"SPINDLE_QUOTA_USER_MEMORY_MIB":        "4096",
+				"SPINDLE_QUOTA_USER_DISK_MIB":          "10240",
+			},
+			wantErr: false,
+		},
+		{
+			name: "negative user cache storage",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative user workflows",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_WORKFLOWS": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative user vcpus",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_VCPUS": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative user memory",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_MEMORY_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative user disk",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_DISK_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative repo cache storage",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative repo workflows",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_WORKFLOWS": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative repo vcpus",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_VCPUS": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative repo memory",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_MEMORY_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "negative repo disk",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_DISK_MIB": "-1",
+			},
+			wantErr: true,
+		},
+		{
+			name: "user cache storage overflow",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB": "9223372036854775807",
+			},
+			wantErr: true,
+		},
+		{
+			name: "repo cache storage overflow",
+			envs: map[string]string{
+				"SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB": "9223372036854775807",
+			},
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB", "")
+			t.Setenv("SPINDLE_QUOTA_USER_WORKFLOWS", "")
+			t.Setenv("SPINDLE_QUOTA_USER_VCPUS", "")
+			t.Setenv("SPINDLE_QUOTA_USER_MEMORY_MIB", "")
+			t.Setenv("SPINDLE_QUOTA_USER_DISK_MIB", "")
+			t.Setenv("SPINDLE_QUOTA_REPO_CACHE_STORAGE_MIB", "")
+			t.Setenv("SPINDLE_QUOTA_REPO_WORKFLOWS", "")
+			t.Setenv("SPINDLE_QUOTA_REPO_VCPUS", "")
+			t.Setenv("SPINDLE_QUOTA_REPO_MEMORY_MIB", "")
+			t.Setenv("SPINDLE_QUOTA_REPO_DISK_MIB", "")
+
+			t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+			t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+			t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.0")
+
+			for k, v := range tt.envs {
+				t.Setenv(k, v)
+			}
+
+			_, err := Load(context.Background())
+			if (err != nil) != tt.wantErr {
+				t.Errorf("Load() error = %v, wantErr = %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
 func TestLoadLoggingConfig(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
@@ -211,5 +361,23 @@ func TestLoadLoggingConfigValidation(t *testing.T) {
 
 	if _, err := Load(context.Background()); err == nil {
 		t.Fatal("expected error for empty ServiceName when logging endpoint is configured")
+	}
+}
+
+func TestLoadQuotaDefaultsDoesNotRequireServerConfiguration(t *testing.T) {
+	t.Setenv("SPINDLE_QUOTA_USER_WORKFLOWS", "3")
+	defaults, err := LoadQuotaDefaults(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := defaults[quota.ScopeUser][quota.ResourceWorkflows]; got != 3 {
+		t.Fatalf("user workflow limit = %d, want 3", got)
+	}
+}
+
+func TestLoadQuotaDefaultsRejectsNegativeLimits(t *testing.T) {
+	t.Setenv("SPINDLE_QUOTA_REPO_VCPUS", "-1")
+	if _, err := LoadQuotaDefaults(context.Background()); err == nil {
+		t.Fatal("negative quota limit accepted")
 	}
 }

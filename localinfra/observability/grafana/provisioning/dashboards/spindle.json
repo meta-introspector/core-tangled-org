@@ -1309,7 +1309,7 @@
       },
       "id": 1001,
       "title": "Cache Storage Quota Usage & Subjects",
-      "description": "Committed cache storage quota usage in bytes and count of quota subjects by scope and status.",
+      "description": "Committed cache storage quota usage, configured defaults (zero means unlimited), and count of quota subjects by scope and status.",
       "type": "timeseries",
       "targets": [
         {
@@ -1333,6 +1333,17 @@
           "legendFormat": "Subjects: {{scope}} ({{status}})",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "spindle_quota_default_limit{job=\"spindle\", instance=~\"$instance\", resource=\"cache_storage_bytes\"}",
+          "legendFormat": "Default limit: {{scope}}",
+          "range": true,
+          "refId": "C"
         }
       ],
       "options": {
@@ -1376,7 +1387,7 @@
       },
       "id": 1002,
       "title": "Workflow, vCPU, Memory & Disk Quota Usage",
-      "description": "Committed workflow, vCPU, memory (MiB) and disk (MiB) quota usage and subject counts by scope and resource.",
+      "description": "Committed workflow, vCPU, memory (MiB) and disk (MiB) quota usage, configured defaults (zero means unlimited), and subject counts by scope and resource.",
       "type": "timeseries",
       "targets": [
         {
@@ -1400,6 +1411,17 @@
           "legendFormat": "Subjects: {{scope}} {{resource}} ({{status}})",
           "range": true,
           "refId": "B"
+        },
+        {
+          "datasource": {
+            "type": "prometheus",
+            "uid": "$datasource"
+          },
+          "editorMode": "code",
+          "expr": "spindle_quota_default_limit{job=\"spindle\", instance=~\"$instance\", resource=~\"workflows|vcpus|memory_mib|disk_mib\"}",
+          "legendFormat": "Default limit: {{scope}} {{resource}}",
+          "range": true,
+          "refId": "C"
         }
       ],
       "options": {
