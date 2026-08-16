@@ -28,6 +28,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -102,6 +103,25 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB) (*Engine, error) {
 		cleanup:      make(map[string][]cleanupFunc),
 		debug:        make(map[string]debugTarget),
 	}
+
+	metrics := observability.GetMetrics(ctx)
+	e.scheduler.OnSnapshot = func(budget, max, used Resources, queueLen int) {
+		metrics.RecordEnginePoolSnapshot(
+			used.MemoryMiB, budget.MemoryMiB, max.MemoryMiB,
+			used.VCPUs, budget.VCPUs, max.VCPUs,
+			used.DiskMiB, budget.DiskMiB, max.DiskMiB,
+			queueLen,
+		)
+	}
+	e.scheduler.OnAcquire = func(_ Resources, allowed bool, reason string) {
+		metrics.RecordEnginePoolAdmission(allowed, reason)
+	}
+	metrics.RecordEnginePoolSnapshot(
+		0, budget.MemoryMiB, max.MemoryMiB,
+		0, budget.VCPUs, max.VCPUs,
+		0, budget.DiskMiB, max.DiskMiB,
+		0,
+	)
 
 	if cfg.MicroVMPipelines.DebugSSH.Enabled && cfg.MicroVMPipelines.DebugSSH.ListenAddr != "" {
 		go e.serveDebugSSH(ctx)
@@ -289,12 +309,14 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 	state.ReadCache = readCache
+
 	stagingDir := filepath.Join(workDir, "upload-cache")
 	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l)
 	if err != nil {
 		return err
 	}
 	state.UploadCache = uploadCache
+
 	dnsProxy, err := StartDNSProxy(ctx, cid, l)
 	if err != nil {
 		return err
@@ -663,4 +685,20 @@ func (e *Engine) cgroupLimits(wid models.WorkflowId, spec ImageSpec) CgroupLimit
 		CPUQuotaPercent: cpuQuotaPercent,
 		IOWeight:        cfg.CgroupIOWeight,
 	}
+}
+
+func (e *Engine) WorkflowResourceUsage(wf *models.Workflow) (engine.WorkflowResourceUsage, bool) {
+	if wf == nil || wf.Data == nil {
+		return engine.WorkflowResourceUsage{}, false
+	}
+	state, ok := wf.Data.(*workflowState)
+	if !ok || state == nil {
+		return engine.WorkflowResourceUsage{}, false
+	}
+	state.resourceUsageMu.Lock()
+	defer state.resourceUsageMu.Unlock()
+	if !state.ResourceUsageAvailable || state.ResourceUsage == nil {
+		return engine.WorkflowResourceUsage{}, false
+	}
+	return *state.ResourceUsage, true
 }

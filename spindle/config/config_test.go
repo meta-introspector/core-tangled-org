@@ -110,3 +110,106 @@ func TestLoadValidatesMaxJumpConnections(t *testing.T) {
 		t.Fatalf("max jump connections = %d, want 17", cfg.Mill.MaxJumpConnections)
 	}
 }
+
+func TestLoadMetricsListenAddr(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.MetricsListenAddr != "127.0.0.1:9091" {
+		t.Errorf("default MetricsListenAddr = %q, want 127.0.0.1:9091", cfg.Server.MetricsListenAddr)
+	}
+
+	t.Setenv("SPINDLE_SERVER_METRICS_LISTEN_ADDR", "0.0.0.0:9999")
+	cfg, err = Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.MetricsListenAddr != "0.0.0.0:9999" {
+		t.Errorf("overridden MetricsListenAddr = %q, want 0.0.0.0:9999", cfg.Server.MetricsListenAddr)
+	}
+}
+
+func TestLoadTracingConfig(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_TRACING_ENDPOINT", "tempo:4318")
+	t.Setenv("SPINDLE_TRACING_SERVICE_NAME", "spindle-test")
+	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "0.5")
+	t.Setenv("SPINDLE_TRACING_INSECURE", "true")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Tracing.Endpoint != "tempo:4318" {
+		t.Errorf("Endpoint = %q, want tempo:4318", cfg.Tracing.Endpoint)
+	}
+	if cfg.Tracing.ServiceName != "spindle-test" {
+		t.Errorf("ServiceName = %q, want spindle-test", cfg.Tracing.ServiceName)
+	}
+	if cfg.Tracing.SampleRatio != 0.5 {
+		t.Errorf("SampleRatio = %f, want 0.5", cfg.Tracing.SampleRatio)
+	}
+	if !cfg.Tracing.Insecure {
+		t.Errorf("Insecure = %t, want true", cfg.Tracing.Insecure)
+	}
+}
+
+func TestLoadTracingConfigValidation(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+
+	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "1.5")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("expected error for SampleRatio > 1")
+	}
+
+	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "-0.1")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("expected error for SampleRatio < 0")
+	}
+
+	t.Setenv("SPINDLE_TRACING_SAMPLE_RATIO", "NaN")
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("expected error for NaN SampleRatio")
+	}
+}
+
+func TestLoadLoggingConfig(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_LOGGING_ENDPOINT", "loki:4318")
+	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "spindle-log-test")
+	t.Setenv("SPINDLE_LOGGING_INSECURE", "true")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if cfg.Logging.Endpoint != "loki:4318" {
+		t.Errorf("Endpoint = %q, want loki:4318", cfg.Logging.Endpoint)
+	}
+	if cfg.Logging.ServiceName != "spindle-log-test" {
+		t.Errorf("ServiceName = %q, want spindle-log-test", cfg.Logging.ServiceName)
+	}
+	if !cfg.Logging.Insecure {
+		t.Errorf("Insecure = %t, want true", cfg.Logging.Insecure)
+	}
+}
+
+func TestLoadLoggingConfigValidation(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+	t.Setenv("SPINDLE_LOGGING_ENDPOINT", "loki:4318")
+	t.Setenv("SPINDLE_LOGGING_SERVICE_NAME", "")
+
+	if _, err := Load(context.Background()); err == nil {
+		t.Fatal("expected error for empty ServiceName when logging endpoint is configured")
+	}
+}

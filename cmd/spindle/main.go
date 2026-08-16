@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/urfave/cli/v3"
+
 	tlog "tangled.org/core/log"
 	"tangled.org/core/spindle"
 	"tangled.org/core/spindle/db"
@@ -32,7 +33,12 @@ func main() {
 		DefaultCommand: "run",
 	}
 
-	logger := tlog.New("spindle")
+	format := os.Getenv("SPINDLE_LOG_FORMAT")
+	logger, err := tlog.NewWithFormat("spindle", format)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "invalid log format: %v\n", err)
+		os.Exit(1)
+	}
 	slog.SetDefault(logger)
 
 	ctx := tlog.IntoContext(context.Background(), logger)

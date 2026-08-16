@@ -9,7 +9,7 @@ import (
 func (x *Xrpc) DescribeWorkflowDefinition(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, http.StatusBadRequest)
 	}
 
@@ -40,6 +40,6 @@ func (x *Xrpc) DescribeWorkflowDefinition(w http.ResponseWriter, r *http.Request
 	}
 
 	if err := writeJson(w, http.StatusOK, out); err != nil {
-		l.Error("failed to write response", "err", err)
+		l.ErrorContext(r.Context(), "failed to write response", "err", err)
 	}
 }

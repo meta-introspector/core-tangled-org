@@ -1,0 +1,12 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'spindle'
+    static_configs:
+      - targets:
+          - 'spindle:9091'
+          - 'spindle-executor-a:9091'
+          - 'spindle-executor-b:9091'
+          - 'spindle-executor-c:9091'

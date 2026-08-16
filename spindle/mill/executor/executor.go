@@ -5,17 +5,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
-	"log/slog"
-	"strings"
-
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/netutil"
 	"tangled.org/core/notifier"
@@ -26,6 +27,7 @@ import (
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 )
 
 const (
@@ -73,6 +75,7 @@ type Executor struct {
 	snapshotMu sync.Mutex
 	nextSeqno  uint64
 
+
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
 }
@@ -86,11 +89,12 @@ type reservation struct {
 	repoDid    syntax.DID
 	vault      *memVault
 
-	committed bool
-	cancelled bool
-	cancel    context.CancelFunc
-	ttlTimer  *time.Timer
-	stopTail  func()
+	committed   bool
+	cancelled   bool
+	cancel      context.CancelFunc
+	ttlTimer    *time.Timer
+	stopTail    func()
+	traceParent trace.SpanContext
 }
 
 type messageEncoder interface {
@@ -297,6 +301,7 @@ func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
 	}
 }
 
+
 func (e *Executor) sendReject(leaseID string, reason string, class millv1.RejectClass) {
 	e.send(&millproto.Message{ReserveResult: &millv1.ReserveResult{
 		LeaseId:      leaseID,
@@ -322,6 +327,24 @@ func (e *Executor) releaseReservation(cleanup func()) {
 }
 
 func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
+	parentCtx := e.lifecycleCtx
+	if parentCtx == nil {
+		parentCtx = ctx
+	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	reserveCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, rs.GetTraceparent(), rs.GetTracestate())
+	reserveCtx, span := observability.Tracer().Start(reserveCtx, "executor.assignment")
+	accepted := false
+	defer func() {
+		if accepted {
+			span.SetStatus(codes.Ok, "accepted")
+		} else {
+			span.SetStatus(codes.Error, "assignment rejected")
+		}
+		span.End()
+	}()
 	reject := func(reason string, class millv1.RejectClass) {
 		e.sendReject(rs.GetLeaseId(), reason, class)
 	}
@@ -379,7 +402,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	}
 	maps.Copy(wf.Environment, models.PipelineEnvVars(tpl.TriggerMetadata, pipelineId))
 
-	slot, err := slotter.AcquireWorkflowSlot(ctx, wid, wf, engine.NoWait)
+	slot, err := slotter.AcquireWorkflowSlot(reserveCtx, wid, wf, engine.NoWait)
 	if err != nil {
 		class := millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE
 		if errors.Is(err, engine.ErrNoWorkflowSlots) {
@@ -395,12 +418,13 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	}
 
 	res := &reservation{
-		leaseID:    rs.GetLeaseId(),
-		wid:        wid,
-		realEngine: realEngine,
-		slot:       slot,
-		wf:         wf,
-		repoDid:    repoDid,
+		leaseID:     rs.GetLeaseId(),
+		wid:         wid,
+		realEngine:  realEngine,
+		slot:        slot,
+		wf:          wf,
+		repoDid:     repoDid,
+		traceParent: trace.SpanContextFromContext(reserveCtx),
 	}
 
 	e.snapshotMu.Lock()
@@ -423,6 +447,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		LeaseId:  rs.GetLeaseId(),
 		Accepted: true,
 	}})
+	accepted = true
 	e.pushSnapshotLocked()
 	e.snapshotMu.Unlock()
 }
@@ -445,7 +470,20 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		res.ttlTimer.Stop()
 	}
 
-	jobCtx, cancel := context.WithCancel(e.lifecycleCtx)
+	parentCtx := e.lifecycleCtx
+	if parentCtx == nil {
+		parentCtx = ctx
+	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
+	}
+	if res.traceParent.IsValid() {
+		parentCtx = trace.ContextWithSpanContext(parentCtx, res.traceParent)
+	}
+	commitCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, cl.GetTraceparent(), cl.GetTracestate())
+	runCtx, runSpan := observability.Tracer().Start(commitCtx, "executor.run")
+
+	jobCtx, cancel := context.WithCancel(runCtx)
 	res.cancel = cancel
 	e.mu.Unlock()
 
@@ -462,6 +500,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	e.jobsWG.Add(1)
 	go func() {
 		defer e.jobsWG.Done()
+		defer runSpan.End()
 		engine.StartWorkflows(e.l, vault, e.cfg, nil, e.db, e.n, jobCtx, pipeline, res.wid.PipelineId)
 	}()
 
@@ -671,4 +710,39 @@ func normalizeLabels(labels []string) []string {
 		out = append(out, label)
 	}
 	return out
+}
+
+func (e *Executor) RegisterMetrics(metrics *observability.Metrics) {
+	if metrics == nil {
+		return
+	}
+	metrics.RegisterExecutorGauges(
+		func() float64 {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			reservations := 0
+			for _, r := range e.active {
+				if !r.committed {
+					reservations++
+				}
+			}
+			return float64(reservations)
+		},
+		func() float64 {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			jobs := 0
+			for _, r := range e.active {
+				if r.committed {
+					jobs++
+				}
+			}
+			return float64(jobs)
+		},
+		func() float64 {
+			e.eventMu.Lock()
+			defer e.eventMu.Unlock()
+			return float64(e.outboxBytes)
+		},
+	)
 }

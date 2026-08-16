@@ -47,6 +47,8 @@ message ReserveSeat {
   string knot = 5;
   string rkey = 6;
   uint32 ttl_seconds = 7;
+  string traceparent = 8;
+  string tracestate = 9;
 }
 
 enum RejectClass {
@@ -72,6 +74,8 @@ message Secret {
 message CommitLease {
   string lease_id = 1 [(buf.validate.field).string.min_len = 1];
   repeated Secret secrets = 2;
+  string traceparent = 3;
+  string tracestate = 4;
 }
 
 message Committed {
@@ -184,4 +188,6 @@ message Message {
   EventBatch event_batch = 11;
   Ack ack = 12;
   LiveLog live_log = 13;
+
 }
+

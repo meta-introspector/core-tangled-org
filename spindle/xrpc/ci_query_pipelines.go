@@ -12,7 +12,7 @@ import (
 func (x *Xrpc) HandleCiQueryPipelines(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError, status int) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, status)
 	}
 
@@ -56,7 +56,7 @@ func (x *Xrpc) HandleCiQueryPipelines(w http.ResponseWriter, r *http.Request) {
 func (x *Xrpc) HandleCiGetPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError, status int) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, status)
 	}
 

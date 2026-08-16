@@ -21,6 +21,12 @@ in
             description = "Address to listen on";
           };
 
+          metricsListenAddr = mkOption {
+            type = types.str;
+            default = "127.0.0.1:9091";
+            description = "Address for the metrics server to listen on";
+          };
+
           dbPath = mkOption {
             type = types.path;
             default = "/var/lib/spindle/spindle.db";
@@ -341,6 +347,59 @@ in
               example = "local";
               description = "Optional cache upload URL used by live cache import paths.";
             };
+
+          };
+        };
+
+        tracing = {
+          endpoint = mkOption {
+            type = types.str;
+            default = "";
+            description = "OpenTelemetry collector endpoint (empty disables tracing)";
+          };
+
+          serviceName = mkOption {
+            type = types.str;
+            default = "spindle";
+            description = "OpenTelemetry service name";
+          };
+
+          sampleRatio = mkOption {
+            type = types.number;
+            default = 1.0;
+            description = "Fraction of traces to sample";
+          };
+
+          insecure = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Use plaintext OTLP/HTTP";
+          };
+        };
+
+        logging = {
+          format = mkOption {
+            type = types.enum ["text" "json"];
+            default = "text";
+            description = "Local structured log format";
+          };
+
+          endpoint = mkOption {
+            type = types.str;
+            default = "";
+            description = "OpenTelemetry log collector endpoint (empty disables export)";
+          };
+
+          serviceName = mkOption {
+            type = types.str;
+            default = "spindle";
+            description = "OpenTelemetry log service name";
+          };
+
+          insecure = mkOption {
+            type = types.bool;
+            default = false;
+            description = "Use plaintext OTLP/HTTP for logs";
           };
         };
 
@@ -544,6 +603,8 @@ in
       localStateDirectories = mapAttrsToList (_: service: service.stateDirectory) localServices;
       localDbPaths = mapAttrsToList (_: service: toString service.server.dbPath) localServices;
       localRepoDirs = mapAttrsToList (_: service: toString service.server.repoDir) localServices;
+      metricsServices = filterAttrs (_: service: service.server.metricsListenAddr != "") localServices;
+      localMetricsListenAddrs = mapAttrsToList (_: service: service.server.metricsListenAddr) metricsServices;
       debugServices = filterAttrs (_: service: service.pipelines.microvm.debugSsh.enable) localServices;
       localDebugSshListenAddrs =
         mapAttrsToList (_: service: service.pipelines.microvm.debugSsh.listenAddr) debugServices;
@@ -564,6 +625,7 @@ in
 
       processEnvironment = instance: [
         "SPINDLE_SERVER_LISTEN_ADDR=${instance.server.listenAddr}"
+        "SPINDLE_SERVER_METRICS_LISTEN_ADDR=${instance.server.metricsListenAddr}"
         "SPINDLE_SERVER_DB_PATH=${instance.server.dbPath}"
         "SPINDLE_SERVER_REPO_DIR=${instance.server.repoDir}"
         "SPINDLE_SERVER_HOSTNAME=${instance.server.hostname}"
@@ -616,6 +678,14 @@ in
         "SPINDLE_ARTIFACT_STORES_S3_REGION=${instance.artifactStores.s3.region}"
         "SPINDLE_MILL_ARTIFACT_STORE=${cfg.mill.artifactStore}"
         "SPINDLE_MILL_DRAIN_TIMEOUT=${toString cfg.mill.drainTimeout}s"
+        "SPINDLE_TRACING_ENDPOINT=${instance.tracing.endpoint}"
+        "SPINDLE_TRACING_SERVICE_NAME=${instance.tracing.serviceName}"
+        "SPINDLE_TRACING_SAMPLE_RATIO=${toString instance.tracing.sampleRatio}"
+        "SPINDLE_TRACING_INSECURE=${lib.boolToString instance.tracing.insecure}"
+        "SPINDLE_LOG_FORMAT=${instance.logging.format}"
+        "SPINDLE_LOGGING_ENDPOINT=${instance.logging.endpoint}"
+        "SPINDLE_LOGGING_SERVICE_NAME=${instance.logging.serviceName}"
+        "SPINDLE_LOGGING_INSECURE=${lib.boolToString instance.logging.insecure}"
       ];
 
       connectionEnvironment = executor: [
@@ -811,6 +881,14 @@ in
             {
               assertion = length localDebugSshListenAddrs == length (unique localDebugSshListenAddrs);
               message = "services.tangled.spindle.mill.executors must use different localService.pipelines.microvm.debugSsh.listenAddr values";
+            }
+            {
+              assertion = length localMetricsListenAddrs == length (unique localMetricsListenAddrs);
+              message = "services.tangled.spindle.mill.executors must use different localService.server.metricsListenAddr values";
+            }
+            {
+              assertion = !elem cfg.server.metricsListenAddr localMetricsListenAddrs;
+              message = "services.tangled.spindle.mill.executors must not use the main spindle's server.metricsListenAddr";
             }
             {
               assertion =

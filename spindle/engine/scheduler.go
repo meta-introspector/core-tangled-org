@@ -24,6 +24,9 @@ type ResourceScheduler[R Resources[R]] struct {
 	queue          []*resourceWaiter[R]
 	now            func() time.Time // get time now, is a field for mocking
 	agingThreshold time.Duration
+
+	OnAcquire  func(req R, allowed bool, reason string)
+	OnSnapshot func(budget, max, used R, queueLen int)
 }
 
 type resourceWaiter[R Resources[R]] struct {
@@ -59,28 +62,50 @@ func (s *ResourceScheduler[R]) Acquire(ctx context.Context, req R, mode AcquireM
 	s.mu.Lock()
 	if !req.Fits(s.budget) || !req.Fits(s.max) {
 		s.mu.Unlock()
+		if s.OnAcquire != nil {
+			reason := "request_exceeds_budget"
+			if !req.Fits(s.max) {
+				reason = "request_exceeds_max"
+			}
+			s.OnAcquire(req, false, reason)
+		}
 		return nil, fmt.Errorf("%w: request=%v budget=%v max=%v", ErrNoWorkflowSlots, req, s.budget, s.max)
 	}
 	// ignores the queue because it never blocks
 	// only bypasses empty queues to prevent starvation
 	if s.used.Add(req).Fits(s.budget) && (mode == NoWait || len(s.queue) == 0) {
 		s.used = s.used.Add(req)
+		if s.OnAcquire != nil {
+			s.OnAcquire(req, true, "allowed_immediately")
+		}
+		if s.OnSnapshot != nil {
+			s.OnSnapshot(s.budget, s.max, s.used, len(s.queue))
+		}
 		s.mu.Unlock()
 		return &resourceLease[R]{scheduler: s, req: req}, nil
 	}
 	if mode == NoWait {
 		used := s.used
 		s.mu.Unlock()
+		if s.OnAcquire != nil {
+			s.OnAcquire(req, false, "no_wait_slot_unavailable")
+		}
 		return nil, fmt.Errorf("%w: request=%v used=%v budget=%v", ErrNoWorkflowSlots, req, used, s.budget)
 	}
 
 	waiter := &resourceWaiter[R]{req: req, ready: make(chan struct{}), enqueuedAt: s.now()}
 	s.queue = append(s.queue, waiter)
+	if s.OnSnapshot != nil {
+		s.OnSnapshot(s.budget, s.max, s.used, len(s.queue))
+	}
 	s.schedule()
 	s.mu.Unlock()
 
 	select {
 	case <-waiter.ready:
+		if s.OnAcquire != nil {
+			s.OnAcquire(req, true, "allowed_from_queue")
+		}
 		return &resourceLease[R]{scheduler: s, req: req}, nil
 	case <-ctx.Done():
 		s.mu.Lock()
@@ -88,11 +113,20 @@ func (s *ResourceScheduler[R]) Acquire(ctx context.Context, req R, mode AcquireM
 		case <-waiter.ready:
 			// undo committed resources, schedule already did that
 			s.used = s.used.Sub(req)
+			if s.OnAcquire != nil {
+				s.OnAcquire(req, false, "context_done_after_ready")
+			}
 		default:
 			// still in queue, just remove
 			s.remove(waiter)
+			if s.OnAcquire != nil {
+				s.OnAcquire(req, false, "context_done_in_queue")
+			}
 		}
 		s.schedule()
+		if s.OnSnapshot != nil {
+			s.OnSnapshot(s.budget, s.max, s.used, len(s.queue))
+		}
 		s.mu.Unlock()
 		return nil, ctx.Err()
 	}
@@ -112,6 +146,9 @@ func (s *ResourceScheduler[R]) release(req R) {
 	defer s.mu.Unlock()
 	s.used = s.used.Sub(req)
 	s.schedule()
+	if s.OnSnapshot != nil {
+		s.OnSnapshot(s.budget, s.max, s.used, len(s.queue))
+	}
 }
 
 // start every waiter whose request fits. once a waiter is older than
@@ -121,18 +158,23 @@ func (s *ResourceScheduler[R]) schedule() {
 	var reserved R
 	now := s.now()
 	i := 0
+	changed := false
 	for i < len(s.queue) {
 		w := s.queue[i]
 		if s.used.Add(reserved).Add(w.req).Fits(s.budget) {
 			s.queue = slices.Delete(s.queue, i, i+1)
 			s.used = s.used.Add(w.req)
 			close(w.ready)
+			changed = true
 			continue
 		}
 		if now.Sub(w.enqueuedAt) >= s.agingThreshold {
 			reserved = reserved.Add(w.req)
 		}
 		i++
+	}
+	if changed && s.OnSnapshot != nil {
+		s.OnSnapshot(s.budget, s.max, s.used, len(s.queue))
 	}
 }
 

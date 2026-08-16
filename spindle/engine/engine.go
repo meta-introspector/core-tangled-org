@@ -12,11 +12,16 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
+	"strings"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -76,6 +81,46 @@ type workflowLoggerProvider interface {
 // for engines that manage status updates outside StartWorkflows
 type RemoteStatusEngine interface {
 	AuthorsRemoteStatus()
+}
+
+type metricEngineNamer interface {
+	MetricEngineName() string
+}
+
+func engineName(eng models.Engine) string {
+	if eng == nil {
+		return "unknown"
+	}
+	if named, ok := eng.(metricEngineNamer); ok {
+		return boundEngineName(named.MetricEngineName())
+	}
+	name := strings.TrimPrefix(fmt.Sprintf("%T", eng), "*")
+	if idx := strings.Index(name, "."); idx != -1 {
+		name = name[:idx]
+	}
+	return boundEngineName(name)
+}
+
+func boundEngineName(name string) string {
+	switch name {
+	case "dummy", "microvm", "nixery":
+		return name
+	default:
+		return "unknown"
+	}
+}
+
+func workflowResult(ctx context.Context, err error) string {
+	if isCanceled(ctx) {
+		return "cancelled"
+	}
+	if errors.Is(err, ErrTimedOut) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return "timeout"
+	}
+	if err != nil {
+		return "failure"
+	}
+	return "success"
 }
 
 func reportWorkflowStatusError(l *slog.Logger, database *db.DB, n *notifier.Notifier, wid models.WorkflowId, err error) {
@@ -149,11 +194,125 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 			}
 
 			wg.Go(func() {
+				repoDID := w.RepoDID
+				if repoDID == "" && pipeline != nil {
+					repoDID = pipeline.RepoDid.String()
+				}
+				wl := l.With(
+					"owner_did", w.OwnerDID,
+					"repo_did", repoDID,
+					"pipeline_id", pipelineId.AtUri().String(),
+					"workflow_id", wid.String(),
+				)
+
 				if st, err := db.GetStatus(wid); err == nil && models.StatusKind(st.Status).IsFinish() {
 					l.Info("skipping finished workflow", "wid", wid, "status", st.Status)
 					return
 				}
 				var err error
+				var wfCtx context.Context = ctx
+				engName := engineName(eng)
+
+				// start span for workflow execution
+				var span trace.Span
+				wfCtx, span = observability.Tracer().Start(wfCtx, "workflow.run", trace.WithAttributes(
+					attribute.String(observability.WorkflowEngineKey, engName),
+				))
+				if span.IsRecording() {
+					attrs := []attribute.KeyValue{
+						attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+						attribute.String(observability.WorkflowIDKey, wid.String()),
+					}
+					if w.OwnerDID != "" {
+						attrs = append(attrs, attribute.String(observability.OwnerDIDKey, w.OwnerDID))
+					}
+					if repoDID != "" {
+						attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))
+					}
+					span.SetAttributes(attrs...)
+				}
+				defer span.End()
+
+				_, remoteStatus := eng.(RemoteStatusEngine)
+				metrics := observability.GetMetrics(ctx)
+				if !remoteStatus {
+					metrics.RecordWorkflowStart(engName)
+				}
+				startTime := time.Now()
+				result := "success"
+
+				defer func() {
+					if err != nil {
+						span.SetStatus(codes.Error, "workflow failed")
+					} else if isCanceled(wfCtx) {
+						span.SetStatus(codes.Error, "workflow cancelled")
+					} else {
+						span.SetStatus(codes.Ok, "success")
+					}
+
+					duration := time.Since(startTime)
+					resStr := result
+					if err != nil {
+						resStr = workflowResult(wfCtx, err)
+					} else if isCanceled(wfCtx) {
+						resStr = "cancelled"
+					}
+
+					var cpuUsec, memoryCurrent, memoryPeak, swapCurrent, swapPeak, pidsCurrent, ioReadBytes, ioWriteBytes, ioReadOps, ioWriteOps, volumeAllocated uint64
+					var cgroupAvailable, volumeAvailable bool
+					if reporter, ok := eng.(WorkflowResourceUsageReporter); ok {
+						if usage, ok := reporter.WorkflowResourceUsage(&w); ok {
+							cpuUsec = usage.CPUUsec
+							memoryCurrent = usage.MemoryCurrentBytes
+							memoryPeak = usage.MemoryPeakBytes
+							swapCurrent = usage.SwapCurrentBytes
+							swapPeak = usage.SwapPeakBytes
+							pidsCurrent = usage.PIDsCurrent
+							ioReadBytes = usage.IOReadBytes
+							ioWriteBytes = usage.IOWriteBytes
+							ioReadOps = usage.IOReadOps
+							ioWriteOps = usage.IOWriteOps
+							volumeAllocated = usage.VolumeAllocatedBytes
+							cgroupAvailable = usage.CgroupAvailable
+							volumeAvailable = usage.VolumeAvailable
+						}
+					}
+
+					wl.InfoContext(wfCtx, "workflow finished",
+						"result", resStr,
+						"duration_seconds", duration.Seconds(),
+						"actual_cpu_usec", cpuUsec,
+						"actual_memory_current_bytes", memoryCurrent,
+						"actual_memory_peak_bytes", memoryPeak,
+						"actual_swap_current_bytes", swapCurrent,
+						"actual_swap_peak_bytes", swapPeak,
+						"actual_pids_current", pidsCurrent,
+						"actual_io_read_bytes", ioReadBytes,
+						"actual_io_write_bytes", ioWriteBytes,
+						"actual_io_read_ops", ioReadOps,
+						"actual_io_write_ops", ioWriteOps,
+						"actual_volume_allocated_bytes", volumeAllocated,
+						"actual_cgroup_available", cgroupAvailable,
+						"actual_volume_available", volumeAvailable,
+					)
+
+					if span.IsRecording() {
+						span.SetAttributes(
+							observability.ActualResourceAttrs(
+								cpuUsec, memoryCurrent, memoryPeak, swapCurrent, swapPeak, pidsCurrent,
+								ioReadBytes, ioWriteBytes, ioReadOps, ioWriteOps, volumeAllocated,
+								cgroupAvailable, volumeAvailable,
+							)...,
+						)
+					}
+
+					if remoteStatus {
+						return
+					}
+
+					metrics.RecordWorkflowEnd(wfCtx, engName, resStr, duration)
+				}()
+
 				var wfLogger models.WorkflowLogger
 				closeLog := func() {}
 				if p, ok := eng.(workflowLoggerProvider); ok {
@@ -176,10 +335,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 					defer closeLog()
 				}
 
-				timeoutCtx, timeoutCancel := context.WithTimeout(ctx, workflowTimeout)
+				timeoutCtx, timeoutCancel := context.WithTimeout(wfCtx, workflowTimeout)
 				defer timeoutCancel()
 
-				wfCtx, userCancel := context.WithCancelCause(timeoutCtx)
+				var userCancel context.CancelCauseFunc
+				wfCtx, userCancel = context.WithCancelCause(timeoutCtx)
 				defer userCancel(nil)
 
 				// allow wf context to be cancelled properly by manual cancel
@@ -194,7 +354,6 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 
 				l.Info("waiting for slot", "wid", wid)
 				slot := WorkflowSlot(NoopSlot{})
-				_, remoteStatus := eng.(RemoteStatusEngine)
 				var publishTerminalStatus func()
 				destroyWorkflow := false
 				slotAcquired := false
@@ -228,7 +387,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				}
 
 				if !remoteStatus {
-					err := db.StatusRunning(wid, n)
+					err = db.StatusRunning(wid, n)
 					if err != nil {
 						l.Error("failed to set workflow status to running", "wid", wid, "err", err)
 						return
@@ -252,12 +411,50 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 							Write([]byte{0})
 					}
 
-					err = eng.RunStep(wfCtx, wid, &w, stepIdx, allSecrets, wfLogger)
+					if !remoteStatus {
+						metrics.RecordStepStart(engName)
+					}
+					stepStart := time.Now()
+
+					var stepSpan trace.Span
+					var stepCtx context.Context
+					stepCtx, stepSpan = observability.Tracer().Start(wfCtx, "step.run")
+					if stepSpan.IsRecording() {
+						attrs := []attribute.KeyValue{
+							attribute.String(observability.WorkflowEngineKey, engName),
+							attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+							attribute.String(observability.WorkflowIDKey, wid.String()),
+							attribute.Int(observability.StepIndexKey, stepIdx),
+							attribute.String(observability.StepNameKey, step.Name()),
+						}
+						if w.OwnerDID != "" {
+							attrs = append(attrs, attribute.String(observability.OwnerDIDKey, w.OwnerDID))
+						}
+						if repoDID != "" {
+							attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))
+						}
+						stepSpan.SetAttributes(attrs...)
+					}
+
+					err = eng.RunStep(stepCtx, wid, &w, stepIdx, allSecrets, wfLogger)
 
 					if wfLogger != nil {
 						wfLogger.
 							ControlWriter(stepIdx, step, models.StepStatusEnd).
 							Write([]byte{0})
+					}
+
+					stepResult := "success"
+					if err != nil {
+						stepResult = workflowResult(wfCtx, err)
+						stepSpan.SetStatus(codes.Error, "step failed")
+					} else {
+						stepSpan.SetStatus(codes.Ok, "success")
+					}
+					stepSpan.End()
+
+					if !remoteStatus {
+						metrics.RecordStepEnd(stepCtx, engName, stepResult, time.Since(stepStart))
 					}
 
 					if err != nil {

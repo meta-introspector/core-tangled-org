@@ -610,7 +610,7 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 		l.Error("failed resolving pipeline source repo", "err", err)
 		return nil
 	}
-	err = s.processPipeline(repo.RepoDid, tpl, pipelineId, sourceRepo)
+	err = s.processPipeline(ctx, repo.RepoDid, tpl, pipelineId, sourceRepo)
 	if err != nil {
 		// don't retry
 		l.Error("failed processing pipeline", "err", err)

@@ -15,10 +15,10 @@ import (
 func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, http.StatusBadRequest)
 	}
-	l.Debug("cancel pipeline")
+	l.DebugContext(r.Context(), "cancel pipeline")
 
 	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
 	if !ok {
@@ -77,7 +77,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 
 	canceled := false
 	defer func() {
-		l.Debug("canceled pipeline", "canceled", canceled)
+		l.DebugContext(r.Context(), "canceled pipeline", "canceled", canceled)
 	}()
 
 	for _, wName := range workflows {
@@ -85,7 +85,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 			PipelineId: pipelineId,
 			Name:       wName,
 		}
-		l.Debug("cancel pipeline", "wid", wid)
+		l.DebugContext(r.Context(), "cancel pipeline", "wid", wid)
 
 		// dont cancel a workflow that already finished
 		st, err := x.Db.GetStatus(wid)
@@ -101,7 +101,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		engine.CancelWorkflow(wid)
 
 		for _, eng := range x.Engines {
-			l.Debug("destroying workflow", "wid", wid)
+			l.DebugContext(r.Context(), "destroying workflow", "wid", wid)
 			if err := eng.DestroyWorkflow(r.Context(), wid); err != nil {
 				fail(xrpcerr.GenericError(fmt.Errorf("failed to destroy workflow: %w", err)))
 				return

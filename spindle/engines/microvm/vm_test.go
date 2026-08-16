@@ -1,9 +1,14 @@
+//go:build linux
+
 package microvm
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"log/slog"
+	"os"
+	"os/exec"
 	"testing"
 
 	"tangled.org/core/spindle/models"
@@ -61,5 +66,111 @@ func TestShutdownVM_TreatsExitedVMAsCleanedUp(t *testing.T) {
 				t.Fatal("expected vm handle to be closed")
 			}
 		})
+	}
+}
+
+func TestVolumeUsage(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "spindle-test-volume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(tmpFile.Name())
+	defer tmpFile.Close()
+
+	data := make([]byte, 1024*1024)
+	if _, err := rand.Read(data); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tmpFile.Write(data); err != nil {
+		t.Fatal(err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		t.Fatal(err)
+	}
+
+	h := &QEMUVMHandle{
+		volumePaths: map[string]string{
+			"vol1": tmpFile.Name(),
+		},
+	}
+
+	usages, err := h.VolumeUsage()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	allocated, ok := usages[tmpFile.Name()]
+	if !ok {
+		t.Fatalf("expected path %q in usages, got %+v", tmpFile.Name(), usages)
+	}
+
+	if allocated < 1024*1024 {
+		t.Errorf("expected at least 1MB allocated, got %d", allocated)
+	}
+}
+
+func TestQEMUCloseSnapshotsAfterProcessExit(t *testing.T) {
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	h := &QEMUVMHandle{
+		Process: cmd.Process,
+		done:    make(chan struct{}),
+	}
+	go func() {
+		err := cmd.Wait()
+		h.waitErrMu.Lock()
+		h.waitErr = err
+		h.waitErrMu.Unlock()
+		close(h.done)
+	}()
+
+	var waitedDuringSnapshot bool
+	if err := h.close(func() {
+		select {
+		case <-h.done:
+			waitedDuringSnapshot = true
+		default:
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !waitedDuringSnapshot {
+		t.Fatal("resource snapshot ran before QEMU wait completed")
+	}
+}
+
+func TestCaptureResourceUsageMarksPartialVolumeSnapshotUnavailable(t *testing.T) {
+	tmpFile, err := os.CreateTemp("", "spindle-test-volume")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(tmpFile.Name())
+	defer tmpFile.Close()
+	if _, err := tmpFile.Write(make([]byte, 4096)); err != nil {
+		t.Fatal(err)
+	}
+	if err := tmpFile.Sync(); err != nil {
+		t.Fatal(err)
+	}
+
+	state := &workflowState{VM: &QEMUVMHandle{
+		volumePaths: map[string]string{
+			"present": tmpFile.Name(),
+			"missing": tmpFile.Name() + "-missing",
+		},
+	}}
+	e := &Engine{l: slog.New(slog.NewTextHandler(os.Stderr, nil))}
+	e.captureResourceUsage(models.WorkflowId{}, state)
+
+	if !state.ResourceUsageAvailable || state.ResourceUsage == nil {
+		t.Fatal("partial resource snapshot was discarded")
+	}
+	if state.ResourceUsage.VolumeAvailable {
+		t.Fatal("partial volume snapshot marked available")
+	}
+	if state.ResourceUsage.VolumeAllocatedBytes == 0 {
+		t.Fatal("partial volume snapshot lost successful measurements")
 	}
 }

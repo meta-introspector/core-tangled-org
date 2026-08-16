@@ -47,20 +47,20 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		pipeline.String(),
 	).Scan(&eventJson)
 	if err != nil {
-		l.Error("failed to find pipeline event", "err", err)
+		l.ErrorContext(r.Context(), "failed to find pipeline event", "err", err)
 		writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("pipeline not found: %s", pipeline.String())})
 		return
 	}
 
 	var tpl tangled.Pipeline
 	if err := json.Unmarshal([]byte(eventJson), &tpl); err != nil {
-		l.Error("failed to unmarshal pipeline event", "err", err)
+		l.ErrorContext(r.Context(), "failed to unmarshal pipeline event", "err", err)
 		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "failed to parse pipeline event"})
 		return
 	}
 
 	if tpl.TriggerMetadata == nil || tpl.TriggerMetadata.Repo == nil {
-		l.Error("pipeline event trigger metadata is incomplete")
+		l.ErrorContext(r.Context(), "pipeline event trigger metadata is incomplete")
 		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "pipeline event trigger metadata is incomplete"})
 		return
 	}
@@ -86,7 +86,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 	conn, err := wsUpgrader.Upgrade(w, r, w.Header())
 	if err != nil {
-		l.Error("websocket upgrade failed", "err", err)
+		l.ErrorContext(r.Context(), "websocket upgrade failed", "err", err)
 		return
 	}
 	defer conn.Close()
@@ -111,7 +111,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 				}
 
 				if err := conn.WriteControl(websocket.PingMessage, []byte{}, time.Now().Add(5*time.Second)); err != nil {
-					l.Warn("failed to ping client", "err", err)
+					l.WarnContext(r.Context(), "failed to ping client", "err", err)
 					cancel()
 					return
 				}
@@ -134,7 +134,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 		for {
 			_, _, err := conn.ReadMessage()
 			if err != nil {
-				l.Warn("failed to read message from client", "err", err)
+				l.WarnContext(r.Context(), "failed to read message from client", "err", err)
 				cancel()
 				return
 			}
@@ -167,7 +167,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 			lines, stop, err := logview.Follow(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
 			if err != nil {
-				l.Error("failed to follow workflow log", "workflow", wfName, "err", err)
+				l.ErrorContext(r.Context(), "failed to follow workflow log", "workflow", wfName, "err", err)
 				return
 			}
 			defer stop()
@@ -202,7 +202,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 					}
 
 					if line.Err != nil {
-						l.Warn("error tailing log file", "workflow", wfName, "err", line.Err)
+						l.WarnContext(r.Context(), "error tailing log file", "workflow", wfName, "err", line.Err)
 						return
 					}
 
@@ -274,19 +274,19 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 			wc, err := conn.NextWriter(websocket.BinaryMessage)
 			if err != nil {
-				l.Error("failed to get next writer", "err", err)
+				l.ErrorContext(r.Context(), "failed to get next writer", "err", err)
 				return
 			}
 
 			err = evt.Serialize(wc)
 			if err != nil {
-				l.Error("failed to serialize event", "err", err)
+				l.ErrorContext(r.Context(), "failed to serialize event", "err", err)
 				wc.Close()
 				return
 			}
 
 			if err := wc.Close(); err != nil {
-				l.Warn("failed to flush-close event write", "err", err)
+				l.WarnContext(r.Context(), "failed to flush-close event write", "err", err)
 				return
 			}
 

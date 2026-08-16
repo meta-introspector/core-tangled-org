@@ -15,17 +15,19 @@ type JobRow struct {
 	PipelineIdRkey string
 	SourceRepo     *tangled.Pipeline_TriggerRepo
 	Tpl            tangled.Pipeline
+	Traceparent    string
+	Tracestate     string
 }
 
-func (d *DB) EnqueueJob(ctx context.Context, repoDid string, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo, tpl tangled.Pipeline) error {
+func (d *DB) EnqueueJob(ctx context.Context, repoDid string, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo, tpl tangled.Pipeline, traceparent, tracestate string) error {
 	tplJson, err := json.Marshal(tpl)
 	if err != nil {
 		return err
 	}
 	_, err = d.ExecContext(ctx, `
-		insert into jobs (repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl)
-		values (?, ?, ?, ?, ?)
-		`, repoDid, pipelineId.Knot, pipelineId.Rkey, string(sourceRepoJson(sourceRepo)), string(tplJson))
+		insert into jobs (repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate)
+		values (?, ?, ?, ?, ?, ?, ?)
+		`, repoDid, pipelineId.Knot, pipelineId.Rkey, string(sourceRepoJson(sourceRepo)), string(tplJson), traceparent, tracestate)
 	return err
 }
 func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
@@ -39,8 +41,8 @@ func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
 			order by id asc
 			limit 1
 		)
-		returning id, repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl
-	`).Scan(&row.Id, &row.RepoDid, &row.PipelineIdKnot, &row.PipelineIdRkey, &sourceRepoStr, &tplJson)
+		returning id, repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate
+	`).Scan(&row.Id, &row.RepoDid, &row.PipelineIdKnot, &row.PipelineIdRkey, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil

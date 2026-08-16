@@ -28,6 +28,10 @@ type Engine struct {
 
 func (e *Engine) AuthorsRemoteStatus() {}
 
+func (e *Engine) MetricEngineName() string {
+	return e.name
+}
+
 func NewEngine(name string, mill *Mill) *Engine {
 	return &Engine{name: name, mill: mill, l: mill.l.With("engine", "mill:"+name)}
 }

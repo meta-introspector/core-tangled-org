@@ -14,6 +14,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 )
 
 func TestHasSkipCIPushOption(t *testing.T) {
@@ -127,6 +128,8 @@ func (e *drainTestExecutor) Drain(ctx context.Context) error {
 		return ctx.Err()
 	}
 }
+
+func (e *drainTestExecutor) RegisterMetrics(*observability.Metrics) {}
 
 func TestExecutorShutdownDrainsBeforeDisconnecting(t *testing.T) {
 	exec := &drainTestExecutor{

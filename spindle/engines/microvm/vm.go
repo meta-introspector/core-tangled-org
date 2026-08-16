@@ -19,9 +19,11 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
+	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 )
 
@@ -148,6 +150,10 @@ type VMHandle interface {
 	OOMKilled() bool
 }
 
+type VMResourceReporter interface {
+	VolumeUsage() (map[string]int64, error)
+}
+
 type VMConfig struct {
 	Image     ImageSpec
 	CID       uint32
@@ -177,6 +183,9 @@ type workflowState struct {
 	WorkDir                string
 	NixOSToplevelCache     nixosToplevelCacheStore
 	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
+	ResourceUsage          *engine.WorkflowResourceUsage
+	ResourceUsageAvailable bool
+	resourceUsageMu        sync.Mutex
 }
 
 func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state *workflowState) error {
@@ -224,7 +233,7 @@ func (e *Engine) shutdownVM(ctx context.Context, wid models.WorkflowId, state *w
 		return nil
 	}
 	if vmExited(state.VM) {
-		return closeIO(&state.VM)
+		return e.closeVMWithUsage(wid, state)
 	}
 
 	var poweroffErr error
@@ -235,11 +244,8 @@ func (e *Engine) shutdownVM(ctx context.Context, wid models.WorkflowId, state *w
 		poweredOff, poweroffErr = e.poweroffViaAgent(gracefulCtx, wid, state)
 		cancel()
 
-		if poweredOff {
-			return closeIO(&state.VM)
-		}
-		if vmExited(state.VM) {
-			return closeIO(&state.VM)
+		if poweredOff || vmExited(state.VM) {
+			return e.closeVMWithUsage(wid, state)
 		}
 	}
 
@@ -249,9 +255,21 @@ func (e *Engine) shutdownVM(ctx context.Context, wid models.WorkflowId, state *w
 	shutdownErr := state.VM.Shutdown(fallbackCtx)
 	if shutdownErr != nil && !vmExited(state.VM) {
 		e.l.Warn("microVM shutdown fallback failed", "workflow", wid, "error", shutdownErr)
-		return errors.Join(poweroffErr, shutdownErr, closeIO(&state.VM))
+		return errors.Join(poweroffErr, shutdownErr, e.closeVMWithUsage(wid, state))
 	}
 
+	return e.closeVMWithUsage(wid, state)
+}
+
+func (e *Engine) closeVMWithUsage(wid models.WorkflowId, state *workflowState) error {
+	if qvm, ok := state.VM.(*QEMUVMHandle); ok {
+		err := qvm.close(func() {
+			e.captureResourceUsage(wid, state)
+		})
+		state.VM = nil
+		return err
+	}
+	e.captureResourceUsage(wid, state)
 	return closeIO(&state.VM)
 }
 
@@ -421,4 +439,72 @@ func ParseCrashLog(detail string) (error, bool) {
 		return errors.New("guest kernel panic"), true
 	}
 	return nil, false
+}
+
+func (e *Engine) captureResourceUsage(wid models.WorkflowId, state *workflowState) {
+	if state == nil {
+		return
+	}
+
+	state.resourceUsageMu.Lock()
+	defer state.resourceUsageMu.Unlock()
+	if state.ResourceUsageAvailable {
+		return
+	}
+
+	var usage engine.WorkflowResourceUsage
+
+	var cgroupErr error
+	var volumesErr error
+	var cgroupCaptured bool
+	var volumesCaptured bool
+
+	if qvm, ok := state.VM.(*QEMUVMHandle); ok && qvm != nil {
+		cgroupUsage, ok, err := qvm.cgroup.Stat()
+		if err != nil {
+			cgroupErr = err
+		} else if ok {
+			cgroupCaptured = true
+			usage.CPUUsec = cgroupUsage.CPU.UsageUsec
+			usage.MemoryCurrentBytes = cgroupUsage.Memory.Usage
+			usage.MemoryPeakBytes = cgroupUsage.Memory.MaxUsage
+			usage.SwapCurrentBytes = cgroupUsage.Memory.SwapUsage
+			usage.SwapPeakBytes = cgroupUsage.Memory.SwapMaxUsage
+			usage.PIDsCurrent = cgroupUsage.Pids.Current
+			usage.IOReadBytes = cgroupUsage.IO.Rbytes
+			usage.IOWriteBytes = cgroupUsage.IO.Wbytes
+			usage.IOReadOps = cgroupUsage.IO.Rios
+			usage.IOWriteOps = cgroupUsage.IO.Wios
+			usage.CgroupAvailable = true
+		}
+	}
+
+	if reporter, ok := state.VM.(VMResourceReporter); ok && reporter != nil {
+		volUsage, err := reporter.VolumeUsage()
+		if err != nil {
+			volumesErr = err
+		}
+		if len(volUsage) > 0 {
+			volumesCaptured = true
+			for _, allocated := range volUsage {
+				if allocated > 0 {
+					usage.VolumeAllocatedBytes += uint64(allocated)
+				}
+			}
+			usage.VolumeAvailable = err == nil
+		}
+	}
+
+	if cgroupErr != nil || volumesErr != nil {
+		e.l.Warn("resource usage measurement failed",
+			"workflow_id", wid.String(),
+			"cgroup_error", cgroupErr,
+			"volumes_error", volumesErr,
+		)
+	}
+
+	if cgroupCaptured || volumesCaptured {
+		state.ResourceUsage = &usage
+		state.ResourceUsageAvailable = true
+	}
 }

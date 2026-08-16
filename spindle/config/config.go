@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -12,6 +13,7 @@ import (
 
 type Server struct {
 	ListenAddr        string   `env:"LISTEN_ADDR, default=0.0.0.0:6555"`
+	MetricsListenAddr string   `env:"METRICS_LISTEN_ADDR, default=127.0.0.1:9091"`
 	DBPath            string   `env:"DB_PATH, default=spindle.db"`
 	RepoDir           string   `env:"REPO_DIR, default=repos"`
 	Hostname          string   `env:"HOSTNAME, required"`
@@ -151,6 +153,18 @@ type Mill struct {
 	DebugExecutorPort  uint32        `env:"DEBUG_EXECUTOR_PORT, default=2223"`
 	MaxJumpConnections int           `env:"MAX_JUMP_CONNECTIONS, default=128"`
 }
+type Tracing struct {
+	Endpoint    string  `env:"ENDPOINT"`
+	ServiceName string  `env:"SERVICE_NAME, default=spindle"`
+	SampleRatio float64 `env:"SAMPLE_RATIO, default=1"`
+	Insecure    bool    `env:"INSECURE, default=false"`
+}
+
+type Logging struct {
+	Endpoint    string `env:"ENDPOINT"`
+	ServiceName string `env:"SERVICE_NAME, default=spindle"`
+	Insecure    bool   `env:"INSECURE, default=false"`
+}
 
 type Config struct {
 	Role             Role             `env:"SPINDLE_ROLE, default=standalone"`
@@ -161,6 +175,8 @@ type Config struct {
 	ArtifactStores   ArtifactStores   `env:",prefix=SPINDLE_ARTIFACT_STORES_"`
 	LegacyS3         LegacyS3         `env:",prefix=SPINDLE_S3_"`
 	Mill             Mill             `env:",prefix=SPINDLE_MILL_"`
+	Tracing          Tracing          `env:",prefix=SPINDLE_TRACING_"`
+	Logging          Logging          `env:",prefix=SPINDLE_LOGGING_"`
 }
 
 func (c *Config) validate() error {
@@ -195,6 +211,15 @@ func (c *Config) validate() error {
 		if c.Mill.MaxJumpConnections <= 0 {
 			return fmt.Errorf("SPINDLE_MILL_MAX_JUMP_CONNECTIONS must be greater than zero")
 		}
+	}
+	if math.IsNaN(c.Tracing.SampleRatio) || c.Tracing.SampleRatio < 0 || c.Tracing.SampleRatio > 1 {
+		return fmt.Errorf("SPINDLE_TRACING_SAMPLE_RATIO must be between 0 and 1 inclusive, got %f", c.Tracing.SampleRatio)
+	}
+	if c.Tracing.Endpoint != "" && c.Tracing.ServiceName == "" {
+		return fmt.Errorf("SPINDLE_TRACING_SERVICE_NAME must not be empty when tracing is enabled")
+	}
+	if c.Logging.Endpoint != "" && c.Logging.ServiceName == "" {
+		return fmt.Errorf("SPINDLE_LOGGING_SERVICE_NAME must not be empty when logging is enabled")
 	}
 	return nil
 }

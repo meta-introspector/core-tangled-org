@@ -14,6 +14,7 @@ import (
 
 	"github.com/gliderlabs/ssh"
 	gossh "golang.org/x/crypto/ssh"
+	"tangled.org/core/spindle/observability"
 )
 
 const (
@@ -59,9 +60,15 @@ func (m *Mill) newJumpServer(hostKeyPath string, executorPort uint32, maxConnect
 		return nil, fmt.Errorf("prepare jump host key: %w", err)
 	}
 	limiter := newJumpConnectionLimiter(maxConnections, maxJumpConnectionsPerIP)
+	limiter.metrics = m.metrics
+	m.metrics.RecordJumpLimit(int64(maxConnections))
 	srv := &ssh.Server{
 		PublicKeyHandler: func(ctx ssh.Context, _ ssh.PublicKey) bool {
-			return ctx.User() == "debug"
+			allowed := ctx.User() == "debug"
+			if !allowed {
+				m.metrics.RecordJumpRejection("unauthorized_user")
+			}
+			return allowed
 		},
 		ConnCallback: func(ctx ssh.Context, conn net.Conn) net.Conn {
 			if !limiter.acquire(conn.RemoteAddr()) {
@@ -75,12 +82,18 @@ func (m *Mill) newJumpServer(hostKeyPath string, executorPort uint32, maxConnect
 			return conn
 		},
 		LocalPortForwardingCallback: func(ctx ssh.Context, host string, port uint32) bool {
-			if port != executorPort || !m.hasLiveExecutor(host) {
+			if port != executorPort {
+				m.metrics.RecordJumpRejection("invalid_port")
+				return false
+			}
+			if !m.hasLiveExecutor(host) {
+				m.metrics.RecordJumpRejection("executor_unavailable")
 				return false
 			}
 			ctx.Lock()
 			defer ctx.Unlock()
 			if opened, _ := ctx.Value(jumpRouteOpened).(bool); opened {
+				m.metrics.RecordJumpRejection("route_already_open")
 				return false
 			}
 			ctx.SetValue(jumpRouteOpened, true)
@@ -104,6 +117,7 @@ type jumpConnectionLimiter struct {
 	perIP    map[string]int
 	maxTotal int
 	maxPerIP int
+	metrics  *observability.Metrics
 }
 
 func newJumpConnectionLimiter(maxTotal, maxPerIP int) *jumpConnectionLimiter {
@@ -118,11 +132,18 @@ func (l *jumpConnectionLimiter) acquire(addr net.Addr) bool {
 	host := jumpRemoteHost(addr)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.total >= l.maxTotal || l.perIP[host] >= l.maxPerIP {
+	metrics := l.metrics
+	if l.total >= l.maxTotal {
+		metrics.RecordJumpRejection("max_total_reached")
+		return false
+	}
+	if l.perIP[host] >= l.maxPerIP {
+		metrics.RecordJumpRejection("max_per_ip_reached")
 		return false
 	}
 	l.total++
 	l.perIP[host]++
+	metrics.RecordJumpActive(int64(l.total))
 	return true
 }
 
@@ -135,6 +156,7 @@ func (l *jumpConnectionLimiter) release(addr net.Addr) {
 	if l.perIP[host] == 0 {
 		delete(l.perIP, host)
 	}
+	l.metrics.RecordJumpActive(int64(l.total))
 }
 
 func jumpRemoteHost(addr net.Addr) string {

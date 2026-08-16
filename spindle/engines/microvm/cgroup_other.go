@@ -44,3 +44,28 @@ func (*CgroupHandle) Close() error {
 func (*CgroupHandle) OOMKilled() bool {
 	return false
 }
+
+type CgroupUsage struct {
+	CPU struct {
+		UsageUsec uint64
+	}
+	Memory struct {
+		Usage        uint64
+		MaxUsage     uint64
+		SwapUsage    uint64
+		SwapMaxUsage uint64
+	}
+	Pids struct {
+		Current uint64
+	}
+	IO struct {
+		Rbytes uint64
+		Wbytes uint64
+		Rios   uint64
+		Wios   uint64
+	}
+}
+
+func (*CgroupHandle) Stat() (CgroupUsage, bool, error) {
+	return CgroupUsage{}, false, nil
+}

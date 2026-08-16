@@ -17,7 +17,7 @@ import (
 func (x *Xrpc) RemoveSecret(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, http.StatusBadRequest)
 	}
 
@@ -66,7 +66,7 @@ func (x *Xrpc) RemoveSecret(w http.ResponseWriter, r *http.Request) {
 	repoDid := *repoRec.RepoDid
 
 	if ok, err := x.Enforcer.IsSettingsAllowed(actorDid.String(), rbac.ThisServer, repoDid); !ok || err != nil {
-		l.Error("insufficient permissions", "did", actorDid.String())
+		l.ErrorContext(r.Context(), "insufficient permissions", "did", actorDid.String())
 		writeError(w, xrpcerr.AccessControlError(actorDid.String()), http.StatusUnauthorized)
 		return
 	}
@@ -77,7 +77,7 @@ func (x *Xrpc) RemoveSecret(w http.ResponseWriter, r *http.Request) {
 	}
 	err = x.Vault.RemoveSecret(r.Context(), secret)
 	if err != nil {
-		l.Error("failed to remove secret from vault", "did", actorDid.String(), "err", err)
+		l.ErrorContext(r.Context(), "failed to remove secret from vault", "did", actorDid.String(), "err", err)
 		writeError(w, xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}

@@ -113,6 +113,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			pipeline_id_rkey text not null,
 			source_repo text,
 			tpl text not null,
+			traceparent text not null default '',
+			tracestate text not null default '',
 			created_at integer not null default (strftime('%s', 'now'))
 		);
 
@@ -361,6 +363,27 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			alter table mill_executors_new rename to mill_executors;
 		`)
 		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "jobs-trace-context", func(tx *sql.Tx) error {
+		for _, column := range []string{"traceparent", "tracestate"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('jobs') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(`alter table jobs add column ` + column + ` text not null default ''`); err != nil {
+				return err
+			}
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

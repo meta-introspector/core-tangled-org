@@ -172,6 +172,7 @@ services:
     environment:
       SPINDLE_SERVER_HOSTNAME: spindle.tngl.boltless.dev
       SPINDLE_SERVER_LISTEN_ADDR: 0.0.0.0:6555
+      SPINDLE_SERVER_METRICS_LISTEN_ADDR: 0.0.0.0:9091
       SPINDLE_SERVER_DB_PATH: /var/lib/spindle/spindle.db
       SPINDLE_SERVER_PLC_URL: https://plc.tngl.boltless.dev
       SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
@@ -189,6 +190,12 @@ services:
       SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_ENABLED: true
       SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_LISTEN_ADDR: 0.0.0.0:2223
       SPINDLE_MICROVM_PIPELINES_DEBUG_SSH_GRACE_PERIOD: 10m
+      SPINDLE_TRACING_ENDPOINT: "${SPINDLE_TRACING_ENDPOINT:-}"
+      SPINDLE_TRACING_INSECURE: "${SPINDLE_TRACING_INSECURE:-false}"
+      SPINDLE_LOG_FORMAT: json
+      SPINDLE_LOGGING_ENDPOINT: "${SPINDLE_LOGGING_ENDPOINT:-}"
+      SPINDLE_LOGGING_INSECURE: "${SPINDLE_LOGGING_INSECURE:-false}"
+      SPINDLE_LOGGING_SERVICE_NAME: spindle
     # these two are required for cgroups, uncomment if testing
     # privileged: true
     # cgroup: host
@@ -434,6 +441,63 @@ services:
           - zoekt.tngl.boltless.dev
           - pdsls.tngl.boltless.dev
 
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    profiles: ["observability"]
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--enable-feature=exemplar-storage'
+    volumes:
+      - prometheus-data:/prometheus
+      - ./localinfra/observability/prometheus:/etc/prometheus:ro
+    ports:
+      - "127.0.0.1:9090:9090"
+    networks: [tngl]
+
+  tempo:
+    image: grafana/tempo:2.5.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    command: ["-config.file=/etc/tempo/tempo.yml"]
+    volumes:
+      - ./localinfra/observability/tempo/tempo.yml:/etc/tempo/tempo.yml:ro
+      - tempo-data:/var/tempo
+    ports:
+      - "127.0.0.1:3200:3200"
+    networks: [tngl]
+
+  loki:
+    image: grafana/loki:3.0.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./localinfra/observability/loki/loki.yml:/etc/loki/loki.yml:ro
+      - loki-data:/loki
+    ports:
+      - "127.0.0.1:3100:3100"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3100/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks: [tngl]
+
+
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    profiles: ["observability"]
+    restart: unless-stopped
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./localinfra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+    ports:
+      - "127.0.0.1:3001:3000"
+    networks: [tngl]
+
 volumes:
   caddy-data:
   postgres-data:
@@ -451,6 +515,10 @@ volumes:
   go-mod-cache:
   appview-data:
   deliberi-data:
+  prometheus-data:
+  grafana-data:
+  tempo-data:
+  loki-data:
 
 networks:
   tngl:

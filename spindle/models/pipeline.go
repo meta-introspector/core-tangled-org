@@ -29,4 +29,6 @@ type Workflow struct {
 	Name        string
 	Data        any
 	Environment map[string]string
+	OwnerDID    string
+	RepoDID     string
 }

@@ -13,10 +13,12 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/tid"
 
@@ -58,9 +60,9 @@ type Mill struct {
 	l   *slog.Logger
 	cfg Config
 
-	db *db.DB
-	n  *notifier.Notifier
-
+	db           *db.DB
+	n            *notifier.Notifier
+	metrics      *observability.Metrics
 	mu           sync.Mutex
 	sessions     map[string]*millSession
 	leases       map[string]*RemoteLease
@@ -170,6 +172,7 @@ func (m *Mill) attachSession(sess *millSession) (uint64, bool) {
 		}
 		old.close()
 		if old.disconnected {
+			m.metrics.RecordMillReconnect()
 			m.l.Info("executor reconnected", "node", sess.nodeID)
 		} else {
 			m.l.Warn("replacing silent executor session", "node", sess.nodeID)
@@ -345,8 +348,10 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		max := m.cfg.MaxPending
 		cur := m.pending
 		m.mu.Unlock()
+		m.metrics.RecordMillPlacementAdmission(false, "max_pending_reached")
 		return nil, fmt.Errorf("%w: mill has %d pending jobs (max %d)", engine.ErrNoWorkflowSlots, cur, max)
 	}
+	m.metrics.RecordMillPlacementAdmission(true, "allowed")
 	m.pending++
 	m.mu.Unlock()
 	defer func() {
@@ -357,6 +362,11 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 
 	for {
 		if err := ctx.Err(); err != nil {
+			result := "cancelled"
+			if errors.Is(err, context.DeadlineExceeded) {
+				result = "timeout"
+			}
+			m.metrics.RecordMillPlacementResult(result)
 			return nil, err
 		}
 
@@ -366,6 +376,7 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 
 		lease, err := m.bid(ctx, engineName, wid, wf)
 		if err != nil {
+			m.metrics.RecordMillPlacementResult("error")
 			return nil, err
 		}
 		if lease != nil {
@@ -375,6 +386,7 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 				m.mu.Lock()
 				delete(m.reservations, lease.id)
 				m.mu.Unlock()
+				m.metrics.RecordMillPlacementResult("error")
 				return nil, fmt.Errorf("persist reserved mill lease: %w", err)
 			}
 			m.mu.Lock()
@@ -384,12 +396,18 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 				st.Lease = lease
 			}
 			m.mu.Unlock()
+			m.metrics.RecordMillPlacementResult("success")
 			return &millSlot{fleet: m, lease: lease}, nil
 		}
 
 		// no executor available. wait for a change or ctx
 		select {
 		case <-ctx.Done():
+			result := "cancelled"
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				result = "timeout"
+			}
+			m.metrics.RecordMillPlacementResult(result)
 			return nil, ctx.Err()
 		case <-ch:
 		}
@@ -431,6 +449,19 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		m.mu.Lock()
 		m.reservations[leaseID] = lease
 		m.mu.Unlock()
+		bidCtx, span := observability.Tracer().Start(bidCtx, "mill.placement.bid")
+		accepted := false
+		defer func() {
+			if accepted {
+				span.SetStatus(codes.Ok, "accepted")
+			} else {
+				span.SetStatus(codes.Error, "placement bid failed")
+			}
+			span.End()
+		}()
+
+		traceparent, tracestate := observability.InjectToTraceparentAndTracestate(bidCtx)
+
 		msg := &millproto.Message{ReserveSeat: &millv1.ReserveSeat{
 			LeaseId:         leaseID,
 			TargetEngine:    engineName,
@@ -439,6 +470,8 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			Knot:            wid.Knot,
 			Rkey:            wid.Rkey,
 			TtlSeconds:      uint32(m.cfg.ReconnectGrace / time.Second),
+			Traceparent:     traceparent,
+			Tracestate:      tracestate,
 		}}
 		resp, err := sess.request(bidCtx, leaseID, msg)
 		if err != nil {
@@ -461,6 +494,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			results <- bidResult{}
 			return
 		}
+		accepted = true
 		results <- bidResult{sess: sess, lease: lease, rank: rank}
 	}
 	next := 0
@@ -607,21 +641,35 @@ func hasLabels(labels []string, required []string) bool {
 	return true
 }
 
-func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked []secrets.UnlockedSecret) error {
+func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked []secrets.UnlockedSecret) (err error) {
 	st, ok := wf.Data.(*millWorkflowState)
 	if !ok || st == nil || st.Lease == nil {
 		return fmt.Errorf("mill workflow state missing lease")
 	}
 	lease := st.Lease
 
+	ctx, span := observability.Tracer().Start(ctx, "mill.commit")
+	defer func() {
+		if err != nil {
+			span.SetStatus(codes.Error, "commit failed")
+		} else {
+			span.SetStatus(codes.Ok, "success")
+		}
+		span.End()
+	}()
+
 	pbSecrets := make([]*millv1.Secret, len(unlocked))
 	for i, s := range unlocked {
 		pbSecrets[i] = &millv1.Secret{Key: s.Key, Value: s.Value}
 	}
 
+	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
+
 	commit := &millproto.Message{CommitLease: &millv1.CommitLease{
-		LeaseId: lease.id,
-		Secrets: pbSecrets,
+		LeaseId:     lease.id,
+		Secrets:     pbSecrets,
+		Traceparent: traceparent,
+		Tracestate:  tracestate,
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1184,3 +1232,53 @@ func marshalJob(wf *models.Workflow) (pipeline string, workflow string, err erro
 	}
 	return string(p), string(w), nil
 }
+
+func (m *Mill) RegisterMetrics(metrics *observability.Metrics) {
+	if metrics == nil {
+		return
+	}
+	m.metrics = metrics
+	metrics.RegisterMillGauges(
+		func() float64 {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return float64(m.pending)
+		},
+		func() float64 {
+			return float64(m.cfg.MaxPending)
+		},
+		func() float64 {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return float64(len(m.leases))
+		},
+		func() float64 {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			return float64(len(m.reservations))
+		},
+		func() float64 {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			active := 0
+			for _, sess := range m.sessions {
+				if !sess.disconnected {
+					active++
+				}
+			}
+			return float64(active)
+		},
+		func() float64 {
+			m.mu.Lock()
+			defer m.mu.Unlock()
+			disconnected := 0
+			for _, sess := range m.sessions {
+				if sess.disconnected {
+					disconnected++
+				}
+			}
+			return float64(disconnected)
+		},
+	)
+}
+

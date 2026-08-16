@@ -18,8 +18,8 @@ RUN --mount=type=cache,target=/go/cache \
 COPY . .
 RUN --mount=type=cache,target=/go/cache \
     --mount=type=cache,target=/go/mod \
-    go build -tags libsqlite3 -o /out/spindle ./cmd/spindle && \
-    go build -tags libsqlite3 -o /out/spindle-microvm-run ./cmd/spindle-microvm-run
+    go build -mod=mod -tags libsqlite3 -o /out/spindle ./cmd/spindle && \
+    go build -mod=mod -tags libsqlite3 -o /out/spindle-microvm-run ./cmd/spindle-microvm-run
 
 FROM alpine:3.24
 

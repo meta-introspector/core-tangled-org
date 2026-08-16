@@ -22,6 +22,9 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/hashicorp/go-version"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/eventconsumer"
 	"tangled.org/core/eventconsumer/cursor"
@@ -45,6 +48,7 @@ import (
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
@@ -67,6 +71,7 @@ const (
 type executorClient interface {
 	Connect(context.Context)
 	Drain(context.Context) error
+	RegisterMetrics(*observability.Metrics)
 }
 
 type Spindle struct {
@@ -77,8 +82,10 @@ type Spindle struct {
 	e          *rbac.Enforcer
 	l          *slog.Logger
 	n          *notifier.Notifier
+	metrics    *observability.Metrics
 	engs       map[string]models.Engine
 	jobWake    chan struct{}
+	jobWorkers sync.WaitGroup
 	cfg        *config.Config
 	ks         *eventconsumer.Consumer
 	res        *idresolver.Resolver
@@ -99,6 +106,11 @@ type Spindle struct {
 // New creates a new Spindle server with the provided configuration and engines.
 func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]models.Engine) (*Spindle, error) {
 	logger := log.FromContext(ctx)
+	metrics := observability.GetMetrics(ctx)
+	if metrics == nil {
+		metrics = observability.NewMetrics()
+		ctx = observability.WithMetrics(ctx, metrics)
+	}
 	n := notifier.New()
 	lifecycleCtx, cancelLifecycle := context.WithCancel(context.WithoutCancel(ctx))
 	keepLifecycle := false
@@ -120,6 +132,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		db:         d,
 		l:          logger,
 		n:          &n,
+		metrics:    metrics,
 		engs:       engines,
 		cfg:        cfg,
 		motd:       defaultMotd,
@@ -127,6 +140,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		rootCancel: cancelLifecycle,
 		jobWake:    make(chan struct{}, 1),
 	}
+	metrics.AttachDB(ctx, d)
 	diskFallback := ""
 	if cfg.Role == config.RoleStandalone {
 		diskFallback = cfg.Server.LogDir
@@ -343,9 +357,28 @@ func (s *Spindle) Start(ctx context.Context) error {
 	}
 	defer cancelRun()
 
+	_, err := observability.StartMetricsServer(runCtx, s.cfg.Server.MetricsListenAddr, s.l, s.metrics.Registry())
+	if err != nil {
+		return fmt.Errorf("starting metrics listener: %w", err)
+	}
+
 	// only standalone runs the local queue. mill hosts place directly onto
 	// executors, and executors only run jobs explicitly assigned by a mill
-	s.StartJobWorkers(runCtx)
+	workersCtx, cancelWorkers := context.WithCancel(runCtx)
+	s.StartJobWorkers(workersCtx)
+	defer func() {
+		cancelWorkers()
+		done := make(chan struct{})
+		go func() {
+			s.jobWorkers.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			s.l.Warn("timed out waiting for job workers to stop")
+		}
+	}()
 
 	var execDone chan struct{}
 	if s.exec != nil {
@@ -481,6 +514,39 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("failed to load config: %w", err)
 	}
 
+	shutdownTracing, err := observability.InitTracing(ctx, cfg.Tracing)
+	if err != nil {
+		return fmt.Errorf("failed to initialize tracing: %w", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownTracing(shutdownCtx); err != nil {
+			log.FromContext(ctx).Error("failed to shut down tracing", "err", err)
+		}
+	}()
+
+	otelHandler, shutdownLogging, err := observability.InitLogging(ctx, cfg.Logging)
+	if err != nil {
+		return fmt.Errorf("failed to initialize logging: %w", err)
+	}
+	defer func() {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := shutdownLogging(shutdownCtx); err != nil {
+			log.FromContext(ctx).Error("failed to shut down logging", "err", err)
+		}
+	}()
+
+	currentLogger := log.FromContext(ctx)
+	combinedHandler := log.NewFanoutHandler(currentLogger.Handler(), otelHandler)
+	combinedLogger := slog.New(combinedHandler)
+	slog.SetDefault(combinedLogger)
+	ctx = log.IntoContext(ctx, combinedLogger)
+
+	metrics := observability.NewMetrics()
+	ctx = observability.WithMetrics(ctx, metrics)
+
 	if err := ensureGitVersion(); err != nil {
 		return fmt.Errorf("ensuring git version: %w", err)
 	}
@@ -535,6 +601,7 @@ func Run(ctx context.Context) error {
 		// notifier only exist after New, so attach them here
 		m.Attach(s.DB(), s.Notifier())
 		s.mill = m
+		s.mill.RegisterMetrics(s.metrics)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)
 		}
@@ -544,6 +611,7 @@ func Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		s.exec.RegisterMetrics(s.metrics)
 	}
 
 	return s.Start(ctx)
@@ -551,24 +619,33 @@ func Run(ctx context.Context) error {
 
 func (s *Spindle) Router() http.Handler {
 	mux := chi.NewRouter()
+	mux.Use(observability.HTTPMiddleware(s.metrics))
+	if s.cfg.Tracing.Endpoint != "" {
+		mux.Use(observability.OTelRouteMiddleware)
+	}
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write(s.GetMotdContent())
 	})
-	if s.cfg.Role == config.RoleExecutor {
+	if s.cfg.Role != config.RoleExecutor {
+		mux.HandleFunc("/events", s.Events)
+		mux.HandleFunc("/logs/{knot}/{rkey}/{name}", s.Logs)
+
+		if s.mill != nil {
+			mux.HandleFunc("/mill", s.mill.HandleExecutorConn)
+		}
+
+		mux.Mount("/xrpc", s.XrpcRouter())
+	}
+
+	if s.cfg.Tracing.Endpoint == "" {
 		return mux
 	}
-
-	mux.HandleFunc("/events", s.Events)
-	mux.HandleFunc("/logs/{knot}/{rkey}/{name}", s.Logs)
-
-	// on a mill host, executors dial in here (plain ws, shared-secret auth)
-	if s.mill != nil {
-		mux.HandleFunc("/mill", s.mill.HandleExecutorConn)
-	}
-
-	mux.Mount("/xrpc", s.XrpcRouter())
-	return mux
+	return otelhttp.NewHandler(
+		mux,
+		"HTTP",
+		otelhttp.WithSpanNameFormatter(func(string, *http.Request) string { return "HTTP" }),
+	)
 }
 
 func (s *Spindle) XrpcRouter() http.Handler {
@@ -594,6 +671,22 @@ func (s *Spindle) XrpcRouter() http.Handler {
 }
 
 func (s *Spindle) processKnotStream(ctx context.Context, src eventconsumer.Source, msg eventstream.Event) error {
+	ctx, span := observability.Tracer().Start(ctx, "knot.ingest")
+	defer span.End()
+
+	metrics := s.metrics
+	err := s.processKnotStreamInner(ctx, src, msg)
+	if err != nil {
+		metrics.RecordEventIngestion("knot", "error")
+		span.SetStatus(codes.Error, "failed to process knot stream event")
+	} else {
+		metrics.RecordEventIngestion("knot", "success")
+		span.SetStatus(codes.Ok, "success")
+	}
+	return err
+}
+
+func (s *Spindle) processKnotStreamInner(ctx context.Context, src eventconsumer.Source, msg eventstream.Event) error {
 	l := log.FromContext(ctx).With("handler", "processKnotStream")
 	l = l.With("src", src.Key(), "msg.Nsid", msg.Nsid, "msg.Rkey", msg.Rkey)
 	if msg.Nsid == knotdb.RepoCollaboratorUpdateNSID {
@@ -822,7 +915,7 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 	if err := s.db.CreatePipelineEvent(pipelineId.Rkey, tpl, s.n); err != nil {
 		return models.PipelineId{}, fmt.Errorf("creating pipeline event: %w", err)
 	}
-	err = s.processPipeline(repoDid, tpl, pipelineId, sourceRepo)
+	err = s.processPipeline(ctx, repoDid, tpl, pipelineId, sourceRepo)
 	return pipelineId, err
 }
 
@@ -1068,7 +1161,9 @@ func (s *Spindle) configureOwner() error {
 
 func (s *Spindle) StartJobWorkers(ctx context.Context) {
 	for range s.cfg.Server.MaxJobCount {
+		s.jobWorkers.Add(1)
 		go func() {
+			defer s.jobWorkers.Done()
 			for {
 				job, err := s.db.DequeueJob(ctx)
 				if err != nil {
@@ -1083,6 +1178,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 					}
 					continue
 				}
+				s.metrics.RecordJobQueueActivity("dequeue")
 				s.runJob(ctx, job)
 			}
 		}()
@@ -1093,6 +1189,43 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	pipelineId := models.PipelineId{
 		Knot: job.PipelineIdKnot,
 		Rkey: job.PipelineIdRkey,
+	}
+	repoDID := job.RepoDid
+	if job.SourceRepo != nil && job.SourceRepo.RepoDid != nil && *job.SourceRepo.RepoDid != "" {
+		repoDID = *job.SourceRepo.RepoDid
+	}
+
+	jobCtx := observability.ExtractFromTraceparentAndTracestate(ctx, job.Traceparent, job.Tracestate)
+
+	jobCtx, span := observability.Tracer().Start(jobCtx, "job.run")
+	if span.IsRecording() {
+		attrs := []attribute.KeyValue{
+			attribute.Int64(observability.JobIDKey, job.Id),
+			attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+		}
+		if repoDID != "" {
+			attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))
+		}
+		if job.RepoDid != "" && job.RepoDid != repoDID {
+			attrs = append(attrs, attribute.String(observability.TargetRepoDIDKey, job.RepoDid))
+		}
+		span.SetAttributes(attrs...)
+	}
+	failed := false
+	defer func() {
+		if failed {
+			span.SetStatus(codes.Error, "job failed")
+		} else {
+			span.SetStatus(codes.Ok, "success")
+		}
+		span.End()
+	}()
+
+	l := log.SubLogger(log.SubLogger(s.l, "job"), "engine").With(
+		"job_id", job.Id,
+	)
+	if job.RepoDid != "" && job.RepoDid != repoDID {
+		l = l.With("target_repo_did", job.RepoDid)
 	}
 
 	pipelineEnv := models.PipelineEnvVarsForSource(job.Tpl.TriggerMetadata, pipelineId, job.SourceRepo)
@@ -1116,6 +1249,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		}
 		eng, ok := s.engs[w.Engine]
 		if !ok {
+			failed = true
 			_ = s.db.StatusFailed(models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,
@@ -1125,6 +1259,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 
 		ewf, err := eng.InitWorkflow(*w, initTpl)
 		if err != nil {
+			failed = true
 			_ = s.db.StatusFailed(models.WorkflowId{
 				PipelineId: pipelineId,
 				Name:       w.Name,
@@ -1139,7 +1274,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	engine.StartWorkflows(log.SubLogger(s.l, "engine"), s.vault, s.cfg, s.stores, s.db, s.n, s.rootCtx, &models.Pipeline{
+	engine.StartWorkflows(l, s.vault, s.cfg, s.stores, s.db, s.n, jobCtx, &models.Pipeline{
 		RepoDid:       syntax.DID(job.RepoDid),
 		Workflows:     workflows,
 		TrustedSource: trustedSource,
@@ -1147,9 +1282,17 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 }
 
 // enqueues the workflows in tpl.
-func (s *Spindle) processPipeline(repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {
-	err := s.db.EnqueueJob(s.rootCtx, repoDid.String(), pipelineId, sourceRepo, tpl)
-	if err != nil {
+func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {
+	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
+	if err := s.db.EnqueueJob(
+		s.rootCtx,
+		repoDid.String(),
+		pipelineId,
+		sourceRepo,
+		tpl,
+		traceparent,
+		tracestate,
+	); err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)
 	}
 	s.l.Info("pipeline enqueued successfully to db", "id", pipelineId)

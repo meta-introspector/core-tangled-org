@@ -15,6 +15,7 @@ import (
 
 	cgroups "github.com/containerd/cgroups/v3"
 	"github.com/containerd/cgroups/v3/cgroup2"
+	"github.com/containerd/cgroups/v3/cgroup2/stats"
 	"github.com/prometheus/procfs"
 )
 
@@ -197,6 +198,68 @@ func (h *CgroupHandle) OOMKilled() bool {
 		return false
 	}
 	return metrics.MemoryEvents.OomKill > 0
+}
+
+type CgroupUsage struct {
+	CPU struct {
+		UsageUsec uint64
+	}
+	Memory struct {
+		Usage        uint64
+		MaxUsage     uint64
+		SwapUsage    uint64
+		SwapMaxUsage uint64
+	}
+	Pids struct {
+		Current uint64
+	}
+	IO struct {
+		Rbytes uint64
+		Wbytes uint64
+		Rios   uint64
+		Wios   uint64
+	}
+}
+
+func parseCgroupUsage(metrics *stats.Metrics) CgroupUsage {
+	if metrics == nil {
+		return CgroupUsage{}
+	}
+	var usage CgroupUsage
+	if metrics.CPU != nil {
+		usage.CPU.UsageUsec = metrics.CPU.UsageUsec
+	}
+	if metrics.Memory != nil {
+		usage.Memory.Usage = metrics.Memory.Usage
+		usage.Memory.MaxUsage = metrics.Memory.MaxUsage
+		usage.Memory.SwapUsage = metrics.Memory.SwapUsage
+		usage.Memory.SwapMaxUsage = metrics.Memory.SwapMaxUsage
+	}
+	if metrics.Pids != nil {
+		usage.Pids.Current = metrics.Pids.Current
+	}
+	if metrics.Io != nil {
+		for _, entry := range metrics.Io.Usage {
+			if entry != nil {
+				usage.IO.Rbytes += entry.Rbytes
+				usage.IO.Wbytes += entry.Wbytes
+				usage.IO.Rios += entry.Rios
+				usage.IO.Wios += entry.Wios
+			}
+		}
+	}
+	return usage
+}
+
+func (h *CgroupHandle) Stat() (CgroupUsage, bool, error) {
+	if h == nil || h.manager == nil {
+		return CgroupUsage{}, false, nil
+	}
+	metrics, err := h.manager.Stat()
+	if err != nil {
+		return CgroupUsage{}, false, fmt.Errorf("cgroup stat: %w", err)
+	}
+	return parseCgroupUsage(metrics), true, nil
 }
 
 // probeRootSubtreeControl enables the domain controllers the engine needs

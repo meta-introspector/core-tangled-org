@@ -53,6 +53,38 @@ To make that work:
 6. AppView will be running on `127.0.0.1:3000` with two test users: `alice.pds.tngl.boltless.dev` and `bob.pds.tngl.boltless.dev`. Both with password `password`.
 `TANGLED_APPVIEW_HOST` must be a loopback IP with the mapped port (`127.0.0.1:3000`), not `localhost`: atproto's dev OAuth client requires a loopback IP for the redirect URI. If you remap the published appview port, update `TANGLED_APPVIEW_HOST` in `docker-compose.yml` to match.
 
+## Observability
+
+Prometheus, Grafana, Tempo, and Loki are available through the optional `observability` profile. To run the standalone spindle with metrics, traces, and remote logs:
+
+```bash
+SPINDLE_TRACING_ENDPOINT=tempo:4318 \
+SPINDLE_TRACING_INSECURE=true \
+SPINDLE_LOGGING_ENDPOINT=loki:3100 \
+SPINDLE_LOGGING_INSECURE=true \
+docker compose --profile linux --profile observability up
+```
+
+The endpoint values above are addresses on the Compose network. Leaving either endpoint empty disables that OTLP exporter; Prometheus metrics and JSON logs on stderr remain enabled.
+
+The profile exposes:
+
+- Grafana at <http://127.0.0.1:3001>, with the `Spindle Overview` dashboard and Prometheus, Tempo, and Loki datasources provisioned
+- Prometheus at <http://127.0.0.1:9090>; use `/targets` to verify the internal `spindle:9091/metrics` scrape
+- Tempo at <http://127.0.0.1:3200>
+- Loki at <http://127.0.0.1:3100>
+
+For mill mode, include both Compose files:
+
+```bash
+SPINDLE_TRACING_ENDPOINT=tempo:4318 \
+SPINDLE_TRACING_INSECURE=true \
+SPINDLE_LOGGING_ENDPOINT=loki:3100 \
+SPINDLE_LOGGING_INSECURE=true \
+docker compose -f docker-compose.yml -f docker-compose.mill.yml --profile linux --profile observability up
+```
+
+The mill Prometheus configuration scrapes the mill host and all three executors. Grafana links metric exemplars to Tempo traces and trace IDs in Loki logs back to Tempo.
 
 ## Mill mode
 

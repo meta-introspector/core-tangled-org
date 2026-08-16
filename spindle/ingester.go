@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 
-	"tangled.org/core/api/tangled"
-	"tangled.org/core/spindle/db"
-	"tangled.org/core/tapc"
-
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/bluesky-social/jetstream/pkg/models"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
+	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/observability"
+	"tangled.org/core/tapc"
 )
 
 type Ingester func(ctx context.Context, e *models.Event) error
@@ -23,6 +25,24 @@ func (s *Spindle) ingest() Ingester {
 			return nil
 		}
 
+		ctx, span := observability.Tracer().Start(ctx, "jetstream.ingest")
+		defer span.End()
+
+		if span.IsRecording() {
+			var attrs []attribute.KeyValue
+			if e.Did != "" {
+				attrs = append(attrs, attribute.String(observability.UserDIDKey, e.Did))
+			}
+			if e.Commit != nil {
+				if e.Commit.Collection != "" {
+					attrs = append(attrs, attribute.String(observability.CollectionKey, e.Commit.Collection))
+				}
+				if e.Commit.RKey != "" {
+					attrs = append(attrs, attribute.String(observability.RKeyKey, e.Commit.RKey))
+				}
+			}
+			span.SetAttributes(attrs...)
+		}
 		var err error
 		switch e.Commit.Collection {
 		case tangled.SpindleMemberNSID:
@@ -42,7 +62,12 @@ func (s *Spindle) ingest() Ingester {
 		}
 
 		if err != nil {
-			s.l.Warn("failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
+			s.l.WarnContext(ctx, "failed to process message, skipping", "nsid", e.Commit.Collection, "did", e.Did, "rkey", e.Commit.RKey, "err", err)
+			s.metrics.RecordEventIngestion("jetstream", "error")
+			span.SetStatus(codes.Error, "failed to process jetstream event")
+		} else {
+			s.metrics.RecordEventIngestion("jetstream", "success")
+			span.SetStatus(codes.Ok, "success")
 		}
 
 		return nil

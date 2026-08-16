@@ -17,10 +17,10 @@ import (
 func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger
 	fail := func(e xrpcerr.XrpcError) {
-		l.Error("failed", "kind", e.Tag, "error", e.Message)
+		l.ErrorContext(r.Context(), "failed", "kind", e.Tag, "error", e.Message)
 		writeError(w, e, http.StatusBadRequest)
 	}
-	l.Debug("trigger pipeline")
+	l.DebugContext(r.Context(), "trigger pipeline")
 
 	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
 	if !ok {
@@ -123,7 +123,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	if err := writeJson(w, http.StatusOK, tangled.CiTriggerPipeline_Output{
 		Pipeline: pipelineAt.String(),
 	}); err != nil {
-		l.Error("failed to write response", "err", err)
+		l.ErrorContext(r.Context(), "failed to write response", "err", err)
 	}
 }
 

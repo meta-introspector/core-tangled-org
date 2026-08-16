@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/digitalocean/go-qemu/qmp"
@@ -58,6 +59,7 @@ type QEMUVMHandle struct {
 	QMPPath       string
 	serialLogPath string
 	workDir       string
+	volumePaths   map[string]string
 
 	qmpSocketPath string
 
@@ -153,9 +155,9 @@ func StartQEMU(ctx context.Context, cfg QEMUConfig, logger *slog.Logger) (VMHand
 	}
 
 	workDir := cfg.WorkDir
-
 	handle := &QEMUVMHandle{
-		workDir: workDir,
+		workDir:     workDir,
+		volumePaths: cfg.VolumePaths,
 	}
 
 	var ok bool
@@ -367,6 +369,10 @@ func (h *QEMUVMHandle) Shutdown(ctx context.Context) error {
 }
 
 func (h *QEMUVMHandle) Close() error {
+	return h.close(nil)
+}
+
+func (h *QEMUVMHandle) close(snapshot func()) error {
 	if h == nil {
 		return nil
 	}
@@ -388,6 +394,9 @@ func (h *QEMUVMHandle) Close() error {
 		_ = h.slirpCmd.Process.Kill()
 		_ = h.slirpCmd.Wait()
 		h.slirpCmd = nil
+	}
+	if snapshot != nil {
+		snapshot()
 	}
 	if h.qemuLogFile != nil {
 		closeErr = errors.Join(closeErr, h.qemuLogFile.Close())
@@ -606,9 +615,9 @@ func prepareQEMUNetnsFiles(workDir string, dev bool) (pidFile, resolvPath, wrapp
 	resolvPath = filepath.Join(workDir, "qemu-netns-resolv.conf")
 	wrapperPath = filepath.Join(workDir, "qemu-netns-wrapper")
 
-	// the guest resolves through shuttle on 127.0.0.1. keep qemu's slirp DNS
-	// pointed at an unroutable local resolver inside this network namespace so
-	// direct guest queries to 10.0.3.3 don't bypass the shuttle dns policy.
+	// the guest resolves through shuttle on 127.0.0.1
+	// keep slirp dns pointed at an unroutable resolver in this namespace so
+	// direct guest queries to 10.0.3.3 cannot bypass the shuttle policy
 	if err := os.WriteFile(resolvPath, []byte("nameserver 127.0.0.1\n"), 0o644); err != nil {
 		return "", "", "", fmt.Errorf("write qemu network namespace resolv.conf: %w", err)
 	}
@@ -789,4 +798,26 @@ func waitForPIDFile(ctx context.Context, path string) (string, error) {
 		case <-ticker.C:
 		}
 	}
+}
+
+func (h *QEMUVMHandle) VolumeUsage() (map[string]int64, error) {
+	if h == nil {
+		return nil, nil
+	}
+	usages := make(map[string]int64)
+	var errs []error
+	for _, path := range h.volumePaths {
+		fi, err := os.Stat(path)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("stat volume file %q: %w", path, err))
+			continue
+		}
+		stat, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok {
+			errs = append(errs, fmt.Errorf("stat volume file %q: sys is not syscall.Stat_t", path))
+			continue
+		}
+		usages[path] = int64(stat.Blocks) * 512
+	}
+	return usages, errors.Join(errs...)
 }
