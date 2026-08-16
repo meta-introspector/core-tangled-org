@@ -24,6 +24,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -107,6 +108,23 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		sstep.kind = models.StepKindUser
 		swf.Steps = append(swf.Steps, sstep)
 	}
+	var ownerDID, repoDID string
+	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
+		ownerDID = md.Repo.Did
+		repoDID = ownerDID
+		if md.Repo.RepoDid != nil && *md.Repo.RepoDid != "" {
+			repoDID = *md.Repo.RepoDid
+		}
+	}
+	if ownerDID == "" {
+		return nil, fmt.Errorf("missing owner DID in pipeline trigger metadata")
+	}
+	if repoDID == "" {
+		return nil, fmt.Errorf("missing repository DID in pipeline trigger metadata")
+	}
+	swf.OwnerDID = ownerDID
+	swf.RepoDID = repoDID
+
 	swf.Name = twf.Name
 	swf.Environment = dwf.Environment
 	addl.image = workflowImage(dwf.Dependencies, e.cfg.NixeryPipelines.Nixery)
@@ -532,4 +550,10 @@ func (e *Engine) drainCleanups(wid models.WorkflowId) []cleanupFunc {
 
 func networkName(wid models.WorkflowId) string {
 	return fmt.Sprintf("workflow-network-%s", wid)
+}
+func (e *Engine) QuotaResources(wf *models.Workflow) quota.Resources {
+	return quota.Resources{
+		quota.ResourceWorkflows: 1,
+		quota.ResourceMemoryMiB: e.cfg.NixeryPipelines.MaxJobMemoryMB,
+	}
 }

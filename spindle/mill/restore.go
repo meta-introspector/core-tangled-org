@@ -2,11 +2,15 @@ package mill
 
 import (
 	"fmt"
+	"maps"
+	"slices"
+	"time"
+
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/models"
+
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
-	"tangled.org/core/spindle/models"
-	"time"
 )
 
 const (
@@ -18,16 +22,41 @@ func (m *Mill) persistLease(lease *RemoteLease, state string) error {
 	if m.db == nil {
 		return nil
 	}
+	lease.mu.Lock()
+	quotaID := lease.quotaID
+	lease.mu.Unlock()
 	return m.db.SaveMillLease(db.MillLease{
-		LeaseID:  lease.id,
-		NodeID:   lease.nodeID,
-		Epoch:    lease.epoch,
-		Engine:   lease.engine,
-		Knot:     lease.wid.Knot,
-		Rkey:     lease.wid.Rkey,
-		Workflow: lease.wid.Name,
-		State:    state,
+		LeaseID:            lease.id,
+		NodeID:             lease.nodeID,
+		Epoch:              lease.epoch,
+		Engine:             lease.engine,
+		Knot:               lease.wid.Knot,
+		Rkey:               lease.wid.Rkey,
+		Workflow:           lease.wid.Name,
+		State:              state,
+		QuotaReservationID: quotaID,
+		OwnerDID:           lease.ownerDID,
+		RepoDID:            lease.repoDID,
 	})
+}
+
+// reservation ids the fleet still has live leases for. startup recovery
+// keeps these and reclaims every other row
+func (m *Mill) LiveQuotaReservationIDs() []string {
+	m.mu.Lock()
+	leases := slices.Collect(maps.Values(m.leases))
+	m.mu.Unlock()
+
+	var ids []string
+	for _, lease := range leases {
+		lease.mu.Lock()
+		if lease.quotaID != "" {
+			ids = append(ids, lease.quotaID)
+		}
+		ids = append(ids, slices.Collect(maps.Keys(lease.remoteQuotas))...)
+		lease.mu.Unlock()
+	}
+	return ids
 }
 
 func (m *Mill) RestoreState() error {
@@ -53,6 +82,11 @@ func (m *Mill) RestoreState() error {
 			PipelineId: models.PipelineId{Knot: r.Knot, Rkey: r.Rkey},
 			Name:       r.Workflow,
 		}
+		// the charge outlives the mill process. only the id survives, so
+		// release goes through the manager by id rather than a held lease
+		lease.quotaID = r.QuotaReservationID
+		lease.ownerDID = r.OwnerDID
+		lease.repoDID = r.RepoDID
 		// restored leases start as orphans, an executor must reclaim it via
 		// its first snapshot, or the sweep will fail it
 		lease.orphaned = true
@@ -208,13 +242,13 @@ func (m *Mill) finishOrphan(lease *RemoteLease, status string, errMsg *string, e
 func mapTerminalStatusString(s string) millv1.TerminalStatus {
 	switch s {
 	case "success":
-		return millv1.TerminalStatus_SUCCESS
+		return millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS
 	case "failed":
-		return millv1.TerminalStatus_FAILED
+		return millv1.TerminalStatus_TERMINAL_STATUS_FAILED
 	case "timeout":
-		return millv1.TerminalStatus_TIMEOUT
+		return millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT
 	case "cancelled":
-		return millv1.TerminalStatus_CANCELLED
+		return millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED
 	default:
 		return millv1.TerminalStatus_TERMINAL_STATUS_UNSPECIFIED
 	}

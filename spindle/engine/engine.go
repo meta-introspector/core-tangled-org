@@ -22,6 +22,7 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -55,19 +56,19 @@ func writeWfError(db *db.DB, n *notifier.Notifier, l *slog.Logger, wfCtx context
 	l = l.With("wid", wid, "phase", phase)
 	switch {
 	case isCanceled(wfCtx):
-		l.Info("workflow canceled")
+		l.InfoContext(wfCtx, "workflow canceled")
 		if dbErr := db.StatusCancelled(wid, "User canceled the workflow", -1, n); dbErr != nil {
-			l.Error("failed to set workflow status to cancelled", "err", dbErr)
+			l.ErrorContext(wfCtx, "failed to set workflow status to cancelled", "err", dbErr)
 		}
 	case errors.Is(err, ErrTimedOut) || errors.Is(wfCtx.Err(), context.DeadlineExceeded):
-		l.Info("workflow timed out")
+		l.InfoContext(wfCtx, "workflow timed out")
 		if dbErr := db.StatusTimeout(wid, n); dbErr != nil {
-			l.Error("failed to set workflow status to timeout", "err", dbErr)
+			l.ErrorContext(wfCtx, "failed to set workflow status to timeout", "err", dbErr)
 		}
 	default:
-		l.Error("workflow failed", "err", err)
+		l.ErrorContext(wfCtx, "workflow failed", "err", err)
 		if dbErr := db.StatusFailed(wid, err.Error(), -1, n); dbErr != nil {
-			l.Error("failed to set workflow status to failed", "err", dbErr)
+			l.ErrorContext(wfCtx, "failed to set workflow status to failed", "err", dbErr)
 		}
 	}
 }
@@ -83,6 +84,13 @@ type RemoteStatusEngine interface {
 	AuthorsRemoteStatus()
 }
 
+type WorkflowQuotaReporter interface {
+	QuotaResources(wf *models.Workflow) quota.Resources
+}
+
+type WorkflowQuotaStoreBinder interface {
+	BindWorkflowQuotaStore(wf *models.Workflow, store quota.ReservationStore) error
+}
 type metricEngineNamer interface {
 	MetricEngineName() string
 }
@@ -142,8 +150,7 @@ func reportWorkflowStatusError(l *slog.Logger, database *db.DB, n *notifier.Noti
 	}
 }
 
-func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
-	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
+func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
 
 	var allSecrets []secrets.UnlockedSecret
 	// never pass secrets to pipelines that run untrusted (e.g. fork) code
@@ -206,14 +213,29 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				)
 
 				if st, err := db.GetStatus(wid); err == nil && models.StatusKind(st.Status).IsFinish() {
-					l.Info("skipping finished workflow", "wid", wid, "status", st.Status)
+					wl.Info("skipping finished workflow", "wid", wid, "status", st.Status)
 					return
 				}
+
+				requestedResources := quota.Resources{}
+				_, hasQuotaReporter := eng.(WorkflowQuotaReporter)
+				if reporter, ok := eng.(WorkflowQuotaReporter); ok {
+					for resource, amount := range reporter.QuotaResources(&w) {
+						if amount != 0 {
+							requestedResources[resource] = amount
+						}
+					}
+				}
+				reqWorkflows := requestedResources[quota.ResourceWorkflows]
+				reqMemoryMiB := requestedResources[quota.ResourceMemoryMiB]
+				reqVCPUs := requestedResources[quota.ResourceVCPUs]
+				reqDiskMiB := requestedResources[quota.ResourceDiskMiB]
+				reqCacheBytes := requestedResources[quota.ResourceCacheStorageBytes]
+
 				var err error
 				var wfCtx context.Context = ctx
 				engName := engineName(eng)
 
-				// start span for workflow execution
 				var span trace.Span
 				wfCtx, span = observability.Tracer().Start(wfCtx, "workflow.run", trace.WithAttributes(
 					attribute.String(observability.WorkflowEngineKey, engName),
@@ -229,6 +251,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 					if repoDID != "" {
 						attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))
 					}
+					attrs = append(attrs, observability.RequestedResourceAttrs(reqWorkflows, reqVCPUs, reqMemoryMiB, reqDiskMiB, reqCacheBytes)...)
 					span.SetAttributes(attrs...)
 				}
 				defer span.End()
@@ -281,6 +304,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 					wl.InfoContext(wfCtx, "workflow finished",
 						"result", resStr,
 						"duration_seconds", duration.Seconds(),
+						"requested_workflows", reqWorkflows,
+						"requested_vcpus", reqVCPUs,
+						"requested_memory_mib", reqMemoryMiB,
+						"requested_disk_mib", reqDiskMiB,
+						"requested_cache_bytes", reqCacheBytes,
 						"actual_cpu_usec", cpuUsec,
 						"actual_memory_current_bytes", memoryCurrent,
 						"actual_memory_peak_bytes", memoryPeak,
@@ -318,20 +346,20 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				if p, ok := eng.(workflowLoggerProvider); ok {
 					wfLogger = p.WorkflowLogger(wid)
 				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues); err != nil {
-					l.Warn("failed to setup step logger; logs will not be persisted", "error", err)
+					wl.WarnContext(wfCtx, "failed to setup step logger; logs will not be persisted", "error", err)
 					wfLogger = models.NullLogger{}
 				} else {
-					l.Info("setup step logger; logs will be persisted", "logDir", cfg.Server.LogDir, "wid", wid)
+					wl.InfoContext(wfCtx, "setup step logger; logs will be persisted", "logDir", cfg.Server.LogDir, "wid", wid)
 					wfLogger = fileLogger
 					var closeOnce sync.Once
 					closeLog = func() {
 						closeOnce.Do(func() {
 							if err := fileLogger.Close(); err != nil {
-								l.Error("failed to close workflow log", "wid", wid, "err", err)
+								wl.ErrorContext(wfCtx, "failed to close workflow log", "wid", wid, "err", err)
 							}
 						})
 					}
-					defer archiveWorkflowLog(l, stores, db, cfg.Server.LogDir, wid)
+					defer archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid)
 					defer closeLog()
 				}
 
@@ -352,14 +380,14 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 					activeMu.Unlock()
 				}()
 
-				l.Info("waiting for slot", "wid", wid)
 				slot := WorkflowSlot(NoopSlot{})
 				var publishTerminalStatus func()
+				var quotaLease quota.Lease
 				destroyWorkflow := false
 				slotAcquired := false
 				setTerminalError := func(phase string, workflowErr error) {
 					publishTerminalStatus = func() {
-						writeWfError(db, n, l, wfCtx, wid, phase, workflowErr)
+						writeWfError(db, n, wl, wfCtx, wid, phase, workflowErr)
 					}
 				}
 				defer func() {
@@ -369,13 +397,37 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 					}
 					if destroyWorkflow {
 						if err := eng.DestroyWorkflow(ctx, wid); err != nil {
-							l.Error("failed to destroy workflow", "wid", wid, "err", err)
+							wl.ErrorContext(wfCtx, "failed to destroy workflow", "wid", wid, "err", err)
 						}
 					}
 					if slotAcquired {
 						slot.Release()
 					}
+					if quotaLease != nil {
+						quotaLease.Release()
+					}
 				}()
+
+				if qm != nil && hasQuotaReporter {
+					resID := quota.WorkflowReservationID(w.RunID, w.OwnerDID, w.RepoDID, wid.Knot, wid.Rkey, wid.Name)
+					req := quota.ReserveRequest{
+						ID:   resID,
+						Kind: quota.KindWorkflow,
+						Key:  resID,
+						Identity: quota.Identity{
+							OwnerDID: w.OwnerDID,
+							RepoDID:  w.RepoDID,
+						},
+						Resources: requestedResources,
+					}
+					quotaLease, err = qm.Acquire(wfCtx, req)
+					if err != nil {
+						setTerminalError("acquiring quota", err)
+						return
+					}
+				}
+
+				wl.InfoContext(wfCtx, "waiting for slot", "wid", wid)
 
 				if s, ok := eng.(WorkflowSlotter); ok {
 					slot, err = s.AcquireWorkflowSlot(wfCtx, wid, &w, Wait)
@@ -389,10 +441,19 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				if !remoteStatus {
 					err = db.StatusRunning(wid, n)
 					if err != nil {
-						l.Error("failed to set workflow status to running", "wid", wid, "err", err)
+						wl.ErrorContext(wfCtx, "failed to set workflow status to running", "wid", wid, "err", err)
 						return
 					}
 				}
+
+				wl.InfoContext(wfCtx, "workflow started",
+					"engine", engName,
+					"requested_workflows", reqWorkflows,
+					"requested_vcpus", reqVCPUs,
+					"requested_memory_mib", reqMemoryMiB,
+					"requested_disk_mib", reqDiskMiB,
+					"requested_cache_bytes", reqCacheBytes,
+				)
 
 				err = eng.SetupWorkflow(wfCtx, wid, &w, wfLogger)
 				if err != nil {
@@ -475,7 +536,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				if !remoteStatus {
 					publishTerminalStatus = func() {
 						if err := db.StatusSuccess(wid, n); err != nil {
-							l.Error("failed to set workflow status to success", "wid", wid, "err", err)
+							wl.ErrorContext(wfCtx, "failed to set workflow status to success", "wid", wid, "err", err)
 						}
 					}
 				}

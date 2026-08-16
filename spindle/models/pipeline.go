@@ -31,4 +31,5 @@ type Workflow struct {
 	Environment map[string]string
 	OwnerDID    string
 	RepoDID     string
+	RunID       string
 }

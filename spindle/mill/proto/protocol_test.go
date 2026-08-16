@@ -3,9 +3,11 @@ package millproto
 import (
 	"bytes"
 	"encoding/binary"
+	"strings"
 	"testing"
 
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
+	"tangled.org/core/spindle/quota"
 )
 
 func TestEncodeDecodeRoundTrip(t *testing.T) {
@@ -129,7 +131,7 @@ func TestValidationRules(t *testing.T) {
 							LeaseId: "lease-1",
 							Payload: &millv1.Event_StatusEvent{
 								StatusEvent: &millv1.StatusEvent{
-									Status: millv1.NonterminalStatus_RUNNING,
+									Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 								},
 							},
 						},
@@ -185,7 +187,7 @@ func TestValidationRules(t *testing.T) {
 							LeaseId: "lease-1",
 							Payload: &millv1.Event_StatusEvent{
 								StatusEvent: &millv1.StatusEvent{
-									Status: millv1.NonterminalStatus_RUNNING,
+									Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 								},
 							},
 						},
@@ -205,7 +207,7 @@ func TestValidationRules(t *testing.T) {
 							LeaseId: "lease-1",
 							Payload: &millv1.Event_AttemptResult{
 								AttemptResult: &millv1.AttemptResult{
-									Status: millv1.TerminalStatus_SUCCESS,
+									Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 								},
 							},
 						},
@@ -213,6 +215,138 @@ func TestValidationRules(t *testing.T) {
 				},
 			},
 			wantErr: false,
+		},
+		{
+			name: "valid quota reserve request",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId: "req-1",
+					Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+					LeaseId:   "lease-1",
+					Kind:      "nix_cache",
+					Key:       "key-1",
+					Resources: map[string]int64{"cache_storage_bytes": 100},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid quota request - empty request_id",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId: "",
+					Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+					LeaseId:   "lease-1",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid quota request - unspecified operation",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId: "req-1",
+					Operation: millv1.QuotaOperation_QUOTA_OPERATION_UNSPECIFIED,
+					LeaseId:   "lease-1",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid quota request - empty lease_id",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId: "req-1",
+					Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+					LeaseId:   "",
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "invalid quota request - negative resource amount",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId: "req-1",
+					Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+					LeaseId:   "lease-1",
+					Resources: map[string]int64{"cache_storage_bytes": -1},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid quota transition request with reservation_id",
+			msg: &Message{
+				QuotaReq: &millv1.QuotaRequest{
+					RequestId:     "req-1",
+					Operation:     millv1.QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT,
+					LeaseId:       "lease-1",
+					ReservationId: "res-1",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid reserve result reporting workflow resources",
+			msg: &Message{
+				ReserveResult: &millv1.ReserveResult{
+					LeaseId:  "lease-1",
+					Accepted: true,
+					QuotaResources: map[string]int64{
+						"workflows":  1,
+						"memory_mib": 2048,
+						"vcpus":      2,
+						"disk_mib":   8192,
+					},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "valid reserve result reporting custom resources",
+			msg: &Message{
+				ReserveResult: &millv1.ReserveResult{
+					LeaseId:  "lease-1",
+					Accepted: true,
+					QuotaResources: map[string]int64{
+						"gpu_count": 4,
+					},
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid reserve result - negative resource amount",
+			msg: &Message{
+				ReserveResult: &millv1.ReserveResult{
+					LeaseId:        "lease-1",
+					Accepted:       true,
+					QuotaResources: map[string]int64{"memory_mib": -1},
+				},
+			},
+			wantErr: true,
+		},
+		{
+			name: "valid quota response with resource field shape",
+			msg: &Message{
+				QuotaResp: &millv1.QuotaResponse{
+					RequestId:     "req-1",
+					ReservationId: "res-1",
+					Allowed:       true,
+					Resource:      "cache_storage_bytes",
+				},
+			},
+			wantErr: false,
+		},
+		{
+			name: "invalid quota response - empty request_id",
+			msg: &Message{
+				QuotaResp: &millv1.QuotaResponse{
+					RequestId: "",
+				},
+			},
+			wantErr: true,
 		},
 	}
 
@@ -223,5 +357,30 @@ func TestValidationRules(t *testing.T) {
 				t.Fatalf("Validate() error = %v, wantErr = %v", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+func TestQuotaResourceMapBounds(t *testing.T) {
+	tooMany := make(map[string]int64)
+	for i := range quota.MaxResourcePairs + 1 {
+		tooMany[strings.Repeat("x", i+1)] = 1
+	}
+	for _, resources := range []map[string]int64{
+		{"": 1},
+		{strings.Repeat("é", 33): 1},
+		{"large": quota.MaxResourceAmount + 1},
+		tooMany,
+	} {
+		msg := &Message{QuotaReq: &millv1.QuotaRequest{
+			RequestId: "req-1",
+			Operation: millv1.QuotaOperation_QUOTA_OPERATION_RESERVE,
+			LeaseId:   "lease-1",
+			Kind:      "custom",
+			Key:       "key",
+			Resources: resources,
+		}}
+		if err := validator.Validate(msg); err == nil {
+			t.Fatalf("expected invalid resources: %v", resources)
+		}
 	}
 }

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/mdlayher/vsock"
+	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 )
 
 type UploadCacheBackend interface {
@@ -29,7 +31,7 @@ type UploadCacheProxy struct {
 	backend UploadCacheBackend
 }
 
-func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger) (*UploadCacheProxy, error) {
+func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string) (*UploadCacheProxy, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -44,6 +46,12 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 		return nil, err
 	}
 
+	var finalBackend UploadCacheBackend = backend
+	if quotaStore != nil {
+		metrics := observability.GetMetrics(ctx)
+		finalBackend = NewStagingWrapper(backend, stagingDir, quotaStore, ownerDID, repoDID, uploadURL, logger, metrics)
+	}
+
 	ln, port, err := listenRandomVsockUploadPort(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("listen for cache upload proxy: %w", err)
@@ -52,10 +60,10 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	proxy := &UploadCacheProxy{
 		port:    port,
 		ln:      ln,
-		backend: backend,
+		backend: finalBackend,
 	}
 	proxy.server = &http.Server{
-		Handler:           backend,
+		Handler:           finalBackend,
 		Protocols:         cacheProxyProtocols(),
 		ReadHeaderTimeout: 30 * time.Second,
 	}

@@ -29,8 +29,19 @@ func testWorkflow(name string) *models.Workflow {
 		Steps:       []models.Step{remoteStep{}},
 		Data: &millWorkflowState{
 			RawWorkflow: tangled.Pipeline_Workflow{Name: name},
-			RawPipeline: tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}},
+			RawPipeline: testPipeline(),
 		},
+	}
+}
+
+func TestEngineInitWorkflowCarriesRepositoryIdentity(t *testing.T) {
+	m := &Mill{l: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	wf, err := NewEngine("dummy", m).InitWorkflow(tangled.Pipeline_Workflow{Name: "build"}, testPipeline())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if wf.OwnerDID != "did:plc:testowner" || wf.RepoDID != "did:plc:testrepo" {
+		t.Fatalf("workflow identity = %q/%q, want source owner and repository", wf.OwnerDID, wf.RepoDID)
 	}
 }
 
@@ -185,7 +196,7 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 					LeaseId: leaseID,
 					Payload: &millv1.Event_AttemptResult{
 						AttemptResult: &millv1.AttemptResult{
-							Status: millv1.TerminalStatus_SUCCESS,
+							Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 						},
 					},
 				},
@@ -224,7 +235,7 @@ func TestDestroyRunningLeaseDoesNotDropCancelledTerminal(t *testing.T) {
 	}
 
 	lease.deliverTerminal(&millv1.AttemptResult{
-		Status: millv1.TerminalStatus_CANCELLED,
+		Status: millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED,
 	})
 	res := <-lease.terminal
 	if err := terminalError(res.Status); !errors.Is(err, engine.ErrWorkflowCanceled) {
@@ -396,7 +407,7 @@ func TestCancelledRunningLeaseSurvivesReleaseForReconnectReplay(t *testing.T) {
 				LeaseId: lease.id,
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_CANCELLED,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED,
 					},
 				},
 			},
@@ -543,7 +554,7 @@ func TestGapsAndDuplicates(t *testing.T) {
 				Seqno:   0,
 				LeaseId: owned.id,
 				Payload: &millv1.Event_StatusEvent{
-					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_RUNNING},
+					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING},
 				},
 			},
 		},
@@ -559,7 +570,7 @@ func TestGapsAndDuplicates(t *testing.T) {
 				Seqno:   2,
 				LeaseId: owned.id,
 				Payload: &millv1.Event_StatusEvent{
-					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_RUNNING},
+					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING},
 				},
 			},
 		},
@@ -598,7 +609,7 @@ func TestAtomicBatchRollback(t *testing.T) {
 				Seqno:   1,
 				LeaseId: owned.id,
 				Payload: &millv1.Event_StatusEvent{
-					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_RUNNING},
+					StatusEvent: &millv1.StatusEvent{Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING},
 				},
 			},
 		},
@@ -645,7 +656,7 @@ func TestTerminalBeforeACK(t *testing.T) {
 				Seqno:   1,
 				LeaseId: owned.id,
 				Payload: &millv1.Event_AttemptResult{
-					AttemptResult: &millv1.AttemptResult{Status: millv1.TerminalStatus_SUCCESS},
+					AttemptResult: &millv1.AttemptResult{Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS},
 				},
 			},
 		},

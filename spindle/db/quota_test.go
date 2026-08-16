@@ -42,7 +42,7 @@ func TestRepoDedup(t *testing.T) {
 		t.Fatalf("expected allowed reservation, got %v", res)
 	}
 
-	err = qs.BeginPublish(ctx, res.ID)
+	err = qs.BeginCommit(ctx, res.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestOwnerUnionDedup(t *testing.T) {
 		t.Fatal("expected res1 to be allowed")
 	}
 
-	if err := qs.BeginPublish(ctx, res1.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := qs.Commit(ctx, res1.ID); err != nil {
@@ -377,10 +377,10 @@ func TestIdempotence(t *testing.T) {
 		t.Fatalf("expected identical reservation IDs, got %q and %q", res1.ID, res2.ID)
 	}
 
-	if err := qs.BeginPublish(ctx, res1.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := qs.BeginPublish(ctx, res1.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -398,7 +398,7 @@ func TestIdempotence(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := qs.BeginPublish(ctx, ""); err != nil {
+	if err := qs.BeginCommit(ctx, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := qs.Commit(ctx, ""); err != nil {
@@ -455,7 +455,7 @@ func TestCommitUpdatesChangedAmountForSameKey(t *testing.T) {
 		if !res.Allowed || res.ID == "" {
 			t.Fatalf("reservation = %+v, want a new allowed reservation", res)
 		}
-		if err := qs.BeginPublish(ctx, res.ID); err != nil {
+		if err := qs.BeginCommit(ctx, res.ID); err != nil {
 			t.Fatal(err)
 		}
 		if err := qs.Commit(ctx, res.ID); err != nil {
@@ -501,7 +501,7 @@ func TestRecoverUpdatesChangedAmountForPublishingKey(t *testing.T) {
 		if !res.Allowed || res.ID == "" {
 			t.Fatalf("reservation = %+v, want a new allowed reservation", res)
 		}
-		if err := qs.BeginPublish(ctx, res.ID); err != nil {
+		if err := qs.BeginCommit(ctx, res.ID); err != nil {
 			t.Fatal(err)
 		}
 		return res
@@ -572,7 +572,7 @@ func TestRecoveryPhases(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := qs.BeginPublish(ctx, res2.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res2.ID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -862,7 +862,7 @@ func TestUnequalOwnerClaimsRejected(t *testing.T) {
 		t.Fatalf("expected allowed reservation, got %v", res1)
 	}
 
-	if err := qs.BeginPublish(ctx, res1.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := qs.Commit(ctx, res1.ID); err != nil {
@@ -947,7 +947,7 @@ func TestUnequalOwnerClaimsCharged(t *testing.T) {
 		t.Fatalf("expected allowed reservation, got %v", res1)
 	}
 
-	if err := qs.BeginPublish(ctx, res1.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res1.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := qs.Commit(ctx, res1.ID); err != nil {
@@ -969,7 +969,7 @@ func TestUnequalOwnerClaimsCharged(t *testing.T) {
 		t.Fatalf("expected allowed unequal claim, got %v", res2)
 	}
 
-	if err := qs.BeginPublish(ctx, res2.ID); err != nil {
+	if err := qs.BeginCommit(ctx, res2.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := qs.Commit(ctx, res2.ID); err != nil {

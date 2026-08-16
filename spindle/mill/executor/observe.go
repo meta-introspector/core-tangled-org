@@ -74,7 +74,12 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 		return nil
 	}
 	cancelled := res.cancelled
+	runDone := res.runDone
 	e.mu.Unlock()
+
+	if runDone != nil {
+		<-runDone
+	}
 
 	// the log tail finalizes first so all log lines precede the terminal event
 	if res.stopTail != nil {

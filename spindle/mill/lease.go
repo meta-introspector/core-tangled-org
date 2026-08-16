@@ -4,6 +4,7 @@ import (
 	"sync"
 
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 )
@@ -32,12 +33,23 @@ const (
 )
 
 // mill-side fencing token for one placed job
+type remoteQuota struct {
+	key        string
+	resources  quota.Resources
+	committing bool
+}
+
 type RemoteLease struct {
 	id     string
 	nodeID string
 	epoch  string
 	engine string
 	wid    models.WorkflowId // job this lease carries, set once placed
+	// identity comes from the mill's pipeline record
+	ownerDID string
+	repoDID  string
+	// keep the winning resources if quota waiting causes a re-bid
+	resources quota.Resources
 	// restored after a mill restart. no RunStep waits on it, so terminals
 	// and death are authored directly. set before publication, never mutated
 	orphaned     bool
@@ -45,6 +57,12 @@ type RemoteLease struct {
 	cancelAcked  bool
 	cleanedUp    bool
 	cleanupRetry bool
+
+	// quotaLease is nil when only its persisted id survived a restart
+	quotaLease quota.Lease
+	quotaID    string
+	// executor-side reservations stay attached until commit or release
+	remoteQuotas map[string]remoteQuota
 
 	mu       sync.Mutex
 	state    leaseState
@@ -58,12 +76,13 @@ type RemoteLease struct {
 
 func newLease(id, nodeID, epoch, engine string) *RemoteLease {
 	return &RemoteLease{
-		id:       id,
-		nodeID:   nodeID,
-		epoch:    epoch,
-		engine:   engine,
-		state:    leaseReserved,
-		terminal: make(chan *millv1.AttemptResult, 1),
+		id:           id,
+		nodeID:       nodeID,
+		epoch:        epoch,
+		engine:       engine,
+		state:        leaseReserved,
+		terminal:     make(chan *millv1.AttemptResult, 1),
+		remoteQuotas: make(map[string]remoteQuota),
 	}
 }
 
@@ -145,7 +164,7 @@ func (l *RemoteLease) cleanupReady() bool {
 
 func (l *RemoteLease) deliverCancelled(reason string) {
 	l.deliverTerminal(&millv1.AttemptResult{
-		Status: millv1.TerminalStatus_CANCELLED,
+		Status: millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED,
 		Error:  reason,
 	})
 }

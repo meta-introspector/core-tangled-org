@@ -25,6 +25,7 @@ import (
 
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 )
 
 const (
@@ -182,6 +183,9 @@ type workflowState struct {
 	DNSProxy               *DNSProxy
 	WorkDir                string
 	NixOSToplevelCache     nixosToplevelCacheStore
+	OwnerDID               string
+	RepoDID                string
+	QuotaStore             quota.ReservationStore
 	StartedAt              time.Time // when the VM booted, for the max-lifetime cap
 	ResourceUsage          *engine.WorkflowResourceUsage
 	ResourceUsageAvailable bool

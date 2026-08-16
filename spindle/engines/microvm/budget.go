@@ -10,6 +10,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 )
 
 // memory buffer for qemu process / slirp4netns itself
@@ -89,5 +90,18 @@ func resourcesForImage(spec ImageSpec) Resources {
 		MemoryMiB: int64(spec.MemoryMiB) + runnerBufferMiB,
 		VCPUs:     int64(spec.VCPUs),
 		DiskMiB:   diskMiB,
+	}
+}
+func (e *Engine) QuotaResources(wf *models.Workflow) quota.Resources {
+	state, ok := wf.Data.(*workflowState)
+	if !ok || state == nil {
+		return quota.Resources{quota.ResourceWorkflows: 1}
+	}
+	req := resourcesForImage(state.ImageSpec)
+	return quota.Resources{
+		quota.ResourceWorkflows: 1,
+		quota.ResourceMemoryMiB: req.MemoryMiB,
+		quota.ResourceVCPUs:     req.VCPUs,
+		quota.ResourceDiskMiB:   req.DiskMiB,
 	}
 }

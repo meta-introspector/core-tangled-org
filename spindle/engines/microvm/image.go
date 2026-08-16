@@ -9,6 +9,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"tangled.org/core/spindle/config"
 )
 
 const imageSpecFileName = "spec.json"
@@ -188,10 +190,10 @@ func resolveImageSpecPath(base, path string) string {
 	return filepath.Join(base, path)
 }
 
-func (e *Engine) resolveImage(name string) (ImageSpec, string, string, error) {
+func ResolveImageSpec(pipelinesCfg config.MicroVMPipelines, name string) (ImageSpec, string, string, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		name = strings.TrimSpace(e.cfg.MicroVMPipelines.DefaultImage)
+		name = strings.TrimSpace(pipelinesCfg.DefaultImage)
 	}
 	if name == "" {
 		return ImageSpec{}, "", "", fmt.Errorf("no image specified in workflow and SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE is not set")
@@ -200,7 +202,7 @@ func (e *Engine) resolveImage(name string) (ImageSpec, string, string, error) {
 		return ImageSpec{}, "", "", fmt.Errorf("invalid microVM image name %q: must be a plain name, not a path", name)
 	}
 
-	imageDir := strings.TrimSpace(e.cfg.MicroVMPipelines.ImageDir)
+	imageDir := strings.TrimSpace(pipelinesCfg.ImageDir)
 	if imageDir == "" {
 		return ImageSpec{}, "", "", fmt.Errorf("microVM workflows require SPINDLE_MICROVM_PIPELINES_IMAGE_DIR")
 	}
@@ -222,6 +224,10 @@ func (e *Engine) resolveImage(name string) (ImageSpec, string, string, error) {
 	}
 
 	return ImageSpec{}, "", "", fmt.Errorf("microVM image %q was not found; looked in: %s", name, strings.Join(candidates, ", "))
+}
+
+func (e *Engine) resolveImage(name string) (ImageSpec, string, string, error) {
+	return ResolveImageSpec(e.cfg.MicroVMPipelines, name)
 }
 
 // check if image name is not a path

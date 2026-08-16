@@ -9,8 +9,9 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engines/microvm"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 )
 
-func newMicrovmEngine(ctx context.Context, cfg *config.Config, d *db.DB) (models.Engine, error) {
-	return microvm.New(ctx, cfg, d)
+func newMicrovmEngine(ctx context.Context, cfg *config.Config, d *db.DB, qStore quota.ReservationStore) (models.Engine, error) {
+	return microvm.New(ctx, cfg, d, qStore)
 }

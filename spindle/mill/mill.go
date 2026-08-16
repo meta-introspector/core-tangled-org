@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -13,12 +14,14 @@ import (
 	"sync"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/tid"
 
@@ -35,8 +38,7 @@ const (
 	defaultQuarantineStrikes = 3
 )
 
-// marks session-ending errors that are the executor's fault, enough of them
-// in a row gets the node quarantined
+// repeated protocol errors quarantine the node
 var errProtocolViolation = errors.New("executor protocol violation")
 
 func protoErrf(format string, args ...any) error {
@@ -60,17 +62,20 @@ type Mill struct {
 	l   *slog.Logger
 	cfg Config
 
-	db           *db.DB
-	n            *notifier.Notifier
-	metrics      *observability.Metrics
-	mu           sync.Mutex
-	sessions     map[string]*millSession
-	leases       map[string]*RemoteLease
-	reservations map[string]*RemoteLease
-	nodeSeqno    map[string]uint64
-	protoStrikes map[string]int
-	pending      int
-	changeCh     chan struct{} // closed and replaced to wake placement waiters
+	db               *db.DB
+	n                *notifier.Notifier
+	metrics          *observability.Metrics
+	qm               *quota.Manager
+	mu               sync.Mutex
+	quotaLifecycleMu sync.Mutex
+	sessions         map[string]*millSession
+	leases           map[string]*RemoteLease
+	reservations     map[string]*RemoteLease
+	nodeSeqno        map[string]uint64
+	protoStrikes     map[string]int
+	quotaLeases map[string]*RemoteLease
+	pending     int
+	changeCh    chan struct{}
 
 	leaseSeq uint64
 }
@@ -106,13 +111,15 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		nodeSeqno:    make(map[string]uint64),
 		protoStrikes: make(map[string]int),
 		changeCh:     make(chan struct{}),
+		quotaLeases:  make(map[string]*RemoteLease),
 	}
 }
 
-func (m *Mill) Attach(d *db.DB, n *notifier.Notifier) {
+func (m *Mill) Attach(d *db.DB, n *notifier.Notifier, qm *quota.Manager) {
 	m.mu.Lock()
 	m.db = d
 	m.n = n
+	m.qm = qm
 	m.mu.Unlock()
 }
 
@@ -148,8 +155,7 @@ func (m *Mill) currentChangeCh() <-chan struct{} {
 }
 
 func (m *Mill) attachSession(sess *millSession) (uint64, bool) {
-	// read before taking mu so the db never runs under the mill lock, this
-	// also picks up operator cursor resets without a mill restart
+	// load db state before taking the mill lock
 	var dbCursor uint64
 	haveCursor := false
 	if m.db != nil {
@@ -163,8 +169,6 @@ func (m *Mill) attachSession(sess *millSession) (uint64, bool) {
 
 	if old := m.sessions[sess.nodeID]; old != nil {
 		if old.live(m.cfg.ReconnectGrace) {
-			// a second live session for the same identity is a hijack
-			// attempt, reject it
 			return 0, false
 		}
 		if old.graceTimer != nil {
@@ -215,10 +219,7 @@ func (m *Mill) detachSession(sess *millSession) {
 	m.notifyChange()
 }
 
-// an executor whose sessions keep dying on protocol errors is stuck, eg. an
-// unrecoverable stream gap, and its reconnects keep resetting grace so its
-// leases never fail. after enough strikes quarantine it until an operator
-// fixes its stream. clean deaths reset the count
+// repeated protocol errors quarantine the node until its stream is repaired
 func (m *Mill) noteSessionError(sess *millSession, err error) {
 	if !errors.Is(err, errProtocolViolation) {
 		m.mu.Lock()
@@ -370,8 +371,8 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 			return nil, err
 		}
 
-		// grab the channel before bidding. a change mid-bid closes it, so
-		// the wait below re-bids right away
+		// capture the channel before bidding
+		// a change during the bid makes the next wait return immediately
 		ch := m.currentChangeCh()
 
 		lease, err := m.bid(ctx, engineName, wid, wf)
@@ -380,24 +381,20 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 			return nil, err
 		}
 		if lease != nil {
-			lease.wid = wid
-			if err := m.persistLease(lease, leaseRowReserved); err != nil {
-				m.releaseRemote(lease)
-				m.mu.Lock()
-				delete(m.reservations, lease.id)
-				m.mu.Unlock()
+			slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
+			if err != nil {
 				m.metrics.RecordMillPlacementResult("error")
-				return nil, fmt.Errorf("persist reserved mill lease: %w", err)
+				return nil, err
 			}
-			m.mu.Lock()
-			delete(m.reservations, lease.id)
-			m.leases[lease.id] = lease
-			if st, ok := wf.Data.(*millWorkflowState); ok && st != nil {
-				st.Lease = lease
+			if slot != nil {
+				m.metrics.RecordMillPlacementResult("success")
+				return slot, nil
 			}
-			m.mu.Unlock()
-			m.metrics.RecordMillPlacementResult("success")
-			return &millSlot{fleet: m, lease: lease}, nil
+			// quota churn handed the seat back, bid again without waiting
+			// on a fleet change that already happened
+			if retry {
+				continue
+			}
 		}
 
 		// no executor available. wait for a change or ctx
@@ -412,6 +409,149 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		case <-ch:
 		}
 	}
+}
+
+func (m *Mill) admit(ctx context.Context, engineName string, wid models.WorkflowId, wf *models.Workflow, lease *RemoteLease) (engine.WorkflowSlot, bool, error) {
+	req, ok := m.quotaRequest(wid, wf, lease.resources)
+	if !ok {
+		return m.publish(wid, wf, lease, nil)
+	}
+
+	qlease, res, err := m.qm.TryAcquire(ctx, req)
+	switch {
+	case err != nil:
+		m.releaseSeat(lease)
+		return nil, false, fmt.Errorf("acquire workflow quota: %w", err)
+
+	case res.Allowed:
+		return m.publish(wid, wf, lease, qlease)
+
+	case !res.Temporary:
+		m.releaseSeat(lease)
+		return nil, false, fmt.Errorf("%w: workflow quota denied: %s", engine.ErrWorkflowFailed, res.Reason)
+	}
+
+	// don't hold fleet capacity while waiting for quota
+	m.releaseSeat(lease)
+
+	qlease, err = m.qm.Acquire(ctx, req)
+	if err != nil {
+		return nil, false, fmt.Errorf("wait for workflow quota: %w", err)
+	}
+
+	// a re-bid must match the reserved resources
+	next, err := m.bid(ctx, engineName, wid, wf)
+	if err != nil {
+		_ = m.releaseAbandonedQuota(qlease)
+		return nil, false, err
+	}
+	if next == nil {
+		_ = m.releaseAbandonedQuota(qlease)
+		return nil, false, nil
+	}
+	if !maps.Equal(next.resources, req.Resources) {
+		m.l.Warn("re-bid reported different resources than the quota reserved, retrying placement",
+			"lease", next.id, "node", next.nodeID, "engine", engineName)
+		m.releaseSeat(next)
+		_ = m.releaseAbandonedQuota(qlease)
+		return nil, true, nil
+	}
+	return m.publish(wid, wf, next, qlease)
+}
+
+func (m *Mill) releaseAbandonedQuota(qlease quota.Lease) error {
+	if qlease == nil {
+		return nil
+	}
+	err := qlease.ReleaseWithError()
+	if err != nil {
+		dummy := &RemoteLease{
+			id:        "abandoned-" + qlease.ID(),
+			quotaID:   qlease.ID(),
+			state:     leaseDone,
+			cleanedUp: false,
+		}
+		dummy.finishMu.Lock()
+		m.scheduleCleanupLocked(dummy)
+		dummy.finishMu.Unlock()
+		m.l.Error("abandoned quota release failed, retry scheduled", "quota_id", qlease.ID(), "err", err)
+	}
+	return err
+}
+
+// teardown releases the attached quota exactly once
+func (m *Mill) publish(wid models.WorkflowId, wf *models.Workflow, lease *RemoteLease, qlease quota.Lease) (engine.WorkflowSlot, bool, error) {
+	lease.wid = wid
+	if id, ok := m.quotaIdentity(wf); ok {
+		lease.ownerDID = id.OwnerDID
+		lease.repoDID = id.RepoDID
+	}
+	if qlease != nil {
+		lease.quotaLease = qlease
+		lease.quotaID = qlease.ID()
+	}
+	if err := m.persistLease(lease, leaseRowReserved); err != nil {
+		m.releaseSeat(lease)
+		// release an unrecorded reservation
+		releaseErr := m.releaseQuotaLocked(lease)
+		if releaseErr != nil {
+			lease.finishMu.Lock()
+			m.scheduleCleanupLocked(lease)
+			lease.finishMu.Unlock()
+		}
+		return nil, false, errors.Join(fmt.Errorf("persist reserved mill lease: %w", err), releaseErr)
+	}
+	m.mu.Lock()
+	delete(m.reservations, lease.id)
+	m.leases[lease.id] = lease
+	if st, ok := wf.Data.(*millWorkflowState); ok && st != nil {
+		st.Lease = lease
+	}
+	m.mu.Unlock()
+	return &millSlot{fleet: m, lease: lease}, false, nil
+}
+
+func (m *Mill) releaseSeat(lease *RemoteLease) {
+	m.dropReservation(lease.id)
+	m.releaseRemote(lease)
+}
+
+func (m *Mill) quotaRequest(wid models.WorkflowId, wf *models.Workflow, resources quota.Resources) (quota.ReserveRequest, bool) {
+	if m.qm == nil || len(resources) == 0 {
+		return quota.ReserveRequest{}, false
+	}
+	id, ok := m.quotaIdentity(wf)
+	if !ok {
+		m.l.Warn("placing workflow without quota because the pipeline has no repo identity", "workflow", wid.String())
+		return quota.ReserveRequest{}, false
+	}
+	resID := quota.WorkflowReservationID(wf.RunID, id.OwnerDID, id.RepoDID, wid.Knot, wid.Rkey, wid.Name)
+	return quota.ReserveRequest{
+		ID:        resID,
+		Kind:      quota.KindWorkflow,
+		Key:       resID,
+		Identity:  id,
+		Resources: resources,
+	}, true
+}
+
+func (m *Mill) quotaIdentity(wf *models.Workflow) (quota.Identity, bool) {
+	st, ok := wf.Data.(*millWorkflowState)
+	if !ok || st == nil || st.RawPipeline.TriggerMetadata == nil {
+		return quota.Identity{}, false
+	}
+	repo := st.RawPipeline.TriggerMetadata.Repo
+	if repo == nil {
+		return quota.Identity{}, false
+	}
+	id := quota.Identity{OwnerDID: repo.Did, RepoDID: repo.Did}
+	if repo.RepoDid != nil && *repo.RepoDid != "" {
+		id.RepoDID = *repo.RepoDid
+	}
+	if !strings.HasPrefix(id.OwnerDID, "did:") || !strings.HasPrefix(id.RepoDID, "did:") {
+		return quota.Identity{}, false
+	}
+	return id, true
 }
 
 func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId, wf *models.Workflow) (*RemoteLease, error) {
@@ -450,6 +590,32 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		m.reservations[leaseID] = lease
 		m.mu.Unlock()
 		bidCtx, span := observability.Tracer().Start(bidCtx, "mill.placement.bid")
+		if span.IsRecording() {
+			var ownerDID, repoDID string
+			if wf != nil {
+				ownerDID = wf.OwnerDID
+				repoDID = wf.RepoDID
+			}
+			if (ownerDID == "" || repoDID == "") && wf != nil {
+				if id, ok := m.quotaIdentity(wf); ok {
+					ownerDID = id.OwnerDID
+					repoDID = id.RepoDID
+				}
+			}
+			attrs := []attribute.KeyValue{
+				attribute.String(observability.WorkflowIDKey, wid.String()),
+				attribute.String(observability.LeaseIDKey, leaseID),
+				attribute.String(observability.ExecutorNodeIDKey, sess.nodeID),
+				attribute.String(observability.PipelineIDKey, wid.PipelineId.AtUri().String()),
+			}
+			if ownerDID != "" {
+				attrs = append(attrs, attribute.String(observability.OwnerDIDKey, ownerDID))
+			}
+			if repoDID != "" {
+				attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))
+			}
+			span.SetAttributes(attrs...)
+		}
 		accepted := false
 		defer func() {
 			if accepted {
@@ -494,6 +660,15 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			results <- bidResult{}
 			return
 		}
+		// invalid resource claims are protocol errors
+		if err := quota.ValidateResources(rr.GetQuotaResources()); err != nil {
+			m.l.WarnContext(bidCtx, "executor reported invalid workflow resources", "node", sess.nodeID, "lease", leaseID, "err", err)
+			m.dropReservation(leaseID)
+			m.releaseRemote(lease)
+			results <- bidResult{}
+			return
+		}
+		lease.resources = maps.Clone(rr.GetQuotaResources())
 		accepted = true
 		results <- bidResult{sess: sess, lease: lease, rank: rank}
 	}
@@ -649,6 +824,21 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	lease := st.Lease
 
 	ctx, span := observability.Tracer().Start(ctx, "mill.commit")
+	if span.IsRecording() {
+		attrs := []attribute.KeyValue{
+			attribute.String(observability.WorkflowIDKey, lease.wid.String()),
+			attribute.String(observability.LeaseIDKey, lease.id),
+			attribute.String(observability.ExecutorNodeIDKey, lease.nodeID),
+			attribute.String(observability.PipelineIDKey, lease.wid.PipelineId.AtUri().String()),
+		}
+		if lease.ownerDID != "" {
+			attrs = append(attrs, attribute.String(observability.OwnerDIDKey, lease.ownerDID))
+		}
+		if lease.repoDID != "" {
+			attrs = append(attrs, attribute.String(observability.RepoDIDKey, lease.repoDID))
+		}
+		span.SetAttributes(attrs...)
+	}
 	defer func() {
 		if err != nil {
 			span.SetStatus(codes.Error, "commit failed")
@@ -766,11 +956,11 @@ func (m *Mill) waitCommitRetry(ctx context.Context, lease *RemoteLease) (bool, e
 
 func terminalError(status millv1.TerminalStatus) error {
 	switch status {
-	case millv1.TerminalStatus_SUCCESS:
+	case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
 		return nil
-	case millv1.TerminalStatus_TIMEOUT:
+	case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
 		return engine.ErrTimedOut
-	case millv1.TerminalStatus_CANCELLED:
+	case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
 		return engine.ErrWorkflowCanceled
 	default:
 		return engine.ErrWorkflowFailed
@@ -836,6 +1026,7 @@ func (m *Mill) cleanupLeaseLocked(lease *RemoteLease) error {
 		return nil
 	}
 	if m.db != nil {
+		// delete the row before releasing the reservation
 		if err := m.db.DeleteMillLease(lease.id); err != nil {
 			m.scheduleCleanupLocked(lease)
 			return err
@@ -844,9 +1035,65 @@ func (m *Mill) cleanupLeaseLocked(lease *RemoteLease) error {
 	m.mu.Lock()
 	delete(m.leases, lease.id)
 	m.mu.Unlock()
+
+	if err := m.releaseQuotaLocked(lease); err != nil {
+		m.scheduleCleanupLocked(lease)
+		return err
+	}
 	lease.cleanedUp = true
 	m.notifyChange()
 	return nil
+}
+
+func (m *Mill) releaseQuotaLocked(lease *RemoteLease) error {
+	if m.qm == nil {
+		return nil
+	}
+	lease.mu.Lock()
+	workflowID := lease.quotaID
+	if workflowID == "" && lease.quotaLease != nil {
+		workflowID = lease.quotaLease.ID()
+	}
+	remoteQuotas := maps.Clone(lease.remoteQuotas)
+	lease.mu.Unlock()
+
+	ctx := context.Background()
+	var releaseErr error
+	if workflowID != "" {
+		if err := m.qm.Release(ctx, workflowID); err != nil {
+			releaseErr = errors.Join(releaseErr, fmt.Errorf("release workflow quota: %w", err))
+		} else {
+			lease.mu.Lock()
+			if lease.quotaID == workflowID {
+				lease.quotaLease = nil
+				lease.quotaID = ""
+			}
+			lease.mu.Unlock()
+		}
+	}
+	for id, rq := range remoteQuotas {
+		if rq.committing {
+			if err := m.qm.Commit(ctx, id); err != nil {
+				releaseErr = errors.Join(releaseErr, fmt.Errorf("commit remote quota %s: %w", id, err))
+				continue
+			}
+		} else {
+			if err := m.qm.Release(ctx, id); err != nil {
+				releaseErr = errors.Join(releaseErr, fmt.Errorf("release remote quota %s: %w", id, err))
+				continue
+			}
+		}
+		lease.mu.Lock()
+		delete(lease.remoteQuotas, id)
+		lease.mu.Unlock()
+
+		m.quotaLifecycleMu.Lock()
+		if m.quotaLeases[id] == lease {
+			delete(m.quotaLeases, id)
+		}
+		m.quotaLifecycleMu.Unlock()
+	}
+	return releaseErr
 }
 
 func (m *Mill) scheduleCleanupLocked(lease *RemoteLease) {
@@ -1014,13 +1261,13 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				ar := entry.GetAttemptResult()
 				statusStr := "success"
 				switch ar.Status {
-				case millv1.TerminalStatus_SUCCESS:
+				case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
 					statusStr = "success"
-				case millv1.TerminalStatus_FAILED:
+				case millv1.TerminalStatus_TERMINAL_STATUS_FAILED:
 					statusStr = "failed"
-				case millv1.TerminalStatus_TIMEOUT:
+				case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
 					statusStr = "timeout"
-				case millv1.TerminalStatus_CANCELLED:
+				case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
 					statusStr = "cancelled"
 				default:
 					return protoErrf("unsupported terminal status %v", ar.Status)
@@ -1282,3 +1529,251 @@ func (m *Mill) RegisterMetrics(metrics *observability.Metrics) {
 	)
 }
 
+func (m *Mill) authorizeAndLockQuota(s *millSession, reservationID, requestedLeaseID string) (*RemoteLease, error) {
+	// snapshot the current owner before locking its teardown path
+	m.quotaLifecycleMu.Lock()
+	lease, ok := m.quotaLeases[reservationID]
+	m.quotaLifecycleMu.Unlock()
+
+	if !ok || lease == nil {
+		return nil, fmt.Errorf("quota reservation %q is not attached to a live lease", reservationID)
+	}
+
+	// keep teardown from changing the lease during authorization
+	lease.finishMu.Lock()
+
+	// serialize the final ownership check with quota phase transitions
+	m.quotaLifecycleMu.Lock()
+
+	if m.quotaLeases[reservationID] != lease {
+		m.quotaLifecycleMu.Unlock()
+		lease.finishMu.Unlock()
+		return nil, fmt.Errorf("quota reservation %q is not attached to a live lease", reservationID)
+	}
+	if lease.id != requestedLeaseID {
+		m.quotaLifecycleMu.Unlock()
+		lease.finishMu.Unlock()
+		return nil, fmt.Errorf("quota reservation %q belongs to another workflow", reservationID)
+	}
+	if lease.nodeID != s.nodeID {
+		m.quotaLifecycleMu.Unlock()
+		lease.finishMu.Unlock()
+		return nil, fmt.Errorf("quota reservation %q belongs to another executor", reservationID)
+	}
+	if lease.epoch != s.epoch {
+		m.quotaLifecycleMu.Unlock()
+		lease.finishMu.Unlock()
+		return nil, fmt.Errorf("quota reservation %q has stale epoch %q (current: %q)", reservationID, lease.epoch, s.epoch)
+	}
+
+	lease.mu.Lock()
+	rq, hasQuota := lease.remoteQuotas[reservationID]
+	active := hasQuota && (lease.state != leaseDone || rq.committing)
+	lease.mu.Unlock()
+	if !active {
+		m.quotaLifecycleMu.Unlock()
+		lease.finishMu.Unlock()
+		return nil, fmt.Errorf("quota reservation %q is not active", reservationID)
+	}
+
+	// the caller releases both locks after its phase transition
+	return lease, nil
+}
+
+func (m *Mill) handleQuotaRequest(s *millSession, req *millv1.QuotaRequest) {
+	var (
+		res quota.Reservation
+		err error
+	)
+	switch req.GetOperation() {
+	case millv1.QuotaOperation_QUOTA_OPERATION_RESERVE:
+		res, err = m.reserveRemoteQuota(s, req)
+	case millv1.QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT,
+		millv1.QuotaOperation_QUOTA_OPERATION_COMMIT,
+		millv1.QuotaOperation_QUOTA_OPERATION_RELEASE:
+		err = m.transitionRemoteQuota(s, req)
+	default:
+		err = fmt.Errorf("unsupported quota operation %q", req.GetOperation())
+	}
+
+	resp := &millv1.QuotaResponse{
+		RequestId:     req.GetRequestId(),
+		ReservationId: res.ID,
+		Allowed:       res.Allowed,
+		Temporary:     res.Temporary,
+		Reason:        res.Reason,
+		Resource:      string(res.Resource),
+	}
+	if err != nil {
+		resp.Error = err.Error()
+	}
+	_ = s.send(&millproto.Message{QuotaResp: resp})
+}
+
+func (m *Mill) reserveRemoteQuota(s *millSession, req *millv1.QuotaRequest) (quota.Reservation, error) {
+	if m.qm == nil {
+		return quota.Reservation{}, errors.New("quota manager not attached")
+	}
+	if req.GetReservationId() != "" {
+		return quota.Reservation{}, errors.New("reserve operation cannot name a reservation")
+	}
+	kind, resources, err := remoteQuotaPolicy(req)
+	if err != nil {
+		return quota.Reservation{}, err
+	}
+
+	m.mu.Lock()
+	lease := m.leases[req.GetLeaseId()]
+	m.mu.Unlock()
+	if lease == nil || lease.nodeID != s.nodeID || lease.epoch != s.epoch {
+		return quota.Reservation{}, fmt.Errorf("no live lease %q on this node with matching epoch", req.GetLeaseId())
+	}
+	lease.mu.Lock()
+	id := quota.Identity{OwnerDID: lease.ownerDID, RepoDID: lease.repoDID}
+	lease.mu.Unlock()
+	if id.OwnerDID == "" || id.RepoDID == "" {
+		return quota.Reservation{}, errors.New("lease has no charged subject")
+	}
+
+	lease.finishMu.Lock()
+	defer lease.finishMu.Unlock()
+	if lease.cleanedUp || lease.getState() == leaseDone {
+		return quota.Reservation{}, fmt.Errorf("lease %q ended before quota reservation", lease.id)
+	}
+
+	m.quotaLifecycleMu.Lock()
+	defer m.quotaLifecycleMu.Unlock()
+	reservationKey := string(kind) + "\x00" + req.GetKey()
+	lease.mu.Lock()
+	var existingID string
+	mismatch := false
+	for resID, rq := range lease.remoteQuotas {
+		if rq.key == reservationKey {
+			existingID = resID
+			mismatch = !maps.Equal(rq.resources, resources)
+			break
+		}
+	}
+	lease.mu.Unlock()
+	if existingID != "" {
+		// a repeat is only idempotent for the exact same charge; anything
+		// else is an executor trying to inflate an existing reservation
+		if mismatch {
+			return quota.Reservation{}, fmt.Errorf("cache key %q already reserved with different resources", req.GetKey())
+		}
+		return quota.Reservation{
+			ID:      existingID,
+			Allowed: true,
+			Reason:  quota.ReasonWithinLimit,
+		}, nil
+	}
+
+	qlease, res, err := m.qm.TryAcquire(context.Background(), quota.ReserveRequest{
+		Kind:      kind,
+		Key:       req.GetKey(),
+		Identity:  id,
+		Resources: resources,
+	})
+	if err != nil {
+		return quota.Reservation{}, err
+	}
+	if qlease == nil || res.ID == "" {
+		return res, nil
+	}
+
+	existingLease := m.quotaLeases[res.ID]
+	if existingLease != nil && existingLease != lease {
+		return quota.Reservation{}, fmt.Errorf("quota reservation %q is already owned by another workflow", res.ID)
+	}
+	m.quotaLeases[res.ID] = lease
+	lease.mu.Lock()
+	rq := lease.remoteQuotas[res.ID]
+	rq.key = reservationKey
+	rq.resources = resources
+	lease.remoteQuotas[res.ID] = rq
+	lease.mu.Unlock()
+	return res, nil
+}
+
+func remoteQuotaPolicy(req *millv1.QuotaRequest) (quota.Kind, quota.Resources, error) {
+	kind := quota.Kind(req.GetKind())
+	if kind != quota.KindNixCache && kind != quota.KindGenericCache {
+		return "", nil, fmt.Errorf("unsupported remote quota kind %q", req.GetKind())
+	}
+	resources := req.GetResources()
+	if len(resources) == 0 {
+		return "", nil, errors.New("empty remote quota resources")
+	}
+	if err := quota.ValidateResources(resources); err != nil {
+		return "", nil, fmt.Errorf("invalid remote quota resources: %w", err)
+	}
+	cacheBytes, ok := resources[quota.ResourceCacheStorageBytes]
+	if !ok || cacheBytes <= 0 || len(resources) != 1 {
+		return "", nil, errors.New("remote cache quota requires one positive cache_storage_bytes resource")
+	}
+	return kind, maps.Clone(resources), nil
+}
+
+func (m *Mill) transitionRemoteQuota(s *millSession, req *millv1.QuotaRequest) error {
+	reservationID := req.GetReservationId()
+	if reservationID == "" {
+		return errors.New("quota transition requires a reservation")
+	}
+	if req.GetKind() != "" || req.GetKey() != "" || req.GetResources() != nil {
+		return errors.New("quota transition cannot include reservation parameters")
+	}
+
+	// successful terminal transitions are idempotent
+	if req.GetOperation() != millv1.QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT {
+		m.quotaLifecycleMu.Lock()
+		_, ok := m.quotaLeases[reservationID]
+		m.quotaLifecycleMu.Unlock()
+		if !ok {
+			return nil
+		}
+	}
+
+	lease, err := m.authorizeAndLockQuota(s, reservationID, req.GetLeaseId())
+	if err != nil {
+		return err
+	}
+	defer lease.finishMu.Unlock()
+	defer m.quotaLifecycleMu.Unlock()
+
+	if m.qm == nil {
+		return errors.New("quota manager not attached")
+	}
+	switch req.GetOperation() {
+	case millv1.QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT:
+		if err := m.qm.BeginCommit(context.Background(), reservationID); err != nil {
+			return err
+		}
+		lease.mu.Lock()
+		rq := lease.remoteQuotas[reservationID]
+		rq.committing = true
+		lease.remoteQuotas[reservationID] = rq
+		lease.mu.Unlock()
+	case millv1.QuotaOperation_QUOTA_OPERATION_COMMIT:
+		if err := m.qm.Commit(context.Background(), reservationID); err != nil {
+			return err
+		}
+		m.forgetQuotaReservationLocked(reservationID)
+	case millv1.QuotaOperation_QUOTA_OPERATION_RELEASE:
+		if err := m.qm.Release(context.Background(), reservationID); err != nil {
+			return err
+		}
+		m.forgetQuotaReservationLocked(reservationID)
+	}
+	return nil
+}
+
+func (m *Mill) forgetQuotaReservationLocked(reservationID string) {
+	lease := m.quotaLeases[reservationID]
+	delete(m.quotaLeases, reservationID)
+	if lease == nil {
+		return
+	}
+	lease.mu.Lock()
+	delete(lease.remoteQuotas, reservationID)
+	lease.mu.Unlock()
+}

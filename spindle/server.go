@@ -49,6 +49,7 @@ import (
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/xrpc"
 	"tangled.org/core/tid"
@@ -72,6 +73,7 @@ type executorClient interface {
 	Connect(context.Context)
 	Drain(context.Context) error
 	RegisterMetrics(*observability.Metrics)
+	SetQuotaClient(*executor.QuotaClient)
 }
 
 type Spindle struct {
@@ -98,13 +100,14 @@ type Spindle struct {
 	store      artifactstore.Store
 	stores     *artifactstore.Stores
 	reader     artifactstore.Reader
+	qm         *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill *mill.Mill
 	exec executorClient
 }
 
 // New creates a new Spindle server with the provided configuration and engines.
-func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]models.Engine) (*Spindle, error) {
+func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]models.Engine, qm *quota.Manager) (*Spindle, error) {
 	logger := log.FromContext(ctx)
 	metrics := observability.GetMetrics(ctx)
 	if metrics == nil {
@@ -139,6 +142,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		rootCtx:    lifecycleCtx,
 		rootCancel: cancelLifecycle,
 		jobWake:    make(chan struct{}, 1),
+		qm:         qm,
 	}
 	metrics.AttachDB(ctx, d)
 	diskFallback := ""
@@ -556,10 +560,34 @@ func Run(ctx context.Context) error {
 		return fmt.Errorf("failed to setup db: %w", err)
 	}
 
+	var qs *db.QuotaStore
+	var qm *quota.Manager
+	if cfg.Role != config.RoleExecutor {
+		defaults, err := cfg.ToDefaults()
+		if err != nil {
+			return fmt.Errorf("invalid quota configuration: %w", err)
+		}
+		for scope, resources := range defaults {
+			for resource, limit := range resources {
+				metrics.SetQuotaDefaultLimit(string(scope), string(resource), limit)
+			}
+		}
+		qs = db.NewQuotaStore(d, defaults)
+		qm = quota.NewManager(qs, 50*time.Millisecond, metrics.QuotaObserver())
+		defer qm.Close()
+
+		if cfg.Role != config.RoleMill {
+			if err := qs.Recover(ctx, nil); err != nil {
+				return fmt.Errorf("failed to recover quota reservations: %w", err)
+			}
+		}
+	}
+
 	logger := log.FromContext(ctx)
 
 	var engines map[string]models.Engine
 	var m *mill.Mill
+	var quotaClient *executor.QuotaClient
 
 	if cfg.Role == config.RoleMill {
 		// on a mill host, engines place jobs on executors instead of running
@@ -580,7 +608,14 @@ func Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		microvmEng, err := newMicrovmEngine(ctx, cfg, d)
+		var engineQStore quota.ReservationStore
+		if cfg.Role == config.RoleExecutor {
+			quotaClient = executor.NewQuotaClient()
+			engineQStore = nil
+		} else {
+			engineQStore = qs
+		}
+		microvmEng, err := newMicrovmEngine(ctx, cfg, d, engineQStore)
 		if err != nil {
 			return err
 		}
@@ -591,19 +626,59 @@ func Run(ctx context.Context) error {
 		}
 	}
 
-	s, err := New(ctx, cfg, d, engines)
+	s, err := New(ctx, cfg, d, engines, qm)
 	if err != nil {
 		return err
 	}
 
+	if cfg.Role == config.RoleMill || cfg.Role == config.RoleStandalone {
+		// flattens the store snapshot into bounded label tuples, the collector
+		// drops anything outside the bounded scope, resource and status sets
+		metrics.SetQuotaLoader(func() (observability.QuotaSnapshot, error) {
+			snap, err := qs.MetricsSnapshot(context.Background())
+			if err != nil {
+				return observability.QuotaSnapshot{}, err
+			}
+			var out observability.QuotaSnapshot
+			for scope, resources := range snap.Usage {
+				for resource, used := range resources {
+					out.Usage = append(out.Usage, observability.QuotaUsage{
+						Scope:    string(scope),
+						Resource: resource,
+						Used:     used,
+					})
+				}
+			}
+			for scope, resources := range snap.Subjects {
+				for resource, statuses := range resources {
+					for status, count := range statuses {
+						out.Subjects = append(out.Subjects, observability.QuotaSubjectCount{
+							Scope:    string(scope),
+							Resource: string(resource),
+							Status:   status,
+							Count:    count,
+						})
+					}
+				}
+			}
+			return out, nil
+		})
+	}
 	if m != nil {
 		// the engines built above hold the mill, but the mill's db and
 		// notifier only exist after New, so attach them here
-		m.Attach(s.DB(), s.Notifier())
+		m.Attach(s.DB(), s.Notifier(), qm)
 		s.mill = m
 		s.mill.RegisterMetrics(s.metrics)
 		if err := m.RestoreState(); err != nil {
 			return fmt.Errorf("restoring mill state: %w", err)
+		}
+		liveIDs := m.LiveQuotaReservationIDs()
+		for i := range liveIDs {
+			liveIDs[i] = quota.StorageReservationID(liveIDs[i])
+		}
+		if err := qs.Recover(ctx, liveIDs); err != nil {
+			return fmt.Errorf("failed to recover mill quota reservations: %w", err)
 		}
 	}
 	if cfg.Role == config.RoleExecutor {
@@ -611,6 +686,7 @@ func Run(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		s.exec.SetQuotaClient(quotaClient)
 		s.exec.RegisterMetrics(s.metrics)
 	}
 
@@ -1266,6 +1342,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 			}, fmt.Sprintf("init workflow: %s", err), -1, s.n)
 			continue
 		}
+		ewf.RunID = fmt.Sprintf("%d", job.Id)
 
 		if ewf.Environment == nil {
 			ewf.Environment = make(map[string]string)
@@ -1274,7 +1351,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 		workflows[eng] = append(workflows[eng], *ewf)
 	}
 
-	engine.StartWorkflows(l, s.vault, s.cfg, s.stores, s.db, s.n, jobCtx, &models.Pipeline{
+	engine.StartWorkflows(l, s.vault, s.cfg, s.qm, s.stores, s.db, s.n, jobCtx, &models.Pipeline{
 		RepoDid:       syntax.DID(job.RepoDid),
 		Workflows:     workflows,
 		TrustedSource: trustedSource,

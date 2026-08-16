@@ -22,7 +22,7 @@ func restoreTestMill(t *testing.T, cfg Config) (*Mill, *db.DB) {
 	t.Cleanup(func() { bdb.Close() })
 	n := notifier.New()
 	m := New(discardLogger(), cfg)
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 	return m, bdb
 }
 
@@ -30,7 +30,7 @@ func restoredMill(t *testing.T, bdb *db.DB, cfg Config) *Mill {
 	t.Helper()
 	n := notifier.New()
 	m := New(discardLogger(), cfg)
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 	if err := m.RestoreState(); err != nil {
 		t.Fatalf("RestoreState: %v", err)
 	}
@@ -106,7 +106,7 @@ func TestOrphanTerminalAuthorsStatusRow(t *testing.T) {
 				LeaseId: "lease-1",
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_SUCCESS,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 					},
 				},
 			},
@@ -280,7 +280,7 @@ func TestAckSeqnoPersistsCursor(t *testing.T) {
 				LeaseId: owned.id,
 				Payload: &millv1.Event_StatusEvent{
 					StatusEvent: &millv1.StatusEvent{
-						Status: millv1.NonterminalStatus_RUNNING,
+						Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 					},
 				},
 			},
@@ -333,7 +333,7 @@ func TestOrphanTerminalFailureKeepsLeaseAndSeqnoRetryable(t *testing.T) {
 				LeaseId: "lease-1",
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_SUCCESS,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 					},
 				},
 			},

@@ -117,7 +117,7 @@ func TestOnAttemptResultIgnoresForeignLease(t *testing.T) {
 	n := notifier.New()
 
 	m := New(l, Config{ReconnectGrace: time.Minute})
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	foreign := newLease("lease-foreign", "node-a", "inc-a", "dummy")
 	m.mu.Lock()
@@ -134,7 +134,7 @@ func TestOnAttemptResultIgnoresForeignLease(t *testing.T) {
 				LeaseId: foreign.id,
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_SUCCESS,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 					},
 				},
 			},
@@ -160,7 +160,7 @@ func TestOnAttemptResultIgnoresAbsentLease(t *testing.T) {
 	n := notifier.New()
 
 	m := New(l, Config{ReconnectGrace: time.Minute})
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	// the reporting node owns this bystander lease, proving an absent-lease
 	// stream does not spill onto another lease
@@ -180,7 +180,7 @@ func TestOnAttemptResultIgnoresAbsentLease(t *testing.T) {
 				LeaseId: "lease-nonexistent",
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_SUCCESS,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 					},
 				},
 			},
@@ -208,7 +208,7 @@ func TestOnAttemptResultDeliversOwnedLease(t *testing.T) {
 	n := notifier.New()
 
 	m := New(l, Config{ReconnectGrace: time.Minute})
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	owned := newLease("lease-owned", "node-b", "inc-b", "dummy")
 	m.mu.Lock()
@@ -225,7 +225,7 @@ func TestOnAttemptResultDeliversOwnedLease(t *testing.T) {
 				LeaseId: owned.id,
 				Payload: &millv1.Event_AttemptResult{
 					AttemptResult: &millv1.AttemptResult{
-						Status: millv1.TerminalStatus_SUCCESS,
+						Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
 					},
 				},
 			},
@@ -236,8 +236,8 @@ func TestOnAttemptResultDeliversOwnedLease(t *testing.T) {
 	if !ok {
 		t.Fatal("attempt-result on an owned lease was not delivered")
 	}
-	if got := res.GetStatus(); got != millv1.TerminalStatus_SUCCESS {
-		t.Fatalf("delivered terminal status = %v, want %v", got, millv1.TerminalStatus_SUCCESS)
+	if got := res.GetStatus(); got != millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS {
+		t.Fatalf("delivered terminal status = %v, want %v", got, millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS)
 	}
 	if owned.getState() != leaseDone {
 		t.Fatal("owned lease was not sealed after its terminal was delivered")
@@ -256,7 +256,7 @@ func TestOnStatusEventOwnership(t *testing.T) {
 	n := notifier.New()
 
 	m := New(l, Config{ReconnectGrace: time.Minute})
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	foreign := newLease("lease-foreign", "node-x", "inc-x", "dummy")
 	foreign.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "foreign"}, Name: "build"}
@@ -280,7 +280,7 @@ func TestOnStatusEventOwnership(t *testing.T) {
 				LeaseId: foreign.id,
 				Payload: &millv1.Event_StatusEvent{
 					StatusEvent: &millv1.StatusEvent{
-						Status: millv1.NonterminalStatus_RUNNING,
+						Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 					},
 				},
 			},
@@ -298,7 +298,7 @@ func TestOnStatusEventOwnership(t *testing.T) {
 				LeaseId: owned.id,
 				Payload: &millv1.Event_StatusEvent{
 					StatusEvent: &millv1.StatusEvent{
-						Status: millv1.NonterminalStatus_RUNNING,
+						Status: millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 					},
 				},
 			},
@@ -325,7 +325,7 @@ func setupTestServer(t *testing.T, authorizedLabels []string) (*Mill, *db.DB, *h
 	m := New(discardLogger(), Config{
 		ReconnectGrace: time.Minute,
 	})
-	m.Attach(bdb, &n)
+	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	const secret = "test-secret"
 	registerTestExecutor(t, bdb, "dev-node", HashToken(secret), authorizedLabels)

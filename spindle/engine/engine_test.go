@@ -12,10 +12,15 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"go.opentelemetry.io/otel"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -39,7 +44,18 @@ type mockEngine struct {
 }
 
 func (m *mockEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
-	return &models.Workflow{}, nil
+	owner := "did:web:alice"
+	repo := "did:web:alice/repo"
+	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
+		owner = md.Repo.Did
+		if md.Repo.RepoDid != nil {
+			repo = *md.Repo.RepoDid
+		}
+	}
+	return &models.Workflow{
+		OwnerDID: owner,
+		RepoDID:  repo,
+	}, nil
 }
 
 func (m *mockEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) error {
@@ -121,7 +137,7 @@ func TestStartWorkflows_CollisionRejection(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
 
 	eng.mu.Lock()
 	setupCalls := append([]models.WorkflowId(nil), eng.setupCalls...)
@@ -202,7 +218,7 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
 	doneChan := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, nil, cfg, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
 		close(doneChan)
 	}()
 
@@ -289,7 +305,7 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 
 	done := make(chan struct{})
 	go func() {
-		StartWorkflows(logger, vault, cfg, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+		StartWorkflows(logger, vault, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
 		close(done)
 	}()
 
@@ -348,7 +364,7 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	}
 
 	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
-	StartWorkflows(logger, nil, cfg, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
 
 	st, err := testDB.GetStatus(wid)
 	if err != nil {
@@ -361,4 +377,320 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	if len(eng.runStepCalls) != 0 {
 		t.Fatalf("expected no steps to run after setup timeout, got %d", len(eng.runStepCalls))
 	}
+}
+
+func TestStartWorkflows_SpanEnrichment(t *testing.T) {
+	oldProvider := otel.GetTracerProvider()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		_ = provider.Shutdown(context.Background())
+		otel.SetTracerProvider(oldProvider)
+	})
+
+	testDB := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	eng := &mockEngine{}
+	pipelineId := models.PipelineId{
+		Knot: "test-knot",
+		Rkey: "test-rkey",
+	}
+
+	pipeline := &models.Pipeline{
+		RepoDid: "did:web:test-repo",
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {
+				{
+					Name: "test-workflow",
+					Steps: []models.Step{
+						mockStep{name: "step-1"},
+					},
+					OwnerDID: "did:web:test-owner",
+					RepoDID:  "did:web:test-repo",
+				},
+			},
+		},
+		TrustedSource: false,
+	}
+
+	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+
+	spans := recorder.Ended()
+	var workflowRunSpan, stepRunSpan sdktrace.ReadOnlySpan
+	for _, span := range spans {
+		if span.Name() == "workflow.run" {
+			workflowRunSpan = span
+		} else if span.Name() == "step.run" {
+			stepRunSpan = span
+		}
+	}
+
+	if workflowRunSpan == nil {
+		t.Fatal("workflow.run span not recorded")
+	}
+	if stepRunSpan == nil {
+		t.Fatal("step.run span not recorded")
+	}
+
+	workflowAttrs := make(map[string]string)
+	for _, attr := range workflowRunSpan.Attributes() {
+		workflowAttrs[string(attr.Key)] = attr.Value.AsString()
+	}
+
+	wid := models.WorkflowId{
+		PipelineId: pipelineId,
+		Name:       "test-workflow",
+	}
+
+	expectedWfAttrs := map[string]string{
+		observability.OwnerDIDKey:   "did:web:test-owner",
+		observability.RepoDIDKey:    "did:web:test-repo",
+		observability.PipelineIDKey: pipelineId.AtUri().String(),
+		observability.WorkflowIDKey: wid.String(),
+	}
+	for k, wantVal := range expectedWfAttrs {
+		if gotVal := workflowAttrs[k]; gotVal != wantVal {
+			t.Errorf("workflow attribute %q = %q, want %q", k, gotVal, wantVal)
+		}
+	}
+
+	stepAttrs := make(map[string]string)
+	for _, attr := range stepRunSpan.Attributes() {
+		stepAttrs[string(attr.Key)] = attr.Value.AsString()
+	}
+
+	expectedStepAttrs := map[string]string{
+		observability.OwnerDIDKey:   "did:web:test-owner",
+		observability.RepoDIDKey:    "did:web:test-repo",
+		observability.PipelineIDKey: pipelineId.AtUri().String(),
+		observability.WorkflowIDKey: wid.String(),
+		observability.StepNameKey:   "step-1",
+	}
+	for k, wantVal := range expectedStepAttrs {
+		if gotVal := stepAttrs[k]; gotVal != wantVal {
+			t.Errorf("step attribute %q = %q, want %q", k, gotVal, wantVal)
+		}
+	}
+	hasStepIndex := false
+	for _, attr := range stepRunSpan.Attributes() {
+		if string(attr.Key) == observability.StepIndexKey && attr.Value.AsInterface() == int64(0) {
+			hasStepIndex = true
+		}
+	}
+	if !hasStepIndex {
+		t.Error("step.run span missing step_index attribute or it is not 0")
+	}
+}
+
+type mockResourceUsageReporter struct {
+	*mockEngine
+	workflows, memory, vcpus, disk int64
+	usage                          WorkflowResourceUsage
+	usageOk                        bool
+}
+
+func (m *mockResourceUsageReporter) QuotaResources(wf *models.Workflow) quota.Resources {
+	return quota.Resources{
+		quota.ResourceWorkflows: m.workflows,
+		quota.ResourceMemoryMiB: m.memory,
+		quota.ResourceVCPUs:     m.vcpus,
+		quota.ResourceDiskMiB:   m.disk,
+	}
+}
+
+func (m *mockResourceUsageReporter) WorkflowResourceUsage(wf *models.Workflow) (WorkflowResourceUsage, bool) {
+	return m.usage, m.usageOk
+}
+
+func TestStartWorkflows_ResourceTracking(t *testing.T) {
+	oldProvider := otel.GetTracerProvider()
+	recorder := tracetest.NewSpanRecorder()
+	provider := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(recorder),
+		sdktrace.WithSampler(sdktrace.AlwaysSample()),
+	)
+	otel.SetTracerProvider(provider)
+	t.Cleanup(func() {
+		_ = provider.Shutdown(context.Background())
+		otel.SetTracerProvider(oldProvider)
+	})
+
+	testDB := newTestDB(t)
+
+	mu := &sync.Mutex{}
+	records := []slog.Record{}
+	handler := &captureHandler{
+		mu:      mu,
+		records: &records,
+	}
+	logger := slog.New(handler)
+
+	eng := &mockResourceUsageReporter{
+		mockEngine: &mockEngine{},
+		workflows:  2,
+		memory:     1024,
+		vcpus:      4,
+		disk:       512,
+		usage: WorkflowResourceUsage{
+			CPUUsec:              12345,
+			MemoryCurrentBytes:   2048,
+			MemoryPeakBytes:      4096,
+			SwapCurrentBytes:     100,
+			SwapPeakBytes:        200,
+			PIDsCurrent:          10,
+			IOReadBytes:          300,
+			IOWriteBytes:         400,
+			IOReadOps:            30,
+			IOWriteOps:           40,
+			VolumeAllocatedBytes: 1000,
+			CgroupAvailable:      true,
+			VolumeAvailable:      true,
+		},
+		usageOk: true,
+	}
+
+	pipelineId := models.PipelineId{
+		Knot: "test-knot",
+		Rkey: "test-rkey",
+	}
+
+	pipeline := &models.Pipeline{
+		RepoDid: "did:web:test-repo",
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {
+				{
+					Name: "test-workflow",
+					Steps: []models.Step{
+						mockStep{name: "step-1"},
+					},
+					OwnerDID: "did:web:test-owner",
+					RepoDID:  "did:web:test-repo",
+				},
+			},
+		},
+		TrustedSource: false,
+	}
+
+	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+
+	metrics := observability.NewMetrics()
+	ctx := observability.WithMetrics(context.Background(), metrics)
+
+	StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, ctx, pipeline, pipelineId)
+
+	handler.mu.Lock()
+	records = *handler.records
+	handler.mu.Unlock()
+
+	var startedLog, finishedLog slog.Record
+	for _, r := range records {
+		if r.Message == "workflow started" {
+			startedLog = r
+		} else if r.Message == "workflow finished" {
+			finishedLog = r
+		}
+	}
+
+	if startedLog.Message == "" {
+		t.Fatal("workflow started log not found")
+	}
+	if finishedLog.Message == "" {
+		t.Fatal("workflow finished log not found")
+	}
+
+	getAttr := func(r slog.Record, key string) any {
+		var val any
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == key {
+				val = a.Value.Any()
+				return false
+			}
+			return true
+		})
+		return val
+	}
+
+	if getAttr(startedLog, "requested_workflows") != int64(2) {
+		t.Errorf("started log requested_workflows = %v, want 2", getAttr(startedLog, "requested_workflows"))
+	}
+	if getAttr(startedLog, "requested_vcpus") != int64(4) {
+		t.Errorf("started log requested_vcpus = %v, want 4", getAttr(startedLog, "requested_vcpus"))
+	}
+
+	if getAttr(finishedLog, "result") != "success" {
+		t.Errorf("finished log result = %v, want success", getAttr(finishedLog, "result"))
+	}
+	if getAttr(finishedLog, "actual_cpu_usec") != uint64(12345) {
+		t.Errorf("finished log actual_cpu_usec = %v, want 12345", getAttr(finishedLog, "actual_cpu_usec"))
+	}
+	if getAttr(finishedLog, "actual_memory_peak_bytes") != uint64(4096) {
+		t.Errorf("finished log actual_memory_peak_bytes = %v, want 4096", getAttr(finishedLog, "actual_memory_peak_bytes"))
+	}
+
+	spans := recorder.Ended()
+	var workflowRunSpan sdktrace.ReadOnlySpan
+	for _, span := range spans {
+		if span.Name() == "workflow.run" {
+			workflowRunSpan = span
+			break
+		}
+	}
+
+	if workflowRunSpan == nil {
+		t.Fatal("workflow.run span not found")
+	}
+
+	attrs := make(map[string]any)
+	for _, attr := range workflowRunSpan.Attributes() {
+		attrs[string(attr.Key)] = attr.Value.AsInterface()
+	}
+
+	if attrs[observability.ReqWorkflowsKey] != int64(2) {
+		t.Errorf("span attr %s = %v, want 2", observability.ReqWorkflowsKey, attrs[observability.ReqWorkflowsKey])
+	}
+	if attrs[observability.ReqVCPUsKey] != int64(4) {
+		t.Errorf("span attr %s = %v, want 4", observability.ReqVCPUsKey, attrs[observability.ReqVCPUsKey])
+	}
+
+	if attrs[observability.ActCPUUsecKey] != int64(12345) {
+		t.Errorf("span attr %s = %v, want 12345", observability.ActCPUUsecKey, attrs[observability.ActCPUUsecKey])
+	}
+	if attrs[observability.ActMemoryPeakBytesKey] != int64(4096) {
+		t.Errorf("span attr %s = %v, want 4096", observability.ActMemoryPeakBytesKey, attrs[observability.ActMemoryPeakBytesKey])
+	}
+}
+
+type captureHandler struct {
+	attrs   []slog.Attr
+	records *[]slog.Record
+	mu      *sync.Mutex
+}
+
+func (h *captureHandler) Enabled(ctx context.Context, level slog.Level) bool {
+	return true
+}
+
+func (h *captureHandler) Handle(ctx context.Context, r slog.Record) error {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	r.AddAttrs(h.attrs...)
+	*h.records = append(*h.records, r)
+	return nil
+}
+
+func (h *captureHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	newAttrs := append([]slog.Attr(nil), h.attrs...)
+	newAttrs = append(newAttrs, attrs...)
+	return &captureHandler{
+		attrs:   newAttrs,
+		records: h.records,
+		mu:      h.mu,
+	}
+}
+
+func (h *captureHandler) WithGroup(name string) slog.Handler {
+	return h
 }

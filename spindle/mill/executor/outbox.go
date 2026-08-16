@@ -115,7 +115,7 @@ func (e *Executor) appendStatus(leaseID string, st *tangled.PipelineStatus) erro
 	}
 	exit, errStr := parseStatusExitAndError(st)
 	payload := &millv1.Event_StatusEvent{StatusEvent: &millv1.StatusEvent{
-		Status:   millv1.NonterminalStatus_RUNNING,
+		Status:   millv1.NonterminalStatus_NONTERMINAL_STATUS_RUNNING,
 		Error:    errStr,
 		ExitCode: exit,
 	}}
@@ -130,13 +130,13 @@ func (e *Executor) appendTerminalWithArtifact(leaseID, status string, st *tangle
 	var terminalStatus millv1.TerminalStatus
 	switch status {
 	case string(models.StatusKindSuccess):
-		terminalStatus = millv1.TerminalStatus_SUCCESS
+		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS
 	case string(models.StatusKindFailed):
-		terminalStatus = millv1.TerminalStatus_FAILED
+		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_FAILED
 	case string(models.StatusKindTimeout):
-		terminalStatus = millv1.TerminalStatus_TIMEOUT
+		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT
 	case string(models.StatusKindCancelled):
-		terminalStatus = millv1.TerminalStatus_CANCELLED
+		terminalStatus = millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED
 	default:
 		return fmt.Errorf("unsupported terminal status %q", status)
 	}

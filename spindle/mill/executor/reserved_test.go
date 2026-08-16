@@ -24,6 +24,7 @@ import (
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -118,6 +119,20 @@ func (e *fakeEngine) AcquireWorkflowSlot(ctx context.Context, wid models.Workflo
 	return &fakeSlot{}, nil
 }
 
+type resourceReportingEngine struct {
+	*fakeEngine
+	resources quota.Resources
+	usage     engine.WorkflowResourceUsage
+}
+
+func (e *resourceReportingEngine) QuotaResources(*models.Workflow) quota.Resources {
+	return e.resources
+}
+
+func (e *resourceReportingEngine) WorkflowResourceUsage(*models.Workflow) (engine.WorkflowResourceUsage, bool) {
+	return e.usage, true
+}
+
 type fakeStep struct{}
 
 func (fakeStep) Name() string          { return "test" }
@@ -149,7 +164,7 @@ func TestNewFailsWhenOutboxCannotInitialize(t *testing.T) {
 	}
 	n := notifier.New()
 	cfg := &config.Config{}
-	if _, err := New(cfg, nil, d, &n, slog.New(slog.NewTextHandler(io.Discard, nil))); err == nil {
+	if _, err := New(cfg, nil, d, &n, slog.New(slog.NewTextHandler(io.Discard, nil)), nil); err == nil {
 		t.Fatal("New succeeded with an unavailable outbox database")
 	}
 }
@@ -172,6 +187,38 @@ func TestReservedEngineHandsBackHeldSlotOnce(t *testing.T) {
 
 	if _, err := re.(engine.WorkflowSlotter).AcquireWorkflowSlot(context.Background(), models.WorkflowId{}, nil, engine.Wait); err == nil {
 		t.Fatal("second AcquireWorkflowSlot() should error")
+	}
+}
+
+func TestReservedEngineForwardsResourceReporting(t *testing.T) {
+	inner := &resourceReportingEngine{
+		fakeEngine: &fakeEngine{},
+		resources: quota.Resources{
+			quota.ResourceWorkflows: 1,
+			quota.ResourceVCPUs:     4,
+		},
+		usage: engine.WorkflowResourceUsage{
+			CPUUsec:              1234,
+			MemoryPeakBytes:      4096,
+			CgroupAvailable:      true,
+			VolumeAllocatedBytes: 8192,
+			VolumeAvailable:      true,
+		},
+	}
+	re := newReservedEngine(inner, &fakeSlot{})
+	wf := &models.Workflow{}
+
+	resources := re.(engine.WorkflowQuotaReporter).QuotaResources(wf)
+	if resources[quota.ResourceWorkflows] != 1 || resources[quota.ResourceVCPUs] != 4 {
+		t.Fatalf("QuotaResources() = %v, want workflow and vCPU resources", resources)
+	}
+
+	usage, ok := re.(engine.WorkflowResourceUsageReporter).WorkflowResourceUsage(wf)
+	if !ok {
+		t.Fatal("WorkflowResourceUsage() unavailable")
+	}
+	if usage != inner.usage {
+		t.Fatalf("WorkflowResourceUsage() = %+v, want %+v", usage, inner.usage)
 	}
 }
 
@@ -232,7 +279,7 @@ func TestHandleCancelFinalizesExpiredReservation(t *testing.T) {
 	if err := proto.Unmarshal(rows[0].Payload, &entry); err != nil {
 		t.Fatal(err)
 	}
-	if got := entry.GetAttemptResult().GetStatus(); got != millv1.TerminalStatus_CANCELLED {
+	if got := entry.GetAttemptResult().GetStatus(); got != millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED {
 		t.Fatalf("cancel terminal = %v, want CANCELLED", got)
 	}
 }
@@ -404,8 +451,61 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := entry.GetAttemptResult().GetStatus()
-	if got != millv1.TerminalStatus_CANCELLED {
+	if got != millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED {
 		t.Fatalf("terminal status = %v, want CANCELLED", got)
+	}
+}
+
+func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
+	d := testDB(t)
+	res := &reservation{
+		leaseID: "lease-1",
+		wid: models.WorkflowId{
+			PipelineId: models.PipelineId{Knot: "k", Rkey: "r"},
+			Name:       "build",
+		},
+		runDone: make(chan struct{}),
+	}
+	e := &Executor{
+		db:             d,
+		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active:         map[string]*reservation{res.leaseID: res},
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- e.finishJob(res, &tangled.PipelineStatus{
+			Pipeline: string(res.wid.PipelineId.AtUri()),
+			Workflow: res.wid.Name,
+			Status:   string(models.StatusKindSuccess),
+		})
+	}()
+
+	select {
+	case err := <-done:
+		t.Fatalf("finishJob returned before engine cleanup: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("terminal rows before engine cleanup = %d, want 0", len(rows))
+	}
+
+	close(res.runDone)
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("finishJob did not resume after engine cleanup")
 	}
 }
 

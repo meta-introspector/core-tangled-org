@@ -10,6 +10,7 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -35,7 +36,7 @@ func (s Step) Name() string          { return s.name }
 func (s Step) Command() string       { return s.command }
 func (s Step) Kind() models.StepKind { return s.kind }
 
-func (e *DummyEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipeline) (*models.Workflow, error) {
+func (e *DummyEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
 	dwf := &struct {
 		Steps []struct {
 			Name    string `yaml:"name"`
@@ -48,9 +49,26 @@ func (e *DummyEngine) InitWorkflow(twf tangled.Pipeline_Workflow, _ tangled.Pipe
 		return nil, err
 	}
 
+	var ownerDID, repoDID string
+	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
+		ownerDID = md.Repo.Did
+		repoDID = ownerDID
+		if md.Repo.RepoDid != nil && *md.Repo.RepoDid != "" {
+			repoDID = *md.Repo.RepoDid
+		}
+	}
+	if ownerDID == "" {
+		return nil, fmt.Errorf("missing owner DID in pipeline trigger metadata")
+	}
+	if repoDID == "" {
+		return nil, fmt.Errorf("missing repository DID in pipeline trigger metadata")
+	}
+
 	wf := &models.Workflow{
 		Name:        twf.Name,
 		Environment: dwf.Environment,
+		OwnerDID:    ownerDID,
+		RepoDID:     repoDID,
 	}
 	for _, ds := range dwf.Steps {
 		wf.Steps = append(wf.Steps, Step{
@@ -103,4 +121,7 @@ func (e *DummyEngine) RunStep(ctx context.Context, wid models.WorkflowId, w *mod
 		}
 	}
 	return nil
+}
+func (e *DummyEngine) QuotaResources(wf *models.Workflow) quota.Resources {
+	return quota.Resources{quota.ResourceWorkflows: 1}
 }

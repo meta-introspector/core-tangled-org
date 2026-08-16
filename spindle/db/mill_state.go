@@ -8,16 +8,19 @@ import (
 	"tangled.org/core/notifier"
 )
 
-// enough to rebuild the fencing token and workflow identity after a restart
+// recovery uses persisted identity, fencing and quota state
 type MillLease struct {
-	LeaseID  string
-	NodeID   string
-	Epoch    string
-	Engine   string
-	Knot     string
-	Rkey     string
-	Workflow string
-	State    string
+	LeaseID            string
+	NodeID             string
+	Epoch              string
+	Engine             string
+	Knot               string
+	Rkey               string
+	Workflow           string
+	State              string
+	QuotaReservationID string
+	OwnerDID           string
+	RepoDID            string
 }
 
 type ExecutorCursor struct {
@@ -41,10 +44,16 @@ type OutboxDeletion struct {
 func (d *DB) SaveMillLease(l MillLease) error {
 	_, err := d.Exec(
 		`insert into mill_leases (
-			lease_id, node_id, epoch, engine, knot, rkey, workflow, state
-		) values (?, ?, ?, ?, ?, ?, ?, ?)
-		on conflict(lease_id) do update set state = excluded.state`,
+			lease_id, node_id, epoch, engine, knot, rkey, workflow, state,
+			quota_reservation_id, owner_did, repo_did
+		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		on conflict(lease_id) do update set
+			state = excluded.state,
+			quota_reservation_id = excluded.quota_reservation_id,
+			owner_did = excluded.owner_did,
+			repo_did = excluded.repo_did`,
 		l.LeaseID, l.NodeID, l.Epoch, l.Engine, l.Knot, l.Rkey, l.Workflow, l.State,
+		l.QuotaReservationID, l.OwnerDID, l.RepoDID,
 	)
 	return err
 }
@@ -56,7 +65,8 @@ func (d *DB) DeleteMillLease(leaseID string) error {
 
 func (d *DB) ListMillLeases() ([]MillLease, error) {
 	rows, err := d.Query(`
-		select lease_id, node_id, epoch, engine, knot, rkey, workflow, state
+		select lease_id, node_id, epoch, engine, knot, rkey, workflow, state,
+			coalesce(quota_reservation_id, ''), coalesce(owner_did, ''), coalesce(repo_did, '')
 		from mill_leases
 	`)
 	if err != nil {
@@ -69,6 +79,7 @@ func (d *DB) ListMillLeases() ([]MillLease, error) {
 		var l MillLease
 		if err := rows.Scan(
 			&l.LeaseID, &l.NodeID, &l.Epoch, &l.Engine, &l.Knot, &l.Rkey, &l.Workflow, &l.State,
+			&l.QuotaReservationID, &l.OwnerDID, &l.RepoDID,
 		); err != nil {
 			return nil, err
 		}

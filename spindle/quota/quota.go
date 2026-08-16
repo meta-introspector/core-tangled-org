@@ -82,7 +82,7 @@ type Lease interface {
 
 type ReservationStore interface {
 	Reserve(ctx context.Context, req ReserveRequest) (Reservation, error)
-	BeginPublish(ctx context.Context, reservationID string) error
+	BeginCommit(ctx context.Context, reservationID string) error
 	Commit(ctx context.Context, reservationID string) error
 	Release(ctx context.Context, reservationID string) error
 }

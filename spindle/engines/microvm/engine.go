@@ -29,6 +29,7 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -50,6 +51,7 @@ type Engine struct {
 	l            *slog.Logger
 	cfg          *config.Config
 	db           *db.DB
+	quotaStore   quota.ReservationStore
 	agentMu      sync.Mutex
 	agent        *agentHub
 	scheduler    *engine.ResourceScheduler[Resources]
@@ -78,7 +80,7 @@ func (s Step) Name() string          { return s.name }
 func (s Step) Command() string       { return s.command }
 func (s Step) Kind() models.StepKind { return s.kind }
 
-func New(ctx context.Context, cfg *config.Config, d *db.DB) (*Engine, error) {
+func New(ctx context.Context, cfg *config.Config, d *db.DB, quotaStore quota.ReservationStore) (*Engine, error) {
 	l := log.FromContext(ctx).With("component", "engine.microvm")
 	budget, max, agingThreshold := newVMBudgetConfig(cfg.MicroVMPipelines)
 	l.Info("initialized microVM workflow budget", "budget", budget.String(), "maxWorkflow", max.String(), "agingThreshold", agingThreshold)
@@ -96,6 +98,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB) (*Engine, error) {
 		l:            l,
 		cfg:          cfg,
 		db:           d,
+		quotaStore:   quotaStore,
 		scheduler:    engine.NewResourceScheduler(budget, max, agingThreshold),
 		cgroupParent: cgroupParent,
 		budget:       budget,
@@ -201,7 +204,11 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		// of another tenant's identical config
 		repoDid := ""
 		if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
-			repoDid = md.Repo.Did
+			if md.Repo.RepoDid != nil {
+				repoDid = *md.Repo.RepoDid
+			} else {
+				repoDid = md.Repo.Did
+			}
 		}
 		var err error
 		configKey, err = buildConfigKey(imageSpec, config, repoDid)
@@ -231,6 +238,23 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		return nil, err
 	}
 
+	var ownerDID, repoDID string
+	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
+		ownerDID = md.Repo.Did
+		repoDID = ownerDID
+		if md.Repo.RepoDid != nil && *md.Repo.RepoDid != "" {
+			repoDID = *md.Repo.RepoDid
+		}
+	}
+	if ownerDID == "" {
+		return nil, fmt.Errorf("missing owner DID in pipeline trigger metadata")
+	}
+	if repoDID == "" {
+		return nil, fmt.Errorf("missing repository DID in pipeline trigger metadata")
+	}
+	swf.OwnerDID = ownerDID
+	swf.RepoDID = repoDID
+
 	swf.Data = &workflowState{
 		ImageSpec:              imageSpec,
 		ImageSpecPath:          imageSpecPath,
@@ -240,8 +264,23 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		CacheReadURLs:          cacheURLs,
 		CacheTrustedPublicKeys: cacheKeys,
 		NixOSToplevelCache:     newNixOSToplevelCacheStore(e.db),
+		OwnerDID:               ownerDID,
+		QuotaStore:             e.quotaStore,
+		RepoDID:                repoDID,
 	}
 	return swf, nil
+}
+
+func (e *Engine) BindWorkflowQuotaStore(wf *models.Workflow, store quota.ReservationStore) error {
+	state, ok := wf.Data.(*workflowState)
+	if !ok || state == nil {
+		return errors.New("workflow state is not initialized")
+	}
+	if store == nil {
+		return errors.New("workflow quota store is nil")
+	}
+	state.QuotaStore = store
+	return nil
 }
 
 func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, wfLogger models.WorkflowLogger) (err error) {
@@ -309,9 +348,14 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 	state.ReadCache = readCache
-
+	if strings.TrimSpace(e.cfg.NixCache.UploadURL) != "" {
+		if state.OwnerDID == "" || state.RepoDID == "" {
+			return fmt.Errorf("missing owner or repo identity for upload cache quota")
+		}
+	}
 	stagingDir := filepath.Join(workDir, "upload-cache")
-	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l)
+
+	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID)
 	if err != nil {
 		return err
 	}

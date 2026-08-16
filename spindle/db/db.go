@@ -144,14 +144,17 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		);
 
 		create table if not exists mill_leases (
-			lease_id        text primary key,
-			node_id         text not null,
-			epoch     text not null,
-			engine          text not null,
-			knot            text not null,
-			rkey            text not null,
-			workflow        text not null,
-			state           text not null
+			lease_id             text primary key,
+			node_id              text not null,
+			epoch                text not null,
+			engine               text not null,
+			knot                 text not null,
+			rkey                 text not null,
+			workflow             text not null,
+			state                text not null,
+			quota_reservation_id text,
+			owner_did            text,
+			repo_did             text
 		);
 
 		create table if not exists mill_executor_cursors (
@@ -560,6 +563,28 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	// persist charged subjects so restarts can distinguish live reservations
+	if err := orm.RunMigration(conn, logger, "mill-leases-quota-column", func(tx *sql.Tx) error {
+		for _, column := range []string{"quota_reservation_id", "owner_did", "repo_did"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('mill_leases') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(`alter table mill_leases add column ` + column + ` text`); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -628,4 +653,8 @@ func (d *DB) GetLastTimeUs() (int64, error) {
 	row := d.QueryRow(`select last_time_us from _jetstream where id = 1;`)
 	err := row.Scan(&lastTimeUs)
 	return lastTimeUs, err
+}
+func (d *DB) GetRepoOwnerAndDid(knot, rkey string) (owner string, repoDid string, err error) {
+	err = d.QueryRow("SELECT owner, repo_did FROM repos WHERE knot = ? AND rkey = ?", knot, rkey).Scan(&owner, &repoDid)
+	return
 }

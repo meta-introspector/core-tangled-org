@@ -75,18 +75,18 @@ type NonterminalStatus int32
 
 const (
 	NonterminalStatus_NONTERMINAL_STATUS_UNSPECIFIED NonterminalStatus = 0
-	NonterminalStatus_RUNNING                        NonterminalStatus = 1
+	NonterminalStatus_NONTERMINAL_STATUS_RUNNING     NonterminalStatus = 1
 )
 
 // Enum value maps for NonterminalStatus.
 var (
 	NonterminalStatus_name = map[int32]string{
 		0: "NONTERMINAL_STATUS_UNSPECIFIED",
-		1: "RUNNING",
+		1: "NONTERMINAL_STATUS_RUNNING",
 	}
 	NonterminalStatus_value = map[string]int32{
 		"NONTERMINAL_STATUS_UNSPECIFIED": 0,
-		"RUNNING":                        1,
+		"NONTERMINAL_STATUS_RUNNING":     1,
 	}
 )
 
@@ -121,27 +121,27 @@ type TerminalStatus int32
 
 const (
 	TerminalStatus_TERMINAL_STATUS_UNSPECIFIED TerminalStatus = 0
-	TerminalStatus_SUCCESS                     TerminalStatus = 1
-	TerminalStatus_FAILED                      TerminalStatus = 2
-	TerminalStatus_TIMEOUT                     TerminalStatus = 3
-	TerminalStatus_CANCELLED                   TerminalStatus = 4
+	TerminalStatus_TERMINAL_STATUS_SUCCESS     TerminalStatus = 1
+	TerminalStatus_TERMINAL_STATUS_FAILED      TerminalStatus = 2
+	TerminalStatus_TERMINAL_STATUS_TIMEOUT     TerminalStatus = 3
+	TerminalStatus_TERMINAL_STATUS_CANCELLED   TerminalStatus = 4
 )
 
 // Enum value maps for TerminalStatus.
 var (
 	TerminalStatus_name = map[int32]string{
 		0: "TERMINAL_STATUS_UNSPECIFIED",
-		1: "SUCCESS",
-		2: "FAILED",
-		3: "TIMEOUT",
-		4: "CANCELLED",
+		1: "TERMINAL_STATUS_SUCCESS",
+		2: "TERMINAL_STATUS_FAILED",
+		3: "TERMINAL_STATUS_TIMEOUT",
+		4: "TERMINAL_STATUS_CANCELLED",
 	}
 	TerminalStatus_value = map[string]int32{
 		"TERMINAL_STATUS_UNSPECIFIED": 0,
-		"SUCCESS":                     1,
-		"FAILED":                      2,
-		"TIMEOUT":                     3,
-		"CANCELLED":                   4,
+		"TERMINAL_STATUS_SUCCESS":     1,
+		"TERMINAL_STATUS_FAILED":      2,
+		"TERMINAL_STATUS_TIMEOUT":     3,
+		"TERMINAL_STATUS_CANCELLED":   4,
 	}
 )
 
@@ -170,6 +170,61 @@ func (x TerminalStatus) Number() protoreflect.EnumNumber {
 // Deprecated: Use TerminalStatus.Descriptor instead.
 func (TerminalStatus) EnumDescriptor() ([]byte, []int) {
 	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{2}
+}
+
+type QuotaOperation int32
+
+const (
+	QuotaOperation_QUOTA_OPERATION_UNSPECIFIED  QuotaOperation = 0
+	QuotaOperation_QUOTA_OPERATION_RESERVE      QuotaOperation = 1
+	QuotaOperation_QUOTA_OPERATION_BEGIN_COMMIT QuotaOperation = 2
+	QuotaOperation_QUOTA_OPERATION_COMMIT       QuotaOperation = 3
+	QuotaOperation_QUOTA_OPERATION_RELEASE      QuotaOperation = 4
+)
+
+// Enum value maps for QuotaOperation.
+var (
+	QuotaOperation_name = map[int32]string{
+		0: "QUOTA_OPERATION_UNSPECIFIED",
+		1: "QUOTA_OPERATION_RESERVE",
+		2: "QUOTA_OPERATION_BEGIN_COMMIT",
+		3: "QUOTA_OPERATION_COMMIT",
+		4: "QUOTA_OPERATION_RELEASE",
+	}
+	QuotaOperation_value = map[string]int32{
+		"QUOTA_OPERATION_UNSPECIFIED":  0,
+		"QUOTA_OPERATION_RESERVE":      1,
+		"QUOTA_OPERATION_BEGIN_COMMIT": 2,
+		"QUOTA_OPERATION_COMMIT":       3,
+		"QUOTA_OPERATION_RELEASE":      4,
+	}
+)
+
+func (x QuotaOperation) Enum() *QuotaOperation {
+	p := new(QuotaOperation)
+	*p = x
+	return p
+}
+
+func (x QuotaOperation) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (QuotaOperation) Descriptor() protoreflect.EnumDescriptor {
+	return file_spindle_mill_v1_mill_proto_enumTypes[3].Descriptor()
+}
+
+func (QuotaOperation) Type() protoreflect.EnumType {
+	return &file_spindle_mill_v1_mill_proto_enumTypes[3]
+}
+
+func (x QuotaOperation) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use QuotaOperation.Descriptor instead.
+func (QuotaOperation) EnumDescriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{3}
 }
 
 // executor identity, sent on connect
@@ -523,13 +578,14 @@ func (x *ReserveSeat) GetTracestate() string {
 }
 
 type ReserveResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	LeaseId       string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	Accepted      bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	RejectReason  string                 `protobuf:"bytes,3,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
-	RejectClass   RejectClass            `protobuf:"varint,4,opt,name=reject_class,json=rejectClass,proto3,enum=spindle.mill.v1.RejectClass" json:"reject_class,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	LeaseId        string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	Accepted       bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	RejectReason   string                 `protobuf:"bytes,3,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
+	RejectClass    RejectClass            `protobuf:"varint,4,opt,name=reject_class,json=rejectClass,proto3,enum=spindle.mill.v1.RejectClass" json:"reject_class,omitempty"`
+	QuotaResources map[string]int64       `protobuf:"bytes,5,rep,name=quota_resources,json=quotaResources,proto3" json:"quota_resources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
 }
 
 func (x *ReserveResult) Reset() {
@@ -588,6 +644,13 @@ func (x *ReserveResult) GetRejectClass() RejectClass {
 		return x.RejectClass
 	}
 	return RejectClass_REJECT_CLASS_UNSPECIFIED
+}
+
+func (x *ReserveResult) GetQuotaResources() map[string]int64 {
+	if x != nil {
+		return x.QuotaResources
+	}
+	return nil
 }
 
 // a single unlocked secret
@@ -1352,6 +1415,8 @@ type Message struct {
 	EventBatch    *EventBatch            `protobuf:"bytes,11,opt,name=event_batch,json=eventBatch,proto3" json:"event_batch,omitempty"`
 	Ack           *Ack                   `protobuf:"bytes,12,opt,name=ack,proto3" json:"ack,omitempty"`
 	LiveLog       *LiveLog               `protobuf:"bytes,13,opt,name=live_log,json=liveLog,proto3" json:"live_log,omitempty"`
+	QuotaReq      *QuotaRequest          `protobuf:"bytes,14,opt,name=quota_req,json=quotaReq,proto3" json:"quota_req,omitempty"`
+	QuotaResp     *QuotaResponse         `protobuf:"bytes,15,opt,name=quota_resp,json=quotaResp,proto3" json:"quota_resp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1477,6 +1542,208 @@ func (x *Message) GetLiveLog() *LiveLog {
 	return nil
 }
 
+func (x *Message) GetQuotaReq() *QuotaRequest {
+	if x != nil {
+		return x.QuotaReq
+	}
+	return nil
+}
+
+func (x *Message) GetQuotaResp() *QuotaResponse {
+	if x != nil {
+		return x.QuotaResp
+	}
+	return nil
+}
+
+// asks the mill to perform one reservation lifecycle operation
+// the mill resolves identity from lease_id so the executor cannot choose who pays
+type QuotaRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	Operation     QuotaOperation         `protobuf:"varint,2,opt,name=operation,proto3,enum=spindle.mill.v1.QuotaOperation" json:"operation,omitempty"`
+	LeaseId       string                 `protobuf:"bytes,3,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	ReservationId string                 `protobuf:"bytes,4,opt,name=reservation_id,json=reservationId,proto3" json:"reservation_id,omitempty"`
+	Kind          string                 `protobuf:"bytes,5,opt,name=kind,proto3" json:"kind,omitempty"`
+	Key           string                 `protobuf:"bytes,6,opt,name=key,proto3" json:"key,omitempty"`
+	Resources     map[string]int64       `protobuf:"bytes,7,rep,name=resources,proto3" json:"resources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuotaRequest) Reset() {
+	*x = QuotaRequest{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaRequest) ProtoMessage() {}
+
+func (x *QuotaRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaRequest.ProtoReflect.Descriptor instead.
+func (*QuotaRequest) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *QuotaRequest) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *QuotaRequest) GetOperation() QuotaOperation {
+	if x != nil {
+		return x.Operation
+	}
+	return QuotaOperation_QUOTA_OPERATION_UNSPECIFIED
+}
+
+func (x *QuotaRequest) GetLeaseId() string {
+	if x != nil {
+		return x.LeaseId
+	}
+	return ""
+}
+
+func (x *QuotaRequest) GetReservationId() string {
+	if x != nil {
+		return x.ReservationId
+	}
+	return ""
+}
+
+func (x *QuotaRequest) GetKind() string {
+	if x != nil {
+		return x.Kind
+	}
+	return ""
+}
+
+func (x *QuotaRequest) GetKey() string {
+	if x != nil {
+		return x.Key
+	}
+	return ""
+}
+
+func (x *QuotaRequest) GetResources() map[string]int64 {
+	if x != nil {
+		return x.Resources
+	}
+	return nil
+}
+
+type QuotaResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
+	ReservationId string                 `protobuf:"bytes,2,opt,name=reservation_id,json=reservationId,proto3" json:"reservation_id,omitempty"`
+	Allowed       bool                   `protobuf:"varint,3,opt,name=allowed,proto3" json:"allowed,omitempty"`
+	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
+	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
+	// a denial the fair queue may still grant later
+	// callers must not treat it as a permanent refusal
+	Temporary     bool   `protobuf:"varint,6,opt,name=temporary,proto3" json:"temporary,omitempty"`
+	Resource      string `protobuf:"bytes,7,opt,name=resource,proto3" json:"resource,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QuotaResponse) Reset() {
+	*x = QuotaResponse{}
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QuotaResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QuotaResponse) ProtoMessage() {}
+
+func (x *QuotaResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_spindle_mill_v1_mill_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QuotaResponse.ProtoReflect.Descriptor instead.
+func (*QuotaResponse) Descriptor() ([]byte, []int) {
+	return file_spindle_mill_v1_mill_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *QuotaResponse) GetRequestId() string {
+	if x != nil {
+		return x.RequestId
+	}
+	return ""
+}
+
+func (x *QuotaResponse) GetReservationId() string {
+	if x != nil {
+		return x.ReservationId
+	}
+	return ""
+}
+
+func (x *QuotaResponse) GetAllowed() bool {
+	if x != nil {
+		return x.Allowed
+	}
+	return false
+}
+
+func (x *QuotaResponse) GetReason() string {
+	if x != nil {
+		return x.Reason
+	}
+	return ""
+}
+
+func (x *QuotaResponse) GetError() string {
+	if x != nil {
+		return x.Error
+	}
+	return ""
+}
+
+func (x *QuotaResponse) GetTemporary() bool {
+	if x != nil {
+		return x.Temporary
+	}
+	return false
+}
+
+func (x *QuotaResponse) GetResource() string {
+	if x != nil {
+		return x.Resource
+	}
+	return ""
+}
+
 var File_spindle_mill_v1_mill_proto protoreflect.FileDescriptor
 
 const file_spindle_mill_v1_mill_proto_rawDesc = "" +
@@ -1515,12 +1782,16 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\vtraceparent\x18\b \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
 	"tracestate\x18\t \x01(\tR\n" +
-	"tracestate\"\xbf\x01\n" +
+	"tracestate\"\x81\x03\n" +
 	"\rReserveResult\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12#\n" +
 	"\rreject_reason\x18\x03 \x01(\tR\frejectReason\x12I\n" +
-	"\freject_class\x18\x04 \x01(\x0e2\x1c.spindle.mill.v1.RejectClassB\b\xbaH\x05\x82\x01\x02\x10\x01R\vrejectClass\"0\n" +
+	"\freject_class\x18\x04 \x01(\x0e2\x1c.spindle.mill.v1.RejectClassB\b\xbaH\x05\x82\x01\x02\x10\x01R\vrejectClass\x12}\n" +
+	"\x0fquota_resources\x18\x05 \x03(\v22.spindle.mill.v1.ReserveResult.QuotaResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\x0equotaResources\x1aA\n" +
+	"\x13QuotaResourcesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"0\n" +
 	"\x06Secret\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\tR\x05value\"\xa6\x01\n" +
@@ -1569,7 +1840,7 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x06events\x18\x02 \x03(\v2\x16.spindle.mill.v1.EventB\b\xbaH\x05\x92\x01\x02\b\x01R\x06events\"D\n" +
 	"\x03Ack\x12\x1d\n" +
 	"\x05epoch\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x05epoch\x12\x1e\n" +
-	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xb8\a\n" +
+	"\vup_to_seqno\x18\x02 \x01(\x04R\tupToSeqno\"\xd0\b\n" +
 	"\aMessage\x12,\n" +
 	"\x05hello\x18\x01 \x01(\v2\x16.spindle.mill.v1.HelloR\x05hello\x12/\n" +
 	"\x06resume\x18\x02 \x01(\v2\x17.spindle.mill.v1.ResumeR\x06resume\x12B\n" +
@@ -1586,7 +1857,10 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\vevent_batch\x18\v \x01(\v2\x1b.spindle.mill.v1.EventBatchR\n" +
 	"eventBatch\x12&\n" +
 	"\x03ack\x18\f \x01(\v2\x14.spindle.mill.v1.AckR\x03ack\x123\n" +
-	"\blive_log\x18\r \x01(\v2\x18.spindle.mill.v1.LiveLogR\aliveLog:\xa5\x01\xbaH\xa1\x01\"\x9e\x01\n" +
+	"\blive_log\x18\r \x01(\v2\x18.spindle.mill.v1.LiveLogR\aliveLog\x12:\n" +
+	"\tquota_req\x18\x0e \x01(\v2\x1d.spindle.mill.v1.QuotaRequestR\bquotaReq\x12=\n" +
+	"\n" +
+	"quota_resp\x18\x0f \x01(\v2\x1e.spindle.mill.v1.QuotaResponseR\tquotaResp:\xbc\x01\xbaH\xb8\x01\"\xb5\x01\n" +
 	"\x05hello\n" +
 	"\x06resume\n" +
 	"\rnode_snapshot\n" +
@@ -1600,21 +1874,54 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"cancel_ack\n" +
 	"\vevent_batch\n" +
 	"\x03ack\n" +
-	"\blive_log\x10\x01*f\n" +
+	"\blive_log\n" +
+	"\tquota_req\n" +
+	"\n" +
+	"quota_resp\x10\x01J\x04\b\x10\x10\x16\"\xc2\x03\n" +
+	"\fQuotaRequest\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12I\n" +
+	"\toperation\x18\x02 \x01(\x0e2\x1f.spindle.mill.v1.QuotaOperationB\n" +
+	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\toperation\x12%\n" +
+	"\blease_id\x18\x03 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\aleaseId\x12/\n" +
+	"\x0ereservation_id\x18\x04 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\rreservationId\x12\x1c\n" +
+	"\x04kind\x18\x05 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\x04kind\x12\x1a\n" +
+	"\x03key\x18\x06 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x04R\x03key\x12l\n" +
+	"\tresources\x18\a \x03(\v2,.spindle.mill.v1.QuotaRequest.ResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\tresources\x1a<\n" +
+	"\x0eResourcesEntry\x12\x10\n" +
+	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
+	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"\x8a\x02\n" +
+	"\rQuotaResponse\x12)\n" +
+	"\n" +
+	"request_id\x18\x01 \x01(\tB\n" +
+	"\xbaH\ar\x05\x10\x01\x18\x80\x01R\trequestId\x12/\n" +
+	"\x0ereservation_id\x18\x02 \x01(\tB\b\xbaH\x05r\x03\x18\x80\x01R\rreservationId\x12\x18\n" +
+	"\aallowed\x18\x03 \x01(\bR\aallowed\x12\x1f\n" +
+	"\x06reason\x18\x04 \x01(\tB\a\xbaH\x04r\x02\x18@R\x06reason\x12\x1f\n" +
+	"\x05error\x18\x05 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error\x12\x1c\n" +
+	"\ttemporary\x18\x06 \x01(\bR\ttemporary\x12#\n" +
+	"\bresource\x18\a \x01(\tB\a\xbaH\x04r\x02(@R\bresource*f\n" +
 	"\vRejectClass\x12\x1c\n" +
 	"\x18REJECT_CLASS_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REJECT_CLASS_TRANSIENT\x10\x01\x12\x1d\n" +
-	"\x19REJECT_CLASS_INCOMPATIBLE\x10\x02*D\n" +
+	"\x19REJECT_CLASS_INCOMPATIBLE\x10\x02*W\n" +
 	"\x11NonterminalStatus\x12\"\n" +
-	"\x1eNONTERMINAL_STATUS_UNSPECIFIED\x10\x00\x12\v\n" +
-	"\aRUNNING\x10\x01*f\n" +
+	"\x1eNONTERMINAL_STATUS_UNSPECIFIED\x10\x00\x12\x1e\n" +
+	"\x1aNONTERMINAL_STATUS_RUNNING\x10\x01*\xa6\x01\n" +
 	"\x0eTerminalStatus\x12\x1f\n" +
-	"\x1bTERMINAL_STATUS_UNSPECIFIED\x10\x00\x12\v\n" +
-	"\aSUCCESS\x10\x01\x12\n" +
-	"\n" +
-	"\x06FAILED\x10\x02\x12\v\n" +
-	"\aTIMEOUT\x10\x03\x12\r\n" +
-	"\tCANCELLED\x10\x04B0Z.tangled.org/core/spindle/mill/proto/gen;millv1b\x06proto3"
+	"\x1bTERMINAL_STATUS_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17TERMINAL_STATUS_SUCCESS\x10\x01\x12\x1a\n" +
+	"\x16TERMINAL_STATUS_FAILED\x10\x02\x12\x1b\n" +
+	"\x17TERMINAL_STATUS_TIMEOUT\x10\x03\x12\x1d\n" +
+	"\x19TERMINAL_STATUS_CANCELLED\x10\x04*\xa9\x01\n" +
+	"\x0eQuotaOperation\x12\x1f\n" +
+	"\x1bQUOTA_OPERATION_UNSPECIFIED\x10\x00\x12\x1b\n" +
+	"\x17QUOTA_OPERATION_RESERVE\x10\x01\x12 \n" +
+	"\x1cQUOTA_OPERATION_BEGIN_COMMIT\x10\x02\x12\x1a\n" +
+	"\x16QUOTA_OPERATION_COMMIT\x10\x03\x12\x1b\n" +
+	"\x17QUOTA_OPERATION_RELEASE\x10\x04B0Z.tangled.org/core/spindle/mill/proto/gen;millv1b\x06proto3"
 
 var (
 	file_spindle_mill_v1_mill_proto_rawDescOnce sync.Once
@@ -1628,65 +1935,75 @@ func file_spindle_mill_v1_mill_proto_rawDescGZIP() []byte {
 	return file_spindle_mill_v1_mill_proto_rawDescData
 }
 
-var file_spindle_mill_v1_mill_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
-var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 22)
+var file_spindle_mill_v1_mill_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
+var file_spindle_mill_v1_mill_proto_msgTypes = make([]protoimpl.MessageInfo, 26)
 var file_spindle_mill_v1_mill_proto_goTypes = []any{
 	(RejectClass)(0),           // 0: spindle.mill.v1.RejectClass
 	(NonterminalStatus)(0),     // 1: spindle.mill.v1.NonterminalStatus
 	(TerminalStatus)(0),        // 2: spindle.mill.v1.TerminalStatus
-	(*Hello)(nil),              // 3: spindle.mill.v1.Hello
-	(*Resume)(nil),             // 4: spindle.mill.v1.Resume
-	(*EngineAvailability)(nil), // 5: spindle.mill.v1.EngineAvailability
-	(*NodeSnapshot)(nil),       // 6: spindle.mill.v1.NodeSnapshot
-	(*ReserveSeat)(nil),        // 7: spindle.mill.v1.ReserveSeat
-	(*ReserveResult)(nil),      // 8: spindle.mill.v1.ReserveResult
-	(*Secret)(nil),             // 9: spindle.mill.v1.Secret
-	(*CommitLease)(nil),        // 10: spindle.mill.v1.CommitLease
-	(*Committed)(nil),          // 11: spindle.mill.v1.Committed
-	(*ReleaseLease)(nil),       // 12: spindle.mill.v1.ReleaseLease
-	(*CancelAttempt)(nil),      // 13: spindle.mill.v1.CancelAttempt
-	(*CancelAck)(nil),          // 14: spindle.mill.v1.CancelAck
-	(*StatusEvent)(nil),        // 15: spindle.mill.v1.StatusEvent
-	(*LogArtifact)(nil),        // 16: spindle.mill.v1.LogArtifact
-	(*AttemptResult)(nil),      // 17: spindle.mill.v1.AttemptResult
-	(*LiveLog)(nil),            // 18: spindle.mill.v1.LiveLog
-	(*Event)(nil),              // 19: spindle.mill.v1.Event
-	(*EventBatch)(nil),         // 20: spindle.mill.v1.EventBatch
-	(*Ack)(nil),                // 21: spindle.mill.v1.Ack
-	(*Message)(nil),            // 22: spindle.mill.v1.Message
-	nil,                        // 23: spindle.mill.v1.EngineAvailability.LoadEntry
-	nil,                        // 24: spindle.mill.v1.NodeSnapshot.EnginesEntry
+	(QuotaOperation)(0),        // 3: spindle.mill.v1.QuotaOperation
+	(*Hello)(nil),              // 4: spindle.mill.v1.Hello
+	(*Resume)(nil),             // 5: spindle.mill.v1.Resume
+	(*EngineAvailability)(nil), // 6: spindle.mill.v1.EngineAvailability
+	(*NodeSnapshot)(nil),       // 7: spindle.mill.v1.NodeSnapshot
+	(*ReserveSeat)(nil),        // 8: spindle.mill.v1.ReserveSeat
+	(*ReserveResult)(nil),      // 9: spindle.mill.v1.ReserveResult
+	(*Secret)(nil),             // 10: spindle.mill.v1.Secret
+	(*CommitLease)(nil),        // 11: spindle.mill.v1.CommitLease
+	(*Committed)(nil),          // 12: spindle.mill.v1.Committed
+	(*ReleaseLease)(nil),       // 13: spindle.mill.v1.ReleaseLease
+	(*CancelAttempt)(nil),      // 14: spindle.mill.v1.CancelAttempt
+	(*CancelAck)(nil),          // 15: spindle.mill.v1.CancelAck
+	(*StatusEvent)(nil),        // 16: spindle.mill.v1.StatusEvent
+	(*LogArtifact)(nil),        // 17: spindle.mill.v1.LogArtifact
+	(*AttemptResult)(nil),      // 18: spindle.mill.v1.AttemptResult
+	(*LiveLog)(nil),            // 19: spindle.mill.v1.LiveLog
+	(*Event)(nil),              // 20: spindle.mill.v1.Event
+	(*EventBatch)(nil),         // 21: spindle.mill.v1.EventBatch
+	(*Ack)(nil),                // 22: spindle.mill.v1.Ack
+	(*Message)(nil),            // 23: spindle.mill.v1.Message
+	(*QuotaRequest)(nil),       // 24: spindle.mill.v1.QuotaRequest
+	(*QuotaResponse)(nil),      // 25: spindle.mill.v1.QuotaResponse
+	nil,                        // 26: spindle.mill.v1.EngineAvailability.LoadEntry
+	nil,                        // 27: spindle.mill.v1.NodeSnapshot.EnginesEntry
+	nil,                        // 28: spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	nil,                        // 29: spindle.mill.v1.QuotaRequest.ResourcesEntry
 }
 var file_spindle_mill_v1_mill_proto_depIdxs = []int32{
-	23, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
-	24, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
+	26, // 0: spindle.mill.v1.EngineAvailability.load:type_name -> spindle.mill.v1.EngineAvailability.LoadEntry
+	27, // 1: spindle.mill.v1.NodeSnapshot.engines:type_name -> spindle.mill.v1.NodeSnapshot.EnginesEntry
 	0,  // 2: spindle.mill.v1.ReserveResult.reject_class:type_name -> spindle.mill.v1.RejectClass
-	9,  // 3: spindle.mill.v1.CommitLease.secrets:type_name -> spindle.mill.v1.Secret
-	1,  // 4: spindle.mill.v1.StatusEvent.status:type_name -> spindle.mill.v1.NonterminalStatus
-	2,  // 5: spindle.mill.v1.AttemptResult.status:type_name -> spindle.mill.v1.TerminalStatus
-	16, // 6: spindle.mill.v1.AttemptResult.log_artifact:type_name -> spindle.mill.v1.LogArtifact
-	15, // 7: spindle.mill.v1.Event.status_event:type_name -> spindle.mill.v1.StatusEvent
-	17, // 8: spindle.mill.v1.Event.attempt_result:type_name -> spindle.mill.v1.AttemptResult
-	19, // 9: spindle.mill.v1.EventBatch.events:type_name -> spindle.mill.v1.Event
-	3,  // 10: spindle.mill.v1.Message.hello:type_name -> spindle.mill.v1.Hello
-	4,  // 11: spindle.mill.v1.Message.resume:type_name -> spindle.mill.v1.Resume
-	6,  // 12: spindle.mill.v1.Message.node_snapshot:type_name -> spindle.mill.v1.NodeSnapshot
-	7,  // 13: spindle.mill.v1.Message.reserve_seat:type_name -> spindle.mill.v1.ReserveSeat
-	8,  // 14: spindle.mill.v1.Message.reserve_result:type_name -> spindle.mill.v1.ReserveResult
-	10, // 15: spindle.mill.v1.Message.commit_lease:type_name -> spindle.mill.v1.CommitLease
-	11, // 16: spindle.mill.v1.Message.committed:type_name -> spindle.mill.v1.Committed
-	12, // 17: spindle.mill.v1.Message.release_lease:type_name -> spindle.mill.v1.ReleaseLease
-	13, // 18: spindle.mill.v1.Message.cancel_attempt:type_name -> spindle.mill.v1.CancelAttempt
-	14, // 19: spindle.mill.v1.Message.cancel_ack:type_name -> spindle.mill.v1.CancelAck
-	20, // 20: spindle.mill.v1.Message.event_batch:type_name -> spindle.mill.v1.EventBatch
-	21, // 21: spindle.mill.v1.Message.ack:type_name -> spindle.mill.v1.Ack
-	18, // 22: spindle.mill.v1.Message.live_log:type_name -> spindle.mill.v1.LiveLog
-	5,  // 23: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
-	24, // [24:24] is the sub-list for method output_type
-	24, // [24:24] is the sub-list for method input_type
-	24, // [24:24] is the sub-list for extension type_name
-	24, // [24:24] is the sub-list for extension extendee
-	0,  // [0:24] is the sub-list for field type_name
+	28, // 3: spindle.mill.v1.ReserveResult.quota_resources:type_name -> spindle.mill.v1.ReserveResult.QuotaResourcesEntry
+	10, // 4: spindle.mill.v1.CommitLease.secrets:type_name -> spindle.mill.v1.Secret
+	1,  // 5: spindle.mill.v1.StatusEvent.status:type_name -> spindle.mill.v1.NonterminalStatus
+	2,  // 6: spindle.mill.v1.AttemptResult.status:type_name -> spindle.mill.v1.TerminalStatus
+	17, // 7: spindle.mill.v1.AttemptResult.log_artifact:type_name -> spindle.mill.v1.LogArtifact
+	16, // 8: spindle.mill.v1.Event.status_event:type_name -> spindle.mill.v1.StatusEvent
+	18, // 9: spindle.mill.v1.Event.attempt_result:type_name -> spindle.mill.v1.AttemptResult
+	20, // 10: spindle.mill.v1.EventBatch.events:type_name -> spindle.mill.v1.Event
+	4,  // 11: spindle.mill.v1.Message.hello:type_name -> spindle.mill.v1.Hello
+	5,  // 12: spindle.mill.v1.Message.resume:type_name -> spindle.mill.v1.Resume
+	7,  // 13: spindle.mill.v1.Message.node_snapshot:type_name -> spindle.mill.v1.NodeSnapshot
+	8,  // 14: spindle.mill.v1.Message.reserve_seat:type_name -> spindle.mill.v1.ReserveSeat
+	9,  // 15: spindle.mill.v1.Message.reserve_result:type_name -> spindle.mill.v1.ReserveResult
+	11, // 16: spindle.mill.v1.Message.commit_lease:type_name -> spindle.mill.v1.CommitLease
+	12, // 17: spindle.mill.v1.Message.committed:type_name -> spindle.mill.v1.Committed
+	13, // 18: spindle.mill.v1.Message.release_lease:type_name -> spindle.mill.v1.ReleaseLease
+	14, // 19: spindle.mill.v1.Message.cancel_attempt:type_name -> spindle.mill.v1.CancelAttempt
+	15, // 20: spindle.mill.v1.Message.cancel_ack:type_name -> spindle.mill.v1.CancelAck
+	21, // 21: spindle.mill.v1.Message.event_batch:type_name -> spindle.mill.v1.EventBatch
+	22, // 22: spindle.mill.v1.Message.ack:type_name -> spindle.mill.v1.Ack
+	19, // 23: spindle.mill.v1.Message.live_log:type_name -> spindle.mill.v1.LiveLog
+	24, // 24: spindle.mill.v1.Message.quota_req:type_name -> spindle.mill.v1.QuotaRequest
+	25, // 25: spindle.mill.v1.Message.quota_resp:type_name -> spindle.mill.v1.QuotaResponse
+	3,  // 26: spindle.mill.v1.QuotaRequest.operation:type_name -> spindle.mill.v1.QuotaOperation
+	29, // 27: spindle.mill.v1.QuotaRequest.resources:type_name -> spindle.mill.v1.QuotaRequest.ResourcesEntry
+	6,  // 28: spindle.mill.v1.NodeSnapshot.EnginesEntry.value:type_name -> spindle.mill.v1.EngineAvailability
+	29, // [29:29] is the sub-list for method output_type
+	29, // [29:29] is the sub-list for method input_type
+	29, // [29:29] is the sub-list for extension type_name
+	29, // [29:29] is the sub-list for extension extendee
+	0,  // [0:29] is the sub-list for field type_name
 }
 
 func init() { file_spindle_mill_v1_mill_proto_init() }
@@ -1703,8 +2020,8 @@ func file_spindle_mill_v1_mill_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_spindle_mill_v1_mill_proto_rawDesc), len(file_spindle_mill_v1_mill_proto_rawDesc)),
-			NumEnums:      3,
-			NumMessages:   22,
+			NumEnums:      4,
+			NumMessages:   26,
 			NumExtensions: 0,
 			NumServices:   0,
 		},

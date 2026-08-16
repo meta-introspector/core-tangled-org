@@ -40,9 +40,19 @@ func NewEngine(name string, mill *Mill) *Engine {
 // and marks pending normally. the real InitWorkflow runs exactly once, on
 // the executor inside ReserveSeat, and commit reuses that workflow
 func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+	var ownerDID, repoDID string
+	if md := tpl.TriggerMetadata; md != nil && md.Repo != nil {
+		ownerDID = md.Repo.Did
+		repoDID = ownerDID
+		if md.Repo.RepoDid != nil && *md.Repo.RepoDid != "" {
+			repoDID = *md.Repo.RepoDid
+		}
+	}
 	return &models.Workflow{
 		Name:        twf.Name,
 		Environment: map[string]string{},
+		OwnerDID:    ownerDID,
+		RepoDID:     repoDID,
 		Steps:       []models.Step{remoteStep{}},
 		Data: &millWorkflowState{
 			RawWorkflow: twf,

@@ -395,7 +395,7 @@ func (d *QuotaStore) Reserve(ctx context.Context, req quota.ReserveRequest) (quo
 	return res, nil
 }
 
-func (d *QuotaStore) BeginPublish(ctx context.Context, reservationID string) error {
+func (d *QuotaStore) BeginCommit(ctx context.Context, reservationID string) error {
 	if reservationID == "" {
 		return nil
 	}

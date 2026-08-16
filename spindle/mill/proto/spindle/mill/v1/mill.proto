@@ -62,6 +62,11 @@ message ReserveResult {
   bool accepted = 2;
   string reject_reason = 3;
   RejectClass reject_class = 4 [(buf.validate.field).enum.defined_only = true];
+  map<string, int64> quota_resources = 5 [(buf.validate.field).map = {
+    max_pairs: 16,
+    keys: {string: {min_bytes: 1, max_bytes: 64}},
+    values: {int64: {gte: 0, lte: 4611686018427387904}}
+  }];
 }
 
 // a single unlocked secret
@@ -99,15 +104,15 @@ message CancelAck {
 
 enum NonterminalStatus {
   NONTERMINAL_STATUS_UNSPECIFIED = 0;
-  RUNNING = 1;
+  NONTERMINAL_STATUS_RUNNING = 1;
 }
 
 enum TerminalStatus {
   TERMINAL_STATUS_UNSPECIFIED = 0;
-  SUCCESS = 1;
-  FAILED = 2;
-  TIMEOUT = 3;
-  CANCELLED = 4;
+  TERMINAL_STATUS_SUCCESS = 1;
+  TERMINAL_STATUS_FAILED = 2;
+  TERMINAL_STATUS_TIMEOUT = 3;
+  TERMINAL_STATUS_CANCELLED = 4;
 }
 
 message StatusEvent {
@@ -170,7 +175,8 @@ message Message {
     fields: [
       "hello", "resume", "node_snapshot", "reserve_seat", "reserve_result",
       "commit_lease", "committed", "release_lease", "cancel_attempt",
-      "cancel_ack", "event_batch", "ack", "live_log"
+      "cancel_ack", "event_batch", "ack", "live_log",
+      "quota_req", "quota_resp"
     ],
     required: true
   };
@@ -189,5 +195,44 @@ message Message {
   Ack ack = 12;
   LiveLog live_log = 13;
 
+  QuotaRequest quota_req = 14;
+  QuotaResponse quota_resp = 15;
+
+  reserved 16 to 21;
+}
+
+enum QuotaOperation {
+  QUOTA_OPERATION_UNSPECIFIED = 0;
+  QUOTA_OPERATION_RESERVE = 1;
+  QUOTA_OPERATION_BEGIN_COMMIT = 2;
+  QUOTA_OPERATION_COMMIT = 3;
+  QUOTA_OPERATION_RELEASE = 4;
+}
+
+message QuotaRequest {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  QuotaOperation operation = 2 [(buf.validate.field).enum = {
+    defined_only: true
+    not_in: 0
+  }];
+  string lease_id = 3 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string reservation_id = 4 [(buf.validate.field).string.max_len = 128];
+  string kind = 5 [(buf.validate.field).string.max_len = 128];
+  string key = 6 [(buf.validate.field).string.max_len = 512];
+  map<string, int64> resources = 7 [(buf.validate.field).map = {
+    max_pairs: 16,
+    keys: {string: {min_bytes: 1, max_bytes: 64}},
+    values: {int64: {gte: 0, lte: 4611686018427387904}}
+  }];
+}
+
+message QuotaResponse {
+  string request_id = 1 [(buf.validate.field).string = {min_len: 1, max_len: 128}];
+  string reservation_id = 2 [(buf.validate.field).string.max_len = 128];
+  bool allowed = 3;
+  string reason = 4 [(buf.validate.field).string.max_len = 64];
+  string error = 5 [(buf.validate.field).string.max_bytes = 65536];
+  bool temporary = 6;
+  string resource = 7 [(buf.validate.field).string.max_bytes = 64];
 }
 

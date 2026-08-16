@@ -294,7 +294,7 @@ func (m *mockStore) splitRest(r string) []string {
 	return []string{res, kind, key}
 }
 
-func (m *mockStore) BeginPublish(ctx context.Context, id string) error {
+func (m *mockStore) BeginCommit(ctx context.Context, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if _, ok := m.reservations[id]; ok {
@@ -1139,10 +1139,10 @@ func TestManagerFencesDuplicateReservationOwners(t *testing.T) {
 	if quota.StorageReservationID(res1.ID) != quota.StorageReservationID(res3.ID) {
 		t.Fatalf("fenced IDs refer to different storage reservations: %q and %q", res1.ID, res3.ID)
 	}
-	if err := mgr.BeginPublish(context.Background(), res1.ID); err == nil {
+	if err := mgr.BeginCommit(context.Background(), res1.ID); err == nil {
 		t.Fatal("superseded owner began publication")
 	}
-	if err := mgr.BeginPublish(context.Background(), res3.ID); err != nil {
+	if err := mgr.BeginCommit(context.Background(), res3.ID); err != nil {
 		t.Fatalf("current owner could not begin publication: %v", err)
 	}
 

@@ -823,7 +823,7 @@ func (m *Manager) Commit(ctx context.Context, reservationID string) error {
 	return err
 }
 
-func (m *Manager) BeginPublish(ctx context.Context, reservationID string) error {
+func (m *Manager) BeginCommit(ctx context.Context, reservationID string) error {
 	m.lifecycleMu.Lock()
 	defer m.lifecycleMu.Unlock()
 	origID, _ := parseID(reservationID)
@@ -837,5 +837,5 @@ func (m *Manager) BeginPublish(ctx context.Context, reservationID string) error 
 		return errors.New("quota reservation ownership changed")
 	}
 	m.mu.Unlock()
-	return m.store.BeginPublish(ctx, origID)
+	return m.store.BeginCommit(ctx, origID)
 }

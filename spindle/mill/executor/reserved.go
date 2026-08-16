@@ -8,11 +8,9 @@ import (
 
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 )
 
-// wraps a real engine so StartWorkflows gets the slot ReserveSeat already
-// acquired, not a second one. everything else delegates, the execution
-// path runs exactly like standalone
 type reservedEngine struct {
 	models.Engine
 	slot engine.WorkflowSlot
@@ -46,6 +44,14 @@ func (e *reservedEngine) AcquireWorkflowSlot(ctx context.Context, wid models.Wor
 		return nil, fmt.Errorf("reserved slot already consumed")
 	}
 	return slot, nil
+}
+
+func (e *reservedEngine) QuotaResources(wf *models.Workflow) quota.Resources {
+	reporter, ok := e.Engine.(engine.WorkflowQuotaReporter)
+	if !ok {
+		return nil
+	}
+	return reporter.QuotaResources(wf)
 }
 
 func (e *reservedEngine) WorkflowResourceUsage(wf *models.Workflow) (engine.WorkflowResourceUsage, bool) {

@@ -153,6 +153,8 @@ func (s *millSession) dispatch(m *Mill, msg *millproto.Message) error {
 		m.onCancelAck(s, msg.GetCancelAck())
 	case msg.GetLiveLog() != nil:
 		return m.onLiveLog(s, msg.GetLiveLog())
+	case msg.GetQuotaReq() != nil:
+		go m.handleQuotaRequest(s, msg.GetQuotaReq())
 	default:
 		s.l.Warn("session received unexpected message", "node", s.nodeID)
 	}

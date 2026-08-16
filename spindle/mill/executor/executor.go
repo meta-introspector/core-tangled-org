@@ -15,6 +15,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 	"tangled.org/core/api/tangled"
@@ -28,6 +29,7 @@ import (
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	"tangled.org/core/spindle/quota"
 )
 
 const (
@@ -75,6 +77,7 @@ type Executor struct {
 	snapshotMu sync.Mutex
 	nextSeqno  uint64
 
+	quotaClient *QuotaClient
 
 	lifecycleCtx context.Context
 	jobsWG       sync.WaitGroup
@@ -94,6 +97,7 @@ type reservation struct {
 	cancel      context.CancelFunc
 	ttlTimer    *time.Timer
 	stopTail    func()
+	runDone     chan struct{}
 	traceParent trace.SpanContext
 }
 
@@ -236,11 +240,17 @@ func (e *Executor) runSession(ctx context.Context) error {
 	e.sessionCancel = cancelSession
 	e.enc = enc
 	e.connMu.Unlock()
+	if e.quotaClient != nil {
+		e.quotaClient.SetSendFn(e.sendQuota)
+	}
 	defer func() {
 		e.connMu.Lock()
 		e.enc = nil
 		e.sessionCancel = nil
 		e.connMu.Unlock()
+		if e.quotaClient != nil {
+			e.quotaClient.OnDisconnect()
+		}
 	}()
 
 	readErr := make(chan error, 1)
@@ -296,11 +306,31 @@ func (e *Executor) dispatch(ctx context.Context, msg *millproto.Message) {
 		e.handleCancel(msg.GetCancelAttempt().GetLeaseId())
 	case msg.GetAck() != nil:
 		e.handleAck(msg.GetAck())
+	case msg.GetQuotaResp() != nil:
+		if e.quotaClient != nil {
+			e.quotaClient.HandleResponse(msg.GetQuotaResp().GetRequestId(), msg.GetQuotaResp())
+		}
 	default:
 		e.l.Warn("unhandled incoming message", "type", fmt.Sprintf("%T", msg))
 	}
 }
 
+func (e *Executor) SetQuotaClient(c *QuotaClient) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.quotaClient = c
+}
+
+func (e *Executor) sendQuota(msg *millproto.Message) error {
+	e.connMu.Lock()
+	enc := e.enc
+	e.connMu.Unlock()
+	if enc == nil {
+		return errors.New("not connected to mill")
+	}
+	e.send(msg)
+	return nil
+}
 
 func (e *Executor) sendReject(leaseID string, reason string, class millv1.RejectClass) {
 	e.send(&millproto.Message{ReserveResult: &millv1.ReserveResult{
@@ -336,6 +366,13 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	}
 	reserveCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, rs.GetTraceparent(), rs.GetTracestate())
 	reserveCtx, span := observability.Tracer().Start(reserveCtx, "executor.assignment")
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.String(observability.LeaseIDKey, rs.GetLeaseId()),
+			attribute.String(observability.ExecutorNodeIDKey, e.nodeID),
+			attribute.String(observability.PipelineIDKey, (&models.PipelineId{Knot: rs.GetKnot(), Rkey: rs.GetRkey()}).AtUri().String()),
+		)
+	}
 	accepted := false
 	defer func() {
 		if accepted {
@@ -373,6 +410,11 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		reject("bad workflow json", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
+	pipelineId := models.PipelineId{Knot: rs.GetKnot(), Rkey: rs.GetRkey()}
+	wid := models.WorkflowId{PipelineId: pipelineId, Name: twf.Name}
+	if span.IsRecording() {
+		span.SetAttributes(attribute.String(observability.WorkflowIDKey, wid.String()))
+	}
 	var tpl tangled.Pipeline
 	if err := json.Unmarshal([]byte(rs.GetRawPipelineJson()), &tpl); err != nil {
 		reject("bad pipeline json", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
@@ -382,14 +424,18 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		reject("pipeline missing trigger metadata", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
-
-	pipelineId := models.PipelineId{Knot: rs.GetKnot(), Rkey: rs.GetRkey()}
-	wid := models.WorkflowId{PipelineId: pipelineId, Name: twf.Name}
-
 	wf, err := realEngine.InitWorkflow(twf, tpl)
 	if err != nil {
 		reject("init workflow: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
+	}
+	if e.quotaClient != nil {
+		if binder, ok := realEngine.(engine.WorkflowQuotaStoreBinder); ok {
+			if err := binder.BindWorkflowQuotaStore(wf, e.quotaClient.ForLease(rs.GetLeaseId())); err != nil {
+				reject("bind workflow quota store: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+				return
+			}
+		}
 	}
 	if validator, ok := realEngine.(engine.WorkflowPlacementValidator); ok {
 		if err := validator.ValidateWorkflowPlacement(wf); err != nil {
@@ -415,6 +461,11 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	var repoDid syntax.DID
 	if tpl.TriggerMetadata != nil && tpl.TriggerMetadata.Repo != nil && tpl.TriggerMetadata.Repo.RepoDid != nil {
 		repoDid, _ = syntax.ParseDID(*tpl.TriggerMetadata.Repo.RepoDid)
+	}
+	if span.IsRecording() {
+		if repoDid.String() != "" {
+			span.SetAttributes(attribute.String(observability.RepoDIDKey, repoDid.String()))
+		}
 	}
 
 	res := &reservation{
@@ -444,12 +495,28 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	e.mu.Unlock()
 
 	e.send(&millproto.Message{ReserveResult: &millv1.ReserveResult{
-		LeaseId:  rs.GetLeaseId(),
-		Accepted: true,
+		LeaseId:        rs.GetLeaseId(),
+		Accepted:       true,
+		QuotaResources: reportedResources(realEngine, wf),
 	}})
 	accepted = true
 	e.pushSnapshotLocked()
 	e.snapshotMu.Unlock()
+}
+
+func reportedResources(eng models.Engine, wf *models.Workflow) map[string]int64 {
+	reporter, ok := eng.(engine.WorkflowQuotaReporter)
+	if !ok {
+		return nil
+	}
+	resources := reporter.QuotaResources(wf)
+	if err := quota.ValidateResources(resources); err != nil {
+		return nil
+	}
+	if len(resources) == 0 {
+		return nil
+	}
+	return maps.Clone(resources)
 }
 
 func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
@@ -482,9 +549,25 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	}
 	commitCtx := observability.ExtractFromTraceparentAndTracestate(parentCtx, cl.GetTraceparent(), cl.GetTracestate())
 	runCtx, runSpan := observability.Tracer().Start(commitCtx, "executor.run")
+	if runSpan.IsRecording() {
+		attrs := []attribute.KeyValue{
+			attribute.String(observability.WorkflowIDKey, res.wid.String()),
+			attribute.String(observability.LeaseIDKey, res.leaseID),
+			attribute.String(observability.ExecutorNodeIDKey, e.nodeID),
+			attribute.String(observability.PipelineIDKey, res.wid.PipelineId.AtUri().String()),
+		}
+		if res.repoDid.String() != "" {
+			attrs = append(attrs, attribute.String(observability.RepoDIDKey, res.repoDid.String()))
+		}
+		if res.wf != nil && res.wf.OwnerDID != "" {
+			attrs = append(attrs, attribute.String(observability.OwnerDIDKey, res.wf.OwnerDID))
+		}
+		runSpan.SetAttributes(attrs...)
+	}
 
 	jobCtx, cancel := context.WithCancel(runCtx)
 	res.cancel = cancel
+	res.runDone = make(chan struct{})
 	e.mu.Unlock()
 
 	vault := newMemVault(cl.GetSecrets())
@@ -500,10 +583,14 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	e.jobsWG.Add(1)
 	go func() {
 		defer e.jobsWG.Done()
+		defer close(res.runDone)
 		defer runSpan.End()
-		engine.StartWorkflows(e.l, vault, e.cfg, nil, e.db, e.n, jobCtx, pipeline, res.wid.PipelineId)
+		el := e.l.With(
+			"lease_id", res.leaseID,
+			"node_id", e.nodeID,
+		)
+		engine.StartWorkflows(el, vault, e.cfg, nil, nil, e.db, e.n, jobCtx, pipeline, res.wid.PipelineId)
 	}()
-
 	e.sendCommitted(cl.GetLeaseId())
 }
 

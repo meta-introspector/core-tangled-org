@@ -39,8 +39,16 @@ func testEngine(t *testing.T, imageDir string) *Engine {
 	}
 }
 
+func testPipelineIdentity() tangled.Pipeline {
+	return tangled.Pipeline{
+		TriggerMetadata: &tangled.Pipeline_TriggerMetadata{
+			Repo: &tangled.Pipeline_TriggerRepo{Did: "did:web:owner"},
+		},
+	}
+}
+
 func TestNewDefersAgentHubUntilWorkflowSetup(t *testing.T) {
-	e, err := New(context.Background(), &config.Config{}, nil)
+	e, err := New(context.Background(), &config.Config{}, nil, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +71,7 @@ steps:
   - name: hello
     command: hello
 `,
-	}, tangled.Pipeline{})
+	}, testPipelineIdentity())
 	if err == nil {
 		t.Fatal("expected error for NixOS config options on a non-NixOS image")
 	}
@@ -84,12 +92,12 @@ steps:
   - name: hello
     command: echo hello
 `,
-	}, tangled.Pipeline{})
+	}, testPipelineIdentity())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wf.Steps) != 1 {
-		t.Fatalf("expected exactly the user step, got %d steps", len(wf.Steps))
+	if len(wf.Steps) != 2 {
+		t.Fatalf("expected checkout and user steps, got %d steps", len(wf.Steps))
 	}
 	state, ok := wf.Data.(*workflowState)
 	if !ok {
@@ -116,14 +124,14 @@ steps:
   - name: hello
     command: hello
 `,
-	}, tangled.Pipeline{})
+	}, testPipelineIdentity())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(wf.Steps) != 2 {
-		t.Fatalf("expected activation step + user step, got %d steps", len(wf.Steps))
+	if len(wf.Steps) != 3 {
+		t.Fatalf("expected checkout, activation, and user steps, got %d steps", len(wf.Steps))
 	}
-	if step, ok := wf.Steps[0].(Step); !ok || step.action != activationStepAction {
-		t.Fatalf("first step should be the activation step, got %+v", wf.Steps[0])
+	if step, ok := wf.Steps[1].(Step); !ok || step.action != activationStepAction {
+		t.Fatalf("second step should be the activation step, got %+v", wf.Steps[1])
 	}
 }

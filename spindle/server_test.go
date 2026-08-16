@@ -13,6 +13,7 @@ import (
 	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
 )
@@ -80,7 +81,7 @@ func TestExecutorRoleBuildsMinimalSpindle(t *testing.T) {
 	cfg.ArtifactStores.Disk.Dir = t.TempDir()
 	cfg.Mill.ArtifactStore = "disk"
 
-	s, err := New(ctx, cfg, d, map[string]models.Engine{})
+	s, err := New(ctx, cfg, d, map[string]models.Engine{}, nil)
 	if err != nil {
 		t.Fatalf("New() error = %v", err)
 	}
@@ -130,6 +131,8 @@ func (e *drainTestExecutor) Drain(ctx context.Context) error {
 }
 
 func (e *drainTestExecutor) RegisterMetrics(*observability.Metrics) {}
+
+func (e *drainTestExecutor) SetQuotaClient(*executor.QuotaClient) {}
 
 func TestExecutorShutdownDrainsBeforeDisconnecting(t *testing.T) {
 	exec := &drainTestExecutor{
@@ -265,7 +268,7 @@ func TestNewOwnsLifecycleContextBeforeStart(t *testing.T) {
 	cfg.ArtifactStores.Disk.Dir = t.TempDir()
 	cfg.Mill.ArtifactStore = "disk"
 
-	s, err := New(ctx, cfg, d, map[string]models.Engine{})
+	s, err := New(ctx, cfg, d, map[string]models.Engine{}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

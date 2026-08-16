@@ -34,7 +34,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	}
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
-	mill.Attach(bdb, &bn)
+	mill.Attach(bdb, &bn, testQuotaManager(t, bdb))
 	registerTestExecutor(t, bdb, "exec-1", HashToken("test-token"), nil)
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
@@ -69,7 +69,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 		Name: "build",
 		Raw:  "steps:\n  - name: hello\n    command: echo hi\n",
 	}
-	wf, err := be.InitWorkflow(twf, tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	wf, err := be.InitWorkflow(twf, testPipeline())
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
@@ -140,7 +140,7 @@ func TestExecutorConfiguredLabelsAreStoredOnSession(t *testing.T) {
 	}
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
-	mill.Attach(bdb, &bn)
+	mill.Attach(bdb, &bn, testQuotaManager(t, bdb))
 	registerTestExecutor(t, bdb, "exec-labels", HashToken("test-token"), []string{"linux", "arm64", "gpu"})
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
@@ -187,7 +187,7 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 	}
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
-	mill.Attach(bdb, &bn)
+	mill.Attach(bdb, &bn, testQuotaManager(t, bdb))
 	registerTestExecutor(t, bdb, "exec-x86", HashToken("token-x86"), []string{"linux/amd64", "kvm"})
 	registerTestExecutor(t, bdb, "exec-arm", HashToken("token-arm"), []string{"linux/arm64", "kvm"})
 
@@ -236,7 +236,7 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 		RunsOn: []string{"linux/arm64"},
 		Raw:    "steps:\n  - name: hello\n    command: echo hi\n",
 	}
-	wf, err := be.InitWorkflow(twf, tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	wf, err := be.InitWorkflow(twf, testPipeline())
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
