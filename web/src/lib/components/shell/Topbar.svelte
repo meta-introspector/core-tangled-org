@@ -13,8 +13,8 @@
 			action: "flex items-center",
 			divider: "mx-2 hidden h-6 w-px self-center rounded-md bg-background-inset md:block",
 			link: "flex items-center text-foreground-default transition-colors hover:text-foreground-muted",
-			identity: "flex items-center",
-			ball: "size-8 rounded-full bg-background-inset md:size-5",
+			identity: "flex items-center gap-1",
+			ball: "flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5",
 			bar: "hidden h-4 w-24 rounded-sm bg-background-inset md:block",
 			switchHeader: "px-2 py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
@@ -27,18 +27,7 @@
 					nav: "border-b border-border-default bg-background-default",
 					actions: "gap-2"
 				}
-			},
-			// The signing-in placeholder wraps a spinner.
-			pending: {
-				true: {
-					identity: "gap-1",
-					ball: "flex items-center justify-center border border-border-default text-foreground-placeholder"
-				},
-				false: { identity: "gap-2" }
 			}
-		},
-		defaultVariants: {
-			pending: false
 		}
 	});
 
@@ -73,7 +62,7 @@
 		onSwitchAccount?: (did: AuthAccount["did"]) => void | Promise<void>;
 		user: CurrentUser | null;
 		accounts?: readonly AuthAccount[];
-		addAccountHref?: string;
+		loginHref?: string;
 		loading?: boolean;
 	}
 
@@ -83,7 +72,7 @@
 		onSwitchAccount,
 		user,
 		accounts = [],
-		addAccountHref = "/login",
+		loginHref = "/login",
 		loading = false
 	}: Props = $props();
 
@@ -176,12 +165,8 @@
 
 				<div class={style.action({ class: "order-4 md:order-5" })}>
 					{#if loading}
-						<div
-							class={style.identity({ pending: true })}
-							role="status"
-							aria-label="Signing in"
-						>
-							<span class={style.ball({ pending: true })}>
+						<div class={style.identity()} role="status" aria-label="Signing in">
+							<span class={style.ball()}>
 								<Spinner class="size-4" />
 							</span>
 							<span class={style.bar()} aria-hidden="true"></span>
@@ -210,7 +195,7 @@
 									</DropdownItem>
 								{/each}
 							{/if}
-							<DropdownItem href={addAccountHref}>
+							<DropdownItem href={loginHref}>
 								<span class={style.addBall()}>
 									<Plus class="size-2.5" aria-hidden="true" />
 								</span>
@@ -232,9 +217,18 @@
 							>
 						</Dropdown>
 					{:else}
-						<div class={style.identity()} aria-hidden="true">
-							<span class={style.ball()}></span>
-							<span class={style.bar()}></span>
+						<div class={style.identity({ class: "gap-2" })}>
+							<Button variant="ghost" size="small" href={appPath(loginHref)}
+								>Login</Button
+							>
+							<Button
+								variant="primary"
+								size="small"
+								href={resolve("/signup")}
+								insetShadow={true}
+							>
+								Join now
+							</Button>
 						</div>
 					{/if}
 				</div>
