@@ -90,8 +90,7 @@ export interface Auth {
 	readonly currentDid: Did | null;
 	readonly profile: AuthProfile | null;
 	readonly error: string | null;
-	readonly profileLoading: boolean;
-	readonly authenticating: boolean;
+	readonly resolving: boolean;
 	readonly currentUser: CurrentUser | null;
 	readonly accounts: AuthAccount[];
 	hasAccount(did: string): boolean;
@@ -473,14 +472,12 @@ export const createAuth = (
 		get error() {
 			return state.kind === "failed" ? state.message : null;
 		},
-		get profileLoading() {
+		get resolving() {
 			return (
+				state.kind === "authenticating" ||
 				state.kind === "profile-loading" ||
-				(state.kind === "loading" && state.did !== null && state.profile === null)
+				(state.kind === "loading" && state.did === null)
 			);
-		},
-		get authenticating() {
-			return state.kind === "authenticating";
 		},
 		get currentUser() {
 			const did = currentDid();
