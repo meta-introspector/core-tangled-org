@@ -1,0 +1,46 @@
+<script module lang="ts">
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import type { Did } from "@atcute/lexicons/syntax";
+	import type { AuthAccount } from "$lib/auth.svelte";
+	import AccountSelector from "./AccountSelector.svelte";
+
+	const accounts: AuthAccount[] = [
+		{ did: "did:plc:alice" as Did, handle: "alice.tangled.sh", addedAt: 1 },
+		{ did: "did:plc:bob" as Did, handle: "bob.tangled.sh", addedAt: 2 },
+		{ did: "did:plc:carol" as Did, handle: "carol.with.a.rather.long.handle", addedAt: 3 }
+	];
+
+	const { Story } = defineMeta({
+		title: "Auth/AccountSelector",
+		component: AccountSelector,
+		tags: ["autodocs"]
+	});
+</script>
+
+<script lang="ts">
+	let switched = $state<string>(accounts[0].did);
+</script>
+
+<Story name="One account" asChild>
+	<AccountSelector accounts={[accounts[0]]} value={accounts[0].did} label="Comment as" />
+</Story>
+
+<Story name="Disabled" asChild>
+	<AccountSelector {accounts} value={accounts[1].did} label="Comment as" disabled />
+</Story>
+
+<Story
+	name="Picking another account"
+	asChild
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: /comment as bob/i })).toBeVisible()
+		);
+	}}
+>
+	<AccountSelector {accounts} bind:value={switched} label="Comment as" />
+</Story>

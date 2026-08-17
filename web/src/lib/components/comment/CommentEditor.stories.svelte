@@ -4,7 +4,9 @@
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Pencil from "$icon/pencil";
 	import CommentEditor from "./CommentEditor.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
+	import MockAuthProvider, {
+		mockAccounts
+	} from "$lib/components/testing/MockAuthProvider.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,
@@ -24,6 +26,8 @@
 		submitIcon: Pencil,
 		oncancel: () => undefined
 	};
+
+	const storyAccounts = mockAccounts.slice(0, 2);
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentEditor",
@@ -63,6 +67,66 @@
 >
 	{#snippet template(args)}
 		<MockAuthProvider>
+			<CommentEditor {...args} />
+		</MockAuthProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="Composing with several accounts"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: /comment as bob/i })).toBeVisible()
+		);
+	}}
+>
+	{#snippet template(args)}
+		<MockAuthProvider accounts={storyAccounts}>
+			<CommentEditor {...args} />
+		</MockAuthProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="Editing with several accounts"
+	args={editArgs}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		expect(canvas.queryByRole("button", { name: /comment as/i })).toBeNull();
+		await waitFor(() => expect(canvas.getByRole("button", { name: "Save" })).toBeVisible());
+	}}
+>
+	{#snippet template(args)}
+		<MockAuthProvider accounts={storyAccounts}>
+			<CommentEditor {...args} />
+		</MockAuthProvider>
+	{/snippet}
+</Story>
+
+<Story
+	name="Expired session for the picked account"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
+		await userEvent.type(canvas.getByPlaceholderText(/add to the discussion/i), "as bob");
+		await userEvent.click(canvas.getByRole("button", { name: "Comment" }));
+		await waitFor(() =>
+			expect(canvas.getByRole("alert")).toHaveTextContent(/session expired/i)
+		);
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: /comment as alice/i })).toBeVisible()
+		);
+		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
+		await waitFor(() => expect(canvas.getByRole("menuitem", { name: /carol/i })).toBeVisible());
+		expect(canvas.queryByRole("menuitem", { name: /bob/i })).toBeNull();
+	}}
+>
+	{#snippet template(args)}
+		<MockAuthProvider accounts={mockAccounts} expired={["did:plc:bob"]}>
 			<CommentEditor {...args} />
 		</MockAuthProvider>
 	{/snippet}
