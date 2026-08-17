@@ -1,15 +1,11 @@
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { viewerUriOf } from "$lib/api/enrich";
-import {
-	getTrendingWithViewerState,
-	TRENDING_FOLLOW_SOURCE,
-	TRENDING_STAR_SOURCE
-} from "$lib/api/profile";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
+import { viewerRkeyOf } from "$lib/api/enrich";
+import { getTrendingWithViewerState } from "$lib/api/profile";
 import { httpStatusFor, toHttpError } from "$lib/api/load";
 import { getProfile } from "$lib/api/records";
 import { listPubKeys, sshFingerprint } from "$lib/api/settings";
-import { rkeyFromUri } from "$lib/api/uri";
 import { toPerson, toRepoCard } from "$lib/components/timeline/mappers";
 import type { PageLoad } from "./$types";
 
@@ -48,24 +44,14 @@ export const load: PageLoad = async (event) => {
 			people: trending.people
 				.filter((profile) => profile.did !== viewer)
 				.slice(0, 4)
-				.map((profile) => {
-					const following = viewerUriOf(
-						trendingData,
-						profile.did,
-						TRENDING_FOLLOW_SOURCE
-					);
-					return {
-						...toPerson(profile),
-						viewerFollowRkey: following ? rkeyFromUri(following) : null
-					};
-				}),
-			repos: trending.repos.slice(0, 4).map((repo) => {
-				const star = viewerUriOf(trendingData, repo.did, TRENDING_STAR_SOURCE);
-				return {
-					...toRepoCard(repo),
-					viewerStarRkey: star ? rkeyFromUri(star) : null
-				};
-			})
+				.map((profile) => ({
+					...toPerson(profile),
+					viewerFollowRkey: viewerRkeyOf(trendingData, profile.did, FOLLOW_VIEWER) ?? null
+				})),
+			repos: trending.repos.slice(0, 4).map((repo) => ({
+				...toRepoCard(repo),
+				viewerStarRkey: viewerRkeyOf(trendingData, repo.did, STAR_VIEWER) ?? null
+			}))
 		};
 	} catch (cause) {
 		toHttpError(cause, "Could not load onboarding data");

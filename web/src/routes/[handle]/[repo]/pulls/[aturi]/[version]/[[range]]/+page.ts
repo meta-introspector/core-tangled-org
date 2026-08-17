@@ -1,6 +1,7 @@
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
+import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, target } from "$lib/api/enrich";
 import { gitTarget } from "$lib/api/gitclient";
 import { prepareDiff, prepareInterdiff, type PullPageDeps } from "$lib/api/pullPage";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
@@ -37,13 +38,7 @@ export const load: PageLoad = async (event) => {
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
 			params: { subject: uri, order: "asc", limit: 100 },
-			enrich: [
-				{
-					source: "sh.tangled.feed.comment:.repo",
-					type: TYPE_MINIDOC,
-					targets: ["items[].uri"]
-				}
-			]
+			enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
 		}).catch(() => null)
 	]);
 	if (!pull) error(404, "Pull request not found");
@@ -56,14 +51,14 @@ export const load: PageLoad = async (event) => {
 	};
 
 	const toCommentView = async (item: RecordView<CommentRecord>): Promise<CommentView> => {
-		const authorDid = didFromUri(item.uri);
+		const author = authorOf(commentPage?.data ?? {}, item.uri, COMMENT_AUTHOR_DOCS);
 		const body = item.value.body?.text ?? "";
 		return {
 			uri: item.uri,
 			cid: item.cid,
 			rkey: rkeyFromUri(item.uri),
-			authorDid,
-			authorHandle: handleOf(commentPage?.data ?? {}, authorDid, "sh.tangled.feed.comment:.repo"),
+			authorDid: author.did,
+			authorHandle: author.handle,
 			createdAt: item.value.createdAt,
 			body,
 			bodyHtml: body ? await renderMarkup(body, markup).catch(() => null) : null

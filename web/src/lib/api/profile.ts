@@ -4,14 +4,13 @@ import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRec
 import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import { enrich, TYPE_VIEWER } from "./enrich";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "./descriptors";
+import { enrich, target } from "./enrich";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import type * as ShTangledActorGetTrending from "./lexicons/types/sh/tangled/actor/getTrending";
 import type { ProfileRecord } from "./records";
 
 const PROFILE_COLLECTION = "sh.tangled.actor.profile" as Nsid;
-export const TRENDING_FOLLOW_SOURCE = "sh.tangled.graph.follow:subject";
-export const TRENDING_STAR_SOURCE = "sh.tangled.feed.star:subject";
 
 const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true };
 const MAX_AVATAR_BYTES = 1_000_000;
@@ -26,18 +25,7 @@ export const getTrendingWithViewerState = (
 		{
 			xrpc: "sh.tangled.actor.getTrending",
 			viewer,
-			enrich: [
-				{
-					source: TRENDING_FOLLOW_SOURCE,
-					type: TYPE_VIEWER,
-					targets: ["people[].did"]
-				},
-				{
-					source: TRENDING_STAR_SOURCE,
-					type: TYPE_VIEWER,
-					targets: ["repos[].did"]
-				}
-			]
+			enrich: [target(FOLLOW_VIEWER, ["people[].did"]), target(STAR_VIEWER, ["repos[].did"])]
 		},
 		init
 	);
