@@ -1,17 +1,32 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import { goto } from "$app/navigation";
 	import { getAuth } from "$lib/auth.svelte";
+	import { persistActive } from "$lib/auth/accounts";
+	import { clearPendingLogin, readPendingLogin, stashPendingCallback } from "$lib/auth/pending";
 	import { onMount } from "svelte";
 
 	const auth = getAuth();
 	const appPath = (path: string) => resolve(path as "/");
 
 	onMount(() => {
+		// seed before bouncing so the destination renders signed-in, the
+		// exchange finishes there
+		const params = new URLSearchParams(location.hash.slice(1));
+		const pending = readPendingLogin();
+		if (pending && params.get("state") && (params.get("code") || params.get("error"))) {
+			persistActive(pending.did, pending.handle);
+			stashPendingCallback({ hash: location.hash, login: pending });
+			clearPendingLogin();
+			location.replace(appPath(pending.returnTo));
+			return;
+		}
+
 		void (async () => {
 			try {
 				const target = await auth.completeSignIn();
-				await goto(appPath(target), { replaceState: true });
+				// goto would wait for the target route's load, and repo routes sit
+				// on knotmirror reads for seconds
+				location.replace(appPath(target));
 			} catch (e) {
 				console.error(e);
 			}

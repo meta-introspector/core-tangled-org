@@ -1,10 +1,12 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { Session } from "@atcute/oauth-browser-client";
 import {
+	LoginError,
 	OAuthResponseError,
 	OAuthUserAgent,
 	TokenRefreshError,
 	deleteStoredSession,
+	finalizeAuthorization,
 	getSession
 } from "@atcute/oauth-browser-client";
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,6 +46,7 @@ const MockedUserAgent = OAuthUserAgent as unknown as { instances: MockAgent[] };
 
 const mockedGetSession = vi.mocked(getSession);
 const mockedDeleteStoredSession = vi.mocked(deleteStoredSession);
+const mockedFinalize = vi.mocked(finalizeAuthorization);
 
 const alice = "did:plc:alice" as Did;
 const liveSession = (did: Did): Session => ({ info: { sub: did } }) as unknown as Session;
@@ -106,5 +109,54 @@ describe("agentFor", () => {
 		);
 		await expect(auth.agentFor(alice)).rejects.toThrow(/session expired/);
 		expect(mockedDeleteStoredSession).toHaveBeenCalledWith(alice);
+	});
+});
+
+describe("completePendingSignIn", () => {
+	const seeded = { did: alice, handle: "alice.example" };
+
+	it("adopts the exchanged session without disturbing the seeded profile", async () => {
+		mockedFinalize.mockResolvedValue({ session: liveSession(alice), state: null });
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		const completion = auth.completePendingSignIn("#state=sid&code=c&iss=https://pds.example");
+		// the topbar must not drop to the skeleton mid-exchange
+		expect(auth.resolving).toBe(false);
+		expect(auth.currentUser).toEqual({ did: alice, handle: "alice.example" });
+		await completion;
+
+		expect(auth.currentUser).toEqual({ did: alice, handle: "alice.example" });
+		expect(mockedFinalize).toHaveBeenCalledTimes(1);
+		expect(mockedFinalize.mock.calls[0][0].get("code")).toBe("c");
+	});
+
+	it("drops the seeded account and rethrows when the exchange fails", async () => {
+		mockedFinalize.mockRejectedValue(new LoginError("unknown state provided"));
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		await expect(auth.completePendingSignIn("#state=sid&code=c")).rejects.toThrow(
+			/unknown state/
+		);
+		expect(auth.state.kind).toBe("logged-out");
+		expect(auth.currentUser).toBeNull();
+	});
+
+	it("blocks agentFor until the pending exchange has stored the session", async () => {
+		const gate = Promise.withResolvers<{ session: Session; state: null }>();
+		mockedFinalize.mockReturnValue(gate.promise);
+		mockedGetSession.mockResolvedValue(liveSession(alice));
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		const completion = auth.completePendingSignIn("#state=sid&code=c");
+		const agentPromise = auth.agentFor(alice);
+		// flush microtasks so agentFor reaches its park point on the exchange
+		for (let i = 0; i < 5; i++) await Promise.resolve();
+		expect(mockedGetSession).not.toHaveBeenCalled();
+
+		gate.resolve({ session: liveSession(alice), state: null });
+		await completion;
+		// the adopted session satisfies agentFor without a storage reload
+		expect((await agentPromise).sub).toBe(alice);
+		expect(mockedGetSession).not.toHaveBeenCalled();
 	});
 });
