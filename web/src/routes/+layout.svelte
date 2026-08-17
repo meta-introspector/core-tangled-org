@@ -4,7 +4,9 @@
 	import { goto, invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
+	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
+	import { consumePendingCallback } from "$lib/auth/pending";
 	import Agentation from "$lib/components/dev/Agentation.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
@@ -20,8 +22,31 @@
 	setContext(AUTH_KEY, auth);
 
 	onMount(() => {
-		if (page.url.pathname !== "/oauth/callback") void auth.refresh();
+		if (page.url.pathname === "/oauth/callback") return;
+		const pending = consumePendingCallback();
+		if (!pending) {
+			void auth.refresh();
+			return;
+		}
+		void (async () => {
+			try {
+				await auth.completePendingSignIn(pending.hash);
+			} catch (cause) {
+				// a previous account may still be live, recover it first
+				await auth.refresh();
+				await loginErrorRedirect(
+					cause instanceof AuthorizationError ? "access_denied" : "exchange",
+					pending.login.handle,
+					pending.login.returnTo
+				);
+			}
+		})();
 	});
+
+	const loginErrorRedirect = (error: string, identifier: string, returnTo: string) => {
+		const query = new URLSearchParams({ error, identifier, return_url: returnTo });
+		return goto(resolve(`/login?${query}` as "/login"));
+	};
 
 	const switchAccount = async (did: Did) => {
 		const returnTo = page.url.pathname + page.url.search;
@@ -29,12 +54,7 @@
 		try {
 			if (await auth.switchAccount(did, returnTo)) await invalidateAll();
 		} catch {
-			const query = new URLSearchParams({
-				error: "session",
-				identifier: handle,
-				return_url: returnTo
-			});
-			await goto(resolve(`/login?${query}` as "/login"));
+			await loginErrorRedirect("session", handle, returnTo);
 		}
 	};
 
