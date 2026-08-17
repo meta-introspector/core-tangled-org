@@ -44,7 +44,7 @@ export const load: PageLoad = async (event) => {
 
 	const pulls: PullSummary[] = page.output.items.map((item): PullSummary => {
 		const authorDid = didFromUri(item.uri);
-		const authorHandle = handleOf(page.data, authorDid, "sh.tangled.repo.issue:.repo");
+		const authorHandle = handleOf(page.data, authorDid, "sh.tangled.repo.pull:.repo");
 		return {
 			uri: item.uri,
 			rkey: rkeyFromUri(item.uri),
