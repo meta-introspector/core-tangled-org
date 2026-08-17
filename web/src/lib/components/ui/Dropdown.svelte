@@ -5,7 +5,8 @@
 	export const dropdown = tv({
 		slots: {
 			root: "relative inline-flex",
-			plainTrigger: "min-h-0 gap-1 border-0 bg-transparent p-0 text-inherit hover:bg-transparent",
+			plainTrigger:
+				"min-h-0 gap-1 border-0 bg-transparent p-0 text-inherit hover:bg-transparent",
 			menu: "dropdown-menu fixed z-50 m-0 max-h-[calc(100dvh-1rem)] w-56 max-w-[calc(100vw-1rem)] popover-transition divide-y divide-border-default overflow-auto rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
 		},
 		variants: {
@@ -60,7 +61,9 @@
 		insetShadow?: ButtonVariants["insetShadow"];
 		align?: DropdownVariants["align"];
 		label?: string;
+		disabled?: boolean;
 		menuClass?: string;
+		class?: string;
 		trigger: Snippet;
 		children: Snippet;
 		xOffset?: number;
@@ -75,7 +78,9 @@
 		size,
 		align = "left",
 		label,
+		disabled = false,
 		menuClass,
+		class: className,
 		trigger,
 		children,
 		xOffset
@@ -179,11 +184,11 @@
 	});
 </script>
 
-<div class={classes.root()}>
+<div class={classes.root({ class: className })}>
 	<Button
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}
-		size={size}
+		{size}
 		class={variant === "button" ? undefined : classes.plainTrigger()}
 		popovertarget={menuId}
 		popovertargetaction="toggle"
@@ -193,6 +198,7 @@
 		aria-controls={menuId}
 		aria-label={label}
 		{insetShadow}
+		{disabled}
 	>
 		{@render trigger()}
 	</Button>

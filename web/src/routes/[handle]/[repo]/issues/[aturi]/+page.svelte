@@ -18,6 +18,7 @@
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
 	import type { RecordView } from "$lib/api/records";
 	import type { ThreadInput } from "$lib/components/comment/comments";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
 
@@ -27,7 +28,7 @@
 
 	let issue = $derived(data.issue);
 
-	const isAuthor = $derived(auth.currentUser?.did === issue.authorDid);
+	const isAuthor = $derived(auth.hasAccount(issue.authorDid));
 	const issuesBase = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/issues`);
 
 	let editing = $state(false);
@@ -40,7 +41,9 @@
 			comments = [...comments, { self: comment, replies: [] }];
 		} else {
 			comments = comments.map((thread) =>
-				thread.self.uri === replyTo ? { ...thread, replies: [...thread.replies, comment] } : thread
+				thread.self.uri === replyTo
+					? { ...thread, replies: [...thread.replies, comment] }
+					: thread
 			);
 		}
 	};
@@ -59,7 +62,10 @@
 				// replies remain grouped; otherwise drop it entirely
 				if (thread.self.uri === uri) {
 					return thread.replies.length
-						? { ...thread, self: { ...thread.self, body: "", bodyHtml: null, deleted: true } }
+						? {
+								...thread,
+								self: { ...thread.self, body: "", bodyHtml: null, deleted: true }
+							}
 						: null;
 				}
 				return { ...thread, replies: thread.replies.filter((reply) => reply.uri !== uri) };
@@ -75,14 +81,13 @@
 	};
 
 	const removeIssue = createAction(async () => {
-		const agent = auth.agent;
-		if (!agent) return;
+		const agent = await auth.agentFor(issue.authorDid as Did);
 		await deleteIssue(agent, issue.rkey);
 		await goto(resolve(issuesBase as "/"));
 	});
 
 	const handleDelete = () => {
-		if (!auth.agent || removeIssue.loading) return;
+		if (!auth.currentDid || removeIssue.loading) return;
 		if (!confirm("Delete this issue? This cannot be undone.")) return;
 		void removeIssue.run();
 	};
@@ -90,7 +95,8 @@
 
 <svelte:head>
 	<title
-		>{issue.title} &middot; Issue #{issue.rkey} &middot; {data.repo.ownerHandle}/{data.repo.name}
+		>{issue.title} &middot; Issue #{issue.rkey} &middot; {data.repo.ownerHandle}/{data.repo
+			.name}
 		&middot; Tangled</title
 	>
 </svelte:head>
@@ -122,6 +128,7 @@
 			{#if editing}
 				<IssueForm
 					mode="edit"
+					authorDid={issue.authorDid}
 					repoDid={data.repo.repoDid ?? ""}
 					markup={data.markup}
 					rkey={issue.rkey}
@@ -141,7 +148,12 @@
 					actions={isAuthor ? issueActions : undefined}
 				/>
 				<IssueBody body={issue.body} bodyHtml={issue.bodyHtml} />
-				<Reactions reactions={issue.reactions} subjectUri={issue.uri} alwaysShow class="mt-2" />
+				<Reactions
+					reactions={issue.reactions}
+					subjectUri={issue.uri}
+					alwaysShow
+					class="mt-2"
+				/>
 				{#if removeIssue.error}
 					<div class="mt-3">
 						<ErrorAlert label={removeIssue.error} />
