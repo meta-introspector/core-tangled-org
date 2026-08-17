@@ -32,6 +32,7 @@ import {
 	saveAccounts,
 	upsertAccount
 } from "./auth/accounts";
+import { writePendingLogin } from "./auth/pending";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
@@ -99,6 +100,7 @@ export interface Auth {
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
 	completeSignIn(): Promise<string>;
+	completePendingSignIn(hash: string): Promise<void>;
 	switchAccount(did: Did, returnTo?: string): Promise<boolean>;
 	agentFor(did: Did): Promise<OAuthUserAgent>;
 	removeAccount(did: Did): Promise<void>;
@@ -206,6 +208,7 @@ export const createAuth = (
 	);
 	let accounts = $state<AuthAccount[]>([]);
 	const otherAgents = new SvelteMap<Did, OAuthUserAgent>();
+	let pendingExchange: Promise<unknown> | null = null;
 
 	// merge atcute's stored sessions with persisted account metadata.
 	const syncAccounts = () => {
@@ -293,6 +296,8 @@ export const createAuth = (
 	// allowStale would let a dead session through, the write then fails with the raw pds error
 	const agentFor = async (did: Did): Promise<OAuthUserAgent> => {
 		configure();
+		// a sign-in exchange may still be storing this session
+		if (pendingExchange) await pendingExchange.catch(() => {});
 		const active = currentAgent();
 		const cached = active?.sub === did ? active : (otherAgents.get(did) ?? null);
 		try {
@@ -370,14 +375,20 @@ export const createAuth = (
 		}
 
 		try {
-			const url = await createAuthorizationUrl({
-				target: {
-					type: "account",
-					identifier: trimmed as ActorIdentifier
-				},
-				scope: OAUTH_SCOPE,
-				state: { returnTo }
-			});
+			// createAuthorizationUrl resolves too but never returns it, and the
+			// callback needs the did to seed cookies
+			const [url, profile] = await Promise.all([
+				createAuthorizationUrl({
+					target: {
+						type: "account",
+						identifier: trimmed as ActorIdentifier
+					},
+					scope: OAUTH_SCOPE,
+					state: { returnTo }
+				}),
+				resolveProfile(trimmed, bobbinUrlValue)
+			]);
+			if (profile) writePendingLogin({ did: profile.did, handle: profile.handle, returnTo });
 
 			window.location.assign(url.toString());
 		} catch (cause) {
@@ -402,6 +413,25 @@ export const createAuth = (
 		} catch (cause) {
 			state = failureState(errorMessage(cause));
 			throw cause;
+		}
+	};
+
+	// no authenticating flip, the seeded profile keeps the topbar settled
+	const completePendingSignIn = async (hash: string): Promise<void> => {
+		configure();
+
+		const params = new SvelteURLSearchParams(hash.startsWith("#") ? hash.slice(1) : hash);
+		const exchange = finalizeAuthorization(params);
+		pendingExchange = exchange;
+		try {
+			const { session } = await exchange;
+			adoptSession(session);
+		} catch (cause) {
+			// the callback already seeded cookies for a login that didn't happen
+			resetLoggedOut();
+			throw cause;
+		} finally {
+			pendingExchange = null;
 		}
 	};
 
@@ -504,6 +534,7 @@ export const createAuth = (
 		signIn,
 		addAccount: signIn,
 		completeSignIn,
+		completePendingSignIn,
 		switchAccount,
 		removeAccount,
 		signOut,
