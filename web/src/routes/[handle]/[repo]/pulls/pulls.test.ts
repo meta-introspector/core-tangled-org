@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { load } from "./+page";
+import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { TYPE_MINIDOC } from "$lib/api/enrich";
 
 const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
@@ -28,7 +29,7 @@ const pullsResponse = () =>
 		// silently gives handle.invalid
 		data: {
 			[AUTHOR_DID]: {
-				"sh.tangled.repo.pull:.repo": {
+				[PULL_AUTHOR_DOCS.source]: {
 					[TYPE_MINIDOC]: { did: AUTHOR_DID, handle: "andrew.heiss.phd" }
 				}
 			}
