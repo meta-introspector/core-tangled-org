@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment } from "$lib/api/comment";
@@ -60,7 +61,10 @@
 	const onReacted = (uri: string) => (kind: ReactionKind, rkey: string) => {
 		const viewer = currentUser;
 		if (!viewer) return;
-		setReactions(uri, upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey));
+		setReactions(
+			uri,
+			upsertViewerReaction(reactionsByUri[uri] ?? [], kind, viewer.handle, rkey)
+		);
 	};
 
 	const onUnreacted = (uri: string) => (kind: ReactionKind) => {
@@ -75,14 +79,14 @@
 	};
 
 	const deleteSelected = createAction(async (comment: CommentView) => {
-		const agent = auth?.agent;
-		if (!agent) return;
+		if (!auth) return;
+		const agent = await auth.agentFor(comment.authorDid as Did);
 		await deleteComment(agent, comment.rkey);
 		ondeleted?.(comment.uri);
 	});
 
 	const handleDelete = (comment: CommentView) => {
-		if (!auth?.agent || deleteSelected.loading) return;
+		if (deleteSelected.loading) return;
 		if (!confirm("Delete this comment? This cannot be undone.")) return;
 		void deleteSelected.run(comment);
 	};
@@ -99,7 +103,7 @@
 				onreacted={onReacted(comment.uri)}
 				onunreacted={onUnreacted(comment.uri)}
 			/>
-			{#if currentUser.did === comment.authorDid}
+			{#if auth?.hasAccount(comment.authorDid)}
 				<button
 					type="button"
 					aria-label="Edit comment"
@@ -111,7 +115,8 @@
 				<button
 					type="button"
 					aria-label="Delete comment"
-					disabled={deleteSelected.loading && deleteSelected.args?.[0].uri === comment.uri}
+					disabled={deleteSelected.loading &&
+						deleteSelected.args?.[0].uri === comment.uri}
 					class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
 					onclick={() => handleDelete(comment)}
 				>

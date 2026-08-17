@@ -2,9 +2,11 @@
 	import { untrack, type Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { now as tidNow } from "@atcute/tid";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import X from "$icon/x";
 	import { putComment } from "$lib/api/comment";
 	import { getAuth } from "$lib/auth.svelte";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
@@ -60,15 +62,24 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const accounts = $derived(auth?.accounts ?? []);
+
+	let picked = $state<string | null>(null);
+	const acting = $derived(
+		accounts.find((account) => account.did === picked) ?? {
+			did: authorDid,
+			handle: authorHandle
+		}
+	);
 
 	let body = $state(untrack(() => initialBody));
 	let tab = $state<"write" | "preview">("write");
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
-		const agent = auth.agent;
-		if (!agent || body.trim() === "") return;
+		if (!auth?.currentDid || body.trim() === "") return;
 		if (!subjectCid) throw new Error("Cannot comment: the subject record is missing a cid.");
+		const agent = await auth.agentFor(acting.did as Did);
 		const createdAtValue = createdAt ?? new Date().toISOString();
 		const targetRkey = rkey ?? tidNow();
 		const record: CommentRecord = {
@@ -89,8 +100,8 @@
 				uri: saved.uri,
 				cid: saved.cid,
 				rkey: targetRkey,
-				authorDid,
-				authorHandle,
+				authorDid: acting.did,
+				authorHandle: acting.handle,
 				createdAt: createdAtValue,
 				body,
 				bodyHtml
@@ -140,6 +151,16 @@
 			>
 				Cancel
 			</Button>
+		{/if}
+		{#if !rkey}
+			<AccountSelector
+				{accounts}
+				bind:value={() => acting.did, (did) => (picked = did)}
+				label="Comment as"
+				disabled={publish.loading}
+				group="comment-editor"
+				class="ml-auto"
+			/>
 		{/if}
 	</div>
 </form>

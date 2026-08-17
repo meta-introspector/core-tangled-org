@@ -19,7 +19,7 @@ import {
 	listStoredSessions
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
-import { SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
+import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
 import oauthMetadata from "./oauth-client-metadata.json";
 import {
 	type AuthAccount,
@@ -94,12 +94,14 @@ export interface Auth {
 	readonly authenticating: boolean;
 	readonly currentUser: CurrentUser | null;
 	readonly accounts: AuthAccount[];
+	hasAccount(did: string): boolean;
 	bobbinUrl: string;
 	refresh(): Promise<void>;
 	signIn(identifier: string, returnTo?: string): Promise<void>;
 	addAccount(identifier: string, returnTo?: string): Promise<void>;
 	completeSignIn(): Promise<string>;
-	switchAccount(did: Did): Promise<void>;
+	switchAccount(did: Did, returnTo?: string): Promise<boolean>;
+	agentFor(did: Did): Promise<OAuthUserAgent>;
 	removeAccount(did: Did): Promise<void>;
 	signOut(): Promise<void>;
 	signOutAll(): Promise<void>;
@@ -204,6 +206,7 @@ export const createAuth = (
 			: { kind: "logged-out" }
 	);
 	let accounts = $state<AuthAccount[]>([]);
+	const otherAgents = new SvelteMap<Did, OAuthUserAgent>();
 
 	// merge atcute's stored sessions with persisted account metadata.
 	const syncAccounts = () => {
@@ -253,10 +256,17 @@ export const createAuth = (
 	const adoptSession = (session: OAuthSession) => {
 		const nextAgent = new OAuthUserAgent(session);
 		const did = nextAgent.sub as Did;
+		otherAgents.delete(did);
 		state = { kind: "profile-loading", agent: nextAgent, did };
 		const known = loadAccounts().find((account) => account.did === did);
 		persistActive(did, known?.handle ?? did);
 		void hydrateProfile(did, nextAgent);
+	};
+
+	const forgetSession = (did: Did) => {
+		otherAgents.delete(did);
+		deleteStoredSession(did);
+		saveAccounts(dropAccount(loadAccounts(), did));
 	};
 
 	const activate = async (did: Did): Promise<boolean> => {
@@ -266,12 +276,48 @@ export const createAuth = (
 			return true;
 		} catch (cause) {
 			if (isDeadSessionError(cause)) {
-				deleteStoredSession(did);
-				saveAccounts(dropAccount(loadAccounts(), did));
+				forgetSession(did);
 				return false;
 			}
 			state = failureState(errorMessage(cause));
 			return false;
+		}
+	};
+
+	// allowStale would let a dead session through, the write then fails with the raw pds error
+	const agentFor = async (did: Did): Promise<OAuthUserAgent> => {
+		configure();
+		const active = currentAgent();
+		const cached = active?.sub === did ? active : (otherAgents.get(did) ?? null);
+		try {
+			if (cached) {
+				await cached.getSession();
+				return cached;
+			}
+			const agent = new OAuthUserAgent(await getSession(did));
+			otherAgents.set(did, agent);
+			return agent;
+		} catch (cause) {
+			if (!isDeadSessionError(cause)) throw cause;
+			const handle = accounts.find((account) => account.did === did)?.handle ?? did;
+			if (currentDid() === did) {
+				await removeAccount(did);
+			} else {
+				forgetSession(did);
+				syncAccounts();
+			}
+			if (browser) {
+				try {
+					await signIn(did, location.pathname + location.search);
+					// the page is navigating away, stay pending so the form keeps its spinner
+					return new Promise<OAuthUserAgent>(() => {});
+				} catch {
+					// fall through to the inline error
+				}
+			}
+			throw new Error(`${handle}'s session expired. Sign in again to act as them.`, {
+				cause
+			});
 		}
 	};
 
@@ -353,19 +399,22 @@ export const createAuth = (
 		}
 	};
 
-	const switchAccount = async (did: Did) => {
-		if (!browser) return;
+	const switchAccount = async (did: Did, returnTo = "/") => {
+		if (!browser) return false;
 		configure();
-		if (!(await activate(did))) syncAccounts();
+		if (await activate(did)) return true;
+		syncAccounts();
+		await signIn(did, returnTo);
+		return false;
 	};
 
 	const removeAccount = async (did: Did) => {
 		if (!browser) return;
 		const wasActive = currentDid() === did;
 		try {
-			const activeAgent = currentAgent();
-			if (wasActive && activeAgent) {
-				await activeAgent.signOut();
+			const agent = wasActive ? currentAgent() : (otherAgents.get(did) ?? null);
+			if (agent) {
+				await agent.signOut();
 			} else {
 				deleteStoredSession(did);
 			}
@@ -373,6 +422,7 @@ export const createAuth = (
 			deleteStoredSession(did);
 		}
 
+		otherAgents.delete(did);
 		saveAccounts(dropAccount(loadAccounts(), did));
 		accounts = reconcileAccounts(listStoredSessions(), loadAccounts());
 
@@ -394,12 +444,9 @@ export const createAuth = (
 	};
 
 	const signOutAll = async () => {
-		try {
-			const activeAgent = currentAgent();
-			if (activeAgent) await activeAgent.signOut();
-		} catch {
-			// remove local session state below.
-		}
+		const agents = [currentAgent(), ...otherAgents.values()].filter((agent) => agent !== null);
+		await Promise.allSettled(agents.map((agent) => agent.signOut()));
+		otherAgents.clear();
 		if (browser) {
 			for (const did of listStoredSessions()) deleteStoredSession(did);
 		}
@@ -447,6 +494,8 @@ export const createAuth = (
 		get accounts() {
 			return accounts;
 		},
+		hasAccount: (did: string) => accounts.some((account) => account.did === did),
+		agentFor,
 		refresh,
 		signIn,
 		addAccount: signIn,

@@ -18,6 +18,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { CommentView, ThreadInput } from "$lib/components/comment/comments";
 	import type { MarkupContext } from "$lib/markup";
+	import type { Did } from "@atcute/lexicons/syntax";
 
 	// the appview's `fragments/comment/pullComment`: flat, no card, no replies.
 	// pull comments never thread — `submissionComments` just ranges over the round's
@@ -36,7 +37,7 @@
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
-	const isAuthor = $derived(currentUser?.did === comment.authorDid);
+	const isAuthor = $derived(auth?.hasAccount(comment.authorDid) ?? false);
 
 	let editing = $state(false);
 	let reactions = $derived(comment.reactions ?? []);
@@ -64,14 +65,14 @@
 	};
 
 	const remove = createAction(async () => {
-		const agent = auth?.agent;
-		if (!agent) return;
+		if (!auth) return;
+		const agent = await auth.agentFor(comment.authorDid as Did);
 		await deleteComment(agent, comment.rkey);
 		ondeleted?.(comment.uri);
 	});
 
 	const handleDelete = () => {
-		if (!auth?.agent || remove.loading) return;
+		if (!auth?.currentDid || remove.loading) return;
 		if (!confirm("Are you sure you want to delete your comment?")) return;
 		void remove.run();
 	};
@@ -82,7 +83,12 @@
 <div class="group/comment mx-auto -ml-4 flex w-full gap-2 py-4">
 	<div class="relative h-fit shrink-0">
 		<a href={profileHref(comment.authorHandle)} class="no-underline">
-			<Avatar handle={comment.authorHandle} did={comment.authorDid} size="full" class="size-8" />
+			<Avatar
+				handle={comment.authorHandle}
+				did={comment.authorDid}
+				size="full"
+				class="size-8"
+			/>
 		</a>
 	</div>
 	<div class="min-w-0 flex-1">
@@ -107,9 +113,16 @@
 				{/if}
 			</a>
 			{#if !comment.deleted}
-				<div class="ml-auto flex items-center gap-4 opacity-0 group-hover/comment:opacity-100">
+				<div
+					class="ml-auto flex items-center gap-4 opacity-0 group-hover/comment:opacity-100"
+				>
 					{#if currentUser}
-						<ReactionPicker subjectUri={comment.uri} {reacted} {onreacted} {onunreacted} />
+						<ReactionPicker
+							subjectUri={comment.uri}
+							{reacted}
+							{onreacted}
+							{onunreacted}
+						/>
 					{/if}
 					{#if isAuthor}
 						<button
@@ -165,9 +178,15 @@
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					<article class="markup mb-1">{@html comment.bodyHtml}</article>
 				{:else}
-					<article class="mb-1 whitespace-pre-wrap text-foreground-default">{comment.body}</article>
+					<article class="mb-1 whitespace-pre-wrap text-foreground-default">
+						{comment.body}
+					</article>
 				{/if}
-				<Reactions {reactions} subjectUri={comment.uri} onchange={(next) => (reactions = next)} />
+				<Reactions
+					{reactions}
+					subjectUri={comment.uri}
+					onchange={(next) => (reactions = next)}
+				/>
 			{/if}
 			{#if remove.error}
 				<ErrorAlert label={remove.error} />
