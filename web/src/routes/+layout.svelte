@@ -73,10 +73,9 @@
 			<Topbar
 				user={auth.currentUser}
 				accounts={auth.accounts}
-				addAccountHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
+				loginHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
 				variant={topbarVariant}
-				loading={auth.state.kind === "authenticating" ||
-					auth.state.kind === "profile-loading"}
+				loading={auth.resolving}
 				onSignOut={signOut}
 				onSwitchAccount={switchAccount}
 			/>
