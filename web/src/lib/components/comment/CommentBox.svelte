@@ -67,7 +67,9 @@
 			<Avatar did={authorDid} handle={authorHandle} size="large" />
 		</div>
 		<div class="flex min-w-0 flex-1 flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle">
+			<div
+				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle"
+			>
 				<span class="text-foreground-default">{authorHandle}</span>
 			</div>
 			{@render editor()}

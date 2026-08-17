@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { now as tidNow } from "@atcute/tid";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import CirclePlus from "$icon/circle-plus";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { putIssue } from "$lib/api/issue";
 	import { getAuth } from "$lib/auth.svelte";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
@@ -20,6 +22,7 @@
 		repoDid: string;
 		markup: MarkupContext;
 		mode?: "create" | "edit";
+		authorDid?: string;
 		rkey?: string;
 		createdAt?: string;
 		title?: string;
@@ -35,6 +38,7 @@
 		repoDid,
 		markup,
 		mode = "create",
+		authorDid,
 		rkey,
 		createdAt,
 		title: initialTitle = "",
@@ -47,6 +51,15 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const accounts = $derived(auth?.accounts ?? []);
+
+	let picked = $state<string | null>(null);
+	const actingDid = $derived(
+		accounts.find((account) => account.did === picked)?.did ??
+			authorDid ??
+			auth?.currentDid ??
+			""
+	);
 
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
@@ -55,12 +68,12 @@
 
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
-		const agent = auth.agent;
-		if (!agent || title.trim() === "") return;
+		if (!auth?.currentDid || title.trim() === "") return;
 		if (submit) {
 			await submit({ title, body });
 			return;
 		}
+		const agent = await auth.agentFor(actingDid as Did);
 		const targetRkey = rkey ?? tidNow();
 		const record: IssueRecord = {
 			$type: "sh.tangled.repo.issue",
@@ -77,7 +90,9 @@
 
 <form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">
-		<label for="issue-title" class="typography-paragraph-small text-foreground-default">Title</label>
+		<label for="issue-title" class="typography-paragraph-small text-foreground-default"
+			>Title</label
+		>
 		<Input id="issue-title" name="title" required bind:value={title} disabled={save.loading} />
 	</div>
 
@@ -98,6 +113,16 @@
 	<ErrorAlert label={save.error} />
 
 	<div class="flex items-center justify-end gap-2">
+		{#if mode === "create"}
+			<AccountSelector
+				{accounts}
+				bind:value={() => actingDid, (did) => (picked = did)}
+				label="Open as"
+				disabled={save.loading}
+				group="issue-form"
+				class="mr-auto"
+			/>
+		{/if}
 		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
 			Cancel
 		</Button>

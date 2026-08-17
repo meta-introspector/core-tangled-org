@@ -1,6 +1,9 @@
 <script lang="ts">
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
+	import { goto, invalidateAll } from "$app/navigation";
+	import { resolve } from "$app/paths";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
 	import Agentation from "$lib/components/dev/Agentation.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
@@ -19,6 +22,26 @@
 	onMount(() => {
 		if (page.url.pathname !== "/oauth/callback") void auth.refresh();
 	});
+
+	const switchAccount = async (did: Did) => {
+		const returnTo = page.url.pathname + page.url.search;
+		const handle = auth.accounts.find((account) => account.did === did)?.handle ?? did;
+		try {
+			if (await auth.switchAccount(did, returnTo)) await invalidateAll();
+		} catch {
+			const query = new URLSearchParams({
+				error: "session",
+				identifier: handle,
+				return_url: returnTo
+			});
+			await goto(resolve(`/login?${query}` as "/login"));
+		}
+	};
+
+	const signOut = async () => {
+		await auth.signOut();
+		await invalidateAll();
+	};
 
 	const signedIn = $derived(Boolean(auth.currentUser));
 	const isAuthShell = $derived(page.url.pathname === "/login");
@@ -49,9 +72,13 @@
 		>
 			<Topbar
 				user={auth.currentUser}
+				accounts={auth.accounts}
+				addAccountHref={`/login?return_url=${encodeURIComponent(page.url.pathname)}`}
 				variant={topbarVariant}
-				loading={auth.state.kind === "authenticating" || auth.state.kind === "profile-loading"}
-				onSignOut={auth.signOut}
+				loading={auth.state.kind === "authenticating" ||
+					auth.state.kind === "profile-loading"}
+				onSignOut={signOut}
+				onSwitchAccount={switchAccount}
 			/>
 		</header>
 	{/if}
