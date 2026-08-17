@@ -1,14 +1,15 @@
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
+import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, target } from "$lib/api/enrich";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { parallel, toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName } from "$lib/api/repo";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { rkeyFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
 import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 import type { LayoutLoad } from "./$types";
@@ -24,12 +25,11 @@ const resolveSource = async (
 		const page = await enrich<RecordView<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.getRepo",
 			params: { repo: uri },
-			enrich: [{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["uri"] }]
+			enrich: [target(REPO_OWNER_DOCS, ["uri"])]
 		});
 		const view = page.output;
-		const ownerDid = didFromUri(view.uri);
 		return {
-			ownerHandle: handleOf(page.data, ownerDid, "sh.tangled.repo:.repo"),
+			ownerHandle: authorOf(page.data, view.uri, REPO_OWNER_DOCS).handle,
 			name: repoNameOf(view)
 		};
 	} catch {
