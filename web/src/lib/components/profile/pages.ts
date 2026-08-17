@@ -2,16 +2,27 @@ import type { BobbinContext } from "$lib/api/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import {
 	enrich,
+	authorOf,
 	countOf,
 	handleOf,
-	viewerUriOf,
-	TYPE_COUNT,
-	TYPE_VIEWER,
-	TYPE_MINIDOC,
-	type Sidecar,
-	type LinkDescriptor,
-	type LinkSource
+	target,
+	targetAll,
+	viewerRkeyOf,
+	type DocDescriptor,
+	type Enriched,
+	type Sidecar
 } from "$lib/api/enrich";
+import {
+	FOLLOWER_COUNT,
+	FOLLOWER_DOCS,
+	FOLLOWING_COUNT,
+	FOLLOWING_DOCS,
+	FOLLOW_VIEWER,
+	REPO_OWNER_DOCS,
+	STAR_COUNT,
+	STAR_SUBJECT_DOCS,
+	STAR_VIEWER
+} from "$lib/api/descriptors";
 import { fetchPage } from "$lib/api/pagination";
 import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import {
@@ -56,42 +67,10 @@ type RecordPage<V> = {
 	cursor?: string;
 };
 
-const STAR_COUNT: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: TYPE_COUNT };
-const STAR_VIEWER: LinkDescriptor = { source: "sh.tangled.feed.star:subject", type: TYPE_VIEWER };
-const FOLLOW_STATS: LinkDescriptor[] = [
-	{ source: "sh.tangled.graph.follow:subject", type: TYPE_COUNT },
-	{ source: "sh.tangled.graph.follow:.repo", type: TYPE_COUNT }
-];
-const FOLLOW_VIEWER: LinkDescriptor = {
-	source: "sh.tangled.graph.follow:subject",
-	type: TYPE_VIEWER
-};
-const FOLLOWER_DOCS: LinkDescriptor = {
-	source: "sh.tangled.graph.follow:.repo",
-	type: TYPE_MINIDOC
-};
-const FOLLOWING_DOCS: LinkDescriptor = {
-	source: "sh.tangled.graph.follow:subject",
-	type: TYPE_MINIDOC
-};
-const REPO_OWNER_DOCS: LinkDescriptor = { source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC };
-const STAR_SUBJECT_DOCS: LinkDescriptor = {
-	source: "sh.tangled.feed.star:subject",
-	type: TYPE_MINIDOC
-};
+const REPO_STATS = [STAR_COUNT, STAR_VIEWER];
+const FOLLOW_STATS = [FOLLOWER_COUNT, FOLLOWING_COUNT, FOLLOW_VIEWER];
 
-const starDescriptors = (viewerDid: string | undefined) =>
-	viewerDid ? [STAR_COUNT, STAR_VIEWER] : [STAR_COUNT];
-
-const target = (
-	descriptor: LinkDescriptor,
-	targets: NonNullable<LinkDescriptor["targets"]>
-): LinkDescriptor => ({ ...descriptor, targets });
-
-const targetAll = (
-	descriptors: LinkDescriptor[],
-	targets: NonNullable<LinkDescriptor["targets"]>
-): LinkDescriptor[] => descriptors.map((descriptor) => target(descriptor, targets));
+const emptyItems = <T>(): Enriched<{ items: T[] }> => ({ output: { items: [] }, data: {} });
 
 const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 	const value = item.value as RepoRecord;
@@ -109,9 +88,11 @@ const toRepoCard = (item: ListItem, ownerHandle: string): RepoCardData => {
 const resolveRepoCard = (item: ListItem, ownerHandle: string, data: Sidecar): RepoCardData => {
 	const repo = toRepoCard(item, ownerHandle);
 	if (!repo.repoDid) return { ...repo, stars: 0, viewerStarRkey: null };
-	const stars = countOf(data, repo.repoDid, STAR_COUNT.source);
-	const viewerUri = viewerUriOf(data, repo.repoDid, STAR_VIEWER.source);
-	return { ...repo, stars, viewerStarRkey: viewerUri ? rkeyFromUri(viewerUri) : viewerUri };
+	return {
+		...repo,
+		stars: countOf(data, repo.repoDid, STAR_COUNT),
+		viewerStarRkey: viewerRkeyOf(data, repo.repoDid, STAR_VIEWER)
+	};
 };
 
 const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
@@ -129,30 +110,23 @@ const toStringCard = (item: ListItem, ownerHandle: string): StringCardData => {
 const resolvePeople = (
 	dids: string[],
 	data: Sidecar,
-	docSource: LinkSource,
+	docs: DocDescriptor,
 	viewerDid?: string,
 	profiles?: Map<string, ProfileRecord>
-): PersonData[] => {
-	return [...new Set(dids)].map((did) => {
-		const handle = handleOf(data, did, docSource);
-		const followers = countOf(data, did, "sh.tangled.graph.follow:subject");
-		const following = countOf(data, did, "sh.tangled.graph.follow:.repo");
-		const isSelf = viewerDid === did;
-		const viewerUri = viewerUriOf(data, did, FOLLOW_VIEWER.source);
-		const viewerFollowRkey = viewerUri ? rkeyFromUri(viewerUri) : viewerUri;
+): PersonData[] =>
+	[...new Set(dids)].map((did) => {
 		const profile = profiles?.get(did);
 		return {
 			did,
-			handle,
+			handle: handleOf(data, did, docs),
 			description: profile?.description,
 			pronouns: profile?.pronouns,
-			followers,
-			following,
-			isSelf,
-			viewerFollowRkey
+			followers: countOf(data, did, FOLLOWER_COUNT),
+			following: countOf(data, did, FOLLOWING_COUNT),
+			isSelf: viewerDid === did,
+			viewerFollowRkey: viewerRkeyOf(data, did, FOLLOW_VIEWER)
 		};
 	});
-};
 
 const resolveVouches = async (
 	items: ListItem[],
@@ -201,12 +175,12 @@ const resolveStars = async (
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids: repoDids },
 					enrich: [
-						...targetAll(starDescriptors(viewerDid), ["items[].value.repoDid"]),
+						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
 						target(REPO_OWNER_DOCS, ["items[].uri"])
 					],
-					...(viewerDid ? { viewer: viewerDid } : {})
+					viewer: viewerDid
 				})
-			: { output: { items: [] }, data: {} as Sidecar };
+			: emptyItems<ListItem>();
 	const reposByDid = new Map(
 		enriched.output.items.map((item) => [(item.value as RepoRecord).repoDid, item])
 	);
@@ -216,23 +190,21 @@ const resolveStars = async (
 		if (subject && "did" in subject && subject.did) {
 			const repo = reposByDid.get(subject.did);
 			if (!repo) return null;
-			const ownerDid = didFromUri(repo.uri);
-			const ownerHandle = handleOf(enriched.data, ownerDid, REPO_OWNER_DOCS.source);
+			const owner = authorOf(enriched.data, repo.uri, REPO_OWNER_DOCS);
 			return {
 				kind: "repo",
 				uri: item.uri,
 				createdAt: value.createdAt,
-				repo: resolveRepoCard(repo, ownerHandle, enriched.data)
+				repo: resolveRepoCard(repo, owner.handle, enriched.data)
 			};
 		}
 		if (subject && "uri" in subject && subject.uri) {
-			const ownerDid = didFromUri(subject.uri);
-			const ownerHandle = handleOf(starData, ownerDid, STAR_SUBJECT_DOCS.source);
+			const owner = authorOf(starData, subject.uri, STAR_SUBJECT_DOCS);
 			return {
 				kind: "string",
 				uri: item.uri,
 				createdAt: value.createdAt,
-				ownerHandle,
+				ownerHandle: owner.handle,
 				rkey: rkeyFromUri(subject.uri)
 			};
 		}
@@ -254,13 +226,12 @@ export const fetchReposPage = async (
 	ctx: BobbinContext,
 	{ did, handle, viewerDid, q, offset, limit = PROFILE_PAGE_LIMIT }: ReposPageOptions
 ): Promise<ListPage<RepoCardData>> => {
-	const descriptors = starDescriptors(viewerDid);
 	if (!q) {
 		const enriched = await enrich<RecordPage<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.listRepos",
 			params: { subject: did, limit, offset },
-			enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-			...(viewerDid ? { viewer: viewerDid } : {})
+			enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+			viewer: viewerDid
 		});
 		const cards = new Map<string, RepoCardData>();
 		for (const item of enriched.output.items) {
@@ -275,8 +246,8 @@ export const fetchReposPage = async (
 	const enriched = await enrich<SearchPage>(ctx, {
 		xrpc: "sh.tangled.search.query",
 		params: { q, nsid: "sh.tangled.repo", author: did, limit, offset },
-		enrich: targetAll(descriptors, ["hits[].value.repoDid"]),
-		...(viewerDid ? { viewer: viewerDid } : {})
+		enrich: targetAll(REPO_STATS, ["hits[].value.repoDid"]),
+		viewer: viewerDid
 	});
 	return {
 		items: enriched.output.hits.map((item) => resolveRepoCard(item, handle, enriched.data)),
@@ -345,11 +316,8 @@ export const fetchPeoplePage = async (
 				? "sh.tangled.graph.listFollows"
 				: "sh.tangled.graph.listFollowsBy",
 		params: { subject: did, limit, offset },
-		enrich: targetAll(
-			viewerDid ? [...FOLLOW_STATS, FOLLOW_VIEWER, docs] : [...FOLLOW_STATS, docs],
-			targets
-		),
-		...(viewerDid ? { viewer: viewerDid } : {})
+		enrich: targetAll([...FOLLOW_STATS, docs], targets),
+		viewer: viewerDid
 	});
 	const dids =
 		direction === "followers"
@@ -372,7 +340,7 @@ export const fetchPeoplePage = async (
 					.catch(() => new Map<string, ProfileRecord>())
 			: new Map<string, ProfileRecord>();
 	return {
-		items: resolvePeople(dids, enriched.data, docs.source, viewerDid, profiles),
+		items: resolvePeople(dids, enriched.data, docs, viewerDid, profiles),
 		cursor: enriched.output.cursor
 	};
 };
@@ -402,9 +370,6 @@ export const fetchVouchesPage = async (
 	return { items };
 };
 
-const FOLLOWERS_SOURCE: LinkSource = "sh.tangled.graph.follow:subject";
-const FOLLOWING_SOURCE: LinkSource = "sh.tangled.graph.follow:.repo";
-
 export interface ProfileCardOptions {
 	// a did or handle; resolveMiniDoc accepts either
 	identifier: string;
@@ -423,14 +388,8 @@ export const fetchProfileCard = async (
 	const enriched = await enrich<MiniDoc>(ctx, {
 		xrpc: "blue.microcosm.identity.resolveMiniDoc",
 		params: { identifier },
-		enrich: [
-			{ source: FOLLOWERS_SOURCE, type: TYPE_COUNT, targets: ["did"] },
-			{ source: FOLLOWING_SOURCE, type: TYPE_COUNT, targets: ["did"] },
-			...(viewerDid
-				? [{ source: FOLLOWERS_SOURCE, type: TYPE_VIEWER, targets: ["did"] }]
-				: [])
-		],
-		...(viewerDid ? { viewer: viewerDid } : {})
+		enrich: targetAll(FOLLOW_STATS, ["did"]),
+		viewer: viewerDid
 	});
 	const doc = enriched.output;
 	const did = doc.did;
@@ -449,16 +408,15 @@ export const fetchProfileCard = async (
 			: Promise.resolve<DirectVouch | null>(null)
 	]);
 
-	const viewerFollowUri = isSelf ? null : viewerUriOf(enriched.data, did, FOLLOWERS_SOURCE);
-	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
+	const viewerFollowRkey = isSelf ? null : viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER);
 
 	return {
 		did,
 		handle: doc.handle,
 		description: profile?.description,
 		pronouns: profile?.pronouns,
-		followers: countOf(enriched.data, did, FOLLOWERS_SOURCE),
-		following: countOf(enriched.data, did, FOLLOWING_SOURCE),
+		followers: countOf(enriched.data, did, FOLLOWER_COUNT),
+		following: countOf(enriched.data, did, FOLLOWING_COUNT),
 		viewerFollowRkey,
 		isSelf,
 		viewerVouch
@@ -480,25 +438,23 @@ export const fetchPinned = async (
 ): Promise<RepoCardData[]> => {
 	const dids = keys.filter((key) => key.startsWith("did:"));
 	const uris = keys.filter((key) => key.startsWith("at://"));
-	const descriptors = starDescriptors(viewerDid);
-	const empty = { output: { items: [] as ListItem[] }, data: {} as Sidecar };
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids },
-					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
+					enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+					viewer: viewerDid
 				})
-			: empty,
+			: emptyItems<ListItem>(),
 		uris.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getRepos",
 					params: { repos: uris },
-					enrich: targetAll(descriptors, ["items[].value.repoDid"]),
-					...(viewerDid ? { viewer: viewerDid } : {})
+					enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+					viewer: viewerDid
 				})
-			: empty
+			: emptyItems<ListItem>()
 	]);
 	const cards = new Map<string, RepoCardData>();
 	for (const item of byDid.output.items) {
