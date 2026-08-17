@@ -23,6 +23,10 @@
 
 <Story name="Signed out" args={{ variant: "marketing", user: null }} />
 
+<Story name="Signed out app" args={{ user: null }} />
+
+<Story name="Resolving session" args={{ user: null, loading: true }} />
+
 <Story
 	name="Switching account"
 	args={{ accounts, onSwitchAccount: fn() }}
