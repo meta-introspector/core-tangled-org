@@ -1,8 +1,9 @@
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
-import { enrich, handleOf, TYPE_MINIDOC } from "$lib/api/enrich";
+import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { PullListPage, PullState } from "$lib/api/records";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { rkeyFromUri } from "$lib/api/uri";
 import type { PullSummary } from "$lib/components/repo/types";
 import type { PageLoad } from "./$types";
 
@@ -29,13 +30,7 @@ export const load: PageLoad = async (event) => {
 		enrich<PullListPage>(ctx, {
 			xrpc: "sh.tangled.repo.listPulls",
 			params: { subject: repoDid, status: state },
-			enrich: [
-				{
-					source: "sh.tangled.repo.pull:.repo",
-					type: TYPE_MINIDOC,
-					targets: ["items[].uri"]
-				}
-			]
+			enrich: [target(PULL_AUTHOR_DOCS, ["items[].uri"])]
 		}),
 		// the layout only knows the open count, the closed tab needs its own
 		count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" }).catch(() => null),
@@ -43,15 +38,14 @@ export const load: PageLoad = async (event) => {
 	]);
 
 	const pulls: PullSummary[] = page.output.items.map((item): PullSummary => {
-		const authorDid = didFromUri(item.uri);
-		const authorHandle = handleOf(page.data, authorDid, "sh.tangled.repo.pull:.repo");
+		const author = authorOf(page.data, item.uri, PULL_AUTHOR_DOCS);
 		return {
 			uri: item.uri,
 			rkey: rkeyFromUri(item.uri),
 			title: item.value.title,
 			state: item.state === "closed" || item.state === "merged" ? item.state : "open",
-			authorDid,
-			authorHandle,
+			authorDid: author.did,
+			authorHandle: author.handle,
 			createdAt: item.value.createdAt,
 			commentCount: item.commentCount
 		};

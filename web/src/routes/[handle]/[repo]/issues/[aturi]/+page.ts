@@ -1,6 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
-import { enrich, handleOf, miniDocOf, TYPE_MINIDOC } from "$lib/api/enrich";
+import { COMMENT_AUTHOR_DOCS, ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, miniDocOf, target } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { listIssueStates, type IssueRecord } from "$lib/api/issue";
 import type { CommentListPage } from "$lib/api/comment";
@@ -23,31 +24,24 @@ export const load: PageLoad = async (event) => {
 	const issuePage = await enrich<RecordView<IssueRecord>>(ctx, {
 		xrpc: "sh.tangled.repo.getIssue",
 		params: { issue: uri },
-		enrich: [{ source: "sh.tangled.repo.issue:.repo", type: TYPE_MINIDOC, targets: ["uri"] }]
+		enrich: [target(ISSUE_AUTHOR_DOCS, ["uri"])]
 	}).catch(() => null);
 	if (!issuePage) error(404, "Issue not found");
 
 	const record = issuePage.output;
-	const authorDid = didFromUri(record.uri);
+	const author = authorOf(issuePage.data, record.uri, ISSUE_AUTHOR_DOCS);
 	const markupOpts = {
 		repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
 		ref: parent.repo.defaultBranch,
 		host: event.url.host
 	};
 
-	const authorHandle = handleOf(issuePage.data, authorDid, "sh.tangled.repo.issue:.repo");
 	const [states, comments] = await Promise.all([
 		listIssueStates(ctx, record.uri, { limit: 1, order: "desc" }).catch(() => null),
 		enrich<CommentListPage>(ctx, {
 			xrpc: "sh.tangled.feed.listComments",
 			params: { subject: record.uri, order: "asc", limit: 100 },
-			enrich: [
-				{
-					source: "sh.tangled.feed.comment:.repo",
-					type: TYPE_MINIDOC,
-					targets: ["items[].uri"]
-				}
-			]
+			enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
 		}).catch(() => null)
 	]);
 
@@ -68,13 +62,7 @@ export const load: PageLoad = async (event) => {
 			enrich<ReactionListPage>(ctx, {
 				xrpc: "sh.tangled.feed.listReactions",
 				params: { subject, order: "asc", limit: 100 },
-				enrich: [
-					{
-						source: "sh.tangled.feed.reaction:.repo",
-						type: TYPE_MINIDOC,
-						targets: ["items[].uri"]
-					}
-				]
+				enrich: [target(REACTION_AUTHOR_DOCS, ["items[].uri"])]
 			}).catch(() => null)
 		)
 	);
@@ -90,7 +78,7 @@ export const load: PageLoad = async (event) => {
 	// a reactor's doc can land in any subject's sidecar
 	const reactorDoc = (did: string): MiniDoc | undefined => {
 		for (const page of reactionPages) {
-			const doc = page && miniDocOf(page.data, did, "sh.tangled.feed.reaction:.repo");
+			const doc = page && miniDocOf(page.data, did, REACTION_AUTHOR_DOCS);
 			if (doc) return doc;
 		}
 		return undefined;
@@ -107,21 +95,16 @@ export const load: PageLoad = async (event) => {
 
 	const threadInputs: ThreadInput[] = await Promise.all(
 		commentItems.map(async (item): Promise<ThreadInput> => {
-			const commentDid = didFromUri(item.uri);
+			const commentAuthor = authorOf(comments?.data ?? {}, item.uri, COMMENT_AUTHOR_DOCS);
 			const commentBody = item.value.body?.text ?? "";
-			const authorHandle = handleOf(
-				comments?.data ?? {},
-				commentDid,
-				"sh.tangled.feed.comment:.repo"
-			);
 			const commentBodyHtml = commentBody ? await renderMarkup(commentBody, markupOpts) : null;
 			return {
 				comment: {
 					uri: item.uri,
 					cid: item.cid,
 					rkey: rkeyFromUri(item.uri),
-					authorDid: commentDid,
-					authorHandle,
+					authorDid: commentAuthor.did,
+					authorHandle: commentAuthor.handle,
 					createdAt: item.value.createdAt,
 					body: commentBody,
 					bodyHtml: commentBodyHtml,
@@ -142,8 +125,8 @@ export const load: PageLoad = async (event) => {
 			body,
 			bodyHtml,
 			state,
-			authorDid,
-			authorHandle,
+			authorDid: author.did,
+			authorHandle: author.handle,
 			createdAt: record.value.createdAt,
 			reactions: reactionsFor(record.uri)
 		},

@@ -1,11 +1,8 @@
 import { expect, it, vi } from "vitest";
 import { createBobbinClient } from "./client";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "./descriptors";
 import { TYPE_VIEWER } from "./enrich";
-import {
-	getTrendingWithViewerState,
-	TRENDING_FOLLOW_SOURCE,
-	TRENDING_STAR_SOURCE
-} from "./profile";
+import { getTrendingWithViewerState } from "./profile";
 
 it("gets viewer-neutral trending data with relationship state in the enrichment sidecar", async () => {
 	const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
@@ -25,12 +22,12 @@ it("gets viewer-neutral trending data with relationship state in the enrichment 
 		viewer: "did:plc:viewer",
 		enrich: [
 			{
-				source: TRENDING_FOLLOW_SOURCE,
+				source: FOLLOW_VIEWER.source,
 				type: TYPE_VIEWER,
 				targets: ["people[].did"]
 			},
 			{
-				source: TRENDING_STAR_SOURCE,
+				source: STAR_VIEWER.source,
 				type: TYPE_VIEWER,
 				targets: ["repos[].did"]
 			}

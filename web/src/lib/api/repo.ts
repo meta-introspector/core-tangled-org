@@ -1,10 +1,11 @@
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "./client";
 import type { NiceCommit } from "./diff";
-import { enrich, handleOf, TYPE_MINIDOC } from "./enrich";
+import { REPO_OWNER_DOCS } from "./descriptors";
+import { authorOf, enrich, target } from "./enrich";
 import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "./records";
 import { branches as knotBranches, log as knotLog, tag as knotTag, tags as knotTags } from "./knot";
 import { httpStatusFor } from "./load";
-import { didFromUri, rkeyFromUri } from "./uri";
+import { rkeyFromUri } from "./uri";
 import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
@@ -123,15 +124,15 @@ export const resolveForkRepoLabels = async (
 		{
 			xrpc: "sh.tangled.repo.getReposByRepoDids",
 			params: { dids: repoDids },
-			enrich: [{ source: "sh.tangled.repo:.repo", type: TYPE_MINIDOC, targets: ["items[].uri"] }]
+			enrich: [target(REPO_OWNER_DOCS, ["items[].uri"])]
 		},
 		init
 	);
 	const labels: Record<string, string> = {};
 	for (const item of page.output.items ?? []) {
 		if (!item.value.repoDid) continue;
-		const handle = handleOf(page.data, didFromUri(item.uri), "sh.tangled.repo:.repo");
-		labels[item.value.repoDid] = `${handle}/${repoNameOf(item)}`;
+		const owner = authorOf(page.data, item.uri, REPO_OWNER_DOCS);
+		labels[item.value.repoDid] = `${owner.handle}/${repoNameOf(item)}`;
 	}
 	return labels;
 };

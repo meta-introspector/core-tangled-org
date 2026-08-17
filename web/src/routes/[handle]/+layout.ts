@@ -2,37 +2,30 @@ import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import type { MiniDoc } from "$lib/api/identity";
 import { getProfile, type ProfileRecord } from "$lib/api/records";
+import { enrich, countOf, targetAll, viewerRkeyOf } from "$lib/api/enrich";
 import {
-	enrich,
-	countOf,
-	viewerUriOf,
-	TYPE_COUNT,
-	TYPE_VIEWER,
-	type LinkDescriptor,
-	type LinkSource
-} from "$lib/api/enrich";
+	FOLLOWER_COUNT,
+	FOLLOWING_COUNT,
+	FOLLOW_VIEWER,
+	REPO_COUNT,
+	STARRED_COUNT,
+	STRING_COUNT,
+	VOUCH_COUNT
+} from "$lib/api/descriptors";
 import { toHttpError, httpStatusFor } from "$lib/api/load";
 import { ClientResponseError } from "$lib/api/client";
-import { rkeyFromUri } from "$lib/api/uri";
 import { getViewerVouch } from "$lib/api/graph";
 import type { ProfileCounts, DirectVouch } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
-const REPOS: LinkSource = "sh.tangled.repo:subject";
-const STRINGS: LinkSource = "sh.tangled.string:subject";
-const STARS: LinkSource = "sh.tangled.feed.star:.repo";
-const FOLLOWERS: LinkSource = "sh.tangled.graph.follow:subject";
-const FOLLOWING: LinkSource = "sh.tangled.graph.follow:.repo";
-const VOUCHES: LinkSource = "sh.tangled.graph.vouch:subject";
-
-const COUNT_DESCRIPTORS: LinkDescriptor[] = [
-	REPOS,
-	STRINGS,
-	STARS,
-	FOLLOWERS,
-	FOLLOWING,
-	VOUCHES
-].map((source) => ({ source, type: TYPE_COUNT }));
+const PROFILE_COUNTS = [
+	REPO_COUNT,
+	STRING_COUNT,
+	STARRED_COUNT,
+	FOLLOWER_COUNT,
+	FOLLOWING_COUNT,
+	VOUCH_COUNT
+];
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
@@ -48,11 +41,8 @@ export const load: LayoutLoad = async (event) => {
 	const resolved = await enrich<MiniDoc>(ctx, {
 		xrpc: "blue.microcosm.identity.resolveMiniDoc",
 		params: { identifier },
-		enrich: [
-			...COUNT_DESCRIPTORS.map((descriptor) => ({ ...descriptor, targets: ["did"] })),
-			...(viewerDid ? [{ source: FOLLOWERS, type: TYPE_VIEWER, targets: ["did"] }] : [])
-		],
-		...(viewerDid ? { viewer: viewerDid } : {})
+		enrich: targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
+		viewer: viewerDid
 	}).catch((cause) => toHttpError(cause, "Could not resolve user"));
 	const doc = resolved.output;
 
@@ -72,16 +62,15 @@ export const load: LayoutLoad = async (event) => {
 		});
 
 	const counts: ProfileCounts = {
-		repos: countOf(resolved.data, did, REPOS),
-		strings: countOf(resolved.data, did, STRINGS),
-		stars: countOf(resolved.data, did, STARS),
-		followers: countOf(resolved.data, did, FOLLOWERS),
-		following: countOf(resolved.data, did, FOLLOWING),
-		vouches: countOf(resolved.data, did, VOUCHES)
+		repos: countOf(resolved.data, did, REPO_COUNT),
+		strings: countOf(resolved.data, did, STRING_COUNT),
+		stars: countOf(resolved.data, did, STARRED_COUNT),
+		followers: countOf(resolved.data, did, FOLLOWER_COUNT),
+		following: countOf(resolved.data, did, FOLLOWING_COUNT),
+		vouches: countOf(resolved.data, did, VOUCH_COUNT)
 	};
-	const viewerFollowUri =
-		viewerDid && viewerDid !== did ? viewerUriOf(resolved.data, did, FOLLOWERS) : null;
-	const viewerFollowRkey = viewerFollowUri ? rkeyFromUri(viewerFollowUri) : viewerFollowUri;
+	const viewerFollowRkey =
+		viewerDid && viewerDid !== did ? viewerRkeyOf(resolved.data, did, FOLLOW_VIEWER) : null;
 
 	// the viewer's own vouch drives the button state. it's readable without auth
 	// via the viewer's own outgoing vouches, so it stays in the server load. the
