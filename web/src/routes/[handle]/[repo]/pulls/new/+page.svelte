@@ -23,6 +23,8 @@
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}
 		repoDid={data.repo.repoDid ?? ""}
+		repo={data.repo}
+		bobbinUrl={data.publicConfig.bobbinUrl}
 		knotMirrorUrl={data.publicConfig.knotMirrorUrl}
 		compose={data}
 	/>

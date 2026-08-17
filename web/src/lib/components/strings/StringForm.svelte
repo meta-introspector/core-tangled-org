@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import { now as tidNow } from "@atcute/tid";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -7,6 +8,7 @@
 	import ArrowUp from "$icon/arrow-up";
 	import X from "$icon/x";
 	import { getAuth } from "$lib/auth.svelte";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import { putString } from "$lib/api/strings";
 	import type { StringRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
@@ -18,7 +20,7 @@
 		filename?: string;
 		description?: string;
 		content?: string;
-		onsaved: (rkey: string) => void;
+		onsaved: (rkey: string, handle: string) => void;
 		oncancel?: () => void;
 	}
 
@@ -34,6 +36,15 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const accounts = $derived(auth?.accounts ?? []);
+
+	let picked = $state<string | null>(null);
+	const acting = $derived(
+		accounts.find((account) => account.did === picked) ?? {
+			did: auth?.currentDid ?? "",
+			handle: auth?.currentUser?.handle ?? ""
+		}
+	);
 
 	let filename = $state(untrack(() => initialFilename));
 	let description = $state(untrack(() => initialDescription));
@@ -44,8 +55,8 @@
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
-		const agent = auth.agent;
-		if (!agent) return;
+		if (!auth?.currentDid) return;
+		const agent = await auth.agentFor(acting.did as Did);
 		const targetRkey = rkey ?? tidNow();
 		const record: StringRecord = {
 			$type: "sh.tangled.string",
@@ -55,7 +66,7 @@
 			createdAt: createdAt ?? new Date().toISOString()
 		};
 		await putString(agent, targetRkey, record);
-		onsaved(targetRkey);
+		onsaved(targetRkey, acting.handle);
 	});
 </script>
 
@@ -116,6 +127,15 @@
 					>
 						Cancel
 					</Button>
+				{/if}
+				{#if mode === "create"}
+					<AccountSelector
+						{accounts}
+						bind:value={() => acting.did, (did) => (picked = did)}
+						label="Publish as"
+						disabled={publish.loading}
+						group="string-form"
+					/>
 				{/if}
 				<Button
 					type="submit"
