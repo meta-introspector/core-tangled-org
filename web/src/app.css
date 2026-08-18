@@ -9,6 +9,8 @@
 		"IBMPlexMono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono",
 		"Courier New", monospace;
 
+	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "cv05" 1, "tnum" 1;
+
 	/* =========================================================================
 	   Semantic color tokens — synced from Figma "Design System" › semantic colors
 	   Names mirror the Figma variables verbatim (`/` → `-`). Light-mode values
