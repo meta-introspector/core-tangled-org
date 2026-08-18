@@ -68,6 +68,7 @@ export const load: PageLoad = async (event) => {
 			default: {
 				const pinned = await fetchPinned(ctx, {
 					keys: parent.profile?.pinnedRepositories ?? [],
+					did,
 					handle,
 					viewerDid
 				});
