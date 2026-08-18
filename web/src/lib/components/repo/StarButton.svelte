@@ -1,6 +1,9 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import Star from "$icon/star";
 	import { getAuth } from "$lib/auth.svelte";
+	import { loginWithReturn } from "$lib/auth/guards";
 	import { createStar, deleteStar } from "$lib/api/graph";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
@@ -40,6 +43,11 @@
 
 	const starred = $derived(relation.active);
 	const failed = $derived(relation.failed || starCount.failed);
+	// if signed out, sends you to log in first, then back here
+	const loginHref = $derived(
+		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
+	);
+	const starsHref = $derived(resolve(`/${repoOwnerHandle}/${repoName}/stars` as "/"));
 
 	const toggle = async () => {
 		const agent = auth.agent;
@@ -65,37 +73,31 @@
 	};
 </script>
 
-{#if signedIn && repoDid}
-	<div class="flex flex-col flex-1 items-start">
-		<ButtonGroup class="w-full">
-			<Button
-				variant="default"
-				size="small"
-				{insetShadow}
-				loading={relation.loading}
-				disabled={!relation.known}
-				onclick={toggle}
-				class="flex-1"
-			>
-				<Star
-					class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
-					aria-hidden="true"
-				/>
-				<span>{starred ? "Unstar" : "Star"}</span>
-			</Button>
-			<Button
-				href={`/${repoOwnerHandle}/${repoName}/stars`}
-				variant="ghost"
-				size="small"
-				title="Starred by"
-			>
-				{formatCount(starCount.value)}
-			</Button>
-		</ButtonGroup>
-		{#if failed}
-			<p class="mt-1 typography-paragraph-small text-foreground-danger">
-				Something went wrong. Try again.
-			</p>
-		{/if}
-	</div>
-{/if}
+<div class="flex flex-1 flex-col items-start">
+	<ButtonGroup class="w-full">
+		<Button
+			variant="default"
+			size="small"
+			{insetShadow}
+			href={signedIn ? undefined : loginHref}
+			loading={relation.loading}
+			disabled={signedIn && (!relation.known || !repoDid)}
+			onclick={signedIn ? toggle : undefined}
+			class="flex-1"
+		>
+			<Star
+				class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
+				aria-hidden="true"
+			/>
+			<span>{starred ? "Unstar" : "Star"}</span>
+		</Button>
+		<Button href={starsHref} variant="ghost" size="small" title="Starred by">
+			{formatCount(starCount.value)}
+		</Button>
+	</ButtonGroup>
+	{#if failed}
+		<p class="mt-1 typography-paragraph-small text-foreground-danger">
+			Something went wrong. Try again.
+		</p>
+	{/if}
+</div>
