@@ -13,7 +13,7 @@
 			target: "text-foreground-default",
 			meta: "relative row-start-1 flex items-center justify-end",
 			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
-			toggle: "absolute inset-0 hidden items-center justify-end text-foreground-placeholder hover:text-foreground-muted md:group-hover/notification:flex hover:cursor-pointer",
+			toggle: "absolute inset-0 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
 			number: "col-start-1 row-start-2 text-left typography-paragraph-small text-foreground-muted",
 			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted"
 		},
@@ -65,9 +65,17 @@
 		event.stopPropagation();
 		onToggleRead?.(notification.id, !notification.read);
 	};
+
+	// client-side navigation leaves a popover open, so a row inside the topbar
+	// dropdown has to dismiss it on the way out
+	const open = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
+		onToggleRead?.(notification.id, true);
+		const popover = event.currentTarget.closest("[popover]");
+		if (popover instanceof HTMLElement) popover.hidePopover();
+	};
 </script>
 
-<a {href} class={style.root()} onclick={() => onToggleRead?.(notification.id, true)}>
+<a {href} class={style.root()} onclick={open}>
 	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
 
 	<div class={style.header()}>
