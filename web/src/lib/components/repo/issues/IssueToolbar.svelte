@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
-	import CircleX from "$icon/circle-x";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
@@ -47,7 +47,7 @@
 			href={resolve(`${base}?state=closed` as "/")}
 			{...segmentProps(state === "closed")}
 			size="small"
-			icon={CircleX}
+			icon={Ban}
 		>
 			<span>
 				<span class="hidden sm:inline">{formatCount(closedCount)}</span>
