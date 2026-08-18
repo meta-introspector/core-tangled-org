@@ -1,10 +1,10 @@
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob, Registration,
-    RegistryChange, Removal, Rename, RepoRef, RepoRegistryCob,
+    Accept, CollaboratorsChange, CollaboratorsCob, Grant, Invite, MembersChange, MembersCob,
+    Registration, RegistryChange, Removal, Rename, RepoRef, RepoRegistryCob,
 };
 use knot_git::Repo;
-use knot_index::{Index, Resolved};
+use knot_index::{Index, Resolved, Standing};
 use knot_types::{AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use proptest::prelude::*;
 
@@ -38,9 +38,18 @@ fn grant(subject: u8, t: i64) -> Grant {
     }
 }
 
+fn accept(subject: u8, t: i64) -> Accept {
+    Accept {
+        subject: acc(subject),
+        verified_at: UnixSeconds::new(t),
+    }
+}
+
 fn member_change(op: u8, subject: u8, t: i64) -> MembersChange {
     match op {
         0 => MembersChange::Add(grant(subject, t)),
+        1 => MembersChange::Accept(accept(subject, t)),
+        2 => MembersChange::Invite(Invite(grant(subject, t))),
         _ => MembersChange::Remove(Removal {
             subject: acc(subject),
         }),
@@ -50,6 +59,8 @@ fn member_change(op: u8, subject: u8, t: i64) -> MembersChange {
 fn collaborator_change(op: u8, subject: u8, t: i64) -> CollaboratorsChange {
     match op {
         0 => CollaboratorsChange::Add(grant(subject, t)),
+        1 => CollaboratorsChange::Accept(accept(subject, t)),
+        2 => CollaboratorsChange::Invite(Invite(grant(subject, t))),
         _ => CollaboratorsChange::Remove(Removal {
             subject: acc(subject),
         }),
@@ -83,7 +94,7 @@ proptest! {
 
     #[test]
     fn members_fold_equals_canonical_evaluate(
-        ops in prop::collection::vec((0u8..2, 0u8..4), 1..14)
+        ops in prop::collection::vec((0u8..4, 0u8..4), 1..14)
     ) {
         let world = World::seeded(7);
         let meta = Repo::open(&world.meta_path).unwrap();
@@ -111,22 +122,22 @@ proptest! {
 
         let canonical = store.get::<MembersCob>(object).unwrap();
         let roster = canonical.state();
-        let expected: Vec<Resolved<bool>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roster.contains(&acc(subject))))
+        let expected: Vec<Resolved<Option<Standing>>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roster.standing(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.is_member(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.member_standing(&acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.is_member(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.member_standing(&acc(s))).collect::<Vec<_>>(),
             expected
         );
     }
 
     #[test]
     fn collaborators_fold_equals_canonical_evaluate(
-        ops in prop::collection::vec((0u8..2, 0u8..4), 1..14)
+        ops in prop::collection::vec((0u8..4, 0u8..4), 1..14)
     ) {
         let world = World::seeded(8);
         let repo = repo_did(0);
@@ -157,15 +168,15 @@ proptest! {
 
         let canonical = store.get::<CollaboratorsCob>(object).unwrap();
         let roster = canonical.state();
-        let expected: Vec<Resolved<bool>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roster.contains(&acc(subject))))
+        let expected: Vec<Resolved<Option<Standing>>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roster.standing(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.is_collaborator(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.collaborator_standing(&repo, &acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.is_collaborator(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.collaborator_standing(&repo, &acc(s))).collect::<Vec<_>>(),
             expected
         );
     }
@@ -248,7 +259,7 @@ proptest! {
 
     #[test]
     fn two_rebuilds_are_observably_identical(
-        members in prop::collection::vec((0u8..2, 0u8..6), 0..16),
+        members in prop::collection::vec((0u8..3, 0u8..6), 0..16),
         registry in prop::collection::vec((0u8..3, 0u8..2, 0u8..4, 0u8..4), 0..10),
     ) {
         let world = World::seeded(10);
@@ -287,8 +298,8 @@ proptest! {
         second.rebuild().unwrap();
 
         prop_assert_eq!(
-            (0u8..6).map(|s| first.is_member(&acc(s))).collect::<Vec<_>>(),
-            (0u8..6).map(|s| second.is_member(&acc(s))).collect::<Vec<_>>()
+            (0u8..6).map(|s| first.effective_member(&acc(s))).collect::<Vec<_>>(),
+            (0u8..6).map(|s| second.effective_member(&acc(s))).collect::<Vec<_>>()
         );
         let lookups: Vec<(u8, u8)> = (0u8..2)
             .flat_map(|who| (0u8..4).map(move |rkey| (who, rkey)))

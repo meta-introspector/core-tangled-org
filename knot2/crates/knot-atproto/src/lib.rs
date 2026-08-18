@@ -53,7 +53,7 @@ use std::time::Duration;
 use futures::stream::{self, TryStreamExt};
 use http::StatusCode;
 use knot_cache::{
-    Admitted, AsyncCache, EntryCount, Expiring, GroupQuota, MokaFuture, Quotas, Rejected,
+    Admitted, AsyncCache, EntryCount, Expiring, Filled, GroupQuota, MokaFuture, Quotas, Rejected,
     TotalQuota, Weight,
 };
 use knot_runtime::{
@@ -61,8 +61,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid, RepoRkey, Rkey,
-    UnixSeconds,
+    AccountDid, Collection, DidRkey, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid,
+    RepoRkey, Rkey, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -238,10 +238,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
     }
 
     pub async fn resolve_identity(&self, did: &AccountDid) -> Result<Identity, AtprotoError> {
-        self.resolve_identity_inner(did).await.map_err(Into::into)
+        Ok(self.identity(did).await?.value)
     }
 
-    async fn resolve_identity_inner(&self, did: &AccountDid) -> Result<Identity, ResolveError> {
+    async fn identity(&self, did: &AccountDid) -> Result<Filled<Identity>, ResolveError> {
         let now = self.clock.now_unix_micros();
         let filled = self
             .identities
@@ -253,7 +253,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             .await;
         let fresh = filled.fresh;
         match filled.value.resolution {
-            Resolution::Found(identity) => Ok(identity),
+            Resolution::Found(value) => Ok(Filled { value, fresh }),
             Resolution::Transient(error) => Err(error),
             Resolution::Failed(error) if fresh || error.is_gone() => Err(error),
             Resolution::Failed(_) => Err(ResolveError::RecentlyFailed { did: did.clone() }),
@@ -327,7 +327,7 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             },
             Err(dns_error) => return Err(dns_error),
         };
-        let identity = self.resolve_identity_inner(&candidate).await?;
+        let identity = self.identity(&candidate).await?.value;
         if identity.claims_handle(handle) {
             Ok(candidate)
         } else {
@@ -523,8 +523,48 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         owner: &AccountDid,
         rkey: &RepoRkey,
     ) -> Result<RecordPresence, AtprotoError> {
-        let identity = self.resolve_identity(owner).await?;
-        let url = get_record_url(&identity.pds, owner, &repo_collection(), rkey)?;
+        self.record_present(owner, &repo_collection(), rkey.as_str())
+            .await
+    }
+
+    pub async fn subject_record_present(
+        &self,
+        owner: &AccountDid,
+        collection: &Nsid,
+        subject: &DidRkey,
+    ) -> Result<RecordPresence, AtprotoError> {
+        self.record_present(owner, collection, subject.as_str())
+            .await
+    }
+
+    async fn record_present(
+        &self,
+        owner: &AccountDid,
+        collection: &Nsid,
+        rkey: &str,
+    ) -> Result<RecordPresence, AtprotoError> {
+        let cached = self.identity(owner).await?;
+        let read = self.read_record(&cached.value, owner, collection, rkey).await?;
+        match read {
+            RecordPresence::Absent if !cached.fresh => {
+                let current = self.fetch_identity(owner).await?;
+                match current.pds.url() == cached.value.pds.url() {
+                    true => Ok(RecordPresence::Absent),
+                    false => self.read_record(&current, owner, collection, rkey).await,
+                }
+            }
+            settled => Ok(settled),
+        }
+    }
+
+    async fn read_record(
+        &self,
+        identity: &Identity,
+        owner: &AccountDid,
+        collection: &Nsid,
+        rkey: &str,
+    ) -> Result<RecordPresence, AtprotoError> {
+        let url = get_record_url(&identity.pds, owner, collection, rkey)?;
         resolve::guard_fetch_url(&url)?;
         let response = self.http.execute(HttpRequest::get(url)).await?;
         match response.status {
@@ -555,12 +595,33 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         method: &Nsid,
         replay: ReplayGuard,
     ) -> Result<AccountDid, AtprotoError> {
+        self.verify_addressed(token, method, &self.knot_did, replay)
+            .await
+    }
+
+    pub async fn verify_service_jwt_for_repo(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        repo: &RepoDid,
+    ) -> Result<AccountDid, AtprotoError> {
+        self.verify_addressed(token, method, repo, ReplayGuard::SingleUse)
+            .await
+    }
+
+    async fn verify_addressed(
+        &self,
+        token: &ServiceJwt,
+        method: &Nsid,
+        audience: &impl jwt::TokenAudience,
+        replay: ReplayGuard,
+    ) -> Result<AccountDid, AtprotoError> {
         let parsed = jwt::parse(token)?;
         let issuer = jwt::issuer(&parsed)?;
         let now_micros = self.clock.now_unix_micros();
         let now = UnixSeconds::new((now_micros.get() / 1_000_000) as i64);
 
-        jwt::check_claims(&parsed, &self.knot_did, method, now)?;
+        jwt::check_claims(&parsed, audience, method, now)?;
         let jti = jwt::nonce(&parsed)?;
 
         let identity = self.resolve_identity(&issuer).await?;
@@ -757,14 +818,14 @@ fn get_record_url(
     pds: &PdsEndpoint,
     owner: &AccountDid,
     collection: &Nsid,
-    rkey: &RepoRkey,
+    rkey: &str,
 ) -> Result<Url, AtprotoError> {
     let method: Nsid = Nsid::new_static("com.atproto.repo.getRecord").expect("literal nsid parses");
     let mut url = xrpc_url(pds, &method)?;
     url.query_pairs_mut()
         .append_pair("repo", owner.as_str())
         .append_pair("collection", collection.as_str())
-        .append_pair("rkey", rkey.as_str());
+        .append_pair("rkey", rkey);
     Ok(url)
 }
 
@@ -1201,6 +1262,83 @@ mod tests {
                 .await
                 .is_err(),
             "5xx from the PDS surfaces as an error so the caller can fall back to best-effort"
+        );
+    }
+
+    fn asking() -> (AccountDid, Nsid, DidRkey) {
+        let nsid = Nsid::new_static("sh.tangled.knot.memberAcceptance").unwrap();
+        (did(SQUID), nsid, DidRkey::new(KNOT).unwrap())
+    }
+
+    #[derive(Clone, Copy)]
+    enum Hosting {
+        Moved,
+        Blind,
+    }
+
+    fn serving(then: Hosting) -> (Atproto<impl HttpTransport, ManualClock>, Arc<AtomicUsize>) {
+        let (signing, lookups) = (signer(9), Arc::new(AtomicUsize::new(0)));
+        let counted = Arc::clone(&lookups);
+        let missing = Bytes::from_static(b"{\"error\":\"RecordNotFound\"}");
+        let http = FakeHttp::new(move |request| match request.url.host_str() {
+            Some("plc.directory") => match counted.fetch_add(1, Ordering::SeqCst) {
+                0 => Ok(ok(squid_doc(&signing))),
+                _ => match then {
+                    Hosting::Blind => Ok(status(StatusCode::BAD_REQUEST, Bytes::new())),
+                    Hosting::Moved => Ok(ok(did_doc(DocSpec {
+                        id: SQUID,
+                        signing: &signing,
+                        handle: "nel.pet",
+                        pds: "https://pds.anemone.town",
+                        method: MethodKind::Multikey,
+                    }))),
+                },
+            },
+            Some("pds.anemone.town") => Ok(ok(Bytes::new())),
+            _ => Ok(status(StatusCode::BAD_REQUEST, missing.clone())),
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        (atproto, lookups)
+    }
+
+    #[tokio::test]
+    async fn an_absence_is_re_read_against_the_pds_the_account_moved_to() {
+        let (atproto, lookups) = serving(Hosting::Moved);
+        let (owner, nsid, rkey) = asking();
+        let sealed = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        assert_eq!(
+            (sealed.unwrap(), lookups.load(Ordering::SeqCst)),
+            (RecordPresence::Absent, 1),
+            "nothing can have moved between the document this call read and the record it asked \
+             for, so a document this call resolved needs no second look"
+        );
+        let moved = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        assert_eq!(
+            (moved.unwrap(), lookups.load(Ordering::SeqCst)),
+            (RecordPresence::Present, 2),
+            "a 404 from the pds the account left is no evidence the record was deleted, and the \
+             document sat inside its ttl, so only an absence buys the second read"
+        );
+    }
+
+    #[tokio::test]
+    async fn directory_400_fails_read_and_leaves_document_intact() {
+        let (atproto, lookups) = serving(Hosting::Blind);
+        let (owner, nsid, rkey) = asking();
+        atproto.resolve_identity(&owner).await.unwrap();
+        let unproven = atproto.subject_record_present(&owner, &nsid, &rkey).await;
+        let intact = atproto.resolve_identity(&owner).await.unwrap();
+        assert!(
+            unproven.is_err(),
+            "the 404 came off a pds the knot can no longer confirm is the current one, so \
+             calling the record deleted would revoke on a guess"
+        );
+        assert_eq!(
+            (intact.pds.url().as_str(), lookups.load(Ordering::SeqCst)),
+            ("https://pds.oyster.cafe/", 2),
+            "a confirmation that fails leaves the document every other caller reads alone: a 400 \
+             from the directory mustn't cost this account its ssh keys or its service auth, and \
+             the surviving document answers this third read off one fill and one confirmation"
         );
     }
 
