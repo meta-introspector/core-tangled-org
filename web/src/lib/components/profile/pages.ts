@@ -425,6 +425,7 @@ export const fetchProfileCard = async (
 
 export interface PinnedOptions {
 	keys: readonly string[];
+	did: string;
 	handle: string;
 	viewerDid?: string;
 }
@@ -434,8 +435,13 @@ export interface PinnedOptions {
 // hydrate
 export const fetchPinned = async (
 	ctx: BobbinContext,
-	{ keys, handle, viewerDid }: PinnedOptions
+	{ keys, did, handle, viewerDid }: PinnedOptions
 ): Promise<RepoCardData[]> => {
+	const ownerHandleOf = (item: ListItem, data: Sidecar): string => {
+		const owner = authorOf(data, item.uri, REPO_OWNER_DOCS);
+		const resolved = owner.did === did ? handle : owner.handle;
+		return resolved.endsWith(".invalid") ? owner.did : resolved;
+	};
 	const dids = keys.filter((key) => key.startsWith("did:"));
 	const uris = keys.filter((key) => key.startsWith("at://"));
 	const [byDid, byUri] = await Promise.all([
@@ -443,7 +449,10 @@ export const fetchPinned = async (
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getReposByRepoDids",
 					params: { dids },
-					enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+					enrich: [
+						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
+						target(REPO_OWNER_DOCS, ["items[].uri"])
+					],
 					viewer: viewerDid
 				})
 			: emptyItems<ListItem>(),
@@ -451,7 +460,10 @@ export const fetchPinned = async (
 			? enrich<{ items: ListItem[] }>(ctx, {
 					xrpc: "sh.tangled.repo.getRepos",
 					params: { repos: uris },
-					enrich: targetAll(REPO_STATS, ["items[].value.repoDid"]),
+					enrich: [
+						...targetAll(REPO_STATS, ["items[].value.repoDid"]),
+						target(REPO_OWNER_DOCS, ["items[].uri"])
+					],
 					viewer: viewerDid
 				})
 			: emptyItems<ListItem>()
@@ -459,10 +471,11 @@ export const fetchPinned = async (
 	const cards = new Map<string, RepoCardData>();
 	for (const item of byDid.output.items) {
 		const repoDid = (item.value as RepoRecord).repoDid;
-		if (repoDid) cards.set(repoDid, resolveRepoCard(item, handle, byDid.data));
+		if (repoDid)
+			cards.set(repoDid, resolveRepoCard(item, ownerHandleOf(item, byDid.data), byDid.data));
 	}
 	for (const item of byUri.output.items) {
-		cards.set(item.uri, resolveRepoCard(item, handle, byUri.data));
+		cards.set(item.uri, resolveRepoCard(item, ownerHandleOf(item, byUri.data), byUri.data));
 	}
 	return keys
 		.map((key) => cards.get(key))
