@@ -1,0 +1,308 @@
+package xrpc
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/tangled"
+	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/quota"
+	xrpcerr "tangled.org/core/xrpc/errors"
+)
+
+func (x *Xrpc) checkSpindleOwner(r *http.Request) (syntax.DID, *xrpcerr.XrpcError, int) {
+	actorDid, ok := r.Context().Value(ActorDid).(syntax.DID)
+	if !ok {
+		err := xrpcerr.MissingActorDidError
+		return "", &err, http.StatusUnauthorized
+	}
+
+	isOwner, err := x.Enforcer.IsSpindleOwner(actorDid.String(), rbac.ThisServer)
+	if err != nil {
+		x.Logger.ErrorContext(r.Context(), "failed to check spindle owner", "did", actorDid.String(), "err", err)
+		errObj := xrpcerr.GenericError(err)
+		return "", &errObj, http.StatusInternalServerError
+	}
+	if !isOwner {
+		x.Logger.ErrorContext(r.Context(), "insufficient permissions", "did", actorDid.String())
+		errObj := xrpcerr.AccessControlError(actorDid.String())
+		return "", &errObj, http.StatusUnauthorized
+	}
+
+	return actorDid, nil, 0
+}
+
+func (x *Xrpc) getQuotaStore() (quota.Store, error) {
+	if x.QuotaStore != nil {
+		return x.QuotaStore, nil
+	}
+	if x.Db != nil {
+		return db.NewQuotaStore(x.Db, quota.Defaults{}), nil
+	}
+	return nil, errors.New("quota store unavailable")
+}
+
+func (x *Xrpc) SetLimit(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota set limit failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	var data tangled.SpindleQuotaSet_Input
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+
+	if _, err := syntax.ParseDID(data.Did); err != nil {
+		fail(xrpcerr.GenericError(fmt.Errorf("invalid DID: %s", data.Did)), http.StatusBadRequest)
+		return
+	}
+
+	if err := quota.ValidateOverride(data.Did, data.Resource); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+
+	hasLimit := data.Limit != nil
+	hasUnlimited := data.Unlimited != nil && *data.Unlimited
+
+	if !hasLimit && !hasUnlimited {
+		fail(xrpcerr.GenericError(errors.New("must specify either limit or unlimited")), http.StatusBadRequest)
+		return
+	}
+	if hasLimit && hasUnlimited {
+		fail(xrpcerr.GenericError(errors.New("cannot specify both limit and unlimited")), http.StatusBadRequest)
+		return
+	}
+
+	var limitVal int64 = -1
+	if hasLimit {
+		limitInt := *data.Limit
+		if limitInt <= 0 {
+			fail(xrpcerr.GenericError(fmt.Errorf("limit must be positive: %d", limitInt)), http.StatusBadRequest)
+			return
+		}
+		limitVal = limitInt
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	if err := qs.SetLimit(r.Context(), data.Did, data.Resource, limitVal); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (x *Xrpc) UnsetLimit(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota unset limit failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	var data tangled.SpindleQuotaUnset_Input
+	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+
+	if _, err := syntax.ParseDID(data.Did); err != nil {
+		fail(xrpcerr.GenericError(fmt.Errorf("invalid DID: %s", data.Did)), http.StatusBadRequest)
+		return
+	}
+
+	if err := quota.ValidateOverride(data.Did, data.Resource); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	if err := qs.UnsetLimit(r.Context(), data.Did, data.Resource); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (x *Xrpc) GetLimit(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota get limit failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	did := r.URL.Query().Get("did")
+	resource := r.URL.Query().Get("resource")
+	if err := quota.ValidateOverride(did, resource); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
+		return
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	lim, err := qs.GetLimit(r.Context(), did, resource)
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+	if lim == nil {
+		fail(xrpcerr.NewXrpcError(
+			xrpcerr.WithTag("LimitNotFound"),
+			xrpcerr.WithMessage("no override set for this did and resource"),
+		), http.StatusNotFound)
+		return
+	}
+
+	out := tangled.SpindleQuotaGet_Output{
+		Limit: &tangled.SpindleQuotaDefs_Limit{
+			Did:      lim.DID,
+			Resource: lim.Resource,
+			Limit:    lim.Limit,
+		},
+	}
+
+	if err := writeJson(w, http.StatusOK, out); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+}
+
+func (x *Xrpc) ListLimits(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota list limits failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	limits, err := qs.ListLimits(r.Context())
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	out := tangled.SpindleQuotaList_Output{
+		Limits: make([]*tangled.SpindleQuotaDefs_Limit, 0, len(limits)),
+	}
+	for _, lim := range limits {
+		out.Limits = append(out.Limits, &tangled.SpindleQuotaDefs_Limit{
+			Did:      lim.DID,
+			Resource: lim.Resource,
+			Limit:    lim.Limit,
+		})
+	}
+
+	if err := writeJson(w, http.StatusOK, out); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+}
+
+func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger
+	fail := func(e xrpcerr.XrpcError, status int) {
+		l.ErrorContext(r.Context(), "quota usage failed", "kind", e.Tag, "error", e.Message)
+		writeError(w, e, status)
+	}
+
+	if _, errObj, status := x.checkSpindleOwner(r); errObj != nil {
+		fail(*errObj, status)
+		return
+	}
+
+	scopeFilter := r.URL.Query().Get("scope")
+	didFilter := r.URL.Query().Get("did")
+
+	if scopeFilter != "" && scopeFilter != string(quota.ScopeUser) && scopeFilter != string(quota.ScopeRepo) {
+		fail(xrpcerr.GenericError(fmt.Errorf("invalid scope: %s", scopeFilter)), http.StatusBadRequest)
+		return
+	}
+	if didFilter != "" {
+		if _, err := syntax.ParseDID(didFilter); err != nil {
+			fail(xrpcerr.GenericError(fmt.Errorf("invalid DID: %s", didFilter)), http.StatusBadRequest)
+			return
+		}
+	}
+
+	qs, err := x.getQuotaStore()
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	usages, err := qs.ListUsage(r.Context())
+	if err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+
+	out := tangled.SpindleQuotaUsage_Output{
+		Usages: make([]*tangled.SpindleQuotaDefs_Usage, 0),
+	}
+	for _, u := range usages {
+		if scopeFilter != "" && string(u.Scope) != scopeFilter {
+			continue
+		}
+		if didFilter != "" && u.DID != didFilter {
+			continue
+		}
+		out.Usages = append(out.Usages, &tangled.SpindleQuotaDefs_Usage{
+			Scope:    string(u.Scope),
+			Did:      u.DID,
+			Resource: u.Resource,
+			Used:     u.Used,
+		})
+	}
+
+	if err := writeJson(w, http.StatusOK, out); err != nil {
+		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
+		return
+	}
+}

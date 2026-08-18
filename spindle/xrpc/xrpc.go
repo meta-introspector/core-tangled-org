@@ -20,6 +20,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	xrpcerr "tangled.org/core/xrpc/errors"
 	"tangled.org/core/xrpc/serviceauth"
@@ -62,6 +63,7 @@ type Xrpc struct {
 	Notifier       *notifier.Notifier
 	ServiceAuth    *serviceauth.ServiceAuth
 	Trigger        PipelineTrigger
+	QuotaStore     quota.Store
 }
 
 func (x *Xrpc) Router() http.Handler {
@@ -75,6 +77,11 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.RepoListSecretsNSID, x.ListSecrets)
 		r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
 		r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
+		r.Post("/"+tangled.SpindleQuotaSetNSID, x.SetLimit)
+		r.Post("/"+tangled.SpindleQuotaUnsetNSID, x.UnsetLimit)
+		r.Get("/"+tangled.SpindleQuotaGetNSID, x.GetLimit)
+		r.Get("/"+tangled.SpindleQuotaListNSID, x.ListLimits)
+		r.Get("/"+tangled.SpindleQuotaUsageNSID, x.GetUsage)
 	})
 
 	// service query endpoints (no auth required)
