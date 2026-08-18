@@ -110,6 +110,14 @@
 # Can also be specified via environment variable `KNOT_LEGACY_ADMIN_SECRET_ENV`.
 #legacy_admin_secret_env =
 
+# Can also be specified via environment variable `KNOT_ACL_ACCEPTANCE_TTL_SECS`.
+# Default value: 60
+#acceptance_ttl_secs = 60
+
+# Can also be specified via environment variable `KNOT_ACL_ACCEPTANCE_GRACE_SECS`.
+# Default value: 21600
+#acceptance_grace_secs = 21600
+
 [repo]
 # Can also be specified via environment variable `KNOT_SCAN_PATH`.
 # Required! This value must be specified.
@@ -494,8 +502,8 @@
 
 [messages.reject]
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_RESERVED_REFS`.
-# Default value: "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed"
-#reserved_refs = "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed"
+# Default value: "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/* and refs/atproto/* are reserved and can't be pushed"
+#reserved_refs = "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/* and refs/atproto/* are reserved and can't be pushed"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_CREATE_ONLY`.
 # Default value: "existing refs/cobs/* object cannot be modified or deleted over the wire"
@@ -508,6 +516,14 @@
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_HIDDEN_RESERVED`.
 # Default value: "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
 #hidden_reserved = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
+
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_ATPROTO_RESERVED`.
+# Default value: "refs/atproto/* is reserved for the knot's atproto commit chain and can't be pushed"
+#atproto_reserved = "refs/atproto/* is reserved for the knot's atproto commit chain and can't be pushed"
+
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_CHECKPOINT_RESERVED`.
+# Default value: "refs/cob-checkpoints/* is reserved for knot-written collaborative-object snapshots and can't be pushed"
+#checkpoint_reserved = "refs/cob-checkpoints/* is reserved for knot-written collaborative-object snapshots and can't be pushed"
 
 # Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_VERIFICATION`.
 # Default value: "collaborative-object verification failed: {error}"

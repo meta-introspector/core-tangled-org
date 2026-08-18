@@ -20,6 +20,13 @@ pub async fn run(seed: u64, rounds: u32) -> Trace {
     workload::execute(harness, seed, plan).await
 }
 
+pub fn error_digest(error: &str, message: &str) -> u64 {
+    workload::body_digest(&workload::encode_body(serde_json::json!({
+        "error": error,
+        "message": message,
+    })))
+}
+
 pub fn predict(seed: u64, rounds: u32) -> Projection {
     workload::predict(seed, rounds)
 }

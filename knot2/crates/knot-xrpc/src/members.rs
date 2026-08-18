@@ -8,19 +8,20 @@ use serde::Deserialize;
 
 use knot_acl::{KnotAcl, can_admin_knot};
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Grant, MembersChange, MembersCob, Removal};
+use knot_cobs::{Announcement, Grant, Invite, MembersChange, MembersCob, Removal};
 use knot_events::KnotMemberUpdate;
 use knot_git::Repo;
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::AccountDid;
+use knot_types::{AccountDid, UnixSeconds};
 
-use crate::cob::grant_set_apply;
+use crate::cob::{Authorized, roster_apply};
+use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_gate};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
 pub(crate) const ADD_ROUTE: &str = "/xrpc/sh.tangled.knot.addMember";
 pub(crate) const REMOVE_ROUTE: &str = "/xrpc/sh.tangled.knot.removeMember";
+pub(crate) const ACCEPT_ROUTE: &str = "/xrpc/sh.tangled.knot.acceptMembership";
 
 #[derive(Deserialize)]
 pub(crate) struct SubjectInput {
@@ -40,7 +41,7 @@ pub(crate) async fn add_member<H: HttpTransport, C: Clock>(
     }
 
     let SubjectInput { subject } = decode(&body)?;
-    grant_membership(
+    offer_membership(
         &state,
         Grant {
             subject,
@@ -51,18 +52,29 @@ pub(crate) async fn add_member<H: HttpTransport, C: Clock>(
     .await
 }
 
-pub(crate) async fn grant_membership<H: HttpTransport, C: Clock>(
+pub(crate) async fn offer_membership<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
-    grant: Grant,
+    offer: Grant,
 ) -> Result<Response, XrpcError> {
-    if state.admins.contains(&grant.subject)
-        || matches!(state.index.is_member(&grant.subject), Resolved::Ready(true))
-    {
+    if state.admins.contains(&offer.subject) {
         return Ok(ok_empty());
     }
 
-    let now = grant.created_at;
-    let event_subject = grant.subject.clone();
+    let now = offer.created_at;
+    commit_members(
+        state,
+        Authorized::by_operator(MembersChange::Invite(Invite(offer)))?,
+        now,
+    )
+    .await
+}
+
+async fn commit_members<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    change: Authorized<MembersChange>,
+    now: UnixSeconds,
+) -> Result<Response, XrpcError> {
+    let subject = change.subject().clone();
     let signer = state.secrets.signer(&state.knot_did)?;
     let meta_path = state.meta_path.clone();
     let index = Arc::clone(&state.index);
@@ -72,18 +84,15 @@ pub(crate) async fn grant_membership<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        let changed = grant_set_apply::<MembersCob>(
-            &CobStore::new(&meta),
-            &home,
-            MembersChange::Add(grant),
-            &signer,
-            now,
-            true,
-        )?;
-        index.refresh_members()?;
-        if changed {
-            events.publish(&KnotMemberUpdate::added(event_subject));
+        let announced =
+            roster_apply::<MembersCob>(&CobStore::new(&meta), &home, change, &signer, now)?;
+        if let Some(update) = announced.map(|announcement| match announcement {
+            Announcement::Effective => KnotMemberUpdate::added(subject),
+            Announcement::Cleared => KnotMemberUpdate::removed(subject),
+        }) {
+            events.publish(&update);
         }
+        index.refresh_members()?;
         Ok(())
     })
     .await?;
@@ -104,37 +113,39 @@ pub(crate) async fn remove_member<H: HttpTransport, C: Clock>(
     }
 
     let SubjectInput { subject } = decode(&body)?;
-    if matches!(state.index.is_member(&subject), Resolved::Ready(false)) {
+    commit_members(
+        &state,
+        Authorized::by_operator(MembersChange::Remove(Removal { subject }))?,
+        state.now(),
+    )
+    .await
+}
+
+pub(crate) async fn accept_membership<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let actor = state.authenticate(&headers, &method).await?;
+    let AcceptanceInput { acceptance: uri } = decode(&body)?;
+    let acceptance = AcceptanceRef::parse(&uri, Acceptances::OfMembership)?.written_by(&actor)?;
+    acceptance.names_knot(&state.knot_did)?;
+
+    let standing = crate::folded_member_standing(&state, &actor).await?;
+    if matches!(
+        consent_gate(standing, "no membership offer for you on this knot")?,
+        Consent::Recorded
+    ) {
         return Ok(ok_empty());
     }
+    acceptance.require_published(&state).await?;
 
-    let now = state.now();
-    let event_subject = subject.clone();
-    let removal = Removal { subject };
-    let signer = state.secrets.signer(&state.knot_did)?;
-    let meta_path = state.meta_path.clone();
-    let index = Arc::clone(&state.index);
-    let cob_locks = Arc::clone(&state.cob_locks);
-    let events = Arc::clone(&state.events);
-    let home = CobHome::from(&state.knot_did);
-    run_blocking(move || {
-        let _guard = cob_locks.meta();
-        let meta = Repo::open(&meta_path)?;
-        let changed = grant_set_apply::<MembersCob>(
-            &CobStore::new(&meta),
-            &home,
-            MembersChange::Remove(removal),
-            &signer,
-            now,
-            false,
-        )?;
-        index.refresh_members()?;
-        if changed {
-            events.publish(&KnotMemberUpdate::removed(event_subject));
-        }
-        Ok(())
-    })
-    .await?;
-
-    Ok(ok_empty())
+    let verified_at = state.now();
+    commit_members(
+        &state,
+        Authorized::accepted_by(MembersChange::Accept, &actor, verified_at),
+        verified_at,
+    )
+    .await
 }

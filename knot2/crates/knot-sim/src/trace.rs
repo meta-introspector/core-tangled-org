@@ -66,6 +66,7 @@ pub struct RepoCollaborators {
 pub struct Projection {
     pub members: Vec<AccountDid>,
     pub blocked: Vec<AccountDid>,
+    pub collaborators: Vec<Vec<AccountDid>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]

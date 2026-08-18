@@ -14,6 +14,7 @@ knot-lfs = { workspace = true }
 knot-pack = { workspace = true }
 knot-index = { workspace = true }
 knot-acl = { workspace = true }
+knot-consent = { workspace = true }
 knot-atproto = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
