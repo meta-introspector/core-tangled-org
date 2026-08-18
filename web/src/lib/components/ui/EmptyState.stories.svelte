@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import Inbox from "$icon/inbox";
 	import EmptyState from "./EmptyState.svelte";
 	import Link from "./Link.svelte";
 
@@ -21,3 +22,8 @@
 		<Link href="/repo/new">Create one</Link>
 	</EmptyState>
 </Story>
+
+<Story
+	name="Card"
+	args={{ message: "No issues yet.", icon: Inbox, shadow: true, background: true }}
+/>

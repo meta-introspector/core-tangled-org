@@ -5,7 +5,7 @@
 		slots: {
 			trigger: "flex min-w-0 items-center gap-1.5 text-foreground-muted",
 			chevron: "size-3 shrink-0",
-			header: "px-2 py-1.5 typography-paragraph-small text-foreground-muted"
+			header: "border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted"
 		}
 	});
 </script>
