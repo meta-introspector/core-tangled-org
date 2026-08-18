@@ -8,14 +8,8 @@
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
-	// a ButtonGroup draws the border its segments give up, so it used to stand 2px
-	// taller than the bare star button next to it — signed out, that mismatch shows.
-	const actionsShareAHeight = async ({ canvas }: PlayContext) => {
-		const star = canvas.getAllByTitle("Starred by")[0];
-		const forkGroup = canvas.getAllByRole("link", { name: "Fork" })[0].parentElement!;
-		await expect(star.offsetHeight).toBe(forkGroup.offsetHeight);
-	};
-
+	// the star control is the same ButtonGroup signed in or out, so it always
+	// stands exactly as tall as the fork group beside it
 	const groupsShareAHeight = async ({ canvas }: PlayContext) => {
 		const starGroup = canvas.getAllByTitle("Starred by")[0].parentElement!;
 		const forkGroup = canvas.getAllByRole("link", { name: "Fork" })[0].parentElement!;
@@ -45,7 +39,7 @@
 	});
 </script>
 
-<Story name="Full metadata" asChild play={actionsShareAHeight}>
+<Story name="Full metadata" asChild play={groupsShareAHeight}>
 	<StoryAuthProvider>
 		<RepoHeader {repo} {counts} />
 	</StoryAuthProvider>
@@ -70,7 +64,7 @@
 	</StoryAuthProvider>
 </Story>
 
-<!-- signed in: star becomes a toggle group, so both action groups share a height -->
+<!-- signed in the star segment toggles instead of linking to log in -->
 <Story name="Signed in" asChild play={groupsShareAHeight}>
 	<MockAuthProvider>
 		<RepoHeader {repo} {counts} viewerStarRkey={null} />
