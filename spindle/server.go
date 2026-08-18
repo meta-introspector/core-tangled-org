@@ -316,34 +316,28 @@ func (s *Spindle) DB() *db.DB {
 	return s.db
 }
 
-// Engines returns the map of available engines.
 func (s *Spindle) Engines() map[string]models.Engine {
 	return s.engs
 }
 
-// Vault returns the secrets manager instance.
 func (s *Spindle) Vault() secrets.Manager {
 	return s.vault
 }
 
-// Notifier returns the notifier instance.
 func (s *Spindle) Notifier() *notifier.Notifier {
 	return s.n
 }
 
-// Enforcer returns the RBAC enforcer instance.
 func (s *Spindle) Enforcer() *rbac.Enforcer {
 	return s.e
 }
 
-// SetMotdContent sets custom MOTD content, replacing the embedded default.
 func (s *Spindle) SetMotdContent(content []byte) {
 	s.motdMu.Lock()
 	defer s.motdMu.Unlock()
 	s.motd = content
 }
 
-// GetMotdContent returns the current MOTD content.
 func (s *Spindle) GetMotdContent() []byte {
 	s.motdMu.RLock()
 	defer s.motdMu.RUnlock()
@@ -366,24 +360,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 		return fmt.Errorf("starting metrics listener: %w", err)
 	}
 
-	// only standalone runs the local queue. mill hosts place directly onto
-	// executors, and executors only run jobs explicitly assigned by a mill
-	workersCtx, cancelWorkers := context.WithCancel(runCtx)
-	s.StartJobWorkers(workersCtx)
-	defer func() {
-		cancelWorkers()
-		done := make(chan struct{})
-		go func() {
-			s.jobWorkers.Wait()
-			close(done)
-		}()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			s.l.Warn("timed out waiting for job workers to stop")
-		}
-	}()
-
+	// an executor dials out to its mill and takes work from it
 	var execDone chan struct{}
 	if s.exec != nil {
 		execDone = make(chan struct{})
@@ -432,6 +409,9 @@ func (s *Spindle) Start(ctx context.Context) error {
 			defer tapCancel()
 		}
 
+		// tap must be ready before owner wipes start
+		s.resumeWipes(ctx)
+
 		go func() {
 			s.l.Info("starting knot event consumer")
 			s.ks.Start(runCtx)
@@ -440,6 +420,23 @@ func (s *Spindle) Start(ctx context.Context) error {
 		s.l.Info("starting tap client", "url", s.cfg.Server.Tap.Url)
 		s.tap.Start(tapCtx)
 	}
+
+	// start workers after resuming wipes so banned jobs cannot run
+	workersCtx, cancelWorkers := context.WithCancel(runCtx)
+	s.StartJobWorkers(workersCtx)
+	defer func() {
+		cancelWorkers()
+		done := make(chan struct{})
+		go func() {
+			s.jobWorkers.Wait()
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			s.l.Warn("timed out waiting for job workers to stop")
+		}
+	}()
 
 	server := &http.Server{
 		Addr:    s.cfg.Server.ListenAddr,
@@ -784,6 +781,13 @@ func (s *Spindle) processKnotStreamInner(ctx context.Context, src eventconsumer.
 			return fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
 		}
 
+		if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
+			return fmt.Errorf("checking bans: %w", err)
+		} else if ban != nil {
+			l.Warn("dropping push for banned repo")
+			return nil
+		}
+
 		if src.Host != repo.Knot {
 			return fmt.Errorf("repo knot does not match event source: %s != %s", src.Host, repo.Knot)
 		}
@@ -931,7 +935,6 @@ func (s *Spindle) resolvePipelineSourceRepo(ctx context.Context, trigger *tangle
 	return s.resolveSourceRepoInfo(ctx, repoDid)
 }
 
-// resolveSourceRepoInfo resolves trigger-repo metadata for a source repo DID.
 func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID) (*tangled.Pipeline_TriggerRepo, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err == nil {
@@ -950,9 +953,6 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, res.KnotURL.Host(), ownership.OwnerDid.String(), ownership.Rkey.String(), repoDid.String()), nil
 }
 
-// runPipeline compiles and enqueues the pipeline for the given revision.
-// sourceRepo is the resolved repo the code was checked out from, forwarded to
-// processPipeline for env vars.
 func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
@@ -996,7 +996,6 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 	return pipelineId, err
 }
 
-// filterWorkflows filters workflows to the requested names
 func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*tangled.Pipeline_Workflow {
 	allowed := make(map[string]struct{}, len(only))
 	for _, n := range only {
@@ -1020,6 +1019,12 @@ func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, re
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
+	}
+
+	if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
+		return "", fmt.Errorf("checking bans: %w", err)
+	} else if ban != nil {
+		return "", fmt.Errorf("repo %s is banned", repoDid)
 	}
 
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
@@ -1061,6 +1066,13 @@ func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, re
 	if sourceInfo == nil {
 		sourceInfo = triggerRepo
 	} else {
+		// reject a banned source before running its workflow
+		sourceOwner, _ := syntax.ParseDID(sourceInfo.Did)
+		if ban, err := s.db.IsBanned(sourceRepo, sourceOwner); err != nil {
+			return "", fmt.Errorf("checking bans: %w", err)
+		} else if ban != nil {
+			return "", fmt.Errorf("source repo %s is banned", sourceRepo)
+		}
 		sourceRepoStr := sourceRepo.String()
 		trigger.SourceRepo = &sourceRepoStr
 	}
@@ -1177,8 +1189,6 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 	return rawPipeline, nil
 }
 
-// newRepoPath creates a path to store repository by its did and rkey.
-// The path format would be: `/data/repos/did:plc:foo/sh.tangled.repo/repo-rkey
 func (s *Spindle) newRepoPath(repo syntax.DID) string {
 	return filepath.Join(s.cfg.Server.RepoDir, repo.String())
 }
@@ -1359,7 +1369,6 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}, pipelineId)
 }
 
-// enqueues the workflows in tpl.
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 	if err := s.db.EnqueueJob(

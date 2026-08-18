@@ -81,6 +81,13 @@ func (t *Tap) AddOwnerDIDs(ctx context.Context, dids []syntax.DID) error {
 	return t.tap.AddRepos(ctx, dids)
 }
 
+func (t *Tap) RemoveOwnerDIDs(ctx context.Context, dids []syntax.DID) error {
+	if len(dids) == 0 {
+		return nil
+	}
+	return t.tap.RemoveRepos(ctx, dids)
+}
+
 func (t *Tap) Start(connCtx context.Context) {
 	go t.tap.Connect(connCtx, &tapc.SimpleIndexer{
 		EventHandler:   t.processEvent,
@@ -142,6 +149,19 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return nil
 		}
 
+		if ban, err := t.spindle.db.IsBanned(repoDid, ownerDid); err != nil {
+			return fmt.Errorf("checking bans: %w", err)
+		} else if ban != nil {
+			l.Warn("refusing banned repo")
+			// wiping is best-effort and retried by the next record or
+			// resumeWipes; nacking would poison redelivery on any
+			// persistent cleanup failure
+			if err := t.spindle.WipeRepo(ctx, repoDid, "banned"); err != nil {
+				l.Error("wipe of banned repo failed", "err", err)
+			}
+			return nil
+		}
+
 		isMember, err := t.spindle.e.IsSpindleMember(ownerDid.String(), rbac.ThisServer)
 		if err != nil {
 			return fmt.Errorf("checking spindle membership: %w", err)
@@ -151,7 +171,7 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return nil
 		}
 
-		// check if this repo DID is already owned by someone else
+		// a repo did already owned by someone else is a hijack attempt
 		existingRepo, err := t.spindle.db.GetRepoByDid(repoDid)
 		if err == nil {
 			if existingRepo.Owner != ownerDid {
@@ -160,6 +180,15 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			}
 		} else if !errors.Is(err, sql.ErrNoRows) {
 			return fmt.Errorf("lookup existing repo by DID: %w", err)
+		}
+
+		// recheck at the commit point: a ban landing during the checks above
+		// would otherwise register the repo after its wipe already ran
+		if ban, err := t.spindle.db.IsBanned(repoDid, ownerDid); err != nil {
+			return fmt.Errorf("rechecking bans: %w", err)
+		} else if ban != nil {
+			l.Warn("repo banned mid-registration")
+			return nil
 		}
 
 		if err := t.spindle.e.AddRepo(ownerDid.String(), rbac.ThisServer, repoDid.String()); err != nil {
@@ -183,7 +212,6 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return fmt.Errorf("add repo: %w", err)
 		}
 
-		// setup sparse sync
 		repoCloneUri := t.spindle.newRepoCloneUrl(repo.Knot, repo.RepoDid)
 		repoPath := t.spindle.newRepoPath(repo.RepoDid)
 		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, "", sparseWorkflowDir); err != nil {
@@ -225,32 +253,10 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 
 func (t *Tap) teardownRepo(l *slog.Logger, repo *db.Repo, ownerDid syntax.DID, rkey syntax.RecordKey) error {
 	if repo.RepoDid != "" {
-		collabs, err := t.spindle.db.ListCollaboratorsByRepoDid(repo.RepoDid)
-		if err != nil {
-			l.Error("failed to list collaborators for cleanup", "err", err)
-			return fmt.Errorf("list collaborators: %w", err)
-		}
-		for _, c := range collabs {
-			if err := t.spindle.e.RemoveCollaborator(c.Subject.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-				l.Error("failed to remove collaborator policy", "subject", c.Subject, "err", err)
-				return fmt.Errorf("remove collaborator policy: %w", err)
-			}
-		}
-		if err := t.spindle.db.DeleteRepoCollaboratorsByRepoDid(repo.RepoDid); err != nil {
-			l.Error("failed to clear collaborator rows", "err", err)
-			return err
-		}
-		if err := t.spindle.e.RemoveRepo(ownerDid.String(), rbac.ThisServer, repo.RepoDid.String()); err != nil {
-			l.Error("failed to remove repo policy", "err", err)
-			return fmt.Errorf("remove repo policy: %w", err)
-		}
+		return t.spindle.WipeRepo(context.Background(), repo.RepoDid, "repo record removed")
 	}
-	if err := t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, rkey); err != nil {
-		l.Error("failed to delete repo row", "err", err)
-		return fmt.Errorf("delete repo row: %w", err)
-	}
-	// TODO: clear sparse-synced git repo
-	return nil
+	// rows without a repo did never got past registration
+	return t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, rkey)
 }
 
 func (t *Tap) processCollaborator(ctx context.Context, evt *tapc.RecordEventData) error {
@@ -517,6 +523,13 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 	if err != nil {
 		l.Warn("target repo is not ingested yet", "repo", record.Target.Repo, "err", err)
 		return fmt.Errorf("target repo is unknown")
+	}
+
+	if ban, err := s.db.IsBanned(repo.RepoDid, repo.Owner); err != nil {
+		return fmt.Errorf("checking bans: %w", err)
+	} else if ban != nil {
+		l.Warn("dropping pull trigger for banned repo", "repo", repo.RepoDid)
+		return nil
 	}
 
 	// authorize the actor against the target repo

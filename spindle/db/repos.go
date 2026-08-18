@@ -161,3 +161,40 @@ func (d *DB) DeleteRepoByOwnerRkey(owner syntax.DID, rkey syntax.RecordKey) erro
 	_, err := d.Exec(`delete from repos where owner = ? and rkey = ?`, owner.String(), rkey.String())
 	return err
 }
+
+// one repo did can have several rows after renames
+func (d *DB) ReposByDid(repoDid syntax.DID) ([]Repo, error) {
+	rows, err := d.Query(
+		`select knot, owner, rkey, repo_did, coalesce(created_at, '') from repos where repo_did = ?`,
+		repoDid.String(),
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var repos []Repo
+	for rows.Next() {
+		var r Repo
+		var owner, rkey, did string
+		if err := rows.Scan(&r.Knot, &owner, &rkey, &did, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		r.Owner = syntax.DID(owner)
+		r.Rkey = syntax.RecordKey(rkey)
+		r.RepoDid = syntax.DID(did)
+		repos = append(repos, r)
+	}
+	return repos, rows.Err()
+}
+
+func (d *DB) DeleteReposByDid(repoDid syntax.DID) error {
+	_, err := d.Exec(`delete from repos where repo_did = ?`, repoDid.String())
+	return err
+}
+
+func (d *DB) CountReposByOwner(owner syntax.DID) (int, error) {
+	var n int
+	err := d.QueryRow(`select count(*) from repos where owner = ?`, owner.String()).Scan(&n)
+	return n, err
+}

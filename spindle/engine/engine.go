@@ -359,7 +359,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 							}
 						})
 					}
-					defer archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid)
+					defer archiveWorkflowLog(wl, stores, db, cfg.Server.LogDir, wid, repoDID)
 					defer closeLog()
 				}
 
@@ -548,7 +548,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 	l.Info("all workflows completed")
 }
 
-func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *db.DB, logDir string, wid models.WorkflowId) {
+func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *db.DB, logDir string, wid models.WorkflowId, repoDID string) {
 	if stores == nil {
 		return
 	}
@@ -577,7 +577,7 @@ func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *
 		return
 	}
 	digest := "sha256:" + hex.EncodeToString(hash.Sum(nil))
-	if err := database.SaveArtifactRef(wid.String(), wid.Name, ref, digest); err != nil {
+	if err := database.SaveArtifactRef(wid.String(), repoDID, wid.Name, ref, digest); err != nil {
 		l.Error("save workflow log artifact", "wid", wid, "err", err)
 	}
 }

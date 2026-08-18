@@ -35,6 +35,14 @@ func (m *mockS3Client) PutObject(ctx context.Context, params *s3.PutObjectInput,
 	return &s3.PutObjectOutput{}, nil
 }
 
+func (m *mockS3Client) DeleteObject(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := *params.Bucket + "/" + *params.Key
+	delete(m.store, key)
+	return &s3.DeleteObjectOutput{}, nil
+}
+
 func (m *mockS3Client) GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -127,4 +135,48 @@ func TestS3Store(t *testing.T) {
 	if string(got) != content {
 		t.Fatalf("got content %q, want %q", string(got), content)
 	}
+}
+
+func TestStoreDelete(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("disk", func(t *testing.T) {
+		store, err := NewDiskStore(t.TempDir())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(ctx, "logs/l1.log", strings.NewReader("data")); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Open(ctx, "logs/l1.log"); err == nil {
+			t.Fatal("expected open to fail after delete")
+		}
+		// deleting a missing ref is fine
+		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
+			t.Fatal(err)
+		}
+	})
+
+	t.Run("s3", func(t *testing.T) {
+		mock := newMockS3Client()
+		store, err := NewS3Store(mock, "bucket")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Put(ctx, "logs/l1.log", strings.NewReader("data")); err != nil {
+			t.Fatal(err)
+		}
+		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.Open(ctx, "logs/l1.log"); err == nil {
+			t.Fatal("expected open to fail after delete")
+		}
+		if err := store.Delete(ctx, "logs/l1.log"); err != nil {
+			t.Fatal(err)
+		}
+	})
 }

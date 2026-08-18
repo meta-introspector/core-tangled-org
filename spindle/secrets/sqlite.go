@@ -174,3 +174,9 @@ func (s *SqliteManager) GetSecretsUnlocked(ctx context.Context, didSlashRepo Rep
 
 	return ls, nil
 }
+
+func (s *SqliteManager) RemoveAllSecrets(ctx context.Context, repo RepoIdentifier) error {
+	query := fmt.Sprintf(`delete from %s where repo = ?;`, s.tableName)
+	_, err := s.db.ExecContext(ctx, query, repo)
+	return err
+}

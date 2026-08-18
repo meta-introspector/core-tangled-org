@@ -325,11 +325,11 @@ func (d *DB) ClearPendingArtifacts() error {
 	return err
 }
 
-func (tx *EventBatchTx) InsertArtifactRef(leaseID, workflow, ref, hash string) error {
+func (tx *EventBatchTx) InsertArtifactRef(leaseID, repoDid, workflow, ref, hash string) error {
 	_, err := tx.tx.Exec(
-		`insert into mill_artifacts (lease_id, workflow, ref, hash)
-		 values (?, ?, ?, ?)`,
-		leaseID, workflow, ref, hash,
+		`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash)
+		 values (?, ?, ?, ?, ?)`,
+		leaseID, repoDid, workflow, ref, hash,
 	)
 	return err
 }
@@ -407,4 +407,74 @@ func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) err
 		n.NotifyAll()
 	}
 	return nil
+}
+
+func (d *DB) DeleteMillLeasesByRepo(repoDid string) ([]string, error) {
+	tx, err := d.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+
+	rows, err := tx.Query(`select lease_id from mill_leases where repo_did = ?`, repoDid)
+	if err != nil {
+		return nil, err
+	}
+	var leaseIDs []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		leaseIDs = append(leaseIDs, id)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+
+	for _, id := range leaseIDs {
+		if _, err := tx.Exec(`delete from executor_pending_artifacts where lease_id = ?`, id); err != nil {
+			return nil, err
+		}
+	}
+	if _, err := tx.Exec(`delete from mill_leases where repo_did = ?`, repoDid); err != nil {
+		return nil, err
+	}
+	// return ids only after the deletion commits
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return leaseIDs, nil
+}
+
+func (d *DB) ListArtifactRefsByRepo(repoDid string) ([]string, error) {
+	rows, err := d.Query(`
+		select ref from mill_artifacts where repo_did = ?
+		union
+		select pa.ref from executor_pending_artifacts pa
+		join mill_leases ml on ml.lease_id = pa.lease_id where ml.repo_did = ?`,
+		repoDid, repoDid,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var refs []string
+	for rows.Next() {
+		var ref string
+		if err := rows.Scan(&ref); err != nil {
+			return nil, err
+		}
+		refs = append(refs, ref)
+	}
+	return refs, rows.Err()
+}
+
+func (d *DB) DeleteArtifactRefsByRepo(repoDid string) error {
+	_, err := d.Exec(`delete from mill_artifacts where repo_did = ?`, repoDid)
+	return err
 }

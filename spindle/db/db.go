@@ -183,6 +183,7 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 		create table if not exists mill_artifacts (
 			id           integer primary key autoincrement,
 			lease_id     text not null,
+			repo_did     text not null,
 			workflow     text not null,
 			ref          text not null,
 			hash         text not null
@@ -581,6 +582,18 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			}
 		}
 		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "bans-schema", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			create table if not exists bans (
+				subject_did text primary key,
+				created_at  text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+			);
+		`)
+		return err
 	}); err != nil {
 		return err
 	}

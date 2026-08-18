@@ -252,5 +252,8 @@ func (v *memVault) GetSecretsLocked(ctx context.Context, repo secrets.RepoIdenti
 }
 func (v *memVault) AddSecret(ctx context.Context, s secrets.UnlockedSecret) error { return nil }
 func (v *memVault) RemoveSecret(ctx context.Context, s secrets.Secret[any]) error { return nil }
+func (v *memVault) RemoveAllSecrets(ctx context.Context, repo secrets.RepoIdentifier) error {
+	return nil
+}
 
 var _ secrets.Manager = (*memVault)(nil)

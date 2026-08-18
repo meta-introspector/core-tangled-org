@@ -64,6 +64,20 @@ func (m *MockOpenBaoManager) RemoveSecret(ctx context.Context, secret Secret[any
 	return nil
 }
 
+func (m *MockOpenBaoManager) RemoveAllSecrets(ctx context.Context, repo RepoIdentifier) error {
+	if m.shouldError {
+		return m.errorToReturn
+	}
+
+	// match on the stored repo, not a key prefix: "a" is a prefix of "a_b"
+	for key, secret := range m.secrets {
+		if secret.Repo == repo {
+			delete(m.secrets, key)
+		}
+	}
+	return nil
+}
+
 func (m *MockOpenBaoManager) GetSecretsLocked(ctx context.Context, repo RepoIdentifier) ([]LockedSecret, error) {
 	if m.shouldError {
 		return nil, m.errorToReturn

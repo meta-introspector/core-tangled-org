@@ -1293,11 +1293,17 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 						if a.GetRef() == "" {
 							return protoErrf("empty log artifact ref")
 						}
+						// the ref names an object the mill deletes on wipe;
+						// pin it to the derived log key so an executor cannot
+						// point cleanup at someone else's objects
+						if a.GetRef() != "logs/"+lease.id+".log" {
+							return protoErrf("log artifact ref %q does not match lease %s", a.GetRef(), lease.id)
+						}
 						if !strings.HasPrefix(a.GetHash(), "sha256:") {
 							return protoErrf("invalid log artifact hash %q", a.GetHash())
 						}
 						if tx != nil {
-							if err := tx.InsertArtifactRef(lease.id, lease.wid.Name, a.GetRef(), a.GetHash()); err != nil {
+							if err := tx.InsertArtifactRef(lease.id, lease.repoDID, lease.wid.Name, a.GetRef(), a.GetHash()); err != nil {
 								return err
 							}
 						}

@@ -588,3 +588,43 @@ func TestSqliteManager_StopperInterface(t *testing.T) {
 	_, ok := interface{}(manager).(Stopper)
 	assert.False(t, ok, "SqliteManager should NOT implement Stopper interface")
 }
+
+func TestSqliteManager_RemoveAllSecrets(t *testing.T) {
+	manager := createInMemoryDB(t)
+	defer manager.db.Close()
+
+	for _, s := range []UnlockedSecret{
+		createTestSecret("did:plc:repo1", "api_key", "v1", "did:plc:example123"),
+		createTestSecret("did:plc:repo1", "other_key", "v2", "did:plc:example123"),
+		createTestSecret("did:plc:repo2", "api_key", "v3", "did:plc:example123"),
+	} {
+		if err := manager.AddSecret(context.Background(), s); err != nil {
+			t.Fatalf("Failed to setup secret: %v", err)
+		}
+	}
+
+	if err := manager.RemoveAllSecrets(context.Background(), RepoIdentifier("did:plc:repo1")); err != nil {
+		t.Fatalf("RemoveAllSecrets: %v", err)
+	}
+
+	left, err := manager.GetSecretsUnlocked(context.Background(), RepoIdentifier("did:plc:repo1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Fatalf("expected no secrets left for repo1, got %d", len(left))
+	}
+
+	other, err := manager.GetSecretsUnlocked(context.Background(), RepoIdentifier("did:plc:repo2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(other) != 1 {
+		t.Fatalf("expected repo2 secrets untouched, got %d", len(other))
+	}
+
+	// wipes can run repeatedly, so removal must tolerate an empty repo
+	if err := manager.RemoveAllSecrets(context.Background(), RepoIdentifier("did:plc:repo1")); err != nil {
+		t.Fatalf("RemoveAllSecrets on empty repo: %v", err)
+	}
+}

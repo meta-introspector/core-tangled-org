@@ -841,3 +841,30 @@ func (d *QuotaStore) Recover(ctx context.Context, liveIDs []string) error {
 		return err
 	})
 }
+
+// DeleteQuotaStateForRepo drops every quota row keyed by repo DID (cache
+// state lives in quota tables since quota-schema); the repo's limit
+// overrides go too, other dids' rows stay.
+func (d *DB) DeleteQuotaStateForRepo(ctx context.Context, repoDid string) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	stmts := []struct {
+		query string
+		args  []any
+	}{
+		{`delete from quota_reservations where repo_did = ?`, []any{repoDid}},
+		{`delete from quota_allocations where repo_did = ?`, []any{repoDid}},
+		{`delete from quota_limits where did = ?`, []any{repoDid}},
+		{`delete from quota_repo_owners where repo_did = ?`, []any{repoDid}},
+	}
+	for _, s := range stmts {
+		if _, err := tx.ExecContext(ctx, s.query, s.args...); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

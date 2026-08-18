@@ -2,6 +2,7 @@ package secrets
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"path"
@@ -322,4 +323,37 @@ func (v *OpenBaoManager) buildRepoPath(repo RepoIdentifier) string {
 // buildSecretPath creates a path for a specific secret
 func (v *OpenBaoManager) buildSecretPath(repo RepoIdentifier, key string) string {
 	return path.Join(v.buildRepoPath(repo), key)
+}
+
+func (v *OpenBaoManager) RemoveAllSecrets(ctx context.Context, repo RepoIdentifier) error {
+	repoPath := v.buildRepoPath(repo)
+
+	secretsList, err := v.client.Logical().ListWithContext(ctx, fmt.Sprintf("%s/metadata/%s", v.mountPath, repoPath))
+	if err != nil {
+		if strings.Contains(err.Error(), "no secret found") || strings.Contains(err.Error(), "no handler for route") {
+			return nil
+		}
+		return fmt.Errorf("failed to list secrets for removal: %w", err)
+	}
+	if secretsList == nil {
+		return nil
+	}
+
+	keys, ok := secretsList.Data["keys"].([]interface{})
+	if !ok {
+		return nil
+	}
+	var errs []error
+	for _, k := range keys {
+		key, ok := k.(string)
+		if !ok {
+			continue
+		}
+		// one undeletable key must not strand the rest of the repo's secrets
+		if err := v.client.KVv2(v.mountPath).DeleteMetadata(ctx, v.buildSecretPath(repo, key)); err != nil {
+			errs = append(errs, fmt.Errorf("failed to delete secret %s from openbao: %w", key, err))
+		}
+	}
+	v.logger.Info("removed all secrets for repo", "repo", repo, "count", len(keys))
+	return errors.Join(errs...)
 }

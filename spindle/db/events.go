@@ -2,13 +2,13 @@ package db
 
 import (
 	"encoding/json"
-	"time"
-
+	"fmt"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/tid"
+	"time"
 )
 
 func (d *DB) insertEvent(event eventstream.Event, n *notifier.Notifier) error {
@@ -164,4 +164,114 @@ func (d *DB) StatusSuccess(workflowId models.WorkflowId, n *notifier.Notifier) e
 
 func (d *DB) StatusTimeout(workflowId models.WorkflowId, n *notifier.Notifier) error {
 	return d.createStatusEvent(workflowId, models.StatusKindTimeout, nil, nil, n)
+}
+
+type PipelineWorkflow struct {
+	Knot string
+	Rkey string
+	Name string
+}
+
+func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
+	rows, err := d.Query(
+		`select rkey, event from events
+		 where nsid = 'sh.tangled.pipeline'
+		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
+		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
+		repoDid,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var out []PipelineWorkflow
+	for rows.Next() {
+		var rkey, raw string
+		if err := rows.Scan(&rkey, &raw); err != nil {
+			return nil, err
+		}
+		var p tangled.Pipeline
+		if err := json.Unmarshal([]byte(raw), &p); err != nil {
+			continue
+		}
+		knot := ""
+		if p.TriggerMetadata != nil && p.TriggerMetadata.Repo != nil {
+			knot = p.TriggerMetadata.Repo.Knot
+		}
+		for _, wf := range p.Workflows {
+			out = append(out, PipelineWorkflow{Knot: knot, Rkey: rkey, Name: wf.Name})
+		}
+	}
+	return out, rows.Err()
+}
+
+// PipelineKey is one exact pipeline at-uri identity
+type PipelineKey struct {
+	Knot string
+	Rkey string
+}
+
+func (d *DB) DeleteEventsByRepo(repoDid string, extra []PipelineKey) error {
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// use knots recorded in pipeline events, not the repo's current knots
+	rows, err := tx.Query(
+		`select coalesce(json_extract(event, '$.triggerMetadata.repo.knot'), ''), rkey from events
+		 where nsid = 'sh.tangled.pipeline'
+		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
+		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
+		repoDid,
+	)
+	if err != nil {
+		return err
+	}
+	seen := map[PipelineKey]bool{}
+	var keys []PipelineKey
+	add := func(knot, rkey string) {
+		k := PipelineKey{Knot: knot, Rkey: rkey}
+		if k.Knot != "" && k.Rkey != "" && !seen[k] {
+			seen[k] = true
+			keys = append(keys, k)
+		}
+	}
+	for rows.Next() {
+		var knot, rkey string
+		if err := rows.Scan(&knot, &rkey); err != nil {
+			rows.Close()
+			return err
+		}
+		add(knot, rkey)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+	for _, k := range extra {
+		add(k.Knot, k.Rkey)
+	}
+
+	for _, k := range keys {
+		if _, err := tx.Exec(
+			`delete from events where nsid = 'sh.tangled.pipeline.status' and json_extract(event, '$.pipeline') = ?`,
+			fmt.Sprintf("at://did:web:%s/sh.tangled.pipeline/%s", k.Knot, k.Rkey),
+		); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(
+		`delete from events
+		 where nsid = 'sh.tangled.pipeline'
+		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
+		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
+		repoDid,
+	); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

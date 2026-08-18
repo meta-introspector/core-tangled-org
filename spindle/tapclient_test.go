@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"path/filepath"
 	"strings"
 	"tangled.org/core/jetstream"
 	"testing"
@@ -14,9 +15,13 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/eventconsumer"
 	"tangled.org/core/idresolver"
+	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
+	"tangled.org/core/spindle/artifactstore"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/workflow"
 
 	"tangled.org/core/tapc"
@@ -432,10 +437,22 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 
 	cfg := &config.Config{}
 	cfg.Server.Hostname = "spindle.test"
+	cfg.Server.RepoDir = t.TempDir()
+	cfg.Server.LogDir = t.TempDir()
 
 	jc, jcerr := jetstream.NewJetstreamClient("", "", nil, nil, slog.Default(), nil, false, false)
 	if jcerr != nil {
 		t.Fatalf("NewJetstreamClient: %v", jcerr)
+	}
+	vault, verr := secrets.NewSQLiteManager(filepath.Join(t.TempDir(), "secrets.db"))
+	if verr != nil {
+		t.Fatalf("NewSQLiteManager: %v", verr)
+	}
+	stores, serr := artifactstore.NewStores(config.ArtifactStores{
+		Disk: config.ArtifactStoreDisk{Dir: t.TempDir()},
+	}, "", "")
+	if serr != nil {
+		t.Fatalf("NewStores: %v", serr)
 	}
 	s := &Spindle{
 		db:      d,
@@ -443,6 +460,10 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 		l:       slog.Default(),
 		cfg:     cfg,
 		jc:      jc,
+		vault:   vault,
+		stores:  stores,
+		n:       ptr(notifier.New()),
+		engs:    map[string]models.Engine{},
 		rootCtx: context.Background(),
 	}
 
@@ -486,6 +507,14 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 		t.Fatalf("AddCollaborator policy: %v", err)
 	}
 
+	// entities the delete path only reaches through DeleteAllData
+	if err := vault.AddSecret(context.Background(), secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: ownerDid}); err != nil {
+		t.Fatalf("AddSecret: %v", err)
+	}
+	if err := d.EnqueueJob(context.Background(), repoDid.String(), models.PipelineId{Knot: "knot.test", Rkey: "p1"}, nil, tangled.Pipeline{}, "", ""); err != nil {
+		t.Fatalf("EnqueueJob: %v", err)
+	}
+
 	err = tap.processRepo(context.Background(), &tapc.RecordEventData{
 		Live:       true,
 		Did:        ownerDid,
@@ -518,6 +547,15 @@ func TestTeardownRepo_RBAC(t *testing.T) {
 	ok, err = e.IsRepoCollaborator(collabDid.String(), rbac.ThisServer, repoDid.String())
 	if err != nil || ok {
 		t.Fatal("collaborator policy remained in Casbin after delete")
+	}
+
+	if got, kerr := vault.GetSecretsUnlocked(context.Background(), secrets.RepoIdentifier(repoDid.String())); kerr != nil || len(got) > 0 {
+		t.Fatalf("secrets remained in vault after delete: %v %v", got, kerr)
+	}
+
+	var njobs int
+	if err := d.QueryRow(`select count(*) from jobs where repo_did = ?`, repoDid.String()).Scan(&njobs); err != nil || njobs != 0 {
+		t.Fatalf("jobs remained in DB after delete: %d %v", njobs, err)
 	}
 }
 

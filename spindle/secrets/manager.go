@@ -29,6 +29,7 @@ type UnlockedSecret = Secret[string]
 type Manager interface {
 	AddSecret(ctx context.Context, secret UnlockedSecret) error
 	RemoveSecret(ctx context.Context, secret Secret[any]) error
+	RemoveAllSecrets(ctx context.Context, repo RepoIdentifier) error
 	GetSecretsLocked(ctx context.Context, repo RepoIdentifier) ([]LockedSecret, error)
 	GetSecretsUnlocked(ctx context.Context, repo RepoIdentifier) ([]UnlockedSecret, error)
 }

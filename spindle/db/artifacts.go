@@ -22,11 +22,11 @@ func (d *DB) GetFinishedLog(workflow string) (*FinishedLog, error) {
 	return &fl, nil
 }
 
-func (d *DB) SaveArtifactRef(leaseID, workflow, ref, hash string) error {
+func (d *DB) SaveArtifactRef(leaseID, repoDid, workflow, ref, hash string) error {
 	_, err := d.Exec(
-		`insert into mill_artifacts (lease_id, workflow, ref, hash)
-		 values (?, ?, ?, ?)`,
-		leaseID, workflow, ref, hash,
+		`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash)
+		 values (?, ?, ?, ?, ?)`,
+		leaseID, repoDid, workflow, ref, hash,
 	)
 	return err
 }

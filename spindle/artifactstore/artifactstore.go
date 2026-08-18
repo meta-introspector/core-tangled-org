@@ -23,9 +23,11 @@ type Reader interface {
 	Open(ctx context.Context, ref string) (io.ReadCloser, error)
 }
 
+// missing refs are not errors
 type Store interface {
 	Writer
 	Reader
+	Delete(ctx context.Context, ref string) error
 }
 
 type DiskStore struct {
@@ -83,13 +85,25 @@ func (s *DiskStore) Open(_ context.Context, ref string) (io.ReadCloser, error) {
 	return f, nil
 }
 
+func (s *DiskStore) Delete(_ context.Context, ref string) error {
+	path, err := s.resolve(ref)
+	if err != nil {
+		return err
+	}
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("delete disk artifact %q: %w", path, err)
+	}
+	return nil
+}
+
 func (s *DiskStore) resolve(ref string) (string, error) {
 	if ref == "" || filepath.IsAbs(ref) {
 		return "", fmt.Errorf("invalid disk artifact ref %q", ref)
 	}
 	path := filepath.Join(s.root, filepath.Clean(ref))
 	rel, err := filepath.Rel(s.root, path)
-	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+	// reject the store root
+	if err != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("artifact ref %q escapes disk root %q", ref, s.root)
 	}
 	return path, nil
@@ -98,6 +112,7 @@ func (s *DiskStore) resolve(ref string) (string, error) {
 type s3API interface {
 	PutObject(ctx context.Context, params *s3.PutObjectInput, optFns ...func(*s3.Options)) (*s3.PutObjectOutput, error)
 	GetObject(ctx context.Context, params *s3.GetObjectInput, optFns ...func(*s3.Options)) (*s3.GetObjectOutput, error)
+	DeleteObject(ctx context.Context, params *s3.DeleteObjectInput, optFns ...func(*s3.Options)) (*s3.DeleteObjectOutput, error)
 }
 
 type S3Store struct {
@@ -142,6 +157,20 @@ func (s *S3Store) Open(ctx context.Context, ref string) (io.ReadCloser, error) {
 		return nil, fmt.Errorf("s3 get object: %w", err)
 	}
 	return res.Body, nil
+}
+
+func (s *S3Store) Delete(ctx context.Context, ref string) error {
+	if err := validateObjectRef(ref); err != nil {
+		return err
+	}
+	_, err := s.client.DeleteObject(ctx, &s3.DeleteObjectInput{
+		Bucket: aws.String(s.bucket),
+		Key:    aws.String(ref),
+	})
+	if err != nil {
+		return fmt.Errorf("s3 delete object: %w", err)
+	}
+	return nil
 }
 
 func validateObjectRef(ref string) error {
@@ -233,6 +262,16 @@ func (s *Stores) PutFile(ctx context.Context, ref, sourcePath string) []error {
 		err = store.Put(ctx, ref, file)
 		_ = file.Close()
 		if err != nil {
+			errs = append(errs, fmt.Errorf("%s: %w", name, err))
+		}
+	}
+	return errs
+}
+
+func (s *Stores) Delete(ctx context.Context, ref string) []error {
+	var errs []error
+	for _, name := range s.order {
+		if err := s.stores[name].Delete(ctx, ref); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", name, err))
 		}
 	}
