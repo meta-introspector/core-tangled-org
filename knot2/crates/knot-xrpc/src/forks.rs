@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use knot_events::Reservation;
-use knot_git::{Filter, GitError, Haves, RefUpdate, Repo, Staging, Wants};
+use knot_git::{Filter, GitError, Haves, RefClass, RefUpdate, Repo, Staging, Wants};
 use knot_pack::{FetchError, HaveOids, PackLimits, UpstreamRefs, WantOids};
 use knot_postreceive::{Actor, Ci};
 use knot_runtime::{Clock, HttpTransport};
@@ -368,6 +368,10 @@ fn load_fork_state(repo: &Repo) -> Result<ForkState, XrpcError> {
     let haves = repo
         .references()?
         .into_iter()
+        .filter(|record| match RefClass::of(&record.name) {
+            RefClass::Public | RefClass::Hidden => true,
+            RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => false,
+        })
         .map(|record| record.target)
         .collect();
     Ok(ForkState {

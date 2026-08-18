@@ -10,11 +10,10 @@ use knot_acl::{KnotAcl, can_admin_knot};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{BlocklistChange, BlocklistCob, Grant, Removal};
 use knot_git::Repo;
-use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::AccountDid;
 
-use crate::cob::grant_set_apply;
+use crate::cob::{Authorized, roster_apply};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -42,9 +41,6 @@ pub(crate) async fn ban<H: HttpTransport, C: Clock>(
     if state.admins.contains(&subject) {
         return Err(XrpcError::forbidden("admin cannot be banned"));
     }
-    if matches!(state.index.is_blocked(&subject), Resolved::Ready(true)) {
-        return Ok(ok_empty());
-    }
 
     let now = state.now();
     let grant = Grant {
@@ -60,13 +56,12 @@ pub(crate) async fn ban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        grant_set_apply::<BlocklistCob>(
+        let _ = roster_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
-            BlocklistChange::Add(grant),
+            Authorized::by_decree(BlocklistChange::Add(grant)),
             &signer,
             now,
-            true,
         )?;
         index.refresh_blocklist().map_err(XrpcError::from)
     })
@@ -88,9 +83,6 @@ pub(crate) async fn unban<H: HttpTransport, C: Clock>(
     }
 
     let SubjectInput { subject } = decode(&body)?;
-    if matches!(state.index.is_blocked(&subject), Resolved::Ready(false)) {
-        return Ok(ok_empty());
-    }
 
     let now = state.now();
     let removal = Removal { subject };
@@ -102,13 +94,12 @@ pub(crate) async fn unban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        grant_set_apply::<BlocklistCob>(
+        let _ = roster_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
-            BlocklistChange::Remove(removal),
+            Authorized::by_decree(BlocklistChange::Remove(removal)),
             &signer,
             now,
-            false,
         )?;
         index.refresh_blocklist().map_err(XrpcError::from)
     })

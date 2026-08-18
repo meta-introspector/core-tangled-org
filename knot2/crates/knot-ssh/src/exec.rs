@@ -810,8 +810,12 @@ async fn authorize_push<H: HttpTransport, C: Clock>(
 ) -> PushAuth {
     match resolve_pusher(state, credential, repo, peer).await {
         PusherLookup::Matched(did) => {
+            let pds = knot_consent::Pds::reading(&state.atproto, &state.knot_did);
+            let consents = state.index.consents();
+            let now = state.atproto.now().seconds();
+            let consent = consents.of_collaboration(&pds, repo, &did, now).await;
             let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-            match can_push(&acl, &did, repo).is_allowed() {
+            match can_push(&acl, &consent).is_allowed() {
                 true => PushAuth::Allowed(did),
                 false => PushAuth::Refused {
                     reason: "unauthorized",
@@ -895,11 +899,10 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
         let target = repo.clone();
         let _ = tokio::task::spawn_blocking(move || index.ensure_collaborators(&target)).await;
     }
-    let collaborators = match state.index.collaborators_of(repo) {
-        Resolved::Ready(collaborators) => collaborators,
-        _ => Vec::new(),
-    };
-    let candidates: Vec<AccountDid> = owner.into_iter().chain(collaborators).collect();
+    let collaborators = state.index.effective_collaborators(repo).ready_or_default();
+    let invited = state.index.invited_collaborators(repo).ready_or_default();
+    let grantable: Vec<AccountDid> = owner.into_iter().chain(collaborators).collect();
+    let candidates: Vec<AccountDid> = grantable.iter().cloned().chain(invited).collect();
     let now = state.atproto.now().seconds();
     if let Some(publisher) = state.index.keys().publisher_among(&candidates, key, now) {
         return PusherLookup::Matched(publisher);
@@ -917,7 +920,7 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
             "push check has every candidate's keys on file, and the candidates don't publish \
              the offered key"
         );
-        return PusherLookup::Unmatched(candidates);
+        return PusherLookup::Unmatched(grantable);
     }
     let lease = state.key_ttl.lease_from(now);
     let unresolved = Arc::new(AtomicBool::new(false));
@@ -961,7 +964,7 @@ async fn resolve_pusher<H: HttpTransport, C: Clock>(
     match read.into_iter().flatten().next() {
         Some(did) => PusherLookup::Matched(did),
         None if unresolved.load(Ordering::Relaxed) => PusherLookup::Unavailable,
-        None => PusherLookup::Unmatched(candidates),
+        None => PusherLookup::Unmatched(grantable),
     }
 }
 

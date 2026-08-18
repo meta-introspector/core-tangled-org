@@ -7,7 +7,7 @@ use axum::response::{IntoResponse, Response};
 use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 
-use knot_acl::{KnotAcl, can_admin_knot, can_create_repo, can_delete_repo};
+use knot_acl::{KnotAcl, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{
@@ -85,13 +85,12 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let actor = state.authenticate(&headers, &method).await?;
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_create_repo(&acl, &actor).is_allowed() {
-        return Err(XrpcError::forbidden(
-            "only knot admin or member may reserve a repository key",
-        ));
-    }
-
+    crate::authorize_create(
+        &state,
+        &actor,
+        "only knot admin or member may reserve a repository key",
+    )
+    .await?;
     let ReserveInput { repo_did } = decode(&body)?;
     if !repo_did.as_str().starts_with("did:web:") {
         return Err(XrpcError::invalid_request(
@@ -156,12 +155,12 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let actor = state.authenticate(&headers, &method).await?;
-    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
-    if !can_create_repo(&acl, &actor).is_allowed() {
-        return Err(XrpcError::forbidden(
-            "only knot admin or member may create repositories",
-        ));
-    }
+    crate::authorize_create(
+        &state,
+        &actor,
+        "only knot admin or member may create repositories",
+    )
+    .await?;
 
     let input: CreateInput = decode(&body)?;
     let head = input.default_branch.map(|branch| branch.head_ref());
