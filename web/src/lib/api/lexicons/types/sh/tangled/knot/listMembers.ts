@@ -6,12 +6,34 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.knot.listMembers#listItem"),
   ),
-  cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
-  uri: /*#__PURE__*/ v.resourceUriString(),
   /**
-   * Embedded sh.tangled.knot.member record
+   * DID that added this member
    */
-  value: /*#__PURE__*/ v.unknown(),
+  addedBy: /*#__PURE__*/ v.didString(),
+  /**
+   * Optional record CID for record-backed indexers
+   */
+  cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
+  /**
+   * When the knot offered membership
+   */
+  createdAt: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * When the membership took effect. This listing sorts and pages on it.
+   */
+  effectiveSince: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * DID of the member
+   */
+  subject: /*#__PURE__*/ v.didString(),
+  /**
+   * Optional record AT-URI for record-backed indexers
+   */
+  uri: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+  /**
+   * When the knot resolved the member's own acceptance record. Absent on a grant that predates the consent model.
+   */
+  verifiedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.knot.listMembers", {
   params: /*#__PURE__*/ v.object({
@@ -36,7 +58,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.knot.listMembers", {
      */
     offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
     /**
-     * Sort direction by createdAt.
+     * Sort direction by effectiveSince.
      * @default "desc"
      */
     order: /*#__PURE__*/ v.optional(
@@ -44,7 +66,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.knot.listMembers", {
       "desc",
     ),
     /**
-     * Actor DID whose knot memberships to list.
+     * Knot identifier whose member records to list.
      */
     subject: /*#__PURE__*/ v.string(),
   }),

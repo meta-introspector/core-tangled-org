@@ -32,7 +32,7 @@
             "type": "string",
             "knownValues": ["asc", "desc"],
             "default": "desc",
-            "description": "Sort direction by createdAt."
+            "description": "Sort direction by effectiveSince."
           }
         }
       },
@@ -57,7 +57,7 @@
     },
     "listItem": {
       "type": "object",
-      "required": ["subject", "addedBy", "createdAt"],
+      "required": ["subject", "addedBy", "createdAt", "effectiveSince"],
       "properties": {
         "subject": {
           "type": "string",
@@ -72,7 +72,17 @@
         "createdAt": {
           "type": "string",
           "format": "datetime",
-          "description": "When the collaborator was added"
+          "description": "When the repository offered collaboration"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the knot resolved the collaborator's own acceptance record. Absent on a grant that predates the consent model."
+        },
+        "effectiveSince": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the collaboration took effect. This listing sorts and pages on it."
         },
         "uri": {
           "type": "string",

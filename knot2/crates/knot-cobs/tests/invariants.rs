@@ -4,14 +4,16 @@ use common::{
     account, at, build_members, cob_ref, fixture, forked_members, forked_members_object, grant,
     home, members_store, owner_of, registration, registry_with, rkey, signer, write_cob_commit,
 };
-use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore};
+use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, ImportError, MembersChange, MembersCob, RegistryChange, RegistryError,
-    Removal, RepoRef, RepoRegistryCob, add_member, deregister_repo, register_repo, verify_cob_ref,
+    Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob, RegistryChange,
+    RegistryError, Removal, RepoRef, RepoRegistryCob, Standing, deregister_repo, register_repo,
+    verify_cob_ref,
 };
 use knot_git::RefUpdate;
 use knot_runtime::Signer;
 use knot_types::{ActorId, OwnerDid, RepoDid, TypeName};
+use proptest::prelude::*;
 use serde::Serialize;
 
 #[test]
@@ -34,6 +36,42 @@ fn forked_acl_is_rejected_not_merged() {
     );
 }
 
+fn accepted(subject: &str, seconds: i64) -> MembersChange {
+    MembersChange::Accept(Accept {
+        subject: account(subject),
+        verified_at: at(seconds),
+    })
+}
+
+#[test]
+fn only_invited_accounts_gain_standing_and_first_verification_wins() {
+    let uninvited = build_members(
+        3,
+        &[
+            (MembersChange::Add(grant("olaren", "olaren", 1)), 1),
+            (accepted("nel", 2), 2),
+        ],
+    );
+    assert!(
+        uninvited.standing(&account("nel")).is_none(),
+        "nel has a standing from an acceptance the knot never offered"
+    );
+
+    let twice = build_members(
+        4,
+        &[
+            (MembersChange::Add(grant("nel", "olaren", 1)), 1),
+            (accepted("nel", 2), 2),
+            (accepted("nel", 9), 9),
+        ],
+    );
+    assert_eq!(
+        twice.get(&account("nel")).unwrap().verified_at,
+        Some(at(2)),
+        "a refold keeps the first verification time, and a later acceptance can't move it"
+    );
+}
+
 #[test]
 fn linear_member_semantics() {
     let readd = build_members(
@@ -50,7 +88,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        readd.contains(&account("nel")),
+        readd.standing(&account("nel")).is_some(),
         "linear re-add after a remove is a legitimate decision and takes effect"
     );
 
@@ -67,7 +105,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        !stale_remove.contains(&account("nel")),
+        stale_remove.standing(&account("nel")).is_none(),
         "in a linear chain Remove is Add's child, so it applies last even with an older timestamp"
     );
 
@@ -343,21 +381,21 @@ fn add_member_handler_lands_a_grant() {
         )
         .unwrap();
 
-    add_member(
-        &store,
-        &home(),
-        created.object,
-        grant("olaren", "nel", 2),
-        &key,
-        at(2),
-    )
-    .unwrap();
+    store
+        .update_with_checkpointed::<MembersCob, CobError>(
+            &home(),
+            created.object,
+            &key,
+            at(2),
+            |_| Ok(MembersChange::Add(grant("olaren", "nel", 2))),
+        )
+        .unwrap();
 
     let members = store
         .get::<MembersCob>(created.object)
         .unwrap()
         .into_state();
-    assert!(members.contains(&account("olaren")));
+    assert!(members.standing(&account("olaren")).is_some());
 }
 
 #[test]
@@ -457,4 +495,47 @@ fn verify_cob_ref_boundary_cases() {
         ),
         "forked linear history is refused at import alongside the signature check"
     );
+}
+
+fn knot_signed(op: u8, subject: &str, when: i64) -> MembersChange {
+    match op {
+        0 => MembersChange::Invite(Invite(grant(subject, "olaren", when))),
+        1 => MembersChange::Remove(Removal {
+            subject: account(subject),
+        }),
+        _ => MembersChange::Add(grant(subject, "olaren", when)),
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig { cases: 96, ..ProptestConfig::default() })]
+
+    #[test]
+    fn only_a_grant_grandfathers_and_only_an_acceptance_verifies(
+        ops in prop::collection::vec((0u8..3, 0u8..3), 1..24)
+    ) {
+        let author = ActorId::from_secp256k1(&[0x02; 33]);
+        let folded = ops
+            .iter()
+            .enumerate()
+            .fold(MembersCob::initial(), |state, (step, (op, who))| {
+                let change = knot_signed(*op, &format!("s{who}"), step as i64 + 1);
+                MembersCob::apply(state, change, &author)
+            });
+
+        let unearned: Vec<(u8, Option<Standing>)> = (0u8..3)
+            .map(|who| (who, folded.standing(&account(&format!("s{who}")))))
+            .filter(|(who, standing)| match standing {
+                Some(Standing::Accepted { .. }) => true,
+                Some(Standing::Grandfathered { .. }) => {
+                    !ops.iter().any(|(op, subject)| *op == 2 && subject == who)
+                }
+                _ => false,
+            })
+            .collect();
+        prop_assert!(
+            unearned.is_empty(),
+            "standings the knot signed for on its own: {unearned:?}"
+        );
+    }
 }
