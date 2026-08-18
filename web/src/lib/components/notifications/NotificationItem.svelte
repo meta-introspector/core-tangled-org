@@ -1,0 +1,118 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from "tailwind-variants";
+
+	export const notificationItem = tv({
+		slots: {
+			// the row subscribes to NotificationList's columns, so every row shares one
+			// lead column width and the descriptions line up down the whole list. it
+			// only lays out correctly inside that grid.
+			root: "group/notification col-span-full grid grid-cols-subgrid items-center gap-y-1 px-2 py-4 no-underline transition-colors hover:no-underline md:px-4",
+			icon: "row-start-1 size-3.5 shrink-0",
+			header: "row-start-1 flex min-w-0 items-center gap-1.5 overflow-hidden typography-paragraph-small",
+			phrase: "truncate text-foreground-muted",
+			target: "text-foreground-default",
+			meta: "relative row-start-1 flex items-center justify-end",
+			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
+			toggle: "absolute inset-0 hidden items-center justify-end text-foreground-placeholder hover:text-foreground-muted md:group-hover/notification:flex hover:cursor-pointer",
+			number: "col-start-1 row-start-2 text-left typography-paragraph-small text-foreground-muted",
+			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted"
+		},
+		variants: {
+			read: {
+				true: { root: "bg-background-default hover:bg-background-subtle" },
+				false: { root: "bg-background-info-subtle hover:bg-background-info-subtle-hover" }
+			}
+		},
+		defaultVariants: {
+			read: true
+		}
+	});
+
+	export type NotificationItemVariants = VariantProps<typeof notificationItem>;
+</script>
+
+<script lang="ts">
+	import { resolve } from "$app/paths";
+	import Mail from "$icon/mail";
+	import MailCheck from "$icon/mail-check";
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import User from "$lib/components/ui/User.svelte";
+	import {
+		notificationHref,
+		notificationIcon,
+		notificationPhrase,
+		notificationTarget,
+		notificationTone
+	} from "./notification";
+	import type { NotificationSummary } from "./types";
+
+	interface Props {
+		notification: NotificationSummary;
+		onToggleRead?: (id: number, read: boolean) => void;
+	}
+
+	let { notification, onToggleRead }: Props = $props();
+
+	const style = $derived(notificationItem({ read: notification.read }));
+	const Icon = $derived(notificationIcon(notification.type));
+	const href = $derived(resolve(notificationHref(notification) as "/"));
+	const target = $derived(notificationTarget(notification));
+
+	// the row is one big link, so the read toggle inside it must not navigate
+	const toggle = (event: MouseEvent) => {
+		event.preventDefault();
+		event.stopPropagation();
+		onToggleRead?.(notification.id, !notification.read);
+	};
+</script>
+
+<a {href} class={style.root()} onclick={() => onToggleRead?.(notification.id, true)}>
+	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
+
+	<div class={style.header()}>
+		<ColorBall
+			color="var(--color-background-info-emphasis)"
+			class={notification.read ? "hidden" : undefined}
+		/>
+		<User
+			handle={notification.actor.handle}
+			did={notification.actor.did}
+			size="small"
+			class="shrink-0 text-foreground-default"
+		/>
+		<span class={style.phrase()}>
+			{notificationPhrase(notification)}
+			{#if target}
+				<span class={style.target()}>{target}</span>
+			{/if}
+		</span>
+	</div>
+
+	<div class={style.meta()}>
+		<TimeAgo
+			value={notification.createdAt}
+			class={style.time({ class: "md:group-hover/notification:invisible" })}
+		/>
+		{#if onToggleRead}
+			<button
+				type="button"
+				class={style.toggle()}
+				title={notification.read ? "Mark as unread" : "Mark as read"}
+				aria-label={notification.read ? "Mark as unread" : "Mark as read"}
+				onclick={toggle}
+			>
+				{#if notification.read}
+					<Mail class="size-4" aria-hidden="true" />
+				{:else}
+					<MailCheck class="size-4" aria-hidden="true" />
+				{/if}
+			</button>
+		{/if}
+	</div>
+
+	{#if notification.subject}
+		<span class={style.number()}>#{notification.subject.number}</span>
+		<div class={style.title()}>{notification.subject.title}</div>
+	{/if}
+</a>
