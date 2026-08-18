@@ -83,7 +83,7 @@ export const formatDateTime = (input: string | Date): string => {
 export const formatCount = (n: number | undefined | null): string => {
 	if (n == null) return "";
 	if (n < 1000) return String(n);
-	const k = n / 1000;
-	const formatted = k.toFixed(1);
-	return `${formatted.replace(/\.0$/, "")}k`;
+	const [scaled, suffix] = n < 1_000_000 ? [n / 1000, "k"] : [n / 1_000_000, "m"];
+	// truncate so 999,999 reads as 999.9k rather than rounding up to 1000k
+	return `${Math.floor(scaled * 10) / 10}${suffix}`;
 };
