@@ -1,0 +1,19 @@
+[package]
+name = "knot-consent"
+version = "2.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+knot-types = { workspace = true }
+knot-runtime = { workspace = true }
+knot-index = { workspace = true }
+knot-atproto = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+bytes = { workspace = true }
+http = { workspace = true }
+tokio = { workspace = true }
+url = { workspace = true }

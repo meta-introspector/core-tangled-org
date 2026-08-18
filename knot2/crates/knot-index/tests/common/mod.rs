@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use knot_cob::{CobHome, CobId, CobStore};
+use knot_cob::{ChangePayload, CobHome, CobId, CobStore};
 use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange, Removal};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, KeyBudget};
@@ -102,6 +102,20 @@ impl World {
         Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
     }
 
+    pub fn on_meta<P: ChangePayload>(&self, object: CobId, change: &P, t: i64) {
+        let meta = Repo::open(&self.meta_path).unwrap();
+        CobStore::new(&meta)
+            .update(&meta_home(), object, change, &self.signer, at(t))
+            .unwrap();
+    }
+
+    pub fn on_repo<P: ChangePayload>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
+        let git = self.layout.open(repo).unwrap();
+        CobStore::new(&git)
+            .update(&CobHome::from(repo), object, change, &self.signer, at(t))
+            .unwrap();
+    }
+
     pub fn seed_members(&self) -> CobId {
         let meta = Repo::open(&self.meta_path).unwrap();
         let store = CobStore::new(&meta);
@@ -178,6 +192,20 @@ impl World {
             .create(
                 &CobHome::from(repo),
                 &CollaboratorsChange::Add(grant(subject, "nel", 1)),
+                &self.signer,
+                at(1),
+            )
+            .unwrap()
+            .object
+    }
+
+    pub fn invite_collaborator(&self, repo: &RepoDid, subject: &str) -> CobId {
+        let git = self.layout.create(repo).unwrap();
+        let store = CobStore::new(&git);
+        store
+            .create(
+                &CobHome::from(repo),
+                &CollaboratorsChange::Invite(knot_cobs::Invite(grant(subject, "nel", 1))),
                 &self.signer,
                 at(1),
             )

@@ -70,14 +70,17 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
     };
 
     let first = boot();
-    assert_eq!(first.is_member(&acc("nel")), Resolved::Ready(true));
-    assert_eq!(first.is_member(&acc("olaren")), Resolved::Ready(true));
+    assert_eq!(first.effective_member(&acc("nel")), Resolved::Ready(true));
+    assert_eq!(
+        first.effective_member(&acc("olaren")),
+        Resolved::Ready(true)
+    );
     assert_eq!(
         first.resolve_repo(&own("nel"), &rkey("anemone")),
         Resolved::Ready(Some(repo.clone()))
     );
     assert_eq!(
-        first.is_collaborator(&repo, &acc("lyna")),
+        first.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true)
     );
 
@@ -85,10 +88,13 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
     ["nel", "olaren", "lyna", "stranger"]
         .into_iter()
         .for_each(|who| {
-            assert_eq!(first.is_member(&acc(who)), second.is_member(&acc(who)));
             assert_eq!(
-                first.is_collaborator(&repo, &acc(who)),
-                second.is_collaborator(&repo, &acc(who)),
+                first.effective_member(&acc(who)),
+                second.effective_member(&acc(who))
+            );
+            assert_eq!(
+                first.effective_collaborator(&repo, &acc(who)),
+                second.effective_collaborator(&repo, &acc(who)),
             );
         });
     assert_eq!(
