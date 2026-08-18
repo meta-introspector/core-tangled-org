@@ -5,13 +5,14 @@ mod import;
 mod members;
 mod registry;
 
-pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob, block_account, unblock_account};
-pub use collaborators::{
-    Collaborators, CollaboratorsChange, CollaboratorsCob, add_collaborator, remove_collaborator,
+pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
+pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
+pub use grant::{
+    Accept, Announcement, Effect, EffectiveSince, Entry, Grant, GrantChange, Invite, Offer,
+    Removal, Roster, Standing,
 };
-pub use grant::{Entry, Grant, GrantChange, Removal, Roster};
 pub use import::{ImportError, verify_cob_ref};
-pub use members::{Members, MembersChange, MembersCob, add_member, remove_member};
+pub use members::{Members, MembersChange, MembersCob};
 pub use registry::{
     Registration, Registry, RegistryChange, RegistryError, Rename, RepoRecord, RepoRef,
     RepoRegistryCob, deregister_repo, register_repo, rename_repo,

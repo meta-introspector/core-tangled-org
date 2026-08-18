@@ -717,6 +717,7 @@ func (rp *Repo) AddCollaborator(w http.ResponseWriter, r *http.Request) {
 	}
 
 	errorId := "add-collaborator-error"
+	noticeId := "add-collaborator-notice"
 	fail := func(msg string, err error) {
 		l.Error(msg, "err", err)
 		rp.pages.Notice(w, errorId, msg)
@@ -777,6 +778,12 @@ func (rp *Repo) AddCollaborator(w http.ResponseWriter, r *http.Request) {
 		}
 
 		rp.acl.InvalidateCollaborators(f.Knot, f.RepoDid)
+
+		granting := func(held pages.Collaborator) bool { return held.Did == collaboratorIdent.DID.String() }
+		if !slices.ContainsFunc(rp.acl.Collaborators(r.Context(), f), granting) {
+			rp.pages.Notice(w, noticeId, fmt.Sprintf("Invited %s. This list won't change until they accept from their own account.", collaboratorIdent.Handle))
+			return
+		}
 
 		rp.pages.HxRefresh(w)
 		return

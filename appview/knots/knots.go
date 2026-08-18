@@ -533,6 +533,7 @@ func (k *Knots) addMember(w http.ResponseWriter, r *http.Request) {
 	registration := registrations[0]
 
 	noticeId := fmt.Sprintf("add-member-error-%d", registration.Id)
+	offerId := fmt.Sprintf("add-member-notice-%d", registration.Id)
 	defaultErr := "Failed to add member. Try again later."
 	fail := func() {
 		k.Pages.Notice(w, noticeId, defaultErr)
@@ -588,6 +589,11 @@ func (k *Knots) addMember(w http.ResponseWriter, r *http.Request) {
 		}
 
 		k.Acl.InvalidateMembers(domain)
+
+		if !k.Acl.IsKnotMember(r.Context(), domain, memberId.DID.String()) {
+			k.Pages.Notice(w, offerId, fmt.Sprintf("Invited %s. The member list won't change until they accept from their own account.", memberId.Handle))
+			return
+		}
 
 		k.Pages.HxRedirect(w, fmt.Sprintf("/settings/knots/%s", domain))
 		return

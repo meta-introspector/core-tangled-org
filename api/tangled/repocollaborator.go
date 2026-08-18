@@ -15,6 +15,8 @@ const (
 func init() {
 	util.RegisterType("sh.tangled.repo.collaborator", &RepoCollaborator{})
 } //
+// DEPRECATED: use sh.tangled.repo.collaboratorInvite plus sh.tangled.repo.collaboratorAcceptance instead. Existing records keep their meaning and this NSID is never reused, so indexers shouldn't migrate what they have already stored.
+//
 // RECORDTYPE: RepoCollaborator
 type RepoCollaborator struct {
 	LexiconTypeID string `json:"$type,const=sh.tangled.repo.collaborator" cborgen:"$type,const=sh.tangled.repo.collaborator"`

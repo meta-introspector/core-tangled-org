@@ -20,12 +20,16 @@ type RepoListCollaborators_ListItem struct {
 	AddedBy string `json:"addedBy" cborgen:"addedBy"`
 	// cid: Optional record CID for record-backed indexers
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
-	// createdAt: When the collaborator was added
+	// createdAt: When the repository offered collaboration
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
+	// effectiveSince: When the collaboration took effect. This listing sorts and pages on it.
+	EffectiveSince string `json:"effectiveSince" cborgen:"effectiveSince"`
 	// subject: DID of the collaborator
 	Subject string `json:"subject" cborgen:"subject"`
 	// uri: Optional record AT-URI for record-backed indexers
 	Uri *string `json:"uri,omitempty" cborgen:"uri,omitempty"`
+	// verifiedAt: When the knot resolved the collaborator's own acceptance record. Absent on a grant that predates the consent model.
+	VerifiedAt *string `json:"verifiedAt,omitempty" cborgen:"verifiedAt,omitempty"`
 }
 
 // RepoListCollaborators_Output is the output of a sh.tangled.repo.listCollaborators call.
@@ -40,7 +44,7 @@ type RepoListCollaborators_Output struct {
 //
 // cursor: Pagination cursor
 // offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
-// order: Sort direction by createdAt.
+// order: Sort direction by effectiveSince.
 // subject: Repo DID whose collaborator records to list.
 func RepoListCollaborators(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*RepoListCollaborators_Output, error) {
 	var out RepoListCollaborators_Output
