@@ -17,10 +17,11 @@ use k256::ecdsa::{Signature, SigningKey};
 use tower::ServiceExt;
 
 use knot_atproto::Atproto;
-use knot_cob::{CobHome, CobStore};
+use knot_cob::{ChangePayload, CobHome, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob, Registration,
-    RegistryChange, RepoRegistryCob, register_repo,
+    Accept, BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, Invite,
+    MembersChange, MembersCob, Registration, RegistryChange, Removal, RepoRegistryCob,
+    register_repo,
 };
 use knot_git::{Layout, Repo};
 use knot_index::Index;
@@ -266,47 +267,69 @@ impl World {
     }
 
     pub fn add_member(&self, subject: &str, added_by: &str, at: i64) {
-        let meta = Repo::open(&self.state.meta_path).unwrap();
-        let store = CobStore::new(&meta);
-        let home = CobHome::from(&self.state.knot_did);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
-        let change = MembersChange::Add(grant(subject, added_by, at));
-        match store.list::<MembersCob>().unwrap().as_slice() {
-            [] => {
-                store
-                    .create(&home, &change, &signer, UnixSeconds::new(at))
-                    .unwrap();
-            }
-            [object] => {
-                store
-                    .update(&home, *object, &change, &signer, UnixSeconds::new(at))
-                    .unwrap();
-            }
-            many => panic!("{} members objects", many.len()),
-        }
-        self.state.index.refresh_members().unwrap();
+        self.member(MembersChange::Add(grant(subject, added_by, at)), at);
+    }
+
+    pub fn invite_member(&self, subject: &str, at: i64) {
+        self.member(MembersChange::Invite(Invite(grant(subject, OWNER, at))), at);
+    }
+
+    pub fn accept_membership(&self, subject: &str, at: i64) {
+        self.member(
+            MembersChange::Accept(Accept {
+                subject: AccountDid::new(subject).unwrap(),
+                verified_at: UnixSeconds::new(at),
+            }),
+            at,
+        );
+    }
+
+    pub fn remove_member(&self, subject: &str, at: i64) {
+        let subject = AccountDid::new(subject).unwrap();
+        self.member(MembersChange::Remove(Removal { subject }), at);
+    }
+
+    pub fn ban(&self, subject: &str, at: i64) {
+        self.on_meta::<BlocklistCob>(BlocklistChange::Add(grant(subject, OWNER, at)), at);
+        self.state.index.refresh_blocklist().unwrap();
     }
 
     pub fn add_collaborator(&self, repo: &RepoDid, subject: &str, added_by: &str, at: i64) {
-        let git = self.layout.open(repo).unwrap();
-        let store = CobStore::new(&git);
-        let home = CobHome::from(repo);
-        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let change = CollaboratorsChange::Add(grant(subject, added_by, at));
-        match store.list::<CollaboratorsCob>().unwrap().as_slice() {
-            [] => {
-                store
-                    .create(&home, &change, &signer, UnixSeconds::new(at))
-                    .unwrap();
-            }
-            [object] => {
-                store
-                    .update(&home, *object, &change, &signer, UnixSeconds::new(at))
-                    .unwrap();
-            }
-            many => panic!("{} collaborators objects", many.len()),
-        }
+        self.collaborator(repo, change, at);
+    }
+
+    pub fn invite_collaborator(&self, repo: &RepoDid, subject: &str, at: i64) {
+        let change = CollaboratorsChange::Invite(Invite(grant(subject, OWNER, at)));
+        self.collaborator(repo, change, at);
+    }
+
+    fn member(&self, change: MembersChange, at: i64) {
+        self.on_meta::<MembersCob>(change, at);
+        self.state.index.refresh_members().unwrap();
+    }
+
+    fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: i64) {
+        let git = self.layout.open(repo).unwrap();
+        self.append::<CollaboratorsCob>(git, CobHome::from(repo), change, at);
         self.state.index.refresh_collaborators(repo).unwrap();
+    }
+
+    fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64) {
+        let meta = Repo::open(&self.state.meta_path).unwrap();
+        self.append::<E>(meta, CobHome::from(&self.state.knot_did), change, at);
+    }
+
+    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: i64) {
+        let store = CobStore::new(&git);
+        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+        let kind = <E::Change as ChangePayload>::TYPE;
+        let at = UnixSeconds::new(at);
+        match store.list::<E>().unwrap().as_slice() {
+            [] => _ = store.create(&home, &change, &signer, at).unwrap(),
+            [object] => _ = store.update(&home, *object, &change, &signer, at).unwrap(),
+            many => panic!("{} {kind} objects", many.len()),
+        }
     }
 }
 
@@ -644,6 +667,15 @@ pub fn repo_dids(value: &serde_json::Value) -> Vec<String> {
         .unwrap()
         .iter()
         .map(|entry| entry["repo"].as_str().unwrap().to_string())
+        .collect()
+}
+
+pub fn column<'p>(page: &'p serde_json::Value, field: &str) -> Vec<&'p str> {
+    page["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item[field].as_str().unwrap())
         .collect()
 }
 

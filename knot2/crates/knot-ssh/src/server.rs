@@ -38,6 +38,7 @@ pub(crate) struct KnotSession<H, C> {
     channels: HashMap<ChannelId, Channel<Msg>>,
     protocols: HashSet<ChannelId>,
     peer: Option<IpAddr>,
+    decided: Option<(String, OfferedKey, Verdict)>,
 }
 
 fn reject() -> Auth {
@@ -57,6 +58,7 @@ impl<H, C> KnotSession<H, C> {
             channels: HashMap::new(),
             protocols: HashSet::new(),
             peer,
+            decided: None,
         }
     }
 }
@@ -68,6 +70,12 @@ impl<H: HttpTransport, C: Clock> KnotSession<H, C> {
         public_key: &ssh_key::PublicKey,
     ) -> Option<(Verdict, OfferedKey)> {
         let key = OfferedKey::from_bytes(public_key.to_bytes().ok()?);
+        if let Some((asked_as, asked, verdict)) = &self.decided
+            && asked_as == user
+            && *asked == key
+        {
+            return Some((verdict.clone(), key));
+        }
         let verdict = identity::verify(
             &self.state,
             OwnerRef::parse(user),
@@ -76,6 +84,7 @@ impl<H: HttpTransport, C: Clock> KnotSession<H, C> {
             &mut self.asserted,
         )
         .await;
+        self.decided = Some((user.to_string(), key.clone(), verdict.clone()));
         Some((verdict, key))
     }
 }

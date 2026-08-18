@@ -224,12 +224,22 @@ async fn main() -> anyhow::Result<()> {
         .meta_path(&knot_did)
         .context("resolve meta-repo path")?;
 
+    knot_types::DidRkey::new(knot_did.as_str()).with_context(|| {
+        format!(
+            "{} can't be the record key of an acceptance record, so no member could ever accept \
+             this knot: a did:web with a port or a path is a development form",
+            knot_did.as_str()
+        )
+    })?;
+
     let key_pace = keyfill_pace(&config.keyfill);
-    let index = Arc::new(Index::with_key_budget(
-        meta_path.clone(),
-        layout.clone(),
-        knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize),
-    ));
+    let budget = knot_index::KeyBudget::from_mib(config.keyfill.key_budget_mib as usize);
+    let freshness = knot_index::Freshness::new(
+        knot_index::AcceptanceTtl::from_secs(config.acl.acceptance_ttl_secs),
+        knot_index::AcceptanceGrace::from_secs(config.acl.acceptance_grace_secs),
+    );
+    let fresh = Index::with_key_budget(meta_path.clone(), layout.clone(), budget);
+    let index = Arc::new(fresh.with_freshness(freshness));
     index.rebuild().context("rebuild index from meta-repo")?;
     tracing::info!(coverage = ?index.coverage(), "index ready");
 

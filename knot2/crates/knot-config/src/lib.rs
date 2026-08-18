@@ -60,6 +60,12 @@ pub struct AclConfig {
 
     #[config(env = "KNOT_LEGACY_ADMIN_SECRET_ENV")]
     pub legacy_admin_secret_env: Option<String>,
+
+    #[config(env = "KNOT_ACL_ACCEPTANCE_TTL_SECS", default = 60)]
+    pub acceptance_ttl_secs: u64,
+
+    #[config(env = "KNOT_ACL_ACCEPTANCE_GRACE_SECS", default = 21_600)]
+    pub acceptance_grace_secs: u64,
 }
 
 #[derive(Debug, Config)]
@@ -775,19 +781,31 @@ impl KnotConfig {
                 "xrpc.events_max_subscribers must be at least xrpc.events_max_per_peer",
             ),
             check(
+                (1..=MAX_SPAN_SECS).contains(&self.acl.acceptance_ttl_secs),
+                "acl.acceptance_ttl_secs must be between one second and one year",
+            ),
+            check(
+                (1..=MAX_SPAN_SECS).contains(&self.acl.acceptance_grace_secs),
+                "acl.acceptance_grace_secs must be between one second and one year",
+            ),
+            check(
+                self.acl.acceptance_grace_secs >= self.acl.acceptance_ttl_secs,
+                "acl.acceptance_grace_secs must be at least acl.acceptance_ttl_secs",
+            ),
+            check(
                 (1..=MAX_KEYFILL_BUDGET_MIB).contains(&self.keyfill.key_budget_mib),
                 "keyfill.key_budget_mib must be between one mebibyte and one tebibyte",
             ),
             check(
-                (1..=MAX_KEYFILL_SPAN_SECS).contains(&self.keyfill.ttl_secs),
+                (1..=MAX_SPAN_SECS).contains(&self.keyfill.ttl_secs),
                 "keyfill.ttl_secs must be between one second and one year",
             ),
             check(
-                (1..=MAX_KEYFILL_SPAN_SECS).contains(&self.keyfill.reprieve_retry_secs),
+                (1..=MAX_SPAN_SECS).contains(&self.keyfill.reprieve_retry_secs),
                 "keyfill.reprieve_retry_secs must be between one second and one year",
             ),
             check(
-                (1..=MAX_KEYFILL_SPAN_SECS).contains(&self.keyfill.reprieve_budget_secs),
+                (1..=MAX_SPAN_SECS).contains(&self.keyfill.reprieve_budget_secs),
                 "keyfill.reprieve_budget_secs must be between one second and one year",
             ),
             check(
@@ -1056,7 +1074,7 @@ pub enum EnvError {
 
 const MASTER_KEY_MIN_BYTES: usize = 32;
 
-const MAX_KEYFILL_SPAN_SECS: u64 = 365 * 24 * 60 * 60;
+const MAX_SPAN_SECS: u64 = 365 * 24 * 60 * 60;
 
 const MAX_KEYFILL_BUDGET_MIB: u32 = 1024 * 1024;
 
@@ -1228,6 +1246,8 @@ mod tests {
             acl: AclConfig {
                 admission: AdmissionPolicy::Closed,
                 legacy_admin_secret_env: None,
+                acceptance_ttl_secs: 60,
+                acceptance_grace_secs: 21_600,
             },
             repo: RepoConfig {
                 scan_path: PathBuf::from("/srv/git"),

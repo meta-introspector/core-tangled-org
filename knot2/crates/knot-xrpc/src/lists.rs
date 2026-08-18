@@ -7,10 +7,9 @@ use http::StatusCode;
 use http::request::Parts;
 use serde::{Deserialize, Serialize};
 
-use knot_cobs::Grant;
-use knot_index::Resolved;
+use knot_index::{EffectiveSince, Entry, Resolved, Standing};
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, RepoDid};
+use knot_types::{AccountDid, KnotId, RepoDid, UnixSeconds};
 
 use crate::XrpcState;
 use crate::error::XrpcError;
@@ -19,6 +18,9 @@ use crate::wire::rfc3339;
 
 pub(crate) const LIST_MEMBERS_ROUTE: &str = "/xrpc/sh.tangled.knot.listMembers";
 pub(crate) const LIST_COLLABORATORS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCollaborators";
+pub(crate) const LIST_MEMBER_INVITES_ROUTE: &str = "/xrpc/sh.tangled.knot.listMemberInvites";
+pub(crate) const LIST_COLLABORATOR_INVITES_ROUTE: &str =
+    "/xrpc/sh.tangled.repo.listCollaboratorInvites";
 
 const DEFAULT_LIMIT: usize = 50;
 const MAX_LIMIT: usize = 1000;
@@ -63,22 +65,23 @@ fn subject_param(parts: &Parts) -> Result<String, XrpcError> {
         .ok_or_else(|| XrpcError::invalid_request("missing subject parameter"))
 }
 
+fn unnameable(name: &'static str, message: &'static str) -> XrpcError {
+    XrpcError::named(StatusCode::BAD_REQUEST, name, message)
+}
+
 pub(crate) struct MemberSubject;
 
-impl<S: Send + Sync> FromRequestParts<S> for MemberSubject {
+impl<H: HttpTransport, C: Clock> FromRequestParts<Arc<XrpcState<H, C>>> for MemberSubject {
     type Rejection = XrpcError;
 
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let subject = subject_param(parts)?;
-        AccountDid::new(subject)
-            .map(|_| MemberSubject)
-            .map_err(|_| {
-                XrpcError::named(
-                    StatusCode::BAD_REQUEST,
-                    "InvalidSubject",
-                    "subject must be an account DID",
-                )
-            })
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<XrpcState<H, C>>,
+    ) -> Result<Self, Self::Rejection> {
+        KnotId::new(subject_param(parts)?)
+            .is_ok_and(|knot| knot == state.knot_did)
+            .then_some(MemberSubject)
+            .ok_or_else(|| unnameable("InvalidSubject", "subject must be this knot's DID"))
     }
 }
 
@@ -88,14 +91,9 @@ impl<S: Send + Sync> FromRequestParts<S> for CollaboratorRepo {
     type Rejection = XrpcError;
 
     async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let subject = subject_param(parts)?;
-        RepoDid::new(subject).map(CollaboratorRepo).map_err(|_| {
-            XrpcError::named(
-                StatusCode::BAD_REQUEST,
-                "InvalidRepo",
-                "subject must be a repo DID",
-            )
-        })
+        RepoDid::new(subject_param(parts)?)
+            .map(CollaboratorRepo)
+            .map_err(|_| unnameable("InvalidRepo", "subject must be a repo DID"))
     }
 }
 
@@ -106,6 +104,10 @@ struct ItemWire {
     added_by: AccountDid,
     #[serde(rename = "createdAt")]
     created_at: String,
+    #[serde(rename = "verifiedAt", skip_serializing_if = "Option::is_none")]
+    verified_at: Option<String>,
+    #[serde(rename = "effectiveSince", skip_serializing_if = "Option::is_none")]
+    effective_since: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -115,24 +117,39 @@ struct PageWire {
     cursor: Option<String>,
 }
 
-fn respond(mut entries: Vec<Grant>, window: Window) -> Response {
-    entries.sort_by(|a, b| {
-        let by_time = a.created_at.cmp(&b.created_at);
-        let by_time = match window.descending {
-            true => by_time.reverse(),
-            false => by_time,
-        };
-        by_time.then_with(|| a.subject.cmp(&b.subject))
+fn invited(standing: Standing) -> bool {
+    matches!(standing, Standing::Invited)
+}
+
+fn page(entries: Vec<(AccountDid, Entry)>, window: Window) -> Response {
+    let mut rows: Vec<(UnixSeconds, AccountDid, Entry)> = entries
+        .into_iter()
+        .map(|(subject, entry)| {
+            let at = entry.effective_since().map_or(entry.created_at, EffectiveSince::seconds);
+            (at, subject, entry)
+        })
+        .collect();
+    rows.sort_by(|(left, earlier, _), (right, later, _)| {
+        match window.descending {
+            true => right.cmp(left),
+            false => left.cmp(right),
+        }
+        .then_with(|| earlier.cmp(later))
     });
-    let total = entries.len();
-    let items = entries
+    let total = rows.len();
+    let items = rows
         .into_iter()
         .skip(window.offset.get())
         .take(window.limit.get())
-        .map(|grant| ItemWire {
-            subject: grant.subject,
-            added_by: grant.added_by,
-            created_at: rfc3339(grant.created_at.get(), 0),
+        .map(|(_, subject, entry)| {
+            let since = entry.effective_since();
+            ItemWire {
+                subject,
+                added_by: entry.added_by,
+                created_at: rfc3339(entry.created_at.get(), 0),
+                verified_at: entry.verified_at.map(|at| rfc3339(at.get(), 0)),
+                effective_since: since.map(|since| rfc3339(since.seconds().get(), 0)),
+            }
         })
         .collect();
     let cursor = next_cursor(window.offset, window.limit, Total::new(total));
@@ -153,21 +170,44 @@ pub(crate) async fn list_members<H: HttpTransport, C: Clock>(
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    match state.index.member_entries() {
+    match state.index.member_entries_where(Standing::is_effective) {
         Resolved::Warming => Err(members_warming()),
-        Resolved::Ready(entries) => Ok(respond(entries, window)),
+        Resolved::Ready(entries) => Ok(page(entries, window)),
     }
 }
 
-pub(crate) async fn list_collaborators<H: HttpTransport, C: Clock>(
+pub(crate) async fn list_member_invites<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
-    CollaboratorRepo(repo): CollaboratorRepo,
+    _subject: MemberSubject,
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    match state.index.owner_of(&repo) {
+    match state.index.member_entries_where(invited) {
+        Resolved::Warming => Err(members_warming()),
+        Resolved::Ready(entries) => entries
+            .into_iter()
+            .map(|(subject, entry)| match state.index.is_blocked(&subject) {
+                Resolved::Warming => {
+                    Err(XrpcError::warming("blocklist projection is still warming, retry shortly"))
+                }
+                Resolved::Ready(true) => Ok(None),
+                Resolved::Ready(false) => Ok(Some((subject, entry))),
+            })
+            .filter_map(Result::transpose)
+            .collect::<Result<Vec<_>, _>>()
+            .map(|open| page(open, window)),
+    }
+}
+
+async fn collaborator_page<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    repo: &RepoDid,
+    window: Window,
+    keep: fn(Standing) -> bool,
+) -> Result<Response, XrpcError> {
+    match state.index.owner_of(repo) {
         Resolved::Warming => return Err(crate::reads::warming()),
-        Resolved::Ready(None) => return Ok(respond(Vec::new(), window)),
+        Resolved::Ready(None) => return Ok(page(Vec::new(), window)),
         Resolved::Ready(Some(_)) => {}
     }
     let index = Arc::clone(&state.index);
@@ -176,11 +216,29 @@ pub(crate) async fn list_collaborators<H: HttpTransport, C: Clock>(
         index
             .ensure_collaborators(&target)
             .map_err(|_| collaborators_warming())?;
-        match index.collaborator_entries(&target) {
+        match index.collaborator_entries_where(&target, keep) {
             Resolved::Warming => Err(collaborators_warming()),
             Resolved::Ready(entries) => Ok(entries),
         }
     })
     .await?;
-    Ok(respond(entries, window))
+    Ok(page(entries, window))
+}
+
+pub(crate) async fn list_collaborators<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    CollaboratorRepo(repo): CollaboratorRepo,
+    ValidatedQuery(paging): ValidatedQuery<Paging>,
+) -> Result<Response, XrpcError> {
+    let window = paging.window();
+    collaborator_page(&state, &repo, window, Standing::is_effective).await
+}
+
+pub(crate) async fn list_collaborator_invites<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    CollaboratorRepo(repo): CollaboratorRepo,
+    ValidatedQuery(paging): ValidatedQuery<Paging>,
+) -> Result<Response, XrpcError> {
+    let window = paging.window();
+    collaborator_page(&state, &repo, window, invited).await
 }

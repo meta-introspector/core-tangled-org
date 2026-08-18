@@ -14,7 +14,7 @@ use url::Url;
 
 use knot_atproto::{Atproto, knot_did_document};
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Grant, Registration, RegistryChange};
+use knot_cobs::{Registration, RegistryChange};
 use knot_events::{EventLog, GlobalSubscriberLimit, PerPeerSubscriberLimit, SubscriberGate};
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
@@ -26,7 +26,7 @@ use knot_runtime::{
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, BranchName, Email, KnotHostname, KnotId,
+    AccountDid, AdmissionPolicy, AuthorName, BranchName, DidRkey, Email, KnotHostname, KnotId,
     KnotServiceUrl, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 use knot_xrpc::{
@@ -94,13 +94,66 @@ impl Faults {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum AcceptanceKind {
+    Membership,
+    Collaboration,
+}
+
+impl AcceptanceKind {
+    pub(crate) fn collection(self) -> &'static str {
+        match self {
+            AcceptanceKind::Membership => knot_consent::OF_MEMBERSHIP,
+            AcceptanceKind::Collaboration => knot_consent::OF_COLLABORATION,
+        }
+    }
+
+    pub(crate) fn accept_method(self) -> &'static str {
+        match self {
+            AcceptanceKind::Membership => "sh.tangled.knot.acceptMembership",
+            AcceptanceKind::Collaboration => "sh.tangled.repo.acceptCollaboration",
+        }
+    }
+
+    fn named_by(collection: &str) -> Option<Self> {
+        match collection {
+            knot_consent::OF_MEMBERSHIP => Some(AcceptanceKind::Membership),
+            knot_consent::OF_COLLABORATION => Some(AcceptanceKind::Collaboration),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+pub(crate) struct AcceptanceRecord {
+    pub(crate) author: AccountDid,
+    pub(crate) kind: AcceptanceKind,
+    pub(crate) rkey: DidRkey,
+}
+
+#[derive(Default)]
+pub(crate) struct Published(Mutex<HashSet<AcceptanceRecord>>);
+
+impl Published {
+    pub(crate) fn write(&self, record: AcceptanceRecord) {
+        self.0.lock().expect("published records lock").insert(record);
+    }
+
+    fn holds(&self, record: &AcceptanceRecord) -> bool {
+        self.0.lock().expect("published records lock").contains(record)
+    }
+}
+
 pub(crate) struct Harness {
     _dir: Option<TempDir>,
     pub clock: Arc<ManualClock>,
     pub faults: Arc<Faults>,
+    pub published: Arc<Published>,
     pub layout: Layout,
     pub index: Arc<Index>,
     pub knot_aud: KnotId,
+    pub knot_rkey: DidRkey,
+    pub plc_signer: K256Signer,
     router: Router,
     pub admin: Actor,
     pub strangers: Vec<Actor>,
@@ -156,9 +209,19 @@ impl Harness {
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
         let pubkeys = pubkey_map(&admin, &strangers);
         let faults = Arc::new(Faults::default());
+        let published = Arc::new(Published::default());
         let plc = Url::parse("https://plc.directory/").expect("plc url");
-        let responder = build_responder(Arc::clone(&faults), pubkeys, HashMap::new(), plc.clone());
+        let plc_signer = plc_signer();
+        let responder = build_responder(
+            Arc::clone(&faults),
+            Arc::clone(&published),
+            pubkeys,
+            HashMap::new(),
+            plc.clone(),
+            plc_signer.public_key(),
+        );
         let knot_aud = knot.clone();
+        let knot_rkey = DidRkey::new(knot.as_str()).expect("knot did is a record key");
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
         let router = assemble_router(StateParts {
             layout: layout.clone(),
@@ -183,9 +246,12 @@ impl Harness {
             _dir: Some(dir),
             clock,
             faults,
+            published,
             layout,
             index,
             knot_aud,
+            knot_rkey,
+            plc_signer,
             router,
             admin,
             strangers,
@@ -289,14 +355,19 @@ impl Harness {
 
         let clock = Arc::new(ManualClock::new(UnixMicros::new(START_MICROS)));
         let faults = Arc::new(Faults::default());
+        let published = Arc::new(Published::default());
+        let plc_signer = plc_signer();
         let responder = build_responder(
             Arc::clone(&faults),
+            Arc::clone(&published),
             pubkey_map(&admin, &strangers),
             did_overrides,
             plc.clone(),
+            plc_signer.public_key(),
         );
         let entropy = Arc::new(SeededEntropy::new(seed ^ 0x5eed_0050));
         let knot_aud = knot.clone();
+        let knot_rkey = DidRkey::new(knot.as_str()).expect("knot did is a record key");
         let did_document = knot_did_document(&knot, &knot_pubkey, &knot_service_url);
         let router = assemble_router(StateParts {
             layout: layout.clone(),
@@ -320,9 +391,12 @@ impl Harness {
             _dir: Some(scratch),
             clock,
             faults,
+            published,
             layout,
             index,
             knot_aud,
+            knot_rkey,
+            plc_signer,
             router,
             admin,
             strangers,
@@ -373,7 +447,7 @@ impl Harness {
                 let _ = self.index.ensure_collaborators(repo);
                 RepoCollaborators {
                     repo: repo.clone(),
-                    subjects: sorted(grant_subjects(self.index.collaborator_entries(repo))),
+                    subjects: subjects(self.index.effective_collaborators(repo)),
                 }
             })
             .collect();
@@ -385,8 +459,8 @@ impl Harness {
         Snapshot {
             round,
             clock_micros: self.clock.now_unix_micros(),
-            members: sorted(grant_subjects(self.index.member_entries())),
-            blocked: sorted(grant_subjects(self.index.blocked_entries())),
+            members: subjects(self.index.effective_members()),
+            blocked: subjects(self.index.blocked()),
             repos: repo_list,
             collaborators,
         }
@@ -411,17 +485,19 @@ fn pubkey_map(admin: &Actor, strangers: &[Actor]) -> HashMap<KnotHostname, Publi
         .collect()
 }
 
+pub(crate) fn plc_signer() -> K256Signer {
+    K256Signer::generate(&SeededEntropy::new(7))
+}
+
 fn build_responder(
     faults: Arc<Faults>,
+    published: Arc<Published>,
     pubkeys: HashMap<KnotHostname, PublicKeyBytes>,
     did_overrides: HashMap<AccountDid, PublicKeyBytes>,
     plc: Url,
+    plc_pubkey: PublicKeyBytes,
 ) -> Responder {
-    let plc_signer = K256Signer::generate(&SeededEntropy::new(7));
     Box::new(move |request: &HttpRequest| {
-        if request.method == http::Method::POST {
-            return Ok(ok_body(Bytes::new()));
-        }
         let not_found = || HttpResponse {
             status: http::StatusCode::NOT_FOUND,
             headers: http::HeaderMap::new(),
@@ -434,6 +510,17 @@ fn build_responder(
             return Err(NetworkError::Timeout(
                 "identity resolution dropped by simulation".to_string(),
             ));
+        }
+        if request.method == http::Method::POST {
+            return Ok(ok_body(Bytes::new()));
+        }
+        if request.url.path().ends_with("com.atproto.repo.getRecord") {
+            let written = named_acceptance(&request.url)
+                .is_some_and(|record| published.holds(&record));
+            return Ok(match written {
+                true => ok_body(Bytes::new()),
+                false => not_found(),
+            });
         }
         let is_plc = request.url.host() == plc.host();
         let requested_did = if is_plc {
@@ -452,12 +539,25 @@ fn build_responder(
             return Ok(ok_body(did_doc(&requested_did, sec1)));
         }
         if is_plc {
-            return Ok(ok_body(did_doc(&requested_did, &plc_signer.public_key())));
+            return Ok(ok_body(did_doc(&requested_did, &plc_pubkey)));
         }
         match pubkeys.get(&host) {
             Some(sec1) => Ok(ok_body(did_doc(&requested_did, sec1))),
             None => Ok(not_found()),
         }
+    })
+}
+
+fn query_value(url: &Url, key: &str) -> Option<String> {
+    url.query_pairs()
+        .find_map(|(param, value)| (param == key).then(|| value.into_owned()))
+}
+
+fn named_acceptance(url: &Url) -> Option<AcceptanceRecord> {
+    Some(AcceptanceRecord {
+        author: AccountDid::new(query_value(url, "repo")?).ok()?,
+        kind: AcceptanceKind::named_by(&query_value(url, "collection")?)?,
+        rkey: DidRkey::new(query_value(url, "rkey")?).ok()?,
     })
 }
 
@@ -583,26 +683,15 @@ fn register_seed_repo(
         .expect("register seed repo");
 }
 
-fn grant_subjects(resolved: Resolved<Vec<Grant>>) -> Vec<AccountDid> {
+fn subjects(resolved: Resolved<Vec<AccountDid>>) -> Vec<AccountDid> {
     match resolved {
-        Resolved::Ready(grants) => grants
-            .into_iter()
-            .map(|grant| grant.subject.clone())
-            .collect(),
+        Resolved::Ready(subjects) => subjects,
         Resolved::Warming => Vec::new(),
     }
 }
 
-fn sorted<T: Ord>(mut values: Vec<T>) -> Vec<T> {
-    values.sort();
-    values
-}
-
 fn distinct_members(index: &Index) -> Vec<AccountDid> {
-    let mut members = grant_subjects(index.member_entries());
-    members.sort();
-    members.dedup();
-    members
+    subjects(index.effective_members())
 }
 
 fn materialize_scratch(target: &Path, knot: &KnotId) -> Result<TempDir, OpenError> {

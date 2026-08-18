@@ -13,8 +13,8 @@ use tower_http::services::ServeFile;
 
 use knot_cobs::RepoRef;
 use knot_git::{
-    ArchiveFormat, BinaryBudget, Commit, CommitRange, EntryKind, Layout, LogLimit, LogSkip, Repo,
-    SizedEntry, is_public_ref, screens_reserved,
+    ArchiveFormat, BinaryBudget, Commit, CommitRange, EntryKind, Layout, LogLimit, LogSkip,
+    RefClass, Repo, SizedEntry,
 };
 use knot_index::{Coverage, Resolved};
 use knot_runtime::{Clock, HttpTransport};
@@ -94,7 +94,10 @@ fn readme_serving_limit(response_limit: usize) -> u64 {
 }
 
 fn names_reserved(refspec: &str) -> bool {
-    screens_reserved(refspec) || screens_reserved(&format!("refs/{refspec}"))
+    match RefClass::of_revspec(refspec) {
+        RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => true,
+        RefClass::Public | RefClass::Hidden => false,
+    }
 }
 
 pub(crate) fn warming() -> XrpcError {
@@ -1618,7 +1621,7 @@ pub(crate) async fn git_list_refs<H: HttpTransport, C: Clock>(
         let mut refs: Vec<_> = repo
             .references()?
             .into_iter()
-            .filter(|record| is_public_ref(&record.name))
+            .filter(|record| RefClass::of(&record.name).is_public())
             .collect();
         refs.sort_by(|a, b| a.name.as_str().cmp(b.name.as_str()));
         let total = refs.len();
