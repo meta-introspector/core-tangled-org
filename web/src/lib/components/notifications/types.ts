@@ -22,6 +22,8 @@ export type NotificationType =
 
 export type NotificationCategory = "work" | "social";
 
+export type CategoryFilter = NotificationCategory | "all";
+
 export type ReadFilter = "inbox" | "unread";
 
 export interface NotificationActor {
