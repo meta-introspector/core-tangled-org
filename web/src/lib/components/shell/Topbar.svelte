@@ -16,8 +16,7 @@
 			identity: "flex items-center gap-1",
 			ball: "flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5",
 			bar: "hidden h-4 w-24 rounded-sm bg-background-inset md:block",
-			switchHeader:
-				"border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted",
+			switchHeader: "border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
 				"flex size-5.25 shrink-0 items-center justify-center rounded-full bg-background-muted text-foreground-default"
 		},
@@ -41,7 +40,6 @@
 	import Dropdown from "../ui/Dropdown.svelte";
 	import DropdownItem from "../ui/DropdownItem.svelte";
 	import ArrowRight from "$icon/arrow-right";
-	import Bell from "$icon/bell";
 	import BookMarked from "$icon/book-marked";
 	import BookPlus from "$icon/book-plus";
 	import Cog from "$icon/cog";
@@ -54,6 +52,7 @@
 	import Logo from "../ui/Logo.svelte";
 	import User from "../ui/User.svelte";
 	import TopbarSearch from "./TopbarSearch.svelte";
+	import NotificationBell from "../notifications/NotificationBell.svelte";
 	import type { AuthAccount, CurrentUser } from "$lib/auth.svelte";
 	import Separator from "../ui/Separator.svelte";
 
@@ -140,14 +139,7 @@
 					</div>
 
 					<div class={style.action({ class: "order-2 md:order-4" })}>
-						<Button
-							variant="ghost"
-							href={appPath("/notifications")}
-							icon={Bell}
-							size="small"
-							aria-hidden="true"
-							aria-label="Notifications"
-						/>
+						<NotificationBell />
 					</div>
 
 					<div class="order-3 md:hidden">
@@ -188,10 +180,7 @@
 								<div class={style.switchHeader()}>Switch account</div>
 								{#each others as account (account.did)}
 									<DropdownItem onclick={() => onSwitchAccount?.(account.did)}>
-										<User
-											did={account.did}
-											handle={account.handle}
-										/>
+										<User did={account.did} handle={account.handle} />
 									</DropdownItem>
 								{/each}
 							{/if}
