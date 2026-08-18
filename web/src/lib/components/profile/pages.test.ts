@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
+import { TYPE_MINIDOC } from "$lib/api/enrich";
 import { fetchPeoplePage, fetchPinned, fetchReposPage, fetchStarredPage } from "./pages";
 
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
@@ -136,6 +137,7 @@ describe("fetchStarredPage", () => {
 
 		await fetchPinned(ctx, {
 			keys: ["did:plc:repo", "at://did:plc:alice/sh.tangled.repo/example"],
+			did: "did:plc:alice",
 			handle: "alice.test",
 			viewerDid: "did:plc:viewer"
 		});
@@ -147,7 +149,11 @@ describe("fetchStarredPage", () => {
 		]);
 		expect(
 			bodies.every((body) =>
-				body.enrich.every((descriptor) => descriptor.targets?.[0] === "items[].value.repoDid")
+				body.enrich.every((descriptor) =>
+					descriptor.type === TYPE_MINIDOC
+						? descriptor.targets?.[0] === "items[].uri"
+						: descriptor.targets?.[0] === "items[].value.repoDid"
+				)
 			)
 		).toBe(true);
 	});
