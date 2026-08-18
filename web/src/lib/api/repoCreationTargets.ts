@@ -1,7 +1,7 @@
 import { ok } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "./client";
-import { mainSchema as listKnotMembersSchema } from "./lexicons/types/sh/tangled/knot/listMembers";
+import { jsonGet } from "./_request";
 import { mainSchema as listKnotsSchema } from "./lexicons/types/sh/tangled/knot/listKnots";
 import { mainSchema as listSpindleMembersSchema } from "./lexicons/types/sh/tangled/spindle/listMembers";
 import { mainSchema as listSpindlesSchema } from "./lexicons/types/sh/tangled/spindle/listSpindles";
@@ -61,11 +61,11 @@ export const availableKnots = async (ctx: BobbinContext, did: Did): Promise<stri
 			)
 		),
 		allPages((cursor) =>
-			ok(
-				ctx.xrpc.call(listKnotMembersSchema, {
-					params: { subject: did, limit: 1_000, cursor }
-				})
-			)
+			jsonGet<Page<RecordItem>>(ctx, "sh.tangled.knot.listMembers", {
+				subject: did,
+				limit: 1_000,
+				cursor
+			})
 		)
 	]);
 	return targetNames(owned, memberships, knotDomain);

@@ -3,6 +3,8 @@ package serviceauth
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"path"
@@ -21,6 +23,24 @@ const ActorDid contextKey = "ActorDid"
 
 func DidWeb(hostname string) syntax.DID {
 	return syntax.DID("did:web:" + strings.ReplaceAll(hostname, ":", "%3A"))
+}
+
+type ServiceRkey string
+
+func (r ServiceRkey) String() string { return string(r) }
+
+func RkeyForService(hostname string) (ServiceRkey, error) {
+	const maxRkeyLength = 512
+	switch rkey, stray := ServiceRkey(DidWeb(hostname)), strings.IndexAny(hostname, ":/%"); {
+	case hostname == "":
+		return "", errors.New("a service record key comes from a hostname, and this one is empty")
+	case stray >= 0:
+		return "", fmt.Errorf("a service record key comes from the bare host, and %q contains %q", hostname, hostname[stray])
+	case len(rkey) > maxRkeyLength:
+		return "", fmt.Errorf("a record key from %q is %d bytes, over the %d a repository allows", hostname, len(rkey), maxRkeyLength)
+	default:
+		return rkey, nil
+	}
 }
 
 type ServiceAuth struct {
@@ -44,7 +64,7 @@ func (sa *ServiceAuth) VerifyServiceAuth(next http.Handler) http.Handler {
 
 		lxm, err := syntax.ParseNSID(path.Base(r.URL.Path))
 		if err != nil {
-			sa.logger.Error("could not derive lexicon method from request path", "path", r.URL.Path, "err", err)
+			sa.logger.Error("couldn't derive lexicon method from request path", "path", r.URL.Path, "err", err)
 			writeError(w, xrpcerr.AuthError(err), http.StatusForbidden)
 			return
 		}
