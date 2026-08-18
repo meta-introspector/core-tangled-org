@@ -6,7 +6,7 @@
       (dict "Reactions"   .Reactions
             "UserReacted" .UserReacted
             "ThreadAt"    .Comment.FeedCommentAtUri
-            "HideIfEmpty" true) }}
+            "ShowPicker"  (isLongBody .Comment.Body.Text)) }}
   {{ else }}
     <div class="prose dark:prose-invert italic text-gray-500 dark:text-gray-400">[deleted by author]</div>
   {{ end }}

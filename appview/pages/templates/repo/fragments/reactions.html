@@ -1,5 +1,5 @@
 {{ define "repo/fragments/reactions" }}
-  <div class="reactions flex flex-wrap items-center gap-2" hx-include="this">
+  <div class="reactions group/reactions flex flex-wrap items-center gap-2" hx-include="this">
     {{- $reactions   := .Reactions -}}
     {{- $userReacted := .UserReacted -}}
     {{- $threadAt    := .ThreadAt -}}
@@ -20,9 +20,10 @@
           "SubjectUri"  $threadAt) }}
     {{ end }}
 
-    {{ if or (not .HideIfEmpty) (gt (len $reactions) 0) }}
+    <div class="min-h-8 flex items-center opacity-100 [@media(hover:hover)]:opacity-0 group-hover/comment:opacity-100
+      {{ if not .ShowPicker }}[@media(hover:hover)]:hidden group-has-[.reaction-chip:not(.hidden)]/reactions:flex{{ end }}">
       {{ template "repo/fragments/reactionsPopup" (dict "CommentRkey" $commentRkey "Scope" "body") }}
-    {{ end }}
+    </div>
 
   </div>
 {{ end }}

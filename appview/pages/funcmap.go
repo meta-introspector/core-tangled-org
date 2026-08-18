@@ -18,6 +18,7 @@ import (
 	"reflect"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/alecthomas/chroma/v2"
 	chromahtml "github.com/alecthomas/chroma/v2/formatters/html"
@@ -332,6 +333,12 @@ func (p *Pages) funcMap() template.FuncMap {
 		},
 		"nl2br": func(text string) template.HTML {
 			return template.HTML(strings.ReplaceAll(template.HTMLEscapeString(text), "\n", "<br>"))
+		},
+		"isLongBody": func(text string) bool {
+			return utf8.RuneCountInString(text) > 800 ||
+				len(strings.Split(text, "\n\n")) > 4 ||
+				strings.Contains(text, "```") ||
+				strings.Contains(text, "![")
 		},
 		"unwrapText": func(text string) string {
 			paragraphs := strings.Split(text, "\n\n")

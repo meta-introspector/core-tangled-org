@@ -46,7 +46,8 @@
     {{ template "repo/fragments/reactions"
       (dict "Reactions"   (index .Reactions $aturi)
             "UserReacted" (index .UserReacted $aturi)
-            "ThreadAt"    $aturi) }}
+            "ThreadAt"    $aturi
+            "ShowPicker"  (isLongBody .Issue.Body)) }}
   </div>
 </section>
 {{ end }}
