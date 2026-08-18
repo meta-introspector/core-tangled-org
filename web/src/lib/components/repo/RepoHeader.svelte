@@ -2,12 +2,10 @@
 	import { resolve } from "$app/paths";
 	import GitFork from "$icon/git-fork";
 	import Globe from "$icon/globe";
-	import Star from "$icon/star";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import { getAuth } from "$lib/auth.svelte";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCounts, RepoInfo } from "./types";
 	import { formatCount } from "$lib/format";
@@ -20,8 +18,6 @@
 
 	let { repo, counts, viewerStarRkey }: Props = $props();
 
-	const auth = getAuth();
-	const signedIn = $derived(Boolean(auth.currentDid));
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
 	const topics = $derived([...new Set(repo.topics ?? [])]);
@@ -29,26 +25,13 @@
 
 {#snippet repoActions(className: string)}
 	<div class={className}>
-		{#if signedIn}
-			<StarButton
-				repoDid={repo.repoDid ?? ""}
-				repoOwnerHandle={repo.ownerHandle}
-				repoName={repo.name}
-				initialCount={counts.stars}
-				initialRkey={viewerStarRkey}
-			/>
-		{:else}
-			<Button
-				href={resolve(`${base}/stars` as "/")}
-				variant="default"
-				size="small"
-				insetShadow={true}
-				icon={Star}
-				title="Starred by"
-			>
-				{formatCount(counts.stars)}
-			</Button>
-		{/if}
+		<StarButton
+			repoDid={repo.repoDid ?? ""}
+			repoOwnerHandle={repo.ownerHandle}
+			repoName={repo.name}
+			initialCount={counts.stars}
+			initialRkey={viewerStarRkey}
+		/>
 
 		<ButtonGroup class="flex-1">
 			<Button
@@ -61,7 +44,12 @@
 			>
 				Fork
 			</Button>
-			<Button href={resolve(`${base}/forks` as "/")} variant="ghost" size="small" title="Forked by">
+			<Button
+				href={resolve(`${base}/forks` as "/")}
+				variant="ghost"
+				size="small"
+				title="Forked by"
+			>
 				{formatCount(counts.forks)}
 			</Button>
 		</ButtonGroup>
@@ -108,7 +96,7 @@
 	</div>
 
 	<div
-		class="flex flex-wrap items-center justify gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
+		class="justify flex flex-wrap items-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
 	>
 		{#if repo.description}
 			<span>{repo.description}</span>
