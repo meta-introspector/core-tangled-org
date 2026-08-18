@@ -83,9 +83,9 @@
 				/>
 			</div>
 
-			<div>
+			<div class="hidden md:block">
 				{#if data.commits.length > 0}
-					<div class="border-border-default pr-2 pb-4 max-md:border-t max-md:pt-4 md:px-2">
+					<div class="border-border-default pr-2 pb-4 md:px-2">
 						<PanelHeader
 							title="Commits"
 							icon={Logs}
