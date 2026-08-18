@@ -1,8 +1,13 @@
+mod consent;
 mod coverage;
 mod error;
 mod intern;
 mod projections;
 
+pub use consent::{
+    Acceptance, AcceptanceGrace, AcceptanceTtl, Acceptances, Answer, CollaborationConsent,
+    Consents, Freshness, MemberConsent, Read, Reading,
+};
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use knot_types::OfferedKey;
@@ -13,15 +18,19 @@ use std::time::Duration;
 
 use knot_cob::{ChangePayload, CobStore};
 use knot_cobs::{
-    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, Grant, MembersChange,
+    BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, MembersChange,
     MembersCob, RegistryChange, RepoRef, RepoRegistryCob,
 };
+pub use knot_cobs::{EffectiveSince, Entry, Offer, Standing};
 use knot_git::{Layout, Repo};
 use knot_types::{AccountDid, ClonePath, OwnerDid, RepoDid, RepoRkey, UnixSeconds};
 use tokio::sync::watch;
 
+use consent::ConsentProjection;
 use intern::{Interner, RepoKey};
-use projections::{CollaboratorsProjection, GrantSetProjection, KeyProjection, RegistryProjection};
+use projections::{
+    CollaboratorsProjection, GrantSetProjection, KeyProjection, Provenance, RegistryProjection,
+};
 
 knot_types::scalar_newtype! {
     pub struct IndexGeneration(u64);
@@ -91,19 +100,25 @@ impl HostedCoverage {
 
 struct Granted {
     subjects: Vec<AccountDid>,
+    invited: Vec<AccountDid>,
     hosted: HostedCoverage,
 }
 
+struct Seats {
+    grants: Vec<AccountDid>,
+    invited: Vec<AccountDid>,
+}
+
 enum Folded {
-    Grants(Vec<AccountDid>),
+    Seated(Seats),
     Pending,
     Unreadable,
 }
 
 impl Folded {
-    fn into_grants(self) -> Option<Vec<AccountDid>> {
+    fn into_seats(self) -> Option<Seats> {
         match self {
-            Folded::Grants(subjects) => Some(subjects),
+            Folded::Seated(seats) => Some(seats),
             Folded::Pending | Folded::Unreadable => None,
         }
     }
@@ -233,7 +248,7 @@ pub(crate) const fn whole_secs(span: Duration) -> i64 {
     }
 }
 
-const fn after(now: UnixSeconds, span: Duration) -> UnixSeconds {
+pub(crate) const fn after(now: UnixSeconds, span: Duration) -> UnixSeconds {
     now.saturating_add_secs(whole_secs(span))
 }
 
@@ -308,6 +323,8 @@ pub struct Index {
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
     keys: KeyProjection,
+    consents: ConsentProjection,
+    freshness: Freshness,
     unreadable: scc::HashSet<RepoKey>,
     generation: AtomicU64,
     generations: watch::Sender<IndexGeneration>,
@@ -332,10 +349,17 @@ impl Index {
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
             keys: KeyProjection::new(budget),
+            consents: ConsentProjection::new(),
+            freshness: Freshness::DEFAULT,
             unreadable: scc::HashSet::new(),
             generation: AtomicU64::new(0),
             generations: watch::Sender::new(IndexGeneration::new(0)),
         }
+    }
+
+    pub fn with_freshness(mut self, freshness: Freshness) -> Self {
+        self.freshness = freshness;
+        self
     }
 
     pub fn generation(&self) -> IndexGeneration {
@@ -394,6 +418,10 @@ impl Index {
                 });
             }
         }
+        self.consents
+            .retain_scope(consent::Scope::Membership, |key| {
+                self.members.conditional(key)
+            });
         self.bump_generation();
         Ok(())
     }
@@ -431,6 +459,7 @@ impl Index {
         evacuated.iter().for_each(|repo| {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
+                self.consents.forget_repo(key);
                 self.unreadable.remove_sync(&key);
             }
         });
@@ -472,37 +501,93 @@ impl Index {
                 });
             }
         }
+        self.consents
+            .retain_scope(consent::Scope::Collaboration(repo_key), |key| {
+                self.collaborators.conditional(repo_key, key)
+            });
         self.bump_generation();
         Ok(())
     }
 
-    pub fn is_member(&self, did: &AccountDid) -> Resolved<bool> {
-        self.members.contains(&self.interner, did)
+    pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
+        self.member_standing(did)
+            .map(|standing| standing.is_some_and(Standing::is_effective))
     }
 
-    pub fn member_entries(&self) -> Resolved<Vec<Grant>> {
-        self.members.entries(&self.interner)
+    pub fn member_standing(&self, did: &AccountDid) -> Resolved<Option<Standing>> {
+        self.members.slot(&self.interner, did, Provenance::standing)
+    }
+
+    pub fn member_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.member_entries_where(|_| true)
+    }
+
+    pub fn member_entries_where(
+        &self,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.members.entries_where(&self.interner, keep)
+    }
+
+    pub fn effective_members(&self) -> Resolved<Vec<AccountDid>> {
+        self.members
+            .subjects_where(&self.interner, Standing::is_effective)
     }
 
     pub fn is_blocked(&self, did: &AccountDid) -> Resolved<bool> {
-        self.blocklist.contains(&self.interner, did)
+        self.blocklist
+            .slot(&self.interner, did, Provenance::standing)
+            .map(|standing| standing.is_some())
     }
 
-    pub fn blocked_entries(&self) -> Resolved<Vec<Grant>> {
-        self.blocklist.entries(&self.interner)
+    pub fn blocked(&self) -> Resolved<Vec<AccountDid>> {
+        self.blocklist.subjects_where(&self.interner, |_| true)
     }
 
-    pub fn is_collaborator(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
-        self.collaborators.contains(&self.interner, repo, did)
+    pub fn effective_collaborator(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
+        self.collaborator_standing(repo, did)
+            .map(|standing| standing.is_some_and(Standing::is_effective))
     }
 
-    pub fn collaborator_entries(&self, repo: &RepoDid) -> Resolved<Vec<Grant>> {
-        self.collaborators.entries(&self.interner, repo)
+    pub fn collaborator_standing(
+        &self,
+        repo: &RepoDid,
+        did: &AccountDid,
+    ) -> Resolved<Option<Standing>> {
+        self.collaborators
+            .slot(&self.interner, repo, did, Provenance::standing)
     }
 
-    pub fn collaborators_of(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
-        self.collaborator_entries(repo)
-            .map(|entries| entries.into_iter().map(|grant| grant.subject).collect())
+    pub fn collaborator_entries(&self, repo: &RepoDid) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.collaborator_entries_where(repo, |_| true)
+    }
+
+    pub fn collaborator_entries_where(
+        &self,
+        repo: &RepoDid,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.collaborators.entries_where(&self.interner, repo, keep)
+    }
+
+    pub fn effective_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
+        self.collaborators
+            .subjects_where(&self.interner, repo, Standing::is_effective)
+    }
+
+    pub fn invited_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
+        self.collaborators
+            .subjects_where(&self.interner, repo, |standing| {
+                matches!(standing, Standing::Invited)
+            })
+    }
+
+    pub fn any_invited_collaborator(&self) -> bool {
+        self.collaborators.any_invited()
+    }
+
+    pub fn consents(&self) -> Consents<'_> {
+        Consents(self)
     }
 
     pub fn resolve_repo(&self, owner: &OwnerDid, rkey: &RepoRkey) -> Resolved<Option<RepoDid>> {
@@ -549,21 +634,7 @@ impl Index {
                 let folded: Vec<Folded> = self
                     .hosted_repos()
                     .iter()
-                    .map(
-                        |repo| match (self.owner_of(repo), self.collaborators_of(repo)) {
-                            (Resolved::Ready(owner), Resolved::Ready(collaborators)) => {
-                                Folded::Grants(
-                                    owner
-                                        .map(AccountDid::from)
-                                        .into_iter()
-                                        .chain(collaborators)
-                                        .collect(),
-                                )
-                            }
-                            _ if self.unreadable_repo(repo) => Folded::Unreadable,
-                            _ => Folded::Pending,
-                        },
-                    )
+                    .map(|repo| self.seats_of(repo))
                     .collect();
                 let hosted = HostedCoverage::over(
                     folded
@@ -571,23 +642,38 @@ impl Index {
                         .filter(|repo| matches!(repo, Folded::Pending))
                         .count(),
                 );
+                let (grants, invited) = folded.into_iter().filter_map(Folded::into_seats).fold(
+                    (Vec::new(), Vec::new()),
+                    |(mut grants, mut invited), seats| {
+                        grants.extend(seats.grants);
+                        invited.extend(seats.invited);
+                        (grants, invited)
+                    },
+                );
                 Resolved::Ready(Granted {
-                    subjects: sorted(
-                        folded
-                            .into_iter()
-                            .filter_map(Folded::into_grants)
-                            .flatten()
-                            .collect(),
-                    ),
+                    subjects: sorted(grants),
+                    invited: sorted(invited),
                     hosted,
                 })
             }
         }
     }
 
-    fn member_grants(&self) -> Resolved<Vec<AccountDid>> {
-        self.member_entries()
-            .map(|entries| sorted(entries.into_iter().map(|grant| grant.subject).collect()))
+    fn seats_of(&self, repo: &RepoDid) -> Folded {
+        match (
+            self.owner_of(repo),
+            self.effective_collaborators(repo),
+            self.invited_collaborators(repo),
+        ) {
+            (Resolved::Ready(owner), Resolved::Ready(granted), Resolved::Ready(invited)) => {
+                Folded::Seated(Seats {
+                    grants: owner.map(AccountDid::from).into_iter().chain(granted).collect(),
+                    invited,
+                })
+            }
+            _ if self.unreadable_repo(repo) => Folded::Unreadable,
+            _ => Folded::Pending,
+        }
     }
 
     fn due_among(
@@ -686,19 +772,33 @@ impl KeySet<'_> {
             true => Recheck::Everything,
             false => Recheck::Renewals,
         };
-        let members = index.member_grants().map(|members| {
+        let vouched: Vec<AccountDid> = granted
+            .invited
+            .into_iter()
+            .filter(|did| {
+                pushers.binary_search(did).is_err() && index.keys.on_file(&index.interner, did)
+            })
+            .collect();
+        let members = index.effective_members().map(|members| {
             let outside: Vec<AccountDid> = members
                 .into_iter()
-                .filter(|did| pushers.binary_search(did).is_err())
+                .filter(|did| {
+                    pushers.binary_search(did).is_err() && vouched.binary_search(did).is_err()
+                })
                 .collect();
-            let (unread, due) = index
+            let (unread, due): (Vec<AccountDid>, Vec<AccountDid>) = index
                 .due_among(&outside, now, against)
                 .into_iter()
                 .partition(|did| !index.keys.on_file(&index.interner, did));
+            let due = due
+                .into_iter()
+                .chain(index.due_among(&vouched, now, against))
+                .collect();
+            let kept = pushers.iter().chain(vouched.iter()).cloned().chain(outside).collect();
             MemberWork {
                 unread: UnreadMembers(unread),
                 due: StaleMembers(due),
-                kept: KeptAccounts(pushers.iter().cloned().chain(outside).collect()),
+                kept: KeptAccounts(kept),
             }
         });
         let tracked = match &members {

@@ -4838,6 +4838,7 @@ dependencies = [
  "knot-runtime",
  "knot-types",
  "tempfile",
+ "tokio",
 ]
 
 [[package]]
@@ -4936,6 +4937,21 @@ dependencies = [
  "knot-types",
  "tempfile",
  "thiserror 2.0.18",
+ "url",
+]
+
+[[package]]
+name = "knot-consent"
+version = "2.0.0"
+dependencies = [
+ "bytes",
+ "http",
+ "knot-atproto",
+ "knot-index",
+ "knot-runtime",
+ "knot-types",
+ "tokio",
+ "tracing",
  "url",
 ]
 
@@ -5350,6 +5366,7 @@ dependencies = [
  "knot-cob",
  "knot-cobs",
  "knot-config",
+ "knot-consent",
  "knot-edge",
  "knot-events",
  "knot-fixtures",
@@ -5389,6 +5406,7 @@ dependencies = [
  "knot-atproto",
  "knot-cob",
  "knot-cobs",
+ "knot-consent",
  "knot-events",
  "knot-fixtures",
  "knot-git",
@@ -5462,6 +5480,7 @@ dependencies = [
  "knot-cob",
  "knot-cobs",
  "knot-config",
+ "knot-consent",
  "knot-events",
  "knot-fixtures",
  "knot-git",
