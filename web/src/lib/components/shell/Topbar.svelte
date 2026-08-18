@@ -19,7 +19,7 @@
 			switchHeader:
 				"border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
-				"flex size-4.25 shrink-0 items-center justify-center rounded-full border border-border-default bg-background-canvas"
+				"flex size-5.25 shrink-0 items-center justify-center rounded-full bg-background-muted text-foreground-default"
 		},
 		variants: {
 			variant: {
@@ -191,14 +191,13 @@
 										<User
 											did={account.did}
 											handle={account.handle}
-											size="small"
 										/>
 									</DropdownItem>
 								{/each}
 							{/if}
 							<DropdownItem href={loginHref}>
 								<span class={style.addBall()}>
-									<Plus class="size-2.5" aria-hidden="true" />
+									<Plus class="size-3" aria-hidden="true" />
 								</span>
 								Add account
 							</DropdownItem>
