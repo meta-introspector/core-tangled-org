@@ -2,7 +2,7 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::Path;
 
-use knot_git::{Filter, RefTxn, RefUpdate, Repo};
+use knot_git::{Filter, RefClass, RefTxn, RefUpdate, Repo};
 use knot_messages::{RefKey, RejectMessages};
 use knot_types::{ObjectFormat, Oid, PushOption, PushOptions, RefName};
 
@@ -252,14 +252,17 @@ pub(crate) fn invalid_refname(raw: &str) -> String {
 
 fn forbidden_ref(command: &ReceiveCommand, messages: &RejectMessages) -> Option<String> {
     match command.name() {
-        Some(name) => (!knot_git::is_public_ref(name)).then(|| messages.reserved_refs.text()),
+        Some(name) => (!RefClass::of(name).is_public()).then(|| messages.reserved_refs.text()),
         None => Some(invalid_refname(command.refname())),
     }
 }
 
 fn reserved_create_only(command: &ReceiveCommand, messages: &RejectMessages) -> Option<String> {
-    (command.name().is_some_and(knot_git::is_reserved) && !command.is_create())
-        .then(|| messages.cob_create_only.text())
+    (command
+        .name()
+        .is_some_and(|name| RefClass::of(name) == RefClass::Cob)
+        && !command.is_create())
+    .then(|| messages.cob_create_only.text())
 }
 
 struct RefSnapshot {

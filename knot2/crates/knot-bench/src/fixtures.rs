@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use knot_cob::{CobError, CobHome, CobId, CobStore};
 use knot_cobs::{
     CollaboratorsChange, Grant, MembersChange, MembersCob, Registration, RegistryChange,
-    RepoRegistryCob, add_member, register_repo,
+    RepoRegistryCob, register_repo,
 };
 use knot_git::{
     EntryKind, Identity, Layout, NewCommit, RefUpdate, Repo, StagedAction, StagedChange,
@@ -547,7 +547,7 @@ impl BuiltMembersWriter {
                 &self.signer,
                 UnixSeconds::new(GENESIS_SECONDS),
                 |roster| {
-                    Ok(if roster.contains(&grant(0).subject) {
+                    Ok(if roster.standing(&grant(0).subject).is_some() {
                         None
                     } else {
                         Some(MembersChange::Add(grant(0)))
@@ -584,15 +584,15 @@ pub fn build_members_checkpointed(members: RosterCount) -> BuiltMembersWriter {
         .expect("create members")
         .object;
     (1..members.get()).for_each(|index| {
-        add_member(
-            &store,
-            &knot_home(),
-            object,
-            grant(u64::from(index) + 1),
-            &signer,
-            UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
-        )
-        .expect("add member");
+        store
+            .update_with_checkpointed::<MembersCob, CobError>(
+                &knot_home(),
+                object,
+                &signer,
+                UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
+                |_| Ok(MembersChange::Add(grant(u64::from(index) + 1))),
+            )
+            .expect("add member");
     });
 
     BuiltMembersWriter {

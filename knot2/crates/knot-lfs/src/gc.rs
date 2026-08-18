@@ -1,7 +1,7 @@
 use std::collections::HashSet;
 use std::time::{Duration, SystemTime};
 
-use knot_git::{GitError, Haves, Repo, Wants};
+use knot_git::{GitError, Haves, RefClass, Repo, Wants};
 use knot_types::{Oid, RepoDid, UnixSeconds};
 
 use crate::store::{DiskStore, Reclaimed, expired};
@@ -31,29 +31,14 @@ fn unix_seconds(now: SystemTime) -> UnixSeconds {
     UnixSeconds::new(secs)
 }
 
-fn reachable_roots(repo: &Repo, floor: UnixSeconds) -> Result<Vec<Oid>, GitError> {
-    let mut roots: HashSet<Oid> = repo
-        .references()?
-        .into_iter()
-        .filter(|record| !knot_git::is_reserved(&record.name))
-        .map(|record| record.target)
-        .collect();
-    repo.reflog_updates_since(floor)
-        .into_iter()
-        .for_each(|update| {
-            roots.insert(update.new);
-            if let Some(old) = update.old {
-                roots.insert(old);
-            }
-        });
-    Ok(roots
-        .into_iter()
-        .filter(|oid| repo.contains(*oid))
-        .collect())
-}
-
 fn reachable_pointers(repo: &Repo, floor: UnixSeconds) -> Result<HashSet<LfsOid>, GitError> {
-    let roots = reachable_roots(repo, floor)?;
+    let roots: Vec<Oid> = repo
+        .retained_oids(floor, |class| match class {
+            RefClass::Public | RefClass::Hidden => true,
+            RefClass::Cob | RefClass::Checkpoint | RefClass::Atproto => false,
+        })?
+        .into_iter()
+        .collect();
     if roots.is_empty() {
         return Ok(HashSet::new());
     }
@@ -279,6 +264,49 @@ mod tests {
         assert_eq!(report.bytes, orphan_size.saturating_add(dropped_size));
         assert_eq!(f.store.probe(&f.did, &orphan).unwrap(), None);
         assert_eq!(f.store.probe(&f.did, &dropped).unwrap(), None);
+    }
+
+    #[test]
+    fn a_knot_written_pointer_is_swept_and_a_hidden_one_keeps_its_bytes() {
+        let f = fixture();
+
+        let (cob, cob_size) = put_media(&f, b"media under a collaborative object");
+        commit_pointer(&f, "refs/cobs/sh.tangled.knot.member/beef", &cob, cob_size);
+        age(&f, &cob, MONTHS);
+
+        let (chain, chain_size) = put_media(&f, b"media under the atproto commit chain");
+        commit_pointer(&f, "refs/atproto/commit", &chain, chain_size);
+        age(&f, &chain, MONTHS);
+
+        let (snapshot, snapshot_size) = put_media(&f, b"media under a cob checkpoint");
+        commit_pointer(
+            &f,
+            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            &snapshot,
+            snapshot_size,
+        );
+        age(&f, &snapshot, MONTHS);
+
+        let (staged, staged_size) = put_media(&f, b"media under a fork staging ref");
+        commit_pointer(&f, "refs/hidden/feature/main", &staged, staged_size);
+        age(&f, &staged, MONTHS);
+
+        let report = collect(&f, DAY);
+        assert_eq!(report.swept, 3);
+        assert_eq!(
+            report.bytes,
+            cob_size
+                .saturating_add(chain_size)
+                .saturating_add(snapshot_size)
+        );
+        assert_eq!(f.store.probe(&f.did, &cob).unwrap(), None);
+        assert_eq!(f.store.probe(&f.did, &chain).unwrap(), None);
+        assert_eq!(f.store.probe(&f.did, &snapshot).unwrap(), None);
+        assert!(
+            f.store.probe(&f.did, &staged).unwrap().is_some(),
+            "fork staging roots its bytes, so the three sweeps above are the class filter \
+             at work rather than every reserved name losing its objects"
+        );
     }
 
     #[test]

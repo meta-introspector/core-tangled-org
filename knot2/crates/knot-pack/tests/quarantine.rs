@@ -1,11 +1,13 @@
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Instant;
 
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Grant, MembersChange};
 use knot_git::{Layout, Repo};
+use knot_messages::Catalog;
 use knot_pack::{
-    MaxWireBytes, PackLimits, PackReceiver, ReceiveCommand, ReceiveFramer, ReceiveGuard,
+    MaxWireBytes, PackLimits, PackReceiver, PushGuard, ReceiveCommand, ReceiveFramer, ReceiveGuard,
     RefDecision, receive_pack_guarded, receive_request_complete, sweep_incoming,
 };
 use knot_runtime::{K256Signer, SeededEntropy, Signer};
@@ -80,7 +82,10 @@ impl ReceiveGuard for AllowPublic {
         commands
             .iter()
             .map(|command| {
-                if command.name().is_some_and(knot_git::is_public_ref) {
+                if command
+                    .name()
+                    .is_some_and(|name| knot_git::RefClass::of(name).is_public())
+                {
                     RefDecision::Allow
                 } else {
                     RefDecision::Reject("not public ref".to_string())
@@ -353,6 +358,65 @@ fn a_reserved_ref_update_is_refused_even_when_the_guard_allows_it() {
         live_object_count(&bare),
         0,
         "refused reserved-ref update must migrate no objects"
+    );
+}
+
+#[test]
+fn the_push_guard_allows_a_branch_and_names_the_namespace_it_refuses() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:squid").unwrap();
+    let (bare, c1, pack) = seeded_pack(&layout, &did);
+    let signer = K256Signer::generate(&SeededEntropy::new(11));
+    let guard = PushGuard {
+        cob_authority: ActorId::from_secp256k1(signer.public_key().as_bytes()),
+        home: CobHome::from(&did),
+        messages: Arc::new(Catalog::defaults()),
+    };
+    let push = |refname: &str| {
+        report_text(
+            &receive_pack_guarded(
+                &bare,
+                &receive_request(refname, &Oid::null().to_hex(), &c1, &pack),
+                &limits(),
+                &guard,
+                &|_| {},
+                &knot_pack::default_catalog().reject,
+            )
+            .unwrap()
+            .report,
+        )
+    };
+
+    [
+        ("refs/atproto/commit", "atproto commit chain"),
+        (
+            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "knot-written collaborative-object snapshots",
+        ),
+        ("refs/hidden/feature/main", "server-side fork staging"),
+    ]
+    .iter()
+    .for_each(|(refname, names_itself)| {
+        let refused = push(refname);
+        assert!(
+            refused.contains(&format!("ng {refname}")),
+            "the same push is fine on a branch, so {refname} must be refused: {refused}"
+        );
+        assert!(
+            refused.contains(names_itself),
+            "the refusal must name the namespace that stopped this push, {refname}: {refused}"
+        );
+        assert!(
+            bare.references().unwrap().is_empty(),
+            "a refused push to {refname} must leave the ref store empty"
+        );
+    });
+
+    let branch = push("refs/heads/topic");
+    assert!(
+        branch.contains("ok refs/heads/topic"),
+        "the same guard still accepts an ordinary branch: {branch}"
     );
 }
 

@@ -507,19 +507,19 @@ fn adoption_and_cobs_boot_a_working_index() {
     let squid = RepoDid::new("did:plc:squid").unwrap();
     index.ensure_collaborators(&squid).unwrap();
     assert_eq!(
-        index.is_collaborator(&squid, &acc("isabel")),
+        index.effective_collaborator(&squid, &acc("isabel")),
         Resolved::Ready(true)
     );
     assert_eq!(
-        index.is_collaborator(&squid, &acc("olaren")),
+        index.effective_collaborator(&squid, &acc("olaren")),
         Resolved::Ready(true)
     );
     assert_eq!(
-        index.is_collaborator(&squid, &acc("teq")),
+        index.effective_collaborator(&squid, &acc("teq")),
         Resolved::Ready(true)
     );
     assert_eq!(
-        index.is_collaborator(&squid, &acc("periwinkle")),
+        index.effective_collaborator(&squid, &acc("periwinkle")),
         Resolved::Ready(false)
     );
     assert_eq!(

@@ -9,7 +9,7 @@ fn the_registry_fixture_boots_without_folding_collaborators() {
 
     registry.dids().iter().for_each(|repo| {
         assert_eq!(
-            index.is_collaborator(repo, &knot_types::AccountDid::new("did:plc:nel").unwrap()),
+            index.effective_collaborator(repo, &knot_types::AccountDid::new("did:plc:nel").unwrap()),
             Resolved::Warming,
             "rebuild must not fold any collaborator COB, so every repo reads warming until first access"
         );
@@ -19,7 +19,7 @@ fn the_registry_fixture_boots_without_folding_collaborators() {
     index.ensure_collaborators(first).unwrap();
     assert!(
         !index
-            .is_collaborator(first, &knot_types::AccountDid::new("did:plc:nel").unwrap())
+            .effective_collaborator(first, &knot_types::AccountDid::new("did:plc:nel").unwrap())
             .is_warming(),
         "repo folds on first access"
     );
