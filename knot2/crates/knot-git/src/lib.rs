@@ -39,9 +39,8 @@ pub use reads::{
     Submodule, TagInfo,
 };
 pub use repo::{
-    AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefRecord, RefTxn, RefUpdate,
-    ReflogUpdate, Repo, is_branch, is_public_ref, is_reserved, knot_shard, repo_shard,
-    screens_reserved,
+    AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefClass, RefRecord, RefTxn,
+    RefUpdate, ReflogUpdate, Repo, is_branch, knot_shard, repo_shard,
 };
 pub use staging::{INCOMING_PREFIX, Staging};
 
