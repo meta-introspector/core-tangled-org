@@ -739,6 +739,7 @@ func (s *Spindle) XrpcRouter() http.Handler {
 		ServiceAuth:    serviceAuth,
 		Trigger:        s,
 		QuotaStore:     db.NewQuotaStore(s.db, quota.Defaults{}),
+		Wiper:          s,
 	}
 
 	return x.Router()

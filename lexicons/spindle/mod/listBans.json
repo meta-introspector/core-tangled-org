@@ -1,0 +1,29 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.spindle.mod.listBans",
+  "defs": {
+    "main": {
+      "type": "query",
+      "description": "list all active repository and account-owner bans",
+      "output": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "bans"
+          ],
+          "properties": {
+            "bans": {
+              "description": "active bans ordered by subject DID",
+              "type": "array",
+              "items": {
+                "type": "ref",
+                "ref": "sh.tangled.spindle.mod.defs#ban"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

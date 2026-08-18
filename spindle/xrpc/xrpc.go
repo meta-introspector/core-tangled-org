@@ -44,6 +44,11 @@ type PipelineTrigger interface {
 	DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error)
 }
 
+type RepoWiper interface {
+	WipeRepo(ctx context.Context, repoDid syntax.DID, reason string) error
+	WipeOwner(ctx context.Context, ownerDid syntax.DID, reason string) error
+}
+
 type PullContext struct {
 	IsPullRequest bool
 	Pull          syntax.ATURI
@@ -64,6 +69,7 @@ type Xrpc struct {
 	ServiceAuth    *serviceauth.ServiceAuth
 	Trigger        PipelineTrigger
 	QuotaStore     quota.Store
+	Wiper          RepoWiper
 }
 
 func (x *Xrpc) Router() http.Handler {
@@ -82,6 +88,10 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.SpindleQuotaGetNSID, x.GetLimit)
 		r.Get("/"+tangled.SpindleQuotaListNSID, x.ListLimits)
 		r.Get("/"+tangled.SpindleQuotaUsageNSID, x.GetUsage)
+		r.Post("/"+tangled.SpindleModBanNSID, x.Ban)
+		r.Post("/"+tangled.SpindleModUnbanNSID, x.Unban)
+		r.Get("/"+tangled.SpindleModGetBanNSID, x.GetBan)
+		r.Get("/"+tangled.SpindleModListBansNSID, x.ListBans)
 	})
 
 	// service query endpoints (no auth required)
