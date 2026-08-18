@@ -25,6 +25,7 @@
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import type { PipelineFilter } from "./pipeline";
 	import PipelineSearch from "./PipelineSearch.svelte";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
@@ -85,7 +86,7 @@
 	{#if total > 0}
 		<span class={classes.count()}>
 			<Play />
-			{total} pipeline {total === 1 ? "run" : "runs"}
+			{formatCount(total)} pipeline {total === 1 ? "run" : "runs"}
 		</span>
 	{/if}
 </div>
