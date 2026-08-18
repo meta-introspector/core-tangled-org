@@ -42,6 +42,14 @@
 		viewerVouch: null
 	};
 
+	// counts big enough to abbreviate in the card's follower row
+	const popularCard: ProfileCardData = {
+		...fullCard,
+		handle: "popular.tngl.sh",
+		followers: 128_400,
+		following: 1_200_000
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/ProfilePopover",
 		component: ProfilePopover,
@@ -115,6 +123,22 @@
 			<div class="flex justify-center p-24">
 				<ProfilePopover did={args.did} disabled preview={{ card: fullCard }}>
 					<Avatar did={args.did} handle={HANDLE} size="large" />
+				</ProfilePopover>
+			</div>
+		</MockAuthProvider>
+	{/snippet}
+</Story>
+
+<!-- large follow counts abbreviate instead of overflowing the card -->
+<Story name="Large counts">
+	{#snippet template()}
+		<MockAuthProvider>
+			<div class="flex justify-center p-24">
+				<ProfilePopover
+					did={popularCard.did}
+					preview={{ card: popularCard, networkVouches }}
+				>
+					<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
 				</ProfilePopover>
 			</div>
 		</MockAuthProvider>

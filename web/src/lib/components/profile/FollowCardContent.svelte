@@ -6,6 +6,7 @@
 	import type { FollowChange, PersonData } from "./types";
 	import { createOptimisticCount } from "$lib/optimistic.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import { formatCount } from "$lib/format";
 
 	let { person }: { person: PersonData } = $props();
 
@@ -48,7 +49,7 @@
 					><a
 						href={resolve(`/${person.handle}?tab=followers` as "/")}
 						class="hover:text-foreground-default hover:underline"
-						>{followerCount.value} followers</a
+						>{formatCount(followerCount.value)} followers</a
 					></span
 				>
 				<Separator variant="dot" />
@@ -56,7 +57,7 @@
 					><a
 						href={resolve(`/${person.handle}?tab=following` as "/")}
 						class="hover:text-foreground-default hover:underline"
-						>{person.following} following</a
+						>{formatCount(person.following)} following</a
 					></span
 				>
 			</div>

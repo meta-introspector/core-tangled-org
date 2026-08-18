@@ -52,3 +52,9 @@
 		</MockAuthProvider>
 	{/snippet}
 </Story>
+
+<!-- popular repo: every stat abbreviates -->
+<Story
+	name="Large counts"
+	args={{ repo: { ...repo, stars: 128_400, forks: 9_870, issues: 1_020, pulls: 2_500_000 } }}
+/>
