@@ -6,9 +6,10 @@
 
 	interface Props {
 		pinned: RepoCardData[];
+		handle: string;
 	}
 
-	let { pinned }: Props = $props();
+	let { pinned, handle }: Props = $props();
 </script>
 
 <div class="grid gap-6 md:grid-cols-8">
@@ -19,7 +20,7 @@
 			emptyMessage="No pinned repositories."
 		>
 			{#each pinned as repo (repoKey(repo))}
-				<RepoCard {repo} starButton={false} showOwner={false} />
+				<RepoCard {repo} starButton={false} showOwner={repo.ownerHandle !== handle} />
 			{/each}
 		</Section>
 	</div>
