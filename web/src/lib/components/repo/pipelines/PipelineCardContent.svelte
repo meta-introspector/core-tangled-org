@@ -6,7 +6,7 @@
 			// does not wrap: a long branch name wraps inside the trigger group instead, so the
 			// sha stays pinned top-right
 			header: "flex items-start justify-between gap-3 pb-2 md:pb-0",
-			trigger: "ml-4 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1",
+			trigger: "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1",
 			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-1 text-foreground-default",
 			triggerIcon: "size-4 shrink-0 text-foreground-muted",
 			triggerVerb: "text-foreground-muted",
@@ -15,7 +15,7 @@
 			sha: "shrink-0 rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
 			metaSub: "mr-2 flex flex-wrap items-center gap-2",
-			workflows: "ml-1",
+			workflows: "-ml-3",
 			duration: "inline-flex items-center gap-1",
 			durationIcon: "size-3 shrink-0"
 		},
