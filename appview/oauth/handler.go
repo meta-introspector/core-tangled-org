@@ -27,6 +27,7 @@ import (
 	"tangled.org/core/idresolver"
 	"tangled.org/core/orm"
 	"tangled.org/core/tid"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 const knotAdminTimeout = 30 * time.Second
@@ -118,7 +119,7 @@ func (o *OAuth) callback(w http.ResponseWriter, r *http.Request) {
 
 	o.ensureProfileRecord(sessData.AccountDID, sessData.SessionID)
 
-	go o.addToDefaultKnot(sessData.AccountDID)
+	go o.addToDefaultKnot(sessData.AccountDID, sessData.SessionID)
 	go o.addToDefaultSpindle(sessData.AccountDID.String())
 	go o.autoClaimTnglShDomain(sessData.AccountDID.String())
 
@@ -236,7 +237,7 @@ func onboardActionFor(s defaultKnotState) onboardAction {
 	}
 }
 
-func (o *OAuth) addToDefaultKnot(did syntax.DID) {
+func (o *OAuth) addToDefaultKnot(did syntax.DID, sessionId string) {
 	l := o.Logger.With("subject", did)
 
 	ctx := context.Background()
@@ -254,7 +255,12 @@ func (o *OAuth) addToDefaultKnot(did syntax.DID) {
 			l.Error("failed to add to default knot via admin api", "err", err)
 			return
 		}
+		err := o.acceptDefaultKnotMembership(ctx, did, sessionId)
 		o.Acl.InvalidateMembers(o.Config.Knot.Default)
+		if err != nil {
+			l.Error("failed to accept default knot invite", "err", err)
+			return
+		}
 		l.Debug("successfully added to default knot via admin api")
 
 	case onboardBlockedMissingSecret:
@@ -290,6 +296,38 @@ func (o *OAuth) addToDefaultKnot(did syntax.DID) {
 
 		l.Debug("successfully added to default knot")
 	}
+}
+
+func (o *OAuth) acceptDefaultKnotMembership(ctx context.Context, did syntax.DID, sessionId string) error {
+	rkey, err := serviceauth.RkeyForService(o.Config.Knot.Default)
+	if err != nil {
+		return fmt.Errorf("failed to derive the default knot's acceptance record key: %w", err)
+	}
+	session, err := o.resumeSession(ctx, did, sessionId)
+	if err != nil {
+		return fmt.Errorf("failed to resume session: %w", err)
+	}
+	acceptance, err := ensureAcceptanceRecord(ctx, session.APIClient(), did, rkey)
+	if err != nil {
+		return err
+	}
+	client, err := o.SessionServiceClient(ctx, did, sessionId, WithService(o.Config.Knot.Default), WithLxm(tangled.KnotAcceptMembershipNSID), WithDev(o.Config.Core.Dev), WithTimeout(knotAdminTimeout))
+	if err != nil {
+		return fmt.Errorf("failed to build knot service client: %w", err)
+	}
+	return tangled.KnotAcceptMembership(ctx, client, &tangled.KnotAcceptMembership_Input{Acceptance: acceptance})
+}
+
+func ensureAcceptanceRecord(ctx context.Context, client lexutil.LexClient, did syntax.DID, rkey serviceauth.ServiceRkey) (string, error) {
+	if held, err := comatproto.RepoGetRecord(ctx, client, "", tangled.KnotMemberAcceptanceNSID, did.String(), rkey.String()); err == nil && held != nil {
+		return held.Uri, nil
+	}
+	acceptance := &tangled.KnotMemberAcceptance{LexiconTypeID: tangled.KnotMemberAcceptanceNSID, CreatedAt: time.Now().Format(time.RFC3339)}
+	written, err := comatproto.RepoPutRecord(ctx, client, &comatproto.RepoPutRecord_Input{Collection: tangled.KnotMemberAcceptanceNSID, Repo: did.String(), Rkey: rkey.String(), Record: &lexutil.LexiconTypeDecoder{Val: acceptance}})
+	if err != nil {
+		return "", fmt.Errorf("failed to write acceptance record: %w", err)
+	}
+	return written.Uri, nil
 }
 
 func (o *OAuth) addMemberViaKnotAdmin(ctx context.Context, knotHost string, subject syntax.DID) error {

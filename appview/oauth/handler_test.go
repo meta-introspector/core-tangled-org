@@ -11,8 +11,10 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/samber/lo"
 	"tangled.org/core/appview/config"
 	"tangled.org/core/consts"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 type fakeAcl struct {
@@ -40,7 +42,7 @@ func TestAddToDefaultKnot_ShortCircuitsWhenAlreadyMember(t *testing.T) {
 		},
 	}
 
-	o.addToDefaultKnot(syntax.DID("did:plc:akshay"))
+	o.addToDefaultKnot(syntax.DID("did:plc:akshay"), "session-1")
 
 	if acl.gotDid != "did:plc:akshay" {
 		t.Fatalf("IsKnotMember did = %q, want did:plc:akshay", acl.gotDid)
@@ -98,5 +100,25 @@ func TestOnboardActionFor(t *testing.T) {
 				t.Fatalf("onboardActionFor(%+v) = %d, want %d", c.state, got, c.want)
 			}
 		})
+	}
+}
+
+func TestTheConsentHandshakeIsScopedAndKeyedByTheKnotsDidWeb(t *testing.T) {
+	if missing := lo.Without([]string{"repo:sh.tangled.knot.memberAcceptance", "repo:sh.tangled.repo.collaboratorAcceptance", "rpc:sh.tangled.knot.acceptMembership?aud=*", "rpc:sh.tangled.repo.acceptCollaboration?aud=*"}, TangledScopes...); len(missing) != 0 {
+		t.Errorf("TangledScopes is missing %v; a user can't accept an invite without them", missing)
+	}
+	if audience := serviceauth.DidWeb("knot.example:3000").String(); audience != "did:web:knot.example%3A3000" {
+		t.Errorf("service auth audience = %q, want the colon percent-encoded", audience)
+	}
+	lo.ForEach([]string{"knot.example:3000", "knot.example/path", ""}, func(host string, _ int) {
+		if _, err := serviceauth.RkeyForService(host); err == nil {
+			t.Errorf("RkeyForService(%q) succeeded; a record key must be the bare host", host)
+		}
+	})
+	switch rkey, err := serviceauth.RkeyForService("knot.example"); {
+	case err != nil:
+		t.Fatalf("RkeyForService(bare host) = %v, want a record key", err)
+	case rkey.String() != "did:web:knot.example" || rkey.String() != serviceauth.DidWeb("knot.example").String():
+		t.Errorf("acceptance rkey = %q, want the unencoded did:web DidWeb returns", rkey)
 	}
 }
