@@ -31,7 +31,7 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
     let object = world.seed_members();
     let index = Arc::new(world.index());
     index.rebuild().unwrap();
-    assert_eq!(index.is_member(&acc("teq")), Resolved::Ready(false));
+    assert_eq!(index.effective_member(&acc("teq")), Resolved::Ready(false));
 
     let meta = Repo::open(&world.meta_path).unwrap();
     let store = CobStore::new(&meta);
@@ -75,7 +75,7 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
         let reader_leaked = Arc::clone(&leaked);
         scope.spawn(move || {
             while !reader_done.load(Ordering::Acquire) {
-                if reader.is_member(&acc("teq")) == Resolved::Ready(true) {
+                if reader.effective_member(&acc("teq")) == Resolved::Ready(true) {
                     reader_leaked.store(true, Ordering::Release);
                 }
             }
@@ -88,9 +88,9 @@ fn a_concurrent_reader_never_sees_a_net_absent_subject() {
         !leaked.load(Ordering::Acquire),
         "net-absent subject is never written, so no reader can observe it mid-delta"
     );
-    assert_eq!(index.is_member(&acc("teq")), Resolved::Ready(false));
-    assert_eq!(index.is_member(&acc("f0")), Resolved::Ready(true));
-    assert_eq!(index.is_member(&acc("f999")), Resolved::Ready(true));
+    assert_eq!(index.effective_member(&acc("teq")), Resolved::Ready(false));
+    assert_eq!(index.effective_member(&acc("f0")), Resolved::Ready(true));
+    assert_eq!(index.effective_member(&acc("f999")), Resolved::Ready(true));
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn a_concurrent_reader_never_sees_a_collaborator_roster_emptied_mid_refresh() {
     index.rebuild().unwrap();
     index.ensure_collaborators(&repo).unwrap();
     assert_eq!(
-        index.is_collaborator(&repo, &acc("anchor")),
+        index.effective_collaborator(&repo, &acc("anchor")),
         Resolved::Ready(true)
     );
 
@@ -137,7 +137,7 @@ fn a_concurrent_reader_never_sees_a_collaborator_roster_emptied_mid_refresh() {
         let target = repo.clone();
         scope.spawn(move || {
             while !reader_done.load(Ordering::Acquire) {
-                if reader.is_collaborator(&target, &acc("anchor")) != Resolved::Ready(true) {
+                if reader.effective_collaborator(&target, &acc("anchor")) != Resolved::Ready(true) {
                     reader_leaked.store(true, Ordering::Release);
                 }
             }
@@ -152,7 +152,7 @@ fn a_concurrent_reader_never_sees_a_collaborator_roster_emptied_mid_refresh() {
          pre- and post-refresh roster is never observed absent or warming mid-refresh"
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("anchor")),
+        index.effective_collaborator(&repo, &acc("anchor")),
         Resolved::Ready(true)
     );
 }
@@ -189,7 +189,7 @@ fn a_diverged_collaborators_tip_purges_the_roster_instead_of_serving_it_stale() 
     index.rebuild().unwrap();
     index.ensure_collaborators(&repo).unwrap();
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true)
     );
 
@@ -205,9 +205,9 @@ fn a_diverged_collaborators_tip_purges_the_roster_instead_of_serving_it_stale() 
         "tip that no longer descends from folded tip is structural error"
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
-        "diverged COB tip purges roster and fails closed, it does not serve \
+        "diverged COB tip purges roster and fails closed, it doesn't serve \
          pre-divergence collaborators"
     );
 }
@@ -230,7 +230,7 @@ fn a_diverged_members_tip_fails_closed_to_warming() {
 
     let index = world.index();
     index.rebuild().unwrap();
-    assert_eq!(index.is_member(&acc("nel")), Resolved::Ready(true));
+    assert_eq!(index.effective_member(&acc("nel")), Resolved::Ready(true));
 
     meta.update_ref(&RefUpdate::Update {
         name: cob_ref(MembersChange::TYPE, object),
@@ -245,7 +245,7 @@ fn a_diverged_members_tip_fails_closed_to_warming() {
     );
     assert_eq!(index.coverage().members, Coverage::Warming);
     assert_eq!(
-        index.is_member(&acc("nel")),
+        index.effective_member(&acc("nel")),
         Resolved::Warming,
         "diverged members COB fails projection closed instead of serving stale members"
     );
@@ -297,12 +297,12 @@ fn an_undecodable_change_fails_closed_with_no_partial_apply() {
 
     assert_eq!(index.coverage().members, Coverage::Warming);
     assert_eq!(
-        index.is_member(&acc("teq")),
+        index.effective_member(&acc("teq")),
         Resolved::Warming,
         "no partial apply: teq from pre-error change was never committed"
     );
     assert_eq!(
-        index.is_member(&acc("nel")),
+        index.effective_member(&acc("nel")),
         Resolved::Warming,
         "structurally broken COB fails whole projection closed"
     );
@@ -346,7 +346,7 @@ fn deregister_purges_collaborators_fail_closed() {
     index.rebuild().unwrap();
     index.warm_collaborators();
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true)
     );
 
@@ -369,7 +369,7 @@ fn deregister_purges_collaborators_fail_closed() {
         Resolved::Ready(None)
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
         "deregistered repo's collaborators are purged and fail closed, not served stale"
     );
@@ -438,7 +438,7 @@ fn a_renamed_repo_keeps_both_rkeys_and_its_collaborators() {
         "new rkey is canonical"
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true),
         "rename never evacuates repo, so its collaborators survive"
     );
@@ -462,7 +462,7 @@ fn a_renamed_repo_keeps_both_rkeys_and_its_collaborators() {
         "deregistering through retained alias removes repo and every alias"
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
         "deregistered repo's collaborators are evacuated"
     );
@@ -499,7 +499,7 @@ fn a_repo_moved_within_one_delta_is_not_evacuated() {
     index.rebuild().unwrap();
     index.warm_collaborators();
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true)
     );
 
@@ -535,7 +535,7 @@ fn a_repo_moved_within_one_delta_is_not_evacuated() {
         Resolved::Ready(Some(repo.clone()))
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true),
         "deregister and re-register within single delta leaves repo hosted, so its collaborators survive"
     );
@@ -929,6 +929,42 @@ fn a_warming_member_roll_still_yields_the_accounts_that_may_push() {
     assert!(
         work.members.is_warming(),
         "an unfolded member roll mustn't stop the knot reading the keys it checks pushes against"
+    );
+}
+
+#[test]
+fn the_sweep_retains_keys_a_push_recorded_for_an_invited_collaborator() {
+    let world = World::new();
+    let repo = repo_did("squid");
+    world.invite_collaborator(&repo, "lyna");
+    world.seed_registry(&repo);
+    let index = world.index();
+    index.rebuild().unwrap();
+    index.warm_collaborators();
+
+    let kept = || match index.keys().work(at(0), sweep()).map(|work| work.members) {
+        Resolved::Ready(Resolved::Ready(members)) => members.kept,
+        _ => panic!("the registry or the member roll is still warming"),
+    };
+    assert!(
+        !kept().as_slice().contains(&acc("lyna")),
+        "the sweep is for accounts that may push, and lyna is only invited"
+    );
+
+    index
+        .keys()
+        .record(&acc("lyna"), vec![OfferedKey::from_bytes(vec![7])], hour(0));
+    let vouching = kept();
+    assert!(
+        vouching.as_slice().contains(&acc("lyna")),
+        "keeping lyna here saves the next push a second read of the same keys"
+    );
+
+    index.keys().retain(&vouching);
+    assert_eq!(
+        index.owner_of_key(&OfferedKey::from_bytes(vec![7]), at(0)),
+        Resolved::Ready(Some(acc("lyna"))),
+        "retain kept the key, so owner_of_key still finds lyna between sweeps"
     );
 }
 

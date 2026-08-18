@@ -5,7 +5,9 @@ use knot_types::crypto::{KeyCodec, PublicKey as CryptoKey};
 use knot_types::service_auth::{
     JwtHeader, ParsedJwt, PublicKey as VerifyKey, ServiceAuthClaims, ServiceAuthError, parse_jwt,
 };
-use knot_types::{AccountDid, CowStr, Did, DidService, KnotId, Nsid, ServiceDid, UnixSeconds};
+use knot_types::{
+    AccountDid, CowStr, Did, DidService, KnotId, Nsid, RepoDid, ServiceDid, UnixSeconds,
+};
 
 pub(crate) const CLOCK_SKEW_SECS: i64 = 60;
 pub(crate) const SERVICE_TOKEN_LIFETIME_SECS: i64 = 60;
@@ -172,25 +174,21 @@ pub trait TokenAudience {
     fn canonicalizes(&self, claimed: &str) -> bool;
 }
 
-impl TokenAudience for KnotId {
-    fn as_str(&self) -> &str {
-        KnotId::as_str(self)
-    }
+macro_rules! token_audience {
+    ($($id:ty),+ $(,)?) => {
+        $(impl TokenAudience for $id {
+            fn as_str(&self) -> &str {
+                <$id>::as_str(self)
+            }
 
-    fn canonicalizes(&self, claimed: &str) -> bool {
-        KnotId::new(claimed).is_ok_and(|aud| aud.as_str() == KnotId::as_str(self))
-    }
+            fn canonicalizes(&self, claimed: &str) -> bool {
+                <$id>::new(claimed).is_ok_and(|aud| <$id>::as_str(&aud) == <$id>::as_str(self))
+            }
+        })+
+    };
 }
 
-impl TokenAudience for ServiceDid {
-    fn as_str(&self) -> &str {
-        ServiceDid::as_str(self)
-    }
-
-    fn canonicalizes(&self, claimed: &str) -> bool {
-        ServiceDid::new(claimed).is_ok_and(|aud| aud.as_str() == ServiceDid::as_str(self))
-    }
-}
+token_audience!(KnotId, ServiceDid, RepoDid);
 
 pub fn check_claims(
     parsed: &ParsedJwt,
@@ -202,7 +200,7 @@ pub fn check_claims(
     let exp = UnixSeconds::new(claims.exp);
     let iat = UnixSeconds::new(claims.iat);
 
-    if !audience.canonicalizes(claims.aud.as_str()) {
+    if !audience.canonicalizes(claims.aud.audience().as_str()) {
         return Err(JwtError::AudienceMismatch {
             expected: audience.as_str().to_string(),
             actual: claims.aud.as_str().to_string(),
@@ -295,6 +293,26 @@ mod tests {
         assert_eq!(issuer(&parsed).unwrap(), AccountDid::new(SQUID).unwrap());
     }
 
+    #[test]
+    fn a_repository_audience_takes_the_same_service_reference_as_the_knot() {
+        let signing = signer(1);
+        let repo = RepoDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap();
+        let checked = |aud: &str| {
+            let token = mint_claims(&signing, &claims(SQUID, aud, UnixSeconds::new(1_000), METHOD));
+            check_claims(&parse(&token).unwrap(), &repo, &member_method(), UnixSeconds::new(900))
+        };
+
+        checked(repo.as_str()).unwrap();
+        checked(&format!("{}#tangled_knot", repo.as_str())).unwrap();
+        assert!(
+            matches!(
+                checked("did:plc:qxx2hmw5gv6ghjvcxl63q5d3#tangled_knot"),
+                Err(JwtError::AudienceMismatch { .. })
+            ),
+            "a fragment let another DID pass as this repository"
+        );
+    }
+
     struct ClaimsCase {
         name: &'static str,
         claims: fn() -> serde_json::Value,
@@ -369,6 +387,18 @@ mod tests {
             now: 900,
             expect: |r| r.is_ok(),
         },
+        ClaimsCase {
+            name: "a service reference matches on the DID alone",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": "did:web:nel.pet#tangled_knot", "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 900,
+            expect: |r| r.is_ok(),
+        },
+        ClaimsCase {
+            name: "a fragment on another knot's DID",
+            claims: || serde_json::json!({ "iss": SQUID, "aud": "did:web:oyster.cafe#tangled_knot", "exp": 1_000, "iat": 940, "lxm": METHOD }),
+            now: 900,
+            expect: |r| matches!(r, Err(JwtError::AudienceMismatch { .. })),
+        },
     ];
 
     #[test]
@@ -432,6 +462,11 @@ mod tests {
 
         assert_eq!(parsed.claims().iat, 1_000);
         assert_eq!(parsed.claims().exp, 1_000 + SERVICE_TOKEN_LIFETIME_SECS);
+        assert_eq!(
+            parsed.claims().aud.as_str(),
+            audience.as_str(),
+            "the reference PDS compares its configured DID byte for byte, so a fragment would 401"
+        );
         check_claims(&parsed, &audience, &bound, UnixSeconds::new(1_005)).unwrap();
         assert_eq!(nonce(&parsed).unwrap().as_str(), "nonce-minted");
         assert_eq!(issuer(&parsed).unwrap(), AccountDid::new(KNOT).unwrap());

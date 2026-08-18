@@ -6,11 +6,12 @@ use std::sync::{Arc, Mutex};
 
 use knot_cob::{Change, ChangeId, ChangePayload, Checkpoint, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Grant, GrantChange, Registration, Registry,
-    RegistryChange, Rename, RepoRef, RepoRegistryCob, Roster,
+    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, Offer, Registration,
+    Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roster, Standing,
 };
 use knot_types::{AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds};
 
+use crate::consent::Consent;
 use crate::coverage::{Coverage, CoverageCell, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, NameKey, OwnerKey, RepoKey, RkeyKey};
@@ -19,24 +20,51 @@ use crate::{
 };
 
 #[derive(Debug, Clone, Copy)]
-struct Provenance {
+pub(crate) struct Provenance {
+    offer: Offer,
     added_by: AccountKey,
     created_at: UnixSeconds,
+    verified_at: Option<UnixSeconds>,
 }
 
 impl Provenance {
-    fn intern(interner: &Interner, grant: &Grant) -> Self {
+    fn admitted(interner: &Interner, offer: Offer, grant: &Grant) -> Self {
         Self {
+            offer,
             added_by: interner.intern_account(&grant.added_by),
             created_at: grant.created_at,
+            verified_at: None,
         }
     }
 
-    fn grant(self, interner: &Interner, subject: AccountKey) -> Grant {
-        Grant {
-            subject: interner.resolve_account(subject),
+    fn seeded(interner: &Interner, entry: &Entry) -> Self {
+        Self {
+            offer: entry.offer,
+            added_by: interner.intern_account(&entry.added_by),
+            created_at: entry.created_at,
+            verified_at: entry.verified_at,
+        }
+    }
+
+    fn verified(mut self, verified_at: UnixSeconds) -> Self {
+        self.verified_at.get_or_insert(verified_at);
+        self
+    }
+
+    pub(crate) fn standing(self) -> Standing {
+        Standing::of(self.offer, self.created_at, self.verified_at)
+    }
+
+    pub(crate) fn consent(self) -> Consent {
+        Consent::of(self.offer, self.created_at, self.verified_at)
+    }
+
+    fn entry(self, interner: &Interner) -> Entry {
+        Entry {
+            offer: self.offer,
             added_by: interner.resolve_account(self.added_by),
             created_at: self.created_at,
+            verified_at: self.verified_at,
         }
     }
 }
@@ -106,30 +134,64 @@ where
         self.coverage.set(Coverage::Ready);
     }
 
-    pub(crate) fn contains(&self, interner: &Interner, did: &AccountDid) -> Resolved<bool> {
+    pub(crate) fn slot<T>(
+        &self,
+        interner: &Interner,
+        did: &AccountDid,
+        read: impl Fn(Provenance) -> T,
+    ) -> Resolved<Option<T>> {
         match self.coverage.get() {
             Coverage::Warming => Resolved::Warming,
             Coverage::Ready => Resolved::Ready(
                 interner
                     .account(did)
-                    .is_some_and(|did| self.membership.contains_sync(&did)),
+                    .and_then(|key| self.membership.read_sync(&key, |_, slot| read(*slot))),
             ),
         }
     }
 
-    pub(crate) fn entries(&self, interner: &Interner) -> Resolved<Vec<Grant>> {
+    pub(crate) fn conditional(&self, subject: AccountKey) -> bool {
+        self.membership
+            .read_sync(&subject, |_, slot| slot.consent().is_conditional())
+            .unwrap_or(false)
+    }
+
+    fn rows_where<T>(
+        &self,
+        interner: &Interner,
+        keep: impl Fn(Standing) -> bool,
+        row: impl Fn(AccountDid, Provenance) -> T,
+    ) -> Resolved<Vec<T>> {
         match self.coverage.get() {
             Coverage::Warming => Resolved::Warming,
             Coverage::Ready => {
                 let mut out = BTreeMap::new();
                 self.membership.iter_sync(|&subject, slot| {
-                    let grant = slot.grant(interner, subject);
-                    out.insert(grant.subject.clone(), grant);
+                    if keep(slot.standing()) {
+                        let did = interner.resolve_account(subject);
+                        out.insert(did.clone(), row(did, *slot));
+                    }
                     true
                 });
                 Resolved::Ready(out.into_values().collect())
             }
         }
+    }
+
+    pub(crate) fn entries_where(
+        &self,
+        interner: &Interner,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.rows_where(interner, keep, |did, slot| (did, slot.entry(interner)))
+    }
+
+    pub(crate) fn subjects_where(
+        &self,
+        interner: &Interner,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<AccountDid>> {
+        self.rows_where(interner, keep, |did, _| did)
     }
 
     pub(crate) fn refresh(
@@ -170,13 +232,10 @@ where
     fn seed(&self, interner: &Interner, roster: &Roster) {
         self.membership.clear_sync();
         roster.entries().for_each(|(subject, entry)| {
-            let slot = Provenance {
-                added_by: interner.intern_account(&entry.added_by),
-                created_at: entry.created_at,
-            };
-            let _ = self
-                .membership
-                .insert_sync(interner.intern_account(subject), slot);
+            let _ = self.membership.insert_sync(
+                interner.intern_account(subject),
+                Provenance::seeded(interner, entry),
+            );
         });
     }
 
@@ -188,10 +247,15 @@ where
                     .account(&did)
                     .and_then(|key| self.membership.read_sync(&key, |_, slot| *slot));
                 let net = ops
-                    .into_iter()
-                    .fold(current, |slot, change| match change.as_grant() {
-                        Some(grant) => slot.or_else(|| Some(Provenance::intern(interner, grant))),
-                        None => None,
+                    .iter()
+                    .fold(current, |slot, change| match change.effect() {
+                        Effect::Admit(offer, grant) => {
+                            slot.or_else(|| Some(Provenance::admitted(interner, offer, grant)))
+                        }
+                        Effect::Accept(accept) => {
+                            slot.map(|slot| slot.verified(accept.verified_at))
+                        }
+                        Effect::Revoke(_) => None,
                     });
                 match net {
                     Some(slot) => {
@@ -231,6 +295,15 @@ impl CollaboratorsProjection {
         }
     }
 
+    pub(crate) fn any_invited(&self) -> bool {
+        !self.rosters.iter_sync(|_, roster| {
+            roster
+                .entries
+                .values()
+                .all(|slot| !matches!(slot.standing(), Standing::Invited))
+        })
+    }
+
     fn repo_lock(&self, repo: RepoKey) -> &Mutex<()> {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         repo.hash(&mut hasher);
@@ -247,36 +320,84 @@ impl CollaboratorsProjection {
             .is_some_and(|repo| self.rosters.contains_sync(&repo))
     }
 
-    pub(crate) fn contains(
+    pub(crate) fn slot<T>(
         &self,
         interner: &Interner,
         repo: &RepoDid,
         did: &AccountDid,
-    ) -> Resolved<bool> {
+        read: impl Fn(Provenance) -> T,
+    ) -> Resolved<Option<T>> {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
         match self.rosters.read_sync(&repo, |_, roster| {
             interner
                 .account(did)
-                .is_some_and(|account| roster.entries.contains_key(&account))
+                .and_then(|account| roster.entries.get(&account))
+                .map(|slot| read(*slot))
         }) {
-            Some(present) => Resolved::Ready(present),
+            Some(value) => Resolved::Ready(value),
             None => Resolved::Warming,
         }
     }
 
-    pub(crate) fn entries(&self, interner: &Interner, repo: &RepoDid) -> Resolved<Vec<Grant>> {
+    pub(crate) fn conditional(&self, repo: RepoKey, subject: AccountKey) -> bool {
+        self.rosters
+            .read_sync(&repo, |_, roster| {
+                roster
+                    .entries
+                    .get(&subject)
+                    .is_some_and(|slot| slot.consent().is_conditional())
+            })
+            .unwrap_or(false)
+    }
+
+    fn rows_where<T>(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        keep: impl Fn(Standing) -> bool,
+        row: impl Fn(AccountDid, Provenance) -> T,
+    ) -> Resolved<Vec<T>> {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
-        match self
-            .rosters
-            .read_sync(&repo, |_, roster| roster_grants(interner, roster))
-        {
-            Some(grants) => Resolved::Ready(grants),
+        match self.rosters.read_sync(&repo, |_, roster| {
+            roster
+                .entries
+                .iter()
+                .filter(|(_, slot)| keep(slot.standing()))
+                .map(|(&subject, slot)| {
+                    let did = interner.resolve_account(subject);
+                    (did.clone(), row(did, *slot))
+                })
+                .collect::<BTreeMap<_, _>>()
+                .into_values()
+                .collect()
+        }) {
+            Some(rows) => Resolved::Ready(rows),
             None => Resolved::Warming,
         }
+    }
+
+    pub(crate) fn entries_where(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<(AccountDid, Entry)>> {
+        self.rows_where(interner, repo, keep, |did, slot| {
+            (did, slot.entry(interner))
+        })
+    }
+
+    pub(crate) fn subjects_where(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        keep: impl Fn(Standing) -> bool,
+    ) -> Resolved<Vec<AccountDid>> {
+        self.rows_where(interner, repo, keep, |did, _| did)
     }
 
     pub(crate) fn mark_repo_empty(&self, repo: RepoKey) {
@@ -323,10 +444,7 @@ impl CollaboratorsProjection {
                     .map(|(subject, entry)| {
                         (
                             interner.intern_account(subject),
-                            Provenance {
-                                added_by: interner.intern_account(&entry.added_by),
-                                created_at: entry.created_at,
-                            },
+                            Provenance::seeded(interner, entry),
                         )
                     })
                     .collect();
@@ -379,32 +497,27 @@ impl CollaboratorsProjection {
     }
 }
 
-fn roster_grants(interner: &Interner, roster: &RepoRoster) -> Vec<Grant> {
-    roster
-        .entries
-        .iter()
-        .map(|(&subject, slot)| {
-            let grant = slot.grant(interner, subject);
-            (grant.subject.clone(), grant)
-        })
-        .collect::<BTreeMap<_, _>>()
-        .into_values()
-        .collect()
-}
-
 fn apply(
     interner: &Interner,
     mut entries: BTreeMap<AccountKey, Provenance>,
     change: CollaboratorsChange,
 ) -> BTreeMap<AccountKey, Provenance> {
-    match change {
-        CollaboratorsChange::Add(grant) => {
+    match change.effect() {
+        Effect::Admit(offer, grant) => {
             entries
                 .entry(interner.intern_account(&grant.subject))
-                .or_insert_with(|| Provenance::intern(interner, &grant));
+                .or_insert_with(|| Provenance::admitted(interner, offer, grant));
         }
-        CollaboratorsChange::Remove(removal) => {
-            if let Some(key) = interner.account(&removal.subject) {
+        Effect::Accept(accept) => {
+            if let Some(slot) = interner
+                .account(&accept.subject)
+                .and_then(|key| entries.get_mut(&key))
+            {
+                *slot = slot.verified(accept.verified_at);
+            }
+        }
+        Effect::Revoke(subject) => {
+            if let Some(key) = interner.account(subject) {
                 entries.remove(&key);
             }
         }
