@@ -10,7 +10,7 @@
 </script>
 
 {#if data.tab === "overview"}
-	<OverviewTab pinned={data.overview.pinned} />
+	<OverviewTab pinned={data.overview.pinned} handle={data.identity.handle} />
 {:else if data.tab === "repos"}
 	{#key data.repos}
 		<RepoListTab
