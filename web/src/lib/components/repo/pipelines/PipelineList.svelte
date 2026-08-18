@@ -6,6 +6,7 @@
 
 	interface Props {
 		ownerHandle: string;
+		ownerDid: string;
 		repoName: string;
 		pipelines: PipelineSummary[];
 		/** repo has runs, they just do not match — show "no match" instead of the setup steps */
@@ -14,17 +15,18 @@
 		forkLabels?: Promise<Record<string, string>>;
 	}
 
-	let { ownerHandle, repoName, pipelines, filtered = false, forkLabels }: Props = $props();
+	let { ownerHandle, ownerDid, repoName, pipelines, filtered = false, forkLabels }: Props =
+		$props();
 </script>
 
 {#if pipelines.length > 0}
-	<div class="flex flex-col divide-y divide-border-default bg-background-default border border-border-default rounded-sm">
+	<div class="flex flex-col gap-2">
 		{#each pipelines as pipeline (pipeline.id)}
 			<PipelineCard {ownerHandle} {repoName} {pipeline} {forkLabels} />
 		{/each}
 	</div>
 {:else if filtered}
-	<EmptyState message="No pipelines match your search." />
+	<EmptyState message="No pipelines match your search." shadow background />
 {:else}
-	<PipelineEmptyState {ownerHandle} {repoName} />
+	<PipelineEmptyState {ownerHandle} {ownerDid} {repoName} />
 {/if}

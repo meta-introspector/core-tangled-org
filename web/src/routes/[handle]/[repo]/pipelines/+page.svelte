@@ -7,22 +7,26 @@
 	let { data } = $props();
 </script>
 
-<TabPanel padded={false} class="flex flex-col p-4 gap-3">
+<TabPanel padded={false} class="p-4">
 	<PipelineToolbar
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}
 		filter={data.filter}
 		total={data.total}
 	/>
+</TabPanel>
+
+<div class="mt-2">
 	{#if data.spindleError}
 		<Error label={data.spindleError} />
 	{:else}
 		<PipelineList
 			ownerHandle={data.repo.ownerHandle}
+			ownerDid={data.repo.ownerDid}
 			repoName={data.repo.name}
 			pipelines={data.pipelines}
 			filtered={data.filtered}
 			forkLabels={data.forkLabels}
 		/>
 	{/if}
-</TabPanel>
+</div>

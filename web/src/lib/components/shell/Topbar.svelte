@@ -16,7 +16,8 @@
 			identity: "flex items-center gap-1",
 			ball: "flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5",
 			bar: "hidden h-4 w-24 rounded-sm bg-background-inset md:block",
-			switchHeader: "px-2 py-1.5 typography-paragraph-small text-foreground-muted",
+			switchHeader:
+				"border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
 				"flex size-4.25 shrink-0 items-center justify-center rounded-full border border-border-default bg-background-canvas"
 		},
