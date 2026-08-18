@@ -42,6 +42,7 @@
 				href={resolve(`${base}/stars` as "/")}
 				variant="default"
 				size="small"
+				insetShadow={true}
 				icon={Star}
 				title="Starred by"
 			>
