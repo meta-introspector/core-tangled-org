@@ -9,7 +9,7 @@ export interface RequireAuthResult {
 	handle: string;
 }
 
-const loginWithReturn = (returnUrl: string): string =>
+export const loginWithReturn = (returnUrl: string): string =>
 	`/login?return_url=${encodeURIComponent(returnUrl)}`;
 
 export const requireAuth = (event: RequestEvent): RequireAuthResult => {
