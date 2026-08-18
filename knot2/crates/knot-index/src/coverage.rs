@@ -23,6 +23,16 @@ impl<T> Resolved<T> {
             Resolved::Warming => Resolved::Warming,
         }
     }
+
+    pub fn ready_or_default(self) -> T
+    where
+        T: Default,
+    {
+        match self {
+            Resolved::Ready(value) => value,
+            Resolved::Warming => T::default(),
+        }
+    }
 }
 
 const WARMING: u8 = 0;

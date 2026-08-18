@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, MembersChange};
+use knot_cobs::{Accept, CollaboratorsChange, CollaboratorsCob, Invite, MembersChange, Offer};
 use knot_git::Repo;
-use knot_index::{Coverage, IndexCoverage, IndexError, OfferedKey, Resolved};
+use knot_index::{Coverage, Entry, IndexCoverage, IndexError, OfferedKey, Resolved, Standing};
+use knot_types::AccountDid;
 
 mod common;
 use common::{World, acc, at, grant, meta_home, own, repo_did, rkey};
@@ -20,9 +21,12 @@ fn rebuild_folds_members_and_registry_and_collaborators_fold_on_access() {
     let index = world.index();
     index.rebuild().unwrap();
 
-    assert_eq!(index.is_member(&acc("nel")), Resolved::Ready(true));
-    assert_eq!(index.is_member(&acc("olaren")), Resolved::Ready(true));
-    assert_eq!(index.is_member(&acc("teq")), Resolved::Ready(false));
+    assert_eq!(index.effective_member(&acc("nel")), Resolved::Ready(true));
+    assert_eq!(
+        index.effective_member(&acc("olaren")),
+        Resolved::Ready(true)
+    );
+    assert_eq!(index.effective_member(&acc("teq")), Resolved::Ready(false));
     assert_eq!(
         index.resolve_repo(&own("nel"), &rkey("anemone")),
         Resolved::Ready(Some(repo.clone()))
@@ -32,18 +36,18 @@ fn rebuild_folds_members_and_registry_and_collaborators_fold_on_access() {
         Resolved::Ready(None)
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
         "rebuild doesn't fold collaborators, so roster reads warming until first access"
     );
 
     index.ensure_collaborators(&repo).unwrap();
     assert_eq!(
-        index.is_collaborator(&repo, &acc("lyna")),
+        index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Ready(true)
     );
     assert_eq!(
-        index.is_collaborator(&repo, &acc("bailey")),
+        index.effective_collaborator(&repo, &acc("bailey")),
         Resolved::Ready(false)
     );
     assert_eq!(
@@ -65,10 +69,10 @@ fn every_accessor_fails_closed_while_warming() {
     world.seed_collaborator(&repo_did("squid"), "lyna");
     let index = world.index();
 
-    assert_eq!(index.is_member(&acc("nel")), Resolved::Warming);
+    assert_eq!(index.effective_member(&acc("nel")), Resolved::Warming);
     assert_eq!(index.member_entries(), Resolved::Warming);
     assert_eq!(
-        index.is_collaborator(&repo_did("squid"), &acc("lyna")),
+        index.effective_collaborator(&repo_did("squid"), &acc("lyna")),
         Resolved::Warming
     );
     assert_eq!(
@@ -94,6 +98,15 @@ fn every_accessor_fails_closed_while_warming() {
     );
 }
 
+fn asserted(added_by: &str, seconds: i64) -> Entry {
+    Entry {
+        offer: Offer::Granted,
+        added_by: acc(added_by),
+        created_at: at(seconds),
+        verified_at: None,
+    }
+}
+
 #[test]
 fn member_entries_record_provenance() {
     let world = World::new();
@@ -102,7 +115,10 @@ fn member_entries_record_provenance() {
     index.rebuild().unwrap();
     assert_eq!(
         index.member_entries(),
-        Resolved::Ready(vec![grant("nel", "nel", 1), grant("olaren", "nel", 2)])
+        Resolved::Ready(vec![
+            (acc("nel"), asserted("nel", 1)),
+            (acc("olaren"), asserted("nel", 2)),
+        ])
     );
 }
 
@@ -128,7 +144,10 @@ fn a_re_added_member_keeps_the_first_provenance() {
 
     assert_eq!(
         index.member_entries(),
-        Resolved::Ready(vec![grant("nel", "nel", 1), grant("olaren", "nel", 2)]),
+        Resolved::Ready(vec![
+            (acc("nel"), asserted("nel", 1)),
+            (acc("olaren"), asserted("nel", 2)),
+        ]),
         "duplicate add never rewrites original provenance, matching canonical roster"
     );
 }
@@ -166,19 +185,89 @@ fn collaborator_entries_match_the_canonical_roster() {
     index.ensure_collaborators(&repo).unwrap();
 
     let canonical = store.get::<CollaboratorsCob>(object).unwrap();
-    let expected: Vec<Grant> = canonical
+    let expected: Vec<(AccountDid, Entry)> = canonical
         .state()
         .entries()
-        .map(|(subject, entry)| Grant {
-            subject: subject.clone(),
-            added_by: entry.added_by.clone(),
-            created_at: entry.created_at,
-        })
+        .map(|(subject, entry)| (subject.clone(), entry.clone()))
         .collect();
     assert_eq!(
         index.collaborator_entries(&repo),
         Resolved::Ready(expected),
         "projected entries disagree with canonical Evaluate fold"
+    );
+}
+
+#[test]
+fn invited_subject_is_on_roster_and_gains_access_when_accept_lands() {
+    let world = World::new();
+    let members = world.seed_members();
+    let repo = repo_did("squid");
+    world.seed_registry(&repo);
+    let collaborators = world.seed_collaborator(&repo, "lyna");
+    let meta = Repo::open(&world.meta_path).unwrap();
+    let meta_store = CobStore::new(&meta);
+    let git = world.layout.open(&repo).unwrap();
+    let repo_store = CobStore::new(&git);
+    let home = CobHome::from(&repo);
+    let on_knot = |change: MembersChange, seconds: i64| {
+        meta_store
+            .update(&meta_home(), members, &change, &world.signer, at(seconds))
+            .unwrap();
+    };
+    let on_repo = |change: CollaboratorsChange, seconds: i64| {
+        repo_store
+            .update(&home, collaborators, &change, &world.signer, at(seconds))
+            .unwrap();
+    };
+    let invite = |added_by: &str| Invite(grant("teq", added_by, 4));
+    let accepted = Accept {
+        subject: acc("teq"),
+        verified_at: at(6),
+    };
+
+    on_knot(MembersChange::Invite(invite("nel")), 4);
+    on_repo(CollaboratorsChange::Invite(invite("olaren")), 4);
+    let index = world.index();
+    index.rebuild().unwrap();
+    index.ensure_collaborators(&repo).unwrap();
+    let acl = || {
+        (
+            index.effective_member(&acc("teq")),
+            index.effective_collaborator(&repo, &acc("teq")),
+            index.effective_members(),
+            index.effective_collaborators(&repo),
+        )
+    };
+
+    assert_eq!(
+        index.member_standing(&acc("teq")),
+        Resolved::Ready(Some(Standing::Invited)),
+        "an invite is an entry on the roster with Standing::Invited"
+    );
+    assert_eq!(
+        acl(),
+        (
+            Resolved::Ready(false),
+            Resolved::Ready(false),
+            Resolved::Ready(vec![acc("nel"), acc("olaren")]),
+            Resolved::Ready(vec![acc("lyna")]),
+        ),
+        "can_push and the listings read these, so teq mustn't appear until the accept"
+    );
+
+    on_knot(MembersChange::Accept(accepted.clone()), 6);
+    on_repo(CollaboratorsChange::Accept(accepted), 6);
+    index.refresh_members().unwrap();
+    index.refresh_collaborators(&repo).unwrap();
+    assert_eq!(
+        acl(),
+        (
+            Resolved::Ready(true),
+            Resolved::Ready(true),
+            Resolved::Ready(vec![acc("nel"), acc("olaren"), acc("teq")]),
+            Resolved::Ready(vec![acc("lyna"), acc("teq")]),
+        ),
+        "the Accept at 6 makes teq a member and a pusher on both folds"
     );
 }
 
@@ -201,13 +290,13 @@ fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
     index.ensure_collaborators(&present).unwrap();
 
     assert_eq!(
-        index.is_collaborator(&present, &acc("lyna")),
+        index.effective_collaborator(&present, &acc("lyna")),
         Resolved::Ready(true)
     );
     assert_eq!(
         index
             .collaborator_entries(&present)
-            .map(|grants| grants.len()),
+            .map(|entries| entries.len()),
         Resolved::Ready(1),
         "folded repo serves its roster"
     );
@@ -217,7 +306,7 @@ fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
         "registered repo that was never accessed stays fail-closed until folded"
     );
     assert_eq!(
-        index.is_collaborator(&repo_did("conch"), &acc("lyna")),
+        index.effective_collaborator(&repo_did("conch"), &acc("lyna")),
         Resolved::Warming,
         "repo the index never folded cannot answer, so it fails closed"
     );
@@ -273,7 +362,7 @@ fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_fold() {
 
     index.ensure_collaborators(&present).unwrap();
     assert_eq!(
-        index.is_collaborator(&present, &acc("lyna")),
+        index.effective_collaborator(&present, &acc("lyna")),
         Resolved::Ready(true)
     );
     assert!(
@@ -281,7 +370,7 @@ fn a_repo_missing_on_disk_does_not_fail_the_boot_and_isolates_its_fold() {
         "folding repo with no dir on disk fails for that repo alone"
     );
     assert_eq!(
-        index.is_collaborator(&absent, &acc("lyna")),
+        index.effective_collaborator(&absent, &acc("lyna")),
         Resolved::Warming,
         "repo the index couldn't fold stays fail-closed"
     );
@@ -306,7 +395,7 @@ fn concurrent_refreshes_of_distinct_repos_all_land() {
 
     repos.iter().for_each(|repo| {
         assert_eq!(
-            index.is_collaborator(&repo_did(repo), &acc("lyna")),
+            index.effective_collaborator(&repo_did(repo), &acc("lyna")),
             Resolved::Ready(true)
         );
     });
@@ -335,12 +424,12 @@ fn a_refresh_is_eventually_consistent_not_an_atomic_snapshot() {
         scope.spawn(move || {
             while !reader_done.load(Ordering::Acquire) {
                 assert_eq!(
-                    reader.is_member(&acc("nel")),
+                    reader.effective_member(&acc("nel")),
                     Resolved::Ready(true),
                     "stable member stays visible and read never blocks on writer"
                 );
                 assert!(
-                    !reader.is_member(&acc("m0")).is_warming(),
+                    !reader.effective_member(&acc("m0")).is_warming(),
                     "already-ready projection serves reads mid-refresh, it never re-warms"
                 );
             }
@@ -349,7 +438,7 @@ fn a_refresh_is_eventually_consistent_not_an_atomic_snapshot() {
 
     (0..32).for_each(|i| {
         assert_eq!(
-            index.is_member(&acc(&format!("m{i}"))),
+            index.effective_member(&acc(&format!("m{i}"))),
             Resolved::Ready(true),
             "once writer returns, whole delta has converged"
         );
