@@ -196,7 +196,7 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
     let did = RepoDid::new("did:plc:squid").unwrap();
     let (bare, _work, c1, pack) = seeded(&layout, &did);
 
-    let cases: [(&str, &str, bool); 3] = [
+    let cases: [(&str, &str, bool); 7] = [
         (
             "refs/cobs/sh.tangled.repo.collaborator/evil",
             "ng refs/cobs/sh.tangled.repo.collaborator/evil",
@@ -207,6 +207,14 @@ fn push_namespace_gating_accepts_only_unreserved_refs() {
             "ng refs/hidden/feature/main",
             false,
         ),
+        ("refs/atproto/commit", "ng refs/atproto/commit", false),
+        ("refs/atproto", "ng refs/atproto", false),
+        (
+            "refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            "ng refs/cob-checkpoints/sh.tangled.knot.member/beef",
+            false,
+        ),
+        ("refs/cob-checkpoints", "ng refs/cob-checkpoints", false),
         ("refs/notes/commits", "ok refs/notes/commits", true),
     ];
     cases.iter().for_each(|(refname, verdict, lands)| {

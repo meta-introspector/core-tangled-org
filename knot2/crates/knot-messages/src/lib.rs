@@ -174,10 +174,12 @@ message_group! {
 
 message_group! {
     RejectConfig => RejectMessages @ "messages.reject" {
-        reserved_refs: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_RESERVED_REFS" = "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed",
+        reserved_refs: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_RESERVED_REFS" = "refs/cobs/*, refs/cob-checkpoints/*, refs/hidden/* and refs/atproto/* are reserved and can't be pushed",
         cob_create_only: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_CREATE_ONLY" = "existing refs/cobs/* object cannot be modified or deleted over the wire",
         cob_delete: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_DELETE" = "refs/cobs/* stores append-only collaborative objects and cannot be deleted",
         hidden_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_HIDDEN_RESERVED" = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed",
+        atproto_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_ATPROTO_RESERVED" = "refs/atproto/* is reserved for the knot's atproto commit chain and can't be pushed",
+        checkpoint_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_CHECKPOINT_RESERVED" = "refs/cob-checkpoints/* is reserved for knot-written collaborative-object snapshots and can't be pushed",
         cob_verification: Line<ErrorKey> @ "KNOT_MESSAGES_REJECT_COB_VERIFICATION" = "collaborative-object verification failed: {error}",
         ref_exists: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_REF_EXISTS" = "reference already exists",
         stale_old_value: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_STALE_OLD_VALUE" = "stale info: old value doesn't match",

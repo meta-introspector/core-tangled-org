@@ -160,7 +160,7 @@ where
         signer,
         |grant| make(to_grant(grant)),
         |grant| grant.created_at,
-        |roster, grant| roster.contains(&grant.subject),
+        |roster, grant| roster.standing(&grant.subject).is_some(),
         |_| Ok(()),
     )
 }
