@@ -2,7 +2,7 @@ use std::collections::HashSet;
 use std::path::PathBuf;
 use std::time::Duration;
 
-use knot_git::{PackRefsReport, ReflogReport, Repo};
+use knot_git::{PackRefsReport, RefClass, ReflogReport, Repo};
 use knot_types::{Oid, UnixSeconds};
 
 mod bitmap;
@@ -337,23 +337,14 @@ pub fn run_repo(
 }
 
 fn collect_roots(repo: &Repo, retention_floor: UnixSeconds) -> Result<HashSet<Oid>, MaintError> {
-    let mut roots: HashSet<Oid> = repo
-        .references()?
-        .into_iter()
-        .map(|record| record.target)
-        .collect();
-    repo.reflog_updates_since(retention_floor)
-        .into_iter()
-        .for_each(|update| {
-            roots.insert(update.new);
-            if let Some(old) = update.old {
-                roots.insert(old);
-            }
-        });
-    Ok(roots
-        .into_iter()
-        .filter(|oid| repo.contains(*oid))
-        .collect())
+    repo.retained_oids(retention_floor, |class| match class {
+        RefClass::Public
+        | RefClass::Cob
+        | RefClass::Checkpoint
+        | RefClass::Hidden
+        | RefClass::Atproto => true,
+    })
+    .map_err(MaintError::from)
 }
 
 #[cfg(test)]
