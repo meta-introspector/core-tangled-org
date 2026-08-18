@@ -21,6 +21,9 @@ type Ingester func(ctx context.Context, e *models.Event) error
 
 func (s *Spindle) ingest() Ingester {
 	return func(ctx context.Context, e *models.Event) error {
+		if e.Kind == models.EventKindAccount {
+			return s.ingestAccount(ctx, e)
+		}
 		if e.Kind != models.EventKindCommit {
 			return nil
 		}
@@ -286,4 +289,20 @@ func (s *Spindle) ingestMember(ctx context.Context, e *models.Event) error {
 		l.Info("removed member from firehose", "member", record.Subject, "remaining_rows", remaining, "stale_did_dropped", staleDidDropped)
 	}
 	return nil
+}
+
+func (s *Spindle) ingestAccount(ctx context.Context, e *models.Event) error {
+	if e.Account == nil || e.Account.Active {
+		return nil
+	}
+	status := "unknown"
+	if e.Account.Status != nil {
+		status = *e.Account.Status
+	}
+	did, err := syntax.ParseDID(e.Account.Did)
+	if err != nil {
+		return fmt.Errorf("parsing account did: %w", err)
+	}
+	s.l.Warn("account went inactive, purging its repos", "did", did, "status", status)
+	return s.WipeOwner(ctx, did, "account "+status)
 }

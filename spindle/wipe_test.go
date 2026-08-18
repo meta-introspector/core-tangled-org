@@ -7,7 +7,9 @@ import (
 	"path/filepath"
 	"testing"
 
+	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	jmodels "github.com/bluesky-social/jetstream/pkg/models"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
@@ -298,4 +300,43 @@ func TestWipeOwnerWipesAllOwnedRepos(t *testing.T) {
 
 func ptr[T any](v T) *T { return &v }
 
+func TestIngestAccountTakedownWipes(t *testing.T) {
+	s := newWipeTestSpindle(t)
+	owner := syntax.DID("did:plc:owner1")
 
+	seedWipeRepo(t, s, "did:plc:repo1", owner)
+
+	status := "takendown"
+	err := s.ingest()(context.Background(), &jmodels.Event{
+		Kind:    jmodels.EventKindAccount,
+		Did:     owner.String(),
+		Account: &comatproto.SyncSubscribeRepos_Account{Did: owner.String(), Active: false, Status: &status},
+	})
+	if err != nil {
+		t.Fatalf("ingest account event: %v", err)
+	}
+
+	var n int
+	if err := s.db.QueryRow(`select count(*) from repos`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 0 {
+		t.Fatalf("expected repos wiped after takedown, got %d", n)
+	}
+
+	seedWipeRepo(t, s, "did:plc:repo1", owner)
+	err = s.ingest()(context.Background(), &jmodels.Event{
+		Kind:    jmodels.EventKindAccount,
+		Did:     owner.String(),
+		Account: &comatproto.SyncSubscribeRepos_Account{Did: owner.String(), Active: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`select count(*) from repos`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	if n != 1 {
+		t.Fatalf("expected active account untouched, got %d", n)
+	}
+}
