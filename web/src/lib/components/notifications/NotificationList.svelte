@@ -3,7 +3,7 @@
 	import Inbox from "$icon/inbox";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import NotificationItem from "./NotificationItem.svelte";
-	import { groupNotificationsByDate, isEmpty } from "./notification";
+	import { groupNotificationsByDate } from "./notification";
 	import { formatCount } from "$lib/format";
 	import type { NotificationSummary, ReadFilter } from "./types";
 
@@ -12,6 +12,10 @@
 		title?: string;
 		unreadCount?: number;
 		readFilter?: ReadFilter;
+		// the dropdown draws its own frame around the list, and a five-row preview
+		// is too short for the date headings to earn their space
+		border?: boolean;
+		grouped?: boolean;
 		onToggleRead?: (id: number, read: boolean) => void;
 	}
 
@@ -20,17 +24,23 @@
 		title,
 		unreadCount = 0,
 		readFilter = "inbox",
+		border = true,
+		grouped = true,
 		onToggleRead
 	}: Props = $props();
 
 	const groups = $derived(groupNotificationsByDate(notifications));
-	const empty = $derived(isEmpty(groups));
+	const empty = $derived(notifications.length === 0);
 
-	const sections = $derived([
-		{ label: "Today", items: groups.today },
-		{ label: "This week", items: groups.thisWeek },
-		{ label: "Older", items: groups.older }
-	]);
+	const sections = $derived(
+		grouped
+			? [
+					{ label: "Today", items: groups.today },
+					{ label: "This week", items: groups.thisWeek },
+					{ label: "Older", items: groups.older }
+				]
+			: [{ label: "", items: notifications }]
+	);
 </script>
 
 <!--
@@ -39,7 +49,9 @@
 	one number in its own row.
 -->
 <div
-	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden rounded-sm border border-border-default"
+	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden {border
+		? 'rounded-sm border border-border-default'
+		: ''}"
 >
 	{#if title || unreadCount > 0}
 		<div
@@ -70,11 +82,13 @@
 	{:else}
 		{#each sections as section (section.label)}
 			{#if section.items.length > 0}
-				<div
-					class="col-span-full bg-background-subtle p-2 typography-paragraph-small text-foreground-muted md:px-4"
-				>
-					{section.label}
-				</div>
+				{#if section.label}
+					<div
+						class="col-span-full bg-background-subtle p-2 typography-paragraph-small text-foreground-muted md:px-4"
+					>
+						{section.label}
+					</div>
+				{/if}
 				{#each section.items as notification (notification.id)}
 					<NotificationItem {notification} {onToggleRead} />
 				{/each}
