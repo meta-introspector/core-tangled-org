@@ -49,7 +49,7 @@ func (c *Client) GetKnotMembers(ctx context.Context, host string) ([]string, err
 		"",
 		make(map[string]struct{}),
 		func(cursor string) ([]*tangled.KnotListMembers_ListItem, *string, error) {
-			out, err := tangled.KnotListMembers(ctx, xc, cursor, listPageLimit, "", host)
+			out, err := tangled.KnotListMembers(ctx, xc, cursor, listPageLimit, 0, "", host)
 			if err != nil {
 				return nil, nil, err
 			}
@@ -75,7 +75,7 @@ func (c *Client) GetRepoCollaborators(ctx context.Context, host, repoDid string)
 		"",
 		make(map[string]struct{}),
 		func(cursor string) ([]*tangled.RepoListCollaborators_ListItem, *string, error) {
-			out, err := tangled.RepoListCollaborators(ctx, xc, cursor, listPageLimit, "", repoDid)
+			out, err := tangled.RepoListCollaborators(ctx, xc, cursor, listPageLimit, 0, "", repoDid)
 			if err != nil {
 				return nil, nil, err
 			}

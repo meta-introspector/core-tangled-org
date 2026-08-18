@@ -1,23 +1,9 @@
-use crate::grant::grant_set_cob;
+use crate::grant::roster_cob;
 
-grant_set_cob! {
+roster_cob! {
     change = CollaboratorsChange,
+    ops = { Add(Grant), Invite(Invite), Accept(Accept), Remove(Removal) },
     cob = CollaboratorsCob,
     state = Collaborators,
     type_name = "sh.tangled.repo.collaborator",
-    add = add_collaborator,
-    remove = remove_collaborator,
-}
-
-#[cfg(test)]
-mod tests {
-    use knot_cob::ChangePayload;
-
-    #[test]
-    fn type_name_is_stable() {
-        assert_eq!(
-            super::CollaboratorsChange::TYPE,
-            "sh.tangled.repo.collaborator"
-        );
-    }
 }

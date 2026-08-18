@@ -10,8 +10,10 @@ knot-types = { workspace = true }
 knot-index = { workspace = true }
 
 [dev-dependencies]
+knot-index = { workspace = true, features = ["test-support"] }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
 knot-git = { workspace = true }
 knot-runtime = { workspace = true }
+tokio = { workspace = true }
 tempfile = { workspace = true }

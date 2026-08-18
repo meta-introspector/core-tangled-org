@@ -240,6 +240,13 @@ fn parse_rkey(value: &str) -> Option<Rkey<String>> {
     Rkey::new_owned(value).ok()
 }
 
+fn parse_did_rkey(value: &str) -> Option<Did> {
+    let did = parse_did(value)?;
+    Rkey::<String>::new_owned(did.as_str()).ok()?;
+    let ported = matches!(did.as_str().strip_prefix("did:web:"), Some(host) if host.contains(':'));
+    (!ported).then_some(did)
+}
+
 fn parse_ref_name(value: &str) -> Option<RefName> {
     is_ref_name(value).then(|| RefName(value.to_string()))
 }
@@ -357,6 +364,7 @@ string_id!(AccountDid, "account DID", via parse_did => Did);
 string_id!(ServiceDid, "service DID", via parse_did => Did);
 string_id!(RepoName, "repo name", parse_repo_name);
 string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey<String>);
+string_id!(DidRkey, "DID record key", via parse_did_rkey => Did);
 string_id!(RefName, "ref name", parse_ref_name);
 string_id!(TypeName, "COB type name", via parse_nsid => Nsid<String>);
 string_id!(ActorId, "actor public key", parse_multikey);
@@ -368,6 +376,12 @@ string_id!(AppviewEndpoint, "appview endpoint", parse_appview_endpoint);
 string_id!(KnotServiceUrl, "knot service URL", parse_service_url);
 string_id!(LogsHost, "ci logs host", parse_logs_host);
 string_id!(PushOption, "push option", parse_push_option);
+
+impl From<&DidRkey> for RepoDid {
+    fn from(rkey: &DidRkey) -> Self {
+        Self(rkey.0.clone())
+    }
+}
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
@@ -1254,6 +1268,36 @@ mod tests {
         assert!(KnotHostname::new("not a host").is_err());
         assert!(KnotHostname::new("knot.nel.pet:8443").is_err());
         assert!(KnotHostname::new("knot.nel.pet/path").is_err());
+    }
+
+    #[test]
+    fn a_did_record_key_canonicalizes_production_dids_and_refuses_the_rest() {
+        [
+            (
+                "did:plc:3fwecdnvtcscjnrx2p4n7alz",
+                Some("did:plc:3fwecdnvtcscjnrx2p4n7alz"),
+            ),
+            ("did:web:KNOT.oyster.cafe", Some("did:web:knot.oyster.cafe")),
+            ("did:web:localhost%3A3000", None),
+            ("did:web:oyster.cafe:knots:one", None),
+            ("not-a-did", None),
+            ("", None),
+            (&format!("did:plc:{}", "a".repeat(512)), None),
+        ]
+        .into_iter()
+        .for_each(|(value, canonical)| {
+            assert_eq!(
+                DidRkey::new(value).ok().as_ref().map(DidRkey::as_str),
+                canonical,
+                "{value:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn every_did_record_key_is_already_a_repository_did() {
+        let rkey = DidRkey::new("did:web:knot.oyster.cafe").unwrap();
+        assert_eq!(RepoDid::from(&rkey).as_str(), rkey.as_str());
     }
 
     #[test]

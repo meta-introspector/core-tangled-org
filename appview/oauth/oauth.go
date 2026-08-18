@@ -414,9 +414,18 @@ func (s *ServiceClientOpts) Host() string {
 }
 
 func (o *OAuth) ServiceClient(r *http.Request, os ...ServiceClientOpt) (*xrpc.Client, error) {
-	client, err := o.AuthorizedClient(r)
+	session, err := o.ResumeSession(r)
 	if err != nil {
 		return nil, err
+	}
+
+	return o.SessionServiceClient(r.Context(), session.Data.AccountDID, session.Data.SessionID, os...)
+}
+
+func (o *OAuth) SessionServiceClient(ctx context.Context, did syntax.DID, sessionId string, os ...ServiceClientOpt) (*xrpc.Client, error) {
+	session, err := o.resumeSession(ctx, did, sessionId)
+	if err != nil {
+		return nil, fmt.Errorf("error getting session: %w", err)
 	}
 
 	opts := DefaultServiceClientOpts()
@@ -430,7 +439,7 @@ func (o *OAuth) ServiceClient(r *http.Request, os ...ServiceClientOpt) (*xrpc.Cl
 		opts.exp = sixty
 	}
 
-	resp, err := comatproto.ServerGetServiceAuth(r.Context(), client, opts.Audience(), opts.exp, opts.lxm)
+	resp, err := comatproto.ServerGetServiceAuth(ctx, session.APIClient(), opts.Audience(), opts.exp, opts.lxm)
 	if err != nil {
 		return nil, err
 	}

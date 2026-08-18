@@ -16,10 +16,20 @@ const (
 
 // KnotListMembers_ListItem is a "listItem" in the sh.tangled.knot.listMembers schema.
 type KnotListMembers_ListItem struct {
+	// addedBy: DID that added this member
+	AddedBy string `json:"addedBy" cborgen:"addedBy"`
+	// cid: Optional record CID for record-backed indexers
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
-	Uri string  `json:"uri" cborgen:"uri"`
-	// value: Embedded sh.tangled.knot.member record
-	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
+	// createdAt: When the knot offered membership
+	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
+	// effectiveSince: When the membership took effect. This listing sorts and pages on it.
+	EffectiveSince string `json:"effectiveSince" cborgen:"effectiveSince"`
+	// subject: DID of the member
+	Subject string `json:"subject" cborgen:"subject"`
+	// uri: Optional record AT-URI for record-backed indexers
+	Uri *string `json:"uri,omitempty" cborgen:"uri,omitempty"`
+	// verifiedAt: When the knot resolved the member's own acceptance record. Absent on a grant that predates the consent model.
+	VerifiedAt *string `json:"verifiedAt,omitempty" cborgen:"verifiedAt,omitempty"`
 }
 
 // KnotListMembers_Output is the output of a sh.tangled.knot.listMembers call.
@@ -34,8 +44,8 @@ type KnotListMembers_Output struct {
 //
 // cursor: Pagination cursor
 // offset: Absolute offset for random-access pagination. Mutually exclusive with cursor; offsets drift under concurrent writes, so follow up with the returned cursor.
-// order: Sort direction by createdAt.
-// subject: Actor DID whose knot memberships to list.
+// order: Sort direction by effectiveSince.
+// subject: Knot identifier whose member records to list.
 func KnotListMembers(ctx context.Context, c util.LexClient, cursor string, limit int64, offset int64, order string, subject string) (*KnotListMembers_Output, error) {
 	var out KnotListMembers_Output
 

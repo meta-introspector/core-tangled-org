@@ -15,9 +15,13 @@ const _listItemSchema = /*#__PURE__*/ v.object({
    */
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   /**
-   * When the collaborator was added
+   * When the repository offered collaboration
    */
   createdAt: /*#__PURE__*/ v.datetimeString(),
+  /**
+   * When the collaboration took effect. This listing sorts and pages on it.
+   */
+  effectiveSince: /*#__PURE__*/ v.datetimeString(),
   /**
    * DID of the collaborator
    */
@@ -26,6 +30,10 @@ const _listItemSchema = /*#__PURE__*/ v.object({
    * Optional record AT-URI for record-backed indexers
    */
   uri: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+  /**
+   * When the knot resolved the collaborator's own acceptance record. Absent on a grant that predates the consent model.
+   */
+  verifiedAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
 });
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listCollaborators", {
   params: /*#__PURE__*/ v.object({
@@ -50,7 +58,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.listCollaborators", {
      */
     offset: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
     /**
-     * Sort direction by createdAt.
+     * Sort direction by effectiveSince.
      * @default "desc"
      */
     order: /*#__PURE__*/ v.optional(

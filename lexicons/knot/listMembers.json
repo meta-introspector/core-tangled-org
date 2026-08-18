@@ -10,7 +10,7 @@
         "properties": {
           "subject": {
             "type": "string",
-            "description": "Actor DID whose knot memberships to list."
+            "description": "Knot identifier whose member records to list."
           },
           "cursor": {
             "type": "string",
@@ -31,7 +31,7 @@
             "type": "string",
             "knownValues": ["asc", "desc"],
             "default": "desc",
-            "description": "Sort direction by createdAt."
+            "description": "Sort direction by effectiveSince."
           }
         }
       },
@@ -56,13 +56,42 @@
     },
     "listItem": {
       "type": "object",
-      "required": ["uri", "value"],
+      "required": ["subject", "addedBy", "createdAt", "effectiveSince"],
       "properties": {
-        "uri": { "type": "string", "format": "at-uri" },
-        "cid": { "type": "string", "format": "cid" },
-        "value": {
-          "type": "unknown",
-          "description": "Embedded sh.tangled.knot.member record"
+        "subject": {
+          "type": "string",
+          "format": "did",
+          "description": "DID of the member"
+        },
+        "addedBy": {
+          "type": "string",
+          "format": "did",
+          "description": "DID that added this member"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the knot offered membership"
+        },
+        "verifiedAt": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the knot resolved the member's own acceptance record. Absent on a grant that predates the consent model."
+        },
+        "effectiveSince": {
+          "type": "string",
+          "format": "datetime",
+          "description": "When the membership took effect. This listing sorts and pages on it."
+        },
+        "uri": {
+          "type": "string",
+          "format": "at-uri",
+          "description": "Optional record AT-URI for record-backed indexers"
+        },
+        "cid": {
+          "type": "string",
+          "format": "cid",
+          "description": "Optional record CID for record-backed indexers"
         }
       }
     }
