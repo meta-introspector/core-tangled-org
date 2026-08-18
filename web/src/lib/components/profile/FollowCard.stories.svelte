@@ -43,3 +43,13 @@
 		</MockAuthProvider>
 	{/snippet}
 </Story>
+
+<!-- counts past a thousand abbreviate rather than widening the row -->
+<Story
+	name="Large counts"
+	args={{
+		person: { ...person, followers: 12_345, following: 1_200_000 },
+		border: true,
+		background: true
+	}}
+/>

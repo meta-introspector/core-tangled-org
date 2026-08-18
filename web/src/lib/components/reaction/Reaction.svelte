@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { ReactionGroup } from "./reactions";
+	import { formatCount } from "$lib/format";
 
 	interface Props {
 		reaction: ReactionGroup;
@@ -36,11 +37,11 @@
 		class={`${chipClass} cursor-pointer transition hover:border-border-strong disabled:opacity-50`}
 	>
 		<span>{reaction.kind}</span>
-		<span>{reaction.count}</span>
+		<span>{formatCount(reaction.count)}</span>
 	</button>
 {:else}
 	<span {title} class={chipClass}>
 		<span>{reaction.kind}</span>
-		<span>{reaction.count}</span>
+		<span>{formatCount(reaction.count)}</span>
 	</span>
 {/if}
