@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use knot_cob::{CobHome, CobStore};
-use knot_git::Repo;
+use knot_git::{RefClass, Repo};
 use knot_messages::{Catalog, ErrorKey};
 use knot_types::{ActorId, RefName};
 
@@ -24,22 +24,25 @@ impl ReceiveGuard for PushGuard {
 
 impl PushGuard {
     fn decide(&self, staged: &Repo, command: &ReceiveCommand) -> RefDecision {
-        match command.name() {
-            None => RefDecision::Reject(
+        let Some(name) = command.name() else {
+            return RefDecision::Reject(
                 self.messages
                     .reject
                     .cob_verification
                     .line(|ErrorKey::Error| crate::receive::invalid_refname(command.refname())),
-            ),
-            Some(name) if knot_git::is_public_ref(name) => RefDecision::Allow,
-            Some(name) if knot_git::is_reserved(name) => {
-                if command.is_delete() {
-                    RefDecision::Reject(self.messages.reject.cob_delete.text())
-                } else {
-                    self.verify_cob(staged, name)
-                }
+            );
+        };
+        match RefClass::of(name) {
+            RefClass::Public => RefDecision::Allow,
+            RefClass::Cob if command.is_delete() => {
+                RefDecision::Reject(self.messages.reject.cob_delete.text())
             }
-            Some(_) => RefDecision::Reject(self.messages.reject.hidden_reserved.text()),
+            RefClass::Cob => self.verify_cob(staged, name),
+            RefClass::Checkpoint => {
+                RefDecision::Reject(self.messages.reject.checkpoint_reserved.text())
+            }
+            RefClass::Hidden => RefDecision::Reject(self.messages.reject.hidden_reserved.text()),
+            RefClass::Atproto => RefDecision::Reject(self.messages.reject.atproto_reserved.text()),
         }
     }
 

@@ -13,9 +13,6 @@ use knot_types::{
 use crate::error::GitError;
 use crate::objects::{Haves, PackBudget, Walked, Wants};
 
-const RESERVED_PREFIX: &str = "refs/cobs/";
-const CHECKPOINT_PREFIX: &str = "refs/cob-checkpoints/";
-const HIDDEN_PREFIX: &str = "refs/hidden/";
 const REFLOG_COMMITTER_NAME: &str = "knot";
 const REFLOG_COMMITTER_EMAIL: &str = "noreply@knot";
 const HEADS_PREFIX: &str = "refs/heads/";
@@ -407,24 +404,59 @@ impl RefUpdate {
     }
 }
 
-pub fn is_reserved(name: &RefName) -> bool {
-    screens_reserved(name.as_str())
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RefClass {
+    Public,
+    Cob,
+    Checkpoint,
+    Hidden,
+    Atproto,
 }
 
-pub fn screens_reserved(raw: &str) -> bool {
-    raw.starts_with(RESERVED_PREFIX) || raw.starts_with(CHECKPOINT_PREFIX)
-}
+impl RefClass {
+    pub const ALL: [RefClass; 5] = [
+        RefClass::Public,
+        RefClass::Cob,
+        RefClass::Checkpoint,
+        RefClass::Hidden,
+        RefClass::Atproto,
+    ];
 
-fn is_hidden(name: &RefName) -> bool {
-    name.as_str().starts_with(HIDDEN_PREFIX)
+    pub fn of(name: &RefName) -> RefClass {
+        RefClass::of_revspec(name.as_str())
+    }
+
+    pub fn of_revspec(raw: &str) -> RefClass {
+        let rest = raw.strip_prefix("refs/").unwrap_or(raw);
+        match rest.split('/').next().unwrap_or(rest) {
+            "cobs" => RefClass::Cob,
+            "cob-checkpoints" => RefClass::Checkpoint,
+            "hidden" => RefClass::Hidden,
+            "atproto" => RefClass::Atproto,
+            _ => RefClass::Public,
+        }
+    }
+
+    pub fn namespace(self) -> Option<&'static str> {
+        match self {
+            RefClass::Public => None,
+            RefClass::Cob => Some("refs/cobs"),
+            RefClass::Checkpoint => Some("refs/cob-checkpoints"),
+            RefClass::Hidden => Some("refs/hidden"),
+            RefClass::Atproto => Some("refs/atproto"),
+        }
+    }
+
+    pub fn is_public(self) -> bool {
+        match self {
+            RefClass::Public => true,
+            RefClass::Cob | RefClass::Checkpoint | RefClass::Hidden | RefClass::Atproto => false,
+        }
+    }
 }
 
 pub fn is_branch(name: &RefName) -> bool {
     name.as_str().starts_with(HEADS_PREFIX)
-}
-
-pub fn is_public_ref(name: &RefName) -> bool {
-    !is_reserved(name) && !is_hidden(name)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -582,6 +614,27 @@ impl Repo {
             .collect()
     }
 
+    pub fn retained_oids(
+        &self,
+        floor: UnixSeconds,
+        tip_classes: impl Fn(RefClass) -> bool,
+    ) -> Result<HashSet<Oid>, GitError> {
+        let mut oids: HashSet<Oid> = self
+            .references()?
+            .into_iter()
+            .filter(|record| tip_classes(RefClass::of(&record.name)))
+            .map(|record| record.target)
+            .collect();
+        self.reflog_updates_since(floor)
+            .into_iter()
+            .for_each(|update| {
+                oids.insert(update.new);
+                oids.extend(update.old);
+            });
+        oids.retain(|oid| self.contains(*oid));
+        Ok(oids)
+    }
+
     pub fn find_ref(&self, name: &RefName) -> Result<Option<Oid>, GitError> {
         match self
             .git
@@ -601,7 +654,7 @@ impl Repo {
             false => RefName::new(format!("refs/{spec}")),
         }
         .ok()
-        .filter(is_hidden)?;
+        .filter(|name| RefClass::of(name) == RefClass::Hidden)?;
         self.find_ref(&name).ok().flatten()
     }
 
@@ -781,7 +834,7 @@ impl Repo {
         self.references().map(|records| {
             records
                 .into_iter()
-                .filter(|record| is_public_ref(&record.name))
+                .filter(|record| RefClass::of(&record.name).is_public())
                 .collect()
         })
     }
@@ -832,17 +885,17 @@ impl Repo {
 
     pub fn head(&self) -> Option<HeadRef> {
         let target = self.git.head_id().ok()?.detach();
-        let raw = self.git.head_name().ok()??.as_bstr().to_string();
-        let name = RefName::new(raw).ok()?;
         Some(HeadRef {
-            name,
+            name: self.default_branch()?,
             target: Oid::from(target),
         })
     }
 
     pub fn default_branch(&self) -> Option<RefName> {
         let raw = self.git.head_name().ok()??.as_bstr().to_string();
-        RefName::new(raw).ok()
+        RefName::new(raw)
+            .ok()
+            .filter(|name| RefClass::of(name).is_public())
     }
 
     pub fn contains(&self, oid: Oid) -> bool {
@@ -996,6 +1049,7 @@ impl Repo {
     }
 
     fn update_ref_locked(&self, update: &RefUpdate) -> Result<(), GitError> {
+        self.reject_df_conflicts(std::slice::from_ref(update))?;
         let raw = update.name().as_str().to_string();
         let via_head = self.updates_head_branch(update);
         self.git
@@ -1022,17 +1076,87 @@ impl Repo {
         })
     }
 
+    fn name_taken(&self, raw: &str, creates: &HashSet<&str>) -> Result<bool, GitError> {
+        match creates.contains(raw) {
+            true => Ok(true),
+            false => match RefName::new(raw.to_string()) {
+                Ok(name) => self.find_ref(&name).map(|found| found.is_some()),
+                Err(_) => Ok(false),
+            },
+        }
+    }
+
+    fn blocking_ancestor(
+        &self,
+        name: &str,
+        creates: &HashSet<&str>,
+        deletes: &HashSet<&str>,
+    ) -> Result<Option<String>, GitError> {
+        name.match_indices('/')
+            .map(|(at, _)| &name[..at])
+            .filter(|ancestor| !deletes.contains(ancestor))
+            .map(|ancestor| Ok((ancestor, self.name_taken(ancestor, creates)?)))
+            .collect::<Result<Vec<_>, GitError>>()
+            .map(|probed| {
+                probed
+                    .into_iter()
+                    .find_map(|(ancestor, taken)| taken.then(|| ancestor.to_string()))
+            })
+    }
+
+    fn leaf_under(
+        &self,
+        directory: &str,
+        deletes: &HashSet<&str>,
+    ) -> Result<Option<String>, GitError> {
+        let backend = |error: String| GitError::Backend(error);
+        match self
+            .git
+            .references()
+            .map_err(|error| backend(error.to_string()))?
+            .prefixed(directory)
+        {
+            Ok(walk) => Ok(walk
+                .filter_map(Result::ok)
+                .map(|reference| reference.name().as_bstr().to_string())
+                .find(|leaf| !deletes.contains(leaf.as_str()))),
+            Err(gix::reference::iter::init::Error::RelativePath(_)) => Ok(self
+                .references()?
+                .into_iter()
+                .map(|record| record.name)
+                .find(|name| {
+                    name.as_str().starts_with(directory) && !deletes.contains(name.as_str())
+                })
+                .map(|name| name.as_str().to_string())),
+            Err(error) => Err(backend(error.to_string())),
+        }
+    }
+
+    fn blocked_leaf(
+        &self,
+        name: &str,
+        creates: &HashSet<&str>,
+        deletes: &HashSet<&str>,
+    ) -> Result<Option<String>, GitError> {
+        let directory = format!("{name}/");
+        match creates
+            .iter()
+            .find(|other| other.starts_with(&directory))
+            .copied()
+        {
+            Some(leaf) => Ok(Some(leaf.to_string())),
+            None => self.leaf_under(&directory, deletes),
+        }
+    }
+
     fn reject_df_conflicts(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
-        let creates: Vec<&str> = updates
+        let creates: HashSet<&str> = updates
             .iter()
             .filter_map(|update| match update {
                 RefUpdate::Create { name, .. } => Some(name.as_str()),
                 _ => None,
             })
             .collect();
-        if creates.is_empty() {
-            return Ok(());
-        }
         let deletes: HashSet<&str> = updates
             .iter()
             .filter_map(|update| match update {
@@ -1040,27 +1164,19 @@ impl Repo {
                 _ => None,
             })
             .collect();
-        let names: Vec<String> = self
-            .references()?
-            .iter()
-            .map(|record| record.name.as_str().to_string())
-            .filter(|name| !deletes.contains(name.as_str()))
-            .chain(creates.iter().copied().map(str::to_string))
-            .collect();
-        let name_set: HashSet<&str> = names.iter().map(String::as_str).collect();
-        names
-            .iter()
-            .find_map(|name| {
-                name.match_indices('/')
-                    .map(|(at, _)| &name[..at])
-                    .find(|ancestor| name_set.contains(ancestor))
-                    .map(|ancestor| (ancestor.to_string(), name.clone()))
-            })
-            .map_or(Ok(()), |(directory, leaf)| {
-                Err(GitError::AtomicRefs(format!(
-                    "d/f conflict: {directory} blocks {leaf}"
-                )))
-            })
+        creates.iter().try_for_each(|name| {
+            match self.blocking_ancestor(name, &creates, &deletes)? {
+                Some(directory) => Err(GitError::AtomicRefs(format!(
+                    "d/f conflict: {directory} blocks {name}"
+                ))),
+                None => match self.blocked_leaf(name, &creates, &deletes)? {
+                    Some(leaf) => Err(GitError::AtomicRefs(format!(
+                        "d/f conflict: {name} blocks {leaf}"
+                    ))),
+                    None => Ok(()),
+                },
+            }
+        })
     }
 
     fn update_refs_locked(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
@@ -1584,7 +1700,10 @@ mod tests {
         assert_eq!(advertised.len(), 1, "cob ref is hidden from advertisement");
         assert_eq!(advertised[0].name.as_str(), "refs/heads/main");
         assert_eq!(repo.references().unwrap().len(), 2);
-        assert!(is_reserved(&RefName::new("refs/cobs/x/y").unwrap()));
+        assert_eq!(
+            RefClass::of(&RefName::new("refs/cobs/x/y").unwrap()),
+            RefClass::Cob
+        );
 
         repo.update_ref(&RefUpdate::Create {
             name: feature.clone(),
@@ -1625,6 +1744,171 @@ mod tests {
             advertised[0].name.as_str(),
             "refs/heads/new",
             "deleted repo's cached advertisement mustn't survive recreation at same path"
+        );
+    }
+
+    #[test]
+    fn each_reserved_namespace_covers_its_children_however_the_ref_is_spelled() {
+        let cases = [
+            ("refs/heads/main", RefClass::Public),
+            ("refs/atproto", RefClass::Atproto),
+            ("refs/atproto/commit", RefClass::Atproto),
+            ("refs/atproto-mirror/commit", RefClass::Public),
+            ("refs/cobs", RefClass::Cob),
+            ("refs/cobs/sh.tangled.knot.member/beef", RefClass::Cob),
+            ("refs/cob-checkpoints", RefClass::Checkpoint),
+            ("refs/cob-checkpoints/main", RefClass::Checkpoint),
+            ("refs/hidden", RefClass::Hidden),
+            ("refs/hidden/feature/main", RefClass::Hidden),
+        ];
+        cases.iter().for_each(|(raw, class)| {
+            assert_eq!(
+                RefClass::of(&RefName::new(*raw).unwrap()),
+                *class,
+                "{raw}: a namespace must cover its own name and its children"
+            );
+            assert_eq!(
+                RefClass::of_revspec(raw),
+                *class,
+                "{raw}: an unparsed revspec must classify like a parsed RefName"
+            );
+            assert_eq!(
+                RefClass::of_revspec(raw.strip_prefix("refs/").unwrap()),
+                *class,
+                "{raw}: the refs/ prefix is optional in a revspec"
+            );
+        });
+    }
+
+    #[test]
+    fn every_ref_class_owns_one_namespace_and_the_classifier_maps_it_back() {
+        let namespaces: Vec<&str> = RefClass::ALL
+            .iter()
+            .filter_map(|class| class.namespace())
+            .collect();
+        assert_eq!(
+            namespaces.len(),
+            RefClass::ALL.len() - 1,
+            "Public is the only class without a namespace"
+        );
+        assert_eq!(
+            namespaces.iter().collect::<HashSet<_>>().len(),
+            namespaces.len(),
+            "two classes on one namespace would route one class's refs through the other's rule"
+        );
+        RefClass::ALL
+            .iter()
+            .filter_map(|class| class.namespace().map(|namespace| (class, namespace)))
+            .for_each(|(class, namespace)| {
+                assert_eq!(
+                    RefClass::of_revspec(namespace),
+                    *class,
+                    "{namespace}: a class the classifier doesn't know falls through to public"
+                );
+                assert_eq!(
+                    RefClass::of_revspec(&format!("{namespace}/child")),
+                    *class,
+                    "{namespace}: a namespace must own its children"
+                );
+                assert_eq!(
+                    RefClass::of_revspec(&format!("{namespace}-beside/child")),
+                    RefClass::Public,
+                    "{namespace}: a prefix match isn't a match, so this name stays public"
+                );
+            });
+    }
+
+    #[test]
+    fn knot_writes_its_atproto_chain_and_advertisement_stops_at_main() {
+        let (_dir, layout, did) = repo();
+        let repo = layout.create(&did).unwrap();
+        let chain = RefName::new("refs/atproto/commit").unwrap();
+        repo.update_ref(&RefUpdate::Create {
+            name: head_ref(),
+            new: oid(A),
+        })
+        .unwrap();
+        repo.update_ref(&RefUpdate::Create {
+            name: chain.clone(),
+            new: oid(B),
+        })
+        .unwrap();
+
+        assert_eq!(
+            repo.find_ref(&chain).unwrap(),
+            Some(oid(B)),
+            "the reservation is a wire rule, so the knot's own write still reaches the ref"
+        );
+        assert_eq!(
+            repo.advertised_refs()
+                .unwrap()
+                .iter()
+                .map(|record| record.name.as_str().to_string())
+                .collect::<Vec<_>>(),
+            vec!["refs/heads/main".to_string()],
+            "a client can't push to the chain, so the advertisement mustn't offer it"
+        );
+        repo.set_head(&chain).unwrap();
+        assert_eq!(
+            repo.default_branch(),
+            None,
+            "a clone would follow HEAD to the chain, so default_branch must reject it"
+        );
+        assert!(repo.head().is_none());
+    }
+
+    #[test]
+    fn a_ref_at_the_bare_namespace_name_blocks_its_children_on_both_write_paths() {
+        let (_dir, layout, did) = repo();
+        let repo = layout.create(&did).unwrap();
+        repo.update_ref(&RefUpdate::Create {
+            name: RefName::new("refs/atproto").unwrap(),
+            new: oid(A),
+        })
+        .unwrap();
+
+        let chain = RefUpdate::Create {
+            name: RefName::new("refs/atproto/commit").unwrap(),
+            new: oid(B),
+        };
+        [
+            repo.update_ref(&chain),
+            repo.update_refs(std::slice::from_ref(&chain)),
+        ]
+        .iter()
+        .for_each(|outcome| {
+            assert!(
+                matches!(outcome, Err(GitError::AtomicRefs(message)) if message.contains("d/f conflict")),
+                "gix must refuse the chain write as a d/f conflict, on whichever path the writer \
+                 took: {outcome:?}"
+            );
+        });
+    }
+
+    #[test]
+    fn the_df_screen_stores_every_name_git_allows_and_refuses_a_relative_path() {
+        let (_dir, layout, did) = repo();
+        let repo = layout.create(&did).unwrap();
+        let awkward = ["refs/heads/a<b", "refs/heads/nul", "refs/heads/quo\"te"];
+        awkward.iter().for_each(|raw| {
+            let name = RefName::new(*raw).unwrap();
+            repo.update_ref(&RefUpdate::Create {
+                name: name.clone(),
+                new: oid(A),
+            })
+            .unwrap_or_else(|error| {
+                panic!("{raw} is a name git allows, so the d/f screen mustn't refuse it: {error}")
+            });
+            assert_eq!(repo.find_ref(&name).unwrap(), Some(oid(A)));
+        });
+
+        let blocked = RefUpdate::Create {
+            name: RefName::new("refs/heads/a<b/deeper").unwrap(),
+            new: oid(B),
+        };
+        assert!(
+            matches!(repo.update_ref(&blocked), Err(GitError::AtomicRefs(message)) if message.contains("d/f conflict")),
+            "the slow path must also refuse a write into a d/f conflict"
         );
     }
 
