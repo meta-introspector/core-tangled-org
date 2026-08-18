@@ -29,7 +29,7 @@
 	{shadow}
 	{background}
 	padding="none"
-	class="flex flex-col items-center justify-center gap-6 p-12 typography-paragraph-large text-foreground-subtle italic"
+	class="flex flex-col items-center justify-center gap-6 p-12 typography-paragraph-large text-foreground-subtle"
 >
 	{#if Icon}
 		<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />
