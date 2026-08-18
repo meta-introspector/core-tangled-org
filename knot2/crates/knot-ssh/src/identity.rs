@@ -27,6 +27,7 @@ enum Claimed {
     Unreadable,
 }
 
+#[derive(Clone)]
 pub(crate) enum Verdict {
     Identified(AccountDid),
     Offered,
@@ -66,6 +67,9 @@ fn against_key_set<H: HttpTransport, C: Clock>(
             false => {
                 if miss_worth_a_reread(state, peer) {
                     state.index.keys().note_miss();
+                    if state.index.any_invited_collaborator() {
+                        return Verdict::Offered;
+                    }
                 }
                 Verdict::Refused
             }

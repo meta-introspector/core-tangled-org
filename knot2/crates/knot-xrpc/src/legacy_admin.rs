@@ -14,7 +14,7 @@ use knot_cobs::Grant;
 use knot_runtime::{Clock, HttpTransport};
 
 use crate::error::XrpcError;
-use crate::members::{SubjectInput, grant_membership};
+use crate::members::{SubjectInput, offer_membership};
 use crate::{XrpcState, basic_credentials, decode, enforce_pre_auth_limit};
 
 pub const ADD_MEMBER_ROUTE: &str = "/admin/addMember";
@@ -80,9 +80,9 @@ async fn add_member<H: HttpTransport, C: Clock>(
     tracing::warn!(
         route = ADD_MEMBER_ROUTE,
         %subject,
-        "legacy admin route authorized a member grant"
+        "legacy shared-secret admin path is still in use"
     );
-    grant_membership(
+    offer_membership(
         &admin.state,
         Grant {
             subject,

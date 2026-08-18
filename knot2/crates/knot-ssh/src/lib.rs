@@ -17,7 +17,9 @@ use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
 use knot_postreceive::LanguagesPushBudget;
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
-use knot_types::{AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname};
+use knot_types::{
+    AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname, KnotId,
+};
 use russh::keys::ssh_key::rand_core;
 use russh::keys::{Algorithm, PrivateKey, ssh_key};
 use russh::server::{Config, Server as _};
@@ -63,6 +65,7 @@ pub struct SshState<H, C> {
     knot_actor: ActorId,
     events: Arc<EventLog<C>>,
     hostname: KnotHostname,
+    knot_did: KnotId,
     appview: AppviewEndpoint,
     admins: BTreeSet<AccountDid>,
     admission: AdmissionPolicy,
@@ -123,6 +126,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             languages_push_budget,
             ci_logs,
         } = config;
+        let knot_did = hostname.knot_did();
         Self {
             layout,
             index,
@@ -130,6 +134,7 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             knot_actor,
             events,
             hostname,
+            knot_did,
             appview,
             admins,
             admission,

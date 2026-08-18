@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use futures::future::join_all;
 use futures::stream::StreamExt;
@@ -11,16 +11,24 @@ fn status_of(step: &Step) -> Option<u16> {
     }
 }
 
+fn digest_of(step: &Step) -> Option<u64> {
+    match step.outcome {
+        Outcome::Answered { body, .. } => Some(body),
+        Outcome::Killed => None,
+    }
+}
+
 fn union_has(traces: &[Trace], predicate: impl Fn(&Step) -> bool) -> bool {
     traces
         .iter()
         .any(|trace| trace.steps.iter().any(&predicate))
 }
 
-const READ_OPS: [&str; 11] = [
+const READ_OPS: [&str; 12] = [
     "version",
     "owner",
     "listMembers",
+    "listCollaborators",
     "didJson",
     "infoRefs",
     "branches",
@@ -142,13 +150,34 @@ async fn the_injected_failures_are_correlated_with_their_observable_outcomes() {
         "resolved stranger with no fault must be denied 403 by access-control layer"
     );
 
+    let absent = knot_sim::error_digest(
+        "Forbidden",
+        "no acceptance record in your repository, so write it first",
+    );
+    let refused = traces
+        .iter()
+        .flat_map(|trace| trace.steps.iter())
+        .filter(|step| {
+            step.fault == "unpublished"
+                && status_of(step) == Some(403)
+                && digest_of(step) == Some(absent)
+        })
+        .count();
+    assert!(
+        refused > 0,
+        "no 403 matched this digest, so the fault never fired or the literal drifted"
+    );
+
     [
         "addMember",
+        "acceptMembership",
+        "acceptCollaboration",
         "addCollaborator",
         "createRepo",
         "maintain",
         "describeRepo",
         "listMembers",
+        "listCollaborators",
         "infoRefs",
         "didJson",
         "branches",
@@ -190,6 +219,15 @@ async fn the_final_projection_matches_an_independent_model() {
                 last.blocked, model.blocked,
                 "seed {seed}: executed blocklist projection must equal the independent model"
             );
+            assert_eq!(
+                last.collaborators
+                    .iter()
+                    .map(|roster| &roster.subjects)
+                    .collect::<Vec<_>>(),
+                model.collaborators.iter().collect::<Vec<_>>(),
+                "seed {seed}: the run must host the repositories the model counts and open each \
+                 one to exactly the collaborators it predicts"
+            );
         });
 
     assert!(
@@ -199,6 +237,12 @@ async fn the_final_projection_matches_an_independent_model() {
     assert!(
         predicted.iter().any(|model| !model.blocked.is_empty()),
         "oracle is vacuous unless at least one seed predicts a non-empty blocklist"
+    );
+    assert!(
+        predicted
+            .iter()
+            .any(|model| model.collaborators.iter().any(|repo| !repo.is_empty())),
+        "oracle is vacuous unless at least one seed predicts a repo with a collaborator"
     );
 }
 
@@ -235,4 +279,49 @@ async fn the_final_projection_state_is_seed_stable() {
         "simulation must have minted repos beyond the seed repo: {:?}",
         last.repos
     );
+}
+
+const OFFERS: [&str; 2] = ["addMember", "addCollaborator"];
+const ANSWERS: [&str; 2] = ["acceptMembership", "acceptCollaboration"];
+const ROSTER_READS: [&str; 2] = ["listMembers", "listCollaborators"];
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn roster_read_and_roster_write_land_in_separate_rounds() {
+    let traces = join_all([1u64, 7, 13, 42, 99, 2026].map(|seed| knot_sim::run(seed, 18))).await;
+    let rounds: BTreeMap<(u64, u32), BTreeSet<&str>> = traces
+        .iter()
+        .flat_map(|trace| {
+            trace
+                .steps
+                .iter()
+                .map(move |step| ((trace.seed, step.round.get()), step.op))
+        })
+        .fold(BTreeMap::new(), |mut rounds, (round, op)| {
+            rounds.entry(round).or_default().insert(op);
+            rounds
+        });
+    let holds = |ops: &BTreeSet<&str>, names: &[&str]| names.iter().any(|name| ops.contains(name));
+    let writes = |ops: &BTreeSet<&str>| {
+        holds(ops, &OFFERS) || holds(ops, &ANSWERS) || ops.contains("removeMember")
+    };
+
+    rounds.iter().for_each(|((seed, round), ops)| {
+        assert!(
+            !(holds(ops, &OFFERS) && holds(ops, &ANSWERS)),
+            "seed {seed} round {round}: an offer and its acceptance ran in one round"
+        );
+        assert!(
+            !(writes(ops) && holds(ops, &ROSTER_READS)),
+            "seed {seed} round {round}: a roster listing ran beside a roster write"
+        );
+    });
+
+    [OFFERS.as_slice(), ANSWERS.as_slice(), ROSTER_READS.as_slice()]
+        .into_iter()
+        .for_each(|names| {
+            assert!(
+                rounds.values().any(|ops| holds(ops, names)),
+                "the rule is vacuous unless {names:?} run in some round"
+            );
+        });
 }
