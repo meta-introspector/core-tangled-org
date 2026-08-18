@@ -4,21 +4,22 @@
 	export const workflowSidebar = tv({
 		slots: {
 			list: "flex flex-col gap-2",
-			card: "flex flex-col gap-1.5 rounded border px-3 py-2.5 transition-colors",
+			// the whole card is the link to the workflow
+			card: "flex flex-col gap-1.5 rounded-sm border px-3 py-2.5 no-underline transition-colors hover:no-underline",
 			top: "flex items-center justify-between gap-3",
-			link: "flex min-w-0 items-center gap-0.5 no-underline hover:no-underline",
 			name: "truncate font-medium text-foreground-default",
-			arrow: "size-4 shrink-0 text-foreground-default",
 			age: "shrink-0 text-foreground-muted",
 			bottom: "flex items-center justify-between gap-2",
 			status: "flex min-w-0 items-center gap-1.5",
 			label: "truncate font-semibold text-foreground-default",
-			duration: "shrink-0 tabular-nums text-foreground-muted"
+			duration: "shrink-0 text-foreground-muted tabular-nums"
 		},
 		variants: {
 			active: {
 				true: { card: "border-transparent bg-background-inset" },
-				false: { card: "border-border-default bg-background-default" }
+				false: {
+					card: "border-border-default bg-background-default hover:bg-background-subtle"
+				}
 			}
 		},
 		defaultVariants: { active: false }
@@ -26,7 +27,7 @@
 </script>
 
 <script lang="ts">
-	import ArrowUpRight from "$icon/arrow-up-right";
+	import { resolve } from "$app/paths";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { WorkflowSummary } from "$lib/components/repo/types";
@@ -50,18 +51,21 @@
 
 	// preserve order returned by spindle
 	const href = (name: string) =>
-		`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}`;
+		resolve(
+			`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}` as "/"
+		);
 </script>
 
 <div class={classes().list()}>
 	{#each workflows as workflow (workflow.name)}
 		{@const slots = classes({ active: workflow.name === active })}
-		<div class={slots.card()}>
+		<a
+			href={href(workflow.name)}
+			class={slots.card()}
+			aria-current={workflow.name === active ? "page" : undefined}
+		>
 			<div class={slots.top()}>
-				<a href={href(workflow.name)} class={slots.link()}>
-					<span class={slots.name()} title={workflow.name}>{workflow.name}</span>
-					<ArrowUpRight class={slots.arrow()} aria-hidden="true" />
-				</a>
+				<span class={slots.name()} title={workflow.name}>{workflow.name}</span>
 				<TimeAgo
 					value={workflow.startedAt ?? workflow.finishedAt ?? createdAt}
 					class={slots.age()}
@@ -76,6 +80,6 @@
 					<span class={slots.duration()}>{formatDuration(workflow.duration)}</span>
 				{/if}
 			</div>
-		</div>
+		</a>
 	{/each}
 </div>

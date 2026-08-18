@@ -33,7 +33,7 @@
 		step: 44,
 		command: 22,
 		line: 22,
-		gap: 12
+		gap: 8
 	};
 </script>
 
