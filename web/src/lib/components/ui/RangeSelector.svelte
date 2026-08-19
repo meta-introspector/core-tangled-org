@@ -20,12 +20,18 @@
 	import type { Snippet } from "svelte";
 	import RangeSelectorRow from "./RangeSelectorRow.svelte";
 	import { type Band } from "./GraphCell.svelte";
+	import { rangeFor, type RangeMode } from "./rangeMode";
 
 	interface Props {
 		minLength?: number;
 		items: T[];
 		range?: Range;
 		muteFullSelection?: boolean;
+		/**
+		 * What pointing at a row does. Dragging a handle or nudging it with the arrow keys always
+		 * moves that one handle freely, whatever the mode.
+		 */
+		mode?: RangeMode;
 		row: Snippet<[number, T, RowActions]>;
 	}
 
@@ -34,6 +40,7 @@
 		items,
 		range = $bindable({ start: 0, end: Infinity }),
 		muteFullSelection = false,
+		mode = "resize",
 		row
 	}: Props = $props();
 
@@ -57,22 +64,43 @@
 			: { a: selectedRange.start, b: selectedRange.end }
 	);
 
-	let mover: HandleId = $derived(activeHandle ?? sibling(anchorHandle));
+	// the handle a row moves in "resize" mode: the one that wasn't placed last
+	let mover: HandleId = $derived(sibling(anchorHandle));
+	let top: HandleId = $derived(flipped ? "b" : "a");
 	let interacting = $derived(activeHandle !== null || hovered !== null);
-
-	let pos = $derived(hovered !== null ? { ...resting, [mover]: hovered } : resting);
 
 	function sibling(handle: HandleId): HandleId {
 		return handle === "a" ? "b" : "a";
 	}
 
-	function other(handle: HandleId) {
-		return resting[sibling(handle)];
+	// handle positions for pointing at row `at` with `handle` moving, or null if illegal
+	function preview(at: number, handle: HandleId, m: RangeMode) {
+		const span = rangeFor(m, at, {
+			cur: selectedRange,
+			minLength,
+			count: items.length,
+			moving: handle === top ? "start" : "end"
+		});
+		if (!span) return null;
+
+		// only "resize" lets the moved handle cross the other and become the new top
+		const movedTop = m === "resize" ? (at <= span.start ? handle : sibling(handle)) : top;
+		return { [movedTop]: span.start, [sibling(movedTop)]: span.end } as Record<
+			HandleId,
+			number
+		>;
 	}
 
-	function legal(next: number, handle: HandleId) {
-		return Math.abs(next - other(handle)) + 1 >= minLength;
-	}
+	let previewed = $derived(
+		hovered === null
+			? null
+			: activeHandle
+				? // a drag moves the grabbed handle, whatever the mode
+					preview(hovered, activeHandle, "resize")
+				: preview(hovered, mover, mode)
+	);
+
+	let pos = $derived(previewed ?? resting);
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -119,28 +147,28 @@
 
 		// ignoring an illegal row
 		const next = Number((row as HTMLElement).dataset.index);
-		if (legal(next, mover)) hovered = next;
+		if (preview(next, activeHandle, "resize")) hovered = next;
 	}
 
-	function commit(handle: HandleId, at: number) {
-		const fixed = other(handle);
-		flipped = handle === "a" ? at > fixed : at < fixed;
-		anchorHandle = handle;
-		range = { start: Math.min(at, fixed), end: Math.max(at, fixed) };
+	function commit(next: Record<HandleId, number>, moved: HandleId) {
+		flipped = next.a > next.b;
+		anchorHandle = moved;
+		range = { start: Math.min(next.a, next.b), end: Math.max(next.a, next.b) };
 	}
 
 	function rowActions(at: number): RowActions {
 		return {
 			onclick: () => {
-				if (!legal(at, mover)) return;
-				commit(mover, at);
+				const next = preview(at, mover, mode);
+				if (!next) return;
+				commit(next, mover);
 				// the click already moved a handle and handed `mover` to its sibling; without
 				// this the still cursor would immediately preview *that* handle collapsing
 				// onto the row just clicked
 				hovered = null;
 			},
 			onpointerenter: () => {
-				if (activeHandle === null && legal(at, mover)) hovered = at;
+				if (activeHandle === null && preview(at, mover, mode)) hovered = at;
 			},
 			onpointerleave: () => {
 				if (activeHandle === null) hovered = null;
@@ -149,7 +177,7 @@
 	}
 
 	function release() {
-		if (activeHandle !== null && hovered !== null) commit(activeHandle, hovered);
+		if (activeHandle !== null && previewed) commit(previewed, activeHandle);
 		activeHandle = null;
 		hovered = null;
 	}
@@ -158,12 +186,11 @@
 		const delta = event.key === "ArrowUp" ? -1 : event.key === "ArrowDown" ? 1 : 0;
 		if (!delta) return;
 
-		const next = pos[handle] + delta;
-		if (next < 0 || next >= items.length) return;
-		if (!legal(next, handle)) return;
+		const next = preview(pos[handle] + delta, handle, "resize");
+		if (!next) return;
 
 		event.preventDefault();
-		commit(handle, next);
+		commit(next, handle);
 	}
 </script>
 
