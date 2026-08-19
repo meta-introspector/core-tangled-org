@@ -47,9 +47,13 @@
 	the list owns the columns and every row subscribes to them with subgrid, so the
 	lead column measures the widest issue number in the whole list rather than the
 	one number in its own row.
+
+	divide-y hangs the separator off the bottom of each child, so the line above a
+	row belongs to the row before it. a hovered row has to reach back one sibling to
+	recolor that line, and the rows are the only links in here.
 -->
 <div
-	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden {border
+	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+a:hover)]:border-border-disabled {border
 		? 'rounded-sm border border-border-default'
 		: ''}"
 >
