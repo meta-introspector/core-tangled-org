@@ -46,5 +46,6 @@
 	{row}
 	minLength={2}
 	muteFullSelection
+	mode="select-top"
 	bind:range={() => commitRange, (next) => oncommitCommits(next)}
 />
