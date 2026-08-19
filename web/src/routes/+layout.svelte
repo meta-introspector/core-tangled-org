@@ -10,6 +10,7 @@
 	import Agentation from "$lib/components/dev/Agentation.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
+	import Toaster from "$lib/components/ui/Toaster.svelte";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -110,6 +111,8 @@
 		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
+
+<Toaster />
 
 {#if dev}
 	<Agentation />

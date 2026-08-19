@@ -15,8 +15,10 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsList from "../SettingsList.svelte";
+	import { notificationToasts } from "$lib/components/notifications/toastPreference.svelte";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import Save from "$icon/save";
+	import BellRing from "$icon/bell-ring";
 	import Star from "$icon/star";
 	import CircleDot from "$icon/circle-dot";
 	import MessageSquare from "$icon/message-square";
@@ -180,3 +182,28 @@
 		</div>
 	{/each}
 </SettingsList>
+
+<!-- this one lives in the browser and applies the moment it is toggled, so it
+	sits apart from the rows the Save button writes to the appview -->
+<div class="flex w-full flex-col gap-4">
+	<h2 class="typography-heading-4 text-foreground-default">Display</h2>
+	<SettingsList>
+		<div class="flex w-full items-center justify-between gap-4">
+			<div class="flex min-w-0 flex-col gap-1">
+				<span class="flex items-center gap-2">
+					<BellRing
+						class="size-3.5 shrink-0 text-foreground-default"
+						aria-hidden="true"
+					/>
+					<span class="typography-paragraph-regular text-foreground-default">
+						Toast notifications
+					</span>
+				</span>
+				<span class="typography-paragraph-regular text-foreground-muted">
+					Show a notification in the corner of the screen as it arrives.
+				</span>
+			</div>
+			<Toggle bind:checked={notificationToasts.enabled} aria-label="Toast notifications" />
+		</div>
+	</SettingsList>
+</div>
