@@ -24,7 +24,8 @@ export const load: LayoutLoad = async (event) => {
 	});
 
 	// TODO: bobbin should hydrate the commit list with backlinked comment counts
-	const commits = await listLog(ctx, sourceRepoDid as Did, pull.versions[route.version]);
+	const version = pull.versions[route.version];
+	const commits = version ? await listLog(ctx, sourceRepoDid as Did, version) : [];
 	const commentCounts = countCommentsByCommit(parent.comments);
 
 	return {
