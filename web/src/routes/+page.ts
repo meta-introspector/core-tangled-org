@@ -3,25 +3,30 @@ import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { httpStatusFor, toHttpError } from "$lib/api/load";
 import { getProfile } from "$lib/api/records";
+import { loadTimeline } from "$lib/components/timeline/load";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const viewer = parent.auth?.did;
-	if (!viewer) return {};
-	if (browser && sessionStorage.getItem("tangled.onboarding.profile") === viewer) return {};
+	// signed out gets the marketing page, which needs no data
+	if (!viewer) return { timeline: null };
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
 	});
-	try {
-		await getProfile(ctx, viewer);
-		if (browser) sessionStorage.removeItem("tangled.onboarding.profile");
-	} catch (cause) {
-		if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
-		toHttpError(cause, "Could not load profile");
+
+	// onboarding already knows the profile exists; skip the round-trip
+	if (!(browser && sessionStorage.getItem("tangled.onboarding.profile") === viewer)) {
+		try {
+			await getProfile(ctx, viewer);
+			if (browser) sessionStorage.removeItem("tangled.onboarding.profile");
+		} catch (cause) {
+			if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
+			toHttpError(cause, "Could not load profile");
+		}
 	}
 
-	return {};
+	return { timeline: await loadTimeline({ ctx, viewer, url: event.url }) };
 };
