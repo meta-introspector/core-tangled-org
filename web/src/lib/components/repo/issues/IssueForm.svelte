@@ -6,6 +6,7 @@
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { putIssue } from "$lib/api/issue";
+	import { createEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -83,10 +84,18 @@
 			createdAt: createdAt ?? new Date().toISOString()
 		};
 		const saved = await putIssue(agent, targetRkey, record);
+		// auto-subscribe the creator to notifications on this issue (create only)
+		if (mode === "create") {
+			const entityUri = `at://${actingDid}/sh.tangled.repo.issue/${targetRkey}`;
+			createEntitySubscription(agent, entityUri).catch((err) => {
+				console.error("Failed to auto-subscribe to issue:", err);
+			});
+		}
 		onsaved?.(saved);
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
+
 
 <form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">

@@ -11,6 +11,7 @@
 	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
+	import SubscribeButton from "./SubscribeButton.svelte";
 	import { formatCount } from "$lib/format";
 	interface Props {
 		repo: RepoInfo;
@@ -35,6 +36,7 @@
 			initialCount={counts}
 			initialRkey={viewerStarRkey}
 		/>
+		<SubscribeButton repoDid={repo.repoDid ?? ""} />
 
 		<ButtonGroup class="flex-1">
 			<Button

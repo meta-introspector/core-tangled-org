@@ -6,7 +6,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
-	let { data } = $props();
+	let { data }: { data: PageData } = $props();
 </script>
 
 <Pending>
@@ -21,6 +21,7 @@
 			comments={result.comments}
 			markup={result.markup}
 			{repo}
+			bobbinUrl={data.publicConfig?.bobbinUrl}
 		/>
 	{:else if result.kind === "not-found"}
 		<EmptyState message="Issue not found." />
