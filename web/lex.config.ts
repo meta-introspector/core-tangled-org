@@ -12,6 +12,7 @@ export default defineLexiconConfig({
 			"../lexicons/bobbin/**/*.json",
 			"../lexicons/actor/**/*.json",
 			"../lexicons/ci/**/*.json",
+			"../lexicons/embed/**/*.json",
 			"../lexicons/feed/**/*.json",
 			"../lexicons/git/**/*.json",
 			"../lexicons/graph/**/*.json",
