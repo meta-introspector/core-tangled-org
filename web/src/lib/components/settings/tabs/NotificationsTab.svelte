@@ -3,7 +3,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
-	import { createAppviewClient } from "$lib/api/appview";
+	import { createDeliberiClient } from "$lib/api/deliberi";
 	import {
 		getNotificationPreferences,
 		updateNotificationPreferences,
@@ -38,7 +38,7 @@
 	}
 
 	const auth = getAuth();
-	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
+	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 
 	// row definitions map the design-system UI onto the api's preference keys.
 	let prefs = $state<Pref[]>([
@@ -121,9 +121,9 @@
 
 	const loaded = createLoad(async () => {
 		const agent = auth.agent;
-		const url = apiUrl;
+		const url = deliberiUrl;
 		if (!agent || !url) return;
-		const ctx = createAppviewClient({ apiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
 		const values = await getNotificationPreferences(ctx);
 		for (const pref of prefs) pref.enabled = values[pref.key];
 		baseline = values;
@@ -131,14 +131,14 @@
 
 	const save = createAction(async () => {
 		const agent = auth.agent;
-		const url = apiUrl;
+		const url = deliberiUrl;
 		if (!agent || !url || !baseline || !dirty) return;
 		// send only the toggles that changed since the last save.
 		const patch: Partial<NotificationPreferences> = {};
 		for (const pref of prefs) {
 			if (pref.enabled !== baseline[pref.key]) patch[pref.key] = pref.enabled;
 		}
-		const ctx = createAppviewClient({ apiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
 		await updateNotificationPreferences(ctx, patch);
 		baseline = { ...baseline, ...patch };
 	});
