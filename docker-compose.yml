@@ -567,6 +567,7 @@ services:
       # suffix shown in the sites claim UI; must match the appview's TANGLED_SITES_DOMAIN
       SITES_DOMAIN: tngl.io
       KNOTMIRROR_URL: https://mirror.tngl.boltless.dev
+      DELIBERI_URL: https://deliberi.tngl.boltless.dev
       CAMO_URL: https://camo.tngl.boltless.dev
       CAMO_SHARED_SECRET: localinfra-camo-secret
       AVATAR_URL: https://avatar.tngl.boltless.dev
