@@ -6,6 +6,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { FOLLOW_VIEWER, STAR_VIEWER } from "./descriptors";
 import { enrich, target } from "./enrich";
+import { jsonGet } from "./_request";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import type * as ShTangledActorGetTrending from "./lexicons/types/sh/tangled/actor/getTrending";
 import type { ProfileRecord } from "./records";
@@ -14,6 +15,9 @@ const PROFILE_COLLECTION = "sh.tangled.actor.profile" as Nsid;
 
 const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true };
 const MAX_AVATAR_BYTES = 1_000_000;
+
+export const getTrending = (ctx: BobbinContext, init?: XrpcRequestInit) =>
+	jsonGet<ShTangledActorGetTrending.$output>(ctx, "sh.tangled.actor.getTrending", {}, init);
 
 export const getTrendingWithViewerState = (
 	ctx: BobbinContext,
