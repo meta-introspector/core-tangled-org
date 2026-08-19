@@ -1,35 +1,24 @@
 import { redirect } from "@sveltejs/kit";
-import { createBobbinClient } from "$lib/api/client";
-import { listLog } from "$lib/api/gitmirror";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
-import { countCommentsByCommit } from "$lib/components/comment/comments";
-import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 
+// nothing here touches the network: the commit list comes from the version layout, and
+// resolving the range against it is arithmetic, so narrowing a range is a free navigation
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const uri = event.params.aturi;
-	const { pull, sourceRepoDid } = parent;
-
-	const ctx = createBobbinClient({
-		serviceUrl: parent.publicConfig.bobbinUrl,
-		fetch: event.fetch
-	});
+	const { pull, commits } = parent;
 
 	const route = event.params.version.includes("..")
 		? parseInterdiffRoute(pull.versions, event.params.version, event.params.range)
 		: parseDiffRoute(pull.versions, event.params.version, event.params.range);
 	if (isRedirect(route)) {
-		// a bad version falls back to the newest one, a bad range only drops itself
-		const target = route.redirect === "latest" ? "latest" : event.params.version;
-		redirect(307, `/${event.params.handle}/${event.params.repo}/pulls/${uri}/${target}`);
+		// the layout already vetted the version against the same parser, so the range is
+		// the only thing left that can be bad -- drop it and keep the version
+		const { handle, repo, aturi, version } = event.params;
+		redirect(307, `/${handle}/${repo}/pulls/${aturi}/${version}`);
 	}
 
 	const currentVersion = pull.versions[route.version];
-
-	// TODO: bobbin should hydrate the commit list with backlinked comment counts
-	const commits = await listLog(ctx, sourceRepoDid as Did, currentVersion);
-	const commentCounts = countCommentsByCommit(parent.comments);
 
 	if (route.mode === "diff") {
 		route.base =
@@ -44,11 +33,7 @@ export const load: PageLoad = async (event) => {
 	}
 
 	return {
-		commits: commits.map((commit) => ({
-			...commit,
-			commentCount: commentCounts.get(commit.hash) ?? 0
-		})),
 		view: route,
-		uri
+		uri: event.params.aturi
 	};
 };
