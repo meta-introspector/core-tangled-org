@@ -383,47 +383,80 @@
 			</Ticket>
 			<!-- TODO: labels -->
 		</TabPanel>
-		<!-- PR Commits -->
-		<div class="space-y-2 rounded border border-border-default bg-background-default p-4">
-			<PullCommitListHeader
-				versions={pull.versions}
-				{commits}
-				{versionRange}
-				oncommitVersions={confirmVersions}
-			>
-				{#snippet actions()}
-					{#if isAuthor && pullState === "open" && sourceBranch}
-						<Button
-							icon={IterationCcw}
-							title={canResubmit
-								? "Resubmit pull request"
-								: "Update the source branch to resubmit this pull request"}
-							disabled={!canResubmit || resubmit.loading}
-							loading={resubmit.loading}
-							onclick={() => resubmit.run()}
-						>
-							Resubmit
-						</Button>
-					{/if}
-					<Button icon={Workflow} title="Approve CI run from this pull request" disabled>
-						Approve CI
-					</Button>
-				{/snippet}
-			</PullCommitListHeader>
-			<ErrorAlert label={resubmit.error} />
-			{#if isInterdiff}
-				<PullCommitListInterdiff
+		{#if pull.versions.length}
+			<!-- PR Commits -->
+			<div class="space-y-2 rounded border border-border-default bg-background-default p-4">
+				<PullCommitListHeader
+					versions={pull.versions}
 					{commits}
-					changeId={view.mode === "interdiff" ? view.changeId : ""}
-					onselect={confirmChangeId}
-				/>
-			{:else}
-				<PullCommitListDiff {commits} {commitRange} oncommitCommits={confirmCommits} />
-			{/if}
-		</div>
+					{versionRange}
+					oncommitVersions={confirmVersions}
+				>
+					{#snippet actions()}
+						{#if isAuthor && pullState === "open" && sourceBranch}
+							<Button
+								icon={IterationCcw}
+								title={canResubmit
+									? "Resubmit pull request"
+									: "Update the source branch to resubmit this pull request"}
+								disabled={!canResubmit || resubmit.loading}
+								loading={resubmit.loading}
+								onclick={() => resubmit.run()}
+							>
+								Resubmit
+							</Button>
+						{/if}
+						<Button
+							icon={Workflow}
+							title="Approve CI run from this pull request"
+							disabled
+						>
+							Approve CI
+						</Button>
+					{/snippet}
+				</PullCommitListHeader>
+				<ErrorAlert label={resubmit.error} />
+				{#if isInterdiff}
+					<PullCommitListInterdiff
+						{commits}
+						changeId={view.mode === "interdiff" ? view.changeId : ""}
+						onselect={confirmChangeId}
+					/>
+				{:else}
+					<PullCommitListDiff {commits} {commitRange} oncommitCommits={confirmCommits} />
+				{/if}
+			</div>
+		{:else}
+			<div
+				class="space-y-2 rounded-sm border border-border-default bg-background-default p-4"
+			>
+				<p class="text-foreground-subtle">
+					This pull request has no versions submitted yet.
+				</p>
+				{#if isAuthor && pullState === "open" && sourceBranch}
+					<p class="text-foreground-subtle">
+						Submit from
+						<span class="typography-monospace-regular">{sourceBranch}</span>
+						to attach one.
+					</p>
+					<Button
+						icon={IterationCcw}
+						title="Submit a pull request"
+						disabled={!canResubmit || resubmit.loading}
+						loading={resubmit.loading}
+						onclick={() => resubmit.run()}
+					>
+						Submit
+					</Button>
+				{/if}
+				<ErrorAlert label={resubmit.error} />
+			</div>
+		{/if}
 		<div use:stickyTrigger class="h-0"></div>
 		<!-- PR Diff -->
-		<PullDiff deps={diffDeps} diff={diff.data} error={diff.error} loading={diff.loading} />
+		{#if pull.versions.length}
+			<PullDiff deps={diffDeps} diff={diff.data} error={diff.error} loading={diff.loading} />
+		{/if}
 	</div>
 	{#if discussionOpen}
 		<div
@@ -494,7 +527,7 @@
 					pullState={pull.state}
 					conflicted={check.data?.isConflicted ?? false}
 					canChangeState={isAuthor}
-					canMerge={isAuthor}
+					canMerge={isAuthor && !!head}
 					onChangeState={setStatus.run}
 					onMerge={runMerge}
 					loading={setStatus.loading || doMerge.loading}
