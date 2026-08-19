@@ -67,6 +67,7 @@
 		<RangeSelector
 			items={versions}
 			row={versionRow}
+			mode="select-bottom"
 			bind:range={() => selected, (next) => (pending = next)}
 		/>
 		<div class="flex h-4 items-center">
