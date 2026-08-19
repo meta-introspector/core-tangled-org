@@ -15,6 +15,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { getBranch, getMergeBase } from "$lib/api/knotmirror";
 	import { keepCommit, putPull } from "$lib/api/pull";
+	import { createEntitySubscription } from "$lib/api/graph";
 	import {
 		composeQuery,
 		loadCompose,
@@ -244,7 +245,10 @@
 			createdAt: createdAt as PullRecord["createdAt"]
 		};
 		await putPull(agent, rkey, record);
-
+		// auto-subscribe the creator to notifications on this PR
+		createEntitySubscription(agent, uri).catch((err) => {
+			console.error("Failed to auto-subscribe to pull:", err);
+		});
 		await goto(resolve(base as "/"));
 	});
 

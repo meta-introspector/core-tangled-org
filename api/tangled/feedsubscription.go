@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.feed.subscription
+// schema: org.tangled.feed.subscription
 
 import (
 	"bytes"
@@ -15,26 +15,26 @@ import (
 )
 
 const (
-	FeedSubscriptionNSID = "sh.tangled.feed.subscription"
+	FeedSubscriptionNSID = "org.tangled.feed.subscription"
 )
 
 func init() {
-	util.RegisterType("sh.tangled.feed.subscription", &FeedSubscription{})
+	util.RegisterType("org.tangled.feed.subscription", &FeedSubscription{})
 } //
 // RECORDTYPE: FeedSubscription
 type FeedSubscription struct {
-	LexiconTypeID string `json:"$type,const=sh.tangled.feed.subscription" cborgen:"$type,const=sh.tangled.feed.subscription"`
+	LexiconTypeID string `json:"$type,const=org.tangled.feed.subscription" cborgen:"$type,const=org.tangled.feed.subscription"`
 	// collections: Optional collection NSIDs to filter which notifications are sent. Empty or absent means all collections.
 	Collections []string                  `json:"collections,omitempty" cborgen:"collections,omitempty"`
 	CreatedAt   string                    `json:"createdAt" cborgen:"createdAt"`
 	Subject     *FeedSubscription_Subject `json:"subject" cborgen:"subject"`
 }
 
-// FeedSubscription_Repo is a "repo" in the sh.tangled.feed.subscription schema.
+// FeedSubscription_Repo is a "repo" in the org.tangled.feed.subscription schema.
 //
 // RECORDTYPE: FeedSubscription_Repo
 type FeedSubscription_Repo struct {
-	LexiconTypeID string `json:"$type,const=sh.tangled.feed.subscription#repo" cborgen:"$type,const=sh.tangled.feed.subscription#repo"`
+	LexiconTypeID string `json:"$type,const=org.tangled.feed.subscription#repo" cborgen:"$type,const=org.tangled.feed.subscription#repo"`
 	Did           string `json:"did" cborgen:"did"`
 }
 
@@ -45,11 +45,11 @@ type FeedSubscription_Subject struct {
 
 func (t *FeedSubscription_Subject) MarshalJSON() ([]byte, error) {
 	if t.FeedSubscription_Uri != nil {
-		t.FeedSubscription_Uri.LexiconTypeID = "sh.tangled.feed.subscription#uri"
+		t.FeedSubscription_Uri.LexiconTypeID = "org.tangled.feed.subscription#uri"
 		return json.Marshal(t.FeedSubscription_Uri)
 	}
 	if t.FeedSubscription_Repo != nil {
-		t.FeedSubscription_Repo.LexiconTypeID = "sh.tangled.feed.subscription#repo"
+		t.FeedSubscription_Repo.LexiconTypeID = "org.tangled.feed.subscription#repo"
 		return json.Marshal(t.FeedSubscription_Repo)
 	}
 	return nil, fmt.Errorf("cannot marshal empty enum")
@@ -61,10 +61,10 @@ func (t *FeedSubscription_Subject) UnmarshalJSON(b []byte) error {
 	}
 
 	switch typ {
-	case "sh.tangled.feed.subscription#uri":
+	case "org.tangled.feed.subscription#uri":
 		t.FeedSubscription_Uri = new(FeedSubscription_Uri)
 		return json.Unmarshal(b, t.FeedSubscription_Uri)
-	case "sh.tangled.feed.subscription#repo":
+	case "org.tangled.feed.subscription#repo":
 		t.FeedSubscription_Repo = new(FeedSubscription_Repo)
 		return json.Unmarshal(b, t.FeedSubscription_Repo)
 
@@ -94,10 +94,10 @@ func (t *FeedSubscription_Subject) UnmarshalCBOR(r io.Reader) error {
 	}
 
 	switch typ {
-	case "sh.tangled.feed.subscription#uri":
+	case "org.tangled.feed.subscription#uri":
 		t.FeedSubscription_Uri = new(FeedSubscription_Uri)
 		return t.FeedSubscription_Uri.UnmarshalCBOR(bytes.NewReader(b))
-	case "sh.tangled.feed.subscription#repo":
+	case "org.tangled.feed.subscription#repo":
 		t.FeedSubscription_Repo = new(FeedSubscription_Repo)
 		return t.FeedSubscription_Repo.UnmarshalCBOR(bytes.NewReader(b))
 
@@ -106,10 +106,10 @@ func (t *FeedSubscription_Subject) UnmarshalCBOR(r io.Reader) error {
 	}
 }
 
-// FeedSubscription_Uri is a "uri" in the sh.tangled.feed.subscription schema.
+// FeedSubscription_Uri is a "uri" in the org.tangled.feed.subscription schema.
 //
 // RECORDTYPE: FeedSubscription_Uri
 type FeedSubscription_Uri struct {
-	LexiconTypeID string `json:"$type,const=sh.tangled.feed.subscription#uri" cborgen:"$type,const=sh.tangled.feed.subscription#uri"`
+	LexiconTypeID string `json:"$type,const=org.tangled.feed.subscription#uri" cborgen:"$type,const=org.tangled.feed.subscription#uri"`
 	Uri           string `json:"uri" cborgen:"uri"`
 }

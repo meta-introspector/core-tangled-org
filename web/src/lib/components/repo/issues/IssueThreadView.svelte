@@ -22,7 +22,11 @@
 	import { resolve } from "$app/paths";
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
+	import Eye from "$icon/eye";
+	import EyeOff from "$icon/eye-off";
 	import { createAction } from "$lib/action.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { createEntitySubscription, deleteSubscription, getSubscriptionRkey } from "$lib/api/graph";
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
 	import type { RecordView } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
@@ -49,6 +53,7 @@
 		comments: CommentThread[];
 		markup: MarkupContext;
 		repo: RepoInfo;
+		bobbinUrl?: string;
 	}
 
 	let props: Props = $props();
@@ -64,6 +69,53 @@
 	});
 
 	let editing = $state(false);
+
+	const entityUri = $derived(`at://${issue.authorDid}/sh.tangled.repo.issue/${issue.rkey}`);
+
+	$effect(() => {
+		void notifications.markEntityVisited(entityUri);
+	});
+
+	let subscribed = $state(false);
+	let subLoading = $state(true);
+	let subRkey = $state<string | null>(null);
+	let subError = $state<string | null>(null);
+
+	$effect(() => {
+		const did = auth.currentDid;
+		if (!props.bobbinUrl || !did) { subscribed = false; subRkey = null; subLoading = false; return; }
+		let cancelled = false;
+		subLoading = true;
+		subError = null;
+		const ctx = createBobbinClient({ serviceUrl: props.bobbinUrl });
+		getSubscriptionRkey(ctx, did, entityUri).then((rkey) => {
+			if (cancelled) return;
+			subRkey = rkey;
+			subscribed = !!rkey;
+			subLoading = false;
+		}).catch(() => {
+			if (!cancelled) { subLoading = false; subError = "Could not load subscription state"; }
+		});
+		return () => { cancelled = true; };
+	});
+
+	const toggleSubscription = async () => {
+		const agent = auth.agent;
+		if (!agent) return;
+		subError = null;
+		try {
+			if (subscribed && subRkey) {
+				await deleteSubscription(agent, subRkey);
+				subscribed = false;
+				subRkey = null;
+			} else {
+				subRkey = await createEntitySubscription(agent, entityUri);
+				subscribed = true;
+			}
+		} catch {
+			subError = "Failed to update subscription";
+		}
+	};
 
 	const isAuthor = $derived(auth.hasAccount(issue.authorDid));
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
@@ -131,6 +183,21 @@
 </svelte:head>
 
 {#snippet issueActions()}
+	{#if auth.currentDid}
+		<button
+			type="button"
+			aria-label={subscribed ? "Unsubscribe from notifications" : "Subscribe to notifications"}
+			class="cursor-pointer text-foreground-subtle hover:text-foreground-default disabled:opacity-50"
+			onclick={toggleSubscription}
+			disabled={subLoading}
+		>
+			{#if subscribed}
+				<EyeOff class="size-3" />
+			{:else}
+				<Eye class="size-3" />
+			{/if}
+		</button>
+	{/if}
 	<button
 		type="button"
 		aria-label="Edit issue"
