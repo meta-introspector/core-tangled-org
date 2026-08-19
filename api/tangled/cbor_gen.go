@@ -4254,10 +4254,10 @@ func (t *FeedSubscription) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 
-	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sh.tangled.feed.subscription"))); err != nil {
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("org.tangled.feed.subscription"))); err != nil {
 		return err
 	}
-	if _, err := cw.WriteString(string("sh.tangled.feed.subscription")); err != nil {
+	if _, err := cw.WriteString(string("org.tangled.feed.subscription")); err != nil {
 		return err
 	}
 
@@ -4519,10 +4519,10 @@ func (t *FeedSubscription_Uri) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 
-	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sh.tangled.feed.subscription#uri"))); err != nil {
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("org.tangled.feed.subscription#uri"))); err != nil {
 		return err
 	}
-	if _, err := cw.WriteString(string("sh.tangled.feed.subscription#uri")); err != nil {
+	if _, err := cw.WriteString(string("org.tangled.feed.subscription#uri")); err != nil {
 		return err
 	}
 	return nil
@@ -4649,10 +4649,10 @@ func (t *FeedSubscription_Repo) MarshalCBOR(w io.Writer) error {
 		return err
 	}
 
-	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("sh.tangled.feed.subscription#repo"))); err != nil {
+	if err := cw.WriteMajorTypeHeader(cbg.MajTextString, uint64(len("org.tangled.feed.subscription#repo"))); err != nil {
 		return err
 	}
-	if _, err := cw.WriteString(string("sh.tangled.feed.subscription#repo")); err != nil {
+	if _, err := cw.WriteString(string("org.tangled.feed.subscription#repo")); err != nil {
 		return err
 	}
 	return nil
