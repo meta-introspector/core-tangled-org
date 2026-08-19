@@ -88,7 +88,54 @@ export const createStar = async (agent: OAuthUserAgent, repoDid: string): Promis
 export const deleteStar = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
 	await deleteRecord(agent, STAR_COLLECTION, rkey);
 };
+const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
 
+export const createSubscription = async (agent: OAuthUserAgent, repoDid: string): Promise<string> => {
+	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
+		$type: SUBSCRIPTION_COLLECTION,
+		subject: {
+			$type: "org.tangled.feed.subscription#repo",
+			did: repoDid as Did
+		},
+		createdAt: new Date().toISOString()
+	});
+	return rkeyFromUri(uri);
+};
+
+export const deleteSubscription = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+	await deleteRecord(agent, SUBSCRIPTION_COLLECTION, rkey);
+};
+
+export const createEntitySubscription = async (agent: OAuthUserAgent, entityUri: string): Promise<string> => {
+	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
+		$type: SUBSCRIPTION_COLLECTION,
+		subject: {
+			$type: "org.tangled.feed.subscription#uri",
+			uri: entityUri
+		},
+		createdAt: new Date().toISOString()
+	});
+	return rkeyFromUri(uri);
+};
+
+// 404 means no subscription exists, other errors propagate.
+export const getSubscriptionRkey = async (
+	ctx: BobbinContext,
+	actor: string,
+	subject: string
+): Promise<string | null> => {
+	try {
+		const { uri } = await jsonGet<{ uri: string }>(
+			ctx,
+			"org.tangled.feed.subscription.getForActor",
+			{ actor: actor as Did, subject }
+		);
+		return rkeyFromUri(uri);
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
+		throw cause;
+	}
+};
 export type VouchKind = "vouch" | "denounce";
 
 export interface VouchInput {

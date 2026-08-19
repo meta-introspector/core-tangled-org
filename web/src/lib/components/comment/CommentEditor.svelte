@@ -5,6 +5,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import X from "$icon/x";
 	import { putComment } from "$lib/api/comment";
+	import { createEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -93,6 +94,10 @@
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
 		const saved = await putComment(agent, targetRkey, record);
+		// auto-subscribe the commenter to notifications on the parent entity
+		createEntitySubscription(agent, subjectUri).catch((err) => {
+			console.error("Failed to auto-subscribe via comment:", err);
+		});
 		// render markdown client-side so the optimistic comment matches a real one
 		const bodyHtml = await renderMarkup(body, markup).catch(() => null);
 		onsubmitted?.({
