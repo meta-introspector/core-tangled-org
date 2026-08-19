@@ -5,6 +5,7 @@ export * as ShTangledActorGetTrending from "./types/sh/tangled/actor/getTrending
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
 export * as ShTangledBobbinAwaitRecord from "./types/sh/tangled/bobbin/awaitRecord.js";
 export * as ShTangledCiCancelPipeline from "./types/sh/tangled/ci/cancelPipeline.js";
+export * as ShTangledCiDescribeWorkflowDefinition from "./types/sh/tangled/ci/describeWorkflowDefinition.js";
 export * as ShTangledCiGetPipeline from "./types/sh/tangled/ci/getPipeline.js";
 export * as ShTangledCiPipeline from "./types/sh/tangled/ci/pipeline.js";
 export * as ShTangledCiQueryPipelines from "./types/sh/tangled/ci/queryPipelines.js";
