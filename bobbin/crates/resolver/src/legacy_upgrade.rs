@@ -268,6 +268,7 @@ fn upgrade_issue_comment(l: LegacyIssueComment<DefaultStr>) -> FeedComment<Defau
     FeedComment {
         body: legacy_body_markdown(l.body),
         created_at: l.created_at,
+        embed: None,
         pull_round_idx: None,
         reply_to: l.reply_to.map(sentinel_strong_ref),
         subject: sentinel_strong_ref(l.issue),
@@ -279,6 +280,7 @@ fn upgrade_pull_comment(l: LegacyPullComment<DefaultStr>) -> FeedComment<Default
     FeedComment {
         body: legacy_body_markdown(l.body),
         created_at: l.created_at,
+        embed: None,
         pull_round_idx: None,
         reply_to: None,
         subject: sentinel_strong_ref(l.pull),
