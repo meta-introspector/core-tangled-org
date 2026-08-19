@@ -123,6 +123,12 @@ avatar.tngl.boltless.dev {
     tls internal
     reverse_proxy avatar:8787
 }
+# deliberi — sets its own CORS headers, no cors import
+deliberi.tngl.boltless.dev {
+    tls internal
+    reverse_proxy deliberi:6565
+}
+
 
 # bobbin (read appview / xrpc)
 bobbin.tngl.boltless.dev {
