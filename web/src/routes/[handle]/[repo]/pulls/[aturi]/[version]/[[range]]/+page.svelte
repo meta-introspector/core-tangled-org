@@ -9,7 +9,7 @@
 
 	type LoadedPullViewData = Awaited<ComponentProps<typeof PullViewPage>["data"]>;
 
-	let { data } = $props();
+	let { data }: { data: PageData } = $props();
 
 	const page = $derived(data.page.then((loaded) => ({ ...data, ...loaded })));
 
