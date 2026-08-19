@@ -42,8 +42,6 @@ export const load: LayoutLoad = async (event) => {
 	// const pullVersions = listPullVersions(aturi)
 
 	if (!pullView) error(404, "Pull request not found");
-	if (!pullView.versions.length)
-		error(404, "This pull request has no ref-based versions to show");
 
 	const body = pullView.body?.text ?? "";
 	const bodyHtml = body ? await renderMarkup(body, markup).catch(() => null) : null;
