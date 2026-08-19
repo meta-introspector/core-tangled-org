@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.bobbin.awaitRecord", {
   params: /*#__PURE__*/ v.object({
     /**
-     * CID of the revision that was written, as returned by createRecord, putRecord or applyWrites. Omit it only when awaiting a delete, which has no CID; any other omission answers with whatever revision of the record settles first.
+     * CID of the revision that was written, as returned by createRecord, putRecord or applyWrites. Omit it only when awaiting a delete, which has no CID. any other responds with whatever revision of the record settles first.
      */
     cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
     /**
