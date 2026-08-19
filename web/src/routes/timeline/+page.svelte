@@ -3,6 +3,7 @@
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Announcements from "$lib/components/timeline/Announcements.svelte";
 	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
 	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
 	import Timeline from "$lib/components/timeline/Timeline.svelte";
@@ -57,10 +58,14 @@
 		</div>
 	</div>
 
-	<!-- right rail: leads on mobile, scrolls independently of the feed on desktop -->
+	<!-- right rail: leads on mobile, where only trending shows -->
 	<div
 		class="order-1 flex flex-col gap-4 px-2 pt-4 md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-4"
 	>
 		<TrendingRepos repos={data.trending ?? []} />
+
+		<div class="hidden md:block">
+			<Announcements />
+		</div>
 	</div>
 </div>
