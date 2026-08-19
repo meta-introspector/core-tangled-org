@@ -13,6 +13,7 @@ use jacquard_common::DefaultStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::string::AtUri;
 use lasso::{Key, Spur, ThreadedRodeo};
 use scc::HashMap as SccMap;
@@ -636,6 +637,7 @@ pub struct EdgeStore {
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
     issue_counts: StateViewIndex<IssueStateKind>,
     pull_counts: StateViewIndex<PullStatusKind>,
+    source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -654,6 +656,7 @@ impl EdgeStore {
             source_collections: SccMap::with_hasher(hasher.clone()),
             issue_counts: StateViewIndex::new(hasher.clone()),
             pull_counts: StateViewIndex::new(hasher.clone()),
+            source_collections: SccMap::with_hasher(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
@@ -741,7 +744,6 @@ impl EdgeStore {
         self.source_collections
             .read_sync(&id, |_, cols| cols.clone())
     }
-
     fn add_locked(&self, edge: Edge) {
         let author = self.intern_author(&edge.source);
         let source_key = self.source_key(&edge.source, author);
@@ -3080,9 +3082,9 @@ mod tests {
     #[test]
     fn source_collections_set_and_clear() {
         let store = store();
-        let source = at("at://did:plc:bob/sh.tangled.feed.subscription/r1");
+        let source = at("at://did:plc:bob/org.tangled.feed.subscription/r1");
         let edge = Edge {
-            kind: nsid("sh.tangled.feed.subscription"),
+            kind: nsid("org.tangled.feed.subscription"),
             subject: did_subj("did:plc:repo"),
             source: source.clone(),
             sort_micros: 1,
@@ -3120,9 +3122,9 @@ mod tests {
     #[test]
     fn remove_source_cleans_up_collection_filter() {
         let store = store();
-        let source = at("at://did:plc:bob/sh.tangled.feed.subscription/r1");
+        let source = at("at://did:plc:bob/org.tangled.feed.subscription/r1");
         let edge = Edge {
-            kind: nsid("sh.tangled.feed.subscription"),
+            kind: nsid("org.tangled.feed.subscription"),
             subject: did_subj("did:plc:repo"),
             source: source.clone(),
             sort_micros: 1,
