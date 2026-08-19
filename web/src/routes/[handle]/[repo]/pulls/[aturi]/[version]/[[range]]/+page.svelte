@@ -104,12 +104,20 @@
 		const row = commits.findIndex((commit) => commit.hash === hash);
 		return row !== -1 ? row : undefined;
 	};
-	// an interdiff's second url slot carries a change-id rather than a commit range, so there
-	// is nothing to narrow to there
+
+	// hold the committed range until navigation lands
+	let stagedRange = $state<Range | null>(null);
+	$effect(() => {
+		// `pendingRange` is written but never read here, so this can't retrigger itself
+		void data.view;
+		stagedRange = null;
+	});
+
 	const commitRange = $derived<Range>(
-		view.mode === "diff"
-			? { start: rowOf(view.head) ?? 0, end: rowOf(view.base) ?? commits.length }
-			: { start: 0, end: commits.length }
+		stagedRange ??
+			(view.mode === "diff"
+				? { start: rowOf(view.head) ?? 0, end: rowOf(view.base) ?? commits.length }
+				: { start: 0, end: commits.length }) // interdiff doesn't use commitRange
 	);
 
 	// rows are newest-first and `end` names the base marker, so in range is [start, end)
@@ -123,6 +131,7 @@
 	};
 
 	const confirmCommits = ({ start, end }: Range) => {
+		stagedRange = { start, end };
 		const head = commits[start]?.hash ?? commits[0]?.hash ?? "";
 		const base = commits[end]?.hash ?? "";
 		const whole = start === 0 && end >= commits.length;
