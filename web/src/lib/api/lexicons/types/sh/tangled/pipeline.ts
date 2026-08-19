@@ -145,6 +145,9 @@ const _workflowSchema = /*#__PURE__*/ v.object({
   engine: /*#__PURE__*/ v.string(),
   name: /*#__PURE__*/ v.string(),
   raw: /*#__PURE__*/ v.string(),
+  runsOn: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  ),
 });
 
 type cloneOpts$schematype = typeof _cloneOptsSchema;
