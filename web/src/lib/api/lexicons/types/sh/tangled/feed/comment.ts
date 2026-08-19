@@ -2,6 +2,7 @@ import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 import * as ComAtprotoRepoStrongRef from "@atcute/atproto/types/repo/strongRef";
+import * as ShTangledEmbedCommit from "../embed/commit.js";
 import * as ShTangledMarkupMarkdown from "../markup/markdown.js";
 
 const _mainSchema = /*#__PURE__*/ v.record(
@@ -12,6 +13,11 @@ const _mainSchema = /*#__PURE__*/ v.record(
       return /*#__PURE__*/ v.variant([ShTangledMarkupMarkdown.mainSchema]);
     },
     createdAt: /*#__PURE__*/ v.datetimeString(),
+    get embed() {
+      return /*#__PURE__*/ v.optional(
+        /*#__PURE__*/ v.variant([ShTangledEmbedCommit.mainSchema]),
+      );
+    },
     /**
      * optional pull submission round index. required when subject is sh.tangled.repo.pull
      * @minimum 0

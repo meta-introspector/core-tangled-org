@@ -12,6 +12,7 @@ export * as ShTangledCiQueryPipelines from "./types/sh/tangled/ci/queryPipelines
 export * as ShTangledCiSubscribePipelineLogs from "./types/sh/tangled/ci/subscribePipelineLogs.js";
 export * as ShTangledCiTrigger from "./types/sh/tangled/ci/trigger.js";
 export * as ShTangledCiTriggerPipeline from "./types/sh/tangled/ci/triggerPipeline.js";
+export * as ShTangledEmbedCommit from "./types/sh/tangled/embed/commit.js";
 export * as ShTangledFeedComment from "./types/sh/tangled/feed/comment.js";
 export * as ShTangledFeedCountComments from "./types/sh/tangled/feed/countComments.js";
 export * as ShTangledFeedCountCommentsBy from "./types/sh/tangled/feed/countCommentsBy.js";
@@ -38,6 +39,7 @@ export * as ShTangledGitListRefUpdatesBy from "./types/sh/tangled/git/listRefUpd
 export * as ShTangledGitListRefs from "./types/sh/tangled/git/listRefs.js";
 export * as ShTangledGitMergeCheck from "./types/sh/tangled/git/mergeCheck.js";
 export * as ShTangledGitMergeCommit from "./types/sh/tangled/git/mergeCommit.js";
+export * as ShTangledGitOid from "./types/sh/tangled/git/oid.js";
 export * as ShTangledGitRefUpdate from "./types/sh/tangled/git/refUpdate.js";
 export * as ShTangledGitTempAnalyzeMerge from "./types/sh/tangled/git/temp/analyzeMerge.js";
 export * as ShTangledGitTempDefs from "./types/sh/tangled/git/temp/defs.js";
