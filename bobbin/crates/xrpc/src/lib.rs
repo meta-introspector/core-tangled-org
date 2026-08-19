@@ -83,6 +83,8 @@ use bobbin_types::sh_tangled::spindle::{Spindle, SpindleRecord};
 use bobbin_types::sh_tangled::string::{
     TangledString, TangledStringGetRecordOutput, TangledStringRecord,
 };
+use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
+
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
 use jacquard_axum::service_auth::{self, ExtractOptionalServiceAuth, ServiceAuthConfig};
@@ -537,6 +539,10 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/org.tangled.temp.notification.listRecipients",
             get(list_recipients),
+        )
+        .route(
+            "/xrpc/org.tangled.feed.subscription.getForActor",
+            get(get_subscription_for_actor),
         )
         .route(
             "/xrpc/blue.microcosm.identity.resolveMiniDoc",
@@ -1096,13 +1102,13 @@ fn parse_uri(raw: &str) -> Result<AtUri<DefaultStr>, XrpcError> {
     AtUri::<DefaultStr>::new_owned(raw).map_err(|e| XrpcError::InvalidParams(format!("uri: {e}")))
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SubjectShape {
     BareDid,
     Collection(&'static str),
     BareDidOrOneOfCollections(&'static [&'static str]),
     OneOfCollections(&'static [&'static str]),
     AnyAtUri,
+    BareDidOrAnyAtUri,
 }
 
 pub trait HasSubject {
@@ -1171,6 +1177,7 @@ edge_kinds! {
     "sh.tangled.spindle" => SpindleRecord, SubjectShape::BareDid;
     "sh.tangled.spindle.member" => SpindleMemberRecord, SubjectShape::BareDid, mirror SpindleMemberBy;
     "sh.tangled.string" => TangledStringRecord, SubjectShape::BareDid;
+    "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
 }
 
 // the fork edge is not a collection so it is not in the table above
@@ -1180,7 +1187,7 @@ fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, 
     let uri = match raw {
         SubjectQuery::Did(did) => {
             return match shape {
-                SubjectShape::BareDid | SubjectShape::BareDidOrOneOfCollections(_) => {
+                SubjectShape::BareDid | SubjectShape::BareDidOrOneOfCollections(_) | SubjectShape::BareDidOrAnyAtUri => {
                     Ok(SubjectRef::Did(did.clone()))
                 }
                 SubjectShape::Collection(expected) => Err(XrpcError::InvalidParams(format!(
@@ -1235,7 +1242,7 @@ fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, 
             "subject must be a bare did or at://<did>/<nsid>/<rkey> with nsid in [{}], got collection {c}",
             allowed.join(", "),
         ))),
-        SubjectShape::AnyAtUri => Ok(SubjectRef::Uri(uri.clone())),
+        SubjectShape::AnyAtUri | SubjectShape::BareDidOrAnyAtUri => Ok(SubjectRef::Uri(uri.clone())),
     }
 }
 
@@ -2152,6 +2159,13 @@ async fn get_star(
 ) -> Result<Json<EdgeUriResponse>, XrpcError> {
     get_for::<StarRecord>(&state, q).map(Json)
 }
+async fn get_subscription_for_actor(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<GetEdgeQuery>,
+) -> Result<Json<EdgeUriResponse>, XrpcError> {
+    get_for::<SubscriptionRecord>(&state, q).map(Json)
+}
+
 
 async fn list_follows(
     State(state): State<AppState>,
@@ -2965,7 +2979,7 @@ async fn list_recipients(
     };
 
     let key = EdgeKey::new(
-        nsid_static("sh.tangled.feed.subscription"),
+        nsid_static("org.tangled.feed.subscription"),
         subject_ref,
     );
     let sources = state.edges.sources_for(&key);

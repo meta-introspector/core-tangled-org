@@ -1,6 +1,7 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
+use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::string::{AtStrError, AtUri, Datetime, UriValue};
@@ -12,7 +13,7 @@ use crate::sh_tangled::actor::profile::Profile;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::feed::star::Star;
-use crate::sh_tangled::feed::subscription::Subscription;
+use crate::org_tangled::feed::subscription::Subscription;
 use crate::sh_tangled::git::ref_update::RefUpdate;
 use crate::sh_tangled::graph::follow::Follow;
 use crate::sh_tangled::graph::vouch::Vouch;
@@ -106,7 +107,7 @@ impl Record {
             "sh.tangled.feed.comment" => parse!(FeedComment),
             "sh.tangled.feed.reaction" => parse!(Reaction),
             "sh.tangled.feed.star" => parse!(Star),
-            "sh.tangled.feed.subscription" => parse!(Subscription),
+            "org.tangled.feed.subscription" => parse!(Subscription),
             "sh.tangled.git.refUpdate" => parse!(RefUpdate),
             "sh.tangled.graph.follow" => parse!(Follow),
             "sh.tangled.graph.vouch" => parse!(Vouch),
@@ -137,7 +138,7 @@ impl Record {
             Self::FeedComment(_) => "sh.tangled.feed.comment",
             Self::Reaction(_) => "sh.tangled.feed.reaction",
             Self::Star(_) => "sh.tangled.feed.star",
-            Self::Subscription(_) => "sh.tangled.feed.subscription",
+            Self::Subscription(_) => "org.tangled.feed.subscription",
             Self::RefUpdate(_) => "sh.tangled.git.refUpdate",
             Self::Follow(_) => "sh.tangled.graph.follow",
             Self::Vouch(_) => "sh.tangled.graph.vouch",
@@ -170,6 +171,15 @@ impl Record {
         let mut out = append_mirror_edges(primary, source);
         out.extend(globals);
         Ok(out)
+    }
+
+    /// None = not a subscription. Some(None/Some([])) = unrestricted (all collections).
+    /// Some(Some(non_empty)) = filtered to those collection NSIDs.
+    pub fn subscription_collections(&self) -> Option<Option<Vec<SmolStr>>> {
+        match self {
+            Self::Subscription(r) => Some(r.collections.clone()),
+            _ => None,
+        }
     }
 
     pub fn sort_micros_for(&self, source: &AtUri<DefaultStr>) -> u64 {
@@ -417,9 +427,9 @@ fn subscription_edges(
     source: &AtUri<DefaultStr>,
     record: &Subscription<DefaultStr>,
 ) -> Result<Vec<Edge>, ExtractError> {
-    use crate::sh_tangled::feed::subscription::SubscriptionSubject;
+    use crate::org_tangled::feed::subscription::SubscriptionSubject;
     let subject = match &record.subject {
-        SubscriptionSubject::Record(v) => {
+        SubscriptionSubject::Uri(v) => {
             let Some(subject) = uri_subject_for_record(&v.uri) else {
                 return Ok(Vec::new());
             };
@@ -427,7 +437,7 @@ fn subscription_edges(
         }
         SubscriptionSubject::Repo(v) => SubjectRef::Did(v.did.clone()),
     };
-    Ok(one_edge("sh.tangled.feed.subscription", subject, source))
+    Ok(one_edge("org.tangled.feed.subscription", subject, source))
 }
 
 fn reaction_edges(
@@ -854,6 +864,44 @@ mod tests {
     }
 
     #[test]
+    fn subscription_collections_tri_state() {
+        // Non-subscription record (Star) → None
+        let star = Record::from_json_value(
+            &nsid("sh.tangled.feed.star"),
+            json!({
+                "$type": "sh.tangled.feed.star",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "subject": { "$type": "sh.tangled.feed.star#repo", "did": "did:plc:abalone" },
+            }),
+        ).unwrap();
+        assert_eq!(star.subscription_collections(), None);
+
+        // Unrestricted subscription (no collections field) → Some(None)
+        let sub_none = Record::from_json_value(
+            &nsid("org.tangled.feed.subscription"),
+            json!({
+                "$type": "org.tangled.feed.subscription",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "subject": { "$type": "org.tangled.feed.subscription#repo", "did": "did:plc:repo" },
+            }),
+        ).unwrap();
+        assert_eq!(sub_none.subscription_collections(), Some(None));
+
+        // Filtered subscription → Some(Some(vec))
+        let sub_filtered = Record::from_json_value(
+            &nsid("org.tangled.feed.subscription"),
+            json!({
+                "$type": "org.tangled.feed.subscription",
+                "createdAt": "2026-05-01T00:00:00Z",
+                "subject": { "$type": "org.tangled.feed.subscription#repo", "did": "did:plc:repo" },
+                "collections": ["sh.tangled.repo.issue"],
+            }),
+        ).unwrap();
+        let cols = sub_filtered.subscription_collections();
+        assert_eq!(cols, Some(Some(vec![SmolStr::new_static("sh.tangled.repo.issue")])));
+    }
+
+    #[test]
     fn follow_uses_subject_did() {
         let edges = extract(
             "sh.tangled.graph.follow",
@@ -940,6 +988,7 @@ mod tests {
                 "title": "feature",
                 "createdAt": "2026-05-01T00:00:00Z",
                 "rounds": [],
+                "versions": [],
                 "target": {"repo": "did:plc:abalone", "branch": "main"}
             }),
         );

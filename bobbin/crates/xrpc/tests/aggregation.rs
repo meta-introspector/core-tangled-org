@@ -3020,9 +3020,9 @@ async fn knot_owned_collaborator_lists_by_subject_did() {
 async fn list_recipients_entity_subject_returns_subscriber_dids() {
     let h = Harness::new().await;
     let entity = at("at://did:plc:repo/sh.tangled.repo.issue/abc");
-    let sub = at("at://did:plc:bob/sh.tangled.feed.subscription/rkey1");
+    let sub = at("at://did:plc:bob/org.tangled.feed.subscription/rkey1");
     h.edges.add(Edge {
-        kind: nsid("sh.tangled.feed.subscription"),
+        kind: nsid("org.tangled.feed.subscription"),
         subject: SubjectRef::Uri(entity.clone()),
         source: sub.clone(),
         sort_micros: 1,
@@ -3047,9 +3047,9 @@ async fn list_recipients_entity_subject_returns_subscriber_dids() {
 #[tokio::test]
 async fn list_recipients_repo_subject_returns_repo_subscribers() {
     let h = Harness::new().await;
-    let repo_did_sub = at("at://did:plc:watcher/sh.tangled.feed.subscription/rkey1");
+    let repo_did_sub = at("at://did:plc:watcher/org.tangled.feed.subscription/rkey1");
     h.edges.add(Edge {
-        kind: nsid("sh.tangled.feed.subscription"),
+        kind: nsid("org.tangled.feed.subscription"),
         subject: SubjectRef::Did(did("did:plc:targetrepo")),
         source: repo_did_sub.clone(),
         sort_micros: 1,
