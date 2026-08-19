@@ -12,21 +12,21 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.forkSync", {
        */
       branch: /*#__PURE__*/ v.string(),
       /**
-       * DID of the fork owner
+       * DID of the fork owner. A knot without the repo-did-input capability reads this and name in place of repo.
        */
-      did: /*#__PURE__*/ v.didString(),
+      did: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
       /**
-       * Name of the forked repository
+       * Name of the forked repository. A knot without the repo-did-input capability reads this and DID in place of repo.
        */
-      name: /*#__PURE__*/ v.string(),
+      name: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       /**
-       * DID of the repository
+       * DID of the fork to sync
        */
-      repo: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+      repo: /*#__PURE__*/ v.didString(),
       /**
-       * AT-URI of the source repository
+       * AT-URI of the source repository. A knot without the repo-did-input capability requires this field without reading it.
        */
-      source: /*#__PURE__*/ v.resourceUriString(),
+      source: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
     }),
   },
   output: null,

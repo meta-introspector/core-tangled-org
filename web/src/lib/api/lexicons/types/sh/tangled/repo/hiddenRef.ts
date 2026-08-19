@@ -16,9 +16,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.hiddenRef", {
        */
       remoteRef: /*#__PURE__*/ v.string(),
       /**
-       * AT-URI of the repository
+       * DID of the fork that the hidden ref belongs to
        */
-      repo: /*#__PURE__*/ v.resourceUriString(),
+      repo: /*#__PURE__*/ v.didString(),
     }),
   },
   output: {
