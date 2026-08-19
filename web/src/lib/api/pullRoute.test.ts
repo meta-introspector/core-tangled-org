@@ -51,6 +51,15 @@ describe("parseDiffRoute", () => {
 		expect(view("1", "base..head")).toMatchObject({ base: "b1", head: "h1" });
 	});
 
+	it("resolves an empty version list instead of bouncing latest back to itself", () => {
+		expect(parseDiffRoute([], "latest")).toEqual({
+			mode: "diff",
+			version: 0,
+			base: "",
+			head: ""
+		});
+	});
+
 	it("redirects a bad version to latest and a bad range to the version", () => {
 		expect(parseDiffRoute(versions, "9")).toEqual({ redirect: "latest" });
 		expect(parseDiffRoute(versions, "foo")).toEqual({ redirect: "latest" });

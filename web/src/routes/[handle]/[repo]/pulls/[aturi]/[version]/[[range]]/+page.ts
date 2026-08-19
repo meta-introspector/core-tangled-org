@@ -23,10 +23,12 @@ export const load: PageLoad = async (event) => {
 	if (route.mode === "diff") {
 		route.base =
 			commits.find((commit) => commit.hash.startsWith(route.base))?.hash ??
-			currentVersion.base;
+			currentVersion?.base ??
+			"";
 		route.head =
 			commits.find((commit) => commit.hash.startsWith(route.head))?.hash ??
-			currentVersion.head;
+			currentVersion?.head ??
+			"";
 	} else if (route.mode === "interdiff" && route.changeId) {
 		route.changeId =
 			commits.find((commit) => commit.changeId?.startsWith(route.changeId))?.changeId ?? "";

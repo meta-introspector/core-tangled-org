@@ -86,8 +86,10 @@ export const parseDiffRoute = (
 	rangeParam?: string
 ): PullDiffView | PullRouteRedirect => {
 	const version =
-		versionParam === "latest" ? versions.length - 1 : index(versionParam, versions.length);
-	if (version === null || version < 0) return { redirect: "latest" };
+		versionParam === "latest"
+			? Math.max(versions.length - 1, 0)
+			: index(versionParam, versions.length);
+	if (version === null) return { redirect: "latest" };
 
 	const spec = parseRange(rangeParam ?? "");
 	if (!spec) return { redirect: "version" };
@@ -97,7 +99,7 @@ export const parseDiffRoute = (
 	return {
 		mode: "diff",
 		version,
-		base: isDiffBase ? versions[version].base : spec.base,
-		head: isDiffHead ? versions[version].head : spec.head
+		base: isDiffBase ? (versions[version]?.base ?? "") : spec.base,
+		head: isDiffHead ? (versions[version]?.head ?? "") : spec.head
 	};
 };
