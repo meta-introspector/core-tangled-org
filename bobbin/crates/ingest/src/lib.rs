@@ -49,6 +49,7 @@ pub use shadow::{WarmingShadowBuffer, WarmingShadowSnapshot};
 pub use warming::{ParkedUpsert, WarmingBuffer, WarmingBufferSnapshot};
 
 const TANGLED_PREFIX: &str = "sh.tangled.";
+const ORG_TANGLED_PREFIX: &str = "org.tangled.";
 const RECONNECT_INITIAL_DELAY: Duration = Duration::from_millis(500);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const PING_INTERVAL: Duration = Duration::from_secs(20);
@@ -1089,7 +1090,7 @@ async fn prepare_record<S: SearchSink + 'static>(
         debug!("record-typed frame missing payload, skipping");
         return PendingOp::Noop;
     };
-    if !record.collection.as_ref().starts_with(TANGLED_PREFIX) {
+    if !record.collection.as_ref().starts_with(TANGLED_PREFIX) && !record.collection.as_ref().starts_with(ORG_TANGLED_PREFIX) {
         return PendingOp::Noop;
     }
     // hydrant only announces an identity when it changes, so nothing tells us

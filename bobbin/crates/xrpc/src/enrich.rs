@@ -416,6 +416,8 @@ fn shape_accepts(shape: SubjectShape, reference: &SubjectRef) -> bool {
             .collection()
             .is_some_and(|c| allowed.contains(&c.as_ref())),
         (SubjectShape::BareDidOrOneOfCollections(_), SubjectRef::Did(_)) => true,
+        (SubjectShape::BareDidOrAnyAtUri, SubjectRef::Did(_)) => true,
+        (SubjectShape::BareDidOrAnyAtUri, SubjectRef::Uri(_)) => true,
         (SubjectShape::AnyAtUri, SubjectRef::Uri(_)) => true,
         _ => false,
     }
