@@ -1,0 +1,17 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.embed.commit",
+  "defs": {
+    "main": {
+      "type": "object",
+      "required": [
+        "repo",
+        "commit"
+      ],
+      "properties": {
+        "repo": { "type": "string", "format": "did" },
+        "commit": { "type": "union", "refs": ["sh.tangled.git.oid"] }
+      }
+    }
+  }
+}
