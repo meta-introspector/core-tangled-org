@@ -77,7 +77,11 @@
 
 		<div class="md:hidden">
 			{#each branches as branch, index (branch.name)}
-				<div class="p-2 {index < branches.length - 1 ? 'border-b border-border-default' : ''}">
+				<div
+					class="p-2 {index < branches.length - 1
+						? 'border-b border-border-default'
+						: ''}"
+				>
 					<div class="flex items-center gap-2">
 						<a
 							href={treeHref(branch.name)}
@@ -92,7 +96,10 @@
 					<div
 						class="mt-1 flex items-center gap-1 typography-paragraph-small text-foreground-muted"
 					>
-						<a href={logHref(branch.name)} class="font-mono no-underline hover:underline">
+						<a
+							href={logHref(branch.name)}
+							class="font-mono no-underline hover:underline"
+						>
 							{branch.hash.slice(0, 8)}
 						</a>
 						{#if branch.when}

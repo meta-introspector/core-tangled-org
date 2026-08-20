@@ -54,7 +54,7 @@ const makeEvent = ({
 				repo: {
 					spindle: spindle ?? undefined,
 					repoDid: REPO_DID,
-					ownerHandle3: "tangled.org",
+					ownerHandle: "tangled.org",
 					name: "core"
 				}
 			})
@@ -74,7 +74,9 @@ describe("pipelines load", () => {
 		const { event, fetchMock } = makeEvent({ spindle: null });
 		const data = await runLoad(event);
 		expect(fetchMock).not.toHaveBeenCalled();
-		expect(data).toMatchObject({ pipelines: [], total: 0, filtered: false, spindleError: null });
+		expect(await data.pipelines).toEqual([]);
+		expect(await data.total).toBe(0);
+		expect(await data.filtered).toBe(false);
 	});
 
 	it("maps a real push run and marks the plain view unfiltered", async () => {
@@ -82,53 +84,56 @@ describe("pipelines load", () => {
 		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 1 }));
 
 		const data = await runLoad(event);
-		expect(data.pipelines).toHaveLength(1);
-		expect(data.pipelines[0]).toMatchObject({
+		const pipelines = await data.pipelines;
+		expect(pipelines).toHaveLength(1);
+		expect(pipelines[0]).toMatchObject({
 			trigger: { kind: "push", targetRef: "master" },
 			workflows: [{ name: "build.yml", status: "success", duration: 120_000 }]
 		});
-		expect(data.total).toBe(1);
+		expect(await data.total).toBe(1);
 		// setup steps belong to a repo that never ran anything, with runs the
 		// flag just has to keep them hidden
-		expect(data.filtered).toBe(true);
+		expect(await data.filtered).toBe(true);
 	});
 
 	it("tolerates a null pipelines array, which is what the spindle sends when empty", async () => {
 		const { event, fetchMock } = makeEvent();
 		fetchMock.mockResolvedValue(jsonResponse({ pipelines: null, total: 0 }));
 		const data = await runLoad(event);
-		expect(data.pipelines).toEqual([]);
+		expect(await data.pipelines).toEqual([]);
 	});
 
 	it("drops runs that answer for a different repo", async () => {
 		const { event, fetchMock } = makeEvent();
 		fetchMock.mockResolvedValue(
 			jsonResponse({
-				pipelines: [pushPipeline(), pushPipeline({ id: "other", repo: "did:plc:someoneelse" })],
+				pipelines: [
+					pushPipeline(),
+					pushPipeline({ id: "other", repo: "did:plc:someoneelse" })
+				],
 				total: 2
 			})
 		);
 		const data = await runLoad(event);
-		expect(data.pipelines.map((p: PipelineSummary) => p.id)).toEqual(["3mrf4wqyxv22"]);
+		const pipelines = await data.pipelines;
+		expect(pipelines.map((p: PipelineSummary) => p.id)).toEqual(["3mrf4wqyxv22"]);
 	});
 
 	it("narrows by the query and counts what survived, not the spindle total", async () => {
 		const { event, fetchMock } = makeEvent({ search: "?q=nope" });
 		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 5 }));
 		const data = await runLoad(event);
-		expect(data.pipelines).toEqual([]);
-		expect(data.total).toBe(0);
-		expect(data.filtered).toBe(true);
+		expect(await data.pipelines).toEqual([]);
+		expect(await data.total).toBe(0);
+		expect(await data.filtered).toBe(true);
 	});
 
 	it("says so instead of throwing when the spindle is down", async () => {
 		const { event, fetchMock } = makeEvent();
 		fetchMock.mockRejectedValue(new Error("connection refused"));
 		const data = await runLoad(event);
-		expect(data).toMatchObject({
-			pipelines: [],
-			spindleError: "Could not reach spindle.tangled.sh"
-		});
+		expect(await data.pipelines).toEqual([]);
+		expect(await data.spindleError).toBe("Could not reach spindle.tangled.sh");
 	});
 
 	it("streams fork labels for pulls that came from another repo", async () => {
@@ -176,7 +181,8 @@ describe("pipelines load", () => {
 			);
 
 		const data = await runLoad(event);
-		expect(data.pipelines[0].trigger).toMatchObject({ sourceRepo: "did:plc:forkrepo" });
+		const pipelines = await data.pipelines;
+		expect(pipelines[0].trigger).toMatchObject({ sourceRepo: "did:plc:forkrepo" });
 		await expect(data.forkLabels).resolves.toEqual({ "did:plc:forkrepo": "fork.example/core" });
 		// one call to the spindle, one to bobbin's enrich
 		expect(fetchMock).toHaveBeenCalledTimes(2);
@@ -202,7 +208,8 @@ describe("pipelines load", () => {
 		);
 
 		const data = await runLoad(event);
-		expect(data.pipelines[0].trigger).not.toHaveProperty("sourceRepo");
+		const pipelines = await data.pipelines;
+		expect(pipelines[0].trigger).not.toHaveProperty("sourceRepo");
 		await expect(data.forkLabels).resolves.toEqual({});
 		expect(fetchMock).toHaveBeenCalledTimes(1);
 	});

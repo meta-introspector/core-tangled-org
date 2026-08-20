@@ -26,7 +26,7 @@
 		variants: {
 			status: {
 				pending: "text-foreground-muted",
-				running: "text-foreground-warning animate-[spin_2s_linear_infinite]",
+				running: "animate-[spin_2s_linear_infinite] text-foreground-warning",
 				success: "text-foreground-success",
 				failed: "text-foreground-danger",
 				timeout: "text-foreground-warning",

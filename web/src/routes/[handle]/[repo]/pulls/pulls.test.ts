@@ -49,8 +49,13 @@ const makeEvent = () => {
 			fetch: fetchMock,
 			parent: async () => ({
 				publicConfig: { bobbinUrl: "https://bobbin.test" },
-				repo: { repoDid: REPO_DID, ownerHandle: "alice.test", name: "core" },
-				counts: { pulls: 1 }
+				repo: {
+					repoDid: REPO_DID,
+					ownerHandle: "alice.test",
+					name: "core",
+					defaultBranch: Promise.resolve("main")
+				},
+				counts: Promise.resolve({ stars: 0, issues: 0, pulls: 1, forks: 0 })
 			})
 		} as never
 	};
@@ -61,7 +66,8 @@ describe("pulls load", () => {
 		const { event, fetchMock } = makeEvent();
 		const data = (await load(event))!;
 
-		expect(data.pulls[0]).toMatchObject({
+		const pulls = await data.pulls;
+		expect(pulls[0]).toMatchObject({
 			authorDid: AUTHOR_DID,
 			authorHandle: "andrew.heiss.phd",
 			state: "open"

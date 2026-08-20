@@ -137,7 +137,9 @@
 			</Button>
 		</SettingsRow>
 		<SettingsRow title="Delete">
-			<Button variant="danger" icon={Trash} href="/settings/profile/delete">Delete account</Button>
+			<Button variant="danger" icon={Trash} href="/settings/profile/delete"
+				>Delete account</Button
+			>
 		</SettingsRow>
 	</SettingsSection>
 </div>

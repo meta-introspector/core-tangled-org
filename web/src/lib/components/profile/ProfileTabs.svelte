@@ -26,7 +26,13 @@
 			count: counts.repos,
 			href: hrefFor("repos")
 		},
-		{ id: "starred", label: "Starred", icon: Star, count: counts.stars, href: hrefFor("starred") },
+		{
+			id: "starred",
+			label: "Starred",
+			icon: Star,
+			count: counts.stars,
+			href: hrefFor("starred")
+		},
 		{
 			id: "strings",
 			label: "Strings",

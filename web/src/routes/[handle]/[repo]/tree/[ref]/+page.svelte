@@ -1,17 +1,23 @@
 <script lang="ts">
 	import { commitStatuses } from "$lib/api/commitStatuses";
 	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 
 	const pipelineStatuses = $derived(
-		commitStatuses(
-			data.repo.spindle,
-			data.repo.ownerHandle,
-			data.repo.name,
-			data.commits.map((commit) => commit.hash)
+		Promise.all([data.content, data.repo]).then(([content, repo]) =>
+			commitStatuses(
+				repo.spindle,
+				repo.ownerHandle,
+				repo.name,
+				content.commits.map((commit) => commit.hash)
+			)
 		)
 	);
 </script>
 
-<RepoIndexView repo={data.repo} {data} bobbinUrl={data.publicConfig.bobbinUrl} {pipelineStatuses} />
+<Pending>
+	{@const repo = await data.repo}
+	<RepoIndexView {repo} {data} bobbinUrl={data.publicConfig.bobbinUrl} {pipelineStatuses} />
+</Pending>

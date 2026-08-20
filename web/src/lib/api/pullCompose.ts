@@ -1,3 +1,4 @@
+import { error } from "@sveltejs/kit";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { RepoInfo } from "$lib/components/repo/types";
 import { createBobbinClient } from "./client";
@@ -117,15 +118,15 @@ export interface ComposeData {
 // on the identity
 export const loadCompose = async (args: {
 	config: GitServiceConfig;
-	repo: RepoInfo;
+	repo: RepoInfo | Promise<RepoInfo>;
 	viewer: { did: string; handle: string } | null;
 	params: URLSearchParams;
 	fetch: typeof globalThis.fetch;
 }): Promise<ComposeData> => {
-	const { config, repo, viewer, params, fetch: fetchFn } = args;
+	const { config, repo: repoInput, viewer, params, fetch: fetchFn } = args;
+	const repo = await repoInput;
 	const repoDid = repo.repoDid;
-	if (!repoDid) throw new Error("This repository has not been indexed yet");
-
+	if (!repoDid) throw error(404, "This repository has not been indexed yet");
 	const ctx = createBobbinClient({ serviceUrl: config.bobbinUrl, fetch: fetchFn });
 	const source: PullSource = parseSource(params.get("source")) ?? "branch";
 

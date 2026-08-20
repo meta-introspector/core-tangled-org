@@ -1,11 +1,15 @@
 <script lang="ts">
 	import TagCard from "$lib/components/repo/TagCard.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 </script>
 
 <section class="rounded bg-background-default px-6 py-4">
-	<div class="flex flex-col py-2">
-		<TagCard ownerHandle={data.repo.ownerHandle} repoName={data.repo.name} tag={data.tag} />
-	</div>
+	<Pending>
+		{@const repo = await data.repo}
+		<div class="flex flex-col py-2">
+			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} tag={await data.tag} />
+		</div>
+	</Pending>
 </section>

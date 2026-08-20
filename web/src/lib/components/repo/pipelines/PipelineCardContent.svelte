@@ -48,6 +48,7 @@
 	import PipelineWorkflows from "./PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Skeleton from "$lib/components/ui/Skeleton.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 
 	interface Props {
@@ -71,7 +72,9 @@
 				)
 			: undefined
 	);
-	const commitHref = $derived(resolve(`/${ownerHandle}/${repoName}/commit/${pipeline.sha}` as "/"));
+	const commitHref = $derived(
+		resolve(`/${ownerHandle}/${repoName}/commit/${pipeline.sha}` as "/")
+	);
 
 	const classes = $derived(pipelineCardContent({ linked: href !== undefined }));
 </script>
@@ -87,17 +90,20 @@
 		<span class={classes.triggerRef()}>{pipeline.trigger.targetRef}</span>
 		<ArrowLeft class={classes.triggerArrow()} aria-hidden="true" />
 		{#if pipeline.trigger.sourceRepo && forkLabels}
-			{#await forkLabels}
-				<Skeleton class="h-4.5 w-28 rounded-sm" />
-			{:then labels}
+			{@const sourceRepo = pipeline.trigger.sourceRepo}
+			{@const sourceLabel = pipeline.trigger.sourceLabel}
+			<Pending>
+				{#snippet skeleton()}
+					<Skeleton class="h-4.5 w-28 rounded-sm" />
+				{/snippet}
+				{#snippet failed()}
+					<span class={classes.triggerRef()}>{sourceLabel}</span>
+				{/snippet}
+				{@const fork = (await forkLabels)[sourceRepo]}
 				<span class={classes.triggerRef()}>
-					{labels[pipeline.trigger.sourceRepo]
-						? `${labels[pipeline.trigger.sourceRepo]}:${pipeline.trigger.sourceLabel}`
-						: pipeline.trigger.sourceLabel}
+					{fork ? `${fork}:${sourceLabel}` : sourceLabel}
 				</span>
-			{:catch}
-				<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
-			{/await}
+			</Pending>
 		{:else}
 			<span class={classes.triggerRef()}>{pipeline.trigger.sourceLabel}</span>
 		{/if}
