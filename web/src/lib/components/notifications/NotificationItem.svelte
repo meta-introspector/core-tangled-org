@@ -34,7 +34,6 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import Mail from "$icon/mail";
 	import MailCheck from "$icon/mail-check";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
@@ -58,7 +57,8 @@
 
 	const style = $derived(notificationItem({ read: notification.read }));
 	const Icon = $derived(notificationIcon(notification.type));
-	const href = $derived(resolve(notificationHref(notification) as "/"));
+	// resolve() would mangle the raw at:// uri here (collapses "//"), so it's used as-is
+	const href = $derived(notificationHref(notification));
 	const target = $derived(notificationTarget(notification));
 
 	// the row is one big link, so the read toggle inside it must not navigate
