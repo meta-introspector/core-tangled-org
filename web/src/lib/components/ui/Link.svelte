@@ -12,7 +12,10 @@
 				warning:
 					"text-foreground-link-warning hover:text-foreground-link-warning-hover focus-visible:outline-foreground-link-warning",
 				danger:
-					"text-foreground-link-danger hover:text-foreground-link-danger-hover focus-visible:outline-foreground-link-danger"
+					"text-foreground-link-danger hover:text-foreground-link-danger-hover focus-visible:outline-foreground-link-danger",
+				// takes its color from whatever it sits in, for a link inside a row of
+				// plain text that should read as text until you hover it
+				inherit: "text-inherit focus-visible:outline-border-focus"
 			},
 			size: {
 				regular: "",

@@ -16,9 +16,11 @@
 		},
 		variants: {
 			active: {
-				true: { card: "border-transparent bg-background-inset" },
+				true: {
+					card: "border-border-disabled bg-background-default dark:bg-background-subtle"
+				},
 				false: {
-					card: "border-border-default bg-background-default hover:bg-background-subtle"
+					card: "border-border-default bg-background-subtle hover:border-border-disabled hover:bg-background-default dark:bg-background-default dark:hover:bg-background-subtle"
 				}
 			}
 		},
