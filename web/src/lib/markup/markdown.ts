@@ -19,7 +19,7 @@ const slugify = (text: string): string =>
 		.replace(/[^\p{L}\p{N}\p{M}\s_-]+/gu, "")
 		.replace(/\s+/g, "-");
 
-// the dotted dns handle appview/pages/markup/extension/atlink.go matches
+// the dotted dns handle deliberi/markup/atlink.go matches
 const MENTION = /^@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z][a-zA-Z0-9-]*\b/;
 
 const mentions = (md: MarkdownIt): void => {

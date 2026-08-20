@@ -12,7 +12,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 	"tangled.org/core/appview/models"
-	textension "tangled.org/core/appview/pages/markup/extension"
+	textension "tangled.org/core/deliberi/markup"
 )
 
 // FindReferences collects all links referencing tangled-related objects
