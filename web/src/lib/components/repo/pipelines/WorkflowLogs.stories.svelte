@@ -25,14 +25,16 @@
 	// the tail stories need a log that actually grows, because the whole point is
 	// what the viewport does between two frames. one feed each, or whichever story
 	// you open second starts on an exhausted tail
-	const feed = () => {
+	const feed = (every = 250, frames = 1) => {
 		const tail = createLogTail();
 		let steps = $state<LogStep[]>(tail.advance());
 		$effect(() => {
 			const timer = setInterval(() => {
-				steps = tail.advance();
+				let next = steps;
+				for (let i = 0; i < frames; i++) next = tail.advance();
+				steps = next;
 				if (tail.exhausted()) clearInterval(timer);
-			}, 250);
+			}, every);
 			return () => clearInterval(timer);
 		});
 		return {
@@ -44,6 +46,8 @@
 
 	const live = feed();
 	const replayed = feed();
+	// the app flushes once a frame, so a busy step lands several lines a tick
+	const burst = feed(60, 2);
 </script>
 
 <Story name="Default" />
@@ -59,7 +63,24 @@
 <!-- 4k lines virtualized -->
 <Story name="Long" args={{ steps: longWorkflowLog }} />
 <!-- a growing log on a live run: opens on the tail and keeps following it until
-     you scroll or select, then hands the viewport over and offers the way back -->
-<Story name="Live tail" args={{ steps: live.steps, status: "streaming", live: true }} />
+     you scroll or select, then hands the viewport over and offers the way back.
+     the steps go through the template, because args are a snapshot: storybook
+     reads them once per story and never sees the feed move -->
+<Story name="Live tail" args={{ status: "streaming", live: true }}>
+	{#snippet template(args)}
+		<WorkflowLogs {...args} steps={live.steps} />
+	{/snippet}
+</Story>
 <!-- the same growing log on a finished run: opens at the first step and stays put -->
-<Story name="Replayed tail" args={{ steps: replayed.steps, status: "streaming" }} />
+<Story name="Replayed tail" args={{ status: "streaming" }}>
+	{#snippet template(args)}
+		<WorkflowLogs {...args} steps={replayed.steps} />
+	{/snippet}
+</Story>
+<!-- lines landing every frame, the way a busy step really arrives: scrolling away
+     still has to take the viewport on the first try -->
+<Story name="Bursting tail" args={{ status: "streaming", live: true }}>
+	{#snippet template(args)}
+		<WorkflowLogs {...args} steps={burst.steps} />
+	{/snippet}
+</Story>
