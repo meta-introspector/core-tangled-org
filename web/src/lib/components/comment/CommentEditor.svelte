@@ -132,26 +132,7 @@
 
 	<ErrorAlert label={publish.error} />
 
-	<div class="flex items-center gap-2">
-		<Button
-			type="submit"
-			variant="primary"
-			icon={publish.loading ? Spinner : submitIcon}
-			disabled={!canSubmit}
-		>
-			{submitLabel}
-		</Button>
-		{#if oncancel}
-			<Button
-				type="button"
-				variant="default"
-				icon={X}
-				disabled={publish.loading}
-				onclick={oncancel}
-			>
-				Cancel
-			</Button>
-		{/if}
+	<div class="flex w-full items-center justify-between">
 		{#if !rkey}
 			<AccountSelector
 				{accounts}
@@ -159,8 +140,28 @@
 				label="Comment as"
 				disabled={publish.loading}
 				group="comment-editor"
-				class="ml-auto"
 			/>
 		{/if}
+		<div class="flex flex-row gap-2">
+			{#if oncancel}
+				<Button
+					type="button"
+					variant="default"
+					icon={X}
+					disabled={publish.loading}
+					onclick={oncancel}
+				>
+					Cancel
+				</Button>
+			{/if}
+			<Button
+				type="submit"
+				variant="primary"
+				icon={publish.loading ? Spinner : submitIcon}
+				disabled={!canSubmit}
+			>
+				{submitLabel}
+			</Button>
+		</div>
 	</div>
 </form>
