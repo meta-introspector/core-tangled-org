@@ -6,7 +6,7 @@
 		longWorkflowLog,
 		runningWorkflowLog,
 		workflowLog
-	} from "./mock";
+	} from "$fixtures/pipelines";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/WorkflowLogs",

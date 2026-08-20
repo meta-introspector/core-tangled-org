@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import PipelineList from "./PipelineList.svelte";
-	import { pipelines } from "./mock";
+	import { pipelines } from "$fixtures/pipelines";
 
 	const ownerDid = "did:plc:owner";
 
