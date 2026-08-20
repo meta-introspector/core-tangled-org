@@ -13,7 +13,7 @@
 	<title>Tangled &middot; The next-generation social coding platform</title>
 	<meta
 		name="description"
-		content="The next-generation social coding platform. Host repositories on your infrastructure with knots, use stacked pull requests, and run CI with spindles."
+		content="The next-generation social coding platform."
 	/>
 </svelte:head>
 
