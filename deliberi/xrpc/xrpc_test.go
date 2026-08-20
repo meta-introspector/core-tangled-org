@@ -262,3 +262,36 @@ func TestUpdateSeenPersists(t *testing.T) {
 		t.Fatalf("unread after updateSeen = %d, want 0", unread)
 	}
 }
+
+func TestMarkEntityReadPersists(t *testing.T) {
+	router, d, sign := newTestXrpc(t)
+
+	const entityAt = "at://did:plc:repo/sh.tangled.repo.issue/xyz"
+
+	for _, n := range []*models.Notification{
+		{RecipientDid: testActor, AtUri: entityAt, Type: models.NotificationTypeIssueCreated, ActorDid: "did:plc:someone", EntityAt: entityAt},
+		{RecipientDid: testActor, AtUri: "at://did:plc:commenter/sh.tangled.feed.comment/abc", Type: models.NotificationTypeIssueCommented, ActorDid: "did:plc:commenter", EntityAt: entityAt},
+		{RecipientDid: testActor, AtUri: "at://did:plc:repo/sh.tangled.repo.issue/other", Type: models.NotificationTypeIssueCreated, ActorDid: "did:plc:someone", EntityAt: "at://did:plc:repo/sh.tangled.repo.issue/other"},
+	} {
+		if err := db.CreateNotification(d, n); err != nil {
+			t.Fatalf("CreateNotification: %v", err)
+		}
+	}
+
+	nsid := "org.tangled.temp.notification.markEntityRead"
+	req := httptest.NewRequest(http.MethodPost, "/"+nsid, strings.NewReader(`{"entityAt":"`+entityAt+`"}`))
+	req.Header.Set("Authorization", "Bearer "+sign(nsid))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+
+	unread, err := db.CountNotifications(d, testActor, orm.FilterEq("read", 0))
+	if err != nil {
+		t.Fatalf("CountNotifications: %v", err)
+	}
+	if unread != 1 {
+		t.Fatalf("unread after markEntityRead = %d, want 1 (only the unrelated one)", unread)
+	}
+}

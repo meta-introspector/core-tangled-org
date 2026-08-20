@@ -48,6 +48,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)
 		r.Post("/"+tangled.TempNotificationUpdateSeenNSID, x.NotificationUpdateSeen)
 		r.Post("/"+tangled.TempNotificationMarkAllReadNSID, x.NotificationMarkAllRead)
+		r.Post("/"+tangled.TempNotificationMarkEntityReadNSID, x.NotificationMarkEntityRead)
 		r.Get("/"+tangled.TempNotificationGetPreferencesNSID, x.NotificationGetPreferences)
 		r.Post("/"+tangled.TempNotificationUpdatePreferencesNSID, x.NotificationUpdatePreferences)
 
