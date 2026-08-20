@@ -6,7 +6,6 @@
 	import Cog from "$icon/cog";
 	import Glasses from "$icon/glasses";
 	import Inbox from "$icon/inbox";
-	import Mail from "$icon/mail";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import type { CategoryFilter, ReadFilter } from "./types";
@@ -14,23 +13,22 @@
 	interface Props {
 		readFilter?: ReadFilter;
 		categoryFilter?: CategoryFilter;
-		// nothing left to read, so the button offers the opposite action
-		allRead?: boolean;
+		hasNotifications?: boolean;
 		preferences?: boolean;
 		// the page navigates between filters, the dropdown swaps them in place
 		onReadFilter?: (filter: ReadFilter) => void;
 		onCategoryFilter?: (filter: CategoryFilter) => void;
-		onMarkAll?: (read: boolean) => void;
+		onMarkAllRead?: () => void;
 	}
 
 	let {
 		readFilter = "inbox",
 		categoryFilter = "all",
-		allRead = false,
+		hasNotifications = true,
 		preferences = true,
 		onReadFilter,
 		onCategoryFilter,
-		onMarkAll
+		onMarkAllRead
 	}: Props = $props();
 
 	const pageQuery = (read: ReadFilter, category: CategoryFilter) =>
@@ -65,16 +63,11 @@
 			{@render readSegment("unread", "Unread", Glasses)}
 		</ButtonGroup>
 
-		<Button
-			variant="ghost"
-			size="small"
-			icon={allRead ? Mail : CheckCheck}
-			onclick={() => onMarkAll?.(!allRead)}
-		>
-			<span class="hidden sm:inline">
-				{allRead ? "Mark all as unread" : "Mark all read"}
-			</span>
-		</Button>
+		{#if hasNotifications}
+			<Button variant="ghost" size="small" icon={CheckCheck} onclick={() => onMarkAllRead?.()}>
+				<span class="hidden sm:inline">Mark all read</span>
+			</Button>
+		{/if}
 	</div>
 
 	{#if onCategoryFilter}

@@ -14,4 +14,4 @@
 
 <Story name="Unread" args={{ readFilter: "unread" }} />
 
-<Story name="Everything read" args={{ readFilter: "inbox", allRead: true }} />
+<Story name="No notifications" args={{ readFilter: "inbox", hasNotifications: false }} />
