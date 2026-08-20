@@ -6,6 +6,7 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
 	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
+	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
 	import { consumePendingCallback } from "$lib/auth/pending";
 	import Agentation from "$lib/components/dev/Agentation.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
@@ -20,6 +21,9 @@
 		untrack(() => data.auth)
 	);
 	setContext(AUTH_KEY, auth);
+
+	const notifications = createNotifications(auth, data.publicConfig.deliberiUrl);
+	setContext(NOTIFICATIONS_KEY, notifications);
 
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;

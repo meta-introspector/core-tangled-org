@@ -30,6 +30,7 @@
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
 	import type { RecordView } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
+	import { getNotifications } from "$lib/notifications.svelte";
 	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 	import CommentList from "$lib/components/comment/CommentList.svelte";
 	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
@@ -59,6 +60,7 @@
 	let props: Props = $props();
 
 	const auth = getAuth();
+	const notifications = getNotifications();
 
 	// local state for optimistic replies, re-synced when streamed props land
 	let issue = $state<IssueData>(untrack(() => props.issue));
