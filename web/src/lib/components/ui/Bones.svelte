@@ -1,0 +1,87 @@
+<script module lang="ts">
+	// each bone is [x%, y, w%, h, radius, container?, borderEdges?, hasBackground?]
+	// json imports widen tuples to arrays, so the type stays loose
+	type RawBone = (number | string | boolean)[];
+	interface Shot {
+		width: number;
+		height: number;
+		bones: RawBone[];
+	}
+
+	/** imported by the caller so each route only ships the geometry it renders */
+	export interface BonesCapture {
+		breakpoints: Record<string, Shot>;
+	}
+</script>
+
+<script lang="ts">
+	import { browser } from "$app/environment";
+
+	interface Props {
+		capture: BonesCapture;
+		class?: string;
+		repeat?: number;
+	}
+
+	let { capture, class: className, repeat = 1 }: Props = $props();
+
+	// measuring would write state inside the boundary's suspension batch, which svelte rejects
+	const width = browser ? window.innerWidth : 1024;
+	const shot = $derived.by(() => {
+		const widths = Object.keys(capture.breakpoints)
+			.map(Number)
+			.sort((a, b) => a - b);
+		const match = widths.findLast((bp) => width >= bp) ?? widths[0];
+		return capture.breakpoints[String(match)] ?? null;
+	});
+
+	const isContainer = (bone: RawBone) => bone[5] === true;
+
+	const boneStyle = (bone: RawBone, captured: number): string => {
+		const x = bone[0] as number;
+		const y = bone[1] as number;
+		const w = bone[2] as number;
+		const h = bone[3] as number;
+		const radius = bone[4] as number | string;
+		const edges = (bone[6] as number) ?? 0;
+		const background = bone[7] === true;
+		// stretching an avatar to percentage width turns it into an oval
+		const circle = radius === "50%" && Math.abs((w / 100) * captured - h) < 4;
+		const fill = isContainer(bone)
+			? background
+				? "var(--color-background-default)"
+				: "transparent"
+			: "var(--color-background-muted)";
+		const border = (bit: number, side: string) =>
+			edges & bit ? `border-${side}:1px solid var(--color-border-default);` : "";
+		return [
+			`left:${x}%`,
+			`top:${y}px`,
+			circle ? `width:${h}px` : `width:${w}%`,
+			`height:${h}px`,
+			`border-radius:${typeof radius === "string" ? radius : `${radius}px`}`,
+			`background-color:${fill};`,
+			border(1, "top"),
+			border(2, "right"),
+			border(4, "bottom"),
+			border(8, "left")
+		].join(";");
+	};
+</script>
+
+{#if shot}
+	<div class={className} aria-hidden="true">
+		{#each Array(repeat).keys() as index (index)}
+			<div class="relative w-full" style="height:{shot.height}px">
+				{#each shot.bones as bone, i (i)}
+					<div
+						class="absolute box-border overflow-hidden {isContainer(bone)
+							? ''
+							: 'bone-pulse'}"
+						style={boneStyle(bone, shot.width)}
+					></div>
+				{/each}
+			</div>
+		{/each}
+	</div>
+{/if}

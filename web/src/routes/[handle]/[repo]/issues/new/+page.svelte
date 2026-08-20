@@ -4,6 +4,8 @@
 	import { resolve } from "$app/paths";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoIssuesIssueformCreate from "$lib/bones/repo-issues-issueform--create.bones.json";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
@@ -40,6 +42,9 @@
 <TabPanel class="py-6">
 	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={repoIssuesIssueformCreate} />
+		{/snippet}
 		{@const repo = await data.repo}
 		{@const markup = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
