@@ -7,7 +7,10 @@ const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
 const config = {
 	preprocess: vitePreprocess(),
 	compilerOptions: {
-		runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true)
+		runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true),
+		// `await` in templates, so a page can hand a streamed promise straight to
+		// <svelte:boundary pending> instead of threading {#await} through every view
+		experimental: { async: true }
 	},
 	kit: {
 		adapter: useCloudflareAdapter ? cloudflareAdapter({ config: "wrangler.dev.jsonc" }) : adapter(),

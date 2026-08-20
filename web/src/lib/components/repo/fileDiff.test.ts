@@ -130,7 +130,9 @@ describe("toFileDiffMetadata", () => {
 	});
 
 	it("marks the file type from the wire flags", () => {
-		expect(toFileDiffMetadata({ name: { old: "", new: "n.go" }, is_new: true }).type).toBe("new");
+		expect(toFileDiffMetadata({ name: { old: "", new: "n.go" }, is_new: true }).type).toBe(
+			"new"
+		);
 		expect(toFileDiffMetadata({ name: { old: "o.go", new: "" }, is_delete: true }).type).toBe(
 			"deleted"
 		);

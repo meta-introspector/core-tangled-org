@@ -1,32 +1,41 @@
 <script lang="ts">
 	import PipelineList from "$lib/components/repo/pipelines/PipelineList.svelte";
 	import PipelineToolbar from "$lib/components/repo/pipelines/PipelineToolbar.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
 
 	let { data } = $props();
 </script>
 
-<TabPanel padded={false} class="p-4">
-	<PipelineToolbar
-		ownerHandle={data.repo.ownerHandle}
-		repoName={data.repo.name}
-		filter={data.filter}
-		total={data.total}
-	/>
-</TabPanel>
-
-<div class="mt-2">
-	{#if data.spindleError}
-		<Error label={data.spindleError} />
-	{:else}
-		<PipelineList
-			ownerHandle={data.repo.ownerHandle}
-			ownerDid={data.repo.ownerDid}
-			repoName={data.repo.name}
-			pipelines={data.pipelines}
-			filtered={data.filtered}
-			forkLabels={data.forkLabels}
+<Pending>
+	<!-- an await at script level suspends the whole navigation batch; below the
+	     boundary the skeleton paints instead -->
+	{@const repo = await data.repo}
+	<TabPanel padded={false} class="p-4">
+		<PipelineToolbar
+			ownerHandle={repo.ownerHandle}
+			repoName={repo.name}
+			filter={data.filter}
+			total={data.total}
 		/>
-	{/if}
-</div>
+	</TabPanel>
+
+	<div class="mt-2">
+		<Pending>
+			{@const spindleError = await data.spindleError}
+			{#if spindleError}
+				<Error label={spindleError} />
+			{:else}
+				<PipelineList
+					ownerHandle={repo.ownerHandle}
+					ownerDid={repo.ownerDid}
+					repoName={repo.name}
+					pipelines={await data.pipelines}
+					filtered={await data.filtered}
+					forkLabels={data.forkLabels}
+				/>
+			{/if}
+		</Pending>
+	</div>
+</Pending>

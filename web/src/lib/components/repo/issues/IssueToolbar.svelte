@@ -6,14 +6,15 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import IssueSearch from "./IssueSearch.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
 		state: "open" | "closed";
-		openCount: number;
-		closedCount: number;
+		openCount: number | Promise<number>;
+		closedCount: number | Promise<number>;
 	}
 
 	let { ownerHandle, repoName, state, openCount, closedCount }: Props = $props();
@@ -39,7 +40,7 @@
 			icon={CircleDot}
 		>
 			<span>
-				<span class="hidden sm:inline">{formatCount(openCount)}</span>
+				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 				Open
 			</span>
 		</Button>
@@ -50,7 +51,7 @@
 			icon={Ban}
 		>
 			<span>
-				<span class="hidden sm:inline">{formatCount(closedCount)}</span>
+				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
 				Closed
 			</span>
 		</Button>
@@ -67,3 +68,10 @@
 		New
 	</Button>
 </div>
+
+<!-- a boundary per count keeps the tabs clickable while a count is still loading -->
+{#snippet pendingCount(value: number | Promise<number>)}
+	<Pending>
+		{formatCount(await value)}
+	</Pending>
+{/snippet}

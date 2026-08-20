@@ -5,58 +5,73 @@
 	import StarredTab from "$lib/components/profile/tabs/StarredTab.svelte";
 	import StringListTab from "$lib/components/profile/tabs/StringListTab.svelte";
 	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 </script>
 
 {#if data.tab === "overview"}
-	<OverviewTab pinned={data.overview.pinned} handle={data.identity.handle} />
+	<Pending>
+		{@const identity = await data.identity}
+		<OverviewTab pinned={await data.overview.pinned} handle={identity.handle} />
+	</Pending>
 {:else if data.tab === "repos"}
-	{#key data.repos}
+	<Pending>
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
 		<RepoListTab
-			initial={data.repos}
-			total={data.counts.repos}
-			did={data.identity.did}
-			handle={data.identity.handle}
+			initial={await data.repos}
+			total={counts.repos}
+			did={identity.did}
+			handle={identity.handle}
 		/>
-	{/key}
+	</Pending>
 {:else if data.tab === "starred"}
-	{#key data.stars}
-		<StarredTab initial={data.stars} total={data.counts.stars} did={data.identity.did} />
-	{/key}
+	<Pending>
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
+		<StarredTab initial={await data.stars} total={counts.stars} did={identity.did} />
+	</Pending>
 {:else if data.tab === "strings"}
-	{#key data.strings}
+	<Pending>
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
 		<StringListTab
-			initial={data.strings}
-			total={data.counts.strings}
-			did={data.identity.did}
-			handle={data.identity.handle}
+			initial={await data.strings}
+			total={counts.strings}
+			did={identity.did}
+			handle={identity.handle}
 		/>
-	{/key}
+	</Pending>
 {:else if data.tab === "followers"}
-	{#key data.people}
+	<Pending>
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
 		<PeopleTab
-			initial={data.people}
-			total={data.counts.followers}
-			did={data.identity.did}
+			initial={await data.people}
+			total={counts.followers}
+			did={identity.did}
 			direction="followers"
 			title="Followers"
 			emptyMessage="No followers yet."
 		/>
-	{/key}
+	</Pending>
 {:else if data.tab === "following"}
-	{#key data.people}
+	<Pending>
+		{@const identity = await data.identity}
+		{@const counts = await data.counts}
 		<PeopleTab
-			initial={data.people}
-			total={data.counts.following}
-			did={data.identity.did}
+			initial={await data.people}
+			total={counts.following}
+			did={identity.did}
 			direction="following"
 			title="Following"
 			emptyMessage="Not following anyone yet."
 		/>
-	{/key}
+	</Pending>
 {:else if data.tab === "vouches"}
-	{#key data.identity.did}
-		<VouchTab did={data.identity.did} isSelf={data.isSelf} profileHandle={data.profileHandle} />
-	{/key}
+	<Pending>
+		{@const identity = await data.identity}
+		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
+	</Pending>
 {/if}

@@ -1,11 +1,7 @@
 import { subscribePipelineLogs } from "$lib/api/spindleLogs";
 import { createLogAccumulator, type LogStep } from "./logs";
 
-export type LogStreamStatus =
-	| "connecting"
-	| "streaming"
-	| "done"
-	| "dropped";
+export type LogStreamStatus = "connecting" | "streaming" | "done" | "dropped";
 
 export interface LogStreamTarget {
 	host: string;
@@ -45,7 +41,8 @@ export class LogStream {
 					return;
 				}
 				// ignore frames for other workflows
-				const name = frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
+				const name =
+					frame.kind === "control" ? frame.control.workflow : frame.data.workflow;
 				if (name !== workflow) return;
 				this.#dirty = this.#accumulator.push(frame) || this.#dirty;
 				this.#schedule();

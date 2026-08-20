@@ -59,7 +59,9 @@
 			<SettingsList>
 				<SettingsEntry icon={Key} title="laptop">
 					{#snippet meta()}
-						<span class="font-mono typography-monospace-regular break-all text-foreground-muted">
+						<span
+							class="typography-monospace-regular font-mono break-all text-foreground-muted"
+						>
 							SHA256:68LweWe1t0oBuxOD8CpUyhjxGzBiylRDTNVD8WMVKfg=
 						</span>
 					{/snippet}
@@ -74,7 +76,9 @@
 				<Input placeholder="Write a bio" class="w-full sm:w-80" />
 			</SettingsRow>
 			<SettingsRow title="Decentralized Identifier (DID)" stack>
-				<CodeChip class="w-full break-all sm:w-auto">did:plc:rhcxsdhvxax7ezkq6zbunls2</CodeChip>
+				<CodeChip class="w-full break-all sm:w-auto"
+					>did:plc:rhcxsdhvxax7ezkq6zbunls2</CodeChip
+				>
 			</SettingsRow>
 			<SettingsRow title="Hide mine">
 				<Toggle aria-label="Hide mine" />
@@ -98,16 +102,24 @@
 				<SettingsRow stack>
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-2">
-							<span class="typography-paragraph-regular text-foreground-default">user.tld</span>
-							<span class="typography-paragraph-regular text-foreground-muted">Owner</span>
+							<span class="typography-paragraph-regular text-foreground-default"
+								>user.tld</span
+							>
+							<span class="typography-paragraph-regular text-foreground-muted"
+								>Owner</span
+							>
 						</span>
 					{/snippet}
 				</SettingsRow>
 				<SettingsRow stack>
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-2">
-							<span class="typography-paragraph-regular text-foreground-default">user2.tld</span>
-							<span class="typography-paragraph-regular text-foreground-muted">Collaborator</span>
+							<span class="typography-paragraph-regular text-foreground-default"
+								>user2.tld</span
+							>
+							<span class="typography-paragraph-regular text-foreground-muted"
+								>Collaborator</span
+							>
 						</span>
 					{/snippet}
 					<Button icon={UserRoundMinus}>Remove collaborator</Button>

@@ -6,6 +6,7 @@
 	import FolderCode from "$icon/folder-code";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { createCopyFeedback } from "$lib/copy.svelte";
@@ -18,7 +19,7 @@
 		repoName: string;
 		ref: string;
 		commits: CommitSummary[];
-		tagsByCommit?: Record<string, string[]>;
+		tagsByCommit?: Record<string, string[]> | Promise<Record<string, string[]>>;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		page: number;
 		pageCount: number;
@@ -30,7 +31,7 @@
 		repoName,
 		ref,
 		commits,
-		tagsByCommit = {},
+		tagsByCommit,
 		pipelineStatuses,
 		page,
 		pageCount,
@@ -99,11 +100,12 @@
 {#snippet pipelineCell(commit: CommitSummary)}
 	{#if pipelineStatuses}
 		<span class="flex min-h-9 items-center">
-			{#await pipelineStatuses then statuses}
-				{#if statuses[commit.hash]}
-					<PipelineWorkflows {ownerHandle} {repoName} pipeline={statuses[commit.hash]} />
+			<Pending>
+				{@const pipeline = (await pipelineStatuses)[commit.hash]}
+				{#if pipeline}
+					<PipelineWorkflows {ownerHandle} {repoName} {pipeline} />
 				{/if}
-			{/await}
+			</Pending>
 		</span>
 	{/if}
 {/snippet}
@@ -127,9 +129,13 @@
 				<Ellipsis class="size-3" aria-hidden="true" />
 			</button>
 		{/if}
-		{#each tagsByCommit[commit.hash] ?? [] as name (name)}
-			<Tag color="gray" class="ml-2 font-mono">{name}</Tag>
-		{/each}
+		{#if tagsByCommit}
+			<Pending>
+				{#each (await tagsByCommit)[commit.hash] ?? [] as name (name)}
+					<Tag color="gray" class="ml-2 font-mono">{name}</Tag>
+				{/each}
+			</Pending>
+		{/if}
 	</div>
 	{#if commit.body && expanded[commit.hash]}
 		<p class="mt-1 typography-paragraph-regular whitespace-pre-wrap text-foreground-muted">

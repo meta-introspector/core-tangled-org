@@ -51,7 +51,9 @@
 			fileDiff: file.is_binary ? undefined : toFileDiffMetadata(file),
 			prerenderedHTML: file.is_binary ? undefined : prerendered?.[diffRowKey(file)],
 			blobUrl:
-				blobBase && file.name.new ? `${blobBase}/${encodePathSegments(file.name.new)}` : undefined
+				blobBase && file.name.new
+					? `${blobBase}/${encodePathSegments(file.name.new)}`
+					: undefined
 		}))
 	);
 

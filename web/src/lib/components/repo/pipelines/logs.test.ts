@@ -72,7 +72,11 @@ describe("LogAccumulator", () => {
 	});
 
 	it("carries an unterminated colour across lines, like the terminal would", () => {
-		const steps = drain([start(1, "Run"), line(1, "\u001b[32mstart\n"), line(1, "still green\n")]);
+		const steps = drain([
+			start(1, "Run"),
+			line(1, "\u001b[32mstart\n"),
+			line(1, "still green\n")
+		]);
 		expect(steps[0].lines[1]).toBe('<span class="ansi-green-fg">still green</span>');
 	});
 
@@ -120,7 +124,9 @@ describe("toRows", () => {
 			"step",
 			"line"
 		]);
-		expect(rows.filter((row) => row.kind === "line").map((row) => row.number)).toEqual([1, 2, 1]);
+		expect(rows.filter((row) => row.kind === "line").map((row) => row.number)).toEqual([
+			1, 2, 1
+		]);
 	});
 
 	it("drops the body of a collapsed step but keeps its header", () => {
