@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import RepoHeader from "./RepoHeader.svelte";
 	import { expect } from "storybook/test";
+	import RepoHeader from "./RepoHeader.svelte";
 	import type { RepoInfo } from "./types";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
@@ -29,6 +29,15 @@
 		source: { ownerHandle: "upstream", name: "tangled" }
 	};
 	const counts = { stars: 128, issues: 7, pulls: 3, forks: 12 };
+
+	const signedOutStars = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		const [star] = await canvas.findAllByRole("link", { name: "Star" });
+		expect(star.getAttribute("href")).toContain("/login?return_url=");
+		const [starredBy] = canvas.getAllByRole("link", { name: "128" });
+		expect(starredBy.getAttribute("href")).toBe("/dawn/tangled/stars");
+	};
 
 	const { Story } = defineMeta({
 		title: "Repo/RepoHeader",
@@ -65,4 +74,7 @@
 		counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }}
 		viewerStarRkey="3jzstar"
 	/>
+</Story>
+<Story name="Signed out" asChild play={signedOutStars}>
+	<RepoHeader {repo} {counts} />
 </Story>
