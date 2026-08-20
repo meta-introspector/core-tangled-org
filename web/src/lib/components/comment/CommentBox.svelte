@@ -1,8 +1,6 @@
 <script lang="ts">
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Reply from "$icon/reply";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import User from "$lib/components/ui/User.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import CommentEditor from "./CommentEditor.svelte";
 	import type { ThreadInput } from "./comments";
@@ -61,25 +59,11 @@
 {/snippet}
 
 {#if isThread}
-	<!-- two-column, mirroring Comment: avatar left, handle + editor right -->
-	<div class="flex gap-2 bg-background-default/50 px-6 py-3">
-		<div class="shrink-0">
-			<Avatar did={authorDid} handle={authorHandle} size="large" />
-		</div>
-		<div class="flex min-w-0 flex-1 flex-col gap-2">
-			<div
-				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle"
-			>
-				<span class="text-foreground-default">{authorHandle}</span>
-			</div>
-			{@render editor()}
-		</div>
+	<div class="bg-background-default/50 p-4">
+		{@render editor()}
 	</div>
 {:else}
 	<div class="rounded-sm border border-border-default bg-background-default p-4 drop-shadow-xs">
-		<div class="pb-2">
-			<User handle={authorHandle} did={authorDid} />
-		</div>
 		{@render editor()}
 	</div>
 {/if}
