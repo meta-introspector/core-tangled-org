@@ -51,7 +51,7 @@
 
 	interface Props {
 		notification: NotificationSummary;
-		onToggleRead?: (id: number, read: boolean) => void;
+		onToggleRead?: (uri: string, read: boolean) => void;
 	}
 
 	let { notification, onToggleRead }: Props = $props();
@@ -65,13 +65,13 @@
 	const toggle = (event: MouseEvent) => {
 		event.preventDefault();
 		event.stopPropagation();
-		onToggleRead?.(notification.id, !notification.read);
+		onToggleRead?.(notification.uri, !notification.read);
 	};
 
 	// client-side navigation leaves a popover open, so a row inside the topbar
 	// dropdown has to dismiss it on the way out
 	const open = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
-		onToggleRead?.(notification.id, true);
+		onToggleRead?.(notification.uri, true);
 		const popover = event.currentTarget.closest("[popover]");
 		if (popover instanceof HTMLElement) popover.hidePopover();
 	};
