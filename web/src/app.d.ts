@@ -7,6 +7,7 @@ declare global {
 				apiUrl: string;
 				deliberiUrl: string;
 				sitesDomain: string;
+				moderationServiceDid: string;
 				camoEnabled: boolean;
 			};
 		}
