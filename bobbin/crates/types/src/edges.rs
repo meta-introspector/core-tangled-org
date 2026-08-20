@@ -419,7 +419,7 @@ fn subscription_edges(
 ) -> Result<Vec<Edge>, ExtractError> {
     use crate::sh_tangled::feed::subscription::SubscriptionSubject;
     let subject = match &record.subject {
-        SubscriptionSubject::Uri(v) => {
+        SubscriptionSubject::Record(v) => {
             let Some(subject) = uri_subject_for_record(&v.uri) else {
                 return Ok(Vec::new());
             };
