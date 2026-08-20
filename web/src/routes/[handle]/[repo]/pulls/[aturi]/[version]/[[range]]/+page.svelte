@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { PageData } from "./$types";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import type { ComponentProps } from "svelte";

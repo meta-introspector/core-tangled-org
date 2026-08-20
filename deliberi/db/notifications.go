@@ -101,6 +101,11 @@ func MarkAllRead(e Execer, recipientDid string) error {
 	return err
 }
 
+func MarkEntityRead(e Execer, recipientDid, entityAt string) error {
+	_, err := e.Exec(`update notifications set read = 1 where recipient_did = ? and entity_at = ? and read = 0`, recipientDid, entityAt)
+	return err
+}
+
 func MarkEmailed(e Execer, ids []int64) error {
 	if len(ids) == 0 {
 		return nil
