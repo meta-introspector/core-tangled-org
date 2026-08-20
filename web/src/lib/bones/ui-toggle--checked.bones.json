@@ -1,0 +1,35 @@
+{
+	"breakpoints": {
+		"375": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 343,
+			"width": 343,
+			"height": 25,
+			"bones": [
+				[0, 2, 9.621, 18, 9999],
+				[11.9534, 2, 10.605, 17, 4]
+			]
+		},
+		"768": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 736,
+			"width": 736,
+			"height": 25,
+			"bones": [
+				[0, 2, 4.4837, 18, 9999],
+				[5.5707, 2, 4.9423, 17, 4]
+			]
+		},
+		"1024": {
+			"name": "ui-toggle--checked",
+			"viewportWidth": 992,
+			"width": 992,
+			"height": 25,
+			"bones": [
+				[0, 2, 3.3266, 18, 9999],
+				[4.1331, 2, 3.6668, 17, 4]
+			]
+		}
+	},
+	"_hash": "f746e7375a7cd12cee152c988ca0d4bf"
+}

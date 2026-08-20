@@ -15,23 +15,47 @@
 				"add a storybook fixture\n\nthis body is hidden until the disclosure button is pressed.\n\nCo-authored-by: riley <riley@example.test>",
 			change_id: "kqpuwoxzrnvs"
 		},
-		stat: { insertions: 2, deletions: 1, files_changed: 2 },
+		stat: { insertions: 6, deletions: 3, files_changed: 2 },
 		diff: [
 			{
 				name: { old: "src/colors.ts", new: "src/colors.ts" },
 				text_fragments: [
 					{
 						OldPosition: 1,
-						OldLines: 3,
+						OldLines: 23,
 						NewPosition: 1,
-						NewLines: 4,
-						LinesAdded: 2,
-						LinesDeleted: 1,
+						NewLines: 26,
+						LinesAdded: 6,
+						LinesDeleted: 3,
 						Lines: [
-							{ Op: 0, Line: "export const palette = {\n" },
+							{ Op: 0, Line: "export interface Palette {\n" },
+							{ Op: 0, Line: "\tbackground: string;\n" },
+							{ Op: 0, Line: "\tforeground: string;\n" },
+							{ Op: 0, Line: "\tborder: string;\n" },
+							{ Op: 0, Line: "\taccent: string;\n" },
+							{ Op: 0, Line: "}\n" },
+							{ Op: 0, Line: "\n" },
+							{ Op: 0, Line: "export const palette: Palette = {\n" },
 							{ Op: 1, Line: '\tbackground: "white",\n' },
 							{ Op: 2, Line: '\tbackground: "oklch(0.98 0 0)",\n' },
+							{ Op: 1, Line: '\tforeground: "black",\n' },
 							{ Op: 2, Line: '\tforeground: "oklch(0.2 0 0)",\n' },
+							{ Op: 0, Line: '\tborder: "oklch(0.88 0 0)",\n' },
+							{ Op: 2, Line: '\taccent: "oklch(0.62 0.18 250)",\n' },
+							{ Op: 0, Line: "};\n" },
+							{ Op: 0, Line: "\n" },
+							{ Op: 0, Line: "export const syntax = {\n" },
+							{ Op: 1, Line: '\tcomment: "#777",\n' },
+							{ Op: 2, Line: '\tcomment: "oklch(0.55 0 0)",\n' },
+							{ Op: 2, Line: '\tkeyword: "oklch(0.52 0.2 285)",\n' },
+							{ Op: 0, Line: '\tstring: "oklch(0.58 0.16 145)",\n' },
+							{ Op: 0, Line: '\tnumber: "oklch(0.6 0.15 55)",\n' },
+							{ Op: 0, Line: "};\n" },
+							{ Op: 0, Line: "\n" },
+							{ Op: 0, Line: "export const theme = {\n" },
+							{ Op: 0, Line: "\tpalette,\n" },
+							{ Op: 0, Line: "\tsyntax,\n" },
+							{ Op: 2, Line: "\tdark: false\n" },
 							{ Op: 0, Line: "};\n" }
 						]
 					}

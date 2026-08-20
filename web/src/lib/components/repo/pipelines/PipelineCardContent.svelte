@@ -47,8 +47,9 @@
 	import { longSummary, totalDuration } from "./pipeline";
 	import PipelineWorkflows from "./PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import Skeleton from "$lib/components/ui/Skeleton.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesShortText from "$lib/bones/ui-loadingprimitives--short-text.bones.json";
 	import Button from "$lib/components/ui/Button.svelte";
 
 	interface Props {
@@ -94,7 +95,7 @@
 			{@const sourceLabel = pipeline.trigger.sourceLabel}
 			<Pending>
 				{#snippet skeleton()}
-					<Skeleton class="h-4.5 w-28 rounded-sm" />
+					<Bones capture={uiLoadingprimitivesShortText} class="w-28" />
 				{/snippet}
 				{#snippet failed()}
 					<span class={classes.triggerRef()}>{sourceLabel}</span>

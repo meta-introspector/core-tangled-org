@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect } from "storybook/test";
+	import { expect, waitFor } from "storybook/test";
 	import Tabs from "./Tabs.svelte";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
@@ -41,10 +41,9 @@
 	name="StreamingCounts"
 	args={{ tabs: streamingTabs, active: "open" }}
 	play={async ({ canvas }) => {
-		// the settled count renders, the pending one stays out of the tab
 		await expect(await canvas.findByText("28")).toBeVisible();
 		const open = canvas.getByRole("link", { name: "Open" });
-		await expect(open).not.toHaveTextContent(/\d/);
+		await waitFor(() => expect(open.querySelector(".bone-pulse")).toBeVisible());
 	}}
 />
 <!-- the vertical variant is the settings sidebar shape: it stretches to its container

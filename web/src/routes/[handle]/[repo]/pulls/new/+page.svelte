@@ -2,6 +2,8 @@
 	import { page } from "$app/state";
 	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoPullsPullcomposeDefault from "$lib/bones/repo-pulls-pullcompose--default.bones.json";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
@@ -26,6 +28,9 @@
 
 <TabPanel class="py-6">
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={repoPullsPullcomposeDefault} />
+		{/snippet}
 		{@const repo = await data.repo}
 		{@const compose = await data.compose}
 		{@const markup = {

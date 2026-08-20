@@ -2,6 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { commitStatuses } from "$lib/api/commitStatuses";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoCommitlogviewSkeletonFixture from "$lib/bones/repo-commitlogview--skeleton-fixture.bones.json";
 	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
@@ -19,6 +21,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoCommitlogviewSkeletonFixture} />
+	{/snippet}
 	{@const repo = await data.repo}
 	{@const commits = await data.commits}
 	<CommitLogView

@@ -1,0 +1,111 @@
+{
+	"breakpoints": [375, 768, 1024],
+	"out": "./src/lib/bones",
+	"wait": 100,
+	"animate": "pulse",
+	"skeletons": {
+		"profile-followcard--bordered": {
+			"route": "/iframe.html?id=profile-followcard--bordered&viewMode=story"
+		},
+		"profile-networkvouches--many-vouches": {
+			"route": "/iframe.html?id=profile-networkvouches--many-vouches&viewMode=story"
+		},
+		"profile-overviewtab--skeleton-fixture": {
+			"route": "/iframe.html?id=profile-overviewtab--skeleton-fixture&viewMode=story"
+		},
+		"profile-profilechrome--skeleton-fixture": {
+			"route": "/iframe.html?id=profile-profilechrome--skeleton-fixture&viewMode=story"
+		},
+		"profile-repolisttab--skeleton-fixture": {
+			"route": "/iframe.html?id=profile-repolisttab--skeleton-fixture&viewMode=story"
+		},
+		"profile-stringcard--default": {
+			"route": "/iframe.html?id=profile-stringcard--default&viewMode=story"
+		},
+		"repo-blobview--code-file": {
+			"route": "/iframe.html?id=repo-blobview--code-file&viewMode=story"
+		},
+		"repo-blobview--markdown-skeleton-fixture": {
+			"route": "/iframe.html?id=repo-blobview--markdown-skeleton-fixture&viewMode=story"
+		},
+		"repo-branchtable--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-branchtable--skeleton-fixture&viewMode=story"
+		},
+		"repo-commitlogview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-commitlogview--skeleton-fixture&viewMode=story"
+		},
+		"repo-commitview--full-commit": {
+			"route": "/iframe.html?id=repo-commitview--full-commit&viewMode=story"
+		},
+		"repo-issues-issueform--create": {
+			"route": "/iframe.html?id=repo-issues-issueform--create&viewMode=story"
+		},
+		"repo-issues-issuelist--default": {
+			"route": "/iframe.html?id=repo-issues-issuelist--default&viewMode=story"
+		},
+		"repo-issues-issuethreadview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-issues-issuethreadview--skeleton-fixture&viewMode=story"
+		},
+		"repo-issues-issuetoolbar--open": {
+			"route": "/iframe.html?id=repo-issues-issuetoolbar--open&viewMode=story"
+		},
+		"repo-pipelines-pipelinelist--default": {
+			"route": "/iframe.html?id=repo-pipelines-pipelinelist--default&viewMode=story"
+		},
+		"repo-pipelines-pipelinetoolbar--all": {
+			"route": "/iframe.html?id=repo-pipelines-pipelinetoolbar--all&viewMode=story"
+		},
+		"repo-pipelines-workflowrunview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-pipelines-workflowrunview--skeleton-fixture&viewMode=story"
+		},
+		"repo-pulls-pullcompose--default": {
+			"route": "/iframe.html?id=repo-pulls-pullcompose--default&viewMode=story"
+		},
+		"repo-pulls-pulllist--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-pulls-pulllist--skeleton-fixture&viewMode=story"
+		},
+		"repo-pulls-pulltoolbar--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-pulls-pulltoolbar--skeleton-fixture&viewMode=story"
+		},
+		"repo-readme--rendered-sanitized-html": {
+			"route": "/iframe.html?id=repo-readme--rendered-sanitized-html&viewMode=story"
+		},
+		"repo-repocard--with-star-button": {
+			"route": "/iframe.html?id=repo-repocard--with-star-button&viewMode=story"
+		},
+		"repo-repoheader--full-metadata": {
+			"route": "/iframe.html?id=repo-repoheader--full-metadata&viewMode=story"
+		},
+		"repo-repoindexview--panel-skeleton-fixture": {
+			"route": "/iframe.html?id=repo-repoindexview--panel-skeleton-fixture&viewMode=story"
+		},
+		"repo-repoindexview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-repoindexview--skeleton-fixture&viewMode=story"
+		},
+		"repo-starredbylist--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-starredbylist--skeleton-fixture&viewMode=story"
+		},
+		"repo-tagcard--annotated": {
+			"route": "/iframe.html?id=repo-tagcard--annotated&viewMode=story"
+		},
+		"repo-taglist--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-taglist--skeleton-fixture&viewMode=story"
+		},
+		"repo-treeview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-treeview--skeleton-fixture&viewMode=story"
+		},
+		"settings-settingspanel--content-skeleton-fixture": {
+			"route": "/iframe.html?id=settings-settingspanel--content-skeleton-fixture&viewMode=story"
+		},
+		"settings-settingspanel--skeleton-fixture": {
+			"route": "/iframe.html?id=settings-settingspanel--skeleton-fixture&viewMode=story"
+		},
+		"ui-loadingprimitives--count": {
+			"route": "/iframe.html?id=ui-loadingprimitives--count&viewMode=story"
+		},
+		"ui-loadingprimitives--short-text": {
+			"route": "/iframe.html?id=ui-loadingprimitives--short-text&viewMode=story"
+		},
+		"ui-toggle--checked": { "route": "/iframe.html?id=ui-toggle--checked&viewMode=story" }
+	}
+}

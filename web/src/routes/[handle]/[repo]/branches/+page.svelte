@@ -2,6 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import BranchTable from "$lib/components/repo/BranchTable.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoBranchtableSkeletonFixture from "$lib/bones/repo-branchtable--skeleton-fixture.bones.json";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
@@ -19,6 +21,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoBranchtableSkeletonFixture} />
+	{/snippet}
 	{@const repo = await data.repo}
 	<BranchTable
 		ownerHandle={repo.ownerHandle}

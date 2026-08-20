@@ -1,0 +1,41 @@
+{
+	"breakpoints": {
+		"375": {
+			"name": "profile-stringcard--default",
+			"viewportWidth": 343,
+			"width": 343,
+			"height": 130,
+			"bones": [
+				[0, 0, 100, 130, 4, true, 15, true],
+				[7.2886, 19, 16.0122, 17, 4],
+				[7.2886, 44, 65.1831, 15, 4],
+				[7.2886, 95, 35.687, 15, 4]
+			]
+		},
+		"768": {
+			"name": "profile-stringcard--default",
+			"viewportWidth": 736,
+			"width": 736,
+			"height": 130,
+			"bones": [
+				[0, 0, 100, 130, 4, true, 15, true],
+				[3.3967, 19, 7.4622, 17, 4],
+				[3.3967, 44, 30.3775, 15, 4],
+				[3.3967, 95, 16.6313, 15, 4]
+			]
+		},
+		"1024": {
+			"name": "profile-stringcard--default",
+			"viewportWidth": 992,
+			"width": 992,
+			"height": 130,
+			"bones": [
+				[0, 0, 100, 130, 4, true, 15, true],
+				[2.5202, 19, 5.5365, 17, 4],
+				[2.5202, 44, 22.5381, 15, 4],
+				[2.5202, 95, 12.3393, 15, 4]
+			]
+		}
+	},
+	"_hash": "bd30ef84280dccf7dca2b83cf78166b3"
+}

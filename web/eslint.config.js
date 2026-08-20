@@ -34,7 +34,12 @@ export default defineConfig(
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js"],
 		languageOptions: {
 			parserOptions: {
-				projectService: { allowDefaultProject: [".storybook/MockAuth.svelte"] },
+				projectService: {
+					allowDefaultProject: [
+						".storybook/MockAuth.svelte",
+						".storybook/BoneCaptureDecorator.svelte"
+					]
+				},
 				extraFileExtensions: [".svelte"],
 				parser: ts.parser
 			}

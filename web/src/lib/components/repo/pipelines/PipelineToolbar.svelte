@@ -23,6 +23,8 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
 	import type { PipelineFilter } from "./pipeline";
 	import PipelineSearch from "./PipelineSearch.svelte";
 	import { formatCount } from "$lib/format";
@@ -88,6 +90,13 @@
 
 {#snippet pendingCount(value: number | Promise<number>)}
 	<Pending>
+		{#snippet skeleton()}
+			<span class={classes.count()}>
+				<Play />
+				<Bones capture={uiLoadingprimitivesCount} class="inline-block w-5 align-middle" />
+				pipeline runs
+			</span>
+		{/snippet}
 		{@const count = await value}
 		{#if count > 0}
 			<span class={classes.count()}>

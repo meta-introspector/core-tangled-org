@@ -7,6 +7,8 @@
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
 	import { formatCount } from "$lib/format";
@@ -53,6 +55,12 @@
 			>
 				{#if typeof counts === "object" && counts !== null && "then" in counts}
 					<Pending>
+						{#snippet skeleton()}
+							<Bones
+								capture={uiLoadingprimitivesCount}
+								class="inline-block w-8 align-middle"
+							/>
+						{/snippet}
 						{formatCount((await counts).forks)}
 					</Pending>
 				{:else}

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoIssuesIssuethreadviewSkeletonFixture from "$lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
 	import IssueThreadView from "$lib/components/repo/issues/IssueThreadView.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -8,6 +10,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoIssuesIssuethreadviewSkeletonFixture} />
+	{/snippet}
 	{@const repo = await data.repo}
 	{@const result = await data.page}
 	{#if result.kind === "ok"}

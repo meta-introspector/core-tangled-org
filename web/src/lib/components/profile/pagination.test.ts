@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createOffsetPager, discoveredPageCount, pageCount } from "./pagination.svelte";
+import { createOffsetPager, discoveredPageCount, pageCount, pageRows } from "./pagination.svelte";
 
 describe("profile pagination counts", () => {
 	it("uses the known total for profile lists", () => {
@@ -12,6 +12,13 @@ describe("profile pagination counts", () => {
 		expect(discoveredPageCount(1, false)).toBe(1);
 		expect(discoveredPageCount(1, true)).toBe(2);
 		expect(discoveredPageCount(2, true)).toBe(3);
+	});
+
+	it("sizes a page's skeleton to the items it will hold", () => {
+		expect(pageRows(1, 30, 100)).toBe(30);
+		expect(pageRows(4, 30, 100)).toBe(10);
+		expect(pageRows(4, 30, 90)).toBe(1);
+		expect(pageRows(4, 30)).toBe(30);
 	});
 
 	it("jumps to a page in one fetch", async () => {
@@ -41,7 +48,10 @@ describe("profile pagination counts", () => {
 		);
 
 		const loading = pager.select(2);
-		expect(pager.state).toEqual({ kind: "loading", page: 1 });
+		// while loading, state points to the incoming page, not the page left behind
+		expect(pager.state).toEqual({ kind: "loading", page: 2 });
+		expect(pager.items).toEqual([]);
+		expect(pager.hasNext).toBe(true);
 		release(["second"]);
 		await loading;
 		expect(pager.state).toEqual({ kind: "at-page", page: 2 });
