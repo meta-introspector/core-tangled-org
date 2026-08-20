@@ -22,7 +22,7 @@
           },
           "commit": {
             "type": "ref",
-            "ref": "org.tangled.git.object",
+            "ref": "org.tangled.git.oid",
             "description": "ID of commit that is getting reviewed."
           },
           "state": {

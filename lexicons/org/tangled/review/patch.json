@@ -20,8 +20,8 @@
             "format": "record-key",
             "description": "ticket-id"
           },
-          "base": { "type": "ref", "ref": "org.tangled.git.object" },
-          "head": { "type": "ref", "ref": "org.tangled.git.object" },
+          "base": { "type": "ref", "ref": "org.tangled.git.oid" },
+          "head": { "type": "ref", "ref": "org.tangled.git.oid" },
           "createdAt": { "type": "string", "format": "datetime" }
         }
       }

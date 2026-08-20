@@ -10,7 +10,7 @@
       ],
       "properties": {
         "repo": { "type": "string", "format": "did" },
-        "commit": { "type": "union", "refs": ["sh.tangled.git.oid"] }
+        "commit": { "type": "ref", "ref": "sh.tangled.git.oid" }
       }
     },
     "view": {
