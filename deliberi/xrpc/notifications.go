@@ -128,6 +128,33 @@ func (x *Xrpc) NotificationUpdateSeen(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
+func (x *Xrpc) NotificationMarkEntityRead(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger.With("handler", "NotificationMarkEntityRead")
+
+	did, ok := actorDid(r)
+	if !ok {
+		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
+		return
+	}
+
+	var input tangled.TempNotificationMarkEntityRead_Input
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, errBadRequestBody, http.StatusBadRequest)
+		return
+	}
+	if input.EntityAt == "" {
+		writeError(w, badRequestError("entityAt is required"), http.StatusBadRequest)
+		return
+	}
+
+	if err := db.MarkEntityRead(x.DB, did, input.EntityAt); err != nil {
+		l.Error("failed to mark entity notifications read", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusOK)
+}
+
 func (x *Xrpc) NotificationMarkAllRead(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "NotificationMarkAllRead")
 
