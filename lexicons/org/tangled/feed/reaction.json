@@ -20,7 +20,7 @@
           "reaction": {
             "type": "string",
             "maxGraphemes": 1,
-            "knownValues": ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"]
+            "enum": ["👍", "👎", "😆", "🎉", "🫤", "❤️", "🚀", "👀"]
           },
           "createdAt": {
             "type": "string",
