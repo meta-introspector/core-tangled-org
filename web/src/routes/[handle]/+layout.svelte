@@ -4,6 +4,8 @@
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import ProfileShell from "$lib/components/profile/ProfileShell.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import profileProfilechromeSkeletonFixture from "$lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
 
 	let { children, data } = $props();
 
@@ -56,6 +58,9 @@
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
 		<Pending>
+			{#snippet skeleton()}
+				<Bones capture={profileProfilechromeSkeletonFixture} />
+			{/snippet}
 			{#snippet failed(cause: unknown)}
 				<div class="px-4 py-8">
 					<Error size="large" label={failureLabel(cause)} />

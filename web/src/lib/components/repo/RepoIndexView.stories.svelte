@@ -95,6 +95,57 @@
 		totalTags: 100,
 		refs: { ...content.refs, capped: true }
 	});
+	const skeletonFiles: IndexContent["files"] = [
+		{ name: "appview", kind: "directory", size: 0 },
+		{ name: "bobbin", kind: "directory", size: 0 },
+		{ name: "cmd", kind: "directory", size: 0 },
+		{ name: "docs", kind: "directory", size: 0 },
+		{ name: "web", kind: "directory", size: 0 },
+		{ name: "AGENTS.md", kind: "file", size: 1842 },
+		{ name: "LICENSE", kind: "file", size: 1067 },
+		{ name: "README.md", kind: "file", size: 4280 }
+	];
+	const skeletonCommits = Array.from({ length: 5 }, (_, index) => {
+		const commit = commits[index % commits.length]!;
+		const prefix = String(index).repeat(8);
+		return { ...commit, hash: `${prefix}${commit.hash}`.slice(0, 40), shortHash: prefix };
+	});
+	const skeletonBranches: IndexContent["branches"] = ["main", "next", "feature/skeletons"].map(
+		(name, index) => ({
+			name,
+			hash: skeletonCommits[index]!.hash,
+			when: skeletonCommits[index]!.when,
+			isDefault: index === 0
+		})
+	);
+	const skeletonTags: IndexContent["tags"] = ["v1.0.0", "v0.9.0", "v0.8.0"].map(
+		(name, index) => ({
+			name,
+			hash: skeletonCommits[index]!.hash,
+			commitHash: skeletonCommits[index]!.hash
+		})
+	);
+	const skeletonReadme = `
+		<h1>Tangled</h1>
+		<p>A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.</p>
+		<h2>Development</h2>
+		<p>The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.</p>
+	`;
+	const skeletonData = indexData(
+		{
+			files: skeletonFiles,
+			commits: skeletonCommits,
+			branches: skeletonBranches,
+			totalBranches: skeletonBranches.length,
+			tags: skeletonTags,
+			totalTags: skeletonTags.length
+		},
+		{ readmeHtml: Promise.resolve(skeletonReadme) }
+	);
+	const panelSkeletonData = indexData(
+		{ files: skeletonFiles, readme: null },
+		{ readmeHtml: Promise.resolve(null) }
+	);
 	const emptyData = indexData(
 		{
 			availability: "empty",
@@ -132,6 +183,8 @@
 <Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
 <Story name="Knot needs upgrade" args={{ data: indexData({ availability: "needs-upgrade" }) }} />
 <Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
+<Story name="Skeleton fixture" args={{ data: skeletonData }} />
+<Story name="Panel skeleton fixture" args={{ data: panelSkeletonData }} />
 <Story name="Empty repository" asChild parameters={{ auth: false }}>
 	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>

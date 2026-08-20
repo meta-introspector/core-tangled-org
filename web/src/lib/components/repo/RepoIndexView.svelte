@@ -10,6 +10,9 @@
 	import LanguageBar from "./LanguageBar.svelte";
 	import PanelHeader from "./PanelHeader.svelte";
 	import Readme from "./Readme.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoReadmeRenderedSanitizedHtml from "$lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import repoRepoindexviewPanelSkeletonFixture from "$lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
 	import RepoToolbar from "./RepoToolbar.svelte";
 	import TagList from "./TagList.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -31,6 +34,10 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoRepoindexviewPanelSkeletonFixture} />
+	{/snippet}
+
 	{@const content = await data.content}
 	<TabPanel class="relative mx-auto w-full">
 		{#if content.availability === "needs-upgrade"}
@@ -147,6 +154,10 @@
 </Pending>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoReadmeRenderedSanitizedHtml} />
+	{/snippet}
+
 	{@const readme = (await data.content).readme}
 	{#if readme}
 		<Readme

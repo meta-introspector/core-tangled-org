@@ -6,17 +6,37 @@
 	import StringListTab from "$lib/components/profile/tabs/StringListTab.svelte";
 	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import Section from "$lib/components/ui/Section.svelte";
+	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
+	import profileNetworkvouchesManyVouches from "$lib/bones/profile-networkvouches--many-vouches.bones.json";
+	import profileOverviewtabSkeletonFixture from "$lib/bones/profile-overviewtab--skeleton-fixture.bones.json";
+	import profileRepolisttabSkeletonFixture from "$lib/bones/profile-repolisttab--skeleton-fixture.bones.json";
+	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
+	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
 
 	let { data } = $props();
 </script>
 
+{#snippet peopleSkeleton(title: string)}
+	<Section {title} empty={false} emptyMessage="">
+		<Bones capture={profileFollowcardBordered} repeat={30} class="flex flex-col gap-4" />
+	</Section>
+{/snippet}
+
 {#if data.tab === "overview"}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={profileOverviewtabSkeletonFixture} />
+		{/snippet}
 		{@const identity = await data.identity}
 		<OverviewTab pinned={await data.overview.pinned} handle={identity.handle} />
 	</Pending>
 {:else if data.tab === "repos"}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={profileRepolisttabSkeletonFixture} />
+		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<RepoListTab
@@ -28,12 +48,18 @@
 	</Pending>
 {:else if data.tab === "starred"}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={repoRepocardWithStarButton} repeat={30} class="flex flex-col gap-4" />
+		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<StarredTab initial={await data.stars} total={counts.stars} did={identity.did} />
 	</Pending>
 {:else if data.tab === "strings"}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={profileStringcardDefault} repeat={30} class="flex flex-col gap-4" />
+		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<StringListTab
@@ -45,6 +71,9 @@
 	</Pending>
 {:else if data.tab === "followers"}
 	<Pending>
+		{#snippet skeleton()}
+			{@render peopleSkeleton("Followers")}
+		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<PeopleTab
@@ -58,6 +87,9 @@
 	</Pending>
 {:else if data.tab === "following"}
 	<Pending>
+		{#snippet skeleton()}
+			{@render peopleSkeleton("Following")}
+		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
 		<PeopleTab
@@ -71,6 +103,9 @@
 	</Pending>
 {:else if data.tab === "vouches"}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={profileNetworkvouchesManyVouches} />
+		{/snippet}
 		{@const identity = await data.identity}
 		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
 	</Pending>

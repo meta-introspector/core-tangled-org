@@ -17,6 +17,11 @@
 		title: "Profile/FollowCard",
 		component: FollowCard,
 		tags: ["autodocs"],
+		parameters: {
+			bones: {
+				class: "w-[calc(100%-3rem)] md:w-[calc(72.7273%-2.4545rem)]"
+			}
+		},
 		argTypes: {
 			border: { control: "boolean" },
 			shadow: { control: "boolean" },

@@ -5,6 +5,8 @@
 	import type { InputTag } from "$lib/components/ui/inputField";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
@@ -83,6 +85,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
