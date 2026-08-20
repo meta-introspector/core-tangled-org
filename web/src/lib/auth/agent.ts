@@ -1,9 +1,10 @@
 import { Client, ok } from "@atcute/client";
 import { mainSchema as getServiceAuthSchema } from "@atcute/atproto/types/server/getServiceAuth";
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { AtprotoAudience, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
-export const createClient = (agent: OAuthUserAgent): Client => new Client({ handler: agent });
+export const createClient = (agent: OAuthUserAgent, proxy?: AtprotoAudience): Client =>
+	new Client({ handler: agent, proxy: proxy ?? null });
 
 export interface ServiceAuthOptions {
 	// service did for the jwt aud claim
