@@ -85,8 +85,6 @@
 
 	const preview = $derived(filtered.slice(0, PREVIEW_LIMIT));
 
-	const allRead = $derived(filtered.every((n) => n.read));
-
 	const toggleRead = async (uri: string, read: boolean) => {
 		overrides = { ...overrides, [uri]: read };
 		if (fixtures) return;
@@ -97,11 +95,11 @@
 		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {});
 	};
 
-	const markAll = async (read: boolean) => {
+	const markAllRead = async () => {
 		const next: Record<string, boolean> = {};
-		for (const n of filtered) next[n.uri] = read;
+		for (const n of filtered) next[n.uri] = true;
 		overrides = { ...overrides, ...next };
-		if (!read || fixtures) return;
+		if (fixtures) return;
 		const agent = auth.agent;
 		const config = page.data.publicConfig;
 		if (!agent || !config?.deliberiUrl) return;
@@ -166,11 +164,11 @@
 			<NotificationToolbar
 				{readFilter}
 				{categoryFilter}
-				{allRead}
+				hasNotifications={filtered.length > 0}
 				preferences={false}
 				onReadFilter={(filter) => (readFilter = filter)}
 				onCategoryFilter={(filter) => (categoryFilter = filter)}
-				onMarkAll={markAll}
+				onMarkAllRead={markAllRead}
 			/>
 		</div>
 
