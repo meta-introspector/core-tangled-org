@@ -16,7 +16,7 @@
 		// is too short for the date headings to earn their space
 		border?: boolean;
 		grouped?: boolean;
-		onToggleRead?: (id: number, read: boolean) => void;
+		onToggleRead?: (uri: string, read: boolean) => void;
 	}
 
 	let {
@@ -93,7 +93,7 @@
 						{section.label}
 					</div>
 				{/if}
-				{#each section.items as notification (notification.id)}
+				{#each section.items as notification (notification.uri)}
 					<NotificationItem {notification} {onToggleRead} />
 				{/each}
 			{/if}

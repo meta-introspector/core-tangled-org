@@ -1,22 +1,34 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import { notifications as fixtures } from "./mock";
+	import { createBobbinClient } from "$lib/api/client";
+	import { createDeliberiClient } from "$lib/api/deliberi";
+	import {
+		getUnreadCount,
+		hydrateNotifications,
+		listNotifications,
+		markAllNotificationsRead,
+		updateNotificationSeen
+	} from "$lib/api/notifications";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createLoad } from "$lib/action.svelte";
 	import { notificationCategory } from "./notification";
 	import NotificationList from "./NotificationList.svelte";
 	import NotificationToolbar from "./NotificationToolbar.svelte";
 	import type { CategoryFilter, NotificationSummary, ReadFilter } from "./types";
 
 	interface Props {
-		// same fixtures the /notifications page loads: the xrpc method returns
-		// at-uris where these rows need a repo name, a number and a title.
+		/** optional fixture override for storybook; omitted → loads from deliberi */
 		notifications?: NotificationSummary[];
 	}
 
-	let { notifications = fixtures }: Props = $props();
+	let { notifications: fixtures }: Props = $props();
+
+	const auth = getAuth();
 
 	// the appview preview serves five rows and sends the rest to the full page
 	const PREVIEW_LIMIT = 5;
@@ -24,26 +36,48 @@
 	let readFilter = $state<ReadFilter>("unread");
 	let categoryFilter = $state<CategoryFilter>("all");
 
-	// read state lives here while the dropdown runs on fixtures; a wired bell would
-	// post org.tangled.temp.notification.updateSeen and refetch instead.
-	let overrides = $state<Record<number, boolean>>({});
+	let overrides = $state<Record<string, boolean>>({});
+
+	const previewLoad = createLoad(async () => {
+		if (fixtures) {
+			const unread = fixtures.filter((n) => !n.read).length;
+			return { summaries: fixtures, totalUnread: unread };
+		}
+		const agent = auth.agent;
+		const config = page.data.publicConfig;
+		if (!agent || !config?.deliberiUrl || !config?.bobbinUrl) throw new Error("Not ready");
+
+		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
+		const bobbin = createBobbinClient({ serviceUrl: config.bobbinUrl });
+
+		const [countResult, listResult] = await Promise.all([
+			getUnreadCount(deliberi),
+			listNotifications(deliberi, { read: readFilter, limit: PREVIEW_LIMIT }).then((r) =>
+				hydrateNotifications(bobbin, r.notifications)
+			)
+		]);
+		return { summaries: listResult, totalUnread: countResult.count };
+	});
+
+	const notifications = $derived(previewLoad.data?.summaries ?? []);
+	const totalUnread = $derived(previewLoad.data?.totalUnread ?? 0);
 
 	const all = $derived(
-		notifications.map((n) => (n.id in overrides ? { ...n, read: overrides[n.id] } : n))
+		notifications.map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
 	);
 
 	// the badge counts everything unread, not the rows this filter shows
-	const unreadCount = $derived(all.filter((n) => !n.read).length);
+	const unreadCount = $derived(totalUnread);
 	const badge = $derived(unreadCount > 99 ? "99+" : String(unreadCount));
 
 	// the unread tab filters on the data as it loaded, never on the local read
 	// state, so toggling a row restyles it in place instead of dropping it out of
 	// the list under the cursor.
-	const unreadOnLoad = $derived(new Set(notifications.filter((n) => !n.read).map((n) => n.id)));
+	const unreadOnLoad = $derived(new Set(notifications.filter((n) => !n.read).map((n) => n.uri)));
 
 	const filtered = $derived(
 		all
-			.filter((n) => readFilter !== "unread" || unreadOnLoad.has(n.id))
+			.filter((n) => readFilter !== "unread" || unreadOnLoad.has(n.uri))
 			.filter(
 				(n) => categoryFilter === "all" || notificationCategory(n.type) === categoryFilter
 			)
@@ -53,12 +87,26 @@
 
 	const allRead = $derived(filtered.every((n) => n.read));
 
-	const toggleRead = (id: number, read: boolean) => {
-		overrides[id] = read;
+	const toggleRead = async (uri: string, read: boolean) => {
+		overrides = { ...overrides, [uri]: read };
+		if (fixtures) return;
+		const agent = auth.agent;
+		const config = page.data.publicConfig;
+		if (!agent || !config?.deliberiUrl) return;
+		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
+		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {});
 	};
 
-	const markAll = (read: boolean) => {
-		for (const n of filtered) overrides[n.id] = read;
+	const markAll = async (read: boolean) => {
+		const next: Record<string, boolean> = {};
+		for (const n of filtered) next[n.uri] = read;
+		overrides = { ...overrides, ...next };
+		if (!read || fixtures) return;
+		const agent = auth.agent;
+		const config = page.data.publicConfig;
+		if (!agent || !config?.deliberiUrl) return;
+		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
+		await markAllNotificationsRead(deliberi).catch(() => {});
 	};
 
 	// the popover survives a client-side navigation unless something closes it
