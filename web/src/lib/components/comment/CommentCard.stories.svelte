@@ -60,3 +60,33 @@
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 	}}
 />
+
+<!-- logged in to several accounts: the reply box carries an account picker -->
+<Story
+	name="Replying with several accounts"
+	parameters={{ auth: { accounts: 2 } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Leave a reply..." }));
+		await waitFor(() => canvas.getByPlaceholderText(/write a reply/i));
+		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: /comment as bob/i })).toBeVisible()
+		);
+	}}
+/>
+
+<!-- an edit keeps the record's author, so no picker even with several accounts -->
+<Story
+	name="Editing with several accounts"
+	args={{ thread: myThread }}
+	parameters={{ auth: { accounts: 2 } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
+		await waitFor(() => canvas.getByPlaceholderText(/edit your comment/i));
+		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
+		expect(canvas.queryByRole("button", { name: /comment as/i })).toBeNull();
+	}}
+/>
