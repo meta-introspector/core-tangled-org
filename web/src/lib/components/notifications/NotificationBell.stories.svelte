@@ -9,6 +9,7 @@
 	const many = Array.from({ length: 120 }, (_, index) => ({
 		...notifications[index % notifications.length],
 		id: index + 1,
+		uri: `at://mock/notif/${index + 1}`,
 		read: false
 	}));
 
