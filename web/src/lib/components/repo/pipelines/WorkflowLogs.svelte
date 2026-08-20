@@ -33,6 +33,15 @@
 		line: 22,
 		gap: 8
 	};
+
+	// slack for a fractional scrollTop. it has to stay under one line, or a single
+	// appended line still reads as "at the end" and the tail creeps along after the
+	// reader took over
+	const END_SLACK = 8;
+
+	// a scroll event lands a frame or two after the virtualizer sets scrollTop, so
+	// anything inside this window is ours and never counts as the reader scrolling
+	const COMMAND_WINDOW = 120;
 </script>
 
 <script lang="ts">
@@ -41,11 +50,15 @@
 	import {
 		createVirtualizer,
 		defaultRangeExtractor,
-		type SvelteVirtualizer
+		elementScroll,
+		type SvelteVirtualizer,
+		type VirtualizerOptions
 	} from "@tanstack/svelte-virtual";
+	import ArrowDownToLine from "$icon/arrow-down-to-line";
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronRight from "$icon/chevron-right";
 	import TriangleAlert from "$icon/triangle-alert";
+	import Button from "$lib/components/ui/Button.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Elapsed from "./Elapsed.svelte";
@@ -55,17 +68,26 @@
 	interface Props {
 		steps: LogStep[];
 		status: LogStreamStatus;
+		// the run is still going, so the tail is worth following
+		live?: boolean;
 		// stream error frame if spindle sent one
 		error?: string | null;
 	}
 
-	let { steps, status, error = null }: Props = $props();
+	let { steps, status, live = false, error = null }: Props = $props();
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
-	let following = $state(true);
+	// the reader scrolled away from the tail and owns the viewport until they come back
+	let detached = $state(false);
+	// a selection in flight, so new lines must not pull the text out from under it
+	let selecting = $state(false);
+	let commandedAt = 0;
+	let openedAtTail = false;
 	// explicitly toggled step ids
 	const toggled = new SvelteSet<number>();
+
+	const following = $derived(live && !detached && !selecting);
 
 	const collapsed = $derived(
 		new Set(
@@ -90,18 +112,36 @@
 		return indexes;
 	};
 
+	// every scroll the virtualizer performs comes through here, which is how the
+	// scroll handler tells our own scrolling apart from the reader's
+	const scrollToFn: VirtualizerOptions<HTMLDivElement, HTMLElement>["scrollToFn"] = (
+		offset,
+		options,
+		instance
+	) => {
+		commandedAt = performance.now();
+		elementScroll(offset, options, instance);
+	};
+
 	const virtualizer = createVirtualizer<HTMLDivElement, HTMLElement>({
 		count: 0,
 		getScrollElement: () => viewport,
 		estimateSize: () => ROW_HEIGHT.line,
 		measureElement: (element) => Math.round(element.getBoundingClientRect().height),
 		overscan: 24,
-		rangeExtractor
+		rangeExtractor,
+		scrollToFn,
+		// hold the bottom edge still while rows land and remeasure, instead of
+		// letting a corrected estimate shift the text under the reader
+		anchorTo: "end",
+		scrollEndThreshold: END_SLACK,
+		followOnAppend: false
 	});
 
 	$effect.pre(() => {
 		const current = rows;
 		const scroller = viewport;
+		const follow = following;
 		untrack(() =>
 			$virtualizer.setOptions({
 				count: current.length,
@@ -109,23 +149,51 @@
 				estimateSize: (index) =>
 					current[index] ? ROW_HEIGHT[current[index].kind] : ROW_HEIGHT.line,
 				getItemKey: (index) => (current[index] ? rowKey(current[index], index) : index),
-				rangeExtractor
+				rangeExtractor,
+				// the virtualizer only follows when the viewport already sat at the end,
+				// so a reader who scrolled up keeps their place
+				followOnAppend: follow
 			})
 		);
 	});
 
-	// scroll to bottom directly as new lines land and remeasure
+	// a live run opens on its tail. a finished one opens at the first step, the way
+	// you read a log you already know the end of
 	$effect(() => {
-		const scroller = viewport;
-		const bottom = $virtualizer.getTotalSize();
-		if (!scroller || !untrack(() => following)) return;
-		scroller.scrollTop = bottom;
+		const instance = $virtualizer;
+		if (openedAtTail || !live || !viewport || rows.length === 0) return;
+		openedAtTail = true;
+		instance.scrollToEnd();
 	});
 
 	const onscroll = () => {
-		if (!viewport) return;
-		scrollTop = viewport.scrollTop;
-		following = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight < 8;
+		const scroller = viewport;
+		if (!scroller) return;
+		scrollTop = scroller.scrollTop;
+		const distance = scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight;
+		// back at the end, whoever put us there: follow the tail again
+		if (distance <= END_SLACK) {
+			detached = false;
+			return;
+		}
+		if (performance.now() - commandedAt < COMMAND_WINDOW) return;
+		detached = true;
+	};
+
+	const onselectionchange = () => {
+		const scroller = viewport;
+		const selection = document.getSelection();
+		if (!scroller) return;
+		selecting =
+			selection !== null &&
+			!selection.isCollapsed &&
+			selection.anchorNode !== null &&
+			scroller.contains(selection.anchorNode);
+	};
+
+	const jumpToTail = () => {
+		detached = false;
+		$virtualizer.scrollToEnd();
 	};
 
 	const stickyInfo = $derived.by(() => {
@@ -166,6 +234,8 @@
 	const classes = workflowLogs;
 </script>
 
+<svelte:document {onselectionchange} />
+
 {#if steps.length === 0}
 	<div class={classes().empty()}>
 		{#if status === "connecting"}
@@ -175,94 +245,108 @@
 		{/if}
 	</div>
 {:else}
-	<div
-		bind:this={viewport}
-		{onscroll}
-		class={classes().viewport()}
-		style="height: min(70dvh, 60rem)"
-	>
-		{#if stickyInfo}
-			{@const slots = classes({
-				collapsed: collapsed.has(stickyInfo.step.id),
-				first: rows[stickyInfo.index - 1]?.kind === "step",
-				last: isLastRow(rows, stickyInfo.index)
-			})}
-			<div
-				class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
-				style="transform: translateY({stickyInfo.offset}px)"
-			>
-				<button
-					type="button"
-					class={slots.header()}
-					style="min-height: {ROW_HEIGHT.step}px"
-					aria-expanded={!collapsed.has(stickyInfo.step.id)}
-					onclick={() => toggle(stickyInfo.step.id)}
+	<div class="relative">
+		<div
+			bind:this={viewport}
+			{onscroll}
+			class={classes().viewport()}
+			style="height: min(70dvh, 60rem)"
+		>
+			{#if stickyInfo}
+				{@const slots = classes({
+					collapsed: collapsed.has(stickyInfo.step.id),
+					first: rows[stickyInfo.index - 1]?.kind === "step",
+					last: isLastRow(rows, stickyInfo.index)
+				})}
+				<div
+					class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
+					style="transform: translateY({stickyInfo.offset}px)"
 				>
-					{#if collapsed.has(stickyInfo.step.id)}
-						<ChevronRight class={slots.chevron()} aria-hidden="true" />
-					{:else}
-						<ChevronDown class={slots.chevron()} aria-hidden="true" />
+					<button
+						type="button"
+						class={slots.header()}
+						style="min-height: {ROW_HEIGHT.step}px"
+						aria-expanded={!collapsed.has(stickyInfo.step.id)}
+						onclick={() => toggle(stickyInfo.step.id)}
+					>
+						{#if collapsed.has(stickyInfo.step.id)}
+							<ChevronRight class={slots.chevron()} aria-hidden="true" />
+						{:else}
+							<ChevronDown class={slots.chevron()} aria-hidden="true" />
+						{/if}
+						<span class={slots.name()}>{stickyInfo.step.name}</span>
+						<Elapsed
+							start={stickyInfo.step.startedAt}
+							end={stickyInfo.step.finishedAt}
+							class={slots.elapsed()}
+						/>
+					</button>
+				</div>
+			{/if}
+			<div class={classes().sizer()} style="height: {$virtualizer.getTotalSize()}px">
+				{#each $virtualizer.getVirtualItems() as item (item.key)}
+					{@const row = rows[item.index]}
+					{#if row}
+						{@const slots = classes({
+							collapsed: row.kind === "step" && collapsed.has(row.step.id),
+							first: rows[item.index - 1]?.kind === "step",
+							last: isLastRow(rows, item.index)
+						})}
+						<div
+							class={slots.row()}
+							style="transform: translateY({item.start}px)"
+							data-index={item.index}
+							use:measure={$virtualizer}
+						>
+							{#if row.kind === "step"}
+								<button
+									type="button"
+									class="{slots.header()} pointer-events-auto"
+									style="position: sticky; top: 0; min-height: {ROW_HEIGHT.step}px"
+									aria-expanded={!collapsed.has(row.step.id)}
+									onclick={() => toggle(row.step.id)}
+								>
+									{#if collapsed.has(row.step.id)}
+										<ChevronRight class={slots.chevron()} aria-hidden="true" />
+									{:else}
+										<ChevronDown class={slots.chevron()} aria-hidden="true" />
+									{/if}
+									<span class={slots.name()}>{row.step.name}</span>
+									<Elapsed
+										start={row.step.startedAt}
+										end={row.step.finishedAt}
+										class={slots.elapsed()}
+									/>
+								</button>
+							{:else if row.kind === "command"}
+								<div class={slots.body()}>
+									<div class={slots.command()}>{row.command}</div>
+								</div>
+							{:else if row.kind === "line"}
+								<div class={slots.body()}>
+									<!-- ansi_up escapes the log text; the only markup is its own spans -->
+									<div class={slots.line()}>{@html row.html}</div>
+								</div>
+							{:else if row.kind === "gap"}
+								<div style="height: {ROW_HEIGHT.gap}px" class="w-full"></div>
+							{/if}
+						</div>
 					{/if}
-					<span class={slots.name()}>{stickyInfo.step.name}</span>
-					<Elapsed
-						start={stickyInfo.step.startedAt}
-						end={stickyInfo.step.finishedAt}
-						class={slots.elapsed()}
-					/>
-				</button>
+				{/each}
+			</div>
+		</div>
+		{#if live && detached}
+			<div class="pointer-events-none absolute inset-x-0 bottom-3 flex justify-center">
+				<Button
+					size="small"
+					icon={ArrowDownToLine}
+					class="pointer-events-auto shadow-regular"
+					onclick={jumpToTail}
+				>
+					Jump to latest
+				</Button>
 			</div>
 		{/if}
-		<div class={classes().sizer()} style="height: {$virtualizer.getTotalSize()}px">
-			{#each $virtualizer.getVirtualItems() as item (item.key)}
-				{@const row = rows[item.index]}
-				{#if row}
-					{@const slots = classes({
-						collapsed: row.kind === "step" && collapsed.has(row.step.id),
-						first: rows[item.index - 1]?.kind === "step",
-						last: isLastRow(rows, item.index)
-					})}
-					<div
-						class={slots.row()}
-						style="transform: translateY({item.start}px)"
-						data-index={item.index}
-						use:measure={$virtualizer}
-					>
-						{#if row.kind === "step"}
-							<button
-								type="button"
-								class="{slots.header()} pointer-events-auto"
-								style="position: sticky; top: 0; min-height: {ROW_HEIGHT.step}px"
-								aria-expanded={!collapsed.has(row.step.id)}
-								onclick={() => toggle(row.step.id)}
-							>
-								{#if collapsed.has(row.step.id)}
-									<ChevronRight class={slots.chevron()} aria-hidden="true" />
-								{:else}
-									<ChevronDown class={slots.chevron()} aria-hidden="true" />
-								{/if}
-								<span class={slots.name()}>{row.step.name}</span>
-								<Elapsed
-									start={row.step.startedAt}
-									end={row.step.finishedAt}
-									class={slots.elapsed()}
-								/>
-							</button>
-						{:else if row.kind === "command"}
-							<div class={slots.body()}>
-								<div class={slots.command()}>{row.command}</div>
-							</div>
-						{:else if row.kind === "line"}
-							<div class={slots.body()}>
-								<!-- ansi_up escapes the log text; the only markup is its own spans -->
-								<div class={slots.line()}>{@html row.html}</div>
-							</div>
-						{:else if row.kind === "gap"}
-							<div style="height: {ROW_HEIGHT.gap}px" class="w-full"></div>
-						{/if}
-					</div>
-				{/if}
-			{/each}
-		</div>
 	</div>
 {/if}
 
