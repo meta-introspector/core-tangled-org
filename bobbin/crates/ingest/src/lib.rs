@@ -1442,9 +1442,6 @@ async fn finalize_drained<S: SearchSink + 'static>(
             edges,
             &parsed,
         );
-        if let Some(filter) = parsed.subscription_collections() {
-            ctx.store.set_source_collections(&source, filter);
-        }
         log_unknown_state_variant(outcome, &source);
         index_search(ctx.search, ctx.resolver, &source, parsed).await;
         if let Some(watch) = ctx.settlements {
@@ -1528,9 +1525,6 @@ async fn commit_pending<S: SearchSink + 'static>(
             cache_body(records, &source, cid, bytes);
             let outcome =
                 upsert_record_indexes(store, issue_states, pull_statuses, &source, edges, &parsed);
-            if let Some(filter) = parsed.subscription_collections() {
-                store.set_source_collections(&source, filter);
-            }
             log_unknown_state_variant(outcome, &source);
             index_search(search, resolver, &source, parsed).await;
             Some(Settlement {
