@@ -5,11 +5,10 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
+	import PagedList from "../PagedList.svelte";
 	import { createOffsetPager, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "../pages";
+	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
 	import type { StarData } from "../types";
 
 	interface Props {
@@ -34,12 +33,19 @@
 			}).then((p) => p.items);
 		}
 	);
-	const stars = $derived(pager.items);
 	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>
 
-<Section title="Starred" empty={stars.length === 0} emptyMessage="No stars yet.">
-	{#each stars as star (star.uri)}
+<PagedList
+	{pager}
+	{pages}
+	{total}
+	title="Starred"
+	emptyMessage="No stars yet."
+	rowCapture={repoRepocardWithStarButton}
+	key={(star) => star.uri}
+>
+	{#snippet row(star)}
 		{#if star.kind === "repo"}
 			<RepoCard repo={star.repo} />
 		{:else}
@@ -52,22 +58,5 @@
 				</a>
 			</Card>
 		{/if}
-	{/each}
-	{#snippet footer()}
-		{#if pages > 1}
-			<div class="mt-4 flex justify-center">
-				<Pagination
-					page={pager.state.page}
-					total={pages}
-					labels
-					disabled={pager.state.kind === "loading"}
-					onchange={pager.select}
-					class="gap-5"
-				/>
-			</div>
-		{/if}
-		{#if pager.state.kind === "failed"}
-			<Error label="couldn't load that page. try again." class="mt-2" />
-		{/if}
 	{/snippet}
-</Section>
+</PagedList>

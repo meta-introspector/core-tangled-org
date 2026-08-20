@@ -7,6 +7,8 @@
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import IssueSearch from "./IssueSearch.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
@@ -72,6 +74,9 @@
 <!-- a boundary per count keeps the tabs clickable while a count is still loading -->
 {#snippet pendingCount(value: number | Promise<number>)}
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={uiLoadingprimitivesCount} class="inline-block w-5 align-middle" />
+		{/snippet}
 		{formatCount(await value)}
 	</Pending>
 {/snippet}

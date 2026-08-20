@@ -8,7 +8,13 @@
 		name,
 		repoDid: `did:plc:repo${index}`,
 		ownerHandle: "dawn.tngl.boltless.dev",
-		createdAt: "2026-08-01T00:00:00Z"
+		description: "A representative repository description that exercises normal wrapping.",
+		createdAt: "2026-08-01T00:00:00Z",
+		language: index % 2 === 0 ? "Rust" : "TypeScript",
+		stars: 10 + index,
+		forks: index % 5,
+		issues: index % 7,
+		pulls: index % 3
 	});
 
 	const repos = [
@@ -17,7 +23,7 @@
 		repo("agv5di3saewnn", 3),
 		repo("wetsuit", 4)
 	];
-	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 
 	const onePage = async ({ canvas }: PlayContext) => {
 		for (const { name } of repos) {
@@ -57,6 +63,36 @@
 		}
 	};
 
+	// 41 repos means page 2 only gets 11 skeleton rows
+	const pageChangeSkeleton = async ({ canvas, canvasElement }: PlayContext) => {
+		let release!: () => void;
+		const originalFetch = window.fetch;
+		window.fetch = (async () => {
+			await new Promise<void>((resolve) => (release = resolve));
+			return Response.json({
+				output: { items: [], total: 41 },
+				data: {}
+			});
+		}) as typeof fetch;
+		try {
+			await userEvent.click(canvas.getByRole("button", { name: "Page 2" }));
+			await waitFor(() =>
+				expect(
+					canvasElement.querySelectorAll('[aria-hidden="true"] > .relative')
+				).toHaveLength(11)
+			);
+			await expect(canvas.queryByRole("link", { name: "repo-0" })).toBeNull();
+			release();
+			await waitFor(() =>
+				expect(
+					canvasElement.querySelectorAll('[aria-hidden="true"] > .relative')
+				).toHaveLength(0)
+			);
+		} finally {
+			window.fetch = originalFetch;
+		}
+	};
+
 	const { Story } = defineMeta({
 		title: "Profile/RepoListTab",
 		component: RepoListTab,
@@ -81,6 +117,23 @@
 	name="Page two loads in one offset fetch"
 	play={pageTwo}
 	args={{ initial: manyRepos, total: 31 }}
+>
+	{#snippet template(args)}
+		<RepoListTab {...args} />
+	{/snippet}
+</Story>
+
+<Story name="Skeleton fixture" args={{ initial: manyRepos, total: 30 }} parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<RepoListTab {...args} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Page change paints the incoming page's skeleton"
+	play={pageChangeSkeleton}
+	args={{ initial: manyRepos, total: 41 }}
+	parameters={{ auth: true }}
 >
 	{#snippet template(args)}
 		<RepoListTab {...args} />

@@ -4,6 +4,8 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoRepoheaderFullMetadata from "$lib/bones/repo-repoheader--full-metadata.bones.json";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
@@ -111,6 +113,9 @@
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
 		<Pending>
+			{#snippet skeleton()}
+				<Bones capture={repoRepoheaderFullMetadata} />
+			{/snippet}
 			<!-- header collapses on error, the boundary below shows the full failure -->
 			{#snippet failed(_error: unknown)}
 				<span class="hidden"></span>

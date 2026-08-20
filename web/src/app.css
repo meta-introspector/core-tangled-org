@@ -323,6 +323,23 @@
 	}
 }
 
+@utility bone-pulse {
+	/* fade-in has to be second so it overrides pulse during its 120ms */
+	animation:
+		var(--animate-pulse),
+		bone-fade-in 120ms ease-out;
+
+	@media (prefers-reduced-motion: reduce) {
+		animation: none;
+	}
+}
+
+@keyframes bone-fade-in {
+	from {
+		opacity: 0;
+	}
+}
+
 @utility row-breathe {
 	animation: row-breathe 1.2s ease-in-out infinite;
 	background-color: var(--color-background-muted);

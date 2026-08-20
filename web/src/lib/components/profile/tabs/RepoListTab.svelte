@@ -5,11 +5,10 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import Section from "$lib/components/ui/Section.svelte";
-	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import Error from "$lib/components/ui/Error.svelte";
+	import PagedList from "../PagedList.svelte";
 	import { createOffsetPager, discoveredPageCount, pageCount } from "../pagination.svelte";
 	import { PROFILE_PAGE_LIMIT, fetchReposPage } from "../pages";
+	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
 	import { repoKey, type RepoCardData } from "../types";
 	import Search from "$icon/search";
 	import X from "$icon/x";
@@ -40,7 +39,8 @@
 			}).then((p) => p.items);
 		}
 	);
-	const repos = $derived(pager.items);
+	// search doesn't return a total count
+	const listed = $derived(searchQuery ? undefined : total);
 	const pages = $derived(
 		searchQuery
 			? discoveredPageCount(pager.state.page, pager.hasNext)
@@ -48,8 +48,12 @@
 	);
 </script>
 
-<Section
-	empty={repos.length === 0}
+<PagedList
+	{pager}
+	{pages}
+	total={listed}
+	rowCapture={repoRepocardWithStarButton}
+	key={repoKey}
 	emptyMessage={searchQuery
 		? `No repositories match "${searchQuery}".`
 		: "No repositories found."}
@@ -82,24 +86,7 @@
 			</form>
 		</div>
 	{/snippet}
-	{#each repos as repo (repoKey(repo))}
+	{#snippet row(repo)}
 		<RepoCard {repo} showOwner={false} />
-	{/each}
-	{#snippet footer()}
-		{#if pages > 1}
-			<div class="mt-4 flex justify-center">
-				<Pagination
-					page={pager.state.page}
-					total={pages}
-					labels
-					disabled={pager.state.kind === "loading"}
-					onchange={pager.select}
-					class="gap-5"
-				/>
-			</div>
-		{/if}
-		{#if pager.state.kind === "failed"}
-			<Error label="couldn't load that page. try again." class="mt-2" />
-		{/if}
 	{/snippet}
-</Section>
+</PagedList>
