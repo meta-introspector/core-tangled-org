@@ -123,7 +123,7 @@ export const notificationTarget = (notification: NotificationSummary): string =>
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;
 	const repo = notification.repo;
-	if (!repo) return "";
+	if (!repo) return `/${notification.actor.handle}`;
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;

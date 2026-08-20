@@ -56,7 +56,7 @@
 <Story name="Every type">
 	{#snippet template()}
 		<div class={frame}>
-			{#each notifications as notification (notification.id)}
+			{#each notifications as notification (notification.uri)}
 				<NotificationItem {notification} onToggleRead={() => {}} />
 			{/each}
 		</div>
