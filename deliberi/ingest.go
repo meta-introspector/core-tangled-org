@@ -96,7 +96,12 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 		if err := deldb.PutEntityTitle(i.db, entityAt, rec.Title, rec.Repo); err != nil {
 			i.logger.Warn("caching entity title", "err", err, "uri", entityAt)
 		}
-		i.notifyEntity(ctx, actorDid, entityAt, entityAt, rec.Repo, models.NotificationTypeIssueCreated, rec.Title, rec.Mentions, "sh.tangled.repo.issue")
+		body := ""
+		if rec.Body != nil {
+			body = *rec.Body
+		}
+		mentions := i.mentionDids(ctx, actorDid, body)
+		i.notifyEntity(ctx, actorDid, entityAt, entityAt, rec.Repo, models.NotificationTypeIssueCreated, rec.Title, mentions, "sh.tangled.repo.issue")
 
 	case tangled.RepoIssueStateNSID:
 		var rec tangled.RepoIssueState
@@ -132,7 +137,12 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 		if err := deldb.PutEntityTitle(i.db, entityAt, rec.Title, repoDid); err != nil {
 			i.logger.Warn("caching entity title", "err", err, "uri", entityAt)
 		}
-		i.notifyEntity(ctx, actorDid, entityAt, entityAt, repoDid, models.NotificationTypePullCreated, rec.Title, rec.Mentions, "sh.tangled.repo.pull")
+		body := ""
+		if rec.Body != nil {
+			body = *rec.Body
+		}
+		mentions := i.mentionDids(ctx, actorDid, body)
+		i.notifyEntity(ctx, actorDid, entityAt, entityAt, repoDid, models.NotificationTypePullCreated, rec.Title, mentions, "sh.tangled.repo.pull")
 
 	case tangled.RepoPullStatusNSID:
 		var rec tangled.RepoPullStatus
@@ -177,9 +187,13 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 		default:
 			return nil
 		}
-		// comments carry no mentions field.
+		body := ""
+		if rec.Body != nil && rec.Body.MarkupMarkdown != nil {
+			body = rec.Body.MarkupMarkdown.Text
+		}
+		mentions := i.mentionDids(ctx, actorDid, body)
 		title, repoDid := i.hydrateEntity(ctx, subjectUri, collection)
-		i.notifyEntity(ctx, actorDid, entityAt, subjectUri, repoDid, t, title, nil, collection)
+		i.notifyEntity(ctx, actorDid, entityAt, subjectUri, repoDid, t, title, mentions, collection)
 
 	case tangled.FeedStarNSID:
 		var rec tangled.FeedStar
@@ -217,6 +231,16 @@ func (i *Ingester) process(ctx context.Context, e *jmodels.Event) error {
 func (i *Ingester) notifyEntity(ctx context.Context, actorDid, sourceAt, entityAt, repoDid string, t models.NotificationType, title string, mentions []string, collection string) {
 	seen := make(map[string]struct{})
 
+	// mentions go first and claim the recipient: a mentioned subscriber gets
+	// the "mentioned you" notification instead of a duplicate generic one.
+	for _, did := range mentions {
+		if _, ok := seen[did]; ok {
+			continue
+		}
+		seen[did] = struct{}{}
+		i.deliver(did, actorDid, sourceAt, entityAt, repoDid, models.NotificationTypeUserMentioned, title)
+	}
+
 	// bobbin matches subjects exactly, so ask at both levels.
 	var subscribers []string
 	for _, subject := range []string{entityAt, repoDid} {
@@ -231,14 +255,12 @@ func (i *Ingester) notifyEntity(ctx context.Context, actorDid, sourceAt, entityA
 		subscribers = append(subscribers, dids...)
 	}
 
-	for _, dids := range [][]string{subscribers, mentions} {
-		for _, did := range dids {
-			if _, ok := seen[did]; ok {
-				continue
-			}
-			seen[did] = struct{}{}
-			i.deliver(did, actorDid, sourceAt, entityAt, repoDid, t, title)
+	for _, did := range subscribers {
+		if _, ok := seen[did]; ok {
+			continue
 		}
+		seen[did] = struct{}{}
+		i.deliver(did, actorDid, sourceAt, entityAt, repoDid, t, title)
 	}
 }
 
