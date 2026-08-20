@@ -1,9 +1,7 @@
-import { ok } from "@atcute/client";
-import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
 import type { StringRecord } from "./records";
+import { putRecord } from "./write";
 
 const STRING_COLLECTION = "sh.tangled.string" as Nsid;
 
@@ -13,15 +11,5 @@ export const putString = async (
 	rkey: string,
 	record: StringRecord
 ): Promise<void> => {
-	const rpc = createClient(agent);
-	await ok(
-		rpc.call(putRecordSchema, {
-			input: {
-				repo: agent.sub,
-				collection: STRING_COLLECTION,
-				rkey: rkey as RecordKey,
-				record
-			}
-		})
-	);
+	await putRecord(agent, STRING_COLLECTION, rkey, record);
 };

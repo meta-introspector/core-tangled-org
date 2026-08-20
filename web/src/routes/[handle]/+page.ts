@@ -1,4 +1,5 @@
 import type { Did } from "@atcute/lexicons/syntax";
+import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { stream } from "$lib/api/load";
 import {
@@ -41,26 +42,32 @@ export const load: PageLoad = async (event) => {
 		case "repos": {
 			const q = event.url.searchParams.get("q")?.trim();
 			const repos = identity.then(({ did, handle }) =>
-				fetchReposPage(ctx, {
-					did: did as Did,
-					handle,
-					viewerDid,
-					q: q || undefined
-				}).then((page) => page.items)
+				cached(`profile:${viewerDid}:${did}:repos:${q ?? ""}`, 30_000, () =>
+					fetchReposPage(ctx, {
+						did: did as Did,
+						handle,
+						viewerDid,
+						q: q || undefined
+					}).then((page) => page.items)
+				)
 			);
 			return { tab: "repos" as const, repos: stream(repos) };
 		}
 		case "strings": {
 			const strings = identity.then(({ did, handle }) =>
-				fetchStringsPage(ctx, { did: did as Did, handle }).then((page) => page.items)
+				cached(`profile:${viewerDid}:${did}:strings`, 30_000, () =>
+					fetchStringsPage(ctx, { did: did as Did, handle }).then((page) => page.items)
+				)
 			);
 			return { tab: "strings" as const, strings: stream(strings) };
 		}
 		case "followers":
 		case "following": {
 			const people = identity.then(({ did }) =>
-				fetchPeoplePage(ctx, { did: did as Did, viewerDid, direction: tab }).then(
-					(page) => page.items
+				cached(`profile:${viewerDid}:${did}:${tab}`, 30_000, () =>
+					fetchPeoplePage(ctx, { did: did as Did, viewerDid, direction: tab }).then(
+						(page) => page.items
+					)
 				)
 			);
 			return { tab, people: stream(people) };
@@ -74,7 +81,9 @@ export const load: PageLoad = async (event) => {
 		}
 		case "starred": {
 			const stars = identity.then(({ did }) =>
-				fetchStarredPage(ctx, { did: did as Did, viewerDid }).then((page) => page.items)
+				cached(`profile:${viewerDid}:${did}:starred`, 30_000, () =>
+					fetchStarredPage(ctx, { did: did as Did, viewerDid }).then((page) => page.items)
+				)
 			);
 			return { tab: "starred" as const, stars: stream(stars) };
 		}

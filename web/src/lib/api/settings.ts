@@ -1,13 +1,10 @@
-import { ok } from "@atcute/client";
 import { now as tidNow } from "@atcute/tid";
-import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
-import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { createClient } from "$lib/auth/agent";
 import { jsonGet } from "./_request";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import { rkeyFromUri } from "./uri";
+import { createRecord, deleteRecord } from "./write";
 import type * as ShTangledPublicKey from "./lexicons/types/sh/tangled/publicKey";
 
 export type PublicKeyRecord = ShTangledPublicKey.Main;
@@ -60,32 +57,22 @@ export const createPubKey = async (
 	name: string,
 	key: string
 ): Promise<string> => {
-	const rpc = createClient(agent);
-	// the client mints the rkey (a TID) rather than letting the PDS assign one.
+	// the rkey is a tid the client mints, rather than one the pds assigns
 	const rkey = tidNow();
-	await ok(
-		rpc.call(createRecordSchema, {
-			input: {
-				repo: agent.sub,
-				collection: PUBLIC_KEY_COLLECTION,
-				rkey: rkey as RecordKey,
-				record: {
-					$type: "sh.tangled.publicKey",
-					name,
-					key,
-					createdAt: new Date().toISOString()
-				}
-			}
-		})
+	await createRecord(
+		agent,
+		PUBLIC_KEY_COLLECTION,
+		{
+			$type: "sh.tangled.publicKey",
+			name,
+			key,
+			createdAt: new Date().toISOString()
+		},
+		rkey
 	);
 	return rkey;
 };
 
 export const deletePubKey = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
-	const rpc = createClient(agent);
-	await ok(
-		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: PUBLIC_KEY_COLLECTION, rkey: rkey as RecordKey }
-		})
-	);
+	await deleteRecord(agent, PUBLIC_KEY_COLLECTION, rkey);
 };
