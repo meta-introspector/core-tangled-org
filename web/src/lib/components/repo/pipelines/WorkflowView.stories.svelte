@@ -2,7 +2,12 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { WorkflowSummary } from "$lib/components/repo/types";
 	import WorkflowView from "./WorkflowView.svelte";
-	import { longWorkflowLog, pipelines, runningWorkflowLog, workflowLog } from "./mock";
+	import {
+		longWorkflowLog,
+		pipelines,
+		runningWorkflowLog,
+		workflowLog
+	} from "$fixtures/pipelines";
 
 	const [running, mixed, passed] = pipelines;
 
