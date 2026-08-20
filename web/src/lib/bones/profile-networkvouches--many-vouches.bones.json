@@ -1,0 +1,38 @@
+{
+	"breakpoints": {
+		"375": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 343,
+			"width": 343,
+			"height": 40,
+			"bones": [
+				[0, 0, 100, 40, 4, true, 15, true],
+				[2.6239, 11, 44.8524, 17, 4],
+				[74.2985, 9, 23.0776, 22, 4]
+			]
+		},
+		"768": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 736,
+			"width": 736,
+			"height": 40,
+			"bones": [
+				[0, 0, 100, 40, 4, true, 15, true],
+				[1.2228, 11, 20.9027, 17, 4],
+				[88.0222, 9, 10.7549, 22, 4]
+			]
+		},
+		"1024": {
+			"name": "profile-networkvouches--many-vouches",
+			"viewportWidth": 992,
+			"width": 992,
+			"height": 40,
+			"bones": [
+				[0, 0, 100, 40, 4, true, 15, true],
+				[0.9073, 11, 15.5084, 17, 4],
+				[91.1133, 9, 7.9795, 22, 4]
+			]
+		}
+	},
+	"_hash": "48bd4463685b3920ab1460e90ee4aa0e"
+}

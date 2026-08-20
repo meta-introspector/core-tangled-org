@@ -4,6 +4,8 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -54,6 +56,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const subPath = `${domain}/${repo.name}`}

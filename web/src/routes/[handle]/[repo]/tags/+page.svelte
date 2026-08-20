@@ -2,6 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import TagCard from "$lib/components/repo/TagCard.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import tagList from "$lib/bones/repo-taglist--skeleton-fixture.bones.json";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
@@ -22,6 +24,9 @@
 <TabPanel>
 	<h2 class="mb-4 typography-paragraph-regular font-bold">Tags</h2>
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={tagList} />
+		{/snippet}
 		{@const repo = await data.repo}
 		<div class="flex flex-col gap-12 py-2 md:gap-0">
 			{#each await data.tags as tag (tag.name)}

@@ -23,7 +23,8 @@
 		"ci": "prettier --check . && eslint . && svelte-kit sync && svelte-check --tsconfig ./tsconfig.json && vitest --run --project server && vite build",
 		"test:e2e": "playwright test",
 		"storybook": "storybook dev -p 6006",
-		"build-storybook": "storybook build"
+		"build-storybook": "storybook build",
+		"bones": "boneyard-js build http://127.0.0.1:${STORYBOOK_PORT:-6006} --force && rm -f src/lib/bones/registry.ts && prettier --write src/lib/bones"
 	},
 	"devDependencies": {
 		"@atcute/lex-cli": "3.2.1",
@@ -63,7 +64,7 @@
 		"react": "^19.2.8",
 		"react-dom": "^19.2.8",
 		"storybook": "^10.5.0",
-		"svelte": "^5.56.5",
+		"svelte": "^5.56.9",
 		"svelte-check": "^4.7.2",
 		"tailwindcss": "^4.3.2",
 		"typescript": "^6.0.3",
@@ -88,6 +89,7 @@
 		"@pierre/diffs": "^1.2.12",
 		"@tanstack/svelte-virtual": "^3.13.35",
 		"ansi_up": "^6.0.6",
+		"boneyard-js": "1.9.0",
 		"markdown-it": "^14.3.0",
 		"markdown-it-anchor": "^9.2.1",
 		"markdown-it-emoji": "^3.1.0",

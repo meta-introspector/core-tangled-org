@@ -8,7 +8,8 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Skeleton from "$lib/components/ui/Skeleton.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
@@ -101,13 +102,7 @@
 	{#if loaded.loading}
 		<!-- stable-height skeleton row so the box doesn't collapse then expand -->
 		<SettingsList>
-			<div class="flex w-full items-center justify-between gap-4">
-				<div class="flex items-center gap-2">
-					<Skeleton class="size-4 shrink-0 rounded-full" />
-					<Skeleton class="h-4 w-40 rounded-sm" />
-				</div>
-				<Skeleton class="h-8 w-24 shrink-0 rounded-sm" />
-			</div>
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		</SettingsList>
 	{:else if loaded.data}
 		<SettingsList>

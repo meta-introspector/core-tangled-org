@@ -15,6 +15,7 @@
 		when: "2026-07-28T09:00:00Z"
 	});
 	const commits = Array.from({ length: 12 }, (_, index) => commit(index + 1));
+	const skeletonCommits = Array.from({ length: 60 }, (_, index) => commit(index + 1));
 	const onPageChange = fn();
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
@@ -89,6 +90,7 @@
 		pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((c) => c.hash)))
 	}}
 />
+<Story name="Skeleton fixture" args={{ commits: skeletonCommits }} />
 <Story name="Middle page" args={{ page: 4 }} play={middlePage} />
 <Story name="Expandable body" play={bodyExpand} />
 <Story name="Empty log" args={{ commits: [], pageCount: 1 }} play={emptyLog} />

@@ -2,6 +2,8 @@
 	import { page } from "$app/state";
 	import { commitStatuses } from "$lib/api/commitStatuses";
 	import { toCommitDetail } from "$lib/api/repo";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
@@ -14,6 +16,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoCommitviewFullCommit} />
+	{/snippet}
 	{@const repo = await data.repo}
 	{@const commitDiff = await data.commitDiff}
 	{@const wire = commitDiff.commit ?? {}}

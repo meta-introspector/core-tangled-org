@@ -11,7 +11,8 @@
 	} from "$lib/api/notifications";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import Skeleton from "$lib/components/ui/Skeleton.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiToggleChecked from "$lib/bones/ui-toggle--checked.bones.json";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsList from "../SettingsList.svelte";
@@ -168,14 +169,22 @@
 			<div class="flex min-w-0 flex-col gap-1">
 				<span class="flex items-center gap-2">
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
-					<span class="typography-paragraph-regular text-foreground-default">{pref.label}</span>
+					<span class="typography-paragraph-regular text-foreground-default"
+						>{pref.label}</span
+					>
 				</span>
-				<span class="typography-paragraph-regular text-foreground-muted">{pref.description}</span>
+				<span class="typography-paragraph-regular text-foreground-muted"
+					>{pref.description}</span
+				>
 			</div>
 			{#if loaded.loading}
-				<Skeleton class="h-4.5 w-8.25 shrink-0 rounded-full" />
+				<Bones capture={uiToggleChecked} class="w-fit shrink-0" />
 			{:else}
-				<Toggle bind:checked={pref.enabled} disabled={save.loading} aria-label={pref.label} />
+				<Toggle
+					bind:checked={pref.enabled}
+					disabled={save.loading}
+					aria-label={pref.label}
+				/>
 			{/if}
 		</div>
 	{/each}
