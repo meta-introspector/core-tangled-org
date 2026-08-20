@@ -34,6 +34,7 @@
 		"TANGLED_API_URL": "https://tangled.org",
 		"DELIBERI_URL": "https://notifs-dev.tangled.network",
 		"CAMO_URL": "https://camo-dev.tangled.org",
-		"AVATAR_URL": "https://avatar-dev.tangled.org"
+		"AVATAR_URL": "https://avatar-dev.tangled.org",
+		"MODERATION_SERVICE_DID": "did:plc:h6wlmxf74cgh2sa46h5tltjj"
 	}
 }
