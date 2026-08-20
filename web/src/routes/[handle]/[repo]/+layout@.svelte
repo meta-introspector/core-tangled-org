@@ -1,15 +1,29 @@
 <script lang="ts">
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
+	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
-	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
-	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
+	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
+	import Error from "$lib/components/ui/Error.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { children, data } = $props();
 
-	const fullName = $derived(`${data.repo.ownerHandle}/${data.repo.name}`);
-	const repoUrl = $derived(`${page.url.origin}/${fullName}`);
-	const fullNameWithoutAt = $derived(fullName.replace(/^@/, ""));
+	// nothing awaits at this level, the component holding a boundary has to render synchronously
+	const counts = $derived(data.counts);
+	const viewerStarRkey = $derived(data.viewerStarRkey);
+	const source = $derived(data.source);
+
+	// head tags render from params on client nav so streaming never blocks the commit
+	const paramFullName = $derived(
+		`${decodeURIComponent(page.params.handle ?? "")}/${decodeURIComponent(page.params.repo ?? "")}`
+	);
+	const repoMeta = $derived(data.repo instanceof Promise ? null : data.repo);
+	const metaFullName = $derived(
+		repoMeta ? `${repoMeta.ownerHandle}/${repoMeta.name}` : paramFullName
+	);
+	const metaUrl = $derived(`${page.url.origin}/${metaFullName}`);
+	const metaFullNameWithoutAt = $derived(metaFullName.replace(/^@/, ""));
 
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
@@ -24,31 +38,101 @@
 	// commit and pull pages break out of the reading column, everything else
 	// stays capped
 	const fullWidth = $derived(bare || (page.route.id ?? "").includes("/commit/"));
+
+	// kit's HttpError is not an Error subclass, the message lives on body
+	const failureLabel = (cause: unknown): string => {
+		if (typeof cause === "object" && cause !== null) {
+			const httpMessage = (cause as { body?: { message?: unknown } }).body?.message;
+			if (typeof httpMessage === "string") return httpMessage;
+			if ("message" in cause && typeof cause.message === "string") return cause.message;
+		}
+		return "Couldn't load this page";
+	};
+
+	// an errored boundary stays failed across route changes until reset, and these stay plain
+	// flags because writing state here would retrigger the effect below
+	let childrenFailed = false;
+	let childrenReset: (() => void) | null = null;
+	const noteFailure = (reset: () => void) => {
+		childrenFailed = true;
+		childrenReset = reset;
+	};
+	$effect(() => {
+		page.url.pathname;
+		if (childrenFailed) {
+			childrenFailed = false;
+			childrenReset?.();
+		}
+	});
+
+	// client navigations stream repo data, so canonical redirects happen here once resolved
+	$effect(() => {
+		const pending = data.repo;
+		if (!(pending instanceof Promise)) return;
+		const identifier = decodeURIComponent(page.params.handle ?? "");
+		const name = page.params.repo;
+		const search = page.url.search;
+		void pending
+			.then((resolved) => {
+				const canonical = resolved.ownerHandle.endsWith(".invalid")
+					? null
+					: resolved.ownerHandle;
+				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
+					goto(`/${canonical}/${name}${search}`);
+				}
+			})
+			// failures surface through the error boundary instead
+			.catch(() => {});
+	});
 </script>
 
 <!-- todo: og and twitter card tags, the appview has repo/fragments/og.html -->
 <svelte:head>
-	<title>{fullName} &middot; Tangled</title>
-	<meta name="description" content={data.repo.description ?? "A repository on Tangled"} />
-	<meta name="vcs:clone" content={repoUrl} />
-	<meta name="forge:summary" content={repoUrl} />
-	<meta name="forge:dir" content={`${repoUrl}/tree/{ref}/{path}`} />
-	<meta name="forge:file" content={`${repoUrl}/blob/{ref}/{path}`} />
-	<meta name="forge:line" content={`${repoUrl}/blob/{ref}/{path}#L{line}`} />
-	<meta
-		name="go-import"
-		content={`tangled.sh/${fullNameWithoutAt} git https://tangled.sh/${fullName}`}
-	/>
-	<meta
-		name="go-import"
-		content={`tangled.org/${fullNameWithoutAt} git https://tangled.org/${fullName}`}
-	/>
+	<title>{paramFullName} &middot; Tangled</title>
+	{#if repoMeta}
+		<meta name="description" content={repoMeta.description ?? "A repository on Tangled"} />
+		<meta name="vcs:clone" content={metaUrl} />
+		<meta name="forge:summary" content={metaUrl} />
+		<meta name="forge:dir" content={`${metaUrl}/tree/{ref}/{path}`} />
+		<meta name="forge:file" content={`${metaUrl}/blob/{ref}/{path}`} />
+		<meta name="forge:line" content={`${metaUrl}/blob/{ref}/{path}#L{line}`} />
+		<meta
+			name="go-import"
+			content={`tangled.sh/${metaFullNameWithoutAt} git https://tangled.sh/${metaFullName}`}
+		/>
+		<meta
+			name="go-import"
+			content={`tangled.org/${metaFullNameWithoutAt} git https://tangled.org/${metaFullName}`}
+		/>
+	{/if}
 </svelte:head>
 
 <section class={fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-screen-lg py-6"}>
-	<RepoHeader repo={data.repo} counts={data.counts} viewerStarRkey={data.viewerStarRkey} />
-	{#if !bare}
-		<RepoTabs repo={data.repo} counts={data.counts} active={activeTab} />
-	{/if}
-	{@render children()}
+	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
+	{#key `${page.params.handle}/${page.params.repo}`}
+		<Pending>
+			<!-- header collapses on error, the boundary below shows the full failure -->
+			{#snippet failed(_error: unknown)}
+				<span class="hidden"></span>
+			{/snippet}
+			<RepoChrome
+				repo={data.repo}
+				{counts}
+				{viewerStarRkey}
+				{source}
+				{activeTab}
+				showTabs={!bare}
+			/>
+		</Pending>
+		<!-- streamed rejections can't reach +error.svelte after the commit, so they land here -->
+		<svelte:boundary>
+			{@render children()}
+			{#snippet failed(cause: unknown, reset: () => void)}
+				{noteFailure(reset)}
+				<div class="px-4 py-8">
+					<Error size="large" label={failureLabel(cause)} />
+				</div>
+			{/snippet}
+		</svelte:boundary>
+	{/key}
 </section>

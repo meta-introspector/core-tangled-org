@@ -41,6 +41,12 @@ export const parallel = async <T extends Record<string, Promise<unknown>>>(
 	return out;
 };
 
+// unhandled rejections kill node if nothing on the page awaits the promise
+export const stream = <T>(promise: Promise<T>): Promise<T> => {
+	promise.catch(() => {});
+	return promise;
+};
+
 // per-request promise de-dupe cache.
 export interface RequestCache {
 	run<T>(key: string, load: () => Promise<T>): Promise<T>;

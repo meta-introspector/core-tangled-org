@@ -22,14 +22,18 @@
 
 	const auth = getAuth();
 
-	const pager = createOffsetPager(untrack(() => initial), PROFILE_PAGE_LIMIT, (offset) => {
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		return fetchStarredPage(ctx, {
-			did,
-			viewerDid: auth.currentDid ?? undefined,
-			offset
-		}).then((p) => p.items);
-	});
+	const pager = createOffsetPager(
+		untrack(() => initial),
+		PROFILE_PAGE_LIMIT,
+		(offset) => {
+			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+			return fetchStarredPage(ctx, {
+				did,
+				viewerDid: auth.currentDid ?? undefined,
+				offset
+			}).then((p) => p.items);
+		}
+	);
 	const stars = $derived(pager.items);
 	const pages = $derived(pageCount(total, PROFILE_PAGE_LIMIT));
 </script>

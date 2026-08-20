@@ -3,6 +3,7 @@
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -12,29 +13,36 @@
 
 	let { data } = $props();
 
-	const back = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/settings/access`);
-
 	let user = $state("");
 	const valid = $derived(user.trim().length > 0);
 
 	// mocked — collaborator management is not wired up yet
-	const submit = () => goto(resolve(back as "/"));
+	const submit = () => {
+		void Promise.resolve(data.repo).then((repo) => {
+			void goto(resolve(`/${repo.ownerHandle}/${repo.name}/settings/access` as "/"));
+		});
+	};
 </script>
 
-<DrillDown
-	backLabel="Access"
-	backHref={back}
-	title="Add collaborator"
-	description="Collaborators can push to this repository."
->
-	<SettingsList padding="small">
-		<FormRow label="User" for="collaborator">
-			<Input id="collaborator" bind:value={user} placeholder="user.tngl.sh" />
-		</FormRow>
-	</SettingsList>
+<Pending>
+	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
+	{@const repo = await data.repo}
+	{@const back = `/${repo.ownerHandle}/${repo.name}/settings/access`}
+	<DrillDown
+		backLabel="Access"
+		backHref={back}
+		title="Add collaborator"
+		description="Collaborators can push to this repository."
+	>
+		<SettingsList padding="small">
+			<FormRow label="User" for="collaborator">
+				<Input id="collaborator" bind:value={user} placeholder="user.tngl.sh" />
+			</FormRow>
+		</SettingsList>
 
-	<FormActions>
-		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
-		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
-	</FormActions>
-</DrillDown>
+		<FormActions>
+			<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+			<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
+		</FormActions>
+	</DrillDown>
+</Pending>

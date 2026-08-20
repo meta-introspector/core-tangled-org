@@ -64,7 +64,7 @@
 				ownerHandle: "tangled.org",
 				repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
 				knot: "knot.example.test",
-				defaultBranch: "main"
+				defaultBranch: Promise.resolve("main")
 			},
 			bobbinUrl: "https://bobbin.example.test",
 			knotMirrorUrl: "https://mirror.example.test",

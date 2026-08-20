@@ -6,17 +6,18 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import StarButton from "./StarButton.svelte";
-	import type { RepoCounts, RepoInfo } from "./types";
+	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
 	import { formatCount } from "$lib/format";
-
 	interface Props {
 		repo: RepoInfo;
-		counts: RepoCounts;
-		viewerStarRkey?: string | null;
+		counts: RepoCounts | Promise<RepoCounts>;
+		viewerStarRkey?: string | null | Promise<string | null>;
+		source?: RepoSource | null | Promise<RepoSource | null>;
 	}
 
-	let { repo, counts, viewerStarRkey }: Props = $props();
+	let { repo, counts, viewerStarRkey, source }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 	const trimScheme = (url: string) => url.replace(/^https?:\/\//, "").replace(/\/$/, "");
@@ -29,7 +30,7 @@
 			repoDid={repo.repoDid ?? ""}
 			repoOwnerHandle={repo.ownerHandle}
 			repoName={repo.name}
-			initialCount={counts.stars}
+			initialCount={counts}
 			initialRkey={viewerStarRkey}
 		/>
 
@@ -50,7 +51,13 @@
 				size="small"
 				title="Forked by"
 			>
-				{formatCount(counts.forks)}
+				{#if typeof counts === "object" && counts !== null && "then" in counts}
+					<Pending>
+						{formatCount((await counts).forks)}
+					</Pending>
+				{:else}
+					{formatCount(counts.forks)}
+				{/if}
 			</Button>
 		</ButtonGroup>
 	</div>
@@ -76,20 +83,25 @@
 				</a>
 			</div>
 
-			{#if repo.source}
-				<div
-					class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
-				>
-					<GitFork class="size-3 shrink-0" aria-hidden="true" />
-					<span>forked from</span>
-					<a
-						href={resolve(`/${repo.source.ownerHandle}/${repo.source.name}` as "/")}
-						class="underline"
+			<Pending>
+				{@const resolvedSource = await (source ?? repo.source)}
+				{#if resolvedSource}
+					<div
+						class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
 					>
-						{repo.source.ownerHandle}/{repo.source.name}
-					</a>
-				</div>
-			{/if}
+						<GitFork class="size-3 shrink-0" aria-hidden="true" />
+						<span>forked from</span>
+						<a
+							href={resolve(
+								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
+							)}
+							class="underline"
+						>
+							{resolvedSource.ownerHandle}/{resolvedSource.name}
+						</a>
+					</div>
+				{/if}
+			</Pending>
 		</div>
 
 		{@render repoActions("hidden shrink-0 items-start gap-2 sm:flex")}

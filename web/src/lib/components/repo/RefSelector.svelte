@@ -11,19 +11,32 @@
 		current: string;
 		branches: string[];
 		tags: string[];
-		defaultBranch?: string;
+		defaultBranch?: string | Promise<string>;
 	}
 
 	let { ownerHandle, repoName, current, branches, tags, defaultBranch }: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
+	let resolvedDefaultBranch = $state<string | undefined>();
+	$effect(() => {
+		if (typeof defaultBranch === "string") {
+			resolvedDefaultBranch = defaultBranch;
+		} else if (defaultBranch) {
+			void defaultBranch.then((b) => {
+				resolvedDefaultBranch = b;
+			});
+		} else {
+			resolvedDefaultBranch = undefined;
+		}
+	});
+
 	// no counts in the headings: the knot caps how many refs it hands back, so the length here
 	// is the loaded count rather than the repo's total, and it would not track the filter either
 	const options = $derived<SelectOption[]>([
 		...branches.map((branch) => ({
 			value: branch,
-			hint: branch === defaultBranch ? "default" : undefined,
+			hint: branch === resolvedDefaultBranch ? "default" : undefined,
 			group: "Branches"
 		})),
 		...(tags.length > 0

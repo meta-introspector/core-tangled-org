@@ -19,11 +19,13 @@
 	</div>
 
 	{#if entry.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">{entry.description}</p>
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+			{entry.description}
+		</p>
 	{/if}
 
 	<div
-		class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono typography-monospace-small text-foreground-subtle"
+		class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-subtle"
 	>
 		<span class="shrink-0"
 			>{entry.lines} line{entry.lines === 1 ? "" : "s"} &middot; {compactRelativeTime(

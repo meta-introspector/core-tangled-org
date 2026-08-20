@@ -9,7 +9,7 @@ import {
 	tags as gitTags,
 	tree as gitTree
 } from "$lib/api/gitclient";
-import { parallel } from "$lib/api/load";
+import { parallel, stream } from "$lib/api/load";
 import {
 	sortBranches,
 	sortTreeEntries,
@@ -24,15 +24,15 @@ import { renderDocument } from "$lib/markup";
 import type { CommitSummary, LanguageSlice, RepoInfo } from "$lib/components/repo/types";
 // `/tree/{ref}` is this same page at another ref, so they share a load
 
-const COMMIT_LIMIT = 10;
-const BRANCH_LIMIT = 5;
-const TAG_LIMIT = 5;
+export const COMMIT_LIMIT = 10;
+export const BRANCH_LIMIT = 5;
+export const TAG_LIMIT = 5;
 // a knot only ever lists 100 refs, so any total we get is really a minimum
 export const REF_LIMIT = 100;
 
 export interface RepoParent {
 	publicConfig: { bobbinUrl: string; knotMirrorUrl: string; camoEnabled: boolean };
-	repo: RepoInfo;
+	repo: RepoInfo | Promise<RepoInfo>;
 }
 
 export interface RepoLoadEvent {
@@ -96,18 +96,19 @@ const refNames = (branches: { name: string }[], tags: { name: string }[]) => ({
 
 export const renderReadme = (
 	readme: { filename: string; contents: string } | null,
-	parent: RepoParent,
+	repo: RepoInfo,
+	publicConfig: { camoEnabled: boolean },
 	event: RepoLoadEvent,
 	ref: string,
 	dir?: string
 ) =>
 	readme
 		? renderDocument(readme.filename, readme.contents, {
-				repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
+				repo: `${repo.ownerHandle}/${repo.name}`,
 				ref,
 				dir,
 				host: event.url.host,
-				camo: parent.publicConfig.camoEnabled
+				camo: publicConfig.camoEnabled
 			})
 		: Promise.resolve(null);
 
@@ -143,95 +144,119 @@ const withAuthorHandles = async (
 	);
 };
 
-export const loadRepoIndex = async (
+export const loadRepoIndex = (
 	event: RepoLoadEvent,
 	parent: RepoParent,
-	ref: string,
+	ref?: string,
 	// a ref from the url has to resolve or a typo looks like a repo with no
 	// files. the default branch renders whatever the knot managed to answer
 	{ requireRef = false }: RepoIndexOptions = {}
 ) => {
-	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
+	const repoP = Promise.resolve(parent.repo);
 
 	// each list falls back on its own, so half a page still renders
-	const results = await parallel({
-		tree: attempt(gitTree(git, { ref })),
-		log: attempt(gitLog(git, { ref, limit: COMMIT_LIMIT })),
-		branches: attempt(gitBranches(git, REF_LIMIT)),
-		tags: attempt(gitTags(git, REF_LIMIT)),
-		languages: attempt(gitLanguages(git, ref))
+	const content = repoP.then(async (repo) => {
+		const targetRef = ref ?? (await repo.defaultBranch);
+		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+
+		const results = await parallel({
+			tree: attempt(gitTree(git, { ref: targetRef })),
+			log: attempt(gitLog(git, { ref: targetRef, limit: COMMIT_LIMIT })),
+			branches: attempt(gitBranches(git, REF_LIMIT)),
+			tags: attempt(gitTags(git, REF_LIMIT))
+		});
+
+		const branches = sortBranches(
+			(results.branches.value?.branches ?? []).map(toBranchSummary)
+		);
+		const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
+		const commits = await withAuthorHandles(
+			(results.log.value?.commits ?? []).map(toCommitSummary),
+			parent.publicConfig.bobbinUrl,
+			event.fetch
+		);
+		const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
+
+		const contentAttempts = [results.tree, results.log, results.branches];
+		const knot = classifyRepoAvailability(contentAttempts);
+		const availability: RepoAvailability =
+			knot === "ok" && files.length === 0 && branches.length === 0 ? "empty" : knot;
+
+		// there are refs but not this one, so it is not a real ref. an empty repo has
+		// no refs at all and still gets a page
+		if (requireRef && results.tree.value === null && branches.length > 0) {
+			error(404, `${targetRef} does not exist in this repository`);
+		}
+
+		return {
+			ref: targetRef,
+			availability,
+			files,
+			readme: readmeOf(results.tree.value),
+			commits,
+			tagsByCommit: tagsByCommitHash(commits, tags),
+			totalCommits: results.log.value?.total ?? commits.length,
+			branches: branches.slice(0, BRANCH_LIMIT),
+			totalBranches: branches.length,
+			tags: tags.slice(0, TAG_LIMIT),
+			totalTags: tags.length,
+			// the switcher needs every ref, not just the visible slice
+			refs: refNames(branches, tags)
+		};
 	});
 
-	const branches = sortBranches((results.branches.value?.branches ?? []).map(toBranchSummary));
-	const tags = (results.tags.value?.tags ?? []).map(toTagSummary);
-	const commits = await withAuthorHandles(
-		(results.log.value?.commits ?? []).map(toCommitSummary),
-		parent.publicConfig.bobbinUrl,
-		event.fetch
+	const languages = repoP.then(async (repo) => {
+		const targetRef = ref ?? (await repo.defaultBranch);
+		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+		const result = await attempt(gitLanguages(git, targetRef));
+		return toLanguageSlices(result.value?.languages ?? []);
+	});
+
+	const readmeHtml = Promise.all([repoP, content]).then(([repo, resolved]) =>
+		renderReadme(resolved.readme, repo, parent.publicConfig, event, resolved.ref)
 	);
-	const files = sortTreeEntries((results.tree.value?.files ?? []).map(toTreeEntrySummary));
-
-	const languages = toLanguageSlices(results.languages.value?.languages ?? []);
-
-	const readme = readmeOf(results.tree.value);
-	const readmeHtml = await renderReadme(readme, parent, event, ref);
-
-	const contentAttempts = [results.tree, results.log, results.branches];
-	const knot = classifyRepoAvailability(contentAttempts);
-	const availability: RepoAvailability =
-		knot === "ok" && files.length === 0 && branches.length === 0 ? "empty" : knot;
-
-	// there are refs but not this one, so it is not a real ref. an empty repo has
-	// no refs at all and still gets a page
-	if (requireRef && results.tree.value === null && branches.length > 0) {
-		error(404, `${ref} does not exist in this repository`);
-	}
 
 	return {
-		ref,
-		availability,
-		files,
-		readme,
-		readmeHtml,
-		commits,
-		tagsByCommit: tagsByCommitHash(commits, tags),
-		totalCommits: results.log.value?.total ?? commits.length,
-		branches: branches.slice(0, BRANCH_LIMIT),
-		totalBranches: branches.length,
-		tags: tags.slice(0, TAG_LIMIT),
-		totalTags: tags.length,
-		// the switcher needs every ref, not just the visible slice
-		refs: refNames(branches, tags),
-		languages
+		ref: ref ?? "",
+		content: stream(content),
+		languages: stream(languages),
+		readmeHtml: stream(readmeHtml)
 	};
 };
 
-export const loadRepoTree = async (
+export const loadRepoTree = (
 	event: RepoLoadEvent,
 	parent: RepoParent,
 	ref: string,
 	path: string
 ) => {
-	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
+	const repoP = Promise.resolve(parent.repo);
 
-	// the tree is the whole page here, so a miss is just a 404
-	const tree = await orNull(gitTree(git, { ref, path }));
-	const files = sortTreeEntries((tree?.files ?? []).map(toTreeEntrySummary));
-	// git cannot store an empty directory. so nothing here means the path is a
-	// file, or was never there
-	if (tree === null || files.length === 0) {
-		error(404, `${path} does not exist at ${ref}`);
-	}
+	const tree = repoP.then(async (repo) => {
+		const git = gitTarget(parent.publicConfig, repo, event.fetch);
+		const result = await orNull(gitTree(git, { ref, path }));
+		const files = sortTreeEntries((result?.files ?? []).map(toTreeEntrySummary));
+		// git cannot store an empty directory. so nothing here means the path is a
+		// file, or was never there
+		if (result === null || files.length === 0) {
+			error(404, `${path} does not exist at ${ref}`);
+		}
 
-	const readme = readmeOf(tree);
-	const readmeHtml = await renderReadme(readme, parent, event, ref, path);
+		return {
+			files,
+			readme: readmeOf(result),
+			lastCommit: result.lastCommit ? toTreeCommitSummary(result.lastCommit) : null
+		};
+	});
+
+	const readmeHtml = Promise.all([repoP, tree]).then(([repo, resolved]) =>
+		renderReadme(resolved.readme, repo, parent.publicConfig, event, ref, path)
+	);
 
 	return {
 		ref,
 		path,
-		files,
-		readme,
-		readmeHtml,
-		lastCommit: tree.lastCommit ? toTreeCommitSummary(tree.lastCommit) : null
+		tree: stream(tree),
+		readmeHtml: stream(readmeHtml)
 	};
 };

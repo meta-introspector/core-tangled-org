@@ -27,6 +27,12 @@
 	);
 	const remote = $derived(`git@${sshHost}:${repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`}`);
 
+	let defaultBranch = $state("main");
+	$effect(() => {
+		void repo.defaultBranch.then((b) => {
+			defaultBranch = b;
+		});
+	});
 	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {
 		if (hasSshKey !== undefined) {
 			return hasSshKey;
@@ -56,7 +62,8 @@
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
-	<pre class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
+	<pre
+		class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
@@ -69,15 +76,17 @@
 			<div class="flex w-fit flex-col gap-5 py-6 typography-paragraph-small">
 				<p>This is an empty repository.</p>
 				<div class="flex flex-col gap-2">
-					<p class="text-foreground-subtle">…create a new repository on the command line</p>
+					<p class="text-foreground-subtle">
+						…create a new repository on the command line
+					</p>
 					{@render codeBlock([
 						`echo "# ${repo.name}" >> README.md`,
 						"git init",
 						"git add README.md",
 						'git commit -m "initial commit"',
-						`git branch -M ${repo.defaultBranch}`,
+						`git branch -M ${defaultBranch}`,
 						`git remote add origin ${remote}`,
-						`git push -u origin ${repo.defaultBranch}`
+						`git push -u origin ${defaultBranch}`
 					])}
 				</div>
 				<div class="flex flex-col gap-2">
@@ -86,8 +95,8 @@
 					</p>
 					{@render codeBlock([
 						`git remote add origin ${remote}`,
-						`git branch -M ${repo.defaultBranch}`,
-						`git push -u origin ${repo.defaultBranch}`
+						`git branch -M ${defaultBranch}`,
+						`git push -u origin ${defaultBranch}`
 					])}
 				</div>
 			</div>

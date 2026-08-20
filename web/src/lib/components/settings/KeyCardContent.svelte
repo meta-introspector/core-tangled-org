@@ -23,9 +23,13 @@
 			<span class="font-bold text-foreground-default">{name}</span>
 		</div>
 		{#if fingerprint}
-			<span class="truncate font-mono typography-paragraph-small text-foreground-subtle">{fingerprint}</span>
+			<span class="truncate font-mono typography-paragraph-small text-foreground-subtle"
+				>{fingerprint}</span
+			>
 		{/if}
-		<span class="typography-paragraph-small text-foreground-subtle">added {relativeTime(createdAt)}</span>
+		<span class="typography-paragraph-small text-foreground-subtle"
+			>added {relativeTime(createdAt)}</span
+		>
 	</div>
 	<Button
 		variant="danger"
