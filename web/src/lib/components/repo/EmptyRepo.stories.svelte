@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StoryAuthProvider from "../../../../.storybook/StoryAuthProvider.svelte";
 	import EmptyRepo from "./EmptyRepo.svelte";
 	import type { RepoInfo } from "./types";
 
@@ -17,6 +16,8 @@
 	};
 	const otherRepo = { ...ownerRepo, ownerDid: "did:plc:other", ownerHandle: "other" };
 
+	const owner = { auth: { accounts: [{ did: ownerDid, handle: "dawn" }] } };
+
 	const { Story } = defineMeta({
 		title: "Repo/EmptyRepo",
 		component: EmptyRepo,
@@ -24,18 +25,12 @@
 	});
 </script>
 
-<Story name="Owner instructions" asChild>
-	<StoryAuthProvider initial={{ did: ownerDid, handle: "dawn" }}>
-		<EmptyRepo repo={ownerRepo} hasSshKey={false} />
-	</StoryAuthProvider>
+<Story name="Owner instructions" asChild parameters={owner}>
+	<EmptyRepo repo={ownerRepo} hasSshKey={false} />
 </Story>
-<Story name="Owner with SSH key" asChild>
-	<StoryAuthProvider initial={{ did: ownerDid, handle: "dawn" }}>
-		<EmptyRepo repo={ownerRepo} hasSshKey={true} />
-	</StoryAuthProvider>
+<Story name="Owner with SSH key" asChild parameters={owner}>
+	<EmptyRepo repo={ownerRepo} hasSshKey={true} />
 </Story>
-<Story name="Visitor" asChild>
-	<StoryAuthProvider>
-		<EmptyRepo repo={otherRepo} />
-	</StoryAuthProvider>
+<Story name="Visitor" asChild parameters={{ auth: false }}>
+	<EmptyRepo repo={otherRepo} />
 </Story>

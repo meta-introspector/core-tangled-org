@@ -2,14 +2,9 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import IssueForm from "./IssueForm.svelte";
-	import MockAuthProvider, {
-		mockAccounts
-	} from "$lib/components/testing/MockAuthProvider.svelte";
 
 	// no-ops; submitting is inert here (needs an authed agent context)
 	const noop = () => undefined;
-
-	const storyAccounts = mockAccounts.slice(0, 2);
 
 	const { Story } = defineMeta({
 		title: "Repo/Issues/IssueForm",
@@ -43,6 +38,7 @@
 
 <!-- fills the form and submits with ctrl+enter against a fake agent that rejects, showing the error alert -->
 <Story
+	parameters={{ auth: true }}
 	name="Failed submission"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -57,13 +53,12 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<IssueForm {...args} />
-		</MockAuthProvider>
+		<IssueForm {...args} />
 	{/snippet}
 </Story>
 
 <Story
+	parameters={{ auth: { accounts: 2 } }}
 	name="Opening as another account"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -75,13 +70,12 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<IssueForm {...args} />
-		</MockAuthProvider>
+		<IssueForm {...args} />
 	{/snippet}
 </Story>
 
 <Story
+	parameters={{ auth: { accounts: 2 } }}
 	name="Editing has no picker"
 	args={{
 		mode: "edit",
@@ -96,8 +90,6 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<IssueForm {...args} />
-		</MockAuthProvider>
+		<IssueForm {...args} />
 	{/snippet}
 </Story>

@@ -1,15 +1,17 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StoryAuthProvider from "../../../../../.storybook/StoryAuthProvider.svelte";
 	import PipelineList from "./PipelineList.svelte";
 	import { pipelines } from "./mock";
 
 	const ownerDid = "did:plc:owner";
 
+	const owner = { auth: { accounts: [{ did: ownerDid, handle: "tangled.org" }] } };
+
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/PipelineList",
 		component: PipelineList,
 		tags: ["autodocs"],
+		parameters: { auth: false },
 		args: {
 			ownerHandle: "tangled.org",
 			ownerDid,
@@ -20,24 +22,16 @@
 </script>
 
 <Story name="Default" asChild>
-	<StoryAuthProvider>
-		<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" {pipelines} />
-	</StoryAuthProvider>
+	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" {pipelines} />
 </Story>
 <!-- no runs at all: the setup steps -->
-<Story name="Empty" asChild>
-	<StoryAuthProvider initial={{ did: ownerDid, handle: "tangled.org" }}>
-		<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
-	</StoryAuthProvider>
+<Story name="Empty" asChild parameters={owner}>
+	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
 </Story>
 <Story name="Empty visitor" asChild>
-	<StoryAuthProvider>
-		<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
-	</StoryAuthProvider>
+	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
 </Story>
 <!-- runs exist, none match the trigger filter -->
 <Story name="Filtered out" asChild>
-	<StoryAuthProvider>
-		<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} filtered />
-	</StoryAuthProvider>
+	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} filtered />
 </Story>

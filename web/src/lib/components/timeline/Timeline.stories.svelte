@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import { feed } from "./mock";
 	import Timeline from "./Timeline.svelte";
 
@@ -12,11 +11,9 @@
 	});
 </script>
 
-<Story name="Default">
+<Story name="Default" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<Timeline {...args} />
-		</MockAuthProvider>
+		<Timeline {...args} />
 	{/snippet}
 </Story>
 

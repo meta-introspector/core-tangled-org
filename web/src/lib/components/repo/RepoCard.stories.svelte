@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import RepoCard from "./RepoCard.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 
@@ -45,11 +44,9 @@
 <Story name="Elevated" args={{ shadow: true }} />
 <Story name="Plain (timeline)" args={{ border: false, shadow: false, background: false }} />
 
-<Story name="With star button">
+<Story name="With star button" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<RepoCard {...args} starButton />
-		</MockAuthProvider>
+		<RepoCard {...args} starButton />
 	{/snippet}
 </Story>
 
