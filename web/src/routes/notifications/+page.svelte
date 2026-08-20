@@ -83,17 +83,10 @@
 		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {});
 	};
 
-	// once everything is read the button offers the way back, so the action reads
-	// as an undo rather than a dead control. both directions reach only the rows
-	// this tab shows, so undoing on the unread tab cannot wake rows the inbox tab
-	// holds.
-	const allRead = $derived(visible.every((n) => n.read));
-
-	const markAll = async (read: boolean) => {
+	const markAllRead = async () => {
 		const next: Record<string, boolean> = {};
-		for (const n of visible) next[n.uri] = read;
+		for (const n of visible) next[n.uri] = true;
 		overrides = { ...overrides, ...next };
-		if (!read) return;
 		const agent = auth.agent;
 		if (!agent || !data.deliberiUrl) return;
 		const deliberi = createDeliberiClient({ deliberiUrl: data.deliberiUrl, agent });
@@ -108,7 +101,11 @@
 <section class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-8 md:px-4">
 	<h1 class="flex items-center gap-2 typography-heading-3">Notifications</h1>
 
-	<NotificationToolbar readFilter={data.readFilter} {allRead} onMarkAll={markAll} />
+	<NotificationToolbar
+		readFilter={data.readFilter}
+		hasNotifications={visible.length > 0}
+		onMarkAllRead={markAllRead}
+	/>
 
 	<div class="md:hidden">
 		<NotificationList
