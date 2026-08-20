@@ -1,3 +1,4 @@
+import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -13,6 +14,8 @@ export const load: PageLoad = async (event) => {
 	const repo = Promise.resolve(parent.repo);
 	const raw = event.url.searchParams.get("state");
 	const state: PullState = raw === "closed" || raw === "merged" ? raw : "open";
+	const cursor = event.url.searchParams.get("cursor");
+	const viewerDid = parent.auth?.did;
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -22,24 +25,29 @@ export const load: PageLoad = async (event) => {
 	const pulls = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return [] as PullSummary[];
-		return enrich<PullListPage>(ctx, {
-			xrpc: "sh.tangled.repo.listPulls",
-			params: { subject: repoDid, status: state },
-			enrich: [target(PULL_AUTHOR_DOCS, ["items[].uri"])]
-		}).then((page) =>
-			page.output.items.map((item): PullSummary => {
-				const author = authorOf(page.data, item.uri, PULL_AUTHOR_DOCS);
-				return {
-					uri: item.uri,
-					rkey: rkeyFromUri(item.uri),
-					title: item.value.title,
-					state: item.state === "closed" || item.state === "merged" ? item.state : "open",
-					authorDid: author.did,
-					authorHandle: author.handle,
-					createdAt: item.value.createdAt,
-					commentCount: item.commentCount
-				};
-			})
+		return cached(`pulls:${viewerDid}:${repoDid}:${state}:${cursor ?? ""}`, 30_000, () =>
+			enrich<PullListPage>(ctx, {
+				xrpc: "sh.tangled.repo.listPulls",
+				params: { subject: repoDid, status: state },
+				enrich: [target(PULL_AUTHOR_DOCS, ["items[].uri"])]
+			}).then((page) =>
+				page.output.items.map((item): PullSummary => {
+					const author = authorOf(page.data, item.uri, PULL_AUTHOR_DOCS);
+					return {
+						uri: item.uri,
+						rkey: rkeyFromUri(item.uri),
+						title: item.value.title,
+						state:
+							item.state === "closed" || item.state === "merged"
+								? item.state
+								: "open",
+						authorDid: author.did,
+						authorHandle: author.handle,
+						createdAt: item.value.createdAt,
+						commentCount: item.commentCount
+					};
+				})
+			)
 		);
 	});
 
@@ -47,7 +55,9 @@ export const load: PageLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" })
+		return cached(`countPulls:${repoDid}:closed`, 30_000, () =>
+			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "closed" })
+		)
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
@@ -55,7 +65,9 @@ export const load: PageLoad = async (event) => {
 	const mergedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "merged" })
+		return cached(`countPulls:${repoDid}:merged`, 30_000, () =>
+			count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "merged" })
+		)
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});

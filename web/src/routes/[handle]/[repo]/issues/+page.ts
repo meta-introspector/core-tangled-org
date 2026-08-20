@@ -1,3 +1,4 @@
+import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { ISSUE_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -12,6 +13,8 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const state = event.url.searchParams.get("state") === "closed" ? "closed" : "open";
+	const cursor = event.url.searchParams.get("cursor");
+	const viewerDid = parent.auth?.did;
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
@@ -21,24 +24,26 @@ export const load: PageLoad = async (event) => {
 	const issues = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return [] as IssueSummary[];
-		return enrich<IssueListPage>(ctx, {
-			xrpc: "sh.tangled.repo.listIssues",
-			params: { subject: repoDid, state },
-			enrich: [target(ISSUE_AUTHOR_DOCS, ["items[].uri"])]
-		}).then((page) =>
-			page.output.items.map((item): IssueSummary => {
-				const author = authorOf(page.data, item.uri, ISSUE_AUTHOR_DOCS);
-				return {
-					uri: item.uri,
-					rkey: rkeyFromUri(item.uri),
-					title: item.value.title,
-					state: item.state === "closed" ? "closed" : "open",
-					authorDid: author.did,
-					authorHandle: author.handle,
-					createdAt: item.value.createdAt,
-					commentCount: item.commentCount
-				};
-			})
+		return cached(`issues:${viewerDid}:${repoDid}:${state}:${cursor ?? ""}`, 30_000, () =>
+			enrich<IssueListPage>(ctx, {
+				xrpc: "sh.tangled.repo.listIssues",
+				params: { subject: repoDid, state },
+				enrich: [target(ISSUE_AUTHOR_DOCS, ["items[].uri"])]
+			}).then((page) =>
+				page.output.items.map((item): IssueSummary => {
+					const author = authorOf(page.data, item.uri, ISSUE_AUTHOR_DOCS);
+					return {
+						uri: item.uri,
+						rkey: rkeyFromUri(item.uri),
+						title: item.value.title,
+						state: item.state === "closed" ? "closed" : "open",
+						authorDid: author.did,
+						authorHandle: author.handle,
+						createdAt: item.value.createdAt,
+						commentCount: item.commentCount
+					};
+				})
+			)
 		);
 	});
 
@@ -46,7 +51,9 @@ export const load: PageLoad = async (event) => {
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
-		return count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
+		return cached(`countIssues:${repoDid}:closed`, 30_000, () =>
+			count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
+		)
 			.then((c) => c?.count ?? 0)
 			.catch(() => 0);
 	});
