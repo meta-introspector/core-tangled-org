@@ -117,6 +117,38 @@ func TestMentionDeliveredOnResolverError(t *testing.T) {
 	}
 }
 
+func TestMentionDeliveredAsUserMentioned(t *testing.T) {
+	i := newTestIngester(t, fakeResolver{})
+	i.notifyEntity(context.Background(), "did:actor", "at://src", "at://entity", "did:repo", models.NotificationTypeIssueCreated, "title", []string{"did:mention"}, "")
+
+	var gotType string
+	err := i.db.QueryRow(`select type from notifications where recipient_did = ?`, "did:mention").Scan(&gotType)
+	if err != nil {
+		t.Fatalf("scan notification: %v", err)
+	}
+	if gotType != string(models.NotificationTypeUserMentioned) {
+		t.Errorf("type = %q, want %q", gotType, models.NotificationTypeUserMentioned)
+	}
+}
+
+func TestMentionTakesPriorityOverSubscription(t *testing.T) {
+	// subscribed AND mentioned: one row, tagged as the mention.
+	i := newTestIngester(t, fakeResolver{dids: []string{"did:both"}})
+	i.notifyEntity(context.Background(), "did:actor", "at://src", "at://entity", "did:repo", models.NotificationTypeIssueCreated, "title", []string{"did:both"}, "")
+
+	if got := countFor(t, i, "did:both"); got != 1 {
+		t.Fatalf("rows = %d, want 1", got)
+	}
+	var gotType string
+	err := i.db.QueryRow(`select type from notifications where recipient_did = ?`, "did:both").Scan(&gotType)
+	if err != nil {
+		t.Fatalf("scan notification: %v", err)
+	}
+	if gotType != string(models.NotificationTypeUserMentioned) {
+		t.Errorf("type = %q, want %q", gotType, models.NotificationTypeUserMentioned)
+	}
+}
+
 func TestCreateNotificationDedupe(t *testing.T) {
 	i := newTestIngester(t, fakeResolver{dids: []string{"did:sub"}})
 	i.notifyEntity(context.Background(), "did:actor", "at://src", "at://entity", "did:repo", models.NotificationTypeIssueCreated, "title", nil, "")
