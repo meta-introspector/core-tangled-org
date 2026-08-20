@@ -127,7 +127,7 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;
-	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.number}`;
+	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.uri}`;
 };
 
 // today, the six days before it, then everything older, same buckets the go page
