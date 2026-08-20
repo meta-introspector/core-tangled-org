@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import WorkflowSidebar from "./WorkflowSidebar.svelte";
-	import { pipelines } from "./mock";
+	import { pipelines } from "$fixtures/pipelines";
 
 	const run = pipelines[0];
 

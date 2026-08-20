@@ -1,7 +1,7 @@
 // real comment data pulled from tangled.org/tangled.org/core/issues/245, used across
 // the comment stories so the fixtures live in one place.
 import type { MarkupContext } from "$lib/markup";
-import type { CommentThread, CommentView } from "./comments";
+import type { CommentThread, CommentView } from "$lib/components/comment/comments";
 
 export const sampleMarkup: MarkupContext = {
 	repo: "tangled.org/core",
