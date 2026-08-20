@@ -56,6 +56,23 @@ export default defineConfig(
 		}
 	},
 	{
-		rules: {}
+		// fixtures feed stories and nothing else. without this the app can import
+		// them and ship sample data, which is how the notifications page got its
+		// mock feed
+		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js", "**/*.ts", "**/*.js"],
+		ignores: ["**/*.stories.svelte"],
+		rules: {
+			"no-restricted-imports": [
+				"error",
+				{
+					patterns: [
+						{
+							group: ["$fixtures", "$fixtures/*", "**/src/fixtures", "**/src/fixtures/*"],
+							message: "fixtures are storybook input: import them from a *.stories.svelte file."
+						}
+					]
+				}
+			]
+		}
 	}
 );

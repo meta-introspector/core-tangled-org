@@ -9,7 +9,7 @@
 		sampleSubjectUri,
 		sampleThread,
 		soloThread
-	} from "./sampleComments";
+	} from "$fixtures/comments";
 
 	// a thread the logged-in user owns, so the edit affordance shows
 	const myThread = { self: sampleComments.mine, replies: [] };

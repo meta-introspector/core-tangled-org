@@ -10,7 +10,9 @@ const config = {
 		runes: ({ filename }) => (filename.split(/[/\\]/).includes("node_modules") ? undefined : true)
 	},
 	kit: {
-		adapter: useCloudflareAdapter ? cloudflareAdapter({ config: "wrangler.dev.jsonc" }) : adapter()
+		adapter: useCloudflareAdapter ? cloudflareAdapter({ config: "wrangler.dev.jsonc" }) : adapter(),
+		// storybook input, not app code. eslint keeps the app from importing it
+		alias: { $fixtures: "src/fixtures" }
 	}
 };
 

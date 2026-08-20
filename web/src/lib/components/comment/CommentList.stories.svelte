@@ -10,7 +10,7 @@
 		sampleSubjectCid,
 		sampleSubjectUri,
 		sampleThreads
-	} from "./sampleComments";
+	} from "$fixtures/comments";
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentList",

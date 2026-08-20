@@ -9,7 +9,7 @@
 		sampleMarkup,
 		sampleSubjectCid,
 		sampleSubjectUri
-	} from "./sampleComments";
+	} from "$fixtures/comments";
 
 	const { mine } = sampleComments;
 

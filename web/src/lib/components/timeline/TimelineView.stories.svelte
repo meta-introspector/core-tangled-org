@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { feed, trending } from "./mock";
+	import { feed, trending } from "$fixtures/timeline";
 	import TimelineView from "./TimelineView.svelte";
 
 	const { Story } = defineMeta({
