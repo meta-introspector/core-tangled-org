@@ -30,6 +30,7 @@ import (
 
 	textension "tangled.org/core/appview/pages/markup/extension"
 	"tangled.org/core/appview/pages/repoinfo"
+	atlink "tangled.org/core/deliberi/markup"
 )
 
 // RendererType defines the type of renderer to use based on context
@@ -73,7 +74,7 @@ func NewMarkdown(hostname string, extra ...goldmark.Extender) goldmark.Markdown 
 		),
 		callout.CalloutExtention,
 		textension.MathExt,
-		textension.AtExt,
+		atlink.AtExt,
 		textension.NewTangledLinkExt(hostname),
 		emoji.Emoji,
 	}

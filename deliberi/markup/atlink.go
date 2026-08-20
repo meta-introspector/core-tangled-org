@@ -1,6 +1,6 @@
 // heavily inspired by: https://github.com/kaleocheng/goldmark-extensions
 
-package extension
+package markup
 
 import (
 	"regexp"
