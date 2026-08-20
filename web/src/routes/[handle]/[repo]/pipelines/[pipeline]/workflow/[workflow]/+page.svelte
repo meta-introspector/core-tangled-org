@@ -32,6 +32,7 @@
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}
 		pipeline={data.pipeline}
+		link={true}
 	/>
 </TabPanel>
 
