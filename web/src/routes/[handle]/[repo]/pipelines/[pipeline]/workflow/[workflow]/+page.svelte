@@ -27,7 +27,7 @@
 	<title>{data.workflow.name} · Pipeline {data.pipeline.id} · Tangled</title>
 </svelte:head>
 
-<TabPanel padded={false} class="p-4">
+<TabPanel padded={false} class="flex flex-col gap-2 p-4">
 	<PipelineCardContent
 		ownerHandle={data.repo.ownerHandle}
 		repoName={data.repo.name}

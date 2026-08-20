@@ -20,7 +20,7 @@
 		variants: {
 			variant: {
 				// "2/3 workflows" with a chevron, for a card that has room to spell it out
-				count: { symbol: "size-3" },
+				count: { symbol: "size-4" },
 				// the appview's pipelineSymbol: a status ring plus a bare tally
 				symbol: { trigger: "gap-1.5" }
 			}
@@ -34,16 +34,17 @@
 </script>
 
 <script lang="ts">
-	import ChevronDown from "$icon/chevron-down";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { finishedCount, longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
+	import { longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
 	import PipelineSymbol from "./PipelineSymbol.svelte";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
+	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 
@@ -60,6 +61,12 @@
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		iconClass?: string;
 		size?: ButtonVariants["size"];
+		/**
+		 * a bare link to the first workflow instead of the dropdown: no button padding and no
+		 * type size of its own, so it lines up with the text beside it. The workflow list is
+		 * unreachable this way, since an <a> cannot open a popover.
+		 */
+		link?: boolean;
 	}
 
 	let {
@@ -70,32 +77,67 @@
 		summary = "short",
 		icon: Icon,
 		iconClass,
-		size = "regular"
+		size = "regular",
+		link = false
 	}: Props = $props();
 
 	const count = $derived(pipeline.workflows.length);
-	const finished = $derived(finishedCount(pipeline));
-	const noun = $derived(count === 1 ? "workflow" : "workflows");
 
 	const classes = $derived(pipelineWorkflows({ variant }));
+
+	const workflowPath = (name: string) =>
+		`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${name}`;
 </script>
+
+{#snippet body()}
+	{#if Icon}
+		<Icon class="size-3 {iconClass}" aria-hidden="true" />
+	{/if}
+	<PipelineSymbol {pipeline} class={classes.symbol()} />
+	{#if summary !== "none"}
+		<span class={classes.status()}>
+			{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
+		</span>
+	{/if}
+{/snippet}
 
 {#if count === 0}
 	<!-- no workflows yet, so nothing to open -->
 	<ShimmerText color="inherit" duration={3} delay={0} class={classes.waitingWrap()}>
-		<Button
-			variant="ghost"
-			disabled
-			class={classes.waiting()}
-			title={variant === "symbol" ? "Waiting for a spindle" : undefined}
-			{size}
-		>
-			<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
-			{#if variant === "count"}
-				<span class={classes.status()}>Waiting…</span>
-			{/if}
-		</Button>
+		{#if link}
+			<span
+				class={classes.trigger()}
+				title={variant === "symbol" ? "Waiting for a spindle" : undefined}
+			>
+				<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
+				{#if variant === "count"}
+					<span class={classes.status()}>Waiting…</span>
+				{/if}
+			</span>
+		{:else}
+			<Button
+				variant="ghost"
+				disabled
+				class={classes.waiting()}
+				title={variant === "symbol" ? "Waiting for a spindle" : undefined}
+				{size}
+			>
+				<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
+				{#if variant === "count"}
+					<span class={classes.status()}>Waiting…</span>
+				{/if}
+			</Button>
+		{/if}
 	</ShimmerText>
+{:else if link}
+	<Link
+		variant="inherit"
+		href={resolve(workflowPath(pipeline.workflows[0].name) as "/")}
+		class={classes.trigger()}
+		title={summary === "none" ? longSummary(pipeline) : undefined}
+	>
+		{@render body()}
+	</Link>
 {:else}
 	<!-- the ghost button is Dropdown's own trigger: a Button inside the trigger
 	     snippet nests a <button> in a <button>, which the parser unnests, leaving
@@ -111,23 +153,12 @@
 	>
 		{#snippet trigger()}
 			<span class={classes.trigger()}>
-				{#if Icon}
-					<Icon class="size-3 {iconClass}" aria-hidden="true" />
-				{/if}
-				<PipelineSymbol {pipeline} class={classes.symbol()} />
-				{#if summary !== "none"}
-					<span class={classes.status()}>
-						{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
-					</span>
-				{/if}
+				{@render body()}
 			</span>
 		{/snippet}
 
 		{#each pipeline.workflows as workflow (workflow.name)}
-			<DropdownItem
-				href={`/${ownerHandle}/${repoName}/pipelines/${pipeline.id}/workflow/${workflow.name}`}
-				class={classes.item()}
-			>
+			<DropdownItem href={workflowPath(workflow.name)} class={classes.item()}>
 				<span class={classes.row()}>
 					<span class={classes.name()}>
 						<PipelineStatusIcon status={workflow.status} colored />
