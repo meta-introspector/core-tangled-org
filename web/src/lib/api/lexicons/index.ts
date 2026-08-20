@@ -30,6 +30,7 @@ export * as ShTangledFeedListStars from "./types/sh/tangled/feed/listStars.js";
 export * as ShTangledFeedListStarsBy from "./types/sh/tangled/feed/listStarsBy.js";
 export * as ShTangledFeedReaction from "./types/sh/tangled/feed/reaction.js";
 export * as ShTangledFeedStar from "./types/sh/tangled/feed/star.js";
+export * as ShTangledFeedSubscription from "./types/sh/tangled/feed/subscription.js";
 export * as ShTangledGitCountRefUpdates from "./types/sh/tangled/git/countRefUpdates.js";
 export * as ShTangledGitCountRefUpdatesBy from "./types/sh/tangled/git/countRefUpdatesBy.js";
 export * as ShTangledGitDefs from "./types/sh/tangled/git/defs.js";
