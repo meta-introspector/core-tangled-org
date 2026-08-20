@@ -11,10 +11,12 @@ import type { LayoutLoad } from "./$types";
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
+	const repo = await parent.repo;
+	const defaultBranch = await repo.defaultBranch;
 	const uri = event.params.aturi;
 	if (!uri.startsWith("at://")) error(404, "Pull request not found");
 
-	const repoDid = parent.repo.repoDid;
+	const repoDid = repo.repoDid;
 	if (!repoDid) error(404, "Pull request not found");
 
 	const ctx = createBobbinClient({
@@ -23,8 +25,8 @@ export const load: LayoutLoad = async (event) => {
 	});
 
 	const markup: MarkupContext = {
-		repo: `${parent.repo.ownerHandle}/${parent.repo.name}`,
-		ref: parent.repo.defaultBranch,
+		repo: `${repo.ownerHandle}/${repo.name}`,
+		ref: defaultBranch,
 		host: event.url.host
 	};
 
@@ -65,6 +67,7 @@ export const load: LayoutLoad = async (event) => {
 	);
 
 	return {
+		repo,
 		comments,
 		markup,
 		sourceRepoDid: pullView.source?.repo?.did ?? repoDid,

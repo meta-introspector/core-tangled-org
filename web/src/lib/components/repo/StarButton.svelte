@@ -10,16 +10,16 @@
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
 	import { formatCount } from "$lib/format";
+	import type { RepoCounts } from "./types";
 
 	interface Props {
 		repoDid: string;
 		repoOwnerHandle: string;
 		repoName: string;
-		initialCount?: number;
-		initialRkey?: string | null;
+		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
+		initialRkey?: string | null | Promise<string | null>;
 		insetShadow?: boolean;
 	}
-
 	let {
 		repoDid,
 		repoOwnerHandle,
@@ -32,15 +32,50 @@
 	const auth = getAuth();
 	const profileCounts = getProfileCounts();
 	const signedIn = $derived(Boolean(auth.currentDid));
+	let loadedRkey = $state<string | null | undefined>();
+	$effect(() => {
+		if (initialRkey instanceof Promise) {
+			loadedRkey = undefined;
+			void initialRkey
+				.then((rkey) => {
+					loadedRkey = rkey;
+				})
+				.catch(() => {
+					loadedRkey = null;
+				});
+		} else {
+			loadedRkey = initialRkey;
+		}
+	});
+
+	let loadedCount = $state<number | undefined>();
+	$effect(() => {
+		if (initialCount instanceof Promise) {
+			loadedCount = undefined;
+			void (initialCount as Promise<number | RepoCounts>)
+				.then((val: number | RepoCounts) => {
+					loadedCount = typeof val === "number" ? val : (val?.stars ?? 0);
+				})
+				.catch(() => {
+					loadedCount = 0;
+				});
+		} else if (typeof initialCount === "number") {
+			loadedCount = initialCount;
+		} else if (typeof initialCount === "object" && initialCount !== null) {
+			loadedCount = (initialCount as RepoCounts).stars;
+		} else {
+			loadedCount = undefined;
+		}
+	});
+
 	const relation = createOptimisticRelation({
 		key: () => `${auth.currentDid ?? ""}:${repoDid}`,
-		loadedRkey: () => initialRkey
+		loadedRkey: () => loadedRkey
 	});
 	const starCount = createOptimisticCount({
 		key: () => repoDid,
-		loaded: () => initialCount
+		loaded: () => loadedCount
 	});
-
 	const starred = $derived(relation.active);
 	const failed = $derived(relation.failed || starCount.failed);
 	// if signed out, sends you to log in first, then back here
@@ -92,7 +127,9 @@
 			<span>{starred ? "Unstar" : "Star"}</span>
 		</Button>
 		<Button href={starsHref} variant="ghost" size="small" title="Starred by">
-			{formatCount(starCount.value)}
+			{#if loadedCount !== undefined}
+				{formatCount(starCount.value)}
+			{/if}
 		</Button>
 	</ButtonGroup>
 	{#if failed}

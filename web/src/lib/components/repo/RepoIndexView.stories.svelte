@@ -13,7 +13,7 @@
 		ownerHandle: "dawn",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: "main"
+		defaultBranch: Promise.resolve("main")
 	};
 
 	const commits = [
@@ -46,7 +46,10 @@
 		}
 	];
 
-	const data = {
+	type IndexData = Awaited<ReturnType<typeof loadRepoIndex>>;
+	type IndexContent = Awaited<IndexData["content"]>;
+
+	const content: IndexContent = {
 		ref: "main",
 		availability: "ok",
 		files: [
@@ -54,7 +57,6 @@
 			{ name: "README.md", kind: "file" as const, size: 512 }
 		],
 		readme: { filename: "README.md", contents: "# tangled" },
-		readmeHtml: "<h1>tangled</h1>",
 		commits,
 		tagsByCommit: {},
 		totalCommits: 42,
@@ -69,34 +71,46 @@
 		totalBranches: 1,
 		tags: [{ name: "v1.0.0", hash: "abcdef0123456789", commitHash: "0123456789abcdef" }],
 		totalTags: 1,
-		refs: { branches: ["main"], tags: ["v1.0.0"], capped: false },
-		languages: [
-			{ name: "TypeScript", percentage: 70, share: 70 },
-			{ name: "Svelte", percentage: 30, share: 30 }
-		]
-	} satisfies Awaited<ReturnType<typeof loadRepoIndex>>;
-	const cappedData = {
-		...data,
+		refs: { branches: ["main"], tags: ["v1.0.0"], capped: false }
+	};
+
+	const indexData = (
+		overrides: Partial<IndexContent> = {},
+		streamed: Partial<Pick<IndexData, "languages" | "readmeHtml">> = {}
+	): IndexData => ({
+		ref: "main",
+		content: Promise.resolve({ ...content, ...overrides }),
+		languages:
+			streamed.languages ??
+			Promise.resolve([
+				{ name: "TypeScript", percentage: 70, share: 70 },
+				{ name: "Svelte", percentage: 30, share: 30 }
+			]),
+		readmeHtml: streamed.readmeHtml ?? Promise.resolve("<h1>tangled</h1>")
+	});
+
+	const data = indexData();
+	const cappedData = indexData({
 		totalBranches: 100,
 		totalTags: 100,
-		refs: { ...data.refs, capped: true }
-	} satisfies Awaited<ReturnType<typeof loadRepoIndex>>;
-	const emptyData = {
-		...data,
-		availability: "empty",
-		files: [],
-		readme: null,
-		readmeHtml: null,
-		commits: [],
-		tagsByCommit: {},
-		totalCommits: 0,
-		branches: [],
-		totalBranches: 0,
-		tags: [],
-		totalTags: 0,
-		refs: { branches: [], tags: [], capped: false },
-		languages: []
-	} satisfies Awaited<ReturnType<typeof loadRepoIndex>>;
+		refs: { ...content.refs, capped: true }
+	});
+	const emptyData = indexData(
+		{
+			availability: "empty",
+			files: [],
+			readme: null,
+			commits: [],
+			tagsByCommit: {},
+			totalCommits: 0,
+			branches: [],
+			totalBranches: 0,
+			tags: [],
+			totalTags: 0,
+			refs: { branches: [], tags: [], capped: false }
+		},
+		{ languages: Promise.resolve([]), readmeHtml: Promise.resolve(null) }
+	);
 
 	const { Story } = defineMeta({
 		title: "Repo/RepoIndexView",
@@ -116,8 +130,8 @@
 
 <Story name="Populated repository" />
 <Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
-<Story name="Knot needs upgrade" args={{ data: { ...data, availability: "needs-upgrade" } }} />
-<Story name="Knot is unreachable" args={{ data: { ...data, availability: "unreachable" } }} />
+<Story name="Knot needs upgrade" args={{ data: indexData({ availability: "needs-upgrade" }) }} />
+<Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
 <Story name="Empty repository" asChild parameters={{ auth: false }}>
 	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>

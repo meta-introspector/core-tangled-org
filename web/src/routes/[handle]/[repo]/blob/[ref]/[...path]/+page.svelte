@@ -1,14 +1,17 @@
 <script lang="ts">
 	import BlobView from "$lib/components/repo/BlobView.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
-
-	const repo = $derived(data.repo);
 </script>
 
-<BlobView
-	ownerHandle={repo.ownerHandle}
-	repoName={repo.name}
-	blob={data}
-	prerenderedHTML={data.prerenderedHTML}
-/>
+<Pending>
+	{@const repo = await data.repo}
+	{@const blob = await data.blob}
+	<BlobView
+		ownerHandle={repo.ownerHandle}
+		repoName={repo.name}
+		{blob}
+		prerenderedHTML={blob.prerenderedHTML}
+	/>
+</Pending>

@@ -50,7 +50,9 @@
 
 <Section
 	empty={repos.length === 0}
-	emptyMessage={searchQuery ? `No repositories match "${searchQuery}".` : "No repositories found."}
+	emptyMessage={searchQuery
+		? `No repositories match "${searchQuery}".`
+		: "No repositories found."}
 >
 	{#snippet header()}
 		<div class="mb-4">

@@ -4,6 +4,7 @@
 	import Pencil from "$icon/pencil";
 	import Button from "./Button.svelte";
 	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
+	import Pending from "./Pending.svelte";
 	import Textarea, { textareaMinHeight } from "./Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 
@@ -104,23 +105,34 @@
 			class={transparent ? "bg-transparent" : undefined}
 		/>
 	{:else}
-		{#await preview}
-			<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>Rendering…</div>
-		{:then html}
+		<Pending>
+			{#snippet skeleton()}
+				<div
+					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+				>
+					Rendering…
+				</div>
+			{/snippet}
+			{#snippet failed()}
+				<div
+					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+				>
+					Could not render preview.
+				</div>
+			{/snippet}
+			{@const html = await preview}
 			{#if html}
 				<div class={`markup ${pane} ${surface}`}>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html html}
 				</div>
 			{:else}
-				<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>
+				<div
+					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
+				>
 					Nothing to preview.
 				</div>
 			{/if}
-		{:catch}
-			<div class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}>
-				Could not render preview.
-			</div>
-		{/await}
+		</Pending>
 	{/if}
 </div>

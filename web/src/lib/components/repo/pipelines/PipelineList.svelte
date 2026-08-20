@@ -15,8 +15,14 @@
 		forkLabels?: Promise<Record<string, string>>;
 	}
 
-	let { ownerHandle, ownerDid, repoName, pipelines, filtered = false, forkLabels }: Props =
-		$props();
+	let {
+		ownerHandle,
+		ownerDid,
+		repoName,
+		pipelines,
+		filtered = false,
+		forkLabels
+	}: Props = $props();
 </script>
 
 {#if pipelines.length > 0}

@@ -8,7 +8,7 @@
 		label: string;
 		href: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		count?: number;
+		count?: number | Promise<number | undefined>;
 	}
 
 	export const tabs = tv({
@@ -25,8 +25,7 @@
 			vertical: {
 				true: {
 					nav: "relative flex w-full flex-col gap-1 bg-background-navigation-frame p-2",
-					plate:
-						"rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
+					plate: "rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-3 py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					// Figma clips the item rather than letting a long label wrap it taller
@@ -95,6 +94,7 @@
 	import { navigating } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
@@ -119,7 +119,9 @@
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
-			url: (tab.href.startsWith("/") ? resolve(tab.href as "/") : tab.href) as ResolvedPathname
+			url: (tab.href.startsWith("/")
+				? resolve(tab.href as "/")
+				: tab.href) as ResolvedPathname
 		}))
 	);
 
@@ -185,9 +187,12 @@
 	let placed = false;
 	$effect(() => {
 		if (!box) return;
-		plate.set(vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width }, {
-			instant: !placed || prefersReducedMotion.current
-		});
+		plate.set(
+			vertical ? { pos: box.top, size: box.height } : { pos: box.left, size: box.width },
+			{
+				instant: !placed || prefersReducedMotion.current
+			}
+		);
 		placed = true;
 		ready = true;
 	});
@@ -221,8 +226,21 @@
 					<span aria-hidden="true" class={style.ghost()}>{tab.label}</span>
 				{/if}
 			</span>
-			{#if tab.count}
-				<span class={style.count({ selected: isSelected })}>{formatCount(tab.count)}</span>
+			{#if tab.count !== undefined}
+				{#if typeof tab.count === "object" && tab.count !== null && "then" in tab.count}
+					<Pending>
+						{@const count = await tab.count}
+						{#if count}
+							<span class={style.count({ selected: isSelected })}
+								>{formatCount(count)}</span
+							>
+						{/if}
+					</Pending>
+				{:else if tab.count}
+					<span class={style.count({ selected: isSelected })}
+						>{formatCount(tab.count)}</span
+					>
+				{/if}
 			{/if}
 		</a>
 	{/each}

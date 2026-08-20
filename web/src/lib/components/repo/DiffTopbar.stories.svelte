@@ -87,7 +87,7 @@
 <Story name="Topbar slots" asChild>
 	<DiffTopbar stat={{ insertions: 19, deletions: 11, files_changed: 1 }} fileCount={1}>
 		{#snippet center()}
-			<span class="font-mono typography-monospace-small text-foreground-muted">Round #2</span>
+			<span class="typography-monospace-small font-mono text-foreground-muted">Round #2</span>
 		{/snippet}
 		{#snippet actions()}
 			<span class="typography-paragraph-small text-foreground-muted">review panel</span>

@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import type { CommitDetail } from "$lib/api/repo";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "$lib/format";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -125,18 +126,19 @@
 	</div>
 
 	{#if pipelineStatuses}
-		{#await pipelineStatuses then statuses}
-			{#if statuses[commit.hash]}
+		<Pending>
+			{@const pipeline = (await pipelineStatuses)[commit.hash]}
+			{#if pipeline}
 				<div class="pt-4">
 					<PipelineWorkflows
 						{ownerHandle}
 						{repoName}
-						pipeline={statuses[commit.hash]}
+						{pipeline}
 						variant="symbol"
 						summary="long"
 					/>
 				</div>
 			{/if}
-		{/await}
+		</Pending>
 	{/if}
 </section>

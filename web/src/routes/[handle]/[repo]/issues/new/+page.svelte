@@ -3,39 +3,55 @@
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
 
-	const base = $derived(`/${data.repo.ownerHandle}/${data.repo.name}/issues`);
-
-	const markup = $derived({
-		repo: `${data.repo.ownerHandle}/${data.repo.name}`,
-		ref: data.repo.defaultBranch,
-		host: page.url.host,
-		camo: data.publicConfig?.camoEnabled
+	let defaultBranch = $state("main");
+	$effect(() => {
+		void Promise.resolve(data.repo)
+			.then((r) => r.defaultBranch)
+			.then((b) => {
+				defaultBranch = b;
+			});
 	});
 
 	// no issue detail route yet, so land back on the list after creating
 	const handleSaved = async () => {
-		await goto(resolve(base as "/"));
+		const repo = await data.repo;
+		await goto(resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/"));
 	};
 
-	const handleCancel = () => {
-		void goto(resolve(base as "/"));
+	const handleCancel = async () => {
+		const repo = await data.repo;
+		void goto(resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/"));
 	};
 </script>
 
 <svelte:head>
-	<title>New issue · {data.repo.ownerHandle}/{data.repo.name} · Tangled</title>
+	<title
+		>New issue &middot; {decodeURIComponent(page.params.handle ?? "")}/{decodeURIComponent(
+			page.params.repo ?? ""
+		)} &middot; Tangled</title
+	>
 </svelte:head>
 
 <TabPanel class="py-6">
 	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>
-	<IssueForm
-		{markup}
-		repoDid={data.repo.repoDid ?? ""}
-		onsaved={handleSaved}
-		oncancel={handleCancel}
-	/>
+	<Pending>
+		{@const repo = await data.repo}
+		{@const markup = {
+			repo: `${repo.ownerHandle}/${repo.name}`,
+			ref: defaultBranch,
+			host: page.url.host,
+			camo: data.publicConfig?.camoEnabled
+		}}
+		<IssueForm
+			{markup}
+			repoDid={repo.repoDid ?? ""}
+			onsaved={handleSaved}
+			oncancel={handleCancel}
+		/>
+	</Pending>
 </TabPanel>

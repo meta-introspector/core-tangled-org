@@ -92,7 +92,10 @@
 		{#if kind !== "submodule"}
 			<ButtonGroup>
 				{#if hasRenderedView(kind)}
-					<Button size="small" onclick={() => (view = view === "code" ? "rendered" : "code")}>
+					<Button
+						size="small"
+						onclick={() => (view = view === "code" ? "rendered" : "code")}
+					>
 						View {view === "rendered" ? "code" : "rendered"}
 					</Button>
 				{/if}

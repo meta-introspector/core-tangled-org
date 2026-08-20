@@ -7,8 +7,7 @@
 			root: "grid grid-cols-[auto_1fr_auto] gap-2",
 			search: "col-span-3 sm:col-span-1 sm:col-start-2",
 			group: "sm:row-start-1",
-			count:
-				"col-start-3 row-start-2 flex items-center gap-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1 md:mr-2.5 md:ml-2",
+			count: "col-start-3 row-start-2 flex items-center gap-2 self-center justify-self-end typography-paragraph-small whitespace-nowrap text-foreground-muted sm:row-start-1 md:mr-2.5 md:ml-2",
 			qualifier: "hidden sm:inline"
 		}
 	});
@@ -23,6 +22,7 @@
 	import Layers2 from "$icon/layers-2";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import type { PipelineFilter } from "./pipeline";
 	import PipelineSearch from "./PipelineSearch.svelte";
 	import { formatCount } from "$lib/format";
@@ -32,7 +32,7 @@
 		repoName: string;
 		filter: PipelineFilter;
 		/** how many runs match the tab and query */
-		total: number;
+		total: number | Promise<number>;
 	}
 
 	let { ownerHandle, repoName, filter, total }: Props = $props();
@@ -83,10 +83,17 @@
 		</Button>
 	</ButtonGroup>
 
-	{#if total > 0}
-		<span class={classes.count()}>
-			<Play />
-			{formatCount(total)} pipeline {total === 1 ? "run" : "runs"}
-		</span>
-	{/if}
+	{@render pendingCount(total)}
 </div>
+
+{#snippet pendingCount(value: number | Promise<number>)}
+	<Pending>
+		{@const count = await value}
+		{#if count > 0}
+			<span class={classes.count()}>
+				<Play />
+				{formatCount(count)} pipeline {count === 1 ? "run" : "runs"}
+			</span>
+		{/if}
+	</Pending>
+{/snippet}

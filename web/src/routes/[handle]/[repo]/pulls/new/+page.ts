@@ -1,16 +1,20 @@
-import { error } from "@sveltejs/kit";
+import { stream } from "$lib/api/load";
 import { loadCompose } from "$lib/api/pullCompose";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	if (!parent.repo.repoDid) error(404, "This repository has not been indexed yet");
+	const repo = Promise.resolve(parent.repo);
 
-	return loadCompose({
-		config: parent.publicConfig,
-		repo: parent.repo,
-		viewer: parent.auth,
-		params: event.url.searchParams,
-		fetch: event.fetch
-	});
+	return {
+		compose: stream(
+			loadCompose({
+				config: parent.publicConfig,
+				repo,
+				viewer: parent.auth,
+				params: event.url.searchParams,
+				fetch: event.fetch
+			})
+		)
+	};
 };

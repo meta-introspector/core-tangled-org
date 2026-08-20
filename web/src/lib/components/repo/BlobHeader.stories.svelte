@@ -79,7 +79,13 @@
 
 <Story
 	name="Submodule"
-	args={{ kind: "submodule", path: "vendor/spindle", sizeLabel: null, lines: null, copyText: null }}
+	args={{
+		kind: "submodule",
+		path: "vendor/spindle",
+		sizeLabel: null,
+		lines: null,
+		copyText: null
+	}}
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("spindle")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "View raw" })).toBeNull();

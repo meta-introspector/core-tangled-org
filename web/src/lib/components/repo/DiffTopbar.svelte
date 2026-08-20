@@ -72,11 +72,17 @@
 	{#if downloadUrls}
 		<!-- below md these crowd the topbar into page-level horizontal scroll -->
 		<ButtonGroup spaced class="hidden md:inline-flex">
-			<Button href={downloadUrls.patch as "/"} data-sveltekit-reload size="small" icon={Download}
-				>.patch</Button
+			<Button
+				href={downloadUrls.patch as "/"}
+				data-sveltekit-reload
+				size="small"
+				icon={Download}>.patch</Button
 			>
-			<Button href={downloadUrls.diff as "/"} data-sveltekit-reload size="small" icon={Download}
-				>.diff</Button
+			<Button
+				href={downloadUrls.diff as "/"}
+				data-sveltekit-reload
+				size="small"
+				icon={Download}>.diff</Button
 			>
 		</ButtonGroup>
 	{/if}
