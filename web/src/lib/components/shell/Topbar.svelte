@@ -98,10 +98,6 @@
 
 		<div class={style.actions()}>
 			{#if variant === "marketing"}
-				<TopbarSearch />
-
-				<div class={style.divider()}></div>
-
 				<Button variant="ghost" href={resolve("/login")}>Login</Button>
 
 				<span class="typography-paragraph-small text-foreground-muted">or</span>

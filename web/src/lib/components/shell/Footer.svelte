@@ -366,8 +366,8 @@
 	</footer>
 {:else}
 	<footer class="z-10 pb-[env(safe-area-inset-bottom)] select-none">
-		<div class="w-full bg-background-default p-8">
-			<div class="mx-auto px-4">
+		<div class="w-full p-6">
+			<div class="mx-auto">
 				<div class="flex flex-col gap-8 text-foreground-subtle">
 					<div
 						class="hidden lg:grid lg:grid-cols-[1fr_minmax(0,1024px)_1fr] lg:items-start lg:gap-8"
