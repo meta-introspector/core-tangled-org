@@ -7,7 +7,7 @@ import (
 	"github.com/yuin/goldmark/ast"
 	"github.com/yuin/goldmark/text"
 
-	markupext "tangled.org/core/appview/pages/markup/extension"
+	markupext "tangled.org/core/deliberi/markup"
 )
 
 var mentionParser = goldmark.New(goldmark.WithExtensions(markupext.AtExt))
