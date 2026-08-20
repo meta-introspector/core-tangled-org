@@ -56,9 +56,10 @@
 		pipeline: PipelineSummary;
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Promise<Record<string, string>>;
+		link?: boolean;
 	}
 
-	let { ownerHandle, repoName, pipeline, forkLabels }: Props = $props();
+	let { ownerHandle, repoName, pipeline, forkLabels, link = false }: Props = $props();
 
 	const duration = $derived(totalDuration(pipeline));
 
@@ -138,7 +139,7 @@
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
 		<span class={classes.workflows()} title={longSummary(pipeline) || undefined}>
-			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} link />
+			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} {link} />
 		</span>
 	</span>
 
