@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentBox from "./CommentBox.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentBox",
@@ -23,6 +22,7 @@
 <!-- types a comment and submits with ctrl+enter against a fake agent that rejects, showing the error alert -->
 <Story
 	name="Failed submission"
+	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.type(
@@ -33,10 +33,4 @@
 			expect(canvas.getByRole("alert")).toHaveTextContent(/network request failed/i)
 		);
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider>
-			<CommentBox {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>

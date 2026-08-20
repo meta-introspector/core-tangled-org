@@ -1,0 +1,93 @@
+<script module lang="ts">
+	// fixture accounts, in the order `accounts: <count>` hands them out
+	export const mockAccounts = [
+		{ did: "did:plc:alice", handle: "alice.pds.tngl.boltless.dev" },
+		{ did: "did:plc:bob", handle: "bob.pds.tngl.boltless.dev" },
+		{ did: "did:plc:carol", handle: "carol.pds.tngl.boltless.dev" }
+	];
+
+	export interface MockAuthConfig {
+		// how many fixture accounts to sign in, or the exact accounts to use
+		accounts?: number | { did: string; handle: string }[];
+		// dids whose session is expired: agentFor rejects and drops the account
+		expired?: string[];
+	}
+
+	// absent: no auth context at all, like a story with no provider.
+	// false: a signed-out context. true or a config object: signed in.
+	export type MockAuthParam = boolean | MockAuthConfig | null;
+</script>
+
+<script lang="ts">
+	// story-only decorator, applied to every story from .storybook/preview.ts. it injects a fake
+	// auth context so form stories can exercise a real (failing) submission without a live
+	// session. the fake agent's fetch handler always rejects, so putIssue/putComment land in the
+	// form's catch block.
+	import { setContext, type Snippet } from "svelte";
+	import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
+
+	interface Props {
+		auth?: MockAuthParam;
+		children: Snippet;
+	}
+
+	let { auth: param, children }: Props = $props();
+
+	const failWith = "MockAuth: network request failed, this error is intentional.";
+	const bobbinUrl = "https://bobbin.example.test";
+
+	// the parameter is fixed for this story's lifetime, so a one-time snapshot is intended
+	// svelte-ignore state_referenced_locally
+	const config: MockAuthConfig = typeof param === "object" && param !== null ? param : {};
+	// svelte-ignore state_referenced_locally
+	const mode = param == null ? "absent" : param === false ? "signed-out" : "signed-in";
+
+	const requested = config.accounts ?? 1;
+	const seed = typeof requested === "number" ? mockAccounts.slice(0, requested) : requested;
+	const expired = config.expired ?? [];
+
+	let knownAccounts = $state(seed.map((account, index) => ({ ...account, addedAt: index })));
+
+	const agent = {
+		sub: knownAccounts[0]?.did,
+		handle: () => Promise.reject(new Error(failWith))
+	};
+
+	const signedIn = {
+		agent,
+		get currentDid() {
+			return knownAccounts[0]?.did ?? null;
+		},
+		get currentUser() {
+			return knownAccounts[0] ?? null;
+		},
+		get accounts() {
+			return knownAccounts;
+		},
+		hasAccount: (did: string) => knownAccounts.some((account) => account.did === did),
+		agentFor: (did: string) => {
+			if (!expired.includes(did)) return Promise.resolve(agent);
+			const handle = knownAccounts.find((account) => account.did === did)?.handle ?? did;
+			knownAccounts = knownAccounts.filter((account) => account.did !== did);
+			return Promise.reject(
+				new Error(`${handle}'s session expired. Sign in again to act as them.`)
+			);
+		},
+		bobbinUrl
+	};
+
+	const signedOut = {
+		agent: null,
+		currentDid: null,
+		currentUser: null,
+		accounts: [],
+		hasAccount: () => false,
+		bobbinUrl
+	};
+
+	if (mode !== "absent") {
+		setContext(AUTH_KEY, (mode === "signed-in" ? signedIn : signedOut) as unknown as Auth);
+	}
+</script>
+
+{@render children()}
