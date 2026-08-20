@@ -10,6 +10,8 @@
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
 	import { formatCount } from "$lib/format";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
 	import type { RepoCounts } from "./types";
 
 	interface Props {
@@ -127,7 +129,9 @@
 			<span>{starred ? "Unstar" : "Star"}</span>
 		</Button>
 		<Button href={starsHref} variant="ghost" size="small" title="Starred by">
-			{#if loadedCount !== undefined}
+			{#if loadedCount === undefined}
+				<Bones capture={uiLoadingprimitivesCount} class="inline-block w-8 align-middle" />
+			{:else}
 				{formatCount(starCount.value)}
 			{/if}
 		</Button>

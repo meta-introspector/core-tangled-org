@@ -1,0 +1,457 @@
+diff --git a/bin/cli.js b/bin/cli.js
+index c1ff2ea660e419d328e7147b0d95a07e156a36a4..ea8c4cce06a955dbd20b480583bb8e4e7942866d 100755
+--- a/bin/cli.js
++++ b/bin/cli.js
+@@ -650,7 +650,7 @@ async function capturePage(pageUrl) {
+       if (result.bones) {
+         result.bones = result.bones.map(b => {
+           const arr = [b.x, b.y, b.w, b.h, b.r]
+-          if (b.c) arr.push(true)
++          if (b.c) arr.push(true, b.e ?? 0, b.f ?? false)
+           return arr
+         })
+       }
+diff --git a/dist/extract.js b/dist/extract.js
+index 030ae33b9698b5a5f1b8bb16449154c4c3446dfd..1aaf1ab168bb62be87a1538d2e61ebef351410b0 100644
+--- a/dist/extract.js
++++ b/dist/extract.js
+@@ -1,9 +1,9 @@
+ const DEFAULT_LEAF_TAGS = new Set(['p', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'li', 'td', 'th']);
+ /**
+- * Snapshot the exact visual layout of a rendered DOM element as skeleton bones.
+- * Walks the DOM, finds every visible leaf element, and captures its exact
+- * bounding rect relative to the root. No layout engine, no heuristics —
+- * just pixel-perfect positions read directly from the browser.
++ * Snapshot a rendered DOM element as skeleton geometry.
++ * Structural surfaces keep their boxes; textual leaves become one compact bone
++ * per visual line so the result reads as a loading state rather than a blurred
++ * photocopy of the content.
+  *
+  *   const { bones, width, height } = snapshotBones(el, 'my-component', config)
+  */
+@@ -11,78 +11,257 @@ export function snapshotBones(el, name = 'component', config) {
+     const rootRect = el.getBoundingClientRect();
+     const bones = [];
+     const leafTags = config?.leafTags ? new Set([...DEFAULT_LEAF_TAGS, ...config.leafTags]) : DEFAULT_LEAF_TAGS;
+-    const captureRoundedBorders = config?.captureRoundedBorders ?? true;
++    const captureBorders = config?.captureBorders ?? config?.captureRoundedBorders ?? true;
+     const excludeTags = config?.excludeTags ? new Set(config.excludeTags) : null;
+     const excludeSelectors = config?.excludeSelectors ?? null;
++    const renderedChildren = node => [...(node.shadowRoot?.children ?? node.children)];
++    const composedParent = node => node.parentElement ?? node.getRootNode().host ?? null;
++    const isTransparent = color => color === 'rgba(0, 0, 0, 0)' || color === 'transparent';
++    const cssPixels = (value, style) => {
++        const number = parseFloat(value);
++        if (!Number.isFinite(number))
++            return 0;
++        const unit = value.trim().toLowerCase();
++        if (unit.endsWith('rem'))
++            return number * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
++        if (unit.endsWith('em'))
++            return number * (parseFloat(style.fontSize) || 16);
++        return number;
++    };
++    const backdropOf = node => {
++        for (let parent = composedParent(node); parent; parent = composedParent(parent)) {
++            const color = getComputedStyle(parent).backgroundColor;
++            if (!isTransparent(color))
++                return color;
++        }
++        return 'transparent';
++    };
++    const ownsCenter = (node, rect) => {
++        if (getComputedStyle(node).pointerEvents === 'none')
++            return true;
++        if (rect.right <= 0 || rect.bottom <= 0 || rect.left >= innerWidth || rect.top >= innerHeight)
++            return true;
++        const x = Math.min(innerWidth - 1, Math.max(0, (rect.left + rect.right) / 2));
++        const y = Math.min(innerHeight - 1, Math.max(0, (rect.top + rect.bottom) / 2));
++        const root = node.getRootNode();
++        const top = root.elementsFromPoint(x, y)[0];
++        return top === node || (top ? node.contains(top) : false);
++    };
++    const addBone = (node, rect, r, container = false, edges = 0, filled = false, kind = 'graphic') => {
++        if (!ownsCenter(node, rect))
++            return;
++        const left = Math.max(rect.left, rootRect.left);
++        const right = Math.min(rect.right, rootRect.right);
++        const top = Math.max(rect.top, rootRect.top);
++        const bottom = Math.min(rect.bottom, rootRect.bottom);
++        if (right - left < 1 || bottom - top < 1)
++            return;
++        const rw = rootRect.width;
++        bones.push({
++            x: rw > 0 ? +((left - rootRect.left) / rw * 100).toFixed(4) : 0,
++            y: Math.round(top - rootRect.top),
++            w: rw > 0 ? +((right - left) / rw * 100).toFixed(4) : 0,
++            h: Math.round(bottom - top),
++            r,
++            c: container || undefined,
++            e: edges || undefined,
++            f: filled || undefined,
++            _kind: container ? 'surface' : kind,
++        });
++    };
++    const addTextBones = (node, style) => {
++        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT);
++        const range = document.createRange();
++        const fragments = [];
++        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
++            if (!text.textContent?.trim())
++                continue;
++            range.selectNodeContents(text);
++            fragments.push(...[...range.getClientRects()].filter(rect => rect.width >= 8 && rect.height >= 1 && ownsCenter(node, rect)));
++        }
++        range.detach();
++        fragments.sort((a, b) => a.top - b.top || a.left - b.left);
++        const runs = [];
++        const maxGap = (parseFloat(style.fontSize) || 16) * 1.25;
++        for (const rect of fragments) {
++            const center = (rect.top + rect.bottom) / 2;
++            const run = runs.find(candidate => Math.abs(candidate.center - center) <= Math.max(2, Math.min(candidate.height, rect.height) * 0.35) &&
++                rect.left - candidate.right <= maxGap);
++            if (run) {
++                run.right = Math.max(run.right, rect.right);
++                run.top = Math.min(run.top, rect.top);
++                run.bottom = Math.max(run.bottom, rect.bottom);
++                run.height = run.bottom - run.top;
++                run.center = (run.top + run.bottom) / 2;
++            }
++            else {
++                runs.push({
++                    left: rect.left,
++                    right: rect.right,
++                    top: rect.top,
++                    bottom: rect.bottom,
++                    height: rect.height,
++                    center,
++                });
++            }
++        }
++        const radius = cssPixels(style.getPropertyValue('--radius-sm'), style) || 4;
++        for (const run of runs) {
++            const height = Math.max(8, Math.round(run.height));
++            const top = run.center - height / 2;
++            addBone(node, {
++                left: run.left,
++                right: run.right,
++                top,
++                bottom: top + height,
++            }, radius, false, 0, false, 'text');
++        }
++    };
++    const paintsBackground = node => {
++        const style = getComputedStyle(node);
++        return !isTransparent(style.backgroundColor) || style.backgroundImage !== 'none';
++    };
++    const isBackgroundOnlyLeaf = node => renderedChildren(node).length === 0 &&
++        !node.textContent?.trim() &&
++        paintsBackground(node);
++    const overlapRatio = (a, b) => {
++        const aLeft = a.x * rootRect.width / 100;
++        const aRight = (a.x + a.w) * rootRect.width / 100;
++        const bLeft = b.x * rootRect.width / 100;
++        const bRight = (b.x + b.w) * rootRect.width / 100;
++        const width = Math.max(0, Math.min(aRight, bRight) - Math.max(aLeft, bLeft));
++        const height = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
++        const smaller = Math.min((aRight - aLeft) * a.h, (bRight - bLeft) * b.h);
++        return smaller > 0 ? width * height / smaller : 0;
++    };
++    const sameGeometry = (a, b) => Math.abs(a.x - b.x) < 0.1 &&
++        Math.abs(a.y - b.y) < 1 &&
++        Math.abs(a.w - b.w) < 0.1 &&
++        Math.abs(a.h - b.h) < 1;
++    const cleanBones = values => values
++        .filter((bone, index) => {
++        const duplicate = bone._kind !== 'surface' &&
++            values.some((other, otherIndex) => otherIndex > index &&
++                other._kind !== 'surface' &&
++                sameGeometry(bone, other));
++        if (duplicate)
++            return false;
++        if (bone._kind !== 'media' && bone._kind !== 'graphic')
++            return true;
++        const coveredByControl = values.some((other, otherIndex) => otherIndex !== index &&
++            other._kind === 'control' &&
++            other.w >= bone.w * 0.9 &&
++            overlapRatio(bone, other) >= 0.8);
++        if (coveredByControl)
++            return false;
++        return bone._kind !== 'media' ||
++            !values.some((other, otherIndex) => otherIndex > index &&
++                other._kind === 'text' &&
++                other.w >= bone.w * 2 &&
++                overlapRatio(bone, other) >= 0.8);
++    })
++        .map(({ _kind, ...bone }) => bone);
+     function walk(node) {
+         const style = getComputedStyle(node);
+         if (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')
+             return;
++        const box = node.getBoundingClientRect();
++        const clipped = style.clipPath !== 'none' || (style.clip !== 'auto' && style.clip !== '');
++        if (clipped && box.width <= 1 && box.height <= 1)
++            return;
+         const tag = node.tagName.toLowerCase();
+-        // Exclusions — skip element and all descendants
+         if (excludeTags?.has(tag))
+             return;
+         if (excludeSelectors?.some(sel => node.matches(sel)))
+             return;
+-        const children = [...node.children].filter(child => {
++        const children = renderedChildren(node).filter(child => {
+             const cs = getComputedStyle(child);
+             return cs.display !== 'none' && cs.visibility !== 'hidden' && cs.opacity !== '0';
+         });
+-        const isMedia = tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'canvas';
++        const isMedia = tag === 'img' || tag === 'svg' || tag === 'video' || tag === 'canvas' ||
++            node.matches('[role="img"]');
+         const isFormEl = tag === 'input' || tag === 'button' || tag === 'textarea' || tag === 'select';
+-        const isLeaf = children.length === 0 || isMedia || isFormEl || leafTags.has(tag);
+-        // Container emits a bone if it has any non-transparent background, a background image,
+-        // or (when captureRoundedBorders is true) a visible border on a rounded element.
+-        // Every background color counts — white cards are still cards.
++        const isControl = isFormEl || node.matches('[role="button"], [role="tab"], [data-variant], [aria-current="page"], [aria-selected="true"]');
++        const atomicSelector = 'button, input, textarea, select, [role="button"], [role="tab"], [data-variant], [aria-current="page"], [aria-selected="true"], img, svg, video, canvas, [role="img"]';
++        const hasAtomicDescendant = children.some(child => child.matches(atomicSelector) || child.querySelector(atomicSelector));
++        const isLeaf = children.length === 0 || isMedia || isControl || node.hasAttribute('data-line') || (leafTags.has(tag) && !hasAtomicDescendant);
+         const bg = style.backgroundColor;
+-        const hasBg = bg !== 'rgba(0, 0, 0, 0)' && bg !== 'transparent';
++        const hasDistinctBg = !isTransparent(bg) && bg !== backdropOf(node);
+         const hasBgImage = style.backgroundImage !== 'none';
+-        const borderTopWidth = parseFloat(style.borderTopWidth) || 0;
+-        const hasBorder = captureRoundedBorders && borderTopWidth > 0 && style.borderTopColor !== 'rgba(0, 0, 0, 0)' && style.borderTopColor !== 'transparent';
+-        const hasBorderRadius = (parseFloat(style.borderTopLeftRadius) || 0) > 0;
+-        const hasVisualSurface = hasBg || hasBgImage || (hasBorder && hasBorderRadius);
++        const visibleBorder = (width, color) => captureBorders &&
++            (parseFloat(width) || 0) > 0 &&
++            !isTransparent(color);
++        const borderEdges =
++            (visibleBorder(style.borderTopWidth, style.borderTopColor) ? 1 : 0) |
++            (visibleBorder(style.borderRightWidth, style.borderRightColor) ? 2 : 0) |
++            (visibleBorder(style.borderBottomWidth, style.borderBottomColor) ? 4 : 0) |
++            (visibleBorder(style.borderLeftWidth, style.borderLeftColor) ? 8 : 0);
++        const hasVisualSurface = hasDistinctBg || hasBgImage || borderEdges > 0;
+         const isTableNode = tag === 'tr' || tag === 'td' || tag === 'th' || tag === 'thead' || tag === 'tbody' || tag === 'table';
++        const radius = isTableNode ? 0 : parseBorderRadius(style, node);
++        const clipsChildren = style.overflowX !== 'visible' || style.overflowY !== 'visible';
++        const isGraphicGroup = children.length > 0 &&
++            !node.textContent?.trim() &&
++            radius !== 0 &&
++            clipsChildren &&
++            children.every(isBackgroundOnlyLeaf);
++        if (isGraphicGroup) {
++            addBone(node, node.getBoundingClientRect(), radius);
++            return;
++        }
+         if (isLeaf) {
+             const rect = node.getBoundingClientRect();
+             if (rect.width < 1 || rect.height < 1)
+                 return;
+-            // Squarish media elements (SVG icons, circular images) get 50% radius
+-            const isSquarish = isMedia && rect.width > 0 && rect.height > 0 && Math.abs(rect.width - rect.height) < 4;
+-            const br = isTableNode ? 0 : isSquarish ? '50%' : (parseBorderRadius(style, node) ?? 8);
+-            const rw = rootRect.width;
+-            bones.push({
+-                x: rw > 0 ? +((rect.left - rootRect.left) / rw * 100).toFixed(4) : 0,
+-                y: Math.round(rect.top - rootRect.top),
+-                w: rw > 0 ? +((rect.width) / rw * 100).toFixed(4) : 0,
+-                h: Math.round(rect.height),
+-                r: br,
+-            });
++            if (isMedia || isControl) {
++                addBone(node, rect, radius, false, 0, false, isMedia ? 'media' : 'control');
++                return;
++            }
++            if (node.textContent?.trim()) {
++                addTextBones(node, style);
++            }
++            else if (hasDistinctBg || hasBgImage) {
++                addBone(node, rect, radius);
++            }
++            else if (borderEdges > 0) {
++                addBone(node, rect, radius, true, borderEdges);
++            }
++            return;
++        }
++        // compact one-line metadata reads as one placeholder; walking every
++        // decorative icon, separator and one-character count turns it into noise
++        const childRects = children
++            .map(child => child.getBoundingClientRect())
++            .filter(rect => rect.width >= 1 && rect.height >= 1);
++        const compactInline = !isControl &&
++            !hasVisualSurface &&
++            (style.display === 'flex' || style.display === 'inline-flex') &&
++            box.height <= 32 &&
++            childRects.length >= 2 &&
++            !!node.textContent?.trim() &&
++            !node.querySelector('button, input, textarea, select, [role="button"], [role="tab"], [data-variant], [aria-current="page"], [aria-selected="true"]') &&
++            Math.max(...childRects.map(rect => rect.bottom)) -
++                Math.min(...childRects.map(rect => rect.top)) <= 24;
++        if (compactInline) {
++            const left = Math.min(...childRects.map(rect => rect.left));
++            const right = Math.max(...childRects.map(rect => rect.right));
++            const top = Math.min(...childRects.map(rect => rect.top));
++            const bottom = Math.max(...childRects.map(rect => rect.bottom));
++            const textRadius = cssPixels(style.getPropertyValue('--radius-sm'), style) || 4;
++            addBone(node, { left, right, top, bottom }, textRadius, false, 0, false, 'text');
+             return;
+         }
+-        // Container with visible background: emit a lighter bone (c: true) so that
+-        // child bones rendered on top stand out against it, then recurse.
+         if (hasVisualSurface) {
+             const rect = node.getBoundingClientRect();
+             if (rect.width >= 1 && rect.height >= 1) {
+-                const br = isTableNode ? 0 : (parseBorderRadius(style, node) ?? 8);
+-                const rw = rootRect.width;
+-                bones.push({
+-                    x: rw > 0 ? +((rect.left - rootRect.left) / rw * 100).toFixed(4) : 0,
+-                    y: Math.round(rect.top - rootRect.top),
+-                    w: rw > 0 ? +((rect.width) / rw * 100).toFixed(4) : 0,
+-                    h: Math.round(rect.height),
+-                    r: br,
+-                    c: true,
+-                });
++                addBone(node, rect, radius, true, borderEdges, hasDistinctBg || hasBgImage);
+             }
+         }
+-        // Recurse into children regardless — their bones overlay the container bone
+         for (const child of children) {
+             walk(child);
+         }
+     }
+-    // Don't snapshot the root itself — walk its children
+-    for (const child of el.children) {
++    for (const child of renderedChildren(el)) {
+         walk(child);
+     }
+     return {
+@@ -90,7 +269,7 @@ export function snapshotBones(el, name = 'component', config) {
+         viewportWidth: Math.round(rootRect.width),
+         width: Math.round(rootRect.width),
+         height: Math.round(rootRect.height),
+-        bones,
++        bones: cleanBones(bones),
+     };
+ }
+ /**
+@@ -321,9 +500,8 @@ function parseBorderRadius(style, el) {
+     const tr = parseFloat(style.borderTopRightRadius) || 0;
+     const br = parseFloat(style.borderBottomRightRadius) || 0;
+     const bl = parseFloat(style.borderBottomLeftRadius) || 0;
+-    // No radius
+     if (tl === 0 && tr === 0 && br === 0 && bl === 0)
+-        return undefined;
++        return 0;
+     // Detect if element is roughly square (circle candidate)
+     const isSquarish = el ? (() => {
+         const rect = el.getBoundingClientRect();
+@@ -338,9 +516,8 @@ function parseBorderRadius(style, el) {
+     if (maxCorner > 9998) {
+         return isSquarish ? '50%' : 9999;
+     }
+-    // All corners equal — return single number (skip if default 8)
+     if (tl === tr && tr === br && br === bl) {
+-        return tl !== 8 ? tl : undefined;
++        return tl;
+     }
+     // Asymmetric corners — return full CSS string
+     return `${tl}px ${tr}px ${br}px ${bl}px`;
+diff --git a/dist/shared.js b/dist/shared.js
+index 6f8a382b44b1484dc0989da866f7f44df3ab74ae..be354dce42e08ab13e6e481dec9ef98edc3c5e32 100644
+--- a/dist/shared.js
++++ b/dist/shared.js
+@@ -1,4 +1,3 @@
+-import { snapshotBones } from './extract.js';
+ const bonesRegistry = new Map();
+ export function registerBones(map) {
+     for (const [name, bones] of Object.entries(map)) {
+@@ -10,7 +9,9 @@ export function getRegisteredBones(name) {
+ }
+ export function ensureBuildSnapshotHook() {
+     if (typeof window !== 'undefined' && window.__BONEYARD_BUILD) {
+-        window.__BONEYARD_SNAPSHOT = snapshotBones;
++        void import('./extract.js').then(({ snapshotBones }) => {
++            window.__BONEYARD_SNAPSHOT = snapshotBones;
++        });
+     }
+ }
+ export function isBuildMode() {
+diff --git a/dist/types.d.ts b/dist/types.d.ts
+index 2959d4273534869e38825946aa61f599b865cd60..e048ee8d72277a5133cf903b1b965f7e533ffbcb 100644
+--- a/dist/types.d.ts
++++ b/dist/types.d.ts
+@@ -22,6 +22,11 @@ export interface SnapshotConfig {
+      * Default: true
+      */
+     captureRoundedBorders?: boolean;
++    /**
++     * Capture visible container borders, including one-sided dividers.
++     * Defaults to captureRoundedBorders when omitted.
++     */
++    captureBorders?: boolean;
+     /**
+      * HTML tags to skip entirely — no bone emitted, children not walked.
+      * Useful for decorative elements, icons, or custom components you don't
+@@ -53,21 +58,24 @@ export interface Bone {
+     w: number;
+     h: number;
+     r: number | string;
+-    /** True if this bone is a background container — rendered lighter so children stand out */
++    /** True if this bone is a structural container */
+     c?: boolean;
++    /** Visible border edges: top=1, right=2, bottom=4, left=8 */
++    e?: number;
++    /** True if this container has a visible background */
++    f?: boolean;
+ }
+-/** Compact bone format: [x, y, w, h, r, c?] — c is omitted if false */
+-export type CompactBone = [number, number, number, number, number | string] | [number, number, number, number, number | string, boolean];
++/** Compact bone format: [x, y, w, h, r, c?, e?, f?] */
++export type CompactBone =
++    | [number, number, number, number, number | string]
++    | [number, number, number, number, number | string, boolean, number, boolean];
+ /**
+  * Any form a bone may take at the input boundary.
+  *
+  * - `Bone`: structured object form.
+- * - `CompactBone`: hand-authored 5/6-element tuple.
++ * - `CompactBone`: hand-authored compact tuple.
+  * - `(number | string | boolean)[]`: what TypeScript infers for tuples loaded
+- *   from `*.bones.json` imports under `resolveJsonModule: true`. Tuple types
+- *   are narrowed to arrays on serialization; container bones emit a trailing
+- *   `true` so the union must cover booleans too. `normalizeBone` validates
+- *   the length at runtime.
++ *   from `*.bones.json` imports under `resolveJsonModule: true`.
+  */
+ export type AnyBone = Bone | CompactBone | (number | string | boolean)[];
+ /** Normalize a bone from either format to the object format */
+diff --git a/dist/types.js b/dist/types.js
+index 8dc71277e58b72de6cf964fb830cfa94fb82c0a3..0512718737d44449da7303c7378a0b3b29a9ea26 100644
+--- a/dist/types.js
++++ b/dist/types.js
+@@ -1,12 +1,21 @@
+ /** Normalize a bone from either format to the object format */
+ export function normalizeBone(b) {
+     if (Array.isArray(b)) {
+-        if (b.length < 5 || b.length > 6) {
+-            throw new Error(`Invalid bone format: expected [x,y,w,h,r,c?] but got ${b.length} elements`);
++        if (b.length < 5 || b.length > 8) {
++            throw new Error(`Invalid bone format: expected [x,y,w,h,r,c?,e?,f?] but got ${b.length} elements`);
+         }
+         // Length is validated; narrow to the compact tuple shape.
+         const t = b;
+-        return { x: t[0], y: t[1], w: t[2], h: t[3], r: t[4], c: t[5] || undefined };
++        return {
++            x: t[0],
++            y: t[1],
++            w: t[2],
++            h: t[3],
++            r: t[4],
++            c: t[5] || undefined,
++            e: t[6] || undefined,
++            f: t[7] || undefined,
++        };
+     }
+     return b;
+ }

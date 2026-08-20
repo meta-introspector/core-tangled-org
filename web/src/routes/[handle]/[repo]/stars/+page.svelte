@@ -1,7 +1,9 @@
 <script lang="ts">
 	import StarredBy from "$lib/components/repo/StarredBy.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import starredByList from "$lib/bones/repo-starredbylist--skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
@@ -10,6 +12,9 @@
 	<h2 class="typography-heading-4">Starred by</h2>
 
 	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={starredByList} />
+		{/snippet}
 		{@const starrers = await data.starrers}
 		{#if starrers.length === 0}
 			<p class="text-foreground-muted">No stars yet.</p>

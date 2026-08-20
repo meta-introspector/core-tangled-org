@@ -2,6 +2,8 @@
 	import { page } from "$app/state";
 	import WorkflowRunView from "$lib/components/repo/pipelines/WorkflowRunView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoPipelinesWorkflowrunviewSkeletonFixture from "$lib/bones/repo-pipelines-workflowrunview--skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
@@ -11,6 +13,9 @@
 </svelte:head>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={repoPipelinesWorkflowrunviewSkeletonFixture} />
+	{/snippet}
 	{@const repo = await data.repo}
 	{@const pipeline = await data.pipeline}
 	{@const workflow = await data.workflow}

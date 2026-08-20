@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelSkeletonFixture from "$lib/bones/settings-settingspanel--skeleton-fixture.bones.json";
 	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
@@ -16,6 +18,9 @@
 </script>
 
 <Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelSkeletonFixture} />
+	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
