@@ -7,6 +7,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
 		upsertViewerReaction,
@@ -122,6 +123,14 @@
 				>
 					<Trash2 class="size-3" />
 				</button>
+			{:else}
+				<ReportMenu
+					group="comment-actions"
+					subjectUri={comment.uri}
+					subjectCid={comment.cid}
+					authorDid={comment.authorDid}
+					authorHandle={comment.authorHandle}
+				/>
 			{/if}
 		</div>
 	{/if}
