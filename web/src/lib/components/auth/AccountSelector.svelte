@@ -3,9 +3,9 @@
 
 	export const accountSelector = tv({
 		slots: {
-			trigger: "flex min-w-0 items-center gap-1.5 text-foreground-muted",
+			trigger: "flex min-w-0 items-center gap-1.5",
 			chevron: "size-3 shrink-0",
-			header: "border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted"
+			header: "border-b-0 px-2 py-1.5"
 		}
 	});
 </script>
@@ -41,16 +41,10 @@
 </script>
 
 {#if selected && others.length > 0}
-	<Dropdown
-		{group}
-		{disabled}
-		size="small"
-		label={`${label} ${selected.handle}`}
-		class={className}
-	>
+	<Dropdown {group} {disabled} label={`${label} ${selected.handle}`} class={className}>
 		{#snippet trigger()}
 			<span class={classes.trigger()}>
-				<User did={selected.did} handle={selected.handle} size="small" class="min-w-0" />
+				<User did={selected.did} handle={selected.handle} class="min-w-0" />
 				<ChevronDown class={classes.chevron()} aria-hidden="true" />
 			</span>
 		{/snippet}
@@ -58,7 +52,7 @@
 		<div class={classes.header()}>{label}</div>
 		{#each others as account (account.did)}
 			<DropdownItem onclick={() => (value = account.did)}>
-				<User did={account.did} handle={account.handle} size="small" class="min-w-0" />
+				<User did={account.did} handle={account.handle} class="min-w-0" />
 			</DropdownItem>
 		{/each}
 	</Dropdown>
