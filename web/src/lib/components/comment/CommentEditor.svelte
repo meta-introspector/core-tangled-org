@@ -132,7 +132,7 @@
 
 	<ErrorAlert label={publish.error} />
 
-	<div class="flex w-full items-center justify-between">
+	<div class="flex w-full items-center">
 		{#if !rkey}
 			<AccountSelector
 				{accounts}
@@ -142,7 +142,7 @@
 				group="comment-editor"
 			/>
 		{/if}
-		<div class="flex flex-row gap-2">
+		<div class="ml-auto flex flex-row gap-2">
 			{#if oncancel}
 				<Button
 					type="button"
