@@ -1,7 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor } from "storybook/test";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import type { RepoCardData } from "../types";
 	import RepoListTab from "./RepoListTab.svelte";
 
@@ -37,7 +36,9 @@
 			seen.push(String(init?.body ?? input));
 			return Response.json({
 				output: {
-					items: [{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }],
+					items: [
+						{ uri: "at://did:plc:dawn/sh.tangled.repo/straggler", value: straggler }
+					],
 					total: 31
 				},
 				data: {}
@@ -45,7 +46,9 @@
 		}) as typeof fetch;
 		try {
 			await userEvent.click(canvas.getByRole("button", { name: "Page 2" }));
-			await waitFor(() => expect(canvas.getByRole("link", { name: "straggler" })).toBeVisible());
+			await waitFor(() =>
+				expect(canvas.getByRole("link", { name: "straggler" })).toBeVisible()
+			);
 			await expect(canvas.queryByRole("link", { name: "repo-0" })).toBeNull();
 			expect(seen.join(" ")).toContain('"offset":30');
 			expect(seen.join(" ")).not.toContain("cursor");
@@ -67,22 +70,19 @@
 	});
 </script>
 
-<Story name="Four repositories fit on one page" play={onePage}>
+<Story name="Four repositories fit on one page" play={onePage} parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<RepoListTab {...args} />
-		</MockAuthProvider>
+		<RepoListTab {...args} />
 	{/snippet}
 </Story>
 
 <Story
+	parameters={{ auth: true }}
 	name="Page two loads in one offset fetch"
 	play={pageTwo}
 	args={{ initial: manyRepos, total: 31 }}
 >
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<RepoListTab {...args} />
-		</MockAuthProvider>
+		<RepoListTab {...args} />
 	{/snippet}
 </Story>

@@ -1,10 +1,17 @@
 import type { Preview } from "@storybook/sveltekit";
+import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
 // render with real styling inside Storybook.
 import "../src/app.css";
 
 const preview: Preview = {
+	decorators: [
+		(_story, context) => ({
+			Component: MockAuth,
+			props: { auth: context.parameters.auth as MockAuthParam }
+		})
+	],
 	parameters: {
 		controls: {
 			matchers: {

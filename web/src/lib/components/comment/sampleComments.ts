@@ -107,7 +107,7 @@ And just personally, it's a URL eyesore for me.`,
 		"This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!",
 		"<p>This has tripped me up quite a few times on the SSH URLs with extraneous @s, so thank you for making this change!</p>"
 	),
-	// authored by the story's logged-in user (MockAuthProvider = did:plc:alice), for edit cases
+	// authored by the story's logged-in user (MockAuth = did:plc:alice), for edit cases
 	mine: c(
 		"mine",
 		"did:plc:alice",

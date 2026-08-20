@@ -4,9 +4,6 @@
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Pencil from "$icon/pencil";
 	import CommentEditor from "./CommentEditor.svelte";
-	import MockAuthProvider, {
-		mockAccounts
-	} from "$lib/components/testing/MockAuthProvider.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,
@@ -26,8 +23,6 @@
 		submitIcon: Pencil,
 		oncancel: () => undefined
 	};
-
-	const storyAccounts = mockAccounts.slice(0, 2);
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentEditor",
@@ -57,6 +52,7 @@
 <Story
 	name="Failed edit"
 	args={editArgs}
+	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Save" }));
@@ -64,16 +60,11 @@
 			expect(canvas.getByRole("alert")).toHaveTextContent(/network request failed/i)
 		);
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider>
-			<CommentEditor {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Composing with several accounts"
+	parameters={{ auth: { accounts: 2 } }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
@@ -82,32 +73,22 @@
 			expect(canvas.getByRole("button", { name: /comment as bob/i })).toBeVisible()
 		);
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<CommentEditor {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Editing with several accounts"
 	args={editArgs}
+	parameters={{ auth: { accounts: 2 } }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		expect(canvas.queryByRole("button", { name: /comment as/i })).toBeNull();
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Save" })).toBeVisible());
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<CommentEditor {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
 
 <Story
 	name="Expired session for the picked account"
+	parameters={{ auth: { accounts: 3, expired: ["did:plc:bob"] } }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /comment as alice/i }));
@@ -124,10 +105,4 @@
 		await waitFor(() => expect(canvas.getByRole("menuitem", { name: /carol/i })).toBeVisible());
 		expect(canvas.queryByRole("menuitem", { name: /bob/i })).toBeNull();
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider accounts={mockAccounts} expired={["did:plc:bob"]}>
-			<CommentEditor {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>

@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentCard from "./CommentCard.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,
@@ -35,6 +34,7 @@
 <!-- logged in: clicking "Leave a reply" opens an inline reply box -->
 <Story
 	name="Replying"
+	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Leave a reply..." }));
@@ -44,18 +44,13 @@
 		// the editor should be focused so the user can type immediately
 		await waitFor(() => expect(textarea).toHaveFocus());
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider>
-			<CommentCard {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
 
 <!-- logged in as the author: the edit icon opens an inline editor prefilled with the body -->
 <Story
 	name="Editing"
 	args={{ thread: myThread }}
+	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: "Edit comment" }));
@@ -64,10 +59,4 @@
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider>
-			<CommentCard {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
