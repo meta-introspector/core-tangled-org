@@ -1,14 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import MockAuthProvider, {
-		mockAccounts
-	} from "$lib/components/testing/MockAuthProvider.svelte";
 	import StringForm from "./StringForm.svelte";
 
 	const noop = () => undefined;
-
-	const storyAccounts = mockAccounts.slice(0, 2);
 
 	const { Story } = defineMeta({
 		title: "Strings/StringForm",
@@ -28,6 +23,7 @@
 <Story name="Create" />
 
 <Story
+	parameters={{ auth: { accounts: 2 } }}
 	name="Publishing as another account"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -39,13 +35,12 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<StringForm {...args} />
-		</MockAuthProvider>
+		<StringForm {...args} />
 	{/snippet}
 </Story>
 
 <Story
+	parameters={{ auth: { accounts: 2 } }}
 	name="Editing has no picker"
 	args={{ mode: "edit", rkey: "3l7abc" }}
 	play={async ({ canvasElement }) => {
@@ -55,8 +50,6 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<StringForm {...args} />
-		</MockAuthProvider>
+		<StringForm {...args} />
 	{/snippet}
 </Story>

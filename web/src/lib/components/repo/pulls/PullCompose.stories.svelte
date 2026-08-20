@@ -2,12 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
 	import PullCompose from "./PullCompose.svelte";
-	import MockAuthProvider, {
-		mockAccounts
-	} from "$lib/components/testing/MockAuthProvider.svelte";
 	import type { ComposeData } from "$lib/api/pullCompose";
-
-	const storyAccounts = mockAccounts.slice(0, 2);
 
 	const branch = (name: string, isDefault = false) => ({
 		reference: { name, hash: "d34db33fd34db33fd34db33fd34db33fd34db33f" },
@@ -79,15 +74,14 @@
 	});
 </script>
 
-<Story name="Default">
+<Story name="Default" parameters={{ auth: { accounts: 2 } }}>
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<PullCompose {...args} />
-		</MockAuthProvider>
+		<PullCompose {...args} />
 	{/snippet}
 </Story>
 
 <Story
+	parameters={{ auth: { accounts: 2 } }}
 	name="Multiaccount"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
@@ -102,8 +96,6 @@
 	}}
 >
 	{#snippet template(args)}
-		<MockAuthProvider accounts={storyAccounts}>
-			<PullCompose {...args} />
-		</MockAuthProvider>
+		<PullCompose {...args} />
 	{/snippet}
 </Story>

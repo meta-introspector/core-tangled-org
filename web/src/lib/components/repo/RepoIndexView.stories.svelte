@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import { pipelinesByCommitHash } from "./pipelines/mock";
-	import StoryAuthProvider from "../../../../.storybook/StoryAuthProvider.svelte";
 	import RepoIndexView from "./RepoIndexView.svelte";
 	import type { RepoInfo } from "./types";
 
@@ -108,7 +107,9 @@
 			data,
 			bobbinUrl: "https://bobbin.example.test",
 			// every third commit is left without a run, so all three cases show
-			pipelineStatuses: Promise.resolve(pipelinesByCommitHash(commits.map((commit) => commit.hash)))
+			pipelineStatuses: Promise.resolve(
+				pipelinesByCommitHash(commits.map((commit) => commit.hash))
+			)
 		}
 	});
 </script>
@@ -117,8 +118,6 @@
 <Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
 <Story name="Knot needs upgrade" args={{ data: { ...data, availability: "needs-upgrade" } }} />
 <Story name="Knot is unreachable" args={{ data: { ...data, availability: "unreachable" } }} />
-<Story name="Empty repository" asChild>
-	<StoryAuthProvider>
-		<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
-	</StoryAuthProvider>
+<Story name="Empty repository" asChild parameters={{ auth: false }}>
+	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>

@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import TimelineRepoEvent from "./TimelineRepoEvent.svelte";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -39,18 +38,14 @@
 	});
 </script>
 
-<Story name="Created">
+<Story name="Created" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<TimelineRepoEvent {...args} />
-		</MockAuthProvider>
+		<TimelineRepoEvent {...args} />
 	{/snippet}
 </Story>
 
-<Story name="Forked">
+<Story name="Forked" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<TimelineRepoEvent {...args} event={forked} />
-		</MockAuthProvider>
+		<TimelineRepoEvent {...args} event={forked} />
 	{/snippet}
 </Story>
