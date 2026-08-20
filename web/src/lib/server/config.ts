@@ -17,11 +17,17 @@ export type WebConfig = {
 	/** the secrets camo and avatar sign with, so neither leaves the server */
 	camoSecret: string;
 	avatarSecret: string;
+	moderationServiceDid: string;
 };
 
 export type PublicWebConfig = Pick<
 	WebConfig,
-	"bobbinUrl" | "knotMirrorUrl" | "apiUrl" | "deliberiUrl" | "sitesDomain"
+	| "bobbinUrl"
+	| "knotMirrorUrl"
+	| "apiUrl"
+	| "deliberiUrl"
+	| "sitesDomain"
+	| "moderationServiceDid"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -39,6 +45,7 @@ type WebConfigEnv = {
 	CAMO_SHARED_SECRET?: string;
 	AVATAR_URL?: string;
 	AVATAR_SHARED_SECRET?: string;
+	MODERATION_SERVICE_DID?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -50,7 +57,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
-	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? ""
+	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
+	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? ""
 });
 
 export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
@@ -65,6 +73,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		apiUrl: config.apiUrl,
 		deliberiUrl: config.deliberiUrl,
 		sitesDomain: config.sitesDomain,
+		moderationServiceDid: config.moderationServiceDid,
 		camoEnabled: config.camoSecret !== ""
 	};
 };
