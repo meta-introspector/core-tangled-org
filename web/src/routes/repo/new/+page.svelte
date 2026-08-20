@@ -23,10 +23,12 @@
 
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
-		<h1 class="typography-heading-4 font-bold text-foreground-default">Create a new repository</h1>
+		<h1 class="typography-heading-4 font-bold text-foreground-default">
+			Create a new repository
+		</h1>
 		<p class="mb-1 typography-paragraph-small text-foreground-subtle">
-			Repositories contain a project's files and version history. All repositories are publicly
-			accessible.
+			Repositories contain a project's files and version history. All repositories are
+			publicly accessible.
 		</p>
 	</div>
 
@@ -42,15 +44,23 @@
 				</div>
 
 				<div class="flex-1 pb-12">
-					<h2 class="typography-paragraph-large font-medium text-foreground-default">General</h2>
-					<div class="mb-4 typography-paragraph-small text-foreground-subtle">Basic repository information.</div>
+					<h2 class="typography-paragraph-large font-medium text-foreground-default">
+						General
+					</h2>
+					<div class="mb-4 typography-paragraph-small text-foreground-subtle">
+						Basic repository information.
+					</div>
 
 					<div class="space-y-2">
 						<div>
-							<label class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
+							<label
+								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+							>
 								Repository name
 							</label>
-							<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
+							<div
+								class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0"
+							>
 								<div
 									class="hidden shrink-0 items-center gap-1 p-2 typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
 								>
@@ -68,13 +78,16 @@
 								/>
 							</div>
 							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
-								Choose a unique, descriptive name for your repository. Use letters, numbers, and
-								hyphens.
+								Choose a unique, descriptive name for your repository. Use letters,
+								numbers, and hyphens.
 							</p>
 						</div>
 
 						<div>
-							<label for="description" class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
+							<label
+								for="description"
+								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+							>
 								Description
 							</label>
 							<input
@@ -87,8 +100,8 @@
 								class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
 							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
-								Optional. A short description to help others understand what your project does (max
-								140 characters).
+								Optional. A short description to help others understand what your
+								project does (max 140 characters).
 							</p>
 						</div>
 					</div>
@@ -108,11 +121,16 @@
 					<h2 class="typography-paragraph-large font-medium text-foreground-default">
 						Configuration
 					</h2>
-					<div class="mb-4 typography-paragraph-small text-foreground-subtle">Repository settings and hosting.</div>
+					<div class="mb-4 typography-paragraph-small text-foreground-subtle">
+						Repository settings and hosting.
+					</div>
 
 					<div class="space-y-2">
 						<div>
-							<label for="branch" class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
+							<label
+								for="branch"
+								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+							>
 								Default branch
 							</label>
 							<input
@@ -124,12 +142,15 @@
 								class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 							/>
 							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
-								The primary branch where development happens. Common choices are "main" or "master".
+								The primary branch where development happens. Common choices are
+								"main" or "master".
 							</p>
 						</div>
 
 						<div>
-							<label class="mb-1 block typography-paragraph-small font-bold text-foreground-default">
+							<label
+								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+							>
 								Select a knot
 							</label>
 							<div class="w-full space-y-2">
@@ -140,7 +161,8 @@
 								{/each}
 							</div>
 							<p class="mt-1 typography-paragraph-small text-foreground-subtle">
-								A knot hosts repository data and handles Git operations. You can also
+								A knot hosts repository data and handles Git operations. You can
+								also
 								<a href={resolve("/settings/knots" as "/")} class="underline"
 									>register your own knot</a
 								>.
@@ -151,7 +173,9 @@
 			</div>
 
 			<div class="mt-8 flex justify-end">
-				<Button variant="primary" type="submit" icon={BookPlus}>Create repository (TODO)</Button>
+				<Button variant="primary" type="submit" icon={BookPlus}
+					>Create repository (TODO)</Button
+				>
 			</div>
 		</form>
 	</div>

@@ -1,8 +1,9 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
 	import RepoCardContent from "./RepoCardContent.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
-
+	import { navigatingTo } from "$lib/navPulse";
 	let {
 		repo,
 		starButton = true,
@@ -20,8 +21,16 @@
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
 	} = $props();
+
+	const href = $derived(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
 </script>
 
-<Card {border} {shadow} {background} {padding}>
+<Card
+	{border}
+	{shadow}
+	{background}
+	{padding}
+	class={navigatingTo(href) ? "row-breathe" : undefined}
+>
 	<RepoCardContent {repo} {starButton} {showOwner} />
 </Card>

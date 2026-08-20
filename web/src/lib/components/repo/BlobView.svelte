@@ -58,7 +58,9 @@
 
 	let wrap = $state(false);
 
-	const textViewActive = $derived(hasTextView(blob.kind) && view === "code" && !blob.fileTooLarge);
+	const textViewActive = $derived(
+		hasTextView(blob.kind) && view === "code" && !blob.fileTooLarge
+	);
 
 	let overflows = $state(false);
 
@@ -126,7 +128,9 @@
 	{:else if blob.fileTooLarge}
 		<p class="py-8 text-center text-foreground-muted">
 			This file is too large to render.
-			<a href={rawHref} class="text-foreground-default no-underline hover:underline">View raw.</a>
+			<a href={rawHref} class="text-foreground-default no-underline hover:underline"
+				>View raw.</a
+			>
 		</p>
 	{:else if blob.kind === "image" || (blob.kind === "svg" && view === "rendered")}
 		<div class="text-center">
@@ -147,7 +151,13 @@
 		<div class="markup overflow-x-auto">{@html blob.renderedHtml}</div>
 	{:else if blob.contents !== null}
 		<div bind:this={codeHost}>
-			<PierreFile name={fileName} contents={blob.contents} {wrap} {prerenderedHTML} {onPostRender} />
+			<PierreFile
+				name={fileName}
+				contents={blob.contents}
+				{wrap}
+				{prerenderedHTML}
+				{onPostRender}
+			/>
 		</div>
 	{:else}
 		<p class="py-8 text-center text-foreground-muted">

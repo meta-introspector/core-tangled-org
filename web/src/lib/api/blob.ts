@@ -86,7 +86,8 @@ export const loadRepoBlob = async (
 	ref: string,
 	path: string
 ): Promise<RepoBlobView> => {
-	const git = gitTarget(parent.publicConfig, parent.repo, event.fetch);
+	const repo = await parent.repo;
+	const git = gitTarget(parent.publicConfig, repo, event.fetch);
 
 	// the knot 404s directories and missing paths alike
 	// knot2's repo_blob answers 413 over its serving limit instead of
@@ -136,7 +137,8 @@ export const loadRepoBlob = async (
 		kind === "markup" && contents !== null
 			? await renderReadme(
 					{ filename: path, contents },
-					parent,
+					repo,
+					parent.publicConfig,
 					event,
 					ref,
 					path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : undefined

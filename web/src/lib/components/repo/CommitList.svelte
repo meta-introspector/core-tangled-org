@@ -3,6 +3,7 @@
 	import Ellipsis from "$icon/ellipsis";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import Separator from "../ui/Separator.svelte";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
@@ -14,7 +15,7 @@
 		repoName: string;
 		commits: CommitSummary[];
 		tagsByCommit?: Record<string, string[]>;
-		pipelineStatuses?: Promise<CommitStatuses>;
+		pipelineStatuses?: Promise<CommitStatuses | undefined>;
 	}
 
 	let { ownerHandle, repoName, commits, tagsByCommit = {}, pipelineStatuses }: Props = $props();
@@ -47,7 +48,9 @@
 			</div>
 
 			{#if commit.body && expanded[commit.hash]}
-				<p class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted">
+				<p
+					class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
+				>
 					{commit.body}
 				</p>
 			{/if}
@@ -75,7 +78,12 @@
 						<User handle={commit.authorName} size="small" link={false} />
 					</a>
 				{:else if commit.authorName}
-					<User did={commit.authorDid} handle={commit.authorName} size="small" link={false} />
+					<User
+						did={commit.authorDid}
+						handle={commit.authorName}
+						size="small"
+						link={false}
+					/>
 				{/if}
 				{#if commit.when}
 					<span aria-hidden="true">&middot;</span>
@@ -88,17 +96,18 @@
 					{/each}
 				{/if}
 				{#if pipelineStatuses}
-					{#await pipelineStatuses then statuses}
-						{#if statuses[commit.hash]}
+					<Pending>
+						{@const pipeline = (await pipelineStatuses)?.[commit.hash]}
+						{#if pipeline}
 							<PipelineWorkflows
 								{ownerHandle}
 								{repoName}
 								size="mini"
-								pipeline={statuses[commit.hash]}
+								{pipeline}
 								variant="symbol"
 							/>
 						{/if}
-					{/await}
+					</Pending>
 				{/if}
 			</div>
 		</div>

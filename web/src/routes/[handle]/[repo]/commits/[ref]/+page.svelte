@@ -3,33 +3,38 @@
 	import { resolve } from "$app/paths";
 	import { commitStatuses } from "$lib/api/commitStatuses";
 	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
 
-	const pipelineStatuses = $derived(
-		commitStatuses(
-			data.repo.spindle,
-			data.repo.ownerHandle,
-			data.repo.name,
-			data.commits.map((commit) => commit.hash)
-		)
-	);
-
-	const pageHref = (page: number) =>
-		resolve(
-			`/${data.repo.ownerHandle}/${data.repo.name}/commits/${encodeURIComponent(data.ref)}${page > 1 ? `?page=${page}` : ""}` as "/"
-		);
-	const changePage = (page: number) => void goto(pageHref(page));
+	const changePage = (page: number) => {
+		void Promise.resolve(data.repo).then((repo) => {
+			void goto(
+				resolve(
+					`/${repo.ownerHandle}/${repo.name}/commits/${encodeURIComponent(data.ref)}${page > 1 ? `?page=${page}` : ""}` as "/"
+				)
+			);
+		});
+	};
 </script>
 
-<CommitLogView
-	ownerHandle={data.repo.ownerHandle}
-	repoName={data.repo.name}
-	ref={data.ref}
-	commits={data.commits}
-	tagsByCommit={data.tagsByCommit}
-	{pipelineStatuses}
-	page={data.page}
-	pageCount={data.pageCount}
-	onPageChange={changePage}
-/>
+<Pending>
+	{@const repo = await data.repo}
+	{@const commits = await data.commits}
+	<CommitLogView
+		ownerHandle={repo.ownerHandle}
+		repoName={repo.name}
+		ref={data.ref}
+		{commits}
+		tagsByCommit={data.tagsByCommit}
+		pipelineStatuses={commitStatuses(
+			repo.spindle,
+			repo.ownerHandle,
+			repo.name,
+			commits.map((commit) => commit.hash)
+		)}
+		page={data.page}
+		pageCount={await data.pageCount}
+		onPageChange={changePage}
+	/>
+</Pending>

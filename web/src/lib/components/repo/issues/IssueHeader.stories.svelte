@@ -21,7 +21,6 @@
 <Story
 	name="Long title"
 	args={{
-		title:
-			"Investigate intermittent failures when pushing large packfiles over the git smart protocol"
+		title: "Investigate intermittent failures when pushing large packfiles over the git smart protocol"
 	}}
 />

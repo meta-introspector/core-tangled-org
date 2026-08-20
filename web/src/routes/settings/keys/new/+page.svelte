@@ -48,7 +48,13 @@
 
 	<FormActions>
 		<Button href="/settings/keys" icon={X}>Cancel</Button>
-		<Button variant="primary" icon={Plus} disabled={!valid} loading={save.loading} onclick={submit}>
+		<Button
+			variant="primary"
+			icon={Plus}
+			disabled={!valid}
+			loading={save.loading}
+			onclick={submit}
+		>
 			Add
 		</Button>
 	</FormActions>

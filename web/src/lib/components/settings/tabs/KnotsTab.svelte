@@ -65,13 +65,17 @@
 						{/if}
 					{/snippet}
 					{#snippet meta()}
-						<span class="typography-paragraph-regular text-foreground-muted">{knot.added}</span>
+						<span class="typography-paragraph-regular text-foreground-muted"
+							>{knot.added}</span
+						>
 					{/snippet}
 					{#snippet actions()}
 						{#if !knot.verified}
 							<Button icon={RotateCcw} onclick={() => retry(knot.id)}>Retry</Button>
 						{/if}
-						<Button variant="danger" icon={Trash} onclick={() => remove(knot.id)}>Delete</Button>
+						<Button variant="danger" icon={Trash} onclick={() => remove(knot.id)}
+							>Delete</Button
+						>
 					{/snippet}
 				</SettingsEntry>
 			{/each}

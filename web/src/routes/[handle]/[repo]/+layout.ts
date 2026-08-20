@@ -1,3 +1,4 @@
+import { browser } from "$app/environment";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
@@ -6,7 +7,7 @@ import { authorOf, enrich, target } from "$lib/api/enrich";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { parallel, toHttpError } from "$lib/api/load";
+import { parallel, stream, toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName } from "$lib/api/repo";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -50,73 +51,111 @@ export const load: LayoutLoad = async (event) => {
 		error(404, "Not found");
 	}
 
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
-	const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
-		toHttpError(cause, "Could not resolve user")
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
+	const viewerDid = parent.auth?.did;
+
+	// server awaits for 404s and redirects, client navigation streams for instant commit
+	const resolved = (async () => {
+		const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
+			toHttpError(cause, "Could not resolve user")
+		);
+		const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
+			toHttpError(cause, "Could not load repository")
+		);
+		if (!view) error(404, `${doc.handle}/${name} does not exist`);
+
+		const record = view.value;
+		const repoDid = record.repoDid;
+		const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
+
+		const repo: RepoInfo = {
+			uri: view.uri,
+			rkey: rkeyFromUri(view.uri),
+			name: repoNameOf(view),
+			ownerDid: doc.did,
+			ownerHandle: doc.handle,
+			repoDid,
+			knot: record.knot,
+			spindle: record.spindle,
+			description: record.description,
+			website: record.website,
+			topics: record.topics,
+			defaultBranch: stream(
+				resolveDefaultBranch(git)
+					.then((branch) => branch ?? FALLBACK_BRANCH)
+					.catch(() => FALLBACK_BRANCH)
+			)
+		};
+
+		return {
+			repo,
+			record,
+			canonical: doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null
+		};
+	})();
+
+	// stream at creation, a rejection on the server kills node before the return runs
+	const repoPromise = stream(resolved.then(({ repo }) => repo));
+
+	const countsPromise = stream(
+		resolved.then(({ repo }) => {
+			const repoDid = repo.repoDid;
+			return parallel({
+				stars: repoDid
+					? count(ctx, "sh.tangled.feed.countStars", repoDid).catch(() => null)
+					: Promise.resolve(null),
+				issues: repoDid
+					? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
+							() => null
+						)
+					: Promise.resolve(null),
+				pulls: repoDid
+					? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
+							() => null
+						)
+					: Promise.resolve(null),
+				forks: repoDid
+					? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
+					: Promise.resolve(null)
+			}).then((stats): RepoCounts => ({
+				stars: stats.stars?.count ?? 0,
+				issues: stats.issues?.count ?? 0,
+				pulls: stats.pulls?.count ?? 0,
+				forks: stats.forks?.count ?? 0
+			}));
+		})
 	);
 
-	// redirects dids and stale handles to the canonical handle url
-	const canonical = doc.handle && !doc.handle.endsWith(".invalid") ? doc.handle : null;
-	if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-		redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
+	const viewerStarPromise = stream(
+		resolved.then(({ repo }) =>
+			viewerDid && repo.repoDid
+				? getStarRkey(ctx, viewerDid, repo.repoDid).catch(() => null)
+				: null
+		)
+	);
+
+	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
+
+	if (!browser) {
+		const { repo, canonical } = await resolved;
+		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
+			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
+		}
+		return {
+			repo,
+			counts: countsPromise,
+			viewerStarRkey: viewerStarPromise,
+			source: sourcePromise
+		};
 	}
 
-	const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
-		toHttpError(cause, "Could not load repository")
-	);
-	if (!view) error(404, `${doc.handle}/${name} does not exist`);
-
-	const record = view.value;
-	const repoDid = record.repoDid;
-	const viewerDid = parent.auth?.did;
-	const git = gitTarget(parent.publicConfig, { uri: view.uri, repoDid }, event.fetch);
-
-	const stats = await parallel({
-		// only the git backend knows the default branch, and one that is down
-		// or still syncing shouldn't take out the whole layout
-		defaultBranch: resolveDefaultBranch(git),
-		stars: repoDid
-			? count(ctx, "sh.tangled.feed.countStars", repoDid).catch(() => null)
-			: Promise.resolve(null),
-		// the tabs count what is still open, closed ones matter on their own pages
-		issues: repoDid
-			? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(() => null)
-			: Promise.resolve(null),
-		pulls: repoDid
-			? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(() => null)
-			: Promise.resolve(null),
-		forks: repoDid
-			? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
-			: Promise.resolve(null),
-		viewerStarRkey:
-			viewerDid && repoDid
-				? getStarRkey(ctx, viewerDid, repoDid).catch(() => null)
-				: Promise.resolve(null),
-		source: resolveSource(ctx, record.source)
-	});
-
-	const repo: RepoInfo = {
-		uri: view.uri,
-		rkey: rkeyFromUri(view.uri),
-		name: repoNameOf(view),
-		ownerDid: doc.did,
-		ownerHandle: doc.handle,
-		repoDid,
-		knot: record.knot,
-		spindle: record.spindle,
-		description: record.description,
-		website: record.website,
-		topics: record.topics,
-		source: stats.source ?? undefined,
-		defaultBranch: stats.defaultBranch ?? FALLBACK_BRANCH
+	return {
+		repo: repoPromise,
+		counts: countsPromise,
+		viewerStarRkey: viewerStarPromise,
+		source: sourcePromise
 	};
-
-	const counts: RepoCounts = {
-		stars: stats.stars?.count ?? 0,
-		issues: stats.issues?.count ?? 0,
-		pulls: stats.pulls?.count ?? 0,
-		forks: stats.forks?.count ?? 0
-	};
-
-	return { repo, counts, viewerStarRkey: stats.viewerStarRkey };
 };

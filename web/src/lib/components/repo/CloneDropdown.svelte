@@ -48,7 +48,6 @@
 		url.searchParams.set("format", format);
 		return url.toString();
 	};
-
 </script>
 
 <Dropdown
@@ -64,9 +63,14 @@
 	{/snippet}
 
 	<div class="flex items-center justify-between">
-		<h3 class="typography-paragraph-small font-medium text-foreground-default">Clone this repository</h3>
+		<h3 class="typography-paragraph-small font-medium text-foreground-default">
+			Clone this repository
+		</h3>
 		{#if repo.repoDid}
-			<Checkbox bind:checked={permalink} class="typography-paragraph-small text-foreground-muted">
+			<Checkbox
+				bind:checked={permalink}
+				class="typography-paragraph-small text-foreground-muted"
+			>
 				Use permalink
 			</Checkbox>
 		{/if}

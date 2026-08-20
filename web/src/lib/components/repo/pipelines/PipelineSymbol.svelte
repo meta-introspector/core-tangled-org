@@ -60,7 +60,11 @@
 	<Hourglass class={classes.waiting({ class: className })} aria-hidden="true" />
 {:else if arcs.length === 1}
 	<!-- every workflow agrees: a full ring of one colour says less than the status' own icon -->
-	<PipelineStatusIcon status={arcs[0].status} colored class={classes.icon({ class: className })} />
+	<PipelineStatusIcon
+		status={arcs[0].status}
+		colored
+		class={classes.icon({ class: className })}
+	/>
 {:else}
 	<!-- the arcs always add up to the whole circle, so the ring needs no track under them -->
 	<svg class={classes.ring({ class: className })} viewBox="0 0 20 20" aria-hidden="true">

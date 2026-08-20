@@ -36,6 +36,8 @@
 		{/if}
 	</div>
 	{#if actions}
-		<div class="flex shrink-0 items-center gap-2 self-start sm:self-auto">{@render actions()}</div>
+		<div class="flex shrink-0 items-center gap-2 self-start sm:self-auto">
+			{@render actions()}
+		</div>
 	{/if}
 </div>
