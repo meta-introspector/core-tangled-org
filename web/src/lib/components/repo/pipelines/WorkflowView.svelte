@@ -3,7 +3,7 @@
 	import type { PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
 	import WorkflowLogs from "./WorkflowLogs.svelte";
 	import WorkflowSidebar from "./WorkflowSidebar.svelte";
-	import { errorDetails, errorMessage } from "./pipeline";
+	import { errorDetails, errorMessage, isLive } from "./pipeline";
 	import type { LogStep } from "./logs";
 	import type { LogStreamStatus } from "./logStream.svelte";
 
@@ -28,6 +28,8 @@
 		status,
 		error = null
 	}: Props = $props();
+
+	const live = $derived(isLive(workflow.status));
 </script>
 
 <div class="grid grid-cols-1 gap-2 lg:grid-cols-[240px_minmax(0,1fr)]">
@@ -60,6 +62,6 @@
 				</div>
 			</div>
 		{/if}
-		<WorkflowLogs {steps} {status} {error} />
+		<WorkflowLogs {steps} {status} {live} {error} />
 	</div>
 </div>
