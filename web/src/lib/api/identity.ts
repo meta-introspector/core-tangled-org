@@ -1,4 +1,5 @@
 import type * as BlueMicrocosmIdentityResolveMiniDoc from "@atcute/microcosm/types/blue/microcosm/identity/resolveMiniDoc";
+import { cached } from "./cache";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import { jsonGet } from "./_request";
 
@@ -11,8 +12,9 @@ export const resolveMiniDoc = (
 	identifier: string,
 	init?: XrpcRequestInit
 ): Promise<MiniDoc> =>
-	jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init);
-
+	cached(`minidoc:${identifier.toLowerCase()}`, 60_000, () =>
+		jsonGet<MiniDoc>(ctx, "blue.microcosm.identity.resolveMiniDoc", { identifier }, init)
+	);
 // did/handle cache with in-flight de-dupe.
 export class IdentityCache {
 	readonly #ctx: BobbinContext;
@@ -38,11 +40,10 @@ export class IdentityCache {
 	}
 
 	resolve(identifier: string, init?: XrpcRequestInit): Promise<MiniDoc> {
-		const cached = identifier.startsWith("did:")
+		const hit = identifier.startsWith("did:")
 			? this.#byDid.get(identifier)
 			: this.#byHandle.get(identifier);
-		if (cached) return Promise.resolve(cached);
-
+		if (hit) return Promise.resolve(hit);
 		const existing = this.#inflight.get(identifier);
 		if (existing) return existing;
 
