@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Bell from "$icon/bell";
 	import Button from "$lib/components/ui/Button.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import Ticket from "./Ticket.svelte";
 
 	const body = `Instead of gating users by repo collaborators, we can use git repo DID as delegated account.
@@ -43,39 +42,33 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
-<Story name="Issue Open">
+<Story name="Issue Open" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<Ticket {...args} />
-		</MockAuthProvider>
+		<Ticket {...args} />
 	{/snippet}
 </Story>
 
-<Story name="Issue with Actions">
+<Story name="Issue with Actions" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<Ticket
-				{...args}
-				ticket={{ ...args.ticket, ...patch }}
-				onedit={async (input) => {
-					patch = input;
-				}}
-				ondelete={async () => {
-					throw new Error("no-op");
-				}}
-			>
-				{#snippet extraActions()}
-					<Button icon={Bell}>Subscribe</Button>
-				{/snippet}
-			</Ticket>
-		</MockAuthProvider>
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, ...patch }}
+			onedit={async (input) => {
+				patch = input;
+			}}
+			ondelete={async () => {
+				throw new Error("no-op");
+			}}
+		>
+			{#snippet extraActions()}
+				<Button icon={Bell}>Subscribe</Button>
+			{/snippet}
+		</Ticket>
 	{/snippet}
 </Story>
 
-<Story name="Issue as Non-Author">
+<Story name="Issue as Non-Author" parameters={{ auth: false }}>
 	{#snippet template(args)}
-		<MockAuthProvider signedIn={false}>
-			<Ticket {...args} onedit={async () => undefined} ondelete={async () => undefined} />
-		</MockAuthProvider>
+		<Ticket {...args} onedit={async () => undefined} ondelete={async () => undefined} />
 	{/snippet}
 </Story>

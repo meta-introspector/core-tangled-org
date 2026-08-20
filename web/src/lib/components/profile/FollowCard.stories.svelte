@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import FollowCard from "./FollowCard.svelte";
 	import type { PersonData } from "./types";
 
@@ -36,11 +35,9 @@
 <Story name="Plain (timeline)" />
 <Story name="Bordered" args={{ border: true, background: true }} />
 
-<Story name="With follow button">
+<Story name="With follow button" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<FollowCard {...args} person={{ ...person, isSelf: false }} border background />
-		</MockAuthProvider>
+		<FollowCard {...args} person={{ ...person, isSelf: false }} border background />
 	{/snippet}
 </Story>
 
