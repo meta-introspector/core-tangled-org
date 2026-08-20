@@ -1,11 +1,10 @@
 import { ok } from "@atcute/client";
-import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
+import { deleteRecord, putRecord } from "./write";
 import { toResponseError } from "./_request";
 import type { PullRecord, PullState, PullStatusRecord, RecordView } from "./records";
 
@@ -17,17 +16,7 @@ export const putPull = async (
 	rkey: string,
 	record: PullRecord
 ): Promise<RecordView<PullRecord>> => {
-	const rpc = createClient(agent);
-	const { uri, cid } = await ok(
-		rpc.call(putRecordSchema, {
-			input: {
-				repo: agent.sub,
-				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey,
-				record
-			}
-		})
-	);
+	const { uri, cid } = await putRecord(agent, PULL_COLLECTION, rkey, record);
 	return { uri, cid, value: record };
 };
 
@@ -48,17 +37,7 @@ const updatePull = async (
 		})
 	);
 	const record = mutate(existing.value as PullRecord);
-	const { uri, cid } = await ok(
-		rpc.call(putRecordSchema, {
-			input: {
-				repo: agent.sub,
-				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey,
-				swapRecord: existing.cid,
-				record
-			}
-		})
-	);
+	const { uri, cid } = await putRecord(agent, PULL_COLLECTION, rkey, record, existing.cid);
 	return { uri, cid, value: record };
 };
 
@@ -76,12 +55,7 @@ export const resubmitPull = (
 	updatePull(agent, rkey, (record) => ({ ...record, versions: [...(record.versions ?? []), version] }));
 
 export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
-	const rpc = createClient(agent);
-	await ok(
-		rpc.call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection: PULL_COLLECTION, rkey: rkey as RecordKey }
-		})
-	);
+	await deleteRecord(agent, PULL_COLLECTION, rkey);
 };
 
 /**
@@ -101,21 +75,10 @@ export const putPullStatus = async (
 	pull: string,
 	status: PullState
 ): Promise<RecordView<PullStatusRecord>> => {
-	const rpc = createClient(agent);
 	const record = pullStatusRecord(pull, status);
-	const { uri, cid } = await ok(
-		rpc.call(putRecordSchema, {
-			input: {
-				repo: agent.sub,
-				collection: PULL_STATUS_COLLECTION,
-				rkey: tidNow() as RecordKey,
-				record
-			}
-		})
-	);
+	const { uri, cid } = await putRecord(agent, PULL_STATUS_COLLECTION, tidNow(), record);
 	return { uri, cid, value: record };
 };
-
 const KEEP_COMMIT_NSID = "sh.tangled.git.keepCommit";
 
 export interface KeepCommitInput {
