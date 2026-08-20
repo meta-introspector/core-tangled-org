@@ -38,12 +38,14 @@ export interface NotificationRepo {
 
 export interface NotificationSubject {
 	kind: "issue" | "pull";
-	number: number;
+	uri: string;
+	number: string;
 	title: string;
 }
 
 export interface NotificationSummary {
-	id: number;
+	uri: string;
+	id?: number;
 	type: NotificationType;
 	read: boolean;
 	createdAt: string;
