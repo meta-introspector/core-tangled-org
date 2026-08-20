@@ -50,6 +50,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount, setContext, tick } from "svelte";
+	import { popoverExit } from "$lib/popoverExit";
 	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
@@ -214,6 +215,7 @@
 		tabindex={-1}
 		onkeydown={onMenuKeydown}
 		style="transform: translateX({xOffset}px)"
+		{@attach popoverExit()}
 	>
 		{@render children()}
 	</div>
