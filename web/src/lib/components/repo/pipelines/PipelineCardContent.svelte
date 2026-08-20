@@ -15,7 +15,7 @@
 			sha: "shrink-0 rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
 			metaSub: "mr-2 flex flex-wrap items-center gap-2",
-			workflows: "-ml-3",
+			workflows: "",
 			duration: "inline-flex items-center gap-1",
 			durationIcon: "size-3 shrink-0"
 		},
@@ -138,7 +138,7 @@
 <div class={classes.meta()}>
 	<span class={classes.metaSub()}>
 		<span class={classes.workflows()} title={longSummary(pipeline) || undefined}>
-			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} />
+			<PipelineWorkflows {ownerHandle} {repoName} {pipeline} link />
 		</span>
 	</span>
 
