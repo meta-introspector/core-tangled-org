@@ -3,7 +3,7 @@
 	import { expect } from "storybook/test";
 	import type { CommitDetail } from "$lib/api/repo";
 	import CommitHeader from "./CommitHeader.svelte";
-	import { pipelinesByCommitHash } from "./pipelines/mock";
+	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 
 	const fullCommit: CommitDetail = {
 		hash: "0123456789abcdef0123456789abcdef01234567",
