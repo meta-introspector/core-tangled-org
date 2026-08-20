@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import TimelineFollowEvent from "./TimelineFollowEvent.svelte";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -29,10 +28,8 @@
 	});
 </script>
 
-<Story name="Default">
+<Story name="Default" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<TimelineFollowEvent {...args} />
-		</MockAuthProvider>
+		<TimelineFollowEvent {...args} />
 	{/snippet}
 </Story>

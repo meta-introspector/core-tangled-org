@@ -1,7 +1,5 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import StoryAuthProvider from "../../../../.storybook/StoryAuthProvider.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import RepoHeader from "./RepoHeader.svelte";
 	import { expect } from "storybook/test";
 	import type { RepoInfo } from "./types";
@@ -35,47 +33,36 @@
 	const { Story } = defineMeta({
 		title: "Repo/RepoHeader",
 		component: RepoHeader,
-		tags: ["autodocs"]
+		tags: ["autodocs"],
+		parameters: { auth: false }
 	});
 </script>
 
 <Story name="Full metadata" asChild play={groupsShareAHeight}>
-	<StoryAuthProvider>
-		<RepoHeader {repo} {counts} />
-	</StoryAuthProvider>
+	<RepoHeader {repo} {counts} />
 </Story>
 <Story name="No description or website" asChild>
-	<StoryAuthProvider>
-		<RepoHeader
-			repo={{ ...repo, description: undefined, website: undefined, topics: [] }}
-			{counts}
-		/>
-	</StoryAuthProvider>
+	<RepoHeader
+		repo={{ ...repo, description: undefined, website: undefined, topics: [] }}
+		{counts}
+	/>
 </Story>
 <Story name="Not a fork" asChild>
-	<StoryAuthProvider>
-		<RepoHeader repo={{ ...repo, source: undefined }} {counts} />
-	</StoryAuthProvider>
+	<RepoHeader repo={{ ...repo, source: undefined }} {counts} />
 </Story>
 
 <Story name="Large counts" asChild>
-	<StoryAuthProvider>
-		<RepoHeader {repo} counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }} />
-	</StoryAuthProvider>
+	<RepoHeader {repo} counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }} />
 </Story>
 
 <!-- signed in the star segment toggles instead of linking to log in -->
-<Story name="Signed in" asChild play={groupsShareAHeight}>
-	<MockAuthProvider>
-		<RepoHeader {repo} {counts} viewerStarRkey={null} />
-	</MockAuthProvider>
+<Story name="Signed in" asChild play={groupsShareAHeight} parameters={{ auth: true }}>
+	<RepoHeader {repo} {counts} viewerStarRkey={null} />
 </Story>
-<Story name="Signed in, starred" asChild>
-	<MockAuthProvider>
-		<RepoHeader
-			{repo}
-			counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }}
-			viewerStarRkey="3jzstar"
-		/>
-	</MockAuthProvider>
+<Story name="Signed in, starred" asChild parameters={{ auth: true }}>
+	<RepoHeader
+		{repo}
+		counts={{ stars: 128_400, issues: 1_020, pulls: 3_400, forks: 9_870 }}
+		viewerStarRkey="3jzstar"
+	/>
 </Story>

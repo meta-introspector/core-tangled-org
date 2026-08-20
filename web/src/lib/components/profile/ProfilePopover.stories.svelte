@@ -1,6 +1,5 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import ProfilePopover from "./ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import type { ProfileCardData, NetworkVouch } from "./types";
@@ -61,86 +60,67 @@
 </script>
 
 <!-- populated card behind an avatar trigger -->
-<Story name="Avatar trigger">
+<Story name="Avatar trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<div class="flex justify-center p-24">
-				<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
-					<Avatar did={args.did} handle={HANDLE} size="large" />
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
+				<Avatar did={args.did} handle={HANDLE} size="large" />
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>
 
 <!-- the same populated card behind an inline handle -->
-<Story name="Name trigger">
+<Story name="Name trigger" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<div class="flex justify-center p-24">
-				<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
-					<span class="font-bold hover:underline">{HANDLE}</span>
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={args.did} preview={{ card: fullCard, networkVouches }}>
+				<span class="font-bold hover:underline">{HANDLE}</span>
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>
 
 <!-- sparse profile: no bio or pronouns, no network vouches -->
-<Story name="Minimal card">
+<Story name="Minimal card" parameters={{ auth: true }}>
 	{#snippet template()}
-		<MockAuthProvider>
-			<div class="flex justify-center p-24">
-				<ProfilePopover did={minimalCard.did} preview={{ card: minimalCard }}>
-					<Avatar
-						did={minimalCard.did}
-						handle={minimalCard.handle}
-						size="large"
-					/>
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={minimalCard.did} preview={{ card: minimalCard }}>
+				<Avatar did={minimalCard.did} handle={minimalCard.handle} size="large" />
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>
 
 <!-- signed-out viewer: follow becomes a login CTA, vouch button hidden -->
-<Story name="Signed out">
+<Story name="Signed out" parameters={{ auth: false }}>
 	{#snippet template(args)}
-		<MockAuthProvider signedIn={false}>
-			<div class="flex justify-center p-24">
-				<ProfilePopover did={args.did} preview={{ card: fullCard }}>
-					<Avatar did={args.did} handle={HANDLE} size="large" />
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={args.did} preview={{ card: fullCard }}>
+				<Avatar did={args.did} handle={HANDLE} size="large" />
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>
 
 <!-- disabled skips the card without changing the markup around the trigger -->
-<Story name="Disabled">
+<Story name="Disabled" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<MockAuthProvider>
-			<div class="flex justify-center p-24">
-				<ProfilePopover did={args.did} disabled preview={{ card: fullCard }}>
-					<Avatar did={args.did} handle={HANDLE} size="large" />
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={args.did} disabled preview={{ card: fullCard }}>
+				<Avatar did={args.did} handle={HANDLE} size="large" />
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>
 
 <!-- large follow counts abbreviate instead of overflowing the card -->
-<Story name="Large counts">
+<Story name="Large counts" parameters={{ auth: true }}>
 	{#snippet template()}
-		<MockAuthProvider>
-			<div class="flex justify-center p-24">
-				<ProfilePopover
-					did={popularCard.did}
-					preview={{ card: popularCard, networkVouches }}
-				>
-					<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
-				</ProfilePopover>
-			</div>
-		</MockAuthProvider>
+		<div class="flex justify-center p-24">
+			<ProfilePopover did={popularCard.did} preview={{ card: popularCard, networkVouches }}>
+				<Avatar did={popularCard.did} handle={popularCard.handle} size="large" />
+			</ProfilePopover>
+		</div>
 	{/snippet}
 </Story>

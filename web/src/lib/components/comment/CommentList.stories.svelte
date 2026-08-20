@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import CommentList from "./CommentList.svelte";
-	import MockAuthProvider from "$lib/components/testing/MockAuthProvider.svelte";
 	import {
 		longThread,
 		multiReplyThread,
@@ -34,6 +33,7 @@
 <Story
 	name="Editing a mid-thread reply"
 	args={{ threads: [longThread] }}
+	parameters={{ auth: true }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
 		// only alice's (middle) reply exposes an edit control
@@ -43,10 +43,4 @@
 		await expect(canvas.getByRole("button", { name: "Save" })).toBeInTheDocument();
 		await expect(canvas.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
 	}}
->
-	{#snippet template(args)}
-		<MockAuthProvider>
-			<CommentList {...args} />
-		</MockAuthProvider>
-	{/snippet}
-</Story>
+/>
