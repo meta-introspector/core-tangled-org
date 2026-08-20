@@ -25,7 +25,12 @@
 >
 	<SettingsList padding="small">
 		<FormRow label="Email" for="email-address">
-			<Input id="email-address" type="email" bind:value={email} placeholder="your@email.com" />
+			<Input
+				id="email-address"
+				type="email"
+				bind:value={email}
+				placeholder="your@email.com"
+			/>
 		</FormRow>
 	</SettingsList>
 

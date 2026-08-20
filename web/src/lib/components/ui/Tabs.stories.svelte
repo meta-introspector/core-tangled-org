@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect } from "storybook/test";
 	import Tabs from "./Tabs.svelte";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
@@ -16,6 +17,12 @@
 		{ id: "closed", label: "Closed", count: 28, href: "#" }
 	];
 
+	// counts arrive with streamed repo data, so tabs hold their space
+	const streamingTabs = [
+		{ id: "open", label: "Open", count: new Promise<number>(() => {}), href: "#" },
+		{ id: "closed", label: "Closed", count: Promise.resolve(28), href: "#" }
+	];
+
 	const { Story } = defineMeta({
 		title: "UI/Tabs",
 		component: Tabs,
@@ -30,6 +37,16 @@
 <Story name="Default" />
 <Story name="SecondActive" args={{ active: "repos" }} />
 <Story name="WithoutIcons" args={{ tabs: plainTabs, active: "open" }} />
+<Story
+	name="StreamingCounts"
+	args={{ tabs: streamingTabs, active: "open" }}
+	play={async ({ canvas }) => {
+		// the settled count renders, the pending one stays out of the tab
+		await expect(await canvas.findByText("28")).toBeVisible();
+		const open = canvas.getByRole("link", { name: "Open" });
+		await expect(open).not.toHaveTextContent(/\d/);
+	}}
+/>
 <!-- the vertical variant is the settings sidebar shape: it stretches to its container
      rather than hugging its items -->
 <Story name="Vertical" args={{ vertical: true }}>

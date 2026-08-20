@@ -58,31 +58,34 @@
 		src ?? (did ? avatarUrl(did, px === undefined ? undefined : px * 2) : undefined)
 	);
 
-	// an unconfigured avatar service 404s, same as a broken image
-	let failed = $state(false);
+	// hidden with a style, not state, a page full of 404s would write state mid-render
+	const hide = (event: Event) => {
+		(event.currentTarget as HTMLImageElement).style.display = "none";
+	};
 
-	$effect(() => {
-		if (source) failed = false;
-	});
+	// a reused element has to recover from a previous failure
+	const show = (event: Event) => {
+		(event.currentTarget as HTMLImageElement).style.display = "";
+	};
 </script>
 
-{#if source && !failed}
-	<img
-		src={source}
-		alt={handle ? `${handle}'s avatar` : "avatar"}
-		class={avatar({ size, class: `object-cover ${className}` })}
-		onerror={() => (failed = true)}
-	/>
-{:else}
-	<span
-		class={avatar({
-			size,
-			class: `flex items-center justify-center bg-background-canvas text-foreground-subtle ${className}`
-		})}
-		role={handle ? "img" : undefined}
-		aria-label={handle ? `${handle}'s avatar` : undefined}
-		aria-hidden={handle ? undefined : "true"}
-	>
-		<UserRound class="size-1/2" />
-	</span>
-{/if}
+<span
+	class={avatar({
+		size,
+		class: `relative flex items-center justify-center overflow-hidden bg-background-canvas text-foreground-subtle ${className}`
+	})}
+	role={handle ? "img" : undefined}
+	aria-label={handle ? `${handle}'s avatar` : undefined}
+	aria-hidden={handle ? undefined : "true"}
+>
+	<UserRound class="size-1/2" />
+	{#if source}
+		<img
+			src={source}
+			alt=""
+			class="absolute inset-0 size-full object-cover"
+			onerror={hide}
+			onload={show}
+		/>
+	{/if}
+</span>

@@ -12,7 +12,7 @@
 		ownerHandle: "dawn",
 		repoDid: "did:plc:repo",
 		knot: "knot1.tangled.sh",
-		defaultBranch: "main"
+		defaultBranch: Promise.resolve("main")
 	};
 
 	const selfHostedRepo = { ...repo, knot: "https://git.example.test:8443" };

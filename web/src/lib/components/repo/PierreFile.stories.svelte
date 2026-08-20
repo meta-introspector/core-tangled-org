@@ -17,8 +17,12 @@ export const main = () => {
 	const rendersContents = async ({ canvasElement }: PlayContext) => {
 		const host = canvasElement.querySelector("diffs-container");
 		await expect(host?.shadowRoot).toBeTruthy();
-		await waitFor(() => expect(host?.shadowRoot?.textContent).toContain("serve({ port: 5555 })"));
-		await waitFor(() => expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull());
+		await waitFor(() =>
+			expect(host?.shadowRoot?.textContent).toContain("serve({ port: 5555 })")
+		);
+		await waitFor(() =>
+			expect(host?.shadowRoot?.querySelector("[data-diffs-header]")).toBeNull()
+		);
 	};
 
 	const { Story } = defineMeta({

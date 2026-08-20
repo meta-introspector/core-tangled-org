@@ -3,6 +3,7 @@
 	import { commitStatuses } from "$lib/api/commitStatuses";
 	import { toCommitDetail } from "$lib/api/repo";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 
 	let { data } = $props();
@@ -10,29 +11,29 @@
 	const diffStyle = $derived<DiffStyle>(
 		page.url.searchParams.get("diff") === "split" ? "split" : "unified"
 	);
-	// the load guarantees a commit, the fallback only satisfies the type
-	const wire = $derived(data.commitDiff.commit ?? {});
-	const commit = $derived(toCommitDetail(wire));
-	const pipelineStatuses = $derived(
-		commitStatuses(
-			data.repo.spindle,
-			data.repo.ownerHandle,
-			data.repo.name,
-			commit.hash ? [commit.hash] : []
-		)
-	);
 </script>
 
-<CommitView
-	ownerHandle={data.repo.ownerHandle}
-	repoName={data.repo.name}
-	ref={data.ref}
-	{commit}
-	parent={wire.parent ?? ""}
-	changeId={wire.change_id ?? ""}
-	files={data.commitDiff.diff ?? []}
-	stat={data.commitDiff.stat}
-	{diffStyle}
-	prerendered={data.prerendered}
-	{pipelineStatuses}
-/>
+<Pending>
+	{@const repo = await data.repo}
+	{@const commitDiff = await data.commitDiff}
+	{@const wire = commitDiff.commit ?? {}}
+	{@const commit = toCommitDetail(wire)}
+	<CommitView
+		ownerHandle={repo.ownerHandle}
+		repoName={repo.name}
+		ref={data.ref}
+		{commit}
+		parent={wire.parent ?? ""}
+		changeId={wire.change_id ?? ""}
+		files={commitDiff.diff ?? []}
+		stat={commitDiff.stat}
+		{diffStyle}
+		prerendered={await data.prerendered}
+		pipelineStatuses={commitStatuses(
+			repo.spindle,
+			repo.ownerHandle,
+			repo.name,
+			commit.hash ? [commit.hash] : []
+		)}
+	/>
+</Pending>

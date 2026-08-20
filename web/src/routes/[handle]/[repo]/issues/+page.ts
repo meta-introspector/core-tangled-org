@@ -3,55 +3,58 @@ import { count } from "$lib/api/count";
 import { ISSUE_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { IssueListPage } from "$lib/api/issue";
+import { stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
+	const repo = Promise.resolve(parent.repo);
 	const state = event.url.searchParams.get("state") === "closed" ? "closed" : "open";
-	const repoDid = parent.repo.repoDid;
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
 
-	// no repoDid means bobbin never indexed this repo, so there is nothing to list
-	if (!repoDid) {
-		return {
-			state: state as "open" | "closed",
-			issues: [] as IssueSummary[],
-			openCount: parent.counts.issues,
-			closedCount: 0
-		};
-	}
-
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
-
-	const [page, closed] = await Promise.all([
-		enrich<IssueListPage>(ctx, {
+	// returned unawaited so the page can paint its skeleton, ssr still waits for them
+	const issues = repo.then(async (r) => {
+		const repoDid = r.repoDid;
+		if (!repoDid) return [] as IssueSummary[];
+		return enrich<IssueListPage>(ctx, {
 			xrpc: "sh.tangled.repo.listIssues",
 			params: { subject: repoDid, state },
 			enrich: [target(ISSUE_AUTHOR_DOCS, ["items[].uri"])]
-		}),
-		// the layout only knows the open count, the closed tab needs its own
-		count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" }).catch(() => null)
-	]);
+		}).then((page) =>
+			page.output.items.map((item): IssueSummary => {
+				const author = authorOf(page.data, item.uri, ISSUE_AUTHOR_DOCS);
+				return {
+					uri: item.uri,
+					rkey: rkeyFromUri(item.uri),
+					title: item.value.title,
+					state: item.state === "closed" ? "closed" : "open",
+					authorDid: author.did,
+					authorHandle: author.handle,
+					createdAt: item.value.createdAt,
+					commentCount: item.commentCount
+				};
+			})
+		);
+	});
 
-	const issues: IssueSummary[] = page.output.items.map((item): IssueSummary => {
-		const author = authorOf(page.data, item.uri, ISSUE_AUTHOR_DOCS);
-		return {
-			uri: item.uri,
-			rkey: rkeyFromUri(item.uri),
-			title: item.value.title,
-			state: item.state === "closed" ? "closed" : "open",
-			authorDid: author.did,
-			authorHandle: author.handle,
-			createdAt: item.value.createdAt,
-			commentCount: item.commentCount
-		};
+	// the layout only knows the open count, the closed tab needs its own
+	const closedCount = repo.then(async (r) => {
+		const repoDid = r.repoDid;
+		if (!repoDid) return 0;
+		return count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "closed" })
+			.then((c) => c?.count ?? 0)
+			.catch(() => 0);
 	});
 
 	return {
 		state: state as "open" | "closed",
-		issues,
-		openCount: parent.counts.issues,
-		closedCount: closed?.count ?? 0
+		issues: stream(issues),
+		openCount: stream(Promise.resolve(parent.counts).then((c) => c.issues)),
+		closedCount: stream(closedCount)
 	};
 };

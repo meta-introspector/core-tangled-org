@@ -10,7 +10,7 @@
 		ownerDid: "did:plc:owner",
 		ownerHandle: "dawn",
 		knot: "knot1.tangled.sh",
-		defaultBranch: "main"
+		defaultBranch: Promise.resolve("main")
 	};
 
 	const { Story } = defineMeta({

@@ -9,7 +9,7 @@
 
 	interface Props {
 		repo: RepoInfo;
-		counts: RepoCounts;
+		counts: RepoCounts | Promise<RepoCounts>;
 		active: string;
 	}
 
@@ -17,20 +17,27 @@
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 
+	const countFor = (key: keyof RepoCounts) => {
+		if (typeof counts === "object" && counts !== null && "then" in counts) {
+			return (counts as Promise<RepoCounts>).then((c) => c[key]);
+		}
+		return (counts as RepoCounts)[key];
+	};
+
 	const tabs = $derived<TabDef[]>([
 		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: base },
 		{
 			id: "issues",
 			label: "Issues",
 			icon: CircleDot,
-			count: counts.issues,
+			count: countFor("issues"),
 			href: `${base}/issues`
 		},
 		{
 			id: "pulls",
 			label: "Pulls",
 			icon: GitPullRequest,
-			count: counts.pulls,
+			count: countFor("pulls"),
 			href: `${base}/pulls`
 		},
 		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },

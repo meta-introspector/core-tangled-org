@@ -25,7 +25,7 @@
 		description: "social code collaboration for the at protocol",
 		website: "https://tangled.org",
 		topics: ["atproto", "git", "svelte"],
-		defaultBranch: "main",
+		defaultBranch: Promise.resolve("main"),
 		source: { ownerHandle: "upstream", name: "tangled" }
 	};
 	const counts = { stars: 128, issues: 7, pulls: 3, forks: 12 };

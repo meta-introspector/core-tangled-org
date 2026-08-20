@@ -5,6 +5,7 @@
 	import Folder from "$icon/folder";
 	import FolderInput from "$icon/folder-input";
 	import { splitMessage } from "$lib/api/repo";
+	import { navigatingTo } from "$lib/navPulse";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { TreeEntrySummary } from "./types";
 	import { encodePathSegments } from "./urls";
@@ -52,9 +53,13 @@
 <div class="min-w-0">
 	{#each entries as entry (entry.name)}
 		{@const Glyph = iconFor(entry)}
-		<div class={`grid items-center gap-4 py-1 ${withMessage ? "grid-cols-12" : "grid-cols-3"}`}>
+		{@const href = resolve(linkFor(entry) as "/")}
+		<div
+			class={`grid items-center gap-4 py-1 ${withMessage ? "grid-cols-12" : "grid-cols-3"}`}
+			class:row-breathe={navigatingTo(href)}
+		>
 			<a
-				href={resolve(linkFor(entry) as "/")}
+				{href}
 				class={`flex min-w-0 items-center gap-2 text-foreground-default no-underline hover:underline ${
 					withMessage ? "col-span-8 md:col-span-4" : "col-span-2"
 				}`}

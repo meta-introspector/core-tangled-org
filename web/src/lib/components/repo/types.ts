@@ -15,7 +15,7 @@ export interface RepoInfo {
 	website?: string;
 	topics?: string[];
 	source?: RepoSource;
-	defaultBranch: string;
+	defaultBranch: Promise<string>;
 }
 
 /** the repo this one was forked from */

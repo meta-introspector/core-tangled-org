@@ -1,6 +1,6 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { createBobbinClient } from "$lib/api/client";
-import { toHttpError } from "$lib/api/load";
+import { stream } from "$lib/api/load";
 import {
 	fetchReposPage,
 	fetchStringsPage,
@@ -28,55 +28,67 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const tab = normalizeTab(event.url.searchParams.get("tab"));
 
-	if (parent.notJoined) return { tab: "overview" as const, overview: { pinned: [] } };
-
-	const ctx = createBobbinClient({ serviceUrl: parent.publicConfig.bobbinUrl, fetch: event.fetch });
-	const did = parent.identity.did as Did;
-	const handle = parent.identity.handle;
+	const ctx = createBobbinClient({
+		serviceUrl: parent.publicConfig.bobbinUrl,
+		fetch: event.fetch
+	});
+	// the tab fetches hang off identity without awaiting it, so the navigation commits right away
+	const identity = Promise.resolve(parent.identity);
+	const profile = Promise.resolve(parent.profile);
 	const viewerDid = parent.auth?.did;
 
-	try {
-		switch (tab) {
-			case "repos": {
-				const q = event.url.searchParams.get("q")?.trim();
-				const page = await fetchReposPage(ctx, { did, handle, viewerDid, q: q || undefined });
-				return { tab: "repos" as const, repos: page.items };
-			}
-			case "strings": {
-				const page = await fetchStringsPage(ctx, { did, handle });
-				return { tab: "strings" as const, strings: page.items };
-			}
-			case "followers":
-			case "following": {
-				const page = await fetchPeoplePage(ctx, { did, viewerDid, direction: tab });
-				return { tab, people: page.items } as const;
-			}
-			case "vouches": {
-				// the vouch network is viewer-scoped and needs a service-auth'd request,
-				// so it's fetched client-side in VouchTab. nothing to prefetch here.
-				return {
-					tab: "vouches" as const,
-					isSelf: viewerDid === did,
-					profileHandle: handle
-				};
-			}
-			case "starred": {
-				const page = await fetchStarredPage(ctx, { did, viewerDid });
-				return { tab: "starred" as const, stars: page.items };
-			}
-			case "overview":
-			default: {
-				const pinned = await fetchPinned(ctx, {
-					keys: parent.profile?.pinnedRepositories ?? [],
-					did,
+	switch (tab) {
+		case "repos": {
+			const q = event.url.searchParams.get("q")?.trim();
+			const repos = identity.then(({ did, handle }) =>
+				fetchReposPage(ctx, {
+					did: did as Did,
+					handle,
+					viewerDid,
+					q: q || undefined
+				}).then((page) => page.items)
+			);
+			return { tab: "repos" as const, repos: stream(repos) };
+		}
+		case "strings": {
+			const strings = identity.then(({ did, handle }) =>
+				fetchStringsPage(ctx, { did: did as Did, handle }).then((page) => page.items)
+			);
+			return { tab: "strings" as const, strings: stream(strings) };
+		}
+		case "followers":
+		case "following": {
+			const people = identity.then(({ did }) =>
+				fetchPeoplePage(ctx, { did: did as Did, viewerDid, direction: tab }).then(
+					(page) => page.items
+				)
+			);
+			return { tab, people: stream(people) };
+		}
+		case "vouches": {
+			// network vouches require viewer auth, fetched client-side in VouchTab
+			return {
+				tab: "vouches" as const,
+				isSelf: stream(identity.then(({ did }) => viewerDid === did))
+			};
+		}
+		case "starred": {
+			const stars = identity.then(({ did }) =>
+				fetchStarredPage(ctx, { did: did as Did, viewerDid }).then((page) => page.items)
+			);
+			return { tab: "starred" as const, stars: stream(stars) };
+		}
+		case "overview":
+		default: {
+			const pinned = Promise.all([identity, profile]).then(([{ did, handle }, record]) =>
+				fetchPinned(ctx, {
+					keys: record?.pinnedRepositories ?? [],
+					did: did as Did,
 					handle,
 					viewerDid
-				});
-				return { tab: "overview" as const, overview: { pinned } };
-			}
+				})
+			);
+			return { tab: "overview" as const, overview: { pinned: stream(pinned) } };
 		}
-	} catch (cause) {
-		console.error("Page load error:", cause);
-		toHttpError(cause, "Could not load profile data");
 	}
 };

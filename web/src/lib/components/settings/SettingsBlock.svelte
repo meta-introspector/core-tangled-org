@@ -30,7 +30,9 @@
 	{#if title || lines.length > 0 || action}
 		<!-- the action sits on the last line of the description, not its middle — until
 		     the description needs the whole phone width, where it drops below instead -->
-		<div class="flex w-full flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-16">
+		<div
+			class="flex w-full flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-16"
+		>
 			<div class="flex min-w-0 flex-col">
 				{#if title}
 					<span
