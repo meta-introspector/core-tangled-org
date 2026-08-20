@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
-	import { pipelinesByCommitHash } from "./pipelines/mock";
+	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import RepoIndexView from "./RepoIndexView.svelte";
 	import type { RepoInfo } from "./types";
 

@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent } from "storybook/test";
 	import CommitLogView from "./CommitLogView.svelte";
-	import { pipelinesByCommitHash } from "./pipelines/mock";
+	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import type { CommitSummary } from "./types";
 
 	const commit = (index: number): CommitSummary => ({
