@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Ticket from "./Ticket.svelte";
@@ -39,6 +40,13 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	// the parent owns the record: Ticket closes the form, the caller applies the edit.
 	// a real caller writes to the pds first; this one just keeps the patch locally.
 	let patch = $state<{ title: string; body: string } | undefined>();
+
+	const otherAuthor = { did: "did:plc:bob", handle: "bob.pds.tngl.boltless.dev" };
+	const moderation = {
+		sveltekit_experimental: {
+			state: { page: { data: { publicConfig: { moderationServiceDid: "did:plc:labeler" } } } }
+		}
+	};
 </script>
 
 <!-- no edit/delete handlers, so neither button is offered -->
@@ -70,5 +78,36 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 <Story name="Issue as Non-Author" parameters={{ auth: false }}>
 	{#snippet template(args)}
 		<Ticket {...args} onedit={async () => undefined} ondelete={async () => undefined} />
+	{/snippet}
+</Story>
+
+<!-- signed in as someone else, with a moderation service configured: the body row gets a
+	report menu next to the reaction picker -->
+<Story name="Issue as Other User" parameters={{ auth: true, ...moderation }}>
+	{#snippet template(args)}
+		<Ticket {...args} ticket={{ ...args.ticket, author: otherAuthor }} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Pull Request as Other User"
+	parameters={{ auth: true, ...moderation }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+		const report = await canvas.findByRole("menuitem", { name: /report pull request/i });
+		await waitFor(() => expect(report).toBeVisible());
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{
+				...args.ticket,
+				title: "spindle: enable cross-project caching for CI workflows",
+				author: otherAuthor,
+				targetBranch: "master"
+			}}
+		/>
 	{/snippet}
 </Story>

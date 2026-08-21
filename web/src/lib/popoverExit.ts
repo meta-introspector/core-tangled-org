@@ -1,13 +1,13 @@
 import type { Attachment } from "svelte/attachments";
 
 /**
- * gives a closing popover the frames its exit transition needs.
+ * gives a closing popover or modal dialog the frames its exit transition needs.
  *
  * chromium transitions `display` and `overlay` as discrete properties, so the
  * popover-transition utility in app.css fades a closing panel out by itself.
- * firefox has no `overlay` yet, so a closing popover leaves the top layer right
- * away and the UA's `[popover]:not(:popover-open) { display: none }` lands on
- * the same frame — the exit never gets to run. this whole file goes away once
+ * firefox has no `overlay` yet, so a closing element leaves the top layer right
+ * away and the UA's `display: none` for a hidden popover or a closed dialog lands
+ * on the same frame — the exit never gets to run. this whole file goes away once
  * firefox ships `overlay`.
  *
  * holding the open `display` inline is what keeps the panel painting, but on its
