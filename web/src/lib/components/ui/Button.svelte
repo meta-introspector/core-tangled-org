@@ -38,19 +38,19 @@
 					"border border-border-default bg-background-default text-foreground-danger",
 					"hover:bg-background-subtle",
 					"focus-visible:outline-foreground-danger",
-					"disabled:text-foreground-danger-disabled aria-disabled:text-foreground-danger-disabled"
+					"disabled:border-border-subtle disabled:text-foreground-danger-disabled aria-disabled:text-foreground-danger-disabled"
 				],
 				success: [
 					"border border-border-default bg-background-default text-foreground-success",
 					"hover:bg-background-subtle",
 					"focus-visible:outline-foreground-success",
-					"disabled:text-foreground-success-disabled aria-disabled:text-foreground-success-disabled"
+					"disabled:border-border-subtle disabled:text-foreground-success-disabled aria-disabled:text-foreground-success-disabled"
 				],
 				warning: [
 					"border border-border-default bg-background-default text-foreground-warning",
 					"hover:bg-background-subtle",
 					"focus-visible:outline-foreground-warning",
-					"disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
+					"disabled:border-border-subtle disabled:text-foreground-warning-disabled aria-disabled:text-foreground-warning-disabled"
 				]
 			},
 			// the min-h is the button's real height (32/36/40 in Figma), so py has to stay
@@ -110,7 +110,10 @@
 	} from "svelte/elements";
 	import Spinner from "./Spinner.svelte";
 
-	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
+	interface Props extends Omit<
+		HTMLAnchorAttributes & HTMLButtonAttributes,
+		"class" | "children"
+	> {
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
 		insetShadow?: boolean;

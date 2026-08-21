@@ -29,6 +29,7 @@
 	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 	import CommentList from "$lib/components/comment/CommentList.svelte";
 	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
+	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import IssueBody from "$lib/components/repo/issues/IssueBody.svelte";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
@@ -175,12 +176,17 @@
 					actions={isAuthor ? issueActions : undefined}
 				/>
 				<IssueBody body={issue.body} bodyHtml={issue.bodyHtml} />
-				<Reactions
-					reactions={issue.reactions}
-					subjectUri={issue.uri}
-					alwaysShow
-					class="mt-2"
-				/>
+				<div class="mt-2 flex items-center gap-2">
+					<Reactions reactions={issue.reactions} subjectUri={issue.uri} alwaysShow />
+					<ReportMenu
+						class="ml-auto"
+						subjectUri={issue.uri}
+						subjectCid={issue.cid}
+						subjectNoun="issue"
+						authorDid={issue.authorDid}
+						authorHandle={issue.authorHandle}
+					/>
+				</div>
 				{#if removeIssue.error}
 					<div class="mt-3">
 						<ErrorAlert label={removeIssue.error} />
