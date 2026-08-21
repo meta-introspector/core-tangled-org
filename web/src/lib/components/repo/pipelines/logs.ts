@@ -1,7 +1,7 @@
 // converts log frames into step cards and line rows
 
 import { AnsiUp } from "ansi_up";
-import type { LogControl, LogData, LogFrame } from "$lib/api/spindleLogs";
+import type { LogFrame } from "$lib/api/spindleLogs";
 
 export interface LogStep {
 	id: number;
@@ -108,7 +108,7 @@ export const isLastRow = (rows: readonly LogRow[], index: number): boolean =>
 	index === rows.length - 1 || rows[index + 1].kind === "gap";
 
 // stable key for virtualizer row heights
-export const rowKey = (row: LogRow, index: number): string => {
+export const rowKey = (row: LogRow): string => {
 	switch (row.kind) {
 		case "step":
 			return `step:${row.step.id}`;

@@ -83,7 +83,7 @@
 		<RefChip {ownerHandle} {repoName} {ref} />
 		{#if language && languageColor}
 			<div
-				class="flex w-fit items-center gap-2 rounded border border-border-default bg-background-canvas px-2 py-1 whitespace-nowrap"
+				class="flex w-fit items-center gap-2 rounded-sm border border-border-default bg-background-canvas px-2 py-1 whitespace-nowrap"
 			>
 				<ColorBall color={languageColor} />
 				{language}

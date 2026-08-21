@@ -18,7 +18,7 @@
 	const subject = (message?: string) => message?.split("\n\n")[0] ?? "";
 </script>
 
-<section id="branches-table" class="overflow-x-auto rounded bg-background-default px-6 py-4">
+<section id="branches-table" class="overflow-x-auto rounded-sm bg-background-default px-6 py-4">
 	<h2 class="mb-4 typography-paragraph-regular font-bold">Branches</h2>
 
 	{#if branches.length === 0}
@@ -65,7 +65,9 @@
 							{branch.hash.slice(0, 8)}
 						</a>
 					</div>
-					<div class="col-span-6 align-top break-words">{subject(branch.message)}</div>
+					<div class="col-span-6 align-top wrap-break-word">
+						{subject(branch.message)}
+					</div>
 					<div class="col-span-2 justify-self-end align-top text-foreground-muted">
 						{#if branch.when}
 							<TimeAgo value={branch.when} />

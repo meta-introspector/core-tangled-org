@@ -105,7 +105,7 @@
 				spellcheck={false}
 				bind:value={content}
 				disabled={publish.loading}
-				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 font-mono typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
+				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 typography-monospace-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
 			></textarea>
 		</div>
 
