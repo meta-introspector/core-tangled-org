@@ -44,7 +44,8 @@
 	let { variant = "full" }: Props = $props();
 
 	const appPath = (path: string) => resolve(path as "/");
-	const headerStyle = "text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
+	const headerStyle =
+		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
 	const mobileHeaderStyle =
 		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
 	const linkStyle =
@@ -351,7 +352,8 @@
 			</div>
 			{#each minimalFooterLinks as link (link.href)}
 				{#if link.internal}
-					<a href={appPath(link.href)} class={minimalLinkStyle}>{link.minimalLabel ?? link.label}</a
+					<a href={appPath(link.href)} class={minimalLinkStyle}
+						>{link.minimalLabel ?? link.label}</a
 					>
 				{:else}
 					<a
@@ -373,7 +375,10 @@
 						class="hidden lg:grid lg:grid-cols-[1fr_minmax(0,1024px)_1fr] lg:items-start lg:gap-8"
 					>
 						<div>
-							<a href={resolve("/")} class="flex gap-2 no-underline hover:no-underline">
+							<a
+								href={resolve("/")}
+								class="flex gap-2 no-underline hover:no-underline"
+							>
 								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
@@ -413,7 +418,10 @@
 
 					<div class="flex flex-col gap-8 lg:hidden">
 						<div class="mb-4 md:mb-0">
-							<a href={resolve("/")} class="flex gap-2 no-underline hover:no-underline">
+							<a
+								href={resolve("/")}
+								class="flex gap-2 no-underline hover:no-underline"
+							>
 								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
@@ -424,7 +432,9 @@
 									<div class={mobileHeaderStyle}>{section.title}</div>
 									{#each section.links as link (link.href)}
 										{#if link.internal}
-											<a href={appPath(link.href)} class={linkStyle}>{link.label}</a>
+											<a href={appPath(link.href)} class={linkStyle}
+												>{link.label}</a
+											>
 										{:else}
 											<a
 												href={link.href}

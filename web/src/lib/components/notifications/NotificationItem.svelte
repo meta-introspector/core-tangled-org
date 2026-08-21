@@ -20,7 +20,9 @@
 		variants: {
 			read: {
 				true: { root: "bg-background-default hover:bg-background-subtle" },
-				false: { root: "bg-background-info-subtle hover:bg-background-info-subtle-hover dark:hover:bg-background-subtle" }
+				false: {
+					root: "bg-background-info-subtle hover:bg-background-info-subtle-hover dark:hover:bg-background-subtle"
+				}
 			}
 		},
 		defaultVariants: {

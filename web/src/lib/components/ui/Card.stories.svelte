@@ -32,8 +32,7 @@
 	<div class="flex flex-col gap-4">
 		<Card border shadow={false} background>Bordered, no shadow (profile / settings)</Card>
 		<Card border shadow background>Bordered + shadow (elevated)</Card>
-		<Card border={false} shadow={false} background={false} padding="none"
-			>Plain (timeline)</Card
+		<Card border={false} shadow={false} background={false} padding="none">Plain (timeline)</Card
 		>
 	</div>
 </Story>

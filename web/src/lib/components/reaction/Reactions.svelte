@@ -62,7 +62,9 @@
 				if (group.viewerRkey) await deleteReaction(agent, group.viewerRkey);
 				commit(
 					groups
-						.map((g) => (g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g))
+						.map((g) =>
+							g.kind === group.kind ? withoutViewerReaction(g, viewer.handle) : g
+						)
 						.filter((g) => g.count > 0)
 				);
 			} else {

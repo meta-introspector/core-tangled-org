@@ -8,7 +8,10 @@ const unsupported = () =>
 describe("classifyRepoAvailability", () => {
 	it("recognizes a legacy knot that does not expose repository endpoints", () => {
 		const result = classifyRepoAvailability(
-			[unsupported(), unsupported(), unsupported()].map((cause) => ({ value: null, error: cause }))
+			[unsupported(), unsupported(), unsupported()].map((cause) => ({
+				value: null,
+				error: cause
+			}))
 		);
 
 		expect(result).toBe("needs-upgrade");
@@ -16,7 +19,10 @@ describe("classifyRepoAvailability", () => {
 
 	it("keeps transport failures as unreachable", () => {
 		const result = classifyRepoAvailability(
-			["tree", "log", "branches"].map(() => ({ value: null, error: new TypeError("offline") }))
+			["tree", "log", "branches"].map(() => ({
+				value: null,
+				error: new TypeError("offline")
+			}))
 		);
 
 		expect(result).toBe("unreachable");

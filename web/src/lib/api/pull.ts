@@ -45,14 +45,18 @@ export const editPull = (
 	agent: OAuthUserAgent,
 	rkey: string,
 	ticket: { title: string; body: string }
-): Promise<RecordView<PullRecord>> => updatePull(agent, rkey, (record) => ({ ...record, ...ticket }));
+): Promise<RecordView<PullRecord>> =>
+	updatePull(agent, rkey, (record) => ({ ...record, ...ticket }));
 
 export const resubmitPull = (
 	agent: OAuthUserAgent,
 	rkey: string,
 	version: PullRecord["versions"][number]
 ): Promise<RecordView<PullRecord>> =>
-	updatePull(agent, rkey, (record) => ({ ...record, versions: [...(record.versions ?? []), version] }));
+	updatePull(agent, rkey, (record) => ({
+		...record,
+		versions: [...(record.versions ?? []), version]
+	}));
 
 export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
 	await deleteRecord(agent, PULL_COLLECTION, rkey);
