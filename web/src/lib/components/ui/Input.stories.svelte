@@ -132,7 +132,13 @@
      field lands two chips while the space field takes it as one. -->
 <Story name="Rich commit keys" asChild>
 	<div class="flex max-w-md flex-col gap-4">
-		<Input rich bind:tags={entered} label="Enter" placeholder="Enter adds" hint="commitOn: enter" />
+		<Input
+			rich
+			bind:tags={entered}
+			label="Enter"
+			placeholder="Enter adds"
+			hint="commitOn: enter"
+		/>
 		<Input
 			rich
 			bind:tags={spaced}

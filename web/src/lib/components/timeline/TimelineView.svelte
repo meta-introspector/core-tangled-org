@@ -50,10 +50,16 @@
 				</h1>
 				{#if signedIn}
 					<ButtonGroup>
-						<Button href={toggleHref(false)} variant={followingOnly ? "ghost" : "default"}>
+						<Button
+							href={toggleHref(false)}
+							variant={followingOnly ? "ghost" : "default"}
+						>
 							Global
 						</Button>
-						<Button href={toggleHref(true)} variant={followingOnly ? "default" : "ghost"}>
+						<Button
+							href={toggleHref(true)}
+							variant={followingOnly ? "default" : "ghost"}
+						>
 							Following
 						</Button>
 					</ButtonGroup>
@@ -62,7 +68,9 @@
 
 			<Timeline
 				{feed}
-				emptyMessage={followingOnly ? "Nobody you follow has been busy." : "Nothing here yet."}
+				emptyMessage={followingOnly
+					? "Nobody you follow has been busy."
+					: "Nothing here yet."}
 			/>
 		</div>
 	</div>

@@ -26,7 +26,9 @@ describe("createBobbinClient", () => {
 
 describe("jsonGet URL construction", () => {
 	it("appends an array param as repeated keys", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock), "sh.tangled.repo.getRepos", { repos: ["a", "b"] });
 		const url = fetchedUrl(fetchMock);
 		expect(url.searchParams.getAll("repos")).toEqual(["a", "b"]);
@@ -34,7 +36,9 @@ describe("jsonGet URL construction", () => {
 	});
 
 	it("omits undefined params entirely", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock), "sh.tangled.x", { keep: "yes", drop: undefined });
 		const url = fetchedUrl(fetchMock);
 		expect(url.searchParams.has("drop")).toBe(false);
@@ -42,7 +46,9 @@ describe("jsonGet URL construction", () => {
 	});
 
 	it("resolves the query against the normalized origin", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ ok: 1 }));
 		await jsonGet(makeCtx(fetchMock, "https://bobbin.test/"), "sh.tangled.x", { a: "1" });
 		expect(fetchedUrl(fetchMock).href).toBe("https://bobbin.test/xrpc/sh.tangled.x?a=1");
 	});
@@ -50,7 +56,9 @@ describe("jsonGet URL construction", () => {
 
 describe("jsonGet request headers & signal", () => {
 	it("sends accept: application/json and merges caller headers + signal", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse({ ok: 1 }));
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ ok: 1 }));
 		const controller = new AbortController();
 		await jsonGet(makeCtx(fetchMock), "sh.tangled.x", undefined, {
 			headers: { "x-custom": "1" },

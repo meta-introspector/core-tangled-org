@@ -53,7 +53,11 @@ export const jsonPost = async <T>(
 ): Promise<T> => {
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
 		method: "POST",
-		headers: { "content-type": "application/json", accept: "application/json", ...init?.headers },
+		headers: {
+			"content-type": "application/json",
+			accept: "application/json",
+			...init?.headers
+		},
 		body: JSON.stringify(body),
 		signal: init?.signal
 	});

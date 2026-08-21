@@ -40,8 +40,7 @@ export const inputField = tv({
 			large: "min-h-10 gap-2.5 px-3 py-1 typography-paragraph-large"
 		},
 		error: {
-			false:
-				"border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
+			false: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
 			true: "border-border-danger bg-background-danger-subtle text-foreground-danger focus-within:border-border-focus-danger focus-within:ring-1 focus-within:ring-border-focus-danger"
 		},
 		disabled: {

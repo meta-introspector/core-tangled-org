@@ -133,7 +133,10 @@ describe("gitmirror diff mappers", () => {
 				lines: [{ lhs: 9 }]
 			}
 		];
-		expect(diffFileStat(fileDiff("a.ts", "a.ts", hunks))).toEqual({ insertions: 2, deletions: 2 });
+		expect(diffFileStat(fileDiff("a.ts", "a.ts", hunks))).toEqual({
+			insertions: 2,
+			deletions: 2
+		});
 		expect(diffFileStat(fileDiff("a.ts", "a.ts"))).toEqual({ insertions: 0, deletions: 0 });
 	});
 });

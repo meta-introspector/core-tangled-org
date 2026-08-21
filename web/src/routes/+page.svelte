@@ -11,10 +11,7 @@
 
 <svelte:head>
 	<title>Tangled &middot; The next-generation social coding platform</title>
-	<meta
-		name="description"
-		content="The next-generation social coding platform."
-	/>
+	<meta name="description" content="The next-generation social coding platform." />
 </svelte:head>
 
 {#if auth.currentUser && data.timeline}
