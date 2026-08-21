@@ -3,6 +3,30 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import ReportDialog from "./ReportDialog.svelte";
 
+	const subject = {
+		kind: "record" as const,
+		uri: "at://did:plc:bob/sh.tangled.feed.comment/aaa",
+		cid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a"
+	};
+
+	const spam = "tools.ozone.report.defs#reasonMisleadingSpam";
+	const details = "Posting the same link on every issue.";
+
+	// what the labeler answers with once it accepted the report
+	const reportAccepted = () =>
+		Response.json({
+			id: 4127,
+			reasonType: spam,
+			reason: details,
+			subject: {
+				$type: "com.atproto.repo.strongRef",
+				uri: subject.uri,
+				cid: subject.cid
+			},
+			reportedBy: "did:plc:alice",
+			createdAt: "2026-08-21T09:12:00.000Z"
+		});
+
 	const { Story } = defineMeta({
 		title: "Moderation/ReportDialog",
 		component: ReportDialog,
@@ -12,11 +36,7 @@
 			open: true,
 			labelerDid: "did:plc:labeler",
 			subjectLabel: "this comment",
-			subject: {
-				kind: "record" as const,
-				uri: "at://did:plc:bob/sh.tangled.feed.comment/aaa",
-				cid: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a"
-			}
+			subject
 		}
 	});
 </script>
@@ -35,12 +55,24 @@
 	name="Failed submission"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.selectOptions(canvas.getByLabelText(/reason/i), [
-			"tools.ozone.report.defs#reasonMisleadingSpam"
-		]);
-		await userEvent.click(canvas.getByRole("button", { name: /^report$/i }));
+		await userEvent.selectOptions(canvas.getByLabelText(/reason/i), [spam]);
+		await userEvent.click(canvas.getByRole("button", { name: /^submit report$/i }));
 		await waitFor(() =>
 			expect(canvas.getByRole("alert")).toHaveTextContent(/network request failed/i)
 		);
+	}}
+/>
+
+<Story
+	name="Report sent"
+	parameters={{ auth: { respond: reportAccepted } }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.selectOptions(canvas.getByLabelText(/reason/i), [spam]);
+		await userEvent.type(canvas.getByLabelText(/details/i), details);
+		await userEvent.click(canvas.getByRole("button", { name: /^submit report$/i }));
+		await waitFor(() => expect(canvas.getByText(/report sent/i)).toBeVisible());
+		await expect(canvas.getByRole("button", { name: /done/i })).toBeVisible();
+		await expect(canvas.queryByLabelText(/reason/i)).toBeNull();
 	}}
 />

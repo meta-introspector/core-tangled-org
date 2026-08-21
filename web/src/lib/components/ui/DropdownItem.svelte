@@ -6,7 +6,7 @@
 		variants: {
 			danger: {
 				false: "",
-				true: "text-foreground-danger hover:bg-background-danger-subtle"
+				true: "text-foreground-danger"
 			}
 		},
 		defaultVariants: {

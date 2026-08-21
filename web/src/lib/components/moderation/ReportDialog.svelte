@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Check from "$icon/check";
-	import Flag from "$icon/flag";
 	import X from "$icon/x";
+	import TriangleAlert from "$icon/triangle-alert";
 	import { createAction } from "$lib/action.svelte";
 	import { createReport, reportErrorMessage, type ReportSubject } from "$lib/api/moderation";
 	import { getAuth } from "$lib/auth.svelte";
@@ -36,11 +36,21 @@
 	let details = $state("");
 	let sent = $state(false);
 
-	$effect(() => {
-		if (!open) return;
+	const clear = () => {
 		reasonType = "";
 		details = "";
 		sent = false;
+	};
+
+	// a new target starts a fresh form, but a dismissed one keeps its draft: clicking
+	// outside is easy to do by accident, and it should not eat what you typed
+	$effect(() => {
+		void subject;
+		clear();
+	});
+
+	$effect(() => {
+		if (!open && sent) clear();
 	});
 
 	const submit = createAction(async () => {
@@ -55,9 +65,10 @@
 <Modal
 	bind:open
 	title={sent ? "Report sent" : `Report ${subjectLabel}`}
-	description={sent
-		? "The moderation team will take it from here. Thanks for flagging it."
-		: "Reports go to Tangled's moderation service. They are not shared with the person you are reporting."}
+	titleIcon={TriangleAlert}
+	description={!sent
+		? "Reports go to Tangled's moderation service. They are not shared with the person you are reporting."
+		: ""}
 >
 	{#if !sent}
 		<Field label="Reason" required>
@@ -87,22 +98,21 @@
 		</Field>
 
 		<ErrorAlert label={submit.error} />
+	{:else}
+		<p class="text-foreground-muted">
+			The moderation team will take it from here. Thanks for the report.
+		</p>
 	{/if}
 
 	{#snippet footer()}
 		{#if sent}
-			<Button
-				variant="default"
-				class="flex-1 gap-2"
-				icon={Check}
-				onclick={() => (open = false)}
-			>
+			<Button variant="default" class="flex-1" icon={Check} onclick={() => (open = false)}>
 				Done
 			</Button>
 		{:else}
 			<Button
 				variant="default"
-				class="flex-1 gap-2"
+				class="flex-1"
 				icon={X}
 				disabled={submit.loading}
 				onclick={() => (open = false)}
@@ -111,13 +121,13 @@
 			</Button>
 			<Button
 				variant="danger"
-				class="flex-1 gap-2"
-				icon={Flag}
+				icon={Check}
+				class="flex-1"
 				loading={submit.loading}
 				disabled={!reasonType}
 				onclick={() => submit.run()}
 			>
-				Report
+				Submit report
 			</Button>
 		{/if}
 	{/snippet}

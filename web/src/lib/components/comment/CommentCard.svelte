@@ -128,6 +128,7 @@
 					group="comment-actions"
 					subjectUri={comment.uri}
 					subjectCid={comment.cid}
+					subjectNoun="reply"
 					authorDid={comment.authorDid}
 					authorHandle={comment.authorHandle}
 				/>
