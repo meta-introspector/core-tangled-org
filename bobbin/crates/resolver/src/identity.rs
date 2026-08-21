@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use bobbin_runtime::{Clock, RuntimeHasher};
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
+use bobbin_types::identity::IdentitySink;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::crypto::PublicKey;
 use jacquard_common::types::did::Did;
@@ -152,6 +153,8 @@ pub struct IdentityResolver {
     hydrant: Option<HydrantClient>,
     probe: Option<SlingshotProbe>,
     clock: Option<Arc<dyn Clock>>,
+    sink: Option<Arc<dyn IdentitySink>>,
+    mutations: Mutex<()>,
     stats: IdentityResolverStats,
 }
 
@@ -173,6 +176,11 @@ impl IdentityResolver {
         self
     }
 
+    pub fn with_sink(mut self, sink: Arc<dyn IdentitySink>) -> Self {
+        self.sink = Some(sink);
+        self
+    }
+
     fn new(probe: Option<SlingshotProbe>, hasher: RuntimeHasher) -> Self {
         let clock = probe.as_ref().map(|probe| probe.clock.clone());
         let (warm_tx, warm_rx) = mpsc::unbounded_channel();
@@ -187,6 +195,8 @@ impl IdentityResolver {
             hydrant: None,
             probe,
             clock,
+            sink: None,
+            mutations: Mutex::new(()),
             stats: IdentityResolverStats::default(),
         }
     }
@@ -328,6 +338,10 @@ impl IdentityResolver {
     }
 
     fn observe_doc(&self, doc: MiniDoc) {
+        let _mutation = self
+            .mutations
+            .lock()
+            .expect("identity mutation mutex poisoned");
         let (did, handle) = (doc.did.clone(), doc.handle.clone());
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
@@ -350,10 +364,17 @@ impl IdentityResolver {
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
-        self.insert_by_handle(did, handle);
+        self.insert_by_handle(did.clone(), handle.clone());
+        if let Some(sink) = self.sink.as_ref() {
+            sink.identity_changed(&did, previous_handle.as_ref(), &handle);
+        }
     }
 
     pub fn deactivate(&self, did: Did<DefaultStr>) {
+        let _mutation = self
+            .mutations
+            .lock()
+            .expect("identity mutation mutex poisoned");
         let mut previous_handle = None;
         match self.by_did.entry_sync(did.clone()) {
             MapEntry::Occupied(mut occupied) => {
@@ -365,6 +386,9 @@ impl IdentityResolver {
             }
         }
         self.remove_by_handle_if_owned(&did, previous_handle.as_ref());
+        if let Some(sink) = self.sink.as_ref() {
+            sink.identity_removed(&did, previous_handle.as_ref());
+        }
     }
 
     fn remove_by_handle_if_owned(
@@ -514,18 +538,26 @@ impl IdentityResolver {
     }
 
     fn insert_fetched_by_did(&self, doc: MiniDoc) -> Result<MiniDoc, IdentityResolveError> {
-        match self.by_did.entry_sync(doc.did.clone()) {
+        let _mutation = self
+            .mutations
+            .lock()
+            .expect("identity mutation mutex poisoned");
+        let (did, handle) = match self.by_did.entry_sync(doc.did.clone()) {
             MapEntry::Occupied(occupied) => match occupied.get() {
-                IdentityState::Inactive => Err(IdentityResolveError::NotFound),
-                IdentityState::Cached(current) => Ok(current.clone()),
+                IdentityState::Inactive => return Err(IdentityResolveError::NotFound),
+                IdentityState::Cached(current) => return Ok(current.clone()),
             },
             MapEntry::Vacant(vacant) => {
                 let (did, handle) = (doc.did.clone(), doc.handle.clone());
                 vacant.insert_entry(IdentityState::Cached(doc.clone()));
-                self.insert_by_handle(did, handle);
-                Ok(doc)
+                (did, handle)
             }
+        };
+        self.insert_by_handle(did.clone(), handle.clone());
+        if let Some(sink) = self.sink.as_ref() {
+            sink.identity_changed(&did, None, &handle);
         }
+        Ok(doc)
     }
 }
 
@@ -778,10 +810,11 @@ mod tests {
     }
 
     async fn drain_warming(resolver: &Arc<IdentityResolver>, did: &Did<DefaultStr>) {
+        let settled_before = resolver.stats().warm_resolved + resolver.stats().warm_failed;
         let cancel = CancellationToken::new();
         let warmer = tokio::spawn(resolver.clone().run_warming(cancel.clone()));
         tokio::time::timeout(Duration::from_secs(5), async {
-            while resolver.stats().warm_resolved + resolver.stats().warm_failed == 0 {
+            while resolver.stats().warm_resolved + resolver.stats().warm_failed == settled_before {
                 tokio::task::yield_now().await;
             }
         })
@@ -1027,5 +1060,221 @@ mod tests {
         resolver.observe(identity.clone(), handle("ptr.pet"));
         resolver.warm(&identity);
         assert_eq!(resolver.stats().warm_queued, 0);
+    }
+
+    #[derive(Clone, Debug, Eq, PartialEq)]
+    enum SinkEvent {
+        Changed {
+            did: Did<DefaultStr>,
+            previous_handle: Option<Handle<DefaultStr>>,
+            handle: Handle<DefaultStr>,
+        },
+        Removed {
+            did: Did<DefaultStr>,
+            previous_handle: Option<Handle<DefaultStr>>,
+        },
+    }
+
+    #[derive(Default)]
+    struct RecordingSink {
+        events: Mutex<Vec<SinkEvent>>,
+    }
+
+    impl IdentitySink for RecordingSink {
+        fn identity_changed(
+            &self,
+            did: &Did<DefaultStr>,
+            previous_handle: Option<&Handle<DefaultStr>>,
+            handle: &Handle<DefaultStr>,
+        ) {
+            self.events.lock().unwrap().push(SinkEvent::Changed {
+                did: did.clone(),
+                previous_handle: previous_handle.cloned(),
+                handle: handle.clone(),
+            });
+        }
+
+        fn identity_removed(
+            &self,
+            did: &Did<DefaultStr>,
+            previous_handle: Option<&Handle<DefaultStr>>,
+        ) {
+            self.events.lock().unwrap().push(SinkEvent::Removed {
+                did: did.clone(),
+                previous_handle: previous_handle.cloned(),
+            });
+        }
+    }
+
+    struct IdentityCheckingSink {
+        resolver: Arc<OnceCell<Arc<IdentityResolver>>>,
+        events: Mutex<Vec<SinkEvent>>,
+    }
+
+    impl IdentitySink for IdentityCheckingSink {
+        fn identity_changed(
+            &self,
+            did: &Did<DefaultStr>,
+            previous_handle: Option<&Handle<DefaultStr>>,
+            handle: &Handle<DefaultStr>,
+        ) {
+            let resolver = self.resolver.get().expect("resolver initialized");
+            let doc = resolver.get_by_did(did).expect("did must resolve");
+            assert_eq!(&doc.handle, handle);
+            let by_handle = resolver
+                .cached(&AtIdentifier::Handle(handle.clone()))
+                .expect("cache lookup must succeed")
+                .expect("handle must resolve");
+            assert_eq!(&by_handle.did, did);
+            if let Some(prev) = previous_handle
+                && prev != handle
+            {
+                assert!(
+                    resolver
+                        .cached(&AtIdentifier::Handle(prev.clone()))
+                        .expect("cache lookup must succeed")
+                        .is_none()
+                );
+            }
+            self.events.lock().unwrap().push(SinkEvent::Changed {
+                did: did.clone(),
+                previous_handle: previous_handle.cloned(),
+                handle: handle.clone(),
+            });
+        }
+
+        fn identity_removed(
+            &self,
+            did: &Did<DefaultStr>,
+            previous_handle: Option<&Handle<DefaultStr>>,
+        ) {
+            let resolver = self.resolver.get().expect("resolver initialized");
+            assert_eq!(
+                resolver.get_by_did(did),
+                Err(IdentityResolveError::NotFound)
+            );
+            if let Some(prev) = previous_handle {
+                assert!(
+                    resolver
+                        .cached(&AtIdentifier::Handle(prev.clone()))
+                        .expect("cache lookup must succeed")
+                        .is_none()
+                );
+            }
+            self.events.lock().unwrap().push(SinkEvent::Removed {
+                did: did.clone(),
+                previous_handle: previous_handle.cloned(),
+            });
+        }
+    }
+
+    #[test]
+    fn callback_runs_after_identity_maps_are_updated() {
+        let cell = Arc::new(OnceCell::new());
+        let sink = Arc::new(IdentityCheckingSink {
+            resolver: cell.clone(),
+            events: Mutex::new(Vec::new()),
+        });
+        let resolver = Arc::new(resolver().with_sink(sink.clone()));
+        cell.set(resolver.clone()).ok().expect("cell set");
+
+        let identity = did("did:plc:dawn");
+        let initial_handle = handle("old.ptr.pet");
+        let updated_handle = handle("new.ptr.pet");
+
+        // 1. Initial observation
+        resolver.observe(identity.clone(), initial_handle.clone());
+        // 2. Rename
+        resolver.observe(identity.clone(), updated_handle.clone());
+        // 3. Deactivate
+        resolver.deactivate(identity.clone());
+
+        let checked = sink.events.lock().unwrap().clone();
+        assert_eq!(checked.len(), 3);
+        assert_eq!(
+            checked[0],
+            SinkEvent::Changed {
+                did: identity.clone(),
+                previous_handle: None,
+                handle: initial_handle.clone(),
+            }
+        );
+        assert_eq!(
+            checked[1],
+            SinkEvent::Changed {
+                did: identity.clone(),
+                previous_handle: Some(initial_handle),
+                handle: updated_handle.clone(),
+            }
+        );
+        assert_eq!(
+            checked[2],
+            SinkEvent::Removed {
+                did: identity,
+                previous_handle: Some(updated_handle),
+            }
+        );
+    }
+
+    #[tokio::test]
+    async fn hydrant_results_are_sent_to_identity_sink() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/repos/did:plc:live"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "did": "did:plc:live",
+                "status": "active",
+                "tracked": true,
+                "handle": "live.example.com",
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/repos/did:plc:dead"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "did": "did:plc:dead",
+                "status": "deleted",
+                "tracked": true,
+                "handle": "dead.example.com",
+            })))
+            .mount(&server)
+            .await;
+
+        let sink = Arc::new(RecordingSink::default());
+        let base = Url::parse(&server.uri()).unwrap();
+        let resolver = Arc::new(
+            IdentityResolver::with_slingshot(
+                SlingshotClient::with_default_http(base.clone()).unwrap(),
+                Arc::new(SystemClock::new()),
+                hasher(),
+            )
+            .with_hydrant(
+                HydrantClient::new(base, ReqwestHttp::shared(default_http_client().unwrap()))
+                    .unwrap(),
+            )
+            .with_sink(sink.clone()),
+        );
+
+        let live_did = did("did:plc:live");
+        resolver.fill_one(&live_did).await.unwrap();
+
+        let dead_did = did("did:plc:dead");
+        resolver.fill_one(&dead_did).await.unwrap();
+
+        let events = sink.events.lock().unwrap().clone();
+        assert_eq!(
+            events,
+            vec![
+                SinkEvent::Changed {
+                    did: live_did,
+                    previous_handle: None,
+                    handle: handle("live.example.com"),
+                },
+                SinkEvent::Removed {
+                    did: dead_did,
+                    previous_handle: None,
+                },
+            ]
+        );
     }
 }

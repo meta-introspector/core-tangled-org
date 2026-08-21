@@ -18,7 +18,7 @@ use bobbin_runtime::{
     Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
     SystemClock, TungsteniteWs, WsTransport,
 };
-use bobbin_search::{SearchIndex, SearchReader};
+use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::default_http_client;
 use bobbin_xrpc::{
@@ -187,12 +187,14 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
     let slingshot = SlingshotClient::with_default_http(cfg.slingshot.url.clone())?;
+    let actors = Arc::new(ActorIndex::new());
     let identity = Arc::new(
         IdentityResolver::with_slingshot(slingshot.clone(), clock.clone(), hasher.clone())
             .with_hydrant(HydrantClient::new(
                 cfg.hydrant.url.clone(),
                 ReqwestHttp::shared(default_http_client()?),
-            )?),
+            )?)
+            .with_sink(actors.clone()),
     );
     let mut resolver_opts = ResolverOptions::default();
     // NOTE: see https://tangled.org/nonbinary.computer/jacquard/issues/39.
@@ -293,6 +295,26 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         parallelism,
     };
     let cancel = CancellationToken::new();
+    let actor_rebuilder = actors.clone();
+    let actor_rebuilder_cancel = cancel.clone();
+    let _actor_rebuilder = tokio::spawn(async move {
+        loop {
+            tokio::select! {
+                _ = actor_rebuilder_cancel.cancelled() => break,
+                _ = tokio::time::sleep(Duration::from_secs(30)) => {}
+            }
+            let actors = actor_rebuilder.clone();
+            match tokio::task::spawn_blocking(move || actors.rebuild()).await {
+                Ok(Ok(stats)) => tracing::debug!(
+                    actors = stats.num_actors,
+                    bytes = stats.total_bytes,
+                    "rebuilt actor handle list",
+                ),
+                Ok(Err(error)) => tracing::warn!(%error, "could not rebuild actor handle list"),
+                Err(error) => tracing::warn!(%error, "actor handle rebuild stopped unexpectedly"),
+            }
+        }
+    });
     let ingest_coverage = coverage.clone();
 
     let knot_acl_dev = !cfg.knot.require_https;
@@ -401,6 +423,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     )
     .with_codesearch(codesearch)
     .with_identity(identity)
+    .with_actors(actors)
     .with_limiter(limiter)
     .with_mirror(mirror)
     .with_mirror_v2(mirror_v2)
