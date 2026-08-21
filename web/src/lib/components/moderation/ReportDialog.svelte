@@ -7,6 +7,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Combobox from "$lib/components/ui/Combobox.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
@@ -73,12 +74,13 @@
 	{#if !sent}
 		<Field label="Reason" required>
 			{#snippet children({ id })}
-				<Select
+				<Combobox
 					{id}
 					options={REPORT_REASONS}
 					bind:value={reasonType}
 					placeholder="Pick a reason"
 					disabled={submit.loading}
+					filter={false}
 				/>
 			{/snippet}
 		</Field>
