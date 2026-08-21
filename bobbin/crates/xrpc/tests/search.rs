@@ -6,15 +6,17 @@ use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_search::ActorIndex;
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
+use bobbin_types::identity::IdentitySink;
 use bobbin_types::search::{SearchDoc, SearchSink};
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
-use jacquard_common::types::string::{AtUri, Did};
+use jacquard_common::types::string::{AtUri, Did, Handle};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;
@@ -30,6 +32,9 @@ fn at(s: &str) -> AtUri<DefaultStr> {
 
 fn did(s: &str) -> Did<DefaultStr> {
     Did::new_owned(s).unwrap()
+}
+fn handle(s: &str) -> Handle<DefaultStr> {
+    Handle::new_owned(s).unwrap()
 }
 
 fn rkey(s: &str) -> Rkey<DefaultStr> {
@@ -48,6 +53,7 @@ struct Harness {
     server: MockServer,
     coverage: Arc<CoverageWatch>,
     search: Arc<SearchIndex>,
+    actors: Arc<ActorIndex>,
     state: AppState,
 }
 
@@ -78,10 +84,13 @@ impl Harness {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(bobbin_xrpc::default_directory()),
         );
+        let actors = Arc::new(ActorIndex::new());
+        let state = state.with_actors(actors.clone());
         Self {
             server,
             coverage,
             search,
+            actors,
             state,
         }
     }
@@ -260,6 +269,18 @@ fn search_request(extras: &[(&str, &str)]) -> Request<Body> {
         .join("&");
     Request::builder()
         .uri(format!("/xrpc/sh.tangled.search.query?{qs}"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+fn typeahead_request(extras: &[(&str, &str)]) -> Request<Body> {
+    let qs = extras
+        .iter()
+        .map(|(k, v)| format!("{k}={}", enc(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    Request::builder()
+        .uri(format!("/xrpc/sh.tangled.actor.searchActorsTypeahead?{qs}",))
         .body(Body::empty())
         .unwrap()
 }
@@ -898,5 +919,134 @@ async fn search_drops_undecodable_hit_and_returns_others() {
             good_owner.as_ref(),
             good_key.as_ref()
         ),
+    );
+}
+
+#[tokio::test]
+async fn actor_typeahead_matches_handles_without_hydration() {
+    let h = Harness::new().await;
+    for (owner, hdl) in [
+        ("did:plc:dawn", "dawn.example.com"),
+        ("did:plc:fawn", "fawn.example.com"),
+    ] {
+        h.actors.identity_changed(&did(owner), None, &handle(hdl));
+    }
+    h.search
+        .upsert(SearchDoc {
+            uri: at("at://did:plc:issue/sh.tangled.repo.issue/i1"),
+            nsid: nsid("sh.tangled.repo.issue"),
+            title: "dawn breaks search".to_owned(),
+            body: String::new(),
+            author: Some(did("did:plc:issue")),
+            created_at: None,
+            repo: None,
+        })
+        .await;
+    h.search.flush().await;
+
+    let app = router(h.state.clone());
+    let response = app
+        .oneshot(typeahead_request(&[("q", "@DAWN")]))
+        .await
+        .unwrap();
+    let (status, body) = json_response(response).await;
+    assert_eq!(status, StatusCode::OK);
+    let actors = body["actors"].as_array().expect("actors array");
+    assert_eq!(actors.len(), 2, "profile nsid filter excludes issue");
+    assert_eq!(
+        actors[0],
+        json!({
+            "uri": "at://did:plc:dawn/sh.tangled.actor.profile/self",
+            "did": "did:plc:dawn",
+            "handle": "dawn.example.com",
+        }),
+        "exact prefix ranks before typo match",
+    );
+    assert_eq!(actors[1]["did"], json!("did:plc:fawn"));
+    assert_eq!(
+        actors[1]["uri"],
+        json!("at://did:plc:fawn/sh.tangled.actor.profile/self")
+    );
+    assert_eq!(actors[1]["handle"], json!("fawn.example.com"));
+}
+
+#[tokio::test]
+async fn actor_typeahead_handles_typos_and_rejects_invalid_bounds() {
+    let h = Harness::new().await;
+    h.actors
+        .identity_changed(&did("did:plc:dawn"), None, &handle("dawn.example.com"));
+    let app = router(h.state.clone());
+
+    let response = app
+        .clone()
+        .oneshot(typeahead_request(&[("q", "dwn")]))
+        .await
+        .unwrap();
+    let (status, body) = json_response(response).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["actors"].as_array().unwrap().len(), 1);
+    assert_eq!(body["actors"][0]["handle"], json!("dawn.example.com"));
+
+    for params in [
+        [("q", "   "), ("limit", "10")],
+        [("q", "dawn"), ("limit", "0")],
+        [("q", "dawn"), ("limit", "101")],
+    ] {
+        let response = app
+            .clone()
+            .oneshot(typeahead_request(&params))
+            .await
+            .unwrap();
+        let (status, body) = json_response(response).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["error"], json!("InvalidRequest"));
+    }
+}
+
+#[tokio::test]
+async fn actor_typeahead_handles_rename_and_removal() {
+    let h = Harness::new().await;
+    let dawn = did("did:plc:dawn");
+    let old_hdl = handle("dawn.example.com");
+    let new_hdl = handle("dawn-renamed.example.com");
+    let fawn = did("did:plc:fawn");
+    let fawn_hdl = handle("fawn.example.com");
+
+    h.actors.identity_changed(&dawn, None, &old_hdl);
+    h.actors.identity_changed(&fawn, None, &fawn_hdl);
+
+    h.actors.identity_changed(&dawn, Some(&old_hdl), &new_hdl);
+    h.actors.identity_removed(&fawn, Some(&fawn_hdl));
+
+    let app = router(h.state.clone());
+
+    let response = app
+        .clone()
+        .oneshot(typeahead_request(&[("q", "dawn-renamed")]))
+        .await
+        .unwrap();
+    let (status, body) = json_response(response).await;
+    assert_eq!(status, StatusCode::OK);
+    let actors = body["actors"].as_array().unwrap();
+    assert_eq!(actors.len(), 1);
+    assert_eq!(actors[0]["handle"], json!("dawn-renamed.example.com"));
+    assert_eq!(actors[0]["did"], json!("did:plc:dawn"));
+    assert_eq!(
+        actors[0]["uri"],
+        json!("at://did:plc:dawn/sh.tangled.actor.profile/self")
+    );
+
+    let response = app
+        .oneshot(typeahead_request(&[("q", "fawn")]))
+        .await
+        .unwrap();
+    let (status, body) = json_response(response).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        body["actors"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|actor| actor["did"] != json!("did:plc:fawn")),
     );
 }
