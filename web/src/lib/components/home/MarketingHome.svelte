@@ -29,9 +29,7 @@
 {/snippet}
 
 <section class="overflow-hidden px-4 pt-28 pb-24 md:px-6 md:pt-36 md:pb-32">
-	<div
-		class="mx-auto grid max-w-screen-xl grid-cols-1 items-center gap-12 md:grid-cols-[3fr_2fr]"
-	>
+	<div class="mx-auto grid max-w-7xl grid-cols-1 items-center gap-12 md:grid-cols-[3fr_2fr]">
 		<h1 class="text-5xl font-bold text-foreground-default md:text-6xl lg:text-8xl">
 			tightly-knit<br />social coding.
 		</h1>

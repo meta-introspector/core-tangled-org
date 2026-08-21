@@ -23,7 +23,7 @@
 			<span class="font-bold text-foreground-default">{name}</span>
 		</div>
 		{#if fingerprint}
-			<span class="truncate font-mono typography-paragraph-small text-foreground-subtle"
+			<span class="truncate typography-monospace-small text-foreground-subtle"
 				>{fingerprint}</span
 			>
 		{/if}

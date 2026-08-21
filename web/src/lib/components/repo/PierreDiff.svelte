@@ -75,10 +75,10 @@
 </script>
 
 <div bind:this={container} class="flex flex-col gap-4">
-	{#each files as file, index (index)}
+	{#each files, index (index)}
 		<diffs-container class="diffs-container">
 			{#if prerenderedHTML[index]}
-				<!-- pierre's own renderer output, token text is escaped by its hast builder -->
+				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
 				<template shadowrootmode="open">{@html prerenderedHTML[index]}</template>
 			{/if}
 		</diffs-container>
