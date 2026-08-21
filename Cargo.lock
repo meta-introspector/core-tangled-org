@@ -3415,6 +3415,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "gix-rebase"
+version = "0.0.1"
+dependencies = [
+ "gix",
+ "gix-actor",
+ "gix-diff",
+ "gix-hash",
+ "gix-merge",
+ "gix-object",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "gix-ref"
 version = "0.64.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
