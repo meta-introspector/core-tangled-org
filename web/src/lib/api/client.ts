@@ -49,11 +49,17 @@ const withServiceAuth = (
 	};
 };
 
-export const createBobbinClient = ({ serviceUrl, fetch, agent }: CreateBobbinOptions): BobbinContext => {
+export const createBobbinClient = ({
+	serviceUrl,
+	fetch,
+	agent
+}: CreateBobbinOptions): BobbinContext => {
 	const origin = serviceUrl.replace(/\/+$/, "");
 	const baseFetch = fetch ?? globalThis.fetch;
 	const boundFetch = agent ? withServiceAuth(baseFetch, agent, origin) : baseFetch;
-	const xrpc = new Client({ handler: simpleFetchHandler({ service: origin, fetch: boundFetch }) });
+	const xrpc = new Client({
+		handler: simpleFetchHandler({ service: origin, fetch: boundFetch })
+	});
 	return { xrpc, serviceUrl: origin, fetch: boundFetch };
 };
 

@@ -43,7 +43,9 @@
 		listClass="grid grid-cols-2 gap-4"
 	>
 		{#snippet header()}
-			<p class="px-2 pb-2 typography-paragraph-small text-foreground-subtle">Up to four pinned repositories.</p>
+			<p class="px-2 pb-2 typography-paragraph-small text-foreground-subtle">
+				Up to four pinned repositories.
+			</p>
 		{/snippet}
 		{@render items()}
 	</Section>
@@ -53,7 +55,9 @@
 	<Section title="Repositories" empty={false} emptyMessage="Nothing here.">
 		{@render items()}
 		{#snippet footer()}
-			<div class="mt-4 flex justify-center typography-paragraph-small text-foreground-subtle">footer</div>
+			<div class="mt-4 flex justify-center typography-paragraph-small text-foreground-subtle">
+				footer
+			</div>
 		{/snippet}
 	</Section>
 </Story>

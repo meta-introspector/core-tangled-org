@@ -74,7 +74,8 @@ const commitLinks =
 					// only bare urls, a link someone gave a label to keeps it
 					if (open.type !== "link_open" || open.info !== "auto") continue;
 					const text = token.children[i + 1];
-					if (text?.type !== "text" || token.children[i + 2]?.type !== "link_close") continue;
+					if (text?.type !== "text" || token.children[i + 2]?.type !== "link_close")
+						continue;
 					const sha = shortSha(open.attrGet("href") ?? "", host);
 					if (!sha) continue;
 					const code = new state.Token("code_inline", "code", 0);

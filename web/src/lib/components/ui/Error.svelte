@@ -7,8 +7,7 @@
 			header: "flex items-center gap-2",
 			icon: "shrink-0",
 			label: "min-w-0",
-			toggle:
-				"flex w-full items-center gap-2 border-t border-border-danger text-foreground-danger transition-colors hover:text-foreground-danger-strong dark:border-border-danger/60",
+			toggle: "flex w-full items-center gap-2 border-t border-border-danger text-foreground-danger transition-colors hover:text-foreground-danger-strong dark:border-border-danger/60",
 			chevron: "shrink-0 transition-transform",
 			body: "border-t border-border-danger font-mono text-foreground-danger-strong dark:border-border-danger/60"
 		},
@@ -72,7 +71,10 @@
 
 		{#if children}
 			<button type="button" class={classes.toggle()} onclick={() => (open = !open)}>
-				<ChevronRight class="{classes.chevron()} {open ? 'rotate-90' : ''}" aria-hidden="true" />
+				<ChevronRight
+					class="{classes.chevron()} {open ? 'rotate-90' : ''}"
+					aria-hidden="true"
+				/>
 				<span>Show code</span>
 			</button>
 			{#if open}

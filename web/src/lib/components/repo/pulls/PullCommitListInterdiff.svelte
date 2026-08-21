@@ -85,7 +85,7 @@
 					: ''}"
 		>
 			<button
-				class="relative w-10 inset-y-0 {focusable ? 'cursor-pointer' : 'cursor-default'}"
+				class="relative inset-y-0 w-10 {focusable ? 'cursor-pointer' : 'cursor-default'}"
 				disabled={!focusable}
 				aria-label="Show changes in {commit.shortHash}"
 				onclick={focus}

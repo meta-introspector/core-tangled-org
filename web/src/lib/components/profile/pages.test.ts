@@ -38,7 +38,10 @@ describe("fetchStarredPage", () => {
 						items: [
 							{
 								uri: "at://did:plc:alice/sh.tangled.feed.star/one",
-								value: { subject: { did: "did:plc:repo" }, createdAt: "2026-08-01T00:00:00Z" }
+								value: {
+									subject: { did: "did:plc:repo" },
+									createdAt: "2026-08-01T00:00:00Z"
+								}
 							}
 						]
 					},
@@ -132,7 +135,9 @@ describe("fetchStarredPage", () => {
 	});
 
 	it("targets repo dids for both pinned repo queries", async () => {
-		const fetchMock = vi.fn<typeof globalThis.fetch>().mockImplementation(async () => enriched());
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockImplementation(async () => enriched());
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
 
 		await fetchPinned(ctx, {

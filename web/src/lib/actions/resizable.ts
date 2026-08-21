@@ -19,7 +19,8 @@ export const resizable: Action<HTMLElement, ResizableOptions> = (node, options) 
 
 	const move = (event: MouseEvent) => {
 		if (!panel) return;
-		const delta = current.direction === "after" ? startX - event.clientX : event.clientX - startX;
+		const delta =
+			current.direction === "after" ? startX - event.clientX : event.clientX - startX;
 		const width = startWidth + delta;
 		if (width < (current.min ?? 100) || width > (current.max ?? Infinity)) return;
 		panel.style.width = `${width}px`;
