@@ -11,7 +11,6 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import { REPORT_REASONS } from "./reportReasons";
 

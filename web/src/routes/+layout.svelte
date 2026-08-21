@@ -16,13 +16,10 @@
 
 	let { children, data } = $props();
 
-	const auth = createAuth(
-		data.publicConfig.bobbinUrl,
-		untrack(() => data.auth)
-	);
+	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
 	setContext(AUTH_KEY, auth);
 
-	const notifications = createNotifications(auth, data.publicConfig.deliberiUrl);
+	const notifications = untrack(() => createNotifications(auth, data.publicConfig.deliberiUrl));
 	setContext(NOTIFICATIONS_KEY, notifications);
 
 	onMount(() => {

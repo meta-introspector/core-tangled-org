@@ -54,6 +54,7 @@
 					<div class="space-y-2">
 						<div>
 							<label
+								for="name"
 								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
 							>
 								Repository name
@@ -147,12 +148,12 @@
 							</p>
 						</div>
 
-						<div>
-							<label
+						<fieldset>
+							<legend
 								class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
 							>
 								Select a knot
-							</label>
+							</legend>
 							<div class="w-full space-y-2">
 								{#each knots as knot (knot)}
 									<Radio value={knot} bind:group={selectedKnot} name="domain">
@@ -167,7 +168,7 @@
 									>register your own knot</a
 								>.
 							</p>
-						</div>
+						</fieldset>
 					</div>
 				</div>
 			</div>

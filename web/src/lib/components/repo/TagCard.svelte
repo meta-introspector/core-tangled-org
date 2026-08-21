@@ -24,7 +24,7 @@
 	<div
 		class="w-full border-b border-border-default md:col-span-2 md:h-full md:border-r md:border-b-0"
 	>
-		<div class="flex flex-col px-2 py-2 text-xl md:hidden">
+		<div class="flex flex-col p-2 text-xl md:hidden">
 			<a
 				href={tagHref}
 				class="flex items-center gap-2 font-bold text-foreground-default no-underline hover:underline"

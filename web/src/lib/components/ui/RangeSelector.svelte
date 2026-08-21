@@ -206,12 +206,7 @@
 	onpointercancel={release}
 >
 	{#each items as item, i (i)}
-		<RangeSelectorRow
-			index={i}
-			position={band(i, listRange)}
-			selected={band(i, selectedRange)}
-			displayed={band(i, displayRange)}
-		>
+		<RangeSelectorRow index={i} position={band(i, listRange)} displayed={band(i, displayRange)}>
 			{@render row(i, item, rowActions(i))}
 		</RangeSelectorRow>
 	{/each}
