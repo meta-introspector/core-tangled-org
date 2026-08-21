@@ -18,7 +18,10 @@
 			<div class="relative">
 				<!-- connector bridging the gap up to the previous card -->
 				{#if i !== 0}
-					<div class="absolute -top-4 left-8 h-4 w-0.5 bg-border-default" aria-hidden="true"></div>
+					<div
+						class="absolute -top-4 left-8 h-4 w-0.5 bg-border-default"
+						aria-hidden="true"
+					></div>
 				{/if}
 				{#if event.$type === "sh.tangled.feed.getTimeline#repoEvent"}
 					<TimelineRepoEvent {event} eventAt={item.eventAt} />

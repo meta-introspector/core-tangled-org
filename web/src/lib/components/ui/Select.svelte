@@ -83,7 +83,9 @@
 
 {#snippet nativeOptions(items: SelectOption[])}
 	{#each items as option (option.value)}
-		<option value={option.value} disabled={option.disabled}>{option.label ?? option.value}</option>
+		<option value={option.value} disabled={option.disabled}
+			>{option.label ?? option.value}</option
+		>
 	{/each}
 {/snippet}
 

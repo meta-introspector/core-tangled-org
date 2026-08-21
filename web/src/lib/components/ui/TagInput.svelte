@@ -19,15 +19,11 @@
 			// of Tag's six fills, and a muted grey goes muddy on the coloured ones in dark
 			field: "shrink-0 opacity-70",
 			label: "truncate",
-			remove:
-				"text-foreground-inherit -mr-0.5 flex min-h-0 shrink-0 rounded-xs p-0 transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
-			draft:
-				"w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
-			panel:
-				"tag-panel fixed z-50 m-0 hidden max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default open:flex",
+			remove: "text-foreground-inherit -mr-0.5 flex min-h-0 shrink-0 rounded-xs p-0 transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
+			draft: "w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
+			panel: "tag-panel fixed z-50 m-0 hidden max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default open:flex",
 			options: "min-h-0 flex-1 overflow-y-auto p-1",
-			option:
-				"flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left data-active:bg-background-subtle",
+			option: "flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left data-active:bg-background-subtle",
 			optionLabel: "min-w-0 flex-1 truncate",
 			empty: "px-2 py-6 text-center text-foreground-muted",
 			footer: "mt-1.5 flex items-start gap-2",
@@ -35,7 +31,8 @@
 			// without the footer changing height
 			message: "grid min-w-0 flex-1",
 			hint: "col-start-1 row-start-1 text-foreground-muted transition-opacity duration-200",
-			rejection: "col-start-1 row-start-1 text-foreground-danger transition-opacity duration-200",
+			rejection:
+				"col-start-1 row-start-1 text-foreground-danger transition-opacity duration-200",
 			counter: "shrink-0 text-foreground-subtle tabular-nums"
 		},
 		variants: {
@@ -603,7 +600,9 @@
 					role={suggestions.length > 0 ? "combobox" : undefined}
 					aria-expanded={suggestions.length > 0 ? open : undefined}
 					aria-controls={suggestions.length > 0 ? optionsId : undefined}
-					aria-activedescendant={open && activeIndex >= 0 ? optionId(activeIndex) : undefined}
+					aria-activedescendant={open && activeIndex >= 0
+						? optionId(activeIndex)
+						: undefined}
 					autocomplete="off"
 					{...rest}
 				/>
@@ -653,7 +652,10 @@
 						{:else}
 							{#if option.icon}
 								{@const OptionIcon = option.icon}
-								<OptionIcon class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
+								<OptionIcon
+									class="size-4 shrink-0 text-foreground-subtle"
+									aria-hidden="true"
+								/>
 							{/if}
 							{#if option.field}
 								<span class={slots.field()}>{option.field}:</span>
@@ -671,8 +673,14 @@
 	{#if hint || maxTags !== undefined || rejection}
 		<div class={slots.footer()}>
 			<div class={slots.message()}>
-				<span id={hintId} class={slots.hint()} style:opacity={rejection ? 0 : 1}>{hint ?? ""}</span>
-				<span class={slots.rejection()} style:opacity={rejection ? 1 : 0} aria-hidden={!rejection}>
+				<span id={hintId} class={slots.hint()} style:opacity={rejection ? 0 : 1}
+					>{hint ?? ""}</span
+				>
+				<span
+					class={slots.rejection()}
+					style:opacity={rejection ? 1 : 0}
+					aria-hidden={!rejection}
+				>
 					{rejectionText}
 				</span>
 			</div>

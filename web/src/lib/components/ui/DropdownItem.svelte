@@ -22,7 +22,7 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
-	import Button, { type ButtonVariants} from "./Button.svelte";
+	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
 		href?: string;
@@ -65,7 +65,7 @@
 	role="menuitem"
 	tabindex={-1}
 	onclick={handleClick}
-	size={size}
+	{size}
 >
 	{@render children()}
 </Button>

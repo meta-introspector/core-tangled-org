@@ -232,9 +232,15 @@ describe("renderFormatPatch", () => {
 	it("renders the full patch for a rename and a delete", () => {
 		const got = renderFormatPatch({
 			commit: {
-				hash: [0xab, 0xc1, 0x23, 0x45, 0x67, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+				hash: [
+					0xab, 0xc1, 0x23, 0x45, 0x67, 0x89, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
+				],
 				message: "Fix the bug\n\nThis patch resolves the long-standing issue.\n\n\n",
-				author: { Name: "Alice Dev", Email: "alice@example.com", When: "2024-03-15T10:30:00Z" }
+				author: {
+					Name: "Alice Dev",
+					Email: "alice@example.com",
+					When: "2024-03-15T10:30:00Z"
+				}
 			},
 			stat: { files_changed: 2, insertions: 1, deletions: 3 },
 			diff: [

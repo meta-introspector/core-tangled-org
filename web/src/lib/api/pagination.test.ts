@@ -46,7 +46,9 @@ describe("pagination caps", () => {
 	it("maxPages caps the number of network round-trips even with unbounded cursors", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
-			.mockImplementation(async () => pageResponse({ items: [{ uri: "x" }], cursor: "always" }));
+			.mockImplementation(async () =>
+				pageResponse({ items: [{ uri: "x" }], cursor: "always" })
+			);
 		const out = await collect(makeCtx(fetchMock), NAME, PARAMS, { maxPages: 2 });
 		expect(fetchMock).toHaveBeenCalledTimes(2);
 		expect(out).toHaveLength(2);

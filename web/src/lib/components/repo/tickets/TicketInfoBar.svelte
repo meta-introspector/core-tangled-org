@@ -15,7 +15,15 @@
 		extraInfo?: Snippet;
 	}
 
-	let { isPull = false, state, authorHandle, authorDid, createdAt, targetBranch, extraInfo }: Props = $props();
+	let {
+		isPull = false,
+		state,
+		authorHandle,
+		authorDid,
+		createdAt,
+		targetBranch,
+		extraInfo
+	}: Props = $props();
 </script>
 
 <div

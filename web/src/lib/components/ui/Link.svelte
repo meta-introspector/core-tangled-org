@@ -11,8 +11,7 @@
 					"text-foreground-link-success hover:text-foreground-link-success-hover focus-visible:outline-foreground-link-success",
 				warning:
 					"text-foreground-link-warning hover:text-foreground-link-warning-hover focus-visible:outline-foreground-link-warning",
-				danger:
-					"text-foreground-link-danger hover:text-foreground-link-danger-hover focus-visible:outline-foreground-link-danger",
+				danger: "text-foreground-link-danger hover:text-foreground-link-danger-hover focus-visible:outline-foreground-link-danger",
 				// takes its color from whatever it sits in, for a link inside a row of
 				// plain text that should read as text until you hover it
 				inherit: "text-inherit focus-visible:outline-border-focus"
@@ -45,7 +44,10 @@
 		SvelteHTMLElements
 	} from "svelte/elements";
 
-	interface Props extends Omit<HTMLAnchorAttributes & HTMLButtonAttributes, "class" | "children"> {
+	interface Props extends Omit<
+		HTMLAnchorAttributes & HTMLButtonAttributes,
+		"class" | "children"
+	> {
 		variant?: LinkVariants["variant"];
 		size?: LinkVariants["size"];
 		href?: ResolvedPathname;
