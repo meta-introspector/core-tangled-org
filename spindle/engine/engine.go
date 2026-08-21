@@ -155,6 +155,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				}
 				var err error
 				var wfLogger models.WorkflowLogger
+				closeLog := func() {}
 				if p, ok := eng.(workflowLoggerProvider); ok {
 					wfLogger = p.WorkflowLogger(wid)
 				} else if fileLogger, err := models.NewFileWorkflowLogger(cfg.Server.LogDir, wid, secretValues); err != nil {
@@ -163,8 +164,16 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				} else {
 					l.Info("setup step logger; logs will be persisted", "logDir", cfg.Server.LogDir, "wid", wid)
 					wfLogger = fileLogger
+					var closeOnce sync.Once
+					closeLog = func() {
+						closeOnce.Do(func() {
+							if err := fileLogger.Close(); err != nil {
+								l.Error("failed to close workflow log", "wid", wid, "err", err)
+							}
+						})
+					}
 					defer archiveWorkflowLog(l, stores, db, cfg.Server.LogDir, wid)
-					defer fileLogger.Close()
+					defer closeLog()
 				}
 
 				timeoutCtx, timeoutCancel := context.WithTimeout(ctx, workflowTimeout)
@@ -186,15 +195,37 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 				l.Info("waiting for slot", "wid", wid)
 				slot := WorkflowSlot(NoopSlot{})
 				_, remoteStatus := eng.(RemoteStatusEngine)
+				var publishTerminalStatus func()
+				destroyWorkflow := false
+				slotAcquired := false
+				setTerminalError := func(phase string, workflowErr error) {
+					publishTerminalStatus = func() {
+						writeWfError(db, n, l, wfCtx, wid, phase, workflowErr)
+					}
+				}
+				defer func() {
+					closeLog()
+					if publishTerminalStatus != nil {
+						publishTerminalStatus()
+					}
+					if destroyWorkflow {
+						if err := eng.DestroyWorkflow(ctx, wid); err != nil {
+							l.Error("failed to destroy workflow", "wid", wid, "err", err)
+						}
+					}
+					if slotAcquired {
+						slot.Release()
+					}
+				}()
 
 				if s, ok := eng.(WorkflowSlotter); ok {
 					slot, err = s.AcquireWorkflowSlot(wfCtx, wid, &w, Wait)
 					if err != nil {
-						writeWfError(db, n, l, wfCtx, wid, "waiting for slot", err)
+						setTerminalError("waiting for slot", err)
 						return
 					}
+					slotAcquired = true
 				}
-				defer slot.Release()
 
 				if !remoteStatus {
 					err := db.StatusRunning(wid, n)
@@ -206,17 +237,13 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 
 				err = eng.SetupWorkflow(wfCtx, wid, &w, wfLogger)
 				if err != nil {
-					if !isCanceled(wfCtx) {
-						if destroyErr := eng.DestroyWorkflow(ctx, wid); destroyErr != nil {
-							l.Error("failed to destroy workflow after setup failure", "error", destroyErr)
-						}
-					}
+					destroyWorkflow = !isCanceled(wfCtx)
 					if !remoteStatus {
-						writeWfError(db, n, l, wfCtx, wid, "setting up workflow", err)
+						setTerminalError("setting up workflow", err)
 					}
 					return
 				}
-				defer eng.DestroyWorkflow(ctx, wid)
+				destroyWorkflow = true
 
 				for stepIdx, step := range w.Steps {
 					if wfLogger != nil {
@@ -235,7 +262,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 
 					if err != nil {
 						if !remoteStatus {
-							writeWfError(db, n, l, wfCtx, wid, "running step", err)
+							setTerminalError("running step", err)
 						}
 						return
 					}
@@ -243,15 +270,16 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, s
 
 				if isCanceled(wfCtx) {
 					if !remoteStatus {
-						writeWfError(db, n, l, wfCtx, wid, "before success", nil)
+						setTerminalError("before success", nil)
 					}
 					return
 				}
 
 				if !remoteStatus {
-					err = db.StatusSuccess(wid, n)
-					if err != nil {
-						l.Error("failed to set workflow status to success", "wid", wid, "err", err)
+					publishTerminalStatus = func() {
+						if err := db.StatusSuccess(wid, n); err != nil {
+							l.Error("failed to set workflow status to success", "wid", wid, "err", err)
+						}
 					}
 				}
 			})

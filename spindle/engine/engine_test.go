@@ -2,13 +2,16 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -30,7 +33,8 @@ type mockEngine struct {
 	setupCalls   []models.WorkflowId
 	runStepCalls []models.WorkflowId
 	setupFunc    func(ctx context.Context, wid models.WorkflowId) error
-	runStepFunc  func(ctx context.Context, wid models.WorkflowId, idx int) error
+	runStepFunc  func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error
+	destroyFunc  func(ctx context.Context, wid models.WorkflowId) error
 	timeout      time.Duration
 }
 
@@ -57,6 +61,9 @@ func (m *mockEngine) WorkflowTimeout() time.Duration {
 }
 
 func (m *mockEngine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) error {
+	if m.destroyFunc != nil {
+		return m.destroyFunc(ctx, wid)
+	}
 	return nil
 }
 
@@ -67,7 +74,7 @@ func (m *mockEngine) RunStep(ctx context.Context, wid models.WorkflowId, w *mode
 	m.mu.Unlock()
 
 	if fn != nil {
-		return fn(ctx, wid, idx)
+		return fn(ctx, wid, idx, wfLogger)
 	}
 	return nil
 }
@@ -164,7 +171,7 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 
 	stepStarted := make(chan struct{})
 	eng := &mockEngine{
-		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int) error {
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error {
 			close(stepStarted)
 			<-ctx.Done()
 			return ctx.Err()
@@ -222,6 +229,97 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	}
 	if st.Status != string(models.StatusKindCancelled) {
 		t.Fatalf("expected status to be cancelled, got %s", st.Status)
+	}
+}
+
+func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
+	t.Parallel()
+
+	testDB := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	logDir := t.TempDir()
+	vault, err := secrets.NewSQLiteManager(filepath.Join(t.TempDir(), "secrets.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	repoDid := syntax.DID("did:plc:test")
+	if err := vault.AddSecret(context.Background(), secrets.UnlockedSecret{
+		Key:   "LONG_SECRET",
+		Value: strings.Repeat("s", 256),
+		Repo:  secrets.RepoIdentifier(repoDid.String()),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	destroyStarted := make(chan struct{})
+	releaseDestroy := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() {
+			close(releaseDestroy)
+		})
+	}
+	t.Cleanup(release)
+
+	eng := &mockEngine{
+		runStepFunc: func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error {
+			if _, err := wfLogger.DataWriter(idx, "stdout").Write([]byte("ssh debug hint\n")); err != nil {
+				return err
+			}
+			return errors.New("step failed")
+		},
+		destroyFunc: func(ctx context.Context, wid models.WorkflowId) error {
+			close(destroyStarted)
+			<-releaseDestroy
+			return nil
+		},
+	}
+
+	pipelineId := models.PipelineId{Knot: "test-knot", Rkey: "test-rkey"}
+	wid := models.WorkflowId{PipelineId: pipelineId, Name: "failed_job"}
+	pipeline := &models.Pipeline{
+		RepoDid:       repoDid,
+		TrustedSource: true,
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {{Name: wid.Name, Steps: []models.Step{mockStep{name: "step1"}}}},
+		},
+	}
+	cfg := &config.Config{Server: config.Server{LogDir: logDir}}
+
+	done := make(chan struct{})
+	go func() {
+		StartWorkflows(logger, vault, cfg, nil, testDB, nil, context.Background(), pipeline, pipelineId)
+		close(done)
+	}()
+
+	select {
+	case <-destroyStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for workflow destruction")
+	}
+
+	status, err := testDB.GetStatus(wid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != string(models.StatusKindFailed) {
+		t.Fatalf("expected failed status, got %s", status.Status)
+	}
+
+	log, err := os.ReadFile(models.LogFilePath(logDir, wid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(log), "ssh debug hint") {
+		t.Fatalf("terminal status was visible before the log was flushed: %s", log)
+	}
+
+	release()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for StartWorkflows to complete")
 	}
 }
 
