@@ -3,6 +3,7 @@
 	import Trash2 from "$icon/trash-2";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import TicketBody from "./TicketBody.svelte";
 	import TicketForm from "./TicketForm.svelte";
@@ -43,6 +44,7 @@
 
 	const auth = getAuth();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
+	const isPull = $derived(ticket.targetBranch !== undefined);
 
 	let editing = $state(false);
 
@@ -95,7 +97,7 @@
 				</div>
 			</div>
 			<TicketInfoBar
-				isPull={ticket.targetBranch !== undefined}
+				{isPull}
 				state={ticket.state}
 				authorHandle={ticket.author.handle}
 				authorDid={ticket.author.did}
@@ -106,7 +108,17 @@
 		</header>
 		<div class="space-y-2">
 			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
-			<Reactions reactions={[]} subjectUri={ticket.uri} />
+			<div class="flex items-center gap-2">
+				<Reactions reactions={[]} subjectUri={ticket.uri} />
+				<ReportMenu
+					class="ml-auto"
+					subjectUri={ticket.uri}
+					subjectCid={ticket.cid}
+					subjectNoun={isPull ? "pull request" : "issue"}
+					authorDid={ticket.author.did}
+					authorHandle={ticket.author.handle ?? ticket.author.did}
+				/>
+			</div>
 		</div>
 		<ErrorAlert label={remove.error} />
 	</div>

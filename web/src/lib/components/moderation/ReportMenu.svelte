@@ -1,23 +1,28 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import Ellipsis from "$icon/ellipsis";
-	import Flag from "$icon/flag";
+	import EllipsisVertical from "$icon/ellipsis-vertical";
+	import TriangleAlert from "$icon/triangle-alert";
+	import MessageSquareWarning from "$icon/message-square-warning";
 	import UserX from "$icon/user-x";
 	import type { ReportSubject } from "$lib/api/moderation";
 	import { getAuth } from "$lib/auth.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { tick } from "svelte";
 	import ReportDialog from "./ReportDialog.svelte";
 
+	type SubjectNoun = "comment" | "reply" | "issue" | "pull request";
+
 	interface Props {
 		subjectUri: string;
 		subjectCid?: string;
-		subjectNoun?: string;
+		subjectNoun?: SubjectNoun;
 		authorDid: string;
 		authorHandle: string;
 		labelerDid?: string;
 		group?: string;
+		class?: string;
+		align?: DropdownVariants["align"];
 	}
 
 	let {
@@ -27,7 +32,9 @@
 		authorDid,
 		authorHandle,
 		labelerDid,
-		group
+		group,
+		class: className,
+		align = "right"
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -42,6 +49,17 @@
 	let subject = $state<ReportSubject | null>(null);
 	let subjectLabel = $state("");
 
+	const icon = $derived.by(() => {
+		switch (subjectNoun) {
+			case "issue":
+			case "pull request":
+				return TriangleAlert;
+			case "comment":
+			case "reply":
+				return MessageSquareWarning;
+		}
+	});
+
 	const openWith = async (next: ReportSubject, label: string) => {
 		subject = next;
 		subjectLabel = label;
@@ -53,31 +71,33 @@
 {#if visible}
 	<Dropdown
 		{group}
-		align="right"
+		variant="button"
+		buttonVariant="ghost"
+		{align}
 		label="More actions"
-		menuClass="w-48"
-		class="text-foreground-subtle hover:text-foreground-default"
+		menuClass="min-w-48"
+		class={className}
 	>
 		{#snippet trigger()}
-			<Ellipsis class="size-3" />
+			<EllipsisVertical class="size-3.5" />
 		{/snippet}
 		{#if subjectCid}
 			<DropdownItem
-				icon={Flag}
-				size="small"
+				{icon}
 				onclick={() =>
 					openWith(
 						{ kind: "record", uri: subjectUri, cid: subjectCid },
 						`this ${subjectNoun}`
 					)}
+				danger={true}
 			>
 				Report {subjectNoun}
 			</DropdownItem>
 		{/if}
 		<DropdownItem
 			icon={UserX}
-			size="small"
 			onclick={() => openWith({ kind: "account", did: authorDid }, `@${authorHandle}`)}
+			danger={true}
 		>
 			Report user
 		</DropdownItem>
