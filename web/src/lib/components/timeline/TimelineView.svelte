@@ -38,7 +38,7 @@
 		class="hidden md:sticky md:top-0 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-4 md:overflow-y-auto md:p-4"
 	>
 		<NotificationsPreview {signedIn} />
-		<RecentsPreview {signedIn} />
+		<RecentsPreview />
 	</div>
 
 	<div class="order-2 md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150">

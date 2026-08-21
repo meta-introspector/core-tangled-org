@@ -40,7 +40,7 @@
 </script>
 
 <div
-	class="flex flex-col gap-2 rounded border-border-default p-2 {active
+	class="flex flex-col gap-2 rounded-sm border-border-default p-2 {active
 		? 'border text-foreground-default'
 		: 'text-foreground-muted'}"
 >

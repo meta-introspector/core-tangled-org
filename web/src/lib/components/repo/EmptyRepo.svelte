@@ -63,7 +63,7 @@
 
 {#snippet codeBlock(lines: string[])}
 	<pre
-		class="overflow-x-auto rounded-sm bg-background-inset p-3 font-mono typography-paragraph-small">{lines.join(
+		class="overflow-x-auto rounded-sm bg-background-inset p-3 typography-monospace-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}

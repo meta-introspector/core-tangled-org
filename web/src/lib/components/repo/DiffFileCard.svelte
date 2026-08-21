@@ -48,10 +48,10 @@
 <details
 	bind:open
 	id="file-{name}"
-	class="group mx-auto w-full rounded border border-border-default bg-background-default"
+	class="group mx-auto w-full rounded-sm border border-border-default bg-background-default"
 >
 	<summary
-		class="sticky top-[calc(3rem+env(safe-area-inset-top))] z-5 cursor-pointer list-none rounded bg-background-default group-open:rounded-b-none group-open:border-b group-open:border-border-default"
+		class="sticky top-[calc(3rem+env(safe-area-inset-top))] z-5 cursor-pointer list-none rounded-sm bg-background-default group-open:rounded-b-none group-open:border-b group-open:border-border-default"
 	>
 		<div class="flex cursor-pointer justify-between">
 			<div class="flex items-center gap-2 overflow-x-auto p-2">

@@ -86,7 +86,7 @@
 				class="flex items-stretch divide-x divide-border-default rounded-sm border border-border-default"
 			>
 				<span
-					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 font-mono typography-paragraph-small whitespace-nowrap text-foreground-default select-all"
+					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 typography-monospace-small whitespace-nowrap text-foreground-default select-all"
 					>{value}</span
 				>
 				<button

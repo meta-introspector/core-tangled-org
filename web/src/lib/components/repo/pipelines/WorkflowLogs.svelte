@@ -4,7 +4,7 @@
 
 	export const workflowLogs = tv({
 		slots: {
-			viewport: "overflow-y-auto rounded typography-monospace-regular",
+			viewport: "overflow-y-auto rounded-sm typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left font-sans typography-paragraph-regular",
@@ -14,7 +14,7 @@
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-3",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
-			empty: "flex items-center justify-center gap-2 rounded border border-border-default bg-background-default p-12 text-base text-foreground-muted italic",
+			empty: "flex items-center justify-center gap-2 rounded-sm border border-border-default bg-background-default p-12 text-base text-foreground-muted italic",
 			status: "flex items-center gap-2 px-1 py-2 text-foreground-muted"
 		},
 		variants: {
@@ -163,7 +163,7 @@
 				getScrollElement: () => scroller,
 				estimateSize: (index) =>
 					current[index] ? ROW_HEIGHT[current[index].kind] : ROW_HEIGHT.line,
-				getItemKey: (index) => (current[index] ? rowKey(current[index], index) : index),
+				getItemKey: (index) => (current[index] ? rowKey(current[index]) : index),
 				rangeExtractor,
 				// riding the tail holds the bottom edge still through a remeasure. reading
 				// holds the top edge, or a corrected estimate drifts the text downward
@@ -403,7 +403,7 @@
 								</div>
 							{:else if row.kind === "line"}
 								<div class={slots.body()}>
-									<!-- ansi_up escapes the log text; the only markup is its own spans -->
+									<!-- eslint-disable-next-line svelte/no-at-html-tags -- ansi_up escapes the log text; the only markup is its own spans -->
 									<div class={slots.line()}>{@html row.html}</div>
 								</div>
 							{:else if row.kind === "gap"}
