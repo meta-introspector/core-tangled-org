@@ -932,10 +932,14 @@ dependencies = [
 name = "bobbin-search"
 version = "0.0.1"
 dependencies = [
+ "base32",
  "bobbin-runtime",
  "bobbin-types",
  "jacquard-common",
+ "levenshtein_automata",
+ "parking_lot",
  "tantivy",
+ "tantivy-fst",
  "thiserror 2.0.18",
  "tokio",
  "tracing",
