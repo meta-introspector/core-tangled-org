@@ -77,6 +77,29 @@
 	}}
 />
 
+<!-- someone else's reply, with a moderation service configured: the actions row offers a
+	report menu instead of edit/delete -->
+<Story
+	name="Reporting a reply"
+	parameters={{
+		auth: true,
+		sveltekit_experimental: {
+			state: { page: { data: { publicConfig: { moderationServiceDid: "did:plc:labeler" } } } }
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+		// the actions row fades in on real hover, which a synthetic pointer cannot do, so
+		// assert the menu is in the tree rather than painted
+		await expect(
+			await canvas.findByRole("menuitem", { name: /report reply/i })
+		).toBeInTheDocument();
+		await expect(canvas.getByRole("menuitem", { name: /report user/i })).toBeInTheDocument();
+		expect(canvas.queryByRole("button", { name: "Edit comment" })).toBeNull();
+	}}
+/>
+
 <!-- an edit keeps the record's author, so no picker even with several accounts -->
 <Story
 	name="Editing with several accounts"
