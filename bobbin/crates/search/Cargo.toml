@@ -10,7 +10,11 @@ bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
 jacquard-common = { workspace = true }
 
+base32 = { workspace = true }
 tantivy = { workspace = true }
+tantivy-fst = { workspace = true }
+levenshtein_automata = { workspace = true }
+parking_lot = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 tracing = { workspace = true }
