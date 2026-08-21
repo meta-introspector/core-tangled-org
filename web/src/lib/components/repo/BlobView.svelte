@@ -137,12 +137,15 @@
 			<img
 				src={rawHref}
 				alt={blob.path}
-				class="mx-auto h-auto max-w-full rounded border border-border-default"
+				class="mx-auto h-auto max-w-full rounded-sm border border-border-default"
 			/>
 		</div>
 	{:else if blob.kind === "video"}
 		<div class="text-center">
-			<video controls class="mx-auto h-auto max-w-full rounded border border-border-default">
+			<video
+				controls
+				class="mx-auto h-auto max-w-full rounded-sm border border-border-default"
+			>
 				<source src={rawHref} />
 			</video>
 		</div>

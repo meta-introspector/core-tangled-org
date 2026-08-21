@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
+	import type { ResolvedPathname } from "$app/types";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import ProfileShell from "$lib/components/profile/ProfileShell.svelte";
@@ -42,7 +43,7 @@
 			.then((resolved) => {
 				const canonical = resolved.handle.endsWith(".invalid") ? null : resolved.handle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-					goto(`/${canonical}${search}`);
+					goto(`/${canonical}${search}` as ResolvedPathname);
 				}
 			})
 			// failures surface through the error boundary instead
@@ -54,7 +55,7 @@
 	<title>{decodeURIComponent(page.params.handle ?? "")} &middot; Tangled</title>
 </svelte:head>
 
-<section class="mx-auto w-full max-w-screen-lg py-6">
+<section class="mx-auto w-full max-w-5xl py-6">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
 		<Pending>

@@ -5,7 +5,6 @@
 	interface Props {
 		index: number;
 		position?: Band;
-		selected?: Band;
 		displayed?: Band;
 		children: Snippet;
 	}

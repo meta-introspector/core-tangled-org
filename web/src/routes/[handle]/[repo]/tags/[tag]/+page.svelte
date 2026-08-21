@@ -7,7 +7,7 @@
 	let { data } = $props();
 </script>
 
-<section class="rounded bg-background-default px-6 py-4">
+<section class="rounded-sm bg-background-default px-6 py-4">
 	<Pending>
 		{#snippet skeleton()}
 			<Bones capture={tagCard} />

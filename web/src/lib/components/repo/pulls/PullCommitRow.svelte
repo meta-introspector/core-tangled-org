@@ -62,7 +62,7 @@
 
 		{#if commit.body && expanded}
 			<pre
-				class="mb-2 rounded bg-background-subtle px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
+				class="mb-2 rounded-sm bg-background-subtle px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 		{/if}
 	</div>
 	<div class="flex h-10 items-center gap-2">

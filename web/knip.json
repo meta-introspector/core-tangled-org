@@ -1,0 +1,6 @@
+{
+	"$schema": "https://unpkg.com/knip@5/schema.json",
+	"entry": ["lex.config.ts", "scripts/**/*.{ts,js,sh}"],
+	"ignore": ["src/lib/api/lexicons/**"],
+	"ignoreUnresolved": ["^\\$icon/", "^\\./(server|router|logger)$"]
+}
