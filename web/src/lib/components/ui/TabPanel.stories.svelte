@@ -20,7 +20,7 @@
 </script>
 
 <Story name="Default" asChild>
-	<div class="mx-auto max-w-screen-lg">
+	<div class="mx-auto max-w-5xl">
 		<Tabs {tabs} active="overview" label="example sections" />
 		<TabPanel>
 			<p>The active tab's bottom edge merges into this panel — one continuous outline.</p>
@@ -29,7 +29,7 @@
 </Story>
 
 <Story name="Second tab active" asChild>
-	<div class="mx-auto max-w-screen-lg">
+	<div class="mx-auto max-w-5xl">
 		<Tabs {tabs} active="issues" label="example sections" />
 		<TabPanel>
 			<p>"Issues" is active now, and the seam moves with it.</p>
@@ -38,7 +38,7 @@
 </Story>
 
 <Story name="Custom padding" asChild>
-	<div class="mx-auto max-w-screen-lg">
+	<div class="mx-auto max-w-5xl">
 		<Tabs {tabs} active="overview" label="example sections" />
 		<TabPanel class="py-6">
 			<p>Roomier vertical padding (py-6) for form-heavy pages.</p>
@@ -47,7 +47,7 @@
 </Story>
 
 <Story name="Unpadded grid" asChild>
-	<div class="mx-auto max-w-screen-lg">
+	<div class="mx-auto max-w-5xl">
 		<Tabs {tabs} active="overview" label="example sections" />
 		<TabPanel as="div" padded={false} class="grid md:grid-cols-3 md:gap-4 md:p-6">
 			<div class="p-6 md:p-0">Sidebar</div>

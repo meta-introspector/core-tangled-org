@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -18,7 +19,7 @@
 
 	// the at-uri is appended after `resolve`, which would drop the empty segment in `at://`
 	const href = $derived(
-		`${resolve(`/${ownerHandle}/${repoName}/pulls` as "/")}/${pull.uri}/latest`
+		`${resolve(`/${ownerHandle}/${repoName}/pulls` as "/")}/${pull.uri}/latest` as ResolvedPathname
 	);
 </script>
 

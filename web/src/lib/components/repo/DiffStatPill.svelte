@@ -24,13 +24,13 @@
 			</span>
 		{:else if stat.insertions > 0}
 			<span
-				class="rounded bg-background-success-subtle p-1 text-foreground-success select-none"
+				class="rounded-sm bg-background-success-subtle p-1 text-foreground-success select-none"
 			>
 				+{stat.insertions}
 			</span>
 		{:else}
 			<span
-				class="rounded bg-background-danger-subtle p-1 text-foreground-danger select-none"
+				class="rounded-sm bg-background-danger-subtle p-1 text-foreground-danger select-none"
 			>
 				-{stat.deletions}
 			</span>
