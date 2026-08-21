@@ -184,9 +184,9 @@ schema = 3
     hash = "sha256-GWm5i1ukuBukV0GMF1rffpbOSSXZdfg6/0pABMiGzLQ="
     replaced = "tangled.sh/oppi.li/go-gitdiff"
   [mod."github.com/bluesky-social/indigo"]
-    version = "v0.0.0-20260315101958-fb1dfa36fed2"
-    hash = "sha256-R5Dmcsi1a5LquA/a30YyjLAh7Mjg17EuTNVCDxyw4JE="
-    replaced = "github.com/boltlessengineer/indigo"
+    version = "v0.0.0-20260821154308-2d6bc194426d"
+    hash = "sha256-M7J3JZlqHYU5VgAoAvJCh8LjnHc7CLfkwjfciJYCUec="
+    replaced = "tangled.org/ptr.pet/indigo"
   [mod."github.com/bluesky-social/jetstream"]
     version = "v0.0.0-20260226214936-e0274250f654"
     hash = "sha256-VE93NvI3PreteLHnlv7WT6GgH2vSjtoFjMygCmrznfg="
