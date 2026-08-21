@@ -4,6 +4,7 @@ extern crate alloc;
 pub use lexicons::*;
 
 pub mod edges;
+pub mod identity;
 pub mod ids;
 pub mod knot_acl;
 pub mod legacy;
