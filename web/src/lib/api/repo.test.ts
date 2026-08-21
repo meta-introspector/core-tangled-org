@@ -37,7 +37,9 @@ describe("repoNameOf", () => {
 	});
 
 	it("prefers the record's cosmetic name over a tid rkey", () => {
-		expect(repoNameOf(view("at://did:plc:o/sh.tangled.repo/3lzg6enurmo22", "infra"))).toBe("infra");
+		expect(repoNameOf(view("at://did:plc:o/sh.tangled.repo/3lzg6enurmo22", "infra"))).toBe(
+			"infra"
+		);
 	});
 
 	it("falls back to the rkey for unnamed records", () => {
@@ -69,7 +71,12 @@ describe("sortTreeEntries", () => {
 			entry(".gitignore", "file"),
 			entry("vendor", "submodule")
 		]);
-		expect(sorted.map((item) => item.name)).toEqual(["src", "vendor", ".gitignore", "readme.md"]);
+		expect(sorted.map((item) => item.name)).toEqual([
+			"src",
+			"vendor",
+			".gitignore",
+			"readme.md"
+		]);
 	});
 });
 
@@ -198,7 +205,9 @@ describe("toBranchSummary", () => {
 	});
 
 	it("treats a missing is_default as not default", () => {
-		expect(toBranchSummary({ reference: { name: "topic", hash: "abc" } }).isDefault).toBe(false);
+		expect(toBranchSummary({ reference: { name: "topic", hash: "abc" } }).isDefault).toBe(
+			false
+		);
 	});
 });
 
