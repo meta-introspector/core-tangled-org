@@ -35,12 +35,14 @@ use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
 use bobbin_runtime::ReqwestHttp;
 use bobbin_search::{
-    SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset, SearchReader,
+    ActorIndex, ActorIndexError, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
+    SearchReader,
 };
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source, knot_did_host};
+use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
 use bobbin_types::sh_tangled::actor::profile::{Profile, ProfileGetRecordOutput, ProfileRecord};
@@ -84,7 +86,6 @@ use bobbin_types::sh_tangled::spindle::{Spindle, SpindleRecord};
 use bobbin_types::sh_tangled::string::{
     TangledString, TangledStringGetRecordOutput, TangledStringRecord,
 };
-use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
@@ -131,6 +132,9 @@ use filter::{
 use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
+const ACTOR_TYPEAHEAD_DEFAULT_LIMIT: u32 = 10;
+const ACTOR_TYPEAHEAD_MAX_LIMIT: u32 = 100;
+const ACTOR_TYPEAHEAD_MAX_QUERY_BYTES: usize = 253;
 const FETCH_CONCURRENCY: usize = 8;
 const TANGLED_NSID_PREFIX: &str = "sh.tangled.";
 
@@ -154,6 +158,7 @@ pub struct AppState {
     pub search: Arc<dyn SearchReader>,
     /// Zoekt-backed code search. `None` when unconfigured, and the endpoint answers 501.
     pub codesearch: Option<Arc<CodeSearch>>,
+    pub actors: Arc<ActorIndex>,
     pub resolver: Arc<RepoIdResolver>,
     pub identity: Arc<IdentityResolver>,
     pub directory: Arc<Directory>,
@@ -197,6 +202,7 @@ impl AppState {
             mirror_v2: None,
             search,
             codesearch: None,
+            actors: Arc::new(ActorIndex::new()),
             resolver,
             identity,
             directory: directory.clone(),
@@ -213,6 +219,10 @@ impl AppState {
         }
     }
 
+    pub fn with_actors(mut self, actors: Arc<ActorIndex>) -> Self {
+        self.actors = actors;
+        self
+    }
     pub fn with_limiter(mut self, limiter: Option<Arc<HeavyLimiter>>) -> Self {
         self.limiter = limiter;
         self
@@ -548,6 +558,10 @@ pub fn router(state: AppState) -> Router {
             "/xrpc/sh.tangled.query.enrichResponse",
             axum::routing::post(enrich::enrich),
         )
+        .route(
+            "/xrpc/sh.tangled.actor.searchActorsTypeahead",
+            get(search_actors_typeahead),
+        )
         .route("/xrpc/sh.tangled.bobbin.getCoverage", get(get_coverage))
         .route("/xrpc/sh.tangled.bobbin.awaitRecord", get(await_record))
         .route(
@@ -862,6 +876,12 @@ struct SearchQueryParams {
     limit: Option<u32>,
 }
 
+#[derive(Debug, Deserialize)]
+struct ActorTypeaheadParams {
+    q: String,
+    limit: Option<u32>,
+}
+
 pub struct XrpcQuery<T>(pub T);
 
 impl<S, T> FromRequestParts<S> for XrpcQuery<T>
@@ -1099,6 +1119,18 @@ struct SearchHitView {
     value: SearchableRecord,
 }
 
+#[derive(Serialize)]
+struct ActorTypeaheadResponse {
+    actors: Vec<ActorTypeaheadView>,
+}
+
+#[derive(Serialize)]
+struct ActorTypeaheadView {
+    uri: AtUri<DefaultStr>,
+    did: Did<DefaultStr>,
+    handle: String,
+}
+
 fn map_slingshot(err: SlingshotError) -> XrpcError {
     use SlingshotError as E;
     match err {
@@ -1205,9 +1237,9 @@ fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, 
     let uri = match raw {
         SubjectQuery::Did(did) => {
             return match shape {
-                SubjectShape::BareDid | SubjectShape::BareDidOrOneOfCollections(_) | SubjectShape::BareDidOrAnyAtUri => {
-                    Ok(SubjectRef::Did(did.clone()))
-                }
+                SubjectShape::BareDid
+                | SubjectShape::BareDidOrOneOfCollections(_)
+                | SubjectShape::BareDidOrAnyAtUri => Ok(SubjectRef::Did(did.clone())),
                 SubjectShape::Collection(expected) => Err(XrpcError::InvalidParams(format!(
                     "subject must be at://<did>/{expected}/<rkey>, got bare did"
                 ))),
@@ -1260,7 +1292,9 @@ fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, 
             "subject must be a bare did or at://<did>/<nsid>/<rkey> with nsid in [{}], got collection {c}",
             allowed.join(", "),
         ))),
-        SubjectShape::AnyAtUri | SubjectShape::BareDidOrAnyAtUri => Ok(SubjectRef::Uri(uri.clone())),
+        SubjectShape::AnyAtUri | SubjectShape::BareDidOrAnyAtUri => {
+            Ok(SubjectRef::Uri(uri.clone()))
+        }
     }
 }
 
@@ -2190,7 +2224,6 @@ async fn get_subscription_for_actor(
     get_for::<SubscriptionRecord>(&state, q).map(Json)
 }
 
-
 async fn list_follows(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -3017,6 +3050,51 @@ async fn list_recipients(
     Ok(Json(ListRecipientsResponse { dids }))
 }
 
+async fn search_actors_typeahead(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<ActorTypeaheadParams>,
+) -> Result<Json<ActorTypeaheadResponse>, XrpcError> {
+    let query = q.q.trim().trim_start_matches('@');
+    if query.is_empty() {
+        return Err(XrpcError::InvalidParams("q must not be empty".into()));
+    }
+    if query.len() > ACTOR_TYPEAHEAD_MAX_QUERY_BYTES {
+        return Err(XrpcError::InvalidParams(format!(
+            "q must be at most {ACTOR_TYPEAHEAD_MAX_QUERY_BYTES} bytes",
+        )));
+    }
+    let limit = q.limit.unwrap_or(ACTOR_TYPEAHEAD_DEFAULT_LIMIT);
+    if !(1..=ACTOR_TYPEAHEAD_MAX_LIMIT).contains(&limit) {
+        return Err(XrpcError::InvalidParams(format!(
+            "limit must be between 1 and {ACTOR_TYPEAHEAD_MAX_LIMIT}",
+        )));
+    }
+    let _permit = state.heavy_permit()?;
+    let suggestions = state
+        .actors
+        .suggest(query, limit)
+        .await
+        .map_err(map_actor_search_err)?;
+    let actors = suggestions
+        .into_iter()
+        .map(|suggestion| {
+            let uri = AtUri::new_owned(format!(
+                "at://{}/sh.tangled.actor.profile/self",
+                suggestion.did
+            ))
+            .map_err(|error| {
+                XrpcError::Internal(format!("could not build profile URI: {error}"))
+            })?;
+            Ok(ActorTypeaheadView {
+                uri,
+                did: suggestion.did,
+                handle: suggestion.handle,
+            })
+        })
+        .collect::<Result<Vec<_>, XrpcError>>()?;
+    Ok(Json(ActorTypeaheadResponse { actors }))
+}
+
 async fn search_query(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<SearchQueryParams>,
@@ -3129,6 +3207,9 @@ fn map_search_err(err: SearchError) -> XrpcError {
         | E::MissingField(_)
         | E::Cancelled(_)) => XrpcError::Internal(format!("search: {e}")),
     }
+}
+fn map_actor_search_err(err: ActorIndexError) -> XrpcError {
+    XrpcError::Internal(format!("actor search: {err}"))
 }
 
 fn map_proxy_error(err: KnotProxyError) -> XrpcError {

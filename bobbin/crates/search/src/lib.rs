@@ -1,3 +1,7 @@
+mod actor;
+
+pub use actor::{ActorIndex, ActorIndexError, ActorIndexStats, ActorSuggestion};
+
 use std::future::Future;
 use std::ops::Bound;
 use std::pin::Pin;
@@ -303,43 +307,7 @@ impl Inner {
         limit: usize,
     ) -> Result<SearchPage, SearchError> {
         let parsed = self.parser.parse_query(q)?;
-        let final_query: Box<dyn Query> = if filters.is_empty() {
-            parsed
-        } else {
-            let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::with_capacity(5);
-            clauses.push((Occur::Must, parsed));
-            if let Some(n) = &filters.nsid {
-                let term = Term::from_field_text(self.fields.nsid, n.as_ref());
-                clauses.push((
-                    Occur::Must,
-                    Box::new(TermQuery::new(term, IndexRecordOption::Basic)),
-                ));
-            }
-            if let Some(a) = &filters.author {
-                let term = Term::from_field_text(self.fields.author, a.as_ref());
-                clauses.push((
-                    Occur::Must,
-                    Box::new(TermQuery::new(term, IndexRecordOption::Basic)),
-                ));
-            }
-            if let Some(r) = &filters.repo {
-                let term = Term::from_field_text(self.fields.repo, r.as_ref());
-                clauses.push((
-                    Occur::Must,
-                    Box::new(TermQuery::new(term, IndexRecordOption::Basic)),
-                ));
-            }
-            if filters.since.is_some() || filters.until.is_some() {
-                let lower = filters.since.map_or(Bound::Unbounded, |s| {
-                    Bound::Included(Term::from_field_i64(self.fields.created_at, s))
-                });
-                let upper = filters.until.map_or(Bound::Unbounded, |u| {
-                    Bound::Excluded(Term::from_field_i64(self.fields.created_at, u))
-                });
-                clauses.push((Occur::Must, Box::new(RangeQuery::new(lower, upper))));
-            }
-            Box::new(BooleanQuery::new(clauses))
-        };
+        let final_query = self.filtered_query(parsed, filters);
         let collector = TopDocs::with_limit(limit + 1)
             .and_offset(offset)
             .order_by_score();
@@ -354,9 +322,9 @@ impl Inner {
                 let doc: TantivyDocument = searcher.doc(*addr)?;
                 let uri_str = stored_text(&doc, self.fields.uri, "uri")?;
                 let nsid_str = stored_text(&doc, self.fields.nsid, "nsid")?;
-                let uri = AtUri::<DefaultStr>::new_owned(uri_str.as_str())
+                let uri = AtUri::<DefaultStr>::new_owned(uri_str)
                     .map_err(|e| SearchError::InvalidUri(format!("{e}: {uri_str}")))?;
-                let nsid = Nsid::<DefaultStr>::new_owned(nsid_str.as_str())
+                let nsid = Nsid::<DefaultStr>::new_owned(nsid_str)
                     .map_err(|e| SearchError::InvalidNsid(format!("{e}: {nsid_str}")))?;
                 Ok::<_, SearchError>(SearchHit {
                     uri,
@@ -369,6 +337,46 @@ impl Inner {
             hits,
             next: next_cursor(offset, limit, has_more),
         })
+    }
+
+    fn filtered_query(&self, query: Box<dyn Query>, filters: &SearchFilters) -> Box<dyn Query> {
+        if filters.is_empty() {
+            return query;
+        }
+        let mut clauses: Vec<(Occur, Box<dyn Query>)> = Vec::with_capacity(5);
+        clauses.push((Occur::Must, query));
+        for (field, value) in [
+            (
+                self.fields.nsid,
+                filters.nsid.as_ref().map(|value| value.as_ref()),
+            ),
+            (
+                self.fields.author,
+                filters.author.as_ref().map(|value| value.as_ref()),
+            ),
+            (
+                self.fields.repo,
+                filters.repo.as_ref().map(|value| value.as_ref()),
+            ),
+        ] {
+            if let Some(value) = value {
+                let term = Term::from_field_text(field, value);
+                clauses.push((
+                    Occur::Must,
+                    Box::new(TermQuery::new(term, IndexRecordOption::Basic)),
+                ));
+            }
+        }
+        if filters.since.is_some() || filters.until.is_some() {
+            let lower = filters.since.map_or(Bound::Unbounded, |s| {
+                Bound::Included(Term::from_field_i64(self.fields.created_at, s))
+            });
+            let upper = filters.until.map_or(Bound::Unbounded, |u| {
+                Bound::Excluded(Term::from_field_i64(self.fields.created_at, u))
+            });
+            clauses.push((Occur::Must, Box::new(RangeQuery::new(lower, upper))));
+        }
+        Box::new(BooleanQuery::new(clauses))
     }
 }
 
@@ -475,13 +483,13 @@ fn commit_and_reload(writer: &mut IndexWriter, reader: &IndexReader) {
     }
 }
 
-fn stored_text(
-    doc: &TantivyDocument,
+fn stored_text<'a>(
+    doc: &'a TantivyDocument,
     field: Field,
     name: &'static str,
-) -> Result<String, SearchError> {
+) -> Result<&'a str, SearchError> {
     doc.get_first(field)
-        .and_then(|v| v.as_str().map(|s| s.to_owned()))
+        .and_then(|value| value.as_str())
         .ok_or(SearchError::MissingField(name))
 }
 
