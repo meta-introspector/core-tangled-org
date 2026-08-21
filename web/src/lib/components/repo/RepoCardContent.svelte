@@ -50,12 +50,14 @@
 	</div>
 
 	{#if repo.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">{repo.description}</p>
+		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+			{repo.description}
+		</p>
 	{/if}
 
 	{#if repo.language !== undefined || stats.length > 0}
 		<div
-			class="mt-auto flex flex-wrap items-center gap-4 pt-2 font-mono typography-monospace-small text-foreground-muted"
+			class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-muted"
 		>
 			{#if repo.language}
 				<span class="flex items-center gap-2">

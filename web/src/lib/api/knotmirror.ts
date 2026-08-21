@@ -86,7 +86,13 @@ export const blob = async (
 	}
 
 	if (meta.size !== undefined && meta.size > maxBytes) {
-		return { path: params.path, ref: params.ref, size: meta.size, fileTooLarge: true, lastCommit };
+		return {
+			path: params.path,
+			ref: params.ref,
+			size: meta.size,
+			fileTooLarge: true,
+			lastCommit
+		};
 	}
 
 	const bytes = new Uint8Array(await (await rawGet(ctx, BLOB_NSID, params, init)).arrayBuffer());

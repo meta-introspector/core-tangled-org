@@ -7,8 +7,7 @@
 		slots: {
 			root: "flex w-full items-center gap-2",
 			item: "flex shrink-0 items-center gap-2",
-			marker:
-				"flex size-5 shrink-0 items-center justify-center rounded-full typography-paragraph-small",
+			marker: "flex size-5 shrink-0 items-center justify-center rounded-full typography-paragraph-small",
 			// labels are desktop-only, but sr-only rather than hidden so the rail still
 			// reads as a named list of steps on a narrow screen
 			label: "sr-only typography-paragraph-small whitespace-nowrap sm:not-sr-only",

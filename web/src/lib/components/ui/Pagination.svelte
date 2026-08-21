@@ -5,8 +5,7 @@
 		slots: {
 			nav: "inline-flex items-center gap-1",
 			track: "relative typography-paragraph-regular tabular-nums [--gap:0.25rem]",
-			plate:
-				"pointer-events-none absolute inset-y-0 left-0 w-(--slot) rounded-sm border border-border-default bg-background-default",
+			plate: "pointer-events-none absolute inset-y-0 left-0 w-(--slot) rounded-sm border border-border-default bg-background-default",
 			list: "relative flex gap-(--gap)",
 			slot: "w-(--slot)",
 			page: "w-full px-0",
@@ -147,8 +146,9 @@
 							onclick={() => goTo(item)}
 						>
 							{#key item}
-								<span class:roll={untrack(() => rolled)} style="--roll: {untrack(() => direction)}"
-									>{item}</span
+								<span
+									class:roll={untrack(() => rolled)}
+									style="--roll: {untrack(() => direction)}">{item}</span
 								>
 							{/key}
 						</Button>

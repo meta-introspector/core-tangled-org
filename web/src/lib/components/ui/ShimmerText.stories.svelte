@@ -9,7 +9,16 @@
 		argTypes: {
 			color: {
 				control: { type: "inline-radio" },
-				options: ["inherit", "default", "muted", "subtle", "success", "danger", "warning", "info"]
+				options: [
+					"inherit",
+					"default",
+					"muted",
+					"subtle",
+					"success",
+					"danger",
+					"warning",
+					"info"
+				]
 			},
 			duration: { control: { type: "number" } },
 			delay: { control: { type: "number" } }

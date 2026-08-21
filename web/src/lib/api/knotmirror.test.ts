@@ -107,7 +107,10 @@ describe("knotmirror.blob", () => {
 	});
 
 	it("skips the content fetch when the entry is over the inline cap", async () => {
-		const fetchMock = blobFetch(new TextEncoder().encode("hello"), { ...entryBody, size: 2048 });
+		const fetchMock = blobFetch(new TextEncoder().encode("hello"), {
+			...entryBody,
+			size: 2048
+		});
 		const ctx = knotmirror.createKnotMirrorClient("https://mirror.test", fetchMock);
 
 		const output = await knotmirror.blob(
