@@ -2909,7 +2909,7 @@ async fn knot_owned_member_is_synthesized_without_slingshot() {
         "synthesized member must hydrate with no slingshot mock mounted"
     );
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0]["cid"].is_null());
+    assert!(items[0].get("cid").is_none());
     assert_eq!(items[0]["value"]["domain"], json!("kt.oyster.cafe"));
     assert_eq!(items[0]["value"]["subject"], json!("did:plc:boltless"));
     let got = chrono::DateTime::parse_from_rfc3339(
@@ -2948,7 +2948,7 @@ async fn knot_owned_member_lists_by_knot_did() {
     let items = body["items"].as_array().expect("items array");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0]["cid"].is_null());
+    assert!(items[0].get("cid").is_none());
     assert_eq!(items[0]["value"]["domain"], json!("kt.oyster.cafe"));
     assert_eq!(items[0]["value"]["subject"], json!("did:plc:boltless"));
 }
@@ -2981,7 +2981,7 @@ async fn knot_owned_collaborator_is_synthesized_without_slingshot() {
     let items = body["items"].as_array().expect("items array");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0]["cid"].is_null());
+    assert!(items[0].get("cid").is_none());
     assert_eq!(items[0]["value"]["repo"], json!("did:plc:scallop"));
     assert_eq!(items[0]["value"]["subject"], json!("did:plc:olaren"));
 }
@@ -3014,7 +3014,7 @@ async fn knot_owned_collaborator_lists_by_subject_did() {
     let items = body["items"].as_array().expect("items array");
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0]["cid"].is_null());
+    assert!(items[0].get("cid").is_none());
     assert_eq!(items[0]["value"]["repo"], json!("did:plc:scallop"));
     assert_eq!(items[0]["value"]["subject"], json!("did:plc:olaren"));
 }
