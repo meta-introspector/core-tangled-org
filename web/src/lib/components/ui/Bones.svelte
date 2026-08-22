@@ -21,9 +21,19 @@
 		capture: BonesCapture;
 		class?: string;
 		repeat?: number;
+		/** keep a fixed-width region pinned to the right while the main region stays fluid */
+		fixedRightWidth?: number;
+		/** space occupied by handles/gaps between the fluid and fixed regions */
+		fixedRightGap?: number;
 	}
 
-	let { capture, class: className, repeat = 1 }: Props = $props();
+	let {
+		capture,
+		class: className,
+		repeat = 1,
+		fixedRightWidth,
+		fixedRightGap = 0
+	}: Props = $props();
 
 	// measuring would write state inside the boundary's suspension batch, which svelte rejects
 	const width = browser ? window.innerWidth : 1024;
@@ -36,6 +46,36 @@
 	});
 
 	const isContainer = (bone: RawBone) => bone[5] === true;
+
+	const horizontalStyle = (
+		x: number,
+		w: number,
+		captured: number,
+		circle: boolean,
+		height: number
+	): string[] => {
+		const capturedX = (x / 100) * captured;
+		const capturedWidth = (w / 100) * captured;
+		const capturedMainWidth =
+			fixedRightWidth === undefined ? 0 : captured - fixedRightWidth - fixedRightGap;
+		const renderedMainWidth =
+			fixedRightWidth === undefined ? 0 : width - fixedRightWidth - fixedRightGap;
+
+		if (fixedRightWidth === undefined || capturedMainWidth <= 0 || renderedMainWidth <= 0) {
+			return [`left:${x}%`, circle ? `width:${height}px` : `width:${w}%`];
+		}
+
+		if (capturedX >= capturedMainWidth) {
+			const left = width - (captured - capturedX);
+			return [`left:${left}px`, circle ? `width:${height}px` : `width:${capturedWidth}px`];
+		}
+
+		const scale = renderedMainWidth / capturedMainWidth;
+		return [
+			`left:${capturedX * scale}px`,
+			circle ? `width:${height}px` : `width:${capturedWidth * scale}px`
+		];
+	};
 
 	const boneStyle = (bone: RawBone, captured: number): string => {
 		const x = bone[0] as number;
@@ -55,9 +95,8 @@
 		const border = (bit: number, side: string) =>
 			edges & bit ? `border-${side}:1px solid var(--color-border-default);` : "";
 		return [
-			`left:${x}%`,
+			...horizontalStyle(x, w, captured, circle, h),
 			`top:${y}px`,
-			circle ? `width:${h}px` : `width:${w}%`,
 			`height:${h}px`,
 			`border-radius:${typeof radius === "string" ? radius : `${radius}px`}`,
 			`background-color:${fill};`,
