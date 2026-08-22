@@ -2,14 +2,14 @@ import { ok } from "@atcute/client";
 import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Cid, Nsid, RecordKey, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { clear } from "./cache";
 
 export interface WrittenRecord {
-	uri: string;
-	cid?: string;
+	uri: ResourceUri;
+	cid: Cid;
 }
 
 // every record write in the app goes through here, so the read cache is dropped
@@ -60,11 +60,17 @@ export const putRecord = async <T extends { $type: string }>(
 export const deleteRecord = async (
 	agent: OAuthUserAgent,
 	collection: Nsid,
-	rkey: string
+	rkey: string,
+	swapRecord?: string
 ): Promise<void> => {
 	await ok(
 		createClient(agent).call(deleteRecordSchema, {
-			input: { repo: agent.sub, collection, rkey: rkey as RecordKey }
+			input: {
+				repo: agent.sub,
+				collection,
+				rkey: rkey as RecordKey,
+				...(swapRecord ? { swapRecord } : {})
+			}
 		})
 	);
 	clear();

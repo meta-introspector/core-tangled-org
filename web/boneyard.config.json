@@ -37,6 +37,12 @@
 		"repo-commitview--full-commit": {
 			"route": "/iframe.html?id=repo-commitview--full-commit&viewMode=story"
 		},
+		"repo-repoforkform--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-repoforkform--skeleton-fixture&viewMode=story"
+		},
+		"repo-repocreationoptions--loading-row": {
+			"route": "/iframe.html?id=repo-repocreationoptions--loading-row&viewMode=story"
+		},
 		"repo-issues-issueform--create": {
 			"route": "/iframe.html?id=repo-issues-issueform--create&viewMode=story"
 		},
