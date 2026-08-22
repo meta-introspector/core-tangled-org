@@ -42,6 +42,14 @@ describe("record writes", () => {
 		expect(inputs[0]).toMatchObject({ rkey: "3lk", swapRecord: "bafyread" });
 	});
 
+	it("forwards the swap guard on deletes used for rollback", async () => {
+		const { write, inputs } = await load();
+
+		await write.deleteRecord(agent, collection, "3lk", "bafycreated");
+
+		expect(inputs[0]).toMatchObject({ rkey: "3lk", swapRecord: "bafycreated" });
+	});
+
 	it("takes a minted rkey instead of letting the pds assign one", async () => {
 		const { write, inputs } = await load();
 
