@@ -1856,10 +1856,15 @@ struct PageState<S> {
 }
 
 pub(crate) fn paged_tail(cursor: Option<String>, total: Option<TotalCount>) -> Vec<u8> {
-    let encoded = serde_json::to_string(&cursor).unwrap_or_else(|_| "null".to_owned());
-    match total {
-        Some(t) => format!("],\"cursor\":{encoded},\"total\":{}}}", t.get()).into_bytes(),
-        None => format!("],\"cursor\":{encoded}}}").into_bytes(),
+    let encoded =
+        cursor.map(|value| serde_json::to_string(&value).unwrap_or_else(|_| "\"\"".to_owned()));
+    match (encoded, total) {
+        (Some(cursor), Some(total)) => {
+            format!("],\"cursor\":{cursor},\"total\":{}}}", total.get()).into_bytes()
+        }
+        (Some(cursor), None) => format!("],\"cursor\":{cursor}}}").into_bytes(),
+        (None, Some(total)) => format!("],\"total\":{}}}", total.get()).into_bytes(),
+        (None, None) => unpaged_tail(),
     }
 }
 
