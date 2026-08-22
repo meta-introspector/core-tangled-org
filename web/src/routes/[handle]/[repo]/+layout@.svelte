@@ -2,10 +2,12 @@
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
 	import { goto } from "$app/navigation";
+	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoRepoheaderFullMetadata from "$lib/bones/repo-repoheader--full-metadata.bones.json";
+	import repoRepochromeSkeletonFixture from "$lib/bones/repo-repochrome--skeleton-fixture.bones.json";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
@@ -60,7 +62,7 @@
 		childrenReset = reset;
 	};
 	$effect(() => {
-		page.url.pathname;
+		void page.url.pathname;
 		if (childrenFailed) {
 			childrenFailed = false;
 			childrenReset?.();
@@ -80,7 +82,7 @@
 					? null
 					: resolved.ownerHandle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-					goto(`/${canonical}/${name}${search}`);
+					goto(resolve(`/${canonical}/${name}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead
@@ -109,12 +111,16 @@
 	{/if}
 </svelte:head>
 
-<section class={fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-screen-lg py-6"}>
+<section class={fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-5xl py-6"}>
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoRepoheaderFullMetadata} />
+				{#if bare}
+					<Bones capture={repoRepoheaderFullMetadata} />
+				{:else}
+					<Bones class="-mb-px" capture={repoRepochromeSkeletonFixture} />
+				{/if}
 			{/snippet}
 			<!-- header collapses on error, the boundary below shows the full failure -->
 			{#snippet failed(_error: unknown)}
