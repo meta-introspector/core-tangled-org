@@ -1,5 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, waitFor, within } from "storybook/test";
+	import repoReadmeRenderedSanitizedHtml from "$lib/bones/repo-readme--rendered-sanitized-html.bones.json";
+	import repoRepoindexviewPanelSkeletonFixture from "$lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import RepoIndexView from "./RepoIndexView.svelte";
@@ -105,47 +108,49 @@
 		{ name: "LICENSE", kind: "file", size: 1067 },
 		{ name: "README.md", kind: "file", size: 4280 }
 	];
-	const skeletonCommits = Array.from({ length: 5 }, (_, index) => {
+	const skeletonCommits = Array.from({ length: 10 }, (_, index) => {
 		const commit = commits[index % commits.length]!;
 		const prefix = String(index).repeat(8);
 		return { ...commit, hash: `${prefix}${commit.hash}`.slice(0, 40), shortHash: prefix };
 	});
-	const skeletonBranches: IndexContent["branches"] = ["main", "next", "feature/skeletons"].map(
-		(name, index) => ({
-			name,
-			hash: skeletonCommits[index]!.hash,
-			when: skeletonCommits[index]!.when,
-			isDefault: index === 0
-		})
-	);
-	const skeletonTags: IndexContent["tags"] = ["v1.0.0", "v0.9.0", "v0.8.0"].map(
-		(name, index) => ({
-			name,
-			hash: skeletonCommits[index]!.hash,
-			commitHash: skeletonCommits[index]!.hash
-		})
-	);
+	const skeletonBranches: IndexContent["branches"] = [
+		{
+			name: "main",
+			hash: skeletonCommits[0]!.hash,
+			when: skeletonCommits[0]!.when,
+			isDefault: true
+		}
+	];
+	const skeletonTags: IndexContent["tags"] = [];
 	const skeletonReadme = `
 		<h1>Tangled</h1>
 		<p>A social-enabled git collaboration platform built on atproto. Tangled connects repositories, issues, pull requests, and continuous integration without giving one forge control of the network.</p>
 		<h2>Development</h2>
 		<p>The web client, appview, knot, spindle, and bobbin live together so protocol and interface changes can be tested as one system.</p>
 	`;
-	const skeletonData = indexData(
-		{
-			files: skeletonFiles,
-			commits: skeletonCommits,
-			branches: skeletonBranches,
-			totalBranches: skeletonBranches.length,
-			tags: skeletonTags,
-			totalTags: skeletonTags.length
-		},
-		{ readmeHtml: Promise.resolve(skeletonReadme) }
-	);
+	const skeletonContent: Partial<IndexContent> = {
+		files: skeletonFiles,
+		commits: skeletonCommits,
+		branches: skeletonBranches,
+		totalBranches: skeletonBranches.length,
+		tags: skeletonTags,
+		totalTags: skeletonTags.length,
+		refs: { branches: ["main"], tags: [], capped: false }
+	};
+	const skeletonData = indexData(skeletonContent, {
+		readmeHtml: Promise.resolve(skeletonReadme)
+	});
 	const panelSkeletonData = indexData(
-		{ files: skeletonFiles, readme: null },
+		{ ...skeletonContent, readme: null },
 		{ readmeHtml: Promise.resolve(null) }
 	);
+	let releasePanel!: () => void;
+	const stableTransitionData: IndexData = {
+		...indexData({}, { readmeHtml: new Promise(() => {}) }),
+		content: new Promise<IndexContent>((resolve) => {
+			releasePanel = () => resolve({ ...content, ...skeletonContent });
+		})
+	};
 	const emptyData = indexData(
 		{
 			availability: "empty",
@@ -185,6 +190,40 @@
 <Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
 <Story name="Skeleton fixture" args={{ data: skeletonData }} />
 <Story name="Panel skeleton fixture" args={{ data: panelSkeletonData }} />
+<Story
+	name="Stable skeleton transition"
+	args={{ data: stableTransitionData }}
+	play={async ({ canvasElement }) => {
+		await waitFor(() =>
+			expect(canvasElement.querySelectorAll(".bone-pulse").length).toBeGreaterThan(0)
+		);
+		const expectedHeight =
+			repoRepoindexviewPanelSkeletonFixture.breakpoints["1024"].height +
+			16 +
+			repoReadmeRenderedSanitizedHtml.breakpoints["1024"].height;
+		const before = canvasElement.getBoundingClientRect().height;
+		const readmeBefore = canvasElement
+			.querySelector<HTMLElement>('[aria-hidden="true"].mt-4')
+			?.getBoundingClientRect();
+		await expect(before).toBe(expectedHeight);
+		await expect(readmeBefore).toBeDefined();
+
+		releasePanel();
+		const canvas = within(canvasElement);
+		await canvas.findByText("Commits");
+		await waitFor(() =>
+			expect(
+				Math.abs(canvasElement.getBoundingClientRect().height - before)
+			).toBeLessThanOrEqual(1)
+		);
+		const readmeAfter = canvasElement
+			.querySelector<HTMLElement>('[aria-hidden="true"].mt-4')
+			?.getBoundingClientRect();
+		await expect(readmeAfter).toBeDefined();
+		await expect(Math.abs(readmeAfter!.top - readmeBefore!.top)).toBeLessThanOrEqual(1);
+		await expect(Math.abs(readmeAfter!.height - readmeBefore!.height)).toBeLessThanOrEqual(1);
+	}}
+/>
 <Story name="Empty repository" asChild parameters={{ auth: false }}>
 	<RepoIndexView {repo} data={emptyData} bobbinUrl="https://bobbin.example.test" />
 </Story>
