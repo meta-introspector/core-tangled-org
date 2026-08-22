@@ -273,7 +273,7 @@ async fn list_issues_with_no_edges_returns_empty_items() {
     let (status, body) = json_response(resp).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["items"], json!([]));
-    assert!(body["cursor"].is_null());
+    assert!(body.get("cursor").is_none());
 }
 
 #[tokio::test]
@@ -584,7 +584,10 @@ async fn list_paginates_via_cursor() {
     .await;
     let page2_items = page2["items"].as_array().unwrap().clone();
     assert_eq!(page2_items.len(), 3);
-    assert!(page2["cursor"].is_null(), "tail page must not promise more");
+    assert!(
+        page2.get("cursor").is_none(),
+        "tail page must not promise more"
+    );
 
     let union: Vec<&str> = page1_items
         .iter()
@@ -717,7 +720,7 @@ async fn list_paginates_via_offset() {
     .await;
     assert_eq!(page["items"].as_array().unwrap().len(), 0);
     assert_eq!(page["total"], json!(5));
-    assert!(page["cursor"].is_null());
+    assert!(page.get("cursor").is_none());
 }
 
 #[tokio::test]
@@ -1956,7 +1959,7 @@ async fn list_after_remove_source_returns_empty_items() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["items"], json!([]));
-    assert!(body["cursor"].is_null());
+    assert!(body.get("cursor").is_none());
 }
 
 #[tokio::test]
