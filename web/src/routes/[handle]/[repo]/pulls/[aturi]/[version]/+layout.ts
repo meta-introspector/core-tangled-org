@@ -1,6 +1,8 @@
+import { browser } from "$app/environment";
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { listLog } from "$lib/api/gitmirror";
+import { stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
 import type { Did } from "@atcute/lexicons/syntax";
@@ -8,30 +10,39 @@ import type { LayoutLoad } from "./$types";
 
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
-	const { pull, sourceRepoDid } = parent;
 
-	const route = event.params.version.includes("..")
-		? parseInterdiffRoute(pull.versions, event.params.version)
-		: parseDiffRoute(pull.versions, event.params.version);
-	if (isRedirect(route)) {
-		const { handle, repo, aturi } = event.params;
-		redirect(307, `/${handle}/${repo}/pulls/${aturi}/latest`);
-	}
+	const versionPage = parent.pullPage.then(async (pullPage) => {
+		const { pull, sourceRepoDid } = pullPage;
+		const route = event.params.version.includes("..")
+			? parseInterdiffRoute(pull.versions, event.params.version)
+			: parseDiffRoute(pull.versions, event.params.version);
+		if (isRedirect(route)) {
+			const { handle, repo, aturi } = event.params;
+			const redirectTo = `/${handle}/${repo}/pulls/${aturi}/latest`;
+			if (!browser) redirect(307, redirectTo);
+			return { redirectTo };
+		}
 
-	const ctx = createBobbinClient({
-		serviceUrl: parent.publicConfig.bobbinUrl,
-		fetch: event.fetch
+		const ctx = createBobbinClient({
+			serviceUrl: parent.publicConfig.bobbinUrl,
+			fetch: event.fetch
+		});
+
+		// TODO: bobbin should hydrate the commit list with backlinked comment counts
+		const version = pull.versions[route.version];
+		const commits = version ? await listLog(ctx, sourceRepoDid as Did, version) : [];
+		const commentCounts = countCommentsByCommit(pullPage.comments);
+
+		return {
+			...pullPage,
+			commits: commits.map((commit) => ({
+				...commit,
+				commentCount: commentCounts.get(commit.hash) ?? 0
+			}))
+		};
 	});
 
-	// TODO: bobbin should hydrate the commit list with backlinked comment counts
-	const version = pull.versions[route.version];
-	const commits = version ? await listLog(ctx, sourceRepoDid as Did, version) : [];
-	const commentCounts = countCommentsByCommit(parent.comments);
+	if (!browser) await versionPage;
 
-	return {
-		commits: commits.map((commit) => ({
-			...commit,
-			commentCount: commentCounts.get(commit.hash) ?? 0
-		}))
-	};
+	return { versionPage: stream(versionPage) };
 };
