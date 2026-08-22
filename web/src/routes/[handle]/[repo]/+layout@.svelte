@@ -38,6 +38,7 @@
 
 	// the pull page is full screen view
 	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/"));
+	const standalone = $derived((page.route.id ?? "").endsWith("/fork"));
 
 	// commit and pull pages break out of the reading column, everything else
 	// stays capped
@@ -82,7 +83,7 @@
 					? null
 					: resolved.ownerHandle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-					goto(resolve(`/${canonical}/${name}${search}` as "/"));
+					void goto(resolve(`/${canonical}/${name}${search}` as "/"));
 				}
 			})
 			// failures surface through the error boundary instead
@@ -111,30 +112,34 @@
 	{/if}
 </svelte:head>
 
-<section class={fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-5xl py-6"}>
+<section
+	class={standalone ? "contents" : fullWidth ? "w-full pt-6" : "mx-auto w-full max-w-5xl py-6"}
+>
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
-		<Pending>
-			{#snippet skeleton()}
-				{#if bare}
-					<Bones capture={repoRepoheaderFullMetadata} />
-				{:else}
-					<Bones class="-mb-px" capture={repoRepochromeSkeletonFixture} />
-				{/if}
-			{/snippet}
-			<!-- header collapses on error, the boundary below shows the full failure -->
-			{#snippet failed(_error: unknown)}
-				<span class="hidden"></span>
-			{/snippet}
-			<RepoChrome
-				repo={data.repo}
-				{counts}
-				{viewerStarRkey}
-				{source}
-				{activeTab}
-				showTabs={!bare}
-			/>
-		</Pending>
+		{#if !standalone}
+			<Pending>
+				{#snippet skeleton()}
+					{#if bare}
+						<Bones capture={repoRepoheaderFullMetadata} />
+					{:else}
+						<Bones class="-mb-px" capture={repoRepochromeSkeletonFixture} />
+					{/if}
+				{/snippet}
+				<!-- header collapses on error, the boundary below shows the full failure -->
+				{#snippet failed(_error: unknown)}
+					<span class="hidden"></span>
+				{/snippet}
+				<RepoChrome
+					repo={data.repo}
+					{counts}
+					{viewerStarRkey}
+					{source}
+					{activeTab}
+					showTabs={!bare}
+				/>
+			</Pending>
+		{/if}
 		<!-- streamed rejections can't reach +error.svelte after the commit, so they land here -->
 		<svelte:boundary>
 			{@render children()}
