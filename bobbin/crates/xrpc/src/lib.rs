@@ -976,6 +976,7 @@ impl<T: Serialize> Serialize for Deduped<T> {
 #[serde(rename_all = "camelCase")]
 struct RecordView<V> {
     uri: AtUri<DefaultStr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     cid: Option<Cid<DefaultStr>>,
     value: V,
 }
