@@ -268,8 +268,20 @@ The shell is deliberately not configurable from either end. It always:
 - runs as the `spindle-workflow` user (the ssh username selects the *job*, not a
   unix user),
 - uses that user's login shell from the image's passwd, launched as a login
-  shell (`-l`), and
-- starts in the dir where the repo was cloned to.
+  shell (`-l`),
+- starts in the dir where the repo was cloned to,
+- receives the failed step's initial workflow/step environment and unlocked
+  secrets,
+- uses the workflow user's cache directory instead of inheriting shuttle's
+  service cache,
+- and sources the activated dependency devshell before starting the interactive
+  login shell.
+
+The executor retains the actual `ExecStart` sent for the failed step instead of
+reconstructing its environment later. Shuttle uses the same process-spec builder
+for CI execs and debug PTYs; the debug path replaces only the argv and timeout,
+then adds the SSH terminal. The dependency prelude is also generated once and
+shared by both paths.
 
 The only things the client influences are the terminal type and window size
 (forwarded from the ssh pty request, and on resize). This relies on the image

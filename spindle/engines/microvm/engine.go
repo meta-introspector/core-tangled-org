@@ -362,12 +362,37 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	return nil
 }
 
-func applyDepsSource(command string) string {
+func depsSourcePrelude() string {
 	return fmt.Sprintf(
 		// check if it exists because not all images have this
-		`if [ -f %s ]; then . %s; export PATH="$PATH:%s"; fi; %s`,
-		guestDevShellEnvPath, guestDevShellEnvPath, guestBasePATH, command,
+		`if [ -f %s ]; then . %s; export PATH="$PATH:%s"; fi; `,
+		guestDevShellEnvPath, guestDevShellEnvPath, guestBasePATH,
 	)
+}
+
+func applyDepsSource(command string) string {
+	return depsSourcePrelude() + command
+}
+
+func stepEnvironment(w *models.Workflow, step models.Step, unlocked []secrets.UnlockedSecret) []string {
+	env := []string{
+		"HOME=/workspace",
+		"LOGNAME=" + guestWorkflowUser,
+		"PATH=" + guestBasePATH,
+		"USER=" + guestWorkflowUser,
+	}
+	for k, v := range w.Environment {
+		env = append(env, k+"="+v)
+	}
+	for _, secret := range unlocked {
+		env = append(env, secret.Key+"="+secret.Value)
+	}
+	if s, ok := step.(Step); ok {
+		for k, v := range s.environment {
+			env = append(env, k+"="+v)
+		}
+	}
+	return env
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
@@ -386,36 +411,21 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		err := e.activateConfig(execCtx, wid, state, s, wfLogger.DataWriter(idx, "stdout"))
 		return e.classifyStepError(ctx, wid, step, state, stderr, vmExited, "Failed to activate config", err)
 	}
-	env := []string{
-		"HOME=/workspace",
-		"LOGNAME=" + guestWorkflowUser,
-		"PATH=" + guestBasePATH,
-		"USER=" + guestWorkflowUser,
-	}
-	for k, v := range w.Environment {
-		env = append(env, k+"="+v)
-	}
-	for _, s := range secrets {
-		env = append(env, s.Key+"="+s.Value)
-	}
-	if s, ok := step.(Step); ok {
-		for k, v := range s.environment {
-			env = append(env, k+"="+v)
-		}
-	}
+	env := stepEnvironment(w, step, secrets)
 
 	stdout := wfLogger.DataWriter(idx, "stdout")
+	execStart := &agentv1.ExecStart{
+		Argv: []string{state.ImageSpec.Shell, "-lc", applyDepsSource(step.Command())},
+		Env:  env,
+		Cwd:  guestWorkDir,
+		User: guestWorkflowUser,
+		// timeout not set here, Exec will fill it
+	}
 	exitCode, err := state.Agent.Exec(execCtx, AgentExec{
-		ID: fmt.Sprintf("%s-%d", wid.String(), idx),
-		ExecStart: &agentv1.ExecStart{
-			Argv: []string{state.ImageSpec.Shell, "-lc", applyDepsSource(step.Command())},
-			Env:  env,
-			Cwd:  guestWorkDir,
-			User: guestWorkflowUser,
-			// timeout not set here, Exec will fill it
-		},
-		Stdout: stdout,
-		Stderr: stderr,
+		ID:        fmt.Sprintf("%s-%d", wid.String(), idx),
+		ExecStart: execStart,
+		Stdout:    stdout,
+		Stderr:    stderr,
 	})
 	if err != nil {
 		return e.classifyStepError(ctx, wid, step, state, stderr, vmExited, "User step error", err)
@@ -428,6 +438,7 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 				cid:        state.CID,
 				agent:      state.Agent,
 				knot:       w.Environment["TANGLED_REPO_KNOT"],
+				failedStep: execStart,
 				repoDid:    w.Environment["TANGLED_REPO_REPO_DID"],
 				maxAliveAt: state.StartedAt.Add(e.WorkflowTimeout()),
 				connected:  make(chan struct{}),

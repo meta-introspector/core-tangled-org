@@ -87,6 +87,11 @@ message OpenDebugShell {
   string term = 2;
   uint32 rows = 3;
   uint32 cols = 4;
+  // the exact process context used to launch the failed workflow step. the
+  // guest ignores its argv and timeout when constructing the debug shell.
+  ExecStart failed_step = 5;
+  // the same dependency-environment prelude prepended to the failed step.
+  string shell_prelude = 6;
 }
 
 // changes meaning based on who sends this:

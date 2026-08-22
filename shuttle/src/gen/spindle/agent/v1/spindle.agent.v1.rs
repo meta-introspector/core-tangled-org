@@ -120,10 +120,15 @@ pub struct OpenDebugShell {
     pub term: ::prost::alloc::string::String,
     #[prost(uint32, tag = "3")]
     pub rows: u32,
-    /// debug shells always run as the spindle-workflow user, with that user's
-    /// login shell, starting in its home dir. nothing here is client-specifiable.
     #[prost(uint32, tag = "4")]
     pub cols: u32,
+    /// the exact process context used to launch the failed workflow step. the
+    /// guest ignores its argv and timeout when constructing the debug shell.
+    #[prost(message, optional, tag = "5")]
+    pub failed_step: ::core::option::Option<ExecStart>,
+    /// the same dependency-environment prelude prepended to the failed step.
+    #[prost(string, tag = "6")]
+    pub shell_prelude: ::prost::alloc::string::String,
 }
 /// changes meaning based on who sends this:
 /// guest->host is shell output, host->guest is keyboard input

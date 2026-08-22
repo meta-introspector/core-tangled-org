@@ -23,48 +23,13 @@ pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
         let _ = out.send(msg).await;
     };
 
-    if req.argv.is_empty() {
-        send_exit(127, Some("missing argv".to_owned()), false).await;
-        return;
-    }
-
-    let user = if req.user.is_empty() {
-        DEFAULT_USER
-    } else {
-        req.user.as_str()
-    };
-    let run_as = match resolve_user(user) {
-        Ok(run_as) => run_as,
+    let (spec, run_as) = match request_spec(&req) {
+        Ok(result) => result,
         Err(err) => {
             send_exit(127, Some(err), false).await;
             return;
         }
     };
-
-    let mut env = run_as.login_env();
-    let runtime_dir = run_as.runtime_dir();
-    match runtime_dir.try_exists() {
-        Ok(true) => env.push((
-            OsString::from("XDG_RUNTIME_DIR"),
-            runtime_dir.into_os_string(),
-        )),
-        Ok(false) => {}
-        Err(err) => warn!(error = %err, "could not stat XDG_RUNTIME_DIR for workflow user"),
-    }
-
-    let mut spec = Spec::new(req.argv[0].clone())
-        .args(req.argv[1..].iter().cloned())
-        .envs(env)
-        .envs(parse_env(&req.env))
-        .run_as(run_as.uid, run_as.gid);
-    if !req.cwd.is_empty() {
-        spec = spec.cwd(req.cwd.clone());
-    }
-    let timeout =
-        (req.timeout_seconds > 0).then(|| Duration::from_secs(u64::from(req.timeout_seconds)));
-    if let Some(timeout) = timeout {
-        spec = spec.timeout(timeout);
-    }
 
     info!(
         %id,
@@ -114,13 +79,50 @@ pub async fn run(id: String, req: v1::ExecStart, out: Sender<Message>) {
     send_exit(exit.exit_code, exit.error, exit.timed_out).await
 }
 
+pub(crate) fn request_spec(req: &v1::ExecStart) -> Result<(Spec, ResolvedUser), String> {
+    if req.argv.is_empty() {
+        return Err("missing argv".to_owned());
+    }
+    let run_as = resolve_user(&req.user)?;
+    let spec = request_spec_for_user(req, &run_as);
+    Ok((spec, run_as))
+}
+
+pub(crate) fn request_spec_for_user(req: &v1::ExecStart, run_as: &ResolvedUser) -> Spec {
+    let mut env = run_as.login_env();
+    let runtime_dir = run_as.runtime_dir();
+    match runtime_dir.try_exists() {
+        Ok(true) => env.push((
+            OsString::from("XDG_RUNTIME_DIR"),
+            runtime_dir.into_os_string(),
+        )),
+        Ok(false) => {}
+        Err(err) => warn!(error = %err, "could not stat XDG_RUNTIME_DIR for workflow user"),
+    }
+
+    let mut spec = Spec::new(req.argv[0].clone())
+        .args(req.argv[1..].iter().cloned())
+        .envs(env)
+        .envs(parse_env(&req.env))
+        .run_as(run_as.uid, run_as.gid);
+    if !req.cwd.is_empty() {
+        spec = spec.cwd(req.cwd.clone());
+    }
+    let timeout =
+        (req.timeout_seconds > 0).then(|| Duration::from_secs(u64::from(req.timeout_seconds)));
+    if let Some(timeout) = timeout {
+        spec = spec.timeout(timeout);
+    }
+    spec
+}
+
 #[derive(Clone, Debug)]
-struct ResolvedUser {
-    name: String,
-    uid: u32,
-    gid: u32,
-    home: OsString,
-    shell: OsString,
+pub(crate) struct ResolvedUser {
+    pub(crate) name: String,
+    pub(crate) uid: u32,
+    pub(crate) gid: u32,
+    pub(crate) home: OsString,
+    pub(crate) shell: OsString,
 }
 
 impl ResolvedUser {
@@ -141,9 +143,13 @@ impl ResolvedUser {
     fn runtime_dir(&self) -> PathBuf {
         PathBuf::from(format!("/run/user/{}", self.uid))
     }
+
+    pub(crate) fn shell(&self) -> &OsString {
+        &self.shell
+    }
 }
 
-fn resolve_user(spec: &str) -> Result<ResolvedUser, String> {
+pub(crate) fn resolve_user(spec: &str) -> Result<ResolvedUser, String> {
     let spec = spec.trim();
     if spec.is_empty() {
         return resolve_user(DEFAULT_USER);

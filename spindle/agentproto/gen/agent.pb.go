@@ -781,11 +781,16 @@ func (x *PoweroffResult) GetError() string {
 }
 
 type OpenDebugShell struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	VsockPort     uint32                 `protobuf:"varint,1,opt,name=vsock_port,json=vsockPort,proto3" json:"vsock_port,omitempty"`
-	Term          string                 `protobuf:"bytes,2,opt,name=term,proto3" json:"term,omitempty"`
-	Rows          uint32                 `protobuf:"varint,3,opt,name=rows,proto3" json:"rows,omitempty"`
-	Cols          uint32                 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	VsockPort uint32                 `protobuf:"varint,1,opt,name=vsock_port,json=vsockPort,proto3" json:"vsock_port,omitempty"`
+	Term      string                 `protobuf:"bytes,2,opt,name=term,proto3" json:"term,omitempty"`
+	Rows      uint32                 `protobuf:"varint,3,opt,name=rows,proto3" json:"rows,omitempty"`
+	Cols      uint32                 `protobuf:"varint,4,opt,name=cols,proto3" json:"cols,omitempty"`
+	// the exact process context used to launch the failed workflow step. the
+	// guest ignores its argv and timeout when constructing the debug shell.
+	FailedStep *ExecStart `protobuf:"bytes,5,opt,name=failed_step,json=failedStep,proto3" json:"failed_step,omitempty"`
+	// the same dependency-environment prelude prepended to the failed step.
+	ShellPrelude  string `protobuf:"bytes,6,opt,name=shell_prelude,json=shellPrelude,proto3" json:"shell_prelude,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -846,6 +851,20 @@ func (x *OpenDebugShell) GetCols() uint32 {
 		return x.Cols
 	}
 	return 0
+}
+
+func (x *OpenDebugShell) GetFailedStep() *ExecStart {
+	if x != nil {
+		return x.FailedStep
+	}
+	return nil
+}
+
+func (x *OpenDebugShell) GetShellPrelude() string {
+	if x != nil {
+		return x.ShellPrelude
+	}
+	return ""
 }
 
 // changes meaning based on who sends this:
@@ -1180,13 +1199,16 @@ const file_spindle_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
 	"\bPoweroff\"&\n" +
 	"\x0ePoweroffResult\x12\x14\n" +
-	"\x05error\x18\x01 \x01(\tR\x05error\"k\n" +
+	"\x05error\x18\x01 \x01(\tR\x05error\"\xce\x01\n" +
 	"\x0eOpenDebugShell\x12\x1d\n" +
 	"\n" +
 	"vsock_port\x18\x01 \x01(\rR\tvsockPort\x12\x12\n" +
 	"\x04term\x18\x02 \x01(\tR\x04term\x12\x12\n" +
 	"\x04rows\x18\x03 \x01(\rR\x04rows\x12\x12\n" +
-	"\x04cols\x18\x04 \x01(\rR\x04cols\"\x1d\n" +
+	"\x04cols\x18\x04 \x01(\rR\x04cols\x12<\n" +
+	"\vfailed_step\x18\x05 \x01(\v2\x1b.spindle.agent.v1.ExecStartR\n" +
+	"failedStep\x12#\n" +
+	"\rshell_prelude\x18\x06 \x01(\tR\fshellPrelude\"\x1d\n" +
 	"\aPtyData\x12\x12\n" +
 	"\x04data\x18\x01 \x01(\fR\x04data\"3\n" +
 	"\tPtyResize\x12\x12\n" +
@@ -1270,27 +1292,28 @@ var file_spindle_agent_v1_agent_proto_goTypes = []any{
 	(*Message)(nil),              // 16: spindle.agent.v1.Message
 }
 var file_spindle_agent_v1_agent_proto_depIdxs = []int32{
-	0,  // 0: spindle.agent.v1.Message.hello:type_name -> spindle.agent.v1.Hello
-	1,  // 1: spindle.agent.v1.Message.init:type_name -> spindle.agent.v1.Init
-	2,  // 2: spindle.agent.v1.Message.exec_start:type_name -> spindle.agent.v1.ExecStart
-	3,  // 3: spindle.agent.v1.Message.exec_stdout:type_name -> spindle.agent.v1.ExecStdout
-	4,  // 4: spindle.agent.v1.Message.exec_stderr:type_name -> spindle.agent.v1.ExecStderr
-	5,  // 5: spindle.agent.v1.Message.exec_exit:type_name -> spindle.agent.v1.ExecExit
-	6,  // 6: spindle.agent.v1.Message.activate_config:type_name -> spindle.agent.v1.ActivateConfig
-	7,  // 7: spindle.agent.v1.Message.activate_config_result:type_name -> spindle.agent.v1.ActivateConfigResult
-	8,  // 8: spindle.agent.v1.Message.built_paths:type_name -> spindle.agent.v1.BuiltPaths
-	9,  // 9: spindle.agent.v1.Message.cache_drain:type_name -> spindle.agent.v1.CacheDrain
-	10, // 10: spindle.agent.v1.Message.cache_drain_result:type_name -> spindle.agent.v1.CacheDrainResult
-	11, // 11: spindle.agent.v1.Message.poweroff:type_name -> spindle.agent.v1.Poweroff
-	12, // 12: spindle.agent.v1.Message.poweroff_result:type_name -> spindle.agent.v1.PoweroffResult
-	13, // 13: spindle.agent.v1.Message.open_debug_shell:type_name -> spindle.agent.v1.OpenDebugShell
-	14, // 14: spindle.agent.v1.Message.pty_data:type_name -> spindle.agent.v1.PtyData
-	15, // 15: spindle.agent.v1.Message.pty_resize:type_name -> spindle.agent.v1.PtyResize
-	16, // [16:16] is the sub-list for method output_type
-	16, // [16:16] is the sub-list for method input_type
-	16, // [16:16] is the sub-list for extension type_name
-	16, // [16:16] is the sub-list for extension extendee
-	0,  // [0:16] is the sub-list for field type_name
+	2,  // 0: spindle.agent.v1.OpenDebugShell.failed_step:type_name -> spindle.agent.v1.ExecStart
+	0,  // 1: spindle.agent.v1.Message.hello:type_name -> spindle.agent.v1.Hello
+	1,  // 2: spindle.agent.v1.Message.init:type_name -> spindle.agent.v1.Init
+	2,  // 3: spindle.agent.v1.Message.exec_start:type_name -> spindle.agent.v1.ExecStart
+	3,  // 4: spindle.agent.v1.Message.exec_stdout:type_name -> spindle.agent.v1.ExecStdout
+	4,  // 5: spindle.agent.v1.Message.exec_stderr:type_name -> spindle.agent.v1.ExecStderr
+	5,  // 6: spindle.agent.v1.Message.exec_exit:type_name -> spindle.agent.v1.ExecExit
+	6,  // 7: spindle.agent.v1.Message.activate_config:type_name -> spindle.agent.v1.ActivateConfig
+	7,  // 8: spindle.agent.v1.Message.activate_config_result:type_name -> spindle.agent.v1.ActivateConfigResult
+	8,  // 9: spindle.agent.v1.Message.built_paths:type_name -> spindle.agent.v1.BuiltPaths
+	9,  // 10: spindle.agent.v1.Message.cache_drain:type_name -> spindle.agent.v1.CacheDrain
+	10, // 11: spindle.agent.v1.Message.cache_drain_result:type_name -> spindle.agent.v1.CacheDrainResult
+	11, // 12: spindle.agent.v1.Message.poweroff:type_name -> spindle.agent.v1.Poweroff
+	12, // 13: spindle.agent.v1.Message.poweroff_result:type_name -> spindle.agent.v1.PoweroffResult
+	13, // 14: spindle.agent.v1.Message.open_debug_shell:type_name -> spindle.agent.v1.OpenDebugShell
+	14, // 15: spindle.agent.v1.Message.pty_data:type_name -> spindle.agent.v1.PtyData
+	15, // 16: spindle.agent.v1.Message.pty_resize:type_name -> spindle.agent.v1.PtyResize
+	17, // [17:17] is the sub-list for method output_type
+	17, // [17:17] is the sub-list for method input_type
+	17, // [17:17] is the sub-list for extension type_name
+	17, // [17:17] is the sub-list for extension extendee
+	0,  // [0:17] is the sub-list for field type_name
 }
 
 func init() { file_spindle_agent_v1_agent_proto_init() }

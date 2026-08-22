@@ -26,6 +26,7 @@ const debugAcceptTimeout = 15 * time.Second
 type debugTarget struct {
 	cid        uint32
 	agent      *AgentSession
+	failedStep *agentv1.ExecStart
 	knot       string
 	repoDid    string
 	maxAliveAt time.Time
@@ -110,10 +111,12 @@ func (e *Engine) OpenDebugSession(ctx context.Context, jobID, term string, rows,
 	filtered := &cidFilteredVsockListener{Listener: ln, cid: target.cid, logger: e.l}
 
 	if err := target.agent.OpenDebugShell(&agentv1.OpenDebugShell{
-		VsockPort: port,
-		Term:      term,
-		Rows:      clampDim(rows),
-		Cols:      clampDim(cols),
+		VsockPort:    port,
+		Term:         term,
+		Rows:         clampDim(rows),
+		Cols:         clampDim(cols),
+		FailedStep:   target.failedStep,
+		ShellPrelude: depsSourcePrelude(),
 	}); err != nil {
 		_ = ln.Close()
 		return nil, fmt.Errorf("ask guest to open debug shell: %w", err)

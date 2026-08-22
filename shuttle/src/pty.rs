@@ -1,16 +1,14 @@
-use std::path::Path;
-
 use crate::command::{self, Spec};
+use crate::exec;
 use crate::protocol::{self, Message, v1};
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use nix::sys::signal::{Signal, kill};
-use nix::unistd::{Pid, User};
+use nix::unistd::Pid;
 use pty_process::Size;
 use tokio::io::{AsyncReadExt, BufReader};
 use tokio_vsock::{VsockAddr, VsockStream};
 use tracing::{info, warn};
 
-const WF_USER: &str = "spindle-workflow";
 const READ_CHUNK: usize = 32 * 1024;
 
 pub async fn run(host_cid: u32, open: v1::OpenDebugShell) {
@@ -25,16 +23,10 @@ async fn serve(host_cid: u32, open: v1::OpenDebugShell) -> Result<()> {
         .with_context(|| format!("dial host debug vsock port {}", open.vsock_port))?;
     info!(port = open.vsock_port, "debug shell connected");
 
-    let user = resolve_user(WF_USER)?;
-
     let rows = clamp_tty_dim(open.rows);
     let cols = clamp_tty_dim(open.cols);
 
-    let spec = Spec::new(&user.shell)
-        .arg("-l")
-        .envs(user.env(&open.term))
-        .run_as(user.uid, user.gid)
-        .cwd(Path::new(&user.home).join("repo")); // /workflow/repo
+    let spec = debug_shell_spec(&open)?;
 
     let (mut pty_reader, mut pty_writer, mut child) =
         command::spawn_pty(spec, rows, cols).context("spawn pty shell")?;
@@ -128,55 +120,95 @@ async fn serve(host_cid: u32, open: v1::OpenDebugShell) -> Result<()> {
     Ok(())
 }
 
-struct ResolvedUser {
-    uid: u32,
-    gid: u32,
-    name: String,
-    home: String,
-    shell: String,
+fn debug_shell_spec(open: &v1::OpenDebugShell) -> Result<Spec> {
+    let failed_step = open
+        .failed_step
+        .as_ref()
+        .context("debug shell request is missing failed step context")?;
+    let user = exec::resolve_user(&failed_step.user).map_err(anyhow::Error::msg)?;
+    Ok(debug_shell_spec_for_user(open, failed_step, &user))
 }
 
-impl ResolvedUser {
-    fn env(&self, term: &str) -> Vec<(String, String)> {
-        let term = if term.is_empty() {
-            "xterm-256color"
-        } else {
-            term
-        };
-        vec![
-            ("TERM".to_owned(), term.to_owned()),
-            ("HOME".to_owned(), self.home.clone()),
-            ("USER".to_owned(), self.name.clone()),
-            ("LOGNAME".to_owned(), self.name.clone()),
-            ("SHELL".to_owned(), self.shell.clone()),
-            (
-                "PATH".to_owned(),
-                "/run/current-system/sw/bin:/usr/bin:/bin".to_owned(),
-            ),
-        ]
-    }
-}
+fn debug_shell_spec_for_user(
+    open: &v1::OpenDebugShell,
+    failed_step: &v1::ExecStart,
+    user: &exec::ResolvedUser,
+) -> Spec {
+    let shell = user.shell().to_string_lossy().into_owned();
+    let command = format!("{}exec \"$0\" -l", open.shell_prelude);
 
-fn resolve_user(name: &str) -> Result<ResolvedUser> {
-    let user = User::from_name(name)
-        .with_context(|| format!("lookup user {name:?}"))?
-        .with_context(|| format!("debug shell user {name:?} not found"))?;
-    if user.uid.as_raw() == 0 || user.gid.as_raw() == 0 {
-        bail!("refusing to open a debug shell as privileged user {name:?}");
-    }
-    let shell = user.shell.to_string_lossy().into_owned();
-    if shell.is_empty() {
-        bail!("debug shell user {name:?} has no login shell set in the image");
-    }
-    Ok(ResolvedUser {
-        uid: user.uid.as_raw(),
-        gid: user.gid.as_raw(),
-        name: user.name,
-        home: user.dir.to_string_lossy().into_owned(),
-        shell,
-    })
+    let mut request = failed_step.clone();
+    request.argv = vec![shell.clone(), "-lc".to_owned(), command, shell];
+    request.timeout_seconds = 0;
+    let mut spec = exec::request_spec_for_user(&request, user);
+    let term = if open.term.is_empty() {
+        "xterm-256color"
+    } else {
+        &open.term
+    };
+    spec.env.push(("TERM".into(), term.into()));
+    spec
 }
 
 fn clamp_tty_dim(value: u32) -> u16 {
     value.clamp(1, u16::MAX as u32) as u16
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::HashMap;
+    use std::ffi::{OsStr, OsString};
+    use std::path::Path;
+
+    use super::*;
+
+    #[test]
+    fn debug_shell_uses_failed_step_environment_and_devshell() {
+        let open = v1::OpenDebugShell {
+            term: "xterm".to_owned(),
+            failed_step: Some(v1::ExecStart {
+                argv: vec!["/run/current-system/sw/bin/bash".to_owned()],
+                env: vec![
+                    "HOME=/workspace".to_owned(),
+                    "CI=true".to_owned(),
+                    "SECRET=value".to_owned(),
+                ],
+                cwd: "/workspace/repo".to_owned(),
+                user: "65534".to_owned(),
+                timeout_seconds: 60,
+            }),
+            shell_prelude: ". /run/spindle/devshell-env.sh; ".to_owned(),
+            ..Default::default()
+        };
+
+        let user = exec::ResolvedUser {
+            name: "spindle-workflow".to_owned(),
+            uid: 1000,
+            gid: 1000,
+            home: OsString::from("/workspace"),
+            shell: OsString::from("/bin/bash"),
+        };
+
+        let failed_step = open.failed_step.as_ref().unwrap();
+        let spec = debug_shell_spec_for_user(&open, failed_step, &user);
+        let env: HashMap<_, _> = spec.env.into_iter().collect();
+
+        assert_eq!(spec.program, "/bin/bash");
+        assert_eq!(spec.cwd, Some(Path::new("/workspace/repo").to_path_buf()));
+        assert_eq!(
+            env.get(OsStr::new("XDG_CACHE_HOME")).unwrap(),
+            "/workspace/.cache"
+        );
+        assert_eq!(env.get(OsStr::new("CI")).unwrap(), "true");
+        assert_eq!(env.get(OsStr::new("SECRET")).unwrap(), "value");
+        assert_eq!(env.get(OsStr::new("TERM")).unwrap(), "xterm");
+        assert_eq!(spec.timeout, None);
+        assert_eq!(spec.args[0], "-lc");
+        assert_eq!(spec.args[2], "/bin/bash");
+        assert!(
+            spec.args[1]
+                .to_string_lossy()
+                .contains(". /run/spindle/devshell-env.sh")
+        );
+    }
 }
