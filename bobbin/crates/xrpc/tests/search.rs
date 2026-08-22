@@ -282,7 +282,7 @@ async fn empty_query_returns_no_hits() {
     let (status, body) = json_response(resp).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["hits"], json!([]));
-    assert!(body["cursor"].is_null());
+    assert!(body.get("cursor").is_none());
 }
 
 #[tokio::test]
@@ -510,7 +510,7 @@ async fn pagination_round_trips_via_cursor() {
     )
     .await;
     assert_eq!(page3["hits"].as_array().unwrap().len(), 1);
-    assert!(page3["cursor"].is_null());
+    assert!(page3.get("cursor").is_none());
 }
 
 #[tokio::test]
