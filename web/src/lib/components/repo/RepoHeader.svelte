@@ -90,42 +90,40 @@
 					{repo.name}
 				</a>
 			</div>
-
-			<Pending>
-				{@const resolvedSource = await (source ?? repo.source)}
-				{#if resolvedSource}
-					<div
-						class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
-					>
-						<GitFork class="size-3 shrink-0" aria-hidden="true" />
-						<span>forked from</span>
-						<a
-							href={resolve(
-								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
-							)}
-							class="underline"
-						>
-							{resolvedSource.ownerHandle}/{resolvedSource.name}
-						</a>
-					</div>
-				{/if}
-			</Pending>
 		</div>
 
 		{@render repoActions("hidden shrink-0 items-start gap-2 sm:flex")}
 	</div>
 
 	<div
-		class="justify flex flex-wrap items-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
+		class="flex h-5 items-center gap-x-4 overflow-x-auto overflow-y-hidden typography-paragraph-small whitespace-nowrap text-foreground-muted"
 	>
 		{#if repo.description}
-			<span>{repo.description}</span>
+			<span class="shrink-0">{repo.description}</span>
 		{:else}
-			<span class="italic">This repository has no description</span>
+			<span class="shrink-0 italic">This repository has no description</span>
 		{/if}
 
+		<Pending>
+			{@const resolvedSource = await (source ?? repo.source)}
+			{#if resolvedSource}
+				<span class="flex shrink-0 items-center gap-1">
+					<GitFork class="size-3 shrink-0" aria-hidden="true" />
+					<span>forked from</span>
+					<a
+						href={resolve(
+							`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
+						)}
+						class="underline"
+					>
+						{resolvedSource.ownerHandle}/{resolvedSource.name}
+					</a>
+				</span>
+			{/if}
+		</Pending>
+
 		{#if repo.website}
-			<span class="flex items-center gap-1">
+			<span class="flex shrink-0 items-center gap-1">
 				<Globe class="size-4 shrink-0" aria-hidden="true" />
 				<a href={repo.website} rel="external ugc nofollow noopener noreferrer"
 					>{trimScheme(repo.website)}</a
@@ -134,7 +132,7 @@
 		{/if}
 
 		{#if topics.length}
-			<div class="flex flex-wrap items-center gap-1">
+			<div class="flex shrink-0 items-center gap-1">
 				{#each topics as topic (topic)}
 					<Tag color="gray">{topic}</Tag>
 				{/each}

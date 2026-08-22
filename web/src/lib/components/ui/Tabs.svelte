@@ -234,7 +234,9 @@
 						{#snippet skeleton()}
 							<Bones
 								capture={uiLoadingprimitivesCount}
-								class="inline-block w-8 {style.count({ selected: isSelected })}"
+								class="inline-block h-5 w-8 overflow-hidden {style.count({
+									selected: isSelected
+								})}"
 							/>
 						{/snippet}
 						{@const count = await tab.count}
