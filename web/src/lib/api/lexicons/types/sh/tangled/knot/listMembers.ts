@@ -6,26 +6,12 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.knot.listMembers#listItem"),
   ),
-  /**
-   * DID that added this member
-   */
-  addedBy: /*#__PURE__*/ v.didString(),
-  /**
-   * Optional record CID for record-backed indexers
-   */
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
+  uri: /*#__PURE__*/ v.resourceUriString(),
   /**
-   * When the member was added
+   * Embedded sh.tangled.knot.member record
    */
-  createdAt: /*#__PURE__*/ v.datetimeString(),
-  /**
-   * DID of the member
-   */
-  subject: /*#__PURE__*/ v.didString(),
-  /**
-   * Optional record AT-URI for record-backed indexers
-   */
-  uri: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
+  value: /*#__PURE__*/ v.unknown(),
 });
 const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.knot.listMembers", {
   params: /*#__PURE__*/ v.object({
@@ -58,7 +44,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.knot.listMembers", {
       "desc",
     ),
     /**
-     * Knot identifier whose member records to list.
+     * Actor DID whose knot memberships to list.
      */
     subject: /*#__PURE__*/ v.string(),
   }),
