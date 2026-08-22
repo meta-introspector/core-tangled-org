@@ -20,6 +20,13 @@
 			"width": 103,
 			"height": 24,
 			"bones": [[0, 3, 100, 17, 4]]
+		},
+		"1440": {
+			"name": "ui-loadingprimitives--short-text",
+			"viewportWidth": 103,
+			"width": 103,
+			"height": 24,
+			"bones": [[0, 3, 100, 17, 4]]
 		}
 	},
 	"_hash": "f616944fda08743a9c043fbb9b4d9d6c"
