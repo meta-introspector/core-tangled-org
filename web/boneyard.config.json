@@ -73,6 +73,9 @@
 		"repo-repocard--with-star-button": {
 			"route": "/iframe.html?id=repo-repocard--with-star-button&viewMode=story"
 		},
+		"repo-repochrome--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-repochrome--skeleton-fixture&viewMode=story"
+		},
 		"repo-repoheader--full-metadata": {
 			"route": "/iframe.html?id=repo-repoheader--full-metadata&viewMode=story"
 		},
