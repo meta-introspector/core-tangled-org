@@ -80,7 +80,11 @@ mod tests {
     async fn reading_for(status: StatusCode, scope: Acceptance<'_>) -> Read {
         let atproto = Atproto::new(
             FakeHttp::new(move |_| {
-                Ok(HttpResponse { status, headers: http::HeaderMap::new(), body: Bytes::new() })
+                Ok(HttpResponse {
+                    status,
+                    headers: http::HeaderMap::new(),
+                    body: Bytes::new(),
+                })
             }),
             ManualClock::new(UnixMicros::new(NOW)),
             knot(),

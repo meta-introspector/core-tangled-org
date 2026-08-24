@@ -250,10 +250,11 @@ pub(crate) fn web_document_url_for(did: &RepoDid) -> Result<Url, ResolveError> {
     })
 }
 
-pub(crate) fn document_publishes_key(
+pub(crate) fn document_publishes_account_shape(
     did: &RepoDid,
     body: &[u8],
     expected: &PublicKeyBytes,
+    expected_pds: &knot_types::KnotServiceUrl,
 ) -> Result<(), ResolveError> {
     let document: DidDocument =
         serde_json::from_slice(body).map_err(|error| ResolveError::Malformed(error.to_string()))?;
@@ -267,16 +268,25 @@ pub(crate) fn document_publishes_key(
         .verification_method
         .as_ref()
         .ok_or(ResolveError::MissingSigningKey)?;
-    let published = methods
-        .iter()
-        .filter_map(|method| method_key(method).ok())
-        .any(|key| {
-            matches!(key.codec, KeyCodec::Secp256k1) && key.bytes.as_ref() == expected.as_bytes()
-        });
-    if published {
-        Ok(())
-    } else {
-        Err(ResolveError::ExpectedKeyAbsent { did: did.clone() })
+    let published = methods.iter().any(|method| {
+        method.id.as_str().ends_with("#atproto")
+            && method_key(method).is_ok_and(|key| {
+                matches!(key.codec, KeyCodec::Secp256k1)
+                    && key.bytes.as_ref() == expected.as_bytes()
+            })
+    });
+    if !published {
+        return Err(ResolveError::ExpectedKeyAbsent { did: did.clone() });
+    }
+    let endpoint = document
+        .pds_endpoint()
+        .ok_or(ResolveError::MissingPds)?
+        .as_ref()
+        .trim_end_matches('/')
+        .to_owned();
+    match endpoint == expected_pds.as_str().trim_end_matches('/') {
+        true => Ok(()),
+        false => Err(ResolveError::BadPds { value: endpoint }),
     }
 }
 
@@ -461,37 +471,24 @@ mod tests {
     }
 
     #[test]
-    fn document_publishes_key_matches_only_on_codec_and_bytes() {
+    fn an_account_shape_rejects_the_same_bytes_under_a_foreign_codec() {
         let published = did_doc(DocSpec {
-            id: SQUID,
-            signing: &signer(5),
-            handle: "nel.pet",
-            pds: "https://pds.oyster.cafe",
-            method: MethodKind::LegacyK256,
-        });
-        document_publishes_key(
-            &RepoDid::new(SQUID).unwrap(),
-            &published,
-            &PublicKeyBytes::from_bytes(sec1(&signer(5))),
-        )
-        .unwrap();
-
-        let foreign = did_doc(DocSpec {
             id: SQUID,
             signing: &signer(5),
             handle: "nel.pet",
             pds: "https://pds.oyster.cafe",
             method: MethodKind::LegacyP256,
         });
-        let error = document_publishes_key(
+        let error = crate::resolve::document_publishes_account_shape(
             &RepoDid::new(SQUID).unwrap(),
-            &foreign,
+            &published,
             &PublicKeyBytes::from_bytes(sec1(&signer(5))),
+            &knot_types::KnotServiceUrl::new("https://pds.oyster.cafe").unwrap(),
         )
         .unwrap_err();
         assert!(
             matches!(error, ResolveError::ExpectedKeyAbsent { .. }),
-            "the same bytes under a foreign codec mustn't satisfy publishes_key, got {error:?}"
+            "the same bytes under a P-256 codec mustn't satisfy the account shape, got {error:?}"
         );
     }
 

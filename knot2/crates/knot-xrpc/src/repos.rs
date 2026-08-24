@@ -246,27 +246,14 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         None => Vec::new(),
     };
 
-    let submission = match &provisioning {
-        Provisioned::Minted(prepared) => state
-            .atproto
-            .submit_plc_operation(prepared)
-            .await
-            .map(|_| ()),
-        Provisioned::Reserved => Ok(()),
-    };
-    if let Err(error) = submission {
-        let layout = state.layout.clone();
-        let placed = repo_did.clone();
-        let lfs = lfs_store.clone();
-        let _ = run_blocking(move || {
-            rollback_local(&layout, lfs.as_deref(), &placed);
-            Ok(())
-        })
-        .await;
-        return Err(error.into());
-    }
-
     let reserved = matches!(provisioning, Provisioned::Reserved);
+    let genesis = match &provisioning {
+        Provisioned::Minted(prepared) => Some(crate::plc::PendingGenesis {
+            did: repo_did.as_str().to_owned(),
+            operation: prepared.operation().clone(),
+        }),
+        Provisioned::Reserved => None,
+    };
     let layout = state.layout.clone();
     let cob_locks = Arc::clone(&state.cob_locks);
     let meta_path = state.meta_path.clone();
@@ -274,11 +261,16 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     let lfs = lfs_store.clone();
     let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
-        let outcome = {
-            let _guard = cob_locks.meta();
-            Repo::open(&meta_path)
-                .map_err(XrpcError::from)
-                .and_then(|meta| {
+        let _guard = cob_locks.meta();
+        let was_queued = genesis.is_some();
+        let outcome = Repo::open(&meta_path)
+            .map_err(XrpcError::from)
+            .and_then(|meta| {
+                let queued = match genesis {
+                    Some(entry) => crate::plc::enqueue_pending_genesis(&meta, entry),
+                    None => Ok(()),
+                };
+                let registered = queued.and_then(|()| {
                     register(
                         &CobStore::new(&meta),
                         &home,
@@ -286,16 +278,30 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                         &knot_signer,
                         now,
                     )
-                })
-        };
+                });
+                if registered.is_err()
+                    && was_queued
+                    && let Err(cleanup) = crate::plc::drop_pending_genesis(&meta, &placed)
+                {
+                    tracing::warn!(
+                        repo = %placed,
+                        %cleanup,
+                        "a dead genesis row stays queued beside the rolled back repository"
+                    );
+                }
+                registered
+            });
         if outcome.is_err() {
             rollback_local(&layout, lfs.as_deref(), &placed);
-            if !reserved {
-                tracing::error!(
-                    repo = %placed,
-                    "registration failed after did:plc submitted to PLC directory"
-                );
-            }
+        }
+        if let Err(error) = &outcome
+            && !reserved
+        {
+            tracing::error!(
+                repo = %placed,
+                %error,
+                "repository registration failed; the minted repository was rolled back"
+            );
         }
         outcome
     })
@@ -315,6 +321,65 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         })
     })
     .await?;
+
+    let knot_signer = state.secrets.signer(&state.knot_did)?;
+    let layout = state.layout.clone();
+    let cob_locks = Arc::clone(&state.cob_locks);
+    let firehose = Arc::clone(&state.firehose);
+    let did = repo_did.clone();
+    let initialized = repo_did.clone();
+    let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
+        let identity = firehose.reserve();
+        let account = firehose.reserve();
+        let _guard = cob_locks.repo(&initialized);
+        let git = layout.open(&initialized)?;
+        let mut emit = crate::FirehoseEmit::new(&firehose, did.as_str(), now);
+        let tail = futures::executor::block_on(knot_record::chain::initialize(
+            &git,
+            did.as_str(),
+            &knot_signer,
+            &mut emit,
+            now,
+        ))?;
+        let drift = knot_record::git_ref::desired_records(&git, &[], None, &[])
+            .inspect_err(|error| {
+                tracing::warn!(repo = %did, %error, "a fork's seeded ref set wouldn't build; the boot pass or its first push resyncs it")
+            })
+            .ok()
+            .filter(|records| !records.is_empty());
+        let tail = match drift {
+            Some(drift) => {
+                match futures::executor::block_on(knot_record::chain::sync(
+                    &git,
+                    did.as_str(),
+                    knot_record::git_ref::GIT_REF_COLLECTION,
+                    &drift,
+                    &knot_signer,
+                    &mut emit,
+                    now,
+                )) {
+                    Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
+                    Err(error) => {
+                        tracing::warn!(repo = %did, %error, "a fork's seeded refs wouldn't project at birth; the boot pass or its first push resyncs them");
+                        tail
+                    }
+                }
+            }
+            None => tail,
+        };
+        emit.finish();
+        crate::firehose::fulfill_identity(identity, did.as_str(), now);
+        crate::firehose::fulfill_account(account, did.as_str(), true, None, now);
+        Ok(tail)
+    })
+    .await?;
+    crate::firehose::publish_sync(
+        &state.firehose,
+        repo_did.as_str(),
+        &chunk.rev,
+        &chunk.commit,
+        now,
+    );
 
     Ok((
         http::StatusCode::OK,
@@ -402,9 +467,15 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
             let knot_public = state.secrets.public_key(&state.knot_did)?;
             state
                 .atproto
-                .verify_did_web_publishes_key(&did, &knot_public)
+                .verify_did_web_account_document(&did, &knot_public, &state.knot_service_url)
                 .await
-                .map_err(XrpcError::from)?;
+                .map_err(|error| match error {
+                    knot_atproto::AtprotoError::Resolve(_) => XrpcError::invalid_request(
+                        "the did:web document must publish an #atproto verification method \
+                         holding this knot's key and an #atproto_pds service pointing at it",
+                    ),
+                    other => other.into(),
+                })?;
             Ok((did, Provisioned::Reserved))
         }
         Some(_) => Err(XrpcError::invalid_request(
@@ -509,6 +580,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     }
 
     let now = state.now();
+    let now_micros = state.atproto.now().get();
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
@@ -523,6 +595,8 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
         let _meta_guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
         let store = CobStore::new(&meta);
+        crate::plc::record_deletion(&meta, &deleted, now_micros)?;
+        crate::plc::drop_pending_genesis(&meta, &deleted)?;
         deregister(&store, &home, target, &deleted, &knot_signer, now)?;
         let removal = layout.remove(&deleted);
         index.refresh_registry().map_err(|error| {
@@ -547,6 +621,13 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
+    crate::firehose::publish_account(
+        &state.firehose,
+        repo_did.as_str(),
+        false,
+        Some("deleted"),
+        state.now(),
+    );
     Ok(ok_empty())
 }
 
