@@ -13,7 +13,6 @@ use crate::sh_tangled::actor::profile::Profile;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::feed::star::Star;
-use crate::sh_tangled::git::ref_update::RefUpdate;
 use crate::sh_tangled::graph::follow::Follow;
 use crate::sh_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::knot::Knot;
@@ -61,7 +60,6 @@ pub enum Record {
     Reaction(Reaction<DefaultStr>),
     Star(Star<DefaultStr>),
     Subscription(Subscription<DefaultStr>),
-    RefUpdate(RefUpdate<DefaultStr>),
     Follow(Follow<DefaultStr>),
     Vouch(Vouch<DefaultStr>),
     Knot(Knot<DefaultStr>),
@@ -107,7 +105,6 @@ impl Record {
             "sh.tangled.feed.reaction" => parse!(Reaction),
             "sh.tangled.feed.star" => parse!(Star),
             "org.tangled.feed.subscription" => parse!(Subscription),
-            "sh.tangled.git.refUpdate" => parse!(RefUpdate),
             "sh.tangled.graph.follow" => parse!(Follow),
             "sh.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.knot" => parse!(Knot),
@@ -138,7 +135,6 @@ impl Record {
             Self::Reaction(_) => "sh.tangled.feed.reaction",
             Self::Star(_) => "sh.tangled.feed.star",
             Self::Subscription(_) => "org.tangled.feed.subscription",
-            Self::RefUpdate(_) => "sh.tangled.git.refUpdate",
             Self::Follow(_) => "sh.tangled.graph.follow",
             Self::Vouch(_) => "sh.tangled.graph.vouch",
             Self::Knot(_) => "sh.tangled.knot",
@@ -194,7 +190,6 @@ impl Record {
             Self::Reaction(r) => Some(&r.created_at),
             Self::Star(r) => Some(&r.created_at),
             Self::Subscription(r) => Some(&r.created_at),
-            Self::RefUpdate(_) => None,
             Self::Follow(r) => Some(&r.created_at),
             Self::Vouch(r) => Some(&r.created_at),
             Self::Knot(r) => Some(&r.created_at),
@@ -224,7 +219,6 @@ impl Record {
             Self::FeedComment(r) => feed_comment_edges(source, r),
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
-            Self::RefUpdate(r) => ref_update_edges(source, r),
             Self::KnotMember(r) => knot_member_edges(source, r),
             Self::LabelOp(r) => label_op_edges(source, r),
             Self::PipelineStatus(r) => pipeline_status_edges(source, r),
@@ -323,7 +317,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
     ("sh.tangled.graph.follow", "sh.tangled.graph.follow.by"),
     ("sh.tangled.graph.vouch", "sh.tangled.graph.vouch.by"),
-    ("sh.tangled.git.refUpdate", "sh.tangled.git.refUpdate.by"),
     ("sh.tangled.knot.member", "sh.tangled.knot.member.by"),
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.pipeline", "sh.tangled.pipeline.by"),
@@ -447,17 +440,6 @@ fn follow_edges(
     Ok(one_edge(
         "sh.tangled.graph.follow",
         SubjectRef::Did(record.subject.clone()),
-        source,
-    ))
-}
-
-fn ref_update_edges(
-    source: &AtUri<DefaultStr>,
-    record: &RefUpdate<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    Ok(one_edge(
-        "sh.tangled.git.refUpdate",
-        SubjectRef::Did(record.repo.clone()),
         source,
     ))
 }
@@ -1075,29 +1057,6 @@ mod tests {
             .find(|e| e.kind == nsid("sh.tangled.repo.collaborator.by"))
             .expect("collaborator.by mirror present");
         assert_eq!(mirror.subject, did_subj("did:plc:lyna"));
-    }
-
-    #[test]
-    fn ref_update_keys_on_repo_did() {
-        let edges = extract(
-            "sh.tangled.git.refUpdate",
-            "at://did:plc:nel/sh.tangled.git.refUpdate/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.git.refUpdate",
-                "ref": "refs/heads/main",
-                "committerDid": "did:plc:lyna",
-                "repo": "did:plc:abalone",
-                "oldSha": "0000000000000000000000000000000000000000",
-                "newSha": "1111111111111111111111111111111111111111",
-                "meta": {
-                    "isDefaultRef": true,
-                    "commitCount": {}
-                }
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.git.refUpdate"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:abalone"));
     }
 
     #[test]
