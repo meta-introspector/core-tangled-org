@@ -3,11 +3,19 @@
 	import PipelineCard from "./PipelineCard.svelte";
 	import PipelineEmptyState from "./PipelineEmptyState.svelte";
 	import type { PipelineSummary } from "$lib/components/repo/types";
+	import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
+	import type { PipelineFilter } from "./pipeline";
+	import { pollPipelineCollection } from "./livePipelines";
+	import { untrack } from "svelte";
+	import type { Did } from "@atcute/lexicons";
 
 	interface Props {
 		ownerHandle: string;
 		ownerDid: string;
 		repoName: string;
+		spindle?: string;
+		repoDid?: string;
+		filter?: PipelineFilter;
 		pipelines: PipelineSummary[];
 		/** repo has runs, they just do not match — show "no match" instead of the setup steps */
 		filtered?: boolean;
@@ -20,14 +28,52 @@
 		ownerDid,
 		repoName,
 		pipelines,
+		spindle,
+		repoDid,
+		filter = "all",
 		filtered = false,
 		forkLabels
 	}: Props = $props();
+
+	let current = $state.raw(untrack(() => pipelines));
+	$effect(() => {
+		current = pipelines;
+		if (!spindle || !repoDid) return;
+
+		const ctx = createSpindleClient(spindle, fetch);
+		return pollPipelineCollection(
+			pipelines,
+			async (shown, signal) => {
+				const page = await queryPipelines(
+					ctx,
+					{
+						repo: repoDid as Did,
+						kinds: filter === "all" ? undefined : [filter],
+						limit: 30
+					},
+					{ signal }
+				);
+				const refreshed = new Map(
+					(page.pipelines ?? [])
+						.filter((pipeline) => pipeline.repo === repoDid)
+						.map((pipeline) => {
+							const summary = toPipelineSummary(pipeline, repoDid);
+							return [summary.id, summary] as const;
+						})
+				);
+				return shown.map((pipeline) => {
+					const updated = refreshed.get(pipeline.id);
+					return updated ? { ...pipeline, workflows: updated.workflows } : pipeline;
+				});
+			},
+			(updated) => (current = updated)
+		);
+	});
 </script>
 
-{#if pipelines.length > 0}
+{#if current.length > 0}
 	<div class="flex flex-col gap-2">
-		{#each pipelines as pipeline (pipeline.id)}
+		{#each current as pipeline (pipeline.id)}
 			<PipelineCard {ownerHandle} {repoName} {pipeline} {forkLabels} />
 		{/each}
 	</div>
