@@ -3,7 +3,9 @@
 	import Trash2 from "$icon/trash-2";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import TicketBody from "./TicketBody.svelte";
 	import TicketForm from "./TicketForm.svelte";
@@ -43,6 +45,7 @@
 	let { ticket, markup, onedit, ondelete, extraActions, extraInfo }: Props = $props();
 
 	const auth = getAuth();
+	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
 
@@ -110,14 +113,22 @@
 			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 			<div class="flex items-center gap-2">
 				<Reactions reactions={[]} subjectUri={ticket.uri} />
-				<ReportMenu
-					class="ml-auto"
-					subjectUri={ticket.uri}
-					subjectCid={ticket.cid}
-					subjectNoun={isPull ? "pull request" : "issue"}
-					authorDid={ticket.author.did}
-					authorHandle={ticket.author.handle ?? ticket.author.did}
-				/>
+				{#if reporting.canReport(ticket.author.did)}
+					<MoreMenu
+						class="ml-auto"
+						label={isPull
+							? "More actions for this pull request"
+							: "More actions for this issue"}
+					>
+						<ReportItems
+							subjectUri={ticket.uri}
+							subjectCid={ticket.cid}
+							subjectNoun={isPull ? "pull request" : "issue"}
+							authorDid={ticket.author.did}
+							authorHandle={ticket.author.handle ?? ticket.author.did}
+						/>
+					</MoreMenu>
+				{/if}
 			</div>
 		</div>
 		<ErrorAlert label={remove.error} />
