@@ -1,36 +1,49 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the numbered rail from Figma node 191:6514 — same shape as the appview's
-	// onboarding/fragments/steps, restyled onto the design-system tokens.
 	export const steps = tv({
 		slots: {
 			root: "flex w-full items-center gap-2",
-			item: "flex shrink-0 items-center gap-2",
-			marker: "flex size-5 shrink-0 items-center justify-center rounded-full typography-paragraph-small",
-			// labels are desktop-only, but sr-only rather than hidden so the rail still
-			// reads as a named list of steps on a narrow screen
+			item: "flex flex-1 items-center gap-2 last:flex-none",
+			control:
+				"flex items-center gap-2 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+			marker: "flex size-6 shrink-0 items-center justify-center rounded-full typography-paragraph-small tabular-nums transition-[scale,background-color,border-color] duration-(--rail-duration) ease-(--rail-ease)",
 			label: "sr-only typography-paragraph-small whitespace-nowrap sm:not-sr-only",
-			connector: "h-px min-w-4 flex-1 bg-border-default"
+			connector: "relative h-0.5 flex-1 overflow-hidden rounded-full bg-background-muted",
+			connectorFill:
+				"absolute inset-0 origin-left scale-x-0 rounded-full bg-background-emphasis transition-[scale] duration-(--rail-duration) ease-(--rail-ease)"
 		},
 		variants: {
 			state: {
 				done: {
-					marker: "bg-background-inset text-foreground-default",
-					label: "text-foreground-subtle"
+					marker: "bg-background-emphasis text-foreground-on-emphasis",
+					label: "text-foreground-muted"
 				},
 				current: {
-					marker: "bg-background-muted text-foreground-default",
+					marker: "bg-background-emphasis text-foreground-on-emphasis",
 					label: "text-foreground-default"
 				},
 				upcoming: {
-					marker: "bg-background-inset text-foreground-subtle",
-					label: "text-foreground-subtle"
+					marker: "bg-background-inset text-foreground-muted",
+					label: "text-foreground-muted"
 				}
+			},
+			filled: {
+				true: { connectorFill: "scale-x-100" }
+			},
+			here: {
+				true: { marker: "scale-100" },
+				false: { marker: "scale-[0.92]" }
+			},
+			clickable: {
+				true: { control: "cursor-pointer" }
 			}
 		},
 		defaultVariants: {
-			state: "upcoming"
+			state: "upcoming",
+			filled: false,
+			here: false,
+			clickable: false
 		}
 	});
 
@@ -40,36 +53,121 @@
 
 <script lang="ts">
 	import Check from "$icon/check";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { RAIL_DURATION, RAIL_EASING } from "./spring";
 
 	interface Props {
 		items: readonly { key: string; label: string }[];
 		current: number;
+		/** highest step index reached; steps past it are not selectable */
+		furthest: number;
+		/** renders every step done, for the terminal step */
+		complete?: boolean;
+		onSelect: (index: number) => void;
+		/** accessible name for the list */
+		label?: string;
 	}
 
-	let { items, current }: Props = $props();
+	let { items, current, furthest, complete = false, onSelect, label = "Steps" }: Props = $props();
 
-	const shell = steps();
+	let root = $state<HTMLElement>();
+	let keyboardMove = false;
 
 	const stateOf = (index: number): StepState =>
-		index < current ? "done" : index === current ? "current" : "upcoming";
+		complete || index < current ? "done" : index === current ? "current" : "upcoming";
+
+	const lastIndex = $derived(Math.min(items.length - 1, furthest));
+
+	const move = (index: number) => {
+		const target = Math.max(0, Math.min(lastIndex, index));
+		if (target === current) return;
+		keyboardMove = true;
+		onSelect(target);
+	};
+
+	const onKeydown = (event: KeyboardEvent) => {
+		switch (event.key) {
+			case "ArrowRight":
+			case "ArrowDown":
+				event.preventDefault();
+				move(current + 1);
+				break;
+			case "ArrowLeft":
+			case "ArrowUp":
+				event.preventDefault();
+				move(current - 1);
+				break;
+			case "Home":
+				event.preventDefault();
+				move(0);
+				break;
+			case "End":
+				event.preventDefault();
+				move(lastIndex);
+				break;
+		}
+	};
+
+	$effect(() => {
+		void current;
+		if (!keyboardMove || !root) return;
+		keyboardMove = false;
+		root.querySelector<HTMLButtonElement>('[aria-current="step"]')?.focus();
+	});
 </script>
 
-<ol class={shell.root()}>
+<ol
+	bind:this={root}
+	aria-label={label}
+	class={steps().root()}
+	style="--rail-ease: {RAIL_EASING}; --rail-duration: {prefersReducedMotion.current
+		? 0
+		: RAIL_DURATION}ms"
+>
 	{#each items as item, index (item.key)}
-		{#if index > 0}
-			<li aria-hidden="true" class={shell.connector()}></li>
-		{/if}
 		{@const state = stateOf(index)}
-		{@const slot = steps({ state })}
-		<li class={slot.item()} aria-current={state === "current" ? "step" : undefined}>
-			<span class={slot.marker()} aria-label={state === "done" ? "done" : undefined}>
-				{#if state === "done"}
-					<Check class="size-3.5" aria-hidden="true" />
-				{:else}
-					{index + 1}
-				{/if}
-			</span>
-			<span class={slot.label()}>{item.label}</span>
+		{@const here = !complete && index === current}
+		{@const filled = complete || index < current}
+		{@const selectable = index <= furthest}
+		{@const slot = steps({ state, filled, here, clickable: selectable && !here })}
+		{@const description = `Step ${index + 1} of ${items.length}: ${item.label}`}
+		<li class={slot.item()}>
+			{#if selectable}
+				<button
+					type="button"
+					class={slot.control()}
+					tabindex={here ? 0 : -1}
+					aria-current={here ? "step" : undefined}
+					aria-label={description}
+					onclick={() => {
+						if (!here) onSelect(index);
+					}}
+					onkeydown={onKeydown}
+				>
+					<span class={slot.marker()}>
+						{#if state === "done"}
+							<Check class="size-3.5" aria-hidden="true" />
+							<span class="sr-only">Completed</span>
+						{:else}
+							{index + 1}
+						{/if}
+					</span>
+					<span class={slot.label()}>{item.label}</span>
+				</button>
+			{:else}
+				<!-- a step past `furthest` is always upcoming: `current` never runs ahead
+				     of it, and `complete` only lands once every step is selectable -->
+				<span class={slot.control()} aria-hidden="true">
+					<span class={slot.marker()}>{index + 1}</span>
+					<span class={slot.label()}>{item.label}</span>
+				</span>
+				<span class="sr-only">{description}</span>
+			{/if}
+			{#if index < items.length - 1}
+				<span aria-hidden="true" class={slot.connector()}>
+					<span class={slot.connectorFill()}></span>
+				</span>
+			{/if}
 		</li>
 	{/each}
 </ol>
