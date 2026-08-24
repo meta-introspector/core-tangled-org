@@ -2978,10 +2978,7 @@ async fn list_recipients(
         ));
     };
 
-    let key = EdgeKey::new(
-        nsid_static("org.tangled.feed.subscription"),
-        subject_ref,
-    );
+    let key = EdgeKey::new(nsid_static("org.tangled.feed.subscription"), subject_ref);
     let sources = state.edges.sources_for(&key);
     let mut seen = BTreeSet::new();
     let mut dids = Vec::new();
