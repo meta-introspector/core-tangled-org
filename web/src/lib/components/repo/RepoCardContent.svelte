@@ -6,13 +6,19 @@
 	import CircleDot from "$icon/circle-dot";
 	import GitPullRequest from "$icon/git-pull-request";
 	import StarButton from "./StarButton.svelte";
-	import type { RepoCardData } from "$lib/components/profile/types";
+	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
 	import { formatCount } from "$lib/format";
 	let {
 		repo,
 		starButton = true,
-		showOwner = true
-	}: { repo: RepoCardData; starButton?: boolean; showOwner?: boolean } = $props();
+		showOwner = true,
+		onStar
+	}: {
+		repo: RepoCardData;
+		starButton?: boolean;
+		showOwner?: boolean;
+		onStar?: (change: StarChange) => void;
+	} = $props();
 
 	const stats = $derived(
 		[
@@ -44,6 +50,7 @@
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
 					insetShadow={false}
+					onCommit={onStar}
 				/>
 			</div>
 		{/if}

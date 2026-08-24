@@ -8,11 +8,17 @@
 </script>
 
 <script lang="ts">
+	import { cubicOut } from "svelte/easing";
+	import { prefersReducedMotion } from "svelte/motion";
+	import { fade, fly } from "svelte/transition";
+	import { flip } from "svelte/animate";
 	import Plus from "$icon/plus";
+	import Trash from "$icon/trash-2";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import KeyCard from "$lib/components/settings/KeyCard.svelte";
 	import StepHeader from "./StepHeader.svelte";
@@ -32,6 +38,8 @@
 	let adding = $state(false);
 	let deleting = $state<string>();
 	let error = $state<string>();
+	let pendingDelete = $state<WelcomeKey>();
+	let confirmOpen = $state(false);
 
 	const canAdd = $derived(name.trim() !== "" && key.trim() !== "");
 
@@ -51,8 +59,15 @@
 		}
 	};
 
-	const remove = async (pubkey: WelcomeKey) => {
-		if (deleting || !confirm(`Are you sure you want to delete the key ${pubkey.name}?`)) return;
+	const requestDelete = (pubkey: WelcomeKey) => {
+		if (deleting) return;
+		pendingDelete = pubkey;
+		confirmOpen = true;
+	};
+
+	const remove = async () => {
+		if (!pendingDelete || deleting) return;
+		const pubkey = pendingDelete;
 		deleting = pubkey.rkey;
 		error = undefined;
 		try {
@@ -61,13 +76,15 @@
 			error = cause instanceof Error ? cause.message : "Could not delete key. Try again.";
 		} finally {
 			deleting = undefined;
+			confirmOpen = false;
+			pendingDelete = undefined;
 		}
 	};
 </script>
 
 <div class="flex flex-col gap-6">
 	<StepHeader
-		title="Add an SSH key"
+		title="Add SSH keys"
 		subtitle="Add a public SSH key to push to your repositories over SSH."
 	/>
 
@@ -76,13 +93,24 @@
 	{#if keys.length > 0}
 		<ul class="flex flex-col gap-3">
 			{#each keys as pubkey (pubkey.rkey)}
-				<li>
+				<li
+					in:fly={{
+						y: -8,
+						duration: prefersReducedMotion.current ? 0 : 200,
+						easing: cubicOut
+					}}
+					out:fade={{ duration: prefersReducedMotion.current ? 0 : 140 }}
+					animate:flip={{
+						duration: prefersReducedMotion.current ? 0 : 200,
+						easing: cubicOut
+					}}
+				>
 					<KeyCard
 						name={pubkey.name}
 						fingerprint={pubkey.fingerprint}
 						createdAt={pubkey.createdAt}
 						deleting={deleting === pubkey.rkey}
-						onDelete={() => void remove(pubkey)}
+						onDelete={() => requestDelete(pubkey)}
 					/>
 				</li>
 			{/each}
@@ -114,3 +142,29 @@
 		</Button>
 	</form>
 </div>
+
+<Modal bind:open={confirmOpen} title={`Delete ${pendingDelete?.name ?? "key"}?`} titleIcon={Trash}>
+	<p class="text-foreground-muted">
+		This removes the key from your account. You will need to add it again to push with it.
+	</p>
+
+	{#snippet footer()}
+		<Button
+			variant="default"
+			class="flex-1"
+			disabled={!!deleting}
+			onclick={() => (confirmOpen = false)}
+		>
+			Cancel
+		</Button>
+		<Button
+			variant="danger"
+			icon={Trash}
+			class="flex-1"
+			loading={!!deleting}
+			onclick={() => void remove()}
+		>
+			Delete key
+		</Button>
+	{/snippet}
+</Modal>
