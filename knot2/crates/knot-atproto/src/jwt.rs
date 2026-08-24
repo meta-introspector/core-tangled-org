@@ -298,8 +298,16 @@ mod tests {
         let signing = signer(1);
         let repo = RepoDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap();
         let checked = |aud: &str| {
-            let token = mint_claims(&signing, &claims(SQUID, aud, UnixSeconds::new(1_000), METHOD));
-            check_claims(&parse(&token).unwrap(), &repo, &member_method(), UnixSeconds::new(900))
+            let token = mint_claims(
+                &signing,
+                &claims(SQUID, aud, UnixSeconds::new(1_000), METHOD),
+            );
+            check_claims(
+                &parse(&token).unwrap(),
+                &repo,
+                &member_method(),
+                UnixSeconds::new(900),
+            )
         };
 
         checked(repo.as_str()).unwrap();

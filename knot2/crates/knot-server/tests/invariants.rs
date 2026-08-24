@@ -211,7 +211,6 @@ fn the_shared_limit_defaults_match_the_config_defaults() {
     let server = <knot_config::ServerConfig as Config>::Layer::default_values();
     let bytes = ByteLimits::default();
     let budgets = Budgets::default();
-    let push_ms = budgets.languages_push.get().as_millis() as u64;
 
     let configured = [
         ("body", xrpc.max_body_bytes),
@@ -224,7 +223,6 @@ fn the_shared_limit_defaults_match_the_config_defaults() {
         ("tree_last_commit", xrpc.tree_last_commit_budget_ms),
         ("blob_last_commit", xrpc.blob_last_commit_budget_ms),
         ("languages", xrpc.languages_budget_ms),
-        ("languages_push", xrpc.languages_push_budget_ms),
     ]
     .map(|(name, value)| (name, value.expect("every limit has a config default")));
     let shared = [
@@ -238,7 +236,6 @@ fn the_shared_limit_defaults_match_the_config_defaults() {
         ("tree_last_commit", ms(budgets.tree_last_commit.get())),
         ("blob_last_commit", ms(budgets.blob_last_commit.get())),
         ("languages", ms(budgets.languages.get())),
-        ("languages_push", push_ms),
     ];
     assert_eq!(
         configured, shared,

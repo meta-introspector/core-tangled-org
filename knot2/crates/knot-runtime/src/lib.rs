@@ -48,6 +48,12 @@ mod contract {
 
     fn signer_contract(signer: &dyn Signer) {
         let signature = signer.sign(b"the message");
+        let parsed = k256::ecdsa::Signature::from_slice(signature.as_bytes())
+            .expect("signatures are compact");
+        assert!(
+            parsed.normalize_s().is_none(),
+            "signatures are canonical low-S"
+        );
         assert!(verify(&signer.public_key(), b"the message", &signature));
         assert!(!verify(
             &signer.public_key(),

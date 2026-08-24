@@ -1,0 +1,491 @@
+use std::collections::{BTreeSet, HashMap, HashSet};
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration;
+
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use knot_atproto::AtprotoError;
+use knot_atproto::RepoTarget;
+use knot_git::Repo;
+use knot_runtime::Clock;
+use knot_runtime::HttpTransport;
+use knot_types::RefName;
+use knot_types::RepoDid;
+
+use crate::XrpcState;
+use crate::error::XrpcError;
+
+const PENDING_REF: &str = "refs/atproto/plc/pending";
+const DELETED_REF: &str = "refs/atproto/deleted";
+pub const STATUS_DELETED: &str = "deleted";
+const PLC_TOMBSTONE_TYPE: &str = "plc_tombstone";
+const SWEEP_INTERVAL: Duration = Duration::from_secs(5);
+const SUBMIT_GAP: Duration = Duration::from_millis(250);
+const BACKOFF_BASE_MICROS: u64 = 30_000_000;
+const BACKOFF_CAP_MICROS: u64 = 60 * 60 * 1_000_000;
+pub(crate) const MAX_ATTEMPTS: u32 = 12;
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PendingGenesis {
+    pub did: String,
+    pub operation: serde_json::Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct DeletedAccount {
+    did: String,
+    deleted_at_micros: u64,
+}
+
+fn load<T: for<'de> Deserialize<'de>>(repo: &Repo, name: &str) -> Result<Option<T>, XrpcError> {
+    let name = RefName::new(name).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let Some(oid) = repo.find_ref(&name).map_err(XrpcError::from)? else {
+        return Ok(None);
+    };
+    let object = repo
+        .git()
+        .find_object(oid.object_id())
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    serde_json::from_slice(&object.detach().data)
+        .map(Some)
+        .map_err(|error| XrpcError::internal(error.to_string()))
+}
+
+fn store<T: Serialize>(repo: &Repo, name: &str, value: Option<&T>) -> Result<(), XrpcError> {
+    let name = RefName::new(name).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let new = value
+        .map(|value| {
+            serde_json::to_vec(value)
+                .map_err(|error| XrpcError::internal(error.to_string()))
+                .and_then(|bytes| {
+                    repo.git()
+                        .write_blob(&bytes)
+                        .map(|blob| knot_types::Oid::from(blob.detach()))
+                        .map_err(|error| XrpcError::internal(error.to_string()))
+                })
+        })
+        .transpose()?;
+    let update = match (new, repo.find_ref(&name).map_err(XrpcError::from)?) {
+        (Some(new), Some(old)) => knot_git::RefUpdate::Update { name, old, new },
+        (Some(new), None) => knot_git::RefUpdate::Create { name, new },
+        (None, None) => return Ok(()),
+        (None, Some(old)) => knot_git::RefUpdate::Delete { name, old },
+    };
+    repo.update_ref(&update).map_err(XrpcError::from)
+}
+
+fn edit_list<T, F>(repo: &Repo, name: &str, edit: F) -> Result<(), XrpcError>
+where
+    T: for<'de> Deserialize<'de> + Serialize + Default,
+    F: FnOnce(&mut T) -> bool,
+{
+    let mut entries = load::<T>(repo, name)?.unwrap_or_default();
+    if edit(&mut entries) {
+        store(repo, name, Some(&entries))
+    } else {
+        Ok(())
+    }
+}
+
+pub fn pending_entries(meta: &Repo) -> Result<Vec<PendingGenesis>, XrpcError> {
+    Ok(load(meta, PENDING_REF)?.unwrap_or_default())
+}
+
+pub fn enqueue_pending_genesis(meta: &Repo, entry: PendingGenesis) -> Result<(), XrpcError> {
+    edit_list(
+        meta,
+        PENDING_REF,
+        move |entries: &mut Vec<PendingGenesis>| {
+            entries.retain(|existing| existing.did != entry.did);
+            entries.push(entry);
+            true
+        },
+    )
+}
+
+pub fn drop_pending_genesis(meta: &Repo, did: &RepoDid) -> Result<bool, XrpcError> {
+    edit_list(meta, PENDING_REF, |entries: &mut Vec<PendingGenesis>| {
+        let before = entries.len();
+        entries.retain(|entry| entry.did != did.as_str());
+        entries.len() != before
+    })
+    .map(|()| true)
+}
+
+pub fn record_deletion(
+    meta: &Repo,
+    did: &RepoDid,
+    deleted_at_micros: u64,
+) -> Result<(), XrpcError> {
+    edit_list(meta, DELETED_REF, |accounts: &mut Vec<DeletedAccount>| {
+        accounts.retain(|account| account.did != did.as_str());
+        accounts.push(DeletedAccount {
+            did: did.as_str().to_owned(),
+            deleted_at_micros,
+        });
+        true
+    })
+}
+
+pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<String>, XrpcError> {
+    Ok(load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|account| account.did)
+        .collect())
+}
+
+pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(String, u64)>, XrpcError> {
+    Ok(load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+        .unwrap_or_default()
+        .into_iter()
+        .map(|account| (account.did, account.deleted_at_micros))
+        .collect())
+}
+
+async fn with_meta<T, Q>(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    query: Q,
+) -> Result<T, XrpcError>
+where
+    T: Send + 'static,
+    Q: FnOnce(&Repo) -> Result<T, XrpcError> + Send + 'static,
+{
+    let cob_locks = Arc::clone(&state.cob_locks);
+    let meta_path = state.meta_path.clone();
+    crate::run_blocking(move || {
+        let _guard = cob_locks.meta();
+        query(&Repo::open(&meta_path)?)
+    })
+    .await
+}
+
+async fn clear_pending(state: &XrpcState<impl HttpTransport, impl Clock>, did: &RepoDid) {
+    let wanted = did.clone();
+    let _ = with_meta(state, move |meta| drop_pending_genesis(meta, &wanted)).await;
+}
+
+pub(crate) async fn is_deleted(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    did: &str,
+) -> Result<bool, XrpcError> {
+    let wanted = did.to_owned();
+    with_meta(state, move |meta| {
+        deleted_dids(meta).map(|set| set.contains(&wanted))
+    })
+    .await
+}
+
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Waiter {
+    attempts: u32,
+    due_at_micros: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct SweepMemory {
+    pub(crate) settled: HashSet<String>,
+    pub(crate) waiting: HashMap<String, Waiter>,
+}
+
+impl SweepMemory {
+    fn is_due(&self, did: &str, now_micros: u64) -> bool {
+        self.waiting
+            .get(did)
+            .is_none_or(|waiter| now_micros >= waiter.due_at_micros)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn is_parked(&self, did: &str) -> bool {
+        self.waiting
+            .get(did)
+            .is_some_and(|waiter| waiter.due_at_micros == u64::MAX)
+    }
+
+    fn schedule(&mut self, did: &str, now_micros: u64) -> u32 {
+        let waiter = self.waiting.entry(did.to_owned()).or_default();
+        waiter.attempts = waiter.attempts.saturating_add(1);
+        waiter.due_at_micros = now_micros.saturating_add(
+            BACKOFF_BASE_MICROS
+                .saturating_mul(1u64 << waiter.attempts.saturating_sub(1).min(7))
+                .min(BACKOFF_CAP_MICROS),
+        );
+        let attempts = waiter.attempts;
+        if attempts >= MAX_ATTEMPTS {
+            tracing::error!(
+                repo = did,
+                "plc reconciler parked this repository after {MAX_ATTEMPTS} failed attempts"
+            );
+            self.park(did);
+        }
+        attempts
+    }
+    fn park(&mut self, did: &str) {
+        self.waiting.insert(
+            did.to_owned(),
+            Waiter {
+                attempts: MAX_ATTEMPTS + 1,
+                due_at_micros: u64::MAX,
+            },
+        );
+    }
+
+    fn settle(&mut self, did: &str) {
+        self.settled.insert(did.to_owned());
+        self.waiting.remove(did);
+    }
+
+    fn clear(&mut self, did: &str) {
+        self.waiting.remove(did);
+    }
+}
+
+enum Outcome {
+    Settled,
+    Submitted,
+    Retriable(String),
+    Parked(String),
+}
+
+pub async fn run_sweeper(
+    state: Arc<XrpcState<impl HttpTransport, impl Clock>>,
+    shutdown: tokio_util::sync::CancellationToken,
+) {
+    let mut tick = tokio::time::interval(SWEEP_INTERVAL);
+    tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    let _first = tick.tick().await;
+    let mut memory = SweepMemory::default();
+    loop {
+        tokio::select! {
+            () = shutdown.cancelled() => return,
+            _ = tick.tick() => sweep_tick(&state, &mut memory).await,
+        }
+    }
+}
+
+pub(crate) async fn sweep_tick(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    memory: &mut SweepMemory,
+) {
+    let now_micros = state.atproto.now().get();
+    let candidates: Vec<RepoDid> = state
+        .index
+        .hosted_repos()
+        .into_iter()
+        .filter(|did| did.as_str().starts_with("did:plc:"))
+        .filter(|did| !memory.settled.contains(did.as_str()))
+        .filter(|did| memory.is_due(did.as_str(), now_micros))
+        .collect();
+    if candidates.is_empty() {
+        return;
+    }
+    let knot_public = match state.secrets.public_key(&state.knot_did) {
+        Ok(public) => public,
+        Err(error) => {
+            tracing::error!(
+                %error,
+                "the knot signer is unavailable, so this sweep ends before the first submission"
+            );
+            return;
+        }
+    };
+    let target = RepoTarget::new(&knot_public, &state.knot_service_url);
+    for did in candidates {
+        match reconcile(state, &target, &did).await {
+            Outcome::Settled => {
+                memory.settle(did.as_str());
+                tracing::info!(repo = %did, "plc document matches the desired account shape");
+            }
+            Outcome::Submitted => {
+                memory.clear(did.as_str());
+                tracing::info!(
+                    repo = %did,
+                    "plc operation accepted; verification lands on the next pass"
+                );
+            }
+            Outcome::Retriable(message) => {
+                if memory.schedule(did.as_str(), now_micros) <= 2 {
+                    tracing::warn!(repo = %did, %message, "plc submission will retry");
+                }
+            }
+            Outcome::Parked(message) => {
+                memory.park(did.as_str());
+                tracing::error!(repo = %did, %message, "plc reconciler parked this repository");
+            }
+        }
+        tokio::time::sleep(SUBMIT_GAP).await;
+    }
+}
+
+async fn reconcile(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    target: &RepoTarget,
+    did: &RepoDid,
+) -> Outcome {
+    let last_op = match state.atproto.last_plc_operation(did).await {
+        Ok(Some(op)) => op,
+        Ok(None) => return submit_genesis(state, did).await,
+        Err(error) => return Outcome::Retriable(error.to_string()),
+    };
+    if last_op.get("type").and_then(Value::as_str) == Some(PLC_TOMBSTONE_TYPE) {
+        return Outcome::Parked(format!(
+            "{did} was tombstoned in the directory; its history is closed"
+        ));
+    }
+    match target.satisfied_by(&last_op) {
+        Ok(true) => {
+            clear_pending(state, did).await;
+            Outcome::Settled
+        }
+        Ok(false) => {
+            let signer = match signer_for(state, target.knot_did_key(), &last_op, did) {
+                Ok(signer) => signer,
+                Err(outcome) => return outcome,
+            };
+            match knot_atproto::update_operation(&signer, &last_op, target) {
+                Ok(update) => post(state, did, &update).await,
+                Err(error) => Outcome::Parked(error.to_string()),
+            }
+        }
+        Err(error) => Outcome::Parked(error.to_string()),
+    }
+}
+
+async fn submit_genesis(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    did: &RepoDid,
+) -> Outcome {
+    let wanted = did.clone();
+    match with_meta(state, move |meta| {
+        Ok(pending_entries(meta)?
+            .into_iter()
+            .find(|entry| entry.did == wanted.as_str()))
+    })
+    .await
+    {
+        Err(error) => Outcome::Retriable(format!("couldn't read the pending queue: {error}")),
+        Ok(None) => {
+            Outcome::Parked("the directory holds no operations and no genesis is queued".to_owned())
+        }
+        Ok(Some(entry)) => post(state, did, &entry.operation).await,
+    }
+}
+
+async fn post(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    did: &RepoDid,
+    operation: &Value,
+) -> Outcome {
+    match state.atproto.submit_plc_operation(did, operation).await {
+        Ok(()) => Outcome::Submitted,
+        Err(AtprotoError::PlcSubmit { status, .. }) if !status.is_transient() => {
+            Outcome::Parked(format!(
+                "the directory rejected this operation with HTTP {status}; \
+                 resubmitting identical bytes can't converge"
+            ))
+        }
+        Err(error) => Outcome::Retriable(error.to_string()),
+    }
+}
+
+fn signer_for(
+    state: &XrpcState<impl HttpTransport, impl Clock>,
+    knot_did_key: &str,
+    last_op: &Value,
+    did: &RepoDid,
+) -> Result<knot_runtime::K256Signer, Outcome> {
+    let rotation_names_knot = last_op
+        .get("rotationKeys")
+        .and_then(Value::as_array)
+        .is_some_and(|keys| keys.iter().any(|key| key.as_str() == Some(knot_did_key)));
+    if rotation_names_knot {
+        return state
+            .secrets
+            .signer(&state.knot_did)
+            .map_err(|_| Outcome::Parked("the sealed knot signer is missing".to_owned()));
+    }
+    knot_types::KnotId::new(did.as_str())
+        .ok()
+        .and_then(|id| {
+            state
+                .secrets
+                .signer(knot_secrets::SealedKeyId::from(&id))
+                .ok()
+        })
+        .ok_or_else(|| {
+            Outcome::Parked(format!(
+                "{did} rotates on its migration per-repo key and none is sealed; \
+                 point [atproto].repo_signing_keys at the migration archive"
+            ))
+        })
+}
+
+#[derive(serde::Deserialize)]
+struct ArchivedKey {
+    repo_did: String,
+    key_type: String,
+    secret_key_hex: String,
+}
+
+pub fn ingest_legacy_keys(
+    secrets: &knot_secrets::SealedStore,
+    archive: &Path,
+) -> Result<usize, XrpcError> {
+    let bytes = std::fs::read(archive)
+        .map_err(|error| XrpcError::internal(format!("reading {}: {error}", archive.display())))?;
+    let entries: Vec<ArchivedKey> =
+        serde_json::from_slice(&bytes).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let provided = entries
+        .into_iter()
+        .filter_map(|entry| match archived_scalar(&entry) {
+            Ok(pair) => Some(pair),
+            Err(reason) => {
+                tracing::warn!(
+                    repo_did = %entry.repo_did,
+                    %reason,
+                    "skipped a row in the migration key archive"
+                );
+                None
+            }
+        });
+    secrets
+        .ingest(provided)
+        .map_err(|error| XrpcError::internal(error.to_string()))
+}
+
+fn archived_scalar(
+    entry: &ArchivedKey,
+) -> Result<(knot_secrets::SealedKeyId, [u8; 32]), &'static str> {
+    if entry.key_type != "k256" {
+        return Err("unsupported key type");
+    }
+    let scalar = knot_types::decode_hex(&entry.secret_key_hex).ok_or("the secret key isn't hex")?;
+    let scalar: [u8; 32] = scalar
+        .try_into()
+        .map_err(|_| "the secret key isn't a 32-byte scalar")?;
+    let id = knot_types::KnotId::new(&entry.repo_did)
+        .map_err(|_| "the repo DID isn't a knot identity")?;
+    Ok((knot_secrets::SealedKeyId::from(&id), scalar))
+}
+
+#[cfg(test)]
+mod backoff_tests {
+    use super::*;
+
+    #[test]
+    fn backoff_doubles_to_3600_seconds_and_sweep_parks_on_twelfth_failure() {
+        let mut memory = SweepMemory::default();
+        let did = "did:plc:nelpet";
+        for want_seconds in [30u64, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600] {
+            memory.schedule(did, 0);
+            assert_eq!(memory.waiting[did].due_at_micros / 1_000_000, want_seconds);
+        }
+        memory.schedule(did, 0);
+        assert!(
+            memory.is_parked(did),
+            "the sweep parks the repository on the twelfth failure"
+        );
+    }
+}
