@@ -61,17 +61,6 @@ func UpdateRepoState(ctx context.Context, e DBTX, repoDid syntax.DID, state mode
 	return nil
 }
 
-func DeleteRepo(ctx context.Context, e DBTX, did syntax.DID, rkey syntax.RecordKey) error {
-	if _, err := e.ExecContext(ctx,
-		`delete from repos where did = $1 and rkey = $2`,
-		did,
-		rkey,
-	); err != nil {
-		return fmt.Errorf("deleting repo: %w", err)
-	}
-	return nil
-}
-
 const repoColumns = `
 	did,
 	rkey,
@@ -122,6 +111,26 @@ func GetRepoByRepoDid(ctx context.Context, e DBTX, repoDid syntax.DID) (*models.
 		return nil, fmt.Errorf("querying repo: %w", err)
 	}
 	return repo, nil
+}
+
+func DesynchronizeReposByKnotHost(ctx context.Context, e DBTX, host *models.Host) (int64, error) {
+	res, err := e.ExecContext(ctx,
+		`update repos
+		set state = $1
+		where state = $2 and knot_domain in ($3, $4)`,
+		models.RepoStateDesynchronized,
+		models.RepoStateActive,
+		host.URL(),
+		host.Hostname,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("desynchronizing repos by knot host: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("counting desynchronized repos: %w", err)
+	}
+	return n, nil
 }
 
 func GetRepoByAtUri(ctx context.Context, e DBTX, aturi syntax.ATURI) (*models.Repo, error) {

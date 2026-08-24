@@ -4,9 +4,9 @@ import (
 	"context"
 	"log/slog"
 	"sync"
-	"sync/atomic"
 	"time"
 
+	"tangled.org/core/knotfeed"
 	"tangled.org/core/log"
 )
 
@@ -18,17 +18,19 @@ type ParallelScheduler struct {
 	feeder    chan *Task
 	lk        sync.Mutex
 	scheduled map[string][]*Task
-	lastSeq   atomic.Int64
 
 	logger *slog.Logger
 }
 
 type Task struct {
-	Key     string
-	message []byte
+	Key string
+
+	repoDid string
+	seq     int64
+	op      knotfeed.RecordOp
 }
 
-func NewParallelScheduler(maxC int, ident string, do func(context.Context, *Task) error) *ParallelScheduler {
+func NewParallelScheduler(maxC int, do func(context.Context, *Task) error) *ParallelScheduler {
 	return &ParallelScheduler{
 		concurrency: maxC,
 		do:          do,
@@ -41,6 +43,25 @@ func NewParallelScheduler(maxC int, ident string, do func(context.Context, *Task
 func (s *ParallelScheduler) Start(ctx context.Context) {
 	for range s.concurrency {
 		go s.ForEach(ctx, s.do)
+	}
+}
+
+func (s *ParallelScheduler) Drain(ctx context.Context) {
+	for {
+		s.lk.Lock()
+		remaining := 0
+		for _, queue := range s.scheduled {
+			remaining += len(queue)
+		}
+		s.lk.Unlock()
+		if remaining == 0 {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }
 
@@ -72,6 +93,7 @@ func (s *ParallelScheduler) ForEach(ctx context.Context, fn func(context.Context
 			default:
 			}
 			if err := fn(ctx, task); err != nil {
+				firehoseRefOpsFailed.Inc()
 				s.logger.Error("event handler failed", "err", err)
 			}
 
@@ -88,15 +110,8 @@ func (s *ParallelScheduler) ForEach(ctx context.Context, fn func(context.Context
 					task = rem[0]
 					s.scheduled[task.Key] = rem[1:]
 				}
-
-				// TODO: update seq from received message
-				s.lastSeq.Store(time.Now().UnixNano())
 			}()
 			s.lk.Unlock()
 		}
 	}
-}
-
-func (s *ParallelScheduler) LastSeq() int64 {
-	return s.lastSeq.Load()
 }

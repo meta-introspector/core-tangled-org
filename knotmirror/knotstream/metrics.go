@@ -5,24 +5,26 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promauto"
 )
 
-// KnotStream metrics
 var (
-	knotstreamEventsReceived = promauto.NewCounter(prometheus.CounterOpts{
-		Name: "knotmirror_knotstream_events_received_total",
-		Help: "Total number of events received from knotstream",
+	firehoseRefOpsReceived = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "knotmirror_firehose_ref_ops_received_total",
+		Help: "Total number of git.ref ops received from knot firehoses",
 	})
-	knotstreamEventsProcessed = promauto.NewCounter(prometheus.CounterOpts{
-		Name: "knotmirror_knotstream_events_processed_total",
-		Help: "Total number of events successfully processed",
+	firehoseRefOpsProcessed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "knotmirror_firehose_ref_ops_processed_total",
+		Help: "Total number of git.ref ops that marked a repo desynchronized",
 	})
-	knotstreamEventsSkipped = promauto.NewCounter(prometheus.CounterOpts{
-		Name: "knotmirror_knotstream_events_skipped_total",
-		Help: "Total number of events skipped (not tracked)",
+	firehoseRefOpsFailed = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "knotmirror_firehose_ref_ops_failed_total",
+		Help: "Total number of git.ref ops whose desynchronization mark failed",
+	})
+	firehoseRefOpsSkipped = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "knotmirror_firehose_ref_ops_skipped_total",
+		Help: "Total number of git.ref ops skipped (unknown or non-active repo)",
 	})
 )
 
-// slurper metrics
 var connectedInbound = promauto.NewGauge(prometheus.GaugeOpts{
 	Name: "knotmirror_connected_inbound",
-	Help: "Number of inbound knotstream we are consuming",
+	Help: "Number of inbound knot firehoses we are consuming",
 })

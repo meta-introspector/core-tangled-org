@@ -93,73 +93,6 @@ in
             description = "Jetstream WebSocket endpoint";
           };
         };
-
-        # knotstream consumer configuration
-        knotstream = {
-          retryInterval = mkOption {
-            type = types.str;
-            default = "60s";
-            description = "Initial retry interval for knotstream consumer";
-          };
-
-          maxRetryInterval = mkOption {
-            type = types.str;
-            default = "120m";
-            description = "Maximum retry interval for knotstream consumer";
-          };
-
-          connectionTimeout = mkOption {
-            type = types.str;
-            default = "5s";
-            description = "Connection timeout for knotstream consumer";
-          };
-
-          workerCount = mkOption {
-            type = types.int;
-            default = 64;
-            description = "Number of workers for knotstream consumer";
-          };
-
-          queueSize = mkOption {
-            type = types.int;
-            default = 100;
-            description = "Queue size for knotstream consumer";
-          };
-        };
-
-        # spindlestream consumer configuration
-        spindlestream = {
-          retryInterval = mkOption {
-            type = types.str;
-            default = "60s";
-            description = "Initial retry interval for spindlestream consumer";
-          };
-
-          maxRetryInterval = mkOption {
-            type = types.str;
-            default = "120m";
-            description = "Maximum retry interval for spindlestream consumer";
-          };
-
-          connectionTimeout = mkOption {
-            type = types.str;
-            default = "5s";
-            description = "Connection timeout for spindlestream consumer";
-          };
-
-          workerCount = mkOption {
-            type = types.int;
-            default = 64;
-            description = "Number of workers for spindlestream consumer";
-          };
-
-          queueSize = mkOption {
-            type = types.int;
-            default = 100;
-            description = "Queue size for spindlestream consumer";
-          };
-        };
-
         # resend configuration
         resend = {
           sentFrom = mkOption {
@@ -338,18 +271,6 @@ in
             TANGLED_REDIS_DB = toString cfg.redis.db;
 
             TANGLED_JETSTREAM_ENDPOINT = cfg.jetstream.endpoint;
-
-            TANGLED_KNOTSTREAM_RETRY_INTERVAL = cfg.knotstream.retryInterval;
-            TANGLED_KNOTSTREAM_MAX_RETRY_INTERVAL = cfg.knotstream.maxRetryInterval;
-            TANGLED_KNOTSTREAM_CONNECTION_TIMEOUT = cfg.knotstream.connectionTimeout;
-            TANGLED_KNOTSTREAM_WORKER_COUNT = toString cfg.knotstream.workerCount;
-            TANGLED_KNOTSTREAM_QUEUE_SIZE = toString cfg.knotstream.queueSize;
-
-            TANGLED_SPINDLESTREAM_RETRY_INTERVAL = cfg.spindlestream.retryInterval;
-            TANGLED_SPINDLESTREAM_MAX_RETRY_INTERVAL = cfg.spindlestream.maxRetryInterval;
-            TANGLED_SPINDLESTREAM_CONNECTION_TIMEOUT = cfg.spindlestream.connectionTimeout;
-            TANGLED_SPINDLESTREAM_WORKER_COUNT = toString cfg.spindlestream.workerCount;
-            TANGLED_SPINDLESTREAM_QUEUE_SIZE = toString cfg.spindlestream.queueSize;
 
             TANGLED_RESEND_SENT_FROM = cfg.resend.sentFrom;
 
