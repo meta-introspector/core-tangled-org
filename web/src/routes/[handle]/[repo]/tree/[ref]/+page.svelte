@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { commitStatuses } from "$lib/api/commitStatuses";
+	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoRepoindexviewSkeletonFixture from "$lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
 	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
@@ -7,15 +7,11 @@
 
 	let { data } = $props();
 
-	const pipelineStatuses = $derived(
-		Promise.all([data.content, data.repo]).then(([content, repo]) =>
-			commitStatuses(
-				repo.spindle,
-				repo.ownerHandle,
-				repo.name,
-				content.commits.map((commit) => commit.hash)
-			)
-		)
+	const pipelineStatuses = liveCommitStatuses(() =>
+		Promise.all([data.content, data.repo]).then(([content, repo]) => ({
+			repo,
+			shas: content.commits.map((commit) => commit.hash)
+		}))
 	);
 </script>
 
