@@ -240,7 +240,7 @@ func (r *Resyncer) doResync(ctx context.Context, repoDid syntax.DID) (bool, erro
 			r.knotBackoffMu.Unlock()
 			return false, nil
 		}
-		// TODO: suspend repo on 404. KnotStream updates will change the repo state back online
+		// TODO: suspend repo on 404. Firehose updates will change the repo state back online
 		return false, fmt.Errorf("knot unreachable: %w", err)
 	}
 
@@ -260,7 +260,7 @@ func (r *Resyncer) doResync(ctx context.Context, repoDid syntax.DID) (bool, erro
 	}
 
 	// request index to zoekt server
-	// NOTE: indexing after full git resync is bad design. We are doing _after_ the sync because knotstream event doesn't include repository refs.
+	// NOTE: indexing after full git resync is bad design. We are doing _after_ the sync because the firehose's git.ref ops don't carry the repository's full ref set.
 	// NOTE: and zoekt indexer should directly subscribe to the knot. remove this when we have knotrelay.
 	if r.cfg.Search.ZoektUrl != "" {
 		go func() {

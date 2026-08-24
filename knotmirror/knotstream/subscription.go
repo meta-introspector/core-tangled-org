@@ -1,22 +1,40 @@
 package knotstream
 
-import "tangled.org/core/knotmirror/models"
+import (
+	"sync/atomic"
 
-// subscription represents websocket connection with that host
+	"tangled.org/core/knotmirror/models"
+)
+
 type subscription struct {
 	hostname string
 
-	// embedded parallel job scheduler
+	lastSeq    atomic.Int64
+	appliedSeq atomic.Int64
+
 	scheduler *ParallelScheduler
 }
 
 func (s *subscription) LastSeq() int64 {
-	return s.scheduler.LastSeq()
+	return s.lastSeq.Load()
+}
+
+func (s *subscription) AppliedSeq() int64 {
+	return s.appliedSeq.Load()
+}
+
+func (s *subscription) MarkApplied(seq int64) {
+	for {
+		current := s.appliedSeq.Load()
+		if seq <= current || s.appliedSeq.CompareAndSwap(current, seq) {
+			return
+		}
+	}
 }
 
 func (s *subscription) HostCursor() models.HostCursor {
 	return models.HostCursor{
 		Hostname: s.hostname,
-		LastSeq:  s.LastSeq(),
+		LastSeq:  s.AppliedSeq(),
 	}
 }
