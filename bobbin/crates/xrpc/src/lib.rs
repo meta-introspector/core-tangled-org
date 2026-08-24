@@ -51,7 +51,6 @@ use bobbin_types::sh_tangled::feed::comment::{
 };
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
-use bobbin_types::sh_tangled::git::ref_update::{RefUpdate, RefUpdateRecord};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::graph::list_network_vouches::ListNetworkVouches;
 use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
@@ -346,11 +345,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.feed.listReactions", get(list_reactions))
         .route("/xrpc/sh.tangled.feed.countReactions", get(count_reactions))
-        .route("/xrpc/sh.tangled.git.listRefUpdates", get(list_ref_updates))
-        .route(
-            "/xrpc/sh.tangled.git.countRefUpdates",
-            get(count_ref_updates),
-        )
         .route(
             "/xrpc/sh.tangled.repo.listCollaborators",
             get(list_collaborators),
@@ -413,14 +407,6 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/sh.tangled.graph.countFollowsBy",
             get(count_follows_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.git.listRefUpdatesBy",
-            get(list_ref_updates_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.git.countRefUpdatesBy",
-            get(count_ref_updates_by),
         )
         .route(
             "/xrpc/sh.tangled.knot.listMembersBy",
@@ -1209,7 +1195,6 @@ edge_kinds! {
     "sh.tangled.feed.reaction" => ReactionRecord, SubjectShape::AnyAtUri, mirror ReactionBy;
     "sh.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "sh.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
-    "sh.tangled.git.refUpdate" => RefUpdateRecord, SubjectShape::BareDid, mirror RefUpdateBy;
     "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
     "sh.tangled.knot.member" => KnotMemberRecord, SubjectShape::BareDid, mirror KnotMemberBy;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
@@ -2327,20 +2312,6 @@ async fn count_reactions(
     count_for::<ReactionRecord>(&state, q).map(Json)
 }
 
-async fn list_ref_updates(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<RefUpdateRecord, RefUpdate<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_ref_updates(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<RefUpdateRecord>(&state, q).map(Json)
-}
-
 async fn list_collaborators(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
@@ -2605,19 +2576,6 @@ async fn count_follows_by(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<FollowBy>(&state, q).map(Json)
-}
-
-async fn list_ref_updates_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<RefUpdateBy, RefUpdate<DefaultStr>, _>(&state, q).await
-}
-async fn count_ref_updates_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<RefUpdateBy>(&state, q).map(Json)
 }
 
 async fn list_knot_members_by(
@@ -3043,10 +3001,10 @@ async fn list_recipients(
     let mut seen = BTreeSet::new();
     let mut dids = Vec::new();
     for src in &filtered {
-        if let Some(did) = owner_did_from_aturi(src) {
-            if seen.insert(did.to_string()) {
-                dids.push(did.to_string());
-            }
+        if let Some(did) = owner_did_from_aturi(src)
+            && seen.insert(did.to_string())
+        {
+            dids.push(did.to_string());
         }
     }
 

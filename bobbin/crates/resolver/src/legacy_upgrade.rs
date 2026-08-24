@@ -4,11 +4,10 @@ use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
     LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment,
     LegacyKnotMember, LegacyPublicKey, LegacyPull, LegacyPullComment, LegacyRecord,
-    LegacyRefUpdate, LegacyRepo, LegacySource, LegacyStar, LegacyTarget,
+    LegacyRepo, LegacySource, LegacyStar, LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::star::{Repo as StarRepo, Star, StarString, StarSubject};
-use bobbin_types::sh_tangled::git::ref_update::RefUpdate;
 use bobbin_types::sh_tangled::knot::member::Member as KnotMember;
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
 use bobbin_types::sh_tangled::public_key::PublicKey;
@@ -31,8 +30,8 @@ use jacquard_common::types::recordkey::Rkey;
 
 #[derive(Debug)]
 pub enum DecodedRecord {
-    Canon(Record),
-    Legacy(LegacyRecord),
+    Canon(Box<Record>),
+    Legacy(Box<LegacyRecord>),
 }
 
 impl DecodedRecord {
@@ -41,25 +40,25 @@ impl DecodedRecord {
         bytes: &[u8],
     ) -> Result<Self, ExtractError> {
         match Record::from_json_bytes(nsid, bytes) {
-            Ok(record) => Ok(Self::Canon(record)),
+            Ok(record) => Ok(Self::Canon(Box::new(record))),
             Err(canon_err) => {
                 let normalized = normalize_record_fields(bytes);
                 let working: &[u8] = normalized.as_deref().unwrap_or(bytes);
                 if normalized.is_some()
                     && let Ok(record) = Record::from_json_bytes(nsid, working)
                 {
-                    return Ok(Self::Canon(record));
+                    return Ok(Self::Canon(Box::new(record)));
                 }
                 if let Some(scrubbed) = scrub_record_bytes(nsid, working) {
                     if let Ok(record) = Record::from_json_bytes(nsid, &scrubbed) {
-                        return Ok(Self::Canon(record));
+                        return Ok(Self::Canon(Box::new(record)));
                     }
                     if let Ok(legacy) = LegacyRecord::from_json_bytes(nsid, &scrubbed) {
-                        return Ok(Self::Legacy(legacy));
+                        return Ok(Self::Legacy(Box::new(legacy)));
                     }
                 }
                 match LegacyRecord::from_json_bytes(nsid, working) {
-                    Ok(legacy) => Ok(Self::Legacy(legacy)),
+                    Ok(legacy) => Ok(Self::Legacy(Box::new(legacy))),
                     Err(_) => Err(canon_err),
                 }
             }
@@ -186,8 +185,8 @@ pub async fn decode_canon_or_upgrade<S: BosStr + AsRef<str>>(
     resolver: &RepoIdResolver,
 ) -> Result<Record, ExtractError> {
     match DecodedRecord::try_decode(nsid, bytes)? {
-        DecodedRecord::Canon(r) => Ok(r),
-        DecodedRecord::Legacy(legacy) => upgrade(legacy, resolver)
+        DecodedRecord::Canon(r) => Ok(*r),
+        DecodedRecord::Legacy(legacy) => upgrade(*legacy, resolver)
             .await
             .ok_or_else(|| upgrade_failed(nsid)),
     }
@@ -200,9 +199,9 @@ pub async fn decode_canon_or_upgrade_bytes<'a, S: BosStr + AsRef<str>>(
 ) -> Result<(Record, alloc::borrow::Cow<'a, [u8]>), ExtractError> {
     let decoded = DecodedRecord::try_decode(nsid, bytes)?;
     match decoded {
-        DecodedRecord::Canon(r) => Ok((r, alloc::borrow::Cow::Borrowed(bytes))),
+        DecodedRecord::Canon(r) => Ok((*r, alloc::borrow::Cow::Borrowed(bytes))),
         DecodedRecord::Legacy(legacy) => {
-            let canon = upgrade(legacy, resolver)
+            let canon = upgrade(*legacy, resolver)
                 .await
                 .ok_or_else(|| upgrade_failed(nsid))?;
             let canon_bytes = serialize_canon_variant(&canon).map_err(ExtractError::DecodeJson)?;
@@ -217,13 +216,12 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::Issue(r) => serde_json::to_vec(r),
         Record::Pull(r) => serde_json::to_vec(r),
         Record::Collaborator(r) => serde_json::to_vec(r),
-        Record::RefUpdate(r) => serde_json::to_vec(r),
         Record::Star(r) => serde_json::to_vec(r),
         Record::PublicKey(r) => serde_json::to_vec(r),
         Record::Repo(r) => serde_json::to_vec(r),
         Record::KnotMember(r) => serde_json::to_vec(r),
         _ => unreachable!(
-            "upgrade only produces FeedComment/Issue/Pull/Collaborator/RefUpdate/Star/PublicKey/Repo/KnotMember"
+            "upgrade only produces FeedComment/Issue/Pull/Collaborator/Star/PublicKey/Repo/KnotMember"
         ),
     }
 }
@@ -232,12 +230,11 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
     match legacy {
         LegacyRecord::Issue(l) => upgrade_issue(l, resolver).await.map(Record::Issue),
         LegacyRecord::IssueComment(l) => Some(Record::FeedComment(upgrade_issue_comment(l))),
-        LegacyRecord::Pull(l) => upgrade_pull(l, resolver).await.map(Record::Pull),
+        LegacyRecord::Pull(l) => upgrade_pull(*l, resolver).await.map(Record::Pull),
         LegacyRecord::PullComment(l) => Some(Record::FeedComment(upgrade_pull_comment(l))),
         LegacyRecord::Collaborator(l) => upgrade_collaborator(l, resolver)
             .await
             .map(Record::Collaborator),
-        LegacyRecord::RefUpdate(l) => Some(Record::RefUpdate(upgrade_ref_update(l))),
         LegacyRecord::Star(l) => upgrade_star(l, resolver).await.map(Record::Star),
         LegacyRecord::PublicKey(l) => Some(Record::PublicKey(upgrade_public_key(l))),
         LegacyRecord::Repo(l) => Some(Record::Repo(upgrade_repo(l))),
@@ -447,21 +444,6 @@ async fn upgrade_collaborator(
     })
 }
 
-fn upgrade_ref_update(l: LegacyRefUpdate<DefaultStr>) -> RefUpdate<DefaultStr> {
-    RefUpdate {
-        changed_files: None,
-        committer_did: l.committer_did,
-        meta: l.meta,
-        new_sha: l.new_sha,
-        old_sha: l.old_sha,
-        owner_did: l.owner_did,
-        push_options: None,
-        r#ref: l.r#ref,
-        repo: l.repo_did,
-        extra_data: l.extra_data,
-    }
-}
-
 async fn upgrade_star(
     l: LegacyStar<DefaultStr>,
     resolver: &RepoIdResolver,
@@ -542,7 +524,7 @@ mod tests {
             .expect("legacy issue must decode");
         assert!(matches!(
             decoded,
-            DecodedRecord::Legacy(LegacyRecord::Issue(_))
+            DecodedRecord::Legacy(l) if matches!(*l, LegacyRecord::Issue(_))
         ));
     }
 
@@ -552,9 +534,10 @@ mod tests {
         let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.repo.issue"), json)
             .expect("canon issue must decode");
         match decoded {
-            DecodedRecord::Canon(Record::Issue(i)) => {
-                assert_eq!(i.repo.as_ref(), "did:plc:squid")
-            }
+            DecodedRecord::Canon(record) => match *record {
+                Record::Issue(i) => assert_eq!(i.repo.as_ref(), "did:plc:squid"),
+                other => panic!("expected canon issue, got {other:?}"),
+            },
             other => panic!("expected canon issue, got {other:?}"),
         }
     }
@@ -640,7 +623,7 @@ mod tests {
         ] {
             let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.repo.pull"), json)
                 .expect("partial pull must scrub-recover");
-            assert!(matches!(decoded, DecodedRecord::Canon(Record::Pull(_))));
+            assert!(matches!(decoded, DecodedRecord::Canon(r) if matches!(*r, Record::Pull(_))));
         }
     }
 
@@ -649,7 +632,10 @@ mod tests {
         let json = br#"{"$type":"sh.tangled.label.op","add":[{"key":"at://did:plc:limpet/sh.tangled.label.definition/k","value":"v"}],"delete":null,"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
         let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.label.op"), json)
             .expect("label.op with null delete must scrub-recover");
-        assert!(matches!(decoded, DecodedRecord::Canon(Record::LabelOp(_))));
+        assert!(matches!(
+            decoded,
+            DecodedRecord::Canon(r) if matches!(*r, Record::LabelOp(_))
+        ));
     }
 
     #[test]
@@ -658,10 +644,13 @@ mod tests {
         let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.actor.profile"), json)
             .expect("profile with empty preferredHandle must scrub-recover");
         match decoded {
-            DecodedRecord::Canon(Record::Profile(p)) => {
-                assert!(p.preferred_handle.is_none());
-                assert_eq!(p.description.as_deref(), Some("hi"));
-            }
+            DecodedRecord::Canon(record) => match *record {
+                Record::Profile(p) => {
+                    assert!(p.preferred_handle.is_none());
+                    assert_eq!(p.description.as_deref(), Some("hi"));
+                }
+                other => panic!("expected canon profile, got {other:?}"),
+            },
             other => panic!("expected canon profile, got {other:?}"),
         }
     }
@@ -671,7 +660,10 @@ mod tests {
         let json = br#"{"$type":"sh.tangled.graph.follow","subject":"did:plc:bailey","createdAt":"2026-05-01T00:00:00Z"}"#;
         let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.graph.follow"), json)
             .expect("follow has no legacy form, must decode canon");
-        assert!(matches!(decoded, DecodedRecord::Canon(Record::Follow(_))));
+        assert!(matches!(
+            decoded,
+            DecodedRecord::Canon(r) if matches!(*r, Record::Follow(_))
+        ));
     }
 
     #[test]
@@ -752,8 +744,8 @@ mod tests {
             .expect("issue must legacy-decode after createdAt fill");
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         let canon = match decoded {
-            DecodedRecord::Canon(r) => r,
-            DecodedRecord::Legacy(l) => upgrade(l, &resolver).await.expect("upgrade"),
+            DecodedRecord::Canon(r) => *r,
+            DecodedRecord::Legacy(l) => upgrade(*l, &resolver).await.expect("upgrade"),
         };
         match canon {
             Record::Issue(i) => {
@@ -779,8 +771,8 @@ mod tests {
             )
             .await;
         let canon = match decoded {
-            DecodedRecord::Canon(r) => r,
-            DecodedRecord::Legacy(l) => upgrade(l, &resolver).await.expect("upgrade"),
+            DecodedRecord::Canon(r) => *r,
+            DecodedRecord::Legacy(l) => upgrade(*l, &resolver).await.expect("upgrade"),
         };
         match canon {
             Record::Pull(p) => assert_eq!(AsRef::<str>::as_ref(&p.title), "meow"),
@@ -969,7 +961,7 @@ mod tests {
             .expect("legacy publicKey must decode");
         assert!(matches!(
             decoded,
-            DecodedRecord::Legacy(LegacyRecord::PublicKey(_))
+            DecodedRecord::Legacy(l) if matches!(*l, LegacyRecord::PublicKey(_))
         ));
     }
 
@@ -980,7 +972,7 @@ mod tests {
             .expect("legacy repo must decode");
         assert!(matches!(
             decoded,
-            DecodedRecord::Legacy(LegacyRecord::Repo(_))
+            DecodedRecord::Legacy(l) if matches!(*l, LegacyRecord::Repo(_))
         ));
     }
 
@@ -1002,23 +994,6 @@ mod tests {
                 );
             }
             other => panic!("expected canon pull, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn upgrade_ref_update_renames_repo_did_to_repo() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.git.refUpdate","ref":"refs/heads/main","committerDid":"did:plc:olaren","repoDid":"did:plc:scallop","oldSha":"0000000000000000000000000000000000000000","newSha":"1111111111111111111111111111111111111111","meta":{"isDefaultRef":true,"commitCount":{}}}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.git.refUpdate"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::RefUpdate(r) => {
-                assert_eq!(r.repo, did("did:plc:scallop"));
-                assert!(r.changed_files.is_none());
-                assert!(r.push_options.is_none());
-            }
-            other => panic!("expected canon ref update, got {other:?}"),
         }
     }
 

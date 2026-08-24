@@ -1,4 +1,5 @@
 pub mod client;
+pub mod firehose;
 pub mod gate;
 pub mod orchestrator;
 pub mod registry;
@@ -9,5 +10,5 @@ pub use client::{AclEntry, AclListing, Completeness, KnotClient, KnotClientError
 pub use gate::CapabilityGate;
 pub use orchestrator::Orchestrator;
 pub use registry::KnotRegistry;
-pub use roster::{AclOp, Cursor, Roster};
+pub use roster::{Cursor, Roster};
 pub use stream::{StreamConfig, run_stream};

@@ -332,7 +332,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         GuardedWs::shared(Arc::new(|addrs: &[SocketAddr]| {
             match addrs.iter().find_map(|sa| classify_ip(&sa.ip())) {
                 Some(reason) => Err(NetworkError::Connect(format!(
-                    "knot eventstream resolves to {reason} address space"
+                    "knot firehose resolves to {reason} address space"
                 ))),
                 None => Ok(()),
             }
