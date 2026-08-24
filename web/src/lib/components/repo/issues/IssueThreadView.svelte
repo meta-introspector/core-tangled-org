@@ -26,7 +26,11 @@
 	import EyeOff from "$icon/eye-off";
 	import { createAction } from "$lib/action.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import { createEntitySubscription, deleteSubscription, getSubscriptionRkey } from "$lib/api/graph";
+	import {
+		createEntitySubscription,
+		deleteSubscription,
+		getSubscriptionRkey
+	} from "$lib/api/graph";
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
 	import type { RecordView } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
@@ -34,7 +38,9 @@
 	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 	import CommentList from "$lib/components/comment/CommentList.svelte";
 	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
-	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import IssueBody from "$lib/components/repo/issues/IssueBody.svelte";
 	import IssueForm from "$lib/components/repo/issues/IssueForm.svelte";
@@ -60,6 +66,7 @@
 	let props: Props = $props();
 
 	const auth = getAuth();
+	const reporting = createReporting();
 	const notifications = getNotifications();
 
 	// local state for optimistic replies, re-synced when streamed props land
@@ -85,20 +92,32 @@
 
 	$effect(() => {
 		const did = auth.currentDid;
-		if (!props.bobbinUrl || !did) { subscribed = false; subRkey = null; subLoading = false; return; }
+		if (!props.bobbinUrl || !did) {
+			subscribed = false;
+			subRkey = null;
+			subLoading = false;
+			return;
+		}
 		let cancelled = false;
 		subLoading = true;
 		subError = null;
 		const ctx = createBobbinClient({ serviceUrl: props.bobbinUrl });
-		getSubscriptionRkey(ctx, did, entityUri).then((rkey) => {
-			if (cancelled) return;
-			subRkey = rkey;
-			subscribed = !!rkey;
-			subLoading = false;
-		}).catch(() => {
-			if (!cancelled) { subLoading = false; subError = "Could not load subscription state"; }
-		});
-		return () => { cancelled = true; };
+		getSubscriptionRkey(ctx, did, entityUri)
+			.then((rkey) => {
+				if (cancelled) return;
+				subRkey = rkey;
+				subscribed = !!rkey;
+				subLoading = false;
+			})
+			.catch(() => {
+				if (!cancelled) {
+					subLoading = false;
+					subError = "Could not load subscription state";
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	const toggleSubscription = async () => {
@@ -188,7 +207,9 @@
 	{#if auth.currentDid}
 		<button
 			type="button"
-			aria-label={subscribed ? "Unsubscribe from notifications" : "Subscribe to notifications"}
+			aria-label={subscribed
+				? "Unsubscribe from notifications"
+				: "Subscribe to notifications"}
 			class="cursor-pointer text-foreground-subtle hover:text-foreground-default disabled:opacity-50"
 			onclick={toggleSubscription}
 			disabled={subLoading}
@@ -247,14 +268,17 @@
 				<IssueBody body={issue.body} bodyHtml={issue.bodyHtml} />
 				<div class="mt-2 flex items-center gap-2">
 					<Reactions reactions={issue.reactions} subjectUri={issue.uri} alwaysShow />
-					<ReportMenu
-						class="ml-auto"
-						subjectUri={issue.uri}
-						subjectCid={issue.cid}
-						subjectNoun="issue"
-						authorDid={issue.authorDid}
-						authorHandle={issue.authorHandle}
-					/>
+					{#if reporting.canReport(issue.authorDid)}
+						<MoreMenu class="ml-auto" label="More actions for this issue">
+							<ReportItems
+								subjectUri={issue.uri}
+								subjectCid={issue.cid}
+								subjectNoun="issue"
+								authorDid={issue.authorDid}
+								authorHandle={issue.authorHandle}
+							/>
+						</MoreMenu>
+					{/if}
 				</div>
 				{#if removeIssue.error}
 					<div class="mt-3">

@@ -89,7 +89,7 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		// the actions row fades in on real hover, which a synthetic pointer cannot do, so
 		// assert the menu is in the tree rather than painted
 		await expect(

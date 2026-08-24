@@ -7,7 +7,9 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import ReportMenu from "$lib/components/moderation/ReportMenu.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
 		upsertViewerReaction,
@@ -36,6 +38,7 @@
 
 	const auth = getAuth();
 	const currentUser = $derived(auth?.currentUser ?? null);
+	const reporting = createReporting();
 
 	let replying = $state(false);
 	let editingUri = $state<string | null>(null);
@@ -123,15 +126,19 @@
 				>
 					<Trash2 class="size-3" />
 				</button>
-			{:else}
-				<ReportMenu
+			{:else if reporting.canReport(comment.authorDid)}
+				<MoreMenu
 					group="comment-actions"
-					subjectUri={comment.uri}
-					subjectCid={comment.cid}
-					subjectNoun="reply"
-					authorDid={comment.authorDid}
-					authorHandle={comment.authorHandle}
-				/>
+					label={`More actions for ${comment.authorHandle}'s reply`}
+				>
+					<ReportItems
+						subjectUri={comment.uri}
+						subjectCid={comment.cid}
+						subjectNoun="reply"
+						authorDid={comment.authorDid}
+						authorHandle={comment.authorHandle}
+					/>
+				</MoreMenu>
 			{/if}
 		</div>
 	{/if}
