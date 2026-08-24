@@ -4,6 +4,52 @@ use confique::Config;
 
 pub use template::{Key, Line, Lines, NoKeys, Segment, Shape, Template, TemplateError};
 
+#[derive(Debug)]
+pub struct MessageLines(Vec<String>);
+
+impl std::ops::Deref for MessageLines {
+    type Target = [String];
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl<'de> confique::serde::Deserialize<'de> for MessageLines {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: confique::serde::Deserializer<'de>,
+    {
+        struct Shaped;
+
+        impl<'de> confique::serde::de::Visitor<'de> for Shaped {
+            type Value = MessageLines;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a list of lines, or one newline-separated string")
+            }
+
+            fn visit_str<E: confique::serde::de::Error>(
+                self,
+                value: &str,
+            ) -> Result<MessageLines, E> {
+                Ok(MessageLines(value.lines().map(str::to_string).collect()))
+            }
+
+            fn visit_seq<A: confique::serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<MessageLines, A::Error> {
+                std::iter::from_fn(|| seq.next_element().transpose())
+                    .collect::<Result<Vec<String>, _>>()
+                    .map(MessageLines)
+            }
+        }
+
+        deserializer.deserialize_any(Shaped)
+    }
+}
+
 // Each msg field defines the enum of placeholders it accepts,
 // so a typo'ed `{handel}` in a given config gets caught at startup,
 // rather than printed at some poor pusher mid-push.
@@ -24,7 +70,7 @@ macro_rules! keys {
 }
 
 macro_rules! config_type {
-    (Lines) => { Vec<String> };
+    (Lines) => { MessageLines };
     (Line) => { String };
 }
 
@@ -40,13 +86,13 @@ macro_rules! parse_field {
 macro_rules! message_group {
     (
         $config:ident => $catalog:ident @ $prefix:literal {
-            $( $field:ident : $shape:ident<$keys:ty> = $default:tt ),+ $(,)?
+            $( $field:ident : $shape:ident<$keys:ty> @ $env:literal = $default:tt ),+ $(,)?
         }
     ) => {
         #[derive(Debug, ::confique::Config)]
         pub struct $config {
             $(
-                #[config(default = $default)]
+                #[config(env = $env, default = $default)]
                 pub $field: config_type!($shape),
             )+
         }
@@ -97,16 +143,16 @@ keys! {
 
 message_group! {
     PushConfig => PushMessages @ "messages.push" {
-        ack: Lines<PushAckKey> = ["{knot} received {refs}."],
-        pull_request: Lines<UrlKey> = [
+        ack: Lines<PushAckKey> @ "KNOT_MESSAGES_PUSH_ACK" = ["{knot} received {refs}."],
+        pull_request: Lines<UrlKey> @ "KNOT_MESSAGES_PUSH_PULL_REQUEST" = [
             "",
-            "-> Open stinky pull request for this branch:",
+            "-> Open pull request for this branch:",
             " {url}",
             ""
         ],
-        pipeline_clean: Lines<NoKeys> = ["pipeline compiled with no diagnostics"],
-        pipeline_none: Lines<NoKeys> = ["no pipelines to compile"],
-        ci_logs: Lines<CiLogsKey> = [
+        pipeline_clean: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_CLEAN" = ["pipeline compiled with no diagnostics"],
+        pipeline_none: Lines<NoKeys> @ "KNOT_MESSAGES_PUSH_PIPELINE_NONE" = ["no pipelines to compile"],
+        ci_logs: Lines<CiLogsKey> @ "KNOT_MESSAGES_PUSH_CI_LOGS" = [
             "-> Browse CI logs in your terminal:",
             "   ssh -t -p {port} {host} {repo} {sha}"
         ],
@@ -115,96 +161,96 @@ message_group! {
 
 message_group! {
     FetchConfig => FetchMessages @ "messages.fetch" {
-        motd: Lines<KnotKey> = ["Thanks for using {knot}!"],
-        enumerating: Lines<CountKey> = ["Enumerating objects: {count}, done."],
-        total: Lines<CountKey> = ["Total {count}, done."],
-        fatal: Line<ErrorKey> = "knot: {error}",
+        motd: Lines<KnotKey> @ "KNOT_MESSAGES_FETCH_MOTD" = ["Thanks for using {knot}!"],
+        enumerating: Lines<CountKey> @ "KNOT_MESSAGES_FETCH_ENUMERATING" = ["Enumerating objects: {count}, done."],
+        total: Lines<CountKey> @ "KNOT_MESSAGES_FETCH_TOTAL" = ["Total {count}, done."],
+        fatal: Line<ErrorKey> @ "KNOT_MESSAGES_FETCH_FATAL" = "knot: {error}",
     }
 }
 
 message_group! {
     RejectConfig => RejectMessages @ "messages.reject" {
-        reserved_refs: Line<NoKeys> = "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed",
-        cob_create_only: Line<NoKeys> = "existing refs/cobs/* object cannot be modified or deleted over the wire",
-        cob_delete: Line<NoKeys> = "refs/cobs/* stores append-only collaborative objects and cannot be deleted",
-        hidden_reserved: Line<NoKeys> = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed",
-        cob_verification: Line<ErrorKey> = "collaborative-object verification failed: {error}",
-        ref_exists: Line<NoKeys> = "reference already exists",
-        stale_old_value: Line<NoKeys> = "stale info: old value doesn't match",
-        missing_objects: Line<NoKeys> = "missing necessary objects",
-        missing_objects_for: Line<RefKey> = "missing necessary objects for {ref}",
-        atomic_failed: Line<NoKeys> = "atomic transaction failed",
-        atomic_aborted: Line<NoKeys> = "atomic push aborted",
-        authorization_unavailable: Line<NoKeys> = "authorization unavailable",
-        unpacker_error: Line<NoKeys> = "unpacker error",
-        ref_snapshot_unavailable: Line<NoKeys> = "ref snapshot unavailable",
-        object_migration_failed: Line<NoKeys> = "object migration failed",
+        reserved_refs: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_RESERVED_REFS" = "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed",
+        cob_create_only: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_CREATE_ONLY" = "existing refs/cobs/* object cannot be modified or deleted over the wire",
+        cob_delete: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_COB_DELETE" = "refs/cobs/* stores append-only collaborative objects and cannot be deleted",
+        hidden_reserved: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_HIDDEN_RESERVED" = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed",
+        cob_verification: Line<ErrorKey> @ "KNOT_MESSAGES_REJECT_COB_VERIFICATION" = "collaborative-object verification failed: {error}",
+        ref_exists: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_REF_EXISTS" = "reference already exists",
+        stale_old_value: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_STALE_OLD_VALUE" = "stale info: old value doesn't match",
+        missing_objects: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_MISSING_OBJECTS" = "missing necessary objects",
+        missing_objects_for: Line<RefKey> @ "KNOT_MESSAGES_REJECT_MISSING_OBJECTS_FOR" = "missing necessary objects for {ref}",
+        atomic_failed: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_ATOMIC_FAILED" = "atomic transaction failed",
+        atomic_aborted: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_ATOMIC_ABORTED" = "atomic push aborted",
+        authorization_unavailable: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_AUTHORIZATION_UNAVAILABLE" = "authorization unavailable",
+        unpacker_error: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_UNPACKER_ERROR" = "unpacker error",
+        ref_snapshot_unavailable: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_REF_SNAPSHOT_UNAVAILABLE" = "ref snapshot unavailable",
+        object_migration_failed: Line<NoKeys> @ "KNOT_MESSAGES_REJECT_OBJECT_MIGRATION_FAILED" = "object migration failed",
     }
 }
 
 message_group! {
     SshConfig => SshMessages @ "messages.ssh" {
-        greeting: Lines<GreetingKey> = [
+        greeting: Lines<GreetingKey> @ "KNOT_MESSAGES_SSH_GREETING" = [
             "Hi {user}! You're authenticated to {knot} knot.",
             "This knot serves git over ssh, so there's no shell here. :P",
             "Clone repo with: git clone {knot}:<repoDID>"
         ],
-        greeting_unknown: Lines<KnotKey> = [
+        greeting_unknown: Lines<KnotKey> @ "KNOT_MESSAGES_SSH_GREETING_UNKNOWN" = [
             "Hi there! This is the {knot} knot.",
             "This knot serves git over ssh, so there's no shell here. :P",
             "Clone repo with: git clone {knot}:<repoDID>",
             "Publish your ssh key to your atproto account so this knot can identify your pushes.",
             "Put your handle in the url, as in yourhandle@{knot}:<repoDID>, so your ssh client can find your registered key on its own."
         ],
-        unsupported_command: Line<NoKeys> = "knot: unsupported command",
-        too_many_operations: Line<NoKeys> = "knot: too many concurrent operations from your address, try again shortly",
-        repo_not_found: Line<NoKeys> = "knot: repository not found",
-        index_warming: Line<NoKeys> = "knot: repository index is warming, retry shortly",
-        lfs_disabled: Line<NoKeys> = "knot: LFS isn't enabled on this knot",
-        key_not_registered: Line<AuthorizedKey> = "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key.",
-        identity_unavailable: Line<NoKeys> = "knot: couldn't read the account records needed to check your ssh key, retry shortly",
-        push_denied: Line<NoKeys> = "knot: you aren't authorized to push to this repository.",
-        shutting_down: Line<NoKeys> = "knot: server is shutting down",
-        archive_malformed: Line<NoKeys> = "knot: malformed upload-archive request",
-        archive_timeout: Line<NoKeys> = "knot: upload-archive request timed out",
-        archive_failed: Line<NoKeys> = "knot: upload-archive failed",
-        advertise_failed: Line<NoKeys> = "knot: cannot advertise refs",
-        push_too_large: Line<NoKeys> = "knot: push exceeds configured size limit",
-        receive_deadline: Line<NoKeys> = "knot: receive exceeded its time budget",
-        malformed_pack: Line<NoKeys> = "knot: malformed pack stream",
-        receive_read_error: Line<NoKeys> = "knot: receive read error",
-        receive_ended_early: Line<NoKeys> = "knot: receive stream ended early",
-        receive_failed: Line<NoKeys> = "knot: receive-pack failed",
+        unsupported_command: Line<NoKeys> @ "KNOT_MESSAGES_SSH_UNSUPPORTED_COMMAND" = "knot: unsupported command",
+        too_many_operations: Line<NoKeys> @ "KNOT_MESSAGES_SSH_TOO_MANY_OPERATIONS" = "knot: too many concurrent operations from your address, try again shortly",
+        repo_not_found: Line<NoKeys> @ "KNOT_MESSAGES_SSH_REPO_NOT_FOUND" = "knot: repository not found",
+        index_warming: Line<NoKeys> @ "KNOT_MESSAGES_SSH_INDEX_WARMING" = "knot: repository index is warming, retry shortly",
+        lfs_disabled: Line<NoKeys> @ "KNOT_MESSAGES_SSH_LFS_DISABLED" = "knot: LFS isn't enabled on this knot",
+        key_not_registered: Line<AuthorizedKey> @ "KNOT_MESSAGES_SSH_KEY_NOT_REGISTERED" = "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key.",
+        identity_unavailable: Line<NoKeys> @ "KNOT_MESSAGES_SSH_IDENTITY_UNAVAILABLE" = "knot: couldn't read the account records needed to check your ssh key, retry shortly",
+        push_denied: Line<NoKeys> @ "KNOT_MESSAGES_SSH_PUSH_DENIED" = "knot: you aren't authorized to push to this repository.",
+        shutting_down: Line<NoKeys> @ "KNOT_MESSAGES_SSH_SHUTTING_DOWN" = "knot: server is shutting down",
+        archive_malformed: Line<NoKeys> @ "KNOT_MESSAGES_SSH_ARCHIVE_MALFORMED" = "knot: malformed upload-archive request",
+        archive_timeout: Line<NoKeys> @ "KNOT_MESSAGES_SSH_ARCHIVE_TIMEOUT" = "knot: upload-archive request timed out",
+        archive_failed: Line<NoKeys> @ "KNOT_MESSAGES_SSH_ARCHIVE_FAILED" = "knot: upload-archive failed",
+        advertise_failed: Line<NoKeys> @ "KNOT_MESSAGES_SSH_ADVERTISE_FAILED" = "knot: cannot advertise refs",
+        push_too_large: Line<NoKeys> @ "KNOT_MESSAGES_SSH_PUSH_TOO_LARGE" = "knot: push exceeds configured size limit",
+        receive_deadline: Line<NoKeys> @ "KNOT_MESSAGES_SSH_RECEIVE_DEADLINE" = "knot: receive exceeded its time budget",
+        malformed_pack: Line<NoKeys> @ "KNOT_MESSAGES_SSH_MALFORMED_PACK" = "knot: malformed pack stream",
+        receive_read_error: Line<NoKeys> @ "KNOT_MESSAGES_SSH_RECEIVE_READ_ERROR" = "knot: receive read error",
+        receive_ended_early: Line<NoKeys> @ "KNOT_MESSAGES_SSH_RECEIVE_ENDED_EARLY" = "knot: receive stream ended early",
+        receive_failed: Line<NoKeys> @ "KNOT_MESSAGES_SSH_RECEIVE_FAILED" = "knot: receive-pack failed",
     }
 }
 
 message_group! {
     HttpConfig => HttpMessages @ "messages.http" {
-        push_denied: Line<NoKeys> = "you aren't authorized to push to this repository",
-        repo_not_found: Line<NoKeys> = "repository not found",
-        push_too_large: Line<NoKeys> = "push exceeds the configured size limit",
-        malformed_pack: Line<ErrorKey> = "malformed pack stream: {error}",
-        receive_ended_early: Line<NoKeys> = "receive stream ended early",
+        push_denied: Line<NoKeys> @ "KNOT_MESSAGES_HTTP_PUSH_DENIED" = "you aren't authorized to push to this repository",
+        repo_not_found: Line<NoKeys> @ "KNOT_MESSAGES_HTTP_REPO_NOT_FOUND" = "repository not found",
+        push_too_large: Line<NoKeys> @ "KNOT_MESSAGES_HTTP_PUSH_TOO_LARGE" = "push exceeds the configured size limit",
+        malformed_pack: Line<ErrorKey> @ "KNOT_MESSAGES_HTTP_MALFORMED_PACK" = "malformed pack stream: {error}",
+        receive_ended_early: Line<NoKeys> @ "KNOT_MESSAGES_HTTP_RECEIVE_ENDED_EARLY" = "receive stream ended early",
     }
 }
 
 message_group! {
     LfsConfig => LfsMessages @ "messages.lfs" {
-        invalid_oid: Line<ValueKey> = "invalid LFS oid {value}",
-        hash_mismatch: Line<DeclaredComputedKey> = "oid mismatch, declared {declared}, computed {computed}",
-        size_mismatch: Line<DeclaredReceivedKey> = "size mismatch, declared {declared}, received {received}",
-        size_limit_exceeded: Line<DeclaredLimitKey> = "object size {declared} exceeds limit {limit}",
-        free_space_denied: Line<FreeFloorKey> = "free space {free} below floor {floor}",
-        not_found: Line<OidKey> = "object {oid} not found",
-        framing: Line<DetailKey> = "protocol framing fault: {detail}",
-        too_many: Line<WhatLimitKey> = "too many {what} in one message, limit {limit}",
-        unknown_command: Line<CommandKey> = "unknown command {command}",
-        unsupported_version: Line<VersionKey> = "unsupported version {version}",
-        unsupported_hash: Line<AlgorithmKey> = "unsupported hash algorithm {algorithm}",
-        put_on_download: Line<NoKeys> = "put-object isn't allowed on a download channel",
-        verify_on_download: Line<NoKeys> = "verify-object isn't allowed on a download channel",
-        get_on_upload: Line<NoKeys> = "get-object isn't allowed on an upload channel",
-        put_no_body: Line<NoKeys> = "put-object is missing its object body",
+        invalid_oid: Line<ValueKey> @ "KNOT_MESSAGES_LFS_INVALID_OID" = "invalid LFS oid {value}",
+        hash_mismatch: Line<DeclaredComputedKey> @ "KNOT_MESSAGES_LFS_HASH_MISMATCH" = "oid mismatch, declared {declared}, computed {computed}",
+        size_mismatch: Line<DeclaredReceivedKey> @ "KNOT_MESSAGES_LFS_SIZE_MISMATCH" = "size mismatch, declared {declared}, received {received}",
+        size_limit_exceeded: Line<DeclaredLimitKey> @ "KNOT_MESSAGES_LFS_SIZE_LIMIT_EXCEEDED" = "object size {declared} exceeds limit {limit}",
+        free_space_denied: Line<FreeFloorKey> @ "KNOT_MESSAGES_LFS_FREE_SPACE_DENIED" = "free space {free} below floor {floor}",
+        not_found: Line<OidKey> @ "KNOT_MESSAGES_LFS_NOT_FOUND" = "object {oid} not found",
+        framing: Line<DetailKey> @ "KNOT_MESSAGES_LFS_FRAMING" = "protocol framing fault: {detail}",
+        too_many: Line<WhatLimitKey> @ "KNOT_MESSAGES_LFS_TOO_MANY" = "too many {what} in one message, limit {limit}",
+        unknown_command: Line<CommandKey> @ "KNOT_MESSAGES_LFS_UNKNOWN_COMMAND" = "unknown command {command}",
+        unsupported_version: Line<VersionKey> @ "KNOT_MESSAGES_LFS_UNSUPPORTED_VERSION" = "unsupported version {version}",
+        unsupported_hash: Line<AlgorithmKey> @ "KNOT_MESSAGES_LFS_UNSUPPORTED_HASH" = "unsupported hash algorithm {algorithm}",
+        put_on_download: Line<NoKeys> @ "KNOT_MESSAGES_LFS_PUT_ON_DOWNLOAD" = "put-object isn't allowed on a download channel",
+        verify_on_download: Line<NoKeys> @ "KNOT_MESSAGES_LFS_VERIFY_ON_DOWNLOAD" = "verify-object isn't allowed on a download channel",
+        get_on_upload: Line<NoKeys> @ "KNOT_MESSAGES_LFS_GET_ON_UPLOAD" = "get-object isn't allowed on an upload channel",
+        put_no_body: Line<NoKeys> @ "KNOT_MESSAGES_LFS_PUT_NO_BODY" = "put-object is missing its object body",
     }
 }
 
@@ -297,7 +343,7 @@ mod tests {
             block,
             vec![
                 "\u{200b}".to_string(),
-                "-> Open stinky pull request for this branch:".to_string(),
+                "-> Open pull request for this branch:".to_string(),
                 format!(" {url}"),
                 "\u{200b}".to_string(),
             ]

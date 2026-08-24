@@ -455,202 +455,267 @@
 
 [messages]
 [messages.push]
+# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_ACK`.
 # Default value: ["{knot} received {refs}."]
 #ack = ["{knot} received {refs}."]
 
-# Default value: ["", "-> Open stinky pull request for this branch:", " {url}", ""]
-#pull_request = ["", "-> Open stinky pull request for this branch:", " {url}", ""]
+# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PULL_REQUEST`.
+# Default value: ["", "-> Open pull request for this branch:", " {url}", ""]
+#pull_request = ["", "-> Open pull request for this branch:", " {url}", ""]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PIPELINE_CLEAN`.
 # Default value: ["pipeline compiled with no diagnostics"]
 #pipeline_clean = ["pipeline compiled with no diagnostics"]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_PIPELINE_NONE`.
 # Default value: ["no pipelines to compile"]
 #pipeline_none = ["no pipelines to compile"]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_PUSH_CI_LOGS`.
 # Default value: ["-> Browse CI logs in your terminal:", "   ssh -t -p {port} {host} {repo} {sha}"]
 #ci_logs = ["-> Browse CI logs in your terminal:", "   ssh -t -p {port} {host} {repo} {sha}"]
 
 [messages.fetch]
+# Can also be specified via environment variable `KNOT_MESSAGES_FETCH_MOTD`.
 # Default value: ["Thanks for using {knot}!"]
 #motd = ["Thanks for using {knot}!"]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_FETCH_ENUMERATING`.
 # Default value: ["Enumerating objects: {count}, done."]
 #enumerating = ["Enumerating objects: {count}, done."]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_FETCH_TOTAL`.
 # Default value: ["Total {count}, done."]
 #total = ["Total {count}, done."]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_FETCH_FATAL`.
 # Default value: "knot: {error}"
 #fatal = "knot: {error}"
 
 [messages.reject]
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_RESERVED_REFS`.
 # Default value: "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed"
 #reserved_refs = "refs/cobs/* and refs/hidden/* are reserved and cannot be pushed"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_CREATE_ONLY`.
 # Default value: "existing refs/cobs/* object cannot be modified or deleted over the wire"
 #cob_create_only = "existing refs/cobs/* object cannot be modified or deleted over the wire"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_DELETE`.
 # Default value: "refs/cobs/* stores append-only collaborative objects and cannot be deleted"
 #cob_delete = "refs/cobs/* stores append-only collaborative objects and cannot be deleted"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_HIDDEN_RESERVED`.
 # Default value: "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
 #hidden_reserved = "refs/hidden/* is reserved for server-side fork staging and cannot be pushed"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_COB_VERIFICATION`.
 # Default value: "collaborative-object verification failed: {error}"
 #cob_verification = "collaborative-object verification failed: {error}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_REF_EXISTS`.
 # Default value: "reference already exists"
 #ref_exists = "reference already exists"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_STALE_OLD_VALUE`.
 # Default value: "stale info: old value doesn't match"
 #stale_old_value = "stale info: old value doesn't match"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_MISSING_OBJECTS`.
 # Default value: "missing necessary objects"
 #missing_objects = "missing necessary objects"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_MISSING_OBJECTS_FOR`.
 # Default value: "missing necessary objects for {ref}"
 #missing_objects_for = "missing necessary objects for {ref}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_ATOMIC_FAILED`.
 # Default value: "atomic transaction failed"
 #atomic_failed = "atomic transaction failed"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_ATOMIC_ABORTED`.
 # Default value: "atomic push aborted"
 #atomic_aborted = "atomic push aborted"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_AUTHORIZATION_UNAVAILABLE`.
 # Default value: "authorization unavailable"
 #authorization_unavailable = "authorization unavailable"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_UNPACKER_ERROR`.
 # Default value: "unpacker error"
 #unpacker_error = "unpacker error"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_REF_SNAPSHOT_UNAVAILABLE`.
 # Default value: "ref snapshot unavailable"
 #ref_snapshot_unavailable = "ref snapshot unavailable"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_REJECT_OBJECT_MIGRATION_FAILED`.
 # Default value: "object migration failed"
 #object_migration_failed = "object migration failed"
 
 [messages.ssh]
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_GREETING`.
 # Default value: ["Hi {user}! You're authenticated to {knot} knot.", "This knot serves git over ssh, so there's no shell here. :P", "Clone repo with: git clone {knot}:<repoDID>"]
 #greeting = ["Hi {user}! You're authenticated to {knot} knot.", "This knot serves git over ssh, so there's no shell here. :P", "Clone repo with: git clone {knot}:<repoDID>"]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_GREETING_UNKNOWN`.
 # Default value: ["Hi there! This is the {knot} knot.", "This knot serves git over ssh, so there's no shell here. :P", "Clone repo with: git clone {knot}:<repoDID>", "Publish your ssh key to your atproto account so this knot can identify your pushes.", "Put your handle in the url, as in yourhandle@{knot}:<repoDID>, so your ssh client can find your registered key on its own."]
 #greeting_unknown = ["Hi there! This is the {knot} knot.", "This knot serves git over ssh, so there's no shell here. :P", "Clone repo with: git clone {knot}:<repoDID>", "Publish your ssh key to your atproto account so this knot can identify your pushes.", "Put your handle in the url, as in yourhandle@{knot}:<repoDID>, so your ssh client can find your registered key on its own."]
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_UNSUPPORTED_COMMAND`.
 # Default value: "knot: unsupported command"
 #unsupported_command = "knot: unsupported command"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_TOO_MANY_OPERATIONS`.
 # Default value: "knot: too many concurrent operations from your address, try again shortly"
 #too_many_operations = "knot: too many concurrent operations from your address, try again shortly"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_REPO_NOT_FOUND`.
 # Default value: "knot: repository not found"
 #repo_not_found = "knot: repository not found"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_INDEX_WARMING`.
 # Default value: "knot: repository index is warming, retry shortly"
 #index_warming = "knot: repository index is warming, retry shortly"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_LFS_DISABLED`.
 # Default value: "knot: LFS isn't enabled on this knot"
 #lfs_disabled = "knot: LFS isn't enabled on this knot"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_KEY_NOT_REGISTERED`.
 # Default value: "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key."
 #key_not_registered = "knot: this ssh key doesn't match any key published by the accounts that may push here. Authorized: {authorized}. If your agent offers several keys, add -o IdentitiesOnly=yes so it offers your registered key."
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_IDENTITY_UNAVAILABLE`.
 # Default value: "knot: couldn't read the account records needed to check your ssh key, retry shortly"
 #identity_unavailable = "knot: couldn't read the account records needed to check your ssh key, retry shortly"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_PUSH_DENIED`.
 # Default value: "knot: you aren't authorized to push to this repository."
 #push_denied = "knot: you aren't authorized to push to this repository."
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_SHUTTING_DOWN`.
 # Default value: "knot: server is shutting down"
 #shutting_down = "knot: server is shutting down"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_ARCHIVE_MALFORMED`.
 # Default value: "knot: malformed upload-archive request"
 #archive_malformed = "knot: malformed upload-archive request"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_ARCHIVE_TIMEOUT`.
 # Default value: "knot: upload-archive request timed out"
 #archive_timeout = "knot: upload-archive request timed out"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_ARCHIVE_FAILED`.
 # Default value: "knot: upload-archive failed"
 #archive_failed = "knot: upload-archive failed"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_ADVERTISE_FAILED`.
 # Default value: "knot: cannot advertise refs"
 #advertise_failed = "knot: cannot advertise refs"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_PUSH_TOO_LARGE`.
 # Default value: "knot: push exceeds configured size limit"
 #push_too_large = "knot: push exceeds configured size limit"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_RECEIVE_DEADLINE`.
 # Default value: "knot: receive exceeded its time budget"
 #receive_deadline = "knot: receive exceeded its time budget"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_MALFORMED_PACK`.
 # Default value: "knot: malformed pack stream"
 #malformed_pack = "knot: malformed pack stream"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_RECEIVE_READ_ERROR`.
 # Default value: "knot: receive read error"
 #receive_read_error = "knot: receive read error"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_RECEIVE_ENDED_EARLY`.
 # Default value: "knot: receive stream ended early"
 #receive_ended_early = "knot: receive stream ended early"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_SSH_RECEIVE_FAILED`.
 # Default value: "knot: receive-pack failed"
 #receive_failed = "knot: receive-pack failed"
 
 [messages.http]
+# Can also be specified via environment variable `KNOT_MESSAGES_HTTP_PUSH_DENIED`.
 # Default value: "you aren't authorized to push to this repository"
 #push_denied = "you aren't authorized to push to this repository"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_HTTP_REPO_NOT_FOUND`.
 # Default value: "repository not found"
 #repo_not_found = "repository not found"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_HTTP_PUSH_TOO_LARGE`.
 # Default value: "push exceeds the configured size limit"
 #push_too_large = "push exceeds the configured size limit"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_HTTP_MALFORMED_PACK`.
 # Default value: "malformed pack stream: {error}"
 #malformed_pack = "malformed pack stream: {error}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_HTTP_RECEIVE_ENDED_EARLY`.
 # Default value: "receive stream ended early"
 #receive_ended_early = "receive stream ended early"
 
 [messages.lfs]
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_INVALID_OID`.
 # Default value: "invalid LFS oid {value}"
 #invalid_oid = "invalid LFS oid {value}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_HASH_MISMATCH`.
 # Default value: "oid mismatch, declared {declared}, computed {computed}"
 #hash_mismatch = "oid mismatch, declared {declared}, computed {computed}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_SIZE_MISMATCH`.
 # Default value: "size mismatch, declared {declared}, received {received}"
 #size_mismatch = "size mismatch, declared {declared}, received {received}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_SIZE_LIMIT_EXCEEDED`.
 # Default value: "object size {declared} exceeds limit {limit}"
 #size_limit_exceeded = "object size {declared} exceeds limit {limit}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_FREE_SPACE_DENIED`.
 # Default value: "free space {free} below floor {floor}"
 #free_space_denied = "free space {free} below floor {floor}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_NOT_FOUND`.
 # Default value: "object {oid} not found"
 #not_found = "object {oid} not found"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_FRAMING`.
 # Default value: "protocol framing fault: {detail}"
 #framing = "protocol framing fault: {detail}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_TOO_MANY`.
 # Default value: "too many {what} in one message, limit {limit}"
 #too_many = "too many {what} in one message, limit {limit}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_UNKNOWN_COMMAND`.
 # Default value: "unknown command {command}"
 #unknown_command = "unknown command {command}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_UNSUPPORTED_VERSION`.
 # Default value: "unsupported version {version}"
 #unsupported_version = "unsupported version {version}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_UNSUPPORTED_HASH`.
 # Default value: "unsupported hash algorithm {algorithm}"
 #unsupported_hash = "unsupported hash algorithm {algorithm}"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_PUT_ON_DOWNLOAD`.
 # Default value: "put-object isn't allowed on a download channel"
 #put_on_download = "put-object isn't allowed on a download channel"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_VERIFY_ON_DOWNLOAD`.
 # Default value: "verify-object isn't allowed on a download channel"
 #verify_on_download = "verify-object isn't allowed on a download channel"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_GET_ON_UPLOAD`.
 # Default value: "get-object isn't allowed on an upload channel"
 #get_on_upload = "get-object isn't allowed on an upload channel"
 
+# Can also be specified via environment variable `KNOT_MESSAGES_LFS_PUT_NO_BODY`.
 # Default value: "put-object is missing its object body"
 #put_no_body = "put-object is missing its object body"
