@@ -12,6 +12,7 @@
 			ownerHandle: "tangled.org",
 			repoName: "core",
 			spindle: "https://spindle.example.test",
+			repoDid: "did:plc:repo",
 			pipeline,
 			workflow
 		}
