@@ -10,21 +10,26 @@ bobbin-edge-index = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
+jacquard-api = { workspace = true, features = ["com_atproto", "streaming"] }
 jacquard-common = { workspace = true }
+chrono = { workspace = true }
 
 bytes = { workspace = true }
-chrono = { workspace = true }
+cid = { workspace = true }
 futures = { workspace = true }
 http = { workspace = true }
 reqwest = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 thiserror = { workspace = true }
 tokio = { workspace = true }
 tokio-util = { workspace = true }
 tracing = { workspace = true }
+parking_lot = { workspace = true }
 url = { workspace = true }
 
+
 [dev-dependencies]
-tokio = { workspace = true, features = ["macros", "rt-multi-thread"] }
+tokio = { workspace = true, features = ["macros", "rt-multi-thread", "test-util"] }
 wiremock = { workspace = true }

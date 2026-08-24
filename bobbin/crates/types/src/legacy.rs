@@ -174,27 +174,6 @@ pub struct LegacyCollaborator<S: BosStr = DefaultStr> {
     pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(
-    rename_all = "camelCase",
-    rename = "sh.tangled.git.refUpdate",
-    tag = "$type",
-    bound(deserialize = "S: Deserialize<'de> + BosStr")
-)]
-pub struct LegacyRefUpdate<S: BosStr = DefaultStr> {
-    pub committer_did: Did<S>,
-    pub meta: crate::sh_tangled::git::ref_update::Meta<S>,
-    pub new_sha: S,
-    pub old_sha: S,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub owner_did: Option<Did<S>>,
-    pub r#ref: S,
-    pub repo_did: Did<S>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repo_name: Option<S>,
-    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
-    pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
-}
 
 #[derive(Debug, Deserialize)]
 #[serde(
@@ -267,10 +246,9 @@ pub struct LegacyKnotMember<S: BosStr = DefaultStr> {
 pub enum LegacyRecord {
     Issue(LegacyIssue<DefaultStr>),
     IssueComment(LegacyIssueComment<DefaultStr>),
-    Pull(LegacyPull<DefaultStr>),
+    Pull(Box<LegacyPull<DefaultStr>>),
     PullComment(LegacyPullComment<DefaultStr>),
     Collaborator(LegacyCollaborator<DefaultStr>),
-    RefUpdate(LegacyRefUpdate<DefaultStr>),
     Star(LegacyStar<DefaultStr>),
     PublicKey(LegacyPublicKey<DefaultStr>),
     Repo(LegacyRepo<DefaultStr>),
@@ -287,12 +265,11 @@ impl LegacyRecord {
             "sh.tangled.repo.issue.comment" => {
                 Ok(Self::IssueComment(serde_json::from_slice(bytes)?))
             }
-            "sh.tangled.repo.pull" => Ok(Self::Pull(serde_json::from_slice(bytes)?)),
+            "sh.tangled.repo.pull" => Ok(Self::Pull(Box::new(serde_json::from_slice(bytes)?))),
             "sh.tangled.repo.pull.comment" => Ok(Self::PullComment(serde_json::from_slice(bytes)?)),
             "sh.tangled.repo.collaborator" => {
                 Ok(Self::Collaborator(serde_json::from_slice(bytes)?))
             }
-            "sh.tangled.git.refUpdate" => Ok(Self::RefUpdate(serde_json::from_slice(bytes)?)),
             "sh.tangled.feed.star" => Ok(Self::Star(serde_json::from_slice(bytes)?)),
             "sh.tangled.publicKey" => Ok(Self::PublicKey(serde_json::from_slice(bytes)?)),
             "sh.tangled.repo" => Ok(Self::Repo(serde_json::from_slice(bytes)?)),

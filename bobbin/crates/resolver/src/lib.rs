@@ -462,8 +462,11 @@ fn repo_did_from_body(
     body: &[u8],
 ) -> Result<Option<Did<DefaultStr>>, ExtractError> {
     match DecodedRecord::try_decode(nsid, body)? {
-        DecodedRecord::Canon(Record::Repo(repo)) => Ok(repo.repo_did),
-        DecodedRecord::Canon(_) | DecodedRecord::Legacy(_) => Ok(None),
+        DecodedRecord::Canon(record) => match *record {
+            Record::Repo(repo) => Ok(repo.repo_did),
+            _ => Ok(None),
+        },
+        DecodedRecord::Legacy(_) => Ok(None),
     }
 }
 
