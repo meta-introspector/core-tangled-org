@@ -66,7 +66,6 @@ impl SearchableRecord {
             Record::Reaction(_)
             | Record::Star(_)
             | Record::Subscription(_)
-            | Record::RefUpdate(_)
             | Record::Follow(_)
             | Record::Vouch(_)
             | Record::Knot(_)

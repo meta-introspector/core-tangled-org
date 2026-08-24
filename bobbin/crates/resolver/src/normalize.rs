@@ -108,7 +108,6 @@ use bobbin_types::sh_tangled::actor::profile::Profile;
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::reaction::Reaction;
 use bobbin_types::sh_tangled::feed::star::Star;
-use bobbin_types::sh_tangled::git::ref_update::RefUpdate;
 use bobbin_types::sh_tangled::graph::follow::Follow;
 use bobbin_types::sh_tangled::graph::vouch::Vouch;
 use bobbin_types::sh_tangled::knot::Knot;
@@ -132,7 +131,6 @@ identity_normalize!(
     FeedComment<DefaultStr>,
     Reaction<DefaultStr>,
     Star<DefaultStr>,
-    RefUpdate<DefaultStr>,
     Follow<DefaultStr>,
     Vouch<DefaultStr>,
     Knot<DefaultStr>,

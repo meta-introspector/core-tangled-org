@@ -6,7 +6,6 @@ use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
 use bobbin_types::knot_acl::{self, KnotHostKey};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use serde::Deserialize;
 
 use crate::registry::KnotRegistry;
 
@@ -21,17 +20,16 @@ impl Cursor {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum AclOp {
-    Add,
-    Remove,
-}
-
 #[derive(Clone, Eq, Hash, PartialEq)]
 enum DedupKey {
     Member(Did<DefaultStr>),
     Collaborator(Did<DefaultStr>, Did<DefaultStr>),
+}
+
+#[derive(Clone, Copy)]
+pub enum AclKind<'a> {
+    Member,
+    Collaborator(&'a Did<DefaultStr>),
 }
 
 struct SeenState {
@@ -63,33 +61,19 @@ impl Roster {
         }
     }
 
-    pub fn apply_member(&mut self, op: AclOp, subject: Did<DefaultStr>, cursor: Cursor) {
-        if !self.advance(
-            DedupKey::Member(subject.clone()),
-            cursor,
-            matches!(op, AclOp::Add),
-        ) {
+    pub fn apply_member(&mut self, subject: Did<DefaultStr>, cursor: Cursor) {
+        if !self.advance(DedupKey::Member(subject.clone()), cursor, true) {
             return;
         }
-        match op {
-            AclOp::Add => {
-                if let Some((source, edges)) =
-                    knot_acl::member_upsert(&self.knot, &subject, cursor.micros())
-                {
-                    self.store.upsert_source(&source, edges);
-                }
-            }
-            AclOp::Remove => {
-                if let Some(source) = knot_acl::member_source(&self.knot, &subject) {
-                    self.store.remove_source(&source);
-                }
-            }
+        if let Some((source, edges)) =
+            knot_acl::member_upsert(&self.knot, &subject, cursor.micros())
+        {
+            self.store.upsert_source(&source, edges);
         }
     }
 
     pub fn apply_collaborator(
         &mut self,
-        op: AclOp,
         repo: Did<DefaultStr>,
         subject: Did<DefaultStr>,
         cursor: Cursor,
@@ -100,23 +84,14 @@ impl Roster {
         if !self.advance(
             DedupKey::Collaborator(repo.clone(), subject.clone()),
             cursor,
-            matches!(op, AclOp::Add),
+            true,
         ) {
             return;
         }
-        match op {
-            AclOp::Add => {
-                if let Some((source, edges)) =
-                    knot_acl::collaborator_upsert(&repo, &subject, cursor.micros())
-                {
-                    self.store.upsert_source(&source, edges);
-                }
-            }
-            AclOp::Remove => {
-                if let Some(source) = knot_acl::collaborator_source(&repo, &subject) {
-                    self.store.remove_source(&source);
-                }
-            }
+        if let Some((source, edges)) =
+            knot_acl::collaborator_upsert(&repo, &subject, cursor.micros())
+        {
+            self.store.upsert_source(&source, edges);
         }
     }
 
@@ -128,48 +103,27 @@ impl Roster {
             .unwrap_or(Cursor(0))
     }
 
-    pub fn reap_members(&mut self, present: &HashSet<Did<DefaultStr>>, horizon: Cursor) {
+    pub fn reap(&mut self, kind: AclKind<'_>, present: &HashSet<Did<DefaultStr>>, horizon: Cursor) {
         let stale: Vec<Did<DefaultStr>> = self
             .seen
             .iter()
-            .filter_map(|(key, state)| match key {
-                DedupKey::Member(subject)
-                    if state.present && state.cursor <= horizon && !present.contains(subject) =>
-                {
-                    Some(subject.clone())
-                }
-                _ => None,
+            .filter_map(|(key, state)| {
+                let subject = match (key, kind) {
+                    (DedupKey::Member(subject), AclKind::Member) => subject,
+                    (DedupKey::Collaborator(edge_repo, subject), AclKind::Collaborator(repo))
+                        if edge_repo == repo =>
+                    {
+                        subject
+                    }
+                    _ => return None,
+                };
+                (state.present && state.cursor <= horizon && !present.contains(subject))
+                    .then(|| subject.clone())
             })
             .collect();
         stale
             .into_iter()
-            .for_each(|subject| self.retire_member(subject));
-    }
-
-    pub fn reap_collaborators(
-        &mut self,
-        repo: &Did<DefaultStr>,
-        present: &HashSet<Did<DefaultStr>>,
-        horizon: Cursor,
-    ) {
-        let stale: Vec<Did<DefaultStr>> = self
-            .seen
-            .iter()
-            .filter_map(|(key, state)| match key {
-                DedupKey::Collaborator(edge_repo, subject)
-                    if edge_repo == repo
-                        && state.present
-                        && state.cursor <= horizon
-                        && !present.contains(subject) =>
-                {
-                    Some(subject.clone())
-                }
-                _ => None,
-            })
-            .collect();
-        stale
-            .into_iter()
-            .for_each(|subject| self.retire_collaborator(repo.clone(), subject));
+            .for_each(|subject| self.retire(kind, subject));
     }
 
     pub fn purge_legacy(&self) {
@@ -191,20 +145,19 @@ impl Roster {
             });
     }
 
-    fn retire_member(&mut self, subject: Did<DefaultStr>) {
-        if let Some(source) = knot_acl::member_source(&self.knot, &subject) {
+    fn retire(&mut self, kind: AclKind<'_>, subject: Did<DefaultStr>) {
+        let source = match kind {
+            AclKind::Member => knot_acl::member_source(&self.knot, &subject),
+            AclKind::Collaborator(repo) => knot_acl::collaborator_source(repo, &subject),
+        };
+        if let Some(source) = source {
             self.store.remove_source(&source);
         }
-        if let Some(state) = self.seen.get_mut(&DedupKey::Member(subject)) {
-            state.present = false;
-        }
-    }
-
-    fn retire_collaborator(&mut self, repo: Did<DefaultStr>, subject: Did<DefaultStr>) {
-        if let Some(source) = knot_acl::collaborator_source(&repo, &subject) {
-            self.store.remove_source(&source);
-        }
-        if let Some(state) = self.seen.get_mut(&DedupKey::Collaborator(repo, subject)) {
+        let key = match kind {
+            AclKind::Member => DedupKey::Member(subject),
+            AclKind::Collaborator(repo) => DedupKey::Collaborator(repo.clone(), subject),
+        };
+        if let Some(state) = self.seen.get_mut(&key) {
             state.present = false;
         }
     }
@@ -292,24 +245,13 @@ mod tests {
     }
 
     #[test]
-    fn member_add_then_remove() {
+    fn late_add_leaves_newer_member_row_standing() {
         let store = store();
         let mut roster = member_roster(store.clone());
         let m = did("did:plc:boltless");
-        roster.apply_member(AclOp::Add, m.clone(), Cursor(1_000_000));
+        roster.apply_member(m.clone(), Cursor(5));
+        roster.apply_member(m.clone(), Cursor(1));
         assert_eq!(member_count(&store, &m), 1);
-        roster.apply_member(AclOp::Remove, m.clone(), Cursor(2_000_000));
-        assert_eq!(member_count(&store, &m), 0);
-    }
-
-    #[test]
-    fn stale_add_cannot_resurrect_removed_member() {
-        let store = store();
-        let mut roster = member_roster(store.clone());
-        let m = did("did:plc:boltless");
-        roster.apply_member(AclOp::Remove, m.clone(), Cursor(5));
-        roster.apply_member(AclOp::Add, m.clone(), Cursor(1));
-        assert_eq!(member_count(&store, &m), 0);
     }
 
     #[test]
@@ -317,23 +259,21 @@ mod tests {
         let store = store();
         let mut roster = member_roster(store.clone());
         let m = did("did:plc:akshay");
-        roster.apply_member(AclOp::Add, m.clone(), Cursor(10));
-        roster.apply_member(AclOp::Add, m.clone(), Cursor(10));
+        roster.apply_member(m.clone(), Cursor(10));
+        roster.apply_member(m.clone(), Cursor(10));
         assert_eq!(member_count(&store, &m), 1);
     }
 
     #[test]
-    fn collaborator_keyed_on_repo_when_hosted() {
+    fn collaborator_on_hosted_repo_is_indexed() {
         let store = store();
         let repo = did("did:plc:scallop");
         let registry = empty_registry();
         registry.observe_repo(&host(), repo.clone());
         let mut roster = Roster::new(store.clone(), knot(), registry, host());
         let subject = did("did:plc:olaren");
-        roster.apply_collaborator(AclOp::Add, repo.clone(), subject.clone(), Cursor(7));
+        roster.apply_collaborator(repo.clone(), subject.clone(), Cursor(7));
         assert_eq!(collaborator_count(&store, &repo), 1);
-        roster.apply_collaborator(AclOp::Remove, repo.clone(), subject.clone(), Cursor(8));
-        assert_eq!(collaborator_count(&store, &repo), 0);
     }
 
     #[test]
@@ -342,11 +282,11 @@ mod tests {
         let mut roster = member_roster(store.clone());
         let stayed = did("did:plc:akshay");
         let left = did("did:plc:boltless");
-        roster.apply_member(AclOp::Add, stayed.clone(), Cursor(10));
-        roster.apply_member(AclOp::Add, left.clone(), Cursor(20));
+        roster.apply_member(stayed.clone(), Cursor(10));
+        roster.apply_member(left.clone(), Cursor(20));
 
         let horizon = roster.max_cursor();
-        roster.reap_members(&subjects(&[&stayed]), horizon);
+        roster.reap(AclKind::Member, &subjects(&[&stayed]), horizon);
 
         assert_eq!(member_count(&store, &stayed), 1);
         assert_eq!(
@@ -362,9 +302,9 @@ mod tests {
         let mut roster = member_roster(store.clone());
         let m = did("did:plc:boltless");
         let horizon = roster.max_cursor();
-        roster.apply_member(AclOp::Add, m.clone(), Cursor(100));
+        roster.apply_member(m.clone(), Cursor(100));
 
-        roster.reap_members(&subjects(&[]), horizon);
+        roster.reap(AclKind::Member, &subjects(&[]), horizon);
 
         assert_eq!(
             member_count(&store, &m),
@@ -381,10 +321,10 @@ mod tests {
         registry.observe_repo(&host(), repo.clone());
         let mut roster = Roster::new(store.clone(), knot(), registry, host());
         let left = did("did:plc:olaren");
-        roster.apply_collaborator(AclOp::Add, repo.clone(), left.clone(), Cursor(7));
+        roster.apply_collaborator(repo.clone(), left.clone(), Cursor(7));
 
         let horizon = roster.max_cursor();
-        roster.reap_collaborators(&repo, &subjects(&[]), horizon);
+        roster.reap(AclKind::Collaborator(&repo), &subjects(&[]), horizon);
 
         assert_eq!(collaborator_count(&store, &repo), 0);
     }
@@ -397,7 +337,7 @@ mod tests {
         registry.observe_repo(&host(), repo.clone());
         let mut roster = Roster::new(store.clone(), knot(), registry, host());
 
-        roster.apply_collaborator(AclOp::Add, repo.clone(), did("did:plc:olaren"), Cursor(7));
+        roster.apply_collaborator(repo.clone(), did("did:plc:olaren"), Cursor(7));
         add_legacy_edge(
             &store,
             "sh.tangled.repo.collaborator",
@@ -435,7 +375,7 @@ mod tests {
         let store = store();
         let repo = did("did:plc:scallop");
         let mut roster = Roster::new(store.clone(), knot(), empty_registry(), host());
-        roster.apply_collaborator(AclOp::Add, repo.clone(), did("did:plc:olaren"), Cursor(7));
+        roster.apply_collaborator(repo.clone(), did("did:plc:olaren"), Cursor(7));
         assert_eq!(
             collaborator_count(&store, &repo),
             0,
