@@ -29,11 +29,21 @@
 	});
 
 	export type TileVariants = VariantProps<typeof tile>;
+
+	const TILE_STAGGER_MS = 60;
+	const TILE_MAX_DELAY_MS = 140;
+
+	function tileDelay(index: number) {
+		return Math.min(index * TILE_STAGGER_MS, TILE_MAX_DELAY_MS);
+	}
 </script>
 
 <script lang="ts">
 	import type { Component } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
+	import { quintOut } from "svelte/easing";
+	import { fly } from "svelte/transition";
+	import { prefersReducedMotion } from "svelte/motion";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
@@ -46,6 +56,15 @@
 	import StepHeader from "./StepHeader.svelte";
 
 	const slot = tile();
+
+	function tileTransition(index: number) {
+		return {
+			y: prefersReducedMotion.current ? 0 : 8,
+			duration: prefersReducedMotion.current ? 0 : 220,
+			delay: prefersReducedMotion.current ? 0 : tileDelay(index),
+			easing: quintOut
+		};
+	}
 
 	// the appview links /core, a shortcut route it owns; the svelte app addresses
 	// repositories as /[handle]/[repo]
@@ -103,7 +122,7 @@
 	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next:" />
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-		<div class={tile({ span: "full" }).root()}>
+		<div class={tile({ span: "full" }).root()} in:fly={tileTransition(0)}>
 			{@render heading(BookMarked, "Create a repository")}
 			<p class={slot.body()}>Kick things off by creating your first repository.</p>
 			<a href={newRepoHref} class={slot.action()}>
@@ -112,7 +131,7 @@
 			</a>
 		</div>
 
-		<div class={tile({ span: "tall" }).root()}>
+		<div class={tile({ span: "tall" }).root()} in:fly={tileTransition(1)}>
 			{@render heading(GitPullRequest, "Contribute to the Tangled project")}
 			<p class={slot.body()}>
 				Tangled is fully open-source: Open a feature request, or submit a bug-fix!
@@ -125,8 +144,8 @@
 			</a>
 		</div>
 
-		{#each docs as doc (doc.title)}
-			<div class={slot.root()}>
+		{#each docs as doc, i (doc.title)}
+			<div class={slot.root()} in:fly={tileTransition(2 + i)}>
 				{@render heading(doc.icon, doc.title)}
 				<p class={slot.body()}>{doc.body}</p>
 				<a
@@ -143,8 +162,8 @@
 	</div>
 
 	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-		{#each community as link (link.title)}
-			<li class="flex">
+		{#each community as link, i (link.title)}
+			<li class="flex" in:fly={tileTransition(4 + i)}>
 				<a
 					href={link.href}
 					target="_blank"

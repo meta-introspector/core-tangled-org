@@ -8,14 +8,18 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import { formatCount } from "$lib/format";
 
-	let { person }: { person: PersonData } = $props();
+	let { person, onFollow }: { person: PersonData; onFollow?: (change: FollowChange) => void } =
+		$props();
 
 	const followerCount = createOptimisticCount({
 		key: () => person.did,
 		loaded: () => person.followers
 	});
 
-	const followed = (change: FollowChange) => followerCount.adjust(change.delta);
+	const followed = (change: FollowChange) => {
+		followerCount.adjust(change.delta);
+		onFollow?.(change);
+	};
 </script>
 
 <div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
