@@ -24,6 +24,7 @@
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
 		{spindle}
+		repoDid={repo.repoDid!}
 		{pipeline}
 		{workflow}
 	/>

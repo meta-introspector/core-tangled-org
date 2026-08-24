@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { commitStatuses } from "$lib/api/commitStatuses";
+	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import { toCommitDetail } from "$lib/api/repo";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
@@ -12,6 +12,13 @@
 
 	const diffStyle = $derived<DiffStyle>(
 		page.url.searchParams.get("diff") === "split" ? "split" : "unified"
+	);
+
+	const pipelineStatuses = liveCommitStatuses(() =>
+		Promise.all([data.repo, data.commitDiff]).then(([repo, commitDiff]) => {
+			const commit = toCommitDetail(commitDiff.commit ?? {});
+			return { repo, shas: commit.hash ? [commit.hash] : [] };
+		})
 	);
 </script>
 
@@ -34,11 +41,6 @@
 		stat={commitDiff.stat}
 		{diffStyle}
 		prerendered={await data.prerendered}
-		pipelineStatuses={commitStatuses(
-			repo.spindle,
-			repo.ownerHandle,
-			repo.name,
-			commit.hash ? [commit.hash] : []
-		)}
+		{pipelineStatuses}
 	/>
 </Pending>

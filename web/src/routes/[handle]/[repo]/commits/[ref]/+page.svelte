@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { commitStatuses } from "$lib/api/commitStatuses";
+	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitlogviewSkeletonFixture from "$lib/bones/repo-commitlogview--skeleton-fixture.bones.json";
 	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
@@ -18,6 +18,13 @@
 			);
 		});
 	};
+
+	const pipelineStatuses = liveCommitStatuses(() =>
+		Promise.all([data.repo, data.commits]).then(([repo, commits]) => ({
+			repo,
+			shas: commits.map((commit) => commit.hash)
+		}))
+	);
 </script>
 
 <Pending>
@@ -32,12 +39,7 @@
 		ref={data.ref}
 		{commits}
 		tagsByCommit={data.tagsByCommit}
-		pipelineStatuses={commitStatuses(
-			repo.spindle,
-			repo.ownerHandle,
-			repo.name,
-			commits.map((commit) => commit.hash)
-		)}
+		{pipelineStatuses}
 		page={data.page}
 		pageCount={await data.pageCount}
 		onPageChange={changePage}
