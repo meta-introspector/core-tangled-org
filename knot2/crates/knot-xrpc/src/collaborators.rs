@@ -8,8 +8,7 @@ use serde::Deserialize;
 
 use knot_acl::{KnotAcl, can_manage_collaborators};
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Announcement, CollaboratorsChange, CollaboratorsCob, Grant, Invite, Removal};
-use knot_events::RepoCollaboratorUpdate;
+use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Invite, Removal};
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, RepoDid, UnixSeconds};
@@ -89,33 +88,37 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
     change: Authorized<CollaboratorsChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
-    let subject = change.subject().clone();
-    let event_repo = repo.clone();
+    let did = repo.as_str().to_owned();
     let signer = state.secrets.signer(&state.knot_did)?;
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let events = Arc::clone(&state.events);
+    let firehose_state = Arc::clone(state);
     run_blocking(move || {
         let _guard = cob_locks.repo(&repo);
         owner_unmoved(&index, &repo, &owner)?;
-        if owner.is(&subject) {
+        if owner.is(change.subject()) {
             return Ok(());
         }
         let git = layout.open(&repo)?;
-        let announced = roster_apply::<CollaboratorsCob>(
-            &CobStore::new(&git),
+        let store = CobStore::new(&git);
+        let collection = crate::materialize::COLLABORATOR_INVITE_COLLECTION;
+        roster_apply::<CollaboratorsCob>(
+            &store,
             &CobHome::from(&repo),
+            Some(collection),
             change,
             &signer,
             now,
         )?;
-        if let Some(update) = announced.map(|announcement| match announcement {
-            Announcement::Effective => RepoCollaboratorUpdate::added(subject, event_repo),
-            Announcement::Cleared => RepoCollaboratorUpdate::removed(subject, event_repo),
-        }) {
-            events.publish(&update);
-        }
+        crate::materialize::sync_and_publish::<CollaboratorsCob, H, C>(
+            &firehose_state,
+            &git,
+            &did,
+            collection,
+            &signer,
+            now,
+        );
         index.refresh_collaborators(&repo)?;
         Ok(())
     })

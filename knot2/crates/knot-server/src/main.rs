@@ -35,6 +35,7 @@ use tower_http::services::ServeFile;
 const MAINTENANCE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(30);
 const KEYFILL_SHUTDOWN_DRAIN: Duration = Duration::from_secs(10);
 const EDGE_SHUTDOWN_DRAIN: Duration = Duration::from_secs(40);
+const SEQ_PERSIST_INTERVAL_SECS: u64 = 10;
 
 const DEFAULT_HOMEPAGE: &str = include_str!("homepage.html");
 
@@ -290,6 +291,13 @@ async fn main() -> anyhow::Result<()> {
         )
         .context("open sealed key store")?,
     );
+    if let Some(archive) = &config.atproto.repo_signing_keys {
+        knot_xrpc::plc::ingest_legacy_keys(&secrets, archive)
+            .map_err(|error| anyhow::anyhow!(error.to_string()).context("sealing the migration per-repo signing keys"))
+            .map(|count| {
+                tracing::info!(count, path = %archive.display(), "sealed migrated per-repo signing keys")
+            })?;
+    }
     let knot_signing_key = secrets
         .ensure(&knot_did)
         .context("seal knot's own signing key")?;
@@ -437,9 +445,6 @@ async fn main() -> anyhow::Result<()> {
         languages: knot_xrpc::LanguagesReadBudget::new(knot_xrpc::ReadBudget::Within(
             Duration::from_millis(config.xrpc.languages_budget_ms),
         )),
-        languages_push: knot_xrpc::LanguagesPushBudget::new(Duration::from_millis(
-            config.xrpc.languages_push_budget_ms,
-        )),
     };
     let committer = knot_xrpc::Committer {
         name: AuthorName::new(config.git.user_name.clone()),
@@ -456,7 +461,9 @@ async fn main() -> anyhow::Result<()> {
         knot_events::ReplayBytes::new(config.xrpc.events_replay_bytes as usize)
             .context("xrpc.events_replay_bytes must be greater than zero")?,
     );
-    let events = Arc::new(knot_events::EventLog::new(SystemClock, replay_bounds));
+    let firehose_floor = knot_git::Repo::open(&meta_path)
+        .map(|meta| knot_xrpc::firehose_floor(&meta, &layout, &index.hosted_repos()))
+        .context("open the meta repo to seed the firehose seq floor")?;
     let subscriber_gate = Arc::new(knot_events::SubscriberGate::new(
         knot_events::GlobalSubscriberLimit::new(config.xrpc.events_max_subscribers as usize),
         knot_events::PerPeerSubscriberLimit::new(config.xrpc.events_max_per_peer as usize),
@@ -556,14 +563,12 @@ async fn main() -> anyhow::Result<()> {
         index: Arc::clone(&index),
         atproto: Arc::clone(&atproto),
         knot_actor,
-        events: Arc::clone(&events),
         hostname: hostname.clone(),
         appview: appview_endpoint.clone(),
         admins: admins.clone(),
         admission,
         max_pack_bytes: byte_limits.pack,
         archive_limit: byte_limits.archive,
-        languages_push_budget: budgets.languages_push,
         ci_logs: ci_logs.clone(),
     })
     .with_maintenance(maintenance_handle.clone())
@@ -571,11 +576,6 @@ async fn main() -> anyhow::Result<()> {
     .with_slots(slots.clone())
     .with_key_ttl(key_pace.ttl)
     .with_catalog(Arc::clone(&catalog));
-    let ssh_state = Arc::new(match &lfs_handle {
-        Some(handle) => ssh_base.with_lfs(handle.clone(), lfs_max_ssh_transfers),
-        None => ssh_base,
-    });
-
     let xrpc_state = Arc::new(XrpcState {
         layout: layout.clone(),
         index: Arc::clone(&index),
@@ -603,11 +603,27 @@ async fn main() -> anyhow::Result<()> {
         maintenance: maintenance_handle,
         appview: appview_endpoint,
         slots: slots.clone(),
-        events,
-        lfs: lfs_handle.map(|handle| knot_xrpc::LfsWeb::new(handle, lfs_max_http_downloads)),
+        firehose: Arc::new(
+            knot_events::EventLog::new(SystemClock, replay_bounds).with_floor(firehose_floor),
+        ),
+        lfs: lfs_handle
+            .clone()
+            .map(|handle| knot_xrpc::LfsWeb::new(handle, lfs_max_http_downloads)),
         catalog: Arc::clone(&catalog),
     });
-
+    let ssh_base = ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
+        state: Arc::clone(&xrpc_state),
+    }));
+    let ssh_state = Arc::new(match &lfs_handle {
+        Some(handle) => ssh_base.with_lfs(handle.clone(), lfs_max_ssh_transfers),
+        None => ssh_base,
+    });
+    {
+        let state = Arc::clone(&xrpc_state);
+        tokio::task::spawn_blocking(move || knot_xrpc::materialize::enable_surfaces(&state));
+    }
+    let seq_state = Arc::clone(&xrpc_state);
+    let seq_meta_path = seq_state.meta_path.clone();
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);
         Arc::new(move |target: &knot_pack::RepoTarget| match target {
@@ -641,13 +657,15 @@ async fn main() -> anyhow::Result<()> {
         );
         knot_xrpc::legacy_admin::router(Arc::clone(&xrpc_state), secret)
     });
-    let base_router = write_routes.merge(knot_xrpc::router(xrpc_state)).route(
-        "/.well-known/did.json",
-        get(move || {
-            let document = did_document.clone();
-            async move { Json(document) }
-        }),
-    );
+    let base_router = write_routes
+        .merge(knot_xrpc::router(Arc::clone(&xrpc_state)))
+        .route(
+            "/.well-known/did.json",
+            get(move || {
+                let document = did_document.clone();
+                async move { Json(document) }
+            }),
+        );
     let base_router = match legacy_admin_routes {
         Some(routes) => base_router.merge(routes),
         None => base_router,
@@ -682,6 +700,29 @@ async fn main() -> anyhow::Result<()> {
         key_pace,
         shutdown.clone(),
     );
+    {
+        let firehose = Arc::clone(&seq_state.firehose);
+        let seq_meta = seq_meta_path.clone();
+        let seq_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(SEQ_PERSIST_INTERVAL_SECS));
+            loop {
+                tokio::select! {
+                    _ = tick.tick() => {}
+                    () = seq_shutdown.cancelled() => break,
+                }
+                let (firehose, seq_meta) = (Arc::clone(&firehose), seq_meta.clone());
+                let _ = tokio::task::spawn_blocking(move || {
+                    knot_xrpc::persist_seq(&firehose, &seq_meta)
+                })
+                .await;
+            }
+        });
+    }
+    tokio::spawn(knot_xrpc::plc::run_sweeper(
+        Arc::clone(&xrpc_state),
+        shutdown.clone(),
+    ));
     let mut edge_task = tokio::spawn(knot_edge::serve(
         edge_config,
         app,
@@ -733,6 +774,12 @@ async fn main() -> anyhow::Result<()> {
             timeout_secs = KEYFILL_SHUTDOWN_DRAIN.as_secs(),
             "aborting key fill drain after timeout"
         );
+    }
+    {
+        let firehose = Arc::clone(&seq_state.firehose);
+        let seq_meta = seq_meta_path.clone();
+        let _ =
+            tokio::task::spawn_blocking(move || knot_xrpc::persist_seq(&firehose, &seq_meta)).await;
     }
     if let Some(shutdown) = maintenance_shutdown {
         let _ = shutdown.send(true);

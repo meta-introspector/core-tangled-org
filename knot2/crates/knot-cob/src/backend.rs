@@ -17,6 +17,7 @@ const TYPE_HEADER: &str = "cob-type";
 const SIG_HEADER: &str = "cob-sig";
 const AUTHOR_HEADER: &str = "cob-author";
 const PAYLOAD_BLOB: &str = "payload";
+const RECORD_BLOB: &str = "record";
 pub(crate) const MAX_GRAPH_CHANGES: usize = 100_000;
 const REBUILD_CHANGE_BYTES: u64 = 2560;
 const REBUILD_FOLD_DIVISOR: u64 = 4;
@@ -87,6 +88,7 @@ pub(crate) fn list_objects(repo: &Repo, type_name: &TypeName) -> Result<Vec<CobI
         .collect())
 }
 
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_change(
     home: &CobHome,
@@ -98,13 +100,37 @@ pub(crate) fn write_change(
     signer: &dyn Signer,
     timestamp: UnixSeconds,
 ) -> Result<ChangeId, CobError> {
+    write_change_with_record(
+        home, repo, type_name, payload, None, parents, object, signer, timestamp,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn write_change_with_record(
+    home: &CobHome,
+    repo: &Repo,
+    type_name: &TypeName,
+    payload: &[u8],
+    record: Option<&[u8]>,
+    parents: &[ChangeId],
+    object: Option<CobId>,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<ChangeId, CobError> {
     let git = repo.git();
     let payload_oid = git
         .write_blob(payload)
         .map_err(|error| CobError::Write(error.to_string()))?
         .detach();
+    let record_oid = record
+        .map(|bytes| {
+            git.write_blob(bytes)
+                .map(|oid| oid.detach())
+                .map_err(|error| CobError::Write(error.to_string()))
+        })
+        .transpose()?;
     let revision = git
-        .write_object(build_tree(payload_oid))
+        .write_object(build_tree(payload_oid, record_oid))
         .map_err(|error| CobError::Write(error.to_string()))?
         .detach();
     let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
@@ -315,7 +341,7 @@ pub(crate) fn read_change(repo: &Repo, id: ChangeId) -> Result<Change, CobError>
         .and_then(|raw| {
             knot_types::decode_hex(raw).ok_or_else(|| malformed("cob-sig isn't valid hex".into()))
         })?;
-    let payload = read_payload(repo, revision)?;
+    let (payload, record) = read_tree_blobs(repo, revision)?;
     Ok(Change {
         id,
         revision,
@@ -324,11 +350,12 @@ pub(crate) fn read_change(repo: &Repo, id: ChangeId) -> Result<Change, CobError>
         author,
         signature: Signature::from_bytes(signature),
         payload: Payload::new(payload),
+        record: record.map(Payload::new),
         timestamp,
     })
 }
 
-fn read_payload(repo: &Repo, revision: Oid) -> Result<Vec<u8>, CobError> {
+fn read_tree_blobs(repo: &Repo, revision: Oid) -> Result<(Vec<u8>, Option<Vec<u8>>), CobError> {
     let malformed = |reason: String| CobError::MalformedChange {
         oid: revision,
         reason,
@@ -343,15 +370,19 @@ fn read_payload(repo: &Repo, revision: Oid) -> Result<Vec<u8>, CobError> {
         .data;
     let tree = gix::objs::TreeRef::from_bytes(&data, repo.git().object_hash())
         .map_err(|error| malformed(error.to_string()))?;
-    let payload_oid =
-        entry_oid(&tree, PAYLOAD_BLOB).ok_or_else(|| malformed("missing payload blob".into()))?;
-    let payload = repo
-        .git()
-        .find_object(payload_oid)
-        .map_err(|error| malformed(error.to_string()))?
-        .detach()
-        .data;
-    Ok(payload)
+    let read = |name: &str| {
+        entry_oid(&tree, name).map(|oid| {
+            repo.git()
+                .find_object(oid)
+                .map(|object| object.detach().data)
+                .map_err(|error| malformed(error.to_string()))
+        })
+    };
+    let payload = read(PAYLOAD_BLOB)
+        .transpose()?
+        .ok_or_else(|| malformed("missing payload blob".into()))?;
+    let record = read(RECORD_BLOB).transpose()?;
+    Ok((payload, record))
 }
 
 fn entry_oid(tree: &gix::objs::TreeRef<'_>, name: &str) -> Option<gix::ObjectId> {
@@ -361,9 +392,15 @@ fn entry_oid(tree: &gix::objs::TreeRef<'_>, name: &str) -> Option<gix::ObjectId>
         .map(|entry| entry.oid.to_owned())
 }
 
-fn build_tree(payload_oid: gix::ObjectId) -> gix::objs::Tree {
+fn build_tree(payload_oid: gix::ObjectId, record_oid: Option<gix::ObjectId>) -> gix::objs::Tree {
     gix::objs::Tree {
-        entries: vec![blob_entry(PAYLOAD_BLOB, payload_oid)],
+        entries: [
+            Some(blob_entry(PAYLOAD_BLOB, payload_oid)),
+            record_oid.map(|oid| blob_entry(RECORD_BLOB, oid)),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
     }
 }
 

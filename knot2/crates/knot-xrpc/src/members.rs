@@ -8,8 +8,7 @@ use serde::Deserialize;
 
 use knot_acl::{KnotAcl, can_admin_knot};
 use knot_cob::{CobHome, CobStore};
-use knot_cobs::{Announcement, Grant, Invite, MembersChange, MembersCob, Removal};
-use knot_events::KnotMemberUpdate;
+use knot_cobs::{Grant, Invite, MembersChange, MembersCob, Removal};
 use knot_git::Repo;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, UnixSeconds};
@@ -74,24 +73,27 @@ async fn commit_members<H: HttpTransport, C: Clock>(
     change: Authorized<MembersChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
-    let subject = change.subject().clone();
     let signer = state.secrets.signer(&state.knot_did)?;
     let meta_path = state.meta_path.clone();
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
-    let events = Arc::clone(&state.events);
+    let firehose_state = Arc::clone(state);
+    let knot_did = state.knot_did.as_str().to_owned();
     let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        let announced =
-            roster_apply::<MembersCob>(&CobStore::new(&meta), &home, change, &signer, now)?;
-        if let Some(update) = announced.map(|announcement| match announcement {
-            Announcement::Effective => KnotMemberUpdate::added(subject),
-            Announcement::Cleared => KnotMemberUpdate::removed(subject),
-        }) {
-            events.publish(&update);
-        }
+        let store = CobStore::new(&meta);
+        let collection = crate::materialize::MEMBER_INVITE_COLLECTION;
+        roster_apply::<MembersCob>(&store, &home, Some(collection), change, &signer, now)?;
+        crate::materialize::sync_and_publish::<MembersCob, H, C>(
+            &firehose_state,
+            &meta,
+            &knot_did,
+            collection,
+            &signer,
+            now,
+        );
         index.refresh_members()?;
         Ok(())
     })

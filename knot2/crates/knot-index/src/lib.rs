@@ -667,7 +667,11 @@ impl Index {
         ) {
             (Resolved::Ready(owner), Resolved::Ready(granted), Resolved::Ready(invited)) => {
                 Folded::Seated(Seats {
-                    grants: owner.map(AccountDid::from).into_iter().chain(granted).collect(),
+                    grants: owner
+                        .map(AccountDid::from)
+                        .into_iter()
+                        .chain(granted)
+                        .collect(),
                     invited,
                 })
             }
@@ -794,7 +798,12 @@ impl KeySet<'_> {
                 .into_iter()
                 .chain(index.due_among(&vouched, now, against))
                 .collect();
-            let kept = pushers.iter().chain(vouched.iter()).cloned().chain(outside).collect();
+            let kept = pushers
+                .iter()
+                .chain(vouched.iter())
+                .cloned()
+                .chain(outside)
+                .collect();
             MemberWork {
                 unread: UnreadMembers(unread),
                 due: StaleMembers(due),

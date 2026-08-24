@@ -237,6 +237,9 @@ pub struct HttpConfig {
 pub struct AtprotoConfig {
     #[config(env = "KNOT_PLC_DIRECTORY")]
     pub plc_directory: Url,
+
+    #[config(env = "KNOT_REPO_SIGNING_KEYS")]
+    pub repo_signing_keys: Option<std::path::PathBuf>,
 }
 
 #[derive(Debug, Config)]
@@ -263,9 +266,6 @@ pub struct XrpcConfig {
 
     #[config(env = "KNOT_XRPC_LANGUAGES_BUDGET_MS", default = 1_000)]
     pub languages_budget_ms: u64,
-
-    #[config(env = "KNOT_XRPC_LANGUAGES_PUSH_BUDGET_MS", default = 2_000)]
-    pub languages_push_budget_ms: u64,
 
     /// Body limit for the merge and mergeCheck procedures, whose patch payloads
     /// routinely exceed the general XRPC body limit.
@@ -677,6 +677,13 @@ impl KnotConfig {
                 "atproto.plc_directory must have host",
             ),
             check(
+                self.atproto
+                    .repo_signing_keys
+                    .as_ref()
+                    .is_none_or(|path| !path.as_os_str().is_empty()),
+                "atproto.repo_signing_keys must name the migration key archive",
+            ),
+            check(
                 self.xrpc.max_body_bytes > 0,
                 "xrpc.max_body_bytes must be greater than zero",
             ),
@@ -699,10 +706,6 @@ impl KnotConfig {
             check(
                 self.xrpc.languages_budget_ms > 0,
                 "xrpc.languages_budget_ms must be greater than zero",
-            ),
-            check(
-                self.xrpc.languages_push_budget_ms > 0,
-                "xrpc.languages_push_budget_ms must be greater than zero",
             ),
             check(
                 self.xrpc.max_patch_bytes > 0,
@@ -1270,6 +1273,7 @@ mod tests {
             },
             atproto: AtprotoConfig {
                 plc_directory: Url::parse("https://plc.nel.pet/").unwrap(),
+                repo_signing_keys: None,
             },
             xrpc: XrpcConfig {
                 max_body_bytes: 65_536,
@@ -1278,7 +1282,6 @@ mod tests {
                 tree_last_commit_budget_ms: 300,
                 blob_last_commit_budget_ms: 2_000,
                 languages_budget_ms: 1_000,
-                languages_push_budget_ms: 2_000,
                 max_patch_bytes: 16_777_216,
                 max_patch_decompressed_bytes: 134_217_728,
                 preauth_burst: 20,
@@ -1593,11 +1596,6 @@ mod tests {
                 "zero_languages_budget",
                 |config| config.xrpc.languages_budget_ms = 0,
                 "languages_budget_ms",
-            ),
-            (
-                "zero_languages_push_budget",
-                |config| config.xrpc.languages_push_budget_ms = 0,
-                "languages_push_budget_ms",
             ),
             (
                 "zero_events_replay_buffer",

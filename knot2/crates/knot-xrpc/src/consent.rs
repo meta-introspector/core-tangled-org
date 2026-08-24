@@ -54,9 +54,8 @@ impl AcceptanceRef {
         let rkey = uri
             .rkey()
             .ok_or_else(|| XrpcError::invalid_request("no record key in the acceptance at-uri"))?;
-        let subject = DidRkey::new(rkey.as_str()).map_err(|_| {
-            XrpcError::invalid_request("acceptance record key must be a bare DID")
-        })?;
+        let subject = DidRkey::new(rkey.as_str())
+            .map_err(|_| XrpcError::invalid_request("acceptance record key must be a bare DID"))?;
         Ok(Self {
             author,
             subject,

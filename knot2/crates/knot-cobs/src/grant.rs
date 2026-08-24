@@ -171,22 +171,6 @@ pub enum Effect<'a> {
     Revoke(&'a AccountDid),
 }
 
-impl Effect<'_> {
-    pub fn announcement(&self) -> Option<Announcement> {
-        match self {
-            Self::Admit(Offer::Granted, _) | Self::Accept(_) => Some(Announcement::Effective),
-            Self::Admit(Offer::Invited, _) => None,
-            Self::Revoke(_) => Some(Announcement::Cleared),
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Announcement {
-    Effective,
-    Cleared,
-}
-
 pub trait GrantChange {
     fn effect(&self) -> Effect<'_>;
 
@@ -441,7 +425,10 @@ mod tests {
         .for_each(|(subject, standing, since)| {
             let entry = roster.get(&did(subject)).unwrap();
             assert_eq!(
-                (entry.standing(), entry.effective_since().map(EffectiveSince::seconds)),
+                (
+                    entry.standing(),
+                    entry.effective_since().map(EffectiveSince::seconds)
+                ),
                 (standing, since.map(UnixSeconds::new)),
                 "effective_since comes from the offer, so accepting mustn't shift {subject} in \
                  a page a reader is already walking"
@@ -494,26 +481,6 @@ mod tests {
             "a checkpoint is the roster's own encoding, so an outstanding invite has to come \
              back out of one or the knot reads it as the grant it never was"
         );
-    }
-
-    #[test]
-    fn an_invite_emits_no_announcement_and_the_other_three_set_a_direction() {
-        [
-            (b'g', Some(Announcement::Effective)),
-            (b'a', Some(Announcement::Effective)),
-            (b'r', Some(Announcement::Cleared)),
-            (b'i', None),
-        ]
-        .into_iter()
-        .for_each(|(op, announcement)| {
-            let signed = change(op, "nel", "olaren", 1);
-            assert_eq!(
-                GrantChange::effect(&signed).announcement(),
-                announcement,
-                "spindle opens a repository off an announcement, so {signed:?} would let in an \
-                 account that never signed"
-            );
-        });
     }
 
     proptest! {

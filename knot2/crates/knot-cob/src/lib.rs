@@ -37,6 +37,21 @@ pub struct Created {
     pub tip: ChangeId,
 }
 
+#[derive(Debug, Clone)]
+pub struct Materialized<P> {
+    pub change: P,
+    pub record: Option<Vec<u8>>,
+}
+
+impl<P> Materialized<P> {
+    pub fn bare(change: P) -> Self {
+        Self {
+            change,
+            record: None,
+        }
+    }
+}
+
 #[derive(Debug)]
 pub struct Delta {
     pub changes: Vec<Change>,
@@ -94,6 +109,10 @@ impl<'r> CobStore<'r> {
         Self { repo }
     }
 
+    pub fn repo(&self) -> &'r Repo {
+        self.repo
+    }
+
     pub fn create<P: ChangePayload>(
         &self,
         home: &CobHome,
@@ -101,20 +120,50 @@ impl<'r> CobStore<'r> {
         signer: &dyn Signer,
         timestamp: UnixSeconds,
     ) -> Result<Created, CobError> {
-        let type_name = P::type_name();
         let bytes = payload.encode()?;
-        let tip = backend::write_change(
+        self.create_from_bytes(home, &P::type_name(), &bytes, None, signer, timestamp)
+    }
+
+    pub fn create_materialized<P: ChangePayload>(
+        &self,
+        home: &CobHome,
+        payload: &Materialized<P>,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+    ) -> Result<Created, CobError> {
+        let bytes = payload.change.encode()?;
+        self.create_from_bytes(
+            home,
+            &P::type_name(),
+            &bytes,
+            payload.record.as_deref(),
+            signer,
+            timestamp,
+        )
+    }
+
+    fn create_from_bytes(
+        &self,
+        home: &CobHome,
+        type_name: &TypeName,
+        bytes: &[u8],
+        record: Option<&[u8]>,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+    ) -> Result<Created, CobError> {
+        let tip = backend::write_change_with_record(
             home,
             self.repo,
-            &type_name,
-            &bytes,
+            type_name,
+            bytes,
+            record,
             &[],
             None,
             signer,
             timestamp,
         )?;
         let object = CobId::new(tip.oid());
-        let name = backend::cob_ref_name(&type_name, object)?;
+        let name = backend::cob_ref_name(type_name, object)?;
         self.repo.update_ref(&RefUpdate::Create {
             name,
             new: tip.oid(),
@@ -150,7 +199,16 @@ impl<'r> CobStore<'r> {
         let expected = backend::resolve_tip(self.repo, &type_name, object)?
             .map(ChangeId::new)
             .ok_or(CobError::NoSuchObject(object))?;
-        self.chain(home, object, &type_name, expected, changes, signer)
+        self.chain(
+            home,
+            object,
+            &type_name,
+            expected,
+            changes
+                .into_iter()
+                .map(|(payload, timestamp)| (payload, None, timestamp)),
+            signer,
+        )
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -169,7 +227,29 @@ impl<'r> CobStore<'r> {
             object,
             type_name,
             expected,
-            std::iter::once((payload, timestamp)),
+            std::iter::once((payload, None, timestamp)),
+            signer,
+        )
+        .map(|tip| tip.expect("one change chains onto one tip"))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_materialized<P: ChangePayload>(
+        &self,
+        home: &CobHome,
+        object: CobId,
+        type_name: &TypeName,
+        expected: ChangeId,
+        payload: &Materialized<P>,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+    ) -> Result<ChangeId, CobError> {
+        self.chain(
+            home,
+            object,
+            type_name,
+            expected,
+            std::iter::once((&payload.change, payload.record.as_deref(), timestamp)),
             signer,
         )
         .map(|tip| tip.expect("one change chains onto one tip"))
@@ -181,20 +261,21 @@ impl<'r> CobStore<'r> {
         object: CobId,
         type_name: &TypeName,
         expected: ChangeId,
-        changes: impl IntoIterator<Item = (&'p P, UnixSeconds)>,
+        changes: impl IntoIterator<Item = (&'p P, Option<&'p [u8]>, UnixSeconds)>,
         signer: &dyn Signer,
     ) -> Result<Option<ChangeId>, CobError> {
         let written = match changes.into_iter().try_fold(
             Vec::<ChangeId>::new(),
-            |mut written, (payload, timestamp)| {
+            |mut written, (payload, record, timestamp)| {
                 let parent = written.last().copied().unwrap_or(expected);
                 let write = || -> Result<ChangeId, CobError> {
                     let bytes = payload.encode()?;
-                    backend::write_change(
+                    backend::write_change_with_record(
                         home,
                         self.repo,
                         type_name,
                         &bytes,
+                        record,
                         &[parent],
                         Some(object),
                         signer,
@@ -422,34 +503,57 @@ impl<'r> CobStore<'r> {
         E::State: Serialize + DeserializeOwned,
         D: From<CobError>,
     {
+        self.update_materialized_checkpointed::<E, D>(home, object, signer, timestamp, |state| {
+            decide(state).map(|change| change.map(Materialized::bare))
+        })
+    }
+
+    pub fn update_materialized_checkpointed<E, D>(
+        &self,
+        home: &CobHome,
+        object: CobId,
+        signer: &dyn Signer,
+        timestamp: UnixSeconds,
+        decide: impl Fn(&E::State) -> Result<Option<Materialized<E::Change>>, D>,
+    ) -> Result<Option<ChangeId>, D>
+    where
+        E: Checkpoint,
+        E::State: Serialize + DeserializeOwned,
+        D: From<CobError>,
+    {
         let type_name = E::Change::type_name();
         let attempt = || -> Result<Option<Option<ChangeId>>, D> {
             let (state, expected, suffix) = self.checkpointed_state::<E>(object)?;
-            match decide(&state)? {
-                None => Ok(Some(None)),
-                Some(change) => match self.append(
-                    home, object, &type_name, expected, &change, signer, timestamp,
-                ) {
-                    Ok(tip) => {
-                        let stride =
-                            checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&state));
-                        if suffix.saturating_add(1) >= stride {
-                            let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
-                            let folded = E::apply(state, change, &author);
-                            if let Err(error) = self.write_checkpoint::<E>(object, tip, &folded) {
-                                tracing::warn!(
-                                    cob = type_name.as_str(),
-                                    object = %object.oid().to_hex(),
-                                    %error,
-                                    "checkpoint write failed"
-                                );
-                            }
+            let Some(materialized) = decide(&state)? else {
+                return Ok(Some(None));
+            };
+            match self.append_materialized(
+                home,
+                object,
+                &type_name,
+                expected,
+                &materialized,
+                signer,
+                timestamp,
+            ) {
+                Ok(tip) => {
+                    let stride = checkpoint_stride(E::SNAPSHOT_STRIDE, E::checkpoint_size(&state));
+                    if suffix.saturating_add(1) >= stride {
+                        let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
+                        let folded = E::apply(state, materialized.change, &author);
+                        if let Err(error) = self.write_checkpoint::<E>(object, tip, &folded) {
+                            tracing::warn!(
+                                cob = type_name.as_str(),
+                                object = %object.oid().to_hex(),
+                                %error,
+                                "checkpoint write failed"
+                            );
                         }
-                        Ok(Some(Some(tip)))
                     }
-                    Err(CobError::StaleTip { .. }) => Ok(None),
-                    Err(other) => Err(D::from(other)),
-                },
+                    Ok(Some(Some(tip)))
+                }
+                Err(CobError::StaleTip { .. }) => Ok(None),
+                Err(other) => Err(D::from(other)),
             }
         };
         (0..MAX_CAS_RETRIES)
@@ -1391,6 +1495,7 @@ mod tests {
                     author: actor.clone(),
                     signature: Signature::from_bytes(Vec::new()),
                     payload: Payload::new(Vec::new()),
+                    record: None,
                     timestamp: UnixSeconds::new(index as i64),
                 };
                 (id, change)
