@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
 	import RepoCardContent from "./RepoCardContent.svelte";
-	import type { RepoCardData } from "$lib/components/profile/types";
+	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
 	import { navigatingTo } from "$lib/navPulse";
 	let {
 		repo,
@@ -11,9 +11,11 @@
 		border = true,
 		shadow = false,
 		background = true,
-		padding = "regular"
+		padding = "regular",
+		onStar
 	}: {
 		repo: RepoCardData;
+		onStar?: (change: StarChange) => void;
 		starButton?: boolean;
 		showOwner?: boolean;
 		border?: CardVariants["border"];
@@ -32,5 +34,5 @@
 	{padding}
 	class={navigatingTo(href) ? "row-breathe" : undefined}
 >
-	<RepoCardContent {repo} {starButton} {showOwner} />
+	<RepoCardContent {repo} {starButton} {showOwner} {onStar} />
 </Card>
