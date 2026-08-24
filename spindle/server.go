@@ -3,10 +3,8 @@ package spindle
 import (
 	"context"
 	"crypto/sha256"
-	"database/sql"
 	_ "embed"
 	"encoding/binary"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -27,13 +25,9 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/eventconsumer"
-	"tangled.org/core/eventconsumer/cursor"
-	"tangled.org/core/eventstream"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
-	knotdb "tangled.org/core/knotserver/db"
 	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
@@ -46,6 +40,7 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
 	"tangled.org/core/spindle/engines/nixery"
+	"tangled.org/core/spindle/feed"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
@@ -78,33 +73,36 @@ type executorClient interface {
 }
 
 type Spindle struct {
-	jc         *jetstream.JetstreamClient
-	tap        *Tap
-	embedTap   *embeddedTap
-	db         *db.DB
-	e          *rbac.Enforcer
-	l          *slog.Logger
-	n          *notifier.Notifier
-	metrics    *observability.Metrics
-	engs       map[string]models.Engine
-	jobWake    chan struct{}
-	jobWorkers sync.WaitGroup
-	cfg        *config.Config
-	ks         *eventconsumer.Consumer
-	res        *idresolver.Resolver
-	verify     repoverify.Verifier
-	vault      secrets.Manager
-	motd       []byte
-	motdMu     sync.RWMutex
-	rootCtx    context.Context
-	rootCancel context.CancelFunc
-	store      artifactstore.Store
-	stores     *artifactstore.Stores
-	reader     artifactstore.Reader
-	qm         *quota.Manager
+	jc             *jetstream.JetstreamClient
+	tap            *Tap
+	embedTap       *embeddedTap
+	db             *db.DB
+	e              *rbac.Enforcer
+	l              *slog.Logger
+	n              *notifier.Notifier
+	metrics        *observability.Metrics
+	engs           map[string]models.Engine
+	jobWake        chan struct{}
+	jobWorkers     sync.WaitGroup
+	cfg            *config.Config
+	feed           *feed.Feed
+	refStateSeeded sync.Map
+	res            *idresolver.Resolver
+	verify         repoverify.Verifier
+	vault          secrets.Manager
+	motd           []byte
+	motdMu         sync.RWMutex
+	rootCtx        context.Context
+	rootCancel     context.CancelFunc
+	store          artifactstore.Store
+	stores         *artifactstore.Stores
+	reader         artifactstore.Reader
+	qm             *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
-	mill *mill.Mill
-	exec executorClient
+	mill              *mill.Mill
+	exec              executorClient
+	listCollaborators func(ctx context.Context, knot string, repoDid syntax.DID) ([]syntax.DID, error)
+	listRefRecords    func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error)
 }
 
 // New creates a new Spindle server with the provided configuration and engines.
@@ -265,41 +263,24 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	logger.Info("owner set", "did", cfg.Server.Owner)
 
-	cursorStore, err := cursor.NewSQLiteStore(cfg.Server.DBPath)
-	if err != nil {
-		return nil, fmt.Errorf("failed to setup sqlite3 cursor store: %w", err)
-	}
-
 	err = jc.StartJetstream(lifecycleCtx, spindle.ingest())
 	if err != nil {
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
+	spindle.feed = feed.New(log.SubLogger(logger, "knotfeed"), feed.Hooks{
+		LoadCursor: func(ctx context.Context, knot string) (int64, error) {
+			return spindle.db.LoadFeedCursor(knot)
+		},
+		StoreCursor: func(ctx context.Context, knot string, seq int64) error {
+			return spindle.db.StoreFeedCursor(knot, seq)
+		},
+		Handle:         spindle.handleKnotFeed,
+		OutdatedReplay: spindle.feedOutdatedReplay,
+		OnConnectError: func(knot string, err error) {
+			logger.Warn("cannot reach knot firehose", "knot", knot, "err", err)
+		},
+	})
 
-	// spindle listen to knot stream for sh.tangled.git.refUpdate
-	// which will sync the local workflow files in spindle and enqueues the
-	// pipeline job for on-push workflows
-	ccfg := eventconsumer.NewConsumerConfig()
-	ccfg.Logger = log.SubLogger(logger, "eventconsumer")
-	ccfg.ProcessFunc = spindle.processKnotStream
-	ccfg.CursorStore = cursorStore
-	if cfg.Server.Dev {
-		ccfg.RetryInterval = 5 * time.Second
-		ccfg.MaxRetryInterval = 10 * time.Second
-	} else {
-		ccfg.RetryInterval = 1 * time.Minute
-		ccfg.MaxRetryInterval = 10 * time.Minute
-	}
-	knownKnots, err := d.Knots()
-	if err != nil {
-		return nil, err
-	}
-	for _, knot := range knownKnots {
-		logger.Info("adding source start", "knot", knot)
-		src := eventconsumer.NewKnotSource(knot)
-		eventconsumer.MigrateLegacyCursor(cursorStore, src)
-		ccfg.Sources[src] = struct{}{}
-	}
-	spindle.ks = eventconsumer.NewConsumer(*ccfg)
 	if cfg.Server.Tap.Embed {
 		pw, err := randomAdminPassword()
 		if err != nil {
@@ -414,9 +395,15 @@ func (s *Spindle) Start(ctx context.Context) error {
 		s.resumeWipes(ctx)
 
 		go func() {
-			s.l.Info("starting knot event consumer")
-			s.ks.Start(runCtx)
+			s.l.Info("starting knot firehose feed")
+			knots, err := s.db.Knots()
+			if err != nil {
+				s.l.Error("listing known knots for the feed", "err", err)
+				return
+			}
+			s.feed.Start(runCtx, knots)
 		}()
+		go s.reconcileCollaboratorsLoop(ctx)
 
 		s.l.Info("starting tap client", "url", s.cfg.Server.Tap.Url)
 		s.tap.Start(tapCtx)
@@ -774,150 +761,6 @@ func (s *Spindle) XrpcRouter() http.Handler {
 	}
 
 	return x.Router()
-}
-
-func (s *Spindle) processKnotStream(ctx context.Context, src eventconsumer.Source, msg eventstream.Event) error {
-	ctx, span := observability.Tracer().Start(ctx, "knot.ingest")
-	defer span.End()
-
-	metrics := s.metrics
-	err := s.processKnotStreamInner(ctx, src, msg)
-	if err != nil {
-		metrics.RecordEventIngestion("knot", "error")
-		span.SetStatus(codes.Error, "failed to process knot stream event")
-	} else {
-		metrics.RecordEventIngestion("knot", "success")
-		span.SetStatus(codes.Ok, "success")
-	}
-	return err
-}
-
-func (s *Spindle) processKnotStreamInner(ctx context.Context, src eventconsumer.Source, msg eventstream.Event) error {
-	l := log.FromContext(ctx).With("handler", "processKnotStream")
-	l = l.With("src", src.Key(), "msg.Nsid", msg.Nsid, "msg.Rkey", msg.Rkey)
-	if msg.Nsid == knotdb.RepoCollaboratorUpdateNSID {
-		return s.ingestKnotCollaborator(ctx, l, src, msg)
-	}
-	if msg.Nsid == tangled.GitRefUpdateNSID {
-		event := tangled.GitRefUpdate{}
-		if err := json.Unmarshal(msg.EventJson, &event); err != nil {
-			l.Error("error unmarshalling", "err", err)
-			return err
-		}
-		l = l.With("repo", event.Repo, "ref", event.Ref, "newSha", event.NewSha)
-		l.Debug("debug")
-
-		repoDid := syntax.DID(event.Repo)
-		repo, err := s.db.GetRepoByDid(repoDid)
-		if err != nil {
-			return fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
-		}
-
-		if ban, err := s.db.IsBanned(repoDid, repo.Owner); err != nil {
-			return fmt.Errorf("checking bans: %w", err)
-		} else if ban != nil {
-			l.Warn("dropping push for banned repo")
-			return nil
-		}
-
-		if src.Host != repo.Knot {
-			return fmt.Errorf("repo knot does not match event source: %s != %s", src.Host, repo.Knot)
-		}
-
-		if kgit.HasSkipCIPushOption(event.PushOptions) {
-			l.Info("push event requested ci skip, skipping the event")
-			return nil
-		}
-
-		// NOTE: we are blindly trusting the knot that it will return only repos it own
-		repoCloneUri := s.newRepoCloneUrl(src.Host, repoDid)
-		repoPath := s.newRepoPath(repoDid)
-		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, event.NewSha, sparseWorkflowDir); err != nil {
-			return fmt.Errorf("sync git repo: %w", err)
-		}
-		l.Info("synced git repo")
-
-		triggerRepo, err := s.buildTriggerRepo(ctx, repo)
-		if err != nil {
-			return fmt.Errorf("building trigger repo: %w", err)
-		}
-
-		trigger := tangled.Pipeline_TriggerMetadata{
-			Kind: string(workflow.TriggerKindPush),
-			Push: &tangled.Pipeline_PushTriggerData{
-				Ref:    event.Ref,
-				OldSha: event.OldSha,
-				NewSha: event.NewSha,
-			},
-			Repo: triggerRepo,
-		}
-
-		pipelineId, err := s.runPipeline(ctx, repoDid, trigger, event.ChangedFiles, repoCloneUri, repoPath, event.NewSha, nil, triggerRepo)
-		if err != nil {
-			return err
-		}
-		if pipelineId.Rkey == "" {
-			l.Info("no workflow matched 'push' trigger, skipping the event")
-			return nil
-		}
-		l.Info("pipeline triggered", "pipeline", pipelineId.AtUri())
-	}
-
-	return nil
-}
-
-func (s *Spindle) ingestKnotCollaborator(ctx context.Context, l *slog.Logger, src eventconsumer.Source, msg eventstream.Event) error {
-	var rec knotdb.RepoCollaboratorUpdate
-	if err := json.Unmarshal(msg.EventJson, &rec); err != nil {
-		l.Error("error unmarshalling collaboratorUpdate", "err", err)
-		return err
-	}
-
-	subject, err := syntax.ParseDID(rec.Subject)
-	if err != nil {
-		l.Info("skipping collaboratorUpdate with malformed subject", "subject", rec.Subject, "err", err)
-		return nil
-	}
-	repoDid, err := syntax.ParseDID(rec.Repo)
-	if err != nil {
-		l.Info("skipping collaboratorUpdate with malformed repo", "repo", rec.Repo, "err", err)
-		return nil
-	}
-
-	repo, err := s.db.GetRepoByDid(repoDid)
-	if errors.Is(err, sql.ErrNoRows) {
-		l.Info("skipping collaboratorUpdate for unknown repo", "repo", repoDid)
-		return nil
-	}
-	if err != nil {
-		return fmt.Errorf("lookup repo %s: %w", repoDid, err)
-	}
-	if src.Host != repo.Knot {
-		l.Warn("dropping collaboratorUpdate from non-owning knot", "src", src.Host, "repoKnot", repo.Knot)
-		return nil
-	}
-
-	switch rec.Op {
-	case knotdb.AclOpAdd:
-		if err := s.e.AddCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-			return fmt.Errorf("add collaborator policy: %w", err)
-		}
-		if err := s.db.AddKnotCollaborator(repoDid, subject); err != nil {
-			return fmt.Errorf("track collaborator: %w", err)
-		}
-		l.Info("added knot-managed collaborator", "subject", subject, "repo", repoDid)
-	case knotdb.AclOpRemove:
-		if err := s.e.RemoveCollaborator(subject.String(), rbac.ThisServer, repoDid.String()); err != nil {
-			return fmt.Errorf("remove collaborator policy: %w", err)
-		}
-		if err := s.db.DeleteRepoCollaboratorBySubjectRepo(subject, repoDid); err != nil {
-			return fmt.Errorf("delete collaborator row: %w", err)
-		}
-		l.Info("removed knot-managed collaborator", "subject", subject, "repo", repoDid)
-	default:
-		return fmt.Errorf("collaboratorUpdate unknown op %q", rec.Op)
-	}
-	return nil
 }
 
 // buildTriggerRepo gathers trigger metadata, resolving default branch from the knot
