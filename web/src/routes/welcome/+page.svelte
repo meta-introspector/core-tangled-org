@@ -34,21 +34,34 @@
 	});
 	let keys = $state<WelcomeKey[]>(untrack(() => data.keys ?? []));
 	let step = $state(0);
+	let furthest = $state(0);
 	let direction = $state(1);
 	let savingProfile = $state(false);
 	let profileWritten = $state(false);
 	let profileError = $state<string>();
-
-	const profileFilled = $derived(
-		draft.avatarFile !== null ||
-			[draft.description, draft.pronouns, draft.website].some((value) => value.trim() !== "")
+	let socialTouched = $state(
+		untrack(
+			() =>
+				people.some((person) => person.viewerFollowRkey) ||
+				repos.some((repo) => repo.viewerStarRkey)
+		)
 	);
-	const nextReady = $derived(step === 0 ? profileFilled : true);
+
+	// green means "nothing left to do on this step", not "you may continue" —
+	// every field here is optional and Next is never blocked
+	const profileComplete = $derived(
+		(draft.avatarFile !== null || Boolean(loadedProfile?.avatar)) &&
+			[draft.description, draft.pronouns, draft.website].every((value) => value.trim() !== "")
+	);
+	const nextReady = $derived(
+		[profileComplete, socialTouched, keys.length > 0, true][step] ?? false
+	);
 
 	const go = (to: number) => {
 		if (to < 0 || to >= WELCOME_TOTAL || savingProfile) return;
 		direction = to > step ? 1 : -1;
 		step = to;
+		furthest = Math.max(furthest, to);
 	};
 
 	const persistProfile = async (saveDraft: boolean): Promise<boolean> => {
@@ -106,13 +119,22 @@
 		}
 	};
 
+	const advance = async (to: number) => {
+		if (step === 0 && to > 0 && !(await persistProfile(true))) return;
+		go(to);
+	};
+
 	const next = async () => {
-		if (step === 0 && !(await persistProfile(true))) return;
 		if (step === LAST_STEP) {
 			await leave();
 			return;
 		}
-		go(step + 1);
+		await advance(step + 1);
+	};
+
+	const select = async (to: number) => {
+		if (savingProfile || to === step) return;
+		await advance(to);
 	};
 
 	const leave = async () => {
@@ -153,7 +175,7 @@
 
 <div class="flex min-h-screen w-full items-start justify-center px-4 pt-16 pb-8">
 	<main class="w-full max-w-3xl">
-		<h1 class="mb-4 flex place-content-center">
+		<h1 class="mb-8 flex place-content-center">
 			<Logo wordmark class="h-10" />
 		</h1>
 
@@ -161,17 +183,19 @@
 
 		<WelcomeCard
 			{step}
+			{furthest}
 			{direction}
 			{nextReady}
 			nextLoading={savingProfile}
 			onBack={() => go(step - 1)}
 			onNext={() => void next()}
+			onSelect={(index) => void select(index)}
 		>
 			{#snippet children(current)}
 				{#if current === 0}
 					<ProfileStep {draft} />
 				{:else if current === 1}
-					<SocialStep {people} {repos} />
+					<SocialStep {people} {repos} onInteract={() => (socialTouched = true)} />
 				{:else if current === 2}
 					<KeysStep {keys} onAdd={addKey} onDelete={removeKey} />
 				{:else}
@@ -188,7 +212,7 @@
 					loading={savingProfile}
 					onclick={() => void leave()}
 				>
-					Skip onboarding
+					Skip for now
 				</Button>
 			</div>
 		{/if}

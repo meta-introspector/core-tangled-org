@@ -45,6 +45,14 @@ export interface FollowChange {
 	delta: 1 | -1;
 }
 
+export interface StarChange {
+	viewerDid: string;
+	repoDid: string;
+	starred: boolean;
+	rkey: string | null;
+	delta: 1 | -1;
+}
+
 export interface PersonData {
 	did: string;
 	handle: string;

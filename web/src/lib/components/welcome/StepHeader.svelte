@@ -25,7 +25,7 @@
 </script>
 
 <header class={slot.root()}>
-	<h1 class={slot.title()}>{title}</h1>
+	<h2 class={slot.title()}>{title}</h2>
 	{#if subtitle}
 		<p class={slot.subtitle()}>{subtitle}</p>
 	{/if}
