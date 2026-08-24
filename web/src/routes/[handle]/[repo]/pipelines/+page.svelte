@@ -49,6 +49,9 @@
 					ownerHandle={repo.ownerHandle}
 					ownerDid={repo.ownerDid}
 					repoName={repo.name}
+					spindle={repo.spindle}
+					repoDid={repo.repoDid}
+					filter={data.filter}
 					pipelines={await data.pipelines}
 					filtered={await data.filtered}
 					forkLabels={data.forkLabels}
