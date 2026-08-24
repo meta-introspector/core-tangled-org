@@ -1,3 +1,4 @@
+mod atproto;
 mod blocklist;
 mod body;
 mod branches;
@@ -5,19 +6,22 @@ mod cob;
 mod collaborators;
 mod consent;
 mod error;
-mod events;
+mod firehose;
 mod forks;
 mod git;
 pub mod legacy_admin;
 mod lfs;
 mod lists;
 mod locks;
+pub mod materialize;
 mod members;
 mod merge;
 mod patchtext;
+pub mod plc;
 mod query;
 mod reads;
 mod receive;
+mod refrecords;
 mod repos;
 mod reservations;
 mod service;
@@ -28,8 +32,8 @@ mod wire;
 mod tests;
 
 pub use error::XrpcError;
+pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
 pub use knot_pack::MaxWireBytes;
-pub use knot_postreceive::LanguagesPushBudget;
 pub use knot_resource::{
     Burst, GlobalInflight, LimitConfig, PerPeerInflight, PreAuthLimiter, RateLimit, RefillMicros,
 };
@@ -37,6 +41,7 @@ pub use lfs::LfsWeb;
 pub use locks::CobLocks;
 pub use merge::Committer;
 pub use receive::advertiser as receive_advertiser;
+pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
 
 use std::collections::BTreeSet;
@@ -147,7 +152,6 @@ pub struct Budgets {
     pub tree_last_commit: TreeReadBudget,
     pub blob_last_commit: BlobReadBudget,
     pub languages: LanguagesReadBudget,
-    pub languages_push: LanguagesPushBudget,
 }
 
 impl Default for Budgets {
@@ -156,7 +160,6 @@ impl Default for Budgets {
             tree_last_commit: TreeReadBudget::new(ReadBudget::Within(Duration::from_millis(300))),
             blob_last_commit: BlobReadBudget::new(ReadBudget::Within(Duration::from_millis(2_000))),
             languages: LanguagesReadBudget::new(ReadBudget::Within(Duration::from_millis(1_000))),
-            languages_push: LanguagesPushBudget::new(Duration::from_millis(2_000)),
         }
     }
 }
@@ -184,13 +187,13 @@ pub struct XrpcState<H, C> {
     pub git_http: Arc<dyn HttpTransport>,
     pub pack_limits: knot_pack::PackLimits,
     pub service_owner: AccountDid,
-    pub events: Arc<EventLog<C>>,
     pub subscriber_gate: Arc<SubscriberGate>,
     pub maintenance: MaintenanceHandle,
     pub appview: AppviewEndpoint,
     pub slots: Slots,
     pub lfs: Option<LfsWeb>,
     pub catalog: Arc<knot_messages::Catalog>,
+    pub firehose: Arc<EventLog<C>>,
 }
 
 impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
@@ -360,6 +363,54 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         )
         .route(service::VERSION_ROUTE, get(service::version))
         .route(service::OWNER_ROUTE, get(service::owner::<H, C>))
+        .route(
+            "/xrpc/com.atproto.sync.getRepo",
+            get(atproto::sync_get_repo::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.getLatestCommit",
+            get(atproto::sync_get_latest_commit::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.getRecord",
+            get(atproto::sync_get_record::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.getBlocks",
+            get(atproto::sync_get_blocks::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.listRepos",
+            get(atproto::sync_list_repos::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.getRepoStatus",
+            get(atproto::sync_get_repo_status::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.repo.getRecord",
+            get(atproto::repo_get_record::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.repo.listRecords",
+            get(atproto::repo_list_records::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.repo.describeRepo",
+            get(atproto::repo_describe_repo::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.server.describeServer",
+            get(atproto::describe_server::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.identity.resolveHandle",
+            get(atproto::resolve_handle::<H, C>),
+        )
+        .route(
+            "/xrpc/com.atproto.sync.subscribeRepos",
+            get(firehose::subscribe_repos::<H, C>),
+        )
         .layer(DefaultBodyLimit::max(state.byte_limits.body.get()))
         .layer(from_fn_with_state(
             Arc::clone(&state),
@@ -368,7 +419,6 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .merge(lfs::routes::<H, C>())
         .merge(receive::routes::<H, C>())
         .route(service::HEALTH_ROUTE, get(service::health::<H, C>))
-        .route(events::EVENTS_ROUTE, get(events::events::<H, C>))
         .with_state(state)
 }
 
@@ -490,16 +540,6 @@ pub(crate) fn decode<T: DeserializeOwned>(body: &Bytes) -> Result<T, XrpcError> 
 
 pub(crate) fn ok_empty() -> Response {
     (StatusCode::OK, Json(json!({}))).into_response()
-}
-
-pub(crate) fn current_owner<H: HttpTransport, C: Clock>(
-    state: &XrpcState<H, C>,
-    repo: &RepoDid,
-) -> Option<OwnerDid> {
-    match state.index.owner_of(repo) {
-        Resolved::Ready(owner) => owner,
-        Resolved::Warming => None,
-    }
 }
 
 pub(crate) async fn fold_collaborators<H: HttpTransport, C: Clock>(

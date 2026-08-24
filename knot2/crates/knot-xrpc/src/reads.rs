@@ -61,7 +61,7 @@ const RAW_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 pub(crate) fn repo_not_found() -> XrpcError {
     XrpcError::named(
         StatusCode::NOT_FOUND,
-        "RepoNotFound",
+        XrpcError::REPO_NOT_FOUND,
         "repository not found on this knot",
     )
 }
