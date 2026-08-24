@@ -1,6 +1,8 @@
 <script module lang="ts">
+	import type { Snippet } from "svelte";
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { tv, type VariantProps } from "tailwind-variants";
+	import type { ButtonVariants } from "./Button.svelte";
 
 	export const dropdown = tv({
 		slots: {
@@ -21,6 +23,23 @@
 	});
 
 	export type DropdownVariants = VariantProps<typeof dropdown>;
+
+	export interface DropdownProps {
+		id?: string;
+		group?: string;
+		variant?: "plain" | "button";
+		buttonVariant?: ButtonVariants["variant"];
+		size?: ButtonVariants["size"];
+		insetShadow?: ButtonVariants["insetShadow"];
+		align?: DropdownVariants["align"];
+		label?: string;
+		disabled?: boolean;
+		menuClass?: string;
+		class?: string;
+		trigger: Snippet;
+		children: Snippet;
+		xOffset?: number;
+	}
 
 	// opening one dropdown in a group closes its siblings.
 	const groups = new SvelteMap<string, SvelteSet<() => void>>();
@@ -48,27 +67,9 @@
 </script>
 
 <script lang="ts">
-	import type { Snippet } from "svelte";
 	import { onMount, setContext, tick } from "svelte";
 	import { popoverExit } from "$lib/popoverExit";
-	import Button, { type ButtonVariants } from "./Button.svelte";
-
-	interface Props {
-		id?: string;
-		group?: string;
-		variant?: "plain" | "button";
-		buttonVariant?: ButtonVariants["variant"];
-		size?: ButtonVariants["size"];
-		insetShadow?: ButtonVariants["insetShadow"];
-		align?: DropdownVariants["align"];
-		label?: string;
-		disabled?: boolean;
-		menuClass?: string;
-		class?: string;
-		trigger: Snippet;
-		children: Snippet;
-		xOffset?: number;
-	}
+	import Button from "./Button.svelte";
 
 	let {
 		id,
@@ -85,7 +86,7 @@
 		trigger,
 		children,
 		xOffset
-	}: Props = $props();
+	}: DropdownProps = $props();
 
 	let open = $state(false);
 	const classes = $derived(dropdown({ align }));

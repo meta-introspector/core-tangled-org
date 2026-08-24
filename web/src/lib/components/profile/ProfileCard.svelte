@@ -8,8 +8,11 @@
 	import Link from "$icon/link";
 	import Pencil from "$icon/pencil";
 	import Rss from "$icon/rss";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
 	import type { DirectVouch, NetworkVouch } from "./types";
@@ -155,13 +158,16 @@
 							/>
 						</div>
 					{/if}
-					<Button
-						href={`/${identity.handle}/feed.atom`}
-						variant="default"
-						aria-label="RSS feed"
+					<MoreMenu
+						label={`More actions for @${identity.handle}`}
+						buttonVariant="default"
+						insetShadow={true}
 					>
-						<Rss class="size-4" aria-hidden="true" />
-					</Button>
+						<DropdownItem icon={Rss} href={`/${identity.handle}/feed.atom`}>
+							Atom feed
+						</DropdownItem>
+						<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
+					</MoreMenu>
 				</div>
 
 				{#if (!isSelf && signedIn) || networkVouches.length > 0}

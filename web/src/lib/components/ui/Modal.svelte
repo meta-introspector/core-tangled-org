@@ -56,6 +56,14 @@
 	let panel = $state<HTMLDialogElement>();
 	const titleId = $props.id();
 
+	// the top layer still needs a rendered element, so a modal opened from inside a
+	// popover (a dropdown item, say) would go dark with the popover that closes behind
+	// it. living on <body> keeps it clear of anything that hides its ancestors.
+	const toBody = (node: HTMLElement) => {
+		document.body.appendChild(node);
+		return () => node.remove();
+	};
+
 	$effect(() => {
 		if (!panel) return;
 		if (open && !panel.open) {
@@ -89,6 +97,7 @@
 	aria-labelledby={title ? titleId : undefined}
 	tabindex={-1}
 	class={classes.panel({ class: className })}
+	{@attach toBody}
 	{@attach popoverExit()}
 >
 	{#if title || description}
