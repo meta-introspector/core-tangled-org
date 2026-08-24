@@ -2,7 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
+	import ActorInput from "$lib/components/ui/ActorInput.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
@@ -13,10 +13,11 @@
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
+	import type { ActorSuggestion } from "$lib/api/search";
 	let { data } = $props();
 
-	let user = $state("");
-	const valid = $derived(user.trim().length > 0);
+	let actor = $state<ActorSuggestion>();
+	const valid = $derived(actor !== undefined);
 
 	// mocked — collaborator management is not wired up yet
 	const submit = () => {
@@ -41,7 +42,12 @@
 	>
 		<SettingsList padding="small">
 			<FormRow label="User" for="collaborator">
-				<Input id="collaborator" bind:value={user} placeholder="user.tngl.sh" />
+				<ActorInput
+					id="collaborator"
+					bobbinUrl={data.publicConfig.bobbinUrl}
+					bind:selected={actor}
+					placeholder="user.tngl.sh"
+				/>
 			</FormRow>
 		</SettingsList>
 
