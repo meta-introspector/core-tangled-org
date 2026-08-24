@@ -10,7 +10,7 @@ use knot_types::{Oid, RefName, RepoDid};
 use lexicons::sh_tangled::git::keep_commit::{self, KeepCommitSource};
 
 use crate::error::XrpcError;
-use crate::{run_blocking, XrpcState};
+use crate::{XrpcState, run_blocking};
 
 pub(crate) const KEEP_COMMIT_ROUTE: &str = "/xrpc/sh.tangled.git.keepCommit";
 
