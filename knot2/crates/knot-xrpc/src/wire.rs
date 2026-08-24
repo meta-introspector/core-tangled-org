@@ -33,6 +33,10 @@ pub(crate) fn rfc3339(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
+pub(crate) fn rfc3339_utc_millis(seconds: i64) -> String {
+    zoned(seconds, 0).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
 pub(crate) fn rfc2822(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc2822()
 }
@@ -598,7 +602,7 @@ impl FileWire {
 
 #[cfg(test)]
 mod tests {
-    use super::{rfc2822, rfc3339};
+    use super::{rfc2822, rfc3339, rfc3339_utc_millis};
 
     const A_JUNE_INSTANT: i64 = 1_717_236_600;
 
@@ -607,6 +611,11 @@ mod tests {
         assert!(rfc3339(A_JUNE_INSTANT, 7200).ends_with("+02:00"));
         assert!(rfc3339(A_JUNE_INSTANT, -18000).ends_with("-05:00"));
         assert!(rfc3339(A_JUNE_INSTANT, 0).ends_with('Z'));
+    }
+
+    #[test]
+    fn rfc3339_utc_millis_carries_the_reference_precision() {
+        assert!(rfc3339_utc_millis(A_JUNE_INSTANT).ends_with(".000Z"));
     }
 
     #[test]

@@ -49,29 +49,51 @@ macro_rules! deprecated_collection {
         const _: () = {
             let bindings = include_str!($bindings);
             assert!(
-                scan::count(bindings, concat!("/// DEPRECATED: use ", $nsid, "Invite"), 0) > 0,
-                concat!($nsid, " lost defs.main.description, so no Rust doc has the notice")
+                scan::count(
+                    bindings,
+                    concat!("/// DEPRECATED: use ", $nsid, "Invite"),
+                    0
+                ) > 0,
+                concat!(
+                    $nsid,
+                    " lost defs.main.description, so the Rust doc drops the notice"
+                )
             );
             assert!(
                 scan::in_record(bindings, concat!("DEPRECATED: use ", $nsid, "Invite")),
-                concat!($nsid, " lost record.description, so no Go doc has the notice")
+                concat!(
+                    $nsid,
+                    " lost record.description, so the Go doc drops the notice"
+                )
             );
             assert!(
                 scan::count(bindings, "key: Some(CowStr::new_static(\"tid\"))", 0) == 1,
-                concat!($nsid, " no longer keys records by tid, so every existing rkey is wrong")
+                concat!(
+                    $nsid,
+                    " no longer keys records by tid, so every existing rkey is wrong"
+                )
             );
         };
     };
 }
 deprecated_collection!("sh.tangled.knot.member", "_lex/sh_tangled/knot/member.rs");
-deprecated_collection!("sh.tangled.repo.collaborator", "_lex/sh_tangled/repo/collaborator.rs");
+deprecated_collection!(
+    "sh.tangled.repo.collaborator",
+    "_lex/sh_tangled/repo/collaborator.rs"
+);
 
 #[cfg(test)]
 mod tests {
     use jacquard_common::DefaultStr;
-    use jacquard_common::types::{collection::Collection, string::{Datetime, Did}};
+    use jacquard_common::types::{
+        collection::Collection,
+        string::{Datetime, Did},
+    };
 
-    use crate::{scan::count, sh_tangled::{knot, repo}};
+    use crate::{
+        scan::count,
+        sh_tangled::{knot, repo},
+    };
 
     const WHEN: &str = "2026-06-11T00:00:00Z";
     const NSIDS: [&str; 6] = [
@@ -83,9 +105,15 @@ mod tests {
         <repo::collaborator_acceptance::CollaboratorAcceptance as Collection>::NSID,
     ];
     const _: () = assert!(
-        count(include_str!("_lex/sh_tangled/knot.rs"), "\npub mod member", 0)
-            + count(include_str!("_lex/sh_tangled/repo.rs"), "\npub mod collaborator", 0)
-            == NSIDS.len(),
+        count(
+            include_str!("_lex/sh_tangled/knot.rs"),
+            "\npub mod member",
+            0
+        ) + count(
+            include_str!("_lex/sh_tangled/repo.rs"),
+            "\npub mod collaborator",
+            0
+        ) == NSIDS.len(),
         "a generated member or collaborator collection is missing from NSIDS"
     );
 
@@ -120,7 +148,10 @@ mod tests {
     #[test]
     fn every_consent_collection_owns_its_own_nsid() {
         assert_eq!(
-            NSIDS.into_iter().collect::<std::collections::BTreeSet<_>>().len(),
+            NSIDS
+                .into_iter()
+                .collect::<std::collections::BTreeSet<_>>()
+                .len(),
             NSIDS.len(),
             "two consent collections have the same NSID, so their records are stored together"
         );
