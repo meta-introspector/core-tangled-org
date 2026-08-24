@@ -508,13 +508,14 @@ impl Repo {
     }
 
     pub fn set_reference(&self, name: &RefName, target: Oid) -> Result<(), GitError> {
-        self.git.reference(
-            name.as_str(),
-            target,
-            PreviousValue::Any,
-            "update ref to target commit",
-        )
-        .map_err(|error| GitError::Backend(error.to_string()))?;
+        self.git
+            .reference(
+                name.as_str(),
+                target,
+                PreviousValue::Any,
+                "update ref to target commit",
+            )
+            .map_err(|error| GitError::Backend(error.to_string()))?;
         Ok(())
     }
 
