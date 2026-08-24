@@ -1,7 +1,5 @@
 mod common;
 
-use std::future::Future;
-use std::pin::Pin;
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -9,9 +7,8 @@ use futures::stream;
 use http::{HeaderMap, StatusCode, header};
 use tokio_tungstenite::tungstenite;
 
-use knot_events::{EventCursor, GitRefUpdate};
 use knot_index::{Resolved, Standing};
-use knot_types::{AccountDid, Oid, OwnerDid, RepoDid};
+use knot_types::{AccountDid, Oid, RepoDid};
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
 use common::{
@@ -1871,7 +1868,10 @@ async fn either_roster_pages_its_outstanding_offers_and_drops_a_withdrawn_or_ban
         "the blocklist filters whelk out of the listing, since a banned account can't accept"
     );
     assert_eq!(
-        world.state.index.member_standing(&AccountDid::new("did:plc:whelk").unwrap()),
+        world
+            .state
+            .index
+            .member_standing(&AccountDid::new("did:plc:whelk").unwrap()),
         Resolved::Ready(Some(Standing::Invited)),
         "the blocklist is a roster of its own and neither change rewrites whelk's entry on the \
          members roster"
@@ -2022,15 +2022,7 @@ async fn service_metadata_endpoints_answer() {
     assert_eq!(owner["owner"], OWNER);
 }
 
-fn publish_update(world: &World, repo: &str) -> EventCursor {
-    world.state.events.publish(&GitRefUpdate::new(
-        RepoDid::new(repo).unwrap(),
-        Some(OwnerDid::new(OWNER).unwrap()),
-        AccountDid::new("did:plc:nel").unwrap(),
-    ))
-}
-
-async fn serve_events(world: &World) -> std::net::SocketAddr {
+async fn serve_router(world: &World) -> std::net::SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let router = world.router.clone();
@@ -2045,70 +2037,6 @@ async fn serve_events(world: &World) -> std::net::SocketAddr {
     addr
 }
 
-type Ws =
-    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
-
-fn next_event(ws: &mut Ws) -> Pin<Box<dyn Future<Output = serde_json::Value> + '_>> {
-    Box::pin(async move {
-        let received = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next())
-            .await
-            .expect("an event arrives within the timeout")
-            .expect("the stream stays open")
-            .expect("the frame is readable");
-        match received {
-            tungstenite::Message::Text(text) => serde_json::from_str(text.as_str()).unwrap(),
-            _ => next_event(ws).await,
-        }
-    })
-}
-
-#[tokio::test]
-async fn the_events_stream_replays_resumes_and_rejects_bad_cursors() {
-    let world = World::new();
-    let first = publish_update(&world, "did:plc:squid");
-    publish_update(&world, "did:plc:anemone");
-    let addr = serve_events(&world).await;
-
-    let (mut ws, _) = tokio_tungstenite::connect_async(format!("ws://{addr}/events"))
-        .await
-        .unwrap();
-    let replayed_first = next_event(&mut ws).await;
-    let replayed_second = next_event(&mut ws).await;
-    assert_eq!(replayed_first["nsid"], "sh.tangled.git.refUpdate");
-    assert_eq!(replayed_first["event"]["repo"], "did:plc:squid");
-    assert_eq!(replayed_first["event"]["ownerDid"], OWNER);
-    assert_eq!(replayed_first["event"]["committerDid"], "did:plc:nel");
-    assert_eq!(replayed_first["rkey"].as_str().unwrap().len(), 13);
-    assert_eq!(replayed_second["event"]["repo"], "did:plc:anemone");
-    assert!(
-        replayed_first["created"].as_i64().unwrap() < replayed_second["created"].as_i64().unwrap()
-    );
-
-    publish_update(&world, "did:plc:whelk");
-    let live = next_event(&mut ws).await;
-    assert_eq!(live["event"]["repo"], "did:plc:whelk");
-
-    let (mut resumed, _) =
-        tokio_tungstenite::connect_async(format!("ws://{addr}/events?cursor={}", first.get()))
-            .await
-            .unwrap();
-    let resumed_event = next_event(&mut resumed).await;
-    assert_eq!(
-        resumed_event["event"]["repo"], "did:plc:anemone",
-        "a cursor resumes past the event it names"
-    );
-
-    let (mut garbled, _) =
-        tokio_tungstenite::connect_async(format!("ws://{addr}/events?cursor=banana"))
-            .await
-            .unwrap();
-    let replayed = next_event(&mut garbled).await;
-    assert_eq!(
-        replayed["event"]["repo"], "did:plc:squid",
-        "a garbled cursor replays from the start"
-    );
-}
-
 fn refused<T>(result: Result<T, tungstenite::Error>) {
     match result {
         Err(tungstenite::Error::Http(response)) => {
@@ -2120,9 +2048,9 @@ fn refused<T>(result: Result<T, tungstenite::Error>) {
 }
 
 #[tokio::test]
-async fn a_subscriber_beyond_the_events_limit_is_refused() {
+async fn a_subscriber_beyond_the_firehose_limit_is_refused() {
     let world = World::new();
-    let addr = serve_events(&world).await;
+    let addr = serve_router(&world).await;
     let saturated: Vec<_> = (0..16u8)
         .map(|octet| {
             world
@@ -2134,24 +2062,36 @@ async fn a_subscriber_beyond_the_events_limit_is_refused() {
                 .expect("distinct peers fill the global limit")
         })
         .collect();
-    refused(tokio_tungstenite::connect_async(format!("ws://{addr}/events")).await);
+    refused(
+        tokio_tungstenite::connect_async(format!(
+            "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos"
+        ))
+        .await,
+    );
     drop(saturated);
 }
 
 #[tokio::test]
-async fn a_single_peer_cannot_monopolize_the_events_stream() {
+async fn one_peer_opens_four_subscriptions_and_fifth_is_refused() {
     let world = World::new();
-    let addr = serve_events(&world).await;
+    let addr = serve_router(&world).await;
     let held: Vec<_> = stream::iter(0..4)
         .then(|_| async {
-            tokio_tungstenite::connect_async(format!("ws://{addr}/events"))
-                .await
-                .expect("a connection within the per-peer limit is admitted")
-                .0
+            tokio_tungstenite::connect_async(format!(
+                "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos"
+            ))
+            .await
+            .expect("a connection within the per-peer limit is admitted")
+            .0
         })
         .collect()
         .await;
-    refused(tokio_tungstenite::connect_async(format!("ws://{addr}/events")).await);
+    refused(
+        tokio_tungstenite::connect_async(format!(
+            "ws://{addr}/xrpc/com.atproto.sync.subscribeRepos"
+        ))
+        .await,
+    );
     drop(held);
 }
 
