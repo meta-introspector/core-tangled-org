@@ -18,7 +18,7 @@ pub async fn run(host_cid: u32, open: v1::OpenDebugShell) {
 }
 
 async fn serve(host_cid: u32, open: v1::OpenDebugShell) -> Result<()> {
-    let conn = VsockStream::connect(VsockAddr::new(host_cid, open.vsock_port))
+    let mut conn = VsockStream::connect(VsockAddr::new(host_cid, open.vsock_port))
         .await
         .with_context(|| format!("dial host debug vsock port {}", open.vsock_port))?;
     info!(port = open.vsock_port, "debug shell connected");
@@ -26,10 +26,15 @@ async fn serve(host_cid: u32, open: v1::OpenDebugShell) -> Result<()> {
     let rows = clamp_tty_dim(open.rows);
     let cols = clamp_tty_dim(open.cols);
 
-    let spec = debug_shell_spec(&open)?;
-
-    let (mut pty_reader, mut pty_writer, mut child) =
-        command::spawn_pty(spec, rows, cols).context("spawn pty shell")?;
+    let (mut pty_reader, mut pty_writer, mut child) = match debug_shell_spec(&open)
+        .and_then(|spec| command::spawn_pty(spec, rows, cols).context("spawn pty shell"))
+    {
+        Ok(child) => child,
+        Err(error) => {
+            report_start_failure(&mut conn, &error).await;
+            return Err(error);
+        }
+    };
     let pid = child.id();
 
     let (conn_reader, conn_writer) = tokio::io::split(conn);
@@ -119,6 +124,34 @@ async fn serve(host_cid: u32, open: v1::OpenDebugShell) -> Result<()> {
     info!(exit_code, "debug shell session ended");
     Ok(())
 }
+async fn report_start_failure(conn: &mut VsockStream, error: &anyhow::Error) {
+    let detail = format!("{error:#}");
+    let (output, exit) = start_failure_messages(&detail);
+    let _ = protocol::write_message(conn, &output).await;
+    let _ = protocol::write_message(conn, &exit).await;
+}
+
+fn start_failure_messages(detail: &str) -> (Message, Message) {
+    let output = Message {
+        id: "pty".to_owned(),
+        pty_data: Some(v1::PtyData {
+            data: format!("error: debug shell failed: {detail}\r\n")
+                .into_bytes()
+                .into(),
+        }),
+        ..Default::default()
+    };
+    let exit = Message {
+        id: "pty".to_owned(),
+        exec_exit: Some(v1::ExecExit {
+            exit_code: 1,
+            error: detail.to_owned(),
+            timed_out: false,
+        }),
+        ..Default::default()
+    };
+    (output, exit)
+}
 
 fn debug_shell_spec(open: &v1::OpenDebugShell) -> Result<Spec> {
     let failed_step = open
@@ -161,6 +194,22 @@ mod tests {
     use std::path::Path;
 
     use super::*;
+
+    #[test]
+    fn debug_shell_start_failure_is_sent_to_client() {
+        let detail = "debug shell request is missing failed step context";
+        let (output, exit) = start_failure_messages(detail);
+
+        let output = output.pty_data.unwrap();
+        assert_eq!(
+            output.data.as_ref(),
+            b"error: debug shell failed: debug shell request is missing failed step context\r\n"
+        );
+
+        let exit = exit.exec_exit.unwrap();
+        assert_eq!(exit.exit_code, 1);
+        assert_eq!(exit.error, detail);
+    }
 
     #[test]
     fn debug_shell_uses_failed_step_environment_and_devshell() {

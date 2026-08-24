@@ -119,12 +119,46 @@ func (e *Engine) debugHandle(sess ssh.Session) {
 	}()
 
 	// keyboard -> shell, runs until the client hangs up
-	go func() { _, _ = io.Copy(debug, sess) }()
+	go func() {
+		if _, err := io.Copy(debug, sess); err != nil {
+			l.Debug("debug ssh input copy ended", "error", err)
+		}
+	}()
 	// shell -> client, returns when the shell exits (Read hits EOF)
-	_, _ = io.Copy(sess, debug)
+	_, outputErr := io.Copy(sess, debug)
 
-	code := debug.ExitCode()
-	l.Info("debug shell closed", "exitCode", code)
+	result := debug.result()
+	code := 0
+	guestError := ""
+	guestReportedExit := result.exit != nil
+	if guestReportedExit {
+		code = int(result.exit.ExitCode)
+		guestError = result.exit.Error
+	}
+	if guestError != "" && code == 0 {
+		code = 1
+	}
+	if !guestReportedExit {
+		code = 1
+		detail := "debug shell channel closed before the guest reported an exit"
+		if result.readError != "" {
+			detail += ": " + result.readError
+		}
+		fmt.Fprintf(sess.Stderr(), "error: %s\n", detail)
+	}
+	if outputErr != nil {
+		code = 1
+		fmt.Fprintf(sess.Stderr(), "error: debug shell SSH output failed: %v\n", outputErr)
+	}
+
+	l.Info(
+		"debug shell closed",
+		"exitCode", code,
+		"guestReportedExit", guestReportedExit,
+		"guestError", guestError,
+		"debugReadError", result.readError,
+		"sshOutputError", outputErr,
+	)
 	// the user is done; let retention tear the VM down now instead of waiting
 	// out the rest of the grace period
 	e.releaseDebugTarget(jobID)

@@ -219,8 +219,15 @@ type DebugSession struct {
 
 	out      chan []byte
 	leftover []byte
-	exitCode int
 	closeOne sync.Once
+
+	stateMu sync.Mutex
+	state   debugSessionResult
+}
+
+type debugSessionResult struct {
+	exit      *agentv1.ExecExit
+	readError string
 }
 
 func newDebugSession(conn net.Conn, ln net.Listener, l *slog.Logger) *DebugSession {
@@ -243,13 +250,18 @@ func (d *DebugSession) readLoop() {
 		if err != nil {
 			if !errors.Is(err, io.EOF) {
 				d.l.Debug("debug shell decode ended", "error", err)
+				d.stateMu.Lock()
+				d.state.readError = err.Error()
+				d.stateMu.Unlock()
 			}
 			return
 		}
 		if p := msg.PtyData; p != nil && len(p.Data) > 0 {
 			d.out <- p.Data
 		} else if p := msg.ExecExit; p != nil {
-			d.exitCode = int(p.ExitCode)
+			d.stateMu.Lock()
+			d.state.exit = p
+			d.stateMu.Unlock()
 			return
 		}
 	}
@@ -285,7 +297,11 @@ func (d *DebugSession) Resize(rows, cols int) error {
 	})
 }
 
-func (d *DebugSession) ExitCode() int { return d.exitCode }
+func (d *DebugSession) result() debugSessionResult {
+	d.stateMu.Lock()
+	defer d.stateMu.Unlock()
+	return d.state
+}
 
 func (d *DebugSession) Close() error {
 	var err error

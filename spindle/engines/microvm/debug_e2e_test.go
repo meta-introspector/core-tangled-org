@@ -117,11 +117,10 @@ func TestDebugShellStaysOpenWhileIdleE2E(t *testing.T) {
 	}
 	engine := &Engine{l: logger, debug: make(map[string]debugTarget)}
 	engine.registerDebugTarget(wid, debugTarget{
-		cid:        vm.CID(),
-		agent:      agent,
-		failedStep: failedStep,
-		connected:  make(chan struct{}),
-		released:   make(chan struct{}),
+		cid:       vm.CID(),
+		agent:     agent,
+		connected: make(chan struct{}),
+		released:  make(chan struct{}),
 	})
 	handle := newDebugHandle(wid)
 
@@ -178,6 +177,30 @@ func TestDebugShellStaysOpenWhileIdleE2E(t *testing.T) {
 		"-i", clientKeyPath,
 		"-p", port,
 	}
+	missingContextArgs := append([]string{"-S", "none", "-tt"}, commonArgs...)
+	missingContextArgs = append(missingContextArgs, target)
+	missingContextOutput, err := exec.CommandContext(ctx, "ssh", missingContextArgs...).CombinedOutput()
+	if err == nil {
+		t.Fatalf("debug shell without failed step context exited successfully\noutput:\n%s", missingContextOutput)
+	}
+	wantMissingContext := "error: debug shell failed: debug shell request is missing failed step context"
+	if !strings.Contains(string(missingContextOutput), wantMissingContext) {
+		t.Fatalf(
+			"missing-context error did not reach SSH client\nwant: %s\noutput:\n%s",
+			wantMissingContext,
+			missingContextOutput,
+		)
+	}
+	if _, ok := engine.lookupDebugTarget(handle); ok {
+		t.Fatal("debug target remained registered after missing-context failure")
+	}
+	engine.registerDebugTarget(wid, debugTarget{
+		cid:        vm.CID(),
+		agent:      agent,
+		failedStep: failedStep,
+		connected:  make(chan struct{}),
+		released:   make(chan struct{}),
+	})
 	masterArgs := append([]string{"-M", "-N", "-S", controlPath}, commonArgs...)
 	masterArgs = append(masterArgs, target)
 	master := exec.CommandContext(ctx, "ssh", masterArgs...)
