@@ -11,9 +11,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       schema: /*#__PURE__*/ v.object({
         read: /*#__PURE__*/ v.boolean(),
         /**
-         * at-uri of the notification to update.
+         * notification key as returned by listNotifications; pass it back unchanged.
          */
-        uri: /*#__PURE__*/ v.resourceUriString(),
+        uri: /*#__PURE__*/ v.string(),
       }),
     },
     output: null,

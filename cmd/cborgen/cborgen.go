@@ -31,6 +31,7 @@ func main() {
 		tangled.FeedStar_Repo{},
 		tangled.FeedStar_String{},
 		tangled.GitOid{},
+		tangled.GitRef{},
 		tangled.GitRefUpdate{},
 		tangled.GitRefUpdate_CommitCountBreakdown{},
 		tangled.GitRefUpdate_IndividualEmailCommitCount{},
