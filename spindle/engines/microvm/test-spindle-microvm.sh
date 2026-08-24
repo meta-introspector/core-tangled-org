@@ -1050,6 +1050,13 @@ test_almalinux10_nix() {
     test_generic_distro_nix almalinux10 $AL10_IMAGE_SPEC_JSON
 }
 
+test_debug_shell_idle() {
+    nix develop --command env SPINDLE_E2E_IMAGE_SPEC="$IMAGE_SPEC_JSON" \
+        go test -mod=mod ./spindle/engines/microvm \
+        -run '^TestDebugShellStaysOpenWhileIdleE2E$' -count=1 -v || return 1
+    echo "success: debug SSH shell stayed alive while idle, preserved the failed step context, and exited cleanly"
+}
+
 test_oom_detection() {
     local label spec
     for label in "almalinux10" "alpine" "nixos"; do
@@ -1113,6 +1120,7 @@ TESTS=(
     test_activation_cache_substitution
     test_activation_docker
     test_activation_cached_realize
+    test_debug_shell_idle
     test_oom_detection
 )
 
