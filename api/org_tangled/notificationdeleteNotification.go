@@ -16,7 +16,7 @@ const (
 
 // TempNotificationDeleteNotification_Input is the input argument to a org.tangled.temp.notification.deleteNotification call.
 type TempNotificationDeleteNotification_Input struct {
-	// uri: at-uri of the notification to delete.
+	// uri: notification key as returned by listNotifications; pass it back unchanged.
 	Uri string `json:"uri" cborgen:"uri"`
 }
 
