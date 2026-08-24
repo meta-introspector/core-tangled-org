@@ -6,13 +6,13 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"strconv"
 
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/knotmirror/xrpc/gitea"
 	"tangled.org/core/types"
 )
@@ -73,8 +73,8 @@ func (x *Xrpc) listCommits(ctx context.Context, repo syntax.DID, ref string, lim
 
 	// -> []hash
 	logs, err := func(repoPath, rev string) ([]byte, error) {
-		out, err := exec.Command(
-			"git",
+		out, err := gitutil.Command(
+			ctx,
 			"-C", repoPath,
 			"rev-list",
 			rev,
@@ -126,8 +126,8 @@ func (x *Xrpc) listCommits(ctx context.Context, repo syntax.DID, ref string, lim
 
 	// -> total
 	total, err := func(repoPath, rev string) (int, error) {
-		out, err := exec.Command(
-			"git",
+		out, err := gitutil.Command(
+			ctx,
 			"-C", repoPath,
 			"rev-list",
 			rev,

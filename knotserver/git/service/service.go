@@ -9,8 +9,8 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 
+	"tangled.org/core/gitutil"
 	"tangled.org/core/knotserver/sandbox"
 )
 
@@ -37,9 +37,7 @@ func (c *ServiceCommand) RunService(cmd *exec.Cmd) error {
 		cmd.Dir = c.Dir
 	}
 
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	}
+	gitutil.Contain(cmd)
 
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

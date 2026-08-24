@@ -13,6 +13,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/plumbing"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/patchutil"
 	"tangled.org/core/types"
 )
@@ -160,10 +161,15 @@ func (g *GitRepo) applyPatch(patchData, patchFile string, opts MergeOptions) err
 	// wrapCmd optionally sandboxes a command to g.path.
 	wrapCmd := func(cmd *exec.Cmd) (*exec.Cmd, error) {
 		if g.sandbox != nil {
-			return g.sandbox.Wrap(g.path, cmd)
+			var err error
+			cmd, err = g.sandbox.Wrap(g.path, cmd)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			cmd.Dir = g.path
 		}
-		cmd.Dir = g.path
-		return cmd, nil
+		return gitutil.Contain(cmd), nil
 	}
 
 	// configure default git user before merge
@@ -279,6 +285,7 @@ func (g *GitRepo) applySingleMailbox(singlePatch types.FormatPatch) (plumbing.Ha
 		rawCmd.Dir = g.path
 		cmd = rawCmd
 	}
+	gitutil.Contain(cmd)
 	cmd.Stderr = &stderr
 
 	head, err := g.r.Head()
@@ -456,6 +463,7 @@ func (g *GitRepo) MergeWithOptions(patchData string, targetBranch string, opts M
 	} else {
 		pushCmd.Dir = tmpDir
 	}
+	gitutil.Contain(pushCmd)
 	if err := pushCmd.Run(); err != nil {
 		return &ErrMerge{
 			Message:    "failed to push changes to bare repository",

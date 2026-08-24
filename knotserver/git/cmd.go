@@ -3,7 +3,8 @@ package git
 import (
 	"fmt"
 	"os/exec"
-	"syscall"
+
+	"tangled.org/core/gitutil"
 )
 
 const (
@@ -28,9 +29,7 @@ func (g *GitRepo) runGitCmd(command string, extraArgs ...string) ([]byte, error)
 		cmd.Dir = g.path
 	}
 
-	if cmd.SysProcAttr == nil {
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	}
+	gitutil.Contain(cmd)
 
 	out, err := cmd.Output()
 	if err != nil {

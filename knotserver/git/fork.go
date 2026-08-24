@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-git/go-git/v5"
 	"github.com/go-git/go-git/v5/config"
+	"tangled.org/core/gitutil"
 	knotconfig "tangled.org/core/knotserver/config"
 	"tangled.org/core/knotserver/sandbox"
 )
@@ -41,7 +42,7 @@ func ForkWithSandbox(repoPath, source string, cfg *knotconfig.Config, sb sandbox
 		u = o
 	}
 
-	cloneCmd := exec.Command("git", "clone", "--bare", u.String(), repoPath)
+	cloneCmd := gitutil.Contain(exec.Command("git", "clone", "--bare", u.String(), repoPath))
 	cloneCmd.Env = append(cloneCmd.Env, "GIT_TERMINAL_PROMPT=0")
 	if err := cloneCmd.Run(); err != nil {
 		return fmt.Errorf("failed to bare clone repository: %w", err)
@@ -61,6 +62,7 @@ func ForkWithSandbox(repoPath, source string, cfg *knotconfig.Config, sb sandbox
 	} else {
 		configureCmd.Dir = repoPath
 	}
+	gitutil.Contain(configureCmd)
 	if err := configureCmd.Run(); err != nil {
 		return fmt.Errorf("failed to configure hidden refs: %w", err)
 	}

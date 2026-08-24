@@ -5,13 +5,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"os/exec"
 	"strconv"
 
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/knotserver/git"
 	"tangled.org/core/types"
 )
@@ -96,7 +96,7 @@ func (x *Xrpc) listTags(ctx context.Context, repo syntax.DID, limit int, cursor 
 
 	// -> total
 	total, err := func(repoPath string) (int, error) {
-		out, err := exec.Command("git", "-C", repoPath, "for-each-ref", "--format=%(refname)", "refs/tags").Output()
+		out, err := gitutil.Command(ctx, "-C", repoPath, "for-each-ref", "--format=%(refname)", "refs/tags").Output()
 		if err != nil {
 			return 0, err
 		}

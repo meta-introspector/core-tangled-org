@@ -11,11 +11,8 @@ import (
 	"mime"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"slices"
 	"strings"
-	"syscall"
-	"time"
 	"unicode"
 
 	"github.com/go-git/go-git/v5/plumbing"
@@ -250,25 +247,17 @@ func (b *ResponseBody) Fail() {
 	b.inner.WriteHeader(http.StatusInternalServerError)
 }
 
-const archiveWaitDelay = 10 * time.Second
-
 func WriteArchive(ctx context.Context, w io.Writer, repoPath string, archive ServedArchive) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, "git", "archive",
+	cmd := Command(ctx, "archive",
 		"--format="+archive.format.String(),
 		"--prefix="+archive.prefix.String()+"/",
 		"--", archive.rev.String())
 	cmd.Dir = repoPath
 	stderr := new(bytes.Buffer)
 	cmd.Stderr = stderr
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-	cmd.WaitDelay = archiveWaitDelay
-	cmd.Cancel = func() error {
-		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-		return lo.Ternary(err == syscall.ESRCH, nil, err)
-	}
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {

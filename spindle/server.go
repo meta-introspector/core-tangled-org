@@ -26,6 +26,7 @@ import (
 	"tangled.org/core/eventconsumer"
 	"tangled.org/core/eventconsumer/cursor"
 	"tangled.org/core/eventstream"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 	knotdb "tangled.org/core/knotserver/db"
@@ -41,7 +42,6 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/engines/dummy"
 	"tangled.org/core/spindle/engines/nixery"
-	"tangled.org/core/spindle/git"
 	"tangled.org/core/spindle/mill"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
@@ -57,6 +57,9 @@ var defaultMotd []byte
 
 const (
 	rbacDomain = "thisserver"
+
+	// sparse-checkout wants a leading slash to anchor the pattern at the root
+	sparseWorkflowDir = "/" + workflow.WorkflowDir
 )
 
 type Spindle struct {
@@ -539,7 +542,7 @@ func (s *Spindle) processKnotStream(ctx context.Context, src eventconsumer.Sourc
 		// NOTE: we are blindly trusting the knot that it will return only repos it own
 		repoCloneUri := s.newRepoCloneUrl(src.Host, repoDid)
 		repoPath := s.newRepoPath(repoDid)
-		if err := git.SparseSyncGitRepo(ctx, repoCloneUri, repoPath, event.NewSha); err != nil {
+		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, event.NewSha, sparseWorkflowDir); err != nil {
 			return fmt.Errorf("sync git repo: %w", err)
 		}
 		l.Info("synced git repo")
@@ -883,7 +886,7 @@ func fingerprintWorkflowDefinition(rawPipeline workflow.RawPipeline) string {
 }
 
 func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, error) {
-	if err := git.SparseSyncGitRepo(ctx, repoUri, repoPath, rev); err != nil {
+	if err := gitutil.SparseSync(ctx, repoUri, repoPath, rev, sparseWorkflowDir); err != nil {
 		return nil, fmt.Errorf("syncing git repo: %w", err)
 	}
 	gr, err := kgit.Open(repoPath, rev)
@@ -937,7 +940,7 @@ func (s *Spindle) newRepoCloneUrl(knot string, did syntax.DID) string {
 const RequiredVersion = "2.49.0"
 
 func ensureGitVersion() error {
-	v, err := git.Version()
+	v, err := gitutil.Version()
 	if err != nil {
 		return fmt.Errorf("fetching git version: %w", err)
 	}

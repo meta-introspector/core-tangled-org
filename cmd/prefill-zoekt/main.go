@@ -28,6 +28,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/samber/lo"
 	"github.com/sourcegraph/zoekt"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/repoident"
 )
 
@@ -121,7 +122,7 @@ func resolveHead(knot repoident.KnotURL, repoDid repoident.RepoDid, allowHTTP bo
 		lo.Ternary(allowHTTP, []string{"-c", "http.sslVerify=false"}, nil),
 		"ls-remote", "--symref", remote, "HEAD",
 	)
-	out, err := exec.Command("git", args...).Output()
+	out, err := gitutil.Contain(exec.Command("git", args...)).Output()
 	if err != nil {
 		return zoekt.RepositoryBranch{}, fmt.Errorf("git ls-remote --symref %s HEAD: %w", remote, err)
 	}

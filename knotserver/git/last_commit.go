@@ -15,6 +15,7 @@ import (
 
 	"github.com/dgraph-io/ristretto"
 	"github.com/go-git/go-git/v5/plumbing"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/sets"
 	"tangled.org/core/types"
 )
@@ -53,7 +54,7 @@ func (g *GitRepo) streamingGitLog(ctx context.Context, extraArgs ...string) (io.
 	args = append(args, g.h.String())
 	args = append(args, extraArgs...)
 
-	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd := gitutil.Command(ctx, args...)
 	cmd.Dir = g.path
 
 	stdout, err := cmd.StdoutPipe()

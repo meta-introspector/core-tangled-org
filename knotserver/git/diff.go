@@ -12,6 +12,7 @@ import (
 	"github.com/bluekeyes/go-gitdiff/gitdiff"
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/patchutil"
 	"tangled.org/core/types"
 )
@@ -137,7 +138,7 @@ func (g *GitRepo) formatSinglePatch(commit plumbing.Hash, extraArgs ...string) (
 	}
 	args = append(args, extraArgs...)
 
-	cmd := exec.Command("git", args...)
+	cmd := gitutil.Contain(exec.Command("git", args...))
 	cmd.Stdout = &stdout
 	cmd.Stderr = os.Stderr
 	err := cmd.Run()

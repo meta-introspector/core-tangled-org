@@ -7,7 +7,6 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -16,6 +15,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-git/go-git/v5/plumbing"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/knotmirror/xrpc/gitea"
 	"tangled.org/core/types"
 )
@@ -73,7 +73,7 @@ func (x *Xrpc) listBranches(ctx context.Context, repo syntax.DID, limit int, cur
 
 	// ignore error: an empty default branch just means nothing is marked default
 	defaultBranch := func(repoPath string) string {
-		out, err := exec.Command("git", "-C", repoPath, "rev-parse", "--abbrev-ref", "HEAD").Output()
+		out, err := gitutil.Command(ctx, "-C", repoPath, "rev-parse", "--abbrev-ref", "HEAD").Output()
 		if err != nil {
 			return ""
 		}
@@ -86,8 +86,8 @@ func (x *Xrpc) listBranches(ctx context.Context, repo syntax.DID, limit int, cur
 		oid  string
 	}
 	refs, err := func(repoPath string) ([]branchRef, error) {
-		out, err := exec.Command(
-			"git",
+		out, err := gitutil.Command(
+			ctx,
 			"-C", repoPath,
 			"for-each-ref",
 			"--format=%(refname:short)"+fieldSeparator+"%(objectname)",
@@ -168,7 +168,7 @@ func (x *Xrpc) listBranches(ctx context.Context, repo syntax.DID, limit int, cur
 
 	// -> total
 	total, err := func(repoPath string) (int, error) {
-		out, err := exec.Command("git", "-C", repoPath, "for-each-ref", "--format=%(refname)", "refs/heads").Output()
+		out, err := gitutil.Command(ctx, "-C", repoPath, "for-each-ref", "--format=%(refname)", "refs/heads").Output()
 		if err != nil {
 			return 0, err
 		}

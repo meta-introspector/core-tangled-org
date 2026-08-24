@@ -19,10 +19,10 @@ import (
 	"tangled.org/core/api/tangled"
 	avmodels "tangled.org/core/appview/models"
 	"tangled.org/core/eventconsumer"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/log"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
-	"tangled.org/core/spindle/git"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/netguard"
 	"tangled.org/core/tapc"
@@ -186,7 +186,7 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		// setup sparse sync
 		repoCloneUri := t.spindle.newRepoCloneUrl(repo.Knot, repo.RepoDid)
 		repoPath := t.spindle.newRepoPath(repo.RepoDid)
-		if err := git.SparseSyncGitRepo(ctx, repoCloneUri, repoPath, ""); err != nil {
+		if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, "", sparseWorkflowDir); err != nil {
 			return fmt.Errorf("setting up sparse-clone git repo: %w", err)
 		}
 

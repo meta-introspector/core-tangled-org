@@ -10,12 +10,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"path"
 	"strings"
 
 	"github.com/djherbis/buffer"
 	"github.com/djherbis/nio/v3"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/sets"
 )
 
@@ -34,8 +34,7 @@ func LogNameStatusRepo(ctx context.Context, repository, headRef, treepath string
 		_ = stdoutWriter.Close()
 	}
 
-	cmd := exec.CommandContext(ctx,
-		"git",
+	cmd := gitutil.Command(ctx,
 		"log",
 		"--name-status",
 		"-c",

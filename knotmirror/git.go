@@ -7,7 +7,6 @@ import (
 	"log"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -16,6 +15,7 @@ import (
 	"github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing/transport"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/knotmirror/models"
 )
 
@@ -68,7 +68,7 @@ func (c *CliGitMirrorManager) Clone(ctx context.Context, repo *models.Repo) erro
 }
 
 func (c *CliGitMirrorManager) clone(ctx context.Context, path, url string) error {
-	cmd := exec.CommandContext(ctx, "git", "clone", "--mirror", url, path)
+	cmd := gitutil.Command(ctx, "clone", "--mirror", url, path)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -93,7 +93,7 @@ func (c *CliGitMirrorManager) Fetch(ctx context.Context, repo *models.Repo) erro
 }
 
 func (c *CliGitMirrorManager) fetch(ctx context.Context, path, url string) error {
-	cmd := exec.CommandContext(ctx, "git", "-C", path, "fetch", "--prune", url, "+refs/*:refs/*")
+	cmd := gitutil.Command(ctx, "-C", path, "fetch", "--prune", url, "+refs/*:refs/*")
 	if out, err := cmd.CombinedOutput(); err != nil {
 		if ctx.Err() != nil {
 			return ctx.Err()
@@ -102,7 +102,7 @@ func (c *CliGitMirrorManager) fetch(ctx context.Context, path, url string) error
 	}
 
 	// TODO(boltless): make this dedicated event instead
-	lsRemoteCmd := exec.CommandContext(ctx, "git", "ls-remote", "--symref", url, "HEAD")
+	lsRemoteCmd := gitutil.Command(ctx, "ls-remote", "--symref", url, "HEAD")
 	out, err := lsRemoteCmd.CombinedOutput()
 	if err != nil {
 		if ctx.Err() != nil {
@@ -123,7 +123,7 @@ func (c *CliGitMirrorManager) fetch(ctx context.Context, path, url string) error
 		}
 	}
 	if headRef != "" {
-		symrefCmd := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "HEAD", headRef)
+		symrefCmd := gitutil.Command(ctx, "-C", path, "symbolic-ref", "HEAD", headRef)
 		if out, err := symrefCmd.CombinedOutput(); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -139,7 +139,7 @@ func (c *CliGitMirrorManager) fetch(ctx context.Context, path, url string) error
 func writeCommitGraph(ctx context.Context, path string, timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	if err := exec.CommandContext(ctx, "git", "-C", path, "commit-graph", "write", "--reachable", "--split").Run(); err != nil {
+	if err := gitutil.Command(ctx, "-C", path, "commit-graph", "write", "--reachable", "--split").Run(); err != nil {
 		log.Println("failed to run commit-graph", err)
 	}
 }
@@ -170,14 +170,14 @@ func (c *CliGitMirrorManager) Sync(ctx context.Context, repo *models.Repo) error
 func (c *CliGitMirrorManager) DefaultBranch(ctx context.Context, repo *models.Repo) (branch, error) {
 	path := c.makeRepoPath(repo)
 
-	nameCmd := exec.CommandContext(ctx, "git", "-C", path, "symbolic-ref", "--short", "HEAD")
+	nameCmd := gitutil.Command(ctx, "-C", path, "symbolic-ref", "--short", "HEAD")
 	nameOut, err := nameCmd.Output()
 	if err != nil {
 		return branch{}, err
 	}
 
 	// --verify --quiet exits 1 with no output on an empty repo (unborn HEAD).
-	revCmd := exec.CommandContext(ctx, "git", "-C", path, "rev-parse", "--verify", "--quiet", "HEAD")
+	revCmd := gitutil.Command(ctx, "-C", path, "rev-parse", "--verify", "--quiet", "HEAD")
 	revOut, err := revCmd.Output()
 	if err != nil {
 		return branch{}, err

@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"strings"
 
 	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"tangled.org/core/gitutil"
 )
 
 func GetCommitByPathWithID(ctx context.Context, oid plumbing.Hash, repoPath, relpath string) (*object.Commit, error) {
@@ -20,8 +20,7 @@ func GetCommitByPathWithID(ctx context.Context, oid plumbing.Hash, repoPath, rel
 		relpath = `\` + relpath
 	}
 
-	out, err := exec.CommandContext(ctx,
-		"git",
+	out, err := gitutil.Command(ctx,
 		"-C", repoPath,
 		"log",
 		"-1",

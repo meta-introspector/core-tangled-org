@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"math"
-	"os/exec"
 	"strconv"
 	"strings"
 
@@ -19,6 +18,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/hash"
 	"github.com/go-git/go-git/v5/plumbing/object"
+	"tangled.org/core/gitutil"
 )
 
 func GetCommit(ctx context.Context, repoPath, rev string) (*object.Commit, error) {
@@ -129,7 +129,7 @@ func CatFileBatchCheck(ctx context.Context, repoPath string) (io.WriteCloser, *b
 
 	go func() {
 		stderr := &strings.Builder{}
-		cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "cat-file", "--batch-check")
+		cmd := gitutil.Command(ctx, "-C", repoPath, "cat-file", "--batch-check")
 		cmd.Stdin = batchStdinReader
 		cmd.Stdout = batchStdoutWriter
 		cmd.Stderr = stderr
@@ -167,7 +167,7 @@ func CatFileBatch(ctx context.Context, repoPath string) (io.WriteCloser, *bufio.
 
 	go func() {
 		stderr := &strings.Builder{}
-		cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "cat-file", "--batch")
+		cmd := gitutil.Command(ctx, "-C", repoPath, "cat-file", "--batch")
 		cmd.Stdin = batchStdinReader
 		cmd.Stdout = batchStdoutWriter
 		cmd.Stderr = stderr
