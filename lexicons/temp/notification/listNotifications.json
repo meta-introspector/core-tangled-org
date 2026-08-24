@@ -59,8 +59,7 @@
       "properties": {
         "uri": {
           "type": "string",
-          "format": "at-uri",
-          "description": "at-uri of this notification; the stable key for read/unread state."
+          "description": "notification key; pass it back to updateSeen and deleteNotification."
         },
         "type": {
           "type": "string",

@@ -17,7 +17,7 @@ const (
 // TempNotificationUpdateSeen_Input is the input argument to a org.tangled.temp.notification.updateSeen call.
 type TempNotificationUpdateSeen_Input struct {
 	Read bool `json:"read" cborgen:"read"`
-	// uri: at-uri of the notification to update.
+	// uri: notification key as returned by listNotifications; pass it back unchanged.
 	Uri string `json:"uri" cborgen:"uri"`
 }
 

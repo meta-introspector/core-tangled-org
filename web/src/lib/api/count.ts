@@ -13,8 +13,6 @@ export type CountName =
 	| "sh.tangled.graph.countFollowsBy"
 	| "sh.tangled.graph.countVouches"
 	| "sh.tangled.graph.countVouchesBy"
-	| "sh.tangled.git.countRefUpdates"
-	| "sh.tangled.git.countRefUpdatesBy"
 	| "sh.tangled.knot.countKnots"
 	| "sh.tangled.knot.countMembers"
 	| "sh.tangled.knot.countMembersBy"
