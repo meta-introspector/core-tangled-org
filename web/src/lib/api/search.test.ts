@@ -131,6 +131,20 @@ describe("searchCode", () => {
 		expect((await searchCode(ctx, { q: "main" })).cursor).toBeUndefined();
 	});
 
+	// the repo scope is the only thing keeping a repo-scoped search off other repos' files
+	it("scopes the search to a repo did when given one", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ results: [] }));
+		const { ctx } = makeCtx(fetchMock);
+
+		await searchCode(ctx, { q: "main", repo: "did:plc:wshs7t2adsemcrrd4snkeqli" });
+
+		expect(new URL(String(fetchMock.mock.calls[0][0])).searchParams.get("repo")).toBe(
+			"did:plc:wshs7t2adsemcrrd4snkeqli"
+		);
+	});
+
 	it("forwards the cursor when asking for the next page", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
