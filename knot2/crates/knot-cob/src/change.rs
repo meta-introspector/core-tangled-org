@@ -160,6 +160,7 @@ pub struct Change {
     pub author: ActorId,
     pub signature: Signature,
     pub payload: Payload,
+    pub record: Option<Payload>,
     pub timestamp: UnixSeconds,
 }
 
@@ -226,6 +227,7 @@ mod tests {
             author,
             signature: signer.sign(&bytes),
             payload: Payload::new(Vec::new()),
+            record: None,
             timestamp,
         }
     }
@@ -349,6 +351,7 @@ mod tests {
             author,
             signature: signer.sign(&bytes),
             payload: Payload::new(Vec::new()),
+            record: None,
             timestamp,
         };
         assert!(bound.verify(&cob_home(), &bound.author, Some(home)));

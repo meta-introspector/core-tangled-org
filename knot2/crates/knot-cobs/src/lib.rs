@@ -8,8 +8,8 @@ mod registry;
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use grant::{
-    Accept, Announcement, Effect, EffectiveSince, Entry, Grant, GrantChange, Invite, Offer,
-    Removal, Roster, Standing,
+    Accept, Effect, EffectiveSince, Entry, Grant, GrantChange, Invite, Offer, Removal, Roster,
+    Standing,
 };
 pub use import::{ImportError, verify_cob_ref};
 pub use members::{Members, MembersChange, MembersCob};

@@ -38,6 +38,8 @@ pub enum SecretsError {
     Malformed(String),
     #[error("no signing key sealed for {0}")]
     Missing(String),
+    #[error("{0} doesn't seal a valid secp256k1 scalar")]
+    InvalidScalar(String),
     #[error("signing key is already sealed for {0}")]
     Occupied(String),
     #[error("{len}-byte master key is shorter than the {MIN_MASTER_KEY_LEN}-byte minimum")]
@@ -235,6 +237,29 @@ impl SealedStore {
         }
         staged.insert(id, material.scalar.clone());
         self.commit_locked(&guard, staged)
+    }
+
+    pub fn ingest<I>(&self, provided: I) -> Result<usize, SecretsError>
+    where
+        I: IntoIterator<Item = (SealedKeyId, [u8; SCALAR_LEN])>,
+    {
+        let guard = self.persist_guard();
+        let mut staged = self.staged();
+        let imported = provided
+            .into_iter()
+            .try_fold(0usize, |count, (id, bytes)| {
+                if staged.contains_key(&id) {
+                    return Ok::<usize, SecretsError>(count);
+                }
+                K256Signer::from_slice(&bytes)
+                    .map_err(|_| SecretsError::InvalidScalar(id.0.clone()))?;
+                staged.insert(id, SecretScalar(bytes));
+                Ok(count + 1)
+            })?;
+        match imported {
+            0 => Ok(0),
+            _ => self.commit_locked(&guard, staged).map(|()| imported),
+        }
     }
 
     pub fn ensure(&self, id: impl Into<SealedKeyId>) -> Result<PublicKeyBytes, SecretsError> {

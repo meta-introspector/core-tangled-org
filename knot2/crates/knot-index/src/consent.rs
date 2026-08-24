@@ -337,7 +337,9 @@ impl Consents<'_> {
         match scope {
             Acceptance::OfMembership => index.members.slot(&index.interner, subject, read),
             Acceptance::OfCollaboration(repo) => {
-                index.collaborators.slot(&index.interner, repo, subject, read)
+                index
+                    .collaborators
+                    .slot(&index.interner, repo, subject, read)
             }
         }
     }

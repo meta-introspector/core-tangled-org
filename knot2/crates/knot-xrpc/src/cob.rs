@@ -1,5 +1,6 @@
-use knot_cob::{ChangePayload, Checkpoint, CobHome, CobStore, Evaluate};
-use knot_cobs::{Accept, Announcement, Effect, GrantChange, Offer, Roster, Standing};
+use knot_cob::{ChangePayload, Checkpoint, CobHome, CobStore, Evaluate, Materialized};
+use knot_cobs::{Accept, Effect, GrantChange, Offer, Roster, Standing};
+use knot_record::InviteRecord;
 use knot_runtime::Signer;
 use knot_types::{AccountDid, UnixSeconds};
 
@@ -49,36 +50,82 @@ impl<C: GrantChange> Authorized<C> {
 pub(crate) fn roster_apply<E>(
     store: &CobStore,
     home: &CobHome,
+    collection: Option<&'static str>,
     Authorized(change): Authorized<E::Change>,
     signer: &dyn Signer,
     now: UnixSeconds,
-) -> Result<Option<Announcement>, XrpcError>
+) -> Result<(), XrpcError>
 where
     E: Checkpoint + Evaluate<State = Roster>,
     E::Change: ChangePayload + Clone + GrantChange,
 {
-    let announcement = change.effect().announcement();
     match store.list::<E>().map_err(XrpcError::from)?.as_slice() {
         [] => match refusal(&Roster::empty(), &change) {
             Some(error) => Err(error),
-            None if Roster::empty().would_change(&change) => store
-                .create(home, &change, signer, now)
-                .map(|_| announcement)
-                .map_err(XrpcError::from),
-            None => Ok(None),
+            None if Roster::empty().would_change(&change) => {
+                let record = record_for(&Roster::empty(), &change, collection)?;
+                store
+                    .create_materialized(
+                        home,
+                        &Materialized {
+                            record,
+                            change: change.clone(),
+                        },
+                        signer,
+                        now,
+                    )
+                    .map(|_| ())
+                    .map_err(XrpcError::from)
+            }
+            None => Ok(()),
         },
         [object] => store
-            .update_maybe_checkpointed::<E, XrpcError>(home, *object, signer, now, |roster| {
-                match refusal(roster, &change) {
+            .update_materialized_checkpointed::<E, XrpcError>(
+                home,
+                *object,
+                signer,
+                now,
+                |roster| match refusal(roster, &change) {
                     Some(error) => Err(error),
-                    None => Ok(roster.would_change(&change).then(|| change.clone())),
-                }
-            })
-            .map(|appended| appended.and(announcement)),
+                    None => {
+                        let record = record_for(roster, &change, collection)?;
+                        Ok(roster.would_change(&change).then(|| Materialized {
+                            record,
+                            change: change.clone(),
+                        }))
+                    }
+                },
+            )
+            .map(|_| ()),
         many => Err(XrpcError::internal(format!(
             "{} collaborative objects of one type share namespace",
             many.len()
         ))),
+    }
+}
+
+fn record_for(
+    roster: &Roster,
+    change: &impl GrantChange,
+    collection: Option<&'static str>,
+) -> Result<Option<Vec<u8>>, XrpcError> {
+    match (change.effect(), collection) {
+        (Effect::Admit(Offer::Invited, grant), Some(collection)) => Ok(Some(
+            InviteRecord::new(collection, grant.created_at, grant.added_by.clone())
+                .map_err(|error| XrpcError::internal(error.to_string()))?
+                .bytes(),
+        )),
+        (Effect::Accept(accept), Some(collection)) => Ok(roster
+            .get(&accept.subject)
+            .filter(|entry| entry.offer == Offer::Granted)
+            .map(|entry| InviteRecord::new(collection, entry.created_at, entry.added_by.clone()))
+            .transpose()
+            .map_err(|error| XrpcError::internal(error.to_string()))?
+            .map(|record| record.bytes())),
+        (Effect::Admit(Offer::Invited, _) | Effect::Accept(_), None) => Err(XrpcError::internal(
+            "a roster with invites is always materialized into a collection",
+        )),
+        (Effect::Admit(Offer::Granted, _) | Effect::Revoke(_), _) => Ok(None),
     }
 }
 
@@ -155,8 +202,7 @@ mod tests {
     fn a_grant_conflicts_with_an_outstanding_invite_and_the_other_three_effects_pass() {
         let invited = Roster::empty().apply_change(&Invite(offer()));
         assert!(
-            refusal(&invited, &offer())
-                .is_some_and(|error| error.status() == StatusCode::CONFLICT),
+            refusal(&invited, &offer()).is_some_and(|error| error.status() == StatusCode::CONFLICT),
             "a Grant folds onto an outstanding invitation as a membership the account never \
              signed for, so the locked path refuses it rather than swallowing it as a no-op, and \
              by_operator plus knot-migrate's grandfathering leave this arm no caller at all"
