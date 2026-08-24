@@ -72,9 +72,9 @@ const _notificationSchema = /*#__PURE__*/ v.object({
    */
   type: /*#__PURE__*/ v.string(),
   /**
-   * at-uri of this notification; the stable key for read/unread state.
+   * notification key; pass it back to updateSeen and deleteNotification.
    */
-  uri: /*#__PURE__*/ v.resourceUriString(),
+  uri: /*#__PURE__*/ v.string(),
 });
 
 type main$schematype = typeof _mainSchema;

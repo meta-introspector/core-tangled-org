@@ -30,7 +30,7 @@ type TempNotificationListNotifications_Notification struct {
 	RepoDid *string `json:"repoDid,omitempty" cborgen:"repoDid,omitempty"`
 	// type: Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned.
 	Type string `json:"type" cborgen:"type"`
-	// uri: at-uri of this notification; the stable key for read/unread state.
+	// uri: notification key; pass it back to updateSeen and deleteNotification.
 	Uri string `json:"uri" cborgen:"uri"`
 }
 
