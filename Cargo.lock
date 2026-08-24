@@ -847,11 +847,15 @@ dependencies = [
  "bobbin-types",
  "bytes",
  "chrono",
+ "cid",
  "futures",
  "http",
+ "jacquard-api",
  "jacquard-common",
+ "parking_lot",
  "reqwest 0.13.1",
  "serde",
+ "serde_ipld_dagcbor",
  "serde_json",
  "thiserror 2.0.18",
  "tokio",
@@ -1294,7 +1298,7 @@ dependencies = [
  "multihash",
  "serde",
  "serde_bytes",
- "unsigned-varint",
+ "unsigned-varint 0.8.0",
 ]
 
 [[package]]
@@ -4409,6 +4413,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d98f6fed1fde3f8c21bc40a1abb88dd75e67924f9cffc3ef95607bad8017f8e2"
 
 [[package]]
+name = "iroh-car"
+version = "0.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb7f8cd4cb9aa083fba8b52e921764252d0b4dcb1cd6d120b809dbfe1106e81a"
+dependencies = [
+ "anyhow",
+ "cid",
+ "futures",
+ "serde",
+ "serde_ipld_dagcbor",
+ "thiserror 1.0.69",
+ "tokio",
+ "unsigned-varint 0.7.2",
+]
+
+[[package]]
 name = "is_terminal_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4517,6 +4537,7 @@ dependencies = [
  "ciborium",
  "ciborium-io",
  "cid",
+ "ed25519-dalek 2.2.0",
  "fluent-uri",
  "futures",
  "getrandom 0.2.17",
@@ -4644,6 +4665,34 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smallvec",
+ "smol_str",
+ "thiserror 2.0.18",
+ "tokio",
+ "trait-variant",
+]
+
+[[package]]
+name = "jacquard-repo"
+version = "0.12.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "98986367bb78dadaa0f2f07196bab357786c0e3670d8311b350585b91f84d6eb"
+dependencies = [
+ "bytes",
+ "cid",
+ "ed25519-dalek 2.2.0",
+ "iroh-car",
+ "jacquard-api",
+ "jacquard-common",
+ "jacquard-derive",
+ "k256",
+ "miette",
+ "multihash",
+ "n0-future",
+ "p256 0.13.2",
+ "serde",
+ "serde_bytes",
+ "serde_ipld_dagcbor",
+ "sha2 0.10.9",
  "smol_str",
  "thiserror 2.0.18",
  "tokio",
@@ -4849,6 +4898,7 @@ dependencies = [
  "base64",
  "bs58",
  "bytes",
+ "cid",
  "futures",
  "http",
  "k256",
@@ -4996,10 +5046,9 @@ dependencies = [
 name = "knot-events"
 version = "2.0.0"
 dependencies = [
+ "bytes",
  "knot-runtime",
  "knot-types",
- "serde",
- "serde_json",
  "tokio",
 ]
 
@@ -5228,10 +5277,8 @@ dependencies = [
 name = "knot-postreceive"
 version = "2.0.0"
 dependencies = [
- "knot-events",
  "knot-fixtures",
  "knot-git",
- "knot-langs",
  "knot-messages",
  "knot-runtime",
  "knot-types",
@@ -5248,7 +5295,6 @@ version = "2.0.0"
 dependencies = [
  "knot-atproto",
  "knot-cob",
- "knot-events",
  "knot-git",
  "knot-index",
  "knot-maintenance",
@@ -5258,6 +5304,30 @@ dependencies = [
  "knot-resource",
  "knot-runtime",
  "knot-types",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "knot-record"
+version = "2.0.0"
+dependencies = [
+ "bytes",
+ "chrono",
+ "cid",
+ "futures",
+ "gix",
+ "iroh-car",
+ "jacquard-common",
+ "jacquard-repo",
+ "knot-git",
+ "knot-runtime",
+ "knot-types",
+ "serde",
+ "serde_ipld_dagcbor",
+ "serde_json",
+ "tempfile",
+ "thiserror 2.0.18",
  "tokio",
  "tracing",
 ]
@@ -5419,8 +5489,12 @@ dependencies = [
  "knot-receive",
  "knot-resource",
  "knot-runtime",
+ "knot-secrets",
  "knot-types",
+ "knot-xrpc",
  "russh",
+ "serde",
+ "serde_ipld_dagcbor",
  "serde_json",
  "sha2 0.11.0",
  "tempfile",
@@ -5467,12 +5541,14 @@ dependencies = [
  "base64",
  "bytes",
  "chrono",
+ "cid",
  "futures",
  "http",
  "http-body",
  "httpdate",
  "jacquard-axum",
  "jacquard-common",
+ "jacquard-repo",
  "k256",
  "knot-acl",
  "knot-atproto",
@@ -5492,12 +5568,16 @@ dependencies = [
  "knot-pack",
  "knot-postreceive",
  "knot-receive",
+ "knot-record",
  "knot-resource",
  "knot-runtime",
  "knot-secrets",
  "knot-types",
  "lexicons",
+ "parking_lot",
  "serde",
+ "serde_bytes",
+ "serde_ipld_dagcbor",
  "serde_json",
  "sha2 0.11.0",
  "subtle",
@@ -5934,7 +6014,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "577c63b00ad74d57e8c9aa870b5fccebf2fd64a308a5aee9f1bb88e4aea19447"
 dependencies = [
  "serde",
- "unsigned-varint",
+ "unsigned-varint 0.8.0",
 ]
 
 [[package]]
@@ -9333,6 +9413,12 @@ name = "unsafe-libyaml-norway"
 version = "0.2.15"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b39abd59bf32521c7f2301b52d05a6a2c975b6003521cbd0c6dc1582f0a22104"
+
+[[package]]
+name = "unsigned-varint"
+version = "0.7.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6889a77d49f1f013504cec6bf97a2c730394adedaeb1deb5ea08949a50541105"
 
 [[package]]
 name = "unsigned-varint"

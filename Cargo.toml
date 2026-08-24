@@ -65,6 +65,7 @@ knot-cache = { path = "knot2/crates/knot-cache" }
 knot-acl = { path = "knot2/crates/knot-acl" }
 knot-consent = { path = "knot2/crates/knot-consent" }
 knot-atproto = { path = "knot2/crates/knot-atproto" }
+knot-record = { path = "knot2/crates/knot-record" }
 knot-messages = { path = "knot2/crates/knot-messages" }
 knot-postreceive = { path = "knot2/crates/knot-postreceive" }
 knot-receive = { path = "knot2/crates/knot-receive" }
@@ -77,6 +78,7 @@ knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
+jacquard-api = "0.12.1"
 jacquard-axum = "0.12.1"
 jacquard-common = "0.12.1"
 jacquard-derive = "0.12.1"
@@ -107,12 +109,16 @@ itertools = "0.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["raw_value"] }
 serde_ipld_dagcbor = "0.6"
+serde_bytes = "0.11"
+tar = "0.4"
+object_store = { version = "0.12", features = ["aws"] }
 serde_norway = "0.9"
 
 chrono = { version = "0.4", features = ["serde"] }
 cid = "0.11"
 url = { version = "2", features = ["serde"] }
 bytes = "1"
+iroh-car = "0.5"
 
 scc = "3"
 roaring = "0.11"
