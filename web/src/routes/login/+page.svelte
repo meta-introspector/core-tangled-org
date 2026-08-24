@@ -5,10 +5,12 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ActorInput from "$lib/components/ui/ActorInput.svelte";
 	import CircleAlert from "$icon/circle-alert";
 	import { onMount } from "svelte";
 	import { SvelteURL } from "svelte/reactivity";
 
+	let { data } = $props();
 	const appPath = (path: string) => resolve(path as "/");
 	const auth = getAuth();
 	const returnTo = $derived(page.url.searchParams.get("return_url") ?? "/");
@@ -55,8 +57,9 @@
 			<label for="identifier" class="py-2 typography-paragraph-small text-foreground-default"
 				>Handle</label
 			>
-			<input
+			<ActorInput
 				id="identifier"
+				bobbinUrl={data.publicConfig.bobbinUrl}
 				bind:value={identifier}
 				disabled={login.loading}
 				type="text"
@@ -66,7 +69,8 @@
 				inputmode="url"
 				required
 				placeholder="akshay.tngl.sh"
-				class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-large text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
+				size="large"
+				class="w-full"
 			/>
 			<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in.
