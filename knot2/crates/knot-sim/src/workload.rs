@@ -292,7 +292,13 @@ pub(crate) fn predict(seed: u64, rounds: u32) -> Projection {
         members: model.members.into_iter().collect(),
         blocked: model.blocked.into_iter().collect(),
         collaborators: (0..repos)
-            .map(|repo| rosters.remove(&repo).unwrap_or_default().into_iter().collect())
+            .map(|repo| {
+                rosters
+                    .remove(&repo)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .collect()
+            })
             .collect(),
     }
 }
@@ -480,8 +486,10 @@ pub(crate) async fn execute(harness: Arc<Harness>, seed: u64, plan: Vec<Round>) 
                         .iter()
                         .filter_map(|result| result.created.clone())
                         .collect();
-                    let planned_creates =
-                        ops.iter().filter(|planned| planned.creates_a_repo()).count();
+                    let planned_creates = ops
+                        .iter()
+                        .filter(|planned| planned.creates_a_repo())
+                        .count();
                     assert_eq!(
                         planned_creates,
                         created.len(),
