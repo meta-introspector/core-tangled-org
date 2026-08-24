@@ -10,9 +10,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * at-uri of the notification to delete.
+         * notification key as returned by listNotifications; pass it back unchanged.
          */
-        uri: /*#__PURE__*/ v.resourceUriString(),
+        uri: /*#__PURE__*/ v.string(),
       }),
     },
     output: null,
