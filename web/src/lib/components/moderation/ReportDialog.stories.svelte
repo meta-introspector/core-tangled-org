@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import ReportDialog from "./ReportDialog.svelte";
 
 	const subject = {
@@ -10,6 +10,12 @@
 	};
 
 	const spam = "tools.ozone.report.defs#reasonMisleadingSpam";
+
+	// the reason field is a Combobox: a trigger button over a listbox popover
+	const pickReason = async () => {
+		await userEvent.click(screen.getByLabelText(/reason/i));
+		await userEvent.click(await screen.findByRole("option", { name: "Spam" }));
+	};
 	const details = "Posting the same link on every issue.";
 
 	// what the labeler answers with once it accepted the report
@@ -41,6 +47,7 @@
 	});
 </script>
 
+<!-- Modal portals the dialog onto <body>, so the queries are document-wide, not canvas-scoped -->
 <Story name="Record" />
 
 <Story
@@ -53,12 +60,11 @@
 
 <Story
 	name="Failed submission"
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.selectOptions(canvas.getByLabelText(/reason/i), [spam]);
-		await userEvent.click(canvas.getByRole("button", { name: /^submit report$/i }));
+	play={async () => {
+		await pickReason();
+		await userEvent.click(screen.getByRole("button", { name: /^submit report$/i }));
 		await waitFor(() =>
-			expect(canvas.getByRole("alert")).toHaveTextContent(/network request failed/i)
+			expect(screen.getByRole("alert")).toHaveTextContent(/network request failed/i)
 		);
 	}}
 />
@@ -66,13 +72,12 @@
 <Story
 	name="Report sent"
 	parameters={{ auth: { respond: reportAccepted } }}
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		await userEvent.selectOptions(canvas.getByLabelText(/reason/i), [spam]);
-		await userEvent.type(canvas.getByLabelText(/details/i), details);
-		await userEvent.click(canvas.getByRole("button", { name: /^submit report$/i }));
-		await waitFor(() => expect(canvas.getByText(/report sent/i)).toBeVisible());
-		await expect(canvas.getByRole("button", { name: /done/i })).toBeVisible();
-		await expect(canvas.queryByLabelText(/reason/i)).toBeNull();
+	play={async () => {
+		await pickReason();
+		await userEvent.type(screen.getByLabelText(/details/i), details);
+		await userEvent.click(screen.getByRole("button", { name: /^submit report$/i }));
+		await waitFor(() => expect(screen.getByText(/report sent/i)).toBeVisible());
+		await expect(screen.getByRole("button", { name: /done/i })).toBeVisible();
+		await expect(screen.queryByLabelText(/reason/i)).toBeNull();
 	}}
 />
