@@ -10,12 +10,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use knot_atproto::Atproto;
-use knot_events::EventLog;
 use knot_git::{ArchiveLimit, Layout};
 use knot_index::{Index, KeyTtl};
 use knot_maintenance::MaintenanceHandle;
 use knot_pack::{MaxWireBytes, PackLimits};
-use knot_postreceive::LanguagesPushBudget;
 use knot_runtime::{Clock, Entropy, HttpTransport, OsEntropy};
 use knot_types::{
     AccountDid, ActorId, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, KnotHostname, KnotId,
@@ -63,7 +61,6 @@ pub struct SshState<H, C> {
     index: Arc<Index>,
     atproto: Arc<Atproto<H, C>>,
     knot_actor: ActorId,
-    events: Arc<EventLog<C>>,
     hostname: KnotHostname,
     knot_did: KnotId,
     appview: AppviewEndpoint,
@@ -72,7 +69,6 @@ pub struct SshState<H, C> {
     limits: PackLimits,
     max_pack_bytes: MaxWireBytes,
     archive_limit: ArchiveLimit,
-    languages_push_budget: LanguagesPushBudget,
     ci_logs: Option<CiLogsAddr>,
     slots: Slots,
     lookup_slots: ResolveSlots,
@@ -84,6 +80,7 @@ pub struct SshState<H, C> {
     maintenance: MaintenanceHandle,
     lfs: Option<LfsRuntime>,
     catalog: Arc<knot_messages::Catalog>,
+    ref_surface: Option<Arc<dyn knot_receive::RefSurface>>,
 }
 
 #[derive(Clone)]
@@ -98,14 +95,12 @@ pub struct SshConfig<H, C> {
     pub index: Arc<Index>,
     pub atproto: Arc<Atproto<H, C>>,
     pub knot_actor: ActorId,
-    pub events: Arc<EventLog<C>>,
     pub hostname: KnotHostname,
     pub appview: AppviewEndpoint,
     pub admins: BTreeSet<AccountDid>,
     pub admission: AdmissionPolicy,
     pub max_pack_bytes: MaxWireBytes,
     pub archive_limit: ArchiveLimit,
-    pub languages_push_budget: LanguagesPushBudget,
     pub ci_logs: Option<CiLogsAddr>,
 }
 
@@ -116,14 +111,12 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             index,
             atproto,
             knot_actor,
-            events,
             hostname,
             appview,
             admins,
             admission,
             max_pack_bytes,
             archive_limit,
-            languages_push_budget,
             ci_logs,
         } = config;
         let knot_did = hostname.knot_did();
@@ -132,7 +125,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             index,
             atproto,
             knot_actor,
-            events,
             hostname,
             knot_did,
             appview,
@@ -141,7 +133,6 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             limits: PackLimits::default(),
             max_pack_bytes,
             archive_limit,
-            languages_push_budget,
             ci_logs,
             slots: Slots::for_machine(),
             lookup_slots: ResolveSlots::new(MAX_INFLIGHT_LOOKUPS),
@@ -168,11 +159,17 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             maintenance: MaintenanceHandle::disabled(),
             lfs: None,
             catalog: Arc::new(knot_messages::Catalog::defaults()),
+            ref_surface: None,
         }
     }
 
     pub fn with_catalog(mut self, catalog: Arc<knot_messages::Catalog>) -> Self {
         self.catalog = catalog;
+        self
+    }
+
+    pub fn with_ref_surface(mut self, surface: Arc<dyn knot_receive::RefSurface>) -> Self {
+        self.ref_surface = Some(surface);
         self
     }
 

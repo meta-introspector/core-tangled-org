@@ -316,12 +316,16 @@ async fn roster_read_and_roster_write_land_in_separate_rounds() {
         );
     });
 
-    [OFFERS.as_slice(), ANSWERS.as_slice(), ROSTER_READS.as_slice()]
-        .into_iter()
-        .for_each(|names| {
-            assert!(
-                rounds.values().any(|ops| holds(ops, names)),
-                "the rule is vacuous unless {names:?} run in some round"
-            );
-        });
+    [
+        OFFERS.as_slice(),
+        ANSWERS.as_slice(),
+        ROSTER_READS.as_slice(),
+    ]
+    .into_iter()
+    .for_each(|names| {
+        assert!(
+            rounds.values().any(|ops| holds(ops, names)),
+            "the rule is vacuous unless {names:?} run in some round"
+        );
+    });
 }

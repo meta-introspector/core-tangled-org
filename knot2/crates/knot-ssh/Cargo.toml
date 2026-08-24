@@ -18,7 +18,6 @@ knot-consent = { workspace = true }
 knot-atproto = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
-knot-events = { workspace = true }
 knot-maintenance = { workspace = true }
 knot-postreceive = { workspace = true }
 knot-receive = { workspace = true }
@@ -39,5 +38,10 @@ http = { workspace = true }
 bytes = { workspace = true }
 url = { workspace = true }
 russh = "0.61"
+knot-events = { workspace = true }
+serde = { workspace = true }
+knot-secrets = { workspace = true }
+knot-xrpc = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 tikv-jemallocator = { workspace = true }
 tikv-jemalloc-ctl = { workspace = true }

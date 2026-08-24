@@ -193,13 +193,6 @@ async fn main() {
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
 
-    let events = Arc::new(knot_events::EventLog::new(
-        ManualClock::new(UnixMicros::new(1_000_000_000)),
-        knot_events::ReplayBounds::new(
-            knot_events::ReplayEvents::new(64).unwrap(),
-            knot_events::ReplayBytes::new(16 << 20).unwrap(),
-        ),
-    ));
     let actor = knot_types::ActorId::from_secp256k1(
         K256Signer::generate(&SeededEntropy::new(1))
             .public_key()
@@ -210,14 +203,12 @@ async fn main() {
         index,
         atproto,
         knot_actor: actor,
-        events,
         hostname: KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: BTreeSet::new(),
         admission: AdmissionPolicy::Closed,
         max_pack_bytes: knot_pack::MaxWireBytes::new(1 << 34),
         archive_limit: knot_git::ArchiveLimit::default(),
-        languages_push_budget: knot_postreceive::LanguagesPushBudget::new(Duration::from_secs(2)),
         ci_logs: None,
     }));
 

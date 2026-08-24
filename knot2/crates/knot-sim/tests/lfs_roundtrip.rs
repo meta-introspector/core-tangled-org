@@ -5,7 +5,6 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
-use std::time::Duration;
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -300,27 +299,18 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
-    let events = Arc::new(knot_events::EventLog::new(
-        ManualClock::new(UnixMicros::new(1_000_000_000)),
-        knot_events::ReplayBounds::new(
-            knot_events::ReplayEvents::new(64).unwrap(),
-            knot_events::ReplayBytes::new(16 << 20).unwrap(),
-        ),
-    ));
     let ssh_state = Arc::new(
         knot_ssh::SshState::new(knot_ssh::SshConfig {
             layout: layout.clone(),
             index: Arc::clone(&index),
             atproto: Arc::clone(&atproto),
             knot_actor: knot_types::ActorId::from_secp256k1(actor_signer().public_key().as_bytes()),
-            events: Arc::clone(&events),
             hostname: KnotHostname::new("nel.pet").unwrap(),
             appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
             admins: BTreeSet::from([AccountDid::new(OWNER_DID).unwrap()]),
             admission: AdmissionPolicy::Closed,
             max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
             archive_limit: knot_git::ArchiveLimit::default(),
-            languages_push_budget: knot_xrpc::LanguagesPushBudget::new(Duration::from_secs(2)),
             ci_logs: None,
         })
         .with_lfs(lfs.clone(), 16),
@@ -374,7 +364,13 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         })),
         pack_limits: knot_pack::PackLimits::default(),
         service_owner: AccountDid::new(OWNER_DID).unwrap(),
-        events,
+        firehose: Arc::new(knot_events::EventLog::new(
+            ManualClock::new(UnixMicros::new(1_000_000_000)),
+            knot_events::ReplayBounds::new(
+                knot_events::ReplayEvents::new(64).unwrap(),
+                knot_events::ReplayBytes::new(16 << 20).unwrap(),
+            ),
+        )),
         subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
             knot_events::GlobalSubscriberLimit::new(16),
             knot_events::PerPeerSubscriberLimit::new(4),
