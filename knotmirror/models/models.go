@@ -100,31 +100,3 @@ func (h *Host) URL() string {
 		return fmt.Sprintf("https://%s", h.Hostname)
 	}
 }
-
-func (h *Host) WsURL() string {
-	if h.NoSSL {
-		return fmt.Sprintf("ws://%s", h.Hostname)
-	} else {
-		return fmt.Sprintf("wss://%s", h.Hostname)
-	}
-}
-
-// func (h *Host) SubscribeGitRefsURL(cursor int64) string {
-// 	scheme := "wss"
-// 	if h.NoSSL {
-// 		scheme = "ws"
-// 	}
-// 	u := fmt.Sprintf("%s://%s/xrpc/%s", scheme, h.Hostname, tangled.SubscribeGitRefsNSID)
-// 	if cursor > 0 {
-// 		u = fmt.Sprintf("%s?cursor=%d", u, h.LastSeq)
-// 	}
-// 	return u
-// }
-
-func (h *Host) LegacyEventsURL(cursor int64) string {
-	u := fmt.Sprintf("%s/events", h.WsURL())
-	if cursor > 0 {
-		u = fmt.Sprintf("%s?cursor=%d", u, cursor)
-	}
-	return u
-}

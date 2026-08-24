@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"golang.org/x/sync/errgroup"
 
 	"tangled.org/core/appview/db"
@@ -88,22 +87,6 @@ func (s *Service) InvalidateMembers(host string) {
 
 func (s *Service) InvalidateCollaborators(host, repoDid string) {
 	s.nat.client.InvalidateCollaborators(host, repoDid)
-}
-
-func (s *Service) AddKnotMember(host string, subject syntax.DID, cursor Cursor) error {
-	return s.nat.client.AddKnotMember(host, subject, cursor)
-}
-
-func (s *Service) RemoveKnotMember(host string, subject syntax.DID, cursor Cursor) error {
-	return s.nat.client.RemoveKnotMember(host, subject, cursor)
-}
-
-func (s *Service) AddCollaborator(repoDid, subject syntax.DID, cursor Cursor) error {
-	return s.nat.client.AddCollaborator(repoDid, subject, cursor)
-}
-
-func (s *Service) RemoveCollaborator(repoDid, subject syntax.DID, cursor Cursor) error {
-	return s.nat.client.RemoveCollaborator(repoDid, subject, cursor)
 }
 
 func (s *Service) KnotsForUser(ctx context.Context, userDid string) []string {

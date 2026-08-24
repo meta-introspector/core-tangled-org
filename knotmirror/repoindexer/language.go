@@ -61,7 +61,6 @@ func NewIndexer(l *slog.Logger, cfg *config.Config, rdb *redis.Client) *Indexer 
 func NewBackgroundIndexScheduler(l *slog.Logger, cfg *config.Config, e *sql.DB, indexer *Indexer) *knotstream.ParallelScheduler {
 	return knotstream.NewParallelScheduler(
 		4,
-		"repo_stats_update", // NOTE: this is unused
 		func(ctx context.Context, t *knotstream.Task) error {
 			start := time.Now()
 			repoId := syntax.DID(t.Key)
