@@ -94,7 +94,7 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	parameters={{ auth: true, ...moderation }}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: "More actions" }));
+		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		const report = await canvas.findByRole("menuitem", { name: /report pull request/i });
 		await waitFor(() => expect(report).toBeVisible());
 	}}
