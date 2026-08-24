@@ -8,10 +8,8 @@ use http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use knot_events::Reservation;
 use knot_git::{Filter, GitError, Haves, RefClass, RefUpdate, Repo, Staging, Wants};
 use knot_pack::{FetchError, HaveOids, PackLimits, UpstreamRefs, WantOids};
-use knot_postreceive::{Actor, Ci};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{BranchName, ObjectFormat, Oid, OriginUrl, OwnerDid, RefName, RepoDid, RepoName};
 
@@ -306,25 +304,15 @@ fn pull_into_live(live: &Repo, pack: &[u8], tip: Oid, haves: &[Oid]) -> Result<(
 const FORCE_REF_ATTEMPTS: usize = 16;
 
 enum ForceStep {
-    Done(Option<Reservation>),
+    Done,
     Retry,
 }
 
-fn force_ref(
-    repo: &Repo,
-    name: &RefName,
-    new: Oid,
-    reserve: &dyn Fn() -> Reservation,
-) -> Result<Option<Reservation>, XrpcError> {
-    fn attempt(
-        repo: &Repo,
-        name: &RefName,
-        new: Oid,
-        reserve: &dyn Fn() -> Reservation,
-    ) -> Result<ForceStep, XrpcError> {
+fn force_ref(repo: &Repo, name: &RefName, new: Oid) -> Result<(), XrpcError> {
+    fn attempt(repo: &Repo, name: &RefName, new: Oid) -> Result<ForceStep, XrpcError> {
         let current = repo.find_ref(name)?;
         let update = match current {
-            Some(old) if old == new => return Ok(ForceStep::Done(None)),
+            Some(old) if old == new => return Ok(ForceStep::Done),
             Some(old) => RefUpdate::Update {
                 name: name.clone(),
                 old,
@@ -335,16 +323,16 @@ fn force_ref(
                 new,
             },
         };
-        match repo.update_ref_sealed(&update, reserve) {
-            Ok(reservation) => Ok(ForceStep::Done(Some(reservation))),
+        match repo.update_ref(&update) {
+            Ok(()) => Ok(ForceStep::Done),
             Err(GitError::Reference { .. } | GitError::AtomicRefs(_)) => Ok(ForceStep::Retry),
             Err(other) => Err(XrpcError::internal(other.to_string())),
         }
     }
 
     (0..FORCE_REF_ATTEMPTS)
-        .find_map(|_| match attempt(repo, name, new, reserve) {
-            Ok(ForceStep::Done(reservation)) => Some(Ok(reservation)),
+        .find_map(|_| match attempt(repo, name, new) {
+            Ok(ForceStep::Done) => Some(Ok(())),
             Ok(ForceStep::Retry) => None,
             Err(error) => Some(Err(error)),
         })
@@ -384,7 +372,6 @@ fn load_fork_state(repo: &Repo) -> Result<ForkState, XrpcError> {
 pub(crate) struct SyncResult {
     old: Option<Oid>,
     new: Oid,
-    reservation: Option<Reservation>,
     lfs_missing: Vec<knot_lfs::LfsOid>,
 }
 
@@ -471,15 +458,13 @@ async fn pull_upstream_branch<H: HttpTransport, C: Clock>(
     let layout = state.layout.clone();
     let opened = repo_did.clone();
     let target = target.clone();
-    let events = Arc::clone(&state.events);
     run_blocking(move || {
         let repo = layout.open(&opened)?;
         let old = repo.find_ref(&target)?;
-        let reservation = force_ref(&repo, &target, tip, &|| events.reserve())?;
+        force_ref(&repo, &target, tip)?;
         Ok(SyncResult {
             old,
             new: tip,
-            reservation,
             lfs_missing,
         })
     })
@@ -510,44 +495,18 @@ pub(crate) async fn fork_sync<H: HttpTransport, C: Clock>(
         TargetRef::new(&branch),
     )
     .await?;
-    if let Some(reservation) = sync.reservation {
-        let owner = crate::current_owner(&state, &repo_did);
-        let layout = state.layout.clone();
-        let languages_push_budget = state.budgets.languages_push;
-        let catalog = Arc::clone(&state.catalog);
-        let event_repo = repo_did.clone();
-        let (old, new) = (sync.old, sync.new);
-        if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
-            let repo = layout.open(&event_repo)?;
-            let update = match old {
-                Some(old) => RefUpdate::Update {
-                    name: branch,
-                    old,
-                    new,
-                },
-                None => RefUpdate::Create { name: branch, new },
-            };
-            let post_actor = Actor {
-                committer: actor,
-                owner,
-                repo: event_repo.into_did(),
-            };
-            knot_postreceive::post_receive(
-                &repo,
-                &post_actor,
-                vec![(update, reservation)],
-                &Ci::Skip,
-                &knot_types::PushOptions::default(),
-                None,
-                languages_push_budget,
-                &catalog.push,
-            );
-            Ok(())
-        })
+    if sync.old != Some(sync.new)
+        && let Err(error) = crate::refrecords::seal_ref_move(
+            &state,
+            repo_did.clone().into_did(),
+            branch,
+            sync.old,
+            sync.new,
+            actor,
+        )
         .await
-        {
-            tracing::warn!(repo = repo_did.as_str(), %error, "post-receive after fork sync failed");
-        }
+    {
+        tracing::warn!(repo = repo_did.as_str(), %error, "post-receive after fork sync failed");
     }
     match sync.lfs_missing.is_empty() {
         true => Ok(ok_empty()),

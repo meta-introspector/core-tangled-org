@@ -7,13 +7,11 @@ use axum::response::{IntoResponse, Response};
 use http::{HeaderMap, StatusCode};
 use serde::{Deserialize, Serialize};
 
-use knot_events::Reservation;
 use knot_git::{
     ApplyError, ApplyOutcome, Conflict, Identity, NewCommit, ParsedFile, PatchApplier,
     PatchParseError, RefUpdate, Repo, StagedChange, Staging, is_format_patch,
     parse_mailbox_bounded, parse_patch_bounded,
 };
-use knot_postreceive::{Actor, Ci};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{
     AuthorName, BranchName, Email, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
@@ -238,21 +236,13 @@ fn stage_all(
 }
 
 enum MergeAttempt {
-    Done {
-        old: Oid,
-        new: Oid,
-        reservation: Reservation,
-    },
+    Done { old: Oid, new: Oid },
     Conflicted(Vec<Conflict>),
     Raced,
 }
 
 enum Merged {
-    Done {
-        old: Oid,
-        new: Oid,
-        reservation: Reservation,
-    },
+    Done { old: Oid, new: Oid },
     Conflicted(Vec<Conflict>),
 }
 
@@ -262,7 +252,6 @@ fn attempt_merge(
     specs: &[CommitSpec],
     committer: &Committer,
     now: UnixSeconds,
-    reserve: &dyn Fn() -> Reservation,
 ) -> Result<MergeAttempt, XrpcError> {
     if specs.iter().any(|spec| spec.message.trim().is_empty()) {
         return Err(XrpcError::invalid_request("commit message is required"));
@@ -306,18 +295,14 @@ fn attempt_merge(
         _ => return Ok(MergeAttempt::Raced),
     }
     staging.migrate_into(repo).map_err(XrpcError::from)?;
-    match repo.update_ref_sealed(
-        &RefUpdate::Update {
-            name: refname.clone(),
+    match repo.update_ref(&RefUpdate::Update {
+        name: refname.clone(),
+        old: tip,
+        new: new_tip.1,
+    }) {
+        Ok(()) => Ok(MergeAttempt::Done {
             old: tip,
             new: new_tip.1,
-        },
-        reserve,
-    ) {
-        Ok(reservation) => Ok(MergeAttempt::Done {
-            old: tip,
-            new: new_tip.1,
-            reservation,
         }),
         Err(error) => match repo.find_ref(refname) {
             Ok(Some(current)) if current != tip => Ok(MergeAttempt::Raced),
@@ -333,21 +318,12 @@ fn merge_with_retry(
     committer: &Committer,
     now: UnixSeconds,
     attempts: u32,
-    reserve: &dyn Fn() -> Reservation,
 ) -> Result<Merged, XrpcError> {
-    match attempt_merge(repo, refname, specs, committer, now, reserve)? {
-        MergeAttempt::Done {
-            old,
-            new,
-            reservation,
-        } => Ok(Merged::Done {
-            old,
-            new,
-            reservation,
-        }),
+    match attempt_merge(repo, refname, specs, committer, now)? {
+        MergeAttempt::Done { old, new } => Ok(Merged::Done { old, new }),
         MergeAttempt::Conflicted(conflicts) => Ok(Merged::Conflicted(conflicts)),
         MergeAttempt::Raced if attempts > 1 => {
-            merge_with_retry(repo, refname, specs, committer, now, attempts - 1, reserve)
+            merge_with_retry(repo, refname, specs, committer, now, attempts - 1)
         }
         MergeAttempt::Raced => Err(XrpcError::conflict("branch moved during the merge, retry")),
     }
@@ -395,7 +371,6 @@ pub(crate) async fn merge<H: HttpTransport, C: Clock>(
     let event_repo = repo_did.clone();
     let event_ref = refname.clone();
 
-    let events = Arc::clone(&state.events);
     let outcome = run_blocking(move || {
         let specs = parse_specs(
             input.patch.as_str(),
@@ -405,55 +380,22 @@ pub(crate) async fn merge<H: HttpTransport, C: Clock>(
         )
         .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
         let repo = open(&layout, &repo_did)?;
-        let reserve = || events.reserve();
-        merge_with_retry(
-            &repo,
-            &refname,
-            &specs,
-            &committer,
-            now,
-            MERGE_RETRIES,
-            &reserve,
-        )
+        merge_with_retry(&repo, &refname, &specs, &committer, now, MERGE_RETRIES)
     })
     .await?;
 
     match outcome {
         Merged::Conflicted(conflicts) => Err(merge_conflict(&conflicts)),
-        Merged::Done {
-            old,
-            new,
-            reservation,
-        } => {
-            let owner = crate::current_owner(&state, &event_repo);
-            let layout = state.layout.clone();
-            let languages_push_budget = state.budgets.languages_push;
-            let catalog = Arc::clone(&state.catalog);
+        Merged::Done { old, new } => {
             let repo_label = event_repo.as_str().to_string();
-            if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
-                let repo = open(&layout, &event_repo)?;
-                let update = RefUpdate::Update {
-                    name: event_ref,
-                    old,
-                    new,
-                };
-                let post_actor = Actor {
-                    committer: actor,
-                    owner,
-                    repo: event_repo.into_did(),
-                };
-                knot_postreceive::post_receive(
-                    &repo,
-                    &post_actor,
-                    vec![(update, reservation)],
-                    &Ci::Skip,
-                    &knot_types::PushOptions::default(),
-                    None,
-                    languages_push_budget,
-                    &catalog.push,
-                );
-                Ok(())
-            })
+            if let Err(error) = crate::refrecords::seal_ref_move(
+                &state,
+                event_repo.into_did(),
+                event_ref,
+                Some(old),
+                new,
+                actor,
+            )
             .await
             {
                 tracing::warn!(repo = %repo_label, %error, "post-receive after merge failed");

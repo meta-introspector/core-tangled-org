@@ -56,9 +56,10 @@ pub(crate) async fn ban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        let _ = roster_apply::<BlocklistCob>(
+        roster_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
+            None,
             Authorized::by_decree(BlocklistChange::Add(grant)),
             &signer,
             now,
@@ -94,9 +95,10 @@ pub(crate) async fn unban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        let _ = roster_apply::<BlocklistCob>(
+        roster_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
+            None,
             Authorized::by_decree(BlocklistChange::Remove(removal)),
             &signer,
             now,

@@ -707,17 +707,6 @@ impl Repo {
         self.locked(|| self.set_head_locked(target))
     }
 
-    pub fn set_head_sealed<R>(
-        &self,
-        target: &RefName,
-        seal: impl FnOnce() -> R,
-    ) -> Result<R, GitError> {
-        self.locked(|| {
-            self.set_head_locked(target)?;
-            Ok(seal())
-        })
-    }
-
     fn set_head_locked(&self, target: &RefName) -> Result<(), GitError> {
         let raw = target.as_str();
         let target_name = FullName::try_from(raw).map_err(|error| GitError::Reference {
@@ -1037,17 +1026,6 @@ impl Repo {
         self.locked(|| self.update_ref_locked(update))
     }
 
-    pub fn update_ref_sealed<R>(
-        &self,
-        update: &RefUpdate,
-        seal: impl FnOnce() -> R,
-    ) -> Result<R, GitError> {
-        self.locked(|| {
-            self.update_ref_locked(update)?;
-            Ok(seal())
-        })
-    }
-
     fn update_ref_locked(&self, update: &RefUpdate) -> Result<(), GitError> {
         self.reject_df_conflicts(std::slice::from_ref(update))?;
         let raw = update.name().as_str().to_string();
@@ -1063,17 +1041,6 @@ impl Repo {
 
     pub fn update_refs(&self, updates: &[RefUpdate]) -> Result<(), GitError> {
         self.locked(|| self.update_refs_locked(updates))
-    }
-
-    pub fn update_refs_sealed<R>(
-        &self,
-        updates: &[RefUpdate],
-        seal: impl FnOnce() -> R,
-    ) -> Result<R, GitError> {
-        self.locked(|| {
-            self.update_refs_locked(updates)?;
-            Ok(seal())
-        })
     }
 
     fn name_taken(&self, raw: &str, creates: &HashSet<&str>) -> Result<bool, GitError> {

@@ -1,0 +1,161 @@
+use std::sync::Arc;
+
+use knot_git::{RefUpdate, Repo};
+use knot_record::chain;
+use knot_record::git_ref::{self, GIT_REF_COLLECTION};
+use knot_runtime::{Clock, HttpTransport};
+use knot_types::{AccountDid, Oid, PushOptions, RefName, RepoDid};
+
+use crate::error::XrpcError;
+use crate::run_blocking;
+use crate::{XrpcState, firehose};
+
+pub fn sync_refs<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    applied: &[RefUpdate],
+    editor: Option<&AccountDid>,
+    push_options: &PushOptions,
+) -> usize {
+    let _guard = state.cob_locks.repo(did);
+    let now = state.now();
+    let signer = match state.secrets.signer(&state.knot_did) {
+        Ok(signer) => signer,
+        Err(error) => {
+            tracing::error!(%error, "the signing key wouldn't load, so this repository's ref records stay unwritten");
+            return 0;
+        }
+    };
+    let records = match git_ref::desired_records(git, applied, editor, push_options.as_slice()) {
+        Ok(records) => records,
+        Err(error) => {
+            tracing::error!(
+                repo = did.as_str(),
+                %error,
+                "the ref record set wouldn't build; a restart resyncs it"
+            );
+            return 0;
+        }
+    };
+    let mut emit = firehose::FirehoseEmit::new(&state.firehose, did.as_str(), now);
+    let chunks = match futures::executor::block_on(async {
+        match (chain::tip(git), records.is_empty()) {
+            (Ok(None), true) => Ok(Vec::new()),
+            (Ok(None), false) => {
+                chain::materialize(git, did.as_str(), &records, &signer, &mut emit, now).await
+            }
+            (Ok(Some(_)), _) => {
+                chain::sync(
+                    git,
+                    did.as_str(),
+                    GIT_REF_COLLECTION,
+                    &records,
+                    &signer,
+                    &mut emit,
+                    now,
+                )
+                .await
+            }
+            (Err(error), _) => Err(error),
+        }
+    }) {
+        Ok(chunks) => {
+            emit.finish();
+            chunks
+        }
+        Err(error) => {
+            drop(emit);
+            tracing::error!(
+                repo = did.as_str(),
+                %error,
+                "the chain fell out of step with the refs; the next push or a restart resyncs it"
+            );
+            return 0;
+        }
+    };
+    let catch_up = applied.is_empty() && !chunks.is_empty();
+    if chunks.first().is_some_and(|first| first.prev_rev.is_none()) || catch_up {
+        let last = chunks
+            .last()
+            .expect("a non-empty chunk list has a last chunk");
+        firehose::publish_sync(&state.firehose, did.as_str(), &last.rev, &last.commit, now);
+    }
+    chunks.len()
+}
+
+pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    did: RepoDid,
+    refname: RefName,
+    old: Option<Oid>,
+    new: Oid,
+    actor: AccountDid,
+) -> Result<(), XrpcError> {
+    let layout = state.layout.clone();
+    let state = Arc::clone(state);
+    run_blocking(move || -> Result<(), XrpcError> {
+        let repo = layout.open(&did)?;
+        let update = match old {
+            Some(old) => RefUpdate::Update {
+                name: refname,
+                old,
+                new,
+            },
+            None => RefUpdate::Create { name: refname, new },
+        };
+        sync_refs(
+            &state,
+            &repo,
+            &did,
+            std::slice::from_ref(&update),
+            Some(&actor),
+            &PushOptions::default(),
+        );
+        Ok(())
+    })
+    .await
+}
+
+pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    did: &RepoDid,
+    update: RefUpdate,
+) {
+    let state = Arc::clone(state);
+    let layout = state.layout.clone();
+    let target = did.clone();
+    if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
+        let repo = layout.open(&target)?;
+        sync_refs(
+            &state,
+            &repo,
+            &target,
+            std::slice::from_ref(&update),
+            None,
+            &PushOptions::default(),
+        );
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(repo = did.as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
+    }
+}
+
+pub struct RefProjection<H: HttpTransport, C: Clock> {
+    pub state: Arc<XrpcState<H, C>>,
+}
+
+impl<H: HttpTransport, C: Clock> knot_receive::RefSurface for RefProjection<H, C> {
+    fn project(
+        &self,
+        repo: &Repo,
+        repo_did: &RepoDid,
+        applied: &[RefUpdate],
+        pusher: &AccountDid,
+        options: &PushOptions,
+    ) {
+        sync_refs(&self.state, repo, repo_did, applied, Some(pusher), options);
+    }
+}
