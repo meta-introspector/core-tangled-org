@@ -1,6 +1,7 @@
 mod auth;
 mod identity;
 mod jwt;
+mod plc;
 mod pointer;
 mod pubkeys;
 mod resolve;
@@ -12,6 +13,7 @@ pub use identity::{
     IdentityError, MintNonce, PreparedRepoDid, knot_did_document, prepare_repo_did,
 };
 pub use jwt::{JwtError, JwtNonce, ServiceJwt};
+pub use plc::{PDS_SERVICE_TYPE, RepoTarget, update_operation};
 pub use pointer::PointerReceipt;
 pub use pubkeys::{KeyParseError, parse_authorized_key};
 pub use resolve::{Identity, PdsEndpoint, PlcDirectory, ResolveError};
@@ -27,10 +29,13 @@ pub mod fuzz {
         let did = knot_types::AccountDid::new("did:plc:nel").expect("constant test did is valid");
         let _ = crate::resolve::identity_from_document(&did, data);
         let repo_did = knot_types::RepoDid::new("did:plc:nel").expect("constant test did is valid");
-        let _ = crate::resolve::document_publishes_key(
+        let pds = knot_types::KnotServiceUrl::new("https://knot.oyster.cafe")
+            .expect("constant test url is valid");
+        let _ = crate::resolve::document_publishes_account_shape(
             &repo_did,
             data,
             &knot_runtime::PublicKeyBytes::from_bytes(data.to_vec()),
+            &pds,
         );
     }
 }
@@ -109,6 +114,8 @@ pub enum AtprotoError {
     Identity(#[from] IdentityError),
     #[error("plc submission for {did} returned HTTP {status}")]
     PlcSubmit { did: RepoDid, status: HttpStatus },
+    #[error("plc log fetch for {did} returned HTTP {status}")]
+    PlcFetch { did: RepoDid, status: HttpStatus },
     #[error("putRecord for {subject} returned HTTP {status}")]
     PutRecord {
         subject: AccountDid,
@@ -134,6 +141,7 @@ impl AtprotoError {
             AtprotoError::Resolve(error) => error.is_transient(),
             AtprotoError::ListRecords { status, .. }
             | AtprotoError::PlcSubmit { status, .. }
+            | AtprotoError::PlcFetch { status, .. }
             | AtprotoError::PutRecord { status, .. }
             | AtprotoError::GetRecord { status, .. } => status.is_transient(),
             _ => false,
@@ -153,6 +161,7 @@ impl AtprotoError {
             | AtprotoError::ReplayShareExhausted { .. }
             | AtprotoError::Identity(_)
             | AtprotoError::PlcSubmit { .. }
+            | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
             | AtprotoError::PointerEncode(_)
@@ -544,7 +553,9 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         rkey: &str,
     ) -> Result<RecordPresence, AtprotoError> {
         let cached = self.identity(owner).await?;
-        let read = self.read_record(&cached.value, owner, collection, rkey).await?;
+        let read = self
+            .read_record(&cached.value, owner, collection, rkey)
+            .await?;
         match read {
             RecordPresence::Absent if !cached.fresh => {
                 let current = self.fetch_identity(owner).await?;
@@ -639,24 +650,46 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
 
     pub async fn submit_plc_operation(
         &self,
-        prepared: &PreparedRepoDid,
+        did: &RepoDid,
+        operation: &serde_json::Value,
     ) -> Result<(), AtprotoError> {
-        let account = AccountDid::from(prepared.did.clone());
-        let url = resolve::document_url(&account, &self.plc_directory)?;
+        let url = self.document_url(&AccountDid::from(did.clone()))?;
+        let body = serde_json::to_vec(operation)
+            .map_err(|error| AtprotoError::PointerEncode(error.to_string()))?;
         resolve::guard_fetch_url(&url)?;
-        let request = json_post(
-            url,
-            bytes::Bytes::copy_from_slice(prepared.operation_json()),
-        );
+        let request = json_post(url, bytes::Bytes::from(body));
         let response = self.http.execute(request).await?;
         if response.status.is_success() {
             Ok(())
         } else {
             Err(AtprotoError::PlcSubmit {
-                did: prepared.did.clone(),
+                did: did.clone(),
                 status: HttpStatus::from(response.status),
             })
         }
+    }
+
+    pub async fn last_plc_operation(
+        &self,
+        did: &RepoDid,
+    ) -> Result<Option<serde_json::Value>, AtprotoError> {
+        let mut url = self.document_url(&AccountDid::from(did.clone()))?;
+        url.set_path(&format!("{}/log/last", url.path().trim_end_matches('/')));
+        resolve::guard_fetch_url(&url)?;
+        let response = self.http.execute(HttpRequest::get(url)).await?;
+        let status = HttpStatus::from(response.status);
+        if status.get() == 404 {
+            return Ok(None);
+        }
+        if !response.status.is_success() {
+            return Err(AtprotoError::PlcFetch {
+                did: did.clone(),
+                status,
+            });
+        }
+        serde_json::from_slice(&response.body)
+            .map(Some)
+            .map_err(|error| AtprotoError::MalformedRecords(error.to_string()))
     }
 
     pub async fn publish_pointer<R: Collection + Serialize>(
@@ -693,10 +726,11 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         pointer::receipt_from_response(&response.body)
     }
 
-    pub async fn verify_did_web_publishes_key(
+    pub async fn verify_did_web_account_document(
         &self,
         did: &RepoDid,
         expected: &PublicKeyBytes,
+        expected_pds: &knot_types::KnotServiceUrl,
     ) -> Result<(), AtprotoError> {
         let url = resolve::web_document_url_for(did)?;
         resolve::guard_fetch_url(&url)?;
@@ -711,7 +745,8 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             }
             .into());
         }
-        resolve::document_publishes_key(did, &response.body, expected).map_err(Into::into)
+        resolve::document_publishes_account_shape(did, &response.body, expected, expected_pds)
+            .map_err(Into::into)
     }
 
     fn record_jti(
@@ -2123,6 +2158,7 @@ mod tests {
             &repo_nonce(111),
         )
         .unwrap();
+        let operation = prepared.operation();
         let expected_path = format!("/{}", prepared.did.as_str());
         let http = FakeHttp::new(move |request| {
             assert_eq!(request.method, http::Method::POST);
@@ -2131,7 +2167,7 @@ mod tests {
             Ok(ok(Bytes::new()))
         });
         Atproto::new(http, clock(), knot_did(KNOT), plc())
-            .submit_plc_operation(&prepared)
+            .submit_plc_operation(&prepared.did.clone(), operation)
             .await
             .unwrap();
 
@@ -2141,17 +2177,19 @@ mod tests {
             &repo_nonce(112),
         )
         .unwrap();
+        let rejected_op = rejected.operation();
         let http = FakeHttp::new(move |_| Ok(status(StatusCode::BAD_REQUEST, Bytes::new())));
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         assert!(matches!(
-            atproto.submit_plc_operation(&rejected).await,
+            atproto.submit_plc_operation(&rejected.did.clone(), rejected_op).await,
             Err(AtprotoError::PlcSubmit { status, .. }) if status.get() == 400
         ));
     }
 
     #[tokio::test]
-    async fn a_did_web_document_verification_covers_present_absent_and_missing() {
+    async fn a_did_web_document_verification_demands_atproto_and_pds_entries() {
         let signing = signer(9);
+        let expected_pds = knot_types::KnotServiceUrl::new("https://knot.oyster.cafe").unwrap();
         let doc = signing.clone();
         let http = FakeHttp::new(move |request| {
             assert_eq!(
@@ -2162,15 +2200,16 @@ mod tests {
                 id: "did:web:limpet.olaren.dev",
                 signing: &doc,
                 handle: "nel.pet",
-                pds: "https://pds.oyster.cafe",
+                pds: "https://knot.oyster.cafe",
                 method: MethodKind::Multikey,
             })))
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         atproto
-            .verify_did_web_publishes_key(
+            .verify_did_web_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(sec1(&signing)),
+                &expected_pds,
             )
             .await
             .unwrap();
@@ -2187,9 +2226,10 @@ mod tests {
         });
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
-            .verify_did_web_publishes_key(
+            .verify_did_web_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(sec1(&signer(3))),
+                &expected_pds,
             )
             .await
             .unwrap_err();
@@ -2198,12 +2238,38 @@ mod tests {
             AtprotoError::Resolve(ResolveError::ExpectedKeyAbsent { .. })
         ));
 
+        let stray_pds = knot_types::KnotServiceUrl::new("https://elsewhere.example").unwrap();
+        let doc = signing.clone();
+        let http = FakeHttp::new(move |_| {
+            Ok(ok(did_doc(DocSpec {
+                id: "did:web:limpet.olaren.dev",
+                signing: &doc,
+                handle: "nel.pet",
+                pds: "https://pds.oyster.cafe",
+                method: MethodKind::Multikey,
+            })))
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+        let error = atproto
+            .verify_did_web_account_document(
+                &repo_did("did:web:limpet.olaren.dev"),
+                &PublicKeyBytes::from_bytes(sec1(&signing)),
+                &stray_pds,
+            )
+            .await
+            .unwrap_err();
+        assert!(matches!(
+            error,
+            AtprotoError::Resolve(ResolveError::BadPds { .. })
+        ));
+
         let http = FakeHttp::new(|_| Ok(status(StatusCode::NOT_FOUND, Bytes::new())));
         let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
         let error = atproto
-            .verify_did_web_publishes_key(
+            .verify_did_web_account_document(
                 &repo_did("did:web:limpet.olaren.dev"),
                 &PublicKeyBytes::from_bytes(vec![1, 2, 3]),
+                &expected_pds,
             )
             .await
             .unwrap_err();

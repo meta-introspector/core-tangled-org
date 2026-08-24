@@ -125,7 +125,9 @@ fn page(entries: Vec<(AccountDid, Entry)>, window: Window) -> Response {
     let mut rows: Vec<(UnixSeconds, AccountDid, Entry)> = entries
         .into_iter()
         .map(|(subject, entry)| {
-            let at = entry.effective_since().map_or(entry.created_at, EffectiveSince::seconds);
+            let at = entry
+                .effective_since()
+                .map_or(entry.created_at, EffectiveSince::seconds);
             (at, subject, entry)
         })
         .collect();
@@ -187,9 +189,9 @@ pub(crate) async fn list_member_invites<H: HttpTransport, C: Clock>(
         Resolved::Ready(entries) => entries
             .into_iter()
             .map(|(subject, entry)| match state.index.is_blocked(&subject) {
-                Resolved::Warming => {
-                    Err(XrpcError::warming("blocklist projection is still warming, retry shortly"))
-                }
+                Resolved::Warming => Err(XrpcError::warming(
+                    "blocklist projection is still warming, retry shortly",
+                )),
                 Resolved::Ready(true) => Ok(None),
                 Resolved::Ready(false) => Ok(Some((subject, entry))),
             })

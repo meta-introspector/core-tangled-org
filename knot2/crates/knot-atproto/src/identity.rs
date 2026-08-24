@@ -8,9 +8,10 @@ use serde::Serialize;
 use sha2::{Digest, Sha256};
 
 const PLC_OP_TYPE: &str = "plc_operation";
-const ATPROTO_METHOD: &str = "atproto";
-const KNOT_HOME_SERVICE: &str = "tangled_knot";
-const KNOT_HOME_TYPE: &str = "TangledKnot";
+pub(crate) const ATPROTO_METHOD: &str = "atproto";
+pub(crate) const KNOT_HOME_SERVICE: &str = "tangled_knot";
+pub(crate) const KNOT_HOME_TYPE: &str = "TangledKnot";
+const PDS_SERVICE_ID: &str = crate::plc::ATPROTO_PDS_SERVICE;
 const DID_PLC_PREFIX: &str = "did:plc:";
 const DID_SUFFIX_LEN: usize = 24;
 const MINT_NONCE_LEN: usize = 16;
@@ -19,6 +20,8 @@ const MINT_NONCE_LEN: usize = 16;
 pub enum IdentityError {
     #[error("plc operation couldn't be encoded: {0}")]
     Encode(String),
+    #[error("plc operation shape unsupported: {0}")]
+    Op(String),
     #[error("derived did:plc isn't valid DID: {0}")]
     Did(#[from] knot_types::ParseError),
 }
@@ -47,16 +50,16 @@ struct PlcOperation {
 
 pub struct PreparedRepoDid {
     pub did: RepoDid,
-    operation_json: Vec<u8>,
+    operation: serde_json::Value,
 }
 
 impl PreparedRepoDid {
-    pub fn operation_json(&self) -> &[u8] {
-        &self.operation_json
+    pub fn operation(&self) -> &serde_json::Value {
+        &self.operation
     }
 }
 
-fn did_key(public: &PublicKeyBytes) -> String {
+pub(crate) fn did_key_for(public: &PublicKeyBytes) -> String {
     format!("did:key:{}", multikey_secp256k1(public))
 }
 
@@ -104,7 +107,7 @@ pub fn prepare_repo_did(
     let base = knot_service_url.as_str();
     let mut operation = PlcOperation {
         op_type: PLC_OP_TYPE,
-        rotation_keys: vec![did_key(&signer.public_key())],
+        rotation_keys: vec![did_key_for(&signer.public_key())],
         verification_methods: BTreeMap::new(),
         also_known_as: Vec::new(),
         services: BTreeMap::from([(
@@ -123,12 +126,9 @@ pub fn prepare_repo_did(
 
     let signed = encode_cbor(&operation)?;
     let did = derive_did_plc(&signed)?;
-    let operation_json =
-        serde_json::to_vec(&operation).map_err(|error| IdentityError::Encode(error.to_string()))?;
-    Ok(PreparedRepoDid {
-        did,
-        operation_json,
-    })
+    let operation = serde_json::to_value(operation)
+        .map_err(|error| IdentityError::Encode(error.to_string()))?;
+    Ok(PreparedRepoDid { did, operation })
 }
 
 fn derive_did_plc(signed_cbor: &[u8]) -> Result<RepoDid, IdentityError> {
@@ -169,6 +169,10 @@ fn did_web_document(
             "id": format!("#{KNOT_HOME_SERVICE}"),
             "type": KNOT_HOME_TYPE,
             "serviceEndpoint": service_url
+        }, {
+            "id": format!("#{PDS_SERVICE_ID}"),
+            "type": crate::plc::PDS_SERVICE_TYPE,
+            "serviceEndpoint": service_url
         }]
     })
 }
@@ -195,7 +199,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(first.did, again.did);
-        assert_eq!(first.operation_json(), again.operation_json());
+        assert_eq!(first.operation(), again.operation());
 
         let slashed = prepare_repo_did(
             &key,
@@ -252,8 +256,7 @@ mod tests {
             &repo_nonce(106),
         )
         .unwrap();
-        let operation: serde_json::Value =
-            serde_json::from_slice(prepared.operation_json()).unwrap();
+        let operation = prepared.operation();
 
         let signature_b64 = operation["sig"].as_str().unwrap();
         let signature =
@@ -278,8 +281,7 @@ mod tests {
             &repo_nonce(107),
         )
         .unwrap();
-        let operation: serde_json::Value =
-            serde_json::from_slice(prepared.operation_json()).unwrap();
+        let operation = prepared.operation();
 
         assert_eq!(operation["type"], "plc_operation");
         assert_eq!(operation["prev"], serde_json::Value::Null);
@@ -300,7 +302,7 @@ mod tests {
             serde_json::json!({}),
             "repos have no atproto signing key"
         );
-        let expected_key = did_key(&key.public_key());
+        let expected_key = did_key_for(&key.public_key());
         assert_eq!(operation["rotationKeys"][0], expected_key);
         assert_eq!(operation["rotationKeys"].as_array().unwrap().len(), 1);
     }
@@ -333,5 +335,113 @@ mod tests {
             }),
             "knot self-declares its tangled_knot service at the knot root"
         );
+        assert_eq!(
+            document["service"][1],
+            serde_json::json!({
+                "id": "#atproto_pds",
+                "type": crate::plc::PDS_SERVICE_TYPE,
+                "serviceEndpoint": "https://knot.oyster.cafe"
+            }),
+            "knot publishes itself as its own PDS beside the service entry"
+        );
+    }
+
+    #[test]
+    fn the_update_operation_reaches_the_desired_shape_and_chains_prev() {
+        let key = runtime_signer(8);
+        let target = crate::plc::RepoTarget::new(
+            &key.public_key(),
+            &KnotServiceUrl::new("https://knot.oyster.cafe").unwrap(),
+        );
+        let genesis = prepare_repo_did(
+            &key,
+            &KnotServiceUrl::new("https://knot.oyster.cafe").unwrap(),
+            &repo_nonce(108),
+        )
+        .unwrap();
+        let last = genesis.operation();
+
+        assert!(
+            !target.satisfied_by(last).unwrap(),
+            "a fresh genesis op isn't yet in the desired account shape"
+        );
+        let update = crate::plc::update_operation(&key, last, &target).unwrap();
+        assert_eq!(
+            update["rotationKeys"],
+            serde_json::json!([did_key_for(&key.public_key())]),
+            "the update pins rotation to the knot key"
+        );
+        assert_eq!(
+            update["verificationMethods"]["atproto"],
+            did_key_for(&key.public_key())
+        );
+        let pds = &update["services"]["atproto_pds"];
+        assert_eq!(pds["type"], crate::plc::PDS_SERVICE_TYPE);
+        assert_eq!(pds["endpoint"], "https://knot.oyster.cafe");
+        assert!(
+            update["services"][KNOT_HOME_SERVICE]["endpoint"]
+                .as_str()
+                .unwrap()
+                .starts_with("https://knot.oyster.cafe/repo/"),
+            "the tangled_knot service survives the snapshot with its repo path"
+        );
+        assert!(
+            update["prev"]
+                .as_str()
+                .expect("a chained update carries prev")
+                .starts_with("bafyre"),
+            "prev must be a CIDv1 dag-cbor string the way the directory serves them"
+        );
+        assert_ne!(update["sig"], serde_json::Value::Null);
+        assert!(
+            target.satisfied_by(&update).unwrap(),
+            "the signed update lands in the desired shape"
+        );
+
+        let mut tampered = update.clone();
+        tampered["verificationMethods"]["atproto"] =
+            serde_json::Value::String(did_key_for(&runtime_signer(9).public_key()));
+        assert!(
+            !target.satisfied_by(&tampered).unwrap(),
+            "a substituted signing key no longer satisfies"
+        );
+    }
+
+    #[test]
+    fn legacy_knot1_document_is_rewritten_to_desired_shape() {
+        let per_repo = runtime_signer(10);
+        let knot = runtime_signer(11);
+        let legacy = serde_json::json!({
+            "type": "plc_operation",
+            "rotationKeys": [did_key_for(&per_repo.public_key())],
+            "verificationMethods": {"atproto": did_key_for(&per_repo.public_key())},
+            "alsoKnownAs": [],
+            "services": {"atproto_pds": {
+                "type": crate::plc::PDS_SERVICE_TYPE,
+                "endpoint": "https://old.knot.example"
+            }},
+            "prev": null,
+            "sig": "AAAA"
+        });
+        let target = crate::plc::RepoTarget::new(
+            &knot.public_key(),
+            &KnotServiceUrl::new("https://new.knot.example").unwrap(),
+        );
+        assert!(!target.satisfied_by(&legacy).unwrap());
+        let replacement = crate::plc::update_operation(&per_repo, &legacy, &target).unwrap();
+        assert_eq!(
+            replacement["rotationKeys"],
+            serde_json::json!([did_key_for(&knot.public_key())]),
+            "the replacement moves rotation to the knot key in the same operation"
+        );
+        assert_eq!(
+            replacement["services"]["tangled_knot"],
+            serde_json::json!({
+                "type": "TangledKnot",
+                "endpoint": "https://new.knot.example",
+            }),
+            "a knot1 document without a home service gains one pointing here"
+        );
+        assert!(target.satisfied_by(&replacement).unwrap());
     }
 }
