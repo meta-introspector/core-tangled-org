@@ -1,7 +1,9 @@
+use parking_lot::Mutex;
+use parking_lot::RwLock;
 use std::collections::{BTreeSet, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
 
 use axum::body::Bytes;
 use axum::extract::State;
@@ -106,16 +108,20 @@ fn did_web_doc(did: &str, sec1: &[u8], pds: &str) -> Bytes {
         .unwrap(),
     )
 }
-
-fn repo_did_doc(did: &str, multikey: &str) -> Bytes {
+fn repo_account_doc(did: &str, multikey: &str, pds: &str) -> Bytes {
     Bytes::from(
         serde_json::to_vec(&json!({
             "id": did,
             "verificationMethod": [{
-                "id": format!("{did}#repo"),
+                "id": format!("{did}#atproto"),
                 "type": "Multikey",
                 "controller": did,
                 "publicKeyMultibase": multikey
+            }],
+            "service": [{
+                "id": "#atproto_pds",
+                "type": "AtprotoPersonalDataServer",
+                "serviceEndpoint": pds
             }]
         }))
         .unwrap(),
@@ -173,6 +179,20 @@ async fn json_of(response: Response) -> serde_json::Value {
         .await
         .unwrap();
     serde_json::from_slice(&bytes).unwrap()
+}
+
+async fn repo_status(world: &World, did: &RepoDid) -> serde_json::Value {
+    json_of(
+        crate::atproto::sync_get_repo_status(
+            State(Arc::clone(&world.state)),
+            axum::extract::Query(crate::atproto::DidParams {
+                did: did.as_str().to_owned(),
+            }),
+        )
+        .await
+        .unwrap(),
+    )
+    .await
 }
 
 async fn call<F, Fut>(
@@ -246,50 +266,6 @@ fn resolve(world: &World, rkey: &str) -> Resolved<Option<RepoDid>> {
         .state
         .index
         .resolve_repo(&member_owner(), &RepoRkey::new(rkey).unwrap())
-}
-
-fn replay(world: &World) -> Vec<std::sync::Arc<knot_events::Event>> {
-    world
-        .state
-        .events
-        .replay(
-            knot_events::EventCursor::START,
-            knot_events::ReplayBounds::new(
-                knot_events::ReplayEvents::new(64).unwrap(),
-                knot_events::ReplayBytes::new(16 << 20).unwrap(),
-            ),
-        )
-        .events
-}
-
-fn event_count(world: &World) -> usize {
-    replay(world).len()
-}
-
-fn last_event(world: &World, nsid: &str) -> std::sync::Arc<knot_events::Event> {
-    replay(world)
-        .into_iter()
-        .rev()
-        .find(|event| event.nsid == nsid)
-        .unwrap_or_else(|| panic!("{nsid} event is emitted"))
-}
-
-fn git_events(world: &World) -> Vec<std::sync::Arc<knot_events::Event>> {
-    replay(world)
-        .into_iter()
-        .filter(|event| {
-            !matches!(
-                event.nsid,
-                "sh.tangled.knot.memberUpdate" | "sh.tangled.repo.collaboratorUpdate"
-            )
-        })
-        .collect()
-}
-
-fn only_git_event(world: &World) -> std::sync::Arc<knot_events::Event> {
-    let mut events = git_events(world);
-    assert_eq!(events.len(), 1, "expected exactly one non-acl event");
-    events.remove(0)
 }
 
 fn bootstrap(
@@ -367,13 +343,6 @@ fn state_from(
         git_http,
         pack_limits: knot_pack::PackLimits::default(),
         service_owner: account(ADMIN_HOST),
-        events: Arc::new(knot_events::EventLog::new(
-            Arc::clone(&clock),
-            knot_events::ReplayBounds::new(
-                knot_events::ReplayEvents::new(1024).unwrap(),
-                knot_events::ReplayBytes::new(16 << 20).unwrap(),
-            ),
-        )),
         subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
             knot_events::GlobalSubscriberLimit::new(16),
             knot_events::PerPeerSubscriberLimit::new(8),
@@ -383,6 +352,13 @@ fn state_from(
         slots: knot_resource::Slots::testing(8),
         lfs: None,
         catalog: Arc::new(knot_messages::Catalog::defaults()),
+        firehose: Arc::new(knot_events::EventLog::new(
+            Arc::clone(&clock),
+            knot_events::ReplayBounds::new(
+                knot_events::ReplayEvents::new(1024).unwrap(),
+                knot_events::ReplayBytes::new(16 << 20).unwrap(),
+            ),
+        )),
     });
     (state, clock)
 }
@@ -410,7 +386,7 @@ fn world_responder(
                 .find(|(key, _)| key == "rkey")
                 .map(|(_, value)| value.into_owned())
                 .unwrap_or_default();
-            let answer = pds_records.lock().unwrap().get(&rkey).copied();
+            let answer = pds_records.lock().get(&rkey).copied();
             return Ok(HttpResponse {
                 status: answer.unwrap_or(StatusCode::BAD_REQUEST),
                 headers: http::HeaderMap::new(),
@@ -421,11 +397,15 @@ fn world_responder(
             });
         }
         let host = request.url.host_str().unwrap_or_default();
-        if let Some(multikey) = repo_docs.lock().unwrap().get(host).cloned() {
+        if let Some(multikey) = repo_docs.lock().get(host).cloned() {
             return Ok(HttpResponse {
                 status: StatusCode::OK,
                 headers: http::HeaderMap::new(),
-                body: repo_did_doc(&format!("did:web:{host}"), &multikey),
+                body: repo_account_doc(
+                    &format!("did:web:{host}"),
+                    &multikey,
+                    &format!("https://{KNOT_HOST}"),
+                ),
             });
         }
         match pubkeys.get(host) {
@@ -579,7 +559,6 @@ impl World {
     fn publish_repo_doc(&self, host: &str, multikey: &str) {
         self.repo_docs
             .lock()
-            .unwrap()
             .insert(host.to_string(), multikey.to_string());
     }
 
@@ -588,10 +567,7 @@ impl World {
     }
 
     fn answer_pds_record(&self, rkey: &str, status: StatusCode) {
-        self.pds_records
-            .lock()
-            .unwrap()
-            .insert(rkey.to_string(), status);
+        self.pds_records.lock().insert(rkey.to_string(), status);
     }
 
     fn advance(&self, secs: u64) {
@@ -628,7 +604,10 @@ impl World {
         match store.list::<E>().unwrap().as_slice() {
             [] => _ = store.create(&home, change, &signer, at).unwrap(),
             [object] => _ = store.update(&home, *object, change, &signer, at).unwrap(),
-            many => panic!("{} roster objects under a namespace that must hold one", many.len()),
+            many => panic!(
+                "{} roster objects under a namespace that must hold one",
+                many.len()
+            ),
         }
     }
 
@@ -667,11 +646,19 @@ impl World {
 }
 
 fn build_state(responder: Responder, rebuild: bool) -> (TempDir, SharedState) {
+    let (dir, state, _clock) = build_state_with_clock(responder, rebuild);
+    (dir, state)
+}
+
+fn build_state_with_clock(
+    responder: Responder,
+    rebuild: bool,
+) -> (TempDir, SharedState, Arc<ManualClock>) {
     let dir = tempfile::tempdir().unwrap();
-    let (layout, index, meta_path) = bootstrap(&dir, rebuild, knot_types::ObjectFormat::SHA1);
-    let (state, _clock) = state_from(
+    let boot = bootstrap(&dir, rebuild, knot_types::ObjectFormat::SHA1);
+    let (state, clock) = state_from(
         &dir,
-        (layout, index, meta_path),
+        boot,
         responder,
         AdmissionPolicy::Closed,
         Arc::new(crate::Reservations::new(
@@ -681,7 +668,7 @@ fn build_state(responder: Responder, rebuild: bool) -> (TempDir, SharedState) {
         )),
         no_git_upstream(),
     );
-    (dir, state)
+    (dir, state, clock)
 }
 
 fn no_git_upstream() -> Arc<dyn HttpTransport> {
@@ -710,6 +697,128 @@ fn doc_responder(
             },
         })
     })
+}
+
+#[derive(Default)]
+struct PlcFake {
+    reject_posts: bool,
+    ops: Vec<(String, serde_json::Value)>,
+    post_count: usize,
+    tombstones: std::collections::HashSet<String>,
+    last_override: Option<serde_json::Value>,
+}
+
+fn reply(status: StatusCode, body: Bytes) -> HttpResponse {
+    HttpResponse {
+        status,
+        headers: http::HeaderMap::new(),
+        body,
+    }
+}
+
+fn plc_stage(fake: Arc<Mutex<PlcFake>>, sec1: Vec<u8>) -> Responder {
+    let pds = format!("https://{KNOT_HOST}");
+    Box::new(move |request: &HttpRequest| {
+        let host = request.url.host_str().unwrap_or_default();
+        if host != "plc.directory" {
+            return Ok(reply(
+                StatusCode::OK,
+                did_web_doc(&format!("did:web:{host}"), &sec1, &pds),
+            ));
+        }
+        let mut fake = fake.lock();
+        if request.method == http::Method::POST {
+            fake.post_count += 1;
+            if fake.reject_posts {
+                return Ok(reply(StatusCode::BAD_REQUEST, Bytes::new()));
+            }
+            let did = request.url.path().trim_start_matches('/').to_owned();
+            let operation =
+                serde_json::from_slice(request.body.as_ref().expect("post body")).unwrap();
+            fake.ops.push((did, operation));
+            return Ok(reply(StatusCode::OK, Bytes::new()));
+        }
+        let path = request.url.path().to_owned();
+        match path
+            .strip_suffix("/log/last")
+            .map(|did| did.trim_start_matches('/'))
+        {
+            None => Ok(reply(StatusCode::NOT_FOUND, Bytes::new())),
+            Some(did) => {
+                if fake.tombstones.contains(did) {
+                    return Ok(reply(
+                        StatusCode::OK,
+                        Bytes::from(
+                            serde_json::to_vec(&json!({
+                                "type": "plc_tombstone",
+                                "sig": "AAAA",
+                            }))
+                            .unwrap(),
+                        ),
+                    ));
+                }
+                let last = match &fake.last_override {
+                    Some(op) => Some(op.clone()),
+                    None => fake
+                        .ops
+                        .iter()
+                        .rev()
+                        .find(|(entry_did, _)| entry_did == did)
+                        .map(|(_, op)| op.clone()),
+                };
+                match last {
+                    None => Ok(reply(StatusCode::NOT_FOUND, Bytes::new())),
+                    Some(op) => Ok(reply(
+                        StatusCode::OK,
+                        Bytes::from(serde_json::to_vec(&op).unwrap()),
+                    )),
+                }
+            }
+        }
+    })
+}
+
+struct SweptRepo {
+    _dir: TempDir,
+    state: SharedState,
+    clock: Arc<ManualClock>,
+    did: RepoDid,
+    fake: Arc<Mutex<PlcFake>>,
+    create_status: StatusCode,
+}
+
+async fn minted_repo(fake: PlcFake) -> SweptRepo {
+    let admin = actor(1, ADMIN_HOST);
+    let key = admin.signer.public_key().as_bytes().to_vec();
+    let fake = Arc::new(Mutex::new(fake));
+    let responder = plc_stage(Arc::clone(&fake), key);
+    let (_dir, state, clock) = build_state_with_clock(responder, true);
+    let create_status = into_response(
+        crate::repos::create_repo(
+            State(Arc::clone(&state)),
+            bearer(&mint(&admin, CREATE)),
+            crate::Method::from_nsid(CREATE),
+            body(json!({ "rkey": "anemone", "name": "anemone" })),
+        )
+        .await,
+    )
+    .status();
+    let owner = OwnerDid::new(format!("did:web:{ADMIN_HOST}")).unwrap();
+    let did = match state
+        .index
+        .resolve_repo(&owner, &RepoRkey::new("anemone").unwrap())
+    {
+        Resolved::Ready(Some(did)) => did,
+        other => panic!("repo wasn't registered despite the queue: {other:?}"),
+    };
+    SweptRepo {
+        _dir,
+        state,
+        clock,
+        did,
+        fake,
+        create_status,
+    }
 }
 
 fn subject_body(repo: Option<&RepoDid>, subject: &AccountDid) -> serde_json::Value {
@@ -940,36 +1049,16 @@ async fn member_lifecycle() {
         Resolved::Ready(Some(Standing::Invited)),
         "only the knot has signed this membership, so the account stands Invited"
     );
-    assert_eq!(
-        event_count(&world),
-        0,
-        "an unsigned offer emitted an event that acl consumers read as a grant"
-    );
-
     assert_eq!(answer(&world, &world.member, None).await, StatusCode::OK);
     assert_eq!(
         world.state.index.effective_member(&account(MEMBER_HOST)),
         Resolved::Ready(true),
-        "member is effective on the very next read, with no firehose"
+        "the member accepted, so the account stands effective"
     );
-    let events = replay(&world);
-    let [added] = events.as_slice() else {
-        panic!("expected exactly one event, got {}", events.len());
-    };
-    assert_eq!(added.nsid, "sh.tangled.knot.memberUpdate");
-    assert_eq!(added.payload["op"], "add");
-    assert_eq!(added.payload["subject"], account(MEMBER_HOST).to_string());
-
-    let baseline = event_count(&world);
     assert_eq!(
         offer(&world, None, &member).await,
         StatusCode::OK,
         "the knot refused a second offer for a member it already added"
-    );
-    assert_eq!(
-        event_count(&world),
-        baseline,
-        "a redundant offer appended a second add to the roster"
     );
 
     assert_eq!(
@@ -988,11 +1077,6 @@ async fn member_lifecycle() {
         Resolved::Ready(false),
         "removed member is gone on the very next read"
     );
-    let removed = last_event(&world, "sh.tangled.knot.memberUpdate");
-    assert_eq!(removed.payload["op"], "remove");
-    assert_eq!(removed.payload["subject"], account(MEMBER_HOST).to_string());
-
-    let baseline = event_count(&world);
     assert_eq!(
         as_admin(
             &world,
@@ -1003,11 +1087,6 @@ async fn member_lifecycle() {
         .await
         .status(),
         StatusCode::OK
-    );
-    assert_eq!(
-        event_count(&world),
-        baseline,
-        "removing a non-member is a no-op and emits no event"
     );
 }
 
@@ -1440,134 +1519,66 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
 }
 
 #[tokio::test]
-async fn a_rejected_plc_submission_is_a_bad_gateway() {
-    let admin = actor(1, ADMIN_HOST);
-    let key = admin.signer.public_key().as_bytes().to_vec();
-    let responder = doc_responder(key, || StatusCode::BAD_REQUEST);
-    let (_dir, state) = build_state(responder, true);
-    let token = mint(&admin, CREATE);
-    let status = into_response(
-        crate::repos::create_repo(
-            State(Arc::clone(&state)),
-            bearer(&token),
-            crate::Method::from_nsid(CREATE),
-            body(json!({ "rkey": "conch", "name": "conch" })),
-        )
-        .await,
-    )
-    .status();
+async fn a_rejected_genesis_stays_queued_and_the_queue_lands_both_operations() {
+    let repo = minted_repo(PlcFake {
+        reject_posts: true,
+        ..PlcFake::default()
+    })
+    .await;
     assert_eq!(
-        status,
-        StatusCode::BAD_GATEWAY,
-        "non-transient PLC rejection surfaces as 502, distinct from an internal 500"
+        repo.create_status,
+        StatusCode::OK,
+        "a directory outage mustn't fail the create; submission is queued"
     );
-    assert_eq!(
-        state.secrets.len(),
-        1,
-        "rejected PLC submission rolls back the minted repo key, leaving only the knot's own. Unpublished did:plc orphans nothing"
-    );
-    assert_eq!(
-        state.index.resolve_repo(
-            &OwnerDid::new(format!("did:web:{ADMIN_HOST}")).unwrap(),
-            &RepoRkey::new("conch").unwrap()
-        ),
-        Resolved::Ready(None),
-        "repo isn't registered after a rejected PLC submission"
-    );
-}
-
-#[tokio::test]
-async fn a_rejected_plc_submission_never_touches_the_registry() {
-    let admin = actor(1, ADMIN_HOST);
-    let key = admin.signer.public_key().as_bytes().to_vec();
-    let reject_posts = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let reject = Arc::clone(&reject_posts);
-    let responder = doc_responder(key, move || {
-        if reject.load(Ordering::Relaxed) {
-            StatusCode::BAD_REQUEST
-        } else {
-            StatusCode::OK
-        }
-    });
-    let (_dir, state) = build_state(responder, true);
-    let owner = OwnerDid::new(format!("did:web:{ADMIN_HOST}")).unwrap();
-
-    let mint_create = || mint(&admin, CREATE);
-    let anemone = || body(json!({ "rkey": "anemone", "name": "anemone" }));
-    assert_eq!(
-        into_response(
-            crate::repos::create_repo(
-                State(Arc::clone(&state)),
-                bearer(&mint_create()),
-                crate::Method::from_nsid(CREATE),
-                anemone(),
-            )
-            .await
-        )
-        .status(),
-        StatusCode::OK
-    );
-    let victim = match state
-        .index
-        .resolve_repo(&owner, &RepoRkey::new("anemone").unwrap())
     {
-        Resolved::Ready(Some(did)) => did,
-        other => panic!("victim repo wasn't registered: {other:?}"),
-    };
+        let meta = Repo::open(&repo.state.meta_path).unwrap();
+        let pending = crate::plc::pending_entries(&meta).unwrap();
+        assert_eq!(pending.len(), 1, "the genesis op sits in the pending queue");
+        assert_eq!(pending[0].did, repo.did.as_str());
+    }
 
-    let token = mint(&admin, RENAME);
-    assert_eq!(
-        into_response(
-            crate::repos::rename_repo(
-                State(Arc::clone(&state)),
-                bearer(&token),
-                crate::Method::from_nsid(RENAME),
-                body(json!({ "repo": victim.as_str(), "rkey": "barnacle", "name": "barnacle" })),
-            )
-            .await
-        )
-        .status(),
-        StatusCode::OK
-    );
+    let mut memory = crate::plc::SweepMemory::default();
+    repo.fake.lock().reject_posts = false;
+    for _ in 0..4 {
+        repo.clock.advance(std::time::Duration::from_secs(31));
+        crate::plc::sweep_tick(&repo.state, &mut memory).await;
+    }
 
-    reject_posts.store(true, Ordering::Relaxed);
+    let snapshot = repo.fake.lock();
     assert_eq!(
-        into_response(
-            crate::repos::create_repo(
-                State(Arc::clone(&state)),
-                bearer(&mint_create()),
-                crate::Method::from_nsid(CREATE),
-                anemone(),
-            )
-            .await
-        )
-        .status(),
-        StatusCode::BAD_GATEWAY
+        snapshot.post_count, 2,
+        "exactly genesis and update should POST; ops: {:?}",
+        snapshot.ops
     );
-
-    assert_eq!(
-        state
-            .index
-            .resolve_repo(&owner, &RepoRkey::new("anemone").unwrap()),
-        Resolved::Ready(Some(victim.clone())),
-        "stale alias still resolves to its prior holder because the failed create never registered"
-    );
-
-    state.index.refresh_registry().unwrap();
-    assert_eq!(
-        state
-            .index
-            .resolve_repo(&owner, &RepoRkey::new("anemone").unwrap()),
-        Resolved::Ready(Some(victim.clone())),
-        "durable registry COB has no trace of the failed create"
-    );
-    assert_eq!(
-        state.index.rkey_of(&victim),
-        Resolved::Ready(Some(RepoRkey::new("barnacle").unwrap())),
-        "victim's canonical rkey is unmoved"
-    );
+    drop(snapshot);
+    assert_eq!(memory.settled.len(), 1, "the document settles");
+    let meta = Repo::open(&repo.state.meta_path).unwrap();
+    let pending = crate::plc::pending_entries(&meta).unwrap();
+    assert!(pending.is_empty(), "queue must drain; entries: {pending:?}");
 }
+#[tokio::test]
+async fn deleting_a_repo_records_the_deactivation_for_get_repo_status() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&world, "reef").await;
 
+    let live = repo_status(&world, &repo).await;
+    assert_eq!(live["active"], json!(true));
+    assert!(live.get("status").is_none());
+
+    as_member(
+        &world,
+        crate::repos::delete_repo,
+        DELETE,
+        json!({ "repo": repo.as_str() }),
+    )
+    .await;
+
+    let deleted = repo_status(&world, &repo).await;
+    assert_eq!(deleted["did"], json!(repo.as_str()));
+    assert_eq!(deleted["active"], json!(false));
+    assert_eq!(deleted["status"], json!("deleted"));
+}
 #[tokio::test]
 async fn resolve_by_name_matches_the_rkey_case_sensitively() {
     let admin = actor(1, ADMIN_HOST);
@@ -1703,11 +1714,6 @@ async fn collaborator_lifecycle() {
         Resolved::Ready(Some(Standing::Invited)),
         "only the repository has signed this collaboration, so the account stands Invited"
     );
-    assert_eq!(
-        event_count(&world),
-        0,
-        "spindle would mint an rbac grant off this event, and the collaborator never signed"
-    );
 
     assert_eq!(answer(&world, &world.stranger, repo).await, StatusCode::OK);
     assert_eq!(
@@ -1717,11 +1723,6 @@ async fn collaborator_lifecycle() {
             .effective_collaborator(&repo_did, &collaborator),
         Resolved::Ready(true)
     );
-    let added = last_event(&world, "sh.tangled.repo.collaboratorUpdate");
-    assert_eq!(added.payload["op"], "add");
-    assert_eq!(added.payload["subject"], collaborator.to_string());
-    assert_eq!(added.payload["repo"], repo_did.to_string());
-
     assert_eq!(
         as_member(
             &world,
@@ -1741,12 +1742,6 @@ async fn collaborator_lifecycle() {
         Resolved::Ready(false),
         "removed collaborator is gone on the very next read"
     );
-    let removed = last_event(&world, "sh.tangled.repo.collaboratorUpdate");
-    assert_eq!(removed.payload["op"], "remove");
-    assert_eq!(removed.payload["subject"], collaborator.to_string());
-    assert_eq!(removed.payload["repo"], repo_did.to_string());
-
-    let baseline = event_count(&world);
     assert_eq!(
         as_member(
             &world,
@@ -1757,11 +1752,6 @@ async fn collaborator_lifecycle() {
         .await
         .status(),
         StatusCode::OK
-    );
-    assert_eq!(
-        event_count(&world),
-        baseline,
-        "removing a non-collaborator is a no-op and emits no event"
     );
 }
 
@@ -1861,16 +1851,6 @@ async fn the_owner_sets_the_default_branch_by_repo_did() {
         repo.default_branch().map(|name| name.as_str().to_string()),
         Some("refs/heads/trunk".to_string()),
         "HEAD now points at the requested default branch"
-    );
-
-    let event = only_git_event(&world);
-    assert_eq!(event.nsid, "sh.tangled.git.refUpdate");
-    assert_eq!(event.payload["repo"], repo_did.to_string());
-    assert_eq!(event.payload["ownerDid"], account(MEMBER_HOST).to_string());
-    assert_eq!(
-        event.payload["committerDid"],
-        account(MEMBER_HOST).to_string(),
-        "the actor who set the default branch is the committer on the wire"
     );
 }
 
@@ -1999,25 +1979,6 @@ async fn delete_branch_removes_a_branch_and_refuses_the_default() {
         .status(),
         StatusCode::BAD_REQUEST,
         "the current default branch cannot be deleted"
-    );
-
-    let event = only_git_event(&world);
-    assert_eq!(event.nsid, "sh.tangled.git.refUpdate");
-    assert_eq!(event.payload["repo"], repo_did.to_string());
-    assert_eq!(event.payload["ref"], "refs/heads/trunk");
-    assert_eq!(
-        event.payload["oldSha"],
-        oid.to_string(),
-        "the deletion event includes the branch's old tip"
-    );
-    assert_eq!(
-        event.payload["newSha"],
-        git.object_format().null_oid().to_string(),
-        "deletion reports the null oid as the new sha"
-    );
-    assert_eq!(
-        event.payload["committerDid"],
-        account(MEMBER_HOST).to_string()
     );
 }
 
@@ -2507,17 +2468,6 @@ mod merge_endpoints {
         assert_eq!(commit.message, "Merge tide\n\nbody text\n");
         assert_eq!(blob_at(&repo, tip, "reef.txt"), b"new line\n");
 
-        let event = only_git_event(&world);
-        assert_eq!(event.nsid, "sh.tangled.git.refUpdate");
-        assert_eq!(event.payload["repo"], repo_did.to_string());
-        assert_eq!(event.payload["ref"], "refs/heads/main");
-        assert_eq!(event.payload["oldSha"], base.to_string());
-        assert_eq!(event.payload["newSha"], tip.to_string());
-        assert_eq!(
-            event.payload["committerDid"],
-            account(MEMBER_HOST).to_string()
-        );
-
         let staging = std::fs::read_dir(repo.path())
             .unwrap()
             .flatten()
@@ -2568,15 +2518,6 @@ mod merge_endpoints {
             .await
             .status(),
             StatusCode::OK
-        );
-
-        let update = last_event(&world, "sh.tangled.git.refUpdate");
-        assert_eq!(update.payload["ref"], "refs/heads/main");
-        assert!(
-            replay(&world)
-                .iter()
-                .all(|event| event.nsid != "sh.tangled.pipeline"),
-            "the knot emits no pipeline record"
         );
     }
 
@@ -3071,26 +3012,16 @@ mod fork_endpoints {
         let fork = setup.world.layout.open(&setup.fork_did).unwrap();
         assert_eq!(fork.find_ref(&main_ref()).unwrap(), Some(new_tip));
 
-        let event = only_git_event(&setup.world);
-        assert_eq!(event.nsid, "sh.tangled.git.refUpdate");
-        assert_eq!(event.payload["repo"], setup.fork_did.to_string());
-        assert_eq!(event.payload["ref"], "refs/heads/main");
-        assert_eq!(event.payload["oldSha"], setup.tip.to_string());
-        assert_eq!(event.payload["newSha"], new_tip.to_string());
-        assert_eq!(
-            event.payload["committerDid"],
-            account(MEMBER_HOST).to_string()
-        );
-
         assert_eq!(
             sync_fork(&setup.world, &setup.world.member, &setup.fork_did, "main").await,
             StatusCode::OK,
             "an up-to-date sync is a no-op"
         );
+        let fork_after = setup.world.layout.open(&setup.fork_did).unwrap();
         assert_eq!(
-            git_events(&setup.world).len(),
-            1,
-            "an up-to-date sync emits no further event"
+            fork_after.find_ref(&main_ref()).unwrap(),
+            Some(new_tip),
+            "an up-to-date sync moves nothing"
         );
 
         assert_eq!(
@@ -3304,11 +3235,11 @@ mod fork_endpoints {
         advance(&upstream, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
         let tip = advance(&upstream, &main_ref(), "tide.txt", "rock pool\n", 1_001);
 
-        let served = Arc::new(std::sync::RwLock::new(upstream_path.clone()));
+        let served = Arc::new(RwLock::new(upstream_path.clone()));
         let path = Arc::clone(&served);
         let git_http: Arc<dyn HttpTransport> =
             Arc::new(FakeHttp::new(move |request: &HttpRequest| {
-                let repo = Repo::open(path.read().unwrap().clone()).unwrap();
+                let repo = Repo::open(path.read().clone()).unwrap();
                 let body = if request.url.path().ends_with("/info/refs") {
                     knot_pack::advertise_upload(&repo).unwrap()
                 } else {
@@ -3377,7 +3308,7 @@ mod fork_endpoints {
         let sha256 = Repo::create_with_format(&replaced, knot_types::ObjectFormat::SHA256).unwrap();
         sha256.set_head(&main_ref()).unwrap();
         advance(&sha256, &main_ref(), "reef.txt", "kelp forest\n", 1_000);
-        *served.write().unwrap() = replaced;
+        *served.write() = replaced;
         assert_eq!(
             sync_fork(&world, &world.member, &fork_did, "main").await,
             StatusCode::CONFLICT,
@@ -3464,11 +3395,6 @@ mod legacy_admin_route {
             Resolved::Ready(Some(Standing::Invited)),
             "the legacy route can only invite, and the acceptance stays with the account"
         );
-        assert_eq!(
-            event_count(&world),
-            0,
-            "the legacy route published an event ahead of any acceptance"
-        );
         let Resolved::Ready(members) = world.state.index.member_entries() else {
             panic!("the member roster is warm in this test");
         };
@@ -3488,20 +3414,10 @@ mod legacy_admin_route {
             world.state.index.effective_member(&account(MEMBER_HOST)),
             Resolved::Ready(true)
         );
-        let added = last_event(&world, "sh.tangled.knot.memberUpdate");
-        assert_eq!(added.payload["op"], "add");
-        assert_eq!(added.payload["subject"], account(MEMBER_HOST).to_string());
-
-        let baseline = event_count(&world);
         assert_eq!(
             call(&router, "admin", SECRET, &subject).await,
             StatusCode::OK,
             "the legacy route is idempotent, matching the Go knot"
-        );
-        assert_eq!(
-            event_count(&world),
-            baseline,
-            "the repeat call appended an add for a member already in the roster"
         );
     }
 
@@ -3745,19 +3661,12 @@ mod rosters {
                 "{from}: a refused acceptance must leave the standing at Invited"
             );
 
-            let before = event_count(&offer.world);
             assert_eq!(offer.accept(offer.own()).await, StatusCode::OK, "{from}");
             let accepted = offer.standing();
             assert!(
                 matches!(accepted, Resolved::Ready(Some(Standing::Accepted { .. }))),
                 "{from}: standing must be Accepted with the time the knot verified it"
             );
-            assert_eq!(
-                event_count(&offer.world),
-                before + 1,
-                "{from}: no event for the acceptance, so spindle's ACL stays stale until half B"
-            );
-
             offer.answered(StatusCode::BAD_GATEWAY);
             assert_eq!(
                 offer.accept(offer.own()).await,
@@ -3769,11 +3678,6 @@ mod rosters {
                 offer.standing(),
                 accepted,
                 "{from}: the retry re-verified and moved the standing"
-            );
-            assert_eq!(
-                event_count(&offer.world),
-                before + 1,
-                "{from}: a retry that changed no row must publish no event"
             );
 
             let fragment = format!("did:web:{KNOT_HOST}#tangled_knot");
@@ -3796,14 +3700,12 @@ mod rosters {
             let from = &invited.from;
             let world = &invited.world;
 
-            let before = event_count(world);
             let repeated = offer(world, invited.repo(), &invited.subject).await;
             assert_eq!(
-                (repeated, event_count(world) - before),
-                (StatusCode::OK, 0),
+                repeated,
+                StatusCode::OK,
                 "{from}: an operator offering again holds the same offer open, appending \
-                 nothing and announcing nothing an acl consumer would read as a subject \
-                 that grants"
+                 nothing"
             );
             assert_eq!(
                 invited.standing(),
@@ -3811,7 +3713,6 @@ mod rosters {
                 "{from}: the second offer moved the standing off Invited"
             );
 
-            let before = event_count(world);
             let body = subject_body(invited.repo(), &invited.subject);
             let revoked = match invited.repo() {
                 None => as_admin(world, remove_member, REMOVE_MEMBER, body).await,
@@ -3819,8 +3720,8 @@ mod rosters {
             }
             .status();
             assert_eq!(
-                (revoked, event_count(world) - before),
-                (StatusCode::OK, 1),
+                revoked,
+                StatusCode::OK,
                 "{from}: a revocation is one of the two changes an acl consumer reads"
             );
             assert_eq!(
@@ -3925,4 +3826,395 @@ mod rosters {
             StatusCode::OK
         );
     }
+
+    mod materialization {
+        use super::*;
+        use knot_cob::{ChangePayload, CobStore};
+        use knot_record::InviteRecord;
+
+        fn members_changes(world: &World) -> Vec<knot_cob::Change> {
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let store = CobStore::new(&meta);
+            let object = store.list::<MembersCob>().unwrap()[0];
+            store
+                .changes_since::<MembersCob>(object, None)
+                .unwrap()
+                .changes
+        }
+
+        fn record_carrying(world: &World) -> knot_cob::Change {
+            members_changes(world)
+                .into_iter()
+                .find(|change| change.record.is_some())
+                .expect("a change carries its materialized record")
+        }
+
+        fn roster_history(
+            world: &World,
+            changes: Vec<(MembersChange, UnixSeconds)>,
+        ) -> knot_cob::CobId {
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let store = CobStore::new(&meta);
+            let home = knot_cob::CobHome::from(&world.state.knot_did);
+            let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+            let mut history = changes.into_iter();
+            let first = history.next().unwrap();
+            let object = store
+                .create(&home, &first.0, &signer, first.1)
+                .unwrap()
+                .object;
+            let remaining: Vec<(MembersChange, UnixSeconds)> = history.collect();
+            if !remaining.is_empty() {
+                store
+                    .extend(
+                        &home,
+                        object,
+                        remaining.iter().map(|(change, at)| (change, *at)),
+                        &signer,
+                    )
+                    .unwrap()
+                    .unwrap();
+            }
+            object
+        }
+
+        #[tokio::test]
+        async fn an_invite_change_stores_its_record_bytes_in_the_tree() {
+            let world = World::new();
+            assert_eq!(
+                offer(&world, None, &account(STRANGER_HOST)).await,
+                StatusCode::OK
+            );
+            let carrying = record_carrying(&world);
+            let MembersChange::Invite(invite) = MembersChange::decode(carrying.payload()).unwrap()
+            else {
+                panic!("the record-carrying change is the invite");
+            };
+            assert_eq!(
+                carrying.record.unwrap().as_bytes(),
+                InviteRecord::new(
+                    knot_record::MEMBER_INVITE_COLLECTION,
+                    invite.0.created_at,
+                    invite.0.added_by.clone(),
+                )
+                .unwrap()
+                .bytes(),
+                "stored bytes equal the frozen encoder's output, and reads never re-derive"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_grandfathered_acceptance_mints_the_lazy_invite_in_the_same_change() {
+            let world = World::new();
+            world.grandfather(MEMBER_HOST);
+            assert_eq!(answer(&world, &world.member, None).await, StatusCode::OK);
+            let carrying = record_carrying(&world);
+            let grant = world.migrated(MEMBER_HOST);
+            assert_eq!(
+                carrying.record.as_ref().unwrap().as_bytes(),
+                InviteRecord::new(
+                    knot_record::MEMBER_INVITE_COLLECTION,
+                    grant.created_at,
+                    grant.added_by.clone(),
+                )
+                .unwrap()
+                .bytes(),
+                "the minted-late invite names the admin whose offer it was, at the offer's time"
+            );
+            let MembersChange::Accept(accept) = MembersChange::decode(carrying.payload()).unwrap()
+            else {
+                panic!("the record-carrying change is the acceptance");
+            };
+            assert_eq!(accept.subject, world.member.did);
+        }
+
+        async fn enable_at(
+            world: &World,
+            object: knot_cob::CobId,
+        ) -> Result<Vec<knot_record::chain::CommitChunk>, crate::materialize::EnableError> {
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let store = CobStore::new(&meta);
+            let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+            crate::materialize::upkeep::<MembersCob>(
+                &store,
+                object,
+                world.state.knot_did.as_str(),
+                crate::materialize::MEMBER_INVITE_COLLECTION,
+                &signer,
+                &mut jacquard_common::types::tid::Ticker::new(),
+                UnixSeconds::new(2_000),
+            )
+            .await
+        }
+
+        fn framed_events(world: &World) -> Vec<Arc<knot_events::Event>> {
+            world
+                .state
+                .firehose
+                .replay(
+                    knot_events::EventCursor::START,
+                    knot_events::ReplayBounds::new(
+                        knot_events::ReplayEvents::new(64).unwrap(),
+                        knot_events::ReplayBytes::new(16 << 20).unwrap(),
+                    ),
+                )
+                .events
+        }
+
+        #[tokio::test]
+        async fn boot_pass_enables_roster_written_before_chain_existed() {
+            let world = World::new();
+            world.invite(None, "limpet.nel.pet");
+            world.invite(None, "whelk.nel.pet");
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            assert!(
+                knot_record::chain::tip(&meta).unwrap().is_none(),
+                "the roster exists with no chain until something enables it"
+            );
+            crate::materialize::enable_surfaces(&world.state);
+            let tip = knot_record::chain::tip(&meta)
+                .unwrap()
+                .expect("the boot pass materialized the roster");
+            let leaves = knot_record::chain::load_tree(&meta, &tip)
+                .leaves()
+                .await
+                .unwrap();
+            assert_eq!(leaves.len(), 2);
+            assert_eq!(
+                framed_events(&world).len(),
+                2,
+                "the enabled chunk and its closing sync frame reach the firehose without any roster write"
+            );
+            crate::materialize::enable_surfaces(&world.state);
+            let again = knot_record::chain::tip(&meta).unwrap().unwrap();
+            assert_eq!(again.git, tip.git, "a second boot changes nothing");
+        }
+
+        #[tokio::test]
+        async fn a_failed_chain_sync_still_announces_and_refreshes() {
+            use axum::body::Body;
+            use axum::extract::ConnectInfo;
+            use std::net::SocketAddr;
+            use tower::ServiceExt;
+
+            let world = World::new();
+            let app = crate::router(Arc::clone(&world.state));
+            let post = |nsid: &'static str, subject: &str| {
+                let mut request = http::Request::builder()
+                    .method("POST")
+                    .uri(match nsid {
+                        ADD_MEMBER => crate::members::ADD_ROUTE,
+                        _ => crate::members::REMOVE_ROUTE,
+                    })
+                    .header(
+                        http::header::AUTHORIZATION,
+                        format!("Bearer {}", mint(&world.admin, nsid)),
+                    )
+                    .body(Body::from(
+                        serde_json::to_vec(&json!({ "subject": subject })).unwrap(),
+                    ))
+                    .unwrap();
+                request
+                    .extensions_mut()
+                    .insert(ConnectInfo(SocketAddr::from(([203, 0, 113, 31], 5555))));
+                app.clone().oneshot(request)
+            };
+
+            let holds =
+                |world: &World, subject: &str| match world.state.index.member_entries_where(
+                    |standing| matches!(standing, knot_cobs::Standing::Invited),
+                ) {
+                    knot_index::Resolved::Ready(entries) => {
+                        entries.iter().any(|(did, _)| did.as_str() == subject)
+                    }
+                    knot_index::Resolved::Warming => panic!("the members projection is warming"),
+                };
+            let response = post(ADD_MEMBER, "did:plc:limpet").await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::OK,
+                "the healthy invite lands"
+            );
+            assert!(holds(&world, "did:plc:limpet"));
+
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let old = knot_record::chain::tip(&meta)
+                .unwrap()
+                .expect("the healthy invite materialized the chain")
+                .git;
+            let junk = meta.git().write_blob(b"not a commit").unwrap().detach();
+            meta.update_ref(&knot_git::RefUpdate::Update {
+                name: knot_types::RefName::new(knot_record::chain::CHAIN_REF).unwrap(),
+                old,
+                new: knot_types::Oid::from(junk),
+            })
+            .unwrap();
+
+            let response = post(ADD_MEMBER, "did:plc:whelk").await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::OK,
+                "an invite stands even when the chain can't sync"
+            );
+            assert!(
+                holds(&world, "did:plc:whelk"),
+                "the projection refreshes even though the chain sync failed"
+            );
+
+            let response = post(REMOVE_MEMBER, "did:plc:whelk").await.unwrap();
+            assert_eq!(
+                response.status(),
+                StatusCode::OK,
+                "the removal stands even when the chain can't sync"
+            );
+            assert!(
+                !holds(&world, "did:plc:whelk"),
+                "the projection drops the removed invite"
+            );
+        }
+        #[tokio::test]
+        async fn migration_of_grandfathered_entries_alone_leaves_chain_empty() {
+            let world = World::new();
+            let object = roster_history(
+                &world,
+                vec![(
+                    MembersChange::Add(world.migrated("old0.nel.pet")),
+                    UnixSeconds::new(1_000),
+                )],
+            );
+            let chunks = enable_at(&world, object).await.unwrap();
+            assert!(
+                chunks.is_empty(),
+                "grandfathering writes no record, so a migration emits no commit at all"
+            );
+        }
+
+        #[tokio::test]
+        async fn a_frameless_tip_from_before_the_upgrade_gets_a_sync_frame_at_boot() {
+            let world = World::new();
+            world.invite(None, "limpet.nel.pet");
+            let meta = Repo::open(world.state.meta_path.clone()).unwrap();
+            let store = CobStore::new(&meta);
+            let [object] = store.list::<MembersCob>().unwrap()[..] else {
+                panic!("one roster object exists");
+            };
+            enable_at(&world, object).await.unwrap();
+            let tip = knot_record::chain::tip(&meta).unwrap().unwrap();
+            assert!(
+                knot_record::chain::unframed_tip(&meta).unwrap().is_some(),
+                "the enable helper writes its chain with no frame blobs"
+            );
+            crate::materialize::enable_surfaces(&world.state);
+            let frames = framed_events(&world);
+            let [event] = &frames[..] else {
+                panic!("a single sync frame covers the frameless tip");
+            };
+            let mut read = &event.frame[..];
+            let header: serde_json::Value =
+                serde_ipld_dagcbor::de::from_reader_once(&mut read).unwrap();
+            assert_eq!(header["t"], "#sync");
+            #[derive(serde::Deserialize)]
+            struct SyncProbe {
+                did: String,
+                rev: String,
+                #[serde(with = "serde_bytes")]
+                blocks: Vec<u8>,
+            }
+            let payload: SyncProbe = serde_ipld_dagcbor::de::from_reader_once(&mut read).unwrap();
+            assert_eq!(
+                payload.rev,
+                tip.rev.to_string(),
+                "the sync frame asserts the tip the upgrade inherited"
+            );
+            assert_eq!(payload.did, world.state.knot_did.as_str());
+            assert!(
+                !payload.blocks.is_empty(),
+                "the sync frame carries the commit block in its CAR"
+            );
+            crate::materialize::enable_surfaces(&world.state);
+            assert_eq!(
+                framed_events(&world).len(),
+                2,
+                "each boot reasserts an unframed tip, and no commit accompanies it"
+            );
+        }
+    }
+}
+
+#[tokio::test]
+async fn sweep_parks_tombstoned_repository_before_first_post() {
+    let repo = minted_repo(PlcFake::default()).await;
+    repo.fake
+        .lock()
+        .tombstones
+        .insert(repo.did.as_str().to_owned());
+
+    let mut memory = crate::plc::SweepMemory::default();
+    repo.clock.advance(std::time::Duration::from_secs(31));
+    crate::plc::sweep_tick(&repo.state, &mut memory).await;
+
+    assert_eq!(
+        repo.fake.lock().post_count,
+        0,
+        "the sweep reads the tombstone and stops before posting"
+    );
+    assert_eq!(memory.settled.len(), 0);
+    assert!(memory.is_parked(repo.did.as_str()));
+}
+
+#[tokio::test]
+async fn sweep_parks_legacy_rotation_missing_from_sealed_archive() {
+    let foreign_rotation = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+    let legacy = json!({
+        "type": "plc_operation",
+        "rotationKeys": [foreign_rotation],
+        "verificationMethods": {"atproto": foreign_rotation},
+        "alsoKnownAs": [],
+        "services": {"atproto_pds": {
+            "type": "AtprotoPersonalDataServer",
+            "endpoint": format!("https://{KNOT_HOST}"),
+        }},
+        "prev": null,
+        "sig": "AAAA",
+    });
+    let repo = minted_repo(PlcFake {
+        last_override: Some(legacy),
+        ..PlcFake::default()
+    })
+    .await;
+
+    let mut memory = crate::plc::SweepMemory::default();
+    repo.clock.advance(std::time::Duration::from_secs(31));
+    crate::plc::sweep_tick(&repo.state, &mut memory).await;
+
+    assert_eq!(
+        repo.fake.lock().post_count,
+        0,
+        "the sweep signs only from the sealed archive"
+    );
+    assert_eq!(memory.settled.len(), 0);
+    assert!(memory.is_parked(repo.did.as_str()));
+}
+
+#[tokio::test]
+async fn sweep_parks_permanently_refused_repository_after_one_post() {
+    let repo = minted_repo(PlcFake {
+        reject_posts: true,
+        ..PlcFake::default()
+    })
+    .await;
+
+    let mut memory = crate::plc::SweepMemory::default();
+    for _ in 0..2 {
+        repo.clock.advance(std::time::Duration::from_secs(31));
+        crate::plc::sweep_tick(&repo.state, &mut memory).await;
+    }
+
+    assert_eq!(
+        repo.fake.lock().post_count,
+        1,
+        "the sweep parks at the first permanent refusal, and the second due pass skips it"
+    );
+    assert_eq!(memory.settled.len(), 0);
+    assert!(memory.is_parked(repo.did.as_str()));
 }

@@ -712,16 +712,15 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         limits: state.limits,
         knot_actor: state.knot_actor.clone(),
         committer,
-        events: Arc::clone(&state.events),
         index: &state.index,
         atproto: &state.atproto,
         resolve_slots: &state.slots.resolve,
         appview: &state.appview,
         maintenance: &state.maintenance,
         hostname: &state.hostname,
-        languages_push_budget: state.languages_push_budget,
         catalog: Arc::clone(&state.catalog),
         ci_logs: state.ci_logs.clone(),
+        ref_surface: state.ref_surface.clone(),
     })
     .await;
     match landed {

@@ -2,7 +2,6 @@ use std::path::Path;
 use std::process::Command;
 use std::sync::Arc;
 
-use futures::stream::StreamExt;
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Registration, RegistryChange};
@@ -136,7 +135,6 @@ struct Server {
     layout: Layout,
     repo_did: RepoDid,
     port: u16,
-    events: Arc<knot_events::EventLog<ManualClock>>,
 }
 
 async fn spawn(published_line: String) -> Server {
@@ -176,28 +174,17 @@ async fn spawn(published_line: String) -> Server {
     let key_dir = scan.path().join("hostkey");
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
-    let events = Arc::new(knot_events::EventLog::new(
-        ManualClock::new(UnixMicros::new(1_000_000_000)),
-        knot_events::ReplayBounds::new(
-            knot_events::ReplayEvents::new(64).unwrap(),
-            knot_events::ReplayBytes::new(16 << 20).unwrap(),
-        ),
-    ));
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout: layout.clone(),
         index,
         atproto,
         knot_actor: actor_for_seed(1),
-        events: Arc::clone(&events),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: knot_xrpc::MaxWireBytes::new(1 << 30),
         archive_limit: knot_git::ArchiveLimit::default(),
-        languages_push_budget: knot_xrpc::LanguagesPushBudget::new(std::time::Duration::from_secs(
-            2,
-        )),
         ci_logs: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -210,7 +197,6 @@ async fn spawn(published_line: String) -> Server {
         layout,
         repo_did,
         port,
-        events,
     }
 }
 
@@ -232,7 +218,7 @@ fn seed_work(work: &Path) -> String {
     head.trim().to_string()
 }
 
-async fn push_once(scratch: &Path) -> (String, Option<knot_types::Oid>, serde_json::Value) {
+async fn push_once(scratch: &Path) -> (String, Option<knot_types::Oid>) {
     let (key_path, public_line) = keygen(scratch);
     let server = spawn(public_line).await;
     let url = format!(
@@ -260,46 +246,17 @@ async fn push_once(scratch: &Path) -> (String, Option<knot_types::Oid>, serde_js
         .unwrap()
         .find_ref(&knot_types::RefName::new("refs/heads/main").unwrap())
         .unwrap();
-    let event = poll_for_event(&server.events).await;
     drop(server);
-    (head, stored, event)
-}
-
-fn replay_bounds() -> knot_events::ReplayBounds {
-    knot_events::ReplayBounds::new(
-        knot_events::ReplayEvents::new(32).unwrap(),
-        knot_events::ReplayBytes::new(16 << 20).unwrap(),
-    )
-}
-
-async fn poll_for_event(events: &knot_events::EventLog<ManualClock>) -> serde_json::Value {
-    futures::stream::iter(0..100)
-        .then(|_| async {
-            let hit = events
-                .replay(knot_events::EventCursor::START, replay_bounds())
-                .events
-                .into_iter()
-                .find(|event| event.nsid == "sh.tangled.git.refUpdate")
-                .map(|event| serde_json::to_value(&*event).unwrap()["event"].clone());
-            if hit.is_none() {
-                tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-            }
-            hit
-        })
-        .filter_map(|hit| async move { hit })
-        .boxed()
-        .next()
-        .await
-        .expect("refUpdate event must be published within polling window")
+    (head, stored)
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_simulated_ssh_write_path_lands_a_seed_deterministic_tip() {
     let first_dir = tempfile::tempdir().unwrap();
-    let (first_head, first_stored, first_event) = push_once(first_dir.path()).await;
+    let (first_head, first_stored) = push_once(first_dir.path()).await;
 
     let second_dir = tempfile::tempdir().unwrap();
-    let (second_head, second_stored, second_event) = push_once(second_dir.path()).await;
+    let (second_head, second_stored) = push_once(second_dir.path()).await;
 
     let tip = knot_types::Oid::from_hex(&first_head).unwrap();
     assert_eq!(
@@ -314,12 +271,5 @@ async fn the_simulated_ssh_write_path_lands_a_seed_deterministic_tip() {
     assert_eq!(
         first_stored, second_stored,
         "assembled-against-doubles ssh write path is logically reproducible"
-    );
-
-    assert_eq!(first_event["ref"], "refs/heads/main");
-    assert_eq!(first_event["newSha"], first_head);
-    assert_eq!(
-        first_event["newSha"], second_event["newSha"],
-        "ref-update event the push emits is seed-stable too"
     );
 }
