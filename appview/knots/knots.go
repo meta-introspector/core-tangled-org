@@ -20,8 +20,8 @@ import (
 	"tangled.org/core/appview/oauth"
 	"tangled.org/core/appview/pages"
 	"tangled.org/core/appview/serververify"
+	"tangled.org/core/appview/sitefeed"
 	"tangled.org/core/consts"
-	"tangled.org/core/eventconsumer"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/orm"
 	"tangled.org/core/rbac"
@@ -41,8 +41,8 @@ type Knots struct {
 	Enforcer   *rbac.Enforcer
 	Acl        *knotacl.Service
 	IdResolver *idresolver.Resolver
+	SiteFeed   *sitefeed.Feed
 	Logger     *slog.Logger
-	Knotstream *eventconsumer.Consumer
 }
 
 func (k *Knots) Router() http.Handler {
@@ -224,7 +224,7 @@ func (k *Knots) register(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	go k.Knotstream.AddSource(r.Context(), eventconsumer.NewKnotSource(domain))
+	k.SiteFeed.Subscribe(context.Background(), domain)
 
 	k.Pages.HxRefresh(w)
 }
@@ -343,7 +343,7 @@ func (k *Knots) delete(w http.ResponseWriter, r *http.Request) {
 		if rErr != nil {
 			l.Warn("failed to check remaining registrations after delete", "err", rErr)
 		} else if len(remaining) == 0 {
-			go k.Knotstream.RemoveSource(eventconsumer.NewKnotSource(domain))
+			k.SiteFeed.Unsubscribe(domain)
 		}
 	}
 
@@ -459,11 +459,7 @@ func (k *Knots) retry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// add this knot to knotstream
-	go k.Knotstream.AddSource(
-		r.Context(),
-		eventconsumer.NewKnotSource(domain),
-	)
+	k.SiteFeed.Subscribe(context.Background(), domain)
 
 	shouldRefresh := r.Header.Get("shouldRefresh")
 	if shouldRefresh == "true" {

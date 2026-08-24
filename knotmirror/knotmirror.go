@@ -68,7 +68,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	adminpage := NewAdminServer(logger, db, resyncer, xrpc, resolver)
 
 	// maintain repository list with tap
-	// NOTE: this can be removed once we introduce did-for-repo because then we can just listen to KnotStream for #identity events.
+	// NOTE: this can be removed once we introduce did-for-repo because then we can just listen to the knot firehose for #identity frames.
 	tap := NewTapClient(logger, cfg, db, gitm, knotstream)
 
 	// start http server

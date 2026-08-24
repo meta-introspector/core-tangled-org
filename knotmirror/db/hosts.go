@@ -56,7 +56,7 @@ func StoreCursors(ctx context.Context, e *sql.DB, cursors []models.HostCursor) e
 	}
 	defer tx.Rollback()
 	for _, cur := range cursors {
-		if cur.LastSeq <= 0 {
+		if cur.LastSeq < 0 {
 			continue
 		}
 		if _, err := tx.ExecContext(ctx,

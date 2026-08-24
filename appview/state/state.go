@@ -35,8 +35,8 @@ import (
 	"tangled.org/core/appview/pages"
 	pipelinessh "tangled.org/core/appview/pipelines/ssh"
 	"tangled.org/core/appview/reporesolver"
+	"tangled.org/core/appview/sitefeed"
 	"tangled.org/core/consts"
-	"tangled.org/core/eventconsumer"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/log"
@@ -71,7 +71,7 @@ type State struct {
 	config           *config.Config
 	repoResolver     *reporesolver.RepoResolver
 	aclService       *knotacl.Service
-	knotstream       *eventconsumer.Consumer
+	siteFeed         *sitefeed.Feed
 	logger           *slog.Logger
 	cfClient         *cloudflare.Client
 	codesearch       *codesearch.CodeSearch
@@ -218,11 +218,8 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 		}
 	}
 
-	knotstream, err := Knotstream(ctx, config, d, aclService, enforcer, posthog, notifier, cfClient)
-	if err != nil {
-		return nil, fmt.Errorf("failed to start knotstream consumer: %w", err)
-	}
-	knotstream.Start(ctx)
+	siteFeed := sitefeed.New(d, rdb, config, cfClient, logger)
+	go siteFeed.Start(ctx)
 
 	state := &State{
 		db:               d,
@@ -239,7 +236,7 @@ func Make(ctx context.Context, config *config.Config) (*State, error) {
 		config:           config,
 		repoResolver:     repoResolver,
 		aclService:       aclService,
-		knotstream:       knotstream,
+		siteFeed:         siteFeed,
 		logger:           logger,
 		cfClient:         cfClient,
 		codesearch:       &codesearch.CodeSearch{Host: config.CodeSearch.ZoektUrl},

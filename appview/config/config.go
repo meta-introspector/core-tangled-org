@@ -68,14 +68,6 @@ type JetstreamConfig struct {
 	Endpoint string `env:"ENDPOINT, default=wss://jetstream1.us-east.bsky.network/subscribe"`
 }
 
-type ConsumerConfig struct {
-	RetryInterval     time.Duration `env:"RETRY_INTERVAL, default=60s"`
-	MaxRetryInterval  time.Duration `env:"MAX_RETRY_INTERVAL, default=120m"`
-	ConnectionTimeout time.Duration `env:"CONNECTION_TIMEOUT, default=5s"`
-	WorkerCount       int           `env:"WORKER_COUNT, default=64"`
-	QueueSize         int           `env:"QUEUE_SIZE, default=100"`
-}
-
 type ResendConfig struct {
 	ApiKey              string `env:"API_KEY"`
 	SentFrom            string `env:"SENT_FROM, default=noreply@notifs.tangled.sh"`
@@ -194,27 +186,25 @@ func (cfg RedisConfig) ToURL() string {
 }
 
 type Config struct {
-	Core          CoreConfig       `env:",prefix=TANGLED_"`
-	Jetstream     JetstreamConfig  `env:",prefix=TANGLED_JETSTREAM_"`
-	Knotstream    ConsumerConfig   `env:",prefix=TANGLED_KNOTSTREAM_"`
-	Spindlestream ConsumerConfig   `env:",prefix=TANGLED_SPINDLESTREAM_"`
-	Resend        ResendConfig     `env:",prefix=TANGLED_RESEND_"`
-	Posthog       PosthogConfig    `env:",prefix=TANGLED_POSTHOG_"`
-	Camo          CamoConfig       `env:",prefix=TANGLED_CAMO_"`
-	Avatar        AvatarConfig     `env:",prefix=TANGLED_AVATAR_"`
-	OAuth         OAuthConfig      `env:",prefix=TANGLED_OAUTH_"`
-	Redis         RedisConfig      `env:",prefix=TANGLED_REDIS_"`
-	Plc           PlcConfig        `env:",prefix=TANGLED_PLC_"`
-	Pds           PdsConfig        `env:",prefix=TANGLED_PDS_"`
-	Knot          KnotConfig       `env:",prefix=TANGLED_KNOT_"`
-	Cloudflare    Cloudflare       `env:",prefix=TANGLED_CLOUDFLARE_"`
-	Label         LabelConfig      `env:",prefix=TANGLED_LABEL_"`
-	Bluesky       BlueskyConfig    `env:",prefix=TANGLED_BLUESKY_"`
-	Sites         SitesConfig      `env:",prefix=TANGLED_SITES_"`
-	KnotMirror    KnotMirrorConfig `env:",prefix=TANGLED_KNOTMIRROR_"`
-	Ogre          OgreConfig       `env:",prefix=TANGLED_OGRE_"`
-	SSH           SSHConfig        `env:",prefix=TANGLED_SSH_"`
-	CodeSearch    CodeSearchConfig `env:",prefix=TANGLED_CODESEARCH_"`
+	Core       CoreConfig       `env:",prefix=TANGLED_"`
+	Jetstream  JetstreamConfig  `env:",prefix=TANGLED_JETSTREAM_"`
+	Resend     ResendConfig     `env:",prefix=TANGLED_RESEND_"`
+	Posthog    PosthogConfig    `env:",prefix=TANGLED_POSTHOG_"`
+	Camo       CamoConfig       `env:",prefix=TANGLED_CAMO_"`
+	Avatar     AvatarConfig     `env:",prefix=TANGLED_AVATAR_"`
+	OAuth      OAuthConfig      `env:",prefix=TANGLED_OAUTH_"`
+	Redis      RedisConfig      `env:",prefix=TANGLED_REDIS_"`
+	Plc        PlcConfig        `env:",prefix=TANGLED_PLC_"`
+	Pds        PdsConfig        `env:",prefix=TANGLED_PDS_"`
+	Knot       KnotConfig       `env:",prefix=TANGLED_KNOT_"`
+	Cloudflare Cloudflare       `env:",prefix=TANGLED_CLOUDFLARE_"`
+	Label      LabelConfig      `env:",prefix=TANGLED_LABEL_"`
+	Bluesky    BlueskyConfig    `env:",prefix=TANGLED_BLUESKY_"`
+	Sites      SitesConfig      `env:",prefix=TANGLED_SITES_"`
+	KnotMirror KnotMirrorConfig `env:",prefix=TANGLED_KNOTMIRROR_"`
+	Ogre       OgreConfig       `env:",prefix=TANGLED_OGRE_"`
+	SSH        SSHConfig        `env:",prefix=TANGLED_SSH_"`
+	CodeSearch CodeSearchConfig `env:",prefix=TANGLED_CODESEARCH_"`
 }
 
 func LoadConfig(ctx context.Context) (*Config, error) {

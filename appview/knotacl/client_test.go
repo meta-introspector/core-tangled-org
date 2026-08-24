@@ -7,12 +7,14 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 func testLogger() *slog.Logger {
@@ -143,6 +145,19 @@ func TestGetRepoCollaborators_PassesRepoDidAsSubject(t *testing.T) {
 	}
 	if calls := knot.calls(); len(calls) != 1 || !strings.Contains(calls[0], "subject="+strings.ReplaceAll(testRepoDid, ":", "%3A")) {
 		t.Errorf("subject param missing repo DID: %v", calls)
+	}
+}
+func TestGetKnotMembers_PassesKnotDidAsSubject(t *testing.T) {
+	c, knot, host := devClientFor(t, func(w http.ResponseWriter, r *http.Request) {
+		json.NewEncoder(w).Encode(memberPage([]string{testCollab}, ""))
+	})
+
+	if _, err := c.GetKnotMembers(context.Background(), host); err != nil {
+		t.Fatalf("GetKnotMembers: %v", err)
+	}
+	want := url.Values{"subject": []string{serviceauth.DidWeb(host).String()}}.Encode()
+	if calls := knot.calls(); len(calls) != 1 || !strings.Contains(calls[0], want) {
+		t.Errorf("subject param missing the knot DID: %v", calls)
 	}
 }
 
