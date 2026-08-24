@@ -365,7 +365,7 @@ func (s *State) KnotsRouter() http.Handler {
 		Enforcer:   s.enforcer,
 		Acl:        s.aclService,
 		IdResolver: s.idResolver,
-		Knotstream: s.knotstream,
+		SiteFeed:   s.siteFeed,
 		Logger:     logger,
 	}
 

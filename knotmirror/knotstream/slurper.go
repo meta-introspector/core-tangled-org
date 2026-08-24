@@ -3,23 +3,22 @@ package knotstream
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"fmt"
 	"log/slog"
-	"math/rand"
-	"net/http"
 	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"github.com/bluesky-social/indigo/util/ssrf"
-	"github.com/carlmjohnson/versioninfo"
 	"github.com/gorilla/websocket"
+	"tangled.org/core/knotfeed"
 	"tangled.org/core/knotmirror/config"
 	"tangled.org/core/knotmirror/db"
 	"tangled.org/core/knotmirror/models"
 	"tangled.org/core/log"
+	"tangled.org/core/netutil"
 )
+
+const maxConnectFailures = 30
 
 type KnotSlurper struct {
 	logger *slog.Logger
@@ -30,6 +29,11 @@ type KnotSlurper struct {
 	subsLk sync.Mutex
 	subs   map[string]*subscription
 }
+
+const (
+	markAttempts   = 3
+	markRetryDelay = 100 * time.Millisecond
+)
 
 func NewKnotSlurper(l *slog.Logger, db *sql.DB, cfg *config.Config) *KnotSlurper {
 	return &KnotSlurper{
@@ -63,6 +67,17 @@ func (s *KnotSlurper) CheckIfSubscribed(hostname string) bool {
 }
 
 func (s *KnotSlurper) Shutdown(ctx context.Context) error {
+	s.subsLk.Lock()
+	subs := make([]*subscription, 0, len(s.subs))
+	for _, sub := range s.subs {
+		subs = append(subs, sub)
+	}
+	s.subsLk.Unlock()
+
+	for _, sub := range subs {
+		sub.scheduler.Drain(ctx)
+	}
+
 	s.logger.Info("starting shutdown host cursor flush")
 	err := s.persistCursors(ctx)
 	if err != nil {
@@ -73,9 +88,6 @@ func (s *KnotSlurper) Shutdown(ctx context.Context) error {
 }
 
 func (s *KnotSlurper) persistCursors(ctx context.Context) error {
-	// // gather cursor list from subscriptions and store them to DB
-	// start := time.Now()
-
 	s.subsLk.Lock()
 	cursors := make([]models.HostCursor, len(s.subs))
 	i := 0
@@ -85,9 +97,10 @@ func (s *KnotSlurper) persistCursors(ctx context.Context) error {
 	}
 	s.subsLk.Unlock()
 
-	err := db.StoreCursors(ctx, s.db, cursors)
-	// s.logger.Info("finished persisting cursors", "count", len(cursors), "duration", time.Since(start).String(), "err", err)
-	return err
+	if len(cursors) == 0 {
+		return nil
+	}
+	return db.StoreCursors(ctx, s.db, cursors)
 }
 
 func (s *KnotSlurper) Subscribe(host models.Host) error {
@@ -99,27 +112,41 @@ func (s *KnotSlurper) Subscribe(host models.Host) error {
 		return fmt.Errorf("already subscribed: %s", host.Hostname)
 	}
 
-	// TODO: include `cancel` function to kill subscription by hostname
 	sub := &subscription{
 		hostname: host.Hostname,
-		scheduler: NewParallelScheduler(
-			s.cfg.ConcurrencyPerHost,
-			host.Hostname,
-			s.ProcessEvent,
-		),
 	}
+	do := func(ctx context.Context, task *Task) error {
+		err := s.ProcessEvent(ctx, task)
+		if err == nil {
+			sub.MarkApplied(task.seq)
+		}
+		return err
+	}
+	sub.scheduler = NewParallelScheduler(
+		s.cfg.ConcurrencyPerHost,
+		do,
+	)
+	sub.lastSeq.Store(host.LastSeq)
+	sub.appliedSeq.Store(host.LastSeq)
 	s.subs[host.Hostname] = sub
 
-	// TODO: use service level context, not the top-most one.
-	// Using top-most context should be avoided to do graceful shutdown.
 	ctx := context.TODO()
 
 	sub.scheduler.Start(ctx)
-	go s.subscribeWithRedialer(ctx, host, sub)
+	go s.runConsumer(ctx, host, sub)
 	return nil
 }
 
-func (s *KnotSlurper) subscribeWithRedialer(ctx context.Context, host models.Host, sub *subscription) {
+func (s *KnotSlurper) dialer(host models.Host) *websocket.Dialer {
+	if !host.NoSSL || s.ssrf {
+		d := netutil.SSRFWebsocketDialer(false)
+		d.HandshakeTimeout = 5 * time.Second
+		return d
+	}
+	return &websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+}
+
+func (s *KnotSlurper) runConsumer(ctx context.Context, host models.Host, sub *subscription) {
 	l := s.logger.With("host", host.Hostname)
 	defer func() {
 		s.subsLk.Lock()
@@ -129,237 +156,147 @@ func (s *KnotSlurper) subscribeWithRedialer(ctx context.Context, host models.Hos
 		delete(s.subs, host.Hostname)
 	}()
 
-	dialer := websocket.Dialer{
-		HandshakeTimeout: time.Second * 5,
-	}
-
-	// if this isn't a localhost / private connection, then we should enable SSRF protections
-	if !host.NoSSL || s.ssrf {
-		netDialer := ssrf.PublicOnlyDialer()
-		dialer.NetDialContext = netDialer.DialContext
-	}
-
-	cursor := host.LastSeq
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
 
 	connectedInbound.Inc()
 	defer connectedInbound.Dec()
 
-	var backoff int
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		default:
-		}
-		u := host.LegacyEventsURL(cursor)
-		l.Debug("made url with cursor", "cursor", cursor, "url", u)
+	highWater := sub.LastSeq()
+	connectFailures := 0
 
-		// NOTE: manual backoff retry implementation to explicitly handle fails
-		hdr := make(http.Header)
-		hdr.Add("User-Agent", userAgent())
-		conn, resp, err := dialer.DialContext(ctx, u, hdr)
-		if err != nil {
-			l.Warn("dialing failed", "err", err, "backoff", backoff)
-			time.Sleep(sleepForBackoff(backoff))
-			backoff++
-			if backoff > 30 {
-				l.Warn("host does not appear to be online, disabling for now")
-				host.Status = models.HostStatusOffline
-				if err := db.UpsertHost(ctx, s.db, &host); err != nil {
-					l.Error("failed to update host status", "err", err)
-				}
-				return
-			}
-			continue
-		}
-
-		l.Debug("knot event subscription response", "code", resp.StatusCode, "url", u)
-
-		if err := s.handleConnection(ctx, conn, sub); err != nil {
-			// TODO: measure the last N connection error times and if they're coming too fast reconnect slower or don't reconnect and wait for requestCrawl
-			l.Warn("host connection failed", "err", err, "backoff", backoff)
-		}
-
-		updatedCursor := sub.LastSeq()
-		didProgress := updatedCursor > cursor
-		l.Debug("cursor compare", "cursor", cursor, "updatedCursor", updatedCursor, "didProgress", didProgress)
-		if cursor == 0 || didProgress {
-			cursor = updatedCursor
-			backoff = 0
-
-			batch := []models.HostCursor{sub.HostCursor()}
-			if err := db.StoreCursors(ctx, s.db, batch); err != nil {
-				l.Error("failed to store cursors", "err", err)
-			}
-		}
-	}
-}
-
-// handleConnection handles websocket connection.
-// Schedules task from received event and return when connection is closed
-func (s *KnotSlurper) handleConnection(ctx context.Context, conn *websocket.Conn, sub *subscription) error {
-	// ping on every 30s
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel() // close the background ping job on connection close
-	go func() {
-		t := time.NewTicker(30 * time.Second)
-		defer t.Stop()
-		failcount := 0
-
-		for {
-			select {
-			case <-t.C:
-				if err := conn.WriteControl(websocket.PingMessage, []byte{}, time.Now().Add(time.Second*10)); err != nil {
-					s.logger.Warn("failed to ping", "err", err)
-					failcount++
-					if failcount >= 4 {
-						s.logger.Error("too many ping fails", "count", failcount)
-						_ = conn.Close()
-						return
-					}
-				} else {
-					failcount = 0 // ok ping
-				}
-			case <-ctx.Done():
-				_ = conn.Close()
-				return
-			}
-		}
-	}()
-
-	conn.SetPingHandler(func(message string) error {
-		err := conn.WriteControl(websocket.PongMessage, []byte(message), time.Now().Add(time.Minute))
-		if err == websocket.ErrCloseSent {
+	consumer := &knotfeed.Consumer{
+		Host:   host.Hostname,
+		NoTLS:  host.NoSSL,
+		Dialer: s.dialer(host),
+		Logger: l,
+		LoadCursor: func(context.Context) (int64, error) {
+			return sub.AppliedSeq(), nil
+		},
+		StoreCursor: func(_ context.Context, seq int64) error {
+			sub.lastSeq.Store(seq)
 			return nil
-		}
-		return err
-	})
-	conn.SetPongHandler(func(_ string) error {
-		if err := conn.SetReadDeadline(time.Now().Add(time.Minute)); err != nil {
-			s.logger.Error("failed to set read deadline", "err", err)
-		}
-		return nil
-	})
-
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		default:
-		}
-		msgType, msg, err := conn.ReadMessage()
-		if err != nil {
-			return err
-		}
-
-		if msgType != websocket.TextMessage {
-			continue
-		}
-
-		sub.scheduler.AddTask(ctx, &Task{
-			Key:     sub.hostname, // TODO: replace to repository AT-URI for better concurrency
-			message: msg,
-		})
+		},
+		Handle: func(ctx context.Context, msg knotfeed.Message) error {
+			if msg.Type != knotfeed.TypeCommit || msg.Commit == nil {
+				return nil
+			}
+			ops := 0
+			var first knotfeed.RecordOp
+			for _, op := range msg.Commit.Records {
+				if op.Collection != knotfeed.GitRefCollection {
+					continue
+				}
+				ops++
+				if ops == 1 {
+					first = op
+				}
+			}
+			if ops == 0 {
+				return nil
+			}
+			firehoseRefOpsReceived.Add(float64(ops))
+			sub.scheduler.AddTask(ctx, &Task{
+				Key:     msg.Commit.Repo,
+				repoDid: msg.Commit.Repo,
+				seq:     msg.Commit.Seq,
+				op:      first,
+			})
+			return nil
+		},
+		OutdatedReplay: func(ctx context.Context) int64 {
+			if _, err := s.desynchronizeHostRepos(ctx, host); err != nil {
+				l.Warn("couldn't mark repos desynchronized, retrying on the next outdated notice")
+				return sub.LastSeq()
+			}
+			return 0
+		},
+		OnConnectError: func(connectErr error) {
+			if seq := sub.LastSeq(); seq > highWater {
+				highWater = seq
+				connectFailures = 0
+			}
+			connectFailures++
+			l.Warn("dialing failed", "err", connectErr, "failures", connectFailures)
+			if connectFailures <= maxConnectFailures {
+				return
+			}
+			l.Warn("host doesn't appear to be online, disabling for now")
+			host.Status = models.HostStatusOffline
+			host.LastSeq = sub.AppliedSeq()
+			if err := db.UpsertHost(ctx, s.db, &host); err != nil {
+				l.Error("failed to update host status", "err", err)
+			}
+			cancel()
+		},
+	}
+	if err := consumer.Run(ctx); err != nil {
+		l.Error("firehose consumer stopped", "err", err)
 	}
 }
 
-type legacyGitRefUpdate struct {
-	OwnerDid      *string `json:"ownerDid,omitempty"`
-	Repo          *string `json:"repo,omitempty"`
-	LegacyRepoDid *string `json:"repoDid,omitempty"`
-}
-
-type LegacyGitEvent struct {
-	Rkey  string
-	Nsid  string
-	Event legacyGitRefUpdate
+func (s *KnotSlurper) desynchronizeHostRepos(ctx context.Context, host models.Host) (int64, error) {
+	n, err := db.DesynchronizeReposByKnotHost(ctx, s.db, &host)
+	if err != nil {
+		s.logger.With("host", host.Hostname).Error("failed to mark repos desynchronized", "err", err)
+		return 0, err
+	}
+	s.logger.With("host", host.Hostname).Warn("firehose cursor outdated, marked repos desynchronized", "repos", n)
+	return n, nil
 }
 
 func (s *KnotSlurper) ProcessEvent(ctx context.Context, task *Task) error {
-	var legacyMessage LegacyGitEvent
-	if err := json.Unmarshal(task.message, &legacyMessage); err != nil {
-		return fmt.Errorf("unmarshaling message: %w", err)
+	l := s.logger.With("src", task.Key, "repo", task.repoDid)
+
+	if task.repoDid == "" {
+		l.Warn("skipping ref op: commit frame has no repo did")
+		firehoseRefOpsSkipped.Inc()
+		return nil
 	}
-
-	if err := s.ProcessLegacyGitRefUpdate(ctx, task.Key, &legacyMessage); err != nil {
-		return fmt.Errorf("processing gitRefUpdate: %w", err)
-	}
-	return nil
-}
-
-// lookupRepoForRefUpdate resolves the local repo row for an incoming refUpdate
-// via the stable RepoDid join. Returns (nil, "", nil) when the event has no
-// repoDid (unjoinable) and (nil, key, nil) on a clean miss.
-func (s *KnotSlurper) lookupRepoForRefUpdate(ctx context.Context, evt *LegacyGitEvent) (*models.Repo, string, error) {
-	raw := evt.Event.Repo
-	if raw == nil || *raw == "" {
-		raw = evt.Event.LegacyRepoDid
-	}
-	if raw == nil || *raw == "" {
-		return nil, "", nil
-	}
-	repoDid := syntax.DID(*raw)
-	curr, err := db.GetRepoByRepoDid(ctx, s.db, repoDid)
-	return curr, repoDid.String(), err
-}
-
-func (s *KnotSlurper) ProcessLegacyGitRefUpdate(ctx context.Context, source string, evt *LegacyGitEvent) error {
-	knotstreamEventsReceived.Inc()
-
-	l := s.logger.With("src", source)
-
-	curr, lookupKey, err := s.lookupRepoForRefUpdate(ctx, evt)
+	repoDid, err := syntax.ParseDID(task.repoDid)
 	if err != nil {
-		return fmt.Errorf("failed to get repo '%s': %w", lookupKey, err)
+		l.Warn("skipping ref op: commit frame has invalid repo did", "err", err)
+		firehoseRefOpsSkipped.Inc()
+		return nil
+	}
+
+	curr, err := db.GetRepoByRepoDid(ctx, s.db, repoDid)
+	if err != nil {
+		return fmt.Errorf("failed to get repo '%s': %w", task.repoDid, err)
 	}
 	if curr == nil {
-		if lookupKey == "" {
-			l.Warn("skipping gitRefUpdate: event has no fields to join on",
-				"repo", evt.Event.Repo, "legacy_repo_did", evt.Event.LegacyRepoDid)
-		} else {
-			// if repo doesn't exist in DB, just ignore the event. That repo is unknown.
-			// Hopefully crawler/tap will sync it later.
-			l.Warn("skipping event from unknown repo", "key", lookupKey)
-		}
-		knotstreamEventsSkipped.Inc()
+		l.Warn("skipping event from unknown repo", "key", task.repoDid)
+		firehoseRefOpsSkipped.Inc()
 		return nil
 	}
 	l = l.With("repoAt", curr.AtUri())
 
-	// TODO: should plan resync to resyncBuffer on RepoStateResyncing
 	if curr.State != models.RepoStateActive {
 		l.Debug("skipping non-active repo")
-		knotstreamEventsSkipped.Inc()
+		firehoseRefOpsSkipped.Inc()
 		return nil
 	}
 
-	if curr.GitRev != "" && evt.Rkey <= curr.GitRev.String() {
-		l.Debug("skipping replayed event", "event.Rkey", evt.Rkey, "currentRev", curr.GitRev)
-		knotstreamEventsSkipped.Inc()
-		return nil
+	var markErr error
+	for attempt := range markAttempts {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(markRetryDelay << attempt):
+			}
+		}
+		markErr = db.UpdateRepoState(ctx, s.db, curr.RepoDid, models.RepoStateDesynchronized)
+		if markErr == nil {
+			break
+		}
+	}
+	if markErr != nil {
+		return fmt.Errorf("marking %s desynchronized: %w", curr.RepoDid, markErr)
 	}
 
-	// can't skip anything, update repo state
-	if err := db.UpdateRepoState(ctx, s.db, curr.RepoDid, models.RepoStateDesynchronized); err != nil {
-		return err
-	}
+	l.Info("event processed", "action", task.op.Action, "rkey", task.op.Rkey)
 
-	l.Info("event processed", "eventRev", evt.Rkey)
-
-	knotstreamEventsProcessed.Inc()
+	firehoseRefOpsProcessed.Inc()
 	return nil
-}
-
-func userAgent() string {
-	return fmt.Sprintf("knotmirror/%s", versioninfo.Short())
-}
-
-func sleepForBackoff(b int) time.Duration {
-	if b == 0 {
-		return 0
-	}
-	if b < 10 {
-		return time.Millisecond * time.Duration((50*b)+rand.Intn(500))
-	}
-	return time.Second * 30
 }
