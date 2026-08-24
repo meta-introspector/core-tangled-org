@@ -57,6 +57,20 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			unique(owner, rkey)
 		);
 
+
+		create table if not exists feed_cursors (
+			knot text primary key,
+			seq integer not null
+		);
+
+		create table if not exists feed_refs (
+			repo_did text not null,
+			rkey     text not null,
+			sha      text not null,
+
+			primary key (repo_did, rkey)
+		);
+
 		create table if not exists repo_collaborators (
 			id        integer primary key autoincrement,
 			owner_did text not null,

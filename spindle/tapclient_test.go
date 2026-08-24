@@ -15,7 +15,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/eventconsumer"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
 	"tangled.org/core/notifier"
@@ -80,10 +79,6 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Hostname = "spindle.test"
 
-	ccfg := eventconsumer.NewConsumerConfig()
-	ccfg.Logger = slog.Default()
-	ks := eventconsumer.NewConsumer(*ccfg)
-
 	jc, jcerr := jetstream.NewJetstreamClient("", "", nil, nil, slog.Default(), nil, false, false)
 	if jcerr != nil {
 		t.Fatalf("NewJetstreamClient: %v", jcerr)
@@ -93,7 +88,6 @@ func TestProcessRepo_MembershipCheck(t *testing.T) {
 		e:       e,
 		l:       slog.Default(),
 		cfg:     cfg,
-		ks:      ks,
 		jc:      jc,
 		rootCtx: context.Background(),
 		wh:      webhook.New(d, false),
@@ -261,10 +255,6 @@ func TestProcessRepo_HijackRepoDidCheck(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Server.Hostname = "spindle.test"
 
-	ccfg := eventconsumer.NewConsumerConfig()
-	ccfg.Logger = slog.Default()
-	ks := eventconsumer.NewConsumer(*ccfg)
-
 	jc, jcerr := jetstream.NewJetstreamClient("", "", nil, nil, slog.Default(), nil, false, false)
 	if jcerr != nil {
 		t.Fatalf("NewJetstreamClient: %v", jcerr)
@@ -274,7 +264,6 @@ func TestProcessRepo_HijackRepoDidCheck(t *testing.T) {
 		e:       e,
 		l:       slog.Default(),
 		cfg:     cfg,
-		ks:      ks,
 		jc:      jc,
 		rootCtx: context.Background(),
 		wh:      webhook.New(d, false),

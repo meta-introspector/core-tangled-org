@@ -18,7 +18,6 @@ import (
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"tangled.org/core/api/tangled"
 	avmodels "tangled.org/core/appview/models"
-	"tangled.org/core/eventconsumer"
 	"tangled.org/core/gitutil"
 	"tangled.org/core/log"
 	"tangled.org/core/rbac"
@@ -212,8 +211,9 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return fmt.Errorf("add repo policy: %w", err)
 		}
 
-		src := eventconsumer.NewKnotSource(record.Knot)
-		t.spindle.ks.AddSource(t.spindle.rootCtx, src)
+		if t.spindle.feed != nil {
+			t.spindle.feed.Subscribe(t.spindle.rootCtx, record.Knot)
+		}
 
 		repo := db.Repo{
 			Knot:      record.Knot,
@@ -275,10 +275,24 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 
 func (t *Tap) teardownRepo(l *slog.Logger, repo *db.Repo, ownerDid syntax.DID, rkey syntax.RecordKey) error {
 	if repo.RepoDid != "" {
-		return t.spindle.WipeRepo(context.Background(), repo.RepoDid, "repo record removed")
+		if err := t.spindle.WipeRepo(context.Background(), repo.RepoDid, "repo record removed"); err != nil {
+			return err
+		}
+	} else {
+		// rows without a repo did never got past registration
+		if err := t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, rkey); err != nil {
+			return err
+		}
 	}
-	// rows without a repo did never got past registration
-	return t.spindle.db.DeleteRepoByOwnerRkey(ownerDid, rkey)
+	if t.spindle.feed != nil {
+		if left, err := t.spindle.db.CountReposByKnot(repo.Knot); err != nil {
+			l.Warn("counting repos left on knot", "knot", repo.Knot, "err", err)
+		} else if left == 0 {
+			t.spindle.feed.Unsubscribe(repo.Knot)
+		}
+	}
+	// TODO: clear sparse-synced git repo
+	return nil
 }
 
 func (t *Tap) processCollaborator(ctx context.Context, evt *tapc.RecordEventData) error {

@@ -113,3 +113,28 @@ func (d *DB) ListCollaboratorsByRepoDid(repoDid syntax.DID) ([]RepoCollaborator,
 	}
 	return out, nil
 }
+
+func (d *DB) ListKnotCollaboratorsByRepoDid(repoDid syntax.DID) ([]RepoCollaborator, error) {
+	rows, err := d.Query(
+		`select owner_did, rkey, subject, repo_did from repo_collaborators
+		 where repo_did = ? and owner_did = ?`,
+		repoDid.String(), repoDid.String(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("list knot collaborators for %s: %w", repoDid, err)
+	}
+	defer rows.Close()
+
+	var out []RepoCollaborator
+	for rows.Next() {
+		c, err := scanCollab(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, *c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

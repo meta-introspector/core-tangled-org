@@ -205,3 +205,9 @@ func (d *DB) CountReposByOwner(owner syntax.DID) (int, error) {
 	err := d.QueryRow(`select count(*) from repos where owner = ?`, owner.String()).Scan(&n)
 	return n, err
 }
+
+func (d *DB) CountReposByKnot(knot string) (int64, error) {
+	var n int64
+	err := d.QueryRow(`select count(*) from repos where knot = ?`, knot).Scan(&n)
+	return n, err
+}
