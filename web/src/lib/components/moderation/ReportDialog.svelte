@@ -49,8 +49,10 @@
 		clear();
 	});
 
+	// resetting on close would swap the panel back to the form while it is still
+	// fading out, so a sent report waits for the next open to clear itself
 	$effect(() => {
-		if (!open && sent) clear();
+		if (open && sent) clear();
 	});
 
 	const submit = createAction(async () => {
