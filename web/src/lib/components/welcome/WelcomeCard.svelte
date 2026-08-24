@@ -4,9 +4,12 @@
 	export const welcomeCard = tv({
 		slots: {
 			root: "overflow-hidden rounded-sm border border-border-default bg-background-default shadow-xs",
-			header: "overflow-x-auto border-b border-border-default px-6 py-5",
-			body: "grid overflow-hidden p-6",
-			pane: "col-start-1 row-start-1 min-w-0",
+			header: "border-b border-border-default px-6 py-5",
+			body: "grid overflow-hidden",
+			// self-start keeps the pane at its content height: once the body carries a
+			// measured height the grid row would otherwise stretch the pane to match it,
+			// and measuring that back is a loop that never moves
+			pane: "col-start-1 row-start-1 min-w-0 self-start p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 			footer: "flex items-center justify-between gap-4 border-t border-border-default px-6 py-4"
 		}
 	});
@@ -17,89 +20,194 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { untrack } from "svelte";
-	import { cubicIn, cubicOut } from "svelte/easing";
+	import { cubicIn } from "svelte/easing";
 	import { prefersReducedMotion } from "svelte/motion";
-	import { fly } from "svelte/transition";
+	import { fade, fly } from "svelte/transition";
 	import ArrowLeft from "$icon/arrow-left";
 	import ArrowRight from "$icon/arrow-right";
 	import Check from "$icon/check";
 	import Button from "$lib/components/ui/Button.svelte";
+	import { EXIT_DURATION, PANE_DURATION, PANE_EASING, paneEasing } from "./spring";
 	import Steps from "./Steps.svelte";
-	import { WELCOME_STEPS, LAST_STEP } from "./steps";
+	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "./steps";
 
 	interface Props {
 		step: number;
+		furthest: number;
 		/** +1 when advancing, -1 when going back — decides which way the pane slides */
 		direction: number;
-		/** the appview greens Next once the step has something worth saving */
+		/** greens the advance button once the step has nothing left to do */
 		nextReady?: boolean;
 		nextLoading?: boolean;
 		onBack: () => void;
 		onNext: () => void;
+		onSelect: (index: number) => void;
 		/** rendered per step index, frozen at pane creation so the outgoing pane keeps its own content */
 		children: Snippet<[number]>;
 	}
 
 	let {
 		step,
+		furthest,
 		direction,
 		nextReady = false,
 		nextLoading = false,
 		onBack,
 		onNext,
+		onSelect,
 		children
 	}: Props = $props();
 
 	const slot = welcomeCard();
+	const isLast = $derived(step === LAST_STEP);
 
-	const DISTANCE = 40;
+	const DISTANCE = 22;
 	const enter = $derived(
 		prefersReducedMotion.current
-			? { duration: 0 }
-			: { x: direction * DISTANCE, duration: 240, delay: 90, easing: cubicOut }
+			? { duration: PANE_DURATION, easing: paneEasing }
+			: { x: direction * DISTANCE, duration: PANE_DURATION, easing: paneEasing }
 	);
 	const leave = $derived(
 		prefersReducedMotion.current
-			? { duration: 0 }
-			: { x: direction * -DISTANCE, duration: 150, easing: cubicIn }
+			? { duration: EXIT_DURATION, easing: cubicIn }
+			: { x: direction * -DISTANCE, duration: EXIT_DURATION, easing: cubicIn }
 	);
 
-	const isLast = $derived(step === LAST_STEP);
+	const stepDescription = (index: number) =>
+		`Step ${index + 1} of ${WELCOME_TOTAL}: ${WELCOME_STEPS[index].label}`;
+
+	const mobileLabelTransition = $derived(
+		prefersReducedMotion.current ? "" : `transition: opacity ${PANE_DURATION}ms ${PANE_EASING};`
+	);
+
+	let height = $state<number | null>(null);
+	let mounted = $state(false);
+
+	$effect(() => {
+		if (height !== null && !mounted) mounted = true;
+	});
+
+	const heightTransition = $derived(
+		mounted && !prefersReducedMotion.current
+			? `transition: height ${PANE_DURATION}ms ${PANE_EASING};`
+			: ""
+	);
+
+	function measurePane(node: HTMLElement) {
+		// a detached pane reports 0, and the outgoing one is still observed while it
+		// fades out — taking that would collapse the card mid-transition
+		const observer = new ResizeObserver(() => {
+			if (node.isConnected) height = node.offsetHeight;
+		});
+		observer.observe(node);
+		height = node.offsetHeight;
+		return {
+			destroy() {
+				observer.disconnect();
+			}
+		};
+	}
+
+	let paneEl: HTMLElement | undefined = $state();
+	let intent: "panel" | null = null;
+
+	$effect(() => {
+		void step;
+		if (intent === "panel") paneEl?.focus();
+		intent = null;
+	});
+
+	function handleBack() {
+		intent = "panel";
+		onBack();
+	}
+
+	function handleNext() {
+		intent = "panel";
+		onNext();
+	}
+
+	const labelFadeMs = $derived(prefersReducedMotion.current ? 0 : 160);
+	const backFadeInMs = $derived(prefersReducedMotion.current ? 0 : 160);
+	const backFadeOutMs = $derived(prefersReducedMotion.current ? 0 : 120);
 </script>
 
 <div class={slot.root()}>
+	<p aria-live="polite" class="sr-only">{stepDescription(step)}</p>
+
 	<div class={slot.header()}>
-		<Steps items={WELCOME_STEPS} current={step} />
+		<div class="relative grid sm:hidden" aria-hidden="true">
+			{#each WELCOME_STEPS as item, index (item.key)}
+				<span
+					class="col-start-1 row-start-1 typography-paragraph-small whitespace-nowrap text-foreground-default"
+					style="opacity: {index === step ? 1 : 0}; {mobileLabelTransition}"
+				>
+					{item.label}
+				</span>
+			{/each}
+		</div>
+
+		<Steps items={WELCOME_STEPS} current={step} {furthest} complete={isLast} {onSelect} />
 	</div>
 
-	<div class={slot.body()}>
+	<div
+		class={slot.body()}
+		style="{height === null ? '' : `height: ${height}px;`} {heightTransition}"
+	>
 		{#key step}
 			<!-- untrack freezes the index at creation: `children` is a live snippet, so
 			     without this the leaving pane would re-render with the new step's content
 			     halfway through its own exit transition -->
 			{@const frozen = untrack(() => step)}
-			<div class={slot.pane()} in:fly={enter} out:fly={leave}>
+			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+			<div
+				bind:this={paneEl}
+				use:measurePane
+				class={slot.pane()}
+				tabindex={-1}
+				role="group"
+				aria-label={stepDescription(frozen)}
+				in:fly={enter}
+				out:fly={leave}
+			>
 				{@render children(frozen)}
 			</div>
 		{/key}
 	</div>
 
 	<div class={slot.footer()}>
-		{#if step > 0}
-			<Button variant="ghost" icon={ArrowLeft} onclick={onBack}>Back</Button>
-		{:else}
-			<span></span>
-		{/if}
+		<div class="flex items-center">
+			{#if step > 0}
+				<div in:fade={{ duration: backFadeInMs }} out:fade={{ duration: backFadeOutMs }}>
+					<Button variant="ghost" icon={ArrowLeft} onclick={handleBack}>Back</Button>
+				</div>
+			{/if}
+		</div>
 
 		<Button
 			variant={nextReady ? "primary" : "default"}
 			icon={isLast ? Check : ArrowRight}
+			iconSide="right"
 			loading={nextLoading}
 			disabled={nextLoading}
-			iconSide={isLast ? "left" : "right"}
-			onclick={onNext}
+			onclick={handleNext}
 		>
-			{isLast ? "Finish" : "Next"}
+			<span class="grid">
+				<span
+					class="col-start-1 row-start-1"
+					style="opacity: {isLast ? 0 : 1}; transition: opacity {labelFadeMs}ms;"
+					aria-hidden={isLast}
+				>
+					Next
+				</span>
+				<span
+					class="col-start-1 row-start-1"
+					style="opacity: {isLast ? 1 : 0}; transition: opacity {labelFadeMs}ms;"
+					aria-hidden={!isLast}
+				>
+					Finish
+				</span>
+			</span>
 		</Button>
 	</div>
 </div>

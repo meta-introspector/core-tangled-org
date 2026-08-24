@@ -12,6 +12,7 @@
 	import { formatCount } from "$lib/format";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
+	import type { StarChange } from "$lib/components/profile/types";
 	import type { RepoCounts } from "./types";
 
 	interface Props {
@@ -21,6 +22,7 @@
 		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
 		initialRkey?: string | null | Promise<string | null>;
 		insetShadow?: boolean;
+		onCommit?: (change: StarChange) => void;
 	}
 	let {
 		repoDid,
@@ -28,7 +30,8 @@
 		repoName,
 		initialCount,
 		initialRkey,
-		insetShadow = true
+		insetShadow = true,
+		onCommit
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -97,11 +100,19 @@
 				relation.deleted();
 				starCount.adjust(-1);
 				profileCounts?.adjust(agent.sub, "stars", -1);
+				onCommit?.({
+					viewerDid: agent.sub,
+					repoDid,
+					starred: false,
+					rkey: null,
+					delta: -1
+				});
 			} else {
 				const rkey = await createStar(agent, repoDid);
 				relation.created(rkey);
 				starCount.adjust(1);
 				profileCounts?.adjust(agent.sub, "stars", 1);
+				onCommit?.({ viewerDid: agent.sub, repoDid, starred: true, rkey, delta: 1 });
 			}
 		} catch {
 			relation.fail();
