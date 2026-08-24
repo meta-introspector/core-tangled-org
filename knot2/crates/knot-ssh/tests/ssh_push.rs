@@ -11,7 +11,6 @@ use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, Registr
 use knot_git::{ArchiveLimit, Layout, Repo};
 use knot_index::{Index, Resolved};
 use knot_pack::MaxWireBytes;
-use knot_postreceive::LanguagesPushBudget;
 use knot_runtime::{
     FakeDns, FakeHttp, HttpResponse, K256Signer, ManualClock, SeededEntropy, Signer, UnixMicros,
 };
@@ -271,7 +270,6 @@ struct Server {
     layout: Layout,
     repo_did: RepoDid,
     port: u16,
-    events: Arc<knot_events::EventLog<ManualClock>>,
 }
 
 async fn spawn_server(
@@ -286,12 +284,13 @@ async fn spawn_server_with(
     max_pack_bytes: MaxWireBytes,
     warm: bool,
 ) -> (Server, Arc<Index>) {
-    let (server, index, _, _) = spawn_server_core(
+    let (server, index, _, _, _) = spawn_server_core(
         published_line,
         max_pack_bytes,
         ArchiveLimit::default(),
         warm,
         None,
+        false,
     )
     .await;
     (server, index)
@@ -303,11 +302,13 @@ async fn spawn_server_core(
     archive_limit: ArchiveLimit,
     warm: bool,
     lfs: Option<knot_lfs::LfsHandle>,
+    projection: bool,
 ) -> (
     Server,
     Arc<Index>,
     tokio_util::sync::CancellationToken,
     tokio::task::JoinHandle<()>,
+    Option<Arc<knot_events::EventLog<ManualClock>>>,
 ) {
     let scan = tempfile::tempdir().unwrap();
     let meta_path = scan.path().join("meta");
@@ -373,28 +374,91 @@ async fn spawn_server_core(
     std::fs::create_dir_all(&key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&key_dir.join("host")).unwrap();
 
-    let events = Arc::new(knot_events::EventLog::new(
-        ManualClock::new(UnixMicros::new(1_000_000_000)),
-        knot_events::ReplayBounds::new(
-            knot_events::ReplayEvents::new(64).unwrap(),
-            knot_events::ReplayBytes::new(16 << 20).unwrap(),
-        ),
-    ));
+    let (xrpc_state, firehose) = if projection {
+        let knot = KnotId::new("did:web:nel.pet").unwrap();
+        let secrets = Arc::new(
+            knot_secrets::SealedStore::open(
+                scan.path().join("keys.sealed"),
+                &knot_secrets::MasterKey::new([7u8; 32]).unwrap(),
+                Box::new(knot_runtime::OsEntropy),
+            )
+            .unwrap(),
+        );
+        secrets.ensure(&knot).unwrap();
+        let state = Arc::new(knot_xrpc::XrpcState {
+            layout: layout.clone(),
+            index: Arc::clone(&index),
+            atproto: Arc::clone(&atproto),
+            secrets,
+            entropy: Arc::new(knot_runtime::OsEntropy),
+            ci_logs: None,
+            admins: std::collections::BTreeSet::new(),
+            admission: knot_types::AdmissionPolicy::Closed,
+            knot_did: knot,
+            knot_hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
+            meta_path: scan.path().join("meta"),
+            knot_service_url: knot_types::KnotServiceUrl::new("https://knot.test".to_string())
+                .unwrap(),
+            limiter: Arc::new(knot_xrpc::PreAuthLimiter::with_config(
+                knot_xrpc::LimitConfig::default(),
+            )),
+            cob_locks: Arc::new(knot_xrpc::CobLocks::default()),
+            reservations: Arc::new(knot_xrpc::Reservations::new(
+                knot_xrpc::ReservationTtl::new(1_000_000),
+                knot_xrpc::PerActorQuota::new(16),
+                knot_xrpc::GlobalQuota::new(16),
+            )),
+            proxy_trust: knot_types::ProxyTrust::default(),
+            committer: knot_xrpc::Committer {
+                name: knot_types::AuthorName::new("Tangled"),
+                email: knot_types::Email::new("noreply@tangled.sh"),
+            },
+            byte_limits: knot_xrpc::ByteLimits::default(),
+            budgets: knot_xrpc::Budgets::default(),
+            git_http: Arc::new(knot_runtime::FakeHttp::new(
+                |_request: &knot_runtime::HttpRequest| Ok(not_found()),
+            )),
+            pack_limits: knot_pack::PackLimits::default(),
+            service_owner: AccountDid::new(OWNER_DID).unwrap(),
+            subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
+                knot_events::GlobalSubscriberLimit::new(16),
+                knot_events::PerPeerSubscriberLimit::new(4),
+            )),
+            maintenance: knot_maintenance::MaintenanceHandle::disabled(),
+            appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
+            slots: knot_resource::Slots::testing(8),
+            lfs: None,
+            catalog: Arc::new(knot_messages::Catalog::defaults()),
+            firehose: Arc::new(knot_events::EventLog::new(
+                ManualClock::new(UnixMicros::new(1_000_000_000)),
+                knot_events::ReplayBounds::new(
+                    knot_events::ReplayEvents::new(4096).unwrap(),
+                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
+                ),
+            )),
+        });
+        let firehose = Arc::clone(&state.firehose);
+        (Some(state), Some(firehose))
+    } else {
+        (None, None)
+    };
     let base = knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto,
         knot_actor: actor_for_seed(1),
-        events: Arc::clone(&events),
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes,
         archive_limit,
-        languages_push_budget: LanguagesPushBudget::new(std::time::Duration::from_secs(2)),
         ci_logs: None,
     });
+    let base = match xrpc_state {
+        Some(xrpc) => base.with_ref_surface(Arc::new(knot_xrpc::RefProjection { state: xrpc })),
+        None => base,
+    };
     let state = Arc::new(match lfs {
         Some(handle) => base.with_lfs(handle, 2),
         None => base,
@@ -416,11 +480,11 @@ async fn spawn_server_core(
             layout,
             repo_did,
             port,
-            events,
         },
         index,
         shutdown,
         serve_task,
+        firehose,
     )
 }
 
@@ -524,32 +588,6 @@ fn ref_names(server: &Server) -> Vec<String> {
         .collect()
 }
 
-fn replay_bounds() -> knot_events::ReplayBounds {
-    knot_events::ReplayBounds::new(
-        knot_events::ReplayEvents::new(32).unwrap(),
-        knot_events::ReplayBytes::new(16 << 20).unwrap(),
-    )
-}
-
-async fn poll_for_event(
-    events: &knot_events::EventLog<ManualClock>,
-    nsid: &str,
-) -> serde_json::Value {
-    for _ in 0..50 {
-        if let Some(payload) = events
-            .replay(knot_events::EventCursor::START, replay_bounds())
-            .events
-            .into_iter()
-            .find(|event| event.nsid == nsid)
-            .map(|event| serde_json::to_value(&*event).unwrap()["event"].clone())
-        {
-            return payload;
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-    }
-    panic!("no {nsid} event was published within the polling window");
-}
-
 struct Fixture {
     scratch: TempDir,
     server: Server,
@@ -566,12 +604,13 @@ async fn fixture() -> Fixture {
 async fn fixture_with_archive_limit(archive_limit: ArchiveLimit) -> Fixture {
     let scratch = tempfile::tempdir().unwrap();
     let (key_path, public_line) = keygen(scratch.path(), "client");
-    let (server, index, _, _) = spawn_server_core(
+    let (server, index, _, _, _) = spawn_server_core(
         public_line,
         MaxWireBytes::new(1 << 30),
         archive_limit,
         true,
         None,
+        false,
     )
     .await;
     let url = format!(
@@ -807,22 +846,6 @@ async fn an_authorized_push_over_ssh_succeeds_and_a_clone_reads_it_back() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn an_authorized_push_emits_a_ref_update_event() {
-    let fx = fixture().await;
-    let head = seed_work(&fx.work);
-
-    let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &["main"]).await;
-    assert!(ok, "authorized push over ssh must succeed:\n{out}");
-
-    let event = poll_for_event(&fx.server.events, "sh.tangled.git.refUpdate").await;
-    assert_eq!(event["ref"], "refs/heads/main");
-    assert_eq!(event["newSha"], head);
-    assert_eq!(event["committerDid"], OWNER_DID);
-    assert_eq!(event["ownerDid"], OWNER_DID);
-    assert_eq!(event["meta"]["isDefaultRef"], true);
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_client_requesting_ssh_compression_clones_an_incompressible_pack() {
     let fx = fixture().await;
     std::fs::create_dir_all(&fx.work).unwrap();
@@ -947,7 +970,10 @@ async fn ref_namespace_policy() {
         ),
     ] {
         let (ok, out) = push(&fx.work, &fx.url, &fx.key_path, &[spec]).await;
-        assert!(!ok, "the ssh path screens namespaces too, so {spec} must be refused:\n{out}");
+        assert!(
+            !ok,
+            "the ssh path screens namespaces too, so {spec} must be refused:\n{out}"
+        );
         assert!(
             out.contains(names_itself),
             "git must show the pusher which namespace refused {spec}:\n{out}"
@@ -1255,26 +1281,17 @@ async fn launch(host_key_dir: &Path, layout: Layout, index: Arc<Index>, accounts
     ));
     std::fs::create_dir_all(host_key_dir).unwrap();
     let host_key = knot_ssh::load_or_create_host_key(&host_key_dir.join("host")).unwrap();
-    let events = Arc::new(knot_events::EventLog::new(
-        ManualClock::new(UnixMicros::new(1_000_000_000)),
-        knot_events::ReplayBounds::new(
-            knot_events::ReplayEvents::new(64).unwrap(),
-            knot_events::ReplayBytes::new(16 << 20).unwrap(),
-        ),
-    ));
     let state = Arc::new(knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout,
         index,
         atproto,
         knot_actor: actor_for_seed(77),
-        events,
         hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
         appview: knot_types::AppviewEndpoint::new("https://tangled.test").unwrap(),
         admins: std::collections::BTreeSet::new(),
         admission: knot_types::AdmissionPolicy::Closed,
         max_pack_bytes: MaxWireBytes::new(1 << 30),
         archive_limit: ArchiveLimit::default(),
-        languages_push_budget: LanguagesPushBudget::new(std::time::Duration::from_secs(2)),
         ci_logs: None,
     }));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -2077,12 +2094,13 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
         knot_lfs::FreeSpaceFloor::new(0),
     )
     .unwrap();
-    let (server, _index, shutdown, serve_task) = spawn_server_core(
+    let (server, _index, shutdown, serve_task, _) = spawn_server_core(
         public_line,
         MaxWireBytes::new(1 << 20),
         ArchiveLimit::default(),
         true,
         Some(handle.clone()),
+        false,
     )
     .await;
 
@@ -2150,5 +2168,79 @@ async fn shutdown_drains_an_in_flight_lfs_transfer_before_exit() {
     assert!(
         !connected,
         "a connection after shutdown must be refused, the drain only covers in-flight work"
+    );
+}
+
+#[derive(serde::Deserialize)]
+struct OpProbe {
+    path: String,
+}
+
+#[derive(serde::Deserialize)]
+struct CommitProbe {
+    ops: Vec<OpProbe>,
+}
+
+fn frame_kind_and_ops(frame: &[u8]) -> (&'static str, Vec<String>) {
+    let mut read = frame;
+    let header: serde_json::Value = serde_ipld_dagcbor::de::from_reader_once(&mut read).unwrap();
+    match header["t"].as_str().unwrap_or_default() {
+        "#commit" => {
+            let payload: CommitProbe = serde_ipld_dagcbor::de::from_reader_once(&mut read).unwrap();
+            let ops = payload.ops.into_iter().map(|op| op.path).collect();
+            ("#commit", ops)
+        }
+        "#sync" => ("#sync", Vec::new()),
+        _ => ("#ignored", Vec::new()),
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_authorized_ssh_push_projects_the_ref_records_the_http_push_projects() {
+    let scratch = tempfile::tempdir().unwrap();
+    let (key_path, public_line) = keygen(scratch.path(), "client");
+    let (server, _index, _shutdown, _serve_task, firehose) = spawn_server_core(
+        public_line,
+        MaxWireBytes::new(1 << 30),
+        ArchiveLimit::default(),
+        true,
+        None,
+        true,
+    )
+    .await;
+    let firehose = firehose.expect("the projection fixture serves a firehose");
+
+    let url = format!(
+        "ssh://git@127.0.0.1:{}/{OWNER_DID}/{REPO_NAME}",
+        server.port
+    );
+    let work = scratch.path().join("work");
+    let head = seed_work(&work);
+
+    let (ok, out) = push(&work, &url, &key_path, &["main"]).await;
+    assert!(ok, "authorized ssh push must succeed:\n{out}");
+    assert_eq!(
+        main_tip(&server.layout, &server.repo_did),
+        Some(Oid::from_hex(&head).unwrap()),
+        "pushed commit must be the repository's main tip"
+    );
+
+    let ref_ops: Vec<String> = firehose
+        .replay(
+            knot_events::EventCursor::START,
+            knot_events::ReplayBounds::new(
+                knot_events::ReplayEvents::new(4096).unwrap(),
+                knot_events::ReplayBytes::new(16 << 20).unwrap(),
+            ),
+        )
+        .events
+        .iter()
+        .flat_map(|event| frame_kind_and_ops(&event.frame).1)
+        .filter(|path| path.starts_with("sh.tangled.git.ref/"))
+        .collect();
+    assert_eq!(
+        ref_ops,
+        vec!["sh.tangled.git.ref/refs~2fheads~2fmain".to_string()],
+        "the ssh push projected its ref into an atproto record, exactly as the http push does"
     );
 }

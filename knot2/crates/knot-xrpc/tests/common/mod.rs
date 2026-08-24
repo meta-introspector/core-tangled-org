@@ -1,5 +1,112 @@
 #![allow(dead_code)]
 
+pub async fn serve(world: &World) -> std::net::SocketAddr {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let router = world.router.clone();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    addr
+}
+
+pub async fn serve_pushes(world: &World) -> std::net::SocketAddr {
+    let resolver: Arc<dyn knot_pack::RepoResolver> = {
+        let index = Arc::clone(&world.state.index);
+        Arc::new(move |target: &knot_pack::RepoTarget| match target {
+            knot_pack::RepoTarget::Did(did) => {
+                knot_pack::RepoLookup::from_resolved(index.owner_of(did), |_| did.clone())
+            }
+            knot_pack::RepoTarget::OwnerPath(owner, path) => knot_pack::RepoLookup::from_resolved(
+                index.resolve_clone_path(owner, path),
+                |found| found,
+            ),
+        })
+    };
+    let (_, advertisement) = knot_pack::edge_routes(knot_pack::EdgeConfig {
+        receive: Some(knot_xrpc::receive_advertiser(Arc::clone(&world.state))),
+        ..knot_pack::EdgeConfig::serving(
+            world.layout.clone(),
+            resolver,
+            Arc::new(knot_runtime::SystemClock),
+        )
+    });
+    let router = advertisement.into_router().merge(world.router.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            router.into_make_service_with_connect_info::<std::net::SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    addr
+}
+
+pub async fn http_push(
+    work: &Path,
+    addr: std::net::SocketAddr,
+    did: &knot_types::RepoDid,
+    actor: &str,
+    refspecs: &[&str],
+) -> (bool, String) {
+    let header = format!(
+        "http.extraHeader=Authorization: Basic {}",
+        base64::engine::general_purpose::STANDARD.encode(format!(
+            "x-tangled-token:{}",
+            service_jwt("sh.tangled.repo.push", actor)
+        ))
+    );
+    let url = format!("http://{addr}/{did}");
+    let mut args = vec![
+        "-c".to_string(),
+        header,
+        "push".to_string(),
+        "-q".to_string(),
+    ];
+    args.push(url);
+    args.extend(refspecs.iter().map(|spec| spec.to_string()));
+    let work = work.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let output = std::process::Command::new("git")
+            .args(&args)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .current_dir(&work)
+            .output()
+            .expect("git is available");
+        (
+            output.status.success(),
+            format!(
+                "{}{}",
+                String::from_utf8_lossy(&output.stdout),
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        )
+    })
+    .await
+    .unwrap()
+}
+
+pub fn percent_encode(value: &str) -> String {
+    value
+        .as_bytes()
+        .iter()
+        .fold(String::with_capacity(value.len()), |mut out, byte| {
+            match byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'.' | b'_' | b'~') {
+                true => out.push(*byte as char),
+                false => out.push_str(&format!("%{byte:02X}")),
+            }
+            out
+        })
+}
+
 use std::collections::BTreeSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
@@ -95,6 +202,16 @@ impl World {
         )
     }
 
+    pub fn administered() -> Self {
+        Self::assemble(
+            true,
+            ByteLimits::default(),
+            ObjectFormat::SHA1,
+            LimitConfig::default(),
+            BTreeSet::from([AccountDid::new(OWNER).unwrap()]),
+        )
+    }
+
     fn build(rebuilt: bool, byte_limits: ByteLimits, object_format: ObjectFormat) -> Self {
         Self::build_with_limits(rebuilt, byte_limits, object_format, LimitConfig::default())
     }
@@ -104,6 +221,16 @@ impl World {
         byte_limits: ByteLimits,
         object_format: ObjectFormat,
         limits: LimitConfig,
+    ) -> Self {
+        Self::assemble(rebuilt, byte_limits, object_format, limits, BTreeSet::new())
+    }
+
+    fn assemble(
+        rebuilt: bool,
+        byte_limits: ByteLimits,
+        object_format: ObjectFormat,
+        limits: LimitConfig,
+        admins: BTreeSet<AccountDid>,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let scan_path = dir.path().join("repos");
@@ -172,7 +299,7 @@ impl World {
             secrets,
             entropy: Arc::new(OsEntropy),
             ci_logs: None,
-            admins: BTreeSet::new(),
+            admins,
             admission: knot_types::AdmissionPolicy::Closed,
             knot_did: knot,
             knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
@@ -200,13 +327,6 @@ impl World {
             })),
             pack_limits: knot_pack::PackLimits::default(),
             service_owner: AccountDid::new(OWNER).unwrap(),
-            events: Arc::new(knot_events::EventLog::new(
-                ManualClock::new(UnixMicros::new(1_000_000_000)),
-                knot_events::ReplayBounds::new(
-                    knot_events::ReplayEvents::new(1024).unwrap(),
-                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
-                ),
-            )),
             subscriber_gate: Arc::new(knot_events::SubscriberGate::new(
                 knot_events::GlobalSubscriberLimit::new(16),
                 knot_events::PerPeerSubscriberLimit::new(4),
@@ -216,6 +336,13 @@ impl World {
             slots: knot_resource::Slots::testing(8),
             lfs: Some(knot_xrpc::LfsWeb::new(lfs_handle, 8)),
             catalog: Arc::new(knot_messages::Catalog::defaults()),
+            firehose: Arc::new(knot_events::EventLog::new(
+                ManualClock::new(UnixMicros::new(1_000_000_000)),
+                knot_events::ReplayBounds::new(
+                    knot_events::ReplayEvents::new(8).unwrap(),
+                    knot_events::ReplayBytes::new(16 << 20).unwrap(),
+                ),
+            )),
         });
         let router = knot_xrpc::router(Arc::clone(&state));
         Self {
@@ -306,13 +433,74 @@ impl World {
 
     fn member(&self, change: MembersChange, at: i64) {
         self.on_meta::<MembersCob>(change, at);
+        self.upkeep_members();
         self.state.index.refresh_members().unwrap();
     }
 
     fn collaborator(&self, repo: &RepoDid, change: CollaboratorsChange, at: i64) {
+        self.append::<CollaboratorsCob>(
+            self.layout.open(repo).unwrap(),
+            CobHome::from(repo),
+            change,
+            at,
+        );
         let git = self.layout.open(repo).unwrap();
-        self.append::<CollaboratorsCob>(git, CobHome::from(repo), change, at);
+        self.upkeep_chain::<CollaboratorsCob>(
+            &git,
+            repo.as_str(),
+            knot_xrpc::materialize::COLLABORATOR_INVITE_COLLECTION,
+        );
         self.state.index.refresh_collaborators(repo).unwrap();
+    }
+
+    fn upkeep_members(&self) {
+        let meta = Repo::open(&self.state.meta_path).unwrap();
+        self.upkeep_chain::<MembersCob>(
+            &meta,
+            self.state.knot_did.as_str(),
+            knot_xrpc::materialize::MEMBER_INVITE_COLLECTION,
+        );
+    }
+
+    fn upkeep_chain<E>(&self, git: &Repo, did: &str, collection: &'static str)
+    where
+        E: knot_cob::Checkpoint + knot_cob::Evaluate<State = knot_cobs::Roster>,
+        E::Change: ChangePayload + knot_cobs::GrantChange + Clone,
+    {
+        let store = CobStore::new(git);
+        if let [object] = store.list::<E>().unwrap().as_slice() {
+            let path = git.path().to_path_buf();
+            std::thread::scope(|scope| {
+                scope
+                    .spawn(move || {
+                        let git = Repo::open(&path).unwrap();
+                        let store = CobStore::new(&git);
+                        let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
+                        let mut emit = knot_xrpc::FirehoseEmit::new(
+                            &self.state.firehose,
+                            did,
+                            UnixSeconds::new(1_000),
+                        );
+                        tokio::runtime::Builder::new_current_thread()
+                            .enable_all()
+                            .build()
+                            .unwrap()
+                            .block_on(knot_xrpc::materialize::upkeep::<E>(
+                                &store,
+                                *object,
+                                did,
+                                collection,
+                                &signer,
+                                &mut emit,
+                                UnixSeconds::new(1_000),
+                            ))
+                            .unwrap();
+                        emit.finish();
+                    })
+                    .join()
+                    .unwrap();
+            });
+        }
     }
 
     fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64) {
@@ -372,7 +560,7 @@ fn did_doc_for(did: &str) -> Bytes {
 
 static JTI: AtomicU64 = AtomicU64::new(0);
 
-fn service_jwt(nsid: &str, actor: &str) -> String {
+pub fn service_jwt(nsid: &str, actor: &str) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({

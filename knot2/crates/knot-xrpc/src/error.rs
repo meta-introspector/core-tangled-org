@@ -18,6 +18,11 @@ impl XrpcError {
             message: message.into(),
         }
     }
+    pub(crate) const REPO_NOT_FOUND: &str = "RepoNotFound";
+
+    pub(crate) fn is_repo_not_found(&self) -> bool {
+        self.error == Self::REPO_NOT_FOUND
+    }
 
     pub fn invalid_request(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, "InvalidRequest", message)
@@ -147,12 +152,39 @@ impl From<knot_git::GitError> for XrpcError {
     }
 }
 
+impl From<knot_record::chain::ChainError> for XrpcError {
+    fn from(error: knot_record::chain::ChainError) -> Self {
+        use knot_record::chain::ChainError;
+        let message = error.to_string();
+        match error {
+            ChainError::RecordTooLarge(_) | ChainError::ChunkTooLarge => {
+                Self::request_too_large(message)
+            }
+            ChainError::NotEnabled => Self::not_found(message),
+            ChainError::AlreadyMaterialized => Self::conflict(message),
+            ChainError::Record(_)
+            | ChainError::Block(_)
+            | ChainError::Git(_)
+            | ChainError::Malformed(_) => Self::internal(message),
+        }
+    }
+}
+
 impl From<knot_git::ApplyError> for XrpcError {
     fn from(error: knot_git::ApplyError) -> Self {
         use knot_git::ApplyError;
         match error {
             ApplyError::TooLarge => Self::request_too_large(error.to_string()),
             ApplyError::Git(inner) => inner.into(),
+        }
+    }
+}
+
+impl From<crate::materialize::EnableError> for XrpcError {
+    fn from(error: crate::materialize::EnableError) -> Self {
+        match error {
+            crate::materialize::EnableError::Chain(chain) => chain.into(),
+            other => Self::internal(other.to_string()),
         }
     }
 }

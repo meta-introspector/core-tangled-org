@@ -2,7 +2,6 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use axum::{Json, Router, routing::get};
 use base64::Engine;
@@ -31,9 +30,9 @@ use knot_types::{
 };
 use knot_xrpc::{
     BlobReadBudget, BodyLimit, Budgets, ByteLimits, CobLocks, Committer, GlobalInflight,
-    GlobalQuota, LanguagesPushBudget, LanguagesReadBudget, LimitConfig, MaxWireBytes,
-    PerActorQuota, PerPeerInflight, PreAuthLimiter, ReadBudget, ReservationTtl, Reservations,
-    ResponseLimit, TreeReadBudget, XrpcState,
+    GlobalQuota, LanguagesReadBudget, LimitConfig, MaxWireBytes, PerActorQuota, PerPeerInflight,
+    PreAuthLimiter, ReadBudget, ReservationTtl, Reservations, ResponseLimit, TreeReadBudget,
+    XrpcState,
 };
 
 use crate::realdata::{
@@ -136,11 +135,17 @@ pub(crate) struct Published(Mutex<HashSet<AcceptanceRecord>>);
 
 impl Published {
     pub(crate) fn write(&self, record: AcceptanceRecord) {
-        self.0.lock().expect("published records lock").insert(record);
+        self.0
+            .lock()
+            .expect("published records lock")
+            .insert(record);
     }
 
     fn holds(&self, record: &AcceptanceRecord) -> bool {
-        self.0.lock().expect("published records lock").contains(record)
+        self.0
+            .lock()
+            .expect("published records lock")
+            .contains(record)
     }
 }
 
@@ -515,8 +520,8 @@ fn build_responder(
             return Ok(ok_body(Bytes::new()));
         }
         if request.url.path().ends_with("com.atproto.repo.getRecord") {
-            let written = named_acceptance(&request.url)
-                .is_some_and(|record| published.holds(&record));
+            let written =
+                named_acceptance(&request.url).is_some_and(|record| published.holds(&record));
             return Ok(match written {
                 true => ok_body(Bytes::new()),
                 false => not_found(),
@@ -836,7 +841,6 @@ fn assemble_router(parts: StateParts) -> Router {
             tree_last_commit: TreeReadBudget::new(ReadBudget::Unbounded),
             blob_last_commit: BlobReadBudget::new(ReadBudget::Unbounded),
             languages: LanguagesReadBudget::new(ReadBudget::Unbounded),
-            languages_push: LanguagesPushBudget::new(Duration::from_secs(120)),
         },
         git_http: Arc::new(FakeHttp::new(|_request: &HttpRequest| {
             Err(NetworkError::Connect(
@@ -845,7 +849,7 @@ fn assemble_router(parts: StateParts) -> Router {
         })),
         pack_limits: knot_pack::PackLimits::default(),
         service_owner,
-        events: Arc::new(EventLog::new(
+        firehose: Arc::new(EventLog::new(
             Arc::clone(&clock),
             knot_events::ReplayBounds::new(
                 knot_events::ReplayEvents::new(4096).expect("replay event maximum is nonzero"),
