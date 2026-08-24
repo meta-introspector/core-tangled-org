@@ -34,6 +34,7 @@ export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.j
 export * as ShTangledActorGetProfiles from "./types/sh/tangled/actor/getProfiles.js";
 export * as ShTangledActorGetTrending from "./types/sh/tangled/actor/getTrending.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
+export * as ShTangledActorSearchActorsTypeahead from "./types/sh/tangled/actor/searchActorsTypeahead.js";
 export * as ShTangledBobbinAwaitRecord from "./types/sh/tangled/bobbin/awaitRecord.js";
 export * as ShTangledCiCancelPipeline from "./types/sh/tangled/ci/cancelPipeline.js";
 export * as ShTangledCiDescribeWorkflowDefinition from "./types/sh/tangled/ci/describeWorkflowDefinition.js";
