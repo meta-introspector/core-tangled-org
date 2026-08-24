@@ -175,17 +175,18 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
         received,
         limits: state.pack_limits,
         knot_actor,
-        committer: pusher,
-        events: Arc::clone(&state.events),
+        committer: pusher.clone(),
         index: &state.index,
         atproto: &state.atproto,
         resolve_slots: &state.slots.resolve,
         appview: &state.appview,
         maintenance: &state.maintenance,
         hostname: &state.knot_hostname,
-        languages_push_budget: state.budgets.languages_push,
         catalog: Arc::clone(&state.catalog),
         ci_logs: state.ci_logs.clone(),
+        ref_surface: Some(Arc::new(crate::RefProjection {
+            state: Arc::clone(state),
+        })),
     })
     .await;
     match landed {

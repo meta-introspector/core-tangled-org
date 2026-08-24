@@ -6,7 +6,6 @@ use axum::response::Response;
 use http::HeaderMap;
 use serde::Deserialize;
 
-use knot_events::GitRefUpdate;
 use knot_git::{GitError, RefUpdate};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{BranchName, RepoDid};
@@ -47,21 +46,16 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
 
     let layout = state.layout.clone();
     let target = repo_did.clone();
-    let events = Arc::clone(&state.events);
-    let reservation = run_blocking(move || {
+    run_blocking(move || {
         let repo = layout.open(&target)?;
         let target_exists = repo.find_ref(&refname)?.is_some();
         let has_branches = !repo.branches()?.is_empty();
         if !target_exists && has_branches {
             return Err(XrpcError::not_found("no such branch to set as default"));
         }
-        repo.set_head_sealed(&refname, || events.reserve())
-            .map_err(XrpcError::from)
+        repo.set_head(&refname).map_err(XrpcError::from)
     })
     .await?;
-
-    let owner = crate::current_owner(&state, &repo_did);
-    reservation.fulfill(&GitRefUpdate::new(repo_did.into_did(), owner, actor));
 
     Ok(ok_empty())
 }
@@ -80,9 +74,7 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
 
     let layout = state.layout.clone();
     let target = repo_did.clone();
-    let deleted_ref = refname.clone();
-    let events = Arc::clone(&state.events);
-    let (old, reservation, format) = run_blocking(move || {
+    let update = run_blocking(move || {
         let repo = layout.open(&target)?;
         if repo.default_branch().as_ref() == Some(&refname) {
             return Err(XrpcError::invalid_request(
@@ -92,28 +84,16 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
         let old = repo
             .find_ref(&refname)?
             .ok_or_else(|| XrpcError::not_found("no such branch"))?;
-        let reservation = repo
-            .update_ref_sealed(&RefUpdate::Delete { name: refname, old }, || {
-                events.reserve()
-            })
-            .map_err(|error| match error {
-                GitError::AtomicRefs(_) => {
-                    XrpcError::conflict("branch changed during deletion, retry")
-                }
-                other => XrpcError::internal(other.to_string()),
-            })?;
-        Ok((old, reservation, repo.object_format()))
+        let update = RefUpdate::Delete { name: refname, old };
+        repo.update_ref(&update).map_err(|error| match error {
+            GitError::AtomicRefs(_) => XrpcError::conflict("branch changed during deletion, retry"),
+            other => XrpcError::internal(other.to_string()),
+        })?;
+        Ok(update)
     })
     .await?;
 
-    let owner = crate::current_owner(&state, &repo_did);
-    reservation.fulfill(
-        &GitRefUpdate::new(repo_did.into_did(), owner, actor).on_ref(
-            deleted_ref,
-            knot_types::RefTransition::Delete { old },
-            format,
-        ),
-    );
+    crate::refrecords::sync_after(&state, &repo_did, update).await;
 
     Ok(ok_empty())
 }

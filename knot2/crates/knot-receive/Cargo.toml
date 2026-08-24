@@ -13,7 +13,6 @@ knot-resource = { workspace = true }
 knot-cob = { workspace = true }
 knot-index = { workspace = true }
 knot-atproto = { workspace = true }
-knot-events = { workspace = true }
 knot-maintenance = { workspace = true }
 knot-postreceive = { workspace = true }
 knot-messages = { workspace = true }
