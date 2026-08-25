@@ -235,6 +235,7 @@
 <style>
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.actor-input-panel {
+			position: absolute;
 			margin-top: 0.25rem;
 			position-area: block-end span-inline-end;
 			position-try: flip-block;

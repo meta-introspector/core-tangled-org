@@ -174,6 +174,7 @@
 	   hangs below the trigger, left edges aligned, and flips up near the bottom. */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.hovercard-card {
+			position: absolute;
 			margin-block: 0.375rem;
 			position-area: block-end span-inline-end;
 			position-try: flip-block, flip-inline;
