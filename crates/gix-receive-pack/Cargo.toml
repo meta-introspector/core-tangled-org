@@ -1,0 +1,30 @@
+[package]
+name = "gix-receive-pack"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+doctest = false
+
+[dependencies]
+gix-features = { workspace = true, features = ["progress"] }
+gix-hash = { workspace = true }
+gix-object = { workspace = true }
+gix-packetline = { workspace = true }
+gix-ref = { workspace = true }
+gix-transport = { workspace = true, features = ["async-client"] }
+
+futures-lite = { workspace = true }
+
+thiserror = { workspace = true }
+
+[dev-dependencies]
+gix = { workspace = true }
+
+[package.metadata.docs.rs]
+all-features = true
