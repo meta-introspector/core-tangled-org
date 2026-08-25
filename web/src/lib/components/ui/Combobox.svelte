@@ -345,6 +345,7 @@
 	   implicit anchor because it invoked the popover through popovertarget. */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.combobox-panel {
+			position: absolute;
 			/* the gap to the trigger — margin, because position-area owns inset */
 			margin-top: 0.25rem;
 			position-try: flip-block;
