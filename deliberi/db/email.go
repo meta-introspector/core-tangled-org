@@ -71,9 +71,6 @@ func GetDidForEmail(e Execer, em string) (string, error) {
 	return did, nil
 }
 
-// GetEmailToDid maps committer emails to dids, optionally restricting to
-// verified emails. did-prefixed inputs pass through as already-resolved. this
-// is what resolves git committer emails to tangled accounts.
 func GetEmailToDid(e Execer, emails []string, isVerifiedFilter bool) (map[string]string, error) {
 	if len(emails) == 0 {
 		return make(map[string]string), nil
@@ -170,18 +167,19 @@ func CheckEmailExistsAtAll(e Execer, email string) (bool, error) {
 	return count > 0, nil
 }
 
-func CheckValidVerificationCode(e Execer, did string, email string, code string) (bool, error) {
+func GetEmailByToken(e Execer, token string) (models.Email, error) {
 	query := `
-		select count(*)
+		select did, email, verified, is_primary, verification_code
 		from emails
-		where did = ? and email = ? and verification_code = ?
+		where verification_code = ?
+		limit 1
 	`
-	var count int
-	err := e.QueryRow(query, did, email, code).Scan(&count)
+	var email models.Email
+	err := e.QueryRow(query, token).Scan(&email.Did, &email.Address, &email.Verified, &email.Primary, &email.VerificationCode)
 	if err != nil {
-		return false, err
+		return models.Email{}, err
 	}
-	return count > 0, nil
+	return email, nil
 }
 
 func AddEmail(e Execer, email models.Email) error {
@@ -196,7 +194,6 @@ func AddEmail(e Execer, email models.Email) error {
 		return err
 	}
 
-	// first email for a did becomes primary
 	if count == 0 {
 		email.Primary = true
 	}
@@ -281,6 +278,26 @@ func GetAllEmails(e Execer, did string) ([]models.Email, error) {
 		emails = append(emails, email)
 	}
 	return emails, nil
+}
+
+func InsertUnverifiedEmail(e Execer, did string, email string, code string) error {
+	query := `
+		insert into emails (did, email, verified, is_primary, verification_code)
+		values (?, ?, 0, 0, ?)
+	`
+	_, err := e.Exec(query, did, email, code)
+	return err
+}
+
+func CountVerifiedEmails(e Execer, did string) (int, error) {
+	query := `
+		select count(*)
+		from emails
+		where did = ? and verified = true
+	`
+	var count int
+	err := e.QueryRow(query, did).Scan(&count)
+	return count, err
 }
 
 func UpdateVerificationCode(e Execer, did string, email string, code string) error {
