@@ -2,6 +2,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { searchActorsTypeahead, type ActorSuggestion } from "$lib/api/search";
 	import { onDestroy, type ComponentProps } from "svelte";
+	import Avatar from "./Avatar.svelte";
 	import Input from "./Input.svelte";
 	import { tagInput } from "./TagInput.svelte";
 
@@ -216,6 +217,7 @@
 						onpointermove={() => (activeIndex = index)}
 						onclick={() => selectActor(actor)}
 					>
+						<Avatar did={actor.did} handle={actor.handle} size="regular" />
 						<span class={slots.optionLabel()}>{actor.handle}</span>
 					</button>
 				{/each}
