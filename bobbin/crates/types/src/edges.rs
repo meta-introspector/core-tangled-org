@@ -8,11 +8,11 @@ use jacquard_common::types::tid::Tid;
 use jacquard_common::{BosStr, DefaultStr};
 
 use crate::ids::{SubjectRef, nsid_static};
+use crate::org_tangled::feed::subscription::Subscription;
 use crate::sh_tangled::actor::profile::Profile;
 use crate::sh_tangled::feed::comment::Comment as FeedCommentRecord;
 use crate::sh_tangled::feed::reaction::Reaction;
 use crate::sh_tangled::feed::star::Star;
-use crate::org_tangled::feed::subscription::Subscription;
 use crate::sh_tangled::git::ref_update::RefUpdate;
 use crate::sh_tangled::graph::follow::Follow;
 use crate::sh_tangled::graph::vouch::Vouch;
