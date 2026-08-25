@@ -5,6 +5,7 @@ use clap::{Parser, Subcommand};
 
 mod diff;
 mod git;
+mod layout;
 mod merge;
 mod xrpc;
 
