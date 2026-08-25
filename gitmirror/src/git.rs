@@ -16,8 +16,9 @@ pub(crate) struct TempRepository {
 }
 
 impl TempRepository {
-    fn new(repo: gix::Repository, dir: TempDir) -> Self {
-        Self { repo, _dir: dir }
+    pub fn open(dir: TempDir) -> Result<Self, gix::open::Error> {
+        let repo = gix::open(dir.path())?.with_object_memory();
+        Ok(Self { repo, _dir: dir })
     }
 }
 
@@ -72,10 +73,7 @@ pub(crate) fn open_scratch(
         .join("\n");
     std::fs::write(info_dir.join("alternates"), format!("{alternates}\n")).map_err(internal)?;
 
-    let repo = gix::open(scratch.path())
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
-        .with_object_memory();
-    Ok(TempRepository::new(repo, scratch))
+    TempRepository::open(scratch).map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
 pub(crate) fn commit_log_walk<'repo>(
@@ -125,8 +123,7 @@ mod tests {
     fn temp_repository_removes_scratch_dir_on_drop() {
         let dir = tempfile::tempdir().unwrap();
         gix::init_bare(dir.path()).unwrap();
-        let repo = gix::open(dir.path()).unwrap().with_object_memory();
-        let temp = TempRepository::new(repo, dir);
+        let temp = TempRepository::open(dir).unwrap();
         let path = temp.git_dir().to_path_buf();
         assert!(path.exists());
         // Derefs to gix::Repository.
