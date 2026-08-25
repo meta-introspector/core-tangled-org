@@ -80,14 +80,15 @@ export const load: LayoutLoad = async (event) => {
 	const followPromise = stream(resolved.then(({ viewerFollowRkey }) => viewerFollowRkey));
 
 	const profilePromise = stream(
-		resolved.then(({ identity }): Promise<ProfileRecord | null> =>
-			getProfile(ctx, identity.did)
-				.then((view) => view.value)
-				.catch((cause) => {
-					if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
-						return null;
-					return toHttpError(cause, "Could not load profile");
-				})
+		resolved.then(
+			({ identity }): Promise<ProfileRecord | null> =>
+				getProfile(ctx, identity.did)
+					.then((view) => view.value)
+					.catch((cause) => {
+						if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404)
+							return null;
+						return toHttpError(cause, "Could not load profile");
+					})
 		)
 	);
 
