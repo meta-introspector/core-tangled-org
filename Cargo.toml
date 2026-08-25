@@ -91,12 +91,17 @@ jacquard-repo = "0.12.1"
 gix = { version = "0.84", features = ["parallel", "revision", "blob-diff", "worktree-archive", "tree-editor", "merge", "sha1", "sha256"] }
 gix-pack = { version = "0.71", default-features = false, features = ["generate", "streaming-input", "sha1", "sha256"] }
 gix-packetline = { version = "0.21", features = ["blocking-io"] }
+gix-transport = { version = "0.57", default-features = false }
 gix-archive = "0.33"
 gix-hash = { version = "0.25", features = ["sha1", "sha256"] }
 gix-actor = "0.41"
 gix-diff = "0.64"
+gix-features = "0.48"
 gix-merge = "0.17"
 gix-object = "0.61"
+gix-ref = "0.64"
+# `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
+futures-lite = "2"
 flate2 = "1"
 
 anyhow = "1"

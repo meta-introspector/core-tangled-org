@@ -3340,7 +3340,10 @@ checksum = "b217dd0ee0c4021ecf169a4a519b1b4f80d15e3f3765f3dc466223dc0ac891d7"
 dependencies = [
  "bstr",
  "faster-hex",
+ "futures-io",
+ "futures-lite",
  "gix-trace",
+ "pin-project-lite",
  "thiserror 2.0.18",
 ]
 
@@ -3425,6 +3428,21 @@ dependencies = [
  "gix-merge",
  "gix-object",
  "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "gix-receive-pack"
+version = "0.0.1"
+dependencies = [
+ "futures-lite",
+ "gix",
+ "gix-features",
+ "gix-hash",
+ "gix-object",
+ "gix-packetline",
+ "gix-ref",
+ "gix-transport",
  "thiserror 2.0.18",
 ]
 
@@ -3589,13 +3607,17 @@ version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7cd0e34995b1aab0fa8dff2af8db726a0bfad3e119c89302604463264046e7ff"
 dependencies = [
+ "async-trait",
  "bstr",
+ "futures-io",
+ "futures-lite",
  "gix-command",
  "gix-features",
  "gix-packetline",
  "gix-quote",
  "gix-sec",
  "gix-url",
+ "pin-project-lite",
  "thiserror 2.0.18",
 ]
 
