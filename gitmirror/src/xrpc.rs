@@ -379,13 +379,11 @@ async fn list_commits(
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
     let path = state.repo_base.join(args.repo.as_str());
-    let repo = gix::open(path)
-        .map_err(|e| XrpcError::RepoNotFound {
-            detail: e.to_string(),
-        })?
-        .into_sync();
+    let repo = gix::open(path).map_err(|e| XrpcError::RepoNotFound {
+        detail: e.to_string(),
+    })?;
 
-    tokio::task::spawn_blocking(move || list_commits_inner(&repo.to_thread_local(), args))
+    tokio::task::spawn_blocking(move || list_commits_inner(&repo, args))
         .await
         .map_err(|e| XrpcError::Internal(e.to_string()))?
         .map(|commits| {
