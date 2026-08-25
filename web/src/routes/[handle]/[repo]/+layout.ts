@@ -120,12 +120,14 @@ export const load: LayoutLoad = async (event) => {
 				forks: repoDid
 					? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
 					: Promise.resolve(null)
-			}).then((stats): RepoCounts => ({
-				stars: stats.stars?.count ?? 0,
-				issues: stats.issues?.count ?? 0,
-				pulls: stats.pulls?.count ?? 0,
-				forks: stats.forks?.count ?? 0
-			}));
+			}).then(
+				(stats): RepoCounts => ({
+					stars: stats.stars?.count ?? 0,
+					issues: stats.issues?.count ?? 0,
+					pulls: stats.pulls?.count ?? 0,
+					forks: stats.forks?.count ?? 0
+				})
+			);
 		})
 	);
 
