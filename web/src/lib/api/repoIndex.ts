@@ -1,5 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { ClientResponseError, createBobbinClient } from "$lib/api/client";
+import { resolveEmailToDid } from "$lib/api/emailDid";
 import { resolveMiniDoc } from "$lib/api/identity";
 import {
 	branches as gitBranches,
@@ -123,14 +124,32 @@ export interface RepoIndexOptions {
 }
 
 // a did-signed commit points at a real account, so trade the git author name
-// for the handle and the row reads like the rest of the site.
-const withAuthorHandles = async (
+// for the handle and the row reads like the rest of the site. a plain git
+// email that belongs to a verified signup resolves to that same did first, so
+// those rows get the identical treatment.
+export const withAuthorHandles = async (
 	commits: CommitSummary[],
 	bobbinUrl: string,
 	fetch: typeof globalThis.fetch
 ): Promise<CommitSummary[]> => {
-	const dids = [...new Set(commits.flatMap((commit) => commit.authorDid ?? []))];
-	if (dids.length === 0) return commits;
+	let hydrated = commits;
+	const emails = [
+		...new Set(commits.flatMap((commit) => (commit.authorDid ? [] : [commit.authorEmail])))
+	];
+	if (emails.length > 0) {
+		// the lookups are best-effort: a kv/route failure keeps plain emails
+		const emailDids = (await orNull(resolveEmailToDid(fetch, emails))) ?? new Map();
+		if (emailDids.size > 0) {
+			hydrated = commits.map((commit) => {
+				if (commit.authorDid) return commit;
+				const did = emailDids.get(commit.authorEmail);
+				return did ? { ...commit, authorDid: did } : commit;
+			});
+		}
+	}
+
+	const dids = [...new Set(hydrated.flatMap((commit) => commit.authorDid ?? []))];
+	if (dids.length === 0) return hydrated;
 
 	const ctx = createBobbinClient({ serviceUrl: bobbinUrl, fetch });
 	const docs = await Promise.all(dids.map((did) => orNull(resolveMiniDoc(ctx, did))));
@@ -139,7 +158,7 @@ const withAuthorHandles = async (
 		if (doc && !doc.handle.endsWith(".invalid")) handles.set(doc.did, doc.handle);
 	}
 
-	return commits.map((commit) =>
+	return hydrated.map((commit) =>
 		commit.authorDid ? { ...commit, authorHandle: handles.get(commit.authorDid) } : commit
 	);
 };
