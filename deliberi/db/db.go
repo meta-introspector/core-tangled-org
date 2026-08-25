@@ -148,9 +148,45 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "email-canonical-unique", func(tx *sql.Tx) error {
+		// legacy appview data could hold case-variant or repeated addresses; keep
+		// one row per canonical address: verified wins, else primary, else earliest
+		if _, err := tx.Exec(`
+			delete from emails where id not in (
+				select id from (
+					select id, row_number() over (
+						partition by lower(trim(email))
+						order by verified desc, is_primary desc, id asc
+					) as rn
+					from emails
+				) where rn = 1
+			)
+		`); err != nil {
+			return err
+		}
+		// survivors keep legacy casing; normalize so handler lookups match
+		if _, err := tx.Exec(`update emails set email = lower(trim(email))`); err != nil {
+			return err
+		}
+		// legacy AddEmail could auto-promote an unverified first row; the
+		// invariant is verified-only primary
+		if _, err := tx.Exec(`update emails set is_primary = false where verified = false`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`create unique index if not exists emails_email_lower_unique on emails (lower(email))`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 
 func isColumnExistsErr(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "duplicate column name")
+}
+
+// reports whether err is a sqlite unique-constraint violation (e.g. the
+// lower(email) reservation index)
+func IsUniqueConstraintErr(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "UNIQUE constraint failed")
 }
