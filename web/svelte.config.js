@@ -13,7 +13,15 @@ const config = {
 		experimental: { async: true }
 	},
 	kit: {
-		adapter: useCloudflareAdapter ? cloudflareAdapter({ config: "wrangler.dev.jsonc" }) : adapter(),
+		adapter: useCloudflareAdapter
+			? cloudflareAdapter({
+					config: "wrangler.dev.jsonc",
+					// dev-only: serve the worker bindings from the local .wrangler/state
+					// store. `wrangler kv key put --local --binding EMAIL_DID` seeds what
+					// platform.env.EMAIL_DID answers; remoteBindings would need tokens.
+					platformProxy: { configPath: "wrangler.dev.jsonc", persist: true, remoteBindings: false }
+				})
+			: adapter(),
 		// storybook input, not app code. eslint keeps the app from importing it
 		alias: { $fixtures: "src/fixtures" }
 	}
