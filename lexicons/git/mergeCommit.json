@@ -41,7 +41,7 @@
     },
     "target": {
       "type": "object",
-      "required": ["repo", "branch"],
+      "required": ["repo", "branch", "commit"],
       "properties": {
         "repo": {
           "type": "string",
@@ -51,6 +51,10 @@
         "branch": {
           "type": "string",
           "description": "Target branch to merge into"
+        },
+        "commit": {
+          "type": "string",
+          "description": "Head commit ID of target branch"
         }
       }
     },
