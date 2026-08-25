@@ -114,14 +114,51 @@ func millCommand() *cli.Command {
 				Usage: "manage executors allowed to join this mill",
 				Commands: []*cli.Command{
 					{
+						Name:  "token",
+						Usage: "manage executor credentials",
+						Commands: []*cli.Command{
+							{
+								Name:  "generate",
+								Usage: "generate and store an executor token",
+								Flags: []cli.Flag{
+									dbFlag,
+									&cli.DurationFlag{
+										Name:  "ttl",
+										Usage: "token lifetime (e.g. 720h); omit for no expiry",
+									},
+								},
+								Action: func(ctx context.Context, cmd *cli.Command) error {
+									d, err := openDB(ctx, cmd)
+									if err != nil {
+										return err
+									}
+									token, err := mill.GenerateToken()
+									if err != nil {
+										return err
+									}
+									var expiresAt *time.Time
+									if ttl := cmd.Duration("ttl"); ttl > 0 {
+										exp := time.Now().UTC().Add(ttl)
+										expiresAt = &exp
+									}
+									if err := d.CreateExecutorToken(mill.HashToken(token), expiresAt); err != nil {
+										return fmt.Errorf("storing executor token: %w", err)
+									}
+									fmt.Println(token)
+									return nil
+								},
+							},
+						},
+					},
+					{
 						Name:      "add",
-						Usage:     "register an executor and print its token",
+						Usage:     "register an executor with an existing token",
 						ArgsUsage: "<name>",
 						Flags: []cli.Flag{
 							dbFlag,
-							&cli.DurationFlag{
-								Name:  "ttl",
-								Usage: "token lifetime (e.g. 720h); omit for no expiry",
+							&cli.StringFlag{
+								Name:  "token-file",
+								Usage: "file containing a token created by executor token generate",
 							},
 							&cli.StringSliceFlag{
 								Name:  "label",
@@ -131,26 +168,28 @@ func millCommand() *cli.Command {
 						Action: func(ctx context.Context, cmd *cli.Command) error {
 							name := cmd.Args().First()
 							if name == "" {
-								return fmt.Errorf("usage: spindle mill executor add <name>")
+								return fmt.Errorf("usage: spindle mill executor add <name> --token-file <path>")
+							}
+							tokenFile := cmd.String("token-file")
+							if tokenFile == "" {
+								return fmt.Errorf("--token-file is required")
+							}
+							tokenBytes, err := os.ReadFile(tokenFile)
+							if err != nil {
+								return fmt.Errorf("reading token file: %w", err)
+							}
+							token := strings.TrimSpace(string(tokenBytes))
+							if token == "" {
+								return fmt.Errorf("token file is empty")
 							}
 							d, err := openDB(ctx, cmd)
 							if err != nil {
 								return err
 							}
-							token, err := mill.GenerateToken()
-							if err != nil {
-								return err
-							}
-							var expiresAt *time.Time
-							if ttl := cmd.Duration("ttl"); ttl > 0 {
-								exp := time.Now().UTC().Add(ttl)
-								expiresAt = &exp
-							}
 							labels := cmd.StringSlice("label")
-							if err := d.AddExecutorToken(name, mill.HashToken(token), expiresAt, labels); err != nil {
+							if err := d.RegisterExecutor(name, mill.HashToken(token), labels); err != nil {
 								return fmt.Errorf("registering executor %q: %w", name, err)
 							}
-							fmt.Println(token)
 							return nil
 						},
 					},
@@ -163,32 +202,32 @@ func millCommand() *cli.Command {
 							if err != nil {
 								return err
 							}
-							tokens, err := d.ListExecutorTokens()
+							registrations, err := d.ListExecutorRegistrations()
 							if err != nil {
 								return err
 							}
 							w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
 							fmt.Fprintln(w, "NAME\tCREATED\tEXPIRES\tLABELS\tQUARANTINE")
-							for _, t := range tokens {
+							for _, registration := range registrations {
 								expires := "never"
-								if t.ExpiresAt != nil {
-									expires = t.ExpiresAt.Format(time.RFC3339)
-									if time.Now().After(*t.ExpiresAt) {
+								if registration.ExpiresAt != nil {
+									expires = registration.ExpiresAt.Format(time.RFC3339)
+									if time.Now().After(*registration.ExpiresAt) {
 										expires += " (expired)"
 									}
 								}
-								labels := strings.Join(t.Labels, ",")
+								labels := strings.Join(registration.Labels, ",")
 								if labels == "" {
 									labels = "-"
 								}
 								quarantine := "-"
-								if t.QuarantineReason != nil {
-									quarantine = *t.QuarantineReason
-									if t.QuarantinedAt != nil {
-										quarantine = *t.QuarantinedAt + ": " + quarantine
+								if registration.QuarantineReason != nil {
+									quarantine = *registration.QuarantineReason
+									if registration.QuarantinedAt != nil {
+										quarantine = *registration.QuarantinedAt + ": " + quarantine
 									}
 								}
-								fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", t.Name, t.CreatedAt, expires, labels, quarantine)
+								fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", registration.Name, registration.CreatedAt, expires, labels, quarantine)
 							}
 							return w.Flush()
 						},

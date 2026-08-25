@@ -3,13 +3,14 @@ package db
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
 )
 
 // the raw token is never stored, only its hash
-type ExecutorToken struct {
+type ExecutorRegistration struct {
 	Name             string
 	CreatedAt        string
 	ExpiresAt        *time.Time
@@ -18,26 +19,87 @@ type ExecutorToken struct {
 	QuarantinedAt    *string
 }
 
-func (d *DB) AddExecutorToken(name, tokenHash string, expiresAt *time.Time, labels []string) error {
+func (d *DB) CreateExecutorToken(tokenHash string, expiresAt *time.Time) error {
+	_, err := d.Exec(
+		`insert into mill_executor_tokens (token_hash, expires_at) values (?, ?)`,
+		tokenHash, expiryArg(expiresAt),
+	)
+	return err
+}
+
+func (d *DB) RegisterExecutor(name, tokenHash string, labels []string) error {
 	normalized := normalizeLabels(labels)
 	labelsBytes, err := json.Marshal(normalized)
 	if err != nil {
 		return err
 	}
-	_, err = d.Exec(
-		`insert into mill_executors (name, token_hash, expires_at, labels) values (?, ?, ?, ?)`,
-		name, tokenHash, expiryArg(expiresAt), string(labelsBytes),
-	)
-	return err
+
+	tx, err := d.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	var expires sql.NullString
+	err = tx.QueryRow(
+		`select expires_at from mill_executor_tokens where token_hash = ?`,
+		tokenHash,
+	).Scan(&expires)
+	if err == sql.ErrNoRows {
+		return fmt.Errorf("unknown executor token")
+	}
+	if err != nil {
+		return err
+	}
+	exp, hasExpiry, err := parseExpiry(expires)
+	if err != nil {
+		return err
+	}
+	if hasExpiry && time.Now().After(exp) {
+		return fmt.Errorf("executor token expired at %s", exp.Format(time.RFC3339))
+	}
+
+	var registeredName string
+	err = tx.QueryRow(
+		`select name from mill_executors where token_hash = ?`,
+		tokenHash,
+	).Scan(&registeredName)
+	if err != nil && err != sql.ErrNoRows {
+		return err
+	}
+	if err == nil && registeredName != name {
+		return fmt.Errorf("executor token is already registered to %q", registeredName)
+	}
+
+	res, err := tx.Exec(`
+		insert into mill_executors (name, token_hash, labels)
+		values (?, ?, ?)
+		on conflict(name) do update set labels = excluded.labels
+		where mill_executors.token_hash = excluded.token_hash
+	`, name, tokenHash, string(labelsBytes))
+	if err != nil {
+		return err
+	}
+	changed, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if changed == 0 {
+		return fmt.Errorf("executor %q is already registered with another token", name)
+	}
+	return tx.Commit()
 }
 
 func (d *DB) ResolveExecutorToken(tokenHash string) (string, []string, bool, error) {
 	var name string
 	var expires sql.NullString
 	var labelsRaw, quarantineReason sql.NullString
-	err := d.QueryRow(
-		`select name, expires_at, labels, quarantine_reason from mill_executors where token_hash = ?`, tokenHash,
-	).Scan(&name, &expires, &labelsRaw, &quarantineReason)
+	err := d.QueryRow(`
+		select e.name, t.expires_at, e.labels, e.quarantine_reason
+		from mill_executors e
+		join mill_executor_tokens t on t.token_hash = e.token_hash
+		where e.token_hash = ?
+	`, tokenHash).Scan(&name, &expires, &labelsRaw, &quarantineReason)
 	if err == sql.ErrNoRows {
 		return "", nil, false, nil
 	}
@@ -86,7 +148,10 @@ func (d *DB) ClearExecutorQuarantine(name string) (bool, error) {
 }
 
 func (d *DB) RevokeExecutorToken(name string) (bool, error) {
-	res, err := d.Exec(`delete from mill_executors where name = ?`, name)
+	res, err := d.Exec(`
+		delete from mill_executor_tokens
+		where token_hash = (select token_hash from mill_executors where name = ?)
+	`, name)
 	if err != nil {
 		return false, err
 	}
@@ -94,18 +159,31 @@ func (d *DB) RevokeExecutorToken(name string) (bool, error) {
 	return n > 0, err
 }
 
-func (d *DB) ListExecutorTokens() ([]ExecutorToken, error) {
-	rows, err := d.Query(`select name, created_at, expires_at, labels, quarantine_reason, quarantined_at from mill_executors order by name`)
+func (d *DB) ListExecutorRegistrations() ([]ExecutorRegistration, error) {
+	rows, err := d.Query(`
+		select e.name, t.created_at, t.expires_at, e.labels,
+		       e.quarantine_reason, e.quarantined_at
+		from mill_executors e
+		join mill_executor_tokens t on t.token_hash = e.token_hash
+		order by e.name
+	`)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 
-	var out []ExecutorToken
+	var out []ExecutorRegistration
 	for rows.Next() {
-		var t ExecutorToken
+		var registration ExecutorRegistration
 		var expires, labelsRaw, quarantineReason, quarantinedAt sql.NullString
-		if err := rows.Scan(&t.Name, &t.CreatedAt, &expires, &labelsRaw, &quarantineReason, &quarantinedAt); err != nil {
+		if err := rows.Scan(
+			&registration.Name,
+			&registration.CreatedAt,
+			&expires,
+			&labelsRaw,
+			&quarantineReason,
+			&quarantinedAt,
+		); err != nil {
 			return nil, err
 		}
 		exp, hasExpiry, err := parseExpiry(expires)
@@ -113,20 +191,20 @@ func (d *DB) ListExecutorTokens() ([]ExecutorToken, error) {
 			return nil, err
 		}
 		if hasExpiry {
-			t.ExpiresAt = &exp
+			registration.ExpiresAt = &exp
 		}
 		if labelsRaw.Valid && labelsRaw.String != "" {
-			if err := json.Unmarshal([]byte(labelsRaw.String), &t.Labels); err != nil {
+			if err := json.Unmarshal([]byte(labelsRaw.String), &registration.Labels); err != nil {
 				return nil, err
 			}
 		}
 		if quarantineReason.Valid {
-			t.QuarantineReason = &quarantineReason.String
+			registration.QuarantineReason = &quarantineReason.String
 		}
 		if quarantinedAt.Valid {
-			t.QuarantinedAt = &quarantinedAt.String
+			registration.QuarantinedAt = &quarantinedAt.String
 		}
-		out = append(out, t)
+		out = append(out, registration)
 	}
 	return out, rows.Err()
 }

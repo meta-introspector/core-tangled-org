@@ -28,6 +28,16 @@ func nopEncoder() scriptedEncoder {
 	return scriptedEncoder(func(*millproto.Message) error { return nil })
 }
 
+func registerTestExecutor(t *testing.T, d *db.DB, name, tokenHash string, labels []string) {
+	t.Helper()
+	if err := d.CreateExecutorToken(tokenHash, nil); err != nil {
+		t.Fatalf("CreateExecutorToken: %v", err)
+	}
+	if err := d.RegisterExecutor(name, tokenHash, labels); err != nil {
+		t.Fatalf("RegisterExecutor: %v", err)
+	}
+}
+
 func TestHashToken(t *testing.T) {
 	const raw = "super-secret-executor-token"
 
@@ -318,9 +328,7 @@ func setupTestServer(t *testing.T, authorizedLabels []string) (*Mill, *db.DB, *h
 	m.Attach(bdb, &n)
 
 	const secret = "test-secret"
-	if err := bdb.AddExecutorToken("dev-node", HashToken(secret), nil, authorizedLabels); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
+	registerTestExecutor(t, bdb, "dev-node", HashToken(secret), authorizedLabels)
 
 	server := httptest.NewServer(http.HandlerFunc(m.HandleExecutorConn))
 	t.Cleanup(server.Close)

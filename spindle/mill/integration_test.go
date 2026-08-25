@@ -35,9 +35,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
 	mill.Attach(bdb, &bn)
-	if err := bdb.AddExecutorToken("exec-1", HashToken("test-token"), nil, nil); err != nil {
-		t.Fatalf("register executor token: %v", err)
-	}
+	registerTestExecutor(t, bdb, "exec-1", HashToken("test-token"), nil)
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
 	defer srv.Close()
@@ -144,9 +142,7 @@ func TestExecutorConfiguredLabelsAreStoredOnSession(t *testing.T) {
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
 	mill.Attach(bdb, &bn)
-	if err := bdb.AddExecutorToken("exec-labels", HashToken("test-token"), nil, []string{"linux", "arm64", "gpu"}); err != nil {
-		t.Fatalf("register executor token: %v", err)
-	}
+	registerTestExecutor(t, bdb, "exec-labels", HashToken("test-token"), []string{"linux", "arm64", "gpu"})
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
 	defer srv.Close()
@@ -193,12 +189,8 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
 	mill.Attach(bdb, &bn)
-	if err := bdb.AddExecutorToken("exec-x86", HashToken("token-x86"), nil, []string{"linux/amd64", "kvm"}); err != nil {
-		t.Fatalf("register x86 executor token: %v", err)
-	}
-	if err := bdb.AddExecutorToken("exec-arm", HashToken("token-arm"), nil, []string{"linux/arm64", "kvm"}); err != nil {
-		t.Fatalf("register arm executor token: %v", err)
-	}
+	registerTestExecutor(t, bdb, "exec-x86", HashToken("token-x86"), []string{"linux/amd64", "kvm"})
+	registerTestExecutor(t, bdb, "exec-arm", HashToken("token-arm"), []string{"linux/arm64", "kvm"})
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
 	defer srv.Close()

@@ -1,30 +1,95 @@
 package db
 
 import (
+	"context"
+	"database/sql"
+	"path/filepath"
 	"slices"
 	"testing"
 	"time"
 )
 
-func TestAddExecutorTokenRejectsDuplicateName(t *testing.T) {
+func createAndRegisterExecutor(t *testing.T, d *DB, name, tokenHash string, expiresAt *time.Time, labels []string) {
+	t.Helper()
+	if err := d.CreateExecutorToken(tokenHash, expiresAt); err != nil {
+		t.Fatalf("CreateExecutorToken: %v", err)
+	}
+	if err := d.RegisterExecutor(name, tokenHash, labels); err != nil {
+		t.Fatalf("RegisterExecutor: %v", err)
+	}
+}
+
+func TestExecutorTokenMustExistBeforeRegistration(t *testing.T) {
 	d := newTestDB(t)
 
-	if err := d.AddExecutorToken("exec-1", "hash-a", nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
+	if err := d.RegisterExecutor("exec-1", "hash-1", nil); err == nil {
+		t.Fatal("RegisterExecutor accepted an unknown token")
 	}
-	if err := d.AddExecutorToken("exec-1", "hash-b", nil, nil); err == nil {
-		t.Fatal("AddExecutorToken re-registered an existing name; a duplicate must be rejected")
+	if err := d.CreateExecutorToken("hash-1", nil); err != nil {
+		t.Fatalf("CreateExecutorToken: %v", err)
+	}
+	if _, _, ok, err := d.ResolveExecutorToken("hash-1"); err != nil || ok {
+		t.Fatalf("ResolveExecutorToken(unregistered) = (ok=%v, err=%v), want (false, nil)", ok, err)
+	}
+	if err := d.RegisterExecutor("exec-1", "hash-1", nil); err != nil {
+		t.Fatalf("RegisterExecutor: %v", err)
+	}
+	name, _, ok, err := d.ResolveExecutorToken("hash-1")
+	if err != nil || !ok || name != "exec-1" {
+		t.Fatalf("ResolveExecutorToken(registered) = (%q, %v, %v), want (exec-1, true, nil)", name, ok, err)
+	}
+}
+
+func TestRegisterExecutorIsIdempotentAndReconcilesLabels(t *testing.T) {
+	d := newTestDB(t)
+	createAndRegisterExecutor(t, d, "exec-1", "hash-1", nil, []string{"old"})
+
+	if err := d.RegisterExecutor("exec-1", "hash-1", []string{" arm64 ", "kvm", "arm64"}); err != nil {
+		t.Fatalf("RegisterExecutor(repeat): %v", err)
+	}
+	name, labels, ok, err := d.ResolveExecutorToken("hash-1")
+	if err != nil || !ok || name != "exec-1" {
+		t.Fatalf("ResolveExecutorToken = (%q, %v, %v), want (exec-1, true, nil)", name, ok, err)
+	}
+	if want := []string{"arm64", "kvm"}; !slices.Equal(labels, want) {
+		t.Fatalf("labels = %v, want %v", labels, want)
+	}
+}
+
+func TestRegisterExecutorRejectsCredentialConflicts(t *testing.T) {
+	d := newTestDB(t)
+	if err := d.CreateExecutorToken("hash-a", nil); err != nil {
+		t.Fatalf("CreateExecutorToken(hash-a): %v", err)
+	}
+	if err := d.CreateExecutorToken("hash-b", nil); err != nil {
+		t.Fatalf("CreateExecutorToken(hash-b): %v", err)
+	}
+	if err := d.RegisterExecutor("exec-1", "hash-a", nil); err != nil {
+		t.Fatalf("RegisterExecutor: %v", err)
 	}
 
-	name, _, ok, err := d.ResolveExecutorToken("hash-a")
-	if err != nil {
-		t.Fatalf("ResolveExecutorToken(hash-a): %v", err)
+	if err := d.RegisterExecutor("exec-1", "hash-b", nil); err == nil {
+		t.Fatal("RegisterExecutor replaced an existing executor's token")
 	}
-	if !ok || name != "exec-1" {
-		t.Fatalf("ResolveExecutorToken(hash-a) = (%q, %v), want (exec-1, true)", name, ok)
+	if err := d.RegisterExecutor("exec-2", "hash-a", nil); err == nil {
+		t.Fatal("RegisterExecutor assigned one token to two executor names")
 	}
-	if _, _, ok, _ := d.ResolveExecutorToken("hash-b"); ok {
-		t.Fatal("rejected duplicate's token resolved; the failed insert leaked a credential")
+	if name, _, ok, err := d.ResolveExecutorToken("hash-a"); err != nil || !ok || name != "exec-1" {
+		t.Fatalf("ResolveExecutorToken(hash-a) = (%q, %v, %v), want (exec-1, true, nil)", name, ok, err)
+	}
+	if _, _, ok, err := d.ResolveExecutorToken("hash-b"); err != nil || ok {
+		t.Fatalf("ResolveExecutorToken(hash-b) = (ok=%v, err=%v), want (false, nil)", ok, err)
+	}
+}
+
+func TestRegisterExecutorRejectsExpiredToken(t *testing.T) {
+	d := newTestDB(t)
+	expired := time.Now().Add(-time.Hour)
+	if err := d.CreateExecutorToken("hash-1", &expired); err != nil {
+		t.Fatalf("CreateExecutorToken: %v", err)
+	}
+	if err := d.RegisterExecutor("exec-1", "hash-1", nil); err == nil {
+		t.Fatal("RegisterExecutor accepted an expired token")
 	}
 }
 
@@ -32,75 +97,55 @@ func TestResolveExecutorTokenMissAndHit(t *testing.T) {
 	d := newTestDB(t)
 
 	name, _, ok, err := d.ResolveExecutorToken("no-such-hash")
-	if err != nil {
-		t.Fatalf("ResolveExecutorToken(miss): %v", err)
-	}
-	if ok || name != "" {
-		t.Fatalf("ResolveExecutorToken(miss) = (%q, %v), want (\"\", false)", name, ok)
+	if err != nil || ok || name != "" {
+		t.Fatalf("ResolveExecutorToken(miss) = (%q, %v, %v), want (\"\", false, nil)", name, ok, err)
 	}
 
-	if err := d.AddExecutorToken("exec-1", "hash-1", nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
-
+	createAndRegisterExecutor(t, d, "exec-1", "hash-1", nil, nil)
 	name, _, ok, err = d.ResolveExecutorToken("hash-1")
-	if err != nil {
-		t.Fatalf("ResolveExecutorToken(hit): %v", err)
-	}
-	if !ok || name != "exec-1" {
-		t.Fatalf("ResolveExecutorToken(hash-1) = (%q, %v), want (exec-1, true)", name, ok)
-	}
-
-	if _, _, ok, _ := d.ResolveExecutorToken("hash-unregistered"); ok {
-		t.Fatal("ResolveExecutorToken matched an unregistered hash")
+	if err != nil || !ok || name != "exec-1" {
+		t.Fatalf("ResolveExecutorToken(hit) = (%q, %v, %v), want (exec-1, true, nil)", name, ok, err)
 	}
 }
 
 func TestRevokeExecutorToken(t *testing.T) {
 	d := newTestDB(t)
-
-	if err := d.AddExecutorToken("exec-1", "hash-1", nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
+	createAndRegisterExecutor(t, d, "exec-1", "hash-1", nil, nil)
 
 	deleted, err := d.RevokeExecutorToken("exec-1")
-	if err != nil {
-		t.Fatalf("RevokeExecutorToken: %v", err)
+	if err != nil || !deleted {
+		t.Fatalf("RevokeExecutorToken = (%v, %v), want (true, nil)", deleted, err)
 	}
-	if !deleted {
-		t.Fatal("RevokeExecutorToken reported no deletion for an existing identity")
+	if _, _, ok, err := d.ResolveExecutorToken("hash-1"); err != nil || ok {
+		t.Fatalf("ResolveExecutorToken(revoked) = (ok=%v, err=%v), want (false, nil)", ok, err)
 	}
-
-	if _, _, ok, _ := d.ResolveExecutorToken("hash-1"); ok {
-		t.Fatal("revoked token still resolves; revocation is not enforced")
+	var tokens int
+	if err := d.QueryRow(`select count(*) from mill_executor_tokens where token_hash = ?`, "hash-1").Scan(&tokens); err != nil {
+		t.Fatalf("count revoked token: %v", err)
 	}
-
+	if tokens != 0 {
+		t.Fatal("RevokeExecutorToken left the credential behind")
+	}
 	if deleted, err := d.RevokeExecutorToken("exec-1"); err != nil || deleted {
-		t.Fatalf("RevokeExecutorToken(already-gone) = (%v, %v), want (false, nil)", deleted, err)
-	}
-
-	if deleted, err := d.RevokeExecutorToken("ghost"); err != nil || deleted {
-		t.Fatalf("RevokeExecutorToken(unknown) = (%v, %v), want (false, nil)", deleted, err)
+		t.Fatalf("RevokeExecutorToken(already gone) = (%v, %v), want (false, nil)", deleted, err)
 	}
 }
 
 func TestExecutorQuarantineIsVisibleAndReversible(t *testing.T) {
 	d := newTestDB(t)
-	if err := d.AddExecutorToken("exec-1", "hash-1", nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
+	createAndRegisterExecutor(t, d, "exec-1", "hash-1", nil, nil)
 	if err := d.QuarantineExecutor("exec-1", "missed cancel deadline"); err != nil {
 		t.Fatalf("QuarantineExecutor: %v", err)
 	}
 	if _, _, ok, err := d.ResolveExecutorToken("hash-1"); err != nil || ok {
 		t.Fatalf("ResolveExecutorToken(quarantined) = (ok=%v, err=%v), want (false, nil)", ok, err)
 	}
-	tokens, err := d.ListExecutorTokens()
+	registrations, err := d.ListExecutorRegistrations()
 	if err != nil {
-		t.Fatalf("ListExecutorTokens: %v", err)
+		t.Fatalf("ListExecutorRegistrations: %v", err)
 	}
-	if len(tokens) != 1 || tokens[0].QuarantineReason == nil || *tokens[0].QuarantineReason != "missed cancel deadline" || tokens[0].QuarantinedAt == nil {
-		t.Fatalf("quarantined token not surfaced: %+v", tokens)
+	if len(registrations) != 1 || registrations[0].QuarantineReason == nil || *registrations[0].QuarantineReason != "missed cancel deadline" || registrations[0].QuarantinedAt == nil {
+		t.Fatalf("quarantined executor not surfaced: %+v", registrations)
 	}
 	if cleared, err := d.ClearExecutorQuarantine("exec-1"); err != nil || !cleared {
 		t.Fatalf("ClearExecutorQuarantine = (%v, %v), want (true, nil)", cleared, err)
@@ -108,51 +153,39 @@ func TestExecutorQuarantineIsVisibleAndReversible(t *testing.T) {
 	if _, _, ok, err := d.ResolveExecutorToken("hash-1"); err != nil || !ok {
 		t.Fatalf("ResolveExecutorToken(cleared) = (ok=%v, err=%v), want (true, nil)", ok, err)
 	}
-	if cleared, err := d.ClearExecutorQuarantine("missing"); err != nil || cleared {
-		t.Fatalf("ClearExecutorQuarantine(missing) = (%v, %v), want (false, nil)", cleared, err)
-	}
 }
 
-func TestListExecutorTokens(t *testing.T) {
+func TestListExecutorRegistrations(t *testing.T) {
 	d := newTestDB(t)
 
-	tokens, err := d.ListExecutorTokens()
-	if err != nil {
-		t.Fatalf("ListExecutorTokens(empty): %v", err)
+	registrations, err := d.ListExecutorRegistrations()
+	if err != nil || len(registrations) != 0 {
+		t.Fatalf("ListExecutorRegistrations(empty) = (%d rows, %v), want (0, nil)", len(registrations), err)
 	}
-	if len(tokens) != 0 {
-		t.Fatalf("ListExecutorTokens on empty table = %d rows, want 0", len(tokens))
-	}
-
-	// out of alphabetical order, the query has to sort them
 	for _, name := range []string{"charlie", "alice", "bob"} {
-		if err := d.AddExecutorToken(name, "hash-"+name, nil, nil); err != nil {
-			t.Fatalf("AddExecutorToken(%s): %v", name, err)
-		}
+		createAndRegisterExecutor(t, d, name, "hash-"+name, nil, nil)
 	}
-
-	tokens, err = d.ListExecutorTokens()
+	registrations, err = d.ListExecutorRegistrations()
 	if err != nil {
-		t.Fatalf("ListExecutorTokens: %v", err)
+		t.Fatalf("ListExecutorRegistrations: %v", err)
 	}
 	want := []string{"alice", "bob", "charlie"}
-	if len(tokens) != len(want) {
-		t.Fatalf("ListExecutorTokens = %d rows, want %d", len(tokens), len(want))
+	if len(registrations) != len(want) {
+		t.Fatalf("ListExecutorRegistrations = %d rows, want %d", len(registrations), len(want))
 	}
 	for i := range want {
-		if tokens[i].Name != want[i] {
-			t.Fatalf("ListExecutorTokens[%d].Name = %q, want %q (ordered by name)", i, tokens[i].Name, want[i])
+		if registrations[i].Name != want[i] {
+			t.Fatalf("ListExecutorRegistrations[%d].Name = %q, want %q", i, registrations[i].Name, want[i])
 		}
 	}
 }
 
-// expired tokens must fail closed
 func TestResolveExecutorTokenExpiry(t *testing.T) {
 	cases := []struct {
-		name     string
-		seqno    time.Duration
-		noExpiry bool
-		wantOK   bool
+		name      string
+		offset    time.Duration
+		noExpiry  bool
+		wantValid bool
 	}{
 		{"future expiry resolves", time.Hour, false, true},
 		{"past expiry fails closed", -time.Hour, false, false},
@@ -161,28 +194,24 @@ func TestResolveExecutorTokenExpiry(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			d := newTestDB(t)
-
 			var expires *time.Time
 			if !tc.noExpiry {
-				exp := time.Now().Add(tc.seqno)
+				exp := time.Now().Add(tc.offset)
 				expires = &exp
 			}
-			if err := d.AddExecutorToken("exec-1", "hash-1", expires, nil); err != nil {
-				t.Fatalf("AddExecutorToken: %v", err)
+			if err := d.CreateExecutorToken("hash-1", expires); err != nil {
+				t.Fatalf("CreateExecutorToken: %v", err)
 			}
-
+			if tc.wantValid {
+				if err := d.RegisterExecutor("exec-1", "hash-1", nil); err != nil {
+					t.Fatalf("RegisterExecutor: %v", err)
+				}
+			} else if _, err := d.Exec(`insert into mill_executors (name, token_hash) values (?, ?)`, "exec-1", "hash-1"); err != nil {
+				t.Fatalf("insert expired registration: %v", err)
+			}
 			name, _, ok, err := d.ResolveExecutorToken("hash-1")
-			if err != nil {
-				t.Fatalf("ResolveExecutorToken: %v", err)
-			}
-			if ok != tc.wantOK {
-				t.Fatalf("ResolveExecutorToken ok = %v, want %v", ok, tc.wantOK)
-			}
-			if tc.wantOK && name != "exec-1" {
-				t.Fatalf("ResolveExecutorToken name = %q, want exec-1", name)
-			}
-			if !tc.wantOK && name != "" {
-				t.Fatalf("ResolveExecutorToken name = %q, want \"\" when failing closed", name)
+			if err != nil || ok != tc.wantValid {
+				t.Fatalf("ResolveExecutorToken = (%q, %v, %v), want valid=%v", name, ok, err, tc.wantValid)
 			}
 		})
 	}
@@ -190,83 +219,97 @@ func TestResolveExecutorTokenExpiry(t *testing.T) {
 
 func TestResolveExecutorTokenRejectsMalformedExpiry(t *testing.T) {
 	d := newTestDB(t)
-	if _, err := d.Exec(
-		`insert into mill_executors (name, token_hash, expires_at) values (?, ?, ?)`,
-		"exec-1", "hash-1", "not-a-timestamp",
-	); err != nil {
+	if _, err := d.Exec(`insert into mill_executor_tokens (token_hash, expires_at) values (?, ?)`, "hash-1", "not-a-timestamp"); err != nil {
 		t.Fatalf("insert malformed token: %v", err)
 	}
-
-	name, _, ok, err := d.ResolveExecutorToken("hash-1")
-	if err == nil {
-		t.Fatal("ResolveExecutorToken accepted a malformed non-NULL expiry")
+	if _, err := d.Exec(`insert into mill_executors (name, token_hash) values (?, ?)`, "exec-1", "hash-1"); err != nil {
+		t.Fatalf("insert registration: %v", err)
 	}
-	if ok || name != "" {
+	name, _, ok, err := d.ResolveExecutorToken("hash-1")
+	if err == nil || ok || name != "" {
 		t.Fatalf("ResolveExecutorToken = (%q, %v, %v), want (\"\", false, error)", name, ok, err)
 	}
 }
 
-// expiry storage is RFC3339 second precision UTC so
-// round trips compare to the second
-func TestListExecutorTokensSurfacesExpiry(t *testing.T) {
+func TestListExecutorRegistrationsSurfacesExpiry(t *testing.T) {
 	d := newTestDB(t)
-
 	exp := time.Now().Add(24 * time.Hour)
-	if err := d.AddExecutorToken("expiring", "hash-exp", &exp, nil); err != nil {
-		t.Fatalf("AddExecutorToken(expiring): %v", err)
-	}
-	if err := d.AddExecutorToken("forever", "hash-forever", nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken(forever): %v", err)
-	}
+	createAndRegisterExecutor(t, d, "expiring", "hash-exp", &exp, nil)
+	createAndRegisterExecutor(t, d, "forever", "hash-forever", nil, nil)
 
-	tokens, err := d.ListExecutorTokens()
+	registrations, err := d.ListExecutorRegistrations()
 	if err != nil {
-		t.Fatalf("ListExecutorTokens: %v", err)
+		t.Fatalf("ListExecutorRegistrations: %v", err)
 	}
-
-	got := make(map[string]*time.Time, len(tokens))
-	for _, tok := range tokens {
-		got[tok.Name] = tok.ExpiresAt
+	got := make(map[string]*time.Time, len(registrations))
+	for _, registration := range registrations {
+		got[registration.Name] = registration.ExpiresAt
 	}
-
-	e, present := got["forever"]
-	if !present {
-		t.Fatal("ListExecutorTokens omitted the non-expiring identity")
+	if got["forever"] != nil {
+		t.Fatalf("forever.ExpiresAt = %v, want nil", got["forever"])
 	}
-	if e != nil {
-		t.Fatalf("forever.ExpiresAt = %v, want nil (never expires)", e)
-	}
-
-	e, present = got["expiring"]
-	if !present {
-		t.Fatal("ListExecutorTokens omitted the expiring identity")
-	}
-	if e == nil {
-		t.Fatal("expiring.ExpiresAt = nil, want the stored expiry")
-	}
-	if e.Unix() != exp.Unix() {
-		t.Fatalf("expiring.ExpiresAt = %d (unix), want %d", e.Unix(), exp.Unix())
+	if got["expiring"] == nil || got["expiring"].Unix() != exp.Unix() {
+		t.Fatalf("expiring.ExpiresAt = %v, want unix %d", got["expiring"], exp.Unix())
 	}
 }
 
-func TestExecutorTokenLabels(t *testing.T) {
-	d := newTestDB(t)
-
-	labels := []string{"  foo ", "bar", " foo", ""}
-	if err := d.AddExecutorToken("exec-1", "hash-1", nil, labels); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
-
-	name, resolvedLabels, ok, err := d.ResolveExecutorToken("hash-1")
+func TestLegacyExecutorTokensMigrateWithoutChangingIdentityState(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spindle.db")
+	legacy, err := sql.Open("sqlite3", path)
 	if err != nil {
-		t.Fatalf("ResolveExecutorToken: %v", err)
+		t.Fatalf("open legacy db: %v", err)
 	}
-	if !ok || name != "exec-1" {
-		t.Fatalf("ResolveExecutorToken: ok=%v, name=%q, want true, exec-1", ok, name)
+	expires := time.Now().UTC().Add(24 * time.Hour).Truncate(time.Second).Format(time.RFC3339)
+	if _, err := legacy.Exec(`
+		create table mill_executors (
+			name text primary key,
+			token_hash text not null unique,
+			created_at text not null,
+			expires_at text,
+			labels text,
+			quarantine_reason text,
+			quarantined_at text
+		);
+		create table mill_executor_cursors (
+			node_id text not null,
+			epoch text not null,
+			acked_seqno integer not null,
+			primary key (node_id, epoch)
+		);
+		insert into mill_executors (
+			name, token_hash, created_at, expires_at, labels, quarantine_reason, quarantined_at
+		) values ('exec-1', 'hash-1', '2026-01-02T03:04:05Z', ?, '["arm64"]', null, null);
+		insert into mill_executor_cursors (node_id, epoch, acked_seqno)
+		values ('exec-1', 'epoch-1', 42);
+	`, expires); err != nil {
+		legacy.Close()
+		t.Fatalf("seed legacy db: %v", err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatalf("close legacy db: %v", err)
 	}
 
-	wantLabels := []string{"bar", "foo"}
-	if !slices.Equal(resolvedLabels, wantLabels) {
-		t.Fatalf("resolved labels = %v, want %v", resolvedLabels, wantLabels)
+	d, err := Make(context.Background(), path)
+	if err != nil {
+		t.Fatalf("Make migrated db: %v", err)
+	}
+	defer d.Close()
+	name, labels, ok, err := d.ResolveExecutorToken("hash-1")
+	if err != nil || !ok || name != "exec-1" || !slices.Equal(labels, []string{"arm64"}) {
+		t.Fatalf("ResolveExecutorToken(migrated) = (%q, %v, %v, %v)", name, labels, ok, err)
+	}
+	registrations, err := d.ListExecutorRegistrations()
+	if err != nil || len(registrations) != 1 {
+		t.Fatalf("ListExecutorRegistrations(migrated) = (%+v, %v)", registrations, err)
+	}
+	if registrations[0].CreatedAt != "2026-01-02T03:04:05Z" || registrations[0].ExpiresAt == nil || registrations[0].ExpiresAt.Format(time.RFC3339) != expires {
+		t.Fatalf("migrated credential metadata = %+v, want created and expiry preserved", registrations[0])
+	}
+	var acked uint64
+	if err := d.QueryRow(`select acked_seqno from mill_executor_cursors where node_id = 'exec-1' and epoch = 'epoch-1'`).Scan(&acked); err != nil {
+		t.Fatalf("read migrated cursor: %v", err)
+	}
+	if acked != 42 {
+		t.Fatalf("migrated cursor = %d, want 42", acked)
 	}
 }

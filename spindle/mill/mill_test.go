@@ -875,9 +875,7 @@ func TestBoundedBidding(t *testing.T) {
 
 func TestProtocolStrikesQuarantineExecutor(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, QuarantineStrikes: 2})
-	if err := bdb.AddExecutorToken("node-1", HashToken("tok-1"), nil, nil); err != nil {
-		t.Fatalf("AddExecutorToken: %v", err)
-	}
+	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
 	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 
 	resolve := func() bool {
@@ -904,9 +902,9 @@ func TestProtocolStrikesQuarantineExecutor(t *testing.T) {
 	if resolve() {
 		t.Fatal("expected quarantine after consecutive protocol deaths")
 	}
-	tokens, err := bdb.ListExecutorTokens()
-	if err != nil || len(tokens) != 1 || tokens[0].QuarantineReason == nil {
-		t.Fatalf("quarantine not visible in list: %+v, %v", tokens, err)
+	registrations, err := bdb.ListExecutorRegistrations()
+	if err != nil || len(registrations) != 1 || registrations[0].QuarantineReason == nil {
+		t.Fatalf("quarantine not visible in list: %+v, %v", registrations, err)
 	}
 }
 

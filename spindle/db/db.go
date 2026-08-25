@@ -126,14 +126,19 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			foreign key (pipeline_id) references pipelines(id) on delete cascade
 		);
 
+		create table if not exists mill_executor_tokens (
+			token_hash text primary key,
+			created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+			expires_at text
+		);
+
 		create table if not exists mill_executors (
 			name       text primary key,
 			token_hash text not null unique,
-			created_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
-			expires_at        text,
 			labels            text,
 			quarantine_reason text,
-			quarantined_at    text
+			quarantined_at    text,
+			foreign key (token_hash) references mill_executor_tokens(token_hash) on delete cascade
 		);
 
 		create table if not exists mill_leases (
@@ -316,6 +321,44 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 				json_extract(event, '$.pipeline'),
 				json_extract(event, '$.workflow')
 			) where nsid = 'sh.tangled.pipeline.status';
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "mill-executor-credentials", func(tx *sql.Tx) error {
+		var legacySchema int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('mill_executors') where name = 'expires_at'`,
+		).Scan(&legacySchema); err != nil {
+			return err
+		}
+		if legacySchema == 0 {
+			return nil
+		}
+
+		_, err := tx.Exec(`
+			insert into mill_executor_tokens (token_hash, created_at, expires_at)
+			select token_hash, created_at, expires_at from mill_executors;
+
+			create table mill_executors_new (
+				name       text primary key,
+				token_hash text not null unique,
+				labels            text,
+				quarantine_reason text,
+				quarantined_at    text,
+				foreign key (token_hash) references mill_executor_tokens(token_hash) on delete cascade
+			);
+
+			insert into mill_executors_new (
+				name, token_hash, labels, quarantine_reason, quarantined_at
+			)
+			select name, token_hash, labels, quarantine_reason, quarantined_at
+			from mill_executors;
+
+			drop table mill_executors;
+			alter table mill_executors_new rename to mill_executors;
 		`)
 		return err
 	}); err != nil {

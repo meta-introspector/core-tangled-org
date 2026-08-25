@@ -99,11 +99,16 @@ services:
     command:
       - |
         set -eu
+        umask 077
         seed() {
-          spindle mill executor revoke "$$1" >/dev/null 2>&1 || true
+          token_file="/shared/$$1.mill-token"
+          if [ ! -s "$$token_file" ]; then
+            spindle mill executor token generate > "$$token_file.tmp"
+            mv "$$token_file.tmp" "$$token_file"
+          fi
           args=""
           for l in $$(echo "$$2" | tr ',' ' '); do args="$$args --label $$l"; done
-          spindle mill executor add "$$1" $$args > "/shared/$$1.mill-token"
+          spindle mill executor add "$$1" --token-file "$$token_file" $$args
         }
         seed executor-a linux,fast
         seed executor-b linux,slow
