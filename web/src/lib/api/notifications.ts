@@ -94,10 +94,7 @@ export const markEntityNotificationsRead = (
 	entityAt: string
 ): Promise<void> => authedPost(ctx, MARK_ENTITY_READ, { entityAt }).then(() => undefined);
 
-
-export const getUnreadCount = (
-	ctx: DeliberiContext
-): Promise<{ count: number }> =>
+export const getUnreadCount = (ctx: DeliberiContext): Promise<{ count: number }> =>
 	authedGet(ctx, GET_UNREAD);
 
 const subjectFromUri = (
@@ -122,19 +119,11 @@ export const hydrateNotifications = async (
 
 	const repoDids = [...new Set(items.map((n) => n.repoDid).filter((d): d is string => !!d))];
 
-	const issueUris = [
-		...new Set(items.map((n) => n.issueAt).filter((u): u is string => !!u))
-	];
-	const pullUris = [
-		...new Set(items.map((n) => n.pullAt).filter((u): u is string => !!u))
-	];
+	const issueUris = [...new Set(items.map((n) => n.issueAt).filter((u): u is string => !!u))];
+	const pullUris = [...new Set(items.map((n) => n.pullAt).filter((u): u is string => !!u))];
 
 	const [actorDocs, repoList, issueList, pullList] = await Promise.all([
-		Promise.all(
-			actorDids.map((did) =>
-				resolveMiniDoc(ctx, did).catch(() => null)
-			)
-		),
+		Promise.all(actorDids.map((did) => resolveMiniDoc(ctx, did).catch(() => null))),
 		repoDids.length > 0
 			? getReposByRepoDids(ctx, repoDids).catch(() => ({ items: [] }))
 			: Promise.resolve({ items: [] }),

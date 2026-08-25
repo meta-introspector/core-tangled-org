@@ -1090,7 +1090,9 @@ async fn prepare_record<S: SearchSink + 'static>(
         debug!("record-typed frame missing payload, skipping");
         return PendingOp::Noop;
     };
-    if !record.collection.as_ref().starts_with(TANGLED_PREFIX) && !record.collection.as_ref().starts_with(ORG_TANGLED_PREFIX) {
+    if !record.collection.as_ref().starts_with(TANGLED_PREFIX)
+        && !record.collection.as_ref().starts_with(ORG_TANGLED_PREFIX)
+    {
         return PendingOp::Noop;
     }
     // hydrant only announces an identity when it changes, so nothing tells us
