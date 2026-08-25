@@ -272,6 +272,7 @@
 	   the UA's centred position, same trade-off Dropdown already takes */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.tooltip-bubble {
+			position: absolute;
 			/* the gap between trigger and bubble — margin, because position-area owns inset */
 			margin: 0.25rem;
 			position-try: flip-block, flip-inline;
