@@ -3,6 +3,7 @@ package config
 import (
 	"context"
 	"testing"
+	"time"
 )
 
 func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
@@ -16,6 +17,23 @@ func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
 	}
 	if cfg.MicroVMPipelines.ImageDir != "" {
 		t.Fatalf("image directory = %q, want empty", cfg.MicroVMPipelines.ImageDir)
+	}
+	if cfg.Mill.DrainTimeout != 20*time.Minute {
+		t.Fatalf("drain timeout = %s, want 20m", cfg.Mill.DrainTimeout)
+	}
+}
+
+func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")
+
+	for _, timeout := range []string{"0s", "-1s"} {
+		t.Run(timeout, func(t *testing.T) {
+			t.Setenv("SPINDLE_MILL_DRAIN_TIMEOUT", timeout)
+			if _, err := Load(context.Background()); err == nil {
+				t.Fatalf("Load accepted drain timeout %s", timeout)
+			}
+		})
 	}
 }
 

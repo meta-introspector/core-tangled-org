@@ -56,42 +56,57 @@ import (
 var defaultMotd []byte
 
 const (
-	rbacDomain = "thisserver"
+	rbacDomain              = "thisserver"
+	executorShutdownTimeout = 8 * time.Minute
+	serverShutdownTimeout   = 10 * time.Second
 
 	// sparse-checkout wants a leading slash to anchor the pattern at the root
 	sparseWorkflowDir = "/" + workflow.WorkflowDir
 )
 
+type executorClient interface {
+	Connect(context.Context)
+	Drain(context.Context) error
+}
+
 type Spindle struct {
-	jc       *jetstream.JetstreamClient
-	tap      *Tap
-	embedTap *embeddedTap
-	db       *db.DB
-	e        *rbac.Enforcer
-	l        *slog.Logger
-	n        *notifier.Notifier
-	engs     map[string]models.Engine
-	jobWake  chan struct{}
-	cfg      *config.Config
-	ks       *eventconsumer.Consumer
-	res      *idresolver.Resolver
-	verify   repoverify.Verifier
-	vault    secrets.Manager
-	motd     []byte
-	motdMu   sync.RWMutex
-	rootCtx  context.Context
-	store    artifactstore.Store
-	stores   *artifactstore.Stores
-	reader   artifactstore.Reader
+	jc         *jetstream.JetstreamClient
+	tap        *Tap
+	embedTap   *embeddedTap
+	db         *db.DB
+	e          *rbac.Enforcer
+	l          *slog.Logger
+	n          *notifier.Notifier
+	engs       map[string]models.Engine
+	jobWake    chan struct{}
+	cfg        *config.Config
+	ks         *eventconsumer.Consumer
+	res        *idresolver.Resolver
+	verify     repoverify.Verifier
+	vault      secrets.Manager
+	motd       []byte
+	motdMu     sync.RWMutex
+	rootCtx    context.Context
+	rootCancel context.CancelFunc
+	store      artifactstore.Store
+	stores     *artifactstore.Stores
+	reader     artifactstore.Reader
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill *mill.Mill
-	exec *executor.Executor
+	exec executorClient
 }
 
 // New creates a new Spindle server with the provided configuration and engines.
 func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]models.Engine) (*Spindle, error) {
 	logger := log.FromContext(ctx)
 	n := notifier.New()
+	lifecycleCtx, cancelLifecycle := context.WithCancel(context.WithoutCancel(ctx))
+	keepLifecycle := false
+	defer func() {
+		if !keepLifecycle {
+			cancelLifecycle()
+		}
+	}()
 
 	if cfg.Role == config.RoleExecutor {
 		if err := cleanupOrphanRepos(ctx, d, logger); err != nil {
@@ -102,14 +117,15 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 
 	spindle := &Spindle{
-		db:      d,
-		l:       logger,
-		n:       &n,
-		engs:    engines,
-		cfg:     cfg,
-		motd:    defaultMotd,
-		rootCtx: ctx,
-		jobWake: make(chan struct{}, 1),
+		db:         d,
+		l:          logger,
+		n:          &n,
+		engs:       engines,
+		cfg:        cfg,
+		motd:       defaultMotd,
+		rootCtx:    lifecycleCtx,
+		rootCancel: cancelLifecycle,
+		jobWake:    make(chan struct{}, 1),
 	}
 	diskFallback := ""
 	if cfg.Role == config.RoleStandalone {
@@ -146,6 +162,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		spindle.reader = store
 	}
 	if cfg.Role == config.RoleExecutor {
+		keepLifecycle = true
 		return spindle, nil
 	}
 
@@ -234,7 +251,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		return nil, fmt.Errorf("failed to setup sqlite3 cursor store: %w", err)
 	}
 
-	err = jc.StartJetstream(ctx, spindle.ingest())
+	err = jc.StartJetstream(lifecycleCtx, spindle.ingest())
 	if err != nil {
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
@@ -274,6 +291,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 	}
 	spindle.tap = NewTapClient(spindle)
 
+	keepLifecycle = true
 	return spindle, nil
 }
 func (s *Spindle) DB() *db.DB {
@@ -316,17 +334,41 @@ func (s *Spindle) GetMotdContent() []byte {
 
 // runs the server. blocks
 func (s *Spindle) Start(ctx context.Context) error {
+	runCtx := s.rootCtx
+	cancelRun := s.rootCancel
+	if runCtx == nil || cancelRun == nil {
+		runCtx, cancelRun = context.WithCancel(context.WithoutCancel(ctx))
+		s.rootCtx = runCtx
+		s.rootCancel = cancelRun
+	}
+	defer cancelRun()
+
 	// only standalone runs the local queue. mill hosts place directly onto
 	// executors, and executors only run jobs explicitly assigned by a mill
-	s.StartJobWorkers(ctx)
+	s.StartJobWorkers(runCtx)
 
-	// an executor dials out to its mill and takes work from it
+	var execDone chan struct{}
 	if s.exec != nil {
-		go s.exec.Connect(ctx)
+		execDone = make(chan struct{})
+		go func() {
+			defer close(execDone)
+			s.exec.Connect(runCtx)
+		}()
+	}
+	waitForExecutor := func(waitCtx context.Context) error {
+		if execDone == nil {
+			return nil
+		}
+		select {
+		case <-execDone:
+			return nil
+		case <-waitCtx.Done():
+			return waitCtx.Err()
+		}
 	}
 
 	if s.mill != nil && s.cfg.Mill.JumpListenAddr != "" {
-		go s.mill.ServeJump(ctx, s.cfg.Mill.JumpListenAddr, s.cfg.Mill.JumpHostKeyPath, s.cfg.Mill.DebugExecutorPort, s.cfg.Mill.MaxJumpConnections)
+		go s.mill.ServeJump(runCtx, s.cfg.Mill.JumpListenAddr, s.cfg.Mill.JumpHostKeyPath, s.cfg.Mill.DebugExecutorPort, s.cfg.Mill.MaxJumpConnections)
 	}
 
 	if stopper, ok := s.vault.(secrets.Stopper); ok {
@@ -334,7 +376,7 @@ func (s *Spindle) Start(ctx context.Context) error {
 	}
 
 	if s.cfg.Role != config.RoleExecutor {
-		tapCtx, tapCancel := context.WithCancel(ctx)
+		tapCtx, tapCancel := context.WithCancel(runCtx)
 
 		if s.cfg.Server.Tap.Embed {
 			emb, err := startEmbeddedTap(tapCtx, s.cfg, log.SubLogger(s.l, "embedtap"))
@@ -355,15 +397,57 @@ func (s *Spindle) Start(ctx context.Context) error {
 
 		go func() {
 			s.l.Info("starting knot event consumer")
-			s.ks.Start(ctx)
+			s.ks.Start(runCtx)
 		}()
 
 		s.l.Info("starting tap client", "url", s.cfg.Server.Tap.Url)
 		s.tap.Start(tapCtx)
 	}
 
-	s.l.Info("starting spindle server", "address", s.cfg.Server.ListenAddr)
-	return http.ListenAndServe(s.cfg.Server.ListenAddr, s.Router())
+	server := &http.Server{
+		Addr:    s.cfg.Server.ListenAddr,
+		Handler: s.Router(),
+	}
+	serverErr := make(chan error, 1)
+	go func() {
+		s.l.Info("starting spindle server", "address", s.cfg.Server.ListenAddr)
+		serverErr <- server.ListenAndServe()
+	}()
+
+	var listenErr error
+	select {
+	case listenErr = <-serverErr:
+	case <-ctx.Done():
+	}
+
+	if s.exec != nil {
+		drainCtx, cancelDrain := context.WithTimeout(context.Background(), s.cfg.Mill.DrainTimeout)
+		if err := s.exec.Drain(drainCtx); err != nil {
+			s.l.Warn("executor drain did not complete", "err", err)
+		}
+		cancelDrain()
+	}
+
+	cancelRun()
+	waitCtx, cancelWait := context.WithTimeout(context.Background(), executorShutdownTimeout)
+	if err := waitForExecutor(waitCtx); err != nil {
+		s.l.Warn("executor shutdown did not complete", "err", err)
+	}
+	cancelWait()
+
+	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), serverShutdownTimeout)
+	shutdownErr := server.Shutdown(shutdownCtx)
+	cancelShutdown()
+	if listenErr == nil {
+		listenErr = <-serverErr
+	}
+	if errors.Is(listenErr, http.ErrServerClosed) {
+		listenErr = nil
+	}
+	if shutdownErr != nil {
+		shutdownErr = fmt.Errorf("shutting down spindle server: %w", shutdownErr)
+	}
+	return errors.Join(listenErr, shutdownErr)
 }
 
 func (s *Spindle) declareTapInterest(ctx context.Context) {

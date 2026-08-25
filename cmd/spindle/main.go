@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"text/tabwriter"
 	"time"
 
@@ -33,8 +35,9 @@ func main() {
 	logger := tlog.New("spindle")
 	slog.SetDefault(logger)
 
-	ctx := context.Background()
-	ctx = tlog.IntoContext(ctx, logger)
+	ctx := tlog.IntoContext(context.Background(), logger)
+	ctx, stopSignals := signal.NotifyContext(ctx, os.Interrupt, syscall.SIGTERM)
+	defer stopSignals()
 
 	if err := cmd.Run(ctx, os.Args); err != nil {
 		logger.Error(err.Error())

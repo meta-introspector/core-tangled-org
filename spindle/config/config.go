@@ -142,9 +142,10 @@ type Mill struct {
 	SharedSecret       string        `env:"SHARED_SECRET"`                // the executor's token for dialing the mill
 	MaxPending         int           `env:"MAX_PENDING, default=100"`     // mill pending job queue limit
 	ReconnectGrace     time.Duration `env:"RECONNECT_GRACE, default=45s"` // reconnect window before leases are failed
-	Seats              int           `env:"SEATS, default=4"`             // executor seats advertised to the mill
-	Labels             []string      `env:"LABELS"`                       // executor capability labels
-	ArtifactStore      string        `env:"ARTIFACT_STORE"`               // store shared by mill and its executors
+	DrainTimeout       time.Duration `env:"DRAIN_TIMEOUT, default=20m"`
+	Seats              int           `env:"SEATS, default=4"` // executor seats advertised to the mill
+	Labels             []string      `env:"LABELS"`           // executor capability labels
+	ArtifactStore      string        `env:"ARTIFACT_STORE"`   // store shared by mill and its executors
 	JumpListenAddr     string        `env:"JUMP_LISTEN_ADDR"`
 	JumpHostKeyPath    string        `env:"JUMP_HOST_KEY_PATH"`
 	DebugExecutorPort  uint32        `env:"DEBUG_EXECUTOR_PORT, default=2223"`
@@ -177,6 +178,9 @@ func (c *Config) validate() error {
 		}
 	default:
 		return fmt.Errorf("unknown SPINDLE_ROLE %q (want standalone, mill, or executor)", c.Role)
+	}
+	if c.Mill.DrainTimeout <= 0 {
+		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
 	}
 	if c.Mill.JumpListenAddr != "" {
 		if c.Role != RoleMill {

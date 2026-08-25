@@ -51,6 +51,7 @@ type Executor struct {
 	epoch          string
 	outboxBytes    int64
 	maxOutboxBytes int64 // 10 MiB default outbox cap
+	outboxIdleCh   chan struct{}
 
 	eventMu sync.Mutex
 	sendMu  sync.Mutex
@@ -62,9 +63,11 @@ type Executor struct {
 	enc           messageEncoder
 	sessionCancel context.CancelFunc
 
-	mu       sync.Mutex
-	active   map[string]*reservation
-	draining bool
+	mu             sync.Mutex
+	active         map[string]*reservation
+	cleanupPending int
+	draining       bool
+	idleCh         chan struct{}
 
 	snapshotMu sync.Mutex
 	nextSeqno  uint64
@@ -401,6 +404,16 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 
 	e.snapshotMu.Lock()
 	e.mu.Lock()
+	if e.draining {
+		e.mu.Unlock()
+		e.snapshotMu.Unlock()
+		slot.Release()
+		reject("draining", millv1.RejectClass_REJECT_CLASS_TRANSIENT)
+		return
+	}
+	if len(e.active) == 0 && e.cleanupPending == 0 {
+		e.idleCh = make(chan struct{})
+	}
 	e.active[res.leaseID] = res
 	res.ttlTimer = time.AfterFunc(ttlDuration(rs.GetTtlSeconds()), func() { e.expireReservation(res.leaseID) })
 	e.mu.Unlock()
@@ -523,11 +536,19 @@ func (e *Executor) takeUncommittedReservation(leaseID string, releaseSlot bool) 
 
 func (e *Executor) removeReservationLocked(res *reservation, releaseSlot bool) func() {
 	delete(e.active, res.leaseID)
+	e.cleanupPending++
 	slot := res.slot
 	return func() {
 		if releaseSlot && slot != nil {
 			slot.Release()
 		}
+		e.mu.Lock()
+		e.cleanupPending--
+		if len(e.active) == 0 && e.cleanupPending == 0 && e.idleCh != nil {
+			close(e.idleCh)
+			e.idleCh = nil
+		}
+		e.mu.Unlock()
 	}
 }
 
@@ -557,11 +578,12 @@ func (e *Executor) pushSnapshotLocked() {
 	for leaseID := range e.active {
 		activeLeases = append(activeLeases, leaseID)
 	}
+	draining := e.draining
 	e.mu.Unlock()
 
 	avail := make(map[string]*millv1.EngineAvailability)
 	for name, eng := range e.engines {
-		a := &millv1.EngineAvailability{Available: true}
+		a := &millv1.EngineAvailability{Available: !draining}
 		if getter, ok := eng.(interface{ Load() map[string]float64 }); ok {
 			a.Load = getter.Load()
 		}
@@ -579,11 +601,49 @@ func (e *Executor) pushSnapshotLocked() {
 	e.send(snap)
 }
 
-func (e *Executor) Drain() {
+func (e *Executor) Drain(ctx context.Context) error {
 	e.mu.Lock()
 	e.draining = true
+	idleCh := e.idleCh
+	if len(e.active) == 0 && e.cleanupPending == 0 {
+		idleCh = make(chan struct{})
+		close(idleCh)
+	} else if idleCh == nil {
+		idleCh = make(chan struct{})
+		e.idleCh = idleCh
+	}
 	e.mu.Unlock()
-	e.pushSnapshot()
+
+	snapshotDone := make(chan struct{})
+	go func() {
+		e.pushSnapshot()
+		close(snapshotDone)
+	}()
+	if err := waitForDrainStage(ctx, snapshotDone); err != nil {
+		return err
+	}
+	if err := waitForDrainStage(ctx, idleCh); err != nil {
+		return err
+	}
+
+	jobsDone := make(chan struct{})
+	go func() {
+		e.jobsWG.Wait()
+		close(jobsDone)
+	}()
+	if err := waitForDrainStage(ctx, jobsDone); err != nil {
+		return err
+	}
+	return waitForDrainStage(ctx, e.outboxIdle())
+}
+
+func waitForDrainStage(ctx context.Context, done <-chan struct{}) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func ttlDuration(secs uint32) time.Duration {

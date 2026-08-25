@@ -349,6 +349,12 @@ in
           };
         };
         mill = {
+          drainTimeout = mkOption {
+            type = types.ints.positive;
+            default = 1200;
+            description = "Seconds an executor waits for running jobs to finish before stopping.";
+          };
+
           jumpListenAddr = mkOption {
             type = types.str;
             default = "";
@@ -485,12 +491,14 @@ in
               "SPINDLE_ARTIFACT_STORES_S3_BUCKET=${cfg.artifactStores.s3.bucket}"
               "SPINDLE_ARTIFACT_STORES_S3_REGION=${cfg.artifactStores.s3.region}"
               "SPINDLE_MILL_ARTIFACT_STORE=s3"
+              "SPINDLE_MILL_DRAIN_TIMEOUT=${toString cfg.mill.drainTimeout}s"
               "SPINDLE_MILL_JUMP_LISTEN_ADDR=${cfg.mill.jumpListenAddr}"
               "SPINDLE_MILL_JUMP_HOST_KEY_PATH=${optionalString (cfg.mill.jumpHostKeyPath != null) (toString cfg.mill.jumpHostKeyPath)}"
               "SPINDLE_MILL_DEBUG_EXECUTOR_PORT=${toString cfg.mill.debugExecutorPort}"
               "SPINDLE_MILL_MAX_JUMP_CONNECTIONS=${toString cfg.mill.maxJumpConnections}"
             ];
-            ExecStart = "${cfg.package}/bin/spindle";
+            ExecStart = "${pkgs.coreutils}/bin/env SPINDLE_MILL_DRAIN_TIMEOUT=${toString cfg.mill.drainTimeout}s ${cfg.package}/bin/spindle";
+            TimeoutStopSec = cfg.mill.drainTimeout + 510;
             Restart = "always";
           };
         };

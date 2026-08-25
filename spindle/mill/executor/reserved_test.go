@@ -3,6 +3,7 @@ package executor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
 	"google.golang.org/protobuf/proto"
@@ -39,17 +40,42 @@ func (e *captureEncoder) Encode(msg *millproto.Message) error {
 	return nil
 }
 
-type fakeSlot struct{ released int }
+type blockingEncoder struct {
+	started chan struct{}
+	release chan struct{}
+}
 
-func (s *fakeSlot) Release() { s.released++ }
+func (e *blockingEncoder) Encode(*millproto.Message) error {
+	select {
+	case e.started <- struct{}{}:
+	default:
+	}
+	<-e.release
+	return nil
+}
+
+type fakeSlot struct {
+	released int
+	release  func()
+}
+
+func (s *fakeSlot) Release() {
+	if s.release != nil {
+		s.release()
+	}
+	s.released++
+}
 
 type fakeEngine struct {
-	setupCalled   bool
-	runCalled     bool
-	destroyCalled bool
-	acquireCalled bool
-	secrets       chan []secrets.UnlockedSecret
-	done          chan struct{}
+	setupCalled    bool
+	runCalled      bool
+	destroyCalled  bool
+	acquireCalled  bool
+	acquireStarted chan struct{}
+	releaseAcquire chan struct{}
+	slot           engine.WorkflowSlot
+	secrets        chan []secrets.UnlockedSecret
+	done           chan struct{}
 }
 
 func (e *fakeEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
@@ -76,6 +102,19 @@ func (e *fakeEngine) RunStep(ctx context.Context, wid models.WorkflowId, w *mode
 }
 func (e *fakeEngine) AcquireWorkflowSlot(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, mode engine.AcquireMode) (engine.WorkflowSlot, error) {
 	e.acquireCalled = true
+	if e.acquireStarted != nil {
+		close(e.acquireStarted)
+	}
+	if e.releaseAcquire != nil {
+		select {
+		case <-e.releaseAcquire:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+	if e.slot != nil {
+		return e.slot, nil
+	}
 	return &fakeSlot{}, nil
 }
 
@@ -84,6 +123,24 @@ type fakeStep struct{}
 func (fakeStep) Name() string          { return "test" }
 func (fakeStep) Command() string       { return "true" }
 func (fakeStep) Kind() models.StepKind { return models.StepKindUser }
+
+func testReserveSeat(t *testing.T, leaseID, engineName string) *millv1.ReserveSeat {
+	t.Helper()
+	twf, err := json.Marshal(tangled.Pipeline_Workflow{Name: "build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tpl, err := json.Marshal(tangled.Pipeline{TriggerMetadata: &tangled.Pipeline_TriggerMetadata{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &millv1.ReserveSeat{
+		LeaseId:         leaseID,
+		TargetEngine:    engineName,
+		RawWorkflowJson: string(twf),
+		RawPipelineJson: string(tpl),
+	}
+}
 
 func TestNewFailsWhenOutboxCannotInitialize(t *testing.T) {
 	d := testDB(t)
@@ -370,6 +427,37 @@ func TestReplayRejectsMalformedOutboxRow(t *testing.T) {
 	}
 }
 
+func TestReplayDropsRowsAlreadyAcknowledgedByResume(t *testing.T) {
+	e := testExecutor(t)
+	if err := e.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := e.db.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("outbox rows = %d, want 1", len(rows))
+	}
+
+	e.enc = newCaptureEncoder()
+	if err := e.replay(rows[0].Seqno); err != nil {
+		t.Fatalf("replay: %v", err)
+	}
+	rows, err = e.db.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("outbox rows after resume = %d, want 0", len(rows))
+	}
+	select {
+	case <-e.outboxIdle():
+	default:
+		t.Fatal("resumed acknowledgement left the outbox busy")
+	}
+}
+
 func TestSocketCancellationIndependence(t *testing.T) {
 	d := testDB(t)
 	n := notifier.New()
@@ -445,6 +533,225 @@ func TestMonotonicSnapshots(t *testing.T) {
 	if seq2 != 2 {
 		t.Fatalf("second seq = %d, want 2", seq2)
 	}
+}
+
+func TestDrainWaitsForActiveReservation(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.enc = enc
+	e.engines = map[string]models.Engine{"dummy": &fakeEngine{}}
+
+	res := &reservation{leaseID: "lease-1", committed: true}
+	e.active[res.leaseID] = res
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(context.Background())
+	}()
+
+	snapshot := (<-enc.messages).GetNodeSnapshot()
+	if snapshot == nil || snapshot.GetEngines()["dummy"].GetAvailable() {
+		t.Fatalf("drain snapshot = %+v, want unavailable engine", snapshot)
+	}
+	if got := snapshot.GetActiveLeaseIds(); len(got) != 1 || got[0] != res.leaseID {
+		t.Fatalf("active leases = %v, want [%s]", got, res.leaseID)
+	}
+	select {
+	case err := <-done:
+		t.Fatalf("Drain returned before reservation cleanup: %v", err)
+	default:
+	}
+
+	e.mu.Lock()
+	cleanup := e.removeReservationLocked(res, false)
+	e.mu.Unlock()
+	cleanup()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain did not return after reservation cleanup")
+	}
+}
+
+func TestDrainWaitsForReservationCleanup(t *testing.T) {
+	releaseStarted := make(chan struct{})
+	releaseSlot := make(chan struct{})
+	slot := &fakeSlot{release: func() {
+		close(releaseStarted)
+		<-releaseSlot
+	}}
+	e := testExecutor(t)
+	e.enc = newCaptureEncoder()
+	res := &reservation{leaseID: "lease-1", slot: slot}
+	e.active[res.leaseID] = res
+
+	cleanup, ok := e.takeUncommittedReservation(res.leaseID, true)
+	if !ok {
+		t.Fatal("failed to take reservation")
+	}
+	cleanupDone := make(chan struct{})
+	go func() {
+		cleanup()
+		close(cleanupDone)
+	}()
+	<-releaseStarted
+
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(context.Background())
+	}()
+	<-e.enc.(*captureEncoder).messages
+	select {
+	case err := <-done:
+		t.Fatalf("Drain returned before slot release completed: %v", err)
+	default:
+	}
+
+	close(releaseSlot)
+	<-cleanupDone
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain did not return after slot release")
+	}
+	if slot.released != 1 {
+		t.Fatalf("slot releases = %d, want 1", slot.released)
+	}
+}
+
+func TestDrainWaitsForWorkflowCleanup(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.enc = enc
+	e.jobsWG.Add(1)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(context.Background())
+	}()
+	<-enc.messages
+	select {
+	case err := <-done:
+		t.Fatalf("Drain returned before workflow cleanup: %v", err)
+	default:
+	}
+
+	e.jobsWG.Done()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain did not return after workflow cleanup")
+	}
+}
+
+func TestDrainWaitsForTerminalAcknowledgement(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.enc = enc
+	if err := e.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+	batch := (<-enc.messages).GetEventBatch()
+	if batch == nil || len(batch.GetEvents()) != 1 {
+		t.Fatalf("terminal batch = %+v, want one event", batch)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(context.Background())
+	}()
+	<-enc.messages
+	select {
+	case err := <-done:
+		t.Fatalf("Drain returned before terminal acknowledgement: %v", err)
+	default:
+	}
+
+	e.handleAck(&millv1.Ack{Epoch: e.epoch, UpToSeqno: batch.GetEvents()[0].GetSeqno()})
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drain: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain did not return after terminal acknowledgement")
+	}
+}
+
+func TestReserveCannotRacePastDrain(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.enc = enc
+	slot := &fakeSlot{}
+	inner := &fakeEngine{
+		acquireStarted: make(chan struct{}),
+		releaseAcquire: make(chan struct{}),
+		slot:           slot,
+	}
+	e.engines = map[string]models.Engine{"dummy": inner}
+
+	reserve := testReserveSeat(t, "lease-1", "dummy")
+	reserveDone := make(chan struct{})
+	go func() {
+		e.handleReserve(context.Background(), reserve)
+		close(reserveDone)
+	}()
+	<-inner.acquireStarted
+
+	if err := e.Drain(context.Background()); err != nil {
+		t.Fatalf("Drain: %v", err)
+	}
+	snapshot := (<-enc.messages).GetNodeSnapshot()
+	if snapshot == nil || snapshot.GetEngines()["dummy"].GetAvailable() {
+		t.Fatalf("drain snapshot = %+v, want unavailable engine", snapshot)
+	}
+	close(inner.releaseAcquire)
+	<-reserveDone
+
+	rejected := (<-enc.messages).GetReserveResult()
+	if rejected == nil || rejected.GetAccepted() || rejected.GetRejectReason() != "draining" {
+		t.Fatalf("reserve result = %+v, want draining rejection", rejected)
+	}
+	if slot.released != 1 {
+		t.Fatalf("slot releases = %d, want 1", slot.released)
+	}
+	if len(e.active) != 0 {
+		t.Fatalf("active reservations = %d, want 0", len(e.active))
+	}
+}
+
+func TestDrainCancellationIncludesUnavailableSnapshot(t *testing.T) {
+	enc := &blockingEncoder{
+		started: make(chan struct{}, 1),
+		release: make(chan struct{}),
+	}
+	e := testExecutor(t)
+	e.enc = enc
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(ctx)
+	}()
+
+	<-enc.started
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("Drain error = %v, want context canceled", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain ignored cancellation while sending the unavailable snapshot")
+	}
+	close(enc.release)
 }
 
 func TestTimerRace(t *testing.T) {

@@ -53,6 +53,9 @@ func (e *Executor) initOutbox() error {
 	for _, r := range rows {
 		e.outboxBytes += r.ByteSize
 	}
+	if e.outboxBytes > 0 {
+		e.outboxIdleCh = make(chan struct{})
+	}
 	_ = e.recoverPendingArtifacts()
 	return nil
 }
@@ -95,6 +98,9 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 	if _, err := e.db.AppendOutboxRow(encoded, control); err != nil {
 		e.eventMu.Unlock()
 		return fmt.Errorf("append outbox row: %w", err)
+	}
+	if e.outboxBytes == 0 {
+		e.outboxIdleCh = make(chan struct{})
 	}
 	e.outboxBytes += int64(len(encoded))
 	e.eventMu.Unlock()
@@ -274,6 +280,11 @@ func (e *Executor) replay(ackSeqno uint64) error {
 	e.flushMu.Lock()
 	defer e.flushMu.Unlock()
 
+	if ackSeqno > 0 {
+		if err := e.deleteOutboxPrefix(ackSeqno); err != nil {
+			return fmt.Errorf("delete resumed outbox prefix through %d: %w", ackSeqno, err)
+		}
+	}
 	e.sendMu.Lock()
 	e.sentSeqno = ackSeqno
 	e.sendMu.Unlock()
@@ -315,8 +326,28 @@ func (e *Executor) deleteOutboxPrefix(upTo uint64) error {
 	deleted, err := e.db.DeleteOutboxPrefix(upTo)
 	if err == nil {
 		e.subtractOutboxBytes(deleted)
+		if e.outboxBytes == 0 && e.outboxIdleCh != nil {
+			close(e.outboxIdleCh)
+			e.outboxIdleCh = nil
+		}
 	}
 	return err
+}
+
+func (e *Executor) outboxIdle() <-chan struct{} {
+	e.eventMu.Lock()
+	defer e.eventMu.Unlock()
+
+	if e.outboxBytes > 0 {
+		if e.outboxIdleCh == nil {
+			e.outboxIdleCh = make(chan struct{})
+		}
+		return e.outboxIdleCh
+	}
+
+	idle := make(chan struct{})
+	close(idle)
+	return idle
 }
 
 func parseStatusExitAndError(st *tangled.PipelineStatus) (int64, string) {
