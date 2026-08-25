@@ -1,5 +1,5 @@
 import { branches, gitTarget, log, tags } from "$lib/api/gitclient";
-import { REF_LIMIT } from "$lib/api/repoIndex";
+import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
 import { tagsByCommitHash, toBranchSummary, toCommitSummary, toTagSummary } from "$lib/api/repo";
 import { stream } from "$lib/api/load";
 import type { PageLoad } from "./$types";
@@ -21,7 +21,13 @@ export const load: PageLoad = async (event) => {
 		return log(git, { ref, limit: COMMIT_LIMIT, cursor });
 	});
 
-	const commits = logPromise.then((res) => (res.commits ?? []).map(toCommitSummary));
+	const commits = logPromise.then((res) =>
+		withAuthorHandles(
+			(res.commits ?? []).map(toCommitSummary),
+			parent.publicConfig.bobbinUrl,
+			event.fetch
+		)
+	);
 	const totalCommits = logPromise.then((res) => res.total ?? 0);
 	const pageCount = logPromise.then((res) => {
 		const total = res.total ?? 0;
