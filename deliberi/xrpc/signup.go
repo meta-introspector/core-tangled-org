@@ -3,6 +3,7 @@ package xrpc
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,8 +16,9 @@ import (
 	"tangled.org/core/deliberi/models"
 )
 
-// subdomainRegex validates the requested pds handle label
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{2,61}[a-z0-9])?$`)
+
+var errEmailAlreadyRegistered = errors.New("email already registered")
 
 func isValidSubdomain(name string) bool {
 	return len(name) >= 4 && len(name) <= 63 && subdomainRegex.MatchString(name)
@@ -25,7 +27,6 @@ func isValidSubdomain(name string) bool {
 func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 	l := x.Logger.With("handler", "AccountBeginSignup")
 
-	// signup needs a pds admin secret (turnstile is enforced upstream)
 	if !x.Config.SignupEnabled() {
 		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
 		return
@@ -36,13 +37,14 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errBadRequestBody, http.StatusBadRequest)
 		return
 	}
+	email := canonicalEmail(input.Email)
 
-	if !appviewemail.IsValidEmail(input.Email) {
+	if !appviewemail.IsValidEmail(email) {
 		writeError(w, xrpcErrorTag("InvalidEmail", "invalid email address"), http.StatusBadRequest)
 		return
 	}
 
-	exists, err := db.CheckEmailExistsAtAll(x.DB, input.Email)
+	exists, err := db.CheckEmailExistsAtAll(x.DB, email)
 	if err != nil {
 		l.Error("failed to check email existence", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
@@ -53,7 +55,6 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// the verification code is an invite code minted by the PDS
 	code, err := x.pdsCreateInviteCode()
 	if err != nil {
 		l.Error("failed to create invite code", "err", err)
@@ -61,17 +62,15 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.AddInflightSignup(x.DB, models.InflightSignup{Email: input.Email, InviteCode: code}); err != nil {
+	if err := db.AddInflightSignup(x.DB, models.InflightSignup{Email: email, InviteCode: code}); err != nil {
 		l.Error("failed to add inflight signup", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
 
-	// deliberi owns email now: send the verification code inline (stdout in dev
-	// when no resend key is set).
 	text := "Copy and paste this code below to verify your account on Tangled.\n" + code
 	html := "<p>Copy and paste this code below to verify your account on Tangled.</p>\n<p><code>" + code + "</code></p>"
-	if err := x.Sender.Send(input.Email, "Verify your Tangled account", text, html); err != nil {
+	if err := x.Sender.Send(email, "Verify your Tangled account", text, html); err != nil {
 		l.Error("failed to send verification email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
@@ -105,9 +104,14 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification code"), http.StatusBadRequest)
 		return
 	}
+	emailAddr = canonicalEmail(emailAddr)
 
 	did, handle, err := x.provisionAccount(input.Username, input.Password, emailAddr, input.Code)
 	if err != nil {
+		if errors.Is(err, errEmailAlreadyRegistered) {
+			writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
+			return
+		}
 		l.Error("failed to provision account", "err", err)
 		writeError(w, errUpstream, http.StatusBadGateway)
 		return
@@ -122,8 +126,6 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 	x.writeJSON(w, &tangled.TempAccountCompleteSignup_Output{Did: did, Handle: handle})
 }
 
-// provisionAccount creates the pds account and records its verified primary
-// email, rolling back on failure.
 func (x *Xrpc) provisionAccount(username, password, emailAddr, code string) (did, handle string, err error) {
 	success := false
 	emailAdded := false
@@ -150,18 +152,22 @@ func (x *Xrpc) provisionAccount(username, password, emailAddr, code string) (did
 	}
 
 	if err = db.AddEmail(x.DB, models.Email{Did: did, Address: emailAddr, Verified: true, Primary: true}); err != nil {
+		if db.IsUniqueConstraintErr(err) {
+			return "", "", errEmailAlreadyRegistered
+		}
 		return "", "", err
 	}
 	emailAdded = true
 
-	// sites subdomain auto-claim now belongs elsewhere; deliberi does not own the sites table
+	if x.KV != nil {
+		x.KV.PutEmailDid(emailAddr, did)
+		x.KV.SetPrimaryEmail(did, emailAddr)
+	}
 
 	success = true
 	return did, handle, nil
 }
 
-// pdsRequest posts to a pds xrpc endpoint; useAuth sends the admin secret via
-// basic auth. these are unauth'd or admin-authed, so they use raw http.
 func (x *Xrpc) pdsRequest(endpoint string, body any, useAuth bool) (*http.Response, error) {
 	jsonData, err := json.Marshal(body)
 	if err != nil {
