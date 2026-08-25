@@ -1,50 +1,83 @@
 <script lang="ts">
+	import { page } from "$app/state";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createDeliberiClient } from "$lib/api/deliberi";
+	import {
+		listEmails,
+		addEmail,
+		deleteEmail,
+		setPrimaryEmail,
+		markPrimary,
+		removeEmailRow,
+		type ListEmailItem
+	} from "$lib/api/emails";
+	import { createAction, createLoad } from "$lib/action.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import uiLoadingprimitivesShortText from "$lib/bones/ui-loadingprimitives--short-text.bones.json";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsEmpty from "../SettingsEmpty.svelte";
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
 	import SettingsEntry from "../SettingsEntry.svelte";
+	import { relativeTime } from "$lib/format";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Mail from "$icon/mail";
 	import Star from "$icon/star";
 	import Check from "$icon/check";
+	import RefreshCw from "$icon/refresh-cw";
+	import Hourglass from "$icon/hourglass";
 
-	interface MockEmail {
-		id: string;
-		address: string;
-		verified: boolean;
-		primary: boolean;
-		added: string;
-	}
+	const auth = getAuth();
+	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 
-	// mocked — email management is backed by G4 (see TAN-575)
-	let emails = $state<MockEmail[]>([
-		{
-			id: "1",
-			address: "eti+dev3@tangled.org",
-			verified: true,
-			primary: false,
-			added: "Added 5 hours ago"
-		},
-		{
-			id: "2",
-			address: "eti+dev@tangled.org",
-			verified: true,
-			primary: true,
-			added: "Added 2 months ago"
-		}
-	]);
+	let resendNotice = $state("");
 
-	const setPrimary = (id: string) => {
-		emails = emails.map((e) => ({ ...e, primary: e.id === id }));
+	const load = createLoad(async (): Promise<ListEmailItem[] | null> => {
+		const agent = auth.agent;
+		const url = deliberiUrl;
+		if (!agent || !url) return null;
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		return (await listEmails(ctx)).emails;
+	});
+	const emails = $derived(load.data ?? []);
+
+	const clearNotice = () => {
+		resendNotice = "";
 	};
 
-	const remove = (id: string) => {
-		emails = emails.filter((e) => e.id !== id);
-	};
+	const resendOne = createAction(async (address: string) => {
+		clearNotice();
+		const agent = auth.agent;
+		const url = deliberiUrl;
+		if (!agent || !url) return;
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		await addEmail(ctx, address);
+		resendNotice = `A new verification link was sent to ${address}.`;
+	});
+
+	const setPrimaryOne = createAction(async (address: string) => {
+		clearNotice();
+		const agent = auth.agent;
+		const url = deliberiUrl;
+		if (!agent || !url) return;
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		await setPrimaryEmail(ctx, address);
+		load.update((rows) => (rows ? markPrimary(rows, address) : rows));
+	});
+
+	const deleteOne = createAction(async (address: string) => {
+		clearNotice();
+		const agent = auth.agent;
+		const url = deliberiUrl;
+		if (!agent || !url) return;
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		await deleteEmail(ctx, address);
+		load.update((rows) => (rows ? removeEmailRow(rows, address) : rows));
+	});
 </script>
 
 <SettingsHeader
@@ -59,15 +92,34 @@
 		{/snippet}
 	</SettingsToolbar>
 
-	{#if emails.length === 0}
-		<SettingsEmpty message="No emails added yet" />
-	{:else}
+	<ErrorAlert label={load.error} />
+
+	{#if load.loading}
 		<SettingsList>
-			{#each emails as email (email.id)}
+			{#each [0, 1, 2] as _, i (i)}
+				<div class="flex w-full items-center justify-between gap-4">
+					<div class="flex min-w-0 flex-col gap-1.5">
+						<Bones capture={uiLoadingprimitivesShortText} class="w-48" />
+						<Bones capture={uiLoadingprimitivesShortText} class="w-24" />
+					</div>
+					<div class="flex shrink-0 items-center gap-2">
+						<Bones capture={uiLoadingprimitivesShortText} class="w-20" />
+						<Bones capture={uiLoadingprimitivesShortText} class="w-8" />
+					</div>
+				</div>
+			{/each}
+		</SettingsList>
+	{:else if !load.error && emails.length === 0}
+		<SettingsEmpty message="No emails added yet" />
+	{:else if !load.error}
+		<SettingsList>
+			{#each emails as email (email.address)}
 				<SettingsEntry icon={Mail} title={email.address}>
 					{#snippet tags()}
 						{#if email.verified}
 							<Tag color="success" size="small" icon={Check}>Verified</Tag>
+						{:else}
+							<Tag color="warning" size="small" icon={Hourglass}>Unverified</Tag>
 						{/if}
 						{#if email.primary}
 							<Tag color="info" size="small" icon={Star}>Primary</Tag>
@@ -75,21 +127,46 @@
 					{/snippet}
 					{#snippet meta()}
 						<span class="typography-paragraph-regular text-foreground-muted"
-							>{email.added}</span
+							>added {relativeTime(email.createdAt)}</span
 						>
 					{/snippet}
 					{#snippet actions()}
-						{#if !email.primary}
-							<Button icon={Star} onclick={() => setPrimary(email.id)}
-								>Set as primary</Button
+						{#if email.verified && !email.primary}
+							<Button
+								icon={Star}
+								disabled={setPrimaryOne.loading}
+								onclick={() => setPrimaryOne.run(email.address)}
 							>
+								Set as primary
+							</Button>
 						{/if}
-						<Button variant="danger" icon={Trash} onclick={() => remove(email.id)}
-							>Delete</Button
-						>
+						{#if !email.verified}
+							<Button
+								icon={RefreshCw}
+								disabled={resendOne.loading}
+								onclick={() => resendOne.run(email.address)}
+							>
+								Resend link
+							</Button>
+						{/if}
+						{#if !email.primary}
+							<Button
+								variant="danger"
+								icon={Trash}
+								disabled={deleteOne.loading}
+								onclick={() => deleteOne.run(email.address)}
+							>
+								Delete
+							</Button>
+						{/if}
 					{/snippet}
 				</SettingsEntry>
 			{/each}
 		</SettingsList>
+	{/if}
+
+	<ErrorAlert label={resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
+	{#if resendNotice}
+		<p class="typography-paragraph-regular text-foreground-muted">{resendNotice}</p>
 	{/if}
 </div>
