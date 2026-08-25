@@ -11,6 +11,7 @@ import (
 	tangled "tangled.org/core/api/org_tangled"
 	config "tangled.org/core/deliberi/config"
 	db "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/kv"
 	"tangled.org/core/deliberi/mailer"
 	"tangled.org/core/idresolver"
 	xrpcerr "tangled.org/core/xrpc/errors"
@@ -26,24 +27,21 @@ type Xrpc struct {
 	ServiceAuth *serviceauth.ServiceAuth
 	IdResolver  *idresolver.Resolver
 	Sender      *mailer.Sender
+	KV          kv.EmailKV
 }
 
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(x.cors)
 
-	// health check, atproto _health convention
 	r.Get("/_health", x.health)
-
-	// open endpoints: signup happens pre-identity, so no service auth
 	r.Post("/"+tangled.TempAccountBeginSignupNSID, x.AccountBeginSignup)
 	r.Post("/"+tangled.TempAccountCompleteSignupNSID, x.AccountCompleteSignup)
+	r.Post("/"+tangled.TempAccountVerifyEmailNSID, x.AccountVerifyEmail)
 
-	// authenticated endpoints
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
-		// notifications
 		r.Get("/"+tangled.TempNotificationListNotificationsNSID, x.NotificationList)
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)
 		r.Post("/"+tangled.TempNotificationUpdateSeenNSID, x.NotificationUpdateSeen)
@@ -52,19 +50,17 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.TempNotificationGetPreferencesNSID, x.NotificationGetPreferences)
 		r.Post("/"+tangled.TempNotificationUpdatePreferencesNSID, x.NotificationUpdatePreferences)
 
-		// account management
 		r.Get("/"+tangled.TempAccountListEmailsNSID, x.AccountListEmails)
 		r.Post("/"+tangled.TempAccountDeleteEmailNSID, x.AccountDeleteEmail)
 		r.Post("/"+tangled.TempAccountSetPrimaryEmailNSID, x.AccountSetPrimaryEmail)
+		r.Post("/"+tangled.TempAccountAddEmailNSID, x.AccountAddEmail)
 	})
 
 	return r
 }
 
-// timeFormat is the datetime format used across lexicon output fields
 const timeFormat = "2006-01-02T15:04:05.000Z"
 
-// health responds to /xrpc/_health with the running version
 func (x *Xrpc) health(w http.ResponseWriter, r *http.Request) {
 	x.writeJSON(w, map[string]string{"version": serviceVersion()})
 }
@@ -82,8 +78,8 @@ func serviceVersion() string {
 	return "dev"
 }
 
-// cors allows the browser origin to call the xrpc endpoints. auth is via
-// bearer tokens, not cookies, so a wildcard origin is safe.
+// cors opens the xrpc endpoints to browser origins; bearer auth, not cookies,
+// makes a wildcard origin safe
 func (x *Xrpc) cors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -117,7 +113,6 @@ func actorDid(r *http.Request) (string, bool) {
 	return did.String(), true
 }
 
-// stable client-facing errors; handlers log the real cause and return these
 var (
 	errInternal       = xrpcErrorTag("InternalError", "internal server error")
 	errBadRequestBody = xrpcErrorTag("InvalidRequest", "invalid request body")
