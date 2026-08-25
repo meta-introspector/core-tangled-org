@@ -699,6 +699,7 @@
 	   UA's centred position, the same trade-off Dropdown and Combobox already take. */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.tag-panel {
+			position: absolute;
 			/* the gap to the field — margin, because position-area owns inset */
 			margin-top: 0.25rem;
 			position-area: block-end span-inline-end;
