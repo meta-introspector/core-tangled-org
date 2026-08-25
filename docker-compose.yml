@@ -561,6 +561,9 @@ services:
       dockerfile: localinfra/web.Dockerfile
     restart: unless-stopped
     environment:
+      # cloudflare adapter → vite dev emulates the worker platform (env bindings)
+      # from web/.wrangler/state, so local KV seeding works like the deployed worker
+      SVELTE_ADAPTER: cloudflare
       BOBBIN_URL: https://bobbin.tngl.boltless.dev
       # browser-reachable appview for authed xrpc; host must match the
       # appview's TANGLED_APPVIEW_HOST so the service-auth aud lines up
