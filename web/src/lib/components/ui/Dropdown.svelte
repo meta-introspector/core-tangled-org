@@ -227,6 +227,7 @@
 <style>
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.dropdown-menu {
+			position: absolute;
 			margin-top: 0.5rem;
 			position-try: flip-block;
 		}
