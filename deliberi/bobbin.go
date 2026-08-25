@@ -10,8 +10,8 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/api/tangled"
 )
 
 type recipientResolver interface {

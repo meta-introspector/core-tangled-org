@@ -5,7 +5,8 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const read: ReadFilter = event.url.searchParams.get("read") === "unread" ? "unread" : "inbox";
 	const requested = event.url.searchParams.get("category");
-	const category: CategoryFilter = requested === "work" || requested === "social" ? requested : "all";
+	const category: CategoryFilter =
+		requested === "work" || requested === "social" ? requested : "all";
 
 	return {
 		readFilter: read,
