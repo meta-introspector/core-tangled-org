@@ -1,30 +1,39 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use axum::routing::get;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use bobbin_types::sh_tangled;
 use bobbin_types::sh_tangled::git::temp2::{get_diff, get_interdiff, list_commits, merge_check};
 use gix::ObjectId;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
+use jacquard_common::types::did::Did;
 use jacquard_common::types::string::Datetime;
 use serde_json::json;
 use tracing::{error, info};
 
 use crate::diff;
 use crate::git::{commit_log_walk, open_scratch};
+use crate::layout::Layout;
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
 
 #[derive(Clone)]
-struct XrpcState {
+pub(crate) struct XrpcState {
+    // TODO: deprecate in favor of `.layout`
     repo_base: Arc<PathBuf>,
+    pub(crate) layout: Arc<Layout>,
+    pub(crate) http: reqwest::Client,
+    /// Service auth for the endpoints that take a credential; see [`crate::auth`].
+    pub(crate) service_auth: Arc<jacquard_axum::service_auth::ServiceAuthConfig<crate::auth::Directory>>,
+    pub(crate) knot_policy: crate::xrpc_git::KnotPolicy,
 }
 
 #[derive(Debug)]
@@ -34,6 +43,9 @@ pub(crate) enum XrpcError {
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
     CompareError(String),
+    MergeConflict(Vec<String>),
+    PushRejected(String),
+    Unauthorized(String),
     Internal(String),
 }
 
@@ -69,6 +81,23 @@ impl IntoResponse for XrpcError {
                     "CompareError",
                     "failed to compare revisions".to_owned(),
                 )
+            }
+            Self::MergeConflict(paths) => (
+                StatusCode::CONFLICT,
+                "MergeConflict",
+                format!("merge produced conflicts in {}", paths.join(", ")),
+            ),
+            Self::PushRejected(detail) => {
+                error!(error = %detail, "push rejected");
+                (
+                    StatusCode::CONFLICT,
+                    "PushRejected",
+                    "knot rejected the push".to_owned(),
+                )
+            }
+            Self::Unauthorized(detail) => {
+                error!(error = %detail, "authentication failed");
+                (StatusCode::UNAUTHORIZED, "AuthenticationRequired", detail)
             }
             Self::Internal(m) => {
                 error!(error = %m, "xrpc request failed");
@@ -198,7 +227,7 @@ impl From<crate::diff::Diff> for sh_tangled::git::FileDiff {
 }
 
 /// Resolve a full hex oid to a commit that actually exists in `repo`.
-fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
+pub(crate) fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::ObjectId, XrpcError> {
     let oid = gix::ObjectId::from_hex(sha.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
     repo.find_commit(oid)
@@ -394,7 +423,17 @@ async fn list_commits(
         })
 }
 
-pub async fn serve(addr: SocketAddr, repo_base: PathBuf) -> anyhow::Result<()> {
+pub async fn serve(
+    addr: SocketAddr,
+    repo_base: PathBuf,
+    service_did: Did,
+    knot_policy: crate::xrpc_git::KnotPolicy,
+    plc: String,
+) -> anyhow::Result<()> {
+    let http = reqwest::Client::builder()
+        .connect_timeout(Duration::from_secs(10))
+        .timeout(Duration::from_secs(300))
+        .build()?;
     let app = Router::new()
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(get_diff))
         .route(
@@ -403,8 +442,16 @@ pub async fn serve(addr: SocketAddr, repo_base: PathBuf) -> anyhow::Result<()> {
         )
         .route("/xrpc/sh.tangled.git.temp2.listCommits", get(list_commits))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(merge_check))
+        .route(
+            "/xrpc/sh.tangled.git.mergeCommit",
+            post(crate::xrpc_git::merge_commit),
+        )
         .with_state(XrpcState {
-            repo_base: Arc::new(repo_base),
+            repo_base: Arc::new(repo_base.clone()),
+            layout: Arc::new(Layout::new(repo_base)),
+            http: http.clone(),
+            service_auth: Arc::new(crate::auth::config(http, service_did, &plc)?),
+            knot_policy,
         });
 
     let listener = tokio::net::TcpListener::bind(addr).await?;

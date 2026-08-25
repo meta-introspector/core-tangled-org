@@ -17,8 +17,14 @@ pub(crate) struct TempRepository {
 
 impl TempRepository {
     pub fn open(dir: TempDir) -> Result<Self, gix::open::Error> {
-        let repo = gix::open(dir.path())?.with_object_memory();
+        let repo = gix::open(dir.path())?;
         Ok(Self { repo, _dir: dir })
+    }
+
+    #[allow(dead_code)]
+    pub fn with_object_memory(mut self) -> Self {
+        self.repo.objects.enable_object_memory();
+        self
     }
 }
 

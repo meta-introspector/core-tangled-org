@@ -195,6 +195,8 @@ in
           Environment = [
             "GITMIRROR_ADDR=${cfg.v2.listenAddr}"
             "GITMIRROR_REPO_BASE=/var/lib/knotmirror/repos"
+            "GITMIRROR_PLC_URL=${cfg.atpPlcUrl}"
+            "GITMIRROR_SERVICE_DID=did:web:${cfg.hostname}"
           ];
           ExecStart = "${getExe cfg.v2.package} serve";
           Restart = "always";

@@ -8,11 +8,14 @@ rust-version.workspace = true
 [dependencies]
 anyhow = { workspace = true }
 axum = { workspace = true }
+bobbin-knot-proxy = { workspace = true }
+bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
 chrono = { workspace = true }
 clap = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
+jacquard-identity = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync"] }
@@ -22,7 +25,20 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 line-numbers = "0.4.0"
 rustc-hash = "2.1.2"
 gix = { version = "0.84", features = ["parallel", "blob-diff", "merge", "sha1", "sha256", "revision", "tree-editor"] }
+gix-pack = { workspace = true }
+gix-receive-pack = { workspace = true }
+gix-transport = { workspace = true, features = ["async-client"] }
+gix-rebase = { workspace = true }
+futures-lite = { workspace = true }
+reqwest = { workspace = true }
 tempfile = "3"
+thiserror = { workspace = true }
+
+[dev-dependencies]
+base64 = { workspace = true }
+bytes = { workspace = true }
+k256 = { workspace = true }
+multibase = "0.9"
 
 [lints]
 workspace = true
