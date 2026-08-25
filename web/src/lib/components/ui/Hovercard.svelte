@@ -7,7 +7,7 @@
 			// lines up with it rather than with a full-width box
 			wrapper: "inline-flex",
 			// overflow-visible so the card's own content (e.g. a nested popover) isn't clipped
-			card: "hovercard-card fixed z-50 m-0 overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
+			card: "hovercard-card fixed inset-auto z-50 m-0 h-fit overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
 		}
 	});
 
