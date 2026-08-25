@@ -33,6 +33,7 @@ knot-capability = { path = "crates/knot-capability" }
 lexicons = { path = "crates/lexicons" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 gix-rebase = { path = "crates/gix-rebase" }
+gix-receive-pack = { path = "crates/gix-receive-pack" }
 
 bobbin-types = { path = "bobbin/crates/types" }
 bobbin-codesearch = { path = "bobbin/crates/codesearch" }
