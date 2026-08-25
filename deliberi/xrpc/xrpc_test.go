@@ -29,10 +29,13 @@ const (
 	testAudience = "did:web:test.example"
 )
 
-// newTestXrpc builds an Xrpc backed by a fresh temp DB, service auth wired to a
-// mock directory holding testActor's key. returns router, db, and a token
-// signer for a given lexicon method.
 func newTestXrpc(t *testing.T) (http.Handler, *db.DB, func(nsid string) string) {
+	x, router, d, sign := newTestXrpcFull(t, nil)
+	_ = x
+	return router, d, sign
+}
+
+func newTestXrpcFull(t *testing.T, configure func(*Xrpc)) (*Xrpc, http.Handler, *db.DB, func(nsid string) string) {
 	t.Helper()
 
 	d, err := db.Make(context.Background(), filepath.Join(t.TempDir(), "test.db"))
@@ -65,6 +68,9 @@ func newTestXrpc(t *testing.T) (http.Handler, *db.DB, func(nsid string) string) 
 		Logger:      logger,
 		ServiceAuth: serviceauth.NewServiceAuth(logger, dir, testAudience),
 	}
+	if configure != nil {
+		configure(x)
+	}
 
 	sign := func(nsid string) string {
 		lxm := syntax.NSID(nsid)
@@ -75,7 +81,7 @@ func newTestXrpc(t *testing.T) (http.Handler, *db.DB, func(nsid string) string) 
 		return token
 	}
 
-	return x.Router(), d, sign
+	return x, x.Router(), d, sign
 }
 
 func TestHealth(t *testing.T) {
@@ -110,7 +116,6 @@ func TestServiceAuthRequired(t *testing.T) {
 func TestWrongLexiconTokenRejected(t *testing.T) {
 	router, _, sign := newTestXrpc(t)
 
-	// a token minted for a different method must not authorize this call
 	req := httptest.NewRequest(http.MethodGet, "/org.tangled.temp.notification.getUnreadCount", nil)
 	req.Header.Set("Authorization", "Bearer "+sign("org.tangled.temp.notification.listNotifications"))
 	rec := httptest.NewRecorder()
