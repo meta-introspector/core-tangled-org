@@ -10,7 +10,7 @@
 			value: "min-w-0 flex-1 truncate text-left typography-paragraph-regular",
 			panel: "combobox-panel fixed inset-auto z-50 m-0 hidden h-fit max-h-[min(24rem,calc(100dvh-1rem))] w-80 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default shadow-regular open:flex dark:shadow-none",
 			search: "shrink-0 border-b border-border-default p-2",
-			list: "min-h-0 flex-auto overflow-y-auto p-1",
+			list: "min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-1 [-webkit-overflow-scrolling:touch]",
 			groupHeading: "px-2 pt-2 pb-1 font-semibold text-foreground-muted first:pt-1",
 			option: "flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left aria-disabled:cursor-not-allowed aria-disabled:text-foreground-disabled data-active:bg-background-subtle dark:data-active:bg-background-subtle",
 			check: "size-4 shrink-0 text-foreground-default",
@@ -348,8 +348,6 @@
 			/* the gap to the trigger — margin, because position-area owns inset */
 			margin-top: 0.25rem;
 			position-try: flip-block;
-			/* as wide as the trigger, instead of the fixed fallback width */
-			width: anchor-size(width);
 		}
 
 		.combobox-panel[data-align="left"] {
