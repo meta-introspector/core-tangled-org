@@ -90,7 +90,10 @@ export const deleteStar = async (agent: OAuthUserAgent, rkey: string): Promise<v
 };
 const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
 
-export const createSubscription = async (agent: OAuthUserAgent, repoDid: string): Promise<string> => {
+export const createSubscription = async (
+	agent: OAuthUserAgent,
+	repoDid: string
+): Promise<string> => {
 	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {
@@ -106,7 +109,10 @@ export const deleteSubscription = async (agent: OAuthUserAgent, rkey: string): P
 	await deleteRecord(agent, SUBSCRIPTION_COLLECTION, rkey);
 };
 
-export const createEntitySubscription = async (agent: OAuthUserAgent, entityUri: string): Promise<string> => {
+export const createEntitySubscription = async (
+	agent: OAuthUserAgent,
+	entityUri: string
+): Promise<string> => {
 	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {

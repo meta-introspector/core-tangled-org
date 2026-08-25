@@ -144,12 +144,14 @@ export const loadCompose = async (args: {
 								(item) =>
 									item.value.source?.startsWith("at://") && item.value.repoDid
 							)
-							.map((item): ForkOption => ({
-								uri: item.uri,
-								repoDid: item.value.repoDid as string,
-								name: repoNameOf(item),
-								knot: item.value.knot
-							}))
+							.map(
+								(item): ForkOption => ({
+									uri: item.uri,
+									repoDid: item.value.repoDid as string,
+									name: repoNameOf(item),
+									knot: item.value.knot
+								})
+							)
 					)
 					.catch(() => [] as ForkOption[])
 			: Promise.resolve([] as ForkOption[])
