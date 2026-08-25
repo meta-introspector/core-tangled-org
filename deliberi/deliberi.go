@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/kv"
 	"tangled.org/core/deliberi/mailer"
 	delxrpc "tangled.org/core/deliberi/xrpc"
 	"tangled.org/core/idresolver"
@@ -53,6 +54,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		ServiceAuth: serviceAuth,
 		IdResolver:  resolver,
 		Sender:      sender,
+	}
+
+	if cfg.KvApiToken != "" && cfg.CloudflareAccountID != "" && cfg.KvNamespaceID != "" {
+		x.KV = kv.NewClient(cfg.KvApiToken, cfg.CloudflareAccountID, cfg.KvNamespaceID,
+			log.SubLogger(logger, "kv"))
 	}
 
 	srv := &http.Server{Addr: cfg.ListenAddr, Handler: chiMount(x)}
