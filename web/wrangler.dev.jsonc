@@ -22,6 +22,12 @@
 			"service": "bobbin-svfe-dev"
 		}
 	],
+	"kv_namespaces": [
+		{
+			"binding": "EMAIL_DID",
+			"id": "645c742c4c674357a9a7825bf4ba62ca"
+		}
+	],
 	"routes": [
 		{
 			"pattern": "next.tangled.org",
