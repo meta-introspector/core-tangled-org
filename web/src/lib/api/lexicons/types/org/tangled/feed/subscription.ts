@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _mainSchema = /*#__PURE__*/ v.record(
   /*#__PURE__*/ v.tidString(),
   /*#__PURE__*/ v.object({
-    $type: /*#__PURE__*/ v.literal("sh.tangled.feed.subscription"),
+    $type: /*#__PURE__*/ v.literal("org.tangled.feed.subscription"),
     createdAt: /*#__PURE__*/ v.datetimeString(),
     get subject() {
       return /*#__PURE__*/ v.variant([recordSchema, repoSchema], true);
@@ -14,13 +14,13 @@ const _mainSchema = /*#__PURE__*/ v.record(
 );
 const _recordSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("sh.tangled.feed.subscription#record"),
+    /*#__PURE__*/ v.literal("org.tangled.feed.subscription#record"),
   ),
   uri: /*#__PURE__*/ v.resourceUriString(),
 });
 const _repoSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("sh.tangled.feed.subscription#repo"),
+    /*#__PURE__*/ v.literal("org.tangled.feed.subscription#repo"),
   ),
   did: /*#__PURE__*/ v.didString(),
 });
@@ -43,6 +43,6 @@ export interface Repo extends v.InferInput<typeof repoSchema> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface Records {
-    "sh.tangled.feed.subscription": mainSchema;
+    "org.tangled.feed.subscription": mainSchema;
   }
 }

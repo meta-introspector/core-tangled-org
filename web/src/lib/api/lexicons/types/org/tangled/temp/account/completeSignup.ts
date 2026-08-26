@@ -10,15 +10,15 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * Verification code from the signup email.
-         */
-        code: /*#__PURE__*/ v.string(),
-        /**
          * Password for the new account.
          */
         password: /*#__PURE__*/ v.string(),
         /**
-         * Desired username; the assigned handle is <username>.<pds domain>.
+         * Verification token from the emailed link.
+         */
+        token: /*#__PURE__*/ v.string(),
+        /**
+         * Desired username; the handle is <username>.<pds domain>.
          */
         username: /*#__PURE__*/ v.string(),
       }),
