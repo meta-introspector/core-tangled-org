@@ -22,14 +22,14 @@ func (x *Xrpc) DescribeWorkflowDefinition(w http.ResponseWriter, r *http.Request
 
 	sha := q.Get("sha")
 	if err := requireSha(sha); err != nil {
-		fail(xrpcerr.NewXrpcError(xrpcerr.WithTag("InvalidRequest"), xrpcerr.WithError(err)))
+		fail(invalidRequest(err))
 		return
 	}
 
 	sourceRepoParam := q.Get("sourceRepo")
 	sourceRepo, err := parseOptionalDID("sourceRepo", &sourceRepoParam)
 	if err != nil {
-		fail(xrpcerr.NewXrpcError(xrpcerr.WithTag("InvalidRequest"), xrpcerr.WithError(err)))
+		fail(invalidRequest(err))
 		return
 	}
 

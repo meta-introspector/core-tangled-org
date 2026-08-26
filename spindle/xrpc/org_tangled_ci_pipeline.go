@@ -1,0 +1,136 @@
+package xrpc
+
+import (
+	"fmt"
+
+	"tangled.org/core/api/org_tangled"
+	"tangled.org/core/spindle/models"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
+	"tangled.org/core/workflow"
+)
+
+func normalizeOrgTriggerKinds(triggers []string) []string {
+	out := make([]string, 0, len(triggers))
+	for _, trigger := range triggers {
+		switch trigger {
+		case pipelinecodec.TriggerNSIDPush:
+			trigger = string(workflow.TriggerKindPush)
+		case pipelinecodec.TriggerNSIDPullRequest:
+			trigger = string(workflow.TriggerKindPullRequest)
+		case pipelinecodec.TriggerNSIDManual:
+			trigger = string(workflow.TriggerKindManual)
+		default:
+			trigger = "\x00" + trigger
+		}
+		out = append(out, trigger)
+	}
+	return out
+}
+
+func toOrgPipeline(record *models.PipelineRecord) (*org_tangled.CiPipeline, error) {
+	if record == nil {
+		return nil, nil
+	}
+	trigger, err := orgPipelineTrigger(record)
+	if err != nil {
+		return nil, err
+	}
+	workflows := make([]*org_tangled.CiPipeline_Workflow, 0, len(record.Workflows))
+	for _, workflow := range record.Workflows {
+		if workflow == nil {
+			continue
+		}
+		definition, err := toOrgWorkflowDefinition(workflow.Definition)
+		if err != nil {
+			return nil, fmt.Errorf("pipeline %s workflow %q: %w", record.ID, workflow.ID, err)
+		}
+		name := workflow.Name
+		workflows = append(workflows, &org_tangled.CiPipeline_Workflow{
+			Definition: definition,
+			Error:      workflow.Error,
+			FinishedAt: workflow.FinishedAt,
+			Id:         workflow.ID,
+			Name:       &name,
+			StartedAt:  workflow.StartedAt,
+			Status:     workflow.Status,
+		})
+	}
+	createdAt := record.CreatedAt
+	return &org_tangled.CiPipeline{
+		Commit:     record.Commit,
+		CreatedAt:  &createdAt,
+		Id:         string(record.ID),
+		Repo:       record.RepoDID,
+		SourceRepo: record.SourceRepo,
+		Trigger:    trigger,
+		Workflows:  workflows,
+	}, nil
+}
+
+func toOrgPipelines(records []*models.PipelineRecord) []*org_tangled.CiPipeline {
+	out := make([]*org_tangled.CiPipeline, 0, len(records))
+	for _, record := range records {
+		pipeline, err := toOrgPipeline(record)
+		if err == nil && pipeline != nil {
+			out = append(out, pipeline)
+		}
+	}
+	return out
+}
+
+func toOrgWorkflowDefinition(definition *models.WorkflowDefinition) (*org_tangled.CiWorkflow, error) {
+	if definition == nil {
+		return nil, fmt.Errorf("missing definition")
+	}
+	var source org_tangled.CiWorkflow_Source
+	switch {
+	case definition.Source.File != nil:
+		file := definition.Source.File
+		mapped := &org_tangled.CiWorkflow_FileSource{
+			Repo: file.Repo, Commit: file.Commit, Path: file.Path,
+		}
+		if file.Lines != nil {
+			mapped.Lines = &org_tangled.CiWorkflow_FileSource_Lines{Start: file.Lines.Start, End: file.Lines.End}
+		}
+		source.CiWorkflow_FileSource = mapped
+	case definition.Source.External != nil:
+		external := definition.Source.External
+		mapped := &org_tangled.CiWorkflow_ExternalSource{Link: external.Link}
+		if external.Name != "" {
+			mapped.Name = &external.Name
+		}
+		source.CiWorkflow_ExternalSource = mapped
+	default:
+		return nil, fmt.Errorf("missing definition source")
+	}
+	mapped := &org_tangled.CiWorkflow{
+		Hash: definition.Hash, Id: definition.ID, Source: &source,
+		Triggers: append([]string{}, definition.Triggers...),
+	}
+	if definition.Name != "" {
+		mapped.Name = &definition.Name
+	}
+	return mapped, nil
+}
+
+func orgPipelineTrigger(record *models.PipelineRecord) (*org_tangled.CiPipeline_Trigger, error) {
+	switch {
+	case record.Trigger.Push != nil:
+		return &org_tangled.CiPipeline_Trigger{EventPush: &org_tangled.EventPush{}}, nil
+	case record.Trigger.PullRequest != nil:
+		return &org_tangled.CiPipeline_Trigger{EventPullRequest: &org_tangled.EventPullRequest{}}, nil
+	case record.Trigger.Manual != nil:
+		manual := record.Trigger.Manual
+		inputs := make([]*org_tangled.CiTriggerManual_Pair, 0, len(manual.Inputs))
+		for _, input := range manual.Inputs {
+			if input != nil {
+				inputs = append(inputs, &org_tangled.CiTriggerManual_Pair{Key: input.Key, Value: input.Value})
+			}
+		}
+		return &org_tangled.CiPipeline_Trigger{CiTriggerManual: &org_tangled.CiTriggerManual{
+			Repo: record.RepoDID, Commit: record.Commit, Ref: manual.Ref, Inputs: inputs,
+		}}, nil
+	default:
+		return nil, fmt.Errorf("pipeline %s has no supported trigger", record.ID)
+	}
+}
