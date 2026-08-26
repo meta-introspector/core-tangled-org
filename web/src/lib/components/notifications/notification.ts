@@ -124,6 +124,9 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;
 	const repo = notification.repo;
 	if (!repo) return `/${notification.actor.handle}`;
+	// did-addressed repos have no name to route on; the did is their address, and
+	// issues/pulls under them can't be addressed either
+	if (repo.name.startsWith("did:")) return `/${repo.name}`;
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;
