@@ -77,8 +77,13 @@ create table if not exists signups_inflight (
 	id integer primary key autoincrement,
 	email text not null unique,
 	invite_code text not null,
-	created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
+	verification_token text not null default '',
+	created text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now')),
+	expires_at text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+24 hours')),
+	last_sent text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
+-- the verification_token index is built by the signup-token-index migration,
+-- never here: a pre-token database must gain the column before the index.
 
 -- one materialized row per (recipient, source record). deliberi owns these;
 -- read/emailed are inline. unique(recipient_did, at_uri) dedupes fan-out.
@@ -174,6 +179,40 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 			return err
 		}
 		_, err := tx.Exec(`create unique index if not exists emails_email_lower_unique on emails (lower(email))`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "signup-expiry", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table signups_inflight add column expires_at text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		// rows predating the column get a 24h lifetime from migration time; new
+		// rows already default to +24h at insert (see the schema)
+		_, err := tx.Exec(`update signups_inflight set expires_at = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '+24 hours') where expires_at = ''`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "signup-token-index", func(tx *sql.Tx) error {
+		// '' rows from before the column existed get unique tokens so the index holds
+		if _, err := tx.Exec(`alter table signups_inflight add column verification_token text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		if _, err := tx.Exec(`update signups_inflight set verification_token = lower(hex(randomblob(32))) where verification_token = ''`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`create unique index if not exists signups_inflight_verification_token_unique on signups_inflight (verification_token)`)
+		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "signup-resend-cooldown", func(tx *sql.Tx) error {
+		// "-1 day": an upgraded row must never block a first send
+		if _, err := tx.Exec(`alter table signups_inflight add column last_sent text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		_, err := tx.Exec(`update signups_inflight set last_sent = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') where last_sent = ''`)
 		return err
 	}); err != nil {
 		return err
