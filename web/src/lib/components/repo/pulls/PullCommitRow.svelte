@@ -2,6 +2,8 @@
 	import Ellipsis from "$icon/ellipsis";
 	import MessageSquare from "$icon/message-square";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import User from "$lib/components/ui/User.svelte";
@@ -34,6 +36,24 @@
 <div class="flex min-h-10 flex-1 px-3">
 	<div class="min-h-10 flex-1">
 		<div class="flex items-center gap-1">
+			{#if commit.authorHandle && commit.authorDid}
+				<ProfilePopover did={commit.authorDid}>
+					<Avatar
+						did={commit.authorDid}
+						handle={commit.authorHandle}
+						size="small"
+						class="cursor-pointer"
+					/>
+				</ProfilePopover>
+			{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
+				<a href="mailto:{commit.authorEmail}" class="shrink-0 text-inherit hover:underline">
+					<User handle={commit.authorName} size="small" link={false} />
+				</a>
+			{:else if commit.authorName}
+				<span class="typography-paragraph-small text-foreground-muted"
+					>{commit.authorName}</span
+				>
+			{/if}
 			<div class="flex w-39 gap-2">
 				<Tag
 					class="py-1 typography-monospace-small"
@@ -48,17 +68,6 @@
 			<div role="none" {onpointerenter} {onpointerleave} class="flex h-10 items-center">
 				<Link {onclick}>{commit.subject}</Link>
 			</div>
-			{#if commit.authorHandle}
-				<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
-			{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
-				<a href="mailto:{commit.authorEmail}" class="shrink-0 text-inherit hover:underline">
-					<User handle={commit.authorName} size="small" link={false} />
-				</a>
-			{:else if commit.authorName}
-				<span class="typography-paragraph-small text-foreground-muted"
-					>{commit.authorName}</span
-				>
-			{/if}
 			{#if commit.body}
 				<button
 					type="button"
