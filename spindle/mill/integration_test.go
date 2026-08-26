@@ -48,7 +48,6 @@ func TestEndToEndDummyJob(t *testing.T) {
 	}
 	en := notifier.New()
 	cfg := &config.Config{}
-	cfg.Server.Dev = true
 	cfg.Server.LogDir = execDir
 	cfg.ArtifactStores.Disk.Dir = filepath.Join(execDir, "artifacts")
 	cfg.Server.Hostname = "exec-1"

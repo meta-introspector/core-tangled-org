@@ -41,8 +41,9 @@ func EnforceWSSURL(rawURL string, dev bool) (*url.URL, error) {
 	switch u.Scheme {
 	case "wss":
 	case "ws":
-		if !dev {
-			return nil, fmt.Errorf("insecure scheme %q is prohibited in production; use wss://", u.Scheme)
+		host := net.ParseIP(u.Hostname())
+		if !dev && (host == nil || !host.IsLoopback()) {
+			return nil, fmt.Errorf("insecure scheme %q is prohibited outside loopback in production; use wss://", u.Scheme)
 		}
 	default:
 		return nil, fmt.Errorf("unsupported websocket scheme %q", u.Scheme)

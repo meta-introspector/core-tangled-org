@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/gorilla/websocket"
 	"log/slog"
 	"strings"
 
@@ -190,7 +191,7 @@ func (e *Executor) runSession(ctx context.Context) error {
 	if e.token != "" {
 		header.Set("Authorization", "Bearer "+e.token)
 	}
-	conn, _, err := netutil.SSRFWebsocketDialer(dev).DialContext(ctx, e.millURL, header)
+	conn, _, err := websocket.DefaultDialer.DialContext(ctx, e.millURL, header)
 	if err != nil {
 		return fmt.Errorf("dial mill: %w", err)
 	}
