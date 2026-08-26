@@ -4,6 +4,7 @@
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import Link from "$lib/components/ui/Link.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import PipelineWorkflows from "../pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "../types";
 
@@ -47,6 +48,17 @@
 			<div role="none" {onpointerenter} {onpointerleave} class="flex h-10 items-center">
 				<Link {onclick}>{commit.subject}</Link>
 			</div>
+			{#if commit.authorHandle}
+				<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
+			{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
+				<a href="mailto:{commit.authorEmail}" class="shrink-0 text-inherit hover:underline">
+					<User handle={commit.authorName} size="small" link={false} />
+				</a>
+			{:else if commit.authorName}
+				<span class="typography-paragraph-small text-foreground-muted"
+					>{commit.authorName}</span
+				>
+			{/if}
 			{#if commit.body}
 				<button
 					type="button"

@@ -3,6 +3,7 @@
 	import type { CommitDetail } from "$lib/api/repo";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "$lib/format";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -48,24 +49,39 @@
 		{/if}
 	</div>
 
-	{#snippet attribution(label: string, name: string, email: string)}
+	{#snippet attribution(
+		label: string,
+		name: string,
+		email: string,
+		did?: string,
+		handle?: string
+	)}
 		<span class="inline-flex flex-wrap items-center">
 			<span class="w-24 text-foreground-subtle select-none">{label}</span>
-			<!-- no email -> did mapping here, always the fallback form -->
-			<span class="flex items-center gap-1">
-				<Avatar size="large" />
-				{#if email}
-					<a href="mailto:{email}" class="no-underline hover:underline">{name}</a>
-				{:else}
-					<span>{name}</span>
-				{/if}
-			</span>
+			{#if handle}
+				<User {did} {handle} size="regular" link />
+			{:else}
+				<span class="flex items-center gap-1">
+					<Avatar size="large" />
+					{#if email}
+						<a href="mailto:{email}" class="no-underline hover:underline">{name}</a>
+					{:else}
+						<span>{name}</span>
+					{/if}
+				</span>
+			{/if}
 		</span>
 	{/snippet}
 
 	<div class="flex flex-col gap-2 pt-4 typography-paragraph-regular">
 		<div class="flex flex-col gap-1 font-mono text-foreground-muted">
-			{@render attribution("author", commit.authorName, commit.authorEmail)}
+			{@render attribution(
+				"author",
+				commit.authorName,
+				commit.authorEmail,
+				commit.authorDid,
+				commit.authorHandle
+			)}
 
 			{#each commit.coAuthors as coAuthor (coAuthor.email)}
 				{@render attribution("co-author", coAuthor.name, coAuthor.email)}
