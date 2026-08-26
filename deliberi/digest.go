@@ -13,6 +13,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/deliberi/config"
 	deldb "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/emailtemplate"
 	"tangled.org/core/deliberi/mailer"
 	"tangled.org/core/deliberi/models"
 	"tangled.org/core/idresolver"
@@ -31,80 +32,39 @@ View more notifications: {{.NotificationsURL}}
 Manage notifications: {{.SettingsURL}}
 `
 
-const digestHTMLTmpl = `<!DOCTYPE html>
-<html dir="ltr" lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tangled notifications</title>
-</head>
-<body style="background-color:#ffffff;padding:0;font-family:'Inter',-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;">
-<table border="0" width="100%" cellpadding="0" cellspacing="0" role="presentation" align="center">
-  <tbody>
-    <tr>
-      <td style="background-color:#ffffff;padding:16px;color:#111827;font-size:16px;font-weight:400;">
-        <table align="center" border="0" cellpadding="0" cellspacing="0" role="presentation" style="max-width:600px;width:100%;table-layout:fixed;color:#111827;background-color:#ffffff;margin-left:auto;margin-right:auto;">
-          <tbody>
-            <tr>
-              <td>
-                <div style="padding-bottom:16px;">
-                  <img src="{{.AssetsURL}}dolly.png" width="40" height="40" alt="Tangled" style="display:block;border:0;">
-                </div>
-                <p style="font-size:16px;padding:16px 0;">Hi {{.RecipientHandle}},</p>
-                <p style="font-size:16px;padding:0 0 16px 0;margin:0;">
-                  You have {{.Count}} new notification{{if gt .Count 1}}s{{end}}:
-                </p>
-                <table width="100%" cellpadding="0" cellspacing="0" role="presentation">
-                  {{range .Groups}}
-                  <tr>
-                    <td style="padding:12px 0;border-bottom:1px solid #eaeaea;">
-                      <a href="{{.URL}}" style="text-decoration:none;color:inherit;display:block;">
-                        <table cellpadding="0" cellspacing="0" width="100%" role="presentation">
-                          <tr>
-                            <td style="width:20px;vertical-align:top;padding-top:1px;">
-                              <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
-                            </td>
-                            <td style="padding-left:8px;">
-                              <p style="margin:0 0 3px 0;font-size:14px;color:#374151;">{{.HeaderHTML}}</p>
-                              {{if .EntityRef}}<p style="margin:0;font-size:13px;color:#6b7280;">{{.EntityRef}}</p>{{end}}
-                            </td>
-                          </tr>
-                        </table>
-                      </a>
-                    </td>
-                  </tr>
-                  {{end}}
-                </table>
-                {{if .HasMore}}
-                <p style="font-size:14px;padding:16px 0 0 0;margin:0;">
-                  <a href="{{.NotificationsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">View more notifications</a>
-                </p>
-                {{end}}
-                <table align="center" width="100%" border="0" cellpadding="0" cellspacing="0" role="presentation">
-                  <tbody>
-                    <tr>
-                      <td>
-                        <p style="font-size:16px;padding:32px 0 16px 0;text-align:center;">
-                          <a href="{{.SettingsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">Manage notification settings</a>
-                        </p>
-                        <p style="font-size:16px;text-align:center;color:#6b7280;">Tangled Labs Oy. &copy; 2026 All rights reserved.</p>
-                        <p style="font-size:16px;text-align:center;">
-                          <a href="https://tangled.org" style="color:#111827;text-decoration:underline;font-weight:400;">tangled.org</a>
-                        </p>
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </td>
-            </tr>
-          </tbody>
+const digestBodyHTMLTmpl = `<p style="font-size:16px;padding:16px 0;">Hi {{.RecipientHandle}},</p>
+<p style="font-size:16px;padding:0 0 16px 0;margin:0;">
+  You have {{.Count}} new notification{{if gt .Count 1}}s{{end}}:
+</p>
+<table width="100%" cellpadding="0" cellspacing="0" role="presentation">
+  {{range .Groups}}
+  <tr>
+    <td style="padding:12px 0;border-bottom:1px solid #eaeaea;">
+      <a href="{{.URL}}" style="text-decoration:none;color:inherit;display:block;">
+        <table cellpadding="0" cellspacing="0" width="100%" role="presentation">
+          <tr>
+            <td style="width:20px;vertical-align:top;padding-top:1px;">
+              <img src="{{.IconURL}}" width="16" height="16" alt="" style="display:block;border:0;">
+            </td>
+            <td style="padding-left:8px;">
+              <p style="margin:0 0 3px 0;font-size:14px;color:#374151;">{{.HeaderHTML}}</p>
+              {{if .EntityRef}}<p style="margin:0;font-size:13px;color:#6b7280;">{{.EntityRef}}</p>{{end}}
+            </td>
+          </tr>
         </table>
-      </td>
-    </tr>
-  </tbody>
+      </a>
+    </td>
+  </tr>
+  {{end}}
 </table>
-</body>
-</html>`
+{{if .HasMore}}
+<p style="font-size:14px;padding:16px 0 0 0;margin:0;">
+  <a href="{{.NotificationsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">View more notifications</a>
+</p>
+{{end}}
+<p style="font-size:16px;padding:32px 0 16px 0;text-align:center;">
+  <a href="{{.SettingsURL}}" style="color:#111827;text-decoration:underline;font-weight:400;">Manage notification settings</a>
+</p>`
 
 const digestMaxGroups = 10
 
@@ -123,7 +83,6 @@ type digestData struct {
 	HasMore          bool
 	NotificationsURL string
 	SettingsURL      string
-	AssetsURL        string
 }
 
 func notifHeader(n *models.Notification, actor, repo string) string {
@@ -225,7 +184,7 @@ func NewDispatcher(database *deldb.DB, sender *mailer.Sender, resend config.Rese
 		batchWait: batchWait,
 		interval:  interval,
 		textTmpl:  gotemplate.Must(gotemplate.New("digest-text").Funcs(gotemplate.FuncMap{"wrap": wordwrap}).Parse(digestTextTmpl)),
-		htmlTmpl:  template.Must(template.New("digest-html").Parse(digestHTMLTmpl)),
+		htmlTmpl:  template.Must(template.New("digest-body").Parse(digestBodyHTMLTmpl)),
 	}
 }
 
@@ -347,7 +306,6 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 		HasMore:          count > digestMaxGroups,
 		NotificationsURL: d.baseURL + "/notifications",
 		SettingsURL:      d.baseURL + "/settings/notifications",
-		AssetsURL:        d.assetsURL,
 	}
 
 	if count > digestMaxGroups {
@@ -366,6 +324,6 @@ func (d *Dispatcher) renderDigest(ctx context.Context, recipientHandle string, n
 	if err = d.htmlTmpl.Execute(&htmlBuf, data); err != nil {
 		return
 	}
-	html = htmlBuf.String()
+	html = emailtemplate.Shell("Tangled notifications", htmlBuf.String(), d.baseURL)
 	return
 }
