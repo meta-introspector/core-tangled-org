@@ -478,6 +478,8 @@ services:
       # browser-reachable frontend; the web service replaced the appview frontend
       DELIBERI_BASE_URL: http://127.0.0.1:5174
       DELIBERI_PDS_HOST: https://pds.tngl.boltless.dev
+      # PDS admin password for minting invite codes + creating accounts
+      DELIBERI_PDS_ADMIN_SECRET: ${TANGLED_PDS_ADMIN_SECRET}
     volumes:
       - deliberi-data:/var/lib/deliberi
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
@@ -599,6 +601,8 @@ services:
       AVATAR_SHARED_SECRET: localinfra-avatar-secret
       VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
       VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
+      # public turnstile site key rendered by the /signup page widget
+      TURNSTILE_SITE_KEY: ${TANGLED_CLOUDFLARE_TURNSTILE_SITE_KEY}
       # host-side port; keeps the oauth loopback redirect consistent
       VITE_DEV_PORT: "5174"
       # the bind mount below does not deliver inotify, see vite.config.ts
