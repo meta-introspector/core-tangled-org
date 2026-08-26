@@ -16,11 +16,11 @@ const (
 
 // TempAccountCompleteSignup_Input is the input argument to a org.tangled.temp.account.completeSignup call.
 type TempAccountCompleteSignup_Input struct {
-	// code: Verification code from the signup email.
-	Code string `json:"code" cborgen:"code"`
 	// password: Password for the new account.
 	Password string `json:"password" cborgen:"password"`
-	// username: Desired username; the assigned handle is <username>.<pds domain>.
+	// token: Verification token from the emailed link.
+	Token string `json:"token" cborgen:"token"`
+	// username: Desired username; the handle is <username>.<pds domain>.
 	Username string `json:"username" cborgen:"username"`
 }
 
