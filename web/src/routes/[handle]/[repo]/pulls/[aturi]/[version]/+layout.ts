@@ -4,6 +4,7 @@ import { createBobbinClient } from "$lib/api/client";
 import { listLog } from "$lib/api/gitmirror";
 import { stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
+import { withAuthorHandles } from "$lib/api/repoIndex";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { LayoutLoad } from "./$types";
@@ -30,7 +31,13 @@ export const load: LayoutLoad = async (event) => {
 
 		// TODO: bobbin should hydrate the commit list with backlinked comment counts
 		const version = pull.versions[route.version];
-		const commits = version ? await listLog(ctx, sourceRepoDid as Did, version) : [];
+		const commits = version
+			? await withAuthorHandles(
+					await listLog(ctx, sourceRepoDid as Did, version),
+					parent.publicConfig.bobbinUrl,
+					event.fetch
+				)
+			: [];
 		const commentCounts = countCommentsByCommit(pullPage.comments);
 
 		return {

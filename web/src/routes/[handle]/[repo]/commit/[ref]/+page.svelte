@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import { toCommitDetail } from "$lib/api/repo";
+	import { toCommitDetail, type CommitDetail } from "$lib/api/repo";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
@@ -29,7 +29,12 @@
 	{@const repo = await data.repo}
 	{@const commitDiff = await data.commitDiff}
 	{@const wire = commitDiff.commit ?? {}}
-	{@const commit = toCommitDetail(wire)}
+	{@const author = await data.author}
+	{@const commit = {
+		...toCommitDetail(wire),
+		authorDid: author?.did,
+		authorHandle: author?.handle
+	} satisfies CommitDetail}
 	<CommitView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
