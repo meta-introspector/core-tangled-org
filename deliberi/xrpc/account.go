@@ -12,6 +12,7 @@ import (
 	tangled "tangled.org/core/api/org_tangled"
 	appviewemail "tangled.org/core/appview/email"
 	db "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/emailtemplate"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -224,7 +225,12 @@ func (x *Xrpc) AccountAddEmail(w http.ResponseWriter, r *http.Request) {
 
 	link := x.verifyLink(token)
 	text := "Verify your email address on Tangled: " + link
-	html := "<p><a href=\"" + link + "\">Verify your email address on Tangled</a></p>\n<p>or open: " + link + "</p>"
+	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Verify your email address on Tangled by clicking the link below:</p>
+<p style="font-size:16px;padding:0 0 16px 0;margin:0;">
+  <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Verify email address</a>
+</p>
+<p style="font-size:16px;padding:0;margin:0;color:#6b7280;">or open: ` + link + `</p>`
+	html := emailtemplate.Shell("Verify your email on Tangled", body, x.Config.BaseURL)
 	if err := x.Sender.Send(addr, "Verify your email on Tangled", text, html); err != nil {
 		l.Error("failed to send verification email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
