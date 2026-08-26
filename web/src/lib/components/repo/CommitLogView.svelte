@@ -9,6 +9,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import { createCopyFeedback } from "$lib/copy.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
@@ -46,13 +47,15 @@
 
 {#snippet authorCell(commit: CommitSummary)}
 	<span class="flex items-center gap-1">
-		<!-- no did/handle on a commit summary, always the placeholder -->
-		<Avatar size="large" />
-		{#if commit.authorEmail}
+		{#if commit.authorHandle}
+			<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
+		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
+			<Avatar size="large" />
 			<a href="mailto:{commit.authorEmail}" class="no-underline hover:underline">
 				{commit.authorName}
 			</a>
 		{:else}
+			<Avatar size="large" />
 			<span>{commit.authorName}</span>
 		{/if}
 	</span>
