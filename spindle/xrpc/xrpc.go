@@ -3,7 +3,6 @@ package xrpc
 import (
 	"context"
 	_ "embed"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -36,9 +35,6 @@ func requireSha(sha string) error {
 	if len(sha) != 40 {
 		return fmt.Errorf("sha must be a 40-character commit hash")
 	}
-	if _, err := hex.DecodeString(sha); err != nil {
-		return fmt.Errorf("sha must be hexadecimal: %w", err)
-	}
 	return nil
 }
 
@@ -47,6 +43,7 @@ func requireSha(sha string) error {
 type PipelineTrigger interface {
 	TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (models.PipelineId, error)
 	DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error)
+	ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error)
 }
 
 type RepoWiper interface {
@@ -80,9 +77,19 @@ type Xrpc struct {
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
 
+	r.Get("/"+org_tangled.CiGetWorkflowDefinitionNSID, x.handleOrgTangledCiGetWorkflowDefinition)
+	r.Get("/"+org_tangled.CiListWorkflowDefinitionsNSID, x.handleOrgTangledCiListWorkflowDefinitions)
+	r.Get("/"+org_tangled.CiSubscribePipelineLogsNSID, x.handleOrgTangledCiSubscribePipelineLogs)
+	r.Get("/"+org_tangled.CiQueryPipelinesNSID, x.handleOrgTangledCiQueryPipelines)
+	r.Get("/"+org_tangled.CiGetPipelineNSID, x.handleOrgTangledCiGetPipeline)
+
+	// authenticated endpoints
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
 
+		r.Post("/"+org_tangled.SecretAddSecretNSID, x.handleOrgTangledSecretAddSecret)
+		r.Post("/"+org_tangled.SecretRemoveSecretNSID, x.handleOrgTangledSecretRemoveSecret)
+		r.Get("/"+org_tangled.SecretListSecretsNSID, x.handleOrgTangledSecretListSecrets)
 		r.Post("/"+tangled.RepoAddSecretNSID, x.AddSecret)
 		r.Post("/"+tangled.RepoRemoveSecretNSID, x.RemoveSecret)
 		r.Get("/"+tangled.RepoListSecretsNSID, x.ListSecrets)
@@ -109,6 +116,10 @@ func (x *Xrpc) Router() http.Handler {
 	return r
 }
 
+func invalidRequest(err error) xrpcerr.XrpcError {
+	return xrpcerr.NewXrpcError(xrpcerr.WithTag("InvalidRequest"), xrpcerr.WithError(err))
+}
+
 // this is slightly different from http_util::write_error to follow the spec:
 //
 // the json object returned must include an "error" and a "message"
@@ -122,4 +133,10 @@ func writeJson(w http.ResponseWriter, status int, response any) error {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	return json.NewEncoder(w).Encode(response)
+}
+
+func (x *Xrpc) writeResponse(w http.ResponseWriter, r *http.Request, status int, response any) {
+	if err := writeJson(w, status, response); err != nil {
+		x.Logger.ErrorContext(r.Context(), "failed to write response", "err", err)
+	}
 }

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -34,13 +35,14 @@ func (m mockStep) Command() string       { return m.command }
 func (m mockStep) Kind() models.StepKind { return models.StepKindUser }
 
 type mockEngine struct {
-	mu           sync.Mutex
-	setupCalls   []models.WorkflowId
-	runStepCalls []models.WorkflowId
-	setupFunc    func(ctx context.Context, wid models.WorkflowId) error
-	runStepFunc  func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error
-	destroyFunc  func(ctx context.Context, wid models.WorkflowId) error
-	timeout      time.Duration
+	mu             sync.Mutex
+	setupCalls     []models.WorkflowId
+	runStepCalls   []models.WorkflowId
+	runStepSecrets [][]secrets.UnlockedSecret
+	setupFunc      func(ctx context.Context, wid models.WorkflowId) error
+	runStepFunc    func(ctx context.Context, wid models.WorkflowId, idx int, wfLogger models.WorkflowLogger) error
+	destroyFunc    func(ctx context.Context, wid models.WorkflowId) error
+	timeout        time.Duration
 }
 
 func (m *mockEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
@@ -86,6 +88,7 @@ func (m *mockEngine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId)
 func (m *mockEngine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {
 	m.mu.Lock()
 	m.runStepCalls = append(m.runStepCalls, wid)
+	m.runStepSecrets = append(m.runStepSecrets, slices.Clone(secrets))
 	fn := m.runStepFunc
 	m.mu.Unlock()
 
@@ -239,6 +242,48 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	}
 	if st != models.StatusKindCancelled {
 		t.Fatalf("expected status to be cancelled, got %s", st)
+	}
+}
+
+func TestStartWorkflowsScopesSecretsToTrustedPipelineRepo(t *testing.T) {
+	vault, err := secrets.NewSQLiteManager(":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repoA := syntax.DID("did:plc:workflowrepoa")
+	repoB := syntax.DID("did:plc:workflowrepob")
+	for _, secret := range []secrets.UnlockedSecret{
+		{Repo: secrets.RepoIdentifier(repoA), Key: "A_SECRET", Value: "alpha"},
+		{Repo: secrets.RepoIdentifier(repoB), Key: "B_SECRET", Value: "bravo"},
+	} {
+		if err := vault.AddSecret(context.Background(), secret); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run := func(trusted bool) [][]secrets.UnlockedSecret {
+		t.Helper()
+		database := newTestDB(t)
+		defer database.Close()
+		engine := &mockEngine{}
+		pipeline := &models.Pipeline{
+			RepoDid:       repoA,
+			TrustedSource: trusted,
+			Workflows: map[models.Engine][]models.Workflow{
+				engine: {{Name: "ci.yml", Steps: []models.Step{mockStep{name: "test"}}}},
+			},
+		}
+		StartWorkflows(slog.Default(), vault, &config.Config{Server: config.Server{LogDir: t.TempDir()}}, nil, nil, database, nil, context.Background(), pipeline, models.PipelineId("3mu2xwiorc2xl"))
+		engine.mu.Lock()
+		defer engine.mu.Unlock()
+		return slices.Clone(engine.runStepSecrets)
+	}
+
+	trustedSecrets := run(true)
+	if len(trustedSecrets) != 1 || len(trustedSecrets[0]) != 1 || trustedSecrets[0][0].Key != "A_SECRET" || trustedSecrets[0][0].Value != "alpha" {
+		t.Fatalf("trusted secrets = %#v", trustedSecrets)
+	}
+	if untrustedSecrets := run(false); len(untrustedSecrets) != 1 || len(untrustedSecrets[0]) != 0 {
+		t.Fatalf("untrusted secrets = %#v", untrustedSecrets)
 	}
 }
 
