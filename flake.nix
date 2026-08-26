@@ -127,7 +127,6 @@
                 ./shuttle
                 ./bobbin
                 ./knot2
-                ./gitmirror
               ]);
           };
         buildGoApplication =
@@ -191,7 +190,7 @@
         knotmirror = self.callPackage ./nix/pkgs/knotmirror.nix {};
         deliberi = self.callPackage ./nix/pkgs/deliberi.nix {};
         gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
-          src = self.rustSrc;
+          inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
         bobbin = self.callPackage ./nix/pkgs/bobbin.nix {};
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
