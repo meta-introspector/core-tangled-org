@@ -661,8 +661,8 @@
               rootDir=$(jj --ignore-working-copy root || git rev-parse --show-toplevel) || (echo "error: can't find repo root?"; exit 1)
               cd "$rootDir"
 
-              # *_ext.go are hand-written extensions; never remove or mutate them
-              find api/tangled api/org_tangled -maxdepth 1 -type f -not -name '*_ext.go' -delete
+              # preserve hand-written extensions and tests
+              find api/tangled api/org_tangled -maxdepth 1 -type f -not -name '*_ext.go' -not -name '*_test.go' -delete
               lexgen --build-file lexicon-build-config.json lexicons
 
               # disable type registration temporarily while running cborgen
