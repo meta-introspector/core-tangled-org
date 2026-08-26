@@ -23,6 +23,35 @@ func TestLoadAllowsUnconfiguredMicroVMEngine(t *testing.T) {
 	}
 }
 
+func TestLoadRequiresOwnerForCoordinatorRoles(t *testing.T) {
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
+	t.Setenv("SPINDLE_SERVER_OWNER", "")
+
+	for _, role := range []string{"standalone", "mill"} {
+		t.Run(role, func(t *testing.T) {
+			t.Setenv("SPINDLE_ROLE", role)
+			if _, err := Load(context.Background()); err == nil {
+				t.Fatalf("Load accepted SPINDLE_ROLE=%s without an owner", role)
+			}
+		})
+	}
+}
+
+func TestLoadAllowsExecutorWithoutOwner(t *testing.T) {
+	t.Setenv("SPINDLE_ROLE", "executor")
+	t.Setenv("SPINDLE_SERVER_HOSTNAME", "worker-1")
+	t.Setenv("SPINDLE_MILL_URL", "wss://spindle.example.com/mill")
+	t.Setenv("SPINDLE_MILL_SHARED_SECRET", "secret")
+
+	cfg, err := Load(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Server.Owner != "" {
+		t.Fatalf("owner = %q, want empty", cfg.Server.Owner)
+	}
+}
+
 func TestLoadRejectsNonPositiveDrainTimeout(t *testing.T) {
 	t.Setenv("SPINDLE_SERVER_HOSTNAME", "spindle.example.com")
 	t.Setenv("SPINDLE_SERVER_OWNER", "did:web:spindle.example.com")

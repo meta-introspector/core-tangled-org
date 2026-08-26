@@ -20,7 +20,7 @@ type Server struct {
 	PlcUrl            string   `env:"PLC_URL, default=https://plc.directory"`
 	Dev               bool     `env:"DEV, default=false"`
 	DevExtraHosts     []string `env:"DEV_EXTRA_HOSTS"`
-	Owner             string   `env:"OWNER, required"`
+	Owner             string   `env:"OWNER"`
 	Secrets           Secrets  `env:",prefix=SECRETS_"`
 	LogDir            string   `env:"LOG_DIR, default=/var/log/spindle"`
 	QueueSize         int      `env:"QUEUE_SIZE, default=100"`
@@ -166,6 +166,9 @@ type Config struct {
 func (c *Config) validate() error {
 	switch c.Role {
 	case RoleStandalone, RoleMill:
+		if c.Server.Owner == "" {
+			return fmt.Errorf("SPINDLE_SERVER_OWNER is required when SPINDLE_ROLE=%s", c.Role)
+		}
 		if c.Mill.URL != "" {
 			return fmt.Errorf("SPINDLE_MILL_URL is set but SPINDLE_ROLE=%s; only an executor dials a mill", c.Role)
 		}
