@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"bytes"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,16 +10,30 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strings"
+	"time"
 
 	tangled "tangled.org/core/api/org_tangled"
 	appviewemail "tangled.org/core/appview/email"
 	db "tangled.org/core/deliberi/db"
+	"tangled.org/core/deliberi/emailtemplate"
 	"tangled.org/core/deliberi/models"
 )
 
 var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{2,61}[a-z0-9])?$`)
 
 var errEmailAlreadyRegistered = errors.New("email already registered")
+
+// signupEmailCooldown caps scripted email spam while turnstile verification is unwired.
+const signupEmailCooldown = time.Minute
+
+func withinSignupCooldown(lastSent string) bool {
+	t, err := time.Parse(time.RFC3339, lastSent)
+	if err != nil {
+		return false
+	}
+	return time.Since(t) < signupEmailCooldown
+}
 
 func isValidSubdomain(name string) bool {
 	return len(name) >= 4 && len(name) <= 63 && subdomainRegex.MatchString(name)
@@ -55,6 +70,24 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if pending, err := db.GetInflightByEmail(x.DB, email); err == nil && withinSignupCooldown(pending.LastSent) {
+		writeError(w, xrpcErrorTag("TooManyRequests", "please wait a moment before requesting another email"), http.StatusTooManyRequests)
+		return
+	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		l.Error("failed to check pending signup", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+
+	token, err := generateVerificationToken()
+	if err != nil {
+		l.Error("failed to generate verification token", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+
+	// the invite code never leaves deliberi: the emailed link only carries the
+	// verification token, and completeSignup redeems the stored code internally
 	code, err := x.pdsCreateInviteCode()
 	if err != nil {
 		l.Error("failed to create invite code", "err", err)
@@ -62,21 +95,88 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := db.AddInflightSignup(x.DB, models.InflightSignup{Email: email, InviteCode: code}); err != nil {
+	if err := db.AddInflightSignup(x.DB, models.InflightSignup{Email: email, InviteCode: code, VerificationToken: token}); err != nil {
 		l.Error("failed to add inflight signup", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
 
-	text := "Copy and paste this code below to verify your account on Tangled.\n" + code
-	html := "<p>Copy and paste this code below to verify your account on Tangled.</p>\n<p><code>" + code + "</code></p>"
-	if err := x.Sender.Send(email, "Verify your Tangled account", text, html); err != nil {
-		l.Error("failed to send verification email", "err", err)
+	link := x.signupLink(token)
+	text, html := signupLinkEmail(link, x.Config.BaseURL)
+	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
+		l.Error("failed to send signup email", "err", err)
 		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
 
 	w.WriteHeader(http.StatusOK)
+}
+
+// AccountResendSignup re-mails the same live link — same token, no new invite code.
+func (x *Xrpc) AccountResendSignup(w http.ResponseWriter, r *http.Request) {
+	l := x.Logger.With("handler", "AccountResendSignup")
+
+	if !x.Config.SignupEnabled() {
+		writeError(w, xrpcErrorTag("SignupDisabled", "signup is not currently enabled"), http.StatusFailedDependency)
+		return
+	}
+
+	var input tangled.TempAccountResendSignup_Input
+	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
+		writeError(w, errBadRequestBody, http.StatusBadRequest)
+		return
+	}
+	email := canonicalEmail(input.Email)
+	if !appviewemail.IsValidEmail(email) {
+		writeError(w, xrpcErrorTag("InvalidEmail", "invalid email address"), http.StatusBadRequest)
+		return
+	}
+
+	inflight, err := db.GetInflightByEmail(x.DB, email)
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			if serr := db.DeleteExpiredInflightSignups(x.DB); serr != nil {
+				l.Error("failed to sweep expired signups", "err", serr)
+			}
+			writeError(w, xrpcErrorTag("NoPendingSignup", "there is no pending signup for this email; start again from the signup page"), http.StatusNotFound)
+			return
+		}
+		l.Error("failed to get inflight signup", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+
+	if withinSignupCooldown(inflight.LastSent) {
+		writeError(w, xrpcErrorTag("TooManyRequests", "please wait a moment before requesting another email"), http.StatusTooManyRequests)
+		return
+	}
+
+	link := x.signupLink(inflight.VerificationToken)
+	text, html := signupLinkEmail(link, x.Config.BaseURL)
+	if err := x.Sender.Send(email, "Complete your Tangled signup", text, html); err != nil {
+		l.Error("failed to resend signup email", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
+		return
+	}
+	if err := db.UpdateInflightLastSent(x.DB, email); err != nil {
+		l.Error("failed to record resend", "err", err)
+	}
+
+	w.WriteHeader(http.StatusOK)
+}
+
+func (x *Xrpc) signupLink(token string) string {
+	return strings.TrimSuffix(x.Config.BaseURL, "/") + "/signup/verify?token=" + token
+}
+
+func signupLinkEmail(link, baseURL string) (text, html string) {
+	text = "Complete your Tangled signup: " + link
+	body := `<p style="font-size:16px;padding:16px 0;margin:0;">Complete your Tangled signup by clicking the link below:</p>
+<p style="font-size:16px;padding:0 0 16px 0;margin:0;">
+  <a href="` + link + `" style="color:#111827;text-decoration:underline;font-weight:400;">Complete signup</a>
+</p>
+<p style="font-size:16px;padding:0;margin:0;color:#6b7280;">or open: ` + link + `</p>`
+	return text, emailtemplate.Shell("Complete your Tangled signup", body, baseURL)
 }
 
 func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
@@ -93,20 +193,33 @@ func (x *Xrpc) AccountCompleteSignup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	token := strings.TrimSpace(input.Token)
+	if token == "" {
+		writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification link"), http.StatusBadRequest)
+		return
+	}
+
 	if !isValidSubdomain(input.Username) {
 		writeError(w, xrpcErrorTag("InvalidUsername", "invalid username"), http.StatusBadRequest)
 		return
 	}
 
-	emailAddr, err := db.GetEmailForCode(x.DB, input.Code)
+	inflight, err := db.GetInflightByToken(x.DB, token)
 	if err != nil {
-		l.Error("failed to get email for code", "err", err)
-		writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification code"), http.StatusBadRequest)
+		if errors.Is(err, sql.ErrNoRows) {
+			if serr := db.DeleteExpiredInflightSignups(x.DB); serr != nil {
+				l.Error("failed to sweep expired signups", "err", serr)
+			}
+			writeError(w, xrpcErrorTag("InvalidCode", "invalid or expired verification link"), http.StatusBadRequest)
+			return
+		}
+		l.Error("failed to get inflight signup for token", "err", err)
+		writeError(w, errInternal, http.StatusInternalServerError)
 		return
 	}
-	emailAddr = canonicalEmail(emailAddr)
+	emailAddr := canonicalEmail(inflight.Email)
 
-	did, handle, err := x.provisionAccount(input.Username, input.Password, emailAddr, input.Code)
+	did, handle, err := x.provisionAccount(input.Username, input.Password, emailAddr, inflight.InviteCode)
 	if err != nil {
 		if errors.Is(err, errEmailAlreadyRegistered) {
 			writeError(w, xrpcErrorTag("EmailAlreadyRegistered", "an account already exists for this email"), http.StatusConflict)
@@ -148,14 +261,15 @@ func (x *Xrpc) provisionAccount(username, password, emailAddr, code string) (did
 
 	did, handle, err = x.pdsCreateAccount(username, password, emailAddr, code)
 	if err != nil {
-		return "", "", err
+		return did, handle, err
 	}
 
 	if err = db.AddEmail(x.DB, models.Email{Did: did, Address: emailAddr, Verified: true, Primary: true}); err != nil {
 		if db.IsUniqueConstraintErr(err) {
-			return "", "", errEmailAlreadyRegistered
+			// keep did/handle so the defer rolls the PDS account back
+			return did, handle, errEmailAlreadyRegistered
 		}
-		return "", "", err
+		return did, handle, err
 	}
 	emailAdded = true
 
