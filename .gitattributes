@@ -4,3 +4,4 @@ flake.lock -diff
 web/src/lib/api/lexicons/** linguist-generated -diff
 spindle/mill/proto/gen/** linguist-generated -diff
 Cargo.lock -diff
+nix/Cargo.nix linguist-generated -diff
