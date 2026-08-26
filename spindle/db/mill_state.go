@@ -123,7 +123,12 @@ func (d *DB) AppendOutboxRow(payload []byte, control bool) (uint64, error) {
 
 	var epoch string
 	var nextSeqno uint64
-	err = tx.QueryRow(`select epoch, next_seqno from mill_outbox_state limit 1`).Scan(&epoch, &nextSeqno)
+	err = tx.QueryRow(`
+		update mill_outbox_state
+		set next_seqno = next_seqno + 1
+		where epoch = (select epoch from mill_outbox_state limit 1)
+		returning epoch, next_seqno - 1
+	`).Scan(&epoch, &nextSeqno)
 	if err == sql.ErrNoRows {
 		return 0, fmt.Errorf("no outbox epoch set")
 	} else if err != nil {
@@ -139,13 +144,6 @@ func (d *DB) AppendOutboxRow(payload []byte, control bool) (uint64, error) {
 	if _, err := tx.Exec(
 		`insert into mill_outbox_rows (epoch, seqno, payload, byte_size, control) values (?, ?, ?, ?, ?)`,
 		epoch, nextSeqno, payload, byteSize, controlVal,
-	); err != nil {
-		return 0, err
-	}
-
-	if _, err := tx.Exec(
-		`update mill_outbox_state set next_seqno = ? where epoch = ?`,
-		nextSeqno+1, epoch,
 	); err != nil {
 		return 0, err
 	}

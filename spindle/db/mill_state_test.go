@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"tangled.org/core/notifier"
@@ -265,6 +266,57 @@ func TestOutboxPrefixAck(t *testing.T) {
 	}
 	if len(rows) != 1 || rows[0].Seqno != 3 || string(rows[0].Payload) != "msg3" {
 		t.Fatalf("expected only msg3 (seqno 3) to remain, got: %+v", rows)
+	}
+}
+
+func TestOutboxConcurrentAppend(t *testing.T) {
+	d := newTestDB(t)
+	if err := d.SetOutboxEpoch("inc-1"); err != nil {
+		t.Fatalf("SetOutboxEpoch: %v", err)
+	}
+
+	const count = 32
+	type result struct {
+		seqno uint64
+		err   error
+	}
+	start := make(chan struct{})
+	results := make(chan result, count)
+	var wg sync.WaitGroup
+	for i := range count {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			seqno, err := d.AppendOutboxRow([]byte(fmt.Sprintf("msg%d", i)), true)
+			results <- result{seqno: seqno, err: err}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	seen := make(map[uint64]struct{}, count)
+	for result := range results {
+		if result.err != nil {
+			t.Errorf("AppendOutboxRow: %v", result.err)
+			continue
+		}
+		if _, ok := seen[result.seqno]; ok {
+			t.Errorf("duplicate outbox seqno %d", result.seqno)
+		}
+		seen[result.seqno] = struct{}{}
+	}
+	if len(seen) != count {
+		t.Fatalf("successful appends = %d, want %d", len(seen), count)
+	}
+
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatalf("ListOutboxRows: %v", err)
+	}
+	if len(rows) != count {
+		t.Fatalf("persisted outbox rows = %d, want %d", len(rows), count)
 	}
 }
 
