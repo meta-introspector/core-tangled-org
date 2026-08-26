@@ -85,6 +85,12 @@ func main() {
 	if err := genCfg.WriteMapEncodersToFile(
 		"api/org_tangled/cbor_gen.go",
 		"org_tangled",
+		org_tangled.CiSubscribePipelineLogs_Control{},
+		org_tangled.CiSubscribePipelineLogs_Data{},
+		org_tangled.CiTriggerManual{},
+		org_tangled.CiTriggerManual_Pair{},
+		org_tangled.EventPullRequest{},
+		org_tangled.EventPush{},
 		org_tangled.FeedSubscription{},
 		org_tangled.FeedSubscription_Record{},
 		org_tangled.FeedSubscription_Repo{},

@@ -677,6 +677,7 @@
               for f in api/tangled/*_ext.go.bak api/org_tangled/*_ext.go.bak; do [ -e "''$f" ] || continue; mv "''$f" "''${f%.bak}"; done
 
               lexgen --build-file lexicon-build-config.json lexicons
+              go run ./cmd/lexpostgen/
               rm -f api/tangled/*.bak api/org_tangled/*.bak
             '';
           })
