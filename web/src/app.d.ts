@@ -8,6 +8,7 @@ declare global {
 				deliberiUrl: string;
 				sitesDomain: string;
 				moderationServiceDid: string;
+				turnstileSiteKey: string;
 				camoEnabled: boolean;
 			};
 		}
