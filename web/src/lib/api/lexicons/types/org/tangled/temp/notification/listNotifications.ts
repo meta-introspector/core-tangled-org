@@ -55,10 +55,6 @@ const _notificationSchema = /*#__PURE__*/ v.object({
   category: /*#__PURE__*/ v.string(),
   createdAt: /*#__PURE__*/ v.datetimeString(),
   /**
-   * Stable numeric ID for this notification.
-   */
-  id: /*#__PURE__*/ v.integer(),
-  /**
    * AT-URI of the related org.tangled.issue.issue record, if applicable.
    */
   issueAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
@@ -75,6 +71,10 @@ const _notificationSchema = /*#__PURE__*/ v.object({
    * Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned.
    */
   type: /*#__PURE__*/ v.string(),
+  /**
+   * at-uri of this notification; the stable key for read/unread state.
+   */
+  uri: /*#__PURE__*/ v.resourceUriString(),
 });
 
 type main$schematype = typeof _mainSchema;
