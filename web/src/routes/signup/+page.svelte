@@ -1,0 +1,151 @@
+<script lang="ts">
+	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
+	import { beginSignup, resendSignup } from "$lib/api/signup";
+	import { createAction } from "$lib/action.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Turnstile from "$lib/components/ui/Turnstile.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+
+	const appPath = (path: string) => resolve(path as "/");
+	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
+	const turnstileSiteKey = $derived(
+		page.data.publicConfig?.turnstileSiteKey as string | undefined
+	);
+
+	// MarketingHome's legacy form GETs /signup?id=email; pre-fill from it
+	let email = $state(page.url.searchParams.get("id") ?? "");
+	// check the raw value: native type=email rejects padded input too, so the
+	// gate cannot trim where the browser won't
+	const valid = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email));
+	let turnstileToken = $state("");
+	let sent = $state(false);
+	let resent = $state(false);
+	// snapshot at submit: the field can change while the request is in flight
+	let sentEmail = $state("");
+
+	const submit = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
+		const url = deliberiUrl;
+		const token = turnstileToken;
+		if (!url) throw new Error("Signup is not available right now.");
+		if (!token) throw new Error("Complete the verification challenge first.");
+		const target = email.trim();
+		await beginSignup(url, target, token);
+		sentEmail = target;
+		sent = true;
+	});
+
+	const resend = createAction(async () => {
+		const url = deliberiUrl;
+		if (!url) throw new Error("Signup is not available right now.");
+		await resendSignup(url, sentEmail);
+		resent = true;
+	});
+</script>
+
+<svelte:head>
+	<title>Sign up &middot; Tangled</title>
+</svelte:head>
+
+<section class="w-full max-w-md">
+	<div class="mb-4 flex flex-col items-center">
+		<a href={appPath("/")} class="flex items-center gap-2 no-underline hover:no-underline">
+			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
+		</a>
+		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
+			tightly-knit social coding.
+		</p>
+	</div>
+
+	{#if sent}
+		<div class="mt-4 flex flex-col gap-2" role="status">
+			<h1 class="typography-heading-2 text-foreground-default">Check your email</h1>
+			<p class="typography-paragraph-regular text-foreground-default">
+				A verification email was sent to <span class="font-medium">{sentEmail}</span>.
+			</p>
+			<p class="typography-paragraph-regular text-foreground-muted">
+				Click the link in it to complete your signup.
+			</p>
+
+			{#if resent}
+				<p class="typography-paragraph-regular text-foreground-success">Email sent again.</p>
+			{:else}
+				<ErrorAlert label={resend.error} class="mt-2" />
+				<button
+					type="button"
+					class="mt-1 self-start text-foreground-default underline disabled:cursor-not-allowed disabled:text-foreground-subtle"
+					disabled={resend.loading}
+					onclick={resend.run}
+				>
+					{resend.loading ? "Resending…" : "Didn't get it? Resend the email"}
+				</button>
+			{/if}
+
+			<Button href={appPath("/")} class="my-2 mt-4 w-full typography-paragraph-large">
+				Back to home
+			</Button>
+		</div>
+	{:else}
+		<form class="mt-4" onsubmit={submit.run}>
+			<div class="flex flex-col">
+				<label
+					for="signup-email"
+					class="py-2 typography-paragraph-small text-foreground-default"
+				>
+					Email
+				</label>
+				<Input
+					id="signup-email"
+					type="email"
+					size="large"
+					bind:value={email}
+					placeholder="you@example.com"
+					autocomplete="email"
+					required
+					disabled={submit.loading}
+					error={!!submit.error}
+					class="w-full"
+				/>
+				<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+					We'll email you a link to pick your username and password.
+				</p>
+			</div>
+
+			{#if turnstileSiteKey}
+				<div class="mt-4">
+					<Turnstile
+						siteKey={turnstileSiteKey}
+						onToken={(token) => (turnstileToken = token)}
+						onExpire={() => (turnstileToken = "")}
+					/>
+				</div>
+			{:else}
+				<p class="mt-4 typography-paragraph-small text-foreground-danger" role="alert">
+					Signup is temporarily unavailable — the verification service is not configured.
+				</p>
+			{/if}
+
+			{#if submit.error}
+				<ErrorAlert label={submit.error} class="mt-4" />
+			{/if}
+
+			<Button
+				type="submit"
+				loading={submit.loading}
+				disabled={!valid || !turnstileToken}
+				spinnerClass="size-4"
+				aria-label={submit.loading ? "Signing up" : undefined}
+				class="my-2 mt-6 w-full typography-paragraph-large disabled:opacity-100"
+			>
+				Sign up
+			</Button>
+		</form>
+
+		<p class="typography-paragraph-small text-foreground-subtle">
+			Already have an account?
+			<a href={appPath("/login")} class="text-foreground-default underline">Log in</a>
+		</p>
+	{/if}
+</section>
