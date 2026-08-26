@@ -65,7 +65,9 @@
 	};
 
 	const signedIn = $derived(Boolean(auth.currentUser));
-	const isAuthShell = $derived(page.url.pathname === "/login");
+	const isAuthShell = $derived(
+		page.url.pathname === "/login" || page.url.pathname.startsWith("/signup")
+	);
 	// the welcome flow runs its own steps chrome, so the bar and footer step aside
 	const isWelcomeShell = $derived(page.url.pathname === "/welcome");
 	const isMarketingShell = $derived(

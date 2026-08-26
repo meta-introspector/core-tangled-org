@@ -18,6 +18,7 @@ export type WebConfig = {
 	camoSecret: string;
 	avatarSecret: string;
 	moderationServiceDid: string;
+	turnstileSiteKey: string;
 };
 
 export type PublicWebConfig = Pick<
@@ -28,6 +29,7 @@ export type PublicWebConfig = Pick<
 	| "deliberiUrl"
 	| "sitesDomain"
 	| "moderationServiceDid"
+	| "turnstileSiteKey"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -46,6 +48,7 @@ type WebConfigEnv = {
 	AVATAR_URL?: string;
 	AVATAR_SHARED_SECRET?: string;
 	MODERATION_SERVICE_DID?: string;
+	TURNSTILE_SITE_KEY?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -58,7 +61,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
-	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? ""
+	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
+	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? ""
 });
 
 export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
@@ -74,6 +78,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		deliberiUrl: config.deliberiUrl,
 		sitesDomain: config.sitesDomain,
 		moderationServiceDid: config.moderationServiceDid,
+		turnstileSiteKey: config.turnstileSiteKey,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

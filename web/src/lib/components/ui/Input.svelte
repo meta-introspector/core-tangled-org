@@ -21,6 +21,8 @@
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
 		iconRight?: Component<SvelteHTMLElements["svg"]>;
 		suffix?: string;
+		/** classes for the suffix element; override the default muted text, e.g. a gray chip */
+		suffixClass?: string;
 		element?: HTMLInputElement;
 		class?: string;
 		/** Turn the field into a token editor: it still takes a draft, but what's committed lands
@@ -64,6 +66,7 @@
 		iconLeft,
 		iconRight,
 		suffix,
+		suffixClass,
 		element = $bindable(),
 		class: className,
 		rich = false,
@@ -133,7 +136,7 @@
 			{...rest}
 		/>
 		{#if suffix}
-			<span class="shrink-0 text-foreground-muted select-none">{suffix}</span>
+			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}">{suffix}</span>
 		{/if}
 		{#if loading}
 			<Spinner class="{iconSize} shrink-0" />
