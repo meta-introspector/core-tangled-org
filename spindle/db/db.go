@@ -99,13 +99,6 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			unique (did, rkey)
 		);
 
-		create table if not exists events (
-			rkey text not null,
-			nsid text not null,
-			event text not null,
-			created integer not null
-		);
-
 		create table if not exists nixos_toplevel_cache (
 			config_key text primary key,
 			toplevel text not null,
@@ -375,6 +368,13 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 
 	if err := orm.RunMigration(conn, logger, "events-pipeline-index", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
+			create table if not exists events (
+				rkey text not null,
+				nsid text not null,
+				event text not null,
+				created integer not null
+			);
+
 			create index if not exists idx_events_pipeline_lookup on events(
 				coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
 				         json_extract(event, '$.triggerMetadata.repo.did')),
