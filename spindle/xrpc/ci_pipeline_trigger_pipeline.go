@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -170,14 +171,28 @@ func (x *Xrpc) resolveOwnedRepo(ctx context.Context, actorDid syntax.DID, repoDi
 	return repoDid, xrpcerr.XrpcError{}, true
 }
 
+func writeKnownRepoError(w http.ResponseWriter, xerr xrpcerr.XrpcError) {
+	status := http.StatusInternalServerError
+	switch xerr.Tag {
+	case "InvalidRequest":
+		status = http.StatusBadRequest
+	case "RepoNotFound":
+		status = http.StatusNotFound
+	}
+	writeError(w, xerr, status)
+}
+
 func (x *Xrpc) resolveKnownRepoDid(repoDidStr string) (syntax.DID, xrpcerr.XrpcError, bool) {
 	repoDid, err := syntax.ParseDID(repoDidStr)
 	if err != nil {
-		return "", xrpcerr.GenericError(fmt.Errorf("invalid repo DID %q: %w", repoDidStr, err)), false
+		return "", invalidRequest(fmt.Errorf("invalid repo DID %q: %w", repoDidStr, err)), false
 	}
 
 	if _, err := x.Db.GetRepoByDid(repoDid); err != nil {
-		return "", xrpcerr.RepoNotFoundError, false
+		if errors.Is(err, sql.ErrNoRows) {
+			return "", xrpcerr.RepoNotFoundError, false
+		}
+		return "", xrpcerr.GenericError(err), false
 	}
 
 	return repoDid, xrpcerr.XrpcError{}, true

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"github.com/bluesky-social/indigo/atproto/identity"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -13,7 +12,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
+	"github.com/bluesky-social/indigo/atproto/auth"
+	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/rbac"
@@ -22,10 +25,12 @@ import (
 	"tangled.org/core/spindle/models"
 	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/secrets"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 type mockTrigger struct {
-	triggered bool
+	triggered           bool
+	workflowDefinitions []*models.WorkflowDefinition
 }
 
 func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (models.PipelineId, error) {
@@ -35,6 +40,10 @@ func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha
 
 func (m *mockTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
 	return &tangled.CiDescribeWorkflowDefinition_Output{}, nil
+}
+
+func (m *mockTrigger) ListWorkflowDefinitions(context.Context, syntax.DID, string) ([]*models.WorkflowDefinition, error) {
+	return m.workflowDefinitions, nil
 }
 
 func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw tangled.Pipeline) {
@@ -406,5 +415,102 @@ func TestSecrets_RBAC(t *testing.T) {
 	}
 	if len(listOut.Secrets) != 0 {
 		t.Fatal("secret was not removed")
+	}
+
+	orgAdd := org_tangled.SecretAddSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET", Value: "value"}
+	body, _ := json.Marshal(orgAdd)
+	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.SecretAddSecretNSID, bytes.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), ActorDid, pusherDid))
+	w = httptest.NewRecorder()
+	x.handleOrgTangledSecretAddSecret(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("org add secret = %d: %s", w.Code, w.Body.String())
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/"+org_tangled.SecretListSecretsNSID+"?repo="+repoDid.String(), nil)
+	req = req.WithContext(context.WithValue(req.Context(), ActorDid, pusherDid))
+	w = httptest.NewRecorder()
+	x.handleOrgTangledSecretListSecrets(w, req)
+	var orgList org_tangled.SecretListSecrets_Output
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &orgList) != nil || len(orgList.Secrets) != 1 || orgList.Secrets[0].Key != "ORG_SECRET" {
+		t.Fatalf("org list secrets = %d, %+v: %s", w.Code, orgList, w.Body.String())
+	}
+
+	body, _ = json.Marshal(orgAdd)
+	req = httptest.NewRequest(http.MethodPost, "/"+org_tangled.SecretAddSecretNSID, bytes.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), ActorDid, nonPusherDid))
+	w = httptest.NewRecorder()
+	x.handleOrgTangledSecretAddSecret(w, req)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("unauthorized org add secret = %d", w.Code)
+	}
+
+	orgRemove := org_tangled.SecretRemoveSecret_Input{Repo: repoDid.String(), Key: "ORG_SECRET"}
+	body, _ = json.Marshal(orgRemove)
+	req = httptest.NewRequest(http.MethodPost, "/"+org_tangled.SecretRemoveSecretNSID, bytes.NewReader(body))
+	req = req.WithContext(context.WithValue(req.Context(), ActorDid, pusherDid))
+	w = httptest.NewRecorder()
+	x.handleOrgTangledSecretRemoveSecret(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("org remove secret = %d: %s", w.Code, w.Body.String())
+	}
+
+	privateKey, err := atcrypto.GeneratePrivateKeyP256()
+	if err != nil {
+		t.Fatal(err)
+	}
+	publicKey, err := privateKey.PublicKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	serviceIdentity := &identity.Identity{
+		DID: pusherDid,
+		Keys: map[string]identity.VerificationMethod{
+			"atproto": {Type: "Multikey", PublicKeyMultibase: publicKey.Multibase()},
+		},
+	}
+	x.ServiceAuth = serviceauth.NewServiceAuth(slog.Default(), idresolver.MockDirectory{Ident: serviceIdentity}, "did:web:spindle.test")
+	signedToken := func(nsid string) string {
+		t.Helper()
+		lxm := syntax.NSID(nsid)
+		token, err := auth.SignServiceAuth(pusherDid, "did:web:spindle.test", time.Minute, &lxm, privateKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+	routerRequest := func(method, nsid string, body []byte, query string, token string) *httptest.ResponseRecorder {
+		t.Helper()
+		req := httptest.NewRequest(method, "/"+nsid+query, bytes.NewReader(body))
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		w := httptest.NewRecorder()
+		x.Router().ServeHTTP(w, req)
+		return w
+	}
+
+	w = routerRequest(http.MethodGet, org_tangled.SecretListSecretsNSID, nil, "?repo="+repoDid.String(), "")
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("org secret route without service auth = %d, want 403", w.Code)
+	}
+
+	body, _ = json.Marshal(orgAdd)
+	w = routerRequest(http.MethodPost, org_tangled.SecretAddSecretNSID, body, "", signedToken(org_tangled.SecretAddSecretNSID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("service-auth org add = %d: %s", w.Code, w.Body.String())
+	}
+	w = routerRequest(http.MethodGet, org_tangled.SecretListSecretsNSID, nil, "?repo="+repoDid.String(), signedToken(org_tangled.SecretListSecretsNSID))
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &orgList) != nil || len(orgList.Secrets) != 1 || orgList.Secrets[0].CreatedBy != pusherDid.String() {
+		t.Fatalf("service-auth org list = %d, %+v: %s", w.Code, orgList, w.Body.String())
+	}
+	w = routerRequest(http.MethodGet, org_tangled.SecretListSecretsNSID, nil, "?repo="+repoDid.String(), signedToken(org_tangled.SecretAddSecretNSID))
+	if w.Code != http.StatusForbidden {
+		t.Fatalf("mismatched service-auth lxm = %d, want 403", w.Code)
+	}
+	body, _ = json.Marshal(orgRemove)
+	w = routerRequest(http.MethodPost, org_tangled.SecretRemoveSecretNSID, body, "", signedToken(org_tangled.SecretRemoveSecretNSID))
+	if w.Code != http.StatusOK {
+		t.Fatalf("service-auth org remove = %d: %s", w.Code, w.Body.String())
 	}
 }
