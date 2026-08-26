@@ -219,6 +219,9 @@ export interface CommitDetail {
 	committerEmail: string;
 	committerWhen: string;
 	coAuthors: { name: string; email: string }[];
+	// filled in by the loader when the author's email resolves to an account
+	authorDid?: string;
+	authorHandle?: string;
 }
 
 // the diff endpoint's commit carries both signatures, unlike the log's
@@ -234,6 +237,7 @@ export const toCommitDetail = (commit: NiceCommit): CommitDetail => {
 		body,
 		authorName: commit.author?.Name ?? "",
 		authorEmail: commit.author?.Email ?? "",
+		authorDid: didFromSignature(commit.author?.Email ?? ""),
 		authorWhen: commit.author?.When ?? "",
 		committerName: commit.committer?.Name ?? "",
 		committerEmail: commit.committer?.Email ?? "",
