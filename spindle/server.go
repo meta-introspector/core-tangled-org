@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"net/http"
@@ -701,6 +702,10 @@ func (s *Spindle) Router() http.Handler {
 
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		w.Write(s.GetMotdContent())
+	})
+	mux.Get("/_health", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, "{\"status\":\"ok\"}\n")
 	})
 	if s.cfg.Role != config.RoleExecutor {
 		mux.HandleFunc("/events", s.Events)

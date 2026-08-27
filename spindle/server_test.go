@@ -96,6 +96,18 @@ func TestExecutorRoleBuildsMinimalSpindle(t *testing.T) {
 	if rr.Code != http.StatusOK {
 		t.Fatalf("root status = %d, want %d", rr.Code, http.StatusOK)
 	}
+	rr = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/_health", nil)
+	s.Router().ServeHTTP(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("health status = %d, want %d", rr.Code, http.StatusOK)
+	}
+	if got := rr.Header().Get("Content-Type"); got != "application/json" {
+		t.Fatalf("health content type = %q, want application/json", got)
+	}
+	if got := rr.Body.String(); got != "{\"status\":\"ok\"}\n" {
+		t.Fatalf("health response = %q, want JSON ok status", got)
+	}
 
 	rr = httptest.NewRecorder()
 	req = httptest.NewRequest(http.MethodGet, "/xrpc/_health", nil)
