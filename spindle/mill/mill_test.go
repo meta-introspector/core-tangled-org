@@ -720,9 +720,9 @@ func TestAtomicBatchRollback(t *testing.T) {
 
 	if _, err := bdb.Exec(`
 		create trigger reject_status_event
-		before insert on events
+		before insert on workflow_statuses
 		begin
-			select raise(abort, 'forced status event failure');
+			select raise(abort, 'forced status insert failure');
 		end
 	`); err != nil {
 		t.Fatalf("failed to create fail trigger: %v", err)
@@ -949,7 +949,7 @@ func TestTerminalBeforeACK(t *testing.T) {
 		if msg.GetAck() != nil {
 			wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
 			st, err := bdb.GetStatus(wid)
-			if err != nil || st.Status != "success" {
+			if err != nil || st != "success" {
 				t.Errorf("expected terminal status success at ACK time, got status: %v, err: %v", st, err)
 			}
 			close(ackSent)

@@ -41,32 +41,13 @@ var wsUpgrader = websocket.Upgrader{
 func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipeline syntax.TID, workflows []string) {
 	l := x.Logger.With("pipeline", pipeline, "workflows", workflows)
 
-	// 1. query the event from database to get the knot
-	var eventJson string
-	err := x.Db.QueryRow(
-		`select event from events where nsid = ? and rkey = ?`,
-		tangled.PipelineNSID,
-		pipeline.String(),
-	).Scan(&eventJson)
+	// 1. query the pipeline from database to get the knot. knot is used to locate the workflow log files.
+	tpl, knot, err := x.Db.GetPipelineWithKnot(r.Context(), pipeline.String())
 	if err != nil {
 		l.ErrorContext(r.Context(), "failed to find pipeline event", "err", err)
 		writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("pipeline not found: %s", pipeline.String())})
 		return
 	}
-
-	var tpl tangled.Pipeline
-	if err := json.Unmarshal([]byte(eventJson), &tpl); err != nil {
-		l.ErrorContext(r.Context(), "failed to unmarshal pipeline event", "err", err)
-		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "failed to parse pipeline event"})
-		return
-	}
-
-	if tpl.TriggerMetadata == nil || tpl.TriggerMetadata.Repo == nil {
-		l.ErrorContext(r.Context(), "pipeline event trigger metadata is incomplete")
-		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "pipeline event trigger metadata is incomplete"})
-		return
-	}
-	knot := tpl.TriggerMetadata.Repo.Knot
 
 	// 2. if workflows is empty, default to all workflows defined in the pipeline
 	if len(workflows) == 0 {
@@ -164,7 +145,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 			var isFinished bool
 			status, err := x.Db.GetStatus(wid)
 			if err == nil {
-				isFinished = models.StatusKind(status.Status).IsFinish()
+				isFinished = status.IsFinish()
 			}
 
 			lines, stop, err := logview.Follow(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
@@ -189,7 +170,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 							return
 						case <-ticker.C:
 							status, err := x.Db.GetStatus(wid)
-							if err == nil && models.StatusKind(status.Status).IsFinish() {
+							if err == nil && status.IsFinish() {
 								stop()
 								return
 							}

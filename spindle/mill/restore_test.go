@@ -119,8 +119,8 @@ func TestOrphanTerminalAuthorsStatusRow(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus after orphan terminal: %v", err)
 	}
-	if st.Status != string(models.StatusKindSuccess) {
-		t.Fatalf("orphan terminal authored status %q, want success", st.Status)
+	if st != models.StatusKindSuccess {
+		t.Fatalf("orphan terminal authored status %q, want success", st)
 	}
 
 	m.mu.Lock()
@@ -170,8 +170,8 @@ func TestSnapshotReconciliationFailsDroppedOrphans(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus for dropped orphan: %v", err)
 	}
-	if st.Status != string(models.StatusKindFailed) {
-		t.Fatalf("dropped orphan authored status %q, want failed", st.Status)
+	if st != models.StatusKindFailed {
+		t.Fatalf("dropped orphan authored status %q, want failed", st)
 	}
 }
 func TestSnapshotReconciliationPreservesRequestedCancellation(t *testing.T) {
@@ -200,8 +200,8 @@ func TestSnapshotReconciliationPreservesRequestedCancellation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
-	if st.Status != string(models.StatusKindCancelled) {
-		t.Fatalf("reconciled status = %q, want cancelled", st.Status)
+	if st != models.StatusKindCancelled {
+		t.Fatalf("reconciled status = %q, want cancelled", st)
 	}
 }
 
@@ -271,8 +271,8 @@ func TestSweepFailsOrphansOfAbsentExecutors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus after sweep: %v", err)
 	}
-	if st.Status != string(models.StatusKindFailed) {
-		t.Fatalf("sweep authored status %q, want failed", st.Status)
+	if st != models.StatusKindFailed {
+		t.Fatalf("sweep authored status %q, want failed", st)
 	}
 	if rows, _ := bdb.ListMillLeases(); len(rows) != 0 {
 		t.Fatalf("swept orphan still persisted: %+v", rows)
@@ -374,12 +374,12 @@ func TestOrphanTerminalFailureKeepsLeaseAndSeqnoRetryable(t *testing.T) {
 	if rows, err := bdb.ListMillLeases(); err != nil || len(rows) != 1 {
 		t.Fatalf("durable leases after transaction rollback = %+v, err = %v; want retained lease", rows, err)
 	}
-	var events int
-	if err := bdb.QueryRow(`select count(*) from events`).Scan(&events); err != nil {
-		t.Fatalf("count events: %v", err)
+	var statuses int
+	if err := bdb.QueryRow(`select count(*) from workflow_statuses`).Scan(&statuses); err != nil {
+		t.Fatalf("count workflow statuses: %v", err)
 	}
-	if events != 0 {
-		t.Fatalf("terminal events after transaction rollback = %d, want 0", events)
+	if statuses != 0 {
+		t.Fatalf("terminal statuses after transaction rollback = %d, want 0", statuses)
 	}
 
 	if _, err := bdb.Exec(`drop trigger reject_orphan_lease_delete`); err != nil {

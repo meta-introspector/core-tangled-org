@@ -183,19 +183,17 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 				Knot:    "knot.test",
 				Did:     repoOwnerDid.String(),
 			},
+			Manual: &tangled.Pipeline_ManualTriggerData{
+				Sha: "1111111111111111111111111111111111111111",
+			},
 		},
 		Workflows: []*tangled.Pipeline_Workflow{
 			{Name: "test-workflow"},
 		},
 	}
-	err = d.CreatePipelineEvent(pipelineTid, tpl, nil)
+	err = d.CreatePipeline(models.PipelineId{Knot: "knot.test", Rkey: pipelineTid}, tpl)
 	if err != nil {
-		t.Fatalf("CreatePipelineEvent: %v", err)
-	}
-
-	_, err = d.Exec(`UPDATE pipelines SET repo_did = ? WHERE id = ?`, repoDid.String(), pipelineTid)
-	if err != nil {
-		t.Fatalf("Update pipeline repo association: %v", err)
+		t.Fatalf("CreatePipeline: %v", err)
 	}
 
 	x := &Xrpc{

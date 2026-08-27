@@ -26,8 +26,8 @@ func TestWorkflowStartupDelay(t *testing.T) {
 	if err := database.StatusPending(wid, &n); err != nil {
 		t.Fatal(err)
 	}
-	pendingAt := time.Now().Add(-5 * time.Second).UnixNano()
-	if _, err := database.Exec(`update events set created = ? where json_extract(event, '$.status') = 'pending'`, pendingAt); err != nil {
+	pendingAt := time.Now().Add(-5 * time.Second).Format(time.RFC3339Nano)
+	if _, err := database.Exec(`update workflow_statuses set created_at = ? where status = 'pending'`, pendingAt); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.StatusRunning(wid, &n); err != nil {
@@ -56,13 +56,11 @@ func TestWorkflowStartupDelayUsesStatusIndex(t *testing.T) {
 	rows, err := database.Query(`
 		explain query plan
 		select
-			min(case when json_extract(event, '$.status') = 'pending' then created end),
-			min(case when json_extract(event, '$.status') = 'running' then created end)
-		from events
-		where nsid = 'sh.tangled.pipeline.status'
-			and json_extract(event, '$.pipeline') = ?
-			and json_extract(event, '$.workflow') = ?
-	`, "at://knot.example.com/sh.tangled.pipeline/pipeline", "build")
+			min(case when status = 'pending' then created_at end),
+			min(case when status = 'running' then created_at end)
+		from workflow_statuses
+		where rkey = ? and workflow = ?
+	`, "pipeline", "build")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +73,7 @@ func TestWorkflowStartupDelayUsesStatusIndex(t *testing.T) {
 		if err := rows.Scan(&id, &parent, &unused, &detail); err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(detail, "idx_events_pipeline_status") {
+		if strings.Contains(detail, "idx_workflow_statuses_lookup") {
 			usedIndex = true
 		}
 	}
@@ -83,6 +81,6 @@ func TestWorkflowStartupDelayUsesStatusIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !usedIndex {
-		t.Fatal("workflow startup query did not use idx_events_pipeline_status")
+		t.Fatal("workflow startup query did not use idx_workflow_statuses_lookup")
 	}
 }
