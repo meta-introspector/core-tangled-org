@@ -27,7 +27,7 @@
 	import ArrowRight from "$icon/arrow-right";
 	import Check from "$icon/check";
 	import Button from "$lib/components/ui/Button.svelte";
-	import { EXIT_DURATION, PANE_DURATION, PANE_EASING, paneEasing } from "./spring";
+	import { EXIT_DURATION, PANE_DURATION, PANE_EASING, paneEasing } from "$lib/motion/spring";
 	import Steps from "./Steps.svelte";
 	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "./steps";
 
