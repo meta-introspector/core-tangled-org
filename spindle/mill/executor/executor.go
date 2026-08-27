@@ -182,6 +182,7 @@ func (e *Executor) Connect(ctx context.Context) {
 	defer e.n.Unsubscribe(sub)
 
 	backoff := dialBackoffMin
+reconnect:
 	for {
 		if ctx.Err() != nil {
 			break
@@ -197,7 +198,7 @@ func (e *Executor) Connect(ctx context.Context) {
 		e.l.Warn("mill session ended; reconnecting", "err", err, "backoff", backoff)
 		select {
 		case <-ctx.Done():
-			break
+			break reconnect
 		case <-time.After(backoff):
 		}
 		backoff = min(backoff*2, dialBackoffMax)
