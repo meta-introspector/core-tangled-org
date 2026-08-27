@@ -2,28 +2,32 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.defs
+// schema: org.tangled.temp.spindle.quota.defs
 
 const ()
 
-// SpindleQuotaDefs_Limit is a "limit" in the sh.tangled.spindle.quota.defs schema.
-type SpindleQuotaDefs_Limit struct {
-	// did: DID of the user or repository.
+// TempSpindleQuotaDefs_Limit is a "limit" in the org.tangled.temp.spindle.quota.defs schema.
+//
+// a per-subject override for one quota resource
+type TempSpindleQuotaDefs_Limit struct {
+	// did: DID whose quota is overridden, either a repository or an account owner
 	Did string `json:"did" cborgen:"did"`
-	// limit: Limit amount in raw units (-1 if unlimited).
+	// limit: maximum amount in the resource's native units; -1 means unlimited
 	Limit int64 `json:"limit" cborgen:"limit"`
-	// resource: Resource name.
+	// resource: quota resource name
 	Resource string `json:"resource" cborgen:"resource"`
 }
 
-// SpindleQuotaDefs_Usage is a "usage" in the sh.tangled.spindle.quota.defs schema.
-type SpindleQuotaDefs_Usage struct {
-	// did: DID of the user or repository.
+// TempSpindleQuotaDefs_Usage is a "usage" in the org.tangled.temp.spindle.quota.defs schema.
+//
+// current usage aggregated for one subject and resource
+type TempSpindleQuotaDefs_Usage struct {
+	// did: DID for the user or repository scope
 	Did string `json:"did" cborgen:"did"`
-	// resource: Resource name.
+	// resource: quota resource name
 	Resource string `json:"resource" cborgen:"resource"`
-	// scope: Measurement axis the row belongs to.
+	// scope: aggregation axis for this row: user or repo
 	Scope string `json:"scope" cborgen:"scope"`
-	// used: Current used amount in raw units.
+	// used: amount currently allocated or reserved in native resource units
 	Used int64 `json:"used" cborgen:"used"`
 }

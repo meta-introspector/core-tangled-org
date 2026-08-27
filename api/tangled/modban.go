@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.mod.ban
+// schema: org.tangled.temp.spindle.mod.ban
 
 import (
 	"context"
@@ -11,18 +11,18 @@ import (
 )
 
 const (
-	SpindleModBanNSID = "sh.tangled.spindle.mod.ban"
+	TempSpindleModBanNSID = "org.tangled.temp.spindle.mod.ban"
 )
 
-// SpindleModBan_Input is the input argument to a sh.tangled.spindle.mod.ban call.
-type SpindleModBan_Input struct {
-	// did: DID of the repository or owner to ban.
+// TempSpindleModBan_Input is the input argument to a org.tangled.temp.spindle.mod.ban call.
+type TempSpindleModBan_Input struct {
+	// did: DID of the repository or account owner to ban
 	Did string `json:"did" cborgen:"did"`
 }
 
-// SpindleModBan calls the XRPC method "sh.tangled.spindle.mod.ban".
-func SpindleModBan(ctx context.Context, c util.LexClient, input *SpindleModBan_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "sh.tangled.spindle.mod.ban", nil, input, nil); err != nil {
+// TempSpindleModBan calls the XRPC method "org.tangled.temp.spindle.mod.ban".
+func TempSpindleModBan(ctx context.Context, c util.LexClient, input *TempSpindleModBan_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.spindle.mod.ban", nil, input, nil); err != nil {
 		return err
 	}
 

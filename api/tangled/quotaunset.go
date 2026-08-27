@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.unset
+// schema: org.tangled.temp.spindle.quota.unset
 
 import (
 	"context"
@@ -11,20 +11,20 @@ import (
 )
 
 const (
-	SpindleQuotaUnsetNSID = "sh.tangled.spindle.quota.unset"
+	TempSpindleQuotaUnsetNSID = "org.tangled.temp.spindle.quota.unset"
 )
 
-// SpindleQuotaUnset_Input is the input argument to a sh.tangled.spindle.quota.unset call.
-type SpindleQuotaUnset_Input struct {
-	// did: DID of the user or repository.
+// TempSpindleQuotaUnset_Input is the input argument to a org.tangled.temp.spindle.quota.unset call.
+type TempSpindleQuotaUnset_Input struct {
+	// did: DID of the repository or account owner
 	Did string `json:"did" cborgen:"did"`
-	// resource: Resource name to unset.
+	// resource: quota resource whose override to remove
 	Resource string `json:"resource" cborgen:"resource"`
 }
 
-// SpindleQuotaUnset calls the XRPC method "sh.tangled.spindle.quota.unset".
-func SpindleQuotaUnset(ctx context.Context, c util.LexClient, input *SpindleQuotaUnset_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "sh.tangled.spindle.quota.unset", nil, input, nil); err != nil {
+// TempSpindleQuotaUnset calls the XRPC method "org.tangled.temp.spindle.quota.unset".
+func TempSpindleQuotaUnset(ctx context.Context, c util.LexClient, input *TempSpindleQuotaUnset_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.spindle.quota.unset", nil, input, nil); err != nil {
 		return err
 	}
 

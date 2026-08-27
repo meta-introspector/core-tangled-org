@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.mod.listBans
+// schema: org.tangled.temp.spindle.mod.listBans
 
 import (
 	"context"
@@ -11,18 +11,19 @@ import (
 )
 
 const (
-	SpindleModListBansNSID = "sh.tangled.spindle.mod.listBans"
+	TempSpindleModListBansNSID = "org.tangled.temp.spindle.mod.listBans"
 )
 
-// SpindleModListBans_Output is the output of a sh.tangled.spindle.mod.listBans call.
-type SpindleModListBans_Output struct {
-	Bans []*SpindleModDefs_Ban `json:"bans" cborgen:"bans"`
+// TempSpindleModListBans_Output is the output of a org.tangled.temp.spindle.mod.listBans call.
+type TempSpindleModListBans_Output struct {
+	// bans: active bans ordered by subject DID
+	Bans []*TempSpindleModDefs_Ban `json:"bans" cborgen:"bans"`
 }
 
-// SpindleModListBans calls the XRPC method "sh.tangled.spindle.mod.listBans".
-func SpindleModListBans(ctx context.Context, c util.LexClient) (*SpindleModListBans_Output, error) {
-	var out SpindleModListBans_Output
-	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.spindle.mod.listBans", nil, nil, &out); err != nil {
+// TempSpindleModListBans calls the XRPC method "org.tangled.temp.spindle.mod.listBans".
+func TempSpindleModListBans(ctx context.Context, c util.LexClient) (*TempSpindleModListBans_Output, error) {
+	var out TempSpindleModListBans_Output
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.spindle.mod.listBans", nil, nil, &out); err != nil {
 		return nil, err
 	}
 

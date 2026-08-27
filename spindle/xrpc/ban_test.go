@@ -62,9 +62,9 @@ func setupBanTestXrpc(t *testing.T) (*Xrpc, *fakeRepoWiper, syntax.DID, syntax.D
 	return x, wiper, ownerDid, nonOwnerDid
 }
 
-func sendBan(x *Xrpc, actor syntax.DID, input tangled.SpindleModBan_Input) (*httptest.ResponseRecorder, int) {
+func sendBan(x *Xrpc, actor syntax.DID, input tangled.TempSpindleModBan_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
-	req := httptest.NewRequest(http.MethodPost, "/"+tangled.SpindleModBanNSID, bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/"+tangled.TempSpindleModBanNSID, bytes.NewReader(body))
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -74,9 +74,9 @@ func sendBan(x *Xrpc, actor syntax.DID, input tangled.SpindleModBan_Input) (*htt
 	return w, w.Code
 }
 
-func sendUnban(x *Xrpc, actor syntax.DID, input tangled.SpindleModUnban_Input) (*httptest.ResponseRecorder, int) {
+func sendUnban(x *Xrpc, actor syntax.DID, input tangled.TempSpindleModUnban_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
-	req := httptest.NewRequest(http.MethodPost, "/"+tangled.SpindleModUnbanNSID, bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/"+tangled.TempSpindleModUnbanNSID, bytes.NewReader(body))
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -87,7 +87,7 @@ func sendUnban(x *Xrpc, actor syntax.DID, input tangled.SpindleModUnban_Input) (
 }
 
 func sendListBans(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
-	req := httptest.NewRequest(http.MethodGet, "/"+tangled.SpindleModListBansNSID, nil)
+	req := httptest.NewRequest(http.MethodGet, "/"+tangled.TempSpindleModListBansNSID, nil)
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -98,7 +98,7 @@ func sendListBans(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
 }
 
 func sendGetBan(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseRecorder, int) {
-	path := "/" + tangled.SpindleModGetBanNSID
+	path := "/" + tangled.TempSpindleModGetBanNSID
 	if query != "" {
 		path += "?" + query
 	}
@@ -115,7 +115,7 @@ func sendGetBan(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseReco
 func TestBan_OwnerAuth(t *testing.T) {
 	x, _, ownerDid, nonOwnerDid := setupBanTestXrpc(t)
 
-	addInput := tangled.SpindleModBan_Input{
+	addInput := tangled.TempSpindleModBan_Input{
 		Did: "did:plc:targetrepo",
 	}
 
@@ -149,7 +149,7 @@ func TestBan_OwnerAuth(t *testing.T) {
 		t.Fatalf("expected 200 for owner ban list, got %d", code)
 	}
 
-	removeInput := tangled.SpindleModUnban_Input{
+	removeInput := tangled.TempSpindleModUnban_Input{
 		Did: "did:plc:targetrepo",
 	}
 
@@ -174,17 +174,17 @@ func TestBan_ValidationErrors(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		input tangled.SpindleModBan_Input
+		input tangled.TempSpindleModBan_Input
 	}{
 		{
 			name: "invalid did",
-			input: tangled.SpindleModBan_Input{
+			input: tangled.TempSpindleModBan_Input{
 				Did: "notadid",
 			},
 		},
 		{
 			name: "empty did",
-			input: tangled.SpindleModBan_Input{
+			input: tangled.TempSpindleModBan_Input{
 				Did: "",
 			},
 		},
@@ -208,17 +208,17 @@ func TestBan_ValidationErrors(t *testing.T) {
 
 	removeTests := []struct {
 		name  string
-		input tangled.SpindleModUnban_Input
+		input tangled.TempSpindleModUnban_Input
 	}{
 		{
 			name: "invalid did remove",
-			input: tangled.SpindleModUnban_Input{
+			input: tangled.TempSpindleModUnban_Input{
 				Did: "notadid",
 			},
 		},
 		{
 			name: "ban not found",
-			input: tangled.SpindleModUnban_Input{
+			input: tangled.TempSpindleModUnban_Input{
 				Did: "did:plc:nonexistent",
 			},
 		},
@@ -234,7 +234,7 @@ func TestBan_ValidationErrors(t *testing.T) {
 	}
 
 	wiper.err = errors.New("wipe network error")
-	_, code := sendBan(x, ownerDid, tangled.SpindleModBan_Input{
+	_, code := sendBan(x, ownerDid, tangled.TempSpindleModBan_Input{
 		Did: "did:plc:errorrepo",
 	})
 	if code != http.StatusInternalServerError {
@@ -245,7 +245,7 @@ func TestBan_ValidationErrors(t *testing.T) {
 func TestBan_RoundTrip(t *testing.T) {
 	x, wiper, ownerDid, _ := setupBanTestXrpc(t)
 
-	w, code := sendBan(x, ownerDid, tangled.SpindleModBan_Input{
+	w, code := sendBan(x, ownerDid, tangled.TempSpindleModBan_Input{
 		Did: "did:plc:repo123",
 	})
 	if code != http.StatusOK {
@@ -261,7 +261,7 @@ func TestBan_RoundTrip(t *testing.T) {
 		t.Fatalf("expected wipe reason 'banned', got %v", wiper.repoReasons)
 	}
 
-	w, code = sendBan(x, ownerDid, tangled.SpindleModBan_Input{
+	w, code = sendBan(x, ownerDid, tangled.TempSpindleModBan_Input{
 		Did: "did:plc:badactor",
 	})
 	if code != http.StatusOK {
@@ -278,7 +278,7 @@ func TestBan_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for ban list, got %d", code)
 	}
-	var listOut tangled.SpindleModListBans_Output
+	var listOut tangled.TempSpindleModListBans_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &listOut); err != nil {
 		t.Fatalf("failed to decode ban list output: %v", err)
 	}
@@ -300,14 +300,14 @@ func TestBan_RoundTrip(t *testing.T) {
 		t.Fatalf("expected both repo and owner bans in list, got %+v", listOut.Bans)
 	}
 
-	w, code = sendUnban(x, ownerDid, tangled.SpindleModUnban_Input{
+	w, code = sendUnban(x, ownerDid, tangled.TempSpindleModUnban_Input{
 		Did: "did:plc:repo123",
 	})
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for repo ban remove, got %d", code)
 	}
 
-	w, code = sendUnban(x, ownerDid, tangled.SpindleModUnban_Input{
+	w, code = sendUnban(x, ownerDid, tangled.TempSpindleModUnban_Input{
 		Did: "did:plc:repo123",
 	})
 	if code != http.StatusBadRequest {
@@ -318,7 +318,7 @@ func TestBan_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for ban list after remove, got %d", code)
 	}
-	var afterRemoveOut tangled.SpindleModListBans_Output
+	var afterRemoveOut tangled.TempSpindleModListBans_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &afterRemoveOut); err != nil {
 		t.Fatalf("failed to decode ban list output: %v", err)
 	}
@@ -335,7 +335,7 @@ func TestGetBan(t *testing.T) {
 		t.Fatalf("expected 404 before the ban, got %d", code)
 	}
 
-	if _, code := sendBan(x, ownerDid, tangled.SpindleModBan_Input{Did: banned.String()}); code != http.StatusOK {
+	if _, code := sendBan(x, ownerDid, tangled.TempSpindleModBan_Input{Did: banned.String()}); code != http.StatusOK {
 		t.Fatalf("ban add: expected 200, got %d", code)
 	}
 
@@ -343,7 +343,7 @@ func TestGetBan(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 after the ban, got %d", code)
 	}
-	var out tangled.SpindleModGetBan_Output
+	var out tangled.TempSpindleModGetBan_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}

@@ -58,7 +58,7 @@ func (x *Xrpc) SetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.SpindleQuotaSet_Input
+	var data tangled.TempSpindleQuotaSet_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -122,7 +122,7 @@ func (x *Xrpc) UnsetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.SpindleQuotaUnset_Input
+	var data tangled.TempSpindleQuotaUnset_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -190,8 +190,8 @@ func (x *Xrpc) GetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.SpindleQuotaGet_Output{
-		Limit: &tangled.SpindleQuotaDefs_Limit{
+	out := tangled.TempSpindleQuotaGet_Output{
+		Limit: &tangled.TempSpindleQuotaDefs_Limit{
 			Did:      lim.DID,
 			Resource: lim.Resource,
 			Limit:    lim.Limit,
@@ -228,11 +228,11 @@ func (x *Xrpc) ListLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.SpindleQuotaList_Output{
-		Limits: make([]*tangled.SpindleQuotaDefs_Limit, 0, len(limits)),
+	out := tangled.TempSpindleQuotaList_Output{
+		Limits: make([]*tangled.TempSpindleQuotaDefs_Limit, 0, len(limits)),
 	}
 	for _, lim := range limits {
-		out.Limits = append(out.Limits, &tangled.SpindleQuotaDefs_Limit{
+		out.Limits = append(out.Limits, &tangled.TempSpindleQuotaDefs_Limit{
 			Did:      lim.DID,
 			Resource: lim.Resource,
 			Limit:    lim.Limit,
@@ -283,8 +283,8 @@ func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.SpindleQuotaUsage_Output{
-		Usages: make([]*tangled.SpindleQuotaDefs_Usage, 0),
+	out := tangled.TempSpindleQuotaUsage_Output{
+		Usages: make([]*tangled.TempSpindleQuotaDefs_Usage, 0),
 	}
 	for _, u := range usages {
 		if scopeFilter != "" && string(u.Scope) != scopeFilter {
@@ -293,7 +293,7 @@ func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
 		if didFilter != "" && u.DID != didFilter {
 			continue
 		}
-		out.Usages = append(out.Usages, &tangled.SpindleQuotaDefs_Usage{
+		out.Usages = append(out.Usages, &tangled.TempSpindleQuotaDefs_Usage{
 			Scope:    string(u.Scope),
 			Did:      u.DID,
 			Resource: u.Resource,

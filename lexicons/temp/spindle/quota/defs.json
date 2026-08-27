@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.tangled.spindle.quota.defs",
+  "id": "org.tangled.temp.spindle.quota.defs",
   "defs": {
     "limit": {
       "description": "a per-subject override for one quota resource",

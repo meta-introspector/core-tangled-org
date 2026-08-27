@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.list
+// schema: org.tangled.temp.spindle.quota.list
 
 import (
 	"context"
@@ -11,18 +11,19 @@ import (
 )
 
 const (
-	SpindleQuotaListNSID = "sh.tangled.spindle.quota.list"
+	TempSpindleQuotaListNSID = "org.tangled.temp.spindle.quota.list"
 )
 
-// SpindleQuotaList_Output is the output of a sh.tangled.spindle.quota.list call.
-type SpindleQuotaList_Output struct {
-	Limits []*SpindleQuotaDefs_Limit `json:"limits" cborgen:"limits"`
+// TempSpindleQuotaList_Output is the output of a org.tangled.temp.spindle.quota.list call.
+type TempSpindleQuotaList_Output struct {
+	// limits: quota overrides ordered by DID and resource
+	Limits []*TempSpindleQuotaDefs_Limit `json:"limits" cborgen:"limits"`
 }
 
-// SpindleQuotaList calls the XRPC method "sh.tangled.spindle.quota.list".
-func SpindleQuotaList(ctx context.Context, c util.LexClient) (*SpindleQuotaList_Output, error) {
-	var out SpindleQuotaList_Output
-	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.spindle.quota.list", nil, nil, &out); err != nil {
+// TempSpindleQuotaList calls the XRPC method "org.tangled.temp.spindle.quota.list".
+func TempSpindleQuotaList(ctx context.Context, c util.LexClient) (*TempSpindleQuotaList_Output, error) {
+	var out TempSpindleQuotaList_Output
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.spindle.quota.list", nil, nil, &out); err != nil {
 		return nil, err
 	}
 

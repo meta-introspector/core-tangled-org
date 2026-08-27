@@ -24,7 +24,7 @@ func (x *Xrpc) Ban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.SpindleModBan_Input
+	var data tangled.TempSpindleModBan_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -78,7 +78,7 @@ func (x *Xrpc) Unban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.SpindleModUnban_Input
+	var data tangled.TempSpindleModUnban_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -143,8 +143,8 @@ func (x *Xrpc) GetBan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.SpindleModGetBan_Output{
-		Ban: &tangled.SpindleModDefs_Ban{
+	out := tangled.TempSpindleModGetBan_Output{
+		Ban: &tangled.TempSpindleModDefs_Ban{
 			Did:       ban.SubjectDid.String(),
 			CreatedAt: ban.CreatedAt,
 		},
@@ -174,11 +174,11 @@ func (x *Xrpc) ListBans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.SpindleModListBans_Output{
-		Bans: make([]*tangled.SpindleModDefs_Ban, 0, len(bans)),
+	out := tangled.TempSpindleModListBans_Output{
+		Bans: make([]*tangled.TempSpindleModDefs_Ban, 0, len(bans)),
 	}
 	for _, b := range bans {
-		out.Bans = append(out.Bans, &tangled.SpindleModDefs_Ban{
+		out.Bans = append(out.Bans, &tangled.TempSpindleModDefs_Ban{
 			Did:       b.SubjectDid.String(),
 			CreatedAt: b.CreatedAt,
 		})

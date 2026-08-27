@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.tangled.spindle.quota.get",
+  "id": "org.tangled.temp.spindle.quota.get",
   "defs": {
     "main": {
       "type": "query",
@@ -34,7 +34,7 @@
             "limit": {
               "description": "quota override for the requested DID and resource",
               "type": "ref",
-              "ref": "sh.tangled.spindle.quota.defs#limit"
+              "ref": "org.tangled.temp.spindle.quota.defs#limit"
             }
           }
         }

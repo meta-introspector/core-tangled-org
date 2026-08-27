@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.get
+// schema: org.tangled.temp.spindle.quota.get
 
 import (
 	"context"
@@ -11,25 +11,26 @@ import (
 )
 
 const (
-	SpindleQuotaGetNSID = "sh.tangled.spindle.quota.get"
+	TempSpindleQuotaGetNSID = "org.tangled.temp.spindle.quota.get"
 )
 
-// SpindleQuotaGet_Output is the output of a sh.tangled.spindle.quota.get call.
-type SpindleQuotaGet_Output struct {
-	Limit *SpindleQuotaDefs_Limit `json:"limit" cborgen:"limit"`
+// TempSpindleQuotaGet_Output is the output of a org.tangled.temp.spindle.quota.get call.
+type TempSpindleQuotaGet_Output struct {
+	// limit: quota override for the requested DID and resource
+	Limit *TempSpindleQuotaDefs_Limit `json:"limit" cborgen:"limit"`
 }
 
-// SpindleQuotaGet calls the XRPC method "sh.tangled.spindle.quota.get".
+// TempSpindleQuotaGet calls the XRPC method "org.tangled.temp.spindle.quota.get".
 //
-// did: DID of the user or repository.
-// resource: Resource name.
-func SpindleQuotaGet(ctx context.Context, c util.LexClient, did string, resource string) (*SpindleQuotaGet_Output, error) {
-	var out SpindleQuotaGet_Output
+// did: DID of the repository or account owner
+// resource: quota resource to look up
+func TempSpindleQuotaGet(ctx context.Context, c util.LexClient, did string, resource string) (*TempSpindleQuotaGet_Output, error) {
+	var out TempSpindleQuotaGet_Output
 
 	params := map[string]interface{}{}
 	params["did"] = did
 	params["resource"] = resource
-	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.spindle.quota.get", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.spindle.quota.get", params, nil, &out); err != nil {
 		return nil, err
 	}
 

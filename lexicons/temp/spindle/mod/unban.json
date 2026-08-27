@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.tangled.spindle.mod.unban",
+  "id": "org.tangled.temp.spindle.mod.unban",
   "defs": {
     "main": {
       "type": "procedure",

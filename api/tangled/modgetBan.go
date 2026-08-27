@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.mod.getBan
+// schema: org.tangled.temp.spindle.mod.getBan
 
 import (
 	"context"
@@ -11,23 +11,24 @@ import (
 )
 
 const (
-	SpindleModGetBanNSID = "sh.tangled.spindle.mod.getBan"
+	TempSpindleModGetBanNSID = "org.tangled.temp.spindle.mod.getBan"
 )
 
-// SpindleModGetBan_Output is the output of a sh.tangled.spindle.mod.getBan call.
-type SpindleModGetBan_Output struct {
-	Ban *SpindleModDefs_Ban `json:"ban" cborgen:"ban"`
+// TempSpindleModGetBan_Output is the output of a org.tangled.temp.spindle.mod.getBan call.
+type TempSpindleModGetBan_Output struct {
+	// ban: active ban matching the requested DID
+	Ban *TempSpindleModDefs_Ban `json:"ban" cborgen:"ban"`
 }
 
-// SpindleModGetBan calls the XRPC method "sh.tangled.spindle.mod.getBan".
+// TempSpindleModGetBan calls the XRPC method "org.tangled.temp.spindle.mod.getBan".
 //
-// did: DID of the repository or owner.
-func SpindleModGetBan(ctx context.Context, c util.LexClient, did string) (*SpindleModGetBan_Output, error) {
-	var out SpindleModGetBan_Output
+// did: DID of the repository or account owner to look up
+func TempSpindleModGetBan(ctx context.Context, c util.LexClient, did string) (*TempSpindleModGetBan_Output, error) {
+	var out TempSpindleModGetBan_Output
 
 	params := map[string]interface{}{}
 	params["did"] = did
-	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.spindle.mod.getBan", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.spindle.mod.getBan", params, nil, &out); err != nil {
 		return nil, err
 	}
 

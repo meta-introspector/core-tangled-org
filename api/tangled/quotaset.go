@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.set
+// schema: org.tangled.temp.spindle.quota.set
 
 import (
 	"context"
@@ -11,24 +11,24 @@ import (
 )
 
 const (
-	SpindleQuotaSetNSID = "sh.tangled.spindle.quota.set"
+	TempSpindleQuotaSetNSID = "org.tangled.temp.spindle.quota.set"
 )
 
-// SpindleQuotaSet_Input is the input argument to a sh.tangled.spindle.quota.set call.
-type SpindleQuotaSet_Input struct {
-	// did: DID of the user or repository.
+// TempSpindleQuotaSet_Input is the input argument to a org.tangled.temp.spindle.quota.set call.
+type TempSpindleQuotaSet_Input struct {
+	// did: DID of the repository or account owner
 	Did string `json:"did" cborgen:"did"`
-	// limit: Override limit in raw units (bytes for cache_storage_bytes, counts or MiB for others). Must be positive; unlimited=true is the way to clear enforcement. Conflicting with unlimited.
+	// limit: positive maximum in the resource's native units; cannot be combined with unlimited
 	Limit *int64 `json:"limit,omitempty" cborgen:"limit,omitempty"`
-	// resource: Resource name (workflows, vcpus, memory_mib, disk_mib, cache_storage_bytes).
+	// resource: quota resource name, such as workflows, vcpus, memory_mib, disk_mib, or cache_storage_bytes
 	Resource string `json:"resource" cborgen:"resource"`
-	// unlimited: Set override limit to unlimited. Conflicting with limit.
+	// unlimited: store an unlimited override; cannot be combined with limit
 	Unlimited *bool `json:"unlimited,omitempty" cborgen:"unlimited,omitempty"`
 }
 
-// SpindleQuotaSet calls the XRPC method "sh.tangled.spindle.quota.set".
-func SpindleQuotaSet(ctx context.Context, c util.LexClient, input *SpindleQuotaSet_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "sh.tangled.spindle.quota.set", nil, input, nil); err != nil {
+// TempSpindleQuotaSet calls the XRPC method "org.tangled.temp.spindle.quota.set".
+func TempSpindleQuotaSet(ctx context.Context, c util.LexClient, input *TempSpindleQuotaSet_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.spindle.quota.set", nil, input, nil); err != nil {
 		return err
 	}
 

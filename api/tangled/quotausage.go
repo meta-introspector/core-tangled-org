@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.quota.usage
+// schema: org.tangled.temp.spindle.quota.usage
 
 import (
 	"context"
@@ -11,20 +11,21 @@ import (
 )
 
 const (
-	SpindleQuotaUsageNSID = "sh.tangled.spindle.quota.usage"
+	TempSpindleQuotaUsageNSID = "org.tangled.temp.spindle.quota.usage"
 )
 
-// SpindleQuotaUsage_Output is the output of a sh.tangled.spindle.quota.usage call.
-type SpindleQuotaUsage_Output struct {
-	Usages []*SpindleQuotaDefs_Usage `json:"usages" cborgen:"usages"`
+// TempSpindleQuotaUsage_Output is the output of a org.tangled.temp.spindle.quota.usage call.
+type TempSpindleQuotaUsage_Output struct {
+	// usages: non-zero usage rows, including active reservations and committed allocations
+	Usages []*TempSpindleQuotaDefs_Usage `json:"usages" cborgen:"usages"`
 }
 
-// SpindleQuotaUsage calls the XRPC method "sh.tangled.spindle.quota.usage".
+// TempSpindleQuotaUsage calls the XRPC method "org.tangled.temp.spindle.quota.usage".
 //
-// did: Filter usage rows by DID.
-// scope: Filter usage rows by scope (user or repo).
-func SpindleQuotaUsage(ctx context.Context, c util.LexClient, did string, scope string) (*SpindleQuotaUsage_Output, error) {
-	var out SpindleQuotaUsage_Output
+// did: limit results to rows for this subject DID
+// scope: limit results to one aggregation axis: user or repo
+func TempSpindleQuotaUsage(ctx context.Context, c util.LexClient, did string, scope string) (*TempSpindleQuotaUsage_Output, error) {
+	var out TempSpindleQuotaUsage_Output
 
 	params := map[string]interface{}{}
 	if did != "" {
@@ -33,7 +34,7 @@ func SpindleQuotaUsage(ctx context.Context, c util.LexClient, did string, scope 
 	if scope != "" {
 		params["scope"] = scope
 	}
-	if err := c.LexDo(ctx, util.Query, "", "sh.tangled.spindle.quota.usage", params, nil, &out); err != nil {
+	if err := c.LexDo(ctx, util.Query, "", "org.tangled.temp.spindle.quota.usage", params, nil, &out); err != nil {
 		return nil, err
 	}
 

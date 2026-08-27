@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.tangled.spindle.quota.unset",
+  "id": "org.tangled.temp.spindle.quota.unset",
   "defs": {
     "main": {
       "type": "procedure",

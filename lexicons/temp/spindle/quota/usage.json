@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "sh.tangled.spindle.quota.usage",
+  "id": "org.tangled.temp.spindle.quota.usage",
   "defs": {
     "main": {
       "type": "query",
@@ -36,7 +36,7 @@
               "type": "array",
               "items": {
                 "type": "ref",
-                "ref": "sh.tangled.spindle.quota.defs#usage"
+                "ref": "org.tangled.temp.spindle.quota.defs#usage"
               }
             }
           }

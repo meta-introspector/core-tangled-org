@@ -2,7 +2,7 @@
 
 package tangled
 
-// schema: sh.tangled.spindle.mod.unban
+// schema: org.tangled.temp.spindle.mod.unban
 
 import (
 	"context"
@@ -11,18 +11,18 @@ import (
 )
 
 const (
-	SpindleModUnbanNSID = "sh.tangled.spindle.mod.unban"
+	TempSpindleModUnbanNSID = "org.tangled.temp.spindle.mod.unban"
 )
 
-// SpindleModUnban_Input is the input argument to a sh.tangled.spindle.mod.unban call.
-type SpindleModUnban_Input struct {
-	// did: DID of the repository or owner to unban.
+// TempSpindleModUnban_Input is the input argument to a org.tangled.temp.spindle.mod.unban call.
+type TempSpindleModUnban_Input struct {
+	// did: DID of the repository or account owner to unban
 	Did string `json:"did" cborgen:"did"`
 }
 
-// SpindleModUnban calls the XRPC method "sh.tangled.spindle.mod.unban".
-func SpindleModUnban(ctx context.Context, c util.LexClient, input *SpindleModUnban_Input) error {
-	if err := c.LexDo(ctx, util.Procedure, "application/json", "sh.tangled.spindle.mod.unban", nil, input, nil); err != nil {
+// TempSpindleModUnban calls the XRPC method "org.tangled.temp.spindle.mod.unban".
+func TempSpindleModUnban(ctx context.Context, c util.LexClient, input *TempSpindleModUnban_Input) error {
+	if err := c.LexDo(ctx, util.Procedure, "application/json", "org.tangled.temp.spindle.mod.unban", nil, input, nil); err != nil {
 		return err
 	}
 
