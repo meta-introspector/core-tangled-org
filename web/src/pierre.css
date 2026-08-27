@@ -42,8 +42,8 @@ diffs-container.diffs-container {
 	--diffs-token-changed: #df8e1d; /* yellow */
 }
 
-@media (prefers-color-scheme: dark) {
-	diffs-container.diffs-container {
+diffs-container.diffs-container {
+	@variant dark {
 		--diffs-fg-number-override: var(--color-foreground-subtle);
 
 		/* the dark blend is 80/20, hence the subtle backgrounds */
