@@ -3,6 +3,7 @@ package xrpc
 import (
 	"context"
 	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -35,6 +36,9 @@ var ErrNoMatchingWorkflows = errors.New("no workflows to run")
 func requireSha(sha string) error {
 	if len(sha) != 40 {
 		return fmt.Errorf("sha must be a 40-character commit hash")
+	}
+	if _, err := hex.DecodeString(sha); err != nil {
+		return fmt.Errorf("sha must be hexadecimal: %w", err)
 	}
 	return nil
 }

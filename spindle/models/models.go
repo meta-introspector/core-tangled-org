@@ -30,7 +30,7 @@ type WorkflowId struct {
 }
 
 func (wid WorkflowId) String() string {
-	return fmt.Sprintf("%s-%s-%s", normalize(wid.Knot), wid.Rkey, normalize(wid.Name))
+	return fmt.Sprintf("%s-%s-%s", normalize(wid.PipelineId.Knot), wid.PipelineId.Rkey, normalize(wid.Name))
 }
 
 func normalize(name string) string {

@@ -303,8 +303,6 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 	}
 }
 
-func strptr(s string) *string { return &s }
-
 func strptrOrNil(s string) *string {
 	if s == "" {
 		return nil
