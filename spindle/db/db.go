@@ -13,6 +13,7 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
+	"tangled.org/core/spindle/models"
 	"tangled.org/core/sqlite"
 )
 
@@ -916,6 +917,98 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "pipeline-id-identity", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`
+			create table pipeline_log_renames (
+				knot        text not null,
+				pipeline_id text not null,
+				workflow    text not null,
+				primary key (knot, pipeline_id, workflow)
+			);
+		`); err != nil {
+			return err
+		}
+		if err := stagePipelineLogRenames(tx); err != nil {
+			return err
+		}
+		if err := migratePipelineIdentityColumns(tx); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`
+			alter table jobs drop column pipeline_id_knot;
+			alter table jobs rename column pipeline_id_rkey to pipeline_id;
+
+			alter table mill_leases drop column knot;
+			alter table mill_leases rename column rkey to pipeline_id;
+
+			drop index if exists idx_mill_artifacts_workflow_identity;
+			alter table mill_artifacts drop column knot;
+			alter table mill_artifacts rename column rkey to pipeline_id;
+			create index idx_mill_artifacts_workflow_identity
+				on mill_artifacts (pipeline_id, workflow, id desc);
+
+			alter table executor_pending_artifacts drop column knot;
+			alter table executor_pending_artifacts rename column rkey to pipeline_id;
+		`); err != nil {
+			return err
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "drop-legacy-pipeline-events", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`
+			drop table if exists events;
+			drop table if exists events_legacy;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	return nil
+}
+
+func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	var count int
+	if err := tx.QueryRow(
+		`select count(*) from pragma_table_info(?) where name = ?`,
+		table, column,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count != 0, nil
+}
+
+func migratePipelineIdentityColumns(tx *sql.Tx) error {
+	hasRkey, err := tableHasColumn(tx, "pipelines", "rkey")
+	if err != nil {
+		return err
+	}
+	if hasRkey {
+		if _, err := tx.Exec(`
+			alter table pipelines drop column knot;
+			alter table pipelines rename column rkey to pipeline_id;
+		`); err != nil {
+			return err
+		}
+	}
+
+	hasStatusRkey, err := tableHasColumn(tx, "workflow_statuses", "rkey")
+	if err != nil {
+		return err
+	}
+	if hasStatusRkey {
+		if _, err := tx.Exec(`
+			drop index if exists idx_workflow_statuses_lookup;
+			alter table workflow_statuses rename column rkey to pipeline_id;
+			create index idx_workflow_statuses_lookup
+				on workflow_statuses (pipeline_id, workflow, id);
+		`); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -1027,7 +1120,7 @@ func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 			continue
 		}
 
-		p, kind := mapToCiPipeline(rkey, time.Unix(0, created), raw)
+		p, kind := mapToCiPipeline(models.PipelineId(rkey), time.Unix(0, created), raw)
 		payload, err := json.Marshal(p)
 		if err != nil {
 			skipped++

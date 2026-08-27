@@ -189,12 +189,11 @@ func validateResourceName(resource string) error {
 	return nil
 }
 
-func WorkflowReservationID(runID, owner, repoDid, knot, rkey, name string) string {
-	raw := fmt.Sprintf("%d:%s:%d:%s:%d:%s:%d:%s:%d:%s:%d:%s",
+func WorkflowReservationID(runID, owner, repoDid, rkey, name string) string {
+	raw := fmt.Sprintf("%d:%s:%d:%s:%d:%s:%d:%s:%d:%s",
 		len(runID), runID,
 		len(owner), owner,
 		len(repoDid), repoDid,
-		len(knot), knot,
 		len(rkey), rkey,
 		len(name), name,
 	)

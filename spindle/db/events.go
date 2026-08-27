@@ -24,9 +24,9 @@ type StatusRow struct {
 
 func insertStatusTx(tx DBTX, wid models.WorkflowId, kind models.StatusKind, workflowError *string, exitCode *int64) error {
 	_, err := tx.Exec(
-		`insert into workflow_statuses (rkey, workflow, status, error, exit_code, created_at)
+		`insert into workflow_statuses (pipeline_id, workflow, status, error, exit_code, created_at)
 		 values (?, ?, ?, ?, ?, ?)`,
-		wid.PipelineId.Rkey, wid.Name, string(kind), workflowError, exitCode,
+		wid.PipelineId, wid.Name, string(kind), workflowError, exitCode,
 		time.Now().Format(time.RFC3339Nano),
 	)
 	return err
@@ -40,7 +40,7 @@ func (d *DB) EventHighWater() (int64, error) {
 
 func (d *DB) GetEvents(cursor int64, limit int) ([]StatusRow, error) {
 	rows, err := d.Query(
-		`select id, rkey, workflow, status, error, exit_code
+		`select id, pipeline_id, workflow, status, error, exit_code
 		 from workflow_statuses
 		 where id > ?
 		 order by id asc
@@ -96,7 +96,7 @@ func (d *DB) CompleteMillLease(
 }
 
 func (d *DB) GetStatus(workflowId models.WorkflowId) (models.StatusKind, error) {
-	pipelineId := workflowId.PipelineId.Rkey
+	pipelineId := workflowId.PipelineId
 
 	var status string
 	err := d.QueryRow(
@@ -104,7 +104,7 @@ func (d *DB) GetStatus(workflowId models.WorkflowId) (models.StatusKind, error) 
 		select
 			status from workflow_statuses
 		where
-			rkey = ?
+			pipeline_id = ?
 			and workflow = ?
 		order by
 			id desc
@@ -135,8 +135,8 @@ func workflowStartupDelay(ctx context.Context, q statusQueryer, wid models.Workf
 			min(case when status = 'pending' then created_at end),
 			min(case when status = 'running' then created_at end)
 		from workflow_statuses
-		where rkey = ? and workflow = ?
-	`, wid.PipelineId.Rkey, wid.Name).Scan(&pending, &running)
+		where pipeline_id = ? and workflow = ?
+	`, string(wid.PipelineId), wid.Name).Scan(&pending, &running)
 	if err != nil {
 		return 0, false, err
 	}
@@ -171,9 +171,9 @@ func (tx *EventBatchTx) HasWorkflowStatus(ctx context.Context, wid models.Workfl
 	err := tx.tx.QueryRowContext(ctx, `
 		select exists(
 			select 1 from workflow_statuses
-			where rkey = ? and workflow = ? and status = ?
+			where pipeline_id = ? and workflow = ? and status = ?
 		)
-	`, wid.PipelineId.Rkey, wid.Name, status).Scan(&present)
+	`, string(wid.PipelineId), wid.Name, status).Scan(&present)
 	return present, err
 }
 
@@ -202,13 +202,12 @@ func (d *DB) StatusTimeout(workflowId models.WorkflowId, n *notifier.Notifier) e
 }
 
 type PipelineWorkflow struct {
-	Knot string
-	Rkey string
-	Name string
+	PipelineID models.PipelineId
+	Name       string
 }
 
 func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
-	rows, err := d.Query(`select rkey, knot, payload from pipelines where repo_did = ?`, repoDid)
+	rows, err := d.Query(`select pipeline_id, payload from pipelines where repo_did = ?`, repoDid)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +215,8 @@ func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
 
 	var out []PipelineWorkflow
 	for rows.Next() {
-		var rkey, knot, raw string
-		if err := rows.Scan(&rkey, &knot, &raw); err != nil {
+		var pipelineID, raw string
+		if err := rows.Scan(&pipelineID, &raw); err != nil {
 			return nil, err
 		}
 		var p tangled.CiPipeline
@@ -226,57 +225,51 @@ func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
 		}
 		for _, wf := range p.Workflows {
 			if wf != nil {
-				out = append(out, PipelineWorkflow{Knot: knot, Rkey: rkey, Name: wf.Name})
+				out = append(out, PipelineWorkflow{PipelineID: models.PipelineId(pipelineID), Name: wf.Name})
 			}
 		}
 	}
 	return out, rows.Err()
 }
 
-// PipelineKey is one exact pipeline at-uri identity
-type PipelineKey struct {
-	Knot string
-	Rkey string
-}
-
-func (d *DB) DeleteEventsByRepo(repoDid string, extra []PipelineKey) error {
+func (d *DB) DeletePipelinesByRepo(repoDid string, extra []models.PipelineId) error {
 	tx, err := d.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 
-	rows, err := tx.Query(`select rkey from pipelines where repo_did = ?`, repoDid)
+	rows, err := tx.Query(`select pipeline_id from pipelines where repo_did = ?`, repoDid)
 	if err != nil {
 		return err
 	}
 	seen := make(map[string]bool)
-	var rkeys []string
-	add := func(rkey string) {
-		if rkey != "" && !seen[rkey] {
-			seen[rkey] = true
-			rkeys = append(rkeys, rkey)
+	var pipelineIDs []string
+	add := func(pipelineID string) {
+		if pipelineID != "" && !seen[pipelineID] {
+			seen[pipelineID] = true
+			pipelineIDs = append(pipelineIDs, pipelineID)
 		}
 	}
 	for rows.Next() {
-		var rkey string
-		if err := rows.Scan(&rkey); err != nil {
+		var pipelineID string
+		if err := rows.Scan(&pipelineID); err != nil {
 			rows.Close()
 			return err
 		}
-		add(rkey)
+		add(pipelineID)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return err
 	}
 	rows.Close()
-	for _, key := range extra {
-		add(key.Rkey)
+	for _, id := range extra {
+		add(string(id))
 	}
 
-	for _, rkey := range rkeys {
-		if _, err := tx.Exec(`delete from workflow_statuses where rkey = ?`, rkey); err != nil {
+	for _, pipelineID := range pipelineIDs {
+		if _, err := tx.Exec(`delete from workflow_statuses where pipeline_id = ?`, pipelineID); err != nil {
 			return err
 		}
 	}

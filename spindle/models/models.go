@@ -6,8 +6,6 @@ import (
 	"slices"
 	"time"
 
-	"tangled.org/core/api/tangled"
-
 	"github.com/bluesky-social/indigo/atproto/syntax"
 )
 
@@ -15,14 +13,9 @@ var (
 	re = regexp.MustCompile(`[^a-zA-Z0-9_.-]`)
 )
 
-type PipelineId struct {
-	Knot string
-	Rkey string
-}
+type PipelineId syntax.RecordKey
 
-func (p *PipelineId) AtUri() syntax.ATURI {
-	return syntax.ATURI(fmt.Sprintf("at://did:web:%s/%s/%s", p.Knot, tangled.PipelineNSID, p.Rkey))
-}
+func (p PipelineId) String() string { return string(p) }
 
 type WorkflowId struct {
 	PipelineId
@@ -30,7 +23,7 @@ type WorkflowId struct {
 }
 
 func (wid WorkflowId) String() string {
-	return fmt.Sprintf("%s-%s-%s", normalize(wid.PipelineId.Knot), wid.PipelineId.Rkey, normalize(wid.Name))
+	return fmt.Sprintf("%s-%s", normalize(string(wid.PipelineId)), normalize(wid.Name))
 }
 
 func normalize(name string) string {

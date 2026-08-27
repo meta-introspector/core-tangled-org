@@ -77,7 +77,7 @@ func TestEndToEndDummyJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	if err := bdb.StatusPending(wid, &bn); err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestEndToEndDummyJobUsesRequiredLabelsAcrossExecutors(t *testing.T) {
 	if err != nil {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey-arm"}, Name: "build-arm"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey-arm"), Name: "build-arm"}
 
 	placeCtx, placeCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer placeCancel()
@@ -356,7 +356,7 @@ func waitForStatus(t *testing.T, d *db.DB, wid models.WorkflowId, want string) b
 			t.Fatalf("GetEvents: %v", err)
 		}
 		for _, ev := range evs {
-			if ev.Pipeline == wid.PipelineId.Rkey && ev.Workflow == wid.Name && ev.Status == want {
+			if ev.Pipeline == string(wid.PipelineId) && ev.Workflow == wid.Name && ev.Status == want {
 				return true
 			}
 		}

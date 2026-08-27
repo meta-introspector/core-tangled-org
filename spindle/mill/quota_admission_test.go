@@ -180,7 +180,7 @@ func TestPlaceChargesReportedResourcesToPipelineIdentity(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -222,7 +222,7 @@ func TestPlaceReleasesSeatBeforeWaitingOnQuota(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -259,7 +259,7 @@ func TestPlaceFailsAndReleasesSeatOnPermanentDenial(t *testing.T) {
 	m.RegisterMetrics(metrics)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	slot, err := m.place(ctx, "dummy", wid, testWorkflow("build"))
@@ -319,7 +319,7 @@ func TestPlaceRejectsRebidWithDifferentResources(t *testing.T) {
 		return map[string]int64{"workflows": 1, "vcpus": 2, "memory_mib": 2048}
 	})
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	slot, err := m.place(ctx, "dummy", wid, testWorkflow("build"))
@@ -347,7 +347,7 @@ func TestSlotReleaseReleasesQuotaExactlyOnce(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -369,7 +369,7 @@ func TestFailedLeaseAfterDisconnectReleasesQuotaOnce(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -406,7 +406,7 @@ func TestCacheReserveChargesTheLeaseSubject(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -508,7 +508,7 @@ func TestCacheReserveReplayRequiresSameResources(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -580,7 +580,7 @@ func TestCacheReserveDuplicateQueuesUntilFirstSettles(t *testing.T) {
 		return candB.sess
 	}
 	placeLease := func(name string) *RemoteLease {
-		wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: name}
+		wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: name}
 		slot, err := m.place(context.Background(), "dummy", wid, testWorkflow(name))
 		if err != nil {
 			t.Fatalf("place %s: %v", name, err)
@@ -649,7 +649,7 @@ func TestBidRejectsOutOfRangeReportedResources(t *testing.T) {
 		return map[string]int64{"workflows": -1, "vcpus": 2}
 	})
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancel()
 	slot, err := m.place(ctx, "dummy", wid, testWorkflow("build"))
@@ -675,7 +675,7 @@ func TestLiveQuotaReservationIDsSurviveRestart(t *testing.T) {
 	m, bdb := quotaMill(t, store)
 	addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	if _, err := m.place(context.Background(), "dummy", wid, testWorkflow("build")); err != nil {
 		t.Fatalf("place: %v", err)
 	}
@@ -728,7 +728,7 @@ func TestPersistedLeaseCarriesQuotaReservation(t *testing.T) {
 	m, bdb := quotaMill(t, store)
 	addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -757,7 +757,7 @@ func TestUnchargeablePlacementStillRuns(t *testing.T) {
 	// place its work
 	addQuotaCandidate(t, m, "node-a", func(int) map[string]int64 { return nil })
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -783,7 +783,7 @@ func TestCacheReservationDuplicateIDRace(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -860,7 +860,7 @@ func TestCacheReservationCommitAfterTeardown(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -951,7 +951,7 @@ func TestCacheReservationFailedReleaseRetry(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -1017,7 +1017,7 @@ func TestCacheReservationStaleEpochRejected(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -1094,7 +1094,7 @@ func TestCacheReservationTeardownCommitRetry(t *testing.T) {
 	m, _ := quotaMill(t, store)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	slot, err := m.place(context.Background(), "dummy", wid, testWorkflow("build"))
 	if err != nil {
 		t.Fatalf("place: %v", err)
@@ -1179,7 +1179,7 @@ func TestBlockedSendDoesNotFreezeMill(t *testing.T) {
 	m, _ := quotaMill(t, store)
 
 	candA := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
-	widA := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkeyA"}, Name: "buildA"}
+	widA := models.WorkflowId{PipelineId: models.PipelineId("rkeyA"), Name: "buildA"}
 	slotA, err := m.place(context.Background(), "dummy", widA, testWorkflow("buildA"))
 	if err != nil {
 		t.Fatalf("place A: %v", err)
@@ -1197,7 +1197,7 @@ func TestBlockedSendDoesNotFreezeMill(t *testing.T) {
 	m.mu.Unlock()
 
 	candB := addQuotaCandidate(t, m, "node-b", fixedReport(2, 2048))
-	widB := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkeyB"}, Name: "buildB"}
+	widB := models.WorkflowId{PipelineId: models.PipelineId("rkeyB"), Name: "buildB"}
 	slotB, err := m.place(context.Background(), "dummy", widB, testWorkflow("buildB"))
 	if err != nil {
 		t.Fatalf("place B: %v", err)
