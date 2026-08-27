@@ -676,7 +676,7 @@ func archiveWorkflowLog(l *slog.Logger, stores *artifactstore.Stores, database *
 		return
 	}
 	digest := "sha256:" + hex.EncodeToString(hash.Sum(nil))
-	if err := database.SaveArtifactRef(wid.String(), repoDID, wid.Name, ref, digest); err != nil {
+	if err := database.SaveArtifactRef(wid.String(), repoDID, wid, ref, digest); err != nil {
 		l.Error("save workflow log artifact", "wid", wid, "err", err)
 	}
 }

@@ -186,6 +186,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			id           integer primary key autoincrement,
 			lease_id     text not null,
 			repo_did     text not null,
+			knot         text not null,
+			rkey         text not null,
 			workflow     text not null,
 			ref          text not null,
 			hash         text not null
@@ -613,6 +615,34 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 				where mill_leases.lease_id = mill_artifacts.lease_id
 			), repo_did, '')
 			where coalesce(repo_did, '') = '';
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "mill-artifacts-workflow-identity", func(tx *sql.Tx) error {
+		for _, column := range []string{"knot", "rkey"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('mill_artifacts') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(
+				`alter table mill_artifacts add column ` + column + ` text not null default ''`,
+			); err != nil {
+				return err
+			}
+		}
+
+		_, err := tx.Exec(`
+			create index if not exists idx_mill_artifacts_workflow_identity
+			on mill_artifacts (knot, rkey, workflow, id desc)
 		`)
 		return err
 	}); err != nil {

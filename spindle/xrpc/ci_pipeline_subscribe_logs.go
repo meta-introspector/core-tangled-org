@@ -2,7 +2,9 @@ package xrpc
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -167,7 +169,11 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 			lines, stop, err := logview.Follow(ctx, x.Db, x.ArtifactReader, x.Config.Server.LogDir, wid, isFinished)
 			if err != nil {
-				l.ErrorContext(r.Context(), "failed to follow workflow log", "workflow", wfName, "err", err)
+				if errors.Is(err, sql.ErrNoRows) {
+					l.WarnContext(r.Context(), "archived workflow log unavailable", "workflow", wfName, "err", err)
+				} else {
+					l.ErrorContext(r.Context(), "failed to follow workflow log", "workflow", wfName, "err", err)
+				}
 				return
 			}
 			defer stop()

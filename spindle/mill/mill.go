@@ -1404,12 +1404,16 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 						if !strings.HasPrefix(a.GetHash(), "sha256:") {
 							return protoErrf("invalid log artifact hash %q", a.GetHash())
 						}
-						if tx != nil {
-							if err := tx.InsertArtifactRef(lease.id, lease.repoDID, lease.wid.Name, a.GetRef(), a.GetHash()); err != nil {
-								return err
+						if lease.wid.Knot == "" || lease.wid.Rkey == "" || lease.wid.Name == "" {
+							m.l.Error("skipping log artifact with incomplete workflow identity", "lease", lease.id, "wid", lease.wid)
+						} else {
+							if tx != nil {
+								if err := tx.InsertArtifactRef(lease.id, lease.repoDID, lease.wid, a.GetRef(), a.GetHash()); err != nil {
+									return err
+								}
 							}
+							artifactLeases = append(artifactLeases, lease)
 						}
-						artifactLeases = append(artifactLeases, lease)
 					}
 				}
 				pendingTerminals = append(pendingTerminals, pendingTerminal{

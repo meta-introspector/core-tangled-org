@@ -80,7 +80,7 @@ func TestDeleteMillLeasesByRepo(t *testing.T) {
 		if err := d.SaveMillLease(l); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Exec(`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash) values (?, ?, ?, ?, ?)`, l.LeaseID, l.RepoDID, l.Workflow, "logs/"+l.LeaseID+".log", "h"); err != nil {
+		if _, err := d.Exec(`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash) values (?, ?, ?, ?, ?, ?, ?)`, l.LeaseID, l.RepoDID, l.Knot, l.Rkey, l.Workflow, "logs/"+l.LeaseID+".log", "h"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := d.Exec(`insert into executor_pending_artifacts (lease_id, workflow, status, ref, hash) values (?, ?, 'done', 'r', 'h')`, l.LeaseID, l.Workflow); err != nil {

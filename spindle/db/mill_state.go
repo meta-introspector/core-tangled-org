@@ -6,6 +6,7 @@ import (
 
 	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
+	"tangled.org/core/spindle/models"
 )
 
 // recovery uses persisted identity, fencing and quota state
@@ -329,11 +330,14 @@ func (d *DB) ClearPendingArtifacts() error {
 	return err
 }
 
-func (tx *EventBatchTx) InsertArtifactRef(leaseID, repoDid, workflow, ref, hash string) error {
+func (tx *EventBatchTx) InsertArtifactRef(leaseID, repoDid string, wid models.WorkflowId, ref, hash string) error {
+	if err := validateWorkflowIdentity(wid); err != nil {
+		return err
+	}
 	_, err := tx.tx.Exec(
-		`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash)
-		 values (?, ?, ?, ?, ?)`,
-		leaseID, repoDid, workflow, ref, hash,
+		`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash)
+		 values (?, ?, ?, ?, ?, ?, ?)`,
+		leaseID, repoDid, wid.Knot, wid.Rkey, wid.Name, ref, hash,
 	)
 	return err
 }

@@ -1,5 +1,11 @@
 package db
 
+import (
+	"errors"
+
+	"tangled.org/core/spindle/models"
+)
+
 type FinishedLog struct {
 	LeaseID  string
 	Workflow string
@@ -7,14 +13,17 @@ type FinishedLog struct {
 	Hash     string
 }
 
-func (d *DB) GetFinishedLog(workflow string) (*FinishedLog, error) {
+func (d *DB) GetFinishedLog(wid models.WorkflowId) (*FinishedLog, error) {
+	if err := validateWorkflowIdentity(wid); err != nil {
+		return nil, err
+	}
 	var fl FinishedLog
 	err := d.QueryRow(
 		`select lease_id, workflow, ref, hash
 		 from mill_artifacts
-		 where workflow = ?
+		 where knot = ? and rkey = ? and workflow = ?
 		 order by id desc limit 1`,
-		workflow,
+		wid.Knot, wid.Rkey, wid.Name,
 	).Scan(&fl.LeaseID, &fl.Workflow, &fl.Ref, &fl.Hash)
 	if err != nil {
 		return nil, err
@@ -22,11 +31,21 @@ func (d *DB) GetFinishedLog(workflow string) (*FinishedLog, error) {
 	return &fl, nil
 }
 
-func (d *DB) SaveArtifactRef(leaseID, repoDid, workflow, ref, hash string) error {
+func (d *DB) SaveArtifactRef(leaseID, repoDid string, wid models.WorkflowId, ref, hash string) error {
+	if err := validateWorkflowIdentity(wid); err != nil {
+		return err
+	}
 	_, err := d.Exec(
-		`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash)
-		 values (?, ?, ?, ?, ?)`,
-		leaseID, repoDid, workflow, ref, hash,
+		`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash)
+		 values (?, ?, ?, ?, ?, ?, ?)`,
+		leaseID, repoDid, wid.Knot, wid.Rkey, wid.Name, ref, hash,
 	)
 	return err
+}
+
+func validateWorkflowIdentity(wid models.WorkflowId) error {
+	if wid.Knot == "" || wid.Rkey == "" || wid.Name == "" {
+		return errors.New("incomplete workflow identity")
+	}
+	return nil
 }

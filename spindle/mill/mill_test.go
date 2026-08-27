@@ -676,6 +676,50 @@ func TestTerminalBeforeACK(t *testing.T) {
 	}
 }
 
+func TestTerminalWithIncompleteIdentityAdvancesCursor(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	sess := newSession("node-1", "inc-1", nil, scriptedEncoder(func(*millproto.Message) error { return nil }), discardLogger())
+	m.attachSession(sess)
+
+	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Rkey: "r"}, Name: "build"}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   1,
+			LeaseId: lease.id,
+			Payload: &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{
+				Status: millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS,
+				LogArtifact: &millv1.LogArtifact{
+					Ref:  "logs/" + lease.id + ".log",
+					Hash: "sha256:test",
+				},
+			}},
+		}},
+	})
+	if err != nil {
+		t.Fatalf("onEventBatch: %v", err)
+	}
+
+	m.mu.Lock()
+	seqno := m.nodeSeqno[sess.nodeID+"/"+sess.epoch]
+	m.mu.Unlock()
+	if seqno != 1 {
+		t.Fatalf("cursor = %d, want 1", seqno)
+	}
+	var artifacts int
+	if err := bdb.QueryRow(`select count(*) from mill_artifacts`).Scan(&artifacts); err != nil {
+		t.Fatal(err)
+	}
+	if artifacts != 0 {
+		t.Fatalf("artifact rows = %d, want 0", artifacts)
+	}
+}
+
 func TestExecutorRestartEmptySnapshot(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 

@@ -95,7 +95,7 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if err := s.db.SaveMillLease(db.MillLease{LeaseID: "l" + sfx, NodeID: "n1", Epoch: "e1", Engine: "microvm", Knot: "knot.example.com", Rkey: "p" + sfx, Workflow: "w" + sfx, State: "active", RepoDID: repoDid.String()}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.db.Exec(`insert into mill_artifacts (lease_id, repo_did, workflow, ref, hash) values (?, ?, ?, ?, 'h')`, "l"+sfx, repoDid.String(), "w"+sfx, "out/l"+sfx+".bin"); err != nil {
+	if _, err := s.db.Exec(`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash) values (?, ?, 'knot.example.com', ?, ?, ?, 'h')`, "l"+sfx, repoDid.String(), "p"+sfx, "w"+sfx, "out/l"+sfx+".bin"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.Exec(`insert into quota_allocations (repo_did, resource, kind, key, amount) values (?, 'compute', 'generic', 'k', 1)`, repoDid.String()); err != nil {
@@ -248,7 +248,7 @@ func TestWipeRepoRemovesLocalEngineArtifacts(t *testing.T) {
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "p1"}, Name: "w1"}
 	localRef := "logs/" + wid.String() + ".log"
-	if err := s.db.SaveArtifactRef(wid.String(), repoDid.String(), wid.Name, localRef, "h"); err != nil {
+	if err := s.db.SaveArtifactRef(wid.String(), repoDid.String(), wid, localRef, "h"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.stores.PutFile(ctx, localRef, writeTempFile(t, "log")); err != nil && len(err) > 0 {

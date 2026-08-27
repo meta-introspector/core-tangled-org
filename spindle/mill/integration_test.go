@@ -129,6 +129,14 @@ func TestEndToEndDummyJob(t *testing.T) {
 		t.Fatalf("mill live log file was not removed after terminal artifact was recorded")
 	}
 
+	archived, err := bdb.GetFinishedLog(wid)
+	if err != nil {
+		t.Fatalf("GetFinishedLog: %v", err)
+	}
+	if archived.Workflow != wid.Name || archived.Ref == "" {
+		t.Fatalf("archived log = %+v, want artifact for %s", archived, wid)
+	}
+
 	if !waitForStatus(t, bdb, wid, "running") {
 		events, _ := bdb.GetEvents(0, 1000)
 		t.Logf("mill events after completion: %+v", events)
