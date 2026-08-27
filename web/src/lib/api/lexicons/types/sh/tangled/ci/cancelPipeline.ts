@@ -8,9 +8,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.ci.cancelPipeline", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * pipeline TID
+       * pipeline ID
        */
-      pipeline: /*#__PURE__*/ v.tidString(),
+      pipeline: /*#__PURE__*/ v.string(),
       /**
        * git repository DID
        */
