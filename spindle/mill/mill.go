@@ -30,12 +30,14 @@ import (
 )
 
 const (
-	defaultReconnectGrace    = 45 * time.Second
-	defaultJobTimeout        = 24 * time.Hour
-	defaultBidTimeout        = 5 * time.Second
-	defaultTopK              = 3
-	defaultMaxPending        = 100
-	defaultQuarantineStrikes = 3
+	defaultReconnectGrace        = 45 * time.Second
+	defaultJobTimeout            = 24 * time.Hour
+	defaultBidTimeout            = 5 * time.Second
+	defaultTopK                  = 3
+	defaultMaxPending            = 100
+	defaultQuarantineStrikes     = 3
+	defaultCancelAckTimeout      = 10 * time.Second
+	defaultCancelTeardownTimeout = 10 * time.Minute
 )
 
 // repeated protocol errors quarantine the node
@@ -47,13 +49,15 @@ func protoErrf(format string, args ...any) error {
 
 type Config struct {
 	// mill appends live-tailed executor lines here so logview can follow running remote jobs
-	LogDir         string
-	MaxPending     int
-	ReconnectGrace time.Duration
-	JobTimeout     time.Duration
-	BidTimeout     time.Duration
-	TopK           int
-	CancelTimeout  time.Duration
+	LogDir           string
+	MaxPending       int
+	ReconnectGrace   time.Duration
+	JobTimeout       time.Duration
+	BidTimeout       time.Duration
+	TopK             int
+	CancelAckTimeout time.Duration
+	// teardown can take minutes after the cancel is acknowledged
+	CancelTeardownTimeout time.Duration
 	// how many protocol-violating session deaths in a row quarantine the node
 	QuarantineStrikes int
 }
@@ -96,8 +100,11 @@ func New(l *slog.Logger, cfg Config) *Mill {
 	if cfg.MaxPending <= 0 {
 		cfg.MaxPending = defaultMaxPending
 	}
-	if cfg.CancelTimeout <= 0 {
-		cfg.CancelTimeout = 10 * time.Second
+	if cfg.CancelAckTimeout <= 0 {
+		cfg.CancelAckTimeout = defaultCancelAckTimeout
+	}
+	if cfg.CancelTeardownTimeout <= 0 {
+		cfg.CancelTeardownTimeout = defaultCancelTeardownTimeout
 	}
 	if cfg.QuarantineStrikes <= 0 {
 		cfg.QuarantineStrikes = defaultQuarantineStrikes
@@ -1126,7 +1133,7 @@ func (m *Mill) sendCancel(sess *millSession, lease *RemoteLease, reason string) 
 	}}); err != nil {
 		return
 	}
-	time.AfterFunc(m.cfg.CancelTimeout, func() { m.checkCancelDeadline(lease) })
+	time.AfterFunc(m.cfg.CancelAckTimeout, func() { m.checkCancelAck(lease) })
 }
 
 func (m *Mill) sessionForNode(nodeID string) *millSession {
@@ -1438,35 +1445,62 @@ func (m *Mill) onCancelAck(sess *millSession, ca *millv1.CancelAck) {
 	if lease == nil || lease.nodeID != sess.nodeID {
 		return
 	}
-	lease.mu.Lock()
-	lease.cancelAcked = true
-	lease.mu.Unlock()
+	if !lease.markCancelAcked() {
+		return
+	}
+	time.AfterFunc(m.cfg.CancelTeardownTimeout, func() { m.checkCancelTeardown(lease) })
 }
 
-func (m *Mill) checkCancelDeadline(lease *RemoteLease) {
+func (m *Mill) checkCancelAck(lease *RemoteLease) {
 	lease.mu.Lock()
 	isDone := (lease.state == leaseDone)
 	isAcked := lease.cancelAcked
 	lease.mu.Unlock()
 
-	if isDone && isAcked {
+	if isDone || isAcked {
 		return
 	}
 
-	m.l.Warn("node failed to comply with cancel request within deadline, quarantining", "node", lease.nodeID, "lease", lease.id, "done", isDone, "acked", isAcked)
+	m.mu.Lock()
+	sess := m.sessions[lease.nodeID]
+	disconnected := sess == nil || sess.disconnected
+	m.mu.Unlock()
+	if disconnected {
+		// reconnect replays the cancel, the grace timer handles nodes that never return
+		return
+	}
 
-	reason := fmt.Sprintf("cancel noncompliance for lease %s (done: %t, acked: %t)", lease.id, isDone, isAcked)
+	m.l.Warn("node did not acknowledge cancel request within deadline, quarantining", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelAckTimeout)
+
+	reason := fmt.Sprintf("cancel unacknowledged for lease %s after %s", lease.id, m.cfg.CancelAckTimeout)
 	if m.db != nil {
 		if err := m.db.QuarantineExecutor(lease.nodeID, reason); err != nil {
 			m.l.Error("failed to quarantine executor", "node", lease.nodeID, "err", err)
 		}
 	}
 
-	m.mu.Lock()
-	sess := m.sessions[lease.nodeID]
-	m.mu.Unlock()
-	if sess != nil {
-		sess.close()
+	sess.close()
+}
+
+// don't fail the node's other jobs because one teardown got stuck
+func (m *Mill) checkCancelTeardown(lease *RemoteLease) {
+	if lease.getState() == leaseDone {
+		return
+	}
+
+	_, cancelReason := lease.cancelRequested()
+	reason := fmt.Sprintf("%s (node teardown exceeded %s)", cancelReason, m.cfg.CancelTeardownTimeout)
+	m.l.Warn("acked cancel exceeded teardown deadline; finishing lease without the node's terminal", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelTeardownTimeout)
+
+	status := string(models.StatusKindCancelled)
+	if lease.orphaned {
+		if err := m.finishOrphan(lease, status, &reason, nil); err != nil {
+			m.l.Error("finish orphan after cancel teardown deadline failed", "lease", lease.id, "err", err)
+		}
+		return
+	}
+	if err := m.finishLiveLease(lease, status, reason); err != nil {
+		m.l.Error("finish lease after cancel teardown deadline failed", "lease", lease.id, "err", err)
 	}
 }
 

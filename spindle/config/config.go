@@ -162,18 +162,20 @@ const (
 
 // fields are selectively active depending on the role
 type Mill struct {
-	URL                string        `env:"URL"`                          // mill websocket endpoint dialled by the executor
-	SharedSecret       string        `env:"SHARED_SECRET"`                // the executor's token for dialing the mill
-	MaxPending         int           `env:"MAX_PENDING, default=100"`     // mill pending job queue limit
-	ReconnectGrace     time.Duration `env:"RECONNECT_GRACE, default=45s"` // reconnect window before leases are failed
-	DrainTimeout       time.Duration `env:"DRAIN_TIMEOUT, default=20m"`
-	Seats              int           `env:"SEATS, default=4"` // executor seats advertised to the mill
-	Labels             []string      `env:"LABELS"`           // executor capability labels
-	ArtifactStore      string        `env:"ARTIFACT_STORE"`   // store shared by mill and its executors
-	JumpListenAddr     string        `env:"JUMP_LISTEN_ADDR"`
-	JumpHostKeyPath    string        `env:"JUMP_HOST_KEY_PATH"`
-	DebugExecutorPort  uint32        `env:"DEBUG_EXECUTOR_PORT, default=2223"`
-	MaxJumpConnections int           `env:"MAX_JUMP_CONNECTIONS, default=128"`
+	URL                   string        `env:"URL"`                          // mill websocket endpoint dialled by the executor
+	SharedSecret          string        `env:"SHARED_SECRET"`                // the executor's token for dialing the mill
+	MaxPending            int           `env:"MAX_PENDING, default=100"`     // mill pending job queue limit
+	ReconnectGrace        time.Duration `env:"RECONNECT_GRACE, default=45s"` // reconnect window before leases are failed
+	CancelAckTimeout      time.Duration `env:"CANCEL_ACK_TIMEOUT, default=10s"`
+	CancelTeardownTimeout time.Duration `env:"CANCEL_TEARDOWN_TIMEOUT, default=10m"`
+	DrainTimeout          time.Duration `env:"DRAIN_TIMEOUT, default=20m"`
+	Seats                 int           `env:"SEATS, default=4"` // executor seats advertised to the mill
+	Labels                []string      `env:"LABELS"`           // executor capability labels
+	ArtifactStore         string        `env:"ARTIFACT_STORE"`   // store shared by mill and its executors
+	JumpListenAddr        string        `env:"JUMP_LISTEN_ADDR"`
+	JumpHostKeyPath       string        `env:"JUMP_HOST_KEY_PATH"`
+	DebugExecutorPort     uint32        `env:"DEBUG_EXECUTOR_PORT, default=2223"`
+	MaxJumpConnections    int           `env:"MAX_JUMP_CONNECTIONS, default=128"`
 }
 type Tracing struct {
 	Endpoint    string  `env:"ENDPOINT"`

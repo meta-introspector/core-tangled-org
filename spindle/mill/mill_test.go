@@ -783,13 +783,12 @@ func TestClaimedSweep(t *testing.T) {
 	}
 }
 
-func TestCancelDeadline(t *testing.T) {
-	m, _ := restoreTestMill(t, Config{CancelTimeout: 50 * time.Millisecond})
+func TestUnacknowledgedCancelQuarantinesNode(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: 50 * time.Millisecond})
+	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
 
 	sessClosed := make(chan struct{})
-	sess := newSession("node-1", "inc-1", nil, scriptedEncoder(func(msg *millproto.Message) error {
-		return nil
-	}), discardLogger())
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 	sess.closeTransport = func() error {
 		close(sessClosed)
 		return nil
@@ -807,8 +806,90 @@ func TestCancelDeadline(t *testing.T) {
 
 	select {
 	case <-sessClosed:
-	case <-time.After(1 * time.Second):
-		t.Fatal("session was not closed after cancel deadline expiration")
+	case <-time.After(2 * time.Second):
+		t.Fatal("session was not closed after the cancel went unacknowledged")
+	}
+	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || ok {
+		t.Fatalf("executor still admitted after ignoring a cancel: ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestAckedCancelFinishesOnlyItsLeaseAfterTeardownDeadline(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{
+		ReconnectGrace:        time.Minute,
+		CancelAckTimeout:      30 * time.Millisecond,
+		CancelTeardownTimeout: 150 * time.Millisecond,
+	})
+	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
+
+	sessClosed := make(chan struct{})
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	sess.closeTransport = func() error {
+		close(sessClosed)
+		return nil
+	}
+	m.attachSession(sess)
+
+	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.destroy(lease.wid)
+	m.onCancelAck(sess, &millv1.CancelAck{LeaseId: lease.id})
+
+	time.Sleep(80 * time.Millisecond)
+	select {
+	case <-sessClosed:
+		t.Fatal("session was closed while an acked cancel was still tearing down")
+	default:
+	}
+
+	select {
+	case res := <-lease.terminal:
+		if res.GetStatus() != millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED {
+			t.Fatalf("terminal status = %v, want CANCELLED", res.GetStatus())
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("teardown deadline passed without the mill finishing the lease")
+	}
+
+	select {
+	case <-sessClosed:
+		t.Fatal("teardown deadline closed the session, failing the node's other jobs")
+	default:
+	}
+	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
+		t.Fatalf("node quarantined for a slow teardown: ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestCancelAckDeadlineSparesDisconnectedNode(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
+
+	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(sess)
+
+	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.destroy(lease.wid)
+	m.detachSession(sess)
+
+	m.checkCancelAck(lease)
+
+	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
+		t.Fatalf("node quarantined for a cancel it could not answer: ok = %v, err = %v", ok, err)
 	}
 }
 

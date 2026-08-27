@@ -143,6 +143,17 @@ func (l *RemoteLease) requestCancel(reason string) cancelAction {
 	return cancelRemote
 }
 
+// reconnect can replay the cancel, only the first ack starts the teardown timer
+func (l *RemoteLease) markCancelAcked() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cancelAcked {
+		return false
+	}
+	l.cancelAcked = true
+	return true
+}
+
 func (l *RemoteLease) cancelRequested() (bool, string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

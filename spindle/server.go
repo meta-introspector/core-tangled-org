@@ -590,9 +590,11 @@ func Run(ctx context.Context) error {
 		// on a mill host, engines place jobs on executors instead of running
 		// them. all names share one Mill
 		m = mill.New(log.SubLogger(logger, "mill"), mill.Config{
-			LogDir:         cfg.Server.LogDir,
-			MaxPending:     cfg.Mill.MaxPending,
-			ReconnectGrace: cfg.Mill.ReconnectGrace,
+			LogDir:                cfg.Server.LogDir,
+			MaxPending:            cfg.Mill.MaxPending,
+			ReconnectGrace:        cfg.Mill.ReconnectGrace,
+			CancelAckTimeout:      cfg.Mill.CancelAckTimeout,
+			CancelTeardownTimeout: cfg.Mill.CancelTeardownTimeout,
 		})
 		engines = map[string]models.Engine{
 			"nixery":  mill.NewEngine("nixery", m),
