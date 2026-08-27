@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
@@ -20,6 +21,7 @@ import (
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"tangled.org/core/spindle/db"
 )
 
 var forbiddenLabelValues = []string{
@@ -905,5 +907,35 @@ func TestWorkflowQueueAndExecutorMetrics(t *testing.T) {
 	seats := families["spindle_executor_seats"]
 	if seats == nil || len(seats.GetMetric()) != 1 || seats.GetMetric()[0].GetGauge().GetValue() != 8 {
 		t.Fatalf("spindle_executor_seats = %v, want 8", seats)
+	}
+}
+
+func TestDBCollectorUsesLatestNormalizedWorkflowStatus(t *testing.T) {
+	ctx := context.Background()
+	database, err := db.Make(ctx, filepath.Join(t.TempDir(), "metrics.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer database.Close()
+	for _, row := range []struct {
+		pipeline, workflow, status string
+	}{
+		{"p1", "build", "pending"},
+		{"p1", "build", "running"},
+		{"p2", "test", "failed"},
+		{"p1", "build", "success"},
+	} {
+		if _, err := database.Exec(`insert into workflow_statuses (rkey, workflow, status, created_at) values (?, ?, ?, ?)`, row.pipeline, row.workflow, row.status, time.Now().Format(time.RFC3339)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	collector := &dbCollector{
+		db:                 database,
+		collectionFailures: prometheus.NewCounter(prometheus.CounterOpts{Name: "test_collection_failures_total"}),
+		workflowStatus:     make(map[string]int),
+	}
+	collector.refresh(ctx)
+	if collector.workflowStatus["success"] != 1 || collector.workflowStatus["failed"] != 1 || len(collector.workflowStatus) != 2 {
+		t.Fatalf("workflow statuses = %#v", collector.workflowStatus)
 	}
 }

@@ -291,8 +291,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					"workflow_id", wid.String(),
 				)
 
-				if st, err := db.GetStatus(wid); err == nil && models.StatusKind(st.Status).IsFinish() {
-					wl.Info("skipping finished workflow", "wid", wid, "status", st.Status)
+				if st, err := db.GetStatus(wid); err == nil && st.IsFinish() {
+					wl.Info("skipping finished workflow", "wid", wid, "status", st)
 					return
 				}
 

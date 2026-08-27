@@ -78,8 +78,8 @@ func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Status != string(models.StatusKindPending) {
-		t.Fatalf("status = %q, want pending", status.Status)
+	if status != models.StatusKindPending {
+		t.Fatalf("status = %q, want pending", status)
 	}
 	job, err := database.DequeueJob(ctx)
 	if err != nil {

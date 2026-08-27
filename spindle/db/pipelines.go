@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/orm"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/workflow"
 )
@@ -17,57 +18,42 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDid string, commits []strin
 		limit = 30
 	}
 
-	var query string
-	var args []any
-	query = `
-		select
-			rkey, event, created from events
-		where
-			nsid = 'sh.tangled.pipeline'
-			and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'), json_extract(event, '$.triggerMetadata.repo.did')) = ?
-	`
-	args = append(args, repoDid)
-
+	filters := []orm.Filter{orm.FilterEq("repo_did", repoDid)}
+	// only filter when asked: FilterIn compiles an empty slice to `1 = 0`
 	if len(commits) > 0 {
-		placeholders := make([]string, len(commits))
-		for i := range commits {
-			placeholders[i] = "?"
-			args = append(args, commits[i])
-		}
-		query += ` and coalesce(
-			json_extract(event, '$.triggerMetadata.push.newSha'),
-			json_extract(event, '$.triggerMetadata.pullRequest.sourceSha'),
-			json_extract(event, '$.triggerMetadata.manual.sha')
-		) in (` + strings.Join(placeholders, ",") + ")"
+		filters = append(filters, orm.FilterIn("commit_sha", commits))
 	}
-
 	if len(kinds) > 0 {
-		placeholders := make([]string, len(kinds))
-		for i := range kinds {
-			placeholders[i] = "?"
-			args = append(args, kinds[i])
-		}
-		query += " and json_extract(event, '$.triggerMetadata.kind') in (" + strings.Join(placeholders, ",") + ")"
+		filters = append(filters, orm.FilterIn("kind", kinds))
 	}
 
-	if cursor != "" {
-		if cVal, err := strconv.ParseInt(cursor, 10, 64); err == nil {
-			query += " and created < ?"
-			args = append(args, cVal)
-		}
+	var conditions []string
+	var args []any
+	for _, filter := range filters {
+		conditions = append(conditions, filter.Condition())
+		args = append(args, filter.Arg()...)
 	}
+	whereClause := " where " + strings.Join(conditions, " and ")
 
-	// First get total count
 	var total int64
-	countQuery := "select count(*) from (" + query + ")"
-	if err := d.QueryRowContext(ctx, countQuery, args...).Scan(&total); err != nil {
+	if err := d.QueryRowContext(ctx,
+		`select count(*) from pipelines`+whereClause, args...).Scan(&total); err != nil {
 		return nil, "", 0, err
 	}
 
-	query += " order by created desc limit ?"
+	// the cursor bounds the page but not the total, so it joins after the count
+	if cursor != "" {
+		if cVal, err := strconv.ParseInt(cursor, 10, 64); err == nil {
+			filter := orm.FilterLt("id", cVal)
+			conditions = append(conditions, filter.Condition())
+			args = append(args, filter.Arg()...)
+			whereClause = " where " + strings.Join(conditions, " and ")
+		}
+	}
 	args = append(args, limit)
 
-	rows, err := d.QueryContext(ctx, query, args...)
+	rows, err := d.QueryContext(ctx,
+		`select id, payload from pipelines`+whereClause+` order by id desc limit ?`, args...)
 	if err != nil {
 		return nil, "", 0, err
 	}
@@ -99,64 +85,79 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDid string, commits []strin
 	rows.Close()
 
 	var pipelines []*tangled.CiPipeline
-	var lastCreated int64
+	var lastId int64
 
-	for _, row := range rawRows {
-		lastCreated = row.created
-
-		var rawPipeline tangled.Pipeline
-		if err := json.Unmarshal([]byte(row.eventJson), &rawPipeline); err != nil {
-			continue
-		}
-
-		p, err := d.mapToCiPipeline(row.rkey, row.created, rawPipeline)
-		if err != nil {
+	for rows.Next() {
+		var id int64
+		var payload string
+		if err := rows.Scan(&id, &payload); err != nil {
 			return nil, "", 0, err
 		}
-		pipelines = append(pipelines, p)
+		var p tangled.CiPipeline
+		if err := json.Unmarshal([]byte(payload), &p); err != nil {
+			continue
+		}
+		lastId = id
+		pipelines = append(pipelines, &p)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, "", 0, err
+	}
+
+	if err := d.applyStatuses(ctx, pipelines); err != nil {
+		return nil, "", 0, err
+	}
 	}
 
 	nextCursor := ""
 	if len(pipelines) == limit {
-		nextCursor = strconv.FormatInt(lastCreated, 10)
+		nextCursor = strconv.FormatInt(lastId, 10)
 	}
 
 	return pipelines, nextCursor, total, nil
 }
 
-func (d *DB) GetPipeline(ctx context.Context, rkey string) (*tangled.CiPipeline, error) {
-	var eventJson string
-	var created int64
-	err := d.QueryRowContext(ctx,
-		`
-		select
-			event, created from events
-		where
-			nsid = 'sh.tangled.pipeline'
-			and rkey = ?
-		`,
-		rkey,
-	).Scan(&eventJson, &created)
-
-	if err != nil {
-		return nil, err
+// GetPipelineWithKnot also returns the knot the pipeline was created on, which
+// subscribePipelineLogs needs to locate the workflow log file.
+func (d *DB) GetPipelineWithKnot(ctx context.Context, rkey string) (*tangled.CiPipeline, string, error) {
+	var payload, knot string
+	if err := d.QueryRowContext(ctx,
+		`select payload, knot from pipelines where rkey = ?`, rkey,
+	).Scan(&payload, &knot); err != nil {
+		return nil, "", err
 	}
 
-	var rawPipeline tangled.Pipeline
-	if err := json.Unmarshal([]byte(eventJson), &rawPipeline); err != nil {
-		return nil, err
+	var p tangled.CiPipeline
+	if err := json.Unmarshal([]byte(payload), &p); err != nil {
+		return nil, "", err
 	}
 
-	return d.mapToCiPipeline(rkey, created, rawPipeline)
+	if err := d.applyStatuses(ctx, []*tangled.CiPipeline{&p}); err != nil {
+		return nil, "", err
+	}
+	return &p, knot, nil
 }
 
-func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (*tangled.CiPipeline, error) {
-	createdAtStr := time.Unix(0, created).Format(time.RFC3339)
+func (d *DB) GetPipeline(ctx context.Context, rkey string) (*tangled.CiPipeline, error) {
+	p, _, err := d.GetPipelineWithKnot(ctx, rkey)
+	return p, err
+}
+
+// mapToCiPipeline converts a compiled legacy pipeline into the sh.tangled.ci.pipeline
+// payload we store, plus the columns we index on. workflow statuses in the returned
+// payload are always "pending": the read path overwrites them from workflow_statuses,
+// so the payload never has to be rewritten as a pipeline progresses.
+//
+// kind is taken straight from raw.TriggerMetadata.Kind, which already holds the
+// workflow.TriggerKind vocabulary the queryPipelines `kinds` param uses. Producing it
+// in the same switch as the trigger union keeps the two from disagreeing.
+func mapToCiPipeline(rkey string, createdAt time.Time, raw tangled.Pipeline) (*tangled.CiPipeline, workflow.TriggerKind) {
+	createdAtStr := createdAt.Format(time.RFC3339)
 
 	var repoDidStr string
 	if raw.TriggerMetadata != nil && raw.TriggerMetadata.Repo != nil {
-		if raw.TriggerMetadata.Repo.RepoDid != nil {
-			repoDidStr = *raw.TriggerMetadata.Repo.RepoDid
+		if rd := raw.TriggerMetadata.Repo.RepoDid; rd != nil && *rd != "" {
+			repoDidStr = *rd
 		} else {
 			repoDidStr = raw.TriggerMetadata.Repo.Did
 		}
@@ -164,9 +165,11 @@ func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (
 
 	commitSha := ""
 	var trigger tangled.CiPipeline_Trigger
+	var kind workflow.TriggerKind
 
 	if raw.TriggerMetadata != nil {
-		switch workflow.TriggerKind(raw.TriggerMetadata.Kind) {
+		kind = workflow.TriggerKind(raw.TriggerMetadata.Kind)
+		switch kind {
 		case workflow.TriggerKindPush:
 			if raw.TriggerMetadata.Push != nil {
 				commitSha = raw.TriggerMetadata.Push.NewSha
@@ -201,35 +204,20 @@ func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (
 		}
 	}
 
-	var workflows []*tangled.CiPipeline_Workflow
+	workflows := make([]*tangled.CiPipeline_Workflow, 0, len(raw.Workflows))
 	for _, wf := range raw.Workflows {
-		status := "pending"
-		var startedAt, finishedAt, wfError *string
-
-		if raw.TriggerMetadata != nil && raw.TriggerMetadata.Repo != nil {
-			wfId := models.WorkflowId{
-				PipelineId: models.PipelineId{
-					Knot: raw.TriggerMetadata.Repo.Knot,
-					Rkey: rkey,
-				},
-				Name: wf.Name,
-			}
-
-			wfStatus, err := d.GetStatus(wfId)
-			if err == nil && wfStatus != nil {
-				status = wfStatus.Status
-				startedAt, finishedAt = d.GetWorkflowTimes(wfId)
-				wfError = wfStatus.Error
-			}
+		if wf == nil {
+			continue
 		}
 
+		// NOTE: workflow statuses will be filled from caller
 		workflows = append(workflows, &tangled.CiPipeline_Workflow{
 			Id:         wf.Name,
 			Name:       wf.Name,
-			Status:     status,
-			StartedAt:  startedAt,
-			FinishedAt: finishedAt,
-			Error:      wfError,
+			Status:     string(models.StatusKindPending),
+			StartedAt:  nil,
+			FinishedAt: nil,
+			Error:      nil,
 		})
 	}
 
@@ -246,7 +234,7 @@ func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (
 		Trigger:    &trigger,
 		Workflows:  workflows,
 		SourceRepo: sourceRepo,
-	}, nil
+	}, kind
 }
 
 func pipelinePairsToCiTriggerPairs(inputs []*tangled.Pipeline_Pair) []*tangled.CiTrigger_Pair {
@@ -266,24 +254,109 @@ func pipelinePairsToCiTriggerPairs(inputs []*tangled.Pipeline_Pair) []*tangled.C
 	return pairs
 }
 
-func (d *DB) GetWorkflowTimes(workflowId models.WorkflowId) (startedAt, finishedAt *string) {
-	pipelineAtUri := workflowId.PipelineId.AtUri()
+// knot is stored only because the workflow log path still embeds it; it is not
+// part of pipeline identity and nothing resolves or dials it.
+func (d *DB) CreatePipeline(id models.PipelineId, raw tangled.Pipeline) error {
+	p, kind := mapToCiPipeline(id.Rkey, time.Now(), raw)
+	payload, err := json.Marshal(p)
+	if err != nil {
+		return err
+	}
+	_, err = d.Exec(
+		`insert into pipelines (rkey, knot, repo_did, commit_sha, kind, payload) values (?, ?, ?, ?, ?, ?)`,
+		id.Rkey, id.Knot, p.Repo, p.Commit, string(kind), string(payload),
+	)
+	return err
+}
 
-	_ = d.QueryRow(
-		`
-		select
-			min(case when json_extract(event, '$.status') = 'running' then json_extract(event, '$.createdAt') end),
-			max(case when json_extract(event, '$.status') in ('success', 'failed', 'timeout', 'cancelled') then json_extract(event, '$.createdAt') end)
-		from events
-		where
-			nsid = ?
-			and json_extract(event, '$.pipeline') = ?
-			and json_extract(event, '$.workflow') = ?
-		`,
-		tangled.PipelineStatusNSID,
-		string(pipelineAtUri),
-		workflowId.Name,
-	).Scan(&startedAt, &finishedAt)
+// applyStatuses overlays live workflow status onto stored payloads with a single
+// query for the whole page, replacing the old per-workflow GetStatus +
+// GetWorkflowTimes fan-out. CiPipeline.Id is the rkey, so no parallel slice.
+func (d *DB) applyStatuses(ctx context.Context, pipelines []*tangled.CiPipeline) error {
+	if len(pipelines) == 0 {
+		return nil
+	}
 
-	return
+	rkeys := make([]string, 0, len(pipelines))
+	for _, p := range pipelines {
+		rkeys = append(rkeys, p.Id)
+	}
+
+	statuses, err := d.workflowStatuses(ctx, rkeys)
+	if err != nil {
+		return err
+	}
+
+	for _, p := range pipelines {
+		for _, wf := range p.Workflows {
+			if wf == nil {
+				continue
+			}
+			st, ok := statuses[wfKey{p.Id, wf.Name}]
+			if !ok {
+				continue
+			}
+			wf.Status = st.Status
+			wf.Error = st.Error
+			wf.StartedAt = st.StartedAt
+			wf.FinishedAt = st.FinishedAt
+		}
+	}
+	return nil
+}
+
+type wfKey struct {
+	Rkey     string
+	Workflow string
+}
+
+type wfStatus struct {
+	Status     string
+	Error      *string
+	StartedAt  *string
+	FinishedAt *string
+}
+
+func (d *DB) workflowStatuses(ctx context.Context, rkeys []string) (map[wfKey]wfStatus, error) {
+	filter := orm.FilterIn("rkey", rkeys)
+	rows, err := d.QueryContext(ctx,
+		`select rkey, workflow, status, error, created_at
+		 from workflow_statuses
+		 where `+filter.Condition()+`
+		 order by id asc`, filter.Arg()...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make(map[wfKey]wfStatus)
+	for rows.Next() {
+		var rkey, wfName, status, createdAt string
+		var wfError *string
+		if err := rows.Scan(&rkey, &wfName, &status, &wfError, &createdAt); err != nil {
+			return nil, err
+		}
+
+		k := wfKey{rkey, wfName}
+		st := out[k]
+
+		// rows arrive in insertion order, so the last one wins for the current status
+		st.Status = status
+		st.Error = wfError
+
+		switch kind := models.StatusKind(status); {
+		case kind == models.StatusKindRunning:
+			// the first running row is when the workflow actually started
+			if st.StartedAt == nil {
+				at := createdAt
+				st.StartedAt = &at
+			}
+		case kind.IsFinish():
+			at := createdAt
+			st.FinishedAt = &at
+		}
+
+		out[k] = st
+	}
+	return out, rows.Err()
 }

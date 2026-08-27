@@ -1525,17 +1525,16 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				if c := ev.GetExitCode(); c != 0 {
 					exitCode = &c
 				}
-				pipelineAtUri := string(lease.wid.PipelineId.AtUri())
 				if tx != nil {
-					alreadyRunning, err := tx.HasWorkflowStatus(context.Background(), pipelineAtUri, lease.wid.Name, statusStr)
+					alreadyRunning, err := tx.HasWorkflowStatus(context.Background(), lease.wid, statusStr)
 					if err != nil {
 						return batchApply{}, err
 					}
-					if err := tx.InsertStatusEvent(pipelineAtUri, lease.wid.Name, statusStr, errMsg, exitCode); err != nil {
+					if err := tx.InsertStatusEvent(lease.wid, statusStr, errMsg, exitCode); err != nil {
 						return batchApply{}, err
 					}
 					if !alreadyRunning {
-						delay, ok, err := tx.WorkflowStartupDelay(context.Background(), pipelineAtUri, lease.wid.Name)
+						delay, ok, err := tx.WorkflowStartupDelay(context.Background(), lease.wid)
 						if err != nil {
 							return batchApply{}, err
 						}
@@ -1655,9 +1654,8 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 					exitCode = &c
 				}
 				finishedInBatch[lease.id] = struct{}{}
-				pipelineAtUri := string(lease.wid.PipelineId.AtUri())
 				if tx != nil {
-					if err := tx.InsertStatusEvent(pipelineAtUri, lease.wid.Name, statusStr, errMsg, exitCode); err != nil {
+					if err := tx.InsertStatusEvent(lease.wid, statusStr, errMsg, exitCode); err != nil {
 						return batchApply{}, err
 					}
 					if err := tx.DeleteLease(lease.id); err != nil {

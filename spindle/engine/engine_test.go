@@ -204,17 +204,17 @@ func TestStartWorkflows_CollisionRejection(t *testing.T) {
 	widUnique := models.WorkflowId{PipelineId: pipelineId, Name: "unique_job"}
 
 	status1, err := testDB.GetStatus(widColliding1)
-	if err != nil || status1.Status != string(models.StatusKindFailed) {
+	if err != nil || status1 != models.StatusKindFailed {
 		t.Fatalf("expected colliding1 status to be failed, got status=%v err=%v", status1, err)
 	}
 
 	status2, err := testDB.GetStatus(widColliding2)
-	if err != nil || status2.Status != string(models.StatusKindFailed) {
+	if err != nil || status2 != models.StatusKindFailed {
 		t.Fatalf("expected colliding2 status to be failed, got status=%v err=%v", status2, err)
 	}
 
 	statusUnique, err := testDB.GetStatus(widUnique)
-	if err != nil || statusUnique.Status != string(models.StatusKindSuccess) {
+	if err != nil || statusUnique != models.StatusKindSuccess {
 		t.Fatalf("expected unique status to be success, got status=%v err=%v", statusUnique, err)
 	}
 }
@@ -283,8 +283,8 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus error = %v", err)
 	}
-	if st.Status != string(models.StatusKindCancelled) {
-		t.Fatalf("expected status to be cancelled, got %s", st.Status)
+	if st != models.StatusKindCancelled {
+		t.Fatalf("expected status to be cancelled, got %s", st)
 	}
 }
 
@@ -359,8 +359,8 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status.Status != string(models.StatusKindFailed) {
-		t.Fatalf("expected failed status, got %s", status.Status)
+	if status != models.StatusKindFailed {
+		t.Fatalf("expected failed status, got %s", status)
 	}
 
 	log, err := os.ReadFile(models.LogFilePath(logDir, wid))
@@ -410,8 +410,8 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetStatus error = %v", err)
 	}
-	if st.Status != string(models.StatusKindTimeout) {
-		t.Fatalf("expected status to be timeout, got %s", st.Status)
+	if st != models.StatusKindTimeout {
+		t.Fatalf("expected status to be timeout, got %s", st)
 	}
 
 	if len(eng.runStepCalls) != 0 {
