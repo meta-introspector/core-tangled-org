@@ -11,6 +11,7 @@ module.exports = {
     "./docs/*.html",
     "./blog/templates/**/*.html",
     "./blog/posts/**/*.md",
+    "./status/src/**/*.ts",
   ],
   darkMode: ['selector', '[data-theme="dark"]'],
   theme: {

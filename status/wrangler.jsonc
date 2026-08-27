@@ -1,0 +1,46 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "status",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-08-01",
+  "observability": {
+    "enabled": true
+  },
+  "workers_dev": false,
+  "vars": {
+    "ENVIRONMENT": "production"
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "tangled-status",
+      "database_id": "3568d9f0-7a40-4c7e-b8f2-a4c925c39509"
+    }
+  ],
+  "assets": {
+    "directory": "./static",
+    "binding": "ASSETS"
+  },
+  "triggers": {
+    "crons": ["*/1 * * * *"]
+  },
+  "routes": [
+    {
+      "pattern": "status.tangled.org",
+      "zone_name": "tangled.org",
+      "custom_domain": true
+    }
+  ],
+  "rules": [
+    {
+      "type": "Text",
+      "globs": ["**/*.css"],
+      "fallthrough": true
+    },
+    {
+      "type": "Data",
+      "globs": ["**/*.woff2"],
+      "fallthrough": true
+    }
+  ]
+}

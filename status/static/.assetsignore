@@ -1,0 +1,5 @@
+# Assets that must never be published from ./static: fonts are bundled into
+# the Worker via the Data rule, and tw.css is inlined via the Text rule.
+# Wrangler consults this file (not .gitignore) for the assets upload.
+fonts/
+tw.css
