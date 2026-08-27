@@ -203,8 +203,7 @@ func (m *Mill) completeLeaseRow(lease *RemoteLease, status string, errMsg *strin
 	}
 	return m.db.CompleteMillLease(
 		lease.id,
-		string(lease.wid.PipelineId.AtUri()),
-		lease.wid.Name,
+		lease.wid,
 		status,
 		errMsg,
 		exitCode,

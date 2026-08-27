@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 
-	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
@@ -263,17 +262,12 @@ func (d *DB) GetOutboxState() (string, uint64, error) {
 }
 
 type EventBatchTx struct {
-	tx     *sql.Tx
-	db     *DB
-	insert eventstream.Inserter
+	tx *sql.Tx
+	db *DB
 }
 
-func (tx *EventBatchTx) InsertStatusEvent(pipelineAtUri, workflow, status string, workflowError *string, exitCode *int64) error {
-	event, err := statusEvent(pipelineAtUri, workflow, status, workflowError, exitCode)
-	if err != nil {
-		return err
-	}
-	return tx.insert(tx.tx, event)
+func (tx *EventBatchTx) InsertStatusEvent(wid models.WorkflowId, status string, workflowError *string, exitCode *int64) error {
+	return insertStatusTx(tx.tx, wid, models.StatusKind(status), workflowError, exitCode)
 }
 
 func (tx *EventBatchTx) DeleteLease(leaseID string) error {
@@ -419,24 +413,16 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 }
 
 func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
-	err := eventstream.WithClock(func(insert eventstream.Inserter) error {
-		tx, err := d.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
-
-		batchTx := &EventBatchTx{
-			tx:     tx,
-			db:     d,
-			insert: insert,
-		}
-		if err := fn(batchTx); err != nil {
-			return err
-		}
-		return tx.Commit()
-	})
+	tx, err := d.Begin()
 	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if err := fn(&EventBatchTx{tx: tx, db: d}); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
 		return err
 	}
 	if n != nil {

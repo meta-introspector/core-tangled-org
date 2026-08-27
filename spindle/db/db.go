@@ -3,11 +3,14 @@ package db
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"log/slog"
 	"slices"
 	"strings"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/api/tangled"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
 )
@@ -809,6 +812,58 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "pipelines-and-workflow-statuses", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`
+			drop table if exists workflows;
+			drop table if exists pipelines;
+		`); err != nil {
+			return err
+		}
+
+		if _, err := tx.Exec(`
+			create table pipelines (
+				id         integer primary key autoincrement,
+				rkey       text    not null unique,
+				knot       text    not null,
+				repo_did   text    not null,
+				commit_sha text    not null,
+				kind       text    not null,
+				payload    text    not null
+			);
+			create index idx_pipelines_repo_id     on pipelines(repo_did, id);
+			create index idx_pipelines_repo_commit on pipelines(repo_did, commit_sha);
+
+			create table workflow_statuses (
+				id         integer primary key autoincrement,
+				rkey       text    not null,
+				workflow   text    not null,
+				status     text    not null,
+				error      text,
+				exit_code  integer,
+				created_at text    not null
+			);
+			create index idx_workflow_statuses_lookup on workflow_statuses(rkey, workflow, id);
+		`); err != nil {
+			return err
+		}
+
+		if err := migratePipelines(tx, logger); err != nil {
+			return err
+		}
+		if err := migrateWorkflowStatuses(tx, logger); err != nil {
+			return err
+		}
+
+		_, err := tx.Exec(`
+			drop index if exists idx_events_pipeline_lookup;
+			drop index if exists idx_events_pipeline_status;
+			alter table events rename to events_legacy;
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -881,4 +936,128 @@ func (d *DB) GetLastTimeUs() (int64, error) {
 func (d *DB) GetRepoOwnerAndDid(knot, rkey string) (owner string, repoDid string, err error) {
 	err = d.QueryRow("SELECT owner, repo_did FROM repos WHERE knot = ? AND rkey = ?", knot, rkey).Scan(&owner, &repoDid)
 	return
+}
+
+// migratePipelines converts the legacy sh.tangled.pipeline event rows into
+// sh.tangled.ci.pipeline payloads. ordered by created so the new rowids follow
+// historical order, which is what the pagination cursor reads.
+func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
+	rows, err := tx.Query(
+		`select rkey, event, created from events where nsid = ? order by created asc`,
+		tangled.PipelineNSID,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type converted struct {
+		rkey, knot, repoDid, commitSha, kind string
+		payload                              []byte
+	}
+	var out []converted
+	var skipped int
+
+	for rows.Next() {
+		var rkey, eventJson string
+		var created int64
+		if err := rows.Scan(&rkey, &eventJson, &created); err != nil {
+			return err
+		}
+
+		var raw tangled.Pipeline
+		if err := json.Unmarshal([]byte(eventJson), &raw); err != nil {
+			skipped++
+			continue
+		}
+		if raw.TriggerMetadata == nil {
+			skipped++
+			continue
+		}
+
+		p, kind := mapToCiPipeline(rkey, time.Unix(0, created), raw)
+		payload, err := json.Marshal(p)
+		if err != nil {
+			skipped++
+			continue
+		}
+		var knot string
+		if raw.TriggerMetadata.Repo != nil {
+			knot = raw.TriggerMetadata.Repo.Knot
+		}
+		out = append(out, converted{rkey, knot, p.Repo, p.Commit, string(kind), payload})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, c := range out {
+		if _, err := tx.Exec(
+			`insert into pipelines (rkey, knot, repo_did, commit_sha, kind, payload) values (?, ?, ?, ?, ?, ?)`,
+			c.rkey, c.knot, c.repoDid, c.commitSha, c.kind, string(c.payload),
+		); err != nil {
+			return err
+		}
+	}
+
+	logger.Info("backfilled pipelines", "converted", len(out), "skipped", skipped)
+	return nil
+}
+
+// migrateWorkflowStatuses flattens the legacy status event log.
+func migrateWorkflowStatuses(tx *sql.Tx, logger *slog.Logger) error {
+	rows, err := tx.Query(
+		`select event from events where nsid = ? order by created asc`,
+		tangled.PipelineStatusNSID,
+	)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type converted struct {
+		rkey, workflow, status, createdAt string
+		wfError                           *string
+		exitCode                          *int64
+	}
+	var out []converted
+	var skipped int
+
+	for rows.Next() {
+		var eventJson string
+		if err := rows.Scan(&eventJson); err != nil {
+			return err
+		}
+
+		var st tangled.PipelineStatus
+		if err := json.Unmarshal([]byte(eventJson), &st); err != nil {
+			skipped++
+			continue
+		}
+
+		idx := strings.LastIndex(st.Pipeline, "/")
+		if idx < 0 || idx == len(st.Pipeline)-1 {
+			skipped++
+			continue
+		}
+		rkey := st.Pipeline[idx+1:]
+
+		out = append(out, converted{rkey, st.Workflow, st.Status, st.CreatedAt, st.Error, st.ExitCode})
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, c := range out {
+		if _, err := tx.Exec(
+			`insert into workflow_statuses (rkey, workflow, status, error, exit_code, created_at)
+			 values (?, ?, ?, ?, ?, ?)`,
+			c.rkey, c.workflow, c.status, c.wfError, c.exitCode, c.createdAt,
+		); err != nil {
+			return err
+		}
+	}
+
+	logger.Info("backfilled workflow statuses", "converted", len(out), "skipped", skipped)
+	return nil
 }

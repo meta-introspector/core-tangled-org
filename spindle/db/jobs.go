@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
@@ -66,7 +65,7 @@ func (d *DB) enqueueJob(
 		return err
 	}
 
-	enqueue := func(insert eventstream.Inserter) error {
+	enqueue := func() error {
 		tx, err := d.BeginTx(ctx, nil)
 		if err != nil {
 			return err
@@ -110,17 +109,8 @@ func (d *DB) enqueueJob(
 				if workflow == nil {
 					continue
 				}
-				event, err := statusEvent(
-					string(pipelineID.AtUri()),
-					workflow.Name,
-					string(models.StatusKindPending),
-					nil,
-					nil,
-				)
-				if err != nil {
-					return err
-				}
-				if err := insert(tx, event); err != nil {
+				wid := models.WorkflowId{PipelineId: pipelineID, Name: workflow.Name}
+				if err := insertStatusTx(tx, wid, models.StatusKindPending, nil, nil); err != nil {
 					return err
 				}
 			}
@@ -128,11 +118,7 @@ func (d *DB) enqueueJob(
 		return tx.Commit()
 	}
 
-	if markPending {
-		err = eventstream.WithClock(enqueue)
-	} else {
-		err = enqueue(nil)
-	}
+	err = enqueue()
 	if err != nil {
 		return err
 	}

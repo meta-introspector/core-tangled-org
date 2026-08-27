@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/hpcloud/tail"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -41,21 +41,17 @@ func (e *Executor) drainEvents(cursor *int64) {
 		e.l.Error("drain status events failed", "err", err)
 		return
 	}
-	for _, ev := range events {
-		if ev.Created > *cursor {
-			*cursor = ev.Created
+	for _, event := range events {
+		if event.Id > *cursor {
+			*cursor = event.Id
 		}
-		st, ok := parseStatus(ev.EventJson)
-		if !ok {
-			continue
-		}
-		if err := e.onStatusRow(st); err != nil {
+		if err := e.onStatusRow(&event); err != nil {
 			e.l.Error("process status row failed", "err", err)
 		}
 	}
 }
 
-func (e *Executor) onStatusRow(st *tangled.PipelineStatus) error {
+func (e *Executor) onStatusRow(st *db.StatusRow) error {
 	res := e.reservationFor(st.Pipeline, st.Workflow)
 	if res == nil {
 		return nil
@@ -68,7 +64,7 @@ func (e *Executor) onStatusRow(st *tangled.PipelineStatus) error {
 	return e.appendStatus(res.leaseID, st)
 }
 
-func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error {
+func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	e.mu.Lock()
 	if e.active[res.leaseID] != res {
 		e.mu.Unlock()
@@ -175,11 +171,11 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 	return nil
 }
 
-func (e *Executor) reservationFor(pipelineAturi, workflow string) *reservation {
+func (e *Executor) reservationFor(rkey, workflow string) *reservation {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, res := range e.active {
-		if string(res.wid.PipelineId.AtUri()) == pipelineAturi && res.wid.Name == workflow {
+		if res.wid.PipelineId.Rkey == rkey && res.wid.Name == workflow {
 			return res
 		}
 	}

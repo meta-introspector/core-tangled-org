@@ -299,8 +299,8 @@ func TestOnStatusEventOwnership(t *testing.T) {
 			},
 		},
 	})
-	if _, err := bdb.GetStatus(foreign.wid); err == nil {
-		t.Fatal("status stream for a foreign lease authored a status row; an executor forged another pipeline's status")
+	if st, err := bdb.GetStatus(foreign.wid); err != nil || st != "" {
+		t.Fatalf("status stream for a foreign lease authored status %q (err %v); an executor forged another pipeline's status", st, err)
 	}
 
 	_ = m.onEventBatch(sessZ, &millv1.EventBatch{
@@ -321,8 +321,8 @@ func TestOnStatusEventOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatalf("owned status stream did not author a status row: %v", err)
 	}
-	if st.Status != "running" {
-		t.Fatalf("owned status = %q, want %q", st.Status, "running")
+	if st != "running" {
+		t.Fatalf("owned status = %q, want %q", st, "running")
 	}
 }
 

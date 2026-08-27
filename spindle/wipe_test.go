@@ -2,7 +2,7 @@ package spindle
 
 import (
 	"context"
-	"fmt"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -104,12 +104,19 @@ func seedWipeRepo(t *testing.T, s *Spindle, repoDid, owner syntax.DID) {
 	if err := s.vault.AddSecret(ctx, secrets.UnlockedSecret{Key: "api_key", Value: "v", Repo: secrets.RepoIdentifier(repoDid.String()), CreatedBy: owner}); err != nil {
 		t.Fatal(err)
 	}
-	pipelineEvent := fmt.Sprintf(`{"triggerMetadata":{"repo":{"repoDid":"%s"}}}`, repoDid)
-	if _, err := s.db.Exec(`insert into events (nsid, rkey, event, created) values ('sh.tangled.pipeline', ?, ?, 1)`, "p"+sfx, pipelineEvent); err != nil {
+	pipeline := &tangled.CiPipeline{
+		Id:        "p" + sfx,
+		Repo:      repoDid.String(),
+		Workflows: []*tangled.CiPipeline_Workflow{{Id: "w" + sfx, Name: "w" + sfx, Status: "pending"}},
+	}
+	payload, err := json.Marshal(pipeline)
+	if err != nil {
 		t.Fatal(err)
 	}
-	statusEvent := fmt.Sprintf(`{"pipeline":"at://did:web:knot.example.com/sh.tangled.pipeline/%s"}`, "p"+sfx)
-	if _, err := s.db.Exec(`insert into events (nsid, rkey, event, created) values ('sh.tangled.pipeline.status', ?, ?, 1)`, "s"+sfx, statusEvent); err != nil {
+	if _, err := s.db.Exec(`insert into pipelines (rkey, knot, repo_did, commit_sha, kind, payload) values (?, 'knot.example.com', ?, '', '', ?)`, pipeline.Id, repoDid.String(), string(payload)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`insert into workflow_statuses (rkey, workflow, status, created_at) values (?, ?, 'pending', 'now')`, pipeline.Id, "w"+sfx); err != nil {
 		t.Fatal(err)
 	}
 
@@ -145,7 +152,7 @@ func TestWipeRepoRemovesAllState(t *testing.T) {
 	}
 
 	var n int
-	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "events"} {
+	for _, table := range []string{"repos", "jobs", "mill_leases", "mill_artifacts", "quota_allocations", "repo_collaborators", "pipelines", "workflow_statuses"} {
 		if err := s.db.QueryRow(`select count(*) from ` + table).Scan(&n); err != nil {
 			t.Fatal(err)
 		}

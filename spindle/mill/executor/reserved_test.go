@@ -303,7 +303,7 @@ func TestTerminalOutboxEntrySuppressesLaterEvents(t *testing.T) {
 	}
 
 	e.handleCancel("lease-1")
-	if err := e.appendStatus("lease-1", &tangled.PipelineStatus{Status: string(models.StatusKindRunning)}); err != nil {
+	if err := e.appendStatus("lease-1", &db.StatusRow{Status: string(models.StatusKindRunning)}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -826,8 +826,8 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	e.finishJob(res, &tangled.PipelineStatus{
-		Pipeline: string(res.wid.PipelineId.AtUri()),
+	e.finishJob(res, &db.StatusRow{
+		Pipeline: res.wid.PipelineId.Rkey,
 		Workflow: res.wid.Name,
 		Status:   string(models.StatusKindFailed),
 	})
@@ -872,8 +872,8 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- e.finishJob(res, &tangled.PipelineStatus{
-			Pipeline: string(res.wid.PipelineId.AtUri()),
+		done <- e.finishJob(res, &db.StatusRow{
+			Pipeline: res.wid.PipelineId.Rkey,
 			Workflow: res.wid.Name,
 			Status:   string(models.StatusKindSuccess),
 		})
