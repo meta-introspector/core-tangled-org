@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/models"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -66,7 +67,7 @@ func (x *Xrpc) HandleCiGetPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := x.Db.GetPipeline(r.Context(), pipeline)
+	p, err := x.Db.GetPipeline(r.Context(), models.PipelineId(pipeline))
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return

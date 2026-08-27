@@ -23,10 +23,7 @@ func TestPipelineEnvVars_PushBranch(t *testing.T) {
 			DefaultBranch: "main",
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	// Check standard CI variable
@@ -86,10 +83,7 @@ func TestPipelineEnvVars_PushTag(t *testing.T) {
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	if env["TANGLED_REF"] != "refs/tags/v1.2.3" {
@@ -118,10 +112,7 @@ func TestPipelineEnvVars_PullRequest(t *testing.T) {
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	// Check ref variables for PR
@@ -185,10 +176,7 @@ func TestPipelineEnvVars_SourceRepo(t *testing.T) {
 		RepoDid:       &sourceRepoDid,
 		DefaultBranch: "feature-branch",
 	}
-	id := PipelineId{
-		Knot: "target.example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 
 	env := PipelineEnvVarsForSource(tr, id, sourceRepo)
 
@@ -220,10 +208,7 @@ func TestPipelineEnvVars_ManualWithInputs(t *testing.T) {
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	// Check manual input variables
@@ -261,10 +246,7 @@ func TestPipelineEnvVars_DevMode(t *testing.T) {
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	expectedURL := "http://localhost:3000/did:plc:boltless"
@@ -274,10 +256,7 @@ func TestPipelineEnvVars_DevMode(t *testing.T) {
 }
 
 func TestPipelineEnvVars_NilTrigger(t *testing.T) {
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(nil, id)
 
 	if env != nil {
@@ -296,10 +275,7 @@ func TestPipelineEnvVars_NilPushData(t *testing.T) {
 			RepoDid: sp("did:plc:boltless"),
 		},
 	}
-	id := PipelineId{
-		Knot: "example.com",
-		Rkey: "123123",
-	}
+	id := PipelineId("123123")
 	env := PipelineEnvVars(tr, id)
 
 	// Should still have repo variables

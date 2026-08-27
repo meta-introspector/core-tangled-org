@@ -18,7 +18,7 @@ import (
 
 const (
 	// ProtocolVersion is the wire version selected by the current implementation.
-	ProtocolVersion = 4
+	ProtocolVersion = 5
 	// ProtocolMinVersion and ProtocolMaxVersion delimit versions this endpoint
 	// can negotiate during rolling upgrades.
 	ProtocolMinVersion = ProtocolVersion

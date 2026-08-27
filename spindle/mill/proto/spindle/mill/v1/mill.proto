@@ -48,12 +48,11 @@ message ReserveSeat {
   string target_engine = 2 [(buf.validate.field).string.min_len = 1];
   string raw_pipeline_json = 3;
   string raw_workflow_json = 4;
-  // pipeline id, the executor reconstructs the exact WorkflowId from it
-  string knot = 5;
-  string rkey = 6;
-  uint32 ttl_seconds = 7;
-  string traceparent = 8;
-  string tracestate = 9;
+  string pipeline_id = 5 [(buf.validate.field).string.min_len = 1];
+  uint32 ttl_seconds = 6;
+  string traceparent = 7;
+  string tracestate = 8;
+  reserved 9;
   // repository that owns the pipeline, used to distinguish fork source code
   string repo_did = 10 [(buf.validate.field).string.min_len = 1];
 }

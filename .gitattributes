@@ -2,4 +2,5 @@ api/tangled/** linguist-generated -diff
 api/tangled/*_ext.go -linguist-generated diff
 flake.lock -diff
 web/src/lib/api/lexicons/** linguist-generated -diff
+spindle/mill/proto/gen/** linguist-generated -diff
 Cargo.lock -diff

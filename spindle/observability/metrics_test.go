@@ -925,7 +925,7 @@ func TestDBCollectorUsesLatestNormalizedWorkflowStatus(t *testing.T) {
 		{"p2", "test", "failed"},
 		{"p1", "build", "success"},
 	} {
-		if _, err := database.Exec(`insert into workflow_statuses (rkey, workflow, status, created_at) values (?, ?, ?, ?)`, row.pipeline, row.workflow, row.status, time.Now().Format(time.RFC3339)); err != nil {
+		if _, err := database.Exec(`insert into workflow_statuses (pipeline_id, workflow, status, created_at) values (?, ?, ?, ?)`, row.pipeline, row.workflow, row.status, time.Now().Format(time.RFC3339)); err != nil {
 			t.Fatal(err)
 		}
 	}

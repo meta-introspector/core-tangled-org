@@ -687,8 +687,8 @@ func TestExternalLimitWake(t *testing.T) {
 }
 
 func TestWorkflowReservationID(t *testing.T) {
-	id1 := quota.WorkflowReservationID("run-1", "owner", "repo", "knot", "rkey", "name")
-	id2 := quota.WorkflowReservationID("run-1", "owner", "repo", "knot", "rkey", "name")
+	id1 := quota.WorkflowReservationID("run-1", "owner", "repo", "rkey", "name")
+	id2 := quota.WorkflowReservationID("run-1", "owner", "repo", "rkey", "name")
 	if id1 != id2 {
 		t.Errorf("expected deterministic IDs, got %q and %q", id1, id2)
 	}
@@ -698,18 +698,18 @@ func TestWorkflowReservationID(t *testing.T) {
 	}
 
 	// length-prefixing keeps shifted field boundaries distinct
-	idShift1 := quota.WorkflowReservationID("run-1", "ab", "c", "knot", "rkey", "name")
-	idShift2 := quota.WorkflowReservationID("run-1", "a", "bc", "knot", "rkey", "name")
+	idShift1 := quota.WorkflowReservationID("run-1", "ab", "c", "rkey", "name")
+	idShift2 := quota.WorkflowReservationID("run-1", "a", "bc", "rkey", "name")
 	if idShift1 == idShift2 {
 		t.Errorf("expected different IDs for shifted boundaries, both got %q", idShift1)
 	}
 
-	idDiff := quota.WorkflowReservationID("run-1", "owner", "repo", "knot", "rkey", "name-changed")
+	idDiff := quota.WorkflowReservationID("run-1", "owner", "repo", "rkey", "name-changed")
 	if id1 == idDiff {
 		t.Errorf("expected different IDs on changed argument, both got %q", id1)
 	}
 
-	idOtherRun := quota.WorkflowReservationID("run-2", "owner", "repo", "knot", "rkey", "name")
+	idOtherRun := quota.WorkflowReservationID("run-2", "owner", "repo", "rkey", "name")
 	if id1 == idOtherRun {
 		t.Errorf("expected different IDs for distinct runs, both got %q", id1)
 	}

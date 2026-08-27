@@ -32,7 +32,7 @@ func seedPipeline(t *testing.T, d *DB, rkey, repoDid, kind string) {
 		TriggerMetadata: tm,
 		Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
 	}
-	if err := d.CreatePipeline(models.PipelineId{Knot: "knot.test", Rkey: rkey}, raw); err != nil {
+	if err := d.CreatePipeline(models.PipelineId(rkey), raw); err != nil {
 		t.Fatalf("seed pipeline %s: %v", rkey, err)
 	}
 }
@@ -126,12 +126,12 @@ func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
 		},
 		Workflows: []*tangled.Pipeline_Workflow{{Name: "a"}, {Name: "b"}},
 	}
-	if err := d.CreatePipeline(models.PipelineId{Knot: "knot.test", Rkey: "pl1"}, raw); err != nil {
+	if err := d.CreatePipeline(models.PipelineId("pl1"), raw); err != nil {
 		t.Fatalf("CreatePipeline: %v", err)
 	}
 
-	widA := models.WorkflowId{PipelineId: models.PipelineId{Rkey: "pl1"}, Name: "a"}
-	widB := models.WorkflowId{PipelineId: models.PipelineId{Rkey: "pl1"}, Name: "b"}
+	widA := models.WorkflowId{PipelineId: models.PipelineId("pl1"), Name: "a"}
+	widB := models.WorkflowId{PipelineId: models.PipelineId("pl1"), Name: "b"}
 
 	for _, step := range []func() error{
 		func() error { return d.StatusPending(widA, &n) },

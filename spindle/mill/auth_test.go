@@ -272,9 +272,9 @@ func TestOnStatusEventOwnership(t *testing.T) {
 	m.Attach(bdb, &n, testQuotaManager(t, bdb))
 
 	foreign := newLease("lease-foreign", "node-x", "inc-x", "dummy")
-	foreign.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "foreign"}, Name: "build"}
+	foreign.wid = models.WorkflowId{PipelineId: models.PipelineId("foreign"), Name: "build"}
 	owned := newLease("lease-owned", "node-z", "inc-z", "dummy")
-	owned.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "owned"}, Name: "build"}
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("owned"), Name: "build"}
 	m.mu.Lock()
 	m.leases[foreign.id] = foreign
 	m.leases[owned.id] = owned
@@ -429,6 +429,32 @@ func TestAuthLabelEscalation(t *testing.T) {
 		if res.GetEpoch() != "inc-1" {
 			t.Fatalf("expected epoch inc-1, got %q", res.GetEpoch())
 		}
+	}
+}
+
+func TestProtocolVersionMismatchClosesConnection(t *testing.T) {
+	_, _, server, secret := setupTestServer(t, []string{"linux"})
+	header := http.Header{}
+	header.Set("Authorization", "Bearer "+secret)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), header)
+	if err != nil {
+		t.Fatalf("dial failed: %v", err)
+	}
+	defer conn.Close()
+
+	stream := millproto.NewWSStream(conn)
+	enc := millproto.NewEncoder(stream)
+	if err := enc.Encode(&millproto.Message{Hello: &millv1.Hello{
+		ProtocolVersion: millproto.ProtocolVersion - 1,
+		Arch:            "amd64",
+		Labels:          []string{"linux"},
+		Epoch:           "inc-1",
+		CacheNamespace:  "tar-zstd-v1/linux/amd64",
+	}}); err != nil {
+		t.Fatalf("encode hello: %v", err)
+	}
+	if _, err := millproto.NewDecoder(stream).Decode(); err == nil {
+		t.Fatal("expected server to close a stale protocol connection")
 	}
 }
 

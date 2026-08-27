@@ -171,11 +171,11 @@ func (e *Executor) finishJob(res *reservation, st *db.StatusRow) error {
 	return nil
 }
 
-func (e *Executor) reservationFor(rkey, workflow string) *reservation {
+func (e *Executor) reservationFor(pipelineID, workflow string) *reservation {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	for _, res := range e.active {
-		if res.wid.PipelineId.Rkey == rkey && res.wid.Name == workflow {
+		if res.wid.PipelineId == models.PipelineId(pipelineID) && res.wid.Name == workflow {
 			return res
 		}
 	}

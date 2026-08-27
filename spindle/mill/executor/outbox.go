@@ -246,7 +246,7 @@ func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 				logDir = e.cfg.Server.LogDir
 			}
 			wid := models.WorkflowId{
-				PipelineId: models.PipelineId{Knot: p.Knot, Rkey: p.Rkey},
+				PipelineId: models.PipelineId(p.PipelineID),
 				Name:       p.Workflow,
 			}
 			logPath := models.LogFilePath(logDir, wid)

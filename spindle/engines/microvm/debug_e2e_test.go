@@ -112,7 +112,7 @@ func TestDebugShellStaysOpenWhileIdleE2E(t *testing.T) {
 	}
 
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+		PipelineId: models.PipelineId("pipeline"),
 		Name:       "debug-idle-e2e.yml",
 	}
 	engine := &Engine{l: logger, debug: make(map[string]debugTarget)}
