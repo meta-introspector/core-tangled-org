@@ -16,7 +16,7 @@ const (
 
 // CiCancelPipeline_Input is the input argument to a sh.tangled.ci.cancelPipeline call.
 type CiCancelPipeline_Input struct {
-	// pipeline: pipeline TID
+	// pipeline: pipeline ID
 	Pipeline string `json:"pipeline" cborgen:"pipeline"`
 	// repo: git repository DID
 	Repo string `json:"repo" cborgen:"repo"`
