@@ -374,19 +374,6 @@ func waitForStatus(t *testing.T, d *db.DB, wid models.WorkflowId, want string) b
 	return false
 }
 
-func waitForLogFileContent(t *testing.T, path, want string) bool {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
-		data, err := os.ReadFile(path)
-		if err == nil && strings.Contains(string(data), want) {
-			return true
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	return false
-}
-
 func waitForFileRemoval(t *testing.T, path string) bool {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)

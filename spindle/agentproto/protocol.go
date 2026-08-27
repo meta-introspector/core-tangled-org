@@ -20,6 +20,13 @@ const (
 
 type Message = agentv1.Message
 
+func ValidateProtocolVersion(got uint32) error {
+	if got != ProtocolVersion {
+		return fmt.Errorf("agent protocol version mismatch: got %d, want %d", got, ProtocolVersion)
+	}
+	return nil
+}
+
 var validator protovalidate.Validator
 
 func init() {

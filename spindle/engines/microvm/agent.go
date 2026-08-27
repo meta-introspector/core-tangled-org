@@ -159,6 +159,9 @@ func (s *AgentSession) Init(ctx context.Context, init *agentv1.Init) error {
 	if helloPayload == nil {
 		return fmt.Errorf("expected agent hello, got nil")
 	}
+	if err := agentproto.ValidateProtocolVersion(helloPayload.ProtocolVersion); err != nil {
+		return err
+	}
 	s.l.Info("agent connected", "protocol", helloPayload.ProtocolVersion, "version", helloPayload.AgentVersion, "boot", helloPayload.BootId, "nix", helloPayload.NixVersion)
 
 	if err := s.enc.Encode(&agentproto.Message{

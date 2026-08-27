@@ -75,22 +75,6 @@ func (d *DB) createStatusEvent(
 	return d.insertEvent(event, n)
 }
 
-// stamps the mill's own clock so it orders against the cursor like a local write
-func (d *DB) InsertEventStatus(
-	pipelineAtUri string,
-	workflow string,
-	status string,
-	workflowError *string,
-	exitCode *int64,
-	n *notifier.Notifier,
-) error {
-	event, err := statusEvent(pipelineAtUri, workflow, status, workflowError, exitCode)
-	if err != nil {
-		return err
-	}
-	return d.insertEvent(event, n)
-}
-
 // deleting the lease in the same transaction prevents the terminal event
 // from replaying
 func (d *DB) CompleteMillLease(
