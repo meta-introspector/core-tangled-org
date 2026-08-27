@@ -73,9 +73,9 @@ type Mill struct {
 	reservations     map[string]*RemoteLease
 	nodeSeqno        map[string]uint64
 	protoStrikes     map[string]int
-	quotaLeases map[string]*RemoteLease
-	pending     int
-	changeCh    chan struct{}
+	quotaLeases      map[string]*RemoteLease
+	pending          int
+	changeCh         chan struct{}
 
 	leaseSeq uint64
 }

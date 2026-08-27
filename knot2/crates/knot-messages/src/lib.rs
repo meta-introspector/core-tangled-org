@@ -70,8 +70,12 @@ macro_rules! keys {
 }
 
 macro_rules! config_type {
-    (Lines) => { MessageLines };
-    (Line) => { String };
+    (Lines) => {
+        MessageLines
+    };
+    (Line) => {
+        String
+    };
 }
 
 macro_rules! parse_field {

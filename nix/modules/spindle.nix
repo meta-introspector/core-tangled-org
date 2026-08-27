@@ -347,7 +347,6 @@ in
               example = "local";
               description = "Optional cache upload URL used by live cache import paths.";
             };
-
           };
         };
 
