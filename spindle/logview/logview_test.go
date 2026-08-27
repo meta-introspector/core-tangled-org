@@ -32,8 +32,8 @@ func TestFollowDoesNotUseAnotherPipelineArtifact(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 
-	target := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "target"}, Name: "build.yml"}
-	other := models.WorkflowId{PipelineId: models.PipelineId{Knot: target.Knot, Rkey: "other"}, Name: target.Name}
+	target := models.WorkflowId{PipelineId: models.PipelineId("target"), Name: "build.yml"}
+	other := models.WorkflowId{PipelineId: models.PipelineId("other"), Name: target.Name}
 	if err := d.SaveArtifactRef("other-lease", "did:plc:other", other, "other.log", "hash"); err != nil {
 		t.Fatal(err)
 	}
@@ -54,8 +54,8 @@ func TestFollowReadsExactPipelineArtifact(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 
-	target := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "target"}, Name: "build.yml"}
-	other := models.WorkflowId{PipelineId: models.PipelineId{Knot: target.Knot, Rkey: "other"}, Name: target.Name}
+	target := models.WorkflowId{PipelineId: models.PipelineId("target"), Name: "build.yml"}
+	other := models.WorkflowId{PipelineId: models.PipelineId("other"), Name: target.Name}
 	if err := d.SaveArtifactRef("other-lease", "did:plc:other", other, "other.log", "hash"); err != nil {
 		t.Fatal(err)
 	}

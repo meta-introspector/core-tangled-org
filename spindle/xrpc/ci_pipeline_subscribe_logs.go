@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atclient"
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/logview"
@@ -24,13 +23,14 @@ func (x *Xrpc) HandleCiSubscribePipelineLogs(w http.ResponseWriter, r *http.Requ
 		workflows     = r.URL.Query()["workflows"]
 	)
 
-	pipeline, err := syntax.ParseTID(pipelineQuery)
-	if err != nil {
-		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: fmt.Sprintf("pipeline parameter invalid: %s", pipelineQuery)})
+	// pipeline ids are opaque, any format. WorkflowId.String() normalizes before
+	// it reaches a filesystem path, so only emptiness is rejected here.
+	if pipelineQuery == "" {
+		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "pipeline parameter is required"})
 		return
 	}
 
-	x.handleSubscribeLogs(w, r, pipeline, workflows)
+	x.handleSubscribeLogs(w, r, models.PipelineId(pipelineQuery), workflows)
 }
 
 var wsUpgrader = websocket.Upgrader{
@@ -38,11 +38,11 @@ var wsUpgrader = websocket.Upgrader{
 	WriteBufferSize: 10_000,
 }
 
-func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipeline syntax.TID, workflows []string) {
+func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipeline models.PipelineId, workflows []string) {
 	l := x.Logger.With("pipeline", pipeline, "workflows", workflows)
 
-	// 1. query the pipeline from database to get the knot. knot is used to locate the workflow log files.
-	tpl, knot, err := x.Db.GetPipelineWithKnot(r.Context(), pipeline.String())
+	// 1. the pipeline supplies the workflow names to stream
+	tpl, err := x.Db.GetPipeline(r.Context(), pipeline)
 	if err != nil {
 		l.ErrorContext(r.Context(), "failed to find pipeline event", "err", err)
 		writeJson(w, http.StatusNotFound, atclient.ErrorBody{Name: "NotFound", Message: fmt.Sprintf("pipeline not found: %s", pipeline.String())})
@@ -134,10 +134,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 			defer wg.Done()
 
 			wid := models.WorkflowId{
-				PipelineId: models.PipelineId{
-					Knot: knot,
-					Rkey: pipeline.String(),
-				},
+				PipelineId: pipeline,
 				Name: wfName,
 			}
 

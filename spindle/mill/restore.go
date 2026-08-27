@@ -30,8 +30,7 @@ func (m *Mill) persistLease(lease *RemoteLease, state string) error {
 		NodeID:                     lease.nodeID,
 		Epoch:                      lease.epoch,
 		Engine:                     lease.engine,
-		Knot:                       lease.wid.PipelineId.Knot,
-		Rkey:                       lease.wid.PipelineId.Rkey,
+		PipelineID:                 string(lease.wid.PipelineId),
 		Workflow:                   lease.wid.Name,
 		State:                      state,
 		QuotaReservationID:         quotaID,
@@ -80,7 +79,7 @@ func (m *Mill) RestoreState() error {
 	for _, r := range rows {
 		lease := newLease(r.LeaseID, r.NodeID, r.Epoch, r.Engine)
 		lease.wid = models.WorkflowId{
-			PipelineId: models.PipelineId{Knot: r.Knot, Rkey: r.Rkey},
+			PipelineId: models.PipelineId(r.PipelineID),
 			Name:       r.Workflow,
 		}
 		// the charge outlives the mill process. only the id survives, so

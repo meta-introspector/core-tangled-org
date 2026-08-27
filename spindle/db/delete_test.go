@@ -48,7 +48,7 @@ func TestDeleteReposByDid(t *testing.T) {
 func TestDeleteJobsByRepo(t *testing.T) {
 	d := newTestDB(t)
 	ctx := context.Background()
-	pid := models.PipelineId{Knot: "k1", Rkey: "p1"}
+	pid := models.PipelineId("p1")
 	if err := d.EnqueueJob(ctx, "did:plc:repo1", pid, nil, tangled.Pipeline{}, "", ""); err != nil {
 		t.Fatal(err)
 	}
@@ -74,14 +74,14 @@ func TestDeleteJobsByRepo(t *testing.T) {
 func TestDeleteMillLeasesByRepo(t *testing.T) {
 	d := newTestDB(t)
 	for _, l := range []MillLease{
-		{LeaseID: "l1", NodeID: "n1", Epoch: "e1", Engine: "microvm", Knot: "k1", Rkey: "r1", Workflow: "w1", State: "active", RepoDID: "did:plc:repo1"},
-		{LeaseID: "l2", NodeID: "n1", Epoch: "e1", Engine: "microvm", Knot: "k1", Rkey: "r1", Workflow: "w2", State: "active", RepoDID: "did:plc:repo1"},
-		{LeaseID: "l3", NodeID: "n1", Epoch: "e1", Engine: "microvm", Knot: "k1", Rkey: "r9", Workflow: "w1", State: "active", RepoDID: "did:plc:repo2"},
+		{LeaseID: "l1", NodeID: "n1", Epoch: "e1", Engine: "microvm", PipelineID: "r1", Workflow: "w1", State: "active", RepoDID: "did:plc:repo1"},
+		{LeaseID: "l2", NodeID: "n1", Epoch: "e1", Engine: "microvm", PipelineID: "r1", Workflow: "w2", State: "active", RepoDID: "did:plc:repo1"},
+		{LeaseID: "l3", NodeID: "n1", Epoch: "e1", Engine: "microvm", PipelineID: "r9", Workflow: "w1", State: "active", RepoDID: "did:plc:repo2"},
 	} {
 		if err := d.SaveMillLease(l); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Exec(`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash) values (?, ?, ?, ?, ?, ?, ?)`, l.LeaseID, l.RepoDID, l.Knot, l.Rkey, l.Workflow, "logs/"+l.LeaseID+".log", "h"); err != nil {
+		if _, err := d.Exec(`insert into mill_artifacts (lease_id, repo_did, pipeline_id, workflow, ref, hash) values (?, ?, ?, ?, ?, ?)`, l.LeaseID, l.RepoDID, l.PipelineID, l.Workflow, "logs/"+l.LeaseID+".log", "h"); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := d.Exec(`insert into executor_pending_artifacts (lease_id, workflow, status, ref, hash) values (?, ?, 'done', 'r', 'h')`, l.LeaseID, l.Workflow); err != nil {
@@ -163,41 +163,41 @@ func TestDeleteQuotaStateForRepo(t *testing.T) {
 	}
 }
 
-func TestDeleteEventsByRepo(t *testing.T) {
+func TestDeletePipelinesByRepo(t *testing.T) {
 	d := newTestDB(t)
 	repo := "did:plc:repo1"
 	other := "did:plc:repo2"
 
-	insertPipeline := func(rkey, repoDid, knot string) {
+	insertPipeline := func(rkey, repoDid string) {
 		p := &tangled.CiPipeline{Id: rkey, Repo: repoDid}
 		payload, err := json.Marshal(p)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := d.Exec(`insert into pipelines (rkey, knot, repo_did, commit_sha, kind, payload) values (?, ?, ?, '', '', ?)`, rkey, knot, repoDid, string(payload)); err != nil {
+		if _, err := d.Exec(`insert into pipelines (pipeline_id, repo_did, commit_sha, kind, payload) values (?, ?, '', '', ?)`, rkey, repoDid, string(payload)); err != nil {
 			t.Fatal(err)
 		}
 	}
-	insertPipeline("p1", repo, "k1")
-	insertPipeline("p2", other, "k1")
+	insertPipeline("p1", repo)
+	insertPipeline("p2", other)
 	for _, rkey := range []string{"p1", "p2", "p9"} {
-		if _, err := d.Exec(`insert into workflow_statuses (rkey, workflow, status, created_at) values (?, 'build', 'pending', 'now')`, rkey); err != nil {
+		if _, err := d.Exec(`insert into workflow_statuses (pipeline_id, workflow, status, created_at) values (?, 'build', 'pending', 'now')`, rkey); err != nil {
 			t.Fatal(err)
 		}
 	}
 
-	if err := d.DeleteEventsByRepo(repo, []PipelineKey{{Knot: "k7", Rkey: "p9"}}); err != nil {
+	if err := d.DeletePipelinesByRepo(repo, []models.PipelineId{"p9"}); err != nil {
 		t.Fatal(err)
 	}
 
 	var n int
-	if err := d.QueryRow(`select count(*) from pipelines where rkey = 'p1'`).Scan(&n); err != nil || n != 0 {
+	if err := d.QueryRow(`select count(*) from pipelines where pipeline_id = 'p1'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("expected repo pipeline gone, got %d err %v", n, err)
 	}
-	if err := d.QueryRow(`select count(*) from workflow_statuses where rkey in ('p1', 'p9')`).Scan(&n); err != nil || n != 0 {
+	if err := d.QueryRow(`select count(*) from workflow_statuses where pipeline_id in ('p1', 'p9')`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("expected wiped statuses gone, got %d err %v", n, err)
 	}
-	if err := d.QueryRow(`select count(*) from pipelines where rkey = 'p2'`).Scan(&n); err != nil || n != 1 {
+	if err := d.QueryRow(`select count(*) from pipelines where pipeline_id = 'p2'`).Scan(&n); err != nil || n != 1 {
 		t.Fatalf("expected other pipeline to survive, got %d err %v", n, err)
 	}
 }

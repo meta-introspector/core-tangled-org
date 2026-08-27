@@ -624,10 +624,7 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 		return nil
 	}
 
-	pipelineId := models.PipelineId{
-		Knot: tpl.TriggerMetadata.Repo.Knot,
-		Rkey: tid.TID(),
-	}
+	pipelineId := models.PipelineId(tid.TID())
 	if err := s.db.CreatePipeline(pipelineId, tpl); err != nil {
 		l.Error("failed to create pipeline event", "err", err)
 		return nil

@@ -21,8 +21,7 @@ func TestMillLeaseRoundTrip(t *testing.T) {
 		NodeID:                     "node-1",
 		Epoch:                      "inc-1",
 		Engine:                     "dummy",
-		Knot:                       "knot.example",
-		Rkey:                       "rkey1",
+		PipelineID:                 "rkey1",
 		Workflow:                   "build",
 		State:                      "reserved",
 		MillRecordsTerminalMetrics: true,
@@ -142,7 +141,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	d := newTestDB(t)
 	lease := MillLease{
 		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "knot.example", Rkey: "rkey1", Workflow: "build", State: "running",
+		PipelineID: "rkey1", Workflow: "build", State: "running",
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
@@ -162,7 +161,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	defer n.Unsubscribe(notifications)
 	err := d.CompleteMillLease(
 		"lease-1",
-		models.WorkflowId{PipelineId: models.PipelineId{Rkey: "rkey1"}, Name: "build"},
+		models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"},
 		"failed",
 		nil,
 		nil,
@@ -192,7 +191,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	}
 	if err := d.CompleteMillLease(
 		"lease-1",
-		models.WorkflowId{PipelineId: models.PipelineId{Rkey: "rkey1"}, Name: "build"},
+		models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"},
 		"failed",
 		nil,
 		nil,
@@ -225,8 +224,7 @@ func TestRestartPersistence(t *testing.T) {
 	}
 
 	lease := MillLease{
-		LeaseID: "lease-p", NodeID: "node-p", Epoch: "inc-p", Engine: "dummy",
-		Knot: "k", Rkey: "r", Workflow: "w", State: "running",
+		LeaseID: "lease-p", NodeID: "node-p", Epoch: "inc-p", Engine: "dummy", PipelineID: "r", Workflow: "w", State: "running",
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
@@ -410,8 +408,7 @@ func TestBatchRollback(t *testing.T) {
 	d := newTestDB(t)
 
 	lease := MillLease{
-		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "k", Rkey: "r", Workflow: "w", State: "running",
+		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", PipelineID: "r", Workflow: "w", State: "running",
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
@@ -453,8 +450,7 @@ func TestTerminalCursorAtomicity(t *testing.T) {
 	d := newTestDB(t)
 
 	lease := MillLease{
-		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "k", Rkey: "r", Workflow: "w", State: "running",
+		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", PipelineID: "r", Workflow: "w", State: "running",
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
@@ -577,24 +573,24 @@ func TestPendingArtifactWorkflowIdentityMigration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Knot != "" || rows[0].Rkey != "" || rows[0].Workflow != "build" {
+	if len(rows) != 1 || rows[0].PipelineID != "" || rows[0].Workflow != "build" {
 		t.Fatalf("migrated pending artifact = %+v", rows)
 	}
 	var identityColumns int
 	if err := d.QueryRow(`
 		select count(*) from pragma_table_info('executor_pending_artifacts')
-		where name in ('knot', 'rkey')
+		where name = 'pipeline_id'
 	`).Scan(&identityColumns); err != nil {
 		t.Fatal(err)
 	}
-	if identityColumns != 2 {
-		t.Fatalf("pending artifact identity columns = %d, want 2", identityColumns)
+	if identityColumns != 1 {
+		t.Fatalf("pending artifact identity columns = %d, want 1", identityColumns)
 	}
 }
 
 func TestClearPendingArtifacts(t *testing.T) {
 	d := newTestDB(t)
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	if err := d.SavePendingArtifact("lease-1", wid, "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
 		t.Fatalf("SavePendingArtifact: %v", err)
 	}
@@ -602,7 +598,7 @@ func TestClearPendingArtifacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].Knot != wid.Knot || rows[0].Rkey != wid.Rkey || rows[0].Workflow != wid.Name ||
+	if len(rows) != 1 || rows[0].PipelineID != string(wid.PipelineId) || rows[0].Workflow != wid.Name ||
 		rows[0].FailureClass != "none" || rows[0].FailureReason != "success" || !rows[0].MillRecordsTerminalMetrics {
 		t.Fatalf("pending artifact attribution = %+v", rows)
 	}
