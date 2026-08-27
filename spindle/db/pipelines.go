@@ -241,7 +241,7 @@ func (d *DB) mapToCiPipeline(rkey string, created int64, raw tangled.Pipeline) (
 	return &tangled.CiPipeline{
 		Id:         rkey,
 		Commit:     commitSha,
-		Repo:       &repoDidStr,
+		Repo:       repoDidStr,
 		CreatedAt:  &createdAtStr,
 		Trigger:    &trigger,
 		Workflows:  workflows,

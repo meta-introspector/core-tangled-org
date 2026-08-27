@@ -97,7 +97,7 @@ func TestQueryPipelines_KindScopedToRepo(t *testing.T) {
 	if total != 1 || len(pipelines) != 1 {
 		t.Fatalf("total=%d len=%d, want exactly alice's single push pipeline", total, len(pipelines))
 	}
-	if pipelines[0].Repo == nil || *pipelines[0].Repo != "did:plc:alice" {
+	if pipelines[0].Repo != "did:plc:alice" {
 		t.Errorf("returned pipeline repo = %v, want did:plc:alice", pipelines[0].Repo)
 	}
 }
