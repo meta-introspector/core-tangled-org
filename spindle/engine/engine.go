@@ -206,25 +206,6 @@ func workflowResult(ctx context.Context, err error) string {
 	return "success"
 }
 
-func reportWorkflowStatusError(l *slog.Logger, database *db.DB, n *notifier.Notifier, wid models.WorkflowId, err error) {
-	if errors.Is(err, ErrTimedOut) {
-		dbErr := database.StatusTimeout(wid, n)
-		if dbErr != nil {
-			l.Error("failed to set workflow status to timeout", "wid", wid, "err", dbErr)
-		}
-	} else if errors.Is(err, ErrWorkflowCanceled) {
-		dbErr := database.StatusCancelled(wid, err.Error(), -1, n)
-		if dbErr != nil {
-			l.Error("failed to set workflow status to cancelled", "wid", wid, "err", dbErr)
-		}
-	} else {
-		dbErr := database.StatusFailed(wid, err.Error(), -1, n)
-		if dbErr != nil {
-			l.Error("failed to set workflow status to failed", "wid", wid, "err", dbErr)
-		}
-	}
-}
-
 func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, qm *quota.Manager, stores *artifactstore.Stores, db *db.DB, n *notifier.Notifier, cacheStore storage.Storage, cacheController CacheController, ctx context.Context, pipeline *models.Pipeline, pipelineId models.PipelineId) {
 	l.Info("starting all workflows in parallel", "pipeline", pipelineId)
 
