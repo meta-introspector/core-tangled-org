@@ -8,7 +8,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.ci.getPipeline", {
     /**
      * Spindle-local pipeline id
      */
-    pipeline: /*#__PURE__*/ v.tidString(),
+    pipeline: /*#__PURE__*/ v.string(),
   }),
   output: {
     type: "lex",

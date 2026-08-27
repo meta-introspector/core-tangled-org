@@ -64,7 +64,7 @@ func (t *CiTriggerPipeline_Input_Trigger) UnmarshalJSON(b []byte) error {
 
 // CiTriggerPipeline_Output is the output of a sh.tangled.ci.triggerPipeline call.
 type CiTriggerPipeline_Output struct {
-	// pipeline: AT-URI of the created pipeline
+	// pipeline: Spindle-local id of the created pipeline
 	Pipeline string `json:"pipeline" cborgen:"pipeline"`
 }
 
