@@ -55,3 +55,12 @@ func TestValidation(t *testing.T) {
 		t.Fatal("expected message with multiple payloads to fail validation")
 	}
 }
+
+func TestValidateProtocolVersion(t *testing.T) {
+	if err := ValidateProtocolVersion(ProtocolVersion); err != nil {
+		t.Fatalf("current protocol rejected: %v", err)
+	}
+	if err := ValidateProtocolVersion(ProtocolVersion + 1); err == nil {
+		t.Fatal("mismatched protocol accepted")
+	}
+}
