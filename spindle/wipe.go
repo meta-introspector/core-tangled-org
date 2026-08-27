@@ -34,7 +34,7 @@ func (s *Spindle) WipeRepo(ctx context.Context, repoDid syntax.DID, reason strin
 	}
 
 	// cancel work before deleting the rows it references
-	wids, err := s.cancelRepoWorkflows(ctx, repoDid, repos, reason)
+	wids, err := s.cancelRepoWorkflows(ctx, repoDid, reason)
 	if err != nil {
 		return fmt.Errorf("cancel workflows: %w", err)
 	}
@@ -77,17 +77,11 @@ func (s *Spindle) WipeRepo(ctx context.Context, repoDid syntax.DID, reason strin
 		fail("remove repo acl", s.e.RemoveRepo(r.Owner.String(), rbac.ThisServer, repoDid.String()))
 	}
 
-	// use the recorded knot and rkey for status events
-	seen := map[db.PipelineKey]bool{}
-	var keys []db.PipelineKey
+	pipelineIDs := make([]models.PipelineId, 0, len(wids))
 	for _, wid := range wids {
-		k := db.PipelineKey{Knot: wid.PipelineId.Knot, Rkey: wid.PipelineId.Rkey}
-		if !seen[k] {
-			seen[k] = true
-			keys = append(keys, k)
-		}
+		pipelineIDs = append(pipelineIDs, wid.PipelineId)
 	}
-	fail("delete events", s.db.DeleteEventsByRepo(repoDid.String(), keys))
+	fail("delete pipelines", s.db.DeletePipelinesByRepo(repoDid.String(), pipelineIDs))
 
 	// keep the repo row when cleanup needs a retry
 	if len(errs) > 0 {
@@ -136,11 +130,11 @@ func (s *Spindle) WipeOwner(ctx context.Context, ownerDid syntax.DID, reason str
 	return errors.Join(errs...)
 }
 
-func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, repos []db.Repo, reason string) ([]models.WorkflowId, error) {
+func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, reason string) ([]models.WorkflowId, error) {
 	var wids []models.WorkflowId
 	seen := map[models.WorkflowId]bool{}
-	add := func(knot, rkey, name string) {
-		wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: knot, Rkey: rkey}, Name: name}
+	add := func(rkey, name string) {
+		wid := models.WorkflowId{PipelineId: models.PipelineId(rkey), Name: name}
 		if !seen[wid] {
 			seen[wid] = true
 			wids = append(wids, wid)
@@ -152,13 +146,7 @@ func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, r
 		return nil, fmt.Errorf("list pipeline workflows: %w", err)
 	}
 	for _, p := range pipes {
-		if p.Knot != "" {
-			add(p.Knot, p.Rkey, p.Name)
-			continue
-		}
-		for _, r := range repos {
-			add(r.Knot, p.Rkey, p.Name)
-		}
+		add(string(p.PipelineID), p.Name)
 	}
 
 	leases, err := s.db.ListMillLeases()
@@ -167,27 +155,26 @@ func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, r
 	}
 	for _, lease := range leases {
 		if lease.RepoDID == repoDid.String() {
-			add(lease.Knot, lease.Rkey, lease.Workflow)
+			add(lease.PipelineID, lease.Workflow)
 		}
 	}
 
 	var errs []error
 	for _, wid := range wids {
 		st, err := s.db.GetStatus(wid)
-		if err == nil && st.IsFinish() {
-			continue
-		}
-		if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {
-			errs = append(errs, err)
-		}
-		engine.CancelWorkflow(wid)
-		for _, eng := range s.engs {
-			if err := eng.DestroyWorkflow(ctx, wid); err != nil {
+		if err != nil || !st.IsFinish() {
+			if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {
 				errs = append(errs, err)
+			}
+			engine.CancelWorkflow(wid)
+			for _, eng := range s.engs {
+				if err := eng.DestroyWorkflow(ctx, wid); err != nil {
+					errs = append(errs, err)
+				}
 			}
 		}
 		if err := os.Remove(models.LogFilePath(s.cfg.Server.LogDir, wid)); err != nil && !os.IsNotExist(err) {
-			errs = append(errs, fmt.Errorf("remove live log for %s: %w", wid, err))
+			errs = append(errs, fmt.Errorf("remove log for %s: %w", wid, err))
 		}
 	}
 	return wids, errors.Join(errs...)

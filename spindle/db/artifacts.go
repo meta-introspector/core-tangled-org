@@ -21,9 +21,9 @@ func (d *DB) GetFinishedLog(wid models.WorkflowId) (*FinishedLog, error) {
 	err := d.QueryRow(
 		`select lease_id, workflow, ref, hash
 		 from mill_artifacts
-		 where knot = ? and rkey = ? and workflow = ?
+		 where pipeline_id = ? and workflow = ?
 		 order by id desc limit 1`,
-		wid.Knot, wid.Rkey, wid.Name,
+		string(wid.PipelineId), wid.Name,
 	).Scan(&fl.LeaseID, &fl.Workflow, &fl.Ref, &fl.Hash)
 	if err != nil {
 		return nil, err
@@ -36,15 +36,15 @@ func (d *DB) SaveArtifactRef(leaseID, repoDid string, wid models.WorkflowId, ref
 		return err
 	}
 	_, err := d.Exec(
-		`insert into mill_artifacts (lease_id, repo_did, knot, rkey, workflow, ref, hash)
-		 values (?, ?, ?, ?, ?, ?, ?)`,
-		leaseID, repoDid, wid.Knot, wid.Rkey, wid.Name, ref, hash,
+		`insert into mill_artifacts (lease_id, repo_did, pipeline_id, workflow, ref, hash)
+		 values (?, ?, ?, ?, ?, ?)`,
+		leaseID, repoDid, string(wid.PipelineId), wid.Name, ref, hash,
 	)
 	return err
 }
 
 func validateWorkflowIdentity(wid models.WorkflowId) error {
-	if wid.Knot == "" || wid.Rkey == "" || wid.Name == "" {
+	if wid.PipelineId == "" || wid.Name == "" {
 		return errors.New("incomplete workflow identity")
 	}
 	return nil

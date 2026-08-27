@@ -49,6 +49,10 @@ func LogFilePath(baseDir string, workflowID WorkflowId) string {
 	return logFilePath
 }
 
+func LegacyLogFilePath(baseDir, knot string, pipelineID PipelineId, workflow string) string {
+	return filepath.Join(baseDir, fmt.Sprintf("%s-%s-%s.log", normalize(knot), pipelineID, normalize(workflow)))
+}
+
 func (l *FileWorkflowLogger) Close() error {
 	for _, w := range l.dataWriters {
 		if err := w.flush(); err != nil {

@@ -23,7 +23,7 @@ func PipelineEnvVarsForSource(tr *tangled.Pipeline_TriggerMetadata, pipelineId P
 	// standard CI env vars
 	env["CI"] = "true"
 
-	env["TANGLED_PIPELINE_ID"] = pipelineId.AtUri().String()
+	env["TANGLED_PIPELINE_ID"] = pipelineId.String()
 	env["TANGLED_PIPELINE_KIND"] = tr.Kind
 
 	if tr.SourceRepo != nil && *tr.SourceRepo != "" {

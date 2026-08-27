@@ -20,7 +20,7 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 	}
 	t.Cleanup(func() { database.Close() })
 
-	pipelineID := models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline"}
+	pipelineID := models.PipelineId("pipeline")
 	const traceparent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"
 	const tracestate = "vendor=value"
 	if err := database.EnqueueJob(
@@ -59,7 +59,7 @@ func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
 	t.Cleanup(func() { database.Close() })
 
 	n := notifier.New()
-	pipelineID := models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline"}
+	pipelineID := models.PipelineId("pipeline")
 	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
 	if err := database.EnqueueJobWithPending(
 		ctx,

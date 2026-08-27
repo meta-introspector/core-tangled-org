@@ -43,7 +43,7 @@ func TestRestoreStateRebuildsLeasesAndCursors(t *testing.T) {
 
 	if err := bdb.SaveMillLease(db.MillLease{
 		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "knot.example", Rkey: "rkey1", Workflow: "build", State: leaseRowRunning,
+		PipelineID: "rkey1", Workflow: "build", State: leaseRowRunning,
 	}); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
 	}
@@ -67,7 +67,7 @@ func TestRestoreStateRebuildsLeasesAndCursors(t *testing.T) {
 	if lease.getState() != leaseRunning {
 		t.Fatalf("restored lease state = %v, want leaseRunning", lease.getState())
 	}
-	wantWid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "rkey1"}, Name: "build"}
+	wantWid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	if lease.wid != wantWid {
 		t.Fatalf("restored lease wid = %+v, want %+v", lease.wid, wantWid)
 	}
@@ -80,7 +80,7 @@ func TestOrphanTerminalAuthorsStatusRow(t *testing.T) {
 	_, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	if err := bdb.SaveMillLease(db.MillLease{
 		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "knot.example", Rkey: "rkey1", Workflow: "build", State: leaseRowRunning,
+		PipelineID: "rkey1", Workflow: "build", State: leaseRowRunning,
 	}); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
 	}
@@ -114,7 +114,7 @@ func TestOrphanTerminalAuthorsStatusRow(t *testing.T) {
 		},
 	})
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "rkey1"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey1"), Name: "build"}
 	st, err := bdb.GetStatus(wid)
 	if err != nil {
 		t.Fatalf("GetStatus after orphan terminal: %v", err)
@@ -137,8 +137,8 @@ func TestOrphanTerminalAuthorsStatusRow(t *testing.T) {
 func TestSnapshotReconciliationFailsDroppedOrphans(t *testing.T) {
 	_, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	for _, l := range []db.MillLease{
-		{LeaseID: "lease-kept", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", Knot: "k", Rkey: "r1", Workflow: "w", State: leaseRowRunning},
-		{LeaseID: "lease-gone", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", Knot: "k", Rkey: "r2", Workflow: "w", State: leaseRowRunning},
+		{LeaseID: "lease-kept", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", PipelineID: "r1", Workflow: "w", State: leaseRowRunning},
+		{LeaseID: "lease-gone", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy", PipelineID: "r2", Workflow: "w", State: leaseRowRunning},
 	} {
 		if err := bdb.SaveMillLease(l); err != nil {
 			t.Fatalf("SaveMillLease(%s): %v", l.LeaseID, err)
@@ -166,7 +166,7 @@ func TestSnapshotReconciliationFailsDroppedOrphans(t *testing.T) {
 		t.Fatal("reconciliation kept a lease the executor no longer holds")
 	}
 
-	st, err := bdb.GetStatus(models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r2"}, Name: "w"})
+	st, err := bdb.GetStatus(models.WorkflowId{PipelineId: models.PipelineId("r2"), Name: "w"})
 	if err != nil {
 		t.Fatalf("GetStatus for dropped orphan: %v", err)
 	}
@@ -178,7 +178,7 @@ func TestSnapshotReconciliationPreservesRequestedCancellation(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	lease := newLease("lease-1", "node-1", "inc-old", "dummy")
 	lease.wid = models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "k", Rkey: "r1"},
+		PipelineId: models.PipelineId("r1"),
 		Name:       "w",
 	}
 	lease.setState(leaseRunning)
@@ -253,7 +253,7 @@ func TestSweepFailsOrphansOfAbsentExecutors(t *testing.T) {
 	_, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	if err := bdb.SaveMillLease(db.MillLease{
 		LeaseID: "lease-1", NodeID: "node-absent", Epoch: "inc-absent", Engine: "dummy",
-		Knot: "k", Rkey: "r1", Workflow: "w", State: leaseRowReserved,
+		PipelineID: "r1", Workflow: "w", State: leaseRowReserved,
 	}); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
 	}
@@ -267,7 +267,7 @@ func TestSweepFailsOrphansOfAbsentExecutors(t *testing.T) {
 	if still {
 		t.Fatal("sweep kept an orphan whose executor never reconnected")
 	}
-	st, err := bdb.GetStatus(models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r1"}, Name: "w"})
+	st, err := bdb.GetStatus(models.WorkflowId{PipelineId: models.PipelineId("r1"), Name: "w"})
 	if err != nil {
 		t.Fatalf("GetStatus after sweep: %v", err)
 	}
@@ -285,7 +285,7 @@ func TestAckSeqnoPersistsCursor(t *testing.T) {
 	m.attachSession(sess)
 
 	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
-	owned.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	m.mu.Lock()
 	m.leases[owned.id] = owned
 	m.mu.Unlock()
@@ -321,7 +321,7 @@ func TestOrphanTerminalFailureKeepsLeaseAndSeqnoRetryable(t *testing.T) {
 	_, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	if err := bdb.SaveMillLease(db.MillLease{
 		LeaseID: "lease-1", NodeID: "node-1", Epoch: "inc-1", Engine: "dummy",
-		Knot: "knot.example", Rkey: "rkey1", Workflow: "build", State: leaseRowRunning,
+		PipelineID: "rkey1", Workflow: "build", State: leaseRowRunning,
 	}); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
 	}
@@ -410,7 +410,7 @@ func TestSyntheticTerminalRespectsPersistedMetricAuthority(t *testing.T) {
 
 	lease := newLease("lease-local-metrics", "node-old", "epoch-old", "dummy")
 	lease.wid = models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+		PipelineId: models.PipelineId("pipeline"),
 		Name:       "build",
 	}
 	lease.millRecordsTerminalMetrics = false

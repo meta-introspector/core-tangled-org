@@ -50,8 +50,7 @@ func TestHandleReserveRejectsMissingTriggerMetadata(t *testing.T) {
 		TargetEngine:    "microvm",
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
-		Knot:            "k",
-		Rkey:            "r",
+		PipelineId:      "r",
 	})
 
 	result := (<-enc.messages).GetReserveResult()
@@ -94,8 +93,7 @@ func TestHandleReserveValidatesPlacementBeforeAcquiringSlot(t *testing.T) {
 		TargetEngine:    "microvm",
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
-		Knot:            "k",
-		Rkey:            "r",
+		PipelineId:      "r",
 	})
 
 	result := (<-enc.messages).GetReserveResult()

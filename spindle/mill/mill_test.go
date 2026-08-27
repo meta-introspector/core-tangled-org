@@ -154,7 +154,7 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{BidTimeout: 25 * time.Millisecond, ReconnectGrace: time.Second})
 	wf := testWorkflow("build")
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = wid
 	wf.Data.(*millWorkflowState).Lease = lease
@@ -224,7 +224,7 @@ func TestCommitRetriesAfterSessionCloseBeforeCommitted(t *testing.T) {
 func TestDestroyRunningLeaseDoesNotDropCancelledTerminal(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{})
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = wid
 	lease.setState(leaseRunning)
@@ -251,7 +251,7 @@ func TestPlaceBlocksWhenNoCapacity(t *testing.T) {
 	l := slog.New(slog.NewTextHandler(io.Discard, nil))
 	m := New(l, Config{})
 	wf := testWorkflow("build")
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 
 	// with no executors at all, place must block until ctx expires and the user sees pending
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Millisecond)
@@ -322,7 +322,7 @@ func TestPlaceWithMissingRequiredLabelsStaysPendingWithoutReserve(t *testing.T) 
 		return nil
 	}))
 	wf := testWorkflowWithRunsOn("build", []string{"linux", "arm64"})
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
 	defer cancel()
@@ -354,7 +354,7 @@ func TestMaxPendingRejects(t *testing.T) {
 
 func TestCancelledRunningLeaseSurvivesReleaseForReconnectReplay(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = wid
 	lease.setState(leaseRunning)
@@ -496,7 +496,7 @@ func TestSilentSessionReplacementWithoutSnapshotFailsLeaseAtDeadline(t *testing.
 		t.Fatal("first attach rejected")
 	}
 	lease := newLease("lease-1", old.nodeID, old.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -555,7 +555,7 @@ func TestPlaceReleasesRemoteReservationWhenInitialPersistenceFails(t *testing.T)
 	slot, err := m.place(
 		ctx,
 		"dummy",
-		models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
 		testWorkflow("build"),
 	)
 	if err == nil {
@@ -586,7 +586,7 @@ func TestGapsAndDuplicates(t *testing.T) {
 	m.attachSession(sess)
 
 	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
-	owned.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	m.mu.Lock()
 	m.leases[owned.id] = owned
 	m.mu.Unlock()
@@ -630,7 +630,7 @@ func TestAtomicBatchRollback(t *testing.T) {
 	m.attachSession(sess)
 
 	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
-	owned.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	m.mu.Lock()
 	m.leases[owned.id] = owned
 	m.mu.Unlock()
@@ -676,7 +676,7 @@ func TestTerminalBeforeACK(t *testing.T) {
 	ackSent := make(chan struct{})
 	sess := newSession("node-1", "inc-1", nil, scriptedEncoder(func(msg *millproto.Message) error {
 		if msg.GetAck() != nil {
-			wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+			wid := models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 			st, err := bdb.GetStatus(wid)
 			if err != nil || st != "success" {
 				t.Errorf("expected terminal status success at ACK time, got status: %v, err: %v", st, err)
@@ -688,7 +688,7 @@ func TestTerminalBeforeACK(t *testing.T) {
 	m.attachSession(sess)
 
 	owned := newLease("lease-1", "node-1", "inc-1", "dummy")
-	owned.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	owned.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	m.mu.Lock()
 	m.leases[owned.id] = owned
 	m.mu.Unlock()
@@ -722,7 +722,7 @@ func TestTerminalWithIncompleteIdentityAdvancesCursor(t *testing.T) {
 	m.attachSession(sess)
 
 	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{Name: "build"}
 	m.mu.Lock()
 	m.leases[lease.id] = lease
 	m.mu.Unlock()
@@ -764,7 +764,7 @@ func TestExecutorRestartEmptySnapshot(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 
 	lease := newLease("lease-1", "node-1", "inc-old", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	m.mu.Lock()
 	m.leases[lease.id] = lease
 	m.mu.Unlock()
@@ -794,7 +794,7 @@ func TestExecutorRestartEmptySnapshot(t *testing.T) {
 func TestReplacementLostBeforeSnapshotFailsOldEpochLease(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	lease := newLease("lease-1", "node-1", "inc-old", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -842,7 +842,7 @@ func TestClaimedSweep(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.orphaned = true
 	lease.claimed = false
 	m.mu.Lock()
@@ -884,7 +884,7 @@ func TestUnacknowledgedCancelClosesSession(t *testing.T) {
 	m.attachSession(sess)
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	m.mu.Lock()
 	m.leases[lease.id] = lease
@@ -906,7 +906,7 @@ func TestPendingCancelBlocksPlacementUntilAcknowledged(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
 	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", "node-1", sess.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	m.mu.Lock()
 	m.leases[lease.id] = lease
@@ -924,7 +924,7 @@ func TestTerminalSettlesPendingCancelPlacementGate(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
 	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	m.mu.Lock()
 	m.leases[lease.id] = lease
@@ -951,7 +951,7 @@ func TestCancelSentAfterTerminalDoesNotLeakPlacementGate(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
 	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -979,7 +979,7 @@ func TestValidSnapshotRecoversAfterProtocolError(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	m.mu.Lock()
 	m.leases[lease.id] = lease
@@ -1015,7 +1015,7 @@ func TestReconnectRetriesKeepOriginalFailureDeadline(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -1052,7 +1052,7 @@ func TestUnacknowledgedCancelReconnectsReachBoundedTerminal(t *testing.T) {
 	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
 	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
 	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -1123,7 +1123,7 @@ func TestAckedCancelFinishesOnlyItsLeaseAfterTeardownDeadline(t *testing.T) {
 	m.attachSession(sess)
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -1172,7 +1172,7 @@ func TestLateCancelAckTimerKeepsReconnectGrace(t *testing.T) {
 	}
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persistLease: %v", err)
@@ -1212,7 +1212,7 @@ func TestCancelAckDeadlineDoesNotCloseReplacementSession(t *testing.T) {
 	oldSession := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 	m.attachSession(oldSession)
 	lease := newLease("lease-1", "node-1", oldSession.epoch, "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	lease.setState(leaseRunning)
 	m.mu.Lock()
 	m.leases[lease.id] = lease
@@ -1250,7 +1250,7 @@ func TestCleanupRetry(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
-	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"}
 	if err := m.persistLease(lease, leaseRowRunning); err != nil {
 		t.Fatalf("persist lease: %v", err)
 	}
@@ -1307,7 +1307,7 @@ func TestBidPreservesConsistentTypedIncompatibility(t *testing.T) {
 	})
 
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+		PipelineId: models.PipelineId("pipeline"),
 		Name:       "build",
 	}
 	_, err := m.bid(context.Background(), "dummy", wid, testWorkflow("build"))

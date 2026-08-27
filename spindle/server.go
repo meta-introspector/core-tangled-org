@@ -568,6 +568,9 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("failed to setup db: %w", err)
 	}
+	if err := d.MigratePipelineLogFiles(cfg.Server.LogDir); err != nil {
+		return fmt.Errorf("failed to migrate pipeline log files: %w", err)
+	}
 
 	var qs *db.QuotaStore
 	var qm *quota.Manager
@@ -835,10 +838,10 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 
 	rawPipeline, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
 	if err != nil {
-		return models.PipelineId{}, fmt.Errorf("loading pipeline: %w", err)
+		return "", fmt.Errorf("loading pipeline: %w", err)
 	}
 	if len(rawPipeline) == 0 {
-		return models.PipelineId{}, nil
+		return "", nil
 	}
 
 	tpl := compiler.Compile(compiler.Parse(rawPipeline))
@@ -854,15 +857,12 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 		tpl.Workflows = filterWorkflows(tpl.Workflows, only)
 	}
 	if len(tpl.Workflows) == 0 {
-		return models.PipelineId{}, nil
+		return "", nil
 	}
 
-	pipelineId := models.PipelineId{
-		Knot: trigger.Repo.Knot,
-		Rkey: tid.TID(),
-	}
+	pipelineId := models.PipelineId(tid.TID())
 	if err := s.db.CreatePipeline(pipelineId, tpl); err != nil {
-		return models.PipelineId{}, fmt.Errorf("creating pipeline: %w", err)
+		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, pipelineId, sourceRepo)
 	return pipelineId, err
@@ -887,7 +887,7 @@ func filterWorkflows(workflows []*tangled.Pipeline_Workflow, only []string) []*t
 
 // TriggerManual dispatches a pipeline at sha, authorized against and recorded
 // under repoDid. sourceRepo, pull, and inputs are optional trigger payload.
-func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull xrpc.PullContext, inputs []*tangled.Pipeline_Pair) (models.PipelineId, error) {
 	repo, err := s.db.GetRepoByDid(repoDid)
 	if err != nil {
 		return "", fmt.Errorf("unknown repoDid %s: %w", repoDid, err)
@@ -953,10 +953,10 @@ func (s *Spindle) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, re
 	if err != nil {
 		return "", err
 	}
-	if pipelineId.Rkey == "" {
+	if pipelineId == "" {
 		return "", xrpc.ErrNoMatchingWorkflows
 	}
-	return pipelineId.AtUri(), nil
+	return pipelineId, nil
 }
 
 // sourceInfo is nil when the checkout comes from the target repo.
@@ -1145,10 +1145,7 @@ func (s *Spindle) StartJobWorkers(ctx context.Context) {
 }
 
 func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
-	pipelineId := models.PipelineId{
-		Knot: job.PipelineIdKnot,
-		Rkey: job.PipelineIdRkey,
-	}
+	pipelineId := job.PipelineId
 	repoDID := job.RepoDid
 	if job.SourceRepo != nil && job.SourceRepo.RepoDid != nil && *job.SourceRepo.RepoDid != "" {
 		repoDID = *job.SourceRepo.RepoDid
@@ -1167,7 +1164,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	if span.IsRecording() {
 		attrs := []attribute.KeyValue{
 			attribute.Int64(observability.JobIDKey, job.Id),
-			attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+			attribute.String(observability.PipelineIDKey, pipelineId.String()),
 		}
 		if repoDID != "" {
 			attrs = append(attrs, attribute.String(observability.RepoDIDKey, repoDID))

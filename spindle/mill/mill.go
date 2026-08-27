@@ -560,7 +560,7 @@ func (m *Mill) quotaRequest(wid models.WorkflowId, wf *models.Workflow, resource
 		m.l.Warn("placing workflow without quota because the pipeline has no repo identity", "workflow", wid.String())
 		return quota.ReserveRequest{}, false
 	}
-	resID := quota.WorkflowReservationID(wf.RunID, id.OwnerDID, id.RepoDID, wid.Knot, wid.Rkey, wid.Name)
+	resID := quota.WorkflowReservationID(wf.RunID, id.OwnerDID, id.RepoDID, string(wid.PipelineId), wid.Name)
 	return quota.ReserveRequest{
 		ID:        resID,
 		Kind:      quota.KindWorkflow,
@@ -571,11 +571,14 @@ func (m *Mill) quotaRequest(wid models.WorkflowId, wf *models.Workflow, resource
 }
 
 func (m *Mill) quotaIdentity(wf *models.Workflow) (quota.Identity, bool) {
-	st, ok := wf.Data.(*millWorkflowState)
-	if !ok || st == nil || st.RawPipeline.TriggerMetadata == nil {
+	if wf == nil {
 		return quota.Identity{}, false
 	}
-	repo := st.RawPipeline.TriggerMetadata.Repo
+	state, ok := wf.Data.(*millWorkflowState)
+	if !ok || state == nil || state.RawPipeline.TriggerMetadata == nil {
+		return quota.Identity{}, false
+	}
+	repo := state.RawPipeline.TriggerMetadata.Repo
 	if repo == nil {
 		return quota.Identity{}, false
 	}
@@ -643,7 +646,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 				attribute.String(observability.WorkflowIDKey, wid.String()),
 				attribute.String(observability.LeaseIDKey, leaseID),
 				attribute.String(observability.ExecutorNodeIDKey, sess.nodeID),
-				attribute.String(observability.PipelineIDKey, wid.PipelineId.AtUri().String()),
+				attribute.String(observability.PipelineIDKey, wid.PipelineId.String()),
 			}
 			if ownerDID != "" {
 				attrs = append(attrs, attribute.String(observability.OwnerDIDKey, ownerDID))
@@ -670,8 +673,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			TargetEngine:    engineName,
 			RawPipelineJson: rawPipeline,
 			RawWorkflowJson: rawWorkflow,
-			Knot:            wid.PipelineId.Knot,
-			Rkey:            wid.PipelineId.Rkey,
+			PipelineId:      string(wid.PipelineId),
 			TtlSeconds:      uint32(m.cfg.ReconnectGrace / time.Second),
 			Traceparent:     traceparent,
 			Tracestate:      tracestate,
@@ -894,7 +896,7 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 			attribute.String(observability.WorkflowIDKey, lease.wid.String()),
 			attribute.String(observability.LeaseIDKey, lease.id),
 			attribute.String(observability.ExecutorNodeIDKey, lease.nodeID),
-			attribute.String(observability.PipelineIDKey, lease.wid.PipelineId.AtUri().String()),
+			attribute.String(observability.PipelineIDKey, lease.wid.PipelineId.String()),
 		}
 		if lease.ownerDID != "" {
 			attrs = append(attrs, attribute.String(observability.OwnerDIDKey, lease.ownerDID))
@@ -1467,7 +1469,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 						if !strings.HasPrefix(a.GetHash(), "sha256:") {
 							return protoErrf("invalid log artifact hash %q", a.GetHash())
 						}
-						if lease.wid.Knot == "" || lease.wid.Rkey == "" || lease.wid.Name == "" {
+						if lease.wid.PipelineId == "" || lease.wid.Name == "" {
 							m.l.Error("skipping log artifact with incomplete workflow identity", "lease", lease.id, "wid", lease.wid)
 						} else {
 							if tx != nil {

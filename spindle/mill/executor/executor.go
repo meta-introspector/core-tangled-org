@@ -395,7 +395,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		span.SetAttributes(
 			attribute.String(observability.LeaseIDKey, rs.GetLeaseId()),
 			attribute.String(observability.ExecutorNodeIDKey, e.nodeID),
-			attribute.String(observability.PipelineIDKey, (&models.PipelineId{Knot: rs.GetKnot(), Rkey: rs.GetRkey()}).AtUri().String()),
+			attribute.String(observability.PipelineIDKey, rs.GetPipelineId()),
 		)
 	}
 	accepted := false
@@ -450,7 +450,7 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		reject("bad workflow json", millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
-	pipelineId := models.PipelineId{Knot: rs.GetKnot(), Rkey: rs.GetRkey()}
+	pipelineId := models.PipelineId(rs.GetPipelineId())
 	wid := models.WorkflowId{PipelineId: pipelineId, Name: twf.Name}
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String(observability.WorkflowIDKey, wid.String()))
@@ -603,7 +603,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 			attribute.String(observability.WorkflowIDKey, res.wid.String()),
 			attribute.String(observability.LeaseIDKey, res.leaseID),
 			attribute.String(observability.ExecutorNodeIDKey, e.nodeID),
-			attribute.String(observability.PipelineIDKey, res.wid.PipelineId.AtUri().String()),
+			attribute.String(observability.PipelineIDKey, res.wid.PipelineId.String()),
 		}
 		if res.repoDid.String() != "" {
 			attrs = append(attrs, attribute.String(observability.RepoDIDKey, res.repoDid.String()))

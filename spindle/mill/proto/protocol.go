@@ -17,7 +17,7 @@ import (
 )
 
 const (
-	ProtocolVersion = 3
+	ProtocolVersion = 4
 	// generous vs agentproto's 1 MiB. a ReserveSeat carries the raw pipeline and
 	// workflow JSON, and streamed log lines can be chunky
 	MaxMessageBytes = 8 * 1024 * 1024

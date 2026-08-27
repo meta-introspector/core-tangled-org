@@ -166,6 +166,7 @@ func testReserveSeat(t *testing.T, leaseID, engineName string) *millv1.ReserveSe
 		TargetEngine:    engineName,
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
+		PipelineId:      "pipeline",
 	}
 }
 
@@ -362,7 +363,7 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 	d := testDB(t)
 	logDir := t.TempDir()
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		PipelineId: models.PipelineId("3abc"),
 		Name:       "build",
 	}
 	logPath := models.LogFilePath(logDir, wid)
@@ -435,7 +436,7 @@ func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
 func TestPendingArtifactRecoveryKeepsRowWhenLogIsMissing(t *testing.T) {
 	d := testDB(t)
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		PipelineId: models.PipelineId("3abc"),
 		Name:       "build",
 	}
 	if err := d.SavePendingArtifact(
@@ -482,8 +483,8 @@ func TestPendingArtifactRecoveryUsesAggregateDeadline(t *testing.T) {
 	d := testDB(t)
 	logDir := t.TempDir()
 	wids := []models.WorkflowId{
-		{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"}, Name: "build"},
-		{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3def"}, Name: "test"},
+		{PipelineId: models.PipelineId("3abc"), Name: "build"},
+		{PipelineId: models.PipelineId("3def"), Name: "test"},
 	}
 	for i, wid := range wids {
 		logPath := models.LogFilePath(logDir, wid)
@@ -565,7 +566,7 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 	}
 	res := &reservation{
 		leaseID:    "lease-1",
-		wid:        models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		wid:        models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
@@ -649,7 +650,7 @@ func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
 	logDir := t.TempDir()
 	e.cfg.Server.LogDir = logDir
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		PipelineId: models.PipelineId("3abc"),
 		Name:       "build",
 	}
 	logPath := models.LogFilePath(logDir, wid)
@@ -813,7 +814,7 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 	d := testDB(t)
 	res := &reservation{
 		leaseID:   "lease-1",
-		wid:       models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		wid:       models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
 		cancelled: true,
 	}
 	e := &Executor{
@@ -827,7 +828,7 @@ func TestFinishJobReportsCancelledReservationAsCancelled(t *testing.T) {
 	}
 
 	e.finishJob(res, &db.StatusRow{
-		Pipeline: res.wid.PipelineId.Rkey,
+		Pipeline: string(res.wid.PipelineId),
 		Workflow: res.wid.Name,
 		Status:   string(models.StatusKindFailed),
 	})
@@ -855,7 +856,7 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 	res := &reservation{
 		leaseID: "lease-1",
 		wid: models.WorkflowId{
-			PipelineId: models.PipelineId{Knot: "k", Rkey: "r"},
+			PipelineId: models.PipelineId("r"),
 			Name:       "build",
 		},
 		runDone: make(chan struct{}),
@@ -873,7 +874,7 @@ func TestFinishJobWaitsForEngineCleanup(t *testing.T) {
 	done := make(chan error, 1)
 	go func() {
 		done <- e.finishJob(res, &db.StatusRow{
-			Pipeline: res.wid.PipelineId.Rkey,
+			Pipeline: string(res.wid.PipelineId),
 			Workflow: res.wid.Name,
 			Status:   string(models.StatusKindSuccess),
 		})
@@ -982,7 +983,7 @@ func TestSocketCancellationIndependence(t *testing.T) {
 	}
 	res := &reservation{
 		leaseID:    "lease-1",
-		wid:        models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		wid:        models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},
@@ -1345,6 +1346,7 @@ func TestTimerRace(t *testing.T) {
 		TargetEngine:    "microvm",
 		RawWorkflowJson: string(twf),
 		RawPipelineJson: string(tpl),
+		PipelineId:      "pipeline",
 		TtlSeconds:      1,
 	})
 
@@ -1397,7 +1399,7 @@ func TestStructuredShutdown(t *testing.T) {
 	}
 	res := &reservation{
 		leaseID:    "lease-1",
-		wid:        models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"},
+		wid:        models.WorkflowId{PipelineId: models.PipelineId("r"), Name: "build"},
 		realEngine: inner,
 		slot:       slot,
 		wf:         &models.Workflow{Name: "build", Steps: []models.Step{fakeStep{}}},

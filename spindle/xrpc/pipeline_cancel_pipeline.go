@@ -32,9 +32,10 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineTid, err := syntax.ParseTID(input.Pipeline)
-	if err != nil {
-		fail(xrpcerr.GenericError(fmt.Errorf("invalid pipeline TID %q: %w", input.Pipeline, err)))
+	// pipeline ids are opaque, any format. the GetPipeline + repo-ownership check
+	// below is the real gate; it also covers existence.
+	if input.Pipeline == "" {
+		fail(xrpcerr.GenericError(fmt.Errorf("pipeline is required")))
 		return
 	}
 
@@ -43,15 +44,9 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(xerr)
 		return
 	}
-	repo, err := x.Db.GetRepoByDid(repoDid)
-	if err != nil {
-		fail(xrpcerr.GenericError(fmt.Errorf("failed to get repo: %w", err)))
-		return
-	}
-
 	// the actor is only authorized against input.Repo, so make sure the
 	// pipeline actually belongs to it before cancelling anything
-	p, err := x.Db.GetPipeline(r.Context(), pipelineTid.String())
+	p, err := x.Db.GetPipeline(r.Context(), models.PipelineId(input.Pipeline))
 	if err != nil {
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
 		return
@@ -61,11 +56,8 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineId := models.PipelineId{
-		Knot: repo.Knot,
-		Rkey: pipelineTid.String(),
-	}
-	l = l.With("input.pipeline", pipelineTid, "input.workflows", input.Workflows)
+	pipelineId := models.PipelineId(input.Pipeline)
+	l = l.With("input.pipeline", input.Pipeline, "input.workflows", input.Workflows)
 
 	workflows := input.Workflows
 	if len(workflows) == 0 {
@@ -83,7 +75,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 	for _, wName := range workflows {
 		wid := models.WorkflowId{
 			PipelineId: pipelineId,
-			Name:       wName,
+			Name: wName,
 		}
 		l.DebugContext(r.Context(), "cancel pipeline", "wid", wid)
 

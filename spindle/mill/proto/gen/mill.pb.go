@@ -474,14 +474,12 @@ type ReserveSeat struct {
 	TargetEngine    string                 `protobuf:"bytes,2,opt,name=target_engine,json=targetEngine,proto3" json:"target_engine,omitempty"`
 	RawPipelineJson string                 `protobuf:"bytes,3,opt,name=raw_pipeline_json,json=rawPipelineJson,proto3" json:"raw_pipeline_json,omitempty"`
 	RawWorkflowJson string                 `protobuf:"bytes,4,opt,name=raw_workflow_json,json=rawWorkflowJson,proto3" json:"raw_workflow_json,omitempty"`
-	// pipeline id, the executor reconstructs the exact WorkflowId from it
-	Knot          string `protobuf:"bytes,5,opt,name=knot,proto3" json:"knot,omitempty"`
-	Rkey          string `protobuf:"bytes,6,opt,name=rkey,proto3" json:"rkey,omitempty"`
-	TtlSeconds    uint32 `protobuf:"varint,7,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
-	Traceparent   string `protobuf:"bytes,8,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
-	Tracestate    string `protobuf:"bytes,9,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	PipelineId      string                 `protobuf:"bytes,5,opt,name=pipeline_id,json=pipelineId,proto3" json:"pipeline_id,omitempty"`
+	TtlSeconds      uint32                 `protobuf:"varint,6,opt,name=ttl_seconds,json=ttlSeconds,proto3" json:"ttl_seconds,omitempty"`
+	Traceparent     string                 `protobuf:"bytes,7,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
+	Tracestate      string                 `protobuf:"bytes,8,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
 }
 
 func (x *ReserveSeat) Reset() {
@@ -542,16 +540,9 @@ func (x *ReserveSeat) GetRawWorkflowJson() string {
 	return ""
 }
 
-func (x *ReserveSeat) GetKnot() string {
+func (x *ReserveSeat) GetPipelineId() string {
 	if x != nil {
-		return x.Knot
-	}
-	return ""
-}
-
-func (x *ReserveSeat) GetRkey() string {
-	if x != nil {
-		return x.Rkey
+		return x.PipelineId
 	}
 	return ""
 }
@@ -1821,19 +1812,19 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\x10active_lease_ids\x18\x03 \x03(\tR\x0eactiveLeaseIds\x1a_\n" +
 	"\fEnginesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x129\n" +
-	"\x05value\x18\x02 \x01(\v2#.spindle.mill.v1.EngineAvailabilityR\x05value:\x028\x01\"\xc2\x02\n" +
+	"\x05value\x18\x02 \x01(\v2#.spindle.mill.v1.EngineAvailabilityR\x05value:\x028\x01\"\xbb\x02\n" +
 	"\vReserveSeat\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12,\n" +
 	"\rtarget_engine\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\ftargetEngine\x12*\n" +
 	"\x11raw_pipeline_json\x18\x03 \x01(\tR\x0frawPipelineJson\x12*\n" +
-	"\x11raw_workflow_json\x18\x04 \x01(\tR\x0frawWorkflowJson\x12\x12\n" +
-	"\x04knot\x18\x05 \x01(\tR\x04knot\x12\x12\n" +
-	"\x04rkey\x18\x06 \x01(\tR\x04rkey\x12\x1f\n" +
-	"\vttl_seconds\x18\a \x01(\rR\n" +
+	"\x11raw_workflow_json\x18\x04 \x01(\tR\x0frawWorkflowJson\x12\x1f\n" +
+	"\vpipeline_id\x18\x05 \x01(\tR\n" +
+	"pipelineId\x12\x1f\n" +
+	"\vttl_seconds\x18\x06 \x01(\rR\n" +
 	"ttlSeconds\x12 \n" +
-	"\vtraceparent\x18\b \x01(\tR\vtraceparent\x12\x1e\n" +
+	"\vtraceparent\x18\a \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
-	"tracestate\x18\t \x01(\tR\n" +
+	"tracestate\x18\b \x01(\tR\n" +
 	"tracestate\"\xa4\x04\n" +
 	"\rReserveResult\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\x1a\n" +
