@@ -24,7 +24,6 @@ import (
 	"tangled.org/core/rbac"
 	"tangled.org/core/types"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
@@ -229,9 +228,10 @@ func (p *Pipelines) Workflow(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineId, err := syntax.ParseTID(chi.URLParam(r, "pipeline"))
-	if err != nil {
-		l.Debug("invalid pipeline id", "id", pipelineId)
+	// pipeline ids are opaque, any format the spindle minted
+	pipelineId := chi.URLParam(r, "pipeline")
+	if pipelineId == "" {
+		l.Debug("missing pipeline id")
 		p.pages.Error404(w)
 		return
 	}
@@ -261,7 +261,7 @@ func (p *Pipelines) Workflow(w http.ResponseWriter, r *http.Request) {
 	}
 
 	xrpcc := &indigoxrpc.Client{Host: spindleUrl}
-	out, err := tangled.CiGetPipeline(r.Context(), xrpcc, pipelineId.String())
+	out, err := tangled.CiGetPipeline(r.Context(), xrpcc, pipelineId)
 	if err != nil {
 		// TODO(boltless): change behavior based on error
 		l.Debug("failed to get pipeline", "err", err)
@@ -391,9 +391,10 @@ func (p *Pipelines) Logs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineId, err := syntax.ParseTID(chi.URLParam(r, "pipeline"))
-	if err != nil {
-		l.Debug("invalid pipeline id", "id", pipelineId)
+	// pipeline ids are opaque, any format the spindle minted
+	pipelineId := chi.URLParam(r, "pipeline")
+	if pipelineId == "" {
+		l.Debug("missing pipeline id")
 		http.Error(w, "invalid pipeline id", http.StatusBadRequest)
 		return
 	}
@@ -426,7 +427,7 @@ func (p *Pipelines) Logs(w http.ResponseWriter, r *http.Request) {
 	sched := &webLogScheduler{ch: evChan}
 	xrpcc := &lexutil.Client{Client: indigoxrpc.Client{Host: spindleUrl}}
 	go func() {
-		done <- tangled.CiSubscribePipelineLogs(ctx, xrpcc, pipelineId.String(), []string{workflowName}, sched)
+		done <- tangled.CiSubscribePipelineLogs(ctx, xrpcc, pipelineId, []string{workflowName}, sched)
 	}()
 
 	var lastWriteLk sync.Mutex
@@ -594,9 +595,10 @@ func (p *Pipelines) cancel(w http.ResponseWriter, r *http.Request, workflows []s
 		return
 	}
 
-	pipelineId, err := syntax.ParseTID(chi.URLParam(r, "pipeline"))
-	if err != nil {
-		l.Debug("invalid pipeline id", "id", pipelineId)
+	// pipeline ids are opaque, any format the spindle minted
+	pipelineId := chi.URLParam(r, "pipeline")
+	if pipelineId == "" {
+		l.Debug("missing pipeline id")
 		p.pages.Error404(w)
 		return
 	}
@@ -614,7 +616,7 @@ func (p *Pipelines) cancel(w http.ResponseWriter, r *http.Request, workflows []s
 		spindleClient,
 		&tangled.CiCancelPipeline_Input{
 			Repo:      f.RepoDid,
-			Pipeline:  pipelineId.String(),
+			Pipeline:  pipelineId,
 			Workflows: workflows,
 		},
 	); err != nil {
@@ -664,9 +666,10 @@ func (p *Pipelines) retry(w http.ResponseWriter, r *http.Request, only string) {
 		return
 	}
 
-	pipelineId, err := syntax.ParseTID(chi.URLParam(r, "pipeline"))
-	if err != nil {
-		l.Debug("invalid pipeline id", "id", pipelineId)
+	// pipeline ids are opaque, any format the spindle minted
+	pipelineId := chi.URLParam(r, "pipeline")
+	if pipelineId == "" {
+		l.Debug("missing pipeline id")
 		p.pages.Error404(w)
 		return
 	}
@@ -680,7 +683,7 @@ func (p *Pipelines) retry(w http.ResponseWriter, r *http.Request, only string) {
 
 	// fetch the original pipeline to replay the same commit and workflows
 	queryClient := &indigoxrpc.Client{Host: spindleUrl}
-	orig, err := tangled.CiGetPipeline(r.Context(), queryClient, pipelineId.String())
+	orig, err := tangled.CiGetPipeline(r.Context(), queryClient, pipelineId)
 	if err != nil {
 		fail("failed to load the original pipeline", err)
 		return
@@ -725,12 +728,11 @@ func (p *Pipelines) retry(w http.ResponseWriter, r *http.Request, only string) {
 		return
 	}
 
-	newAt, err := syntax.ParseATURI(out.Pipeline)
-	if err != nil {
-		fail("pipeline triggered, but the response was malformed", err)
+	newId := out.Pipeline
+	if newId == "" {
+		fail("pipeline triggered, but the response was malformed", fmt.Errorf("empty pipeline id"))
 		return
 	}
-	newId := newAt.RecordKey().String()
 	l = l.With("new", newId)
 	l.Info("pipeline retried")
 

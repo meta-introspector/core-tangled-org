@@ -33,9 +33,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.ci.triggerPipeline", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
-       * AT-URI of the created pipeline
+       * Spindle-local id of the created pipeline
        */
-      pipeline: /*#__PURE__*/ v.resourceUriString(),
+      pipeline: /*#__PURE__*/ v.string(),
     }),
   },
 });

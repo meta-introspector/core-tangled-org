@@ -56,7 +56,7 @@ const _mainSchema = /*#__PURE__*/ v.subscription(
       /**
        * Pipeline ID
        */
-      pipeline: /*#__PURE__*/ v.tidString(),
+      pipeline: /*#__PURE__*/ v.string(),
       /**
        * filter logs by specific workflows
        */
