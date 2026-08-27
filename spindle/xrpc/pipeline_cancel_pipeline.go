@@ -56,7 +56,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
 		return
 	}
-	if p.Repo == nil || *p.Repo != repoDid.String() {
+	if p.Repo != repoDid.String() {
 		fail(xrpcerr.AccessControlError(actorDid.String()))
 		return
 	}
