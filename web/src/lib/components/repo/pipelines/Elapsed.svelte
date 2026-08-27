@@ -7,22 +7,28 @@
 		start?: number;
 		/** epoch ms; while absent the timer keeps counting */
 		end?: number;
+		/** off once the step can no longer finish; a step that never reported an end then shows nothing, because nobody knows when it died */
+		running?: boolean;
 		class?: ClassValue | null;
 	}
 
-	let { start, end, class: className }: Props = $props();
+	let { start, end, running = true, class: className }: Props = $props();
 
 	let now = $state(Date.now());
 
 	$effect(() => {
-		if (end !== undefined || start === undefined) return;
+		if (!running || end !== undefined || start === undefined) return;
 		const tick = setInterval(() => (now = Date.now()), 1000);
 		return () => clearInterval(tick);
 	});
 
-	const elapsed = $derived(
-		start === undefined || Number.isNaN(start) ? null : Math.max(0, (end ?? now) - start)
-	);
+	const elapsed = $derived.by(() => {
+		if (start === undefined || Number.isNaN(start)) return null;
+		// counting from a start whose end never came measures how long ago the step
+		// began, which grows forever and is not a duration
+		if (end === undefined && !running) return null;
+		return Math.max(0, (end ?? now) - start);
+	});
 </script>
 
 {#if elapsed !== null}
