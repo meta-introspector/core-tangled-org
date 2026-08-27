@@ -1,4 +1,5 @@
 import type { Preview } from "@storybook/sveltekit";
+import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
 import BoneCaptureDecorator from "./BoneCaptureDecorator.svelte";
 
@@ -8,6 +9,11 @@ import "../src/app.css";
 
 const preview: Preview = {
 	decorators: [
+		withThemeByDataAttribute({
+			themes: { light: "light", dark: "dark" },
+			defaultTheme: "light",
+			attributeName: "data-theme"
+		}),
 		(_story, context) => ({
 			Component: MockAuth,
 			props: { auth: context.parameters.auth as MockAuthParam }
@@ -21,6 +27,15 @@ const preview: Preview = {
 		}
 	],
 	parameters: {
+		// the two swatches are --color-background-canvas in each mode, so the
+		// backdrop matches the app instead of Storybook's grey
+		backgrounds: {
+			options: {
+				light: { name: "Light", value: "#f3f4f6" },
+				dark: { name: "Dark", value: "#111827" }
+			}
+		},
+
 		controls: {
 			matchers: {
 				color: /(background|color)$/i,
@@ -34,6 +49,10 @@ const preview: Preview = {
 			// 'off' - skip a11y checks entirely
 			test: "todo"
 		}
+	},
+
+	initialGlobals: {
+		backgrounds: { value: "light" }
 	}
 };
 
