@@ -3,6 +3,19 @@
 @import "./pierre.css";
 @import "./logs.css";
 
+/* dark follows the system unless an ancestor pins the theme, so Storybook (and
+   later the theme setting) can force either mode with data-theme on <html> */
+@custom-variant dark {
+	@media (prefers-color-scheme: dark) {
+		&:where(:not([data-theme="light"], [data-theme="light"] *)) {
+			@slot;
+		}
+	}
+	&:where([data-theme="dark"], [data-theme="dark"] *) {
+		@slot;
+	}
+}
+
 @theme {
 	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
 	--font-mono:
@@ -14,7 +27,7 @@
 	/* =========================================================================
 	   Semantic color tokens — synced from Figma "Design System" › semantic colors
 	   Names mirror the Figma variables verbatim (`/` → `-`). Light-mode values
-	   here; dark-mode overrides live in the prefers-color-scheme block below.
+	   here; dark-mode overrides live in the dark variant block below.
 	   ========================================================================= */
 
 	/* --- background --- */
@@ -430,8 +443,8 @@
 		scrollbar-gutter: stable;
 	}
 
-	@media (prefers-color-scheme: dark) {
-		:root {
+	:root {
+		@variant dark {
 			/* --- background (Dark) --- */
 			--color-background-default: #1f2937;
 			--color-background-subtle: #374151;
