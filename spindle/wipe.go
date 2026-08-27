@@ -176,7 +176,7 @@ func (s *Spindle) cancelRepoWorkflows(ctx context.Context, repoDid syntax.DID, r
 	var errs []error
 	for _, wid := range wids {
 		st, err := s.db.GetStatus(wid)
-		if err == nil && st != nil && models.StatusKind(st.Status).IsFinish() {
+		if err == nil && st.IsFinish() {
 			continue
 		}
 		if err := s.db.StatusCancelled(wid, reason, -1, s.n); err != nil {

@@ -2,7 +2,6 @@ package mill
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -351,21 +350,13 @@ func waitForSessionLabels(t *testing.T, m *Mill, nodeID string, want []string) b
 func waitForStatus(t *testing.T, d *db.DB, wid models.WorkflowId, want string) bool {
 	t.Helper()
 	deadline := time.Now().Add(3 * time.Second)
-	aturi := string(wid.PipelineId.AtUri())
 	for time.Now().Before(deadline) {
 		evs, err := d.GetEvents(0, 1000)
 		if err != nil {
 			t.Fatalf("GetEvents: %v", err)
 		}
 		for _, ev := range evs {
-			if ev.Nsid != tangled.PipelineStatusNSID {
-				continue
-			}
-			var st tangled.PipelineStatus
-			if err := json.Unmarshal(ev.EventJson, &st); err != nil {
-				continue
-			}
-			if st.Pipeline == aturi && st.Workflow == wid.Name && st.Status == want {
+			if ev.Pipeline == wid.PipelineId.Rkey && ev.Workflow == wid.Name && ev.Status == want {
 				return true
 			}
 		}

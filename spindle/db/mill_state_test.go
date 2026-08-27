@@ -189,8 +189,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	defer n.Unsubscribe(notifications)
 	err := d.CompleteMillLease(
 		"lease-1",
-		"at://knot.example/sh.tangled.pipeline/rkey1",
-		"build",
+		models.WorkflowId{PipelineId: models.PipelineId{Rkey: "rkey1"}, Name: "build"},
 		"failed",
 		nil,
 		nil,
@@ -200,11 +199,11 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 		t.Fatal("CompleteMillLease succeeded despite forced lease deletion failure")
 	}
 	var eventCount int
-	if err := d.QueryRow(`select count(*) from events`).Scan(&eventCount); err != nil {
+	if err := d.QueryRow(`select count(*) from workflow_statuses`).Scan(&eventCount); err != nil {
 		t.Fatalf("count events after rollback: %v", err)
 	}
 	if eventCount != 0 {
-		t.Fatalf("terminal event count after rollback = %d, want 0", eventCount)
+		t.Fatalf("terminal status count after rollback = %d, want 0", eventCount)
 	}
 	if leases, listErr := d.ListMillLeases(); listErr != nil || len(leases) != 1 {
 		t.Fatalf("leases after rollback = %+v, err = %v; want original lease", leases, listErr)
@@ -220,8 +219,7 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	}
 	if err := d.CompleteMillLease(
 		"lease-1",
-		"at://knot.example/sh.tangled.pipeline/rkey1",
-		"build",
+		models.WorkflowId{PipelineId: models.PipelineId{Rkey: "rkey1"}, Name: "build"},
 		"failed",
 		nil,
 		nil,
@@ -229,11 +227,11 @@ func TestCompleteMillLeaseIsAtomic(t *testing.T) {
 	); err != nil {
 		t.Fatalf("CompleteMillLease retry: %v", err)
 	}
-	if err := d.QueryRow(`select count(*) from events`).Scan(&eventCount); err != nil {
+	if err := d.QueryRow(`select count(*) from workflow_statuses`).Scan(&eventCount); err != nil {
 		t.Fatalf("count committed events: %v", err)
 	}
 	if eventCount != 1 {
-		t.Fatalf("terminal event count after commit = %d, want 1", eventCount)
+		t.Fatalf("terminal status count after commit = %d, want 1", eventCount)
 	}
 	if leases, listErr := d.ListMillLeases(); listErr != nil || len(leases) != 0 {
 		t.Fatalf("leases after commit = %+v, err = %v; want none", leases, listErr)

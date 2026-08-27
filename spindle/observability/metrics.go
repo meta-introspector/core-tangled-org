@@ -1060,15 +1060,12 @@ func (c *dbCollector) refresh(ctx context.Context) {
 	rows, err := c.db.QueryContext(ctx, `
 		WITH latest AS (
 			SELECT
-				json_extract(event, '$.status') AS status,
+				status,
 				row_number() OVER (
-					PARTITION BY
-						json_extract(event, '$.pipeline'),
-						json_extract(event, '$.workflow')
-					ORDER BY created DESC, rowid DESC
+					PARTITION BY rkey, workflow
+					ORDER BY id DESC
 				) AS rank
-			FROM events
-			WHERE nsid = 'sh.tangled.pipeline.status'
+			FROM workflow_statuses
 		)
 		SELECT
 			CASE status

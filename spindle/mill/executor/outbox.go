@@ -4,13 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"time"
 
 	"google.golang.org/protobuf/proto"
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/engine"
 	millproto "tangled.org/core/spindle/mill/proto"
@@ -134,7 +132,7 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 	return nil
 }
 
-func (e *Executor) appendStatus(leaseID string, st *tangled.PipelineStatus) error {
+func (e *Executor) appendStatus(leaseID string, st *db.StatusRow) error {
 	if st.Status != string(models.StatusKindRunning) {
 		return fmt.Errorf("unsupported nonterminal status %q", st.Status)
 	}
@@ -170,7 +168,7 @@ func (e *Executor) appendCacheUpdate(leaseID string, update engine.CacheUpdate) 
 	return e.appendAndSend(leaseID, payload, true)
 }
 
-func (e *Executor) appendTerminal(leaseID, status string, st *tangled.PipelineStatus) error {
+func (e *Executor) appendTerminal(leaseID, status string, st *db.StatusRow) error {
 	failureClass, failureReason := defaultTerminalAttribution(status)
 	return e.appendTerminalWithArtifact(leaseID, status, st, "", "", failureClass, failureReason, true)
 }
@@ -190,7 +188,7 @@ func defaultTerminalAttribution(status string) (string, string) {
 
 func (e *Executor) appendTerminalWithArtifact(
 	leaseID, status string,
-	st *tangled.PipelineStatus,
+	st *db.StatusRow,
 	ref, hash, failureClass, failureReason string,
 	millRecordsTerminalMetrics bool,
 ) error {
@@ -263,7 +261,7 @@ func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 			}
 		}
 
-		st := &tangled.PipelineStatus{
+		st := &db.StatusRow{
 			Status:   p.Status,
 			Error:    &p.Error,
 			ExitCode: &p.ExitCode,
@@ -387,14 +385,6 @@ func (e *Executor) subtractOutboxBytes(deleted db.OutboxDeletion) {
 	e.outboxBytes = max(0, e.outboxBytes-deleted.Bytes)
 }
 
-func parseStatus(raw json.RawMessage) (*tangled.PipelineStatus, bool) {
-	var st tangled.PipelineStatus
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, false
-	}
-	return &st, true
-}
-
 func (e *Executor) deleteOutboxPrefix(upTo uint64) error {
 	e.eventMu.Lock()
 	defer e.eventMu.Unlock()
@@ -431,7 +421,7 @@ func (e *Executor) outboxIdle() <-chan struct{} {
 	return idle
 }
 
-func parseStatusExitAndError(st *tangled.PipelineStatus) (int64, string) {
+func parseStatusExitAndError(st *db.StatusRow) (int64, string) {
 	if st == nil {
 		return 0, ""
 	}
