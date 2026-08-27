@@ -3,7 +3,8 @@
 	import type { PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
 	import WorkflowLogs from "./WorkflowLogs.svelte";
 	import WorkflowSidebar from "./WorkflowSidebar.svelte";
-	import { errorDetails, errorMessage, isLive } from "./pipeline";
+	import WorkflowSteps from "./WorkflowSteps.svelte";
+	import { errorDetails, errorMessage } from "./pipeline";
 	import type { LogStep } from "./logs";
 	import type { LogStreamStatus } from "./logStream.svelte";
 
@@ -29,8 +30,20 @@
 		error = null
 	}: Props = $props();
 
-	const live = $derived(isLive(workflow.status));
+	// the two levels talk through here: the log says what it is showing, the rail says
+	// where to go
+	let visibleStep = $state<number | undefined>(undefined);
+	let scrollToStep = $state<((id: number) => void) | undefined>(undefined);
 </script>
+
+{#snippet stepRail()}
+	<WorkflowSteps
+		{steps}
+		workflowStatus={workflow.status}
+		current={visibleStep}
+		onselect={(id) => scrollToStep?.(id)}
+	/>
+{/snippet}
 
 <div class="grid grid-cols-1 gap-2 lg:grid-cols-[240px_minmax(0,1fr)]">
 	<div class="min-w-0">
@@ -41,6 +54,7 @@
 			workflows={pipeline.workflows}
 			active={workflow.name}
 			createdAt={pipeline.createdAt}
+			activeExtra={steps.length > 0 ? stepRail : undefined}
 		/>
 	</div>
 	<div class="min-w-0">
@@ -62,6 +76,13 @@
 				</div>
 			</div>
 		{/if}
-		<WorkflowLogs {steps} {status} {live} {error} />
+		<WorkflowLogs
+			{steps}
+			{status}
+			workflowStatus={workflow.status}
+			{error}
+			onready={(jump) => (scrollToStep = jump)}
+			onvisiblestep={(id) => (visibleStep = id)}
+		/>
 	</div>
 </div>
