@@ -18,7 +18,7 @@ const _mainSchema = /*#__PURE__*/ v.object({
   /**
    * Repository DID
    */
-  repo: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+  repo: /*#__PURE__*/ v.didString(),
   /**
    * Repository DID that the commit was checked out from, if different from repo (e.g. a fork for a fork-based pull request)
    */
