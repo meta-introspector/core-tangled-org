@@ -578,14 +578,17 @@ func (x *ReserveSeat) GetTracestate() string {
 }
 
 type ReserveResult struct {
-	state          protoimpl.MessageState `protogen:"open.v1"`
-	LeaseId        string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	Accepted       bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
-	RejectReason   string                 `protobuf:"bytes,3,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
-	RejectClass    RejectClass            `protobuf:"varint,4,opt,name=reject_class,json=rejectClass,proto3,enum=spindle.mill.v1.RejectClass" json:"reject_class,omitempty"`
-	QuotaResources map[string]int64       `protobuf:"bytes,5,rep,name=quota_resources,json=quotaResources,proto3" json:"quota_resources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	state                       protoimpl.MessageState `protogen:"open.v1"`
+	LeaseId                     string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	Accepted                    bool                   `protobuf:"varint,2,opt,name=accepted,proto3" json:"accepted,omitempty"`
+	RejectReason                string                 `protobuf:"bytes,3,opt,name=reject_reason,json=rejectReason,proto3" json:"reject_reason,omitempty"`
+	RejectClass                 RejectClass            `protobuf:"varint,4,opt,name=reject_class,json=rejectClass,proto3,enum=spindle.mill.v1.RejectClass" json:"reject_class,omitempty"`
+	QuotaResources              map[string]int64       `protobuf:"bytes,5,rep,name=quota_resources,json=quotaResources,proto3" json:"quota_resources,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"varint,2,opt,name=value"`
+	FailureClass                string                 `protobuf:"bytes,6,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
+	FailureReason               string                 `protobuf:"bytes,7,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
+	SupportsMillTerminalMetrics bool                   `protobuf:"varint,8,opt,name=supports_mill_terminal_metrics,json=supportsMillTerminalMetrics,proto3" json:"supports_mill_terminal_metrics,omitempty"`
+	unknownFields               protoimpl.UnknownFields
+	sizeCache                   protoimpl.SizeCache
 }
 
 func (x *ReserveResult) Reset() {
@@ -653,6 +656,27 @@ func (x *ReserveResult) GetQuotaResources() map[string]int64 {
 	return nil
 }
 
+func (x *ReserveResult) GetFailureClass() string {
+	if x != nil {
+		return x.FailureClass
+	}
+	return ""
+}
+
+func (x *ReserveResult) GetFailureReason() string {
+	if x != nil {
+		return x.FailureReason
+	}
+	return ""
+}
+
+func (x *ReserveResult) GetSupportsMillTerminalMetrics() bool {
+	if x != nil {
+		return x.SupportsMillTerminalMetrics
+	}
+	return false
+}
+
 // a single unlocked secret
 type Secret struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -708,13 +732,14 @@ func (x *Secret) GetValue() string {
 
 // promotes a reservation to a running job and hands over the secrets
 type CommitLease struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	LeaseId       string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
-	Secrets       []*Secret              `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
-	Traceparent   string                 `protobuf:"bytes,3,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
-	Tracestate    string                 `protobuf:"bytes,4,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	LeaseId                    string                 `protobuf:"bytes,1,opt,name=lease_id,json=leaseId,proto3" json:"lease_id,omitempty"`
+	Secrets                    []*Secret              `protobuf:"bytes,2,rep,name=secrets,proto3" json:"secrets,omitempty"`
+	Traceparent                string                 `protobuf:"bytes,3,opt,name=traceparent,proto3" json:"traceparent,omitempty"`
+	Tracestate                 string                 `protobuf:"bytes,4,opt,name=tracestate,proto3" json:"tracestate,omitempty"`
+	MillRecordsTerminalMetrics bool                   `protobuf:"varint,5,opt,name=mill_records_terminal_metrics,json=millRecordsTerminalMetrics,proto3" json:"mill_records_terminal_metrics,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *CommitLease) Reset() {
@@ -773,6 +798,13 @@ func (x *CommitLease) GetTracestate() string {
 		return x.Tracestate
 	}
 	return ""
+}
+
+func (x *CommitLease) GetMillRecordsTerminalMetrics() bool {
+	if x != nil {
+		return x.MillRecordsTerminalMetrics
+	}
+	return false
 }
 
 type Committed struct {
@@ -1075,13 +1107,16 @@ func (x *LogArtifact) GetHash() string {
 
 // terminal outcome of an attempt
 type AttemptResult struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Status        TerminalStatus         `protobuf:"varint,1,opt,name=status,proto3,enum=spindle.mill.v1.TerminalStatus" json:"status,omitempty"`
-	Error         string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
-	ExitCode      int64                  `protobuf:"varint,3,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
-	LogArtifact   *LogArtifact           `protobuf:"bytes,4,opt,name=log_artifact,json=logArtifact,proto3" json:"log_artifact,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state                      protoimpl.MessageState `protogen:"open.v1"`
+	Status                     TerminalStatus         `protobuf:"varint,1,opt,name=status,proto3,enum=spindle.mill.v1.TerminalStatus" json:"status,omitempty"`
+	Error                      string                 `protobuf:"bytes,2,opt,name=error,proto3" json:"error,omitempty"`
+	ExitCode                   int64                  `protobuf:"varint,3,opt,name=exit_code,json=exitCode,proto3" json:"exit_code,omitempty"`
+	LogArtifact                *LogArtifact           `protobuf:"bytes,4,opt,name=log_artifact,json=logArtifact,proto3" json:"log_artifact,omitempty"`
+	FailureClass               string                 `protobuf:"bytes,5,opt,name=failure_class,json=failureClass,proto3" json:"failure_class,omitempty"`
+	FailureReason              string                 `protobuf:"bytes,6,opt,name=failure_reason,json=failureReason,proto3" json:"failure_reason,omitempty"`
+	MillRecordsTerminalMetrics bool                   `protobuf:"varint,7,opt,name=mill_records_terminal_metrics,json=millRecordsTerminalMetrics,proto3" json:"mill_records_terminal_metrics,omitempty"`
+	unknownFields              protoimpl.UnknownFields
+	sizeCache                  protoimpl.SizeCache
 }
 
 func (x *AttemptResult) Reset() {
@@ -1140,6 +1175,27 @@ func (x *AttemptResult) GetLogArtifact() *LogArtifact {
 		return x.LogArtifact
 	}
 	return nil
+}
+
+func (x *AttemptResult) GetFailureClass() string {
+	if x != nil {
+		return x.FailureClass
+	}
+	return ""
+}
+
+func (x *AttemptResult) GetFailureReason() string {
+	if x != nil {
+		return x.FailureReason
+	}
+	return ""
+}
+
+func (x *AttemptResult) GetMillRecordsTerminalMetrics() bool {
+	if x != nil {
+		return x.MillRecordsTerminalMetrics
+	}
+	return false
 }
 
 // live non-replay log frame
@@ -1556,8 +1612,6 @@ func (x *Message) GetQuotaResp() *QuotaResponse {
 	return nil
 }
 
-// asks the mill to perform one reservation lifecycle operation
-// the mill resolves identity from lease_id so the executor cannot choose who pays
 type QuotaRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	RequestId     string                 `protobuf:"bytes,1,opt,name=request_id,json=requestId,proto3" json:"request_id,omitempty"`
@@ -1657,10 +1711,8 @@ type QuotaResponse struct {
 	Allowed       bool                   `protobuf:"varint,3,opt,name=allowed,proto3" json:"allowed,omitempty"`
 	Reason        string                 `protobuf:"bytes,4,opt,name=reason,proto3" json:"reason,omitempty"`
 	Error         string                 `protobuf:"bytes,5,opt,name=error,proto3" json:"error,omitempty"`
-	// a denial the fair queue may still grant later
-	// callers must not treat it as a permanent refusal
-	Temporary     bool   `protobuf:"varint,6,opt,name=temporary,proto3" json:"temporary,omitempty"`
-	Resource      string `protobuf:"bytes,7,opt,name=resource,proto3" json:"resource,omitempty"`
+	Temporary     bool                   `protobuf:"varint,6,opt,name=temporary,proto3" json:"temporary,omitempty"`
+	Resource      string                 `protobuf:"bytes,7,opt,name=resource,proto3" json:"resource,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1782,26 +1834,30 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\vtraceparent\x18\b \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
 	"tracestate\x18\t \x01(\tR\n" +
-	"tracestate\"\x81\x03\n" +
+	"tracestate\"\xa4\x04\n" +
 	"\rReserveResult\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\x1a\n" +
 	"\baccepted\x18\x02 \x01(\bR\baccepted\x12#\n" +
 	"\rreject_reason\x18\x03 \x01(\tR\frejectReason\x12I\n" +
 	"\freject_class\x18\x04 \x01(\x0e2\x1c.spindle.mill.v1.RejectClassB\b\xbaH\x05\x82\x01\x02\x10\x01R\vrejectClass\x12}\n" +
-	"\x0fquota_resources\x18\x05 \x03(\v22.spindle.mill.v1.ReserveResult.QuotaResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\x0equotaResources\x1aA\n" +
+	"\x0fquota_resources\x18\x05 \x03(\v22.spindle.mill.v1.ReserveResult.QuotaResourcesEntryB \xbaH\x1d\x9a\x01\x1a\x10\x10\"\x06r\x04 \x01(@*\x0e\"\f\x18\x80\x80\x80\x80\x80\x80\x80\x80@(\x00R\x0equotaResources\x12,\n" +
+	"\rfailure_class\x18\x06 \x01(\tB\a\xbaH\x04r\x02( R\ffailureClass\x12.\n" +
+	"\x0efailure_reason\x18\a \x01(\tB\a\xbaH\x04r\x02(@R\rfailureReason\x12C\n" +
+	"\x1esupports_mill_terminal_metrics\x18\b \x01(\bR\x1bsupportsMillTerminalMetrics\x1aA\n" +
 	"\x13QuotaResourcesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\x03R\x05value:\x028\x01\"0\n" +
 	"\x06Secret\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value\"\xa6\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value\"\xe9\x01\n" +
 	"\vCommitLease\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x121\n" +
 	"\asecrets\x18\x02 \x03(\v2\x17.spindle.mill.v1.SecretR\asecrets\x12 \n" +
 	"\vtraceparent\x18\x03 \x01(\tR\vtraceparent\x12\x1e\n" +
 	"\n" +
 	"tracestate\x18\x04 \x01(\tR\n" +
-	"tracestate\"/\n" +
+	"tracestate\x12A\n" +
+	"\x1dmill_records_terminal_metrics\x18\x05 \x01(\bR\x1amillRecordsTerminalMetrics\"/\n" +
 	"\tCommitted\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\"2\n" +
 	"\fReleaseLease\x12\"\n" +
@@ -1818,13 +1874,16 @@ const file_spindle_mill_v1_mill_proto_rawDesc = "" +
 	"\texit_code\x18\x03 \x01(\x03R\bexitCode\"E\n" +
 	"\vLogArtifact\x12\x19\n" +
 	"\x03ref\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x03ref\x12\x1b\n" +
-	"\x04hash\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04hash\"\xd3\x01\n" +
+	"\x04hash\x18\x02 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\x04hash\"\xf4\x02\n" +
 	"\rAttemptResult\x12C\n" +
 	"\x06status\x18\x01 \x01(\x0e2\x1f.spindle.mill.v1.TerminalStatusB\n" +
 	"\xbaH\a\x82\x01\x04\x10\x01 \x00R\x06status\x12\x1f\n" +
 	"\x05error\x18\x02 \x01(\tB\t\xbaH\x06r\x04(\x80\x80\x04R\x05error\x12\x1b\n" +
 	"\texit_code\x18\x03 \x01(\x03R\bexitCode\x12?\n" +
-	"\flog_artifact\x18\x04 \x01(\v2\x1c.spindle.mill.v1.LogArtifactR\vlogArtifact\"Q\n" +
+	"\flog_artifact\x18\x04 \x01(\v2\x1c.spindle.mill.v1.LogArtifactR\vlogArtifact\x12,\n" +
+	"\rfailure_class\x18\x05 \x01(\tB\a\xbaH\x04r\x02( R\ffailureClass\x12.\n" +
+	"\x0efailure_reason\x18\x06 \x01(\tB\a\xbaH\x04r\x02(@R\rfailureReason\x12A\n" +
+	"\x1dmill_records_terminal_metrics\x18\a \x01(\bR\x1amillRecordsTerminalMetrics\"Q\n" +
 	"\aLiveLog\x12\"\n" +
 	"\blease_id\x18\x01 \x01(\tB\a\xbaH\x04r\x02\x10\x01R\aleaseId\x12\"\n" +
 	"\braw_json\x18\x02 \x01(\fB\a\xbaH\x04z\x02\x10\x01R\arawJson\"\xe8\x01\n" +

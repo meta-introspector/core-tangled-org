@@ -1291,6 +1291,13 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 	}
 
 	jobCtx := observability.ExtractFromTraceparentAndTracestate(ctx, job.Traceparent, job.Tracestate)
+	if job.CreatedAtNs > 0 {
+		queueDelay := time.Since(time.Unix(0, job.CreatedAtNs))
+		if queueDelay < 0 {
+			queueDelay = 0
+		}
+		s.metrics.RecordJobDequeueLatency(jobCtx, queueDelay)
+	}
 
 	jobCtx, span := observability.Tracer().Start(jobCtx, "job.run")
 	if span.IsRecording() {
@@ -1349,6 +1356,12 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 				PipelineId: pipelineId,
 				Name:       w.Name,
 			}, fmt.Sprintf("unknown engine %#v", w.Engine), -1, s.n)
+			s.metrics.RecordWorkflowTerminal(
+				fmt.Sprint(w.Engine),
+				"failure",
+				string(engine.FailureClassUser),
+				string(engine.FailureReasonWorkflowInvalid),
+			)
 			continue
 		}
 
@@ -1359,6 +1372,13 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 				PipelineId: pipelineId,
 				Name:       w.Name,
 			}, fmt.Sprintf("init workflow: %s", err), -1, s.n)
+			failureClass, failureReason := engine.FailureAttribution("failure", err)
+			s.metrics.RecordWorkflowTerminal(
+				fmt.Sprint(w.Engine),
+				"failure",
+				failureClass,
+				failureReason,
+			)
 			continue
 		}
 		ewf.RunID = fmt.Sprintf("%d", job.Id)
@@ -1379,7 +1399,7 @@ func (s *Spindle) runJob(ctx context.Context, job *db.JobRow) {
 
 func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl tangled.Pipeline, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo) error {
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
-	if err := s.db.EnqueueJob(
+	if err := s.db.EnqueueJobWithPending(
 		s.rootCtx,
 		repoDid.String(),
 		pipelineId,
@@ -1387,28 +1407,16 @@ func (s *Spindle) processPipeline(ctx context.Context, repoDid syntax.DID, tpl t
 		tpl,
 		traceparent,
 		tracestate,
+		s.n,
 	); err != nil {
 		return fmt.Errorf("failed to enqueue durable job: %w", err)
 	}
 	s.l.Info("pipeline enqueued successfully to db", "id", pipelineId)
 
-	// wake up an idle worker to pick up more jobs if any
 	select {
 	case s.jobWake <- struct{}{}:
 	default:
 	}
 
-	// pipelines visible from now on, they are sitting in queue
-	for _, w := range tpl.Workflows {
-		if w == nil {
-			continue
-		}
-		if err := s.db.StatusPending(models.WorkflowId{
-			PipelineId: pipelineId,
-			Name:       w.Name,
-		}, s.n); err != nil {
-			return fmt.Errorf("db.StatusPending: %w", err)
-		}
-	}
 	return nil
 }

@@ -14,14 +14,15 @@ func TestMillLeaseRoundTrip(t *testing.T) {
 	d := newTestDB(t)
 
 	lease := MillLease{
-		LeaseID:  "lease-1",
-		NodeID:   "node-1",
-		Epoch:    "inc-1",
-		Engine:   "dummy",
-		Knot:     "knot.example",
-		Rkey:     "rkey1",
-		Workflow: "build",
-		State:    "reserved",
+		LeaseID:                    "lease-1",
+		NodeID:                     "node-1",
+		Epoch:                      "inc-1",
+		Engine:                     "dummy",
+		Knot:                       "knot.example",
+		Rkey:                       "rkey1",
+		Workflow:                   "build",
+		State:                      "reserved",
+		MillRecordsTerminalMetrics: true,
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatalf("SaveMillLease: %v", err)
@@ -39,7 +40,9 @@ func TestMillLeaseRoundTrip(t *testing.T) {
 	if len(leases) != 1 {
 		t.Fatalf("ListMillLeases returned %d leases, want 1 (state transition must replace, not duplicate)", len(leases))
 	}
-	if leases[0].LeaseID != lease.LeaseID || leases[0].State != "running" {
+	if leases[0].LeaseID != lease.LeaseID ||
+		leases[0].State != "running" ||
+		!leases[0].MillRecordsTerminalMetrics {
 		t.Fatalf("ListMillLeases[0] = %+v, want %+v", leases[0], lease)
 	}
 
@@ -488,8 +491,15 @@ func TestExecutorCursorResetHelpers(t *testing.T) {
 
 func TestClearPendingArtifacts(t *testing.T) {
 	d := newTestDB(t)
-	if err := d.SavePendingArtifact("lease-1", "build", "success", "", 0, "ref", "sha256:x"); err != nil {
+	if err := d.SavePendingArtifact("lease-1", "build", "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
 		t.Fatalf("SavePendingArtifact: %v", err)
+	}
+	rows, err := d.ListPendingArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].FailureClass != "none" || rows[0].FailureReason != "success" || !rows[0].MillRecordsTerminalMetrics {
+		t.Fatalf("pending artifact attribution = %+v", rows)
 	}
 	if err := d.ClearPendingArtifacts(); err != nil {
 		t.Fatalf("ClearPendingArtifacts: %v", err)

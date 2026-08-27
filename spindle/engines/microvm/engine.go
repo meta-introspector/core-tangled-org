@@ -158,10 +158,10 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 	var dwf manifestWorkflow
 
 	if err := engine.DescribeManifestError(twf.Raw, manifestWorkflow{}); err != nil {
-		return nil, err
+		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
 	}
 	if err := yaml.Unmarshal([]byte(twf.Raw), &dwf); err != nil {
-		return nil, err
+		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
 	}
 
 	for _, dstep := range dwf.Steps {
@@ -194,9 +194,13 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 	}
 	if config.Enabled() {
 		if !imageSpec.SupportsConfigActivation() {
-			return nil, fmt.Errorf(
-				"microVM image %q is not a NixOS image: services, virtualisation, dependencies and registry workflow options require a NixOS image",
-				imageName,
+			return nil, engine.ClassifiedFailure(
+				engine.FailureClassUser,
+				engine.FailureReasonConfigurationFailed,
+				fmt.Errorf(
+					"microVM image %q is not a NixOS image: services, virtualisation, dependencies and registry workflow options require a NixOS image",
+					imageName,
+				),
 			)
 		}
 		// the cached toplevel is guest-asserted, so the cache key has to
@@ -213,7 +217,11 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		var err error
 		configKey, err = buildConfigKey(imageSpec, config, repoDid)
 		if err != nil {
-			return nil, fmt.Errorf("build config key: %w", err)
+			return nil, engine.ClassifiedFailure(
+				engine.FailureClassUser,
+				engine.FailureReasonConfigurationFailed,
+				fmt.Errorf("build config key: %w", err),
+			)
 		}
 		activationStep := Step{
 			name:      "NixOS config activation",
@@ -235,7 +243,7 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 
 	cacheURLs, cacheKeys, err := workflowCaches(dwf.Caches)
 	if err != nil {
-		return nil, err
+		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonConfigurationFailed, err)
 	}
 
 	var ownerDID, repoDID string
@@ -247,10 +255,18 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		}
 	}
 	if ownerDID == "" {
-		return nil, fmt.Errorf("missing owner DID in pipeline trigger metadata")
+		return nil, engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("missing owner DID in pipeline trigger metadata"),
+		)
 	}
 	if repoDID == "" {
-		return nil, fmt.Errorf("missing repository DID in pipeline trigger metadata")
+		return nil, engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("missing repository DID in pipeline trigger metadata"),
+		)
 	}
 	swf.OwnerDID = ownerDID
 	swf.RepoDID = repoDID
@@ -475,7 +491,20 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 	step := w.Steps[idx]
 	if s, ok := step.(Step); ok && s.action == activationStepAction {
 		err := e.activateConfig(execCtx, wid, state, s, wfLogger.DataWriter(idx, "stdout"))
-		return e.classifyStepError(ctx, wid, step, state, stderr, vmExited, "Failed to activate config", err)
+		failureClass := engine.FailureClassInfrastructure
+		failureReason := engine.FailureReasonRuntimeFailed
+		var guestError *activationGuestError
+		if errors.As(err, &guestError) {
+			failureClass = engine.FailureClassUser
+			failureReason = engine.FailureReasonConfigurationFailed
+		}
+		return e.classifyStepError(
+			ctx, wid, step, state, stderr, vmExited,
+			"Failed to activate config",
+			failureClass,
+			failureReason,
+			err,
+		)
 	}
 	env := stepEnvironment(w, step, secrets)
 
@@ -494,7 +523,13 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		Stderr:    stderr,
 	})
 	if err != nil {
-		return e.classifyStepError(ctx, wid, step, state, stderr, vmExited, "User step error", err)
+		return e.classifyStepError(
+			ctx, wid, step, state, stderr, vmExited,
+			"User step error",
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			err,
+		)
 	}
 
 	if exitCode != 0 {
@@ -512,14 +547,29 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 			})
 			e.writeDebugHint(wid, len(w.Steps), wfLogger)
 		}
-		return fmt.Errorf("User step error: exited with code %d", exitCode)
+		return engine.ClassifiedFailure(
+			engine.FailureClassUser,
+			engine.FailureReasonCommandFailed,
+			fmt.Errorf("User step error: exited with code %d", exitCode),
+		)
 	}
 	return nil
 }
 
 // reads the vm serial logs so we report the tail of that as an error instead of
 // just "guest agent connection lost: EOF"
-func (e *Engine) classifyStepError(ctx context.Context, wid models.WorkflowId, step models.Step, state *workflowState, stderr io.Writer, vmExited *atomic.Bool, category string, err error) error {
+func (e *Engine) classifyStepError(
+	ctx context.Context,
+	wid models.WorkflowId,
+	step models.Step,
+	state *workflowState,
+	stderr io.Writer,
+	vmExited *atomic.Bool,
+	category string,
+	fallbackClass engine.FailureClass,
+	fallbackReason engine.FailureReason,
+	err error,
+) error {
 	if err == nil {
 		return nil
 	}
@@ -538,7 +588,13 @@ func (e *Engine) classifyStepError(ctx context.Context, wid models.WorkflowId, s
 			fmt.Fprintln(stderr, reason)
 			l.Error(reason, "oom", oom)
 		}
-		return fmt.Errorf("%s:\n%w", category, errors.New(reason+"; see workflow logs for serial output"))
+		class := engine.FailureClassInfrastructure
+		failureReason := engine.FailureReasonRuntimeFailed
+		if oom {
+			class = engine.FailureClassUser
+			failureReason = engine.FailureReasonResourceExhausted
+		}
+		return engine.ClassifiedFailure(class, failureReason, fmt.Errorf("%s:\n%w", category, errors.New(reason+"; see workflow logs for serial output")))
 	}
 
 	if errors.Is(err, errGuestTimedOut) || ctx.Err() != nil {
@@ -566,7 +622,11 @@ func (e *Engine) classifyStepError(ctx context.Context, wid models.WorkflowId, s
 		l.Error("step failed", "error", err)
 		crashErr = err
 	}
-	return fmt.Errorf("%s:\n%w", category, crashErr)
+	return engine.ClassifiedFailure(
+		fallbackClass,
+		fallbackReason,
+		fmt.Errorf("%s:\n%w", category, crashErr),
+	)
 }
 
 func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, state *workflowState, step Step, out io.Writer) error {

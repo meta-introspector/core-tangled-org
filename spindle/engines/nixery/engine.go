@@ -94,10 +94,10 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		Environment  map[string]string   `yaml:"environment"`
 	}{}
 	if err := engine.DescribeManifestError(twf.Raw, dwf); err != nil {
-		return nil, err
+		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
 	}
 	if err := yaml.Unmarshal([]byte(twf.Raw), &dwf); err != nil {
-		return nil, err
+		return nil, engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonWorkflowInvalid, err)
 	}
 
 	for _, dstep := range dwf.Steps {
@@ -117,10 +117,18 @@ func (e *Engine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipelin
 		}
 	}
 	if ownerDID == "" {
-		return nil, fmt.Errorf("missing owner DID in pipeline trigger metadata")
+		return nil, engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("missing owner DID in pipeline trigger metadata"),
+		)
 	}
 	if repoDID == "" {
-		return nil, fmt.Errorf("missing repository DID in pipeline trigger metadata")
+		return nil, engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("missing repository DID in pipeline trigger metadata"),
+		)
 	}
 	swf.OwnerDID = ownerDID
 	swf.RepoDID = repoDID
@@ -442,7 +450,11 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 		Env:          envs,
 	})
 	if err != nil {
-		return fmt.Errorf("User step error:\ncreating exec: %w", err)
+		return engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("creating exec: %w", err),
+		)
 	}
 
 	// start tailing logs in background
@@ -474,21 +486,33 @@ func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.W
 
 	execInspectResp, err := e.docker.ContainerExecInspect(ctx, mkExecResp.ID)
 	if err != nil {
-		return fmt.Errorf("User step error:\n%w", err)
+		return engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("inspecting exec: %w", err),
+		)
 	}
 
 	if execInspectResp.ExitCode != 0 {
 		inspectResp, err := e.docker.ContainerInspect(ctx, addl.container)
 		if err != nil {
-			return fmt.Errorf("User step error:\n%w", err)
+			return engine.ClassifiedFailure(
+				engine.FailureClassInfrastructure,
+				engine.FailureReasonRuntimeFailed,
+				fmt.Errorf("inspecting workflow container: %w", err),
+			)
 		}
 
 		e.l.Error("workflow failed!", "workflow_id", wid.String(), "exit_code", execInspectResp.ExitCode, "oom_killed", inspectResp.State.OOMKilled)
 
 		if inspectResp.State.OOMKilled {
-			return fmt.Errorf("User step error:\n%w", ErrOOMKilled)
+			return engine.ClassifiedFailure(engine.FailureClassUser, engine.FailureReasonResourceExhausted, fmt.Errorf("User step error:\n%w", ErrOOMKilled))
 		}
-		return fmt.Errorf("User step error: exited with code %d", execInspectResp.ExitCode)
+		return engine.ClassifiedFailure(
+			engine.FailureClassUser,
+			engine.FailureReasonCommandFailed,
+			fmt.Errorf("User step error: exited with code %d", execInspectResp.ExitCode),
+		)
 	}
 
 	return nil

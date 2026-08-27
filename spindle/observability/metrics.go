@@ -17,7 +17,40 @@ import (
 	"time"
 )
 
+var workflowDurationBuckets = []float64{
+	0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200,
+}
+
+var queueDurationBuckets = []float64{
+	0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, 120, 300, 600, 900, 1800, 3600, 7200, 21600, 43200, 86400,
+}
+
+var quotaWaitDurationBuckets = append(
+	prometheus.ExponentialBuckets(0.1, 3, 8),
+	300, 600, 900, 1800, 3600, 7200,
+)
+
 type contextKey struct{}
+
+type workflowTerminalObserverKey struct{}
+
+type WorkflowTerminalObserver func(engine, result, failureClass, reason string)
+
+func WithWorkflowTerminalObserver(ctx context.Context, observer WorkflowTerminalObserver) context.Context {
+	return context.WithValue(ctx, workflowTerminalObserverKey{}, observer)
+}
+
+func NotifyWorkflowTerminal(ctx context.Context, engine, result, failureClass, reason string) bool {
+	if ctx == nil {
+		return false
+	}
+	observer, ok := ctx.Value(workflowTerminalObserverKey{}).(WorkflowTerminalObserver)
+	if !ok || observer == nil {
+		return false
+	}
+	observer(engine, result, failureClass, reason)
+	return true
+}
 
 func WithMetrics(ctx context.Context, m *Metrics) context.Context {
 	return context.WithValue(ctx, contextKey{}, m)
@@ -114,11 +147,14 @@ type Metrics struct {
 
 	eventIngestion *prometheus.CounterVec
 
-	jobQueueActivity *prometheus.CounterVec
+	jobQueueActivity  *prometheus.CounterVec
+	jobDequeueLatency prometheus.Histogram
 
-	workflowsActive  *prometheus.GaugeVec
-	workflowsTotal   *prometheus.CounterVec
-	workflowDuration *prometheus.HistogramVec
+	workflowsActive      *prometheus.GaugeVec
+	workflowsTotal       *prometheus.CounterVec
+	workflowTerminations *prometheus.CounterVec
+	workflowDuration     *prometheus.HistogramVec
+	workflowStartupDelay *prometheus.HistogramVec
 
 	stepsActive  *prometheus.GaugeVec
 	stepsTotal   *prometheus.CounterVec
@@ -133,6 +169,7 @@ type Metrics struct {
 	millPlacementAdmission *prometheus.CounterVec
 	millPlacementResults   *prometheus.CounterVec
 	millReconnects         prometheus.Counter
+	millPlacementWait      *prometheus.HistogramVec
 
 	jumpActive     prometheus.Gauge
 	jumpMax        prometheus.Gauge
@@ -192,6 +229,12 @@ func newMetricsWithClock(clock clock) *Metrics {
 			Help: "Total count of job queue operations.",
 		}, []string{"action"}),
 
+		jobDequeueLatency: prometheus.NewHistogram(prometheus.HistogramOpts{
+			Name:    "spindle_job_dequeue_latency_seconds",
+			Help:    "Time from durable pipeline admission until a worker dequeues the job.",
+			Buckets: queueDurationBuckets,
+		}),
+
 		workflowsActive: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "spindle_workflows_active",
 			Help: "Current number of active workflows by engine.",
@@ -202,11 +245,22 @@ func newMetricsWithClock(clock clock) *Metrics {
 			Help: "Total number of completed workflows by engine and result.",
 		}, []string{"engine", "result"}),
 
+		workflowTerminations: prometheus.NewCounterVec(prometheus.CounterOpts{
+			Name: "spindle_workflow_terminations_total",
+			Help: "Total number of completed workflows by engine, result, failure class and bounded reason.",
+		}, []string{"engine", "result", "failure_class", "reason"}),
+
 		workflowDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_workflow_duration_seconds",
 			Help:    "Duration of completed workflows by engine and result.",
-			Buckets: prometheus.DefBuckets,
+			Buckets: workflowDurationBuckets,
 		}, []string{"engine", "result"}),
+
+		workflowStartupDelay: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "spindle_workflow_startup_delay_seconds",
+			Help:    "Time from pending admission until a workflow starts running.",
+			Buckets: queueDurationBuckets,
+		}, []string{"engine", "placement"}),
 
 		stepsActive: prometheus.NewGaugeVec(prometheus.GaugeOpts{
 			Name: "spindle_steps_active",
@@ -221,7 +275,7 @@ func newMetricsWithClock(clock clock) *Metrics {
 		stepDuration: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_step_duration_seconds",
 			Help:    "Duration of completed steps by engine and status.",
-			Buckets: prometheus.DefBuckets,
+			Buckets: workflowDurationBuckets,
 		}, []string{"engine", "status"}),
 
 		poolMemory: prometheus.NewGaugeVec(prometheus.GaugeOpts{
@@ -263,6 +317,12 @@ func newMetricsWithClock(clock clock) *Metrics {
 			Name: "spindle_mill_reconnects_total",
 			Help: "Total number of executor reconnects to the mill.",
 		}),
+
+		millPlacementWait: prometheus.NewHistogramVec(prometheus.HistogramOpts{
+			Name:    "spindle_mill_placement_wait_seconds",
+			Help:    "Time spent waiting for mill placement by engine and result.",
+			Buckets: queueDurationBuckets,
+		}, []string{"engine", "result"}),
 
 		jumpActive: prometheus.NewGauge(prometheus.GaugeOpts{
 			Name: "spindle_jump_active_connections",
@@ -307,7 +367,7 @@ func newMetricsWithClock(clock clock) *Metrics {
 		quotaWaitTime: prometheus.NewHistogramVec(prometheus.HistogramOpts{
 			Name:    "spindle_quota_wait_duration_seconds",
 			Help:    "Time spent waiting for quota before a grant, by kind and the resource that was short.",
-			Buckets: prometheus.ExponentialBuckets(0.1, 3, 8),
+			Buckets: quotaWaitDurationBuckets,
 		}, []string{"kind", "resource"}),
 		collectionFailures: prometheus.NewCounter(prometheus.CounterOpts{
 			Name: "spindle_collection_failures_total",
@@ -321,9 +381,12 @@ func newMetricsWithClock(clock clock) *Metrics {
 		m.httpInFlight,
 		m.eventIngestion,
 		m.jobQueueActivity,
+		m.jobDequeueLatency,
 		m.workflowsActive,
 		m.workflowsTotal,
+		m.workflowTerminations,
 		m.workflowDuration,
+		m.workflowStartupDelay,
 		m.stepsActive,
 		m.stepsTotal,
 		m.stepDuration,
@@ -335,6 +398,7 @@ func newMetricsWithClock(clock clock) *Metrics {
 		m.millPlacementAdmission,
 		m.millPlacementResults,
 		m.millReconnects,
+		m.millPlacementWait,
 		m.jumpActive,
 		m.jumpMax,
 		m.jumpRejections,
@@ -449,6 +513,71 @@ func quotaDecision(allowed, temporary bool) string {
 		return "deferred"
 	default:
 		return "rejected"
+	}
+}
+
+func boundWorkflowResult(result string) string {
+	switch result {
+	case "success", "failure", "timeout", "cancelled":
+		return result
+	default:
+		return "unknown"
+	}
+}
+
+func boundFailureClass(class string) string {
+	switch class {
+	case "none", "user", "infrastructure", "policy":
+		return class
+	default:
+		return "unknown"
+	}
+}
+
+func boundFailureReason(reason string) string {
+	switch reason {
+	case "success", "command_failed", "resource_exhausted", "configuration_failed",
+		"workflow_invalid", "setup_failed", "runtime_failed", "capacity_unavailable",
+		"quota_denied", "executor_lost", "timeout", "cancelled":
+		return reason
+	default:
+		return "unknown"
+	}
+}
+
+func boundEngine(engine string) string {
+	switch engine {
+	case "dummy", "microvm", "nixery":
+		return engine
+	default:
+		return "unknown"
+	}
+}
+
+func boundPlacement(placement string) string {
+	switch placement {
+	case "local", "mill":
+		return placement
+	default:
+		return "unknown"
+	}
+}
+
+func boundMillPlacementResult(result string) string {
+	switch result {
+	case "success", "timeout", "cancelled", "error", "rejected":
+		return result
+	default:
+		return "unknown"
+	}
+}
+
+func boundMillPlacementReason(reason string) string {
+	switch reason {
+	case "allowed", "max_pending_reached":
+		return reason
+	default:
+		return "unknown"
 	}
 }
 
@@ -637,6 +766,13 @@ func (m *Metrics) RecordJobQueueActivity(action string) {
 	m.jobQueueActivity.WithLabelValues(action).Inc()
 }
 
+func (m *Metrics) RecordJobDequeueLatency(ctx context.Context, d time.Duration) {
+	if m == nil || d < 0 {
+		return
+	}
+	observeWithExemplar(ctx, m.jobDequeueLatency, d.Seconds())
+}
+
 func (m *Metrics) SetQuotaDefaultLimit(scope, resource string, limit int64) {
 	if m == nil {
 		return
@@ -653,7 +789,7 @@ func (m *Metrics) RecordWorkflowStart(engine string) {
 	if m == nil {
 		return
 	}
-	m.workflowsActive.WithLabelValues(engine).Inc()
+	m.workflowsActive.WithLabelValues(boundEngine(engine)).Inc()
 }
 
 func observeWithExemplar(ctx context.Context, observer prometheus.Observer, val float64) {
@@ -670,14 +806,55 @@ func observeWithExemplar(ctx context.Context, observer prometheus.Observer, val 
 	observer.Observe(val)
 }
 
-func (m *Metrics) RecordWorkflowEnd(ctx context.Context, engine, result string, duration time.Duration) {
+func (m *Metrics) RecordWorkflowEnd(
+	ctx context.Context,
+	engine, result, failureClass, reason string,
+	duration time.Duration,
+) {
 	if m == nil {
 		return
 	}
+	m.RecordWorkflowExecutionEnd(ctx, engine, result, duration)
+	m.RecordWorkflowTerminal(engine, result, failureClass, reason)
+}
+
+func (m *Metrics) RecordWorkflowExecutionEnd(
+	ctx context.Context,
+	engine, result string,
+	duration time.Duration,
+) {
+	if m == nil {
+		return
+	}
+	engine = boundEngine(engine)
+	result = boundWorkflowResult(result)
 	m.workflowsActive.WithLabelValues(engine).Dec()
-	m.workflowsTotal.WithLabelValues(engine, result).Inc()
 	observer := m.workflowDuration.WithLabelValues(engine, result)
 	observeWithExemplar(ctx, observer, duration.Seconds())
+}
+
+func (m *Metrics) RecordWorkflowTerminal(engine, result, failureClass, reason string) {
+	if m == nil {
+		return
+	}
+	engine = boundEngine(engine)
+	result = boundWorkflowResult(result)
+	failureClass = boundFailureClass(failureClass)
+	reason = boundFailureReason(reason)
+	m.workflowsTotal.WithLabelValues(engine, result).Inc()
+	m.workflowTerminations.WithLabelValues(engine, result, failureClass, reason).Inc()
+}
+
+func (m *Metrics) RecordWorkflowStartupDelay(
+	ctx context.Context,
+	engine, placement string,
+	d time.Duration,
+) {
+	if m == nil || d < 0 {
+		return
+	}
+	observer := m.workflowStartupDelay.WithLabelValues(boundEngine(engine), boundPlacement(placement))
+	observeWithExemplar(ctx, observer, d.Seconds())
 }
 
 func (m *Metrics) RecordStepStart(engine string) {
@@ -773,14 +950,17 @@ func (m *Metrics) RecordMillPlacementAdmission(allowed bool, reason string) {
 	if allowed {
 		status = "allowed"
 	}
-	m.millPlacementAdmission.WithLabelValues(status, reason).Inc()
+	m.millPlacementAdmission.WithLabelValues(status, boundMillPlacementReason(reason)).Inc()
 }
 
-func (m *Metrics) RecordMillPlacementResult(result string) {
-	if m == nil {
+func (m *Metrics) RecordMillPlacementResult(ctx context.Context, engine, result string, d time.Duration) {
+	if m == nil || d < 0 {
 		return
 	}
+	engine = boundEngine(engine)
+	result = boundMillPlacementResult(result)
 	m.millPlacementResults.WithLabelValues(result).Inc()
+	observeWithExemplar(ctx, m.millPlacementWait.WithLabelValues(engine, result), d.Seconds())
 }
 
 func (m *Metrics) RecordMillReconnect() {
@@ -790,10 +970,14 @@ func (m *Metrics) RecordMillReconnect() {
 	m.millReconnects.Inc()
 }
 
-func (m *Metrics) RegisterExecutorGauges(reservations, jobs, outboxBytes func() float64) {
+func (m *Metrics) RegisterExecutorGauges(seats, reservations, jobs, outboxBytes func() float64) {
 	if m == nil {
 		return
 	}
+	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
+		Name: "spindle_executor_seats",
+		Help: "Configured executor seat capacity.",
+	}, seats))
 	m.reg.MustRegister(prometheus.NewGaugeFunc(prometheus.GaugeOpts{
 		Name: "spindle_executor_reservations_active",
 		Help: "Current number of seat reservations on the executor.",

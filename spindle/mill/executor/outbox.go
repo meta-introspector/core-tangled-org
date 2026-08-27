@@ -12,6 +12,7 @@ import (
 	"google.golang.org/protobuf/proto"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/engine"
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
@@ -123,10 +124,29 @@ func (e *Executor) appendStatus(leaseID string, st *tangled.PipelineStatus) erro
 }
 
 func (e *Executor) appendTerminal(leaseID, status string, st *tangled.PipelineStatus) error {
-	return e.appendTerminalWithArtifact(leaseID, status, st, "", "")
+	failureClass, failureReason := defaultTerminalAttribution(status)
+	return e.appendTerminalWithArtifact(leaseID, status, st, "", "", failureClass, failureReason, true)
 }
 
-func (e *Executor) appendTerminalWithArtifact(leaseID, status string, st *tangled.PipelineStatus, ref, hash string) error {
+func defaultTerminalAttribution(status string) (string, string) {
+	switch status {
+	case string(models.StatusKindSuccess):
+		return string(engine.FailureClassNone), string(engine.FailureReasonSuccess)
+	case string(models.StatusKindTimeout):
+		return string(engine.FailureClassUser), string(engine.FailureReasonTimeout)
+	case string(models.StatusKindCancelled):
+		return string(engine.FailureClassUser), string(engine.FailureReasonCancelled)
+	default:
+		return string(engine.FailureClassInfrastructure), string(engine.FailureReasonRuntimeFailed)
+	}
+}
+
+func (e *Executor) appendTerminalWithArtifact(
+	leaseID, status string,
+	st *tangled.PipelineStatus,
+	ref, hash, failureClass, failureReason string,
+	millRecordsTerminalMetrics bool,
+) error {
 	var terminalStatus millv1.TerminalStatus
 	switch status {
 	case string(models.StatusKindSuccess):
@@ -150,10 +170,13 @@ func (e *Executor) appendTerminalWithArtifact(leaseID, status string, st *tangle
 		}
 	}
 	payload := &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{
-		Status:      terminalStatus,
-		Error:       errStr,
-		ExitCode:    exit,
-		LogArtifact: logArtifact,
+		Status:                     terminalStatus,
+		Error:                      errStr,
+		ExitCode:                   exit,
+		LogArtifact:                logArtifact,
+		FailureClass:               failureClass,
+		FailureReason:              failureReason,
+		MillRecordsTerminalMetrics: millRecordsTerminalMetrics,
 	}}
 	return e.appendAndSend(leaseID, payload, true)
 }
@@ -195,7 +218,10 @@ func (e *Executor) recoverPendingArtifacts() error {
 			Error:    &p.Error,
 			ExitCode: &p.ExitCode,
 		}
-		if err := e.appendTerminalWithArtifact(p.LeaseID, p.Status, st, p.Ref, p.Hash); err == nil {
+		if err := e.appendTerminalWithArtifact(
+			p.LeaseID, p.Status, st, p.Ref, p.Hash, p.FailureClass, p.FailureReason,
+			p.MillRecordsTerminalMetrics,
+		); err == nil {
 			_ = e.db.RemovePendingArtifact(p.LeaseID)
 		}
 	}

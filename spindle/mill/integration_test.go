@@ -20,6 +20,7 @@ import (
 	"tangled.org/core/spindle/engines/dummy"
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 )
 
 func TestEndToEndDummyJob(t *testing.T) {
@@ -35,6 +36,8 @@ func TestEndToEndDummyJob(t *testing.T) {
 	bn := notifier.New()
 	mill := New(l, Config{LogDir: millDir, ReconnectGrace: time.Minute, BidTimeout: 2 * time.Second})
 	mill.Attach(bdb, &bn, testQuotaManager(t, bdb))
+	millMetrics := observability.NewMetrics()
+	mill.RegisterMetrics(millMetrics)
 	registerTestExecutor(t, bdb, "exec-1", HashToken("test-token"), nil)
 
 	srv := httptest.NewServer(http.HandlerFunc(mill.HandleExecutorConn))
@@ -62,7 +65,9 @@ func TestEndToEndDummyJob(t *testing.T) {
 	if err != nil {
 		t.Fatalf("executor.New: %v", err)
 	}
-	go exec.Connect(ctx)
+	execMetrics := observability.NewMetrics()
+	exec.RegisterMetrics(execMetrics)
+	go exec.Connect(observability.WithMetrics(ctx, execMetrics))
 
 	be := NewEngine("dummy", mill)
 	twf := tangled.Pipeline_Workflow{
@@ -74,6 +79,9 @@ func TestEndToEndDummyJob(t *testing.T) {
 		t.Fatalf("InitWorkflow: %v", err)
 	}
 	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
+	if err := bdb.StatusPending(wid, &bn); err != nil {
+		t.Fatal(err)
+	}
 
 	placeCtx, placeCancel := context.WithTimeout(ctx, 10*time.Second)
 	defer placeCancel()
@@ -125,6 +133,55 @@ func TestEndToEndDummyJob(t *testing.T) {
 		events, _ := bdb.GetEvents(0, 1000)
 		t.Logf("mill events after completion: %+v", events)
 		t.Fatal("mill never saw streamed running status")
+	}
+
+	millFamilies, err := millMetrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var millTotal, millClassified, millStartupSamples float64
+	for _, family := range millFamilies {
+		switch family.GetName() {
+		case "spindle_workflows_total":
+			for _, metric := range family.GetMetric() {
+				millTotal += metric.GetCounter().GetValue()
+			}
+		case "spindle_workflow_terminations_total":
+			for _, metric := range family.GetMetric() {
+				millClassified += metric.GetCounter().GetValue()
+			}
+		case "spindle_workflow_startup_delay_seconds":
+			for _, metric := range family.GetMetric() {
+				millStartupSamples += float64(metric.GetHistogram().GetSampleCount())
+			}
+		}
+	}
+	if millTotal != 1 || millClassified != 1 || millStartupSamples != 1 {
+		t.Fatalf(
+			"mill metrics = total %v classified %v startup samples %v, want exactly one of each",
+			millTotal, millClassified, millStartupSamples,
+		)
+	}
+
+	executorFamilies, err := execMetrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var executorTotal, executorDurations float64
+	for _, family := range executorFamilies {
+		switch family.GetName() {
+		case "spindle_workflows_total":
+			for _, metric := range family.GetMetric() {
+				executorTotal += metric.GetCounter().GetValue()
+			}
+		case "spindle_workflow_duration_seconds":
+			for _, metric := range family.GetMetric() {
+				executorDurations += float64(metric.GetHistogram().GetSampleCount())
+			}
+		}
+	}
+	if executorTotal != 0 || executorDurations != 1 {
+		t.Fatalf("executor metrics = terminal %v duration samples %v, want 0 and 1", executorTotal, executorDurations)
 	}
 }
 

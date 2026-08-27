@@ -32,6 +32,80 @@ var (
 	ErrWorkflowCanceled = errors.New("workflow canceled")
 )
 
+type FailureClass string
+
+const (
+	FailureClassNone           FailureClass = "none"
+	FailureClassUser           FailureClass = "user"
+	FailureClassInfrastructure FailureClass = "infrastructure"
+	FailureClassPolicy         FailureClass = "policy"
+)
+
+type FailureReason string
+
+const (
+	FailureReasonSuccess             FailureReason = "success"
+	FailureReasonCommandFailed       FailureReason = "command_failed"
+	FailureReasonResourceExhausted   FailureReason = "resource_exhausted"
+	FailureReasonConfigurationFailed FailureReason = "configuration_failed"
+	FailureReasonWorkflowInvalid     FailureReason = "workflow_invalid"
+	FailureReasonSetupFailed         FailureReason = "setup_failed"
+	FailureReasonRuntimeFailed       FailureReason = "runtime_failed"
+	FailureReasonCapacityUnavailable FailureReason = "capacity_unavailable"
+	FailureReasonQuotaDenied         FailureReason = "quota_denied"
+	FailureReasonExecutorLost        FailureReason = "executor_lost"
+	FailureReasonTimeout             FailureReason = "timeout"
+	FailureReasonCancelled           FailureReason = "cancelled"
+)
+
+type WorkflowFailure struct {
+	Class  FailureClass
+	Reason FailureReason
+	Err    error
+}
+
+func (e *WorkflowFailure) Error() string {
+	if e.Err == nil {
+		return string(e.Reason)
+	}
+	return e.Err.Error()
+}
+
+func (e *WorkflowFailure) Unwrap() error {
+	return e.Err
+}
+
+func ClassifiedFailure(class FailureClass, reason FailureReason, err error) error {
+	if err == nil {
+		return nil
+	}
+	var classified *WorkflowFailure
+	if errors.As(err, &classified) {
+		return err
+	}
+	return &WorkflowFailure{Class: class, Reason: reason, Err: err}
+}
+
+func FailureAttribution(result string, err error) (string, string) {
+	switch result {
+	case "success":
+		return string(FailureClassNone), string(FailureReasonSuccess)
+	case "timeout":
+		return string(FailureClassUser), string(FailureReasonTimeout)
+	case "cancelled":
+		return string(FailureClassUser), string(FailureReasonCancelled)
+	}
+
+	var failure *WorkflowFailure
+	if errors.As(err, &failure) {
+		return string(failure.Class), string(failure.Reason)
+	}
+	if errors.Is(err, ErrNoWorkflowSlots) {
+		return string(FailureClassInfrastructure), string(FailureReasonCapacityUnavailable)
+	}
+	return string(FailureClassInfrastructure), string(FailureReasonRuntimeFailed)
+}
+
 var (
 	activeMu      sync.Mutex
 	activeCancels = make(map[models.WorkflowId]context.CancelCauseFunc)
@@ -197,6 +271,12 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				if dbErr != nil {
 					l.Error("failed to set workflow status to failed", "wid", wid, "err", dbErr)
 				}
+				observability.GetMetrics(ctx).RecordWorkflowTerminal(
+					engineName(eng),
+					"failure",
+					string(FailureClassUser),
+					string(FailureReasonWorkflowInvalid),
+				)
 				continue
 			}
 
@@ -263,6 +343,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}
 				startTime := time.Now()
 				result := "success"
+				remoteExecutionStarted := false
 
 				defer func() {
 					if err != nil {
@@ -334,11 +415,19 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						)
 					}
 
+					failureClass, failureReason := FailureAttribution(resStr, err)
 					if remoteStatus {
+						if !remoteExecutionStarted {
+							metrics.RecordWorkflowTerminal(engName, resStr, failureClass, failureReason)
+						}
 						return
 					}
 
-					metrics.RecordWorkflowEnd(wfCtx, engName, resStr, duration)
+					if observability.NotifyWorkflowTerminal(wfCtx, engName, resStr, failureClass, failureReason) {
+						metrics.RecordWorkflowExecutionEnd(wfCtx, engName, resStr, duration)
+					} else {
+						metrics.RecordWorkflowEnd(wfCtx, engName, resStr, failureClass, failureReason, duration)
+					}
 				}()
 
 				var wfLogger models.WorkflowLogger
@@ -422,6 +511,9 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					}
 					quotaLease, err = qm.Acquire(wfCtx, req)
 					if err != nil {
+						if errors.Is(err, quota.ErrDenied) {
+							err = ClassifiedFailure(FailureClassPolicy, FailureReasonQuotaDenied, err)
+						}
 						setTerminalError("acquiring quota", err)
 						return
 					}
@@ -436,6 +528,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 						return
 					}
 					slotAcquired = true
+					remoteExecutionStarted = true
 				}
 
 				if !remoteStatus {
@@ -443,6 +536,11 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					if err != nil {
 						wl.ErrorContext(wfCtx, "failed to set workflow status to running", "wid", wid, "err", err)
 						return
+					}
+					if delay, ok, delayErr := db.WorkflowStartupDelay(wfCtx, wid); delayErr != nil {
+						wl.WarnContext(wfCtx, "failed to measure workflow startup delay", "err", delayErr)
+					} else if ok {
+						metrics.RecordWorkflowStartupDelay(wfCtx, engName, "local", delay)
 					}
 				}
 
@@ -457,6 +555,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 
 				err = eng.SetupWorkflow(wfCtx, wid, &w, wfLogger)
 				if err != nil {
+					err = ClassifiedFailure(FailureClassInfrastructure, FailureReasonSetupFailed, err)
 					destroyWorkflow = !isCanceled(wfCtx)
 					if !remoteStatus {
 						setTerminalError("setting up workflow", err)

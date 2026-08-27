@@ -2,10 +2,13 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
 
@@ -41,5 +44,96 @@ func TestJobTraceContextSurvivesEnqueue(t *testing.T) {
 	}
 	if job.Traceparent != traceparent || job.Tracestate != tracestate {
 		t.Fatalf("trace context = (%q, %q), want (%q, %q)", job.Traceparent, job.Tracestate, traceparent, tracestate)
+	}
+	if created := time.Unix(0, job.CreatedAtNs); created.Before(time.Now().Add(-5*time.Second)) || created.After(time.Now().Add(time.Second)) {
+		t.Fatalf("created_at_ns = %v, want current enqueue time", created)
+	}
+}
+
+func TestEnqueueJobWithPendingCommitsJobAndStatusesTogether(t *testing.T) {
+	ctx := context.Background()
+	database, err := Make(ctx, filepath.Join(t.TempDir(), "spindle.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+
+	n := notifier.New()
+	pipelineID := models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline"}
+	tpl := tangled.Pipeline{Workflows: []*tangled.Pipeline_Workflow{{Name: "build"}}}
+	if err := database.EnqueueJobWithPending(
+		ctx,
+		"did:web:repo.example.com",
+		pipelineID,
+		nil,
+		tpl,
+		"",
+		"",
+		&n,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	status, err := database.GetStatus(models.WorkflowId{PipelineId: pipelineID, Name: "build"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status.Status != string(models.StatusKindPending) {
+		t.Fatalf("status = %q, want pending", status.Status)
+	}
+	job, err := database.DequeueJob(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job == nil || job.CreatedAtNs == 0 {
+		t.Fatalf("dequeued job = %+v, want nanosecond admission timestamp", job)
+	}
+}
+
+func TestMakeMigratesLegacyJobTimestampToNanoseconds(t *testing.T) {
+	ctx := context.Background()
+	path := filepath.Join(t.TempDir(), "spindle.db")
+	raw, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`
+		create table jobs (
+			id integer primary key autoincrement,
+			repo_did text not null,
+			pipeline_id_knot text not null,
+			pipeline_id_rkey text not null,
+			source_repo text,
+			tpl text not null,
+			traceparent text not null default '',
+			tracestate text not null default '',
+			created_at integer not null
+		);
+		create table migrations (
+			id integer primary key autoincrement,
+			name text unique
+		);
+		insert into jobs (
+			repo_did, pipeline_id_knot, pipeline_id_rkey, tpl, created_at
+		) values ('did:web:repo.example.com', 'knot.example.com', 'pipeline', '{}', 1700000000);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	database, err := Make(ctx, path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { database.Close() })
+	job, err := database.DequeueJob(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if job == nil || job.CreatedAtNs != 1700000000*int64(time.Second) {
+		t.Fatalf("created_at_ns = %v, want converted legacy seconds", job)
 	}
 }

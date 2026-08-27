@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"tangled.org/core/spindle/config"
+	"tangled.org/core/spindle/engine"
 )
 
 const imageSpecFileName = "spec.json"
@@ -191,39 +192,68 @@ func resolveImageSpecPath(base, path string) string {
 }
 
 func ResolveImageSpec(pipelinesCfg config.MicroVMPipelines, name string) (ImageSpec, string, string, error) {
+	explicitImage := strings.TrimSpace(name) != ""
 	name = strings.TrimSpace(name)
 	if name == "" {
 		name = strings.TrimSpace(pipelinesCfg.DefaultImage)
 	}
 	if name == "" {
-		return ImageSpec{}, "", "", fmt.Errorf("no image specified in workflow and SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE is not set")
+		return ImageSpec{}, "", "", engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("no image specified in workflow and SPINDLE_MICROVM_PIPELINES_DEFAULT_IMAGE is not set"),
+		)
 	}
 	if !isPlainImageName(name) {
-		return ImageSpec{}, "", "", fmt.Errorf("invalid microVM image name %q: must be a plain name, not a path", name)
+		return ImageSpec{}, "", "", engine.ClassifiedFailure(
+			engine.FailureClassUser,
+			engine.FailureReasonConfigurationFailed,
+			fmt.Errorf("invalid microVM image name %q: must be a plain name, not a path", name),
+		)
 	}
 
 	imageDir := strings.TrimSpace(pipelinesCfg.ImageDir)
 	if imageDir == "" {
-		return ImageSpec{}, "", "", fmt.Errorf("microVM workflows require SPINDLE_MICROVM_PIPELINES_IMAGE_DIR")
+		return ImageSpec{}, "", "", engine.ClassifiedFailure(
+			engine.FailureClassInfrastructure,
+			engine.FailureReasonRuntimeFailed,
+			fmt.Errorf("microVM workflows require SPINDLE_MICROVM_PIPELINES_IMAGE_DIR"),
+		)
 	}
 
 	candidates := imageCandidates(imageDir, name)
 	for _, candidate := range candidates {
 		path, ok, err := imageSpecPath(candidate)
 		if err != nil {
-			return ImageSpec{}, "", "", err
+			return ImageSpec{}, "", "", engine.ClassifiedFailure(
+				engine.FailureClassInfrastructure,
+				engine.FailureReasonRuntimeFailed,
+				err,
+			)
 		}
 		if !ok {
 			continue
 		}
 		imageSpec, err := LoadImageSpec(path)
 		if err != nil {
-			return ImageSpec{}, "", "", err
+			return ImageSpec{}, "", "", engine.ClassifiedFailure(
+				engine.FailureClassInfrastructure,
+				engine.FailureReasonRuntimeFailed,
+				err,
+			)
 		}
 		return imageSpec, path, name, nil
 	}
 
-	return ImageSpec{}, "", "", fmt.Errorf("microVM image %q was not found; looked in: %s", name, strings.Join(candidates, ", "))
+	class := engine.FailureClassInfrastructure
+	if explicitImage {
+		class = engine.FailureClassUser
+	}
+	return ImageSpec{}, "", "", engine.ClassifiedFailure(
+		class,
+		engine.FailureReasonConfigurationFailed,
+		fmt.Errorf("microVM image %q was not found; looked in: %s", name, strings.Join(candidates, ", ")),
+	)
 }
 
 func (e *Engine) resolveImage(name string) (ImageSpec, string, string, error) {

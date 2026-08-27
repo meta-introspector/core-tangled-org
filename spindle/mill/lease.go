@@ -49,7 +49,8 @@ type RemoteLease struct {
 	ownerDID string
 	repoDID  string
 	// keep the winning resources if quota waiting causes a re-bid
-	resources quota.Resources
+	resources                  quota.Resources
+	millRecordsTerminalMetrics bool
 	// restored after a mill restart. no RunStep waits on it, so terminals
 	// and death are authored directly. set before publication, never mutated
 	orphaned     bool

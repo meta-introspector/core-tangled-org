@@ -5,8 +5,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/eventstream"
+	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
 
@@ -19,46 +22,124 @@ type JobRow struct {
 	Tpl            tangled.Pipeline
 	Traceparent    string
 	Tracestate     string
+	CreatedAtNs    int64
 }
 
 // the atomic check rejects a banned job before admission
 var ErrBannedSubject = errors.New("subject is banned")
 
-func (d *DB) EnqueueJob(ctx context.Context, repoDid string, pipelineId models.PipelineId, sourceRepo *tangled.Pipeline_TriggerRepo, tpl tangled.Pipeline, traceparent, tracestate string) error {
-	tplJson, err := json.Marshal(tpl)
-	if err != nil {
-		return err
-	}
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+func (d *DB) EnqueueJob(
+	ctx context.Context,
+	repoDid string,
+	pipelineID models.PipelineId,
+	sourceRepo *tangled.Pipeline_TriggerRepo,
+	tpl tangled.Pipeline,
+	traceparent, tracestate string,
+) error {
+	return d.enqueueJob(ctx, repoDid, pipelineID, sourceRepo, tpl, traceparent, tracestate, nil, false)
+}
 
-	var owner sql.NullString
-	if err := tx.QueryRowContext(ctx, `select owner from repos where repo_did = ?`, repoDid).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
+func (d *DB) EnqueueJobWithPending(
+	ctx context.Context,
+	repoDid string,
+	pipelineID models.PipelineId,
+	sourceRepo *tangled.Pipeline_TriggerRepo,
+	tpl tangled.Pipeline,
+	traceparent, tracestate string,
+	n *notifier.Notifier,
+) error {
+	return d.enqueueJob(ctx, repoDid, pipelineID, sourceRepo, tpl, traceparent, tracestate, n, true)
+}
+
+func (d *DB) enqueueJob(
+	ctx context.Context,
+	repoDid string,
+	pipelineID models.PipelineId,
+	sourceRepo *tangled.Pipeline_TriggerRepo,
+	tpl tangled.Pipeline,
+	traceparent, tracestate string,
+	n *notifier.Notifier,
+	markPending bool,
+) error {
+	tplJSON, err := json.Marshal(tpl)
+	if err != nil {
 		return err
 	}
-	var banned bool
-	if err := tx.QueryRowContext(ctx, `
-		select exists(
+
+	enqueue := func(insert eventstream.Inserter) error {
+		tx, err := d.BeginTx(ctx, nil)
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		var owner sql.NullString
+		if err := tx.QueryRowContext(ctx, `select owner from repos where repo_did = ?`, repoDid).Scan(&owner); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		var banned bool
+		if err := tx.QueryRowContext(ctx, `
+			select exists(
 			select 1 from bans
 			where subject_did in (?, ?)
-		)`, repoDid, owner.String).Scan(&banned); err != nil {
-		return err
-	}
-	if banned {
-		return ErrBannedSubject
+			)`, repoDid, owner.String).Scan(&banned); err != nil {
+			return err
+		}
+		if banned {
+			return ErrBannedSubject
+		}
+
+		createdAtNS := time.Now().UnixNano()
+		var sourceRepoValue any
+		if sourceRepoJSON := sourceRepoJson(sourceRepo); sourceRepoJSON != nil {
+			sourceRepoValue = string(sourceRepoJSON)
+		}
+		if _, err = tx.ExecContext(ctx, `
+			insert into jobs (
+				repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl,
+				traceparent, tracestate, created_at, created_at_ns
+			) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+		`, repoDid, pipelineID.Knot, pipelineID.Rkey, sourceRepoValue, string(tplJSON),
+			traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS,
+		); err != nil {
+			return err
+		}
+
+		if markPending {
+			for _, workflow := range tpl.Workflows {
+				if workflow == nil {
+					continue
+				}
+				event, err := statusEvent(
+					string(pipelineID.AtUri()),
+					workflow.Name,
+					string(models.StatusKindPending),
+					nil,
+					nil,
+				)
+				if err != nil {
+					return err
+				}
+				if err := insert(tx, event); err != nil {
+					return err
+				}
+			}
+		}
+		return tx.Commit()
 	}
 
-	_, err = tx.ExecContext(ctx, `
-		insert into jobs (repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate)
-		values (?, ?, ?, ?, ?, ?, ?)
-		`, repoDid, pipelineId.Knot, pipelineId.Rkey, string(sourceRepoJson(sourceRepo)), string(tplJson), traceparent, tracestate)
+	if markPending {
+		err = eventstream.WithClock(enqueue)
+	} else {
+		err = enqueue(nil)
+	}
 	if err != nil {
 		return err
 	}
-	return tx.Commit()
+	if markPending && n != nil {
+		n.NotifyAll()
+	}
+	return nil
 }
 func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
 	var row JobRow
@@ -71,8 +152,8 @@ func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
 			order by id asc
 			limit 1
 		)
-		returning id, repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate
-	`).Scan(&row.Id, &row.RepoDid, &row.PipelineIdKnot, &row.PipelineIdRkey, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate)
+		returning id, repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate, created_at_ns
+	`).Scan(&row.Id, &row.RepoDid, &row.PipelineIdKnot, &row.PipelineIdRkey, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil

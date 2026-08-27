@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 
 	millproto "tangled.org/core/spindle/mill/proto"
@@ -26,17 +27,18 @@ func (m *Mill) persistLease(lease *RemoteLease, state string) error {
 	quotaID := lease.quotaID
 	lease.mu.Unlock()
 	return m.db.SaveMillLease(db.MillLease{
-		LeaseID:            lease.id,
-		NodeID:             lease.nodeID,
-		Epoch:              lease.epoch,
-		Engine:             lease.engine,
-		Knot:               lease.wid.Knot,
-		Rkey:               lease.wid.Rkey,
-		Workflow:           lease.wid.Name,
-		State:              state,
-		QuotaReservationID: quotaID,
-		OwnerDID:           lease.ownerDID,
-		RepoDID:            lease.repoDID,
+		LeaseID:                    lease.id,
+		NodeID:                     lease.nodeID,
+		Epoch:                      lease.epoch,
+		Engine:                     lease.engine,
+		Knot:                       lease.wid.Knot,
+		Rkey:                       lease.wid.Rkey,
+		Workflow:                   lease.wid.Name,
+		State:                      state,
+		QuotaReservationID:         quotaID,
+		OwnerDID:                   lease.ownerDID,
+		RepoDID:                    lease.repoDID,
+		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
 	})
 }
 
@@ -87,6 +89,7 @@ func (m *Mill) RestoreState() error {
 		lease.quotaID = r.QuotaReservationID
 		lease.ownerDID = r.OwnerDID
 		lease.repoDID = r.RepoDID
+		lease.millRecordsTerminalMetrics = r.MillRecordsTerminalMetrics
 		// restored leases start as orphans, an executor must reclaim it via
 		// its first snapshot, or the sweep will fail it
 		lease.orphaned = true
@@ -223,7 +226,11 @@ func (m *Mill) finishLiveLease(lease *RemoteLease, status, reason string) error 
 		Status: mapTerminalStatusString(status),
 		Error:  reason,
 	})
-	return m.cleanupLeaseLocked(lease)
+	m.recordSyntheticTerminal(lease, status)
+	if err := m.cleanupLeaseLocked(lease); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *Mill) finishOrphan(lease *RemoteLease, status string, errMsg *string, exitCode *int64) error {
@@ -236,7 +243,35 @@ func (m *Mill) finishOrphan(lease *RemoteLease, status string, errMsg *string, e
 		return err
 	}
 	lease.markDone()
-	return m.cleanupLeaseLocked(lease)
+	m.recordSyntheticTerminal(lease, status)
+	if err := m.cleanupLeaseLocked(lease); err != nil {
+		return err
+	}
+	return nil
+}
+
+func (m *Mill) recordSyntheticTerminal(lease *RemoteLease, status string) {
+	if !lease.millRecordsTerminalMetrics {
+		return
+	}
+	result := "failure"
+	class := engine.FailureClassInfrastructure
+	reason := engine.FailureReasonExecutorLost
+	switch status {
+	case string(models.StatusKindSuccess):
+		result = "success"
+		class = engine.FailureClassNone
+		reason = engine.FailureReasonSuccess
+	case string(models.StatusKindTimeout):
+		result = "timeout"
+		class = engine.FailureClassUser
+		reason = engine.FailureReasonTimeout
+	case string(models.StatusKindCancelled):
+		result = "cancelled"
+		class = engine.FailureClassUser
+		reason = engine.FailureReasonCancelled
+	}
+	m.metrics.RecordWorkflowTerminal(lease.engine, result, string(class), string(reason))
 }
 
 func mapTerminalStatusString(s string) millv1.TerminalStatus {

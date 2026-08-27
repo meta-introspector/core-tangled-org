@@ -22,6 +22,20 @@ const guestWorkflowUser = "spindle-workflow"
 
 var errGuestTimedOut = errors.New("guest reported step timed out")
 
+type activationGuestError struct {
+	err error
+}
+
+func (e *activationGuestError) Error() string { return e.err.Error() }
+func (e *activationGuestError) Unwrap() error { return e.err }
+
+type activationTransportError struct {
+	err error
+}
+
+func (e *activationTransportError) Error() string { return e.err.Error() }
+func (e *activationTransportError) Unwrap() error { return e.err }
+
 type agentHub struct {
 	l       *slog.Logger
 	ln      *vsock.Listener
@@ -209,7 +223,7 @@ func (s *AgentSession) ActivateConfig(ctx context.Context, id string, req *agent
 	defer s.mu.Unlock()
 
 	if id == "" {
-		return nil, fmt.Errorf("empty ID passed to ActivateConfig")
+		return nil, &activationTransportError{err: fmt.Errorf("empty ID passed to ActivateConfig")}
 	}
 	if req.TimeoutSeconds == 0 {
 		req.TimeoutSeconds = timeoutSeconds(ctx, guestTimeoutGrace)
@@ -218,13 +232,13 @@ func (s *AgentSession) ActivateConfig(ctx context.Context, id string, req *agent
 		Id:             id,
 		ActivateConfig: req,
 	}); err != nil {
-		return nil, fmt.Errorf("send activate_config: %w", err)
+		return nil, &activationTransportError{err: fmt.Errorf("send activate_config: %w", err)}
 	}
 
 	for {
 		msg, err := s.decode(ctx)
 		if err != nil {
-			return nil, err
+			return nil, &activationTransportError{err: err}
 		}
 		if msg.BuiltPaths == nil && msg.Id != id {
 			continue
@@ -242,10 +256,10 @@ func (s *AgentSession) ActivateConfig(ctx context.Context, id string, req *agent
 			}
 		} else if p := msg.ActivateConfigResult; p != nil {
 			if p.Error != "" {
-				return nil, errors.New(p.Error)
+				return nil, &activationGuestError{err: errors.New(p.Error)}
 			}
 			if p.Toplevel == "" {
-				return nil, fmt.Errorf("activate config returned empty toplevel")
+				return nil, &activationGuestError{err: fmt.Errorf("activate config returned empty toplevel")}
 			}
 			return p, nil
 		}

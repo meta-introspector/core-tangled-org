@@ -107,9 +107,11 @@ func sameStringMultiset(a, b []string) bool {
 }
 
 type reserveReply struct {
-	accepted    bool
-	rejectClass millv1.RejectClass
-	reason      string
+	accepted      bool
+	rejectClass   millv1.RejectClass
+	reason        string
+	failureClass  string
+	failureReason string
 }
 
 func addReplyingCandidateSession(t *testing.T, m *Mill, nodeID string, labels []string, load float64, asked chan<- string, reply reserveReply) *millSession {
@@ -124,10 +126,12 @@ func addReplyingCandidateSession(t *testing.T, m *Mill, nodeID string, labels []
 			asked <- nodeID
 		}
 		sess.deliver(rs.GetLeaseId(), &millproto.Message{ReserveResult: &millv1.ReserveResult{
-			LeaseId:      rs.GetLeaseId(),
-			Accepted:     reply.accepted,
-			RejectReason: reply.reason,
-			RejectClass:  reply.rejectClass,
+			LeaseId:       rs.GetLeaseId(),
+			Accepted:      reply.accepted,
+			RejectReason:  reply.reason,
+			RejectClass:   reply.rejectClass,
+			FailureClass:  reply.failureClass,
+			FailureReason: reply.failureReason,
 		}})
 		return nil
 	}))
@@ -941,6 +945,32 @@ func TestCleanupRetry(t *testing.T) {
 	m.mu.Unlock()
 	if stillRunning {
 		t.Fatal("lease still in memory after successful cleanup retry")
+	}
+}
+
+func TestBidPreservesConsistentTypedIncompatibility(t *testing.T) {
+	m := New(discardLogger(), Config{TopK: 1, BidTimeout: time.Second})
+	addReplyingCandidateSession(t, m, "node-1", nil, 0, nil, reserveReply{
+		rejectClass:   millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE,
+		reason:        "invalid workflow",
+		failureClass:  string(engine.FailureClassUser),
+		failureReason: string(engine.FailureReasonWorkflowInvalid),
+	})
+
+	wid := models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+		Name:       "build",
+	}
+	_, err := m.bid(context.Background(), "dummy", wid, testWorkflow("build"))
+	if err == nil {
+		t.Fatal("bid succeeded despite incompatible executor")
+	}
+	var failure *engine.WorkflowFailure
+	if !errors.As(err, &failure) {
+		t.Fatalf("bid error %T did not preserve typed attribution", err)
+	}
+	if failure.Class != engine.FailureClassUser || failure.Reason != engine.FailureReasonWorkflowInvalid {
+		t.Fatalf("failure attribution = %s/%s", failure.Class, failure.Reason)
 	}
 }
 

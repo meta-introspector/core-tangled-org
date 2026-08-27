@@ -10,17 +10,18 @@ import (
 
 // recovery uses persisted identity, fencing and quota state
 type MillLease struct {
-	LeaseID            string
-	NodeID             string
-	Epoch              string
-	Engine             string
-	Knot               string
-	Rkey               string
-	Workflow           string
-	State              string
-	QuotaReservationID string
-	OwnerDID           string
-	RepoDID            string
+	LeaseID                    string
+	NodeID                     string
+	Epoch                      string
+	Engine                     string
+	Knot                       string
+	Rkey                       string
+	Workflow                   string
+	State                      string
+	QuotaReservationID         string
+	OwnerDID                   string
+	RepoDID                    string
+	MillRecordsTerminalMetrics bool
 }
 
 type ExecutorCursor struct {
@@ -45,15 +46,16 @@ func (d *DB) SaveMillLease(l MillLease) error {
 	_, err := d.Exec(
 		`insert into mill_leases (
 			lease_id, node_id, epoch, engine, knot, rkey, workflow, state,
-			quota_reservation_id, owner_did, repo_did
-		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			quota_reservation_id, owner_did, repo_did, mill_records_terminal_metrics
+		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(lease_id) do update set
 			state = excluded.state,
 			quota_reservation_id = excluded.quota_reservation_id,
 			owner_did = excluded.owner_did,
-			repo_did = excluded.repo_did`,
+			repo_did = excluded.repo_did,
+			mill_records_terminal_metrics = excluded.mill_records_terminal_metrics`,
 		l.LeaseID, l.NodeID, l.Epoch, l.Engine, l.Knot, l.Rkey, l.Workflow, l.State,
-		l.QuotaReservationID, l.OwnerDID, l.RepoDID,
+		l.QuotaReservationID, l.OwnerDID, l.RepoDID, l.MillRecordsTerminalMetrics,
 	)
 	return err
 }
@@ -66,7 +68,8 @@ func (d *DB) DeleteMillLease(leaseID string) error {
 func (d *DB) ListMillLeases() ([]MillLease, error) {
 	rows, err := d.Query(`
 		select lease_id, node_id, epoch, engine, knot, rkey, workflow, state,
-			coalesce(quota_reservation_id, ''), coalesce(owner_did, ''), coalesce(repo_did, '')
+			coalesce(quota_reservation_id, ''), coalesce(owner_did, ''), coalesce(repo_did, ''),
+			mill_records_terminal_metrics
 		from mill_leases
 	`)
 	if err != nil {
@@ -79,7 +82,7 @@ func (d *DB) ListMillLeases() ([]MillLease, error) {
 		var l MillLease
 		if err := rows.Scan(
 			&l.LeaseID, &l.NodeID, &l.Epoch, &l.Engine, &l.Knot, &l.Rkey, &l.Workflow, &l.State,
-			&l.QuotaReservationID, &l.OwnerDID, &l.RepoDID,
+			&l.QuotaReservationID, &l.OwnerDID, &l.RepoDID, &l.MillRecordsTerminalMetrics,
 		); err != nil {
 			return nil, err
 		}
@@ -259,8 +262,9 @@ func (d *DB) GetOutboxState() (string, uint64, error) {
 }
 
 type EventBatchTx struct {
-	tx *sql.Tx
-	db *DB
+	tx     *sql.Tx
+	db     *DB
+	insert eventstream.Inserter
 }
 
 func (tx *EventBatchTx) InsertStatusEvent(pipelineAtUri, workflow, status string, workflowError *string, exitCode *int64) error {
@@ -268,7 +272,7 @@ func (tx *EventBatchTx) InsertStatusEvent(pipelineAtUri, workflow, status string
 	if err != nil {
 		return err
 	}
-	return eventstream.Insert(tx.tx, event, nil)
+	return tx.insert(tx.tx, event)
 }
 
 func (tx *EventBatchTx) DeleteLease(leaseID string) error {
@@ -335,27 +339,41 @@ func (tx *EventBatchTx) InsertArtifactRef(leaseID, repoDid, workflow, ref, hash 
 }
 
 type PendingArtifact struct {
-	LeaseID  string
-	Workflow string
-	Status   string
-	Error    string
-	ExitCode int64
-	Ref      string
-	Hash     string
+	LeaseID                    string
+	Workflow                   string
+	Status                     string
+	Error                      string
+	ExitCode                   int64
+	Ref                        string
+	Hash                       string
+	FailureClass               string
+	FailureReason              string
+	MillRecordsTerminalMetrics bool
 }
 
-func (d *DB) SavePendingArtifact(leaseID, workflow, status, errStr string, exitCode int64, ref, hash string) error {
+func (d *DB) SavePendingArtifact(
+	leaseID, workflow, status, errStr string,
+	exitCode int64,
+	ref, hash, failureClass, failureReason string,
+	millRecordsTerminalMetrics bool,
+) error {
 	_, err := d.Exec(
-		`insert into executor_pending_artifacts (lease_id, workflow, status, error, exit_code, ref, hash)
-		 values (?, ?, ?, ?, ?, ?, ?)
+		`insert into executor_pending_artifacts (
+			lease_id, workflow, status, error, exit_code, ref, hash,
+			failure_class, failure_reason, mill_records_terminal_metrics
+		) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		 on conflict(lease_id) do update set
 			workflow = excluded.workflow,
 			status = excluded.status,
 			error = excluded.error,
 			exit_code = excluded.exit_code,
 			ref = excluded.ref,
-			hash = excluded.hash`,
+			hash = excluded.hash,
+			failure_class = excluded.failure_class,
+			failure_reason = excluded.failure_reason,
+			mill_records_terminal_metrics = excluded.mill_records_terminal_metrics`,
 		leaseID, workflow, status, errStr, exitCode, ref, hash,
+		failureClass, failureReason, millRecordsTerminalMetrics,
 	)
 	return err
 }
@@ -366,7 +384,11 @@ func (d *DB) RemovePendingArtifact(leaseID string) error {
 }
 
 func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
-	rows, err := d.Query(`select lease_id, workflow, status, error, exit_code, ref, hash from executor_pending_artifacts`)
+	rows, err := d.Query(`
+		select lease_id, workflow, status, error, exit_code, ref, hash,
+			failure_class, failure_reason, mill_records_terminal_metrics
+		from executor_pending_artifacts
+	`)
 	if err != nil {
 		return nil, err
 	}
@@ -375,7 +397,10 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 	var res []PendingArtifact
 	for rows.Next() {
 		var p PendingArtifact
-		if err := rows.Scan(&p.LeaseID, &p.Workflow, &p.Status, &p.Error, &p.ExitCode, &p.Ref, &p.Hash); err != nil {
+		if err := rows.Scan(
+			&p.LeaseID, &p.Workflow, &p.Status, &p.Error, &p.ExitCode, &p.Ref, &p.Hash,
+			&p.FailureClass, &p.FailureReason, &p.MillRecordsTerminalMetrics,
+		); err != nil {
 			return nil, err
 		}
 		res = append(res, p)
@@ -384,25 +409,26 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 }
 
 func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
-	tx, err := d.Begin()
+	err := eventstream.WithClock(func(insert eventstream.Inserter) error {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		batchTx := &EventBatchTx{
+			tx:     tx,
+			db:     d,
+			insert: insert,
+		}
+		if err := fn(batchTx); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
-
-	batchTx := &EventBatchTx{
-		tx: tx,
-		db: d,
-	}
-
-	if err := fn(batchTx); err != nil {
-		return err
-	}
-
-	if err := tx.Commit(); err != nil {
-		return err
-	}
-
 	if n != nil {
 		n.NotifyAll()
 	}

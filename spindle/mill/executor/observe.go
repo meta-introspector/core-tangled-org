@@ -13,6 +13,7 @@ import (
 
 	"github.com/hpcloud/tail"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/engine"
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
@@ -80,6 +81,11 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 	if runDone != nil {
 		<-runDone
 	}
+	e.mu.Lock()
+	failureClass := res.failureClass
+	failureReason := res.failureReason
+	millRecordsTerminalMetrics := res.millRecordsTerminalMetrics
+	e.mu.Unlock()
 
 	// the log tail finalizes first so all log lines precede the terminal event
 	if res.stopTail != nil {
@@ -89,6 +95,13 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 	terminalStatus := st.Status
 	if cancelled {
 		terminalStatus = string(models.StatusKindCancelled)
+	}
+	if cancelled {
+		failureClass = string(engine.FailureClassUser)
+		failureReason = string(engine.FailureReasonCancelled)
+	}
+	if failureClass == "" || failureReason == "" {
+		failureClass, failureReason = defaultTerminalAttribution(terminalStatus)
 	}
 	var logDir string
 	if e.cfg != nil {
@@ -120,7 +133,10 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 
 	// persist pending artifact state so a restart can retry the upload
 	if e.db != nil {
-		_ = e.db.SavePendingArtifact(res.leaseID, res.wid.Name, terminalStatus, errStr, exitCode, ref, hash)
+		_ = e.db.SavePendingArtifact(
+			res.leaseID, res.wid.Name, terminalStatus, errStr, exitCode, ref, hash,
+			failureClass, failureReason, millRecordsTerminalMetrics,
+		)
 	}
 
 	// upload with a context that survives job cancellation
@@ -138,7 +154,10 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 	}
 
 	// append the terminal event with the LogArtifact ref
-	if err := e.appendTerminalWithArtifact(res.leaseID, terminalStatus, st, ref, hash); err != nil {
+	if err := e.appendTerminalWithArtifact(
+		res.leaseID, terminalStatus, st, ref, hash,
+		failureClass, failureReason, millRecordsTerminalMetrics,
+	); err != nil {
 		return err
 	}
 

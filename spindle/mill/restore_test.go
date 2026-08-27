@@ -11,6 +11,7 @@ import (
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 )
 
 func restoreTestMill(t *testing.T, cfg Config) (*Mill, *db.DB) {
@@ -382,5 +383,38 @@ func TestOrphanTerminalFailureKeepsLeaseAndSeqnoRetryable(t *testing.T) {
 	}
 	if rows, err := bdb.ListMillLeases(); err != nil || len(rows) != 0 {
 		t.Fatalf("durable leases after successful retry = %+v, err = %v; want none", rows, err)
+	}
+}
+
+func TestSyntheticTerminalRespectsPersistedMetricAuthority(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	metrics := observability.NewMetrics()
+	m.RegisterMetrics(metrics)
+
+	lease := newLease("lease-local-metrics", "node-old", "epoch-old", "dummy")
+	lease.wid = models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+		Name:       "build",
+	}
+	lease.millRecordsTerminalMetrics = false
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatal(err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	reason := "executor lost"
+	if err := m.finishOrphan(lease, string(models.StatusKindFailed), &reason, nil); err != nil {
+		t.Fatal(err)
+	}
+	families, err := metrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() == "spindle_workflows_total" {
+			t.Fatal("mill synthesized a terminal while the executor retained metric authority")
+		}
 	}
 }

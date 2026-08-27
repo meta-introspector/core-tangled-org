@@ -92,13 +92,16 @@ type reservation struct {
 	repoDid    syntax.DID
 	vault      *memVault
 
-	committed   bool
-	cancelled   bool
-	cancel      context.CancelFunc
-	ttlTimer    *time.Timer
-	stopTail    func()
-	runDone     chan struct{}
-	traceParent trace.SpanContext
+	committed                  bool
+	cancelled                  bool
+	cancel                     context.CancelFunc
+	ttlTimer                   *time.Timer
+	stopTail                   func()
+	runDone                    chan struct{}
+	traceParent                trace.SpanContext
+	failureClass               string
+	failureReason              string
+	millRecordsTerminalMetrics bool
 }
 
 type messageEncoder interface {
@@ -333,11 +336,21 @@ func (e *Executor) sendQuota(msg *millproto.Message) error {
 }
 
 func (e *Executor) sendReject(leaseID string, reason string, class millv1.RejectClass) {
+	e.sendRejectWithAttribution(leaseID, reason, class, "", "")
+}
+
+func (e *Executor) sendRejectWithAttribution(
+	leaseID, reason string,
+	class millv1.RejectClass,
+	failureClass, failureReason string,
+) {
 	e.send(&millproto.Message{ReserveResult: &millv1.ReserveResult{
-		LeaseId:      leaseID,
-		Accepted:     false,
-		RejectReason: reason,
-		RejectClass:  class,
+		LeaseId:       leaseID,
+		Accepted:      false,
+		RejectReason:  reason,
+		RejectClass:   class,
+		FailureClass:  failureClass,
+		FailureReason: failureReason,
 	}})
 }
 
@@ -385,12 +398,27 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	reject := func(reason string, class millv1.RejectClass) {
 		e.sendReject(rs.GetLeaseId(), reason, class)
 	}
+	rejectError := func(prefix string, err error, class millv1.RejectClass) {
+		failureClass, failureReason := engine.FailureAttribution("failure", err)
+		e.sendRejectWithAttribution(
+			rs.GetLeaseId(),
+			prefix+err.Error(),
+			class,
+			failureClass,
+			failureReason,
+		)
+	}
 
 	e.mu.Lock()
 	draining := e.draining
+	atCapacity := len(e.active) >= e.seatCapacity()
 	e.mu.Unlock()
 	if draining {
 		reject("draining", millv1.RejectClass_REJECT_CLASS_TRANSIENT)
+		return
+	}
+	if atCapacity {
+		reject("no executor seats available", millv1.RejectClass_REJECT_CLASS_TRANSIENT)
 		return
 	}
 
@@ -426,20 +454,20 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	}
 	wf, err := realEngine.InitWorkflow(twf, tpl)
 	if err != nil {
-		reject("init workflow: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+		rejectError("init workflow: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 		return
 	}
 	if e.quotaClient != nil {
 		if binder, ok := realEngine.(engine.WorkflowQuotaStoreBinder); ok {
 			if err := binder.BindWorkflowQuotaStore(wf, e.quotaClient.ForLease(rs.GetLeaseId())); err != nil {
-				reject("bind workflow quota store: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+				rejectError("bind workflow quota store: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 				return
 			}
 		}
 	}
 	if validator, ok := realEngine.(engine.WorkflowPlacementValidator); ok {
 		if err := validator.ValidateWorkflowPlacement(wf); err != nil {
-			reject("validate workflow placement: "+err.Error(), millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
+			rejectError("validate workflow placement: ", err, millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE)
 			return
 		}
 	}
@@ -487,6 +515,13 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 		reject("draining", millv1.RejectClass_REJECT_CLASS_TRANSIENT)
 		return
 	}
+	if len(e.active) >= e.seatCapacity() {
+		e.mu.Unlock()
+		e.snapshotMu.Unlock()
+		slot.Release()
+		reject("no executor seats available", millv1.RejectClass_REJECT_CLASS_TRANSIENT)
+		return
+	}
 	if len(e.active) == 0 && e.cleanupPending == 0 {
 		e.idleCh = make(chan struct{})
 	}
@@ -495,9 +530,10 @@ func (e *Executor) handleReserve(ctx context.Context, rs *millv1.ReserveSeat) {
 	e.mu.Unlock()
 
 	e.send(&millproto.Message{ReserveResult: &millv1.ReserveResult{
-		LeaseId:        rs.GetLeaseId(),
-		Accepted:       true,
-		QuotaResources: reportedResources(realEngine, wf),
+		LeaseId:                     rs.GetLeaseId(),
+		Accepted:                    true,
+		QuotaResources:              reportedResources(realEngine, wf),
+		SupportsMillTerminalMetrics: true,
 	}})
 	accepted = true
 	e.pushSnapshotLocked()
@@ -533,6 +569,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		return
 	}
 	res.committed = true
+	res.millRecordsTerminalMetrics = cl.GetMillRecordsTerminalMetrics()
 	if res.ttlTimer != nil {
 		res.ttlTimer.Stop()
 	}
@@ -566,6 +603,17 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 	}
 
 	jobCtx, cancel := context.WithCancel(runCtx)
+	if cl.GetMillRecordsTerminalMetrics() {
+		jobCtx = observability.WithWorkflowTerminalObserver(jobCtx, func(_, _, failureClass, reason string) {
+			e.mu.Lock()
+			defer e.mu.Unlock()
+			if e.active[res.leaseID] != res {
+				return
+			}
+			res.failureClass = failureClass
+			res.failureReason = reason
+		})
+	}
 	res.cancel = cancel
 	res.runDone = make(chan struct{})
 	e.mu.Unlock()
@@ -773,6 +821,13 @@ func waitForDrainStage(ctx context.Context, done <-chan struct{}) error {
 	}
 }
 
+func (e *Executor) seatCapacity() int {
+	if e.seats > 0 {
+		return e.seats
+	}
+	return defaultSeats
+}
+
 func ttlDuration(secs uint32) time.Duration {
 	if secs == 0 {
 		return defaultReservationTTL
@@ -804,6 +859,9 @@ func (e *Executor) RegisterMetrics(metrics *observability.Metrics) {
 		return
 	}
 	metrics.RegisterExecutorGauges(
+		func() float64 {
+			return float64(e.seatCapacity())
+		},
 		func() float64 {
 			e.mu.Lock()
 			defer e.mu.Unlock()

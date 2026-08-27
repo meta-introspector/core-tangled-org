@@ -77,9 +77,13 @@ type fakeEngine struct {
 	slot           engine.WorkflowSlot
 	secrets        chan []secrets.UnlockedSecret
 	done           chan struct{}
+	initErr        error
 }
 
 func (e *fakeEngine) InitWorkflow(twf tangled.Pipeline_Workflow, tpl tangled.Pipeline) (*models.Workflow, error) {
+	if e.initErr != nil {
+		return nil, e.initErr
+	}
 	return &models.Workflow{Name: twf.Name}, nil
 }
 func (e *fakeEngine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *models.Workflow, l models.WorkflowLogger) error {
@@ -405,6 +409,41 @@ func testExecutor(t *testing.T) *Executor {
 		t.Fatal(err)
 	}
 	return e
+}
+
+func TestReserveHonorsExecutorSeatCapacity(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.enc = enc
+	e.seats = 1
+	e.engines = map[string]models.Engine{"dummy": &fakeEngine{}}
+
+	e.handleReserve(context.Background(), testReserveSeat(t, "lease-1", "dummy"))
+	first := (<-enc.messages).GetReserveResult()
+	if first == nil || !first.GetAccepted() {
+		t.Fatalf("first reserve result = %+v, want accepted", first)
+	}
+	if snapshot := (<-enc.messages).GetNodeSnapshot(); snapshot == nil {
+		t.Fatal("accepted reservation did not publish a snapshot")
+	}
+
+	e.handleReserve(context.Background(), testReserveSeat(t, "lease-2", "dummy"))
+	second := (<-enc.messages).GetReserveResult()
+	if second == nil || second.GetAccepted() {
+		t.Fatalf("second reserve result = %+v, want transient rejection", second)
+	}
+	if second.GetRejectClass() != millv1.RejectClass_REJECT_CLASS_TRANSIENT {
+		t.Fatalf("second reject class = %v, want transient", second.GetRejectClass())
+	}
+	if second.GetRejectReason() != "no executor seats available" {
+		t.Fatalf("second reject reason = %q", second.GetRejectReason())
+	}
+
+	cleanup, ok := e.takeUncommittedReservation("lease-1", true)
+	if !ok {
+		t.Fatal("first reservation missing during cleanup")
+	}
+	cleanup()
 }
 
 func testDB(t *testing.T) *db.DB {

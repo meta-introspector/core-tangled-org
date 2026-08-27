@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus"
 	dto "github.com/prometheus/client_model/go"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
@@ -667,7 +668,7 @@ func BenchmarkRecordWorkflow(b *testing.B) {
 	b.ResetTimer()
 	for i := 0; i < b.N; i++ {
 		m.RecordWorkflowStart("nixery")
-		m.RecordWorkflowEnd(context.Background(), "nixery", "success", 123*time.Millisecond)
+		m.RecordWorkflowEnd(context.Background(), "nixery", "success", "none", "success", 123*time.Millisecond)
 	}
 }
 
@@ -729,7 +730,7 @@ func TestRecordWorkflowEnd_Exemplar(t *testing.T) {
 	ctx, span := Tracer().Start(context.Background(), "test-workflow")
 	defer span.End()
 
-	m.RecordWorkflowEnd(ctx, "nixery", "success", 123*time.Millisecond)
+	m.RecordWorkflowEnd(ctx, "nixery", "success", "none", "success", 123*time.Millisecond)
 	m.RecordStepEnd(ctx, "nixery", "success", 45*time.Millisecond)
 
 	families, err := m.Registry().Gather()
@@ -784,5 +785,125 @@ func TestRecordWorkflowEnd_Exemplar(t *testing.T) {
 		if !hasTraceID {
 			t.Errorf("step exemplar missing correct traceID, got label: %+v", stepExemplar.GetLabel())
 		}
+	}
+}
+
+func TestWorkflowQueueAndExecutorMetrics(t *testing.T) {
+	m := NewMetrics()
+	m.RecordWorkflowStart("microvm")
+	m.RecordWorkflowEnd(
+		context.Background(),
+		"microvm",
+		"failure",
+		"user",
+		"command_failed",
+		15*time.Minute,
+	)
+	m.RecordWorkflowTerminal("arbitrary", "invalid_status", "did:plc:123", "dial tcp 10.0.0.1:5432: connection refused")
+	m.RecordJobDequeueLatency(context.Background(), 20*time.Minute)
+	m.RecordWorkflowStartupDelay(context.Background(), "microvm", "mill", 12*time.Minute)
+	m.RecordQuotaWait("workflow", "workflows", time.Second)
+	m.RecordMillPlacementResult(context.Background(), "microvm", "success", 11*time.Minute)
+	m.RegisterExecutorGauges(
+		func() float64 { return 8 },
+		func() float64 { return 2 },
+		func() float64 { return 5 },
+		func() float64 { return 1024 },
+	)
+
+	families := gather(t, m)
+	workflows := families["spindle_workflows_total"]
+	if workflows == nil {
+		t.Fatal("spindle_workflows_total missing")
+	}
+	for _, metric := range workflows.GetMetric() {
+		if got := len(metric.GetLabel()); got != 2 {
+			t.Fatalf("spindle_workflows_total label count = %d, want existing engine/result schema", got)
+		}
+	}
+
+	terminations := families["spindle_workflow_terminations_total"]
+	if terminations == nil {
+		t.Fatal("spindle_workflow_terminations_total missing")
+	}
+	if len(terminations.GetMetric()) != 2 {
+		t.Fatalf("spindle_workflow_terminations_total series = %d, want 2", len(terminations.GetMetric()))
+	}
+	var sawClassified, sawBounded bool
+	for _, metric := range terminations.GetMetric() {
+		switch labelValue(metric, "engine") {
+		case "microvm":
+			sawClassified = labelValue(metric, "result") == "failure" &&
+				labelValue(metric, "failure_class") == "user" &&
+				labelValue(metric, "reason") == "command_failed"
+		case "unknown":
+			sawBounded = labelValue(metric, "result") == "unknown" &&
+				labelValue(metric, "failure_class") == "unknown" &&
+				labelValue(metric, "reason") == "unknown"
+		}
+	}
+	if !sawClassified || !sawBounded {
+		t.Fatalf("workflow classification: classified=%t bounded=%t", sawClassified, sawBounded)
+	}
+
+	for _, name := range []string{
+		"spindle_workflow_duration_seconds",
+		"spindle_job_dequeue_latency_seconds",
+		"spindle_workflow_startup_delay_seconds",
+		"spindle_mill_placement_wait_seconds",
+	} {
+		family := families[name]
+		if family == nil || len(family.GetMetric()) == 0 {
+			t.Fatalf("%s missing", name)
+		}
+		histogram := family.GetMetric()[0].GetHistogram()
+		if histogram == nil {
+			t.Fatalf("%s is not a histogram", name)
+		}
+		maxBucket := float64(0)
+		for _, bucket := range histogram.GetBucket() {
+			if bucket.GetUpperBound() > maxBucket {
+				maxBucket = bucket.GetUpperBound()
+			}
+		}
+
+		wantMin := float64(7200)
+		if name != "spindle_workflow_duration_seconds" {
+			wantMin = 86400
+		}
+		if maxBucket < wantMin {
+			t.Fatalf("%s max finite bucket = %v, want at least %v", name, maxBucket, wantMin)
+		}
+	}
+	workflowHistogram := families["spindle_workflow_duration_seconds"].GetMetric()[0].GetHistogram()
+	for _, required := range prometheus.DefBuckets {
+		found := false
+		for _, bucket := range workflowHistogram.GetBucket() {
+			if bucket.GetUpperBound() == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("workflow histogram dropped deployed bucket %v", required)
+		}
+	}
+	quotaHistogram := families["spindle_quota_wait_duration_seconds"].GetMetric()[0].GetHistogram()
+	for _, required := range prometheus.ExponentialBuckets(0.1, 3, 8) {
+		found := false
+		for _, bucket := range quotaHistogram.GetBucket() {
+			if bucket.GetUpperBound() == required {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("quota wait histogram dropped deployed bucket %v", required)
+		}
+	}
+
+	seats := families["spindle_executor_seats"]
+	if seats == nil || len(seats.GetMetric()) != 1 || seats.GetMetric()[0].GetGauge().GetValue() != 8 {
+		t.Fatalf("spindle_executor_seats = %v, want 8", seats)
 	}
 }

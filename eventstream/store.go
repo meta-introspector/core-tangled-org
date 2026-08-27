@@ -48,10 +48,16 @@ func HighWater(s Store) (int64, error) {
 	return lastNanos, nil
 }
 
-func Insert(s Store, ev Event, n *notifier.Notifier) error {
+type Inserter func(Store, Event) error
+
+// callers open their transaction inside this so every event writer takes the locks in the same order
+func WithClock(fn func(Inserter) error) error {
 	clockMu.Lock()
 	defer clockMu.Unlock()
+	return fn(insertLocked)
+}
 
+func insertLocked(s Store, ev Event) error {
 	if ev.Created == 0 {
 		now := time.Now().UnixNano()
 		if now <= lastNanos {
@@ -63,17 +69,26 @@ func Insert(s Store, ev Event, n *notifier.Notifier) error {
 		lastNanos = ev.Created
 	}
 
-	if _, err := s.Exec(
+	_, err := s.Exec(
 		`insert into events (rkey, nsid, event, created) values (?, ?, ?, ?)`,
 		ev.Rkey,
 		ev.Nsid,
 		[]byte(ev.EventJson),
 		ev.Created,
-	); err != nil {
-		return err
-	}
-	n.NotifyAll()
-	return nil
+	)
+	return err
+}
+
+func Insert(s Store, ev Event, n *notifier.Notifier) error {
+	return WithClock(func(insert Inserter) error {
+		if err := insert(s, ev); err != nil {
+			return err
+		}
+		if n != nil {
+			n.NotifyAll()
+		}
+		return nil
+	})
 }
 
 func List(s Store, cursor int64, limit int) ([]Event, error) {

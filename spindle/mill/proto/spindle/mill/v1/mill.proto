@@ -67,6 +67,9 @@ message ReserveResult {
     keys: {string: {min_bytes: 1, max_bytes: 64}},
     values: {int64: {gte: 0, lte: 4611686018427387904}}
   }];
+  string failure_class = 6 [(buf.validate.field).string.max_bytes = 32];
+  string failure_reason = 7 [(buf.validate.field).string.max_bytes = 64];
+  bool supports_mill_terminal_metrics = 8;
 }
 
 // a single unlocked secret
@@ -81,6 +84,7 @@ message CommitLease {
   repeated Secret secrets = 2;
   string traceparent = 3;
   string tracestate = 4;
+  bool mill_records_terminal_metrics = 5;
 }
 
 message Committed {
@@ -138,6 +142,9 @@ message AttemptResult {
   string error = 2 [(buf.validate.field).string.max_bytes = 65536];
   int64 exit_code = 3;
   LogArtifact log_artifact = 4;
+  string failure_class = 5 [(buf.validate.field).string.max_bytes = 32];
+  string failure_reason = 6 [(buf.validate.field).string.max_bytes = 64];
+  bool mill_records_terminal_metrics = 7;
 }
 
 // live non-replay log frame

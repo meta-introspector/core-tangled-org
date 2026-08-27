@@ -1,6 +1,8 @@
 package db
 
 import (
+	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"tangled.org/core/api/tangled"
@@ -140,6 +142,56 @@ func (d *DB) GetStatus(workflowId models.WorkflowId) (*tangled.PipelineStatus, e
 	}
 
 	return &status, nil
+}
+
+type statusQueryer interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func workflowStartupDelay(ctx context.Context, q statusQueryer, pipelineAtURI, workflow string) (time.Duration, bool, error) {
+	var pending, running sql.NullInt64
+	err := q.QueryRowContext(ctx, `
+		select
+			min(case when json_extract(event, '$.status') = 'pending' then created end),
+			min(case when json_extract(event, '$.status') = 'running' then created end)
+		from events
+		where nsid = 'sh.tangled.pipeline.status'
+			and json_extract(event, '$.pipeline') = ?
+			and json_extract(event, '$.workflow') = ?
+	`, pipelineAtURI, workflow).Scan(&pending, &running)
+	if err != nil {
+		return 0, false, err
+	}
+	if !pending.Valid || !running.Valid {
+		return 0, false, nil
+	}
+	delay := time.Duration(running.Int64 - pending.Int64)
+	if delay < 0 {
+		delay = 0
+	}
+	return delay, true, nil
+}
+
+func (d *DB) WorkflowStartupDelay(ctx context.Context, workflowID models.WorkflowId) (time.Duration, bool, error) {
+	return workflowStartupDelay(ctx, d, string(workflowID.PipelineId.AtUri()), workflowID.Name)
+}
+
+func (tx *EventBatchTx) WorkflowStartupDelay(ctx context.Context, pipelineAtURI, workflow string) (time.Duration, bool, error) {
+	return workflowStartupDelay(ctx, tx.tx, pipelineAtURI, workflow)
+}
+
+func (tx *EventBatchTx) HasWorkflowStatus(ctx context.Context, pipelineAtURI, workflow, status string) (bool, error) {
+	var present bool
+	err := tx.tx.QueryRowContext(ctx, `
+		select exists(
+			select 1 from events
+			where nsid = 'sh.tangled.pipeline.status'
+				and json_extract(event, '$.pipeline') = ?
+				and json_extract(event, '$.workflow') = ?
+				and json_extract(event, '$.status') = ?
+		)
+	`, pipelineAtURI, workflow, status).Scan(&present)
+	return present, err
 }
 
 func (d *DB) StatusPending(workflowId models.WorkflowId, n *notifier.Notifier) error {

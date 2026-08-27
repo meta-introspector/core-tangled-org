@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/spindle/engine"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 	"tangled.org/core/spindle/models"
 )
@@ -115,5 +116,37 @@ func TestHandleReserveValidatesPlacementBeforeAcquiringSlot(t *testing.T) {
 	}
 	if len(e.active) != 0 {
 		t.Fatalf("active reservations = %d, want 0", len(e.active))
+	}
+}
+
+func TestHandleReservePreservesTypedInitFailure(t *testing.T) {
+	enc := newCaptureEncoder()
+	eng := &fakeEngine{
+		initErr: engine.ClassifiedFailure(
+			engine.FailureClassUser,
+			engine.FailureReasonWorkflowInvalid,
+			errors.New("invalid workflow"),
+		),
+	}
+	e := &Executor{
+		l:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		enc:     enc,
+		seats:   1,
+		engines: map[string]models.Engine{"microvm": eng},
+		active:  make(map[string]*reservation),
+	}
+
+	e.handleReserve(context.Background(), testReserveSeat(t, "lease-1", "microvm"))
+	result := (<-enc.messages).GetReserveResult()
+	if result == nil || result.GetAccepted() {
+		t.Fatalf("reserve result = %+v, want rejection", result)
+	}
+	if result.GetFailureClass() != string(engine.FailureClassUser) ||
+		result.GetFailureReason() != string(engine.FailureReasonWorkflowInvalid) {
+		t.Fatalf(
+			"failure attribution = %q/%q, want user/workflow_invalid",
+			result.GetFailureClass(),
+			result.GetFailureReason(),
+		)
 	}
 }

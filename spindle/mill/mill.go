@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -351,11 +352,18 @@ func (m *Mill) failLeasesAfterGrace(sess *millSession) {
 }
 
 func (m *Mill) place(ctx context.Context, engineName string, wid models.WorkflowId, wf *models.Workflow) (engine.WorkflowSlot, error) {
+	placementStart := time.Now()
+	placementResult := "error"
+	defer func() {
+		m.metrics.RecordMillPlacementResult(ctx, engineName, placementResult, time.Since(placementStart))
+	}()
+
 	m.mu.Lock()
 	if m.cfg.MaxPending > 0 && m.pending >= m.cfg.MaxPending {
 		max := m.cfg.MaxPending
 		cur := m.pending
 		m.mu.Unlock()
+		placementResult = "rejected"
 		m.metrics.RecordMillPlacementAdmission(false, "max_pending_reached")
 		return nil, fmt.Errorf("%w: mill has %d pending jobs (max %d)", engine.ErrNoWorkflowSlots, cur, max)
 	}
@@ -370,11 +378,10 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 
 	for {
 		if err := ctx.Err(); err != nil {
-			result := "cancelled"
+			placementResult = "cancelled"
 			if errors.Is(err, context.DeadlineExceeded) {
-				result = "timeout"
+				placementResult = "timeout"
 			}
-			m.metrics.RecordMillPlacementResult(result)
 			return nil, err
 		}
 
@@ -384,17 +391,19 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 
 		lease, err := m.bid(ctx, engineName, wid, wf)
 		if err != nil {
-			m.metrics.RecordMillPlacementResult("error")
 			return nil, err
 		}
 		if lease != nil {
 			slot, retry, err := m.admit(ctx, engineName, wid, wf, lease)
 			if err != nil {
-				m.metrics.RecordMillPlacementResult("error")
+				var failure *engine.WorkflowFailure
+				if errors.As(err, &failure) && failure.Class == engine.FailureClassPolicy {
+					placementResult = "rejected"
+				}
 				return nil, err
 			}
 			if slot != nil {
-				m.metrics.RecordMillPlacementResult("success")
+				placementResult = "success"
 				return slot, nil
 			}
 			// quota churn handed the seat back, bid again without waiting
@@ -407,11 +416,10 @@ func (m *Mill) place(ctx context.Context, engineName string, wid models.Workflow
 		// no executor available. wait for a change or ctx
 		select {
 		case <-ctx.Done():
-			result := "cancelled"
+			placementResult = "cancelled"
 			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-				result = "timeout"
+				placementResult = "timeout"
 			}
-			m.metrics.RecordMillPlacementResult(result)
 			return nil, ctx.Err()
 		case <-ch:
 		}
@@ -435,7 +443,11 @@ func (m *Mill) admit(ctx context.Context, engineName string, wid models.Workflow
 
 	case !res.Temporary:
 		m.releaseSeat(lease)
-		return nil, false, fmt.Errorf("%w: workflow quota denied: %s", engine.ErrWorkflowFailed, res.Reason)
+		return nil, false, engine.ClassifiedFailure(
+			engine.FailureClassPolicy,
+			engine.FailureReasonQuotaDenied,
+			fmt.Errorf("%w: workflow quota denied: %s", engine.ErrWorkflowFailed, res.Reason),
+		)
 	}
 
 	// don't hold fleet capacity while waiting for quota
@@ -443,6 +455,9 @@ func (m *Mill) admit(ctx context.Context, engineName string, wid models.Workflow
 
 	qlease, err = m.qm.Acquire(ctx, req)
 	if err != nil {
+		if errors.Is(err, quota.ErrDenied) {
+			err = engine.ClassifiedFailure(engine.FailureClassPolicy, engine.FailureReasonQuotaDenied, err)
+		}
 		return nil, false, fmt.Errorf("wait for workflow quota: %w", err)
 	}
 
@@ -574,11 +589,13 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 	}
 
 	type bidResult struct {
-		sess         *millSession
-		lease        *RemoteLease
-		rank         int
-		incompatible bool
-		reason       string
+		sess          *millSession
+		lease         *RemoteLease
+		rank          int
+		incompatible  bool
+		reason        string
+		failureClass  string
+		failureReason string
 	}
 	limit := m.cfg.TopK
 	if limit <= 0 {
@@ -661,7 +678,14 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		if !rr.GetAccepted() {
 			m.dropReservation(leaseID)
 			if rr.GetRejectClass() == millv1.RejectClass_REJECT_CLASS_INCOMPATIBLE {
-				results <- bidResult{sess: sess, rank: rank, incompatible: true, reason: rr.GetRejectReason()}
+				results <- bidResult{
+					sess:          sess,
+					rank:          rank,
+					incompatible:  true,
+					reason:        rr.GetRejectReason(),
+					failureClass:  rr.GetFailureClass(),
+					failureReason: rr.GetFailureReason(),
+				}
 				return
 			}
 			results <- bidResult{}
@@ -676,6 +700,7 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 			return
 		}
 		lease.resources = maps.Clone(rr.GetQuotaResources())
+		lease.millRecordsTerminalMetrics = rr.GetSupportsMillTerminalMetrics()
 		accepted = true
 		results <- bidResult{sess: sess, lease: lease, rank: rank}
 	}
@@ -690,6 +715,9 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 	var winner *bidResult
 	var losers []*RemoteLease
 	var incompatible []string
+	var incompatibleClass, incompatibleReason string
+	attributionConsistent := true
+	attributionSet := false
 	// any soft reject (transient or timeout) means the fleet was just
 	// busy, so an all-incompatible outcome isn't a hard placement error
 	softReject := false
@@ -701,6 +729,15 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 		if r.incompatible {
 			if r.reason != "" {
 				incompatible = append(incompatible, r.reason)
+			}
+			if r.failureClass == "" || r.failureReason == "" {
+				attributionConsistent = false
+			} else if !attributionSet {
+				incompatibleClass = r.failureClass
+				incompatibleReason = r.failureReason
+				attributionSet = true
+			} else if incompatibleClass != r.failureClass || incompatibleReason != r.failureReason {
+				attributionConsistent = false
 			}
 		} else if r.lease == nil {
 			softReject = true
@@ -734,7 +771,15 @@ func (m *Mill) bid(ctx context.Context, engineName string, wid models.WorkflowId
 
 	if winner == nil {
 		if len(incompatible) > 0 && !softReject {
-			return nil, fmt.Errorf("no compatible executor for %s: %s", engineName, strings.Join(incompatible, "; "))
+			err := fmt.Errorf("no compatible executor for %s: %s", engineName, strings.Join(incompatible, "; "))
+			if attributionSet && attributionConsistent {
+				return nil, engine.ClassifiedFailure(
+					engine.FailureClass(incompatibleClass),
+					engine.FailureReason(incompatibleReason),
+					err,
+				)
+			}
+			return nil, err
 		}
 		return nil, nil
 	}
@@ -863,10 +908,11 @@ func (m *Mill) commitAndWait(ctx context.Context, wf *models.Workflow, unlocked 
 	traceparent, tracestate := observability.InjectToTraceparentAndTracestate(ctx)
 
 	commit := &millproto.Message{CommitLease: &millv1.CommitLease{
-		LeaseId:     lease.id,
-		Secrets:     pbSecrets,
-		Traceparent: traceparent,
-		Tracestate:  tracestate,
+		LeaseId:                    lease.id,
+		Secrets:                    pbSecrets,
+		Traceparent:                traceparent,
+		Tracestate:                 tracestate,
+		MillRecordsTerminalMetrics: lease.millRecordsTerminalMetrics,
 	}}
 
 	// commit retries ride reconnects, a reservation outlives one
@@ -1210,6 +1256,39 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	var pendingTerminals []pendingTerminal
 	var artifactLeases []*RemoteLease
 	finishedInBatch := make(map[string]struct{})
+	type startupObservation struct {
+		engine string
+		delay  time.Duration
+	}
+	var startupObservations []startupObservation
+	leaseSet := make(map[*RemoteLease]struct{})
+	for _, entry := range newEntries {
+		m.mu.Lock()
+		lease := m.leases[entry.LeaseId]
+		m.mu.Unlock()
+		if lease == nil || lease.nodeID != sess.nodeID {
+			continue
+		}
+		if lease.epoch != "" && lease.epoch != sess.epoch {
+			return protoErrf("lease %q epoch %q does not match session %q", lease.id, lease.epoch, sess.epoch)
+		}
+		leaseSet[lease] = struct{}{}
+	}
+	lockedLeases := make([]*RemoteLease, 0, len(leaseSet))
+	for lease := range leaseSet {
+		lockedLeases = append(lockedLeases, lease)
+	}
+	sort.Slice(lockedLeases, func(i, j int) bool {
+		return lockedLeases[i].id < lockedLeases[j].id
+	})
+	for _, lease := range lockedLeases {
+		lease.finishMu.Lock()
+	}
+	unlockLeases := func() {
+		for i := len(lockedLeases) - 1; i >= 0; i-- {
+			lockedLeases[i].finishMu.Unlock()
+		}
+	}
 
 	var highestSeqno uint64 = current
 
@@ -1259,8 +1338,24 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				}
 				pipelineAtUri := string(lease.wid.PipelineId.AtUri())
 				if tx != nil {
+					alreadyRunning, err := tx.HasWorkflowStatus(context.Background(), pipelineAtUri, lease.wid.Name, statusStr)
+					if err != nil {
+						return err
+					}
 					if err := tx.InsertStatusEvent(pipelineAtUri, lease.wid.Name, statusStr, errMsg, exitCode); err != nil {
 						return err
+					}
+					if !alreadyRunning {
+						delay, ok, err := tx.WorkflowStartupDelay(context.Background(), pipelineAtUri, lease.wid.Name)
+						if err != nil {
+							return err
+						}
+						if ok {
+							startupObservations = append(startupObservations, startupObservation{
+								engine: lease.engine,
+								delay:  delay,
+							})
+						}
 					}
 				}
 
@@ -1340,7 +1435,12 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	}
 
 	if err != nil {
+		unlockLeases()
 		return err
+	}
+
+	for _, observation := range startupObservations {
+		m.metrics.RecordWorkflowStartupDelay(context.Background(), observation.engine, "mill", observation.delay)
 	}
 
 	if m.cfg.LogDir != "" {
@@ -1359,19 +1459,43 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	m.mu.Unlock()
 
 	for _, pt := range pendingTerminals {
+		if pt.lease.millRecordsTerminalMetrics &&
+			pt.ar.GetMillRecordsTerminalMetrics() &&
+			pt.ar.GetFailureClass() != "" &&
+			pt.ar.GetFailureReason() != "" {
+			m.metrics.RecordWorkflowTerminal(
+				pt.lease.engine,
+				terminalMetricResult(pt.ar.GetStatus()),
+				pt.ar.GetFailureClass(),
+				pt.ar.GetFailureReason(),
+			)
+		}
 		// orphans have no waiting RunStep, just mark and clean up
 		if pt.lease.orphaned {
 			pt.lease.markDone()
-			_ = m.cleanupLease(pt.lease)
+			_ = m.cleanupLeaseLocked(pt.lease)
 			continue
 		}
 		pt.lease.deliverTerminal(pt.ar)
 		if pt.lease.cleanupReady() {
-			_ = m.cleanupLease(pt.lease)
+			_ = m.cleanupLeaseLocked(pt.lease)
 		}
 	}
+	unlockLeases()
 
 	return m.sendAck(sess, highestSeqno)
+}
+func terminalMetricResult(status millv1.TerminalStatus) string {
+	switch status {
+	case millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS:
+		return "success"
+	case millv1.TerminalStatus_TERMINAL_STATUS_TIMEOUT:
+		return "timeout"
+	case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
+		return "cancelled"
+	default:
+		return "failure"
+	}
 }
 
 func (m *Mill) sendAck(sess *millSession, seqno uint64) error {

@@ -15,6 +15,7 @@ import (
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 
 	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
@@ -209,6 +210,8 @@ func TestOnAttemptResultDeliversOwnedLease(t *testing.T) {
 
 	m := New(l, Config{ReconnectGrace: time.Minute})
 	m.Attach(bdb, &n, testQuotaManager(t, bdb))
+	metrics := observability.NewMetrics()
+	m.RegisterMetrics(metrics)
 
 	owned := newLease("lease-owned", "node-b", "inc-b", "dummy")
 	m.mu.Lock()
@@ -241,6 +244,16 @@ func TestOnAttemptResultDeliversOwnedLease(t *testing.T) {
 	}
 	if owned.getState() != leaseDone {
 		t.Fatal("owned lease was not sealed after its terminal was delivered")
+	}
+
+	families, err := metrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, family := range families {
+		if family.GetName() == "spindle_workflows_total" {
+			t.Fatal("mill counted a terminal whose executor retained metric authority")
+		}
 	}
 }
 

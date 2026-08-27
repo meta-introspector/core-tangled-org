@@ -14,6 +14,7 @@ import (
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 
 	millproto "tangled.org/core/spindle/mill/proto"
@@ -254,6 +255,8 @@ func TestPlaceFailsAndReleasesSeatOnPermanentDenial(t *testing.T) {
 		{Allowed: false, Temporary: false, Reason: "request_exceeds_limit", Resource: "memory_mib"},
 	}}
 	m, _ := quotaMill(t, store)
+	metrics := observability.NewMetrics()
+	m.RegisterMetrics(metrics)
 	cand := addQuotaCandidate(t, m, "node-a", fixedReport(2, 2048))
 
 	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.test", Rkey: "rkey1"}, Name: "build"}
@@ -275,6 +278,30 @@ func TestPlaceFailsAndReleasesSeatOnPermanentDenial(t *testing.T) {
 	m.mu.Unlock()
 	if live != 0 {
 		t.Errorf("mill kept %d lease records after a permanent denial", live)
+	}
+	families, err := metrics.Registry().Gather()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rejectedResult, admissionTotal float64
+	for _, family := range families {
+		for _, metric := range family.GetMetric() {
+			labels := map[string]string{}
+			for _, label := range metric.GetLabel() {
+				labels[label.GetName()] = label.GetValue()
+			}
+			switch family.GetName() {
+			case "spindle_mill_placement_results_total":
+				if labels["result"] == "rejected" {
+					rejectedResult += metric.GetCounter().GetValue()
+				}
+			case "spindle_mill_placement_admission_total":
+				admissionTotal += metric.GetCounter().GetValue()
+			}
+		}
+	}
+	if rejectedResult != 1 || admissionTotal != 1 {
+		t.Fatalf("quota denial metrics = rejected result %v admission decisions %v, want one of each", rejectedResult, admissionTotal)
 	}
 }
 

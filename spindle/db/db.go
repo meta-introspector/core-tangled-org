@@ -115,7 +115,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			tpl text not null,
 			traceparent text not null default '',
 			tracestate text not null default '',
-			created_at integer not null default (strftime('%s', 'now'))
+			created_at integer not null default (strftime('%s', 'now')),
+			created_at_ns integer not null default 0
 		);
 
 		create table if not exists workflows (
@@ -154,7 +155,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			state                text not null,
 			quota_reservation_id text,
 			owner_did            text,
-			repo_did             text
+			repo_did             text,
+			mill_records_terminal_metrics integer not null default 0
 		);
 
 		create table if not exists mill_executor_cursors (
@@ -196,7 +198,10 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 			error         text not null default '',
 			exit_code     integer not null default 0,
 			ref           text not null,
-			hash          text not null
+			hash          text not null,
+			failure_class text not null default '',
+			failure_reason text not null default '',
+			mill_records_terminal_metrics integer not null default 0
 		);
 
 		create table if not exists migrations (
@@ -620,6 +625,107 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 				subject_did text primary key,
 				created_at  text not null default (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 			);
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "jobs-created-at", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('jobs') where name = 'created_at'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present != 0 {
+			return nil
+		}
+		_, err := tx.Exec(`alter table jobs add column created_at integer not null default 0`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "jobs-created-at-ns", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('jobs') where name = 'created_at_ns'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present == 0 {
+			if _, err := tx.Exec(`alter table jobs add column created_at_ns integer not null default 0`); err != nil {
+				return err
+			}
+		}
+		_, err := tx.Exec(`
+			update jobs
+			set created_at_ns = created_at * 1000000000
+			where created_at_ns = 0 and created_at between 1 and 9999999999
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "pending-artifact-failure-attribution", func(tx *sql.Tx) error {
+		for _, column := range []string{"failure_class", "failure_reason"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('executor_pending_artifacts') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(
+				`alter table executor_pending_artifacts add column ` + column + ` text not null default ''`,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "pending-artifact-terminal-metric-authority", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('executor_pending_artifacts')
+			 where name = 'mill_records_terminal_metrics'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present != 0 {
+			return nil
+		}
+		_, err := tx.Exec(`
+			alter table executor_pending_artifacts
+			add column mill_records_terminal_metrics integer not null default 0
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "mill-lease-terminal-metric-authority", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('mill_leases')
+			 where name = 'mill_records_terminal_metrics'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present != 0 {
+			return nil
+		}
+		_, err := tx.Exec(`
+			alter table mill_leases
+			add column mill_records_terminal_metrics integer not null default 0
 		`)
 		return err
 	}); err != nil {
