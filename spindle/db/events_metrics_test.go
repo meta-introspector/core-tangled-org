@@ -20,7 +20,7 @@ func TestWorkflowStartupDelay(t *testing.T) {
 
 	n := notifier.New()
 	wid := models.WorkflowId{
-		PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline"},
+		PipelineId: models.PipelineId("pipeline"),
 		Name:       "build",
 	}
 	if err := database.StatusPending(wid, &n); err != nil {
@@ -59,7 +59,7 @@ func TestWorkflowStartupDelayUsesStatusIndex(t *testing.T) {
 			min(case when status = 'pending' then created_at end),
 			min(case when status = 'running' then created_at end)
 		from workflow_statuses
-		where rkey = ? and workflow = ?
+		where pipeline_id = ? and workflow = ?
 	`, "pipeline", "build")
 	if err != nil {
 		t.Fatal(err)

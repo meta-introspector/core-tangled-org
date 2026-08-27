@@ -151,10 +151,7 @@ func TestStartWorkflows_CollisionRejection(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	eng := &mockEngine{}
-	pipelineId := models.PipelineId{
-		Knot: "test-knot",
-		Rkey: "test-rkey",
-	}
+	pipelineId := models.PipelineId("test-rkey")
 
 	// two names that normalize to the same wid must not both run
 	wfColliding1 := models.Workflow{
@@ -234,10 +231,7 @@ func TestCancelWorkflow_NotOverwritten(t *testing.T) {
 		},
 	}
 
-	pipelineId := models.PipelineId{
-		Knot: "test-knot",
-		Rkey: "test-rkey",
-	}
+	pipelineId := models.PipelineId("test-rkey")
 
 	wid := models.WorkflowId{
 		PipelineId: pipelineId,
@@ -332,7 +326,7 @@ func TestStartWorkflows_FlushesLogBeforeTerminalStatus(t *testing.T) {
 		},
 	}
 
-	pipelineId := models.PipelineId{Knot: "test-knot", Rkey: "test-rkey"}
+	pipelineId := models.PipelineId("test-rkey")
 	wid := models.WorkflowId{PipelineId: pipelineId, Name: "failed_job"}
 	pipeline := &models.Pipeline{
 		RepoDid:       repoDid,
@@ -394,7 +388,7 @@ func TestSetupTimeout_ReportsTimeout(t *testing.T) {
 		},
 	}
 
-	pipelineId := models.PipelineId{Knot: "test-knot", Rkey: "test-rkey"}
+	pipelineId := models.PipelineId("test-rkey")
 	wid := models.WorkflowId{PipelineId: pipelineId, Name: "timeout_job"}
 
 	pipeline := &models.Pipeline{
@@ -433,10 +427,7 @@ func TestStartWorkflows_SpanEnrichment(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
 
 	eng := &mockEngine{}
-	pipelineId := models.PipelineId{
-		Knot: "test-knot",
-		Rkey: "test-rkey",
-	}
+	pipelineId := models.PipelineId("test-rkey")
 
 	pipeline := &models.Pipeline{
 		RepoDid: "did:web:test-repo",
@@ -488,7 +479,7 @@ func TestStartWorkflows_SpanEnrichment(t *testing.T) {
 	expectedWfAttrs := map[string]string{
 		observability.OwnerDIDKey:   "did:web:test-owner",
 		observability.RepoDIDKey:    "did:web:test-repo",
-		observability.PipelineIDKey: pipelineId.AtUri().String(),
+		observability.PipelineIDKey: pipelineId.String(),
 		observability.WorkflowIDKey: wid.String(),
 	}
 	for k, wantVal := range expectedWfAttrs {
@@ -505,7 +496,7 @@ func TestStartWorkflows_SpanEnrichment(t *testing.T) {
 	expectedStepAttrs := map[string]string{
 		observability.OwnerDIDKey:   "did:web:test-owner",
 		observability.RepoDIDKey:    "did:web:test-repo",
-		observability.PipelineIDKey: pipelineId.AtUri().String(),
+		observability.PipelineIDKey: pipelineId.String(),
 		observability.WorkflowIDKey: wid.String(),
 		observability.StepNameKey:   "step-1",
 	}
@@ -592,10 +583,7 @@ func TestStartWorkflows_ResourceTracking(t *testing.T) {
 		usageOk: true,
 	}
 
-	pipelineId := models.PipelineId{
-		Knot: "test-knot",
-		Rkey: "test-rkey",
-	}
+	pipelineId := models.PipelineId("test-rkey")
 
 	pipeline := &models.Pipeline{
 		RepoDid: "did:web:test-repo",
@@ -753,7 +741,7 @@ func TestStartWorkflowsPassesPlannedCacheBindingsToEngine(t *testing.T) {
 			got = append([]models.CacheBinding(nil), workflow.CacheBindings...)
 		},
 	}
-	pipelineID := models.PipelineId{Knot: "test-knot", Rkey: "test-rkey"}
+	pipelineID := models.PipelineId("test-rkey")
 	pipeline := &models.Pipeline{
 		RepoDid:       "did:web:example.com",
 		TrustedSource: true,

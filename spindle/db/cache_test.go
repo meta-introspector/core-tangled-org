@@ -326,14 +326,13 @@ func TestMillCacheCapabilitiesAreLeaseScopedAndConsumable(t *testing.T) {
 	ctx := context.Background()
 	d := newTestDB(t)
 	lease := MillLease{
-		LeaseID:  "lease-1",
-		NodeID:   "node-1",
-		Epoch:    "epoch-1",
-		Engine:   "microvm",
-		Knot:     "k",
-		Rkey:     "r",
-		Workflow: "build",
-		State:    "running",
+		LeaseID:    "lease-1",
+		NodeID:     "node-1",
+		Epoch:      "epoch-1",
+		Engine:     "microvm",
+		PipelineID: "r",
+		Workflow:   "build",
+		State:      "running",
 	}
 	if err := d.SaveMillLease(lease); err != nil {
 		t.Fatal(err)

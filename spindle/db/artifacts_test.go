@@ -46,7 +46,7 @@ func TestMakeAcceptsPrebackfilledArtifactIdentity(t *testing.T) {
 	}
 	t.Cleanup(func() { d.Close() })
 
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot", Rkey: "rkey"}, Name: "build.yml"}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("rkey"), Name: "build.yml"}
 	log, err := d.GetFinishedLog(wid)
 	if err != nil {
 		t.Fatalf("GetFinishedLog(legacy): %v", err)
@@ -55,7 +55,7 @@ func TestMakeAcceptsPrebackfilledArtifactIdentity(t *testing.T) {
 		t.Fatalf("GetFinishedLog(legacy) = %+v", log)
 	}
 
-	newWID := models.WorkflowId{PipelineId: models.PipelineId{Knot: "new-knot", Rkey: "new-rkey"}, Name: "build.yml"}
+	newWID := models.WorkflowId{PipelineId: models.PipelineId("new-rkey"), Name: "build.yml"}
 	if err := d.SaveArtifactRef("new-lease", "did:plc:repo", newWID, "new-ref", "new-hash"); err != nil {
 		t.Fatalf("SaveArtifactRef: %v", err)
 	}
@@ -121,9 +121,8 @@ func TestMakeMigratesLegacyMillArtifactsRepoDID(t *testing.T) {
 
 func TestGetFinishedLogMatchesPipelineAndWorkflow(t *testing.T) {
 	d := newTestDB(t)
-	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline-1"}, Name: "build.yml"}
-	otherPipeline := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example.com", Rkey: "pipeline-2"}, Name: wid.Name}
-	otherKnot := models.WorkflowId{PipelineId: models.PipelineId{Knot: "other.example.com", Rkey: wid.Rkey}, Name: wid.Name}
+	wid := models.WorkflowId{PipelineId: models.PipelineId("pipeline-1"), Name: "build.yml"}
+	otherPipeline := models.WorkflowId{PipelineId: models.PipelineId("pipeline-2"), Name: wid.Name}
 
 	for _, artifact := range []struct {
 		leaseID string
@@ -132,7 +131,6 @@ func TestGetFinishedLogMatchesPipelineAndWorkflow(t *testing.T) {
 	}{
 		{"wanted-old", wid, "wanted-old.log"},
 		{"other-pipeline", otherPipeline, "other-pipeline.log"},
-		{"other-knot", otherKnot, "other-knot.log"},
 		{"wanted-new", wid, "wanted-new.log"},
 	} {
 		if err := d.SaveArtifactRef(artifact.leaseID, "did:plc:repo", artifact.wid, artifact.ref, "hash"); err != nil {
@@ -152,9 +150,8 @@ func TestGetFinishedLogMatchesPipelineAndWorkflow(t *testing.T) {
 func TestFinishedLogRejectsIncompleteWorkflowIdentity(t *testing.T) {
 	d := newTestDB(t)
 	for _, wid := range []models.WorkflowId{
-		{PipelineId: models.PipelineId{Rkey: "rkey"}, Name: "build.yml"},
-		{PipelineId: models.PipelineId{Knot: "knot"}, Name: "build.yml"},
-		{PipelineId: models.PipelineId{Knot: "knot", Rkey: "rkey"}},
+		{PipelineId: models.PipelineId(""), Name: "build.yml"},
+		{PipelineId: models.PipelineId("rkey")},
 	} {
 		if _, err := d.GetFinishedLog(wid); err == nil {
 			t.Fatalf("GetFinishedLog(%+v) succeeded", wid)

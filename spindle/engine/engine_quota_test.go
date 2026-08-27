@@ -99,7 +99,7 @@ func TestStartWorkflows_NoDoubleAcquisitionByNoReporterEngine(t *testing.T) {
 			eng: {wf},
 		},
 	}
-	pipelineId := models.PipelineId{Knot: "knot", Rkey: "rkey"}
+	pipelineId := models.PipelineId("rkey")
 
 	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
@@ -141,7 +141,7 @@ func TestStartWorkflows_QuotaAcquisitionAndIdentity(t *testing.T) {
 			eng: {wf},
 		},
 	}
-	pipelineId := models.PipelineId{Knot: "knot", Rkey: "rkey"}
+	pipelineId := models.PipelineId("rkey")
 
 	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
 
@@ -158,7 +158,7 @@ func TestStartWorkflows_QuotaAcquisitionAndIdentity(t *testing.T) {
 		t.Errorf("unexpected identity in reservation: %+v", req.Identity)
 	}
 
-	expectedID := quota.WorkflowReservationID("", "did:web:alice", "did:web:alice/repo", "knot", "rkey", "job1")
+	expectedID := quota.WorkflowReservationID("", "did:web:alice", "did:web:alice/repo", "rkey", "job1")
 	if req.ID != expectedID {
 		t.Errorf("expected reservation ID %q, got %q", expectedID, req.ID)
 	}
@@ -236,7 +236,7 @@ func TestStartWorkflows_QuotaFailureRecordsWorkflowFailure(t *testing.T) {
 	}
 	metrics := observability.NewMetrics()
 	ctx := observability.WithMetrics(context.Background(), metrics)
-	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, ctx, pipeline, models.PipelineId{Knot: "knot", Rkey: "rkey"})
+	StartWorkflows(logger, nil, cfg, qm, nil, testDB, nil, nil, nil, ctx, pipeline, models.PipelineId("rkey"))
 
 	families, err := metrics.Registry().Gather()
 	if err != nil {

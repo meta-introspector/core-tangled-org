@@ -9,7 +9,7 @@ import (
 )
 
 func testWorkflowId(name string) WorkflowId {
-	return WorkflowId{PipelineId: PipelineId{Knot: "knot1", Rkey: "rkey1"}, Name: name}
+	return WorkflowId{PipelineId: PipelineId("rkey1"), Name: name}
 }
 
 func readDataContents(t *testing.T, path string) []string {

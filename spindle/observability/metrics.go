@@ -1062,7 +1062,7 @@ func (c *dbCollector) refresh(ctx context.Context) {
 			SELECT
 				status,
 				row_number() OVER (
-					PARTITION BY rkey, workflow
+					PARTITION BY pipeline_id, workflow
 					ORDER BY id DESC
 				) AS rank
 			FROM workflow_statuses

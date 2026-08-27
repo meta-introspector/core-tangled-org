@@ -27,9 +27,9 @@ type mockTrigger struct {
 	triggered bool
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (models.PipelineId, error) {
 	m.triggered = true
-	return syntax.ParseATURI("at://did:plc:repoowner/sh.tangled.ci.pipeline/testrkey")
+	return models.PipelineId("testrkey"), nil
 }
 
 func (m *mockTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
@@ -191,7 +191,7 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 			{Name: "test-workflow"},
 		},
 	}
-	err = d.CreatePipeline(models.PipelineId{Knot: "knot.test", Rkey: pipelineTid}, tpl)
+	err = d.CreatePipeline(models.PipelineId(pipelineTid), tpl)
 	if err != nil {
 		t.Fatalf("CreatePipeline: %v", err)
 	}

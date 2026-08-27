@@ -13,15 +13,14 @@ import (
 )
 
 type JobRow struct {
-	Id             int64
-	RepoDid        string
-	PipelineIdKnot string
-	PipelineIdRkey string
-	SourceRepo     *tangled.Pipeline_TriggerRepo
-	Tpl            tangled.Pipeline
-	Traceparent    string
-	Tracestate     string
-	CreatedAtNs    int64
+	Id          int64
+	RepoDid     string
+	PipelineId  models.PipelineId
+	SourceRepo  *tangled.Pipeline_TriggerRepo
+	Tpl         tangled.Pipeline
+	Traceparent string
+	Tracestate  string
+	CreatedAtNs int64
 }
 
 // the atomic check rejects a banned job before admission
@@ -95,10 +94,10 @@ func (d *DB) enqueueJob(
 		}
 		if _, err = tx.ExecContext(ctx, `
 			insert into jobs (
-				repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl,
+				repo_did, pipeline_id, source_repo, tpl,
 				traceparent, tracestate, created_at, created_at_ns
-			) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
-		`, repoDid, pipelineID.Knot, pipelineID.Rkey, sourceRepoValue, string(tplJSON),
+			) values (?, ?, ?, ?, ?, ?, ?, ?)
+		`, repoDid, pipelineID, sourceRepoValue, string(tplJSON),
 			traceparent, tracestate, time.Unix(0, createdAtNS).Unix(), createdAtNS,
 		); err != nil {
 			return err
@@ -138,8 +137,8 @@ func (d *DB) DequeueJob(ctx context.Context) (*JobRow, error) {
 			order by id asc
 			limit 1
 		)
-		returning id, repo_did, pipeline_id_knot, pipeline_id_rkey, source_repo, tpl, traceparent, tracestate, created_at_ns
-	`).Scan(&row.Id, &row.RepoDid, &row.PipelineIdKnot, &row.PipelineIdRkey, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
+		returning id, repo_did, pipeline_id, source_repo, tpl, traceparent, tracestate, created_at_ns
+	`).Scan(&row.Id, &row.RepoDid, &row.PipelineId, &sourceRepoStr, &tplJson, &row.Traceparent, &row.Tracestate, &row.CreatedAtNs)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return nil, nil

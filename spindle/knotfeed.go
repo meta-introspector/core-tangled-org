@@ -173,11 +173,11 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 	if err != nil {
 		return err
 	}
-	if pipelineId.Rkey == "" {
+	if pipelineId == "" {
 		l.Info("no workflow matched 'push' trigger, skipping the event")
 		return nil
 	}
-	l.Info("pipeline triggered", "pipeline", pipelineId.AtUri())
+	l.Info("pipeline triggered", "pipeline", pipelineId)
 	return nil
 }
 

@@ -287,7 +287,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				wl := l.With(
 					"owner_did", w.OwnerDID,
 					"repo_did", repoDID,
-					"pipeline_id", pipelineId.AtUri().String(),
+					"pipeline_id", pipelineId.String(),
 					"workflow_id", wid.String(),
 				)
 
@@ -321,7 +321,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				))
 				if span.IsRecording() {
 					attrs := []attribute.KeyValue{
-						attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+						attribute.String(observability.PipelineIDKey, pipelineId.String()),
 						attribute.String(observability.WorkflowIDKey, wid.String()),
 					}
 					if w.OwnerDID != "" {
@@ -497,7 +497,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				}()
 
 				if qm != nil && hasQuotaReporter {
-					resID := quota.WorkflowReservationID(w.RunID, w.OwnerDID, w.RepoDID, wid.Knot, wid.Rkey, wid.Name)
+					resID := quota.WorkflowReservationID(w.RunID, w.OwnerDID, w.RepoDID, string(wid.PipelineId), wid.Name)
 					req := quota.ReserveRequest{
 						ID:   resID,
 						Kind: quota.KindWorkflow,
@@ -629,7 +629,7 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 					if stepSpan.IsRecording() {
 						attrs := []attribute.KeyValue{
 							attribute.String(observability.WorkflowEngineKey, engName),
-							attribute.String(observability.PipelineIDKey, pipelineId.AtUri().String()),
+							attribute.String(observability.PipelineIDKey, pipelineId.String()),
 							attribute.String(observability.WorkflowIDKey, wid.String()),
 							attribute.Int(observability.StepIndexKey, stepIdx),
 							attribute.String(observability.StepNameKey, step.Name()),

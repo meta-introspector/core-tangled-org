@@ -19,8 +19,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 			LeaseId:         "lease-1",
 			TargetEngine:    "microvm",
 			RawWorkflowJson: `{"name":"build"}`,
-			Knot:            "knot.example",
-			Rkey:            "abc123",
+			PipelineId:      "abc123",
 			TtlSeconds:      30,
 			RepoDid:         "did:web:example.com",
 		},
@@ -37,7 +36,7 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 	if rs == nil {
 		t.Fatal("decoded message missing reserve_seat")
 	}
-	if rs.LeaseId != "lease-1" || rs.TargetEngine != "microvm" || rs.TtlSeconds != 30 || rs.RepoDid != "did:web:example.com" {
+	if rs.LeaseId != "lease-1" || rs.TargetEngine != "microvm" || rs.PipelineId != "abc123" || rs.TtlSeconds != 30 || rs.RepoDid != "did:web:example.com" {
 		t.Fatalf("round-trip mismatch: %+v", rs)
 	}
 }
@@ -383,5 +382,11 @@ func TestQuotaResourceMapBounds(t *testing.T) {
 		if err := validator.Validate(msg); err == nil {
 			t.Fatalf("expected invalid resources: %v", resources)
 		}
+	}
+}
+
+func TestProtocolVersion(t *testing.T) {
+	if ProtocolVersion != 5 {
+		t.Fatalf("ProtocolVersion = %d, want 5", ProtocolVersion)
 	}
 }
