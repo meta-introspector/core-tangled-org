@@ -586,6 +586,34 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "mill-artifacts-repo-did", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('mill_artifacts') where name = 'repo_did'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present == 0 {
+			if _, err := tx.Exec(
+				`alter table mill_artifacts add column repo_did text not null default ''`,
+			); err != nil {
+				return err
+			}
+		}
+
+		_, err := tx.Exec(`
+			update mill_artifacts
+			set repo_did = coalesce((
+				select repo_did from mill_leases
+				where mill_leases.lease_id = mill_artifacts.lease_id
+			), repo_did, '')
+			where coalesce(repo_did, '') = '';
+		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := orm.RunMigration(conn, logger, "bans-schema", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`
 			create table if not exists bans (
