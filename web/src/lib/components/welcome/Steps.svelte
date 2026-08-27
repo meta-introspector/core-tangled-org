@@ -54,7 +54,7 @@
 <script lang="ts">
 	import Check from "$icon/check";
 	import { prefersReducedMotion } from "svelte/motion";
-	import { RAIL_DURATION, RAIL_EASING } from "./spring";
+	import { RAIL_DURATION, RAIL_EASING } from "$lib/motion/spring";
 
 	interface Props {
 		items: readonly { key: string; label: string }[];

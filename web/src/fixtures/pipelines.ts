@@ -1,7 +1,7 @@
 // fixture pipelines for the pipeline and commit-list stories. the app reads real
 // runs from a spindle, so nothing here ever reaches the bundle
 
-import type { PipelineSummary } from "$lib/components/repo/types";
+import type { PipelineStatus, PipelineSummary } from "$lib/components/repo/types";
 import type { LogControl, LogFrame } from "$lib/api/spindleLogs";
 import { createLogAccumulator, type LogStep } from "$lib/components/repo/pipelines/logs";
 
@@ -178,6 +178,53 @@ export const runningWorkflowLog: LogStep[] = drain([
 	output(1, "\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n")
 ]);
 
+/** a run that died on its last step: every step closed, and nothing after it */
+export const failedWorkflowLog: LogStep[] = drain([
+	control(-1, "microVM setup", { kind: "system" }),
+	output(-1, "starting microVM image alpine\n"),
+	finish(-1, 3),
+	control(0, "Clone repository into workspace", {
+		kind: "system",
+		command: "git init\ngit fetch --depth=1 origin 9f2c1ab\ngit checkout FETCH_HEAD"
+	}),
+	output(0, "HEAD is now at 9f2c1ab\n"),
+	finish(0, 9),
+	control(1, "install dependencies", { command: "pnpm install --frozen-lockfile" }),
+	output(1, "\u001b[90m+\u001b[0m package-a \u001b[32m1.0.0\u001b[0m\n"),
+	output(1, "\u001b[90m+\u001b[0m package-b \u001b[32m2.1.0\u001b[0m\n"),
+	output(1, "\u001b[90m+\u001b[0m package-c \u001b[32m0.4.2\u001b[0m\n"),
+	finish(1, 22),
+	control(2, "run tests", { command: "pnpm test" }),
+	output(2, "\u001b[1mRUN\u001b[0m  v4.1.10\n"),
+	output(2, "\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n"),
+	output(2, "\u001b[31m✗\u001b[0m src/lib/api/spindleLogs.test.ts (1 failed)\n"),
+	output(2, "\u001b[31mAssertionError: expected 3 to be 4\u001b[0m\n"),
+	output(
+		2,
+		"\u001b[2mTests\u001b[0m  \u001b[31m1 failed\u001b[0m | \u001b[32m11 passed\u001b[0m (12)\n"
+	),
+	finish(2, 58)
+]);
+
+/** killed mid-step: the last step never got its end frame */
+export const cancelledWorkflowLog: LogStep[] = drain([
+	control(-1, "microVM setup", { kind: "system" }),
+	output(-1, "starting microVM image alpine\n"),
+	finish(-1, 3),
+	control(0, "Clone repository into workspace", {
+		kind: "system",
+		command: "git init\ngit fetch --depth=1 origin 9f2c1ab\ngit checkout FETCH_HEAD"
+	}),
+	output(0, "HEAD is now at 9f2c1ab\n"),
+	finish(0, 9),
+	control(1, "install dependencies", { command: "pnpm install --frozen-lockfile" }),
+	output(1, "\u001b[90m+\u001b[0m package-a \u001b[32m1.0.0\u001b[0m\n"),
+	finish(1, 22),
+	control(2, "build the site", { command: "pnpm build" }),
+	output(2, "[0] \u001b[36mbundle\u001b[0m src/module-0.ts\n"),
+	output(2, "[1] \u001b[36mbundle\u001b[0m src/module-1.ts\n")
+]);
+
 const tailFrames: LogFrame[] = [
 	control(-1, "microVM setup", { kind: "system" }),
 	output(-1, "starting microVM image alpine\n"),
@@ -236,3 +283,156 @@ export const longWorkflowLog: LogStep[] = drain([
 		output(1, `[${index}] \u001b[36mCC\u001b[0m src/module-${index}.c\n`)
 	)
 ]);
+
+// a whole run, scripted step by step, for the stories that watch the rail fill in
+const runScript = [
+	{
+		name: "microVM setup",
+		system: true,
+		seconds: 3,
+		lines: ["starting microVM image alpine\n", "agent connected\n"]
+	},
+	{
+		name: "Clone repository into workspace",
+		system: true,
+		command: "git init\ngit fetch --depth=1 origin 9f2c1ab\ngit checkout FETCH_HEAD",
+		seconds: 9,
+		lines: ["warning: templates not found\n", "HEAD is now at 9f2c1ab\n"]
+	},
+	{
+		name: "install dependencies",
+		command: "pnpm install --frozen-lockfile",
+		seconds: 41,
+		lines: [
+			"\u001b[90m+\u001b[0m package-a \u001b[32m1.0.0\u001b[0m\n",
+			"\u001b[90m+\u001b[0m package-b \u001b[32m2.1.0\u001b[0m\n"
+		]
+	},
+	{
+		name: "run tests",
+		command: "pnpm test",
+		seconds: 96,
+		lines: [
+			"\u001b[1mRUN\u001b[0m  v4.1.10\n",
+			"\u001b[32m✓\u001b[0m src/lib/format.test.ts (12)\n"
+		]
+	},
+	{
+		name: "build the site",
+		command: "pnpm build",
+		seconds: 58,
+		lines: ["[0] \u001b[36mbundle\u001b[0m src/module-0.ts\n", "wrote dist/index.html\n"]
+	}
+];
+
+const FAILURE_LINE = "\u001b[31merror: step failed with exit code 1\u001b[0m\n";
+
+type RunAction =
+	| { kind: "start"; step: number; content: string; command?: string; system?: boolean }
+	| { kind: "line"; step: number; content: string }
+	| { kind: "end"; step: number; seconds: number };
+
+export interface WorkflowRun {
+	/** pushes the next frame and hands back the log as the view sees it */
+	advance: () => LogStep[];
+	exhausted: () => boolean;
+	/** running until the last frame lands, then whatever the run came to */
+	status: () => PipelineStatus;
+}
+
+/**
+ * replays a workflow frame by frame, the way a live tail arrives. `failAt` is the
+ * index of the step that dies — the spindle closes it and starts nothing after it —
+ * and `cancelAt` is a step killed mid-flight, so it never gets its end frame.
+ */
+export const createWorkflowRun = (
+	options: { failAt?: number; cancelAt?: number; steps?: number } = {}
+): WorkflowRun => {
+	const { failAt, cancelAt, steps = runScript.length } = options;
+	const actions: RunAction[] = [];
+	for (const [index, step] of runScript.slice(0, steps).entries()) {
+		// the runner's own setup step is numbered below the workflow's first
+		const id = index - 1;
+		actions.push({
+			kind: "start",
+			step: id,
+			content: step.name,
+			command: step.command,
+			system: step.system
+		});
+		for (const line of step.lines) actions.push({ kind: "line", step: id, content: line });
+		if (index === cancelAt) break;
+		if (index === failAt) {
+			actions.push({ kind: "line", step: id, content: FAILURE_LINE });
+			actions.push({ kind: "end", step: id, seconds: step.seconds });
+			break;
+		}
+		actions.push({ kind: "end", step: id, seconds: step.seconds });
+	}
+
+	const accumulator = createLogAccumulator();
+	const startedAt = new Map<number, number>();
+	const at = (ms: number) => new Date(ms).toISOString();
+	let cursor = 0;
+
+	const push = (action: RunAction) => {
+		if (action.kind === "line") {
+			accumulator.push({
+				kind: "data",
+				data: {
+					time: at(Date.now()),
+					workflow: "build",
+					step: action.step,
+					content: action.content,
+					stream: "stdout"
+				}
+			});
+			return;
+		}
+		if (action.kind === "start") {
+			startedAt.set(action.step, Date.now());
+			accumulator.push({
+				kind: "control",
+				control: {
+					time: at(Date.now()),
+					workflow: "build",
+					step: action.step,
+					content: action.content,
+					command: action.command,
+					kind: action.system ? "system" : "user",
+					status: "start"
+				}
+			});
+			return;
+		}
+		// the scripted duration is what the rail reads out, so the end stamp is measured
+		// off the step's own start and not off the replay's wall clock
+		accumulator.push({
+			kind: "control",
+			control: {
+				time: at((startedAt.get(action.step) ?? Date.now()) + action.seconds * 1000),
+				workflow: "build",
+				step: action.step,
+				content: "",
+				status: "end"
+			}
+		});
+	};
+
+	return {
+		advance() {
+			const action = actions[cursor];
+			if (action) {
+				cursor += 1;
+				push(action);
+			}
+			return [...accumulator.steps];
+		},
+		exhausted: () => cursor >= actions.length,
+		status: () => {
+			if (cursor < actions.length) return "running";
+			if (cancelAt !== undefined) return "cancelled";
+			return failAt !== undefined ? "failed" : "success";
+		}
+	};
+};

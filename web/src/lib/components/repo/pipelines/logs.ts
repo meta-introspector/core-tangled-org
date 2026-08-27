@@ -2,6 +2,8 @@
 
 import { AnsiUp } from "ansi_up";
 import type { LogFrame } from "$lib/api/spindleLogs";
+import type { PipelineStatus } from "$lib/components/repo/types";
+import { isLive, STATUS_LABELS } from "./pipeline";
 
 export interface LogStep {
 	id: number;
@@ -119,4 +121,44 @@ export const rowKey = (row: LogRow): string => {
 		case "gap":
 			return `gap:${row.stepId}`;
 	}
+};
+
+// "pending" never comes out of a live stream — a step only exists once its first frame arrives — it's here for a future plan-driven skeleton
+export type StepStatus = "pending" | "active" | "done" | "error";
+
+// the spindle writes a step's end frame unconditionally, before it checks whether the step errored,
+// and stops starting new steps the moment one does — so the failing step is always the last one present
+export const stepStatuses = (steps: LogStep[], workflow: PipelineStatus): StepStatus[] => {
+	if (steps.length === 0) return [];
+	const last = steps.length - 1;
+
+	if (isLive(workflow)) {
+		return steps.map((step, i) => (step.finishedAt || i !== last ? "done" : "active"));
+	}
+
+	if (workflow === "success") return steps.map(() => "done");
+
+	return steps.map((_, i) => (i === last ? "error" : "done"));
+};
+
+// one sentence for a screen-reader live region
+export const narrate = (steps: LogStep[], workflow: PipelineStatus): string => {
+	if (steps.length === 0) return isLive(workflow) ? "Waiting for the spindle" : "";
+
+	const statuses = stepStatuses(steps, workflow);
+
+	const activeIndex = statuses.indexOf("active");
+	if (activeIndex !== -1) {
+		return `${steps[activeIndex].name}, step ${activeIndex + 1} of ${steps.length}`;
+	}
+
+	const errorIndex = statuses.indexOf("error");
+	if (errorIndex !== -1) return `${STATUS_LABELS[workflow]} at ${steps[errorIndex].name}`;
+
+	if (workflow === "success" && statuses.every((status) => status === "done")) {
+		const step = steps.length === 1 ? "step" : "steps";
+		return `All ${steps.length} ${step} complete`;
+	}
+
+	return "";
 };

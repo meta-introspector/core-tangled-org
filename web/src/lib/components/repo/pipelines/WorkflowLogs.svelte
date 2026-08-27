@@ -9,7 +9,7 @@
 			row: "absolute top-0 left-0 flex w-full",
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left font-sans typography-paragraph-regular",
 			chevron: "size-4 shrink-0 text-foreground-muted",
-			name: "truncate font-semibold text-foreground-default",
+			name: "truncate text-foreground-default",
 			elapsed: "ml-auto shrink-0 text-foreground-muted tabular-nums",
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-3",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
@@ -22,9 +22,19 @@
 			collapsed: { true: { header: "rounded-b border-b" }, false: { header: "border-b" } },
 			first: { true: { body: "pt-1.5" }, false: {} },
 			// last row rounds bottom corners
-			last: { true: { body: "rounded-b border-b pb-1.5" }, false: {} }
+			last: { true: { body: "rounded-b border-b pb-1.5" }, false: {} },
+			// the chip and the label carry the state on their own. tinting the row
+			// would too: background-danger-subtle is far too loud over the card
+			stepStatus: {
+				pending: { name: "text-foreground-muted" },
+				active: { name: "font-semibold" },
+				done: { name: "text-foreground-default" },
+				error: { name: "font-semibold text-foreground-danger" }
+			}
 		}
 	});
+
+	type HeaderSlots = ReturnType<typeof workflowLogs>;
 
 	// initial row heights, measurement corrects wrapped lines after mount
 	const ROW_HEIGHT: Record<LogRow["kind"], number> = {
@@ -50,8 +60,8 @@
 </script>
 
 <script lang="ts">
-	import { untrack } from "svelte";
-	import { SvelteSet } from "svelte/reactivity";
+	import { tick, untrack } from "svelte";
+	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import {
 		createVirtualizer,
 		defaultRangeExtractor,
@@ -65,21 +75,36 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
+	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import type { PipelineStatus } from "$lib/components/repo/types";
 	import Elapsed from "./Elapsed.svelte";
-	import { isLastRow, rowKey, toRows, type LogStep } from "./logs";
+	import StepStatusIcon from "./StepStatusIcon.svelte";
+	import { isLastRow, rowKey, stepStatuses, toRows, type LogStep, type StepStatus } from "./logs";
+	import { isLive } from "./pipeline";
 	import type { LogStreamStatus } from "./logStream.svelte";
 
 	interface Props {
 		steps: LogStep[];
 		status: LogStreamStatus;
-		// the run is still going, so the tail is worth following
-		live?: boolean;
+		// where the workflow itself stands, which is what tells a finished step from a running one
+		workflowStatus: PipelineStatus;
 		// stream error frame if spindle sent one
 		error?: string | null;
+		// hands the parent the jump, so a step rail can drive this viewport
+		onready?: (scrollToStep: (id: number) => void) => void;
+		// the step whose header is pinned, reported only when it changes
+		onvisiblestep?: (id: number | undefined) => void;
 	}
 
-	let { steps, status, live = false, error = null }: Props = $props();
+	let { steps, status, workflowStatus, error = null, onready, onvisiblestep }: Props = $props();
+
+	// the run is still going, so the tail is worth following
+	const live = $derived(isLive(workflowStatus));
+
+	// a run that was already over when the log opened has no news to break: every step
+	// state was settled before we got here, so nothing pops on its way in
+	const animate = untrack(() => isLive(workflowStatus));
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
@@ -91,20 +116,32 @@
 	// our own scrolling lands on this offset and the reader's never does
 	let ownedOffset: number | null = null;
 	let openedAtTail = false;
-	// explicitly toggled step ids
-	const toggled = new SvelteSet<number>();
+	// what the reader decided about a step, open or closed. a decision outranks the
+	// policy in both directions, and goes on outranking it
+	const opened = new SvelteMap<number, boolean>();
+	// steps the run folded by itself. kept rather than recomputed, or a step the
+	// reader opened by hand would slam shut on the next frame
+	const autoFolded = new SvelteSet<number>();
+	let foldedOnLoad = false;
+	const lastStatus: Record<number, StepStatus> = {};
 
 	// a press counts, or collapsing a selection mid-drag jumps the text under the cursor
 	const holding = $derived(selecting || pressing);
 	const following = $derived(live && !detached && !holding);
 
-	const collapsed = $derived(
-		new Set(
-			steps
-				.filter((step) => (toggled.has(step.id) ? !step.system : step.system))
-				.map((step) => step.id)
-		)
-	);
+	const statuses = $derived(stepStatuses(steps, workflowStatus));
+	const statusById = $derived(new Map(steps.map((step, i) => [step.id, statuses[i]])));
+
+	const folds = (step: LogStep, index: number): boolean => {
+		const decided = opened.get(step.id);
+		if (decided !== undefined) return !decided;
+		const stepStatus = statuses[index];
+		// the failure, whatever is running and the tail of the log stay open
+		const open =
+			stepStatus === "error" || stepStatus === "active" || index === steps.length - 1;
+		return !open && (step.system || autoFolded.has(step.id));
+	};
+	const collapsed = $derived(new Set(steps.filter(folds).map((step) => step.id)));
 	const rows = $derived(toRows(steps, collapsed));
 	const rangeExtractor = (range: Parameters<typeof defaultRangeExtractor>[0]) => {
 		const indexes = defaultRangeExtractor(range);
@@ -187,6 +224,42 @@
 		instance.scrollToEnd();
 	});
 
+	// a run that was already over when the page opened folds its finished steps at
+	// once, so the reader lands on the outcome instead of a wall of setup
+	$effect(() => {
+		const current = steps;
+		const settled = !live;
+		const currentStatuses = statuses;
+		if (foldedOnLoad || current.length === 0) return;
+		foldedOnLoad = true;
+		if (!settled) return;
+		untrack(() => {
+			current.forEach((step, index) => {
+				if (index === current.length - 1) return;
+				if (currentStatuses[index] === "done") autoFolded.add(step.id);
+			});
+		});
+	});
+
+	// folding a step above the viewport takes height out from over the reader and
+	// yanks the line they were on. riding the tail the bottom edge is pinned, so
+	// the fold costs nothing — detached or mid-selection it costs them their place,
+	// and the step stays open
+	$effect(() => {
+		const current = steps;
+		const currentStatuses = statuses;
+		const canFold = following;
+		untrack(() => {
+			current.forEach((step, index) => {
+				const previous = lastStatus[step.id];
+				const next = currentStatuses[index];
+				lastStatus[step.id] = next;
+				if (previous === undefined || previous === next) return;
+				if (next === "done" && canFold) autoFolded.add(step.id);
+			});
+		});
+	});
+
 	const onscroll = () => {
 		const scroller = viewport;
 		if (!scroller) return;
@@ -256,6 +329,34 @@
 		$virtualizer.scrollToEnd();
 	};
 
+	const frame = () => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+
+	const revealStep = async (id: number) => {
+		if (!steps.some((step) => step.id === id)) return;
+		// asking for a step is the reader taking the viewport, so the tail lets go of it
+		detached = true;
+		opened.set(id, true);
+		// the step has to be open and its rows laid out before we aim at an offset, or
+		// the scroll targets the shape the log had while it was still folded
+		await tick();
+		const index = rows.findIndex((row) => row.kind === "step" && row.step.id === id);
+		if (index === -1) return;
+		$virtualizer.scrollToIndex(index, { align: "start" });
+		// the scroll lands a frame later, and the row cannot take focus until it does
+		await frame();
+		await tick();
+		const header = viewport?.querySelector<HTMLElement>(`[data-index="${index}"] button`);
+		header?.focus({ preventScroll: true });
+	};
+
+	const scrollToStep = (id: number) => {
+		void revealStep(id).catch(() => undefined);
+	};
+
+	$effect(() => {
+		untrack(() => onready?.(scrollToStep));
+	});
+
 	// the end comes from the virtualizer, because a growing log moves it without
 	// firing a scroll event
 	const behindTail = $derived.by(() => {
@@ -287,6 +388,20 @@
 			nextStepStart !== null ? Math.min(0, nextStepStart - ROW_HEIGHT.step - scrollTop) : 0;
 		return { ...activeStep, offset };
 	});
+
+	// at the very top no header is pinned yet, and what the reader is looking at is
+	// the first step
+	const visibleStep = $derived.by(() => {
+		if (stickyInfo) return stickyInfo.step.id;
+		const first = rows[0];
+		return first?.kind === "step" ? first.step.id : undefined;
+	});
+
+	$effect(() => {
+		const id = visibleStep;
+		untrack(() => onvisiblestep?.(id));
+	});
+
 	type LogVirtualizer = SvelteVirtualizer<HTMLDivElement, HTMLElement>;
 
 	const measure = (node: HTMLElement, instance: LogVirtualizer) => {
@@ -295,8 +410,7 @@
 	};
 
 	const toggle = (id: number) => {
-		if (toggled.has(id)) toggled.delete(id);
-		else toggled.add(id);
+		opened.set(id, collapsed.has(id));
 	};
 
 	const classes = workflowLogs;
@@ -313,6 +427,27 @@
 		if (event.buttons === 0) pressing = false;
 	}}
 />
+
+{#snippet headerContent(step: LogStep, slots: HeaderSlots)}
+	{@const stepStatus = statusById.get(step.id) ?? "pending"}
+	<StepStatusIcon status={stepStatus} {animate} />
+	{#if stepStatus === "active"}
+		<ShimmerText color="inherit" class={slots.name()}>{step.name}</ShimmerText>
+	{:else}
+		<span class={slots.name()}>{step.name}</span>
+	{/if}
+	<Elapsed
+		start={step.startedAt}
+		end={step.finishedAt}
+		running={stepStatus === "active"}
+		class={slots.elapsed()}
+	/>
+	{#if collapsed.has(step.id)}
+		<ChevronRight class={slots.chevron()} aria-hidden="true" />
+	{:else}
+		<ChevronDown class={slots.chevron()} aria-hidden="true" />
+	{/if}
+{/snippet}
 
 {#if steps.length === 0}
 	<div class={classes().empty()}>
@@ -335,8 +470,11 @@
 				{@const slots = classes({
 					collapsed: collapsed.has(stickyInfo.step.id),
 					first: rows[stickyInfo.index - 1]?.kind === "step",
-					last: isLastRow(rows, stickyInfo.index)
+					last: isLastRow(rows, stickyInfo.index),
+					stepStatus: statusById.get(stickyInfo.step.id)
 				})}
+				<!-- the negative margin is one whole step row, so this copy lands exactly over
+				     the real one. it only stays right while ROW_HEIGHT.step is 44 -->
 				<div
 					class="pointer-events-auto sticky top-0 z-20 -mb-11 w-full"
 					style="transform: translateY({stickyInfo.offset}px)"
@@ -346,19 +484,12 @@
 						class={slots.header()}
 						style="min-height: {ROW_HEIGHT.step}px"
 						aria-expanded={!collapsed.has(stickyInfo.step.id)}
+						aria-current={statusById.get(stickyInfo.step.id) === "active"
+							? "step"
+							: undefined}
 						onclick={() => toggle(stickyInfo.step.id)}
 					>
-						{#if collapsed.has(stickyInfo.step.id)}
-							<ChevronRight class={slots.chevron()} aria-hidden="true" />
-						{:else}
-							<ChevronDown class={slots.chevron()} aria-hidden="true" />
-						{/if}
-						<span class={slots.name()}>{stickyInfo.step.name}</span>
-						<Elapsed
-							start={stickyInfo.step.startedAt}
-							end={stickyInfo.step.finishedAt}
-							class={slots.elapsed()}
-						/>
+						{@render headerContent(stickyInfo.step, slots)}
 					</button>
 				</div>
 			{/if}
@@ -369,7 +500,9 @@
 						{@const slots = classes({
 							collapsed: row.kind === "step" && collapsed.has(row.step.id),
 							first: rows[item.index - 1]?.kind === "step",
-							last: isLastRow(rows, item.index)
+							last: isLastRow(rows, item.index),
+							stepStatus:
+								row.kind === "step" ? statusById.get(row.step.id) : undefined
 						})}
 						<div
 							class={slots.row()}
@@ -383,19 +516,12 @@
 									class="{slots.header()} pointer-events-auto"
 									style="position: sticky; top: 0; min-height: {ROW_HEIGHT.step}px"
 									aria-expanded={!collapsed.has(row.step.id)}
+									aria-current={statusById.get(row.step.id) === "active"
+										? "step"
+										: undefined}
 									onclick={() => toggle(row.step.id)}
 								>
-									{#if collapsed.has(row.step.id)}
-										<ChevronRight class={slots.chevron()} aria-hidden="true" />
-									{:else}
-										<ChevronDown class={slots.chevron()} aria-hidden="true" />
-									{/if}
-									<span class={slots.name()}>{row.step.name}</span>
-									<Elapsed
-										start={row.step.startedAt}
-										end={row.step.finishedAt}
-										class={slots.elapsed()}
-									/>
+									{@render headerContent(row.step, slots)}
 								</button>
 							{:else if row.kind === "command"}
 								<div class={slots.body()}>
