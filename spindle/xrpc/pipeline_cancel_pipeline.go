@@ -89,7 +89,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 
 		// dont cancel a workflow that already finished
 		st, err := x.Db.GetStatus(wid)
-		if err == nil && models.StatusKind(st.Status).IsFinish() {
+		if err == nil && st.IsFinish() {
 			continue
 		}
 

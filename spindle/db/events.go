@@ -4,61 +4,63 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"fmt"
+	"time"
+
 	"tangled.org/core/api/tangled"
-	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
-	"tangled.org/core/tid"
-	"time"
 )
 
-func (d *DB) insertEvent(event eventstream.Event, n *notifier.Notifier) error {
-	return eventstream.Insert(d, event, n)
+// StatusRow is one append-only workflow status transition. Its id is the cursor
+// the mill executor's observe loop follows.
+type StatusRow struct {
+	Id       int64
+	Pipeline string // pipeline id
+	Workflow string // workflow name
+	Status   string
+	Error    *string
+	ExitCode *int64
 }
 
-func (d *DB) GetEvents(cursor int64, limit int) ([]eventstream.Event, error) {
-	return eventstream.List(d, cursor, limit)
+func insertStatusTx(tx DBTX, wid models.WorkflowId, kind models.StatusKind, workflowError *string, exitCode *int64) error {
+	_, err := tx.Exec(
+		`insert into workflow_statuses (rkey, workflow, status, error, exit_code, created_at)
+		 values (?, ?, ?, ?, ?, ?)`,
+		wid.PipelineId.Rkey, wid.Name, string(kind), workflowError, exitCode,
+		time.Now().Format(time.RFC3339Nano),
+	)
+	return err
 }
 
 func (d *DB) EventHighWater() (int64, error) {
-	return eventstream.HighWater(d)
+	var id int64
+	err := d.QueryRow(`select coalesce(max(id), 0) from workflow_statuses`).Scan(&id)
+	return id, err
 }
 
-func (d *DB) CreatePipelineEvent(rkey string, pipeline tangled.Pipeline, n *notifier.Notifier) error {
-	eventJson, err := json.Marshal(pipeline)
+func (d *DB) GetEvents(cursor int64, limit int) ([]StatusRow, error) {
+	rows, err := d.Query(
+		`select id, rkey, workflow, status, error, exit_code
+		 from workflow_statuses
+		 where id > ?
+		 order by id asc
+		 limit ?`,
+		cursor, limit,
+	)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	event := eventstream.Event{
-		Rkey:      rkey,
-		Nsid:      tangled.PipelineNSID,
-		EventJson: eventJson,
-	}
-	return d.insertEvent(event, n)
-}
+	defer rows.Close()
 
-// the envelope Created stays zero so insertEvent stamps the local clock, the record's CreatedAt is separate
-func statusEvent(pipelineAtUri, workflow, status string, workflowError *string, exitCode *int64) (eventstream.Event, error) {
-	s := tangled.PipelineStatus{
-		CreatedAt: time.Now().Format(time.RFC3339),
-		Error:     workflowError,
-		ExitCode:  exitCode,
-		Pipeline:  pipelineAtUri,
-		Workflow:  workflow,
-		Status:    status,
+	var out []StatusRow
+	for rows.Next() {
+		var r StatusRow
+		if err := rows.Scan(&r.Id, &r.Pipeline, &r.Workflow, &r.Status, &r.Error, &r.ExitCode); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
 	}
-
-	eventJson, err := json.Marshal(s)
-	if err != nil {
-		return eventstream.Event{}, err
-	}
-
-	return eventstream.Event{
-		Rkey:      tid.TID(),
-		Nsid:      tangled.PipelineStatusNSID,
-		EventJson: eventJson,
-	}, nil
+	return out, rows.Err()
 }
 
 func (d *DB) createStatusEvent(
@@ -68,113 +70,110 @@ func (d *DB) createStatusEvent(
 	exitCode *int64,
 	n *notifier.Notifier,
 ) error {
-	event, err := statusEvent(string(workflowId.PipelineId.AtUri()), workflowId.Name, string(statusKind), workflowError, exitCode)
-	if err != nil {
+	if err := insertStatusTx(d, workflowId, statusKind, workflowError, exitCode); err != nil {
 		return err
 	}
-	return d.insertEvent(event, n)
+	n.NotifyAll()
+	return nil
 }
 
 // deleting the lease in the same transaction prevents the terminal event
 // from replaying
 func (d *DB) CompleteMillLease(
 	leaseID string,
-	pipelineAtUri string,
-	workflow string,
+	workflowId models.WorkflowId,
 	status string,
 	workflowError *string,
 	exitCode *int64,
 	n *notifier.Notifier,
 ) error {
 	return d.ApplyEventBatch(n, func(tx *EventBatchTx) error {
-		if err := tx.InsertStatusEvent(pipelineAtUri, workflow, status, workflowError, exitCode); err != nil {
+		if err := tx.InsertStatusEvent(workflowId, status, workflowError, exitCode); err != nil {
 			return err
 		}
 		return tx.DeleteLease(leaseID)
 	})
 }
 
-func (d *DB) GetStatus(workflowId models.WorkflowId) (*tangled.PipelineStatus, error) {
-	pipelineAtUri := workflowId.PipelineId.AtUri()
+func (d *DB) GetStatus(workflowId models.WorkflowId) (models.StatusKind, error) {
+	pipelineId := workflowId.PipelineId.Rkey
 
-	var eventJson string
+	var status string
 	err := d.QueryRow(
 		`
 		select
-			event from events
+			status from workflow_statuses
 		where
-			nsid = ?
-			and json_extract(event, '$.pipeline') = ?
-			and json_extract(event, '$.workflow') = ?
+			rkey = ?
+			and workflow = ?
 		order by
-			created desc
+			id desc
 		limit
 			1
 		`,
-		tangled.PipelineStatusNSID,
-		string(pipelineAtUri),
+		pipelineId,
 		workflowId.Name,
-	).Scan(&eventJson)
-
+	).Scan(&status)
 	if err != nil {
-		return nil, err
+		if err == sql.ErrNoRows {
+			return "", nil
+		}
+		return "", err
 	}
 
-	var status tangled.PipelineStatus
-	if err := json.Unmarshal([]byte(eventJson), &status); err != nil {
-		return nil, err
-	}
-
-	return &status, nil
+	return models.StatusKind(status), nil
 }
 
 type statusQueryer interface {
 	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
 }
 
-func workflowStartupDelay(ctx context.Context, q statusQueryer, pipelineAtURI, workflow string) (time.Duration, bool, error) {
-	var pending, running sql.NullInt64
+func workflowStartupDelay(ctx context.Context, q statusQueryer, wid models.WorkflowId) (time.Duration, bool, error) {
+	var pending, running sql.NullString
 	err := q.QueryRowContext(ctx, `
 		select
-			min(case when json_extract(event, '$.status') = 'pending' then created end),
-			min(case when json_extract(event, '$.status') = 'running' then created end)
-		from events
-		where nsid = 'sh.tangled.pipeline.status'
-			and json_extract(event, '$.pipeline') = ?
-			and json_extract(event, '$.workflow') = ?
-	`, pipelineAtURI, workflow).Scan(&pending, &running)
+			min(case when status = 'pending' then created_at end),
+			min(case when status = 'running' then created_at end)
+		from workflow_statuses
+		where rkey = ? and workflow = ?
+	`, wid.PipelineId.Rkey, wid.Name).Scan(&pending, &running)
 	if err != nil {
 		return 0, false, err
 	}
 	if !pending.Valid || !running.Valid {
 		return 0, false, nil
 	}
-	delay := time.Duration(running.Int64 - pending.Int64)
+	pendingAt, err := time.Parse(time.RFC3339Nano, pending.String)
+	if err != nil {
+		return 0, false, err
+	}
+	runningAt, err := time.Parse(time.RFC3339Nano, running.String)
+	if err != nil {
+		return 0, false, err
+	}
+	delay := runningAt.Sub(pendingAt)
 	if delay < 0 {
 		delay = 0
 	}
 	return delay, true, nil
 }
 
-func (d *DB) WorkflowStartupDelay(ctx context.Context, workflowID models.WorkflowId) (time.Duration, bool, error) {
-	return workflowStartupDelay(ctx, d, string(workflowID.PipelineId.AtUri()), workflowID.Name)
+func (d *DB) WorkflowStartupDelay(ctx context.Context, wid models.WorkflowId) (time.Duration, bool, error) {
+	return workflowStartupDelay(ctx, d, wid)
 }
 
-func (tx *EventBatchTx) WorkflowStartupDelay(ctx context.Context, pipelineAtURI, workflow string) (time.Duration, bool, error) {
-	return workflowStartupDelay(ctx, tx.tx, pipelineAtURI, workflow)
+func (tx *EventBatchTx) WorkflowStartupDelay(ctx context.Context, wid models.WorkflowId) (time.Duration, bool, error) {
+	return workflowStartupDelay(ctx, tx.tx, wid)
 }
 
-func (tx *EventBatchTx) HasWorkflowStatus(ctx context.Context, pipelineAtURI, workflow, status string) (bool, error) {
+func (tx *EventBatchTx) HasWorkflowStatus(ctx context.Context, wid models.WorkflowId, status string) (bool, error) {
 	var present bool
 	err := tx.tx.QueryRowContext(ctx, `
 		select exists(
-			select 1 from events
-			where nsid = 'sh.tangled.pipeline.status'
-				and json_extract(event, '$.pipeline') = ?
-				and json_extract(event, '$.workflow') = ?
-				and json_extract(event, '$.status') = ?
+			select 1 from workflow_statuses
+			where rkey = ? and workflow = ? and status = ?
 		)
-	`, pipelineAtURI, workflow, status).Scan(&present)
+	`, wid.PipelineId.Rkey, wid.Name, status).Scan(&present)
 	return present, err
 }
 
@@ -209,13 +208,7 @@ type PipelineWorkflow struct {
 }
 
 func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
-	rows, err := d.Query(
-		`select rkey, event from events
-		 where nsid = 'sh.tangled.pipeline'
-		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
-		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
-		repoDid,
-	)
+	rows, err := d.Query(`select rkey, knot, payload from pipelines where repo_did = ?`, repoDid)
 	if err != nil {
 		return nil, err
 	}
@@ -223,20 +216,18 @@ func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
 
 	var out []PipelineWorkflow
 	for rows.Next() {
-		var rkey, raw string
-		if err := rows.Scan(&rkey, &raw); err != nil {
+		var rkey, knot, raw string
+		if err := rows.Scan(&rkey, &knot, &raw); err != nil {
 			return nil, err
 		}
-		var p tangled.Pipeline
+		var p tangled.CiPipeline
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			continue
 		}
-		knot := ""
-		if p.TriggerMetadata != nil && p.TriggerMetadata.Repo != nil {
-			knot = p.TriggerMetadata.Repo.Knot
-		}
 		for _, wf := range p.Workflows {
-			out = append(out, PipelineWorkflow{Knot: knot, Rkey: rkey, Name: wf.Name})
+			if wf != nil {
+				out = append(out, PipelineWorkflow{Knot: knot, Rkey: rkey, Name: wf.Name})
+			}
 		}
 	}
 	return out, rows.Err()
@@ -255,58 +246,41 @@ func (d *DB) DeleteEventsByRepo(repoDid string, extra []PipelineKey) error {
 	}
 	defer tx.Rollback()
 
-	// use knots recorded in pipeline events, not the repo's current knots
-	rows, err := tx.Query(
-		`select coalesce(json_extract(event, '$.triggerMetadata.repo.knot'), ''), rkey from events
-		 where nsid = 'sh.tangled.pipeline'
-		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
-		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
-		repoDid,
-	)
+	rows, err := tx.Query(`select rkey from pipelines where repo_did = ?`, repoDid)
 	if err != nil {
 		return err
 	}
-	seen := map[PipelineKey]bool{}
-	var keys []PipelineKey
-	add := func(knot, rkey string) {
-		k := PipelineKey{Knot: knot, Rkey: rkey}
-		if k.Knot != "" && k.Rkey != "" && !seen[k] {
-			seen[k] = true
-			keys = append(keys, k)
+	seen := make(map[string]bool)
+	var rkeys []string
+	add := func(rkey string) {
+		if rkey != "" && !seen[rkey] {
+			seen[rkey] = true
+			rkeys = append(rkeys, rkey)
 		}
 	}
 	for rows.Next() {
-		var knot, rkey string
-		if err := rows.Scan(&knot, &rkey); err != nil {
+		var rkey string
+		if err := rows.Scan(&rkey); err != nil {
 			rows.Close()
 			return err
 		}
-		add(knot, rkey)
+		add(rkey)
 	}
 	if err := rows.Err(); err != nil {
 		rows.Close()
 		return err
 	}
 	rows.Close()
-	for _, k := range extra {
-		add(k.Knot, k.Rkey)
+	for _, key := range extra {
+		add(key.Rkey)
 	}
 
-	for _, k := range keys {
-		if _, err := tx.Exec(
-			`delete from events where nsid = 'sh.tangled.pipeline.status' and json_extract(event, '$.pipeline') = ?`,
-			fmt.Sprintf("at://did:web:%s/sh.tangled.pipeline/%s", k.Knot, k.Rkey),
-		); err != nil {
+	for _, rkey := range rkeys {
+		if _, err := tx.Exec(`delete from workflow_statuses where rkey = ?`, rkey); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(
-		`delete from events
-		 where nsid = 'sh.tangled.pipeline'
-		   and coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
-		                json_extract(event, '$.triggerMetadata.repo.did')) = ?`,
-		repoDid,
-	); err != nil {
+	if _, err := tx.Exec(`delete from pipelines where repo_did = ?`, repoDid); err != nil {
 		return err
 	}
 	return tx.Commit()

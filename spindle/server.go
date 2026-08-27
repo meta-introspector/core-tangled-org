@@ -754,9 +754,6 @@ func (s *Spindle) Router() http.Handler {
 		_, _ = io.WriteString(w, "{\"status\":\"ok\"}\n")
 	})
 	if s.cfg.Role != config.RoleExecutor {
-		mux.HandleFunc("/events", s.Events)
-		mux.HandleFunc("/logs/{knot}/{rkey}/{name}", s.Logs)
-
 		if s.mill != nil {
 			mux.HandleFunc("/mill", s.mill.HandleExecutorConn)
 		}
@@ -899,8 +896,8 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 		Knot: trigger.Repo.Knot,
 		Rkey: tid.TID(),
 	}
-	if err := s.db.CreatePipelineEvent(pipelineId.Rkey, tpl, s.n); err != nil {
-		return models.PipelineId{}, fmt.Errorf("creating pipeline event: %w", err)
+	if err := s.db.CreatePipeline(pipelineId, tpl); err != nil {
+		return models.PipelineId{}, fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, pipelineId, sourceRepo)
 	return pipelineId, err

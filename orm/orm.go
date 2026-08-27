@@ -83,6 +83,7 @@ func newFilter(key, cmp string, arg any) Filter {
 func FilterEq(key string, arg any) Filter      { return newFilter(key, "=", arg) }
 func FilterNotEq(key string, arg any) Filter   { return newFilter(key, "<>", arg) }
 func FilterGte(key string, arg any) Filter     { return newFilter(key, ">=", arg) }
+func FilterLt(key string, arg any) Filter      { return newFilter(key, "<", arg) }
 func FilterLte(key string, arg any) Filter     { return newFilter(key, "<=", arg) }
 func FilterIs(key string, arg any) Filter      { return newFilter(key, "is", arg) }
 func FilterIsNot(key string, arg any) Filter   { return newFilter(key, "is not", arg) }

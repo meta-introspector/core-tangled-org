@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
 
@@ -167,24 +168,20 @@ func TestDeleteEventsByRepo(t *testing.T) {
 	repo := "did:plc:repo1"
 	other := "did:plc:repo2"
 
-	pipelineEvent := func(did, knot string) string {
-		return fmt.Sprintf(`{"triggerMetadata":{"repo":{"repoDid":"%s","knot":"%s"}}}`, did, knot)
+	insertPipeline := func(rkey, repoDid, knot string) {
+		p := &tangled.CiPipeline{Id: rkey, Repo: repoDid}
+		payload, err := json.Marshal(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.Exec(`insert into pipelines (rkey, knot, repo_did, commit_sha, kind, payload) values (?, ?, ?, '', '', ?)`, rkey, knot, repoDid, string(payload)); err != nil {
+			t.Fatal(err)
+		}
 	}
-	statusEvent := func(knot, rkey string) string {
-		return fmt.Sprintf(`{"pipeline":"at://did:web:%s/sh.tangled.pipeline/%s"}`, knot, rkey)
-	}
-
-	ins := []struct{ nsid, rkey, event string }{
-		{"sh.tangled.pipeline", "p1", pipelineEvent(repo, "k1")},
-		{"sh.tangled.pipeline", "p2", pipelineEvent(other, "k1")},
-		{"sh.tangled.pipeline.status", "s1", statusEvent("k1", "p1")},
-		{"sh.tangled.pipeline.status", "s2", statusEvent("k1", "p2")},
-		{"sh.tangled.pipeline.status", "s3", statusEvent("k9", "p1")},
-		{"sh.tangled.pipeline.status", "s4", statusEvent("k7", "p9")},
-		{"sh.tangled.repo", "x1", `{"whatever":1}`},
-	}
-	for _, e := range ins {
-		if _, err := d.Exec(`insert into events (nsid, rkey, event, created) values (?, ?, ?, 1)`, e.nsid, e.rkey, e.event); err != nil {
+	insertPipeline("p1", repo, "k1")
+	insertPipeline("p2", other, "k1")
+	for _, rkey := range []string{"p1", "p2", "p9"} {
+		if _, err := d.Exec(`insert into workflow_statuses (rkey, workflow, status, created_at) values (?, 'build', 'pending', 'now')`, rkey); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -194,16 +191,13 @@ func TestDeleteEventsByRepo(t *testing.T) {
 	}
 
 	var n int
-	if err := d.QueryRow(`select count(*) from events`).Scan(&n); err != nil {
-		t.Fatal(err)
+	if err := d.QueryRow(`select count(*) from pipelines where rkey = 'p1'`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("expected repo pipeline gone, got %d err %v", n, err)
 	}
-	if n != 4 {
-		t.Fatalf("expected 4 events left, got %d", n)
+	if err := d.QueryRow(`select count(*) from workflow_statuses where rkey in ('p1', 'p9')`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("expected wiped statuses gone, got %d err %v", n, err)
 	}
-	if err := d.QueryRow(`select count(*) from events where rkey in ('p1', 's1', 's4')`).Scan(&n); err != nil || n != 0 {
-		t.Fatalf("expected wiped events gone, got %d err %v", n, err)
-	}
-	if err := d.QueryRow(`select count(*) from events where rkey = 's3'`).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("expected status on unrecorded knot to survive, got %d err %v", n, err)
+	if err := d.QueryRow(`select count(*) from pipelines where rkey = 'p2'`).Scan(&n); err != nil || n != 1 {
+		t.Fatalf("expected other pipeline to survive, got %d err %v", n, err)
 	}
 }
