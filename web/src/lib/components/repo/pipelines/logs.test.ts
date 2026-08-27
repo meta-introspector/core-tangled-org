@@ -1,6 +1,13 @@
 import { describe, expect, it } from "vitest";
 import type { LogFrame } from "$lib/api/spindleLogs";
-import { createLogAccumulator, isLastRow, toRows, type LogStep } from "./logs";
+import {
+	createLogAccumulator,
+	isLastRow,
+	narrate,
+	stepStatuses,
+	toRows,
+	type LogStep
+} from "./logs";
 
 const start = (step: number, name: string, over: Record<string, unknown> = {}): LogFrame => ({
 	kind: "control",
@@ -140,5 +147,115 @@ describe("toRows", () => {
 		expect(isLastRow(rows, 3)).toBe(true);
 		expect(isLastRow(rows, 2)).toBe(false);
 		expect(isLastRow(rows, rows.length - 1)).toBe(true);
+	});
+});
+
+describe("stepStatuses", () => {
+	it("marks closed steps done and the open last step active on a running workflow", () => {
+		const steps = drain([start(1, "One"), end(1, "2026-08-06T12:00:10Z"), start(2, "Two")]);
+		expect(stepStatuses(steps, "running")).toEqual(["done", "active"]);
+	});
+
+	it("marks the last step an error on a failed workflow, even though it has a finishedAt", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "Two"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(stepStatuses(steps, "failed")).toEqual(["done", "error"]);
+	});
+
+	it("treats cancelled like failed", () => {
+		const steps = drain([start(1, "One"), start(2, "Two"), end(2, "2026-08-06T12:00:20Z")]);
+		expect(stepStatuses(steps, "cancelled")).toEqual(["done", "error"]);
+	});
+
+	it("treats timeout like failed", () => {
+		const steps = drain([start(1, "One"), start(2, "Two"), end(2, "2026-08-06T12:00:20Z")]);
+		expect(stepStatuses(steps, "timeout")).toEqual(["done", "error"]);
+	});
+
+	it("marks every step done on a successful workflow", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "Two"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(stepStatuses(steps, "success")).toEqual(["done", "done"]);
+	});
+
+	it("treats an unclosed step that isn't last as a lost end frame, not the active one", () => {
+		const steps = drain([start(1, "One"), start(2, "Two"), start(3, "Three")]);
+		expect(stepStatuses(steps, "running")).toEqual(["done", "done", "active"]);
+	});
+
+	it("returns an empty list when there are no steps", () => {
+		expect(stepStatuses([], "running")).toEqual([]);
+	});
+});
+
+describe("narrate", () => {
+	it("says it's waiting for the spindle when no steps have arrived on a live workflow", () => {
+		expect(narrate([], "pending")).toBe("Waiting for the spindle");
+	});
+
+	it("says nothing when a settled workflow never produced a step", () => {
+		expect(narrate([], "cancelled")).toBe("");
+	});
+
+	it("names the active step and its position", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "Run tests")
+		]);
+		expect(narrate(steps, "running")).toBe("Run tests, step 2 of 2");
+	});
+
+	it("names the step that failed", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "Run tests"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(narrate(steps, "failed")).toBe("Failed at Run tests");
+	});
+
+	it("names the step a cancelled run was killed on, not a generic failure", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "build the site"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(narrate(steps, "cancelled")).toBe("Cancelled at build the site");
+	});
+
+	it("names the step a timed-out run was killed on, not a generic failure", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "build the site"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(narrate(steps, "timeout")).toBe("Timed out at build the site");
+	});
+
+	it("announces completion once every step is done and the workflow succeeded", () => {
+		const steps = drain([
+			start(1, "One"),
+			end(1, "2026-08-06T12:00:10Z"),
+			start(2, "Two"),
+			end(2, "2026-08-06T12:00:20Z")
+		]);
+		expect(narrate(steps, "success")).toBe("All 2 steps complete");
+	});
+
+	it("keeps the completion sentence singular for a one-step run", () => {
+		const steps = drain([start(1, "One"), end(1, "2026-08-06T12:00:10Z")]);
+		expect(narrate(steps, "success")).toBe("All 1 step complete");
 	});
 });
