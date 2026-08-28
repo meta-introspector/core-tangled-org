@@ -1,8 +1,11 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
+	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createFollow, deleteFollow } from "$lib/api/graph";
 	import { getProfileCounts } from "./counts.svelte";
@@ -27,6 +30,14 @@
 	});
 
 	const following = $derived(relation.active);
+	const failed = $derived(relation.failed);
+	$effect(() => {
+		if (!failed) return;
+		const timer = setTimeout(() => {
+			relation.resetFailure();
+		}, 2000);
+		return () => clearTimeout(timer);
+	});
 
 	const commit = (change: FollowChange) => {
 		profileCounts?.adjust(change.subjectDid, "followers", change.delta);
@@ -72,27 +83,26 @@
 			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
 		</Button>
 	{:else}
-		<div class="flex w-full flex-col">
+		<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 			<Button
-				variant="default"
+				variant={failed ? "danger" : "default"}
 				class="w-full gap-2"
 				insetShadow={true}
-				loading={relation.loading}
-				disabled={!relation.known}
+				disabled={!relation.known || relation.loading}
+				aria-busy={relation.loading}
 				onclick={toggle}
 			>
-				{#if following}
+				{#if relation.loading}
+					<Spinner class="size-4 shrink-0" />
+				{:else if failed}
+					<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+				{:else if following}
 					<UserRoundMinus class="size-4" aria-hidden="true" />
 				{:else}
 					<UserRoundPlus class="size-4" aria-hidden="true" />
 				{/if}
 				<span>{following ? "Unfollow" : "Follow"}</span>
 			</Button>
-			{#if relation.failed}
-				<p class="mt-1 typography-paragraph-small text-foreground-danger">
-					Something went wrong. Try again.
-				</p>
-			{/if}
-		</div>
+		</Tooltip>
 	{/if}
 {/if}
