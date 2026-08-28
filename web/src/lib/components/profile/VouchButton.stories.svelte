@@ -1,6 +1,48 @@
 <script module lang="ts">
-	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import VouchButton from "./VouchButton.svelte";
+
+	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+
+	// a never-settling respond keeps the save in its loading state so the
+	// spinner swap can be asserted
+	const hang = () => new Promise<Response>(() => {});
+
+	// opens the popover, selects the "Vouch" choice (so save hits putVouch rather
+	// than the instant no-op of clearing an absent vouch), and clicks Save; returns
+	// the save button for further asserts
+	const openAndSave = async (canvas: PlayContext["canvas"]) => {
+		const trigger = await canvas.findByRole("button", { name: "Vouch" });
+		await userEvent.click(trigger);
+		const choices = canvas.getAllByRole("button", { name: "Vouch" });
+		const vouchChoice = choices.find((button) => button.closest("[popover]"));
+		if (!vouchChoice) throw new Error("vouch choice not found in popover");
+		await userEvent.click(vouchChoice);
+		const save = await canvas.findByRole("button", { name: "Save" });
+		await userEvent.click(save);
+		return save;
+	};
+
+	// saving: the Save button swaps its check icon for a spinner while the write
+	// is in flight
+	const saving = async ({ canvas }: PlayContext) => {
+		const save = await openAndSave(canvas);
+		await waitFor(() => expect(save).toHaveAttribute("aria-busy", "true"));
+		await expect(save).toBeDisabled();
+	};
+
+	// the save failed: the modal shows the error via the Error component
+	const saveError = async ({ canvas }: PlayContext) => {
+		await openAndSave(canvas);
+		await waitFor(() =>
+			expect(screen.getByRole("alert")).toHaveTextContent("network request failed")
+		);
+		await expect(screen.getByRole("button", { name: "Save" })).toHaveAttribute(
+			"data-variant",
+			"primary"
+		);
+	};
 
 	// distinct dids per story keep the derived popover ids unique on the autodocs
 	// page (several triggers render there at once). none match the mock user's did
@@ -126,6 +168,20 @@
 			<VouchButton {...args} profileDid="did:plc:failure00000000000000" initialVouch={null} />
 		</div>
 	{/snippet}
+</Story>
+
+<!-- a hung write: the Save button's icon swaps to a spinner while the save is in flight -->
+<Story name="Saving" asChild play={saving} parameters={{ auth: { respond: hang } }}>
+	<div class="w-64">
+		<VouchButton profileDid="did:plc:saving000000000000000" initialVouch={null} />
+	</div>
+</Story>
+
+<!-- the save failed: the modal shows the error through the Error component -->
+<Story name="Save error" asChild play={saveError} parameters={{ auth: true }}>
+	<div class="w-64">
+		<VouchButton profileDid="did:plc:savefail0000000000000" initialVouch={null} />
+	</div>
 </Story>
 
 <!-- signed out: falls back to a login call-to-action -->
