@@ -73,8 +73,8 @@
 
 <div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm drop-shadow-xs">
 	<details id="file-{file.name}" {open} class="group w-full">
-		<!-- sticks below the diff toolbar, which is itself sticky at top-17 -->
-		<summary class="sticky top-34.5 z-10 cursor-pointer list-none bg-background-default">
+		<!-- sticks below the diff toolbar, which is itself sticky at top-11 -->
+		<summary class="sticky top-24.5 z-10 cursor-pointer list-none bg-background-default">
 			<div
 				class="flex justify-between rounded-sm border border-border-default bg-background-default group-open:rounded-b-none"
 			>
