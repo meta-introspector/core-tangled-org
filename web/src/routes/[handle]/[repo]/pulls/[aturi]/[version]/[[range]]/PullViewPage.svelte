@@ -8,7 +8,6 @@
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
-	import Circle from "$icon/circle";
 	import { createBobbinClient } from "$lib/api/client";
 	import {
 		deleteSubscription,
@@ -431,12 +430,12 @@
 	>
 </svelte:head>
 
-<div class="flex items-stretch gap-1">
-	<div class="min-w-0 flex-1 space-y-2 py-4 pl-4">
+<div class="flex items-stretch gap-0">
+	<div class="min-w-0 flex-1 space-y-2 py-4">
 		<!-- TODO: extract as a component -->
 		<div class="sticky top-0 z-30 mb-0 h-0">
 			<div
-				class="absolute inset-x-0 top-0 flex h-17 items-center justify-between border-x border-b border-border-default bg-background-default px-4 {showHeader
+				class="absolute inset-x-0 top-0 flex h-11 items-center justify-between border-x border-b border-border-default bg-background-default px-2 {showHeader
 					? 'opacity-100'
 					: 'pointer-events-none opacity-0'}"
 			>
@@ -454,7 +453,7 @@
 					/>
 				</div>
 				{#if !discussionOpen}
-					<Button icon={Circle} onclick={() => (discussionOpen = true)} />
+					<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
 				{/if}
 			</div>
 		</div>
@@ -490,7 +489,7 @@
 						{/if}
 					</Dropdown>
 					{#if !discussionOpen}
-						<Button icon={Circle} onclick={() => (discussionOpen = true)} />
+						<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
 					{/if}
 				{/snippet}
 			</Ticket>
@@ -575,16 +574,12 @@
 	</div>
 	{#if discussionOpen}
 		<div
-			class="group sticky top-0 flex max-h-screen w-2 shrink-0 cursor-col-resize flex-col items-center justify-center"
+			class="sticky top-0 flex max-h-screen w-2 shrink-0 cursor-col-resize flex-col items-center justify-center"
 			role="separator"
 			aria-orientation="vertical"
 			aria-label="Resize discussion panel"
 			use:resizable={{ target: () => discussion, direction: "after", min: 336 }}
-		>
-			<div
-				class="h-16 w-1 rounded-full bg-border-strong transition-all group-hover:h-24 group-hover:bg-foreground-subtle group-[.resizing]:h-24"
-			></div>
-		</div>
+		></div>
 		<!-- discussion sidebar -->
 		<div
 			bind:this={discussion}
@@ -595,10 +590,8 @@
 				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-sm border-t border-l border-border-default bg-background-default text-foreground-default"
 			>
 				<div class="sticky top-0 flex h-screen flex-col">
-					<header class="h-17 px-4">
-						<div
-							class="flex h-full items-center justify-between border-b border-border-default"
-						>
+					<header class="h-11 border-b border-border-default">
+						<div class="flex h-full items-center justify-between px-2">
 							<h2 class="flex items-center gap-2 px-3 typography-paragraph-regular">
 								<MessagesSquare class="size-4 shrink-0" aria-hidden="true" />
 								Comments
@@ -630,7 +623,7 @@
 			<div
 				bind:clientHeight={formHeight}
 				style={discussionWidth ? `width: ${discussionWidth}px` : ""}
-				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default p-4"
+				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default p-2"
 			>
 				<PullReviewCommentForm
 					{currentCommit}
