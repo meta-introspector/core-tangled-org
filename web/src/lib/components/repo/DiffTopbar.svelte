@@ -9,6 +9,7 @@
 	import type { DiffStyle } from "./pierre";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import type { Snippet } from "svelte";
 	import DiffStatPill from "./DiffStatPill.svelte";
 
@@ -24,6 +25,7 @@
 		onToggleFiles?: () => void;
 		allOpen?: boolean;
 		onSetAllOpen?: (open: boolean) => void;
+		blame?: boolean;
 		// round/interdiff indicator slot, sits after the stats
 		center?: Snippet;
 		// subscription-toggle slot, pinned to the far end (pull review panel)
@@ -39,6 +41,7 @@
 		onToggleFiles,
 		allOpen = true,
 		onSetAllOpen,
+		blame = $bindable(false),
 		center,
 		actions
 	}: Props = $props();
@@ -68,6 +71,8 @@
 	{@render center?.()}
 
 	<div class="grow"></div>
+
+	<Checkbox bind:checked={blame} class="px-2 text-foreground-muted">Blame</Checkbox>
 
 	{#if downloadUrls}
 		<!-- below md these crowd the topbar into page-level horizontal scroll -->

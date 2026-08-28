@@ -26,6 +26,7 @@
 		view?: BlobViewMode;
 		wrap?: boolean;
 		showWrap?: boolean;
+		blame?: boolean;
 		copyText?: string | null;
 	}
 
@@ -41,6 +42,7 @@
 		view = $bindable("code"),
 		wrap = $bindable(false),
 		showWrap = false,
+		blame = $bindable(false),
 		copyText = null
 	}: Props = $props();
 
@@ -49,6 +51,7 @@
 
 	const showLines = $derived(lines !== null && view === "code");
 	const showWrapToggle = $derived(showWrap && hasTextView(kind) && view === "code");
+	const showBlameToggle = $derived(hasTextView(kind) && view === "code");
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
@@ -77,6 +80,9 @@
 	</div>
 
 	<div class="flex flex-wrap items-center gap-2 whitespace-nowrap max-md:order-3 max-md:w-full">
+		{#if showBlameToggle}
+			<Checkbox bind:checked={blame} class="px-2 text-foreground-muted">Blame</Checkbox>
+		{/if}
 		{#if showWrapToggle}
 			<Checkbox bind:checked={wrap} class="px-2 text-foreground-muted">Wrap</Checkbox>
 		{/if}

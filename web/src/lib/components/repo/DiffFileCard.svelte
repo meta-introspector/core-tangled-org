@@ -9,6 +9,7 @@
 	import type { Snippet } from "svelte";
 	import DiffStatPill from "./DiffStatPill.svelte";
 	import PierreDiff from "./PierreDiff.svelte";
+	import { mockBlame } from "./blame/mock";
 	import type { DiffStyle } from "./pierre";
 
 	interface Props {
@@ -22,6 +23,7 @@
 		prerenderedHTML?: string;
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
+		blame?: boolean;
 		// blob route for the "view file" link, hidden when absent
 		blobUrl?: string;
 		open?: boolean;
@@ -36,10 +38,14 @@
 		fileDiff,
 		prerenderedHTML,
 		diffStyle = "unified",
+		blame = false,
 		blobUrl,
 		open = $bindable(true),
 		headerActions
 	}: Props = $props();
+
+	// mock until the knot serves blame, dawn wires the real runs in here
+	const blameRuns = $derived(blame ? mockBlame(name) : undefined);
 </script>
 
 <!-- the summary sticks below the topbar and needs a solid bg
@@ -99,6 +105,7 @@
 			files={fileDiff ? [fileDiff] : []}
 			{diffStyle}
 			prerenderedHTML={[prerenderedHTML]}
+			blame={blameRuns}
 		/>
 	{/if}
 </details>

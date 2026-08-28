@@ -6,6 +6,7 @@
 	import LastCommitPanel from "./LastCommitPanel.svelte";
 	import PierreFile from "./PierreFile.svelte";
 	import { baseName, rawBlobHref } from "./urls";
+	import { mockBlame } from "./blame/mock";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	interface Props {
@@ -57,6 +58,10 @@
 	});
 
 	let wrap = $state(false);
+	let blame = $state(false);
+
+	// mock until the knot serves blame, dawn wires the real runs in here
+	const blameRuns = $derived(blame ? mockBlame(blob.path, blob.lines ?? undefined) : undefined);
 
 	const textViewActive = $derived(
 		hasTextView(blob.kind) && view === "code" && !blob.fileTooLarge
@@ -108,6 +113,7 @@
 		lines={blob.lines}
 		bind:view
 		bind:wrap
+		bind:blame
 		{showWrap}
 		copyText={blob.contents}
 	/>
@@ -160,6 +166,7 @@
 				{wrap}
 				{prerenderedHTML}
 				{onPostRender}
+				blame={blameRuns}
 			/>
 		</div>
 	{:else}

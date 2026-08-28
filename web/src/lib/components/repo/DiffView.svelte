@@ -66,6 +66,7 @@
 	};
 
 	let filesOpen = $state(true);
+	let blame = $state(false);
 </script>
 
 <div class="flex flex-col">
@@ -77,6 +78,7 @@
 		{filesOpen}
 		onToggleFiles={rows.length > 0 ? () => (filesOpen = !filesOpen) : undefined}
 		{allOpen}
+		bind:blame
 		onSetAllOpen={setAll}
 		center={topbarCenter}
 		actions={topbarActions}
@@ -109,6 +111,7 @@
 					fileDiff={row.fileDiff}
 					prerenderedHTML={row.prerenderedHTML}
 					{diffStyle}
+					{blame}
 					blobUrl={row.blobUrl}
 					bind:open={() => isOpen(row.key), (open) => (openStates[row.key] = open)}
 					headerActions={fileHeaderActions}
