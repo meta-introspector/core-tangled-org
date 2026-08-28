@@ -86,6 +86,7 @@ in
 
       zoektUrl = mkOption {
         type = types.str;
+        default = "";
         example = "https://zoekt.tngl.boltless.dev/indexserver";
         description = "zoekt-tnglserver url";
       };
