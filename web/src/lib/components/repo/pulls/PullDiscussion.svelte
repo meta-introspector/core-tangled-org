@@ -46,7 +46,7 @@
 	const groups = $derived(groupCommentsByVersion(visible, versions));
 </script>
 
-<div class="space-y-4 px-4 pt-4 pb-80">
+<div class="space-y-4 px-2 pt-2 pb-80">
 	{#if !visible.length}
 		<p class="p-2 text-foreground-subtle">No comments yet.</p>
 	{:else}

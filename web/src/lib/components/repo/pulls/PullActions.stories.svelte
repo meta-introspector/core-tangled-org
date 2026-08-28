@@ -1,0 +1,76 @@
+<script module lang="ts">
+	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import PullActions from "./PullActions.svelte";
+	import type { PullState } from "$lib/api/records";
+
+	const { Story } = defineMeta({
+		title: "Repo/Pulls/PullActions",
+		component: PullActions,
+		tags: ["autodocs"],
+		args: {
+			pullState: "open" as PullState,
+			canChangeState: true,
+			canMerge: true
+		}
+	});
+</script>
+
+<script lang="ts">
+	import type { MergeStyle } from "./PullActions.svelte";
+
+	// the story is the owner: it holds the pull's state and only moves it when a
+	// callback fires, same shape as the real page's setStatus/doMerge actions
+	let pullState = $state<PullState>("open");
+	let calls = $state<string[]>([]);
+</script>
+
+<Story name="Open, can close">
+	{#snippet template(args)}
+		<div class="w-100 bg-background-default p-4">
+			<PullActions {...args} canMerge={false} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Open, can merge (rebase armed)" />
+
+<!-- the merge check found conflicts: rebase is blocked, manual mark-as-merged still isn't -->
+<Story name="Merge conflict blocks rebase" args={{ conflicted: true }} />
+
+<Story name="Loading" args={{ loading: true }} />
+
+<Story name="Error" args={{ error: "Merge failed: 3 files conflict with the target branch." }} />
+
+<Story name="Closed, can reopen" args={{ pullState: "closed" as PullState, canMerge: false }} />
+
+<!-- merged pulls show neither Close/Reopen nor the merge split button -->
+<Story
+	name="Merged"
+	args={{ pullState: "merged" as PullState, canChangeState: false, canMerge: false }}
+/>
+
+<Story name="Read-only viewer" args={{ canChangeState: false, canMerge: false }} />
+
+<Story name="Interactive">
+	{#snippet template(args)}
+		<div class="w-100 space-y-2 bg-background-default p-4">
+			<PullActions
+				{...args}
+				{pullState}
+				onChangeState={(next) => {
+					pullState = next;
+					calls.push(`state -> ${next}`);
+				}}
+				onMerge={(style: MergeStyle) => {
+					pullState = "merged";
+					calls.push(`merge (${style})`);
+				}}
+			/>
+			<output class="block space-y-1 typography-monospace-small">
+				{#each calls as call, i (i)}
+					<p>{call}</p>
+				{/each}
+			</output>
+		</div>
+	{/snippet}
+</Story>
