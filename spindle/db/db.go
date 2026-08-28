@@ -378,6 +378,14 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	// older generations select these fields during authentication, so clear rather than drop them
+	if err := orm.RunMigration(conn, logger, "mill-clear-executor-quarantine", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`update mill_executors set quarantine_reason = null, quarantined_at = null`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := orm.RunMigration(conn, logger, "jobs-trace-context", func(tx *sql.Tx) error {
 		for _, column := range []string{"traceparent", "tracestate"} {
 			var present int

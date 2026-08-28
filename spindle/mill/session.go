@@ -24,12 +24,16 @@ type millSession struct {
 	l              *slog.Logger
 	closeTransport func() error
 
-	// snapshot, disconnected and graceTimer are guarded by Mill.mu, the
-	// fleet ranks across sessions under its own lock
-	snapshot     *millv1.NodeSnapshot
-	disconnected bool
-	graceTimer   *time.Timer
-	lastSeen     time.Time
+	// recovery and cancellation state is guarded by Mill.mu
+	snapshot        *millv1.NodeSnapshot
+	disconnected    bool
+	recovering      bool
+	recoveryReady   bool
+	recoveryExpired bool
+	graceDeadline   time.Time
+	graceTimer      *time.Timer
+	lastSeen        time.Time
+	pendingCancels  map[string]struct{}
 
 	mu      sync.Mutex
 	pending map[string]chan *millproto.Message // maps lease ID to response waiter
@@ -44,14 +48,15 @@ type messageEncoder interface {
 
 func newSession(nodeID string, epoch string, labels []string, enc messageEncoder, l *slog.Logger) *millSession {
 	return &millSession{
-		nodeID:   nodeID,
-		epoch:    epoch,
-		labels:   labels,
-		enc:      enc,
-		l:        l,
-		pending:  make(map[string]chan *millproto.Message),
-		closed:   make(chan struct{}),
-		lastSeen: time.Now(),
+		nodeID:         nodeID,
+		epoch:          epoch,
+		labels:         labels,
+		enc:            enc,
+		l:              l,
+		pending:        make(map[string]chan *millproto.Message),
+		pendingCancels: make(map[string]struct{}),
+		closed:         make(chan struct{}),
+		lastSeen:       time.Now(),
 	}
 }
 

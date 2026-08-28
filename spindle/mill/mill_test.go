@@ -489,6 +489,46 @@ func TestAttachSessionReplacesSilentIncumbentButRejectsActiveDuplicate(t *testin
 	}
 }
 
+func TestSilentSessionReplacementWithoutSnapshotFailsLeaseAtDeadline(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	old := newSession("node-1", "inc-old", nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(old); !ok {
+		t.Fatal("first attach rejected")
+	}
+	lease := newLease("lease-1", old.nodeID, old.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	old.lastSeen = time.Now().Add(-2 * m.cfg.ReconnectGrace)
+	m.mu.Unlock()
+
+	replacement := newSession("node-1", "inc-new", nil, nopEncoder(), discardLogger())
+	attachStarted := time.Now()
+	if _, ok := m.attachSession(replacement); !ok {
+		t.Fatal("silent incumbent blocked replacement")
+	}
+	attachFinished := time.Now()
+	if !replacement.recovering || replacement.graceTimer == nil || replacement.graceDeadline.IsZero() {
+		t.Fatal("replacement without snapshot has no recovery deadline")
+	}
+	if replacement.graceDeadline.Before(attachStarted.Add(m.cfg.ReconnectGrace)) ||
+		replacement.graceDeadline.After(attachFinished.Add(m.cfg.ReconnectGrace)) {
+		t.Fatalf("replacement deadline = %v, want one reconnect grace after attach", replacement.graceDeadline)
+	}
+	m.failLeasesAfterGrace(replacement)
+
+	m.mu.Lock()
+	_, stillActive := m.leases[lease.id]
+	m.mu.Unlock()
+	if stillActive {
+		t.Fatal("replacement without snapshot stranded incumbent lease")
+	}
+}
+
 func TestPlaceReleasesRemoteReservationWhenInitialPersistenceFails(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{BidTimeout: time.Second})
 	if err := bdb.Close(); err != nil {
@@ -767,7 +807,7 @@ func TestReplacementLostBeforeSnapshotFailsOldEpochLease(t *testing.T) {
 	if _, ok := m.attachSession(replacement); !ok {
 		t.Fatal("attachSession rejected replacement")
 	}
-	replacement.disconnected = true
+	m.detachSession(replacement)
 	m.failLeasesAfterGrace(replacement)
 
 	m.mu.Lock()
@@ -831,7 +871,7 @@ func TestClaimedSweep(t *testing.T) {
 	}
 }
 
-func TestUnacknowledgedCancelQuarantinesNode(t *testing.T) {
+func TestUnacknowledgedCancelClosesSession(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: 50 * time.Millisecond})
 	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
 
@@ -857,8 +897,212 @@ func TestUnacknowledgedCancelQuarantinesNode(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("session was not closed after the cancel went unacknowledged")
 	}
-	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || ok {
-		t.Fatalf("executor still admitted after ignoring a cancel: ok = %v, err = %v", ok, err)
+	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
+		t.Fatalf("executor identity rejected after session timeout: ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestPendingCancelBlocksPlacementUntilAcknowledged(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", "node-1", sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+	m.destroy(lease.wid)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+
+	m.onCancelAck(sess, &millv1.CancelAck{LeaseId: lease.id})
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+}
+
+func TestTerminalSettlesPendingCancelPlacementGate(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.destroy(lease.wid)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+	if err := m.onEventBatch(sess, &millv1.EventBatch{
+		Epoch: sess.epoch,
+		Events: []*millv1.Event{{
+			Seqno:   1,
+			LeaseId: lease.id,
+			Payload: &millv1.Event_AttemptResult{AttemptResult: &millv1.AttemptResult{
+				Status: millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED,
+			}},
+		}},
+	}); err != nil {
+		t.Fatalf("onEventBatch: %v", err)
+	}
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+}
+
+func TestCancelSentAfterTerminalDoesNotLeakPlacementGate(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	sess := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", sess.nodeID, sess.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	lease.requestCancel("done")
+	if err := m.finishLiveLease(lease, string(models.StatusKindCancelled), "done"); err != nil {
+		t.Fatalf("finishLiveLease: %v", err)
+	}
+	m.sendCancel(sess, lease, "done")
+
+	m.mu.Lock()
+	pending := len(sess.pendingCancels)
+	m.mu.Unlock()
+	if pending != 0 {
+		t.Fatalf("pending cancels after terminal = %d, want 0", pending)
+	}
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+}
+
+func TestValidSnapshotRecoversAfterProtocolError(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.noteSessionError(first, protoErrf("bad stream"))
+	m.detachSession(first)
+	replacement := newSession(first.nodeID, first.epoch, nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(replacement); !ok {
+		t.Fatal("reconnect was rejected")
+	}
+	m.sessionReady(replacement)
+	if err := m.onSnapshot(replacement, &millv1.NodeSnapshot{
+		Seqno:          1,
+		ActiveLeaseIds: []string{lease.id},
+		Engines: map[string]*millv1.EngineAvailability{
+			"dummy": {Available: true},
+		},
+	}); err != nil {
+		t.Fatalf("onSnapshot: %v", err)
+	}
+
+	m.mu.Lock()
+	recovering := replacement.recovering
+	m.mu.Unlock()
+	if recovering {
+		t.Fatal("valid reconnect snapshot did not end recovery")
+	}
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), []string{"node-1"})
+}
+
+func TestReconnectRetriesKeepOriginalFailureDeadline(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
+	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.detachSession(first)
+	deadline := first.graceDeadline
+	second := newSession(first.nodeID, first.epoch, nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(second); !ok {
+		t.Fatal("first reconnect was rejected")
+	}
+	m.detachSession(second)
+	third := newSession(first.nodeID, first.epoch, nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(third); !ok {
+		t.Fatal("second reconnect was rejected")
+	}
+	if !third.graceDeadline.Equal(deadline) {
+		t.Fatalf("reconnect moved failure deadline from %v to %v", deadline, third.graceDeadline)
+	}
+
+	m.failLeasesAfterGrace(third)
+	m.mu.Lock()
+	_, tracked := m.leases[lease.id]
+	m.mu.Unlock()
+	if tracked {
+		t.Fatal("reconnect retries kept the lease past its original failure deadline")
+	}
+}
+
+func TestUnacknowledgedCancelReconnectsReachBoundedTerminal(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	first := addCandidateSession(t, m, "node-1", nil, 0, nil)
+	lease := newLease("lease-1", first.nodeID, first.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+
+	m.destroy(lease.wid)
+	m.checkCancelAck(first, lease)
+	m.detachSession(first)
+	deadline := first.graceDeadline
+
+	second := newSession(first.nodeID, first.epoch, nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(second); !ok {
+		t.Fatal("first reconnect was rejected")
+	}
+	m.sessionReady(second)
+	if err := m.onSnapshot(second, &millv1.NodeSnapshot{
+		Seqno:          1,
+		ActiveLeaseIds: []string{lease.id},
+		Engines: map[string]*millv1.EngineAvailability{
+			"dummy": {Available: true},
+		},
+	}); err != nil {
+		t.Fatalf("onSnapshot: %v", err)
+	}
+	if !second.recovering {
+		t.Fatal("snapshot cleared recovery while cancel was still pending")
+	}
+	m.checkCancelAck(second, lease)
+	m.detachSession(second)
+
+	third := newSession(first.nodeID, first.epoch, nil, nopEncoder(), discardLogger())
+	if _, ok := m.attachSession(third); !ok {
+		t.Fatal("second reconnect was rejected")
+	}
+	m.sessionReady(third)
+	if !third.graceDeadline.Equal(deadline) {
+		t.Fatalf("cancel reconnect moved failure deadline from %v to %v", deadline, third.graceDeadline)
+	}
+	m.failLeasesAfterGrace(third)
+
+	select {
+	case result := <-lease.terminal:
+		if result.GetStatus() != millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED {
+			t.Fatalf("terminal status = %v, want CANCELLED", result.GetStatus())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("unacknowledged cancel did not reach a bounded terminal")
 	}
 }
 
@@ -913,31 +1157,92 @@ func TestAckedCancelFinishesOnlyItsLeaseAfterTeardownDeadline(t *testing.T) {
 	default:
 	}
 	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
-		t.Fatalf("node quarantined for a slow teardown: ok = %v, err = %v", ok, err)
+		t.Fatalf("executor identity rejected for a slow teardown: ok = %v, err = %v", ok, err)
 	}
 }
 
-func TestCancelAckDeadlineSparesDisconnectedNode(t *testing.T) {
+func TestLateCancelAckTimerKeepsReconnectGrace(t *testing.T) {
 	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
 	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
 
 	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 	m.attachSession(sess)
+	if err := m.onSnapshot(sess, &millv1.NodeSnapshot{Seqno: 1}); err != nil {
+		t.Fatalf("onSnapshot: %v", err)
+	}
 
 	lease := newLease("lease-1", "node-1", "inc-1", "dummy")
 	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
 	lease.setState(leaseRunning)
+	if err := m.persistLease(lease, leaseRowRunning); err != nil {
+		t.Fatalf("persistLease: %v", err)
+	}
 	m.mu.Lock()
 	m.leases[lease.id] = lease
 	m.mu.Unlock()
 
 	m.destroy(lease.wid)
+	m.onCancelAck(sess, &millv1.CancelAck{LeaseId: lease.id})
 	m.detachSession(sess)
+	m.checkCancelAck(sess, lease)
 
-	m.checkCancelAck(lease)
-
+	m.mu.Lock()
+	recovering := sess.recovering
+	timerArmed := sess.graceTimer != nil
+	m.mu.Unlock()
+	if !recovering || !timerArmed {
+		t.Fatal("late cancel timer disarmed reconnect grace")
+	}
+	m.failLeasesAfterGrace(sess)
+	select {
+	case result := <-lease.terminal:
+		if result.GetStatus() != millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED {
+			t.Fatalf("terminal status = %v, want CANCELLED", result.GetStatus())
+		}
+	case <-time.After(time.Second):
+		t.Fatal("reconnect grace did not finish the disconnected lease")
+	}
 	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
-		t.Fatalf("node quarantined for a cancel it could not answer: ok = %v, err = %v", ok, err)
+		t.Fatalf("executor identity rejected for a cancel it could not answer: ok = %v, err = %v", ok, err)
+	}
+}
+
+func TestCancelAckDeadlineDoesNotCloseReplacementSession(t *testing.T) {
+	m, _ := restoreTestMill(t, Config{ReconnectGrace: time.Minute, CancelAckTimeout: time.Minute})
+	oldSession := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	m.attachSession(oldSession)
+	lease := newLease("lease-1", "node-1", oldSession.epoch, "dummy")
+	lease.wid = models.WorkflowId{PipelineId: models.PipelineId{Knot: "k", Rkey: "r"}, Name: "build"}
+	lease.setState(leaseRunning)
+	m.mu.Lock()
+	m.leases[lease.id] = lease
+	m.mu.Unlock()
+	m.destroy(lease.wid)
+	m.detachSession(oldSession)
+
+	replacementClosed := make(chan struct{})
+	replacement := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
+	replacement.closeTransport = func() error {
+		close(replacementClosed)
+		return nil
+	}
+	if _, ok := m.attachSession(replacement); !ok {
+		t.Fatal("replacement session was rejected")
+	}
+	replacement.snapshot = &millv1.NodeSnapshot{
+		Seqno: 1,
+		Engines: map[string]*millv1.EngineAvailability{
+			"dummy": {Available: true},
+		},
+	}
+	m.sessionReady(replacement)
+	assertRankedNodes(t, m.rankCandidates("dummy", nil), nil)
+
+	m.checkCancelAck(oldSession, lease)
+	select {
+	case <-replacementClosed:
+		t.Fatal("cancel timer from old session closed its replacement")
+	default:
 	}
 }
 
@@ -1039,38 +1344,16 @@ func TestBoundedBidding(t *testing.T) {
 	}
 }
 
-func TestProtocolStrikesQuarantineExecutor(t *testing.T) {
-	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute, QuarantineStrikes: 2})
+func TestProtocolErrorsDoNotRejectExecutorIdentity(t *testing.T) {
+	m, bdb := restoreTestMill(t, Config{ReconnectGrace: time.Minute})
 	registerTestExecutor(t, bdb, "node-1", HashToken("tok-1"), nil)
 	sess := newSession("node-1", "inc-1", nil, nopEncoder(), discardLogger())
 
-	resolve := func() bool {
-		_, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1"))
-		if err != nil {
-			t.Fatalf("ResolveExecutorToken: %v", err)
-		}
-		return ok
+	for range 3 {
+		m.noteSessionError(sess, protoErrf("gap in stream seqnos. Expected 1, got 9"))
 	}
-
-	m.noteSessionError(sess, protoErrf("gap in stream seqnos. Expected 1, got 9"))
-	if !resolve() {
-		t.Fatal("quarantined on first strike, want threshold 2")
-	}
-
-	// a session that ends cleanly resets the count
-	m.noteSessionError(sess, io.EOF)
-	m.noteSessionError(sess, protoErrf("gap in stream seqnos. Expected 1, got 9"))
-	if !resolve() {
-		t.Fatal("transport death failed to reset the strike count")
-	}
-
-	m.noteSessionError(sess, protoErrf("gap in stream seqnos. Expected 1, got 9"))
-	if resolve() {
-		t.Fatal("expected quarantine after consecutive protocol deaths")
-	}
-	registrations, err := bdb.ListExecutorRegistrations()
-	if err != nil || len(registrations) != 1 || registrations[0].QuarantineReason == nil {
-		t.Fatalf("quarantine not visible in list: %+v, %v", registrations, err)
+	if _, _, ok, err := bdb.ResolveExecutorToken(HashToken("tok-1")); err != nil || !ok {
+		t.Fatalf("executor identity rejected after protocol errors: ok = %v, err = %v", ok, err)
 	}
 }
 

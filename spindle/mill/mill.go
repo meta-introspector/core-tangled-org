@@ -36,12 +36,10 @@ const (
 	defaultBidTimeout            = 5 * time.Second
 	defaultTopK                  = 3
 	defaultMaxPending            = 100
-	defaultQuarantineStrikes     = 3
 	defaultCancelAckTimeout      = 10 * time.Second
 	defaultCancelTeardownTimeout = 10 * time.Minute
 )
 
-// repeated protocol errors quarantine the node
 var errProtocolViolation = errors.New("executor protocol violation")
 
 func protoErrf(format string, args ...any) error {
@@ -59,8 +57,6 @@ type Config struct {
 	CancelAckTimeout time.Duration
 	// teardown can take minutes after the cancel is acknowledged
 	CancelTeardownTimeout time.Duration
-	// how many protocol-violating session deaths in a row quarantine the node
-	QuarantineStrikes int
 }
 
 type Mill struct {
@@ -77,7 +73,6 @@ type Mill struct {
 	leases           map[string]*RemoteLease
 	reservations     map[string]*RemoteLease
 	nodeSeqno        map[string]uint64
-	protoStrikes     map[string]int
 	quotaLeases      map[string]*RemoteLease
 	pending          int
 	changeCh         chan struct{}
@@ -107,9 +102,6 @@ func New(l *slog.Logger, cfg Config) *Mill {
 	if cfg.CancelTeardownTimeout <= 0 {
 		cfg.CancelTeardownTimeout = defaultCancelTeardownTimeout
 	}
-	if cfg.QuarantineStrikes <= 0 {
-		cfg.QuarantineStrikes = defaultQuarantineStrikes
-	}
 	return &Mill{
 		l:            l,
 		cfg:          cfg,
@@ -117,7 +109,6 @@ func New(l *slog.Logger, cfg Config) *Mill {
 		leases:       make(map[string]*RemoteLease),
 		reservations: make(map[string]*RemoteLease),
 		nodeSeqno:    make(map[string]uint64),
-		protoStrikes: make(map[string]int),
 		changeCh:     make(chan struct{}),
 		quotaLeases:  make(map[string]*RemoteLease),
 	}
@@ -179,10 +170,19 @@ func (m *Mill) attachSession(sess *millSession) (uint64, bool) {
 		if old.live(m.cfg.ReconnectGrace) {
 			return 0, false
 		}
+		if old.recoveryExpired {
+			m.l.Warn("rejecting executor reconnect while lease failure retries", "node", sess.nodeID)
+			return 0, false
+		}
 		if old.graceTimer != nil {
 			old.graceTimer.Stop()
 		}
 		old.close()
+		if old.recovering {
+			m.armSessionRecoveryLocked(sess, old.graceDeadline)
+		} else {
+			m.armSessionRecoveryLocked(sess, time.Now().Add(m.cfg.ReconnectGrace))
+		}
 		if old.disconnected {
 			m.metrics.RecordMillReconnect()
 			m.l.Info("executor reconnected", "node", sess.nodeID)
@@ -210,6 +210,30 @@ func (m *Mill) touchSession(sess *millSession) bool {
 	return true
 }
 
+func (m *Mill) armSessionRecoveryLocked(sess *millSession, deadline time.Time) {
+	sess.recovering = true
+	sess.recoveryReady = false
+	sess.graceDeadline = deadline
+	delay := time.Until(deadline)
+	if delay < 0 {
+		delay = 0
+	}
+	sess.graceTimer = time.AfterFunc(delay, func() { m.failLeasesAfterGrace(sess) })
+}
+
+func (m *Mill) maybeFinishSessionRecoveryLocked(sess *millSession) {
+	if m.sessions[sess.nodeID] != sess || sess.disconnected || !sess.recovering || sess.recoveryExpired ||
+		!sess.recoveryReady || len(sess.pendingCancels) != 0 {
+		return
+	}
+	if sess.graceTimer != nil {
+		sess.graceTimer.Stop()
+	}
+	sess.recovering = false
+	sess.graceDeadline = time.Time{}
+	sess.graceTimer = nil
+}
+
 func (m *Mill) detachSession(sess *millSession) {
 	m.mu.Lock()
 	if m.sessions[sess.nodeID] != sess {
@@ -219,7 +243,9 @@ func (m *Mill) detachSession(sess *millSession) {
 		return
 	}
 	sess.disconnected = true
-	sess.graceTimer = time.AfterFunc(m.cfg.ReconnectGrace, func() { m.failLeasesAfterGrace(sess) })
+	if !sess.recovering {
+		m.armSessionRecoveryLocked(sess, time.Now().Add(m.cfg.ReconnectGrace))
+	}
 	m.mu.Unlock()
 
 	sess.close()
@@ -227,31 +253,10 @@ func (m *Mill) detachSession(sess *millSession) {
 	m.notifyChange()
 }
 
-// repeated protocol errors quarantine the node until its stream is repaired
 func (m *Mill) noteSessionError(sess *millSession, err error) {
-	if !errors.Is(err, errProtocolViolation) {
-		m.mu.Lock()
-		delete(m.protoStrikes, sess.nodeID)
-		m.mu.Unlock()
-		return
+	if errors.Is(err, errProtocolViolation) {
+		m.l.Warn("executor session rejected on protocol violation", "node", sess.nodeID, "err", err)
 	}
-
-	m.mu.Lock()
-	m.protoStrikes[sess.nodeID]++
-	strikes := m.protoStrikes[sess.nodeID]
-	m.mu.Unlock()
-
-	m.l.Warn("executor session died on protocol violation", "node", sess.nodeID, "strikes", strikes, "err", err)
-	if strikes < m.cfg.QuarantineStrikes || m.db == nil {
-		return
-	}
-
-	reason := fmt.Sprintf("repeated protocol violations (%d): %v", strikes, err)
-	if err := m.db.QuarantineExecutor(sess.nodeID, reason); err != nil {
-		m.l.Error("failed to quarantine executor", "node", sess.nodeID, "err", err)
-		return
-	}
-	m.l.Warn("executor quarantined; reset its stream state and unquarantine to readmit", "node", sess.nodeID)
 }
 
 func (m *Mill) sessionReady(sess *millSession) {
@@ -281,22 +286,26 @@ func (m *Mill) cancelledLeasesForNode(nodeID string) []*RemoteLease {
 
 	var leases []*RemoteLease
 	for _, lease := range candidates {
-		if cancelled, _ := lease.cancelRequested(); cancelled && lease.getState() != leaseDone {
+		if lease.cancelPending() {
 			leases = append(leases, lease)
 		}
 	}
 	return leases
 }
 
-// reconnect grace ran out without the executor coming back. fails every
+// reconnect recovery did not complete before grace expired. fails every
 // lease the node held, and reschedules itself if any failure didn't stick
 func (m *Mill) failLeasesAfterGrace(sess *millSession) {
+	m.failLeasesAfterGraceAttempt(sess, false)
+}
+
+func (m *Mill) failLeasesAfterGraceAttempt(sess *millSession, retry bool) {
 	m.mu.Lock()
-	if m.sessions[sess.nodeID] != sess || !sess.disconnected {
-		// reconnected in the meantime
+	if m.sessions[sess.nodeID] != sess || !sess.recovering || (sess.recoveryExpired && !retry) {
 		m.mu.Unlock()
 		return
 	}
+	sess.recoveryExpired = true
 	var dead []*RemoteLease
 	for _, lease := range m.leases {
 		if lease.nodeID == sess.nodeID {
@@ -337,16 +346,20 @@ func (m *Mill) failLeasesAfterGrace(sess *millSession) {
 	if !success {
 		// something didn't finish cleanly, try again shortly. finished
 		// leases skip themselves on the next pass
-		sess.graceTimer = time.AfterFunc(5*time.Second, func() { m.failLeasesAfterGrace(sess) })
+		sess.graceTimer = time.AfterFunc(5*time.Second, func() { m.failLeasesAfterGraceAttempt(sess, true) })
 		m.mu.Unlock()
 		return
 	}
 
 	// everything failed cleanly. forget the node and wake placement
-	if m.sessions[sess.nodeID] == sess {
+	current := m.sessions[sess.nodeID] == sess
+	if current {
 		delete(m.sessions, sess.nodeID)
 	}
 	m.mu.Unlock()
+	if current {
+		sess.close()
+	}
 	m.notifyChange()
 	m.sweepUnclaimedOrphans()
 }
@@ -800,7 +813,7 @@ func (m *Mill) rankCandidates(engineName string, requiredLabels []string) []*mil
 	var rs []ranked
 	for _, s := range m.sessions {
 		// only live, reporting sessions can take work
-		if s.disconnected {
+		if s.disconnected || s.recovering || len(s.pendingCancels) != 0 {
 			continue
 		}
 		if s.snapshot == nil {
@@ -1173,13 +1186,59 @@ func (m *Mill) releaseRemote(lease *RemoteLease) {
 }
 
 func (m *Mill) sendCancel(sess *millSession, lease *RemoteLease, reason string) {
+	lease.finishMu.Lock()
+	m.mu.Lock()
+	if m.sessions[lease.nodeID] != sess || sess.disconnected || m.leases[lease.id] != lease || lease.getState() == leaseDone {
+		m.mu.Unlock()
+		lease.finishMu.Unlock()
+		return
+	}
+	sess.pendingCancels[lease.id] = struct{}{}
+	m.mu.Unlock()
+	lease.finishMu.Unlock()
+
 	if err := sess.send(&millproto.Message{CancelAttempt: &millv1.CancelAttempt{
 		LeaseId: lease.id,
 		Reason:  reason,
 	}}); err != nil {
+		m.settleSessionCancel(sess, lease.id)
+		sess.close()
 		return
 	}
-	time.AfterFunc(m.cfg.CancelAckTimeout, func() { m.checkCancelAck(lease) })
+	time.AfterFunc(m.cfg.CancelAckTimeout, func() { m.checkCancelAck(sess, lease) })
+}
+
+func (m *Mill) sendUntrackedCancel(sess *millSession, leaseID, reason string) error {
+	m.mu.Lock()
+	if m.sessions[sess.nodeID] != sess || sess.disconnected {
+		m.mu.Unlock()
+		return errSessionClosed
+	}
+	sess.pendingCancels[leaseID] = struct{}{}
+	m.mu.Unlock()
+
+	if err := sess.send(&millproto.Message{CancelAttempt: &millv1.CancelAttempt{
+		LeaseId: leaseID,
+		Reason:  reason,
+	}}); err != nil {
+		m.settleSessionCancel(sess, leaseID)
+		sess.close()
+		return err
+	}
+	time.AfterFunc(m.cfg.CancelAckTimeout, func() { m.checkUntrackedCancelAck(sess, leaseID) })
+	return nil
+}
+
+func (m *Mill) checkUntrackedCancelAck(sess *millSession, leaseID string) {
+	m.mu.Lock()
+	_, pending := sess.pendingCancels[leaseID]
+	isCurrent := m.sessions[sess.nodeID] == sess && !sess.disconnected
+	m.mu.Unlock()
+	if !pending || !isCurrent {
+		return
+	}
+	m.l.Warn("node did not acknowledge unknown lease cancel within deadline; closing session", "node", sess.nodeID, "lease", leaseID, "deadline", m.cfg.CancelAckTimeout)
+	sess.close()
 }
 
 func (m *Mill) sessionForNode(nodeID string) *millSession {
@@ -1210,6 +1269,8 @@ func (m *Mill) onSnapshot(sess *millSession, snap *millv1.NodeSnapshot) error {
 			lease.claimed = true
 		}
 	}
+	sess.recoveryReady = true
+	m.maybeFinishSessionRecoveryLocked(sess)
 	m.mu.Unlock()
 	m.notifyChange()
 	return nil
@@ -1254,6 +1315,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		ar    *millv1.AttemptResult
 	}
 	var pendingTerminals []pendingTerminal
+	var terminalCancelIDs []string
 	var artifactLeases []*RemoteLease
 	finishedInBatch := make(map[string]struct{})
 	type startupObservation struct {
@@ -1294,6 +1356,9 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 
 	applyFunc := func(tx *db.EventBatchTx) error {
 		for _, entry := range newEntries {
+			if entry.GetAttemptResult() != nil {
+				terminalCancelIDs = append(terminalCancelIDs, entry.LeaseId)
+			}
 			m.mu.Lock()
 			lease := m.leases[entry.LeaseId]
 			m.mu.Unlock()
@@ -1462,6 +1527,9 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	}
 	m.mu.Unlock()
 
+	for _, leaseID := range terminalCancelIDs {
+		m.settleSessionCancel(sess, leaseID)
+	}
 	for _, pt := range pendingTerminals {
 		if pt.lease.millRecordsTerminalMetrics &&
 			pt.ar.GetMillRecordsTerminalMetrics() &&
@@ -1566,9 +1634,22 @@ func (m *Mill) onLiveLog(sess *millSession, ll *millv1.LiveLog) error {
 	return nil
 }
 
-func (m *Mill) onCancelAck(sess *millSession, ca *millv1.CancelAck) {
+func (m *Mill) settleSessionCancel(sess *millSession, leaseID string) {
 	m.mu.Lock()
-	lease := m.leases[ca.GetLeaseId()]
+	_, pending := sess.pendingCancels[leaseID]
+	delete(sess.pendingCancels, leaseID)
+	m.maybeFinishSessionRecoveryLocked(sess)
+	m.mu.Unlock()
+	if pending {
+		m.notifyChange()
+	}
+}
+
+func (m *Mill) onCancelAck(sess *millSession, ca *millv1.CancelAck) {
+	leaseID := ca.GetLeaseId()
+	m.settleSessionCancel(sess, leaseID)
+	m.mu.Lock()
+	lease := m.leases[leaseID]
 	m.mu.Unlock()
 	if lease == nil || lease.nodeID != sess.nodeID {
 		return
@@ -1579,34 +1660,25 @@ func (m *Mill) onCancelAck(sess *millSession, ca *millv1.CancelAck) {
 	time.AfterFunc(m.cfg.CancelTeardownTimeout, func() { m.checkCancelTeardown(lease) })
 }
 
-func (m *Mill) checkCancelAck(lease *RemoteLease) {
+func (m *Mill) checkCancelAck(sess *millSession, lease *RemoteLease) {
 	lease.mu.Lock()
 	isDone := (lease.state == leaseDone)
 	isAcked := lease.cancelAcked
 	lease.mu.Unlock()
 
 	if isDone || isAcked {
+		m.settleSessionCancel(sess, lease.id)
 		return
 	}
 
 	m.mu.Lock()
-	sess := m.sessions[lease.nodeID]
-	disconnected := sess == nil || sess.disconnected
+	isCurrent := m.sessions[lease.nodeID] == sess && !sess.disconnected
 	m.mu.Unlock()
-	if disconnected {
-		// reconnect replays the cancel, the grace timer handles nodes that never return
+	if !isCurrent {
 		return
 	}
 
-	m.l.Warn("node did not acknowledge cancel request within deadline, quarantining", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelAckTimeout)
-
-	reason := fmt.Sprintf("cancel unacknowledged for lease %s after %s", lease.id, m.cfg.CancelAckTimeout)
-	if m.db != nil {
-		if err := m.db.QuarantineExecutor(lease.nodeID, reason); err != nil {
-			m.l.Error("failed to quarantine executor", "node", lease.nodeID, "err", err)
-		}
-	}
-
+	m.l.Warn("node did not acknowledge cancel request within deadline; closing session", "node", lease.nodeID, "lease", lease.id, "deadline", m.cfg.CancelAckTimeout)
 	sess.close()
 }
 

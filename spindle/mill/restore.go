@@ -10,7 +10,6 @@ import (
 	"tangled.org/core/spindle/engine"
 	"tangled.org/core/spindle/models"
 
-	millproto "tangled.org/core/spindle/mill/proto"
 	millv1 "tangled.org/core/spindle/mill/proto/gen"
 )
 
@@ -191,7 +190,7 @@ func (m *Mill) reconcileLeases(sess *millSession, activeLeaseIDs []string) error
 		}
 	}
 	for _, id := range unknown {
-		if err := sess.send(&millproto.Message{CancelAttempt: &millv1.CancelAttempt{LeaseId: id, Reason: "lease is not owned by this mill"}}); err != nil {
+		if err := m.sendUntrackedCancel(sess, id, "lease is not owned by this mill"); err != nil {
 			return fmt.Errorf("cancel unknown executor lease %q: %w", id, err)
 		}
 	}

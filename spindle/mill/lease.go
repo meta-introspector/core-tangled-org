@@ -161,6 +161,12 @@ func (l *RemoteLease) cancelRequested() (bool, string) {
 	return l.cancel, l.reason
 }
 
+func (l *RemoteLease) cancelPending() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.cancel && !l.cancelAcked && l.state != leaseDone
+}
+
 func (l *RemoteLease) releaseState() (leaseState, bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()

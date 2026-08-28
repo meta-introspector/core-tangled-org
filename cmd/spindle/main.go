@@ -221,7 +221,7 @@ func millCommand() *cli.Command {
 								return err
 							}
 							w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-							fmt.Fprintln(w, "NAME\tCREATED\tEXPIRES\tLABELS\tQUARANTINE")
+							fmt.Fprintln(w, "NAME\tCREATED\tEXPIRES\tLABELS")
 							for _, registration := range registrations {
 								expires := "never"
 								if registration.ExpiresAt != nil {
@@ -234,40 +234,9 @@ func millCommand() *cli.Command {
 								if labels == "" {
 									labels = "-"
 								}
-								quarantine := "-"
-								if registration.QuarantineReason != nil {
-									quarantine = *registration.QuarantineReason
-									if registration.QuarantinedAt != nil {
-										quarantine = *registration.QuarantinedAt + ": " + quarantine
-									}
-								}
-								fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", registration.Name, registration.CreatedAt, expires, labels, quarantine)
+								fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", registration.Name, registration.CreatedAt, expires, labels)
 							}
 							return w.Flush()
-						},
-					},
-					{
-						Name:      "unquarantine",
-						Usage:     "allow a quarantined executor to reconnect",
-						ArgsUsage: "<name>",
-						Flags:     []cli.Flag{dbFlag},
-						Action: func(ctx context.Context, cmd *cli.Command) error {
-							name := cmd.Args().First()
-							if name == "" {
-								return fmt.Errorf("usage: spindle mill executor unquarantine <name>")
-							}
-							d, err := openDB(ctx, cmd)
-							if err != nil {
-								return err
-							}
-							ok, err := d.ClearExecutorQuarantine(name)
-							if err != nil {
-								return err
-							}
-							if !ok {
-								return fmt.Errorf("no such executor identity %q", name)
-							}
-							return nil
 						},
 					},
 					{
