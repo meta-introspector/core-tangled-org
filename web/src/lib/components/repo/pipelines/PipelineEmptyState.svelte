@@ -6,7 +6,7 @@
 			root: "flex flex-col items-center gap-6 rounded-sm border border-border-default bg-background-default px-6 py-12 text-center shadow-xs",
 			icon: "size-16 text-foreground-disabled",
 			intro: "flex flex-col gap-2",
-			heading: "typography-paragraph-large text-foreground-subtle italic",
+			heading: "typography-paragraph-large text-foreground-subtle",
 			body: "max-w-md typography-paragraph-small text-foreground-muted",
 			steps: "flex max-w-md flex-col gap-3 text-left",
 			step: "flex items-start gap-3",
