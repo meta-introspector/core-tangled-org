@@ -2,6 +2,9 @@
 	import { untrack } from "svelte";
 	import { File, type FileOptions } from "@pierre/diffs";
 	import { clearPierreRender, pierreFileOptions } from "$lib/components/repo/pierre";
+	import BlameOverlay from "$lib/components/repo/blame/BlameOverlay.svelte";
+	import { BlameHover } from "$lib/components/repo/blame/hover.svelte";
+	import type { Blame } from "$lib/components/repo/blame/types";
 
 	interface Props {
 		// used for the header and to infer the highlighting language
@@ -13,11 +16,30 @@
 		prerenderedHTML?: string;
 		// forwarded to pierre, fires after every (async-safe) render pass
 		onPostRender?: FileOptions<undefined>["onPostRender"];
+		// one run per stretch of lines sharing a commit, absent when blame is off
+		blame?: Blame;
 	}
 
-	let { name, contents, wrap = false, prerenderedHTML, onPostRender }: Props = $props();
+	let { name, contents, wrap = false, prerenderedHTML, onPostRender, blame }: Props = $props();
 
 	let element: HTMLElement | undefined = $state();
+	let wrapper: HTMLElement | undefined = $state();
+
+	const hover = new BlameHover(() => wrapper);
+
+	const options = (forWrap: boolean): FileOptions<undefined> => ({
+		...pierreFileOptions(forWrap),
+		onPostRender,
+		onLineEnter: ({ lineNumber, lineElement, event }) => {
+			if (!blame || event.pointerType === "touch") return;
+			hover.enter(lineNumber, lineElement);
+		},
+		onLineLeave: () => hover.leave()
+	});
+
+	$effect(() => {
+		if (!blame) hover.hide();
+	});
 
 	let instance: File | undefined;
 
@@ -28,17 +50,12 @@
 		if (!host) return;
 		// scroll and wrap lay out differently enough in grid to re-hydrate on
 		// toggle, and the toggle is rare
-		const options: FileOptions<undefined> = {
-			...pierreFileOptions(wrap),
-			onPostRender
-		};
-
 		// sveltekit re-runs the load on hydration, the prop never reaches the
 		// client. pierre marks its ssr output with data-dehydrated. a wrap toggle
 		// lands here with the previous render: drop it, keep pierre's style nodes
 		const dehydrated = host.shadowRoot?.querySelector("[data-dehydrated]") != null;
 		if (prerenderedHTML === undefined && !dehydrated) clearPierreRender(host);
-		const created = new File(options, undefined, true);
+		const created = new File(options(wrap), undefined, true);
 		// untracked, the render effect below owns updates
 		created.hydrate({
 			file: untrack(() => ({ name, contents })),
@@ -66,9 +83,14 @@
 	});
 </script>
 
-<diffs-container bind:this={element} class="diffs-container">
-	{#if prerenderedHTML}
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-		<template shadowrootmode="open">{@html prerenderedHTML}</template>
+<div bind:this={wrapper} class="relative">
+	<diffs-container bind:this={element} class="diffs-container">
+		{#if prerenderedHTML}
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
+			<template shadowrootmode="open">{@html prerenderedHTML}</template>
+		{/if}
+	</diffs-container>
+	{#if blame}
+		<BlameOverlay {blame} {hover} />
 	{/if}
-</diffs-container>
+</div>

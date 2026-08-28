@@ -11,6 +11,7 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import type { Revspec } from "$lib/api/pullRoute";
 import type * as ShTangledGitDefs from "$lib/api/lexicons/types/sh/tangled/git/defs";
+import type * as GetBlame from "$lib/api/lexicons/types/sh/tangled/git/temp2/getBlame";
 import type * as GetDiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getDiff";
 import type * as GetInterdiff from "$lib/api/lexicons/types/sh/tangled/git/temp2/getInterdiff";
 import type * as ListCommits from "$lib/api/lexicons/types/sh/tangled/git/temp2/listCommits";
@@ -21,7 +22,11 @@ import type * as MergeCheck from "$lib/api/lexicons/types/sh/tangled/git/temp2/m
 const LIST_COMMITS_NSID = "sh.tangled.git.temp2.listCommits";
 const GET_DIFF_NSID = "sh.tangled.git.temp2.getDiff";
 const GET_INTERDIFF_NSID = "sh.tangled.git.temp2.getInterdiff";
+const GET_BLAME_NSID = "sh.tangled.git.temp2.getBlame";
 const MERGE_CHECK_NSID = "sh.tangled.git.temp2.mergeCheck";
+
+export const getBlame = (ctx: BobbinContext, params: GetBlame.$params, init?: XrpcRequestInit) =>
+	jsonGet<GetBlame.$output>(ctx, GET_BLAME_NSID, params, init);
 
 export type MirrorCommit = ListCommits.Commit;
 

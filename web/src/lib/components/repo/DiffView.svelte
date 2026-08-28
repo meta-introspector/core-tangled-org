@@ -8,9 +8,14 @@
 	import DiffTopbar from "$lib/components/repo/DiffTopbar.svelte";
 	import { diffRowKey, toFileDiffMetadata } from "$lib/components/repo/fileDiff";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
+	import type { BlameSource } from "$lib/components/repo/blame/request.svelte";
 	import { encodePathSegments } from "$lib/components/repo/urls";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
+
+	interface DiffBlameSource extends BlameSource {
+		ref: string;
+	}
 
 	interface Props {
 		files: DiffFile[];
@@ -24,6 +29,7 @@
 		blobBase?: string;
 		// server-prerendered shadow dom per row key, only for the initial ssr
 		prerendered?: Record<string, string>;
+		blameSource?: DiffBlameSource;
 		// round/interdiff indicator slot in the topbar (pull pages)
 		topbarCenter?: Snippet;
 		// subscription-toggle slot at the topbar's far end (pull review panel)
@@ -39,6 +45,7 @@
 		downloadUrls,
 		blobBase,
 		prerendered,
+		blameSource,
 		topbarCenter,
 		topbarActions,
 		fileHeaderActions,
@@ -71,6 +78,7 @@
 	};
 
 	let filesOpen = $state(true);
+	let blame = $state(false);
 </script>
 
 {#if loading}
@@ -85,6 +93,8 @@
 			{filesOpen}
 			onToggleFiles={rows.length > 0 ? () => (filesOpen = !filesOpen) : undefined}
 			{allOpen}
+			bind:blame
+			showBlame={blameSource !== undefined && rows.some((row) => row.file.name.old !== "")}
 			onSetAllOpen={setAll}
 			center={topbarCenter}
 			actions={topbarActions}
@@ -119,6 +129,9 @@
 						fileDiff={row.fileDiff}
 						prerenderedHTML={row.prerenderedHTML}
 						{diffStyle}
+						{blame}
+						{blameSource}
+						blamePath={row.file.name.old || undefined}
 						blobUrl={row.blobUrl}
 						bind:open={() => isOpen(row.key), (open) => (openStates[row.key] = open)}
 						headerActions={fileHeaderActions}
