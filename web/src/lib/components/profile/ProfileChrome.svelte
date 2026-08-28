@@ -80,7 +80,7 @@
 {:else}
 	<ProfileTabs handle={identity.handle} active={activeTab} {counts} />
 	<TabPanel as="div" padded={false} class="grid md:grid-cols-11 md:gap-4 md:p-6">
-		<aside class="p-6 md:col-span-3 md:p-0">
+		<aside class="p-6 md:col-span-3 md:p-0 {activeTab !== "overview" ? "hidden md:block" : ""}">
 			<ProfileCard
 				{identity}
 				{profile}
