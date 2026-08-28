@@ -33,10 +33,11 @@ import (
 )
 
 const (
-	dialBackoffMin = 1 * time.Second
-	dialBackoffMax = 30 * time.Second
-	snapshotEvery  = 15 * time.Second
-	defaultSeats   = 4
+	dialBackoffMin          = 1 * time.Second
+	dialBackoffMax          = 30 * time.Second
+	defaultDrainOutboxGrace = 45 * time.Second
+	snapshotEvery           = 15 * time.Second
+	defaultSeats            = 4
 )
 
 type Executor struct {
@@ -809,7 +810,31 @@ func (e *Executor) Drain(ctx context.Context) error {
 	if err := waitForDrainStage(ctx, jobsDone); err != nil {
 		return err
 	}
-	return waitForDrainStage(ctx, e.outboxIdle())
+	return e.drainOutbox(ctx)
+}
+
+func (e *Executor) drainOutbox(ctx context.Context) error {
+	grace := defaultDrainOutboxGrace
+	if e.cfg != nil && e.cfg.Mill.ReconnectGrace > 0 {
+		grace = e.cfg.Mill.ReconnectGrace
+	}
+	timer := time.NewTimer(grace)
+	defer timer.Stop()
+
+	select {
+	case <-e.outboxIdle():
+		return nil
+	case <-timer.C:
+		e.eventMu.Lock()
+		outboxBytes := e.outboxBytes
+		e.eventMu.Unlock()
+		if outboxBytes > 0 {
+			e.l.Warn("executor drain left durable outbox for replay", "bytes", outboxBytes, "grace", grace)
+		}
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 func waitForDrainStage(ctx context.Context, done <-chan struct{}) error {

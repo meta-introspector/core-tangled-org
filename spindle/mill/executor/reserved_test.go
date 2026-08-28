@@ -825,6 +825,77 @@ func TestDrainWaitsForTerminalAcknowledgement(t *testing.T) {
 	}
 }
 
+func TestDrainReturnsWithDurableOutboxAfterReconnectGrace(t *testing.T) {
+	e := testExecutor(t)
+	e.cfg = &config.Config{}
+	e.cfg.Mill.ReconnectGrace = 10 * time.Millisecond
+	if err := e.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := e.Drain(context.Background()); err != nil {
+		t.Fatalf("Drain with disconnected Mill: %v", err)
+	}
+
+	rows, err := e.db.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("durable outbox rows = %d, want 1", len(rows))
+	}
+}
+
+func TestDrainAllowsReconnectToAcknowledgeOutbox(t *testing.T) {
+	enc := newCaptureEncoder()
+	e := testExecutor(t)
+	e.cfg = &config.Config{}
+	e.cfg.Mill.ReconnectGrace = 2 * time.Second
+	e.enc = enc
+	if err := e.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+	batch := (<-enc.messages).GetEventBatch()
+	if batch == nil || len(batch.GetEvents()) != 1 {
+		t.Fatalf("terminal batch = %+v, want one event", batch)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		done <- e.Drain(context.Background())
+	}()
+	<-enc.messages
+	e.connMu.Lock()
+	e.enc = nil
+	e.connMu.Unlock()
+	select {
+	case err := <-done:
+		t.Fatalf("Drain returned before reconnect grace elapsed: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+
+	e.connMu.Lock()
+	e.enc = enc
+	e.connMu.Unlock()
+	e.handleAck(&millv1.Ack{Epoch: e.epoch, UpToSeqno: batch.GetEvents()[0].GetSeqno()})
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Drain after reconnect acknowledgement: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Drain did not accept acknowledgement during reconnect grace")
+	}
+
+	rows, err := e.db.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("durable outbox rows = %d, want 0", len(rows))
+	}
+}
+
 func TestReserveCannotRacePastDrain(t *testing.T) {
 	enc := newCaptureEncoder()
 	e := testExecutor(t)
