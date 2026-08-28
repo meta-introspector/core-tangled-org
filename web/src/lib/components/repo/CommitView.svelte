@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { ResourceUri } from "@atcute/lexicons";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import { resolve } from "$app/paths";
 	import type { DiffFile, DiffStat } from "$lib/api/diff";
 	import type { PullDiff as MirrorDiff, PullDiffDeps } from "$lib/api/pullDiff";
@@ -14,6 +16,10 @@
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
+		repoUri: ResourceUri;
+		// bobbin's repo did, which is how the mirror names this repo
+		repoDid?: Did;
+		bobbinUrl: string;
 		// the ref the page was loaded with. raw downloads only work for full hashes
 		ref: string;
 		commit: CommitDetail;
@@ -33,6 +39,9 @@
 	let {
 		ownerHandle,
 		repoName,
+		repoUri,
+		repoDid,
+		bobbinUrl,
 		ref,
 		commit,
 		parent = "",
@@ -73,6 +82,14 @@
 			stickyTop="viewport"
 		/>
 	{:else}
-		<DiffView {files} {stat} {diffStyle} {downloadUrls} {blobBase} {prerendered} />
+		<DiffView
+			{files}
+			{stat}
+			{diffStyle}
+			{downloadUrls}
+			{blobBase}
+			{prerendered}
+			blameSource={parent ? { bobbinUrl, repo: repoUri, repoDid, ref: parent } : undefined}
+		/>
 	{/if}
 </div>
