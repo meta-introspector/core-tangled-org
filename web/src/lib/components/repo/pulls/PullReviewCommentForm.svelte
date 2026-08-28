@@ -41,7 +41,7 @@
 
 <form onsubmit={publish.run} class="space-y-2">
 	<Checkbox bind:checked={pinToCommit}>
-		<span>Pin comment to <Tag>{short(currentCommit)}</Tag></span>
+		<span>Comment on <Tag>{short(currentCommit)}</Tag></span>
 	</Checkbox>
 	<ButtonGroup class="w-full">
 		<Input

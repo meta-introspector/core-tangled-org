@@ -29,14 +29,13 @@
 	let diffStyle = $state<DiffStyle>("unified");
 </script>
 
-<div class="flex gap-4 rounded-sm border border-border-default bg-background-default px-4 pb-4">
+<div class="flex gap-2 rounded-sm border border-border-default bg-background-default px-2 pb-4">
 	<!-- file tree -->
 	{#if treeOpen}
 		<aside
-			class="sticky top-17 flex max-h-[calc(100vh-5.25rem)] flex-col self-start"
-			style="width: 17rem;"
+			class="sticky top-11 flex max-h-[calc(100vh-3.75rem)] w-fit min-w-40 max-w-80 shrink-0 flex-col self-start"
 		>
-			<div class="sticky top-17 bg-background-default py-4">
+			<div class="sticky top-11 bg-background-default py-2">
 				<Button icon={PanelLeftClose} onclick={() => (treeOpen = false)} />
 			</div>
 			<div class="min-h-0 flex-1 overflow-y-auto typography-paragraph-small">
@@ -54,7 +53,7 @@
 	<!-- diffs -->
 	<div class="min-w-0 flex-1">
 		<div
-			class="sticky top-17 z-20 flex items-center justify-between bg-background-default py-4"
+			class="sticky top-11 z-20 flex items-center justify-between bg-background-default py-2"
 		>
 			<div class="flex items-center gap-3">
 				{#if !treeOpen}
@@ -96,6 +95,12 @@
 				</ButtonGroup>
 			</div>
 		</div>
+		<!-- sits just above the first file header's sticky position (top-24.5). the
+		     toolbar above assumes a fixed height, which can be off by a few pixels
+		     at some viewport sizes; this shim plugs the resulting gap so the diff
+		     scrolling underneath doesn't peek through. harmless when there's no gap:
+		     the toolbar's higher z-index paints over it. -->
+		<div class="sticky top-[4.625rem] -mb-6 h-6 bg-background-default" aria-hidden="true"></div>
 
 		{#if error}
 			<div
