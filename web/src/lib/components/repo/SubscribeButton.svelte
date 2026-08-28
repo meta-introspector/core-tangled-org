@@ -1,15 +1,15 @@
 <script lang="ts">
   import { page } from "$app/state";
   import Eye from "$icon/eye";
-  import EyeOff from "$icon/eye-off";
   import { getAuth } from "$lib/auth.svelte";
   import { loginWithReturn } from "$lib/auth/guards";
   import { createSubscription, deleteSubscription, getSubscriptionRkey } from "$lib/api/graph";
   import { createBobbinClient } from "$lib/api/client";
+  import TriangleAlert from "$icon/triangle-alert";
   import Button from "$lib/components/ui/Button.svelte";
-
-
   import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+  import Spinner from "$lib/components/ui/Spinner.svelte";
+  import Tooltip from "$lib/components/ui/Tooltip.svelte";
   import { resolve } from "$app/paths";
 
   interface Props {
@@ -51,6 +51,14 @@
     return () => { cancelled = true; };
   });
 
+  $effect(() => {
+    if (!error) return;
+    const timer = setTimeout(() => {
+      error = null;
+    }, 2000);
+    return () => clearTimeout(timer);
+  });
+
   const toggle = async () => {
     const agent = auth.agent;
     if (!agent || loading || toggling || !repoDid) return;
@@ -74,25 +82,32 @@
 </script>
 
 {#if signedIn}
-  <ButtonGroup>
-    {#if loading}
-      <Button variant="default" size="small" disabled loading aria-label="Loading subscription state" />
-    {:else}
+  {#if error}
+    <Tooltip content={error}>
+      <Button
+        variant="danger"
+        size="small"
+        icon={TriangleAlert}
+        onclick={toggle}
+        disabled={loading || toggling}
+        aria-label="Subscribe to notifications"
+      >
+        Watch
+      </Button>
+    </Tooltip>
+  {:else}
+    <ButtonGroup>
       <Button
         variant="default"
         size="small"
-        icon={subscribed ? EyeOff : Eye}
+        icon={toggling ? Spinner : Eye}
         onclick={toggle}
-        loading={toggling}
-        disabled={toggling}
+        disabled={loading || toggling}
         aria-label={subscribed ? "Unsubscribe from notifications" : "Subscribe to notifications"}
       >
         {subscribed ? "Watching" : "Watch"}
       </Button>
-    {/if}
-  </ButtonGroup>
-  {#if error}
-    <span class="typography-paragraph-mini text-foreground-danger">{error}</span>
+    </ButtonGroup>
   {/if}
 {:else}
   <Button variant="default" size="small" icon={Eye} href={loginHref}>
