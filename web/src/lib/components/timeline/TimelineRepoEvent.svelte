@@ -17,10 +17,13 @@
 		</ProfilePopover>
 		{#if event.source}
 			<span>forked</span>
-			<a href={repoHref(event.source)} class="text-foreground-default"
+			<a href={repoHref(event.source)} class="text-foreground-default hover:underline"
 				>{event.source.owner.handle}/{event.source.slug}</a
 			>
-			<span>to {event.repo.slug}</span>
+			<span>to</span>
+			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
+				>{event.repo.slug}</a
+			>
 		{:else}
 			<span>created {event.repo.slug}</span>
 		{/if}
