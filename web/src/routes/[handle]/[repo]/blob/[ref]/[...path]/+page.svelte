@@ -1,4 +1,6 @@
 <script lang="ts">
+	import type { ResourceUri } from "@atcute/lexicons";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import { isMarkdownFile } from "$lib/markup";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import blobCode from "$lib/bones/repo-blobview--code-file.bones.json";
@@ -20,5 +22,10 @@
 		repoName={repo.name}
 		{blob}
 		prerenderedHTML={blob.prerenderedHTML}
+		blameSource={{
+			bobbinUrl: data.publicConfig.bobbinUrl,
+			repo: repo.uri as ResourceUri,
+			repoDid: repo.repoDid as Did | undefined
+		}}
 	/>
 </Pending>

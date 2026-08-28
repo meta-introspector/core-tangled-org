@@ -1,11 +1,14 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { FileDiff, type FileDiffMetadata } from "@pierre/diffs";
+	import { FileDiff, type FileDiffMetadata, type FileDiffOptions } from "@pierre/diffs";
 	import {
 		clearPierreRender,
 		pierreDiffOptions,
 		type DiffStyle
 	} from "$lib/components/repo/pierre";
+	import BlameOverlay from "$lib/components/repo/blame/BlameOverlay.svelte";
+	import { BlameHover } from "$lib/components/repo/blame/hover.svelte";
+	import type { Blame } from "$lib/components/repo/blame/types";
 
 	interface Props {
 		files: FileDiffMetadata[];
@@ -14,11 +17,32 @@
 		// server-prerendered shadow dom, aligned with files. only set for the
 		// initial ssr, client navigations let pierre paint on its own
 		prerenderedHTML?: (string | undefined)[];
+		// one run per stretch of lines sharing a commit, absent when blame is off
+		blame?: Blame;
 	}
 
-	let { files, diffStyle = "unified", prerenderedHTML = [] }: Props = $props();
+	let { files, diffStyle = "unified", prerenderedHTML = [], blame }: Props = $props();
 
 	let container: HTMLElement | undefined = $state();
+	let wrapper: HTMLElement | undefined = $state();
+
+	const hover = new BlameHover(() => wrapper);
+
+	// an added line exists in no commit yet, only context and deletions carry
+	// history worth blaming
+	const options = (style: DiffStyle): FileDiffOptions<undefined> => ({
+		...pierreDiffOptions(style),
+		onLineEnter: ({ lineNumber, lineElement, lineType, event }) => {
+			if (!blame || event.pointerType === "touch") return;
+			if (lineType === "change-addition") return hover.hide();
+			hover.enter(lineNumber, lineElement);
+		},
+		onLineLeave: () => hover.leave()
+	});
+
+	$effect(() => {
+		if (!blame) hover.hide();
+	});
 
 	let mounted: { instance: FileDiff; file: FileDiffMetadata }[] = [];
 	// the style at hydrate time, the options effect skips right after a
@@ -44,11 +68,7 @@
 				element.shadowRoot?.querySelector("[data-dehydrated]") == null
 			)
 				clearPierreRender(element);
-			const instance = new FileDiff(
-				pierreDiffOptions(untrack(() => diffStyle)),
-				undefined,
-				true
-			);
+			const instance = new FileDiff(options(untrack(() => diffStyle)), undefined, true);
 			instance.hydrate({
 				fileDiff: file,
 				fileContainer: element,
@@ -72,19 +92,24 @@
 		if (style === mountedStyle) return;
 		mountedStyle = style;
 		for (const { instance, file } of mounted) {
-			instance.setOptions(pierreDiffOptions(style));
+			instance.setOptions(options(style));
 			instance.render({ fileDiff: file, forceRender: true });
 		}
 	});
 </script>
 
-<div bind:this={container} class="flex flex-col gap-4">
-	{#each files, index (index)}
-		<diffs-container class="diffs-container">
-			{#if prerenderedHTML[index]}
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
-				<template shadowrootmode="open">{@html prerenderedHTML[index]}</template>
-			{/if}
-		</diffs-container>
-	{/each}
+<div bind:this={wrapper} class="relative">
+	<div bind:this={container} class="flex flex-col gap-4">
+		{#each files, index (index)}
+			<diffs-container class="diffs-container">
+				{#if prerenderedHTML[index]}
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- pierre's own renderer output, token text is escaped by its hast builder -->
+					<template shadowrootmode="open">{@html prerenderedHTML[index]}</template>
+				{/if}
+			</diffs-container>
+		{/each}
+	</div>
+	{#if blame}
+		<BlameOverlay {blame} {hover} />
+	{/if}
 </div>

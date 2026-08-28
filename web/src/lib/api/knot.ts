@@ -1,6 +1,7 @@
 import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
 import type * as Archive from "$lib/api/lexicons/types/sh/tangled/repo/archive";
+import type * as Blame from "$lib/api/lexicons/types/sh/tangled/repo/blame";
 import type * as Blob_ from "$lib/api/lexicons/types/sh/tangled/repo/blob";
 import type * as Branch from "$lib/api/lexicons/types/sh/tangled/repo/branch";
 import type * as Branches from "$lib/api/lexicons/types/sh/tangled/repo/branches";
@@ -25,6 +26,9 @@ export const tree = (ctx: BobbinContext, params: Tree.$params, init?: XrpcReques
 
 export const blob = (ctx: BobbinContext, params: Blob_.$params, init?: XrpcRequestInit) =>
 	jsonGet<Blob_.$output>(ctx, "sh.tangled.repo.blob", asParams(params), init);
+
+export const blame = (ctx: BobbinContext, params: Blame.$params, init?: XrpcRequestInit) =>
+	jsonGet<Blame.$output>(ctx, "sh.tangled.repo.blame", asParams(params), init);
 
 export const branch = (ctx: BobbinContext, params: Branch.$params, init?: XrpcRequestInit) =>
 	jsonGet<Branch.$output>(ctx, "sh.tangled.repo.branch", asParams(params), init);
