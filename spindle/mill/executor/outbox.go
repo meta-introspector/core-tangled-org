@@ -51,8 +51,13 @@ func (e *Executor) initOutbox() error {
 		return fmt.Errorf("list outbox rows: %w", err)
 	}
 
+	e.terminalSeqnos = make(map[string]uint64)
 	for _, r := range rows {
 		e.outboxBytes += r.ByteSize
+		entry, err := decodeEvent(r.Payload, r.Seqno)
+		if err == nil && entry.GetAttemptResult() != nil {
+			e.terminalSeqnos[entry.GetLeaseId()] = r.Seqno
+		}
 	}
 	if e.outboxBytes > 0 {
 		e.outboxIdleCh = make(chan struct{})
@@ -91,14 +96,23 @@ func (e *Executor) appendAndSend(leaseID string, payload any, control bool) erro
 	}
 
 	e.eventMu.Lock()
+	if _, terminal := e.terminalSeqnos[leaseID]; terminal {
+		e.l.Warn("dropping stream entry after terminal", "lease", leaseID)
+		e.eventMu.Unlock()
+		return nil
+	}
 	if control && !isTerminal && e.maxOutboxBytes > 0 && e.outboxBytes+int64(len(encoded)) > e.maxOutboxBytes {
 		e.l.Warn("outbox reserve exhausted; dropping nonterminal status", "cap", e.maxOutboxBytes)
 		e.eventMu.Unlock()
 		return nil
 	}
-	if _, err := e.db.AppendOutboxRow(encoded, control); err != nil {
+	seqno, err := e.db.AppendOutboxRow(encoded, control)
+	if err != nil {
 		e.eventMu.Unlock()
 		return fmt.Errorf("append outbox row: %w", err)
+	}
+	if isTerminal {
+		e.terminalSeqnos[leaseID] = seqno
 	}
 	if e.outboxBytes == 0 {
 		e.outboxIdleCh = make(chan struct{})
@@ -352,6 +366,11 @@ func (e *Executor) deleteOutboxPrefix(upTo uint64) error {
 	deleted, err := e.db.DeleteOutboxPrefix(upTo)
 	if err == nil {
 		e.subtractOutboxBytes(deleted)
+		for leaseID, seqno := range e.terminalSeqnos {
+			if seqno <= upTo {
+				delete(e.terminalSeqnos, leaseID)
+			}
+		}
 		if e.outboxBytes == 0 && e.outboxIdleCh != nil {
 			close(e.outboxIdleCh)
 			e.outboxIdleCh = nil

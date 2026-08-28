@@ -288,6 +288,68 @@ func TestHandleCancelFinalizesExpiredReservation(t *testing.T) {
 	}
 }
 
+func TestTerminalOutboxEntrySuppressesLaterEvents(t *testing.T) {
+	e := testExecutor(t)
+	if err := e.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	e.handleCancel("lease-1")
+	if err := e.appendStatus("lease-1", &tangled.PipelineStatus{Status: string(models.StatusKindRunning)}); err != nil {
+		t.Fatal(err)
+	}
+
+	rows, err := e.db.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("outbox rows after terminal = %d, want 1", len(rows))
+	}
+	var entry millv1.Event
+	if err := proto.Unmarshal(rows[0].Payload, &entry); err != nil {
+		t.Fatal(err)
+	}
+	if got := entry.GetAttemptResult().GetStatus(); got != millv1.TerminalStatus_TERMINAL_STATUS_SUCCESS {
+		t.Fatalf("terminal status = %v, want SUCCESS", got)
+	}
+}
+
+func TestTerminalGuardSurvivesExecutorRestart(t *testing.T) {
+	d := testDB(t)
+	first := &Executor{
+		db:             d,
+		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active:         make(map[string]*reservation),
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := first.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+	if err := first.appendTerminal("lease-1", string(models.StatusKindSuccess), nil); err != nil {
+		t.Fatal(err)
+	}
+
+	restarted := &Executor{
+		db:             d,
+		l:              slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active:         make(map[string]*reservation),
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := restarted.initOutbox(); err != nil {
+		t.Fatal(err)
+	}
+	restarted.handleCancel("lease-1")
+
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("outbox rows after restart and duplicate cancel = %d, want 1", len(rows))
+	}
+}
+
 func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 	d := testDB(t)
 	n := notifier.New()
@@ -589,6 +651,9 @@ func TestReplayDropsRowsAlreadyAcknowledgedByResume(t *testing.T) {
 	}
 	if len(rows) != 0 {
 		t.Fatalf("outbox rows after resume = %d, want 0", len(rows))
+	}
+	if len(e.terminalSeqnos) != 0 {
+		t.Fatalf("terminal guards after resume = %d, want 0", len(e.terminalSeqnos))
 	}
 	select {
 	case <-e.outboxIdle():

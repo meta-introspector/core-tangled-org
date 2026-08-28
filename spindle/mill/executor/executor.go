@@ -58,6 +58,7 @@ type Executor struct {
 	outboxBytes    int64
 	maxOutboxBytes int64 // 10 MiB default outbox cap
 	outboxIdleCh   chan struct{}
+	terminalSeqnos map[string]uint64
 
 	eventMu sync.Mutex
 	sendMu  sync.Mutex
