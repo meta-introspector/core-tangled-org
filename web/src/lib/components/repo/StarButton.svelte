@@ -2,11 +2,14 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import Star from "$icon/star";
+	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
 	import { createStar, deleteStar } from "$lib/api/graph";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
 	import { formatCount } from "$lib/format";
@@ -83,6 +86,14 @@
 	});
 	const starred = $derived(relation.active);
 	const failed = $derived(relation.failed || starCount.failed);
+	$effect(() => {
+		if (!failed) return;
+		const timer = setTimeout(() => {
+			relation.resetFailure();
+			starCount.resetFailure();
+		}, 2000);
+		return () => clearTimeout(timer);
+	});
 	// if signed out, sends you to log in first, then back here
 	const loginHref = $derived(
 		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
@@ -122,34 +133,40 @@
 </script>
 
 <div class="flex flex-1 flex-col items-start">
-	<ButtonGroup class="w-full">
-		<Button
-			variant="default"
-			size="small"
-			{insetShadow}
-			href={signedIn ? undefined : loginHref}
-			loading={relation.loading}
-			disabled={signedIn && (!relation.known || !repoDid)}
-			onclick={signedIn ? toggle : undefined}
-			class="flex-1"
-		>
-			<Star
-				class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
-				aria-hidden="true"
-			/>
-			<span>{starred ? "Unstar" : "Star"}</span>
-		</Button>
-		<Button href={starsHref} variant="ghost" size="small" title="Starred by">
-			{#if loadedCount === undefined}
-				<Bones capture={uiLoadingprimitivesCount} class="inline-block w-8 align-middle" />
-			{:else}
-				{formatCount(starCount.value)}
-			{/if}
-		</Button>
-	</ButtonGroup>
-	{#if failed}
-		<p class="mt-1 typography-paragraph-small text-foreground-danger">
-			Something went wrong. Try again.
-		</p>
-	{/if}
+	<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
+		<ButtonGroup class="w-full">
+			<Button
+				variant={failed ? "danger" : "default"}
+				size="small"
+				{insetShadow}
+				href={signedIn ? undefined : loginHref}
+				disabled={signedIn && (!relation.known || !repoDid || relation.loading)}
+				aria-busy={relation.loading}
+				onclick={signedIn ? toggle : undefined}
+				class="flex-1"
+			>
+				{#if relation.loading}
+					<Spinner class="size-4 shrink-0" />
+				{:else if failed}
+					<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+				{:else}
+					<Star
+						class={`size-4 shrink-0 ${starred ? "[&_path]:fill-[currentColor]" : ""}`}
+						aria-hidden="true"
+					/>
+				{/if}
+				<span>{starred ? "Starred" : "Star"}</span>
+			</Button>
+			<Button href={starsHref} variant="ghost" size="small" title="Starred by">
+				{#if loadedCount === undefined}
+					<Bones
+						capture={uiLoadingprimitivesCount}
+						class="inline-block w-8 align-middle"
+					/>
+				{:else}
+					{formatCount(starCount.value)}
+				{/if}
+			</Button>
+		</ButtonGroup>
+	</Tooltip>
 </div>
