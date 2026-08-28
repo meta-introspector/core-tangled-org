@@ -300,9 +300,9 @@ function headerRow(pillClass: string, pillLabel: string): string {
     <div class="flex items-center">
       <a href="/" class="no-underline hover:no-underline">${LOGOTYPE_SVG}</a>
     </div>
-    <div class="flex min-h-9 w-full items-center justify-between gap-4 mt-6">
+    <div class="flex min-h-9 w-full items-center justify-between gap-x-4 gap-y-2 pt-6 pb-6 flex-wrap">
       <h1 style="font-size:30px;line-height:30px;font-weight:600" class="text-gray-900 dark:text-white">Service Status</h1>
-      <span class="inline-flex items-center ${pillClass} text-white text-sm rounded px-3 py-1">${escapeHtml(pillLabel)}</span>
+      <span class="inline-flex items-center ${pillClass} text-white text-sm rounded px-3 py-1 shrink-0">${escapeHtml(pillLabel)}</span>
     </div>
   </header>`;
 }
@@ -376,18 +376,23 @@ interface ServiceBatch {
 }
 
 // Current state follows the latest batch of checks — the checks recorded by
-// the most recent cron tick (last 60 seconds) — so a single earlier failure
-// does not keep a service Degraded; the pill tracks the latest probes. The
-// 24h bars keep the history for context.
+// the most recent scheduled run (service's own interval, min 60s). When no
+// batch is in the window, fall back to the last known check result so a
+// service shows its most recent state instead of "Unknown"; only services
+// with no checks at all report no_data. Bars keep the 24h history for context.
 function serviceStatus(
   s: Service,
   batch: ServiceBatch | null,
+  latest: LatestCheck | null,
 ): ServiceStatusKey {
   if (s.enabled === 0) return 'disabled';
-  if (batch === null || batch.total === 0) return 'no_data';
-  if (batch.up === 0) return 'outage';
-  if (batch.up < batch.total) return 'degraded';
-  return 'operational';
+  if (batch !== null && batch.total > 0) {
+    if (batch.up === 0) return 'outage';
+    if (batch.up < batch.total) return 'degraded';
+    return 'operational';
+  }
+  if (latest !== null) return latest.ok === 1 ? 'operational' : 'outage';
+  return 'no_data';
 }
 
 type OverallStatusKey = 'operational' | 'degraded' | 'outage' | 'unknown';
@@ -448,14 +453,22 @@ async function loadSnapshot(env: Env): Promise<Snapshot> {
          WHERE service_id = ? ORDER BY checked_at DESC LIMIT 1`,
       ).bind(s.id).first<LatestCheck>() ?? null,
     );
+    // Current-state batch: checks recorded within the service's own check
+    // interval (min 60s — the cron cadence), so state follows the most recent
+    // scheduled batch instead of a hardcoded window.
+    const windowSeconds = Math.max(s.interval_seconds, 60);
     const batch = await env.DB.prepare(
       `SELECT COUNT(*) AS total, SUM(CASE WHEN ok = 1 THEN 1 ELSE 0 END) AS up
        FROM checks
-       WHERE service_id = ?1 AND checked_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-60 seconds')`,
-    ).bind(s.id).first<{ total: number; up: number }>();
+       WHERE service_id = ?1 AND checked_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', ?2)`,
+    ).bind(s.id, `-${windowSeconds} seconds`).first<{ total: number; up: number }>();
     statuses.set(
       s.id,
-      serviceStatus(s, batch && batch.total > 0 ? { total: Number(batch.total), up: Number(batch.up) } : null),
+      serviceStatus(
+        s,
+        batch && batch.total > 0 ? { total: Number(batch.total), up: Number(batch.up) } : null,
+        latest.get(s.id) ?? null,
+      ),
     );
     histories.set(s.id, await serviceHistory(env, s.id));
   }
@@ -632,12 +645,12 @@ async function dashboard(env: Env): Promise<Response> {
       })
       .join('');
     body.push(`
-      <div class="flex items-center gap-4 px-4 py-3">
-        <div class="w-44 shrink-0 min-w-0">
-          <div class="font-medium truncate">${escapeHtml(s.name)}</div>
-          <span class="mt-1 inline-flex items-center rounded px-2 py-0.5 text-xs text-white ${status.cls}">${status.label}</span>
+      <div class="flex flex-col md:flex-row md:items-center gap-3 px-4 py-3 md:gap-4">
+        <div class="flex items-center gap-3 md:block md:w-44 md:shrink-0 min-w-0">
+          <div class="font-medium truncate flex-1 md:flex-none">${escapeHtml(s.name)}</div>
+          <span class="mt-0 md:mt-1 inline-flex items-center rounded px-2 py-0.5 text-xs text-white ${status.cls} shrink-0">${status.label}</span>
         </div>
-        <div class="flex items-end gap-0.5 h-8 flex-1 min-w-0" aria-label="Uptime over the last 24 hours">
+        <div class="flex items-end gap-0.5 h-8 w-full md:w-auto md:flex-1 min-w-0" aria-label="Uptime over the last 24 hours">
           ${bars}
         </div>
         <div class="text-right shrink-0">
@@ -692,11 +705,11 @@ async function adminPage(env: Env): Promise<Response> {
     <form data-api="/api/services" class="grid gap-3 max-w-xl">
       <label>Name<input name="name" required placeholder="appview"></label>
       <label>URL<input name="url" required placeholder="https://appview.tangled.sh/"></label>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label>Method<select name="method"><option>GET</option><option>HEAD</option><option>POST</option></select></label>
         <label>Expected status<input name="expected_status" type="number" value="200" min="100" max="599"></label>
       </div>
-      <div class="grid grid-cols-2 gap-3">
+      <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <label>Interval (seconds)<input name="interval_seconds" type="number" value="60" min="10"></label>
         <label>Timeout (ms)<input name="timeout_ms" type="number" value="5000" min="100"></label>
       </div>
@@ -709,14 +722,16 @@ async function adminPage(env: Env): Promise<Response> {
     <h2 class="text-lg font-semibold mb-3">Services</h2>
     <ul class="divide-y divide-gray-200 dark:divide-gray-700 border border-gray-200 dark:border-gray-700 rounded">`);
   for (const m of services) {
-    body.push(`<li class="flex items-center gap-3 px-4 py-2">
+body.push(`<li class="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 px-4 py-2">
       <div class="min-w-0 flex-1">
         <span class="font-medium">${escapeHtml(m.name)}</span>
         <span class="text-xs text-gray-500 dark:text-gray-400 ml-2">${m.enabled === 1 ? 'enabled' : 'disabled'}</span>
         <div class="text-xs text-gray-500 dark:text-gray-400 break-all">${escapeHtml(m.url)}</div>
       </div>
-      <button class="btn" data-action="/api/services/${m.id}/toggle">${m.enabled === 1 ? 'Disable' : 'Enable'}</button>
-      <button class="btn btn-cancel" data-action="/api/services/${m.id}" data-method="DELETE">Delete</button>
+      <div class="flex gap-2 shrink-0">
+        <button class="btn" data-action="/api/services/${m.id}/toggle">${m.enabled === 1 ? 'Disable' : 'Enable'}</button>
+        <button class="btn btn-cancel" data-action="/api/services/${m.id}" data-method="DELETE">Delete</button>
+      </div>
     </li>`);
   }
   body.push('</ul></section>');
@@ -751,7 +766,7 @@ async function adminPage(env: Env): Promise<Response> {
       ${inc.description ? `<p class="mt-2 text-sm">${escapeHtml(inc.description)}</p>` : ''}
       <form data-api="/api/incidents/${inc.id}/updates" class="mt-3 grid gap-2 max-w-xl">
         <label>Update<textarea name="body" rows="2" required placeholder="What is happening?"></textarea></label>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-3">
           <label class="flex items-center gap-2 text-sm">State<select name="state" class="w-auto">
             <option value="">no change</option>
             ${STATES.map((s) => `<option value="${s}">${stateLabel(s)}</option>`).join('')}
