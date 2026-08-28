@@ -6,6 +6,7 @@
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 	import PierreFile from "$lib/components/repo/PierreFile.svelte";
 	import { baseName, rawBlobHref } from "$lib/components/repo/urls";
+	import { createBlame, type BlameSource } from "$lib/components/repo/blame/request.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	interface Props {
@@ -16,9 +17,10 @@
 		prerenderedHTML?: string;
 		// enry language name override, defaults to the extension guess
 		language?: string | null;
+		blameSource?: BlameSource;
 	}
 
-	let { ownerHandle, repoName, blob, prerenderedHTML, language }: Props = $props();
+	let { ownerHandle, repoName, blob, prerenderedHTML, language, blameSource }: Props = $props();
 
 	const rawHref = $derived(rawBlobHref(ownerHandle, repoName, blob.ref, blob.path));
 	const fileName = $derived(baseName(blob.path));
@@ -57,6 +59,16 @@
 	});
 
 	let wrap = $state(false);
+	let blame = $state(false);
+	// blame the commit these lines came from, not the branch name they were requested by: the
+	// mirror can be a push behind the knot that served the file, and an immutable sha makes it
+	// answer RefNotFound instead of blaming an older snapshot onto the rendered lines
+	const blameRequest = createBlame({
+		enabled: () => blame,
+		source: () => blameSource,
+		ref: () => blob.lastCommit?.hash ?? blob.ref,
+		path: () => blob.path
+	});
 
 	const textViewActive = $derived(
 		hasTextView(blob.kind) && view === "code" && !blob.fileTooLarge
@@ -108,9 +120,17 @@
 		lines={blob.lines}
 		bind:view
 		bind:wrap
+		bind:blame
 		{showWrap}
+		showBlame={blameSource !== undefined}
+		blameLoading={blameRequest.loading}
+		blameError={blameRequest.error}
 		copyText={blob.contents}
 	/>
+
+	{#if blameRequest.error}
+		<p role="alert" class="px-4 py-2 text-foreground-danger">{blameRequest.error}</p>
+	{/if}
 
 	{#if blob.lastCommit}
 		<LastCommitPanel {ownerHandle} {repoName} commit={blob.lastCommit} />
@@ -160,6 +180,7 @@
 				{wrap}
 				{prerenderedHTML}
 				{onPostRender}
+				blame={blame ? blameRequest.runs : undefined}
 			/>
 		</div>
 	{:else}
