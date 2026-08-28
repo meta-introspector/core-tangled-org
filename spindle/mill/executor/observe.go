@@ -134,7 +134,7 @@ func (e *Executor) finishJob(res *reservation, st *tangled.PipelineStatus) error
 	// persist pending artifact state so a restart can retry the upload
 	if e.db != nil {
 		_ = e.db.SavePendingArtifact(
-			res.leaseID, res.wid.Name, terminalStatus, errStr, exitCode, ref, hash,
+			res.leaseID, res.wid, terminalStatus, errStr, exitCode, ref, hash,
 			failureClass, failureReason, millRecordsTerminalMetrics,
 		)
 	}

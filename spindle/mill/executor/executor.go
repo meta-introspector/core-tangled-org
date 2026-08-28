@@ -155,6 +155,15 @@ func New(cfg *config.Config, engines map[string]models.Engine, d *db.DB, n *noti
 
 func (e *Executor) Connect(ctx context.Context) {
 	e.lifecycleCtx = ctx
+	recoveryDone := make(chan struct{})
+	go func() {
+		defer close(recoveryDone)
+		if err := e.recoverPendingArtifacts(ctx); err != nil && ctx.Err() == nil {
+			e.l.Warn("recover pending artifacts failed", "err", err)
+		}
+	}()
+	defer func() { <-recoveryDone }()
+
 	sub := e.n.Subscribe()
 	cursor, err := e.db.EventHighWater()
 	if err != nil {

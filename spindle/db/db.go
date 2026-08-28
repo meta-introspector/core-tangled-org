@@ -195,6 +195,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 
 		create table if not exists executor_pending_artifacts (
 			lease_id      text primary key,
+			knot          text not null default '',
+			rkey          text not null default '',
 			workflow      text not null,
 			status        text not null,
 			error         text not null default '',
@@ -709,6 +711,29 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 
 	if err := orm.RunMigration(conn, logger, "pending-artifact-failure-attribution", func(tx *sql.Tx) error {
 		for _, column := range []string{"failure_class", "failure_reason"} {
+			var present int
+			if err := tx.QueryRow(
+				`select count(*) from pragma_table_info('executor_pending_artifacts') where name = ?`,
+				column,
+			).Scan(&present); err != nil {
+				return err
+			}
+			if present != 0 {
+				continue
+			}
+			if _, err := tx.Exec(
+				`alter table executor_pending_artifacts add column ` + column + ` text not null default ''`,
+			); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "pending-artifact-workflow-identity", func(tx *sql.Tx) error {
+		for _, column := range []string{"knot", "rkey"} {
 			var present int
 			if err := tx.QueryRow(
 				`select count(*) from pragma_table_info('executor_pending_artifacts') where name = ?`,

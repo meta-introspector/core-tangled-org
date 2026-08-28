@@ -2,12 +2,14 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"path/filepath"
 	"sync"
 	"testing"
 
 	"tangled.org/core/notifier"
+	"tangled.org/core/spindle/models"
 )
 
 func TestMillLeaseRoundTrip(t *testing.T) {
@@ -489,16 +491,71 @@ func TestExecutorCursorResetHelpers(t *testing.T) {
 	}
 }
 
+func TestPendingArtifactWorkflowIdentityMigration(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spindle.db")
+	legacy, err := sql.Open("sqlite3", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := legacy.Exec(`
+		create table executor_pending_artifacts (
+			lease_id text primary key,
+			workflow text not null,
+			status text not null,
+			error text not null default '',
+			exit_code integer not null default 0,
+			ref text not null,
+			hash text not null,
+			failure_class text not null default '',
+			failure_reason text not null default '',
+			mill_records_terminal_metrics integer not null default 0
+		);
+		insert into executor_pending_artifacts (lease_id, workflow, status, ref, hash)
+		values ('lease-1', 'build', 'success', 'logs/lease-1.log', 'sha256:test');
+	`); err != nil {
+		legacy.Close()
+		t.Fatal(err)
+	}
+	if err := legacy.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	d, err := Make(context.Background(), path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	rows, err := d.ListPendingArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 || rows[0].Knot != "" || rows[0].Rkey != "" || rows[0].Workflow != "build" {
+		t.Fatalf("migrated pending artifact = %+v", rows)
+	}
+	var identityColumns int
+	if err := d.QueryRow(`
+		select count(*) from pragma_table_info('executor_pending_artifacts')
+		where name in ('knot', 'rkey')
+	`).Scan(&identityColumns); err != nil {
+		t.Fatal(err)
+	}
+	if identityColumns != 2 {
+		t.Fatalf("pending artifact identity columns = %d, want 2", identityColumns)
+	}
+}
+
 func TestClearPendingArtifacts(t *testing.T) {
 	d := newTestDB(t)
-	if err := d.SavePendingArtifact("lease-1", "build", "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
+	wid := models.WorkflowId{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "rkey1"}, Name: "build"}
+	if err := d.SavePendingArtifact("lease-1", wid, "success", "", 0, "ref", "sha256:x", "none", "success", true); err != nil {
 		t.Fatalf("SavePendingArtifact: %v", err)
 	}
 	rows, err := d.ListPendingArtifacts()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(rows) != 1 || rows[0].FailureClass != "none" || rows[0].FailureReason != "success" || !rows[0].MillRecordsTerminalMetrics {
+	if len(rows) != 1 || rows[0].Knot != wid.Knot || rows[0].Rkey != wid.Rkey || rows[0].Workflow != wid.Name ||
+		rows[0].FailureClass != "none" || rows[0].FailureReason != "success" || !rows[0].MillRecordsTerminalMetrics {
 		t.Fatalf("pending artifact attribution = %+v", rows)
 	}
 	if err := d.ClearPendingArtifacts(); err != nil {

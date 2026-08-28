@@ -30,6 +30,10 @@ func generateEpoch() string {
 }
 
 func (e *Executor) initOutbox() error {
+	return e.loadOutbox()
+}
+
+func (e *Executor) loadOutbox() error {
 	e.eventMu.Lock()
 	defer e.eventMu.Unlock()
 
@@ -62,7 +66,6 @@ func (e *Executor) initOutbox() error {
 	if e.outboxBytes > 0 {
 		e.outboxIdleCh = make(chan struct{})
 	}
-	_ = e.recoverPendingArtifacts()
 	return nil
 }
 
@@ -195,7 +198,7 @@ func (e *Executor) appendTerminalWithArtifact(
 	return e.appendAndSend(leaseID, payload, true)
 }
 
-func (e *Executor) recoverPendingArtifacts() error {
+func (e *Executor) recoverPendingArtifacts(parent context.Context) error {
 	if e.db == nil {
 		return nil
 	}
@@ -203,25 +206,28 @@ func (e *Executor) recoverPendingArtifacts() error {
 	if err != nil || len(pending) == 0 {
 		return err
 	}
+	ctx, cancel := context.WithTimeout(parent, 2*time.Minute)
+	defer cancel()
 	for _, p := range pending {
 		if p.Ref != "" {
 			if e.writer == nil {
 				continue
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			var logDir string
 			if e.cfg != nil {
 				logDir = e.cfg.Server.LogDir
 			}
-			logPath := models.LogFilePath(logDir, models.WorkflowId{Name: p.Workflow})
+			wid := models.WorkflowId{
+				PipelineId: models.PipelineId{Knot: p.Knot, Rkey: p.Rkey},
+				Name:       p.Workflow,
+			}
+			logPath := models.LogFilePath(logDir, wid)
 			f, openErr := os.Open(logPath)
 			if openErr != nil {
-				cancel()
 				continue
 			}
 			uploadErr := e.writer.Put(ctx, p.Ref, f)
 			_ = f.Close()
-			cancel()
 			if uploadErr != nil {
 				continue
 			}

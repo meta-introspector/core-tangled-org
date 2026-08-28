@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
 	"google.golang.org/protobuf/proto"
@@ -11,6 +12,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -44,6 +46,12 @@ func (e *captureEncoder) Encode(msg *millproto.Message) error {
 type blockingEncoder struct {
 	started chan struct{}
 	release chan struct{}
+}
+
+type artifactWriterFunc func(context.Context, string, io.Reader) error
+
+func (f artifactWriterFunc) Put(ctx context.Context, ref string, r io.Reader) error {
+	return f(ctx, ref, r)
 }
 
 func (e *blockingEncoder) Encode(*millproto.Message) error {
@@ -350,6 +358,187 @@ func TestTerminalGuardSurvivesExecutorRestart(t *testing.T) {
 	}
 }
 
+func TestPendingArtifactRecoveryCompletesWithoutDeadlock(t *testing.T) {
+	d := testDB(t)
+	logDir := t.TempDir()
+	wid := models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		Name:       "build",
+	}
+	logPath := models.LogFilePath(logDir, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("finished"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.SavePendingArtifact(
+		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
+		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		string(engine.FailureReasonSuccess), true,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	uploaded := make(chan string, 1)
+	e := &Executor{
+		db:     d,
+		cfg:    &config.Config{Server: config.Server{LogDir: logDir}},
+		l:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active: make(map[string]*reservation),
+		writer: artifactWriterFunc(func(_ context.Context, ref string, r io.Reader) error {
+			if _, err := io.ReadAll(r); err != nil {
+				return err
+			}
+			uploaded <- ref
+			return nil
+		}),
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatalf("initOutbox: %v", err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- e.recoverPendingArtifacts(context.Background()) }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("recoverPendingArtifacts: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("pending artifact recovery deadlocked")
+	}
+	select {
+	case ref := <-uploaded:
+		if ref != "logs/lease-1.log" {
+			t.Fatalf("uploaded ref = %q", ref)
+		}
+	default:
+		t.Fatal("pending artifact was not uploaded")
+	}
+	pending, err := d.ListPendingArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 0 {
+		t.Fatalf("pending artifacts after recovery = %d, want 0", len(pending))
+	}
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("outbox rows after recovery = %d, want 1", len(rows))
+	}
+}
+
+func TestPendingArtifactRecoveryKeepsRowWhenLogIsMissing(t *testing.T) {
+	d := testDB(t)
+	wid := models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		Name:       "build",
+	}
+	if err := d.SavePendingArtifact(
+		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
+		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		string(engine.FailureReasonSuccess), true,
+	); err != nil {
+		t.Fatal(err)
+	}
+	e := &Executor{
+		db:     d,
+		cfg:    &config.Config{Server: config.Server{LogDir: t.TempDir()}},
+		l:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active: make(map[string]*reservation),
+		writer: artifactWriterFunc(func(context.Context, string, io.Reader) error {
+			t.Fatal("writer called without a log file")
+			return nil
+		}),
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatalf("initOutbox: %v", err)
+	}
+	if err := e.recoverPendingArtifacts(context.Background()); err != nil {
+		t.Fatalf("recoverPendingArtifacts: %v", err)
+	}
+	pending, err := d.ListPendingArtifacts()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pending) != 1 {
+		t.Fatalf("pending artifacts with missing log = %d, want 1", len(pending))
+	}
+	rows, err := d.ListOutboxRows()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 0 {
+		t.Fatalf("outbox rows with missing log = %d, want 0", len(rows))
+	}
+}
+
+func TestPendingArtifactRecoveryUsesAggregateDeadline(t *testing.T) {
+	d := testDB(t)
+	logDir := t.TempDir()
+	wids := []models.WorkflowId{
+		{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"}, Name: "build"},
+		{PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3def"}, Name: "test"},
+	}
+	for i, wid := range wids {
+		logPath := models.LogFilePath(logDir, wid)
+		if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(logPath, []byte("finished"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		leaseID := fmt.Sprintf("lease-%d", i+1)
+		if err := d.SavePendingArtifact(
+			leaseID, wid, string(models.StatusKindSuccess), "", 0,
+			"logs/"+leaseID+".log", "sha256:test", string(engine.FailureClassNone),
+			string(engine.FailureReasonSuccess), true,
+		); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	var deadlines []time.Time
+	e := &Executor{
+		db:     d,
+		cfg:    &config.Config{Server: config.Server{LogDir: logDir}},
+		l:      slog.New(slog.NewTextHandler(io.Discard, nil)),
+		active: make(map[string]*reservation),
+		writer: artifactWriterFunc(func(ctx context.Context, _ string, _ io.Reader) error {
+			deadline, ok := ctx.Deadline()
+			if !ok {
+				t.Fatal("artifact recovery context has no deadline")
+			}
+			deadlines = append(deadlines, deadline)
+			return errors.New("unavailable")
+		}),
+		maxOutboxBytes: 10 * 1024 * 1024,
+	}
+	if err := e.initOutbox(); err != nil {
+		t.Fatalf("initOutbox: %v", err)
+	}
+	started := time.Now()
+	if err := e.recoverPendingArtifacts(context.Background()); err != nil {
+		t.Fatalf("recoverPendingArtifacts: %v", err)
+	}
+	finished := time.Now()
+	if len(deadlines) != len(wids) {
+		t.Fatalf("upload attempts = %d, want %d", len(deadlines), len(wids))
+	}
+	if !deadlines[0].Equal(deadlines[1]) {
+		t.Fatalf("artifact recovery deadlines differ: %v, %v", deadlines[0], deadlines[1])
+	}
+	wantTimeout := 2 * time.Minute
+	if deadlines[0].Before(started.Add(wantTimeout)) || deadlines[0].After(finished.Add(wantTimeout)) {
+		t.Fatalf("artifact recovery deadline = %v, want %v after startup", deadlines[0], wantTimeout)
+	}
+}
+
 func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 	d := testDB(t)
 	n := notifier.New()
@@ -408,6 +597,110 @@ func TestHandleCommitPreservesPreauthorizedSecrets(t *testing.T) {
 		res.stopTail()
 	}
 	e.jobsWG.Wait()
+}
+
+func TestConnectHandshakesWhilePendingArtifactRecoveryIsBlocked(t *testing.T) {
+	handshake := make(chan error, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Upgrade(w, r, nil, 1024, 1024)
+		if err != nil {
+			handshake <- err
+			return
+		}
+		defer conn.Close()
+		stream := millproto.NewWSStream(conn)
+		dec := millproto.NewDecoder(stream)
+		enc := millproto.NewEncoder(stream)
+		helloMsg, err := dec.Decode()
+		if err != nil {
+			handshake <- err
+			return
+		}
+		hello := helloMsg.GetHello()
+		if hello == nil {
+			handshake <- errors.New("first executor message was not Hello")
+			return
+		}
+		if err := enc.Encode(&millproto.Message{Resume: &millv1.Resume{Epoch: hello.GetEpoch()}}); err != nil {
+			handshake <- err
+			return
+		}
+		snapshotMsg, err := dec.Decode()
+		if err != nil {
+			handshake <- err
+			return
+		}
+		if snapshotMsg.GetNodeSnapshot() == nil {
+			handshake <- errors.New("executor did not send NodeSnapshot after Resume")
+			return
+		}
+		handshake <- nil
+		for {
+			if _, err := dec.Decode(); err != nil {
+				return
+			}
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	e := testSessionExecutor(t, "ws"+strings.TrimPrefix(srv.URL, "http"))
+	n := notifier.New()
+	e.n = &n
+	logDir := t.TempDir()
+	e.cfg.Server.LogDir = logDir
+	wid := models.WorkflowId{
+		PipelineId: models.PipelineId{Knot: "knot.example", Rkey: "3abc"},
+		Name:       "build",
+	}
+	logPath := models.LogFilePath(logDir, wid)
+	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(logPath, []byte("finished"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.db.SavePendingArtifact(
+		"lease-1", wid, string(models.StatusKindSuccess), "", 0,
+		"logs/lease-1.log", "sha256:test", string(engine.FailureClassNone),
+		string(engine.FailureReasonSuccess), true,
+	); err != nil {
+		t.Fatal(err)
+	}
+	recoveryStarted := make(chan struct{})
+	e.writer = artifactWriterFunc(func(ctx context.Context, _ string, _ io.Reader) error {
+		close(recoveryStarted)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		e.Connect(ctx)
+		close(done)
+	}()
+	select {
+	case <-recoveryStarted:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("pending artifact recovery did not start")
+	}
+	select {
+	case err := <-handshake:
+		if err != nil {
+			cancel()
+			t.Fatalf("mill handshake: %v", err)
+		}
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("blocked artifact recovery delayed the mill handshake")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Connect did not stop after cancellation")
+	}
 }
 
 func TestRunSessionCancellationClosesStalledWebsocket(t *testing.T) {
