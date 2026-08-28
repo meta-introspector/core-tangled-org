@@ -63,7 +63,7 @@
 				bind:value={identifier}
 				disabled={login.loading}
 				type="text"
-				autocomplete="username"
+				autocomplete="off"
 				autocapitalize="none"
 				spellcheck="false"
 				inputmode="url"
