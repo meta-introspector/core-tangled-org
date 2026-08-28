@@ -29,6 +29,10 @@
 		view?: BlobViewMode;
 		wrap?: boolean;
 		showWrap?: boolean;
+		showBlame?: boolean;
+		blame?: boolean;
+		blameLoading?: boolean;
+		blameError?: string | null;
 		copyText?: string | null;
 	}
 
@@ -44,6 +48,10 @@
 		view = $bindable("code"),
 		wrap = $bindable(false),
 		showWrap = false,
+		showBlame = false,
+		blame = $bindable(false),
+		blameLoading = false,
+		blameError = null,
 		copyText = null
 	}: Props = $props();
 
@@ -53,6 +61,7 @@
 
 	const showLines = $derived(lines !== null && view === "code");
 	const showWrapToggle = $derived(showWrap && hasTextView(kind) && view === "code");
+	const showBlameToggle = $derived(showBlame && hasTextView(kind) && view === "code");
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
@@ -97,8 +106,18 @@
 
 		{#if kind !== "submodule"}
 			<div class="flex items-center gap-2 max-md:justify-between">
-				{#if showWrapToggle || hasRenderedView(kind)}
+				{#if showWrapToggle || showBlameToggle || hasRenderedView(kind)}
 					<div class="flex items-center gap-2">
+						{#if showBlameToggle}
+							<Checkbox
+								bind:checked={blame}
+								aria-busy={blameLoading}
+								title={blameError ?? undefined}
+								class="px-2 text-foreground-muted"
+							>
+								{blameLoading ? "Blame…" : "Blame"}
+							</Checkbox>
+						{/if}
 						{#if showWrapToggle}
 							<Checkbox bind:checked={wrap} class="px-2 text-foreground-muted">
 								Wrap

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ResourceUri } from "@atcute/lexicons";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "$lib/api/client";
 	import { knotMirrorTarget } from "$lib/api/gitclient";
@@ -51,6 +52,9 @@
 	<CommitView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
+		repoUri={repo.uri as ResourceUri}
+		repoDid={commitPage.repoDid}
+		bobbinUrl={data.publicConfig.bobbinUrl}
 		ref={data.ref}
 		{commit}
 		parent={commitPage.parent}
