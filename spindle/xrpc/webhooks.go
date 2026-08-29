@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/hostutil"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/models"
@@ -91,7 +91,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.TempWebhookCreateWebhook_Input
+	var input org_tangled.TempWebhookCreateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -148,7 +148,7 @@ func (x *Xrpc) WebhookCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJson(w, http.StatusOK, tangled.TempWebhookCreateWebhook_Output{Id: webhook.Id})
+	writeJson(w, http.StatusOK, org_tangled.TempWebhookCreateWebhook_Output{Id: webhook.Id})
 }
 
 func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
@@ -160,7 +160,7 @@ func (x *Xrpc) WebhookUpdate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.TempWebhookUpdateWebhook_Input
+	var input org_tangled.TempWebhookUpdateWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -221,7 +221,7 @@ func (x *Xrpc) WebhookDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.TempWebhookDeleteWebhook_Input
+	var input org_tangled.TempWebhookDeleteWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -257,7 +257,7 @@ func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.TempWebhookToggleWebhook_Input
+	var input org_tangled.TempWebhookToggleWebhook_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -282,7 +282,7 @@ func (x *Xrpc) WebhookToggle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJson(w, http.StatusOK, tangled.TempWebhookToggleWebhook_Output{Active: webhook.Active})
+	writeJson(w, http.StatusOK, org_tangled.TempWebhookToggleWebhook_Output{Active: webhook.Active})
 }
 
 func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
@@ -308,12 +308,12 @@ func (x *Xrpc) WebhookList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	items := make([]*tangled.TempWebhookListWebhooks_Webhook, 0, len(webhooks))
+	items := make([]*org_tangled.TempWebhookListWebhooks_Webhook, 0, len(webhooks))
 	for i := range webhooks {
 		items = append(items, webhookToXrpc(&webhooks[i]))
 	}
 
-	writeJson(w, http.StatusOK, tangled.TempWebhookListWebhooks_Output{Webhooks: items})
+	writeJson(w, http.StatusOK, org_tangled.TempWebhookListWebhooks_Output{Webhooks: items})
 }
 
 func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Request) {
@@ -359,7 +359,7 @@ func (x *Xrpc) WebhookGetDeliveriesForWebhooks(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	writeJson(w, http.StatusOK, tangled.TempWebhookGetDeliveriesForWebhooks_Output{
+	writeJson(w, http.StatusOK, org_tangled.TempWebhookGetDeliveriesForWebhooks_Output{
 		Deliveries: deliveriesToXrpc(deliveries),
 	})
 }
@@ -384,7 +384,7 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var input tangled.TempWebhookRetryDelivery_Input
+	var input org_tangled.TempWebhookRetryDelivery_Input
 	if err := json.NewDecoder(r.Body).Decode(&input); err != nil {
 		writeError(w, xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -417,9 +417,9 @@ func (x *Xrpc) WebhookRetryDelivery(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 }
 
-func webhookToXrpc(wh *models.Webhook) *tangled.TempWebhookListWebhooks_Webhook {
+func webhookToXrpc(wh *models.Webhook) *org_tangled.TempWebhookListWebhooks_Webhook {
 	updated := wh.UpdatedAt.UTC().Format(time.RFC3339)
-	return &tangled.TempWebhookListWebhooks_Webhook{
+	return &org_tangled.TempWebhookListWebhooks_Webhook{
 		Id:        wh.Id,
 		Url:       wh.Url,
 		Active:    wh.Active,
@@ -429,8 +429,8 @@ func webhookToXrpc(wh *models.Webhook) *tangled.TempWebhookListWebhooks_Webhook 
 	}
 }
 
-func deliveryToXrpc(d *models.WebhookDelivery) *tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
-	item := &tangled.TempWebhookGetDeliveriesForWebhooks_Delivery{
+func deliveryToXrpc(d *models.WebhookDelivery) *org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
+	item := &org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery{
 		Id:         d.Id,
 		WebhookId:  d.WebhookId,
 		DeliveryId: d.DeliveryId,
@@ -454,8 +454,8 @@ func deliveryToXrpc(d *models.WebhookDelivery) *tangled.TempWebhookGetDeliveries
 	return item
 }
 
-func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
-	items := make([]*tangled.TempWebhookGetDeliveriesForWebhooks_Delivery, 0, len(deliveries))
+func deliveriesToXrpc(deliveries []models.WebhookDelivery) []*org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery {
+	items := make([]*org_tangled.TempWebhookGetDeliveriesForWebhooks_Delivery, 0, len(deliveries))
 	for i := range deliveries {
 		items = append(items, deliveryToXrpc(&deliveries[i]))
 	}

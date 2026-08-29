@@ -12,6 +12,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/notifier"
@@ -85,23 +86,23 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.RepoListSecretsNSID, x.ListSecrets)
 		r.Post("/"+tangled.CiCancelPipelineNSID, x.CancelPipeline)
 		r.Post("/"+tangled.CiTriggerPipelineNSID, x.TriggerPipeline)
-		r.Post("/"+tangled.TempSpindleQuotaSetNSID, x.SetLimit)
-		r.Post("/"+tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
-		r.Get("/"+tangled.TempSpindleQuotaGetNSID, x.GetLimit)
-		r.Get("/"+tangled.TempSpindleQuotaListNSID, x.ListLimits)
-		r.Get("/"+tangled.TempSpindleQuotaUsageNSID, x.GetUsage)
-		r.Post("/"+tangled.TempSpindleModerationBanNSID, x.Ban)
-		r.Post("/"+tangled.TempSpindleModerationUnbanNSID, x.Unban)
-		r.Get("/"+tangled.TempSpindleModerationGetBanNSID, x.GetBan)
-		r.Get("/"+tangled.TempSpindleModerationListBansNSID, x.ListBans)
+		r.Post("/"+org_tangled.TempSpindleQuotaSetNSID, x.SetLimit)
+		r.Post("/"+org_tangled.TempSpindleQuotaUnsetNSID, x.UnsetLimit)
+		r.Get("/"+org_tangled.TempSpindleQuotaGetNSID, x.GetLimit)
+		r.Get("/"+org_tangled.TempSpindleQuotaListNSID, x.ListLimits)
+		r.Get("/"+org_tangled.TempSpindleQuotaUsageNSID, x.GetUsage)
+		r.Post("/"+org_tangled.TempSpindleModerationBanNSID, x.Ban)
+		r.Post("/"+org_tangled.TempSpindleModerationUnbanNSID, x.Unban)
+		r.Get("/"+org_tangled.TempSpindleModerationGetBanNSID, x.GetBan)
+		r.Get("/"+org_tangled.TempSpindleModerationListBansNSID, x.ListBans)
 
-		r.Post("/"+tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
-		r.Post("/"+tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)
-		r.Post("/"+tangled.TempWebhookDeleteWebhookNSID, x.WebhookDelete)
-		r.Post("/"+tangled.TempWebhookToggleWebhookNSID, x.WebhookToggle)
-		r.Post("/"+tangled.TempWebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
-		r.Get("/"+tangled.TempWebhookListWebhooksNSID, x.WebhookList)
-		r.Get("/"+tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
+		r.Post("/"+org_tangled.TempWebhookCreateWebhookNSID, x.WebhookCreate)
+		r.Post("/"+org_tangled.TempWebhookUpdateWebhookNSID, x.WebhookUpdate)
+		r.Post("/"+org_tangled.TempWebhookDeleteWebhookNSID, x.WebhookDelete)
+		r.Post("/"+org_tangled.TempWebhookToggleWebhookNSID, x.WebhookToggle)
+		r.Post("/"+org_tangled.TempWebhookRetryDeliveryNSID, x.WebhookRetryDelivery)
+		r.Get("/"+org_tangled.TempWebhookListWebhooksNSID, x.WebhookList)
+		r.Get("/"+org_tangled.TempWebhookGetDeliveriesForWebhooksNSID, x.WebhookGetDeliveriesForWebhooks)
 	})
 
 	// service query endpoints (no auth required)
