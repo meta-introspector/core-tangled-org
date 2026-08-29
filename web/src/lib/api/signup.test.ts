@@ -23,14 +23,18 @@ describe("beginSignup", () => {
 	});
 
 	it("surfaces the server's error message", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ error: "EmailAlreadyRegistered", message: "an account already exists for this email" }), {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "EmailAlreadyRegistered",
+					message: "an account already exists for this email"
+				}),
+				{
 					status: 409,
 					headers: { "content-type": "application/json" }
-				})
-			);
+				}
+			)
+		);
 		await expect(
 			beginSignup("https://deliberi.test", "a@b.co", "t", fetchMock)
 		).rejects.toThrow("an account already exists for this email");
@@ -65,14 +69,19 @@ describe("resendSignup", () => {
 	});
 
 	it("surfaces the server's message when nothing is pending", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ error: "NoPendingSignup", message: "there is no pending signup for this email; start again from the signup page" }), {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "NoPendingSignup",
+					message:
+						"there is no pending signup for this email; start again from the signup page"
+				}),
+				{
 					status: 404,
 					headers: { "content-type": "application/json" }
-				})
-			);
+				}
+			)
+		);
 		await expect(resendSignup("https://deliberi.test", "a@b.co", fetchMock)).rejects.toThrow(
 			"there is no pending signup for this email"
 		);
@@ -81,14 +90,12 @@ describe("resendSignup", () => {
 
 describe("completeSignup", () => {
 	it("posts token, username, and password and parses did/handle", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ did: "did:plc:x", handle: "alice.tngl.sh" }), {
-					status: 200,
-					headers: { "content-type": "application/json" }
-				})
-			);
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ did: "did:plc:x", handle: "alice.tngl.sh" }), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			})
+		);
 		const out = await completeSignup(
 			"https://deliberi.test",
 			"tok-123",
@@ -110,14 +117,18 @@ describe("completeSignup", () => {
 	});
 
 	it("surfaces the server's error message", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ error: "InvalidCode", message: "invalid or expired verification link" }), {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(
+				JSON.stringify({
+					error: "InvalidCode",
+					message: "invalid or expired verification link"
+				}),
+				{
 					status: 400,
 					headers: { "content-type": "application/json" }
-				})
-			);
+				}
+			)
+		);
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
 		).rejects.toThrow("invalid or expired verification link");
@@ -133,28 +144,24 @@ describe("completeSignup", () => {
 	});
 
 	it("surfaces the error code when the payload omits the message", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ error: "InvalidCode" }), {
-					status: 400,
-					headers: { "content-type": "application/json" }
-				})
-			);
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ error: "InvalidCode" }), {
+				status: 400,
+				headers: { "content-type": "application/json" }
+			})
+		);
 		await expect(
 			completeSignup("https://deliberi.test", "bad", "alice", "password1234", fetchMock)
 		).rejects.toThrow("InvalidCode");
 	});
 
 	it("rejects a 2xx payload missing the handle", async () => {
-		const fetchMock = vi
-			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(
-				new Response(JSON.stringify({ did: "did:plc:x" }), {
-					status: 200,
-					headers: { "content-type": "application/json" }
-				})
-			);
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ did: "did:plc:x" }), {
+				status: 200,
+				headers: { "content-type": "application/json" }
+			})
+		);
 		await expect(
 			completeSignup("https://deliberi.test", "tok", "alice", "password1234", fetchMock)
 		).rejects.toThrow(/invalid response/);

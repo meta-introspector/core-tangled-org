@@ -168,7 +168,9 @@ describe("searchCode", () => {
 		expect(minted.get("aud")).toBe("did:web:127.0.0.1%3A8090");
 		expect(minted.get("lxm")).toBe(NSID);
 
-		const headers = new Headers((fetchMock.mock.calls[0][1] as RequestInit | undefined)?.headers);
+		const headers = new Headers(
+			(fetchMock.mock.calls[0][1] as RequestInit | undefined)?.headers
+		);
 		expect(headers.get("authorization")).toBe("Bearer jwt-abc");
 	});
 });
