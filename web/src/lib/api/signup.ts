@@ -40,7 +40,9 @@ export const resendSignup = async (
 		body: JSON.stringify({ email })
 	});
 	if (!response.ok) {
-		throw new Error(await errorMessage(response, `could not resend signup: ${response.status}`));
+		throw new Error(
+			await errorMessage(response, `could not resend signup: ${response.status}`)
+		);
 	}
 };
 

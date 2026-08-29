@@ -70,7 +70,9 @@
 			</p>
 
 			{#if resent}
-				<p class="typography-paragraph-regular text-foreground-success">Email sent again.</p>
+				<p class="typography-paragraph-regular text-foreground-success">
+					Email sent again.
+				</p>
 			{:else}
 				<ErrorAlert label={resend.error} class="mt-2" />
 				<button

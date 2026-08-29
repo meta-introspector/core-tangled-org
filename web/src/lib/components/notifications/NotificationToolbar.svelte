@@ -64,7 +64,12 @@
 		</ButtonGroup>
 
 		{#if hasNotifications}
-			<Button variant="ghost" size="small" icon={CheckCheck} onclick={() => onMarkAllRead?.()}>
+			<Button
+				variant="ghost"
+				size="small"
+				icon={CheckCheck}
+				onclick={() => onMarkAllRead?.()}
+			>
 				<span class="hidden sm:inline">Mark all read</span>
 			</Button>
 		{/if}

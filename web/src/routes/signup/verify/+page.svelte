@@ -68,7 +68,8 @@
 		<div class="mt-4 flex flex-col gap-2" role="status">
 			<h1 class="typography-heading-2 text-foreground-default">Account created</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
-				Your handle is <span class="font-medium text-foreground-default">{done.handle}</span>.
+				Your handle is <span class="font-medium text-foreground-default">{done.handle}</span
+				>.
 			</p>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				Sign in to get started — you'll just need to enter your password once more.
@@ -147,8 +148,7 @@
 				<ErrorAlert label={submit.error} class="mt-4" />
 				<a
 					href={appPath("/signup")}
-					class="mt-2 self-start text-foreground-default underline"
-					>Get a new link</a
+					class="mt-2 self-start text-foreground-default underline">Get a new link</a
 				>
 			{/if}
 
