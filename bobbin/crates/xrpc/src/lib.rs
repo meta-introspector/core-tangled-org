@@ -2938,54 +2938,6 @@ async fn resolve_mini_doc(
 async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
     Json(state.coverage.snapshot().into())
 }
-
-#[derive(Deserialize)]
-#[allow(dead_code)]
-struct ListRecipientsQuery {
-    subject: String,
-    collection: Option<String>,
-}
-
-#[derive(Serialize)]
-struct ListRecipientsResponse {
-    dids: Vec<String>,
-}
-
-async fn list_recipients(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<ListRecipientsQuery>,
-) -> Result<Json<ListRecipientsResponse>, XrpcError> {
-    use std::collections::BTreeSet;
-
-    let subject_ref = if let Ok(uri) = AtUri::<DefaultStr>::new_owned(&q.subject) {
-        SubjectRef::Uri(uri)
-    } else if let Ok(did) = Did::<DefaultStr>::new_owned(&q.subject) {
-        SubjectRef::Did(did)
-    } else {
-        return Err(XrpcError::InvalidParams(
-            "subject must be an at-uri or did".into(),
-        ));
-    };
-
-    let key = EdgeKey::new(nsid_static("sh.tangled.feed.subscription"), subject_ref);
-    let sources = state.edges.sources_for(&key);
-
-    // NOTE: collection filtering intentionally disabled.
-    // All subscribers are returned regardless of their stored collection filter.
-    let filtered = sources;
-    let mut seen = BTreeSet::new();
-    let mut dids = Vec::new();
-    for src in &filtered {
-        if let Some(did) = owner_did_from_aturi(src) {
-            if seen.insert(did.to_string()) {
-                dids.push(did.to_string());
-            }
-        }
-    }
-
-    Ok(Json(ListRecipientsResponse { dids }))
-}
-
 // enough for a write to travel pds -> relay -> indexer -> bobbin, plus slack
 // for a slow hop
 const AWAIT_RECORD_TIMEOUT: Duration = Duration::from_secs(5);
