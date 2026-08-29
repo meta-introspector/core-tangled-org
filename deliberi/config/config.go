@@ -30,6 +30,8 @@ type Config struct {
 	KvApiToken          string `env:"DELIBERI_KV_API_TOKEN"`
 	KvNamespaceID       string `env:"DELIBERI_KV_NAMESPACE_ID"`
 
+	TurnstileSecretKey string `env:"DELIBERI_TURNSTILE_SECRET_KEY"`
+
 	Dev bool `env:"DELIBERI_DEV, default=false"`
 }
 
