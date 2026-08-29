@@ -1,5 +1,6 @@
 import { browser } from "$app/environment";
 import type { Did } from "@atcute/lexicons/syntax";
+import { safeReturnTo } from "./returnTo";
 
 const PENDING_LOGIN_KEY = "tangled.pendingLogin";
 const PENDING_CALLBACK_KEY = "tangled.pendingCallback";
@@ -39,7 +40,7 @@ export const readPendingLogin = (): PendingLogin | null => {
 		const parsed: unknown = JSON.parse(raw);
 		if (!isPendingLogin(parsed)) return null;
 		if (Date.now() - parsed.at > PENDING_LOGIN_MAX_AGE_MS) return null;
-		return parsed;
+		return { ...parsed, returnTo: safeReturnTo(parsed.returnTo) };
 	} catch {
 		return null;
 	}
@@ -70,7 +71,11 @@ export const consumePendingCallback = (): PendingCallback | null => {
 		) {
 			return null;
 		}
-		return parsed as PendingCallback;
+		const callback = parsed as PendingCallback;
+		return {
+			...callback,
+			login: { ...callback.login, returnTo: safeReturnTo(callback.login.returnTo) }
+		};
 	} catch {
 		return null;
 	}
