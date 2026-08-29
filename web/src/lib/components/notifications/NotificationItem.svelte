@@ -77,6 +77,8 @@
 	};
 </script>
 
+<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
+<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 <a {href} class={style.root()} onclick={open}>
 	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
 

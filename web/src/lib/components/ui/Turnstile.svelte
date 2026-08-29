@@ -30,7 +30,9 @@
 		script.async = true;
 		loadPromise = new Promise<void>((resolve, reject) => {
 			script!.addEventListener("load", () => resolve());
-			script!.addEventListener("error", () => reject(new Error("turnstile script failed to load")));
+			script!.addEventListener("error", () =>
+				reject(new Error("turnstile script failed to load"))
+			);
 		});
 		document.head.appendChild(script);
 		return loadPromise;
