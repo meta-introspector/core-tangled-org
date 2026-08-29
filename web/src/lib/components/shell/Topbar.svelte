@@ -170,7 +170,11 @@
 							size="small"
 						>
 							{#snippet trigger()}
-								<User did={user.did} handle={user.handle} handleClass="hidden md:inline" />
+								<User
+									did={user.did}
+									handle={user.handle}
+									handleClass="hidden md:inline"
+								/>
 							{/snippet}
 							{#if others.length > 0}
 								<div class={style.switchHeader()}>Switch account</div>

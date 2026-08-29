@@ -20,7 +20,7 @@
 					label: "text-foreground-default"
 				},
 				current: {
-					marker: "text-foreground-on-emphasis bg-background-info-emphasis",
+					marker: "bg-background-info-emphasis text-foreground-on-emphasis",
 					label: "text-foreground-default"
 				},
 				upcoming: {

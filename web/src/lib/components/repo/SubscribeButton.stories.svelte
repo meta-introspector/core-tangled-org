@@ -32,11 +32,7 @@
 		}) as typeof fetch;
 	};
 
-	const installFetchMock = ({
-		parameters
-	}: {
-		parameters: Record<string, unknown>;
-	}) => {
+	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
 		const mode = (parameters.fetchMode as FetchMode) ?? "not-subscribed";
 		const original = window.fetch;
 		window.fetch = mockFetch(mode);
@@ -104,7 +100,9 @@
 		await waitFor(() => expect(button).toBeEnabled());
 		await userEvent.click(button);
 		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: /subscribe to notifications/i })).toBeVisible()
+			expect(
+				canvas.getByRole("button", { name: /subscribe to notifications/i })
+			).toBeVisible()
 		);
 	};
 
@@ -121,7 +119,9 @@
 		await expect(button).toHaveTextContent("Watch");
 		await userEvent.hover(button);
 		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toHaveTextContent("Could not load subscription state")
+			expect(screen.getByRole("tooltip")).toHaveTextContent(
+				"Could not load subscription state"
+			)
 		);
 		await waitFor(
 			() =>
@@ -166,12 +166,7 @@
 	});
 </script>
 
-<Story
-	name="Loading"
-	asChild
-	play={loadingState}
-	parameters={{ auth: true, fetchMode: "loading" }}
->
+<Story name="Loading" asChild play={loadingState} parameters={{ auth: true, fetchMode: "loading" }}>
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
@@ -184,12 +179,7 @@
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
-<Story
-	name="Watching"
-	asChild
-	play={watching}
-	parameters={{ auth: true, fetchMode: "subscribed" }}
->
+<Story name="Watching" asChild play={watching} parameters={{ auth: true, fetchMode: "subscribed" }}>
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
@@ -211,12 +201,7 @@
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
-<Story
-	name="Load error"
-	asChild
-	play={loadError}
-	parameters={{ auth: true, fetchMode: "error" }}
->
+<Story name="Load error" asChild play={loadError} parameters={{ auth: true, fetchMode: "error" }}>
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
