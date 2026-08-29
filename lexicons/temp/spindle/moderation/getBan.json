@@ -1,6 +1,6 @@
 {
   "lexicon": 1,
-  "id": "org.tangled.temp.spindle.mod.getBan",
+  "id": "org.tangled.temp.spindle.moderation.getBan",
   "defs": {
     "main": {
       "type": "query",
@@ -29,7 +29,7 @@
             "ban": {
               "description": "active ban matching the requested DID",
               "type": "ref",
-              "ref": "org.tangled.temp.spindle.mod.defs#ban"
+              "ref": "org.tangled.temp.spindle.moderation.defs#ban"
             }
           }
         }

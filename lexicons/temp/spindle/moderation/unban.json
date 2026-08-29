@@ -1,10 +1,10 @@
 {
   "lexicon": 1,
-  "id": "org.tangled.temp.spindle.mod.ban",
+  "id": "org.tangled.temp.spindle.moderation.unban",
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "ban a repository or account owner and immediately wipe matching spindle state",
+      "description": "remove an existing ban for a repository or account owner",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -16,7 +16,7 @@
             "did": {
               "type": "string",
               "format": "did",
-              "description": "DID of the repository or account owner to ban"
+              "description": "DID of the repository or account owner to unban"
             }
           }
         }
@@ -24,6 +24,9 @@
       "errors": [
         {
           "name": "InvalidDid"
+        },
+        {
+          "name": "BanNotFound"
         }
       ]
     }

@@ -2,14 +2,14 @@
 
 package tangled
 
-// schema: org.tangled.temp.spindle.mod.defs
+// schema: org.tangled.temp.spindle.moderation.defs
 
 const ()
 
-// TempSpindleModDefs_Ban is a "ban" in the org.tangled.temp.spindle.mod.defs schema.
+// TempSpindleModerationDefs_Ban is a "ban" in the org.tangled.temp.spindle.moderation.defs schema.
 //
 // an active ban for a repository or account owner
-type TempSpindleModDefs_Ban struct {
+type TempSpindleModerationDefs_Ban struct {
 	// createdAt: time at which the ban was created
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
 	// did: DID of the banned subject, either a repository or its owner
