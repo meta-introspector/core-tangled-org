@@ -19,7 +19,9 @@
 	const auth = untrack(() => createAuth(data.publicConfig.bobbinUrl, data.auth));
 	setContext(AUTH_KEY, auth);
 
-	const notifications = untrack(() => createNotifications(auth, data.publicConfig.deliberiUrl));
+	const notifications = untrack(() =>
+		createNotifications(auth, data.publicConfig.deliberiUrl, data.publicConfig.bobbinUrl)
+	);
 	setContext(NOTIFICATIONS_KEY, notifications);
 
 	onMount(() => {
