@@ -1,3 +1,16 @@
+const BLOCKED_SUFFIXES = [".localhost", ".local", ".internal", ".home.arpa"];
+const IPV4 = /^(?:\d{1,3}\.){3}\d{1,3}$/;
+
+// only public, named, http(s) hosts; single-label names are compose/k8s
+// service names
+const signable = (url) => {
+  const host = url.hostname.toLowerCase();
+  // ipv6 literals keep their colons in hostname
+  if (host === "" || host.includes(":") || IPV4.test(host)) return false;
+  if (!host.includes(".")) return false;
+  return !BLOCKED_SUFFIXES.some((suffix) => host.endsWith(suffix));
+};
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -55,13 +68,6 @@ export default {
       return new Response("Invalid signature", { status: 403 });
     }
 
-    // check if we have an entry in the cache with the target url
-    let cacheKey = new Request(targetUrl);
-    let response = await cache.match(cacheKey);
-    if (response) {
-      return response;
-    }
-
     let parsedUrl;
     try {
       parsedUrl = new URL(targetUrl);
@@ -70,6 +76,18 @@ export default {
       }
     } catch {
       return new Response("Malformed URL", { status: 400 });
+    }
+
+    // the signer applies the same policy but re-verify at the edge: signatures
+    // outlive policy changes and the two deploy independently
+    if (!signable(parsedUrl)) {
+      return new Response("Blocked host", { status: 403 });
+    }
+
+    let cacheKey = new Request(targetUrl);
+    let response = await cache.match(cacheKey);
+    if (response) {
+      return response;
     }
 
     // fetch from the parsed URL
