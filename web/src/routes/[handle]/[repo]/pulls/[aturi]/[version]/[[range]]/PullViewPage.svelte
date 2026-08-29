@@ -10,7 +10,11 @@
 	import MessagesSquare from "$icon/messages-square";
 	import Circle from "$icon/circle";
 	import { createBobbinClient } from "$lib/api/client";
-	import { createEntitySubscription, deleteSubscription, getSubscriptionRkey } from "$lib/api/graph";
+	import {
+		deleteSubscription,
+		ensureEntitySubscription,
+		getSubscriptionRkey
+	} from "$lib/api/graph";
 	import { putComment, type CommentRecord } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import {
@@ -90,33 +94,48 @@
 	$effect(() => {
 		const bobbinUrl = data.publicConfig?.bobbinUrl;
 		const did = auth.currentDid;
-		if (!bobbinUrl || !did) { subscribed = false; subRkey = null; subLoading = false; return; }
+		if (!bobbinUrl || !did) {
+			subscribed = false;
+			subRkey = null;
+			subLoading = false;
+			return;
+		}
 		let cancelled = false;
 		subLoading = true;
 		subError = null;
 		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
-		getSubscriptionRkey(ctx, did, entityUri).then((rkey) => {
-			if (cancelled) return;
-			subRkey = rkey;
-			subscribed = !!rkey;
-			subLoading = false;
-		}).catch(() => {
-			if (!cancelled) { subLoading = false; subError = "Could not load subscription state"; }
-		});
-		return () => { cancelled = true; };
+		getSubscriptionRkey(ctx, did, entityUri)
+			.then((rkey) => {
+				if (cancelled) return;
+				subRkey = rkey;
+				subscribed = !!rkey;
+				subLoading = false;
+			})
+			.catch(() => {
+				if (!cancelled) {
+					subLoading = false;
+					subError = "Could not load subscription state";
+				}
+			});
+		return () => {
+			cancelled = true;
+		};
 	});
 
 	const toggleSubscription = async () => {
 		const agent = auth.agent;
-		if (!agent) return;
+		const did = auth.currentDid;
+		const bobbinUrl = data.publicConfig?.bobbinUrl;
+		if (!agent || !did || !bobbinUrl) return;
 		subError = null;
+		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 		try {
 			if (subscribed && subRkey) {
 				await deleteSubscription(agent, subRkey);
 				subscribed = false;
 				subRkey = null;
 			} else {
-				subRkey = await createEntitySubscription(agent, entityUri);
+				subRkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
 				subscribed = true;
 			}
 		} catch {
@@ -271,10 +290,15 @@
 			embed,
 			createdAt
 		});
-		// auto-subscribe the commenter to notifications on this PR
-		createEntitySubscription(agent, data.uri).catch((err) => {
-			console.error("Failed to auto-subscribe via PR comment:", err);
-		});
+		// ensure, not create: repeat commenting must not stack subscriptions
+		const subscribeCtx = data.publicConfig?.bobbinUrl
+			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
+			: null;
+		if (subscribeCtx) {
+			ensureEntitySubscription(agent, subscribeCtx, user.did, data.uri).catch((err) => {
+				console.error("Failed to auto-subscribe via PR comment:", err);
+			});
+		}
 		comments = [
 			...comments,
 			{
@@ -446,9 +470,12 @@
 						{/snippet}
 						<button
 							type="button"
-							aria-label={subscribed ? "Unsubscribe from notifications" : "Subscribe to notifications"}
-							class="cursor-pointer rounded px-2 py-1 text-sm hover:bg-background-subtle"
+							aria-label={subscribed
+								? "Unsubscribe from notifications"
+								: "Subscribe to notifications"}
+							class="cursor-pointer rounded-sm px-2 py-1 text-sm hover:bg-background-subtle disabled:opacity-50"
 							onclick={toggleSubscription}
+							disabled={subLoading}
 						>
 							{#if subscribed}
 								<EyeOff class="size-4" /> Unsubscribe
@@ -456,6 +483,11 @@
 								<Eye class="size-4" /> Subscribe
 							{/if}
 						</button>
+						{#if subError}
+							<span role="status" class="px-2 text-sm text-foreground-danger"
+								>{subError}</span
+							>
+						{/if}
 					</Dropdown>
 					{#if !discussionOpen}
 						<Button icon={Circle} onclick={() => (discussionOpen = true)} />
