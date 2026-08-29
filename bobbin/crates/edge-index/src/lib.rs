@@ -636,7 +636,6 @@ pub struct EdgeStore {
     source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
     issue_counts: StateViewIndex<IssueStateKind>,
     pull_counts: StateViewIndex<PullStatusKind>,
-    source_collections: SccMap<SourceId, Vec<SmolStr>, RuntimeHasher>,
     hasher: RuntimeHasher,
     writer: Mutex<()>,
 }
@@ -655,7 +654,6 @@ impl EdgeStore {
             source_collections: SccMap::with_hasher(hasher.clone()),
             issue_counts: StateViewIndex::new(hasher.clone()),
             pull_counts: StateViewIndex::new(hasher.clone()),
-            source_collections: SccMap::with_hasher(hasher.clone()),
             hasher,
             writer: Mutex::new(()),
         }
