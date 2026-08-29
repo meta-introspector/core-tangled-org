@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { notifications as mockNotifications } from "$lib/components/notifications/mock";
 	import NotificationsPreview from "./NotificationsPreview.svelte";
 
 	const { Story } = defineMeta({
@@ -10,7 +11,16 @@
 	});
 </script>
 
-<!-- there is no notification item yet, so both stories are empty states -->
-<Story name="Empty" />
+<Story name="Preview" args={{ notifications: mockNotifications.slice(0, 3) }} />
+
+<Story
+	name="Caught up"
+	args={{
+		notifications: mockNotifications.slice(0, 2).map((n) => ({ ...n, read: true }))
+	}}
+/>
+
+<!-- the count has not arrived yet, so the card must not claim an empty inbox -->
+<Story name="Unknown" args={{ signedIn: true }} />
 
 <Story name="LoggedOut" args={{ signedIn: false }} />
