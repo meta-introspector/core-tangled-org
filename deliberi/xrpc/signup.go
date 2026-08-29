@@ -24,7 +24,6 @@ var subdomainRegex = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{2,61}[a-z0-9])?$`)
 
 var errEmailAlreadyRegistered = errors.New("email already registered")
 
-// signupEmailCooldown caps scripted email spam while turnstile verification is unwired.
 const signupEmailCooldown = time.Minute
 
 func withinSignupCooldown(lastSent string) bool {
@@ -33,6 +32,74 @@ func withinSignupCooldown(lastSent string) bool {
 		return false
 	}
 	return time.Since(t) < signupEmailCooldown
+}
+
+var (
+	errCaptchaRejected      = errors.New("captcha verification failed")
+	errCaptchaNotConfigured = errors.New("turnstile secret key not configured")
+)
+
+// settable so tests can stub siteverify and shorten the timeout
+var (
+	turnstileVerifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
+	turnstileClient    = &http.Client{Timeout: 10 * time.Second}
+)
+
+type turnstileResponse struct {
+	Success     bool     `json:"success"`
+	ErrorCodes  []string `json:"error-codes,omitempty"`
+	ChallengeTs string   `json:"challenge_ts,omitempty"`
+	Hostname    string   `json:"hostname,omitempty"`
+}
+
+func (x *Xrpc) verifyTurnstile(token string, r *http.Request) error {
+	if token == "" {
+		return errCaptchaRejected
+	}
+	if x.Config.TurnstileSecretKey == "" {
+		return errCaptchaNotConfigured
+	}
+
+	data := url.Values{}
+	data.Set("secret", x.Config.TurnstileSecretKey)
+	data.Set("response", token)
+
+	if remoteIP := r.Header.Get("CF-Connecting-IP"); remoteIP != "" {
+		data.Set("remoteip", remoteIP)
+	} else if remoteIP := r.Header.Get("X-Forwarded-For"); remoteIP != "" {
+		if ips := strings.Split(remoteIP, ","); len(ips) > 0 {
+			data.Set("remoteip", strings.TrimSpace(ips[0]))
+		}
+	} else {
+		data.Set("remoteip", r.RemoteAddr)
+	}
+
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, turnstileVerifyURL, strings.NewReader(data.Encode()))
+	if err != nil {
+		return fmt.Errorf("failed to build turnstile request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := turnstileClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("failed to verify turnstile token: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return fmt.Errorf("turnstile siteverify status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	}
+
+	var ts turnstileResponse
+	if err := json.NewDecoder(resp.Body).Decode(&ts); err != nil {
+		return fmt.Errorf("failed to decode turnstile response: %w", err)
+	}
+	if !ts.Success {
+		x.Logger.Warn("turnstile rejected token", "error_codes", ts.ErrorCodes)
+		return errCaptchaRejected
+	}
+	return nil
 }
 
 func isValidSubdomain(name string) bool {
@@ -52,6 +119,22 @@ func (x *Xrpc) AccountBeginSignup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, errBadRequestBody, http.StatusBadRequest)
 		return
 	}
+
+	if err := x.verifyTurnstile(input.TurnstileToken, r); err != nil {
+		switch {
+		case errors.Is(err, errCaptchaRejected):
+			l.Warn("captcha verification failed", "err", err)
+			writeError(w, xrpcErrorTag("CaptchaFailed", "captcha verification failed, please try again"), http.StatusBadRequest)
+		case errors.Is(err, errCaptchaNotConfigured):
+			l.Error("turnstile secret key not configured; refusing signups")
+			writeError(w, errInternal, http.StatusInternalServerError)
+		default:
+			l.Error("turnstile verification upstream failed", "err", err)
+			writeError(w, errInternal, http.StatusInternalServerError)
+		}
+		return
+	}
+
 	email := canonicalEmail(input.Email)
 
 	if !appviewemail.IsValidEmail(email) {

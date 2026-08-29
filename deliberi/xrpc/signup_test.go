@@ -95,6 +95,52 @@ func newPdsStub(t *testing.T, rec *pdsRecorder) *httptest.Server {
 	return srv
 }
 
+func newTurnstileStub(t *testing.T, success bool) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if success {
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"success":true}`)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"success":false,"error-codes":["invalid-input-response"]}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newTurnstileStatusStub(t *testing.T, status int) *httptest.Server {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status)
+		fmt.Fprint(w, `{"success":false,"error-codes":["internal-error"]}`)
+	}))
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+func newTurnstileSlowStub(t *testing.T) (*httptest.Server, func()) {
+	t.Helper()
+	release := make(chan struct{})
+	var once sync.Once
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-time.After(2 * time.Second):
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv, func() { once.Do(func() { close(release) }) }
+}
+
+func pointTurnstileAt(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	old := turnstileVerifyURL
+	turnstileVerifyURL = srv.URL
+	t.Cleanup(func() { turnstileVerifyURL = old })
+}
+
 func newSignupXrpc(t *testing.T, baseURL ...string) (http.Handler, *db.DB, *kvRecorder, *pdsRecorder) {
 	t.Helper()
 	rec := &kvRecorder{}
@@ -104,10 +150,12 @@ func newSignupXrpc(t *testing.T, baseURL ...string) (http.Handler, *db.DB, *kvRe
 	if len(baseURL) > 0 && baseURL[0] != "" {
 		base = baseURL[0]
 	}
+	pointTurnstileAt(t, newTurnstileStub(t, true))
 	x, router, d, _ := newTestXrpcFull(t, func(x *Xrpc) {
 		x.Config.Pds.AdminSecret = testAdminSecret
 		x.Config.Pds.Host = srv.URL
 		x.Config.BaseURL = base
+		x.Config.TurnstileSecretKey = "test-turnstile-secret"
 		x.Sender = mailer.New(config.ResendConfig{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		x.KV = rec
 	})
@@ -170,6 +218,101 @@ func TestAccountBeginSignupRejectsRegisteredEmail(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "EmailAlreadyRegistered") {
 		t.Fatalf("error body = %s, want EmailAlreadyRegistered", rec.Body.String())
+	}
+	kvRec.assertIdle(t)
+}
+
+func TestAccountBeginSignupRejectsMissingTurnstile(t *testing.T) {
+	router, d, kvRec, pds := newSignupXrpc(t)
+
+	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup", `{"email":"kate@example.com"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "CaptchaFailed") {
+		t.Fatalf("error body = %s, want CaptchaFailed", rec.Body.String())
+	}
+	if mints := pds.InviteMints(); mints != 0 {
+		t.Fatalf("invite minted without a captcha (mints=%d)", mints)
+	}
+	if n := inflightCount(t, d, "kate@example.com"); n != 0 {
+		t.Fatalf("inflight row created without a captcha (count=%d)", n)
+	}
+	kvRec.assertIdle(t)
+}
+
+func TestAccountBeginSignupRejectsInvalidTurnstile(t *testing.T) {
+	router, d, kvRec, pds := newSignupXrpc(t)
+	pointTurnstileAt(t, newTurnstileStub(t, false))
+
+	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
+		`{"email":"kate@example.com","turnstileToken":"bogus"}`)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "CaptchaFailed") {
+		t.Fatalf("error body = %s, want CaptchaFailed", rec.Body.String())
+	}
+	if mints := pds.InviteMints(); mints != 0 {
+		t.Fatalf("invite minted for a rejected captcha (mints=%d)", mints)
+	}
+	if n := inflightCount(t, d, "kate@example.com"); n != 0 {
+		t.Fatalf("inflight row created for a rejected captcha (count=%d)", n)
+	}
+	kvRec.assertIdle(t)
+}
+
+func TestAccountBeginSignupFailsClosedWithoutSecret(t *testing.T) {
+	pointTurnstileAt(t, newTurnstileStub(t, true))
+	_, router, _, _ := newTestXrpcFull(t, func(x *Xrpc) {
+		x.Config.Pds.AdminSecret = testAdminSecret
+		x.Config.BaseURL = "https://tangled.example"
+	})
+
+	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
+		`{"email":"kate@example.com","turnstileToken":"test"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAccountBeginSignupUpstreamErrorIsInternal(t *testing.T) {
+	router, d, kvRec, pds := newSignupXrpc(t)
+	pointTurnstileAt(t, newTurnstileStatusStub(t, http.StatusInternalServerError))
+
+	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
+		`{"email":"kate@example.com","turnstileToken":"test"}`)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+	}
+	if mints := pds.InviteMints(); mints != 0 {
+		t.Fatalf("invite minted despite upstream failure (mints=%d)", mints)
+	}
+	if n := inflightCount(t, d, "kate@example.com"); n != 0 {
+		t.Fatalf("inflight row created despite upstream failure (count=%d)", n)
+	}
+	kvRec.assertIdle(t)
+}
+
+func TestAccountBeginSignupStalledSiteverifyDoesNotHang(t *testing.T) {
+	router, _, kvRec, _ := newSignupXrpc(t)
+	slow, release := newTurnstileSlowStub(t)
+	pointTurnstileAt(t, slow)
+	defer release()
+
+	old := turnstileClient
+	turnstileClient = &http.Client{Timeout: 50 * time.Millisecond}
+	t.Cleanup(func() { turnstileClient = old })
+
+	start := time.Now()
+	rec := postOpen(t, router, "org.tangled.temp.account.beginSignup",
+		`{"email":"kate@example.com","turnstileToken":"test"}`)
+	elapsed := time.Since(start)
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body=%s", rec.Code, rec.Body.String())
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("signup hung on a stalled siteverify: took %s", elapsed)
 	}
 	kvRec.assertIdle(t)
 }
