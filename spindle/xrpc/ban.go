@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"net/http"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/spindle/db"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
@@ -24,7 +24,7 @@ func (x *Xrpc) Ban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.TempSpindleModerationBan_Input
+	var data org_tangled.TempSpindleModerationBan_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -78,7 +78,7 @@ func (x *Xrpc) Unban(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.TempSpindleModerationUnban_Input
+	var data org_tangled.TempSpindleModerationUnban_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -143,8 +143,8 @@ func (x *Xrpc) GetBan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.TempSpindleModerationGetBan_Output{
-		Ban: &tangled.TempSpindleModerationDefs_Ban{
+	out := org_tangled.TempSpindleModerationGetBan_Output{
+		Ban: &org_tangled.TempSpindleModerationDefs_Ban{
 			Did:       ban.SubjectDid.String(),
 			CreatedAt: ban.CreatedAt,
 		},
@@ -174,11 +174,11 @@ func (x *Xrpc) ListBans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.TempSpindleModerationListBans_Output{
-		Bans: make([]*tangled.TempSpindleModerationDefs_Ban, 0, len(bans)),
+	out := org_tangled.TempSpindleModerationListBans_Output{
+		Bans: make([]*org_tangled.TempSpindleModerationDefs_Ban, 0, len(bans)),
 	}
 	for _, b := range bans {
-		out.Bans = append(out.Bans, &tangled.TempSpindleModerationDefs_Ban{
+		out.Bans = append(out.Bans, &org_tangled.TempSpindleModerationDefs_Ban{
 			Did:       b.SubjectDid.String(),
 			CreatedAt: b.CreatedAt,
 		})
