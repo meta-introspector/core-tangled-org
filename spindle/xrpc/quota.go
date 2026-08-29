@@ -7,7 +7,7 @@ import (
 	"net/http"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/quota"
@@ -58,7 +58,7 @@ func (x *Xrpc) SetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.TempSpindleQuotaSet_Input
+	var data org_tangled.TempSpindleQuotaSet_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -122,7 +122,7 @@ func (x *Xrpc) UnsetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var data tangled.TempSpindleQuotaUnset_Input
+	var data org_tangled.TempSpindleQuotaUnset_Input
 	if err := json.NewDecoder(r.Body).Decode(&data); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusBadRequest)
 		return
@@ -190,8 +190,8 @@ func (x *Xrpc) GetLimit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.TempSpindleQuotaGet_Output{
-		Limit: &tangled.TempSpindleQuotaDefs_Limit{
+	out := org_tangled.TempSpindleQuotaGet_Output{
+		Limit: &org_tangled.TempSpindleQuotaDefs_Limit{
 			Did:      lim.DID,
 			Resource: lim.Resource,
 			Limit:    lim.Limit,
@@ -228,11 +228,11 @@ func (x *Xrpc) ListLimits(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.TempSpindleQuotaList_Output{
-		Limits: make([]*tangled.TempSpindleQuotaDefs_Limit, 0, len(limits)),
+	out := org_tangled.TempSpindleQuotaList_Output{
+		Limits: make([]*org_tangled.TempSpindleQuotaDefs_Limit, 0, len(limits)),
 	}
 	for _, lim := range limits {
-		out.Limits = append(out.Limits, &tangled.TempSpindleQuotaDefs_Limit{
+		out.Limits = append(out.Limits, &org_tangled.TempSpindleQuotaDefs_Limit{
 			Did:      lim.DID,
 			Resource: lim.Resource,
 			Limit:    lim.Limit,
@@ -283,8 +283,8 @@ func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out := tangled.TempSpindleQuotaUsage_Output{
-		Usages: make([]*tangled.TempSpindleQuotaDefs_Usage, 0),
+	out := org_tangled.TempSpindleQuotaUsage_Output{
+		Usages: make([]*org_tangled.TempSpindleQuotaDefs_Usage, 0),
 	}
 	for _, u := range usages {
 		if scopeFilter != "" && string(u.Scope) != scopeFilter {
@@ -293,7 +293,7 @@ func (x *Xrpc) GetUsage(w http.ResponseWriter, r *http.Request) {
 		if didFilter != "" && u.DID != didFilter {
 			continue
 		}
-		out.Usages = append(out.Usages, &tangled.TempSpindleQuotaDefs_Usage{
+		out.Usages = append(out.Usages, &org_tangled.TempSpindleQuotaDefs_Usage{
 			Scope:    string(u.Scope),
 			Did:      u.DID,
 			Resource: u.Resource,
