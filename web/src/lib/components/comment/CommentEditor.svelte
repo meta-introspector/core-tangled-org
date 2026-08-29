@@ -4,8 +4,10 @@
 	import { now as tidNow } from "@atcute/tid";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import X from "$icon/x";
+	import { page } from "$app/state";
 	import { putComment } from "$lib/api/comment";
-	import { createEntitySubscription } from "$lib/api/graph";
+	import { createBobbinClient } from "$lib/api/client";
+	import { ensureEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -64,6 +66,9 @@
 
 	const auth = getAuth();
 	const accounts = $derived(auth?.accounts ?? []);
+	// every comment surface already renders under the root layout, so the bobbin
+	// endpoint is read from page data instead of threaded through each caller
+	const bobbinUrl = $derived(page.data.publicConfig?.bobbinUrl as string | undefined);
 
 	let picked = $state<string | null>(null);
 	const acting = $derived(
@@ -94,10 +99,14 @@
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
 		const saved = await putComment(agent, targetRkey, record);
-		// auto-subscribe the commenter to notifications on the parent entity
-		createEntitySubscription(agent, subjectUri).catch((err) => {
-			console.error("Failed to auto-subscribe via comment:", err);
-		});
+		// new comments subscribe the author to the entity; editing must not, the
+		// commenter may have unsubscribed since
+		if (rkey === undefined && bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+			ensureEntitySubscription(agent, ctx, acting.did, subjectUri).catch((err) => {
+				console.error("Failed to auto-subscribe via comment:", err);
+			});
+		}
 		// render markdown client-side so the optimistic comment matches a real one
 		const bodyHtml = await renderMarkup(body, markup).catch(() => null);
 		onsubmitted?.({

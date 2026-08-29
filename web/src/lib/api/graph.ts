@@ -142,6 +142,19 @@ export const getSubscriptionRkey = async (
 		throw cause;
 	}
 };
+
+// creating always mints a record and unsubscribe only deletes one, so
+// reuse an existing subscription instead of stacking
+export const ensureEntitySubscription = async (
+	agent: OAuthUserAgent,
+	ctx: BobbinContext,
+	actor: string,
+	entityUri: string
+): Promise<string> => {
+	const existing = await getSubscriptionRkey(ctx, actor, entityUri);
+	return existing ?? (await createEntitySubscription(agent, entityUri));
+};
+
 export type VouchKind = "vouch" | "denounce";
 
 export interface VouchInput {
