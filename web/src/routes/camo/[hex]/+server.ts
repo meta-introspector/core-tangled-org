@@ -1,5 +1,6 @@
 import { createHmac } from "node:crypto";
 import { error } from "@sveltejs/kit";
+import { signableTarget } from "$lib/server/camotarget";
 import { getConfig } from "$lib/server/config";
 import type { RequestHandler } from "./$types";
 
@@ -22,6 +23,8 @@ export const GET: RequestHandler = ({ params }) => {
 	if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
 		error(400, "Not a camo url");
 	}
+	// the signer is publicly reachable, so it must not aim the worker at internal hosts
+	if (!signableTarget(parsed)) error(400, "Not a camo url");
 
 	// redirecting unsigned would make this an open redirect, so no secret means
 	// no images at all
