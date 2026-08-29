@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	"tangled.org/core/api/tangled"
+	"tangled.org/core/api/org_tangled"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
@@ -45,9 +45,9 @@ func setupQuotaTestXrpc(t *testing.T) (*Xrpc, syntax.DID, syntax.DID) {
 	return x, ownerDid, nonOwnerDid
 }
 
-func sendSetLimit(x *Xrpc, actor syntax.DID, input tangled.TempSpindleQuotaSet_Input) (*httptest.ResponseRecorder, int) {
+func sendSetLimit(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleQuotaSet_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
-	req := httptest.NewRequest(http.MethodPost, "/"+tangled.TempSpindleQuotaSetNSID, bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.TempSpindleQuotaSetNSID, bytes.NewReader(body))
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -57,9 +57,9 @@ func sendSetLimit(x *Xrpc, actor syntax.DID, input tangled.TempSpindleQuotaSet_I
 	return w, w.Code
 }
 
-func sendUnsetLimit(x *Xrpc, actor syntax.DID, input tangled.TempSpindleQuotaUnset_Input) (*httptest.ResponseRecorder, int) {
+func sendUnsetLimit(x *Xrpc, actor syntax.DID, input org_tangled.TempSpindleQuotaUnset_Input) (*httptest.ResponseRecorder, int) {
 	body, _ := json.Marshal(input)
-	req := httptest.NewRequest(http.MethodPost, "/"+tangled.TempSpindleQuotaUnsetNSID, bytes.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, "/"+org_tangled.TempSpindleQuotaUnsetNSID, bytes.NewReader(body))
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -70,7 +70,7 @@ func sendUnsetLimit(x *Xrpc, actor syntax.DID, input tangled.TempSpindleQuotaUns
 }
 
 func sendListLimits(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int) {
-	req := httptest.NewRequest(http.MethodGet, "/"+tangled.TempSpindleQuotaListNSID, nil)
+	req := httptest.NewRequest(http.MethodGet, "/"+org_tangled.TempSpindleQuotaListNSID, nil)
 	if actor != "" {
 		ctx := context.WithValue(req.Context(), ActorDid, actor)
 		req = req.WithContext(ctx)
@@ -81,7 +81,7 @@ func sendListLimits(x *Xrpc, actor syntax.DID) (*httptest.ResponseRecorder, int)
 }
 
 func sendGetLimit(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseRecorder, int) {
-	path := "/" + tangled.TempSpindleQuotaGetNSID
+	path := "/" + org_tangled.TempSpindleQuotaGetNSID
 	if query != "" {
 		path += "?" + query
 	}
@@ -96,7 +96,7 @@ func sendGetLimit(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseRe
 }
 
 func sendGetUsage(x *Xrpc, actor syntax.DID, query string) (*httptest.ResponseRecorder, int) {
-	path := "/" + tangled.TempSpindleQuotaUsageNSID
+	path := "/" + org_tangled.TempSpindleQuotaUsageNSID
 	if query != "" {
 		path += "?" + query
 	}
@@ -114,7 +114,7 @@ func TestQuota_OwnerAuth(t *testing.T) {
 	x, ownerDid, nonOwnerDid := setupQuotaTestXrpc(t)
 
 	limitVal := int64(10)
-	setInput := tangled.TempSpindleQuotaSet_Input{
+	setInput := org_tangled.TempSpindleQuotaSet_Input{
 		Did:      "did:plc:alice",
 		Resource: "workflows",
 		Limit:    &limitVal,
@@ -161,7 +161,7 @@ func TestQuota_OwnerAuth(t *testing.T) {
 		t.Fatalf("expected 401 for missing actor usage, got %d", code)
 	}
 
-	unsetInput := tangled.TempSpindleQuotaUnset_Input{
+	unsetInput := org_tangled.TempSpindleQuotaUnset_Input{
 		Did:      "did:plc:alice",
 		Resource: "workflows",
 	}
@@ -202,11 +202,11 @@ func TestQuota_ValidationErrors(t *testing.T) {
 
 	tests := []struct {
 		name  string
-		input tangled.TempSpindleQuotaSet_Input
+		input org_tangled.TempSpindleQuotaSet_Input
 	}{
 		{
 			name: "invalid DID",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "alice",
 				Resource: "workflows",
 				Limit:    &limitVal,
@@ -214,7 +214,7 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "malformed DID did:",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "did:",
 				Resource: "workflows",
 				Limit:    &limitVal,
@@ -222,7 +222,7 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "malformed DID notadid",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "notadid",
 				Resource: "workflows",
 				Limit:    &limitVal,
@@ -230,7 +230,7 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "empty resource",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "did:plc:alice",
 				Resource: "",
 				Limit:    &limitVal,
@@ -238,7 +238,7 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "resource too long",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "did:plc:alice",
 				Resource: strings.Repeat("a", 65),
 				Limit:    &limitVal,
@@ -246,14 +246,14 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "missing limit and unlimited",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:      "did:plc:alice",
 				Resource: "workflows",
 			},
 		},
 		{
 			name: "conflicting limit and unlimited",
-			input: tangled.TempSpindleQuotaSet_Input{
+			input: org_tangled.TempSpindleQuotaSet_Input{
 				Did:       "did:plc:alice",
 				Resource:  "workflows",
 				Limit:     &limitVal,
@@ -262,9 +262,9 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "negative limit",
-			input: func() tangled.TempSpindleQuotaSet_Input {
+			input: func() org_tangled.TempSpindleQuotaSet_Input {
 				neg := int64(-5)
-				return tangled.TempSpindleQuotaSet_Input{
+				return org_tangled.TempSpindleQuotaSet_Input{
 					Did:      "did:plc:alice",
 					Resource: "workflows",
 					Limit:    &neg,
@@ -273,9 +273,9 @@ func TestQuota_ValidationErrors(t *testing.T) {
 		},
 		{
 			name: "zero limit",
-			input: func() tangled.TempSpindleQuotaSet_Input {
+			input: func() org_tangled.TempSpindleQuotaSet_Input {
 				zero := int64(0)
-				return tangled.TempSpindleQuotaSet_Input{
+				return org_tangled.TempSpindleQuotaSet_Input{
 					Did:      "did:plc:alice",
 					Resource: "workflows",
 					Limit:    &zero,
@@ -295,32 +295,32 @@ func TestQuota_ValidationErrors(t *testing.T) {
 
 	unsetTests := []struct {
 		name  string
-		input tangled.TempSpindleQuotaUnset_Input
+		input org_tangled.TempSpindleQuotaUnset_Input
 	}{
 		{
 			name: "invalid did unset",
-			input: tangled.TempSpindleQuotaUnset_Input{
+			input: org_tangled.TempSpindleQuotaUnset_Input{
 				Did:      "not-a-did",
 				Resource: "workflows",
 			},
 		},
 		{
 			name: "malformed DID did: unset",
-			input: tangled.TempSpindleQuotaUnset_Input{
+			input: org_tangled.TempSpindleQuotaUnset_Input{
 				Did:      "did:",
 				Resource: "workflows",
 			},
 		},
 		{
 			name: "malformed DID notadid unset",
-			input: tangled.TempSpindleQuotaUnset_Input{
+			input: org_tangled.TempSpindleQuotaUnset_Input{
 				Did:      "notadid",
 				Resource: "workflows",
 			},
 		},
 		{
 			name: "empty resource unset",
-			input: tangled.TempSpindleQuotaUnset_Input{
+			input: org_tangled.TempSpindleQuotaUnset_Input{
 				Did:      "did:plc:alice",
 				Resource: "",
 			},
@@ -375,7 +375,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	limit2 := int64(524288000) // 500 MiB in raw bytes
 	unlimited := true
 
-	w, code := sendSetLimit(x, ownerDid, tangled.TempSpindleQuotaSet_Input{
+	w, code := sendSetLimit(x, ownerDid, org_tangled.TempSpindleQuotaSet_Input{
 		Did:      "did:plc:alice",
 		Resource: "workflows",
 		Limit:    &limit1,
@@ -384,7 +384,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 		t.Fatalf("expected 200 for set workflows, got %d (body: %s)", code, w.Body.String())
 	}
 
-	w, code = sendSetLimit(x, ownerDid, tangled.TempSpindleQuotaSet_Input{
+	w, code = sendSetLimit(x, ownerDid, org_tangled.TempSpindleQuotaSet_Input{
 		Did:      "did:plc:alice",
 		Resource: "cache_storage_bytes",
 		Limit:    &limit2,
@@ -393,7 +393,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 		t.Fatalf("expected 200 for set cache_storage_bytes, got %d", code)
 	}
 
-	w, code = sendSetLimit(x, ownerDid, tangled.TempSpindleQuotaSet_Input{
+	w, code = sendSetLimit(x, ownerDid, org_tangled.TempSpindleQuotaSet_Input{
 		Did:       "did:plc:repo123",
 		Resource:  "vcpus",
 		Unlimited: &unlimited,
@@ -406,7 +406,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for list limits, got %d", code)
 	}
-	var listOut tangled.TempSpindleQuotaList_Output
+	var listOut org_tangled.TempSpindleQuotaList_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &listOut); err != nil {
 		t.Fatalf("failed to unmarshal list limits output: %v", err)
 	}
@@ -462,7 +462,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for usage query, got %d", code)
 	}
-	var usageOut tangled.TempSpindleQuotaUsage_Output
+	var usageOut org_tangled.TempSpindleQuotaUsage_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &usageOut); err != nil {
 		t.Fatalf("failed to unmarshal usage output: %v", err)
 	}
@@ -474,7 +474,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for filtered usage, got %d", code)
 	}
-	var userUsageOut tangled.TempSpindleQuotaUsage_Output
+	var userUsageOut org_tangled.TempSpindleQuotaUsage_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &userUsageOut); err != nil {
 		t.Fatalf("failed to unmarshal filtered usage: %v", err)
 	}
@@ -486,7 +486,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for empty filtered usage, got %d", code)
 	}
-	var emptyUsageOut tangled.TempSpindleQuotaUsage_Output
+	var emptyUsageOut org_tangled.TempSpindleQuotaUsage_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &emptyUsageOut); err != nil {
 		t.Fatalf("failed to unmarshal empty usage output: %v", err)
 	}
@@ -494,7 +494,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 		t.Fatalf("expected 0 usages for nonexistent did, got %d", len(emptyUsageOut.Usages))
 	}
 
-	w, code = sendUnsetLimit(x, ownerDid, tangled.TempSpindleQuotaUnset_Input{
+	w, code = sendUnsetLimit(x, ownerDid, org_tangled.TempSpindleQuotaUnset_Input{
 		Did:      "did:plc:alice",
 		Resource: "workflows",
 	})
@@ -506,7 +506,7 @@ func TestQuota_RoundTrip(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for list limits after unset, got %d", code)
 	}
-	var afterUnsetOut tangled.TempSpindleQuotaList_Output
+	var afterUnsetOut org_tangled.TempSpindleQuotaList_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &afterUnsetOut); err != nil {
 		t.Fatalf("failed to unmarshal list limits output: %v", err)
 	}
@@ -530,7 +530,7 @@ func TestGetLimit(t *testing.T) {
 	}
 
 	limit := int64(7)
-	if _, code := sendSetLimit(x, ownerDid, tangled.TempSpindleQuotaSet_Input{Did: did, Resource: "workflows", Limit: &limit}); code != http.StatusOK {
+	if _, code := sendSetLimit(x, ownerDid, org_tangled.TempSpindleQuotaSet_Input{Did: did, Resource: "workflows", Limit: &limit}); code != http.StatusOK {
 		t.Fatal("set limit failed")
 	}
 
@@ -538,7 +538,7 @@ func TestGetLimit(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for a set override, got %d", code)
 	}
-	var out tangled.TempSpindleQuotaGet_Output
+	var out org_tangled.TempSpindleQuotaGet_Output
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -547,14 +547,14 @@ func TestGetLimit(t *testing.T) {
 	}
 
 	unlimited := true
-	if _, code := sendSetLimit(x, ownerDid, tangled.TempSpindleQuotaSet_Input{Did: did, Resource: "workflows", Unlimited: &unlimited}); code != http.StatusOK {
+	if _, code := sendSetLimit(x, ownerDid, org_tangled.TempSpindleQuotaSet_Input{Did: did, Resource: "workflows", Unlimited: &unlimited}); code != http.StatusOK {
 		t.Fatal("set unlimited failed")
 	}
 	w, code = sendGetLimit(x, ownerDid, "did="+did+"&resource=workflows")
 	if code != http.StatusOK {
 		t.Fatalf("expected 200 for an unlimited override, got %d", code)
 	}
-	out = tangled.TempSpindleQuotaGet_Output{}
+	out = org_tangled.TempSpindleQuotaGet_Output{}
 	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 		t.Fatalf("decode: %v", err)
 	}
