@@ -13,7 +13,6 @@ use jacquard_common::DefaultStr;
 use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
-use jacquard_common::deps::smol_str::SmolStr;
 use jacquard_common::types::string::AtUri;
 use lasso::{Key, Spur, ThreadedRodeo};
 use scc::HashMap as SccMap;

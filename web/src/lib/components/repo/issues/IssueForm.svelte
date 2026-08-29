@@ -96,7 +96,6 @@
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
 
-
 <form onsubmit={save.run} class="flex flex-col gap-4">
 	<div class="flex flex-col gap-1.5">
 		<label for="issue-title" class="typography-paragraph-small text-foreground-default"

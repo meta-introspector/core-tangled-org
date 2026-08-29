@@ -136,7 +136,9 @@
 			{...rest}
 		/>
 		{#if suffix}
-			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}">{suffix}</span>
+			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}"
+				>{suffix}</span
+			>
 		{/if}
 		{#if loading}
 			<Spinner class="{iconSize} shrink-0" />

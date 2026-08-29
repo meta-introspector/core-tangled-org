@@ -40,9 +40,7 @@
 		return hydrateNotifications(bobbin, result.notifications);
 	});
 	const all = $derived(
-		(loaded.data ?? []).map((n) =>
-			n.uri in overrides ? { ...n, read: overrides[n.uri] } : n
-		)
+		(loaded.data ?? []).map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
 	);
 
 	// the unread tab filters on the data as it loaded, never on the local read
