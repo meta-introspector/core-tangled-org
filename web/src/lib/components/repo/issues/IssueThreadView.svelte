@@ -27,8 +27,8 @@
 	import { createAction } from "$lib/action.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import {
-		createEntitySubscription,
 		deleteSubscription,
+		ensureEntitySubscription,
 		getSubscriptionRkey
 	} from "$lib/api/graph";
 	import { deleteIssue, type IssueRecord } from "$lib/api/issue";
@@ -122,15 +122,17 @@
 
 	const toggleSubscription = async () => {
 		const agent = auth.agent;
-		if (!agent) return;
+		const did = auth.currentDid;
+		if (!agent || !did || !props.bobbinUrl) return;
 		subError = null;
+		const ctx = createBobbinClient({ serviceUrl: props.bobbinUrl });
 		try {
 			if (subscribed && subRkey) {
 				await deleteSubscription(agent, subRkey);
 				subscribed = false;
 				subRkey = null;
 			} else {
-				subRkey = await createEntitySubscription(agent, entityUri);
+				subRkey = await ensureEntitySubscription(agent, ctx, did, entityUri);
 				subscribed = true;
 			}
 		} catch {
@@ -220,6 +222,11 @@
 				<Eye class="size-3" />
 			{/if}
 		</button>
+		{#if subError}
+			<span role="status" class="typography-paragraph-small text-foreground-danger"
+				>{subError}</span
+			>
+		{/if}
 	{/if}
 	<button
 		type="button"
