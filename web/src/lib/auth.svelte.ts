@@ -33,6 +33,7 @@ import {
 	upsertAccount
 } from "./auth/accounts";
 import { writePendingLogin } from "./auth/pending";
+import { safeReturnTo } from "./auth/returnTo";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
@@ -185,8 +186,7 @@ const resolveProfile = async (
 
 const returnToFromState = (state: object | null): string => {
 	if (state && typeof state === "object" && "returnTo" in state) {
-		const returnTo = state.returnTo;
-		if (typeof returnTo === "string") return returnTo;
+		return safeReturnTo(state.returnTo);
 	}
 	return "/";
 };
@@ -355,10 +355,11 @@ export const createAuth = (
 		resetLoggedOut(lastFailure);
 	};
 
-	const signIn = async (identifier: string, returnTo = "/") => {
+	const signIn = async (identifier: string, rawReturnTo = "/") => {
 		if (!browser) return;
 		configure();
 
+		const returnTo = safeReturnTo(rawReturnTo);
 		const trimmed = identifier.trim();
 		if (!trimmed) {
 			state = failureState("Handle or DID required");
