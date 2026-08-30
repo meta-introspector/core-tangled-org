@@ -172,6 +172,7 @@ export * as ShTangledRepoAddCollaborator from "./types/sh/tangled/repo/addCollab
 export * as ShTangledRepoAddSecret from "./types/sh/tangled/repo/addSecret.js";
 export * as ShTangledRepoArchive from "./types/sh/tangled/repo/archive.js";
 export * as ShTangledRepoArtifact from "./types/sh/tangled/repo/artifact.js";
+export * as ShTangledRepoBlame from "./types/sh/tangled/repo/blame.js";
 export * as ShTangledRepoBlob from "./types/sh/tangled/repo/blob.js";
 export * as ShTangledRepoBranch from "./types/sh/tangled/repo/branch.js";
 export * as ShTangledRepoBranches from "./types/sh/tangled/repo/branches.js";
