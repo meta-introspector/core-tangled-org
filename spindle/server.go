@@ -486,28 +486,52 @@ func (s *Spindle) Start(ctx context.Context) error {
 }
 
 func (s *Spindle) declareTapInterest(ctx context.Context) {
-	repos, err := s.db.AllRepos()
+	repos, reposErr := s.db.AllRepos()
+	if reposErr != nil {
+		s.l.Warn("tap declare: failed to load known repos", "err", reposErr)
+	}
+	members, membersErr := s.db.GetAllDids()
+	if membersErr != nil {
+		s.l.Warn("tap declare: failed to load known members", "err", membersErr)
+	}
+
+	seen := make(map[syntax.DID]struct{}, len(repos)+len(members)+1)
+	dids := make([]syntax.DID, 0, len(repos)+len(members)+1)
+	add := func(did syntax.DID) {
+		if did == "" {
+			return
+		}
+		if _, ok := seen[did]; ok {
+			return
+		}
+		seen[did] = struct{}{}
+		dids = append(dids, did)
+	}
+
+	owner, err := syntax.ParseDID(s.cfg.Server.Owner)
 	if err != nil {
-		s.l.Warn("tap declare: failed to load known repos", "err", err)
-		return
+		s.l.Warn("tap declare: invalid configured owner", "owner", s.cfg.Server.Owner, "err", err)
+	} else {
+		add(owner)
 	}
-	seen := make(map[syntax.DID]struct{}, len(repos))
-	dids := make([]syntax.DID, 0, len(repos))
-	for _, r := range repos {
-		if r.Owner == "" {
+	for _, member := range members {
+		did, err := syntax.ParseDID(member)
+		if err != nil {
+			s.l.Warn("tap declare: invalid known member", "did", member, "err", err)
 			continue
 		}
-		if _, ok := seen[r.Owner]; ok {
-			continue
-		}
-		seen[r.Owner] = struct{}{}
-		dids = append(dids, r.Owner)
+		add(did)
 	}
+	for _, repo := range repos {
+		add(repo.Owner)
+	}
+	sort.Slice(dids, func(i, j int) bool { return dids[i] < dids[j] })
+
 	if err := s.tap.AddOwnerDIDs(ctx, dids); err != nil {
 		s.l.Warn("tap declare: AddRepos rejected", "count", len(dids), "err", err)
 		return
 	}
-	s.l.Info("tap declare: known owner DIDs registered", "count", len(dids))
+	s.l.Info("tap declare: owner DIDs registered", "count", len(dids))
 }
 
 func Run(ctx context.Context) error {

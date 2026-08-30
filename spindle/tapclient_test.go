@@ -4,17 +4,20 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
-	"tangled.org/core/jetstream"
 	"testing"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/eventconsumer"
 	"tangled.org/core/idresolver"
+	"tangled.org/core/jetstream"
 	"tangled.org/core/notifier"
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/artifactstore"
@@ -22,10 +25,52 @@ import (
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/secrets"
-	"tangled.org/core/workflow"
-
 	"tangled.org/core/tapc"
+	"tangled.org/core/workflow"
 )
+
+func TestDeclareTapInterestBootstrapsConfiguredOwner(t *testing.T) {
+	d, _ := newTestSpindleDB(t)
+	owner := syntax.DID("did:plc:spindleowner")
+	requests := make(chan []syntax.DID, 1)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/repos/add" {
+			http.NotFound(w, r)
+			return
+		}
+		var body struct {
+			DIDs []syntax.DID `json:"dids"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		requests <- body.DIDs
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer server.Close()
+
+	cfg := &config.Config{}
+	cfg.Server.Owner = owner.String()
+	s := &Spindle{
+		db:  d,
+		l:   slog.Default(),
+		cfg: cfg,
+	}
+	tapClient := tapc.NewClient(server.URL, "")
+	s.tap = &Tap{spindle: s, tap: tapClient}
+
+	s.declareTapInterest(context.Background())
+
+	select {
+	case dids := <-requests:
+		if len(dids) != 1 || dids[0] != owner {
+			t.Fatalf("tap interest = %v, want [%s]", dids, owner)
+		}
+	default:
+		t.Fatal("configured owner was not declared to tap")
+	}
+}
 
 func TestProcessRepo_MembershipCheck(t *testing.T) {
 	d, e := newTestSpindleDB(t)
