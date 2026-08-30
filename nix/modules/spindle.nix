@@ -1003,6 +1003,8 @@ in
 
         virtualisation.docker.enable = true;
 
+        boot.kernelModules = ["vhost" "vsock" "vhost_vsock"];
+
         systemd.services =
           {
             spindle-mill-executors = mkIf hasRegistrations {
