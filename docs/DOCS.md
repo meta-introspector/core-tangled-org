@@ -2058,6 +2058,7 @@ clear error. You'll need:
 
 On NixOS, the [spindle
 module](https://tangled.org/tangled.org/core/blob/master/nix/modules/spindle.nix)
+enables the `vhost`, `vsock` and `vhost_vsock` kernel modules and
 puts `qemu`, `e2fsprogs`, `slirp4netns`, `iproute2` and
 `util-linux` on the service's `PATH` for you.
 
