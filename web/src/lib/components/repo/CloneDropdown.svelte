@@ -1,11 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import Check from "$icon/check";
-	import Copy from "$icon/copy";
 	import Download from "$icon/download";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import { createCopyFeedback } from "$lib/copy.svelte";
 	import type { RepoInfo } from "./types";
 
 	interface Props {
@@ -26,7 +24,6 @@
 	const origin = $derived(page.url.origin);
 
 	let permalink = $state(false);
-	const copyFeedback = createCopyFeedback();
 
 	const urls = $derived([
 		{
@@ -89,19 +86,12 @@
 					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 typography-monospace-small whitespace-nowrap text-foreground-default select-all"
 					>{value}</span
 				>
-				<button
-					type="button"
-					class="cursor-pointer px-3 py-2 text-foreground-subtle hover:text-foreground-default"
+				<CopyButton
+					{value}
+					label={`Copy ${entry.label} clone url`}
 					title="Copy to clipboard"
-					aria-label={`Copy ${entry.label} clone url`}
-					onclick={() => void copyFeedback.copy(entry.label, value)}
-				>
-					{#if copyFeedback.copied === entry.label}
-						<Check class="size-4" aria-hidden="true" />
-					{:else}
-						<Copy class="size-4" aria-hidden="true" />
-					{/if}
-				</button>
+					class="rounded-none px-3 py-2 text-foreground-subtle hover:text-foreground-default"
+				/>
 			</div>
 		</div>
 	{/each}

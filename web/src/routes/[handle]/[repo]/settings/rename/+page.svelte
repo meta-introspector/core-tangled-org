@@ -2,6 +2,7 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -10,15 +11,10 @@
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
 	import FormActions from "$lib/components/settings/FormActions.svelte";
-	import Copy from "$icon/copy";
-	import CopyCheck from "$icon/copy-check";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
-	import { createCopyFeedback } from "$lib/copy.svelte";
 
 	let { data } = $props();
-
-	const copyFeedback = createCopyFeedback();
 
 	let name = $state("");
 
@@ -58,18 +54,12 @@
 					>
 						{url}
 					</code>
-					<button
-						type="button"
-						onclick={() => void copyFeedback.copy(url)}
-						aria-label="Copy {url}"
-						class="cursor-pointer text-foreground-muted hover:text-foreground-default"
-					>
-						{#if copyFeedback.copied === url}
-							<CopyCheck class="size-3.5" aria-hidden="true" />
-						{:else}
-							<Copy class="size-3.5" aria-hidden="true" />
-						{/if}
-					</button>
+					<CopyButton
+						value={url}
+						size="mini"
+						label="Copy {url}"
+						class="text-foreground-muted hover:text-foreground-default"
+					/>
 				</div>
 			{/each}
 		</div>
