@@ -4,7 +4,6 @@
 	import { now as tidNow } from "@atcute/tid";
 	import Eye from "$icon/eye";
 	import EyeOff from "$icon/eye-off";
-	import Workflow from "$icon/workflow";
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
@@ -49,6 +48,9 @@
 	import type { CommitSummary } from "$lib/components/repo/types";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import PullActions, { type MergeStyle } from "$lib/components/repo/pulls/PullActions.svelte";
+	import PullApproveCi, {
+		type PullCiApproval
+	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitListInterdiff from "$lib/components/repo/pulls/PullCommitListInterdiff.svelte";
 	import PullCommitListDiff from "$lib/components/repo/pulls/PullCommitListDiff.svelte";
@@ -59,6 +61,9 @@
 		Exclude<Awaited<PageData["page"]>, { redirectTo: string }> & {
 			view: PullRouteView;
 			uri: string;
+			// the spindle reads behind this aren't wired yet, so the CI approval stays
+			// hidden until the load starts filling it in
+			ci?: PullCiApproval;
 		};
 
 	interface Props {
@@ -75,6 +80,12 @@
 	let view = $derived(data.view);
 
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
+	const isForkBased = $derived(data.sourceRepoDid !== data.repo.repoDid);
+
+	let canPush = $state(false);
+	$effect(() => {
+		void data.viewerCanPush.then((can) => (canPush = can));
+	});
 
 	const pullState = $derived(pull.state);
 	const head = $derived(pull.versions.at(-1)?.head);
@@ -385,6 +396,19 @@
 
 	const sourceBranch = $derived(pull.source?.branch ?? "");
 
+	// a fork's workflows run only once someone with push access vouches for the round,
+	// and only while nothing has run for its head yet
+	const ciApproval = $derived(
+		canPush &&
+			pullState === "open" &&
+			isForkBased &&
+			data.repo.spindle &&
+			data.ci &&
+			!data.ci.hasPipeline
+			? data.ci
+			: null
+	);
+
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
 		if (!isAuthor || pullState !== "open" || !sourceBranch) return undefined;
@@ -520,13 +544,12 @@
 								Resubmit
 							</Button>
 						{/if}
-						<Button
-							icon={Workflow}
-							title="Approve CI run from this pull request"
-							disabled
-						>
-							Approve CI
-						</Button>
+						{#if ciApproval}
+							<PullApproveCi
+								changedWorkflows={ciApproval.changedWorkflows}
+								approve={ciApproval.approve}
+							/>
+						{/if}
 					{/snippet}
 				</PullCommitListHeader>
 				<ErrorAlert label={resubmit.error} />
