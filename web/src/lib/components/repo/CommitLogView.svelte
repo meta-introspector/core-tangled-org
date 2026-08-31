@@ -2,7 +2,6 @@
 	import { resolve } from "$app/paths";
 	import Ellipsis from "$icon/ellipsis";
 	import FolderCode from "$icon/folder-code";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -45,15 +44,16 @@
 {#snippet authorCell(commit: CommitSummary)}
 	<span class="flex items-center gap-1">
 		{#if commit.authorHandle}
-			<User did={commit.authorDid} handle={commit.authorHandle} size="small" link />
+			<User did={commit.authorDid} handle={commit.authorHandle} link />
 		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
-			<Avatar size="large" />
-			<a href="mailto:{commit.authorEmail}" class="no-underline hover:underline">
-				{commit.authorName}
+			<a
+				href="mailto:{commit.authorEmail}"
+				class="inline-flex items-center text-inherit hover:underline"
+			>
+				<User handle={commit.authorName} />
 			</a>
 		{:else}
-			<Avatar size="large" />
-			<span>{commit.authorName}</span>
+			<User did={commit.authorDid} handle={commit.authorName} />
 		{/if}
 	</span>
 {/snippet}
