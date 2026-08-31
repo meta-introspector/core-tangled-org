@@ -32,7 +32,9 @@ type Xrpc struct {
 	logger     *slog.Logger
 	httpClient *http.Client
 	v2Client   *http.Client
-	inflight   *inflightTracker
+	// write usually takes longer. for example; merge
+	v2WriteClient *http.Client
+	inflight      *inflightTracker
 }
 
 func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client, indexer *repoindexer.Indexer, resolver *idresolver.Resolver, ks *knotstream.KnotStream) *Xrpc {
@@ -43,16 +45,17 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		httpClient.Transport = ssrf.PublicOnlyTransport()
 	}
 	return &Xrpc{
-		cfg:        cfg,
-		db:         db,
-		rdb:        rdb,
-		indexer:    indexer,
-		resolver:   resolver,
-		ks:         ks,
-		logger:     log.SubLogger(logger, "xrpc"),
-		httpClient: httpClient,
-		v2Client:   &http.Client{Timeout: 10 * time.Second},
-		inflight:   newInflightTracker(),
+		cfg:           cfg,
+		db:            db,
+		rdb:           rdb,
+		indexer:       indexer,
+		resolver:      resolver,
+		ks:            ks,
+		logger:        log.SubLogger(logger, "xrpc"),
+		httpClient:    httpClient,
+		v2Client:      &http.Client{Timeout: 10 * time.Second},
+		v2WriteClient: &http.Client{Timeout: 5 * time.Minute},
+		inflight:      newInflightTracker(),
 	}
 }
 
@@ -86,6 +89,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/sh.tangled.git.temp2.getInterdiff", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.listCommits", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.mergeCheck", x.proxyV2)
+		r.Post("/sh.tangled.git.mergeCommit", x.proxyV2)
 	})
 
 	return r
@@ -123,7 +127,11 @@ func (x *Xrpc) proxyRequest(w http.ResponseWriter, r *http.Request, hostname, sc
 		}
 	}
 
-	upstreamResp, err := x.v2Client.Do(upstreamReq)
+	client := x.v2Client
+	if req.Method != http.MethodGet {
+		client = x.v2WriteClient
+	}
+	upstreamResp, err := client.Do(upstreamReq)
 	if err != nil {
 		x.logger.Warn("proxy request failed", "err", err)
 		writeJson(w, http.StatusBadRequest, atclient.ErrorBody{Name: "BadRequest", Message: "failed to proxy to v2 mirror"})
