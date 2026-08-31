@@ -7,6 +7,7 @@
 		ownerHandle: string;
 		repoName: string;
 		pipeline: PipelineSummary;
+		rounded?: CardVariants["rounded"];
 		border?: CardVariants["border"];
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
@@ -18,6 +19,7 @@
 		ownerHandle,
 		repoName,
 		pipeline,
+		rounded = true,
 		border = true,
 		shadow = false,
 		background = true,
@@ -26,6 +28,7 @@
 </script>
 
 <Card
+	{rounded}
 	{border}
 	{shadow}
 	{background}
