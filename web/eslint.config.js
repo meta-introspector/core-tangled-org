@@ -37,6 +37,7 @@ export default defineConfig(
 				projectService: {
 					allowDefaultProject: [
 						".storybook/MockAuth.svelte",
+						".storybook/MockNotifications.svelte",
 						".storybook/BoneCaptureDecorator.svelte",
 						".storybook/WorkflowRunReplay.svelte"
 					]
