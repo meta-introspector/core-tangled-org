@@ -166,7 +166,7 @@ here</a>.</p>
 		await expect(canvas.getByText(`${codeLineCount} lines`)).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "main" })).toBeVisible();
 		await expect(canvas.getByText("TypeScript")).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "View raw" })).toBeVisible();
+		await expect(canvas.getByRole("link", { name: "Download" })).toBeVisible();
 		await waitFor(() =>
 			expect(shadowText(canvasElement)).toContain(
 				'onError: (error) => logger.error({ error }, "request failed")'
@@ -190,7 +190,7 @@ here</a>.</p>
 	play={async ({ canvas, canvasElement, userEvent }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { level: 1, name: /Tangled/ })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "spindle" })).toBeVisible();
-		await userEvent.click(canvas.getByRole("button", { name: "View code" }));
+		await userEvent.click(canvas.getByRole("button", { name: "Source" }));
 		await waitFor(() => expect(shadowText(canvasElement)).toContain("## Contributing"));
 	}}
 />
