@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		/** Figma uses 16px on General's label blocks and 14px on Access/Pipelines */
@@ -55,7 +56,7 @@
 		</div>
 	{/if}
 	{#if separator}
-		<hr class="w-full border-0 border-t border-border-default" />
+		<Separator />
 	{/if}
 	{#if children}
 		{@render children()}
