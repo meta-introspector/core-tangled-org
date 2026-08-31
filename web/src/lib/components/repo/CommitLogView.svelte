@@ -1,16 +1,14 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Copy from "$icon/copy";
-	import CopyCheck from "$icon/copy-check";
 	import Ellipsis from "$icon/ellipsis";
 	import FolderCode from "$icon/folder-code";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import { createCopyFeedback } from "$lib/copy.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "./types";
@@ -42,7 +40,6 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
 	let expanded = $state<Record<string, boolean>>({});
-	const copyFeedback = createCopyFeedback();
 </script>
 
 {#snippet authorCell(commit: CommitSummary)}
@@ -85,19 +82,7 @@
 {/snippet}
 
 {#snippet copyButton(commit: CommitSummary)}
-	<button
-		type="button"
-		class="cursor-pointer rounded-sm p-1 hover:bg-background-inset"
-		title="Copy SHA"
-		aria-label="Copy SHA"
-		onclick={() => void copyFeedback.copy(commit.hash)}
-	>
-		{#if copyFeedback.copied === commit.hash}
-			<CopyCheck class="size-4" aria-hidden="true" />
-		{:else}
-			<Copy class="size-4" aria-hidden="true" />
-		{/if}
-	</button>
+	<CopyButton value={commit.hash} size="mini" label="Copy SHA" title="Copy SHA" />
 {/snippet}
 
 {#snippet pipelineCell(commit: CommitSummary)}

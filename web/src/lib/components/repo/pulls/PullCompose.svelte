@@ -6,8 +6,6 @@
 	import { now as tidNow } from "@atcute/tid";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import ArrowLeftRight from "$icon/arrow-left-right";
-	import Copy from "$icon/copy";
-	import CopyCheck from "$icon/copy-check";
 	import FolderCode from "$icon/folder-code";
 	import GitCommitVertical from "$icon/git-commit-vertical";
 	import GitPullRequestCreate from "$icon/git-pull-request-create";
@@ -26,6 +24,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
@@ -254,14 +253,6 @@
 	});
 
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
-
-	// hash of the row whose copy button last fired, so its icon can flip
-	let copied = $state("");
-	const copySha = async (hash: string) => {
-		await navigator.clipboard.writeText(hash);
-		copied = hash;
-		setTimeout(() => (copied = copied === hash ? "" : copied), 1500);
-	};
 
 	const PATCH_PLACEHOLDER = [
 		"diff --git a/file.txt b/file.txt",
@@ -517,18 +508,13 @@
 								</span>
 								<Separator orientation="vertical" class="-my-2" />
 								<span class="flex shrink-0 items-center gap-1">
-									<button
-										type="button"
-										class="cursor-pointer rounded-sm p-1 text-foreground-subtle hover:bg-background-muted"
+									<CopyButton
+										value={commit.hash}
+										size="mini"
+										label="Copy SHA"
 										title="Copy SHA"
-										onclick={() => copySha(commit.hash)}
-									>
-										{#if copied === commit.hash}
-											<CopyCheck class="size-4" aria-hidden="true" />
-										{:else}
-											<Copy class="size-4" aria-hidden="true" />
-										{/if}
-									</button>
+										class="text-foreground-subtle hover:bg-background-muted"
+									/>
 									<a
 										href={resolve(
 											`/${view.sourceRepoPath}/tree/${commit.hash}` as "/"
