@@ -17,12 +17,17 @@
 		await userEvent.click(canvas.getByRole("button", { name: "Copy contents" }));
 		await expect(written).toEqual(["export const answer = 42;\n"]);
 
-		await expect(canvas.getByRole("link", { name: "View raw" })).toHaveAttribute(
+		const download = canvas.getByRole("link", { name: "Download" });
+		await expect(download).toHaveAttribute("download", "BlobView.svelte");
+	};
+
+	const linksToRaw = async ({ canvas }: PlayContext) => {
+		const raw = canvas.getByRole("link", { name: "Raw" });
+		await expect(raw).toHaveAttribute(
 			"href",
 			"/dawn/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte"
 		);
-		const download = canvas.getByRole("link", { name: "Download" });
-		await expect(download).toHaveAttribute("download", "BlobView.svelte");
+		await expect(raw).toHaveAttribute("target", "_blank");
 	};
 
 	const showsLanguageChip = async ({ canvas, canvasElement }: PlayContext) => {
@@ -31,8 +36,12 @@
 	};
 
 	const flipsView = async ({ canvas, userEvent }: PlayContext) => {
-		await userEvent.click(canvas.getByRole("button", { name: "View code" }));
-		await expect(canvas.getByRole("button", { name: "View rendered" })).toBeVisible();
+		const source = canvas.getByRole("button", { name: "Source" });
+		const preview = canvas.getByRole("button", { name: "Preview" });
+		await expect(preview).toHaveAttribute("aria-pressed", "true");
+		await userEvent.click(source);
+		await expect(source).toHaveAttribute("aria-pressed", "true");
+		await expect(preview).toHaveAttribute("aria-pressed", "false");
 	};
 
 	const { Story } = defineMeta({
@@ -53,6 +62,8 @@
 </script>
 
 <Story name="Code file" play={copiesContents} />
+
+<Story name="Raw link" play={linksToRaw} />
 
 <Story
 	name="Language chip"
@@ -88,7 +99,7 @@
 	}}
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("spindle")).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: "View raw" })).toBeNull();
-		await expect(canvas.queryByRole("button", { name: "Download" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Download" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Raw" })).toBeNull();
 	}}
 />
