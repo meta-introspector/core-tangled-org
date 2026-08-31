@@ -31,17 +31,26 @@ export interface GitTarget {
 	via: "mirror" | "bobbin";
 }
 
+export const knotMirrorTarget = (
+	config: GitServiceConfig,
+	repo: { repoDid: string },
+	fetch: typeof globalThis.fetch
+): GitTarget => {
+	if (!config.knotMirrorUrl) throw new Error("No knot mirror is configured");
+	return {
+		ctx: createKnotMirrorClient(config.knotMirrorUrl, fetch),
+		repo: repo.repoDid as Did,
+		via: "mirror"
+	};
+};
+
 export const gitTarget = (
 	config: GitServiceConfig,
 	repo: { uri: string; repoDid?: string },
 	fetch: typeof globalThis.fetch
 ): GitTarget =>
 	config.knotMirrorUrl && repo.repoDid
-		? {
-				ctx: createKnotMirrorClient(config.knotMirrorUrl, fetch),
-				repo: repo.repoDid as Did,
-				via: "mirror"
-			}
+		? knotMirrorTarget(config, { repoDid: repo.repoDid }, fetch)
 		: {
 				ctx: createBobbinClient({ serviceUrl: config.bobbinUrl, fetch }),
 				repo: repo.uri as ResourceUri,

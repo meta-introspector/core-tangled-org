@@ -1,5 +1,12 @@
 import { jsonGet } from "./_request";
-import { splitMessage, type CommitSummary } from "./repo";
+import {
+	coAuthorsFrom,
+	didFromSignature,
+	FULL_HASH_RE,
+	splitMessage,
+	type CommitDetail,
+	type CommitSummary
+} from "./repo";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext, XrpcRequestInit } from "./client";
 import type { Revspec } from "./pullRoute";
@@ -23,6 +30,21 @@ export const listCommits = (
 	params: ListCommits.$params,
 	init?: XrpcRequestInit
 ) => jsonGet<ListCommits.$output>(ctx, LIST_COMMITS_NSID, params, init);
+
+export const commitAtRef = async (
+	ctx: BobbinContext,
+	repo: Did,
+	ref: string,
+	init?: XrpcRequestInit
+): Promise<MirrorCommit | undefined> => {
+	const page = await listCommits(ctx, { repo, ranges: [ref], limit: 1 }, init);
+	const first = page.commits[0];
+	if (!first || !FULL_HASH_RE.test(ref) || first.oid.toLowerCase() === ref.toLowerCase()) {
+		return first;
+	}
+	const exact = await listCommits(ctx, { repo, ranges: [`${ref}^..${ref}`], limit: 100 }, init);
+	return exact.commits.find((commit) => commit.oid.toLowerCase() === ref.toLowerCase());
+};
 
 const LOG_LIMIT = 100;
 
@@ -92,6 +114,9 @@ export const diffFileStat = (file: MirrorFileDiff): { insertions: number; deleti
 	return { insertions, deletions };
 };
 
+export const mirrorChangeId = (commit: MirrorCommit): string | undefined =>
+	commit.extraHeaders.find((header) => header.key === "change-id")?.value;
+
 export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 	const [subject, body] = splitMessage(commit.message);
 	return {
@@ -104,7 +129,28 @@ export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 		when: commit.committer.when ?? commit.author.when,
 		// the pull page links a commit row as `firstParent..commit`
 		parent: commit.parents[0],
-		// jj stashes the change id in a commit header, same lookup the appview does
-		changeId: commit.extraHeaders.find((header) => header.key === "change-id")?.value
+		changeId: mirrorChangeId(commit)
+	};
+};
+
+export const toMirrorCommitDetail = (commit: MirrorCommit): CommitDetail => {
+	const [subject, body] = splitMessage(commit.message);
+	const committerWhen = commit.committer.when ?? "";
+	return {
+		hash: commit.oid,
+		shortHash: commit.oid.slice(0, 8),
+		subject,
+		body,
+		authorName: commit.author.name,
+		authorEmail: commit.author.email,
+		authorDid: didFromSignature(commit.author.email),
+		authorWhen: commit.author.when ?? "",
+		committerName: commit.committer.name,
+		committerEmail: commit.committer.email,
+		committerWhen,
+		coAuthors: coAuthorsFrom(commit.message, committerWhen).map(({ Name, Email }) => ({
+			name: Name,
+			email: Email
+		}))
 	};
 };

@@ -3,6 +3,7 @@ import {
 	blobRawUrl,
 	branches,
 	gitTarget,
+	knotMirrorTarget,
 	log,
 	resolveDefaultBranch,
 	tag,
@@ -42,6 +43,13 @@ describe("gitTarget", () => {
 		expect(target.ctx.serviceUrl).toBe("https://bobbin.example");
 		expect(target.repo).toBe(repo.uri);
 		expect(target.via).toBe("bobbin");
+	});
+
+	it("can require the mirror without a bobbin fallback", () => {
+		expect(() =>
+			knotMirrorTarget({ ...config, knotMirrorUrl: "" }, repo, globalThis.fetch)
+		).toThrow("No knot mirror is configured");
+		expect(knotMirrorTarget(config, repo, globalThis.fetch).via).toBe("mirror");
 	});
 });
 

@@ -53,6 +53,7 @@
   "vars": {
     "BOBBIN_HYDRANT_URL": "https://api.tangled.org",
     "BOBBIN_SLINGSHOT_URL": "https://api.tangled.org",
+    "BOBBIN_MIRROR_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_SERVICE_DID": "did:web:api.tangled.org",
     "BOBBIN_LOG": "info",
