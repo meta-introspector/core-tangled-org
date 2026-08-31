@@ -1,0 +1,15 @@
+at://did:plc:3fwecdnvtcscjnrx2p4n7alz/sh.tangled.feed.star/3mgahe4hm2422 error=missing field `subject` at line 1 column 130
+at://did:plc:3fwecdnvtcscjnrx2p4n7alz/sh.tangled.feed.star/3mgcw3y3jlb22 error=missing field `subject` at line 1 column 115
+at://did:plc:jn72xozs3hiq3gb4bqr2gzgz/sh.tangled.repo/vis-test-1781760652 error=invalid type: map, expected a string at line 1 column 130
+at://did:plc:useqzgsgxz2nhnurhu4377f5/sh.tangled.publicKey/3mqjcfhh2ug23 error=missing field `name` at line 1 column 187
+at://did:plc:useqzgsgxz2nhnurhu4377f5/sh.tangled.publicKey/3mqjcfhgvee24 error=missing field `name` at line 1 column 187
+at://did:plc:useqzgsgxz2nhnurhu4377f5/sh.tangled.publicKey/3mqjcfhgy6t24 error=missing field `name` at line 1 column 187
+at://did:plc:useqzgsgxz2nhnurhu4377f5/sh.tangled.publicKey/3mqjcfhgywd2h error=missing field `name` at line 1 column 187
+at://did:plc:4hawmtgzjx3vclfyphbhfn7v/sh.tangled.graph.follow/3mqkb3q73u62e error=error in `sh.tangled.repo`: regex failure - invalid at line 1 column 98
+at://did:plc:ygja2cua5eieiepwctxyopcx/sh.tangled.graph.vouch/3mlam2faw6q2o error=vouch rkey 3mlam2faw6q2o is not a did
+at://did:plc:qfpnj4og54vl56wngdriaxug/sh.tangled.repo.pull/3lk7gotmvob22 error=pull has no target branch
+at://did:plc:qfpnj4og54vl56wngdriaxug/sh.tangled.repo.pull/3lkcaui2mlz22 error=pull has no target branch
+at://did:plc:ygja2cua5eieiepwctxyopcx/sh.tangled.graph.vouch/3mlam2faw6q2o error=vouch rkey 3mlam2faw6q2o is not a did
+
+at://did:plc:lequzxcenrqczsr4gxexhmg4/sh.tangled.actor.profile/self error=error in `myles`: regex failure - invalid at line 1 column 160
+at://did:plc:j4ehdhgvkkroovmym3ecuhqu/sh.tangled.actor.profile/self error=invalid type: string "true", expected a boolean at line 1 column 52

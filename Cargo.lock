@@ -8722,6 +8722,55 @@ dependencies = [
 ]
 
 [[package]]
+name = "sh_org"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "chrono",
+ "cid",
+ "futures",
+ "ipld-core",
+ "jacquard-common",
+ "jacquard-repo",
+ "lexicons",
+ "regex",
+ "reqwest 0.13.5",
+ "rusqlite",
+ "serde",
+ "serde_ipld_dagcbor",
+ "serde_json",
+ "sha2 0.11.0",
+ "tokio",
+ "tokio-tungstenite 0.29.0",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
+name = "sh_org_knot_check"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "cid",
+ "futures",
+ "ipld-core",
+ "jacquard-common",
+ "knot-cob",
+ "knot-cobs",
+ "knot-git",
+ "knot-record",
+ "knot-runtime",
+ "knot-types",
+ "rusqlite",
+ "serde",
+ "serde_ipld_dagcbor",
+ "serde_json",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

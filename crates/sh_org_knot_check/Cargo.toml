@@ -1,0 +1,25 @@
+[package]
+name = "sh_org_knot_check"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+chrono = { workspace = true }
+cid = { workspace = true }
+futures = { workspace = true }
+ipld-core = { workspace = true }
+jacquard-common = { workspace = true }
+knot-cob = { workspace = true }
+knot-cobs = { workspace = true }
+knot-git = { workspace = true }
+knot-record = { workspace = true }
+knot-runtime = { workspace = true }
+knot-types = { workspace = true }
+rusqlite = { version = "0.38", features = ["bundled"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }

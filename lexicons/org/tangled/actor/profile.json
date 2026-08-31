@@ -79,7 +79,8 @@
             "type": "ref",
             "description": "Self-label values for this record. Most common use-case is 'bot'.",
             "ref": "com.atproto.label.defs#selfLabels"
-          }
+          },
+          "createdAt": { "type": "string", "format": "datetime" }
         }
       }
     }

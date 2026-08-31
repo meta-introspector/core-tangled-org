@@ -1,0 +1,32 @@
+[package]
+name = "sh_org"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "sh_org"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+chrono = { workspace = true }
+cid = { workspace = true }
+futures = { workspace = true }
+ipld-core = { workspace = true }
+jacquard-common = { workspace = true }
+jacquard-repo = { workspace = true }
+lexicons = { workspace = true }
+reqwest = { workspace = true, features = ["blocking"] }
+regex = { workspace = true }
+rusqlite = { version = "0.38", features = ["bundled"] }
+serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tokio = { workspace = true }
+tokio-tungstenite = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+tracing-subscriber = { workspace = true }
