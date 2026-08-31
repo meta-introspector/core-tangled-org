@@ -19,11 +19,19 @@
 		contents?: FileContentsResult;
 		diffStyle?: DiffStyle;
 		open?: boolean;
+		stickyTop?: "page" | "viewport";
 		// registers this card with the list's shared IntersectionObserver
 		observe: Action<HTMLElement>;
 	}
 
-	let { file, contents, diffStyle = "unified", open = true, observe }: Props = $props();
+	let {
+		file,
+		contents,
+		diffStyle = "unified",
+		open = true,
+		stickyTop = "page",
+		observe
+	}: Props = $props();
 
 	// the diff endpoint hands us metadata only, so unlike the commit page we give
 	// pierre both file contents and let it diff them — which is also what makes
@@ -73,8 +81,12 @@
 
 <div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm drop-shadow-xs">
 	<details id="file-{file.name}" {open} class="group w-full">
-		<!-- sticks below the diff toolbar, which is itself sticky at top-11 -->
-		<summary class="sticky top-24.5 z-10 cursor-pointer list-none bg-background-default">
+		<summary
+			class={[
+				"sticky z-10 cursor-pointer list-none bg-background-default",
+				stickyTop === "viewport" ? "top-13.5" : "top-24.5"
+			]}
+		>
 			<div
 				class="flex justify-between rounded-sm border border-border-default bg-background-default group-open:rounded-b-none"
 			>

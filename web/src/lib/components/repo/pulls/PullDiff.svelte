@@ -23,6 +23,7 @@
 		loading?: boolean;
 		initialDiffStyle?: DiffStyle;
 		downloadUrls?: { patch: string; diff: string };
+		stickyTop?: "page" | "viewport";
 	}
 
 	let {
@@ -31,7 +32,8 @@
 		error,
 		loading = false,
 		initialDiffStyle = "unified",
-		downloadUrls
+		downloadUrls,
+		stickyTop = "page"
 	}: Props = $props();
 
 	let treeOpen = $state(true);
@@ -43,9 +45,19 @@
 	<!-- file tree -->
 	{#if treeOpen}
 		<aside
-			class="sticky top-11 flex max-h-[calc(100vh-3.75rem)] w-fit min-w-40 max-w-80 shrink-0 flex-col self-start"
+			class={[
+				"sticky flex w-fit max-w-80 min-w-40 shrink-0 flex-col self-start",
+				stickyTop === "viewport"
+					? "top-0 max-h-[calc(100vh-1rem)]"
+					: "top-11 max-h-[calc(100vh-3.75rem)]"
+			]}
 		>
-			<div class="sticky top-11 bg-background-default py-2">
+			<div
+				class={[
+					"sticky bg-background-default py-2",
+					stickyTop === "viewport" ? "top-0" : "top-11"
+				]}
+			>
 				<Button icon={PanelLeftClose} onclick={() => (treeOpen = false)} />
 			</div>
 			<div class="min-h-0 flex-1 overflow-y-auto typography-paragraph-small">
@@ -63,7 +75,10 @@
 	<!-- diffs -->
 	<div class="min-w-0 flex-1">
 		<div
-			class="sticky top-11 z-20 flex items-center justify-between bg-background-default py-2"
+			class={[
+				"sticky z-20 flex items-center justify-between bg-background-default py-2",
+				stickyTop === "viewport" ? "top-0" : "top-11"
+			]}
 		>
 			<div class="flex items-center gap-3">
 				{#if !treeOpen}
@@ -123,12 +138,14 @@
 				</ButtonGroup>
 			</div>
 		</div>
-		<!-- sits just above the first file header's sticky position (top-24.5). the
-		     toolbar above assumes a fixed height, which can be off by a few pixels
-		     at some viewport sizes; this shim plugs the resulting gap so the diff
-		     scrolling underneath doesn't peek through. harmless when there's no gap:
-		     the toolbar's higher z-index paints over it. -->
-		<div class="sticky top-18.5 -mb-6 h-6 bg-background-default" aria-hidden="true"></div>
+		<!-- plugs rounding gaps between the sticky toolbar and file headers -->
+		<div
+			class={[
+				"sticky -mb-6 h-6 bg-background-default",
+				stickyTop === "viewport" ? "top-7.5" : "top-18.5"
+			]}
+			aria-hidden="true"
+		></div>
 
 		{#if error}
 			<div
@@ -140,7 +157,7 @@
 			<!-- a new diff gets a fresh fill pool by teardown, so a version switch
 			     cannot show the previous version's text under a repeated file path -->
 			{#key diff}
-				<PullDiffFileList {deps} {diff} {diffStyle} {allOpen} />
+				<PullDiffFileList {deps} {diff} {diffStyle} {allOpen} {stickyTop} />
 			{/key}
 		{:else if diff}
 			<div

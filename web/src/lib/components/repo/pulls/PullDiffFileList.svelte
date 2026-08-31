@@ -16,9 +16,10 @@
 		diff: PullDiff;
 		diffStyle?: DiffStyle;
 		allOpen?: boolean;
+		stickyTop?: "page" | "viewport";
 	}
 
-	let { deps, diff, diffStyle = "unified", allOpen = true }: Props = $props();
+	let { deps, diff, diffStyle = "unified", allOpen = true, stickyTop = "page" }: Props = $props();
 
 	// the payload carries no line text, so each card's two sides are fetched on
 	// demand as it nears the viewport, a few at a time. the caller wraps this
@@ -98,6 +99,7 @@
 			contents={entries[file.key]}
 			{diffStyle}
 			open={allOpen}
+			{stickyTop}
 			{observe}
 		/>
 	{/each}
