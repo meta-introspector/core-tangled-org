@@ -345,6 +345,7 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(reads::TAGS_ROUTE, get(reads::repo_tags::<H, C>))
         .route(reads::TAG_ROUTE, get(reads::repo_tag::<H, C>))
         .route(reads::BLOB_ROUTE, get(reads::repo_blob::<H, C>))
+        .route(reads::BLAME_ROUTE, get(reads::repo_blame::<H, C>))
         .route(reads::DIFF_ROUTE, get(reads::repo_diff::<H, C>))
         .route(reads::COMPARE_ROUTE, get(reads::repo_compare::<H, C>))
         .route(reads::ARCHIVE_ROUTE, get(reads::repo_archive::<H, C>))

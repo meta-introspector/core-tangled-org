@@ -201,6 +201,32 @@ async fn the_seeded_read_surface_renders_each_wire_shape_once() {
     assert_eq!(text["mimeType"], "text/plain; charset=utf-8");
     assert_eq!(text["lastCommit"]["message"], "update readme");
 
+    let blame = get_json(
+        &world,
+        &format!("/xrpc/sh.tangled.repo.blame?repo={did}&ref=main&path=README.md"),
+    )
+    .await;
+    assert_eq!(blame["commit"], head);
+    let commits = blame["commits"].as_array().unwrap();
+    let runs = blame["runs"].as_array().unwrap();
+    assert_eq!(commits.len(), 2);
+    assert_eq!(runs.len(), 2);
+    assert_eq!(runs[0]["start"], 1);
+    assert_eq!(runs[0]["count"], 2);
+    let first_sha = runs[0]["commit"].as_str().unwrap();
+    let first_commit = commits
+        .iter()
+        .find(|commit| commit["sha"] == first_sha)
+        .unwrap();
+    assert_eq!(first_commit["subject"], "first");
+    assert_eq!(first_commit["author"]["name"], "nel");
+    assert_eq!(runs[1]["start"], 3);
+    assert_eq!(runs[1]["count"], 1);
+    assert_eq!(runs[1]["commit"], head);
+    let head_commit = commits.iter().find(|commit| commit["sha"] == head).unwrap();
+    assert_eq!(head_commit["subject"], "update readme");
+    assert_eq!(head_commit["authoredAt"], "2026-06-01T12:33:00+02:00");
+
     let binary = get_json(
         &world,
         &format!("/xrpc/sh.tangled.repo.blob?repo={did}&ref=main&path=logo.png"),
@@ -1432,6 +1458,79 @@ async fn a_blob_past_the_derived_serving_limit_is_a_named_error() {
 }
 
 #[tokio::test]
+async fn blame_refuses_a_blob_past_its_work_limit() {
+    let world = World::new();
+    let (did, bare, work) = empty_repo(&world, "whelk");
+    commit_file(
+        work.path(),
+        "big.txt",
+        &vec![b'a'; 1024 * 1024 + 1],
+        "big file",
+        "2026-06-01T12:30:00+02:00",
+    );
+    sh_git(work.path(), &["push", "-q", &bare, "main"]);
+
+    let (status, error) = get_error(
+        &world,
+        &format!("/xrpc/sh.tangled.repo.blame?repo={did}&ref=main&path=big.txt"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(error, "BlameTooLarge");
+}
+
+#[tokio::test]
+async fn blame_accepts_many_short_lines_below_the_byte_limit() {
+    let world = World::new();
+    let (did, bare, work) = empty_repo(&world, "limpet");
+    commit_file(
+        work.path(),
+        "many.txt",
+        "x\n".repeat(100_001).as_bytes(),
+        "many lines",
+        "2026-06-01T12:30:00+02:00",
+    );
+    sh_git(work.path(), &["push", "-q", &bare, "main"]);
+
+    let blame = get_json(
+        &world,
+        &format!("/xrpc/sh.tangled.repo.blame?repo={did}&ref=main&path=many.txt"),
+    )
+    .await;
+    assert_eq!(blame["runs"].as_array().unwrap().len(), 1);
+    assert_eq!(blame["runs"][0]["count"], 100_001);
+}
+
+#[tokio::test]
+async fn blame_refuses_a_large_historical_blob_behind_a_small_target() {
+    let world = World::new();
+    let (did, bare, work) = empty_repo(&world, "barnacle");
+    let large = "x\n".repeat(524_289);
+    commit_file(
+        work.path(),
+        "history.txt",
+        large.as_bytes(),
+        "large ancestor",
+        "2026-06-01T12:30:00+02:00",
+    );
+    commit_file(
+        work.path(),
+        "history.txt",
+        b"x\nsentinel\n",
+        "small target",
+        "2026-06-01T12:31:00+02:00",
+    );
+    sh_git(work.path(), &["push", "-q", &bare, "main"]);
+
+    let (status, error) = get_error(
+        &world,
+        &format!("/xrpc/sh.tangled.repo.blame?repo={did}&ref=main&path=history.txt"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(error, "BlameTooLarge");
+}
+#[tokio::test]
 async fn an_oversized_readme_is_omitted_from_the_tree() {
     let world = World::with_response_limit(ResponseLimit::new(2_048));
     let (did, bare, work) = empty_repo(&world, "cowrie");
@@ -1547,6 +1646,14 @@ async fn an_oversized_read_response_is_refused() {
     let (status, error) = get_error(
         &world,
         &format!("/xrpc/sh.tangled.repo.log?repo={did}&ref=main"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(error, "RequestTooLarge");
+
+    let (status, error) = get_error(
+        &world,
+        &format!("/xrpc/sh.tangled.repo.blame?repo={did}&ref=main&path=README.md"),
     )
     .await;
     assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
