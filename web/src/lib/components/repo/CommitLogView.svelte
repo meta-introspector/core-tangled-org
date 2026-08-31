@@ -170,7 +170,7 @@
 				</div>
 			</div>
 			{#each commits as commit (commit.hash)}
-				<div class="grid grid-cols-16 gap-4 py-3">
+				<div class="grid grid-cols-16 items-center gap-4 py-3">
 					<div class="col-span-3 align-top">
 						{@render authorCell(commit)}
 					</div>
