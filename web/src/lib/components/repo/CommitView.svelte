@@ -1,10 +1,12 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { DiffFile, DiffStat } from "$lib/api/diff";
+	import type { PullDiff as MirrorDiff, PullDiffDeps } from "$lib/api/pullDiff";
 	import type { CommitDetail } from "$lib/api/repo";
 	import { FULL_HASH_RE } from "$lib/api/repo";
 	import CommitHeader from "./CommitHeader.svelte";
 	import DiffView from "./DiffView.svelte";
+	import PullDiff from "./pulls/PullDiff.svelte";
 	import type { DiffStyle } from "./pierre";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -20,6 +22,7 @@
 		changeId?: string;
 		files: DiffFile[];
 		stat?: DiffStat;
+		mirror?: { diff?: MirrorDiff; error?: string; deps: PullDiffDeps };
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
 		// server-prerendered shadow dom per row key, only for the initial ssr
@@ -36,6 +39,7 @@
 		changeId = "",
 		files,
 		stat,
+		mirror,
 		diffStyle = "unified",
 		prerendered,
 		pipelineStatuses
@@ -59,5 +63,15 @@
 	<TabPanel>
 		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
 	</TabPanel>
-	<DiffView {files} {stat} {diffStyle} {downloadUrls} {blobBase} {prerendered} />
+	{#if mirror}
+		<PullDiff
+			deps={mirror.deps}
+			diff={mirror.diff}
+			error={mirror.error}
+			initialDiffStyle={diffStyle}
+			{downloadUrls}
+		/>
+	{:else}
+		<DiffView {files} {stat} {diffStyle} {downloadUrls} {blobBase} {prerendered} />
+	{/if}
 </div>
