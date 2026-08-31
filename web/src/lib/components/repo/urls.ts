@@ -11,3 +11,13 @@ export const rawBlobHref = (ownerHandle: string, repoName: string, ref: string, 
 	resolve(
 		`/${ownerHandle}/${repoName}/raw/${encodeURIComponent(ref)}/${encodePathSegments(path)}` as "/"
 	);
+
+export const blobHref = (ownerHandle: string, repoName: string, ref: string, path: string) =>
+	resolve(
+		`/${ownerHandle}/${repoName}/blob/${encodeURIComponent(ref)}/${encodePathSegments(path)}` as "/"
+	);
+
+export const fileHistoryHref = (ownerHandle: string, repoName: string, ref: string, path: string) =>
+	resolve(
+		`/${ownerHandle}/${repoName}/history/${encodeURIComponent(ref)}/${encodePathSegments(path)}` as "/"
+	);
