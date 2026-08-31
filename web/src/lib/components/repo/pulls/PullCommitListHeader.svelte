@@ -7,6 +7,7 @@
 	import PullVersionList from "./PullVersionList.svelte";
 	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { PullSubmission } from "$lib/api";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		versions: PullSubmission[];
@@ -33,7 +34,7 @@
 	<div class="flex gap-2">
 		{#if actions}
 			{@render actions()}
-			<div role="separator" class="stretch border-r border-border-default"></div>
+			<Separator orientation="vertical" />
 		{/if}
 		<PullVersionList {versions} range={versionRange} oncommit={oncommitVersions} />
 	</div>

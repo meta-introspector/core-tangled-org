@@ -18,6 +18,7 @@
 	import X from "$icon/x";
 	import Pencil from "$icon/pencil";
 	import Trash from "$icon/trash-2";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	let { data } = $props();
 
@@ -197,7 +198,7 @@
 			</div>
 		</SettingsSection>
 
-		<hr class="w-full border-0 border-t border-border-default" />
+		<Separator />
 
 		<SettingsSection title="Danger zone" headingGap="4">
 			<SettingsRow title="Rename">

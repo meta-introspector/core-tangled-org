@@ -40,6 +40,7 @@
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import type { MarkupContext } from "$lib/markup";
 	import { formatCount } from "$lib/format";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	/** everything the route's load derived, passed through whole */
 	interface Props {
@@ -514,7 +515,7 @@
 										{commit.shortHash}
 									</code>
 								</span>
-								<span class="-my-2 w-px self-stretch bg-border-default"></span>
+								<Separator orientation="vertical" class="-my-2" />
 								<span class="flex shrink-0 items-center gap-1">
 									<button
 										type="button"
