@@ -38,12 +38,13 @@ export const RAIL_DURATION = 400;
 export const railEasing = springEasing(520, 40, 0.5, RAIL_DURATION);
 export const RAIL_EASING = cssLinear(railEasing);
 
-/** step panes and the card height that follows them. interior's crossfade spring
-    (260/34/0.8) settles in 659ms, so it is rescaled at a constant zeta to land
-    inside the 300ms budget without changing its shape. */
-export const PANE_DURATION = 280;
-export const paneEasing = springEasing(1438, 80, 0.8, PANE_DURATION);
-export const PANE_EASING = cssLinear(paneEasing);
+/** interior's crossfade spring (260/34/0.8) — step panes, the card height that
+    follows them, and anything swapping one face for another. it settles in
+    659ms, so it is rescaled at a constant zeta to land inside the 300ms budget
+    without changing its shape. */
+export const CROSSFADE_DURATION = 280;
+export const crossfadeEasing = springEasing(1438, 80, 0.8, CROSSFADE_DURATION);
+export const CROSSFADE_EASING = cssLinear(crossfadeEasing);
 
 /** the tick/cross arriving in a step's status cell — interior.dev's POP */
 export const POP_DURATION = 300;
@@ -53,3 +54,7 @@ export const POP_EASING = cssLinear(popEasing, 40);
 /** leaving is shorter and closer in, matching ui/Modal */
 export const EXIT_DURATION = 140;
 export const EXIT_EASING = "cubic-bezier(0.4, 0, 1, 1)";
+
+/** a stroke drawing itself on, interior's DRAW */
+export const DRAW_DURATION = 260;
+export const DRAW_EASING = "cubic-bezier(0.23, 1, 0.32, 1)";
