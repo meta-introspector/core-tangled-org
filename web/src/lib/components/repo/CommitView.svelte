@@ -70,6 +70,7 @@
 			error={mirror.error}
 			initialDiffStyle={diffStyle}
 			{downloadUrls}
+			stickyTop="viewport"
 		/>
 	{:else}
 		<DiffView {files} {stat} {diffStyle} {downloadUrls} {blobBase} {prerendered} />
