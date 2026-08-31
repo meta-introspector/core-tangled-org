@@ -2,8 +2,12 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const card = tv({
-		base: "rounded-sm",
+		base: "",
 		variants: {
+			rounded: {
+				true: "rounded-sm",
+				false: ""
+			},
 			border: {
 				true: "border border-border-default",
 				false: ""
@@ -23,6 +27,7 @@
 			}
 		},
 		defaultVariants: {
+			rounded: true,
 			border: true,
 			shadow: false,
 			background: true,
@@ -38,6 +43,7 @@
 	import type { HTMLAttributes } from "svelte/elements";
 
 	interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "class" | "children"> {
+		rounded?: CardVariants["rounded"];
 		border?: CardVariants["border"];
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
@@ -47,6 +53,7 @@
 	}
 
 	let {
+		rounded = true,
 		border = true,
 		shadow = false,
 		background = true,
@@ -56,7 +63,9 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(card({ border, shadow, background, padding, class: className }));
+	const classes = $derived(
+		card({ rounded, border, shadow, background, padding, class: className })
+	);
 </script>
 
 <div class={classes} {...rest}>

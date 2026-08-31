@@ -72,13 +72,21 @@
 </script>
 
 {#if current.length > 0}
-	<div class="flex flex-col gap-2">
+	<div class="flex flex-col divide-y divide-border-default">
 		{#each current as pipeline (pipeline.id)}
-			<PipelineCard {ownerHandle} {repoName} {pipeline} {forkLabels} />
+			<PipelineCard
+				{ownerHandle}
+				{repoName}
+				{pipeline}
+				{forkLabels}
+				rounded={false}
+				border={false}
+				background={false}
+			/>
 		{/each}
 	</div>
 {:else if filtered}
-	<EmptyState message="No pipelines match your search." shadow background />
+	<EmptyState message="No pipelines match your search." border={false} />
 {:else}
 	<PipelineEmptyState {ownerHandle} {ownerDid} {repoName} />
 {/if}
