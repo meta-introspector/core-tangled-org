@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"time"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
@@ -219,7 +218,7 @@ func (d *DB) ListPipelineWorkflows(repoDid string) ([]PipelineWorkflow, error) {
 		if err := rows.Scan(&pipelineID, &raw); err != nil {
 			return nil, err
 		}
-		var p tangled.CiPipeline
+		var p models.PipelineRecord
 		if err := json.Unmarshal([]byte(raw), &p); err != nil {
 			continue
 		}

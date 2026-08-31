@@ -10,6 +10,7 @@ import (
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/workflow"
 )
 
@@ -32,7 +33,11 @@ func seedPipeline(t *testing.T, d *DB, rkey, repoDid, kind string) {
 		TriggerMetadata: tm,
 		Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
 	}
-	if err := d.CreatePipeline(models.PipelineId(rkey), raw); err != nil {
+	record, err := pipelinecodec.FromTangled(models.PipelineId(rkey), time.Now(), raw)
+	if err != nil {
+		t.Fatalf("map pipeline %s: %v", rkey, err)
+	}
+	if err := d.CreatePipeline(record); err != nil {
 		t.Fatalf("seed pipeline %s: %v", rkey, err)
 	}
 }
@@ -91,25 +96,13 @@ func TestQueryPipelines_KindScopedToRepo(t *testing.T) {
 	if total != 1 || len(pipelines) != 1 {
 		t.Fatalf("total=%d len=%d, want exactly alice's single push pipeline", total, len(pipelines))
 	}
-	if pipelines[0].Repo != "did:plc:alice" {
-		t.Errorf("returned pipeline repo = %q, want did:plc:alice", pipelines[0].Repo)
-
+	if pipelines[0].RepoDID != "did:plc:alice" {
+		t.Errorf("returned pipeline repo = %q, want did:plc:alice", pipelines[0].RepoDID)
 	}
 }
 
-func triggerKindOf(p *tangled.CiPipeline) string {
-	if p.Trigger == nil {
-		return ""
-	}
-	switch {
-	case p.Trigger.CiTrigger_Push != nil:
-		return "push"
-	case p.Trigger.CiTrigger_PullRequest != nil:
-		return "pull_request"
-	case p.Trigger.CiTrigger_Manual != nil:
-		return "manual"
-	}
-	return ""
+func triggerKindOf(p *models.PipelineRecord) string {
+	return p.Trigger.Kind
 }
 
 func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
@@ -126,7 +119,11 @@ func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
 		},
 		Workflows: []*tangled.Pipeline_Workflow{{Name: "a"}, {Name: "b"}},
 	}
-	if err := d.CreatePipeline(models.PipelineId("pl1"), raw); err != nil {
+	record, err := pipelinecodec.FromTangled(models.PipelineId("pl1"), time.Now(), raw)
+	if err != nil {
+		t.Fatalf("map pipeline: %v", err)
+	}
+	if err := d.CreatePipeline(record); err != nil {
 		t.Fatalf("CreatePipeline: %v", err)
 	}
 
@@ -152,7 +149,7 @@ func TestQueryPipelines_WorkflowStatuses(t *testing.T) {
 		t.Fatalf("total = %d, len = %d; want 1, 1", total, len(pipelines))
 	}
 
-	byName := map[string]*tangled.CiPipeline_Workflow{}
+	byName := map[string]*models.PipelineWorkflow{}
 	for _, wf := range pipelines[0].Workflows {
 		byName[wf.Name] = wf
 	}
@@ -232,27 +229,56 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 			}
 			tt.meta(meta)
 
-			p, kind := mapToCiPipeline("rk1", time.Now(), tangled.Pipeline{
+			record, err := pipelinecodec.FromTangled("rk1", time.Now(), tangled.Pipeline{
 				TriggerMetadata: meta,
 				Workflows:       []*tangled.Pipeline_Workflow{{Name: "ci.yml"}},
 			})
-
-			if kind != tt.kind {
-				t.Errorf("kind = %q, want %q", kind, tt.kind)
+			if err != nil {
+				t.Fatalf("map pipeline: %v", err)
 			}
-			if p.Repo != repo {
-				t.Errorf("p.Repo = %q, want %q", p.Repo, repo)
+			if record.Trigger.Kind != string(tt.kind) {
+				t.Errorf("kind = %q, want %q", record.Trigger.Kind, tt.kind)
 			}
-			if p.Commit != sha {
-				t.Errorf("p.Commit = %q, want %q", p.Commit, sha)
+			if record.RepoDID != repo {
+				t.Errorf("record.RepoDID = %q, want %q", record.RepoDID, repo)
 			}
-			if !tt.wantUnion(p.Trigger) {
+			if record.Commit != sha {
+				t.Errorf("record.Commit = %q, want %q", record.Commit, sha)
+			}
+			wire := pipelinecodec.ToTangled(record)
+			if !tt.wantUnion(wire.Trigger) {
 				t.Errorf("wrong trigger union populated for kind %q", tt.kind)
 			}
-			// the payload must be marshalable, CreatePipeline stores it as JSON
-			if _, err := json.Marshal(p); err != nil {
+			if _, err := json.Marshal(record); err != nil {
 				t.Errorf("marshal payload: %v", err)
 			}
 		})
+	}
+}
+
+func TestQueryPipelinesSkipsMalformedRowsAndAdvancesCursor(t *testing.T) {
+	d := newTestDB(t)
+	ctx := context.Background()
+	repo := "did:plc:malformed-page"
+	seedPipeline(t, d, "oldest", repo, "push")
+	seedPipeline(t, d, "broken", repo, "push")
+	seedPipeline(t, d, "newest", repo, "push")
+	if _, err := d.Exec(`update pipelines set payload = '{' where pipeline_id = 'broken'`); err != nil {
+		t.Fatal(err)
+	}
+
+	first, cursor, total, err := d.QueryPipelines(ctx, repo, nil, "", nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if total != 3 || len(first) != 1 || first[0].ID != "newest" || cursor == "" {
+		t.Fatalf("first page = (%+v, %q, %d)", first, cursor, total)
+	}
+	second, _, _, err := d.QueryPipelines(ctx, repo, nil, cursor, nil, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second) != 1 || second[0].ID != "oldest" {
+		t.Fatalf("second page = %+v", second)
 	}
 }

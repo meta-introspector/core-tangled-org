@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 
-	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
 )
 
@@ -33,7 +32,7 @@ func stagePipelineLogRenames(tx *sql.Tx) error {
 				rows.Close()
 				return err
 			}
-			var pipeline tangled.CiPipeline
+			var pipeline models.PipelineRecord
 			if err := json.Unmarshal([]byte(payload), &pipeline); err != nil {
 				rows.Close()
 				return fmt.Errorf("decode pipeline %s while staging log migration: %w", rkey, err)
