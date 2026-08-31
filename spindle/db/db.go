@@ -14,6 +14,7 @@ import (
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
 	"tangled.org/core/spindle/models"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/sqlite"
 )
 
@@ -1139,9 +1140,8 @@ func (d *DB) GetRepoOwnerAndDid(knot, rkey string) (owner string, repoDid string
 	return
 }
 
-// migratePipelines converts the legacy sh.tangled.pipeline event rows into
-// sh.tangled.ci.pipeline payloads. ordered by created so the new rowids follow
-// historical order, which is what the pagination cursor reads.
+// migratePipelines orders converted rows by their original creation time so
+// pagination keeps the historical order.
 func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 	rows, err := tx.Query(
 		`select rkey, event, created from events where nsid = ? order by created asc`,
@@ -1176,8 +1176,12 @@ func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 			continue
 		}
 
-		p, kind := mapToCiPipeline(models.PipelineId(rkey), time.Unix(0, created), raw)
-		payload, err := json.Marshal(p)
+		record, err := pipelinecodec.FromTangled(models.PipelineId(rkey), time.Unix(0, created), raw)
+		if err != nil {
+			skipped++
+			continue
+		}
+		payload, err := json.Marshal(record)
 		if err != nil {
 			skipped++
 			continue
@@ -1186,7 +1190,7 @@ func migratePipelines(tx *sql.Tx, logger *slog.Logger) error {
 		if raw.TriggerMetadata.Repo != nil {
 			knot = raw.TriggerMetadata.Repo.Knot
 		}
-		out = append(out, converted{rkey, knot, p.Repo, p.Commit, string(kind), payload})
+		out = append(out, converted{rkey, knot, record.RepoDID, record.Commit, record.Trigger.Kind, payload})
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -1249,16 +1253,28 @@ func migrateWorkflowStatuses(tx *sql.Tx, logger *slog.Logger) error {
 		return err
 	}
 
+	convertedCount := 0
 	for _, c := range out {
-		if _, err := tx.Exec(
+		result, err := tx.Exec(
 			`insert into workflow_statuses (rkey, workflow, status, error, exit_code, created_at)
-			 values (?, ?, ?, ?, ?, ?)`,
-			c.rkey, c.workflow, c.status, c.wfError, c.exitCode, c.createdAt,
-		); err != nil {
+			 select ?, ?, ?, ?, ?, ?
+			 where exists (select 1 from pipelines where rkey = ?)`,
+			c.rkey, c.workflow, c.status, c.wfError, c.exitCode, c.createdAt, c.rkey,
+		)
+		if err != nil {
 			return err
 		}
+		inserted, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if inserted == 0 {
+			skipped++
+			continue
+		}
+		convertedCount++
 	}
 
-	logger.Info("backfilled workflow statuses", "converted", len(out), "skipped", skipped)
+	logger.Info("backfilled workflow statuses", "converted", convertedCount, "skipped", skipped)
 	return nil
 }

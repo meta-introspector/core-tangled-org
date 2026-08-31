@@ -680,7 +680,7 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 	repoPath := s.newRepoPath(repo.RepoDid)
 
 	// load workflow definitions from rev (without spindle context)
-	rawPipeline, err := s.loadPipeline(ctx, repoUri, repoPath, sourceSha)
+	rawPipeline, _, err := s.loadPipeline(ctx, repoUri, repoPath, sourceSha)
 	if err != nil {
 		// don't retry
 		l.Error("failed loading pipeline", "err", err)
@@ -704,7 +704,7 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 	}
 
 	pipelineId := models.PipelineId(tid.TID())
-	if err := s.db.CreatePipeline(pipelineId, tpl); err != nil {
+	if err := s.createPipeline(pipelineId, tpl); err != nil {
 		l.Error("failed to create pipeline event", "err", err)
 		return nil
 	}
