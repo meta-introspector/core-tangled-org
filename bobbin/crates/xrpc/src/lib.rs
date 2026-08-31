@@ -618,6 +618,7 @@ impl OnFailure<ServerErrorsFailureClass> for LatencyFreeTrace {
 
 const REPO_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.repo.archive",
+    "sh.tangled.repo.blame",
     "sh.tangled.repo.blob",
     "sh.tangled.repo.branch",
     "sh.tangled.repo.branches",
@@ -641,6 +642,7 @@ const KNOT_PROXIED_NSIDS: &[&str] = &[
 
 const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
     "sh.tangled.git.temp2.listCommits",
+    "sh.tangled.git.temp2.getBlame",
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
     "sh.tangled.git.temp2.mergeCheck",

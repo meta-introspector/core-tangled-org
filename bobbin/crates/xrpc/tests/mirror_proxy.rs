@@ -243,6 +243,7 @@ async fn every_shape_compatible_request_reads_the_mirror() {
 async fn every_request_the_mirror_answers_in_another_shape_reads_the_knot() {
     #[rustfmt::skip]
     let refused = [
+        ("sh.tangled.repo.blame", "ref=main&path=x", "outside the routing table"),
         ("sh.tangled.repo.blob", "ref=main&path=x", "the mirror serves content types the knot answers with 403"),
         ("sh.tangled.repo.blob", "ref=main&path=x&raw=true", "raw doesn't exempt the blob"),
         ("sh.tangled.repo.archive", "ref=main", "a resume would splice knot bytes onto a mirror tarball"),
