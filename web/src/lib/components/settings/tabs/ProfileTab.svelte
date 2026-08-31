@@ -17,6 +17,7 @@
 	import Key from "$icon/key";
 	import Pause from "$icon/pause";
 	import Trash from "$icon/trash-2";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -125,7 +126,7 @@
 		</SettingsRow>
 	</SettingsSection>
 
-	<hr class="w-full border-0 border-t border-border-default" />
+	<Separator />
 
 	<SettingsSection title="Danger zone">
 		<SettingsRow title="Password">

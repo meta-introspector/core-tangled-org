@@ -15,6 +15,7 @@
 	import type { MarkupContext } from "$lib/markup";
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		// ticketView
@@ -91,9 +92,10 @@
 						>
 							Delete
 						</Button>
+						<Separator orientation="vertical" />
 					{/if}
 					{#if extraActions}
-						<div class="flex items-center gap-2 border-l border-border-default pl-2">
+						<div class="flex items-center gap-2">
 							{@render extraActions()}
 						</div>
 					{/if}

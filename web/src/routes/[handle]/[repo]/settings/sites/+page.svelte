@@ -17,6 +17,7 @@
 	import Check from "$icon/check";
 	import ExternalLink from "$icon/external-link";
 	import Settings2 from "$icon/settings-2";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	let { data } = $props();
 
@@ -144,7 +145,7 @@
 		{/if}
 	</SettingsList>
 
-	<hr class="w-full border-0 border-t border-border-default" />
+	<Separator />
 
 	<SettingsSection title="Recent deploys" headingGap="4" framed={deploys.length > 0}>
 		{#if deploys.length === 0}
