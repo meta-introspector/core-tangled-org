@@ -1,17 +1,19 @@
 <script lang="ts">
-	import Check from "$icon/check";
-	import Copy from "$icon/copy";
+	import CodeXml from "$icon/code-xml";
 	import Download from "$icon/download";
+	import ExternalLink from "$icon/external-link";
+	import Eye from "$icon/eye";
+	import History from "$icon/history";
 	import { hasRenderedView, hasTextView, type BlobKind, type BlobViewMode } from "$lib/api/blob";
-	import { createCopyFeedback } from "$lib/copy.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./language-colors";
 	import RefChip from "./RefChip.svelte";
 	import RepoCrumbs from "./RepoCrumbs.svelte";
-	import { baseName, rawBlobHref } from "./urls";
+	import { baseName, fileHistoryHref, rawBlobHref } from "./urls";
 
 	interface Props {
 		ownerHandle: string;
@@ -45,6 +47,7 @@
 	}: Props = $props();
 
 	const rawHref = $derived(rawBlobHref(ownerHandle, repoName, ref, path));
+	const historyHref = $derived(fileHistoryHref(ownerHandle, repoName, ref, path));
 	const fileName = $derived(baseName(path));
 
 	const showLines = $derived(lines !== null && view === "code");
@@ -52,11 +55,6 @@
 	const languageColor = $derived(
 		language ? (LANGUAGE_COLORS[language] ?? LANGUAGE_COLOR_FALLBACK) : null
 	);
-
-	const copyFeedback = createCopyFeedback();
-	const copyContents = () => {
-		if (copyText !== null) void copyFeedback.copy(copyText);
-	};
 </script>
 
 <div class="mb-2 flex flex-wrap items-center justify-between gap-2 typography-paragraph-regular">
@@ -83,30 +81,42 @@
 		<RefChip {ownerHandle} {repoName} {ref} />
 		{#if language && languageColor}
 			<div
-				class="flex w-fit items-center gap-2 rounded-sm border border-border-default bg-background-canvas px-2 py-1 whitespace-nowrap"
+				class="flex w-fit items-center gap-2 rounded-sm border border-background-canvas bg-background-canvas px-2 py-1 whitespace-nowrap"
 			>
 				<ColorBall color={languageColor} />
 				{language}
 			</div>
 		{/if}
 		{#if kind !== "submodule"}
-			<ButtonGroup>
-				{#if hasRenderedView(kind)}
+			{#if hasRenderedView(kind)}
+				<ButtonGroup>
 					<Button
 						size="small"
-						onclick={() => (view = view === "code" ? "rendered" : "code")}
+						icon={CodeXml}
+						aria-pressed={view === "code"}
+						{...segmentProps(view === "code")}
+						onclick={() => (view = "code")}
 					>
-						View {view === "rendered" ? "code" : "rendered"}
+						Source
 					</Button>
-				{/if}
-				<Button size="small" href={rawHref}>View raw</Button>
-				{#if copyText !== null}
 					<Button
 						size="small"
-						onclick={copyContents}
+						icon={Eye}
+						aria-pressed={view === "rendered"}
+						{...segmentProps(view === "rendered")}
+						onclick={() => (view = "rendered")}
+					>
+						Preview
+					</Button>
+				</ButtonGroup>
+			{/if}
+			<ButtonGroup>
+				{#if copyText !== null}
+					<CopyButton
+						value={copyText}
+						variant="default"
+						label="Copy contents"
 						title="Copy contents"
-						aria-label="Copy contents"
-						icon={copyFeedback.copied !== null ? Check : Copy}
 					/>
 				{/if}
 				<Button
@@ -116,6 +126,23 @@
 					title="Download"
 					aria-label="Download"
 					icon={Download}
+				/>
+				<Button
+					size="small"
+					href={rawHref}
+					target="_blank"
+					title="Open raw file"
+					icon={ExternalLink}
+					iconSide="right"
+				>
+					Raw
+				</Button>
+				<Button
+					size="small"
+					href={historyHref}
+					title="File history"
+					aria-label="File history"
+					icon={History}
 				/>
 			</ButtonGroup>
 		{/if}
