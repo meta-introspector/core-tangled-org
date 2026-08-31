@@ -9,6 +9,7 @@
 	import { resolve } from "$app/paths";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Tabs from "$lib/components/ui/Tabs.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		items: SettingsNavItem[];
@@ -33,7 +34,7 @@
 <div class="flex w-full flex-col gap-4 md:hidden">
 	<!-- the active tab lives in the url, so navigation is what updates it: no two way binding -->
 	<Select {options} value={active} onSelect={jump} {label} icon={ActiveGlyph} />
-	<hr class="w-full border-0 border-t border-border-default" />
+	<Separator />
 </div>
 
 <Tabs

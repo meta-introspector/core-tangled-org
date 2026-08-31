@@ -5,6 +5,7 @@
 	import type { CommitSummary } from "../types";
 	import PullCommitRow from "./PullCommitRow.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		commits: CommitSummary[];
@@ -72,7 +73,7 @@
 
 <div style={palette}>
 	{@render selectAllRow()}
-	<div class="my-2.5 border-b border-border-default"></div>
+	<Separator class="my-2.5" />
 	{#each commits as commit, i (i)}
 		{@const isSelected = selected === i}
 		{@const focusable = commit.changeId !== undefined}
