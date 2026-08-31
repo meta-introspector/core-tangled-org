@@ -7,6 +7,7 @@ import (
 
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/spindle/models"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	xrpcerr "tangled.org/core/xrpc/errors"
 )
 
@@ -35,10 +36,14 @@ func (x *Xrpc) HandleCiQueryPipelines(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	pipelines, nextCursor, total, err := x.Db.QueryPipelines(r.Context(), repo, commits, cursor, kinds, limit)
+	records, nextCursor, total, err := x.Db.QueryPipelines(r.Context(), repo, commits, cursor, kinds, limit)
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
+	}
+	pipelines := make([]*tangled.CiPipeline, 0, len(records))
+	for _, record := range records {
+		pipelines = append(pipelines, pipelinecodec.ToTangled(record))
 	}
 
 	output := tangled.CiQueryPipelines_Output{
@@ -67,13 +72,13 @@ func (x *Xrpc) HandleCiGetPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	p, err := x.Db.GetPipeline(r.Context(), models.PipelineId(pipeline))
+	record, err := x.Db.GetPipeline(r.Context(), models.PipelineId(pipeline))
 	if err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 		return
 	}
 
-	if err := writeJson(w, http.StatusOK, p); err != nil {
+	if err := writeJson(w, http.StatusOK, pipelinecodec.ToTangled(record)); err != nil {
 		fail(xrpcerr.GenericError(err), http.StatusInternalServerError)
 	}
 }

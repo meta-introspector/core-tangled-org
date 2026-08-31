@@ -51,7 +51,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 		fail(xrpcerr.GenericError(fmt.Errorf("failed to get pipeline: %w", err)))
 		return
 	}
-	if p.Repo != repoDid.String() {
+	if p.RepoDID != repoDid.String() {
 		fail(xrpcerr.AccessControlError(actorDid.String()))
 		return
 	}
@@ -75,7 +75,7 @@ func (x *Xrpc) CancelPipeline(w http.ResponseWriter, r *http.Request) {
 	for _, wName := range workflows {
 		wid := models.WorkflowId{
 			PipelineId: pipelineId,
-			Name: wName,
+			Name:       wName,
 		}
 		l.DebugContext(r.Context(), "cancel pipeline", "wid", wid)
 

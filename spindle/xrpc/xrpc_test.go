@@ -20,6 +20,7 @@ import (
 	"tangled.org/core/spindle/config"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/models"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/secrets"
 )
 
@@ -34,6 +35,17 @@ func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha
 
 func (m *mockTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
 	return &tangled.CiDescribeWorkflowDefinition_Output{}, nil
+}
+
+func createTestPipeline(t *testing.T, database *db.DB, id models.PipelineId, raw tangled.Pipeline) {
+	t.Helper()
+	record, err := pipelinecodec.FromTangled(id, time.Now(), raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := database.CreatePipeline(record); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func newTestXrpcDB(t *testing.T) (*db.DB, *rbac.Enforcer) {
@@ -191,10 +203,7 @@ func TestCancelPipeline_RBAC(t *testing.T) {
 			{Name: "test-workflow"},
 		},
 	}
-	err = d.CreatePipeline(models.PipelineId(pipelineTid), tpl)
-	if err != nil {
-		t.Fatalf("CreatePipeline: %v", err)
-	}
+	createTestPipeline(t, d, models.PipelineId(pipelineTid), tpl)
 
 	x := &Xrpc{
 		Logger:   slog.Default(),
