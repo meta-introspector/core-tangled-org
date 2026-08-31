@@ -1,6 +1,7 @@
 import type { Preview } from "@storybook/sveltekit";
 import { withThemeByDataAttribute } from "@storybook/addon-themes";
 import MockAuth, { type MockAuthParam } from "./MockAuth.svelte";
+import MockNotifications, { type MockNotificationsParam } from "./MockNotifications.svelte";
 import BoneCaptureDecorator from "./BoneCaptureDecorator.svelte";
 
 // Load the app's global styles (Tailwind + theme tokens) so components
@@ -17,6 +18,10 @@ const preview: Preview = {
 		(_story, context) => ({
 			Component: MockAuth,
 			props: { auth: context.parameters.auth as MockAuthParam }
+		}),
+		(_story, context) => ({
+			Component: MockNotifications,
+			props: { notifications: context.parameters.notifications as MockNotificationsParam }
 		}),
 		(Story, { id, parameters }) => {
 			void Story;
