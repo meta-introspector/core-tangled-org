@@ -5,7 +5,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { deleteRecord, putRecord } from "./write";
-import { toResponseError } from "./_request";
+import { buildUrl, toResponseError } from "./_request";
 import type { PullRecord, PullState, PullStatusRecord, RecordView } from "./records";
 
 const PULL_COLLECTION = "sh.tangled.repo.pull" as Nsid;
@@ -122,27 +122,30 @@ export const keepCommit = async (
 };
 
 const MERGE_COMMIT_NSID = "sh.tangled.git.mergeCommit";
+const REPO_PUSH_NSID = "sh.tangled.repo.push";
 
 export interface MergeCommitInput {
 	/** the repo and branch being merged into */
-	target: { repo: string; branch: string };
+	target: { repo: string; branch: string, commit: string };
 	/** the repo the head commit lives in, and the commit itself */
 	source: { repo: string; commit: string };
 	style: "rebase";
 }
 
-/** Runs on the target repo's knot, which authorizes it with the repo's push acl. */
 export const mergeCommit = async (
 	agent: OAuthUserAgent,
+	mirror: string,
 	knot: string,
 	input: MergeCommitInput,
 	fetch: typeof globalThis.fetch = globalThis.fetch
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),
-		lxm: MERGE_COMMIT_NSID
+		// `sh.tangled.git.mergeCommit` expects service-auth token minted for `sh.tangled.repo.push`
+		// so it can reuse it on git-push.
+		lxm: REPO_PUSH_NSID
 	});
-	const response = await fetch(`https://${knot}/xrpc/${MERGE_COMMIT_NSID}`, {
+	const response = await fetch(buildUrl(mirror, MERGE_COMMIT_NSID), {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
