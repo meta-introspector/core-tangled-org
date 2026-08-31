@@ -1,5 +1,6 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use axum::body::Body;
 use axum::extract::{Query, Request, State};
@@ -8,13 +9,14 @@ use http::{HeaderMap, HeaderValue, StatusCode, header};
 use serde::de::{self, Deserializer};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use tokio::time::timeout;
 use tower::ServiceExt;
 use tower_http::services::ServeFile;
 
 use knot_cobs::RepoRef;
 use knot_git::{
-    ArchiveFormat, BinaryBudget, Commit, CommitRange, EntryKind, Layout, LogLimit, LogSkip,
-    RefClass, Repo, SizedEntry,
+    ArchiveFormat, BinaryBudget, Commit, CommitRange, EntryKind, GitError, Layout, LogLimit,
+    LogSkip, RefClass, Repo, SizedEntry,
 };
 use knot_index::{Coverage, Resolved};
 use knot_runtime::{Clock, HttpTransport};
@@ -39,6 +41,7 @@ pub(crate) const BRANCH_ROUTE: &str = "/xrpc/sh.tangled.repo.branch";
 pub(crate) const TAGS_ROUTE: &str = "/xrpc/sh.tangled.repo.tags";
 pub(crate) const TAG_ROUTE: &str = "/xrpc/sh.tangled.repo.tag";
 pub(crate) const BLOB_ROUTE: &str = "/xrpc/sh.tangled.repo.blob";
+pub(crate) const BLAME_ROUTE: &str = "/xrpc/sh.tangled.repo.blame";
 pub(crate) const DIFF_ROUTE: &str = "/xrpc/sh.tangled.repo.diff";
 pub(crate) const COMPARE_ROUTE: &str = "/xrpc/sh.tangled.repo.compare";
 pub(crate) const ARCHIVE_ROUTE: &str = "/xrpc/sh.tangled.repo.archive";
@@ -55,6 +58,9 @@ const LIST_REFS_MAX: usize = 1000;
 const LIST_REPOS_DEFAULT: usize = 50;
 const LIST_REPOS_MAX: usize = 1000;
 const MAX_BLOB_BYTES: u64 = 25 * 1024 * 1024;
+const MAX_BLAME_OBJECT_BYTES: u64 = 1024 * 1024;
+const MAX_BLAME_RUNS: usize = 50_000;
+const BLAME_TIMEOUT: Duration = Duration::from_secs(5);
 const MAX_COMPARE_COMMITS: usize = 500;
 const RAW_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
 
@@ -79,6 +85,26 @@ fn blob_too_large() -> XrpcError {
         StatusCode::PAYLOAD_TOO_LARGE,
         "BlobTooLarge",
         "file is too large to serve",
+    )
+}
+
+fn blame_runs_too_large(runs: usize) -> bool {
+    runs > MAX_BLAME_RUNS
+}
+
+fn blame_too_large() -> XrpcError {
+    XrpcError::named(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "BlameTooLarge",
+        "blame exceeds resource limits",
+    )
+}
+
+fn blame_timeout() -> XrpcError {
+    XrpcError::named(
+        StatusCode::SERVICE_UNAVAILABLE,
+        "BlameTimeout",
+        "blame exceeded its computation time budget",
     )
 }
 
@@ -877,6 +903,141 @@ pub(crate) async fn repo_blob<H: HttpTransport, C: Clock>(
         )
     })
     .await
+}
+
+#[derive(Deserialize)]
+pub(crate) struct BlameParams {
+    repo: RepoArg,
+    #[serde(rename = "ref", default)]
+    refspec: Revspec,
+    #[serde(default)]
+    path: TreePath,
+}
+
+#[derive(Serialize)]
+struct BlameAuthorOut {
+    name: AuthorName,
+    email: Email,
+}
+
+#[derive(Serialize)]
+struct BlameCommitOut {
+    sha: Oid,
+    subject: String,
+    #[serde(rename = "authoredAt")]
+    authored_at: String,
+    author: BlameAuthorOut,
+}
+
+#[derive(Serialize)]
+struct BlameRunOut {
+    start: u32,
+    count: u32,
+    commit: Oid,
+}
+
+#[derive(Serialize)]
+struct BlameOut {
+    commit: Oid,
+    commits: Vec<BlameCommitOut>,
+    runs: Vec<BlameRunOut>,
+}
+
+pub(crate) async fn repo_blame<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    ValidatedQuery(params): ValidatedQuery<BlameParams>,
+) -> Result<Response, XrpcError> {
+    let did = resolve_repo(&state, &params.repo)?;
+    if params.path.as_str().is_empty() {
+        return Err(XrpcError::invalid_request("missing path parameter"));
+    }
+    let layout = state.layout.clone();
+    let limit = state.byte_limits.response.get();
+    let blame_slots = state.slots.blame.clone();
+    let deadline = Instant::now() + BLAME_TIMEOUT;
+    let task = async move {
+        let permit = blame_slots.acquire().await;
+        run_blocking(move || {
+            let _permit = permit;
+            let file_not_found = || {
+                XrpcError::named(
+                    StatusCode::NOT_FOUND,
+                    "FileNotFound",
+                    "file not found at specified path",
+                )
+            };
+            let repo = open(&layout, &did)?;
+            let target = commit_for(&repo, &params.refspec)?;
+            let path = params.path.file().ok_or_else(file_not_found)?;
+            let entry = repo
+                .entry_at(target, path)?
+                .filter(|entry| {
+                    matches!(
+                        entry.kind,
+                        EntryKind::Blob | EntryKind::BlobExecutable | EntryKind::Link
+                    )
+                })
+                .ok_or_else(file_not_found)?;
+            if repo.blob_size(entry.oid).map_err(|_| file_not_found())? > MAX_BLAME_OBJECT_BYTES {
+                return Err(blame_too_large());
+            }
+
+            let hunks =
+                match repo.blame_file_bounded(target, path, MAX_BLAME_OBJECT_BYTES, deadline) {
+                    Ok(hunks) => hunks,
+                    Err(GitError::BlameObjectTooLarge { .. }) => return Err(blame_too_large()),
+                    Err(GitError::BlameTimedOut) => return Err(blame_timeout()),
+                    Err(error) => return Err(error.into()),
+                };
+            if blame_runs_too_large(hunks.len()) {
+                return Err(blame_too_large());
+            }
+            let commits = hunks
+                .iter()
+                .map(|hunk| hunk.commit)
+                .collect::<BTreeSet<_>>()
+                .into_iter()
+                .map(|id| -> Result<BlameCommitOut, XrpcError> {
+                    if Instant::now() >= deadline {
+                        return Err(blame_timeout());
+                    }
+                    let commit = repo.find_commit(id)?;
+                    Ok(BlameCommitOut {
+                        sha: commit.id,
+                        subject: fold_subject(&commit.message),
+                        authored_at: rfc3339(
+                            commit.author.time.get(),
+                            commit.author.offset_seconds,
+                        ),
+                        author: BlameAuthorOut {
+                            name: commit.author.name,
+                            email: commit.author.email,
+                        },
+                    })
+                })
+                .collect::<Result<Vec<_>, _>>()?;
+            let runs = hunks
+                .into_iter()
+                .map(|hunk| BlameRunOut {
+                    start: hunk.start,
+                    count: hunk.lines,
+                    commit: hunk.commit,
+                })
+                .collect();
+            json(
+                BlameOut {
+                    commit: target,
+                    commits,
+                    runs,
+                },
+                limit,
+            )
+        })
+        .await
+    };
+    timeout(BLAME_TIMEOUT, task)
+        .await
+        .map_err(|_| blame_timeout())?
 }
 
 #[derive(Deserialize)]
@@ -1719,7 +1880,13 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
 
 #[cfg(test)]
 mod tests {
-    use super::{content_disposition, rfc5987_encode};
+    use super::{MAX_BLAME_RUNS, blame_runs_too_large, content_disposition, rfc5987_encode};
+
+    #[test]
+    fn blame_run_limit_is_inclusive() {
+        assert!(!blame_runs_too_large(MAX_BLAME_RUNS));
+        assert!(blame_runs_too_large(MAX_BLAME_RUNS + 1));
+    }
 
     #[test]
     fn content_disposition_quotes_dashes_quotes_and_adds_an_encoded_form_for_non_ascii() {
