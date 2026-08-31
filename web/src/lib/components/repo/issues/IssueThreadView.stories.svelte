@@ -31,6 +31,6 @@
 	const { Story } = defineMeta({ title: "Repo/Issues/IssueThreadView" });
 </script>
 
-<Story name="Skeleton fixture" asChild parameters={{ auth: true }}>
+<Story name="Skeleton fixture" asChild parameters={{ auth: true, notifications: true }}>
 	<IssueThreadView {issue} comments={sampleThreads} markup={sampleMarkup} {repo} />
 </Story>
