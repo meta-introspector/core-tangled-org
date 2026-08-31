@@ -2,8 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { now as tidNow } from "@atcute/tid";
-	import Eye from "$icon/eye";
-	import EyeOff from "$icon/eye-off";
+	import BellPlus from "$icon/bell-plus";
+	import BellMinus from "$icon/bell-minus";
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
@@ -40,13 +40,13 @@
 	import type { PullState } from "$lib/api/records";
 	import type { CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
 	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import PullActions, { type MergeStyle } from "$lib/components/repo/pulls/PullActions.svelte";
 	import PullApproveCi, {
 		type PullCiApproval
@@ -98,6 +98,7 @@
 
 	let subscribed = $state(false);
 	let subLoading = $state(true);
+	let subToggling = $state(false);
 	let subRkey = $state<string | null>(null);
 	let subError = $state<string | null>(null);
 
@@ -136,8 +137,9 @@
 		const agent = auth.agent;
 		const did = auth.currentDid;
 		const bobbinUrl = data.publicConfig?.bobbinUrl;
-		if (!agent || !did || !bobbinUrl) return;
+		if (!agent || !did || !bobbinUrl || subLoading || subToggling) return;
 		subError = null;
+		subToggling = true;
 		const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
 		try {
 			if (subscribed && subRkey) {
@@ -150,6 +152,8 @@
 			}
 		} catch {
 			subError = "Failed to update subscription";
+		} finally {
+			subToggling = false;
 		}
 	};
 
@@ -486,32 +490,20 @@
 		<TabPanel class="space-y-5">
 			<Ticket ticket={pull} markup={data.markup} onedit={updatePull} ondelete={removePull}>
 				{#snippet extraActions()}
-					<Dropdown variant="button" align="right" label="Subscribe">
-						{#snippet trigger()}
-							<Eye class="size-4" />
-							<span>Subscribe</span>
-						{/snippet}
-						<button
-							type="button"
-							aria-label={subscribed
-								? "Unsubscribe from notifications"
-								: "Subscribe to notifications"}
-							class="cursor-pointer rounded-sm px-2 py-1 text-sm hover:bg-background-subtle disabled:opacity-50"
-							onclick={toggleSubscription}
-							disabled={subLoading}
-						>
-							{#if subscribed}
-								<EyeOff class="size-4" /> Unsubscribe
-							{:else}
-								<Eye class="size-4" /> Subscribe
-							{/if}
-						</button>
-						{#if subError}
-							<span role="status" class="px-2 text-sm text-foreground-danger"
-								>{subError}</span
-							>
+					<Button
+						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
+						disabled={subLoading || subToggling}
+						onclick={toggleSubscription}
+					>
+						{#if subToggling}
+							{subscribed ? "Unsubscribing..." : "Subscribing..."}
+						{:else}
+							{subscribed ? "Unsubscribe" : "Subscribe"}
 						{/if}
-					</Dropdown>
+					</Button>
+					{#if subError}
+						<span role="status" class="text-sm text-foreground-danger">{subError}</span>
+					{/if}
 					{#if !discussionOpen}
 						<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
 					{/if}
