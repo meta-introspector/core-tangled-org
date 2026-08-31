@@ -45,6 +45,7 @@ import (
 	"tangled.org/core/spindle/mill/executor"
 	"tangled.org/core/spindle/models"
 	"tangled.org/core/spindle/observability"
+	pipelinecodec "tangled.org/core/spindle/pipeline"
 	"tangled.org/core/spindle/quota"
 	"tangled.org/core/spindle/secrets"
 	"tangled.org/core/spindle/storage"
@@ -863,6 +864,14 @@ func (s *Spindle) resolveSourceRepoInfo(ctx context.Context, repoDid syntax.DID)
 	return s.buildTriggerRepoFrom(ctx, res.KnotURL.Host(), ownership.OwnerDid.String(), ownership.Rkey.String(), repoDid.String()), nil
 }
 
+func (s *Spindle) createPipeline(id models.PipelineId, raw tangled.Pipeline) error {
+	record, err := pipelinecodec.FromTangled(id, time.Now(), raw)
+	if err != nil {
+		return err
+	}
+	return s.db.CreatePipeline(record)
+}
+
 func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger tangled.Pipeline_TriggerMetadata, changedFiles []string, repoCloneUri, repoPath, rev string, only []string, sourceRepo *tangled.Pipeline_TriggerRepo) (models.PipelineId, error) {
 	l := log.FromContext(ctx)
 
@@ -871,7 +880,7 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 		Trigger:      trigger,
 	}
 
-	rawPipeline, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
+	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, rev)
 	if err != nil {
 		return "", fmt.Errorf("loading pipeline: %w", err)
 	}
@@ -896,7 +905,7 @@ func (s *Spindle) runPipeline(ctx context.Context, repoDid syntax.DID, trigger t
 	}
 
 	pipelineId := models.PipelineId(tid.TID())
-	if err := s.db.CreatePipeline(pipelineId, tpl); err != nil {
+	if err := s.createPipeline(pipelineId, tpl); err != nil {
 		return "", fmt.Errorf("creating pipeline: %w", err)
 	}
 	err = s.processPipeline(ctx, repoDid, tpl, pipelineId, sourceRepo)
@@ -1016,13 +1025,36 @@ func (s *Spindle) resolveCheckout(ctx context.Context, repoDid syntax.DID, sourc
 
 // resolves the workflow definition at sha without executing it
 // returns a deterministic fingerprint over the resolved files.
+func (s *Spindle) ListWorkflowDefinitions(ctx context.Context, repoDid syntax.DID, ref string) ([]*models.WorkflowDefinition, error) {
+	if ref == "" {
+		ref = "HEAD"
+	}
+	repoCloneURI, repoPath, _, err := s.resolveCheckout(ctx, repoDid, "")
+	if err != nil {
+		return nil, err
+	}
+	rawPipeline, commit, err := s.loadPipeline(ctx, repoCloneURI, repoPath, ref)
+	if err != nil {
+		return nil, fmt.Errorf("loading pipeline: %w", err)
+	}
+	out := make([]*models.WorkflowDefinition, 0, len(rawPipeline))
+	for _, raw := range rawPipeline {
+		definition, err := pipelinecodec.FileDefinition(raw.Name, raw.Contents, repoDid.String(), commit)
+		if err != nil {
+			return nil, fmt.Errorf("parsing workflow %s: %w", raw.Name, err)
+		}
+		out = append(out, definition)
+	}
+	return out, nil
+}
+
 func (s *Spindle) DescribeWorkflowDefinition(ctx context.Context, repoDid syntax.DID, sha string, sourceRepo syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
 	repoCloneUri, repoPath, _, err := s.resolveCheckout(ctx, repoDid, sourceRepo)
 	if err != nil {
 		return nil, err
 	}
 
-	rawPipeline, err := s.loadPipeline(ctx, repoCloneUri, repoPath, sha)
+	rawPipeline, _, err := s.loadPipeline(ctx, repoCloneUri, repoPath, sha)
 	if err != nil {
 		return nil, fmt.Errorf("loading pipeline: %w", err)
 	}
@@ -1058,21 +1090,20 @@ func fingerprintWorkflowDefinition(rawPipeline workflow.RawPipeline) string {
 	return fmt.Sprintf("sha256:%x", h.Sum(nil))
 }
 
-func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, error) {
+func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev string) (workflow.RawPipeline, string, error) {
 	if err := gitutil.SparseSync(ctx, repoUri, repoPath, rev, sparseWorkflowDir); err != nil {
-		return nil, fmt.Errorf("syncing git repo: %w", err)
+		return nil, "", fmt.Errorf("syncing git repo: %w", err)
 	}
 	gr, err := kgit.Open(repoPath, rev)
 	if err != nil {
-		return nil, fmt.Errorf("opening git repo: %w", err)
+		return nil, "", fmt.Errorf("opening git repo: %w", err)
 	}
 
 	workflowDir, err := gr.FileTree(ctx, workflow.WorkflowDir)
 	if errors.Is(err, object.ErrDirectoryNotFound) {
-		// return empty RawPipeline when directory doesn't exist
-		return nil, nil
+		return nil, gr.Hash().String(), nil
 	} else if err != nil {
-		return nil, fmt.Errorf("loading file tree: %w", err)
+		return nil, "", fmt.Errorf("loading file tree: %w", err)
 	}
 
 	var rawPipeline workflow.RawPipeline
@@ -1084,7 +1115,7 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 		fpath := filepath.Join(workflow.WorkflowDir, e.Name)
 		contents, err := gr.RawContent(fpath)
 		if err != nil {
-			return nil, fmt.Errorf("reading raw content of '%s': %w", fpath, err)
+			return nil, "", fmt.Errorf("reading raw content of '%s': %w", fpath, err)
 		}
 
 		rawPipeline = append(rawPipeline, workflow.RawWorkflow{
@@ -1093,7 +1124,7 @@ func (s *Spindle) loadPipeline(ctx context.Context, repoUri, repoPath, rev strin
 		})
 	}
 
-	return rawPipeline, nil
+	return rawPipeline, gr.Hash().String(), nil
 }
 
 func (s *Spindle) newRepoPath(repo syntax.DID) string {
