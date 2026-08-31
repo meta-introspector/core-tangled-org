@@ -35,19 +35,19 @@
 
 <div class="flex min-h-10 flex-1 px-3">
 	<div class="min-h-10 flex-1">
-		<div class="flex items-center gap-1">
+		<div class="flex items-center gap-2">
 			{#if commit.authorHandle && commit.authorDid}
 				<ProfilePopover did={commit.authorDid}>
 					<Avatar
 						did={commit.authorDid}
 						handle={commit.authorHandle}
-						size="small"
+						size="regular"
 						class="cursor-pointer"
 					/>
 				</ProfilePopover>
 			{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
 				<a href="mailto:{commit.authorEmail}" class="shrink-0 text-inherit hover:underline">
-					<User handle={commit.authorName} size="small" link={false} />
+					<User handle={commit.authorName} size="regular" link={false} />
 				</a>
 			{:else if commit.authorName}
 				<span class="typography-paragraph-small text-foreground-muted"
