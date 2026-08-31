@@ -377,11 +377,24 @@
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !head || !data.repo.repoDid) return;
-		await mergeCommit(agent, data.repo.knot, {
-			target: { repo: data.repo.repoDid, branch: pull.targetBranch },
-			source: { repo: data.sourceRepoDid, commit: head },
-			style: "rebase"
+		const mirror = createBobbinClient({
+			serviceUrl: data.publicConfig.knotMirrorUrl,
+			fetch: globalThis.fetch
 		});
+		const target = await getBranch(mirror, {
+			repo: data.repo.repoDid,
+			name: pull.targetBranch
+		});
+		await mergeCommit(
+			agent,
+			data.publicConfig.knotMirrorUrl,
+			data.repo.knot,
+			{
+				target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.hash },
+				source: { repo: data.sourceRepoDid, commit: head },
+				style: "rebase"
+			}
+		);
 		await putPullStatus(agent, data.uri, "merged");
 		pull = { ...pull, state: "merged" };
 	});
@@ -645,6 +658,12 @@
 					onsubmit={insertComment}
 					disabled={!auth.currentUser}
 				/>
+
+				<div>
+					{#each check.data?.conflicts as conflict (conflict.filename)}
+						<p>{conflict.filename} - {conflict.reason}</p>
+					{/each}
+				</div>
 
 				<PullActions
 					pullState={pull.state}
