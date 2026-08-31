@@ -80,6 +80,7 @@ async function proxyHydrant(request: Request, env: Env): Promise<Response> {
 export class BobbinContainer extends Container<Env> {
   defaultPort = 8090;
   enableInternet = true;
+
   // Bobbin maintains an in-memory index rebuilt from Hydrant replay on every
   // restart, so we want to avoid sleeping where possible. Override
   // onActivityExpired() to keep the container alive indefinitely.
