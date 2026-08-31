@@ -1,6 +1,7 @@
 import { browser } from "$app/environment";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
+import { resolvePushAccess } from "$lib/api/collaborator";
 import { count } from "$lib/api/count";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
@@ -120,14 +121,12 @@ export const load: LayoutLoad = async (event) => {
 				forks: repoDid
 					? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
 					: Promise.resolve(null)
-			}).then(
-				(stats): RepoCounts => ({
-					stars: stats.stars?.count ?? 0,
-					issues: stats.issues?.count ?? 0,
-					pulls: stats.pulls?.count ?? 0,
-					forks: stats.forks?.count ?? 0
-				})
-			);
+			}).then((stats): RepoCounts => ({
+				stars: stats.stars?.count ?? 0,
+				issues: stats.issues?.count ?? 0,
+				pulls: stats.pulls?.count ?? 0,
+				forks: stats.forks?.count ?? 0
+			}));
 		})
 	);
 
@@ -141,6 +140,10 @@ export const load: LayoutLoad = async (event) => {
 
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
+	const viewerCanPushPromise = stream(
+		resolved.then(({ repo }) => resolvePushAccess(ctx, repo, viewerDid).catch(() => false))
+	);
+
 	if (!browser) {
 		const { repo, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
@@ -150,6 +153,7 @@ export const load: LayoutLoad = async (event) => {
 			repo,
 			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
+			viewerCanPush: viewerCanPushPromise,
 			source: sourcePromise
 		};
 	}
@@ -158,6 +162,7 @@ export const load: LayoutLoad = async (event) => {
 		repo: repoPromise,
 		counts: countsPromise,
 		viewerStarRkey: viewerStarPromise,
+		viewerCanPush: viewerCanPushPromise,
 		source: sourcePromise
 	};
 };
