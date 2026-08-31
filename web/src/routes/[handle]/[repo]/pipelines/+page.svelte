@@ -13,37 +13,41 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<Bones capture={repoPipelinesPipelinetoolbarAll} />
-		<Bones
-			capture={repoPipelinesPipelinelistDefault}
-			repeat={5}
-			class="mt-2 flex flex-col gap-4"
-		/>
+		<TabPanel padded={false}>
+			<Bones capture={repoPipelinesPipelinetoolbarAll} class="p-4" />
+			<Bones
+				capture={repoPipelinesPipelinelistDefault}
+				repeat={5}
+				class="flex flex-col divide-y divide-border-default"
+			/>
+		</TabPanel>
 	{/snippet}
 	<!-- an await at script level suspends the whole navigation batch; below the
 	     boundary the skeleton paints instead -->
 	{@const repo = await data.repo}
-	<TabPanel padded={false} class="p-4">
-		<PipelineToolbar
-			ownerHandle={repo.ownerHandle}
-			repoName={repo.name}
-			filter={data.filter}
-			total={data.total}
-		/>
-	</TabPanel>
+	<TabPanel padded={false}>
+		<div class="border-b border-border-default p-4">
+			<PipelineToolbar
+				ownerHandle={repo.ownerHandle}
+				repoName={repo.name}
+				filter={data.filter}
+				total={data.total}
+			/>
+		</div>
 
-	<div class="mt-2">
 		<Pending>
 			{#snippet skeleton()}
 				<Bones
 					capture={repoPipelinesPipelinelistDefault}
 					repeat={5}
-					class="flex flex-col gap-4"
+					class="flex flex-col divide-y divide-border-default"
 				/>
 			{/snippet}
 			{@const spindleError = await data.spindleError}
 			{#if spindleError}
-				<Error label={spindleError} />
+				<div class="p-4">
+					<Error label={spindleError} />
+				</div>
 			{:else}
 				<PipelineList
 					ownerHandle={repo.ownerHandle}
@@ -58,5 +62,5 @@
 				/>
 			{/if}
 		</Pending>
-	</div>
+	</TabPanel>
 </Pending>
