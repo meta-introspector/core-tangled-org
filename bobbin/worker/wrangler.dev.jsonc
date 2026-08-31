@@ -2,7 +2,8 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "bobbin-svfe-dev",
   "main": "src/index.ts",
-  "workers_dev": false,
+  "workers_dev": true,
+  "preview_urls": false,
   "compatibility_date": "2026-03-07",
   "observability": {
     "enabled": true,
@@ -28,6 +29,12 @@
       },
     ],
   },
+  "vpc_services": [
+    {
+      "binding": "HYDRANT",
+      "service_id": "01a05715-1857-7561-abab-104563fe3970",
+    },
+  ],
   "migrations": [
     {
       "tag": "v1",
@@ -45,8 +52,8 @@
     },
   ],
   "vars": {
-    "BOBBIN_HYDRANT_URL": "https://hyd.bob.oyster.cafe",
-    "BOBBIN_SLINGSHOT_URL": "https://slng.bob.oyster.cafe",
+    "BOBBIN_HYDRANT_URL": "https://bobbin-svfe-dev.anirudh-s-account.workers.dev",
+    "BOBBIN_SLINGSHOT_URL": "https://bobbin-svfe-dev.anirudh-s-account.workers.dev",
     "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_SERVICE_DID": "did:web:next.tangled.org",
     "BOBBIN_LOG": "info",

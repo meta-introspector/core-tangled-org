@@ -1,13 +1,79 @@
 import { Container } from "@cloudflare/containers";
 
+export { ContainerProxy } from "@cloudflare/containers";
+
 export interface Env {
   BOBBIN: DurableObjectNamespace<BobbinContainer>;
+  HYDRANT: Fetcher;
   RATE_LIMITER: RateLimit;
   BOBBIN_HYDRANT_URL: string;
   BOBBIN_SLINGSHOT_URL: string;
   BOBBIN_MIRROR_V2_URL: string;
   BOBBIN_SERVICE_DID: string;
   BOBBIN_LOG: string;
+}
+
+function closeWebSocket(webSocket: WebSocket, code: number, reason: string) {
+  const closeCode = [1005, 1006, 1015].includes(code) ? 1011 : code;
+  try {
+    webSocket.close(closeCode, reason);
+  } catch {
+    // The other close handler may already have closed this side.
+  }
+}
+
+async function proxyHydrant(request: Request, env: Env): Promise<Response> {
+  const target = new URL(request.url);
+  target.protocol = "http:";
+  target.host = "hydrant.internal";
+  const response = await env.HYDRANT.fetch(new Request(target, request));
+  const upstream = response.webSocket;
+  if (upstream === null) {
+    return response;
+  }
+
+  const pair = new WebSocketPair();
+  const client = pair[0];
+  const server = pair[1];
+  upstream.accept();
+  server.accept();
+
+  upstream.addEventListener("message", async (event) => {
+    try {
+      const data =
+        event.data instanceof Blob ? await event.data.arrayBuffer() : event.data;
+      server.send(data);
+    } catch {
+      closeWebSocket(upstream, 1011, "Failed to forward message to Bobbin");
+    }
+  });
+  server.addEventListener("message", async (event) => {
+    try {
+      const data =
+        event.data instanceof Blob ? await event.data.arrayBuffer() : event.data;
+      upstream.send(data);
+    } catch {
+      closeWebSocket(server, 1011, "Failed to forward message to Hydrant");
+    }
+  });
+  upstream.addEventListener("close", (event) =>
+    closeWebSocket(server, event.code, event.reason),
+  );
+  server.addEventListener("close", (event) =>
+    closeWebSocket(upstream, event.code, event.reason),
+  );
+  upstream.addEventListener("error", () =>
+    closeWebSocket(server, 1011, "Hydrant WebSocket error"),
+  );
+  server.addEventListener("error", () =>
+    closeWebSocket(upstream, 1011, "Bobbin WebSocket error"),
+  );
+
+  return new Response(null, {
+    status: response.status,
+    headers: response.headers,
+    webSocket: client,
+  });
 }
 
 export class BobbinContainer extends Container<Env> {
@@ -81,6 +147,16 @@ export default {
       return withCors(
         new Response(INDEX, { headers: { "Content-Type": "text/plain" } }),
       );
+    }
+
+    if (
+      url.pathname === "/stream" ||
+      url.pathname === "/health" ||
+      url.pathname.startsWith("/repos/") ||
+      url.pathname === "/xrpc/com.atproto.repo.getRecord" ||
+      url.pathname === "/xrpc/com.bad-example.identity.resolveMiniDoc"
+    ) {
+      return proxyHydrant(request, env);
     }
 
     const ip = request.headers.get("cf-connecting-ip") ?? "unknown";

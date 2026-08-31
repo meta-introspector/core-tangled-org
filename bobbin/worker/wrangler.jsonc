@@ -23,6 +23,12 @@
       },
     ],
   },
+  "vpc_services": [
+    {
+      "binding": "HYDRANT",
+      "service_id": "01a05715-1857-7561-abab-104563fe3970",
+    },
+  ],
   "migrations": [
     {
       "tag": "v1",
@@ -45,8 +51,8 @@
     },
   ],
   "vars": {
-    "BOBBIN_HYDRANT_URL": "https://hyd.bob.oyster.cafe",
-    "BOBBIN_SLINGSHOT_URL": "https://slng.bob.oyster.cafe",
+    "BOBBIN_HYDRANT_URL": "https://api.tangled.org",
+    "BOBBIN_SLINGSHOT_URL": "https://api.tangled.org",
     "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_SERVICE_DID": "did:web:api.tangled.org",
     "BOBBIN_LOG": "info",
