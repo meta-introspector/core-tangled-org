@@ -26,14 +26,12 @@
 	}: Props = $props();
 </script>
 
-<div
-	class="flex flex-wrap items-center gap-x-1 gap-y-1.5 typography-paragraph-small text-foreground-muted"
->
+<div class="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-foreground-muted">
 	<TicketStatePill {isPull} {state} />
 
 	<span class="ml-1 flex items-center gap-1">
 		opened by
-		<User size="small" handle={authorHandle} did={authorDid} link />
+		<User handle={authorHandle} did={authorDid} link />
 	</span>
 
 	<span class="before:mr-1 before:content-['·']">
@@ -42,7 +40,7 @@
 
 	{#if targetBranch}
 		<span class="ml-1">
-			targetting <Tag class="text-monospace-small">{targetBranch}</Tag>
+			targeting <Tag>{targetBranch}</Tag>
 		</span>
 	{/if}
 

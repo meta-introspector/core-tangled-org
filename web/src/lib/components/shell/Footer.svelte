@@ -50,7 +50,7 @@
 		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
 	const linkStyle =
 		"inline-flex items-center gap-1 text-foreground-subtle hover:text-foreground-default hover:underline";
-	const minimalLinkStyle = "text-foreground-subtle hover:text-foreground-default hover:underline";
+	const minimalLinkStyle = "text-foreground-muted hover:text-foreground-default hover:underline";
 	const externalLinkAttributes = { target: "_blank" } as const;
 
 	const footerSections: FooterSection[] = [
@@ -340,7 +340,7 @@
 		class="w-full border-t border-border-default bg-background-default px-6 py-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
 	>
 		<div
-			class="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-subtle"
+			class="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
 		>
 			<div
 				class="order-last flex w-full items-center justify-center gap-x-2 sm:order-first sm:w-auto"

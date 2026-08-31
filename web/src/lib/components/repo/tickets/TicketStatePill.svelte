@@ -8,7 +8,7 @@
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 
 	export const statePill = tv({
-		base: "inline-flex items-center gap-1 rounded-sm px-2 py-1 typography-paragraph-small text-foreground-on-emphasis select-none",
+		base: "inline-flex items-center gap-1 rounded-sm px-2 py-1 text-foreground-on-emphasis select-none",
 		variants: {
 			state: {
 				open: "bg-background-success-emphasis",
@@ -59,6 +59,6 @@
 </script>
 
 <span class={statePill({ state, class: className })}>
-	<Icon class="size-3 shrink-0" aria-hidden="true" />
+	<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 	<span>{label}</span>
 </span>
