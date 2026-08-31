@@ -41,6 +41,10 @@ pub enum GitError {
     DepthExceeded(&'static str),
     #[error("archive exceeds the {} byte limit", limit.get())]
     ArchiveTooLarge { limit: crate::ArchiveLimit },
+    #[error("blame object exceeds the {limit} byte limit")]
+    BlameObjectTooLarge { limit: u64 },
+    #[error("blame exceeded its computation deadline")]
+    BlameTimedOut,
     #[error("revision walk: {0}")]
     RevWalk(String),
     #[error("upload-pack selection exceeded its {0}")]

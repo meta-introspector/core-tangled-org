@@ -35,8 +35,8 @@ pub use patch_parse::{
     parse_mailbox, parse_mailbox_bounded, parse_patch, parse_patch_bounded, quote_path,
 };
 pub use reads::{
-    AnnotatedTag, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry, SizedEntry,
-    Submodule, TagInfo,
+    AnnotatedTag, BlameHunk, BranchInfo, BranchTip, LastCommit, LogLimit, LogSkip, PathEntry,
+    SizedEntry, Submodule, TagInfo,
 };
 pub use repo::{
     AdvertScope, HeadRef, Layout, PackHash, PackfileUri, PackfileUrl, RefClass, RefRecord, RefTxn,
