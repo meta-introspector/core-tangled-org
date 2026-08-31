@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Download from "$icon/download";
 	import PanelLeftClose from "$icon/panel-left-close";
 	import ListTree from "$icon/list-tree";
 	import LoaderCircle from "$icon/loader-circle";
@@ -20,13 +21,22 @@
 		diff?: PullDiff;
 		error?: string;
 		loading?: boolean;
+		initialDiffStyle?: DiffStyle;
+		downloadUrls?: { patch: string; diff: string };
 	}
 
-	let { deps, diff, error, loading = false }: Props = $props();
+	let {
+		deps,
+		diff,
+		error,
+		loading = false,
+		initialDiffStyle = "unified",
+		downloadUrls
+	}: Props = $props();
 
 	let treeOpen = $state(true);
 	let allOpen = $state(true);
-	let diffStyle = $state<DiffStyle>("unified");
+	let diffStyle = $derived<DiffStyle>(initialDiffStyle);
 </script>
 
 <div class="flex gap-2 rounded-sm border border-border-default bg-background-default px-2 pb-4">
@@ -70,6 +80,24 @@
 				{/if}
 			</div>
 			<div class="flex gap-2">
+				{#if downloadUrls}
+					<ButtonGroup spaced class="hidden md:inline-flex">
+						<Button
+							href={downloadUrls.patch as "/"}
+							data-sveltekit-reload
+							icon={Download}
+						>
+							.patch
+						</Button>
+						<Button
+							href={downloadUrls.diff as "/"}
+							data-sveltekit-reload
+							icon={Download}
+						>
+							.diff
+						</Button>
+					</ButtonGroup>
+				{/if}
 				<Button
 					icon={allOpen ? FoldVertical : UnfoldVertical}
 					title={allOpen ? "Collapse all" : "Expand all"}
@@ -100,7 +128,7 @@
 		     at some viewport sizes; this shim plugs the resulting gap so the diff
 		     scrolling underneath doesn't peek through. harmless when there's no gap:
 		     the toolbar's higher z-index paints over it. -->
-		<div class="sticky top-[4.625rem] -mb-6 h-6 bg-background-default" aria-hidden="true"></div>
+		<div class="sticky top-18.5 -mb-6 h-6 bg-background-default" aria-hidden="true"></div>
 
 		{#if error}
 			<div
