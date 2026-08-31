@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { dev } from "$app/environment";
 	import { page } from "$app/state";
 	import { goto, invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -8,7 +7,6 @@
 	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
 	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
 	import { consumePendingCallback } from "$lib/auth/pending";
-	import Agentation from "$lib/components/dev/Agentation.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
 	import { onMount, setContext, untrack } from "svelte";
@@ -115,7 +113,3 @@
 		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
-
-{#if dev}
-	<Agentation />
-{/if}
