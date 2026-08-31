@@ -37,6 +37,9 @@
 		"repo-commitview--full-commit": {
 			"route": "/iframe.html?id=repo-commitview--full-commit&viewMode=story"
 		},
+		"repo-filehistoryview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-filehistoryview--skeleton-fixture&viewMode=story"
+		},
 		"repo-repoforkform--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-repoforkform--skeleton-fixture&viewMode=story"
 		},
@@ -118,6 +121,8 @@
 		"ui-loadingprimitives--short-text": {
 			"route": "/iframe.html?id=ui-loadingprimitives--short-text&viewMode=story"
 		},
-		"ui-toggle--checked": { "route": "/iframe.html?id=ui-toggle--checked&viewMode=story" }
+		"ui-toggle--checked": {
+			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"
+		}
 	}
 }
