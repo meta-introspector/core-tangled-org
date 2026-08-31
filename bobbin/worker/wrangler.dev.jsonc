@@ -1,0 +1,54 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "bobbin-svfe-dev",
+  "main": "src/index.ts",
+  "workers_dev": false,
+  "compatibility_date": "2026-03-07",
+  "observability": {
+    "enabled": true,
+  },
+  "containers": [
+    {
+      "class_name": "BobbinContainer",
+      "image": "../containerfiles/bobbin.Containerfile",
+      "image_build_context": "../../",
+      "instance_type": "standard-2",
+      "max_instances": 1,
+      "constraints": {
+        "regions": ["WEUR"],
+        "jurisdiction": "eu",
+      },
+    },
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "BOBBIN",
+        "class_name": "BobbinContainer",
+      },
+    ],
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["BobbinContainer"],
+    },
+  ],
+  "ratelimits": [
+    {
+      "name": "RATE_LIMITER",
+      "namespace_id": "1002",
+      "simple": {
+        "limit": 300,
+        "period": 60,
+      },
+    },
+  ],
+  "vars": {
+    "BOBBIN_HYDRANT_URL": "https://hyd.bob.oyster.cafe",
+    "BOBBIN_SLINGSHOT_URL": "https://slng.bob.oyster.cafe",
+    "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
+    "BOBBIN_SERVICE_DID": "did:web:next.tangled.org",
+    "BOBBIN_LOG": "info",
+  },
+}

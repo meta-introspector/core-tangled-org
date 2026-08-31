@@ -5,16 +5,31 @@ export interface Env {
   RATE_LIMITER: RateLimit;
   BOBBIN_HYDRANT_URL: string;
   BOBBIN_SLINGSHOT_URL: string;
+  BOBBIN_MIRROR_V2_URL: string;
+  BOBBIN_SERVICE_DID: string;
   BOBBIN_LOG: string;
 }
 
-export class BobbinContainer extends Container {
+export class BobbinContainer extends Container<Env> {
   defaultPort = 8090;
   enableInternet = true;
   // Bobbin maintains an in-memory index rebuilt from Hydrant replay on every
   // restart, so we want to avoid sleeping where possible. Override
   // onActivityExpired() to keep the container alive indefinitely.
   sleepAfter = "24h";
+
+  constructor(ctx: DurableObjectState<{}>, env: Env) {
+    super(ctx, env, {
+      envVars: {
+        BOBBIN_HYDRANT_URL: env.BOBBIN_HYDRANT_URL,
+        BOBBIN_SLINGSHOT_URL: env.BOBBIN_SLINGSHOT_URL,
+        BOBBIN_MIRROR_V2_URL: env.BOBBIN_MIRROR_V2_URL,
+        BOBBIN_SERVICE_DID: env.BOBBIN_SERVICE_DID,
+        BOBBIN_LOG: env.BOBBIN_LOG,
+        BOBBIN_LOG_FORMAT: "json",
+      },
+    });
+  }
 
   async onActivityExpired(): Promise<void> {
     // Keep the container running; bobbin's in-memory index is expensive to
@@ -31,8 +46,8 @@ const INDEX = `This is bobbin, Tangled's stateless XRPC API service: https://tan
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Methods": "GET, HEAD, OPTIONS",
-  "Access-Control-Allow-Headers": "Content-Type, Authorization",
+  "Access-Control-Allow-Methods": "GET, HEAD, POST, OPTIONS",
+  "Access-Control-Allow-Headers": "Content-Type, Authorization, atproto-proxy",
   "Access-Control-Max-Age": "86400",
 };
 
@@ -89,16 +104,6 @@ export default {
     }
 
     const container = env.BOBBIN.getByName("primary");
-    await container.startAndWaitForPorts({
-      startOptions: {
-        envVars: {
-          BOBBIN_HYDRANT_URL: env.BOBBIN_HYDRANT_URL,
-          BOBBIN_SLINGSHOT_URL: env.BOBBIN_SLINGSHOT_URL,
-          BOBBIN_LOG: env.BOBBIN_LOG,
-          BOBBIN_LOG_FORMAT: "json",
-        },
-      },
-    });
     const response = await container.fetch(request);
     // A 101 is a protocol switch (e.g. WebSocket upgrade); return it untouched
     // so we don't strip the connection off the response.
