@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { createBobbinClient } from "$lib/api/client";
+	import { knotMirrorTarget } from "$lib/api/gitclient";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import { toCommitDetail, type CommitDetail } from "$lib/api/repo";
+	import type { CommitDetail } from "$lib/api/repo";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
@@ -15,10 +17,10 @@
 	);
 
 	const pipelineStatuses = liveCommitStatuses(() =>
-		Promise.all([data.repo, data.commitDiff]).then(([repo, commitDiff]) => {
-			const commit = toCommitDetail(commitDiff.commit ?? {});
-			return { repo, shas: commit.hash ? [commit.hash] : [] };
-		})
+		Promise.all([data.repo, data.commitPage]).then(([repo, commitPage]) => ({
+			repo,
+			shas: commitPage.commit.hash ? [commitPage.commit.hash] : []
+		}))
 	);
 </script>
 
@@ -27,25 +29,35 @@
 		<Bones capture={repoCommitviewFullCommit} />
 	{/snippet}
 	{@const repo = await data.repo}
-	{@const commitDiff = await data.commitDiff}
-	{@const wire = commitDiff.commit ?? {}}
+	{@const commitPage = await data.commitPage}
 	{@const author = await data.author}
 	{@const commit = {
-		...toCommitDetail(wire),
+		...commitPage.commit,
 		authorDid: author?.did,
 		authorHandle: author?.handle
 	} satisfies CommitDetail}
+	{@const mirror = {
+		diff: commitPage.diff,
+		error: commitPage.diffError,
+		deps: {
+			ctx: createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl }),
+			git: knotMirrorTarget(
+				data.publicConfig,
+				{ repoDid: commitPage.repoDid },
+				globalThis.fetch
+			)
+		}
+	}}
 	<CommitView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
 		ref={data.ref}
 		{commit}
-		parent={wire.parent ?? ""}
-		changeId={wire.change_id ?? ""}
-		files={commitDiff.diff ?? []}
-		stat={commitDiff.stat}
+		parent={commitPage.parent}
+		changeId={commitPage.changeId}
+		files={[]}
+		{mirror}
 		{diffStyle}
-		prerendered={await data.prerendered}
 		{pipelineStatuses}
 	/>
 </Pending>
