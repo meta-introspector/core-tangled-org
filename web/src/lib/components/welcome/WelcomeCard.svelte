@@ -27,7 +27,12 @@
 	import ArrowRight from "$icon/arrow-right";
 	import Check from "$icon/check";
 	import Button from "$lib/components/ui/Button.svelte";
-	import { EXIT_DURATION, PANE_DURATION, PANE_EASING, paneEasing } from "$lib/motion/spring";
+	import {
+		CROSSFADE_DURATION,
+		CROSSFADE_EASING,
+		crossfadeEasing,
+		EXIT_DURATION
+	} from "$lib/motion/spring";
 	import Steps from "./Steps.svelte";
 	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "./steps";
 
@@ -64,8 +69,8 @@
 	const DISTANCE = 22;
 	const enter = $derived(
 		prefersReducedMotion.current
-			? { duration: PANE_DURATION, easing: paneEasing }
-			: { x: direction * DISTANCE, duration: PANE_DURATION, easing: paneEasing }
+			? { duration: CROSSFADE_DURATION, easing: crossfadeEasing }
+			: { x: direction * DISTANCE, duration: CROSSFADE_DURATION, easing: crossfadeEasing }
 	);
 	const leave = $derived(
 		prefersReducedMotion.current
@@ -77,7 +82,9 @@
 		`Step ${index + 1} of ${WELCOME_TOTAL}: ${WELCOME_STEPS[index].label}`;
 
 	const mobileLabelTransition = $derived(
-		prefersReducedMotion.current ? "" : `transition: opacity ${PANE_DURATION}ms ${PANE_EASING};`
+		prefersReducedMotion.current
+			? ""
+			: `transition: opacity ${CROSSFADE_DURATION}ms ${CROSSFADE_EASING};`
 	);
 
 	let height = $state<number | null>(null);
@@ -89,7 +96,7 @@
 
 	const heightTransition = $derived(
 		mounted && !prefersReducedMotion.current
-			? `transition: height ${PANE_DURATION}ms ${PANE_EASING};`
+			? `transition: height ${CROSSFADE_DURATION}ms ${CROSSFADE_EASING};`
 			: ""
 	);
 
