@@ -94,8 +94,9 @@ jacquard-lexicon = { version = "0.12.1", default-features = false }
 jacquard-identity = { version = "0.12.1", features = ["cache"] }
 jacquard-repo = "0.12.1"
 
-gix = { version = "0.84", features = ["parallel", "revision", "blob-diff", "worktree-archive", "tree-editor", "merge", "sha1", "sha256"] }
+gix = { version = "0.84", features = ["parallel", "revision", "blob-diff", "blame", "merge", "worktree-archive", "tree-editor", "sha1", "sha256"] }
 gix-pack = { version = "0.71", default-features = false, features = ["generate", "streaming-input", "sha1", "sha256"] }
+gix-odb = "0.81"
 gix-packetline = { version = "0.21", features = ["blocking-io"] }
 gix-transport = { version = "0.57", default-features = false }
 gix-archive = "0.33"

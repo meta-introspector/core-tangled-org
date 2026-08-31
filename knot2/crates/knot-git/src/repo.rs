@@ -254,7 +254,7 @@ impl Layout {
 // and treats the repository's own config sections as untrusted.
 // Under isolation no safe.directory entry can restore `Full` trust,
 // since gix honors that key from only system/global config.
-fn isolated_open_options() -> gix::open::Options {
+pub(crate) fn isolated_open_options() -> gix::open::Options {
     gix::open::Options::isolated().with(gix::sec::Trust::Full)
 }
 

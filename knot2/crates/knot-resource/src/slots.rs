@@ -10,6 +10,9 @@ const SHARING_TRANSPORTS: usize = 2;
 
 const RESOLVE_SLOTS: usize = RESOLVE_SLOTS_PER_TRANSPORT * SHARING_TRANSPORTS;
 
+const THREADS_PER_BLAME_SLOT: usize = 2;
+const MAX_BLAME_SLOTS: usize = 4;
+
 static PROCESS: OnceLock<Slots> = OnceLock::new();
 
 pub struct SlotPermit(#[allow(dead_code)] OwnedSemaphorePermit);
@@ -40,7 +43,7 @@ macro_rules! slot_kind {
     )+};
 }
 
-slot_kind!(ResolveSlots, ReceiveSlots, PackSlots);
+slot_kind!(ResolveSlots, ReceiveSlots, PackSlots, BlameSlots);
 
 impl ResolveSlots {
     pub fn try_acquire(&self) -> Option<SlotPermit> {
@@ -53,6 +56,14 @@ pub struct Slots {
     pub resolve: ResolveSlots,
     pub receive: ReceiveSlots,
     pub pack: PackSlots,
+    pub blame: BlameSlots,
+}
+
+fn blame_slots() -> usize {
+    threads()
+        .get()
+        .div_ceil(THREADS_PER_BLAME_SLOT)
+        .min(MAX_BLAME_SLOTS)
 }
 
 impl Slots {
@@ -62,6 +73,7 @@ impl Slots {
                 resolve: ResolveSlots::new(RESOLVE_SLOTS),
                 receive: ReceiveSlots::new(threads().get()),
                 pack: PackSlots::new(threads().get()),
+                blame: BlameSlots::new(blame_slots()),
             })
             .clone()
     }
@@ -71,6 +83,7 @@ impl Slots {
             resolve: ResolveSlots::new(permits),
             receive: ReceiveSlots::new(permits),
             pack: PackSlots::new(permits),
+            blame: BlameSlots::new(permits),
         }
     }
 }
@@ -94,6 +107,17 @@ mod tests {
             1,
             "spending a receive slot mustn't spend the pack budget"
         );
+        assert_eq!(
+            other.blame.available(),
+            1,
+            "spending a receive slot mustn't spend the blame budget"
+        );
+        let _blaming = slots.blame.acquire().await;
+        assert_eq!(
+            other.blame.available(),
+            0,
+            "a cloned blame budget mustn't grant more CPU work"
+        );
         let _resolving = slots.resolve.acquire().await;
         assert!(
             other.resolve.try_acquire().is_none(),
@@ -110,6 +134,7 @@ mod tests {
         let http = Slots::for_machine();
         let isolated = Slots::testing(1);
         let before = http.receive.available();
+        assert_eq!(http.blame.available(), blame_slots());
         let _held = ssh.receive.acquire().await;
         assert_eq!(
             http.receive.available(),
