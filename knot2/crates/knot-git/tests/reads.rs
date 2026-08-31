@@ -1,8 +1,9 @@
 use std::path::Path;
+use std::time::Instant;
 
 use knot_git::{
-    BinaryBudget, BinaryDiff, CommitRange, EntryKind, FileChange, FilePatch, Layout, LineCount,
-    LogLimit, LogSkip, PatchBody, Repo,
+    BinaryBudget, BinaryDiff, CommitRange, EntryKind, FileChange, FilePatch, GitError, Layout,
+    LineCount, LogLimit, LogSkip, PatchBody, Repo,
 };
 use knot_types::{Listing, Oid, RefName, RepoDid, RepoPath};
 
@@ -802,4 +803,45 @@ fn an_oversized_blob_diffs_as_binary_without_loading_it() {
         knot_git::MAX_DIFF_BLOB_BYTES + 1,
         "the size comes from the blob header the knot did read"
     );
+}
+
+#[test]
+fn blame_object_limit_applies_to_large_history_loose_and_packed() {
+    let scan = tempfile::tempdir().unwrap();
+    let layout = Layout::new(scan.path());
+    let did = RepoDid::new("did:plc:blamelimit").unwrap();
+    let bare = layout.create(&did).unwrap();
+    let bare_path = layout.repo_path(&did).unwrap();
+    let work_dir = tempfile::tempdir().unwrap();
+    let work = work_dir.path();
+    git(work, &["init", "-q", "-b", "main"]);
+    commit_file(work, "exact.txt", &"x\n".repeat(512 * 1024), "exact");
+    commit_file(work, "large.txt", &"x\n".repeat(1024 * 1024), "large");
+    commit_file(work, "exact.txt", "x\nsentinel\n", "shrink exact");
+    commit_file(work, "large.txt", "x\nsentinel\n", "shrink large");
+    git(work, &["push", "-q", bare_path.to_str().unwrap(), "main"]);
+    let head = Oid::from_hex(&git(work, &["rev-parse", "HEAD"])).unwrap();
+    let exact = rp("exact.txt");
+    let large = rp("large.txt");
+    let check = |repo: &Repo| {
+        assert!(repo.blame_file_limited(head, &exact, 1024 * 1024).is_ok());
+        let result = repo.blame_file_limited(head, &large, 1024 * 1024);
+        assert!(
+            matches!(
+                result,
+                Err(GitError::BlameObjectTooLarge { limit }) if limit == 1024 * 1024
+            ),
+            "{result:#?}"
+        );
+        let timed_out = repo.blame_file_bounded(head, &exact, 1024 * 1024, Instant::now());
+        assert!(
+            matches!(timed_out, Err(GitError::BlameTimedOut)),
+            "{timed_out:#?}"
+        );
+    };
+
+    check(&bare);
+    drop(bare);
+    git(&bare_path, &["gc", "--prune=now"]);
+    check(&layout.open(&did).unwrap());
 }
