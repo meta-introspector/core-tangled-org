@@ -13,6 +13,7 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import type { PullSubmission } from "$lib/api";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		versions: PullSubmission[];
@@ -71,7 +72,7 @@
 			bind:range={() => selected, (next) => (pending = next)}
 		/>
 		<div class="flex h-4 items-center">
-			<div class="w-full border-t border-border-default"></div>
+			<Separator />
 		</div>
 		<div class="flex gap-2">
 			<Button icon={RotateCcw} onclick={reset}>Reset</Button>
