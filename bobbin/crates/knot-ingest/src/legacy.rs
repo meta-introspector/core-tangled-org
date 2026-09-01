@@ -61,6 +61,7 @@ mod tests {
     use parking_lot::Mutex;
 
     use super::*;
+    use crate::firehose::InviteOp;
     use crate::stream::Feed;
 
     #[derive(Default)]
@@ -73,6 +74,10 @@ mod tests {
 
         fn repo_roster_changed(&self, repo: &Did<DefaultStr>) {
             self.0.lock().push(repo.as_ref().to_owned());
+        }
+
+        fn invite_op(&self, op: InviteOp) {
+            self.0.lock().push(op.invitee.as_ref().to_owned());
         }
     }
 

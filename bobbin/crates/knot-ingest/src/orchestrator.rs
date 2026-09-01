@@ -3,11 +3,10 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_edge_index::EdgeStore;
+use bobbin_edge_index::{CoverageWatch, EdgeStore, InviteIndex};
 use bobbin_knot_proxy::KnotHost;
 use bobbin_runtime::{Clock, WsTransport};
 use bobbin_types::knot_acl::{KnotHostKey, host_to_knot_did};
-use chrono::{DateTime, Utc};
 use futures::StreamExt;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
@@ -15,10 +14,13 @@ use tokio_util::sync::CancellationToken;
 
 use tokio::sync::mpsc;
 
-use crate::client::{AclListing, Completeness, KnotClient, KnotClientError, knot_endpoint};
+use crate::client::{
+    AclEntry, Completeness, InviteEntry, KnotClient, KnotClientError, Listing, knot_endpoint,
+};
+use crate::firehose::{InviteOp, InviteTarget};
 use crate::gate::CapabilityGate;
 use crate::registry::KnotRegistry;
-use crate::roster::{AclKind, Cursor, Roster};
+use crate::roster::{AclKind, Applied, Assertion, Roster, Scope, Source};
 use crate::stream::{Feed, FeedHandler, StreamConfig, run_stream};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
@@ -32,6 +34,8 @@ pub struct Orchestrator {
     pub gate: Arc<CapabilityGate>,
     pub registry: Arc<KnotRegistry>,
     pub store: Arc<EdgeStore>,
+    pub invites: Arc<InviteIndex>,
+    pub coverage: Arc<CoverageWatch>,
     pub ws: Arc<dyn WsTransport>,
     pub clock: Arc<dyn Clock>,
     pub dev: bool,
@@ -47,7 +51,11 @@ impl Orchestrator {
             if self.cancel.is_cancelled() {
                 break;
             }
+            let discovered = self.coverage.snapshot().is_ready();
             self.discover(&mut subscribed, &mut unspawnable).await;
+            if discovered {
+                self.invites.all_knots_discovered();
+            }
             tokio::select! {
                 _ = self.cancel.cancelled() => break,
                 _ = self.clock.sleep(POLL_INTERVAL) => {}
@@ -66,6 +74,10 @@ impl Orchestrator {
             .into_iter()
             .filter(|host| !subscribed.contains_key(host) && !unspawnable.contains(host))
             .collect();
+        candidates
+            .iter()
+            .filter_map(|host| host_to_knot_did(host.as_str()))
+            .for_each(|knot| self.invites.awaiting(knot));
         let approved: Vec<(KnotHostKey, Feed)> = futures::stream::iter(candidates)
             .map(|host| async move { self.gate.admit(&host).await.map(|feed| (host, feed)) })
             .buffer_unordered(PROBE_CONCURRENCY)
@@ -90,6 +102,7 @@ impl Orchestrator {
         let knot_did = host_to_knot_did(host.as_str())?;
         let roster = Arc::new(Mutex::new(Roster::new(
             self.store.clone(),
+            self.invites.clone(),
             knot_did.clone(),
             self.registry.clone(),
             host.clone(),
@@ -105,6 +118,7 @@ impl Orchestrator {
         let handlers = KnotHandlers {
             host: host.clone(),
             acl: nudge_tx,
+            roster: roster.clone(),
         };
         let stream_endpoint = endpoint.clone();
         let stream_cursor = crate::stream::Cursor::start(feed);
@@ -114,6 +128,7 @@ impl Orchestrator {
 
         let client = self.client.clone();
         let registry = self.registry.clone();
+        let invites = self.invites.clone();
         let clock = self.clock.clone();
         let host_owned = host.clone();
         let reconcile_token = token.clone();
@@ -124,6 +139,7 @@ impl Orchestrator {
                 knot: &knot_did,
                 host: &host_owned,
                 registry: &registry,
+                invites: &invites,
                 roster: &roster,
             };
             reconcile_loop(&ctx, &*clock, &reconcile_token, nudge_rx).await;
@@ -142,6 +158,7 @@ enum Nudge {
 struct KnotHandlers {
     host: KnotHostKey,
     acl: mpsc::Sender<Nudge>,
+    roster: Arc<Mutex<Roster>>,
 }
 
 impl KnotHandlers {
@@ -167,6 +184,31 @@ impl FeedHandler for KnotHandlers {
     fn repo_roster_changed(&self, repo: &Did<DefaultStr>) {
         self.nudge(Nudge::Repo(repo.clone()));
     }
+
+    fn invite_op(&self, op: InviteOp) {
+        let InviteOp {
+            target,
+            invitee,
+            offer,
+        } = op;
+        let scope = match &target {
+            InviteTarget::Knot => Scope::Knot,
+            InviteTarget::Repo(repo) => Scope::Repo(repo),
+        };
+        let mut roster = self.roster.lock();
+        match offer {
+            Some(offer) => roster.apply(
+                Assertion::Invite {
+                    scope,
+                    invited_by: offer.invited_by,
+                },
+                invitee,
+                offer.offered_at,
+                Source::Firehose,
+            ),
+            None => roster.retire(AclKind::invite(scope), invitee),
+        }
+    }
 }
 
 struct ReconcileCtx<'a> {
@@ -175,6 +217,7 @@ struct ReconcileCtx<'a> {
     knot: &'a Did<DefaultStr>,
     host: &'a KnotHostKey,
     registry: &'a KnotRegistry,
+    invites: &'a InviteIndex,
     roster: &'a Mutex<Roster>,
 }
 
@@ -250,77 +293,143 @@ async fn apply_batch(ctx: &ReconcileCtx<'_>, batch: NudgeBatch) {
         reconcile_once(ctx).await;
         return;
     }
-    let horizon = ctx.roster.lock().max_cursor();
-    for repo in batch.repos {
-        reconcile_repo_once(ctx, &repo, horizon).await;
-    }
+    let horizon = ctx.roster.lock().applied();
+    futures::stream::iter(batch.repos)
+        .for_each(|repo| async move {
+            reconcile_repo_once(ctx, &repo, horizon).await;
+        })
+        .await;
 }
+
 async fn reconcile_once(ctx: &ReconcileCtx<'_>) {
-    let horizon = ctx.roster.lock().max_cursor();
+    let horizon = ctx.roster.lock().applied();
 
     let members = ctx.client.list_members(ctx.endpoint, ctx.knot).await;
-    reconcile_listing(ctx, AclKind::Member, members, horizon);
+    reconcile_listing(ctx, Scope::Knot, members, horizon);
 
-    futures::stream::iter(ctx.registry.repos(ctx.host))
-        .for_each(|repo| async move { reconcile_repo_once(ctx, &repo, horizon).await })
+    let invited = ctx.client.list_member_invites(ctx.endpoint, ctx.knot).await;
+    let offers = reconcile_listing(ctx, Scope::Knot, invited, horizon);
+
+    let repo_offers = futures::stream::iter(ctx.registry.repos(ctx.host))
+        .then(|repo| async move { reconcile_repo_once(ctx, &repo, horizon).await })
+        .fold(
+            Completeness::Complete,
+            |all, one| async move { all.and(one) },
+        )
         .await;
+
+    if offers.and(repo_offers) == Completeness::Complete {
+        ctx.invites.backfilled(ctx.knot);
+    }
 
     ctx.roster.lock().purge_legacy();
 }
 
-async fn reconcile_repo_once(ctx: &ReconcileCtx<'_>, repo: &Did<DefaultStr>, horizon: Cursor) {
+async fn reconcile_repo_once(
+    ctx: &ReconcileCtx<'_>,
+    repo: &Did<DefaultStr>,
+    horizon: Applied,
+) -> Completeness {
     let collaborators = ctx.client.list_collaborators(ctx.endpoint, repo).await;
-    reconcile_listing(ctx, AclKind::Collaborator(repo), collaborators, horizon);
+    reconcile_listing(ctx, Scope::Repo(repo), collaborators, horizon);
+
+    let invited = ctx
+        .client
+        .list_collaborator_invites(ctx.endpoint, repo)
+        .await;
+    reconcile_listing(ctx, Scope::Repo(repo), invited, horizon)
 }
 
-fn reconcile_listing(
-    ctx: &ReconcileCtx<'_>,
-    kind: AclKind<'_>,
-    listing: Result<AclListing, KnotClientError>,
-    horizon: Cursor,
-) {
-    match listing {
-        Ok(AclListing {
-            entries,
-            completeness,
-        }) => {
-            let present: HashSet<Did<DefaultStr>> =
-                entries.iter().map(|entry| entry.subject.clone()).collect();
-            let mut guard = ctx.roster.lock();
-            entries.into_iter().for_each(|entry| match kind {
-                AclKind::Member => {
-                    guard.apply_member(entry.subject, Cursor(nanos(entry.created_at)))
-                }
-                AclKind::Collaborator(repo) => guard.apply_collaborator(
-                    repo.clone(),
-                    entry.subject,
-                    Cursor(nanos(entry.created_at)),
-                ),
-            });
-            if completeness == Completeness::Complete {
-                guard.reap(kind, &present, horizon);
-            }
-        }
-        Err(err) => match kind {
-            AclKind::Member => {
-                tracing::warn!(host = %ctx.host, error = %err, "knot member reconcile failed")
-            }
-            AclKind::Collaborator(repo) => {
-                tracing::warn!(host = %ctx.host, repo = %repo.as_ref(), error = %err, "knot collaborator reconcile failed")
-            }
-        },
+trait Listed {
+    fn kind(scope: Scope<'_>) -> AclKind<'_>;
+    fn subject(&self) -> &Did<DefaultStr>;
+    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source);
+}
+
+impl Listed for AclEntry {
+    fn kind(scope: Scope<'_>) -> AclKind<'_> {
+        AclKind::acl(scope)
+    }
+
+    fn subject(&self) -> &Did<DefaultStr> {
+        &self.subject
+    }
+
+    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source) {
+        roster.apply(Assertion::Acl(scope), self.subject, self.created_at, source);
     }
 }
 
-fn nanos(timestamp: DateTime<Utc>) -> i64 {
-    timestamp.timestamp_nanos_opt().unwrap_or(0)
+impl Listed for InviteEntry {
+    fn kind(scope: Scope<'_>) -> AclKind<'_> {
+        AclKind::invite(scope)
+    }
+
+    fn subject(&self) -> &Did<DefaultStr> {
+        &self.subject
+    }
+
+    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source) {
+        roster.apply(
+            Assertion::Invite {
+                scope,
+                invited_by: self.added_by,
+            },
+            self.subject,
+            self.created_at,
+            source,
+        );
+    }
+}
+
+fn reconcile_listing<T: Listed>(
+    ctx: &ReconcileCtx<'_>,
+    scope: Scope<'_>,
+    listing: Result<Listing<T>, KnotClientError>,
+    horizon: Applied,
+) -> Completeness {
+    let kind = T::kind(scope);
+    let Listing {
+        entries,
+        completeness,
+    } = match listing {
+        Ok(listing) => listing,
+        Err(KnotClientError::NotFound) if kind.is_invite() => return Completeness::Complete,
+        Err(err) => {
+            warn_unreadable(ctx, kind, &err);
+            return Completeness::Truncated;
+        }
+    };
+    let present: HashSet<Did<DefaultStr>> = entries
+        .iter()
+        .map(|entry| entry.subject().clone())
+        .collect();
+    let mut guard = ctx.roster.lock();
+    entries
+        .into_iter()
+        .for_each(|entry| entry.apply_to(&mut guard, scope, Source::Listing(horizon)));
+    if completeness == Completeness::Complete {
+        guard.reap(kind, &present, horizon);
+    }
+    completeness
+}
+
+fn warn_unreadable(ctx: &ReconcileCtx<'_>, kind: AclKind<'_>, err: &KnotClientError) {
+    tracing::warn!(
+        host = %ctx.host,
+        repo = ?kind.scope.repo().map(|repo| repo.as_ref()),
+        listing = kind.listing(),
+        error = %err,
+        "knot reconcile failed"
+    );
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::client::authority;
-    use bobbin_runtime::{ReqwestHttp, RuntimeHasher, SystemClock};
+    use bobbin_edge_index::Offer;
+    use bobbin_runtime::{ReqwestHttp, RuntimeHasher, SystemClock, UnixMicros};
     use bobbin_types::edges::Edge;
     use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static};
     use jacquard_common::types::string::AtUri;
@@ -353,6 +462,7 @@ mod tests {
         host: KnotHostKey,
         registry: Arc<KnotRegistry>,
         store: Arc<EdgeStore>,
+        invites: Arc<InviteIndex>,
         roster: Arc<Mutex<Roster>>,
         client: KnotClient,
     }
@@ -365,6 +475,7 @@ mod tests {
                 knot: &self.knot,
                 host: &self.host,
                 registry: &self.registry,
+                invites: &self.invites,
                 roster: &self.roster,
             }
         }
@@ -376,9 +487,11 @@ mod tests {
         let host = KnotHostKey::new(&authority(&endpoint));
         let registry = Arc::new(KnotRegistry::new());
         let store = Arc::new(EdgeStore::new(RuntimeHasher::default()));
+        let invites = Arc::new(InviteIndex::new());
         let knot_did = host_to_knot_did(host.as_str()).unwrap();
         let roster = Arc::new(Mutex::new(Roster::new(
             store.clone(),
+            invites.clone(),
             knot_did.clone(),
             registry.clone(),
             host.clone(),
@@ -391,9 +504,33 @@ mod tests {
             host,
             registry,
             store,
+            invites,
             roster,
             client,
         }
+    }
+
+    const MEMBER_INVITES: &str = "sh.tangled.knot.listMemberInvites";
+
+    async fn serve(h: &Harness, endpoint: &str, response: ResponseTemplate) {
+        Mock::given(method("GET"))
+            .and(path(format!("/xrpc/{endpoint}")))
+            .respond_with(response)
+            .mount(&h.server)
+            .await;
+    }
+
+    fn offers(invitees: &[&str]) -> serde_json::Value {
+        json!({
+            "items": invitees
+                .iter()
+                .map(|invitee| json!({
+                    "subject": invitee,
+                    "addedBy": "did:plc:akshay",
+                    "createdAt": "2026-06-04T00:00:00Z"
+                }))
+                .collect::<Vec<serde_json::Value>>()
+        })
     }
 
     #[tokio::test]
@@ -428,6 +565,75 @@ mod tests {
         assert_eq!(member_count(&h.store, "did:plc:boltless"), 1);
         assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
         assert_eq!(collaborator_count(&h.store, "did:plc:scallop"), 1);
+    }
+
+    #[tokio::test]
+    async fn reconcile_backfills_outstanding_member_invites() {
+        let h = harness().await;
+        serve(
+            &h,
+            MEMBER_INVITES,
+            ResponseTemplate::new(200).set_body_json(offers(&["did:plc:limpet", "did:plc:olaren"])),
+        )
+        .await;
+
+        reconcile_once(&h.ctx()).await;
+
+        assert_eq!(h.invites.outstanding(&did("did:plc:olaren")).len(), 1);
+        let offer = h.invites.outstanding(&did("did:plc:limpet")).remove(0).1;
+        assert_eq!(offer.invited_by, did("did:plc:akshay"));
+        assert_eq!(offer.offered_at, UnixMicros::new(1_780_531_200_000_000));
+    }
+
+    #[tokio::test]
+    async fn completed_backfill_stops_knot_being_pending() {
+        let h = harness().await;
+        h.invites.awaiting(h.knot.clone());
+        h.invites.all_knots_discovered();
+        assert_eq!(h.invites.pending(), vec![h.knot.clone()]);
+
+        serve(
+            &h,
+            MEMBER_INVITES,
+            ResponseTemplate::new(200).set_body_json(offers(&[])),
+        )
+        .await;
+        reconcile_once(&h.ctx()).await;
+
+        assert!(h.invites.pending().is_empty());
+    }
+
+    #[tokio::test]
+    async fn knot_without_invite_listings_stops_being_pending() {
+        let h = harness().await;
+        h.invites.awaiting(h.knot.clone());
+        h.invites.all_knots_discovered();
+
+        serve(&h, MEMBER_INVITES, ResponseTemplate::new(404)).await;
+        reconcile_once(&h.ctx()).await;
+
+        assert!(
+            h.invites.pending().is_empty(),
+            "knots predating invite listings won't list offers or stream them, so bobbin has read all it can"
+        );
+    }
+
+    #[tokio::test]
+    async fn failed_backfill_leaves_only_its_own_knot_pending() {
+        let h = harness().await;
+        h.invites.awaiting(h.knot.clone());
+        h.invites.awaiting(did("did:web:knot.nel.pet"));
+        h.invites.backfilled(&did("did:web:knot.nel.pet"));
+        h.invites.all_knots_discovered();
+
+        serve(&h, MEMBER_INVITES, ResponseTemplate::new(500)).await;
+        reconcile_once(&h.ctx()).await;
+
+        assert_eq!(
+            h.invites.pending(),
+            vec![h.knot.clone()],
+            "bobbin puts unreadable knots into pending, and answers anyway"
+        );
     }
 
     #[tokio::test]
@@ -482,7 +688,16 @@ mod tests {
             .await;
 
         let stayed = did("did:plc:akshay");
-        h.roster.lock().apply_member(stayed, Cursor(1_000_000));
+        {
+            let mut roster = h.roster.lock();
+            let taken = roster.applied();
+            roster.apply(
+                Assertion::Acl(Scope::Knot),
+                stayed,
+                UnixMicros::new(1_000_000),
+                Source::Listing(taken),
+            );
+        }
         assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
 
         reconcile_once(&h.ctx()).await;
@@ -565,13 +780,19 @@ mod tests {
         );
     }
 
-    #[test]
-    fn handlers_nudge_full_for_roster_changes() {
-        let (tx, mut rx) = mpsc::channel(4);
-        let handlers = KnotHandlers {
+    fn test_handlers(roster: Arc<Mutex<Roster>>, acl: mpsc::Sender<Nudge>) -> KnotHandlers {
+        KnotHandlers {
             host: KnotHostKey::new("oyster.cafe"),
-            acl: tx,
-        };
+            acl,
+            roster,
+        }
+    }
+
+    #[tokio::test]
+    async fn handlers_nudge_full_for_roster_changes() {
+        let h = harness().await;
+        let (tx, mut rx) = mpsc::channel(4);
+        let handlers = test_handlers(h.roster.clone(), tx);
         handlers.roster_changed();
         handlers.roster_changed();
         assert!(matches!(rx.try_recv(), Ok(Nudge::Full)));
@@ -579,15 +800,41 @@ mod tests {
         assert!(rx.try_recv().is_err());
     }
 
-    #[test]
-    fn handlers_nudge_repo_for_repo_roster_changes() {
+    #[tokio::test]
+    async fn handlers_nudge_repo_for_repo_roster_changes() {
+        let h = harness().await;
         let (tx, mut rx) = mpsc::channel(4);
-        let handlers = KnotHandlers {
-            host: KnotHostKey::new("oyster.cafe"),
-            acl: tx,
-        };
+        let handlers = test_handlers(h.roster.clone(), tx);
         handlers.repo_roster_changed(&did("did:plc:scallop"));
         assert_eq!(rx.try_recv(), Ok(Nudge::Repo(did("did:plc:scallop"))),);
+    }
+
+    #[tokio::test]
+    async fn handlers_apply_firehose_invite_straight_to_roster() {
+        let h = harness().await;
+        let (tx, _rx) = mpsc::channel(4);
+        let handlers = test_handlers(h.roster.clone(), tx);
+        let invitee = did("did:plc:limpet");
+
+        handlers.invite_op(InviteOp {
+            target: InviteTarget::Knot,
+            invitee: invitee.clone(),
+            offer: Some(Offer {
+                invited_by: did("did:plc:akshay"),
+                offered_at: UnixMicros::new(1_780_272_000_000_000),
+            }),
+        });
+        assert_eq!(h.invites.outstanding(&invitee).len(), 1);
+
+        handlers.invite_op(InviteOp {
+            target: InviteTarget::Knot,
+            invitee: invitee.clone(),
+            offer: None,
+        });
+        assert!(
+            h.invites.outstanding(&invitee).is_empty(),
+            "firehose delete withdraws offer it created"
+        );
     }
 
     #[tokio::test(start_paused = true)]
@@ -599,6 +846,7 @@ mod tests {
             host,
             registry,
             store,
+            invites,
             roster,
             client,
         } = harness().await;
@@ -623,6 +871,7 @@ mod tests {
         let loop_host = host.clone();
         let loop_registry = registry.clone();
         let loop_roster = roster.clone();
+        let loop_invites = invites.clone();
         let loop_cancel = cancel.clone();
         let task = tokio::spawn(async move {
             let ctx = ReconcileCtx {
@@ -631,6 +880,7 @@ mod tests {
                 knot: &knot,
                 host: &loop_host,
                 registry: &loop_registry,
+                invites: &loop_invites,
                 roster: &loop_roster,
             };
             reconcile_loop(&ctx, clock.as_ref(), &loop_cancel, rx).await;

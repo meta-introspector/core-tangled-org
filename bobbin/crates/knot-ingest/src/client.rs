@@ -5,16 +5,18 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bobbin_knot_proxy::{KnotHost, KnotHostError, PrivateAddressFilter, PrivateHostReason};
-use bobbin_runtime::{HttpRequest, HttpResponseHead, HttpTransport, NetworkError, ReqwestHttp};
+use bobbin_runtime::{
+    HttpRequest, HttpResponseHead, HttpTransport, NetworkError, ReqwestHttp, UnixMicros,
+};
 use bytes::{Bytes, BytesMut};
-use chrono::{DateTime, Utc};
 use futures::TryStreamExt;
 use http::{HeaderMap, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use knot_capability::Capability;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer, de::DeserializeOwned};
 use thiserror::Error;
 use url::Url;
 
@@ -28,17 +30,36 @@ const MAX_LIST_PAGES: usize = 256;
 const VERSION_NSID: &str = "sh.tangled.knot.version";
 const LIST_MEMBERS_NSID: &str = "sh.tangled.knot.listMembers";
 const LIST_COLLABORATORS_NSID: &str = "sh.tangled.repo.listCollaborators";
+const LIST_MEMBER_INVITES_NSID: &str = "sh.tangled.knot.listMemberInvites";
+const LIST_COLLABORATOR_INVITES_NSID: &str = "sh.tangled.repo.listCollaboratorInvites";
 
 #[derive(Clone)]
 pub struct KnotClient {
     http: Arc<dyn HttpTransport>,
 }
 
+pub(crate) fn knot_stamp<'de, D: Deserializer<'de>>(de: D) -> Result<UnixMicros, D::Error> {
+    let at = Datetime::deserialize(de)?;
+    u64::try_from(at.timestamp_micros())
+        .map(UnixMicros::new)
+        .map_err(|_| serde::de::Error::custom("stamp before 1970 won't fit unix micros"))
+}
+
 #[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AclEntry {
     pub subject: Did<DefaultStr>,
-    pub created_at: DateTime<Utc>,
+    #[serde(deserialize_with = "knot_stamp")]
+    pub created_at: UnixMicros,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InviteEntry {
+    pub subject: Did<DefaultStr>,
+    pub added_by: Did<DefaultStr>,
+    #[serde(deserialize_with = "knot_stamp")]
+    pub created_at: UnixMicros,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -47,11 +68,23 @@ pub enum Completeness {
     Truncated,
 }
 
+impl Completeness {
+    pub fn and(self, other: Self) -> Self {
+        match (self, other) {
+            (Self::Complete, Self::Complete) => Self::Complete,
+            _ => Self::Truncated,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
-pub struct AclListing {
-    pub entries: Vec<AclEntry>,
+pub struct Listing<T> {
+    pub entries: Vec<T>,
     pub completeness: Completeness,
 }
+
+pub type AclListing = Listing<AclEntry>;
+pub type InviteListing = Listing<InviteEntry>;
 
 #[derive(Debug, Error)]
 pub enum KnotClientError {
@@ -151,15 +184,7 @@ impl KnotClient {
         host: &KnotHost,
         knot: &Did<DefaultStr>,
     ) -> Result<AclListing, KnotClientError> {
-        self.drain(
-            host,
-            LIST_MEMBERS_NSID,
-            knot.as_ref().to_owned(),
-            None,
-            0,
-            Vec::new(),
-        )
-        .await
+        self.list(host, LIST_MEMBERS_NSID, knot).await
     }
 
     pub async fn list_collaborators(
@@ -167,10 +192,35 @@ impl KnotClient {
         host: &KnotHost,
         repo: &Did<DefaultStr>,
     ) -> Result<AclListing, KnotClientError> {
+        self.list(host, LIST_COLLABORATORS_NSID, repo).await
+    }
+
+    pub async fn list_member_invites(
+        &self,
+        host: &KnotHost,
+        knot: &Did<DefaultStr>,
+    ) -> Result<InviteListing, KnotClientError> {
+        self.list(host, LIST_MEMBER_INVITES_NSID, knot).await
+    }
+
+    pub async fn list_collaborator_invites(
+        &self,
+        host: &KnotHost,
+        repo: &Did<DefaultStr>,
+    ) -> Result<InviteListing, KnotClientError> {
+        self.list(host, LIST_COLLABORATOR_INVITES_NSID, repo).await
+    }
+
+    async fn list<T: DeserializeOwned + Send>(
+        &self,
+        host: &KnotHost,
+        endpoint: &'static str,
+        subject: &Did<DefaultStr>,
+    ) -> Result<Listing<T>, KnotClientError> {
         self.drain(
             host,
-            LIST_COLLABORATORS_NSID,
-            repo.as_ref().to_owned(),
+            endpoint,
+            subject.as_ref().to_owned(),
             None,
             0,
             Vec::new(),
@@ -178,15 +228,15 @@ impl KnotClient {
         .await
     }
 
-    fn drain<'a>(
+    fn drain<'a, T: DeserializeOwned + Send + 'a>(
         &'a self,
         host: &'a KnotHost,
         endpoint: &'static str,
         subject: String,
         cursor: Option<String>,
         page: usize,
-        mut acc: Vec<AclEntry>,
-    ) -> Pin<Box<dyn Future<Output = Result<AclListing, KnotClientError>> + Send + 'a>> {
+        mut acc: Vec<T>,
+    ) -> Pin<Box<dyn Future<Output = Result<Listing<T>, KnotClientError>> + Send + 'a>> {
         Box::pin(async move {
             if page >= MAX_LIST_PAGES {
                 tracing::warn!(
@@ -195,7 +245,7 @@ impl KnotClient {
                     pages = page,
                     "knot list truncated at page cap"
                 );
-                return Ok(AclListing {
+                return Ok(Listing {
                     entries: acc,
                     completeness: Completeness::Truncated,
                 });
@@ -209,7 +259,7 @@ impl KnotClient {
                     self.drain(host, endpoint, subject, Some(next), page + 1, acc)
                         .await
                 }
-                None => Ok(AclListing {
+                None => Ok(Listing {
                     entries: acc,
                     completeness: Completeness::Complete,
                 }),
@@ -217,13 +267,13 @@ impl KnotClient {
         })
     }
 
-    async fn fetch_page(
+    async fn fetch_page<T: DeserializeOwned>(
         &self,
         host: &KnotHost,
         endpoint: &'static str,
         subject: &str,
         cursor: Option<&str>,
-    ) -> Result<ListWire, KnotClientError> {
+    ) -> Result<ListWire<T>, KnotClientError> {
         let mut url = host.xrpc_url(&nsid(endpoint));
         {
             let mut q = url.query_pairs_mut();
@@ -261,9 +311,10 @@ struct VersionWire {
 }
 
 #[derive(Deserialize)]
-struct ListWire {
-    #[serde(default)]
-    items: Vec<AclEntry>,
+#[serde(bound = "T: DeserializeOwned")]
+struct ListWire<T> {
+    #[serde(default = "Vec::new")]
+    items: Vec<T>,
     #[serde(default)]
     cursor: Option<String>,
 }
@@ -299,6 +350,10 @@ mod tests {
 
     fn did(s: &str) -> Did<DefaultStr> {
         Did::new_owned(s).unwrap()
+    }
+
+    fn stamp(iso: &str) -> UnixMicros {
+        knot_stamp(serde_json::Value::String(iso.to_owned())).unwrap()
     }
 
     fn client() -> KnotClient {
@@ -372,11 +427,11 @@ mod tests {
             vec![
                 AclEntry {
                     subject: did("did:plc:boltless"),
-                    created_at: "2026-06-01T00:00:00Z".parse().unwrap(),
+                    created_at: stamp("2026-06-01T00:00:00Z"),
                 },
                 AclEntry {
                     subject: did("did:plc:akshay"),
-                    created_at: "2026-06-02T12:00:00Z".parse().unwrap(),
+                    created_at: stamp("2026-06-02T12:00:00Z"),
                 },
             ]
         );
@@ -433,6 +488,77 @@ mod tests {
         assert_eq!(listing.completeness, Completeness::Complete);
         assert_eq!(listing.entries.len(), 1);
         assert_eq!(listing.entries[0].subject, did("did:plc:olaren"));
+    }
+
+    #[tokio::test]
+    async fn an_invite_listing_decodes_both_facets_at_their_own_subject() {
+        let server = MockServer::start().await;
+        let host = endpoint(&server);
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.knot.listMemberInvites"))
+            .and(query_param("subject", "did:web:knot.oyster.cafe"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [{"subject": "did:plc:limpet", "addedBy": "did:plc:akshay", "createdAt": "2026-06-04T00:00:00Z"}]
+            })))
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaboratorInvites"))
+            .and(query_param("subject", "did:plc:scallop"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [{"subject": "did:plc:olaren", "addedBy": "did:plc:boltless", "createdAt": "2026-06-05T00:00:00Z"}]
+            })))
+            .mount(&server)
+            .await;
+
+        let members = client()
+            .list_member_invites(&host, &did("did:web:knot.oyster.cafe"))
+            .await
+            .unwrap();
+        assert_eq!(members.completeness, Completeness::Complete);
+        assert_eq!(
+            members.entries,
+            vec![InviteEntry {
+                subject: did("did:plc:limpet"),
+                added_by: did("did:plc:akshay"),
+                created_at: stamp("2026-06-04T00:00:00Z"),
+            }]
+        );
+
+        let collaborators = client()
+            .list_collaborator_invites(&host, &did("did:plc:scallop"))
+            .await
+            .unwrap();
+        assert_eq!(
+            collaborators.entries,
+            vec![InviteEntry {
+                subject: did("did:plc:olaren"),
+                added_by: did("did:plc:boltless"),
+                created_at: stamp("2026-06-05T00:00:00Z"),
+            }]
+        );
+    }
+
+    #[tokio::test]
+    async fn invite_listing_rejects_offer_missing_its_inviter() {
+        let server = MockServer::start().await;
+        let host = endpoint(&server);
+        Mock::given(method("GET"))
+            .and(path("/xrpc/sh.tangled.knot.listMemberInvites"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "items": [{"subject": "did:plc:limpet", "createdAt": "2026-06-04T00:00:00Z"}]
+            })))
+            .mount(&server)
+            .await;
+
+        let rejected = client()
+            .list_member_invites(&host, &did("did:web:knot.oyster.cafe"))
+            .await
+            .is_err();
+        assert!(
+            rejected,
+            "reject here, since rows can't record who invited without this field"
+        );
     }
 
     #[tokio::test]
