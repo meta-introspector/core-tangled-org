@@ -88,3 +88,14 @@ export const trending: RepoCardData[] = [
 		stars: 9
 	}
 ];
+
+// the trending rail always shows a fixed 5 rows, so the skeleton fixture
+// needs a full 5 items (with descriptions) to capture that exact height
+export const trendingSkeleton: RepoCardData[] = Array.from({ length: 5 }, (_, i) => ({
+	name: trending[i % trending.length]!.name,
+	repoDid: trending[i % trending.length]!.repoDid,
+	ownerHandle: trending[i % trending.length]!.ownerHandle,
+	description: trending[i % trending.length]!.description ?? "A tiny CI runner.",
+	createdAt: trending[i % trending.length]!.createdAt,
+	stars: trending[i % trending.length]!.stars
+}));
