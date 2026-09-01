@@ -59,12 +59,9 @@
 	interface Props {
 		items: readonly { key: string; label: string }[];
 		current: number;
-		/** highest step index reached; steps past it are not selectable */
 		furthest: number;
-		/** renders every step done, for the terminal step */
 		complete?: boolean;
 		onSelect: (index: number) => void;
-		/** accessible name for the list */
 		label?: string;
 	}
 
@@ -155,8 +152,6 @@
 					<span class={slot.label()}>{item.label}</span>
 				</button>
 			{:else}
-				<!-- a step past `furthest` is always upcoming: `current` never runs ahead
-				     of it, and `complete` only lands once every step is selectable -->
 				<span class={slot.control()} aria-hidden="true">
 					<span class={slot.marker()}>{index + 1}</span>
 					<span class={slot.label()}>{item.label}</span>

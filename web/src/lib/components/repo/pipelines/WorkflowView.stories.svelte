@@ -43,8 +43,6 @@
 <script lang="ts">
 	import type { LogStep } from "./logs";
 
-	// a log that actually grows, so a rail jump can be checked against a moving tail
-	// instead of a fixed fixture
 	const feed = () => {
 		const tail = createLogTail();
 		let steps = $state<LogStep[]>(tail.advance());
@@ -65,10 +63,7 @@
 	const live = feed();
 </script>
 
-<!-- every step done: the rail under the active card carries a tick each -->
 <Story name="Default" />
-<!-- run still going: the open step keeps counting, the rail shimmers on it, and the
-     sidebar shows pending siblings -->
 <Story
 	name="Streaming"
 	args={{
@@ -78,8 +73,6 @@
 		status: "streaming"
 	}}
 />
-<!-- failed workflow, single-line spindle error above the logs, and the rail marks the
-     step it died on with a cross -->
 <Story
 	name="Failed workflow"
 	args={{ pipeline: mixed, workflow: mixed.workflows[1], steps: failedWorkflowLog }}
@@ -89,8 +82,6 @@
 	name="Workflow error details"
 	args={{ pipeline: refusedRun, workflow: refused, steps: [] }}
 />
-<!-- killed mid-step: the last step has a start and no end, so neither the log header nor
-     the rail invents a duration for it -->
 <Story
 	name="Cancelled"
 	args={{ pipeline: killed, workflow: killed.workflows[0], steps: cancelledWorkflowLog }}
@@ -105,10 +96,6 @@
 <!-- socket dropped mid-stream -->
 <Story name="Reconnecting" args={{ status: "connecting" }} />
 <Story name="Stream error" args={{ steps: [], error: "workflow not found" }} />
-<!-- log growing on a live run: the rail keeps shimmering on the active step while the
-     viewport stays put through a rail jump, unmoved by the new lines still arriving.
-     the steps go through the template, because args are a snapshot: storybook reads
-     them once per story and never sees the feed move -->
 <Story
 	name="Live tail"
 	args={{

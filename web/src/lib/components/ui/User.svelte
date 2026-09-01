@@ -44,9 +44,6 @@
 
 	export type UserVariants = VariantProps<typeof user>;
 
-	// the avatar names its own size rather than taking a class through a slot, so
-	// that it can pick the image width it needs. header and large share a rung
-	// because in Figma they differ only in the text style beside the circle.
 	const avatarSize = {
 		header: "large",
 		large: "large",

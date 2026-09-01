@@ -44,7 +44,6 @@
 	</li>
 {/snippet}
 
-<!-- an empty tab almost always means CI was never set up, so show the setup steps -->
 <div class={classes.root()}>
 	<Layers2 class={classes.icon()} aria-hidden="true" />
 
@@ -69,7 +68,6 @@
 {/snippet}
 
 {#snippet configure()}
-	<!-- plain anchor: Button's href only takes internal paths -->
 	Configure your CI/CD
 	<a
 		href="https://docs.tangled.org/spindles.html#pipelines"

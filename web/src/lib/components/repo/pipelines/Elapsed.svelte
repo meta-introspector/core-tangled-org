@@ -7,7 +7,6 @@
 		start?: number;
 		/** epoch ms; while absent the timer keeps counting */
 		end?: number;
-		/** off once the step can no longer finish; a step that never reported an end then shows nothing, because nobody knows when it died */
 		running?: boolean;
 		class?: ClassValue | null;
 	}
@@ -24,8 +23,6 @@
 
 	const elapsed = $derived.by(() => {
 		if (start === undefined || Number.isNaN(start)) return null;
-		// counting from a start whose end never came measures how long ago the step
-		// began, which grows forever and is not a duration
 		if (end === undefined && !running) return null;
 		return Math.max(0, (end ?? now) - start);
 	});

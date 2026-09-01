@@ -1,8 +1,6 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
 
-	// the chrome that says "this is the workflow you are looking at", worn either by the
-	// card itself or, once the card has a step rail nested in it, by the wrapper
 	const ACTIVE_CHROME = "border-border-disabled bg-background-default dark:bg-background-subtle";
 
 	export const workflowSidebar = tv({
@@ -23,8 +21,6 @@
 			status: "flex min-w-0 items-center gap-1.5",
 			label: "truncate font-semibold text-foreground-default",
 			duration: "shrink-0 text-foreground-muted tabular-nums",
-			// recessed a step below the card's own surface, and inverted the same way the
-			// card's own background does between themes, so it reads as sunken in both
 			extra: "min-w-0 bg-background-subtle p-1 dark:bg-background-default"
 		},
 		variants: {
@@ -58,7 +54,6 @@
 		active: string;
 		/** falls back to the run's own stamp for a workflow the spindle hasn't started */
 		createdAt: string;
-		/** rendered right under the active workflow's card */
 		activeExtra?: Snippet;
 	}
 
@@ -75,9 +70,6 @@
 
 	const railId = $props.id();
 
-	// a run still going is news, so its steps are already open. a run you came to read
-	// after the fact opens on the header alone and unfolds when you ask. settled once,
-	// at mount: a run that finishes while you watch has no business folding itself shut
 	let expanded = $state(
 		untrack(() => {
 			const current = workflows.find((workflow) => workflow.name === active);
@@ -109,9 +101,6 @@
 	{#each workflows as workflow (workflow.name)}
 		{#if workflow.name === active && activeExtra}
 			<div class={classes().wrapper()}>
-				<!-- already the workflow on screen, so the card has nowhere to go: pressing it
-				     folds the rail instead. reaching it from another card is the navigation,
-				     and the fold only comes into play once you are here -->
 				<button
 					type="button"
 					class={classes().header()}

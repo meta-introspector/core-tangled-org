@@ -1,15 +1,11 @@
-// mirrors the helpers on types.Pipeline in types/pipeline.go
-
 import type {
 	PipelineStatus,
 	PipelineSummary,
 	PipelineTriggerKind
 } from "$lib/components/repo/types";
 
-/** the trigger tabs */
 export type PipelineFilter = "all" | PipelineTriggerKind;
 
-/** what search looks at. a real bobbin query has to cover the same fields. */
 export const matchesQuery = (pipeline: PipelineSummary, query: string): boolean => {
 	const needle = query.trim().toLowerCase();
 	if (!needle) return true;
@@ -23,7 +19,6 @@ export const matchesQuery = (pipeline: PipelineSummary, query: string): boolean 
 	return haystack.some((field) => field.toLowerCase().includes(needle));
 };
 
-/** the order the breakdown lists statuses in */
 export const STATUS_ORDER: PipelineStatus[] = [
 	"success",
 	"failed",
@@ -55,9 +50,7 @@ export const statusCounts = (pipeline: PipelineSummary): Record<PipelineStatus, 
 	return counts;
 };
 
-/** one status for the whole run. anything still going wins, so an in-flight run says so. */
 export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
-	// no workflows yet means no spindle has picked it up
 	if (pipeline.workflows.length === 0) return "pending";
 
 	const counts = statusCounts(pipeline);
@@ -69,17 +62,14 @@ export const aggregateStatus = (pipeline: PipelineSummary): PipelineStatus => {
 	return "success";
 };
 
-/** how many workflows are done — everything except pending and running */
 export const finishedCount = (pipeline: PipelineSummary): number => {
 	const counts = statusCounts(pipeline);
 	return counts.success + counts.failed + counts.timeout + counts.cancelled;
 };
 
-/** "2/3" — how many workflows passed, for spots too tight for the breakdown */
 export const shortSummary = (pipeline: PipelineSummary): string =>
 	`${statusCounts(pipeline).success}/${pipeline.workflows.length}`;
 
-/** "2/3 passed, 1/3 failed" */
 export const longSummary = (pipeline: PipelineSummary): string => {
 	const counts = statusCounts(pipeline);
 	const total = pipeline.workflows.length;
@@ -88,7 +78,6 @@ export const longSummary = (pipeline: PipelineSummary): string => {
 		.join(", ");
 };
 
-/** sum of the workflows, not wall time across the run */
 export const totalDuration = (pipeline: PipelineSummary): number =>
 	pipeline.workflows.reduce((sum, workflow) => sum + workflow.duration, 0);
 

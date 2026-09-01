@@ -15,7 +15,6 @@
 		categoryFilter?: CategoryFilter;
 		hasNotifications?: boolean;
 		preferences?: boolean;
-		// the page navigates between filters, the dropdown swaps them in place
 		onReadFilter?: (filter: ReadFilter) => void;
 		onCategoryFilter?: (filter: CategoryFilter) => void;
 		onMarkAllRead?: () => void;

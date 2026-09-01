@@ -39,9 +39,6 @@
 
 {#snippet author()}
 	<span class="flex min-w-0 items-center gap-1">
-		<!-- an author we resolved to an account gets their handle and a link to it.
-		a plain email address resolves to nobody, so the git name stays and the chip
-		mails them instead -->
 		{#if commit.authorHandle}
 			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
 		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}

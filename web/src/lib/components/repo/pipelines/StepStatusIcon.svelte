@@ -31,7 +31,6 @@
 
 	interface Props {
 		status: StepStatus;
-		/** false when the step's state was settled before it appeared, so nothing pops */
 		animate?: boolean;
 		class?: string;
 	}
@@ -44,9 +43,6 @@
 		mounted = true;
 	});
 
-	// nothing pops on the first paint. reading the flags untracked is what keeps it
-	// that way: this only recomputes when the status changes, so flipping one of them
-	// a frame later cannot hand the animation to a chip already sitting on screen
 	const popping = $derived.by(() => {
 		void status;
 		return untrack(() => mounted && animate);

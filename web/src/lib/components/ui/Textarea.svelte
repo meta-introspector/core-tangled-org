@@ -13,12 +13,8 @@
 				"flex-1 self-stretch bg-transparent py-2 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
 		variants: {
-			// the floor has to live on the textarea, not the root: the resize handle only ever
-			// shrinks the textarea, so a min-height on the root would let the handle drag past the
-			// box's own minimum and leave dead space under the field. `regular` keeps
-			// textareaMinHeight above in sync — it's 2px shorter because the root's border sits
-			// outside it. `small` is for short fields (an ssh key, a one-line note) where the
-			// editor-sized floor would swallow the form.
+			// `regular` keeps textareaMinHeight above in sync — it's 2px shorter because the
+			// root's border sits outside it.
 			size: {
 				regular: { textarea: "min-h-63.5" },
 				small: { textarea: "min-h-20" },
@@ -99,8 +95,6 @@
 		textareaField({ error, disabled, readonly, resizeable, size })
 	);
 
-	// the root carries no text inset, so the scrollbar and the resize handle sit flush
-	// against the border.
 	const textareaPadding = $derived(
 		[iconLeft ? "" : "pl-2.5", loading ? "pr-[1.875rem]" : iconRight ? "" : "pr-2.5"]
 			.filter(Boolean)

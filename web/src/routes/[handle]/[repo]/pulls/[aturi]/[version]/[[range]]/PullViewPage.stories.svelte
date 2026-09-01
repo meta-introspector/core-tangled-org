@@ -62,7 +62,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		rkey: pullRkey,
 		title: "web: wire up notifs ui",
 		body,
-		// the record allows an unrendered body, which the "No body" story leans on
 		bodyHtml: bodyHtml as string | null,
 		state: "open" as PullState,
 		createdAt: "2026-08-16T09:00:00Z",
@@ -86,7 +85,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		versions: pullVersions
 	};
 
-	// the newest version, whole: what /pulls/<aturi>/latest lands on
 	const latest: PullView = {
 		mode: "diff",
 		version: pullVersions.length - 1,
@@ -128,8 +126,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const data = pageData();
 
-	// signing in as the pull's author unlocks the edit, close, merge and resubmit
-	// paths; anyone else only gets to comment
 	const asAuthor = { accounts: [pullAuthor] };
 	const asReviewer = { accounts: [pullCollaborator] };
 
@@ -145,8 +141,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
-	// a card's text is fetched only once it nears the viewport, so scrolling to it
-	// is what exercises the whole diff pipeline: payload, then the two blob reads
 	const diffRendered = async ({ canvas }: PlayContext) => {
 		const card = await canvas.findByText("src/lib/notifications.svelte.ts");
 		card.scrollIntoView();
@@ -156,8 +150,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		);
 	};
 
-	// the spindle read the load will eventually make: no run yet, and nothing under
-	// .tangled/workflows touched by this round
 	const ciReady = (over: Partial<PullCiApproval> = {}): PullCiApproval => ({
 		hasPipeline: false,
 		changedWorkflows: [],
@@ -167,12 +159,9 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const changedWorkflows = [".tangled/workflows/ci.yml", ".tangled/workflows/release.yml"];
 
-	// opens the confirmation and hands back the dialog, which lives on <body> rather
-	// than in the story canvas
 	const openApproval = async ({ canvas }: PlayContext) => {
 		await userEvent.click(await canvas.findByRole("button", { name: "Approve CI" }));
 		const dialog = within(document.body).getByRole("dialog");
-		// the panel fades in, and an opacity-0 node doesn't count as visible yet
 		await waitFor(() => expect(dialog).toBeVisible());
 		return dialog;
 	};
@@ -197,7 +186,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- signed out: the diff and the discussion read, nothing acts -->
 <Story
 	name="Signed out"
 	parameters={{ auth: false }}
@@ -209,7 +197,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- a reviewer: comment and subscribe, no state changes -->
 <Story
 	name="As reviewer"
 	parameters={{ auth: asReviewer }}
@@ -220,8 +207,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the author: close, merge, and a Resubmit that stays parked while the source
-     branch tip is the version already submitted -->
 <Story
 	name="As author"
 	parameters={{ auth: asAuthor }}
@@ -234,7 +219,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the source branch moved past the newest version, so Resubmit arms -->
 <Story
 	name="Resubmittable"
 	parameters={{
@@ -246,8 +230,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the merge check found conflicts: the rebase merge is barred, marking it
-     merged by hand is not -->
 <Story
 	name="Conflicted"
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
@@ -258,7 +240,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- push access on a spindled repo arms the CI approval for this fork-based round -->
 <Story
 	name="With push access"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
@@ -268,7 +249,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- push access, but the spindle already ran this round: nothing left to approve -->
 <Story
 	name="CI already ran"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady({ hasPipeline: true }) }) }}
@@ -281,7 +261,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the plain approval: a fork's patch needs a vouch before it runs -->
 <Story
 	name="CI approval"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
@@ -294,7 +273,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the round edits its own workflows, so the confirmation names every file -->
 <Story
 	name="CI approval, workflows changed"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady({ changedWorkflows }) }) }}
@@ -308,7 +286,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- approved: the button retires and the dialog confirms the run is queued -->
 <Story
 	name="CI approved"
 	args={{ data: pageData({ viewerCanPush: true, ci: ciReady() }) }}
@@ -324,7 +301,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the spindle refused: the dialog holds open with the reason -->
 <Story
 	name="CI approval fails"
 	args={{
@@ -367,7 +343,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- a pull record with no submission yet: no commits, no diff -->
 <Story
 	name="No versions"
 	args={{ data: pageData({ pull: { versions: [] } }) }}
@@ -389,9 +364,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the range narrowed to three commits: the commit rows dim outside it, the
-     diff answers with only the files those commits touched, and the discussion
-     hides comments pinned to a commit that fell out -->
 <Story
 	name="Commit range"
 	args={{
@@ -413,8 +385,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- v1..v2: the commit list turns into the change-id list and the diff becomes
-     an interdiff -->
 <Story
 	name="Interdiff"
 	args={{
@@ -436,7 +406,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the same interdiff, narrowed to the one commit carrying a change id -->
 <Story
 	name="Interdiff, one change"
 	args={{
@@ -459,7 +428,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- both sides of the range resolve to the same tree -->
 <Story
 	name="Empty diff"
 	parameters={{ auth: asReviewer, pullFetch: { diff: "empty" } }}
@@ -493,14 +461,12 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- an empty body: the ticket falls back to its title alone -->
 <Story
 	name="No body"
 	args={{ data: pageData({ pull: { body: "", bodyHtml: null } }) }}
 	parameters={{ auth: asReviewer }}
 />
 
-<!-- already subscribed, so the bell offers to drop the subscription -->
 <Story
 	name="Subscribed"
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "active" } }}
@@ -511,7 +477,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- subscribing: the button spins, then settles on Unsubscribe -->
 <Story
 	name="Subscribing"
 	parameters={{
@@ -536,7 +501,6 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- the subscription lookup failed, so the toggle stays put and says so -->
 <Story
 	name="Subscription unavailable"
 	parameters={{ auth: asReviewer, pullFetch: { subscription: "error" } }}
@@ -545,13 +509,10 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 	}}
 />
 
-<!-- closing the discussion hands the diff the full width and leaves a button to
-     bring it back -->
 <Story
 	name="Discussion closed"
 	parameters={{ auth: asReviewer }}
 	play={async ({ canvas }) => {
-		// the panel's close control is icon-only, so it is reached through its header
 		const header = canvas.getByRole("heading", { name: "Comments" }).closest("div");
 		await userEvent.click(header!.querySelector("button")!);
 		await expect(canvas.queryByRole("heading", { name: "Comments" })).toBeNull();

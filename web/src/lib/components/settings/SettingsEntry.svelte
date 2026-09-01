@@ -6,7 +6,6 @@
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		title: string;
 		tags?: Snippet;
-		/** secondary lines under the title — fingerprints, "added 2 months ago" */
 		meta?: Snippet;
 		actions?: Snippet;
 	}
@@ -16,8 +15,6 @@
 	const Glyph = $derived(icon);
 </script>
 
-<!-- The meta lines — fingerprints, URLs — need the full width of a phone, so the
-     trailing buttons drop under them and stay left-aligned with the title. -->
 <div
 	class="flex min-h-8 w-full flex-col gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
 >

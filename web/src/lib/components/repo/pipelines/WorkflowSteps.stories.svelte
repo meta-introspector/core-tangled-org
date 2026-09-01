@@ -25,9 +25,6 @@
 	import WorkflowRunReplay from "../../../../../.storybook/WorkflowRunReplay.svelte";
 	import { createLogAccumulator, type LogStep } from "./logs";
 
-	// a step's start and its end land in different flushes, and the accumulator
-	// fills the same step object both times, which is where the rail used to stop
-	// noticing the step had finished
 	const finishing = () => {
 		const accumulator = createLogAccumulator();
 		const at = (seconds: number) =>
@@ -69,20 +66,14 @@
 	const twoFlush = finishing();
 </script>
 
-<!-- a finished successful run: every step done, every duration shown, and nothing
-     animating — the states were settled before the rail ever appeared -->
 <Story name="Default" />
 
-<!-- a run mid-flight: the last step shimmers and its duration stays hidden until it finishes -->
 <Story name="Running" args={{ steps: runningWorkflowLog, workflowStatus: "running" }} />
 
-<!-- a run that died on its last step -->
 <Story name="Failed" args={{ steps: failedWorkflowLog, workflowStatus: "failed" }} />
 
-<!-- killed mid-step: the open step never got an end frame -->
 <Story name="Cancelled" args={{ steps: cancelledWorkflowLog, workflowStatus: "cancelled" }} />
 
-<!-- interactive rows: selecting a step logs which one, for the sidebar's click-to-jump wiring -->
 <Story
 	name="Selectable"
 	args={{
@@ -92,7 +83,6 @@
 	}}
 />
 
-<!-- the step ends a flush after it started, the way a live run really arrives -->
 <Story
 	name="Finishing mid-stream"
 	args={{ workflowStatus: "running" }}
@@ -105,7 +95,6 @@
 	{/snippet}
 </Story>
 
-<!-- the rail filling in on a live run: every tick pops as its step closes -->
 <Story name="Run passing">
 	{#snippet template()}
 		<WorkflowRunReplay create={() => createWorkflowRun()}>
@@ -116,8 +105,6 @@
 	{/snippet}
 </Story>
 
-<!-- a live run that dies on "run tests". the spindle starts nothing after a failed
-     step, so a run never shows more than one cross -->
 <Story name="Run failing midway">
 	{#snippet template()}
 		<WorkflowRunReplay create={() => createWorkflowRun({ failAt: 3 })}>
@@ -128,7 +115,6 @@
 	{/snippet}
 </Story>
 
-<!-- everything fails: the very first step dies, so the run is one cross and nothing else -->
 <Story name="Run failing at the first step">
 	{#snippet template()}
 		<WorkflowRunReplay create={() => createWorkflowRun({ failAt: 0 })}>
@@ -139,7 +125,6 @@
 	{/snippet}
 </Story>
 
-<!-- killed while "run tests" was open: that step never closes, so it keeps no duration -->
 <Story name="Run cancelled">
 	{#snippet template()}
 		<WorkflowRunReplay create={() => createWorkflowRun({ cancelAt: 3 })}>
@@ -150,8 +135,6 @@
 	{/snippet}
 </Story>
 
-<!-- joining a run already in flight: the steps that were already over sit there, and
-     only the ones that close while you watch pop -->
 <Story name="Run joined mid-flight">
 	{#snippet template()}
 		<WorkflowRunReplay create={() => createWorkflowRun()} from={9}>

@@ -19,14 +19,7 @@
 					"[&>*>button]:border-y-0",
 					"[&>*:not(:first-child)>button]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)>button]:[--btn-radius-r:0px]",
-					// children overlap by 1px so adjacent borders collapse into a single seam, which
-					// also means a child's fill paints into its neighbour's border column. ghost
-					// segments have a transparent border and nothing to repaint there, so every
-					// bordered child has to sit above them — otherwise hovering a ghost rubs out the
-					// selected segment's border on whichever edge they share.
 					"[&>*:not([data-variant=ghost])]:z-10",
-					// the group clips overflow, so an outward focus ring gets cut off at its edges and
-					// by bordered neighbours. draw it inside the child instead.
 					"[&>*:focus-visible]:-outline-offset-2"
 				]
 			},

@@ -66,7 +66,6 @@ export interface OptimisticRelation {
 	readonly active: boolean;
 	readonly loading: boolean;
 	readonly failed: boolean;
-	/** `intent` shows the outcome straight away and holds it until the write settles */
 	begin(intent?: boolean): void;
 	created(rkey: string): void;
 	deleted(): void;
