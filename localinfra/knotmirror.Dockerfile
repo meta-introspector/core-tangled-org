@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 go build -o /knotmirror ./cmd/knotmirror
 
 FROM alpine:3.22
 
-RUN apk add --no-cache git tini ca-certificates
+RUN apk add --no-cache git tini ca-certificates util-linux-misc
 
 
 COPY --from=build /knotmirror /usr/local/bin/knotmirror
