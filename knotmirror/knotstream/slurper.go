@@ -8,8 +8,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/gorilla/websocket"
+	"github.com/samber/lo"
 	"tangled.org/core/knotfeed"
 	"tangled.org/core/knotmirror/config"
 	"tangled.org/core/knotmirror/db"
@@ -118,7 +118,7 @@ func (s *KnotSlurper) Subscribe(host models.Host) error {
 	do := func(ctx context.Context, task *Task) error {
 		err := s.ProcessEvent(ctx, task)
 		if err == nil {
-			sub.MarkApplied(task.seq)
+			sub.MarkApplied(task.cursor)
 		}
 		return err
 	}
@@ -126,8 +126,7 @@ func (s *KnotSlurper) Subscribe(host models.Host) error {
 		s.cfg.ConcurrencyPerHost,
 		do,
 	)
-	sub.lastSeq.Store(host.LastSeq)
-	sub.appliedSeq.Store(host.LastSeq)
+	sub.Resume(host.Cursor)
 	s.subs[host.Hostname] = sub
 
 	ctx := context.TODO()
@@ -162,7 +161,7 @@ func (s *KnotSlurper) runConsumer(ctx context.Context, host models.Host, sub *su
 	connectedInbound.Inc()
 	defer connectedInbound.Dec()
 
-	highWater := sub.LastSeq()
+	highWater := sub.Last()
 	connectFailures := 0
 
 	consumer := &knotfeed.Consumer{
@@ -170,60 +169,52 @@ func (s *KnotSlurper) runConsumer(ctx context.Context, host models.Host, sub *su
 		NoTLS:  host.NoSSL,
 		Dialer: s.dialer(host),
 		Logger: l,
-		LoadCursor: func(context.Context) (int64, error) {
-			return sub.AppliedSeq(), nil
+		LoadCursor: func(context.Context) (knotfeed.Cursor, error) {
+			return sub.Applied(), nil
 		},
-		StoreCursor: func(_ context.Context, seq int64) error {
-			sub.lastSeq.Store(seq)
+		StoreCursor: func(_ context.Context, cursor knotfeed.Cursor) error {
+			sub.Seen(cursor)
 			return nil
 		},
 		Handle: func(ctx context.Context, msg knotfeed.Message) error {
 			if msg.Type != knotfeed.TypeCommit || msg.Commit == nil {
 				return nil
 			}
-			ops := 0
-			var first knotfeed.RecordOp
-			for _, op := range msg.Commit.Records {
-				if op.Collection != knotfeed.GitRefCollection {
-					continue
-				}
-				ops++
-				if ops == 1 {
-					first = op
-				}
-			}
-			if ops == 0 {
+			refOps := lo.Filter(msg.Commit.Records, func(op knotfeed.RecordOp, _ int) bool {
+				return op.Collection == knotfeed.GitRefCollection
+			})
+			if len(refOps) == 0 {
 				return nil
 			}
-			firehoseRefOpsReceived.Add(float64(ops))
+			firehoseRefOpsReceived.Add(float64(len(refOps)))
 			sub.scheduler.AddTask(ctx, &Task{
-				Key:     msg.Commit.Repo,
+				Key:     msg.Commit.Repo.String(),
 				repoDid: msg.Commit.Repo,
-				seq:     msg.Commit.Seq,
-				op:      first,
+				cursor:  knotfeed.NewCursor(msg.Feed, msg.Commit.Seq),
+				op:      refOps[0],
 			})
 			return nil
 		},
-		OutdatedReplay: func(ctx context.Context) int64 {
+		OutdatedReplay: func(ctx context.Context, feed knotfeed.Feed) knotfeed.Cursor {
 			if _, err := s.desynchronizeHostRepos(ctx, host); err != nil {
 				l.Warn("couldn't mark repos desynchronized, retrying on the next outdated notice")
-				return sub.LastSeq()
+				return sub.Last()
 			}
-			return 0
+			return feed.Live(time.Now())
 		},
 		OnConnectError: func(connectErr error) {
-			if seq := sub.LastSeq(); seq > highWater {
-				highWater = seq
+			if seen := sub.Last(); seen.Feed() != highWater.Feed() || seen.Seq() > highWater.Seq() {
+				highWater = seen
 				connectFailures = 0
 			}
 			connectFailures++
-			l.Warn("dialing failed", "err", connectErr, "failures", connectFailures)
+			l.Warn("couldn't reach knot", "err", connectErr, "failures", connectFailures)
 			if connectFailures <= maxConnectFailures {
 				return
 			}
 			l.Warn("host doesn't appear to be online, disabling for now")
 			host.Status = models.HostStatusOffline
-			host.LastSeq = sub.AppliedSeq()
+			host.Cursor = sub.Applied()
 			if err := db.UpsertHost(ctx, s.db, &host); err != nil {
 				l.Error("failed to update host status", "err", err)
 			}
@@ -253,14 +244,8 @@ func (s *KnotSlurper) ProcessEvent(ctx context.Context, task *Task) error {
 		firehoseRefOpsSkipped.Inc()
 		return nil
 	}
-	repoDid, err := syntax.ParseDID(task.repoDid)
-	if err != nil {
-		l.Warn("skipping ref op: commit frame has invalid repo did", "err", err)
-		firehoseRefOpsSkipped.Inc()
-		return nil
-	}
 
-	curr, err := db.GetRepoByRepoDid(ctx, s.db, repoDid)
+	curr, err := db.GetRepoByRepoDid(ctx, s.db, task.repoDid)
 	if err != nil {
 		return fmt.Errorf("failed to get repo '%s': %w", task.repoDid, err)
 	}

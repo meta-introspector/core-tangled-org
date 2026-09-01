@@ -25,6 +25,7 @@
       <th>Hostname</th>
       <th>SSL</th>
       <th>Status</th>
+      <th>Feed</th>
       <th>Last Seq</th>
     </tr>
   </thead>
@@ -34,10 +35,11 @@
       <td>{{.Hostname}}</td>
       <td>{{if .NoSSL}}False{{else}}True{{end}}</td>
       <td>{{.Status}}</td>
-      <td>{{.LastSeq}}</td>
+      <td>{{.Cursor.Feed}}</td>
+      <td>{{.Cursor.Seq}}</td>
     </tr>
     {{else}}
-    <tr><td colspan="4">No hosts registered.</td></tr>
+    <tr><td colspan="5">No hosts registered.</td></tr>
     {{end}}
   </tbody>
 </table>

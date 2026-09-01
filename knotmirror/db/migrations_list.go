@@ -13,6 +13,16 @@ var Migrations = []Migration{
 		Name: "repos_pk_to_repo_did",
 		Fn:   reposPkToRepoDid,
 	},
+	{
+		Name: "add_last_feed_to_hosts",
+		Fn:   addLastFeedToHosts,
+	},
+}
+
+func addLastFeedToHosts(ctx context.Context, tx *sql.Tx) error {
+	return execAll(ctx, tx,
+		`alter table hosts add column if not exists last_feed text not null default 'atproto'`,
+	)
 }
 
 func reposPkToRepoDid(ctx context.Context, tx *sql.Tx) error {
