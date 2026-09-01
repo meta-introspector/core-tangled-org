@@ -5,7 +5,7 @@ use bobbin_edge_index::{
     Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, IssueStateKind,
     Offer, PageToken, PullStatusKind, StateIndex,
 };
-use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
+use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig, MirrorProxy};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
 use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
@@ -14,6 +14,7 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_types::edges::Edge;
 use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
+use chrono::Utc;
 use futures::stream::{self, StreamExt};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
@@ -2095,6 +2096,169 @@ async fn extractor_to_xrpc_round_trip_for_star() {
         items[0]["value"]["subject"]["did"],
         json!(subject_did.as_ref())
     );
+}
+
+#[tokio::test]
+async fn profile_activity_returns_one_hydrated_aggregate() {
+    let mut h = Harness::new().await;
+    let actor = did("did:plc:lyna");
+    let created_repo_did = did("did:plc:freshrepo");
+    let target_repo_did = did("did:plc:limpet");
+    let target_rkey = rkey("target");
+    let created_repo_uri = at(&format!("at://{}/sh.tangled.repo/fresh", actor.as_ref(),));
+    let issue_uri = at(&format!("at://{}/sh.tangled.repo.issue/i1", actor.as_ref(),));
+    let pull_uri = at(&format!("at://{}/sh.tangled.repo.pull/p1", actor.as_ref(),));
+    let event_micros = Utc::now().timestamp_micros() as u64;
+    Mock::given(method("GET"))
+        .and(path("/xrpc/sh.tangled.git.temp2.getCommitStats"))
+        .and(query_param("actor", actor.as_ref()))
+        .and(query_param("months", "24"))
+        .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+            "months": [{
+                "start": Utc::now().format("%Y-%m-01T00:00:00Z").to_string(),
+                "commits": 3,
+            }]
+        })))
+        .expect(1)
+        .mount(&h.server)
+        .await;
+    h.state = h.state.clone().with_mirror_v2(Some(Arc::new(
+        MirrorProxy::new(
+            &Url::parse(&h.server.uri()).unwrap(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        )
+        .unwrap(),
+    )));
+
+    for (kind, source) in [
+        ("sh.tangled.repo", &created_repo_uri),
+        ("sh.tangled.repo.issue.by", &issue_uri),
+        ("sh.tangled.repo.pull.by", &pull_uri),
+    ] {
+        h.edges.add(Edge {
+            kind: nsid(kind),
+            subject: SubjectRef::Did(actor.clone()),
+            source: source.clone(),
+            sort_micros: event_micros,
+        });
+    }
+
+    h.mount(
+        &actor,
+        &nsid("sh.tangled.repo"),
+        &rkey("fresh"),
+        json!({
+            "$type": "sh.tangled.repo",
+            "name": "fresh",
+            "knot": "oyster.cafe",
+            "repoDid": created_repo_did.as_ref(),
+            "createdAt": Utc::now().to_rfc3339(),
+        }),
+    )
+    .await;
+    h.mount(
+        &actor,
+        &nsid("sh.tangled.repo"),
+        &target_rkey,
+        json!({
+            "$type": "sh.tangled.repo",
+            "name": "core",
+            "knot": "oyster.cafe",
+            "repoDid": target_repo_did.as_ref(),
+            "createdAt": "2025-01-01T00:00:00Z",
+        }),
+    )
+    .await;
+    h.state
+        .resolver
+        .observe(
+            actor.clone(),
+            target_rkey,
+            Some(target_repo_did.clone()),
+            Some(DefaultStr::from("core")),
+        )
+        .await;
+    h.mount(
+        &actor,
+        &nsid("sh.tangled.repo.issue"),
+        &rkey("i1"),
+        issue_body(&target_repo_did, "fix the thing"),
+    )
+    .await;
+    h.mount(
+        &actor,
+        &nsid("sh.tangled.repo.pull"),
+        &rkey("p1"),
+        pull_body(&target_repo_did, "ship the thing"),
+    )
+    .await;
+    h.upsert_issue_state(
+        at(&format!(
+            "at://{}/sh.tangled.repo.issue.state/s1",
+            actor.as_ref(),
+        )),
+        issue_uri,
+        event_micros + 1,
+        IssueStateKind::Closed,
+    );
+    h.upsert_pull_status(
+        at(&format!(
+            "at://{}/sh.tangled.repo.pull.status/s1",
+            actor.as_ref(),
+        )),
+        pull_uri,
+        event_micros + 1,
+        PullStatusKind::Merged,
+    );
+
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri(format!(
+                        "/xrpc/sh.tangled.actor.getProfileActivity?actor={}",
+                        actor.as_ref(),
+                    ))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::OK, "body was {body}");
+    assert_eq!(body["truncated"], false);
+    let months = body["months"].as_array().expect("months array");
+    assert_eq!(months.len(), 1);
+    assert_eq!(months[0]["commits"], 3);
+    assert_eq!(months[0]["repos"][0]["kind"], "created");
+    assert_eq!(months[0]["repos"][0]["repo"]["name"], "fresh");
+    assert_eq!(months[0]["issues"][0]["state"], "closed");
+    assert_eq!(months[0]["issues"][0]["repo"]["name"], "core");
+    assert_eq!(months[0]["pulls"][0]["state"], "merged");
+    assert_eq!(months[0]["pulls"][0]["repo"]["name"], "core");
+}
+
+#[tokio::test]
+async fn profile_activity_validates_the_month_window() {
+    let h = Harness::new().await;
+    let (status, body) = json_response(
+        router(h.state.clone())
+            .oneshot(
+                Request::builder()
+                    .uri("/xrpc/sh.tangled.actor.getProfileActivity?actor=did:plc:lyna&months=13")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap(),
+    )
+    .await;
+
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(body["error"], "InvalidRequest");
 }
 
 #[tokio::test]

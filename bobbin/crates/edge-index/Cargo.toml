@@ -21,4 +21,9 @@ thiserror = { workspace = true }
 tokio = { workspace = true }
 
 [dev-dependencies]
+divan = { workspace = true }
 tokio = { workspace = true, features = ["macros", "rt", "test-util"] }
+
+[[bench]]
+name = "profile_activity"
+harness = false
