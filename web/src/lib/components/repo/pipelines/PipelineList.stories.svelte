@@ -72,14 +72,12 @@
 <Story name="Default" asChild>
 	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" {pipelines} />
 </Story>
-<!-- no runs at all: the setup steps -->
 <Story name="Empty" asChild parameters={owner}>
 	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
 </Story>
 <Story name="Empty visitor" asChild>
 	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} />
 </Story>
-<!-- runs exist, none match the trigger filter -->
 <Story name="Filtered out" asChild>
 	<PipelineList ownerHandle="tangled.org" {ownerDid} repoName="core" pipelines={[]} filtered />
 </Story>

@@ -27,7 +27,6 @@
 		{ id: "sites", label: "Sites", href: "/settings/sites", icon: Globe }
 	];
 
-	// a drill-down keeps its parent tab active, so match on the first segment only
 	const segment = $derived(page.url.pathname.replace(/^\/settings\/?/, "").split("/")[0]);
 	const active = $derived(segment && items.some((i) => i.id === segment) ? segment : "profile");
 </script>

@@ -41,16 +41,12 @@
 		await waitFor(() => expect(button).toBeEnabled());
 	};
 
-	// clicking star: the icon swaps to a spinner while the write is in flight, then the
-	// star swaps to star-off and the label crossfades to "Unstar"
 	const starring = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await userEvent.click(button);
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Unstar" })).toBeVisible());
 	};
 
-	// a hung write: the button commits to "Unstar" straight away and stays there while the
-	// write is still out, with only aria-busy reporting that it has not settled
 	const starringLoading = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await userEvent.click(button);

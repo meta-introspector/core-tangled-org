@@ -5,7 +5,6 @@
 	interface Props {
 		start?: Snippet;
 		end?: Snippet;
-		/** the hairline under the toolbar, drawn in every Figma tab that has one */
 		separator?: boolean;
 	}
 

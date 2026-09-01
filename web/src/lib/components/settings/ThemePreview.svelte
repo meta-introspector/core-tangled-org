@@ -1,14 +1,4 @@
 <script module lang="ts">
-	/**
-	 * The Light and Dark thumbnails in Figma are a little mock of the UI built from
-	 * plain rectangles. Both share one geometry and differ only in palette, so the
-	 * shapes live here once and the colours come in as a literal map.
-	 *
-	 * Those literals are deliberate: a Light thumbnail has to keep looking light
-	 * while the app itself is in dark mode, so it cannot use semantic tokens. The
-	 * Auto thumbnail is the exception and does use them — following the system is
-	 * the whole point of that option.
-	 */
 	type Role = "surface" | "strong" | "placeholder" | "muted" | "subtle" | "success" | "faint";
 
 	interface Rect {
@@ -19,7 +9,6 @@
 		role: Role;
 	}
 
-	// coordinates are Figma's, in a 135 × 84 box
 	const RECTS: Rect[] = [
 		{ x: 0, y: 0, w: 135, h: 6, role: "surface" },
 		{ x: 11.3, y: 1.5, w: 9, h: 3, role: "strong" },
@@ -63,7 +52,6 @@
 			surface: "#1f2937",
 			strong: "#f3f4f6",
 			placeholder: "#9ca3af",
-			// dark drops the muted/subtle distinction — both resolve to gray-400
 			muted: "#9ca3af",
 			subtle: "#9ca3af",
 			success: "#4ade80",

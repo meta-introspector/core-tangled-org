@@ -12,8 +12,6 @@
 		title?: string;
 		unreadCount?: number;
 		readFilter?: ReadFilter;
-		// the dropdown draws its own frame around the list, and a five-row preview
-		// is too short for the date headings to earn their space
 		border?: boolean;
 		grouped?: boolean;
 		onToggleRead?: (uri: string, read: boolean) => void;

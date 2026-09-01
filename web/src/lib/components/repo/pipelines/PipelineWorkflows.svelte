@@ -9,7 +9,6 @@
 			trigger: "flex items-center gap-2",
 			icon: "size-3 shrink-0",
 			symbol: "",
-			// Button hugs its children, so stretch that span to get a two-column row
 			item: "[&>span]:w-full",
 			row: "flex w-full items-center justify-between gap-2",
 			name: "flex min-w-0 items-center gap-1.5",
@@ -19,9 +18,7 @@
 		},
 		variants: {
 			variant: {
-				// "2/3 workflows" with a chevron, for a card that has room to spell it out
 				count: { symbol: "size-4" },
-				// the appview's pipelineSymbol: a status ring plus a bare tally
 				symbol: { trigger: "gap-1.5" }
 			}
 		},
@@ -53,19 +50,10 @@
 		repoName: string;
 		pipeline: PipelineSummary;
 		variant?: PipelineWorkflowsVariants["variant"];
-		/**
-		 * symbol variant only: "2/3" against the full "2/3 passed, 1/3 failed" breakdown, or
-		 * "none" for a bare symbol where the column is too narrow to spell anything out
-		 */
 		summary?: "short" | "long" | "none";
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		iconClass?: string;
 		size?: ButtonVariants["size"];
-		/**
-		 * a bare link to the first workflow instead of the dropdown: no button padding and no
-		 * type size of its own, so it lines up with the text beside it. The workflow list is
-		 * unreachable this way, since an <a> cannot open a popover.
-		 */
 		link?: boolean;
 	}
 
@@ -102,7 +90,6 @@
 {/snippet}
 
 {#if count === 0}
-	<!-- no workflows yet, so nothing to open -->
 	<ShimmerText color="inherit" duration={3} delay={0} class={classes.waitingWrap()}>
 		{#if link}
 			<span

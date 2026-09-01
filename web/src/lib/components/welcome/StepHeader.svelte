@@ -1,7 +1,6 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// mirrors the appview's onboarding/* fragments
 	export const stepHeader = tv({
 		slots: {
 			root: "flex flex-col gap-2",

@@ -45,8 +45,6 @@
 
 	let form = $state(structuredClone(EMPTY));
 
-	// Figma keeps Save disabled until something actually changed, and only then
-	// reveals Reset and the "Unsaved changes" note
 	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(EMPTY));
 	const reset = () => (form = structuredClone(EMPTY));
 
@@ -102,7 +100,6 @@
 			<CodeChip>{user?.handle ?? "…"}</CodeChip>
 			<Button variant="ghost" href="/settings/profile/handle">Change</Button>
 		</SettingsRow>
-		<!-- a DID is too long to sit beside its label on a phone; a PDS hostname is not -->
 		<SettingsRow title="Decentralized Identifier (DID)" stack>
 			<CodeChip class="w-full break-all sm:w-auto">{user?.did ?? "…"}</CodeChip>
 		</SettingsRow>

@@ -3,9 +3,7 @@
 	import SettingsList from "./SettingsList.svelte";
 
 	interface Props {
-		/** omit for the leading card, which Figma leaves unlabelled */
 		title?: string;
-		/** gap between the heading and its card — 12px on the user pages, 16 on repo */
 		headingGap?: "3" | "4";
 		framed?: boolean;
 		children: Snippet;

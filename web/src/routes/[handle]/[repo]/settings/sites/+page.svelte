@@ -25,7 +25,7 @@
 
 	// mocked — sites config is backed by G7 and has no write path here. Rendering
 	// the deployed state so the live-status pair and Disable row are visible; an
-	// undeployed repo drops both, as in the first Figma frame.
+	// undeployed repo drops both.
 	const deployed = true;
 
 	const initial = {

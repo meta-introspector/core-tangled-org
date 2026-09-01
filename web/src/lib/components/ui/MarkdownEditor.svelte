@@ -36,8 +36,6 @@
 	}: Props = $props();
 
 	const surface = $derived(transparent ? "bg-transparent" : "bg-background-default");
-	// the preview pane replaces the field in place, so it has to carry the field's own
-	// height and inset — otherwise the whole editor resizes every time you switch tabs.
 	const pane = `rounded border border-border-default px-2.5 py-2 ${textareaMinHeight}`;
 
 	let preview = $state<Promise<string> | null>(null);

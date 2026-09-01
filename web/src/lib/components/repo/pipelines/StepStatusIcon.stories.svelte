@@ -14,7 +14,6 @@
 </script>
 
 <script lang="ts">
-	// the pop only fires on a status change, so a still frame can never show it
 	const order: StepStatus[] = ["pending", "active", "done", "error"];
 	let index = $state(0);
 	const cycling = $derived(order[index]);
@@ -29,7 +28,6 @@
 <Story name="Active" args={{ status: "active" }} />
 <Story name="Done" args={{ status: "done" }} />
 <Story name="Error" args={{ status: "error" }} />
-<!-- walks the four states on a timer so the tick and the cross can be seen arriving -->
 <Story name="Cycling">
 	{#snippet template()}
 		<div class="flex items-center gap-2 font-sans typography-paragraph-regular">

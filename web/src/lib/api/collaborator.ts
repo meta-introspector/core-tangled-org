@@ -2,8 +2,6 @@ import type { Did } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "./client";
 import { items } from "./pagination";
 
-// the appview guards every write on a repo with `repo:push`, which the owner always
-// holds and everyone else earns through a collaborator record
 export const resolvePushAccess = async (
 	ctx: BobbinContext,
 	repo: { ownerDid: string; repoDid?: string },

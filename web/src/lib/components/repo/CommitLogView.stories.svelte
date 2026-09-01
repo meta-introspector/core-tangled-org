@@ -20,7 +20,6 @@
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const firstPage = async ({ canvas }: PlayContext) => {
-		// Pagination spends its arrows with aria-disabled, never the attribute
 		await expect(canvas.getByRole("button", { name: "Previous page" })).toHaveAttribute(
 			"aria-disabled",
 			"true"
@@ -34,7 +33,6 @@
 		await userEvent.click(next);
 		await expect(onPageChange).toHaveBeenCalledWith(2);
 
-		// desktop and mobile rows each render the sha cluster
 		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length * 2);
 		await expect(canvas.getAllByTitle("Browse repository at this commit")).toHaveLength(
 			commits.length * 2

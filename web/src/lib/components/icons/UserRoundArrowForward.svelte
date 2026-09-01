@@ -1,7 +1,5 @@
 <script lang="ts">
-	// lucide has no assign mark, so this is the vector the appview already ships at
-	// icons/user-round-arrow-forward.svg — kept identical so both front ends draw
-	// the same glyph.
+	// lucide has no assign mark
 	import type { SVGAttributes } from "svelte/elements";
 
 	let { class: className = "size-4", ...rest }: SVGAttributes<SVGSVGElement> = $props();

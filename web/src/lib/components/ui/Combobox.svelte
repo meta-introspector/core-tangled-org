@@ -1,8 +1,6 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the box, its border and its state colours come from selectField, shared with the native
-	// rendering so flipping `rich` on a Select cannot change how the field looks
 	export const combobox = tv({
 		slots: {
 			root: "relative inline-block w-full",
@@ -41,8 +39,6 @@
 
 	interface Props {
 		options: SelectOption[];
-		/** two-way; the selected option's value. Pass without `bind:` when the truth lives
-		 *  elsewhere — a ref in the url, say — and let `onSelect` do the navigating. */
 		value?: string;
 		onSelect?: (value: string) => void;
 		placeholder?: string;
@@ -50,13 +46,11 @@
 		emptyLabel?: string;
 		label?: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		/** take filtering over, e.g. to query a server: `options` is then rendered as given */
 		onSearch?: (query: string) => void;
 		loading?: boolean;
 		error?: boolean;
 		disabled?: boolean;
 		align?: SelectAlign;
-		/** lets a Field's label point at this control */
 		id?: string;
 		class?: string;
 		panelClass?: string;
@@ -98,8 +92,6 @@
 	let open = $state(false);
 	let search = $state("");
 	let activeIndex = $state(-1);
-	// only keyboard navigation scrolls the list: doing it on hover yanks the row out from
-	// under the pointer
 	let scrollActiveIntoView = false;
 
 	let triggerEl = $state<HTMLButtonElement>();
@@ -134,8 +126,6 @@
 	);
 
 	const selected = $derived(options.find((option) => option.value === value));
-	// a value with no matching option still deserves a label: the ref selector can be sitting
-	// on a commit sha, or on a branch past the point the list was capped
 	const triggerLabel = $derived(selected ? (selected.label ?? selected.value) : value);
 
 	const classes = $derived(combobox({ placeholder: triggerLabel === "" || undefined }));
@@ -214,7 +204,6 @@
 				if (selectable.length > 0) setActive(selectable[selectable.length - 1], true);
 				break;
 			case "Enter": {
-				// a bare Enter in a form would submit it, whether or not a row is active
 				event.preventDefault();
 				const option = visible[activeIndex];
 				if (option) select(option);

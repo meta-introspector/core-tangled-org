@@ -23,8 +23,6 @@
 			first: { true: { body: "pt-1.5" }, false: {} },
 			// last row rounds bottom corners
 			last: { true: { body: "rounded-b border-b pb-1.5" }, false: {} },
-			// the chip and the label carry the state on their own. tinting the row
-			// would too: background-danger-subtle is far too loud over the card
 			stepStatus: {
 				pending: { name: "text-foreground-muted" },
 				active: { name: "font-medium" },
@@ -44,13 +42,8 @@
 		gap: 8
 	};
 
-	// slack for a fractional scrollTop. it has to stay under one line, or a single
-	// appended line still reads as "at the end" and the tail creeps along after the
-	// reader took over
 	const END_SLACK = 8;
 
-	// a row measuring taller than its estimate parks the viewport short of the end,
-	// so anything tighter than this strands the follow there
 	const NEAR_END = 70;
 
 	const distanceFromEnd = (scroller: HTMLElement): number =>
@@ -87,45 +80,31 @@
 	interface Props {
 		steps: LogStep[];
 		status: LogStreamStatus;
-		// where the workflow itself stands, which is what tells a finished step from a running one
 		workflowStatus: PipelineStatus;
 		// stream error frame if spindle sent one
 		error?: string | null;
-		// hands the parent the jump, so a step rail can drive this viewport
 		onready?: (scrollToStep: (id: number) => void) => void;
-		// the step whose header is pinned, reported only when it changes
 		onvisiblestep?: (id: number | undefined) => void;
 	}
 
 	let { steps, status, workflowStatus, error = null, onready, onvisiblestep }: Props = $props();
 
-	// the run is still going, so the tail is worth following
 	const live = $derived(isLive(workflowStatus));
 
-	// a run that was already over when the log opened has no news to break: every step
-	// state was settled before we got here, so nothing pops on its way in
 	const animate = untrack(() => isLive(workflowStatus));
 
 	let viewport = $state<HTMLDivElement | null>(null);
 	let scrollTop = $state(0);
-	// the reader scrolled away from the tail and owns the viewport until they come back
 	let detached = $state(false);
-	// a selection in flight, so new lines must not pull the text out from under it
 	let selecting = $state(false);
 	let pressing = $state(false);
-	// our own scrolling lands on this offset and the reader's never does
 	let ownedOffset: number | null = null;
 	let openedAtTail = false;
-	// what the reader decided about a step, open or closed. a decision outranks the
-	// policy in both directions, and goes on outranking it
 	const opened = new SvelteMap<number, boolean>();
-	// steps the run folded by itself. kept rather than recomputed, or a step the
-	// reader opened by hand would slam shut on the next frame
 	const autoFolded = new SvelteSet<number>();
 	let foldedOnLoad = false;
 	const lastStatus: Record<number, StepStatus> = {};
 
-	// a press counts, or collapsing a selection mid-drag jumps the text under the cursor
 	const holding = $derived(selecting || pressing);
 	const following = $derived(live && !detached && !holding);
 
@@ -136,7 +115,6 @@
 		const decided = opened.get(step.id);
 		if (decided !== undefined) return !decided;
 		const stepStatus = statuses[index];
-		// the failure, whatever is running and the tail of the log stay open
 		const open =
 			stepStatus === "error" || stepStatus === "active" || index === steps.length - 1;
 		return !open && (step.system || autoFolded.has(step.id));
@@ -158,8 +136,6 @@
 		return indexes;
 	};
 
-	// every scroll the virtualizer performs comes through here, which is how the
-	// scroll handler tells our own scrolling apart from the reader's
 	const scrollToFn: VirtualizerOptions<HTMLDivElement, HTMLElement>["scrollToFn"] = (
 		offset,
 		options,
@@ -172,8 +148,6 @@
 	const ownsViewport = (scroller: HTMLElement): boolean => {
 		if (ownedOffset === null) return false;
 		if (Math.abs(scroller.scrollTop - ownedOffset) <= OFFSET_SLACK) return true;
-		// we asked for more than the element had to give and it saturated at the end,
-		// which is still our scroll and must not read as the reader returning
 		return ownedOffset > scroller.scrollTop && distanceFromEnd(scroller) <= OFFSET_SLACK;
 	};
 
@@ -205,15 +179,11 @@
 				// riding the tail holds the bottom edge still through a remeasure. reading
 				// holds the top edge, or a corrected estimate drifts the text downward
 				anchorTo: anchor,
-				// the virtualizer only follows when the viewport already sat at the end,
-				// so a reader who scrolled up keeps their place
 				followOnAppend: follow
 			})
 		);
 	});
 
-	// a live run opens on its tail. a finished one opens at the first step, the way
-	// you read a log you already know the end of
 	$effect(() => {
 		const instance = $virtualizer;
 		if (openedAtTail || !live || !viewport || rows.length === 0) return;
@@ -224,8 +194,6 @@
 		instance.scrollToEnd();
 	});
 
-	// a run that was already over when the page opened folds its finished steps at
-	// once, so the reader lands on the outcome instead of a wall of setup
 	$effect(() => {
 		const current = steps;
 		const settled = !live;
@@ -241,10 +209,6 @@
 		});
 	});
 
-	// folding a step above the viewport takes height out from over the reader and
-	// yanks the line they were on. riding the tail the bottom edge is pinned, so
-	// the fold costs nothing — detached or mid-selection it costs them their place,
-	// and the step stays open
 	$effect(() => {
 		const current = steps;
 		const currentStatuses = statuses;
@@ -280,7 +244,6 @@
 	const onwheel = (event: WheelEvent) => {
 		const scroller = viewport;
 		if (!scroller || event.deltaY >= 0) return;
-		// a wheel over a log that fits moves nothing, so it takes nothing over
 		if (scroller.scrollTop === 0) return;
 		detached = true;
 	};
@@ -311,7 +274,6 @@
 			scroller.contains(selection.anchorNode);
 	};
 
-	// a hold parks the viewport too far back for the virtualizer to re-arm itself
 	let wasHolding = false;
 	$effect(() => {
 		if (holding) {
@@ -333,16 +295,12 @@
 
 	const revealStep = async (id: number) => {
 		if (!steps.some((step) => step.id === id)) return;
-		// asking for a step is the reader taking the viewport, so the tail lets go of it
 		detached = true;
 		opened.set(id, true);
-		// the step has to be open and its rows laid out before we aim at an offset, or
-		// the scroll targets the shape the log had while it was still folded
 		await tick();
 		const index = rows.findIndex((row) => row.kind === "step" && row.step.id === id);
 		if (index === -1) return;
 		$virtualizer.scrollToIndex(index, { align: "start" });
-		// the scroll lands a frame later, and the row cannot take focus until it does
 		await frame();
 		await tick();
 		const header = viewport?.querySelector<HTMLElement>(`[data-index="${index}"] button`);
@@ -389,8 +347,6 @@
 		return { ...activeStep, offset };
 	});
 
-	// at the very top no header is pinned yet, and what the reader is looking at is
-	// the first step
 	const visibleStep = $derived.by(() => {
 		if (stickyInfo) return stickyInfo.step.id;
 		const first = rows[0];

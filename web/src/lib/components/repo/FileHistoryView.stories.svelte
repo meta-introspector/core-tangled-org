@@ -14,7 +14,6 @@
 		when
 	});
 
-	// two months so the grouping shows, newest first like the log itself
 	const commits = [
 		commit(1, "2026-08-29T09:00:00Z"),
 		commit(2, "2026-08-22T09:00:00Z"),
@@ -36,7 +35,6 @@
 		const path = canvas.getByRole("link", { name: "src/lib/index.ts" });
 		await expect(path).toHaveAttribute("href", "/dawn/tangled/blob/main/src/lib/index.ts");
 
-		// desktop and mobile rows each render the sha cluster
 		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length * 2);
 		const chip = canvas.getAllByRole("link", { name: commits[0].shortHash })[0];
 		await expect(chip).toHaveAttribute("href", `/dawn/tangled/commit/${commits[0].hash}`);

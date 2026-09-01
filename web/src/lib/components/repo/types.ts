@@ -61,15 +61,12 @@ export interface PullSummary {
 	commentCount: number;
 }
 
-/** the spindle's workflow states, same strings as sh.tangled.ci.pipeline */
 export type PipelineStatus = "pending" | "running" | "success" | "failed" | "timeout" | "cancelled";
 
 export interface WorkflowSummary {
 	name: string;
 	status: PipelineStatus;
-	/** wall time in ms; 0 until the workflow finishes */
 	duration: number;
-	/** first line of the spindle's error, when it failed before running */
 	error?: string;
 	/** absent until the spindle picks the workflow up */
 	startedAt?: string;
@@ -82,11 +79,9 @@ export type PipelineTrigger =
 	| {
 			kind: "pull_request";
 			targetRef: string;
-			/** where the head came from — `handle/repo:branch` when it is a fork */
 			sourceLabel: string;
 			/** the fork's repo did, only when the head came from another repo */
 			sourceRepo?: string;
-			/** the pull page, absent when the pull record is gone */
 			pullPath?: string;
 	  }
 	| { kind: "manual" };
@@ -98,6 +93,5 @@ export interface PipelineSummary {
 	sha: string;
 	createdAt: string;
 	trigger: PipelineTrigger;
-	/** empty while the spindle has not reported back yet */
 	workflows: WorkflowSummary[];
 }

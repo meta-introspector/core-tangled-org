@@ -39,15 +39,12 @@
 	interface Props {
 		step: number;
 		furthest: number;
-		/** +1 when advancing, -1 when going back — decides which way the pane slides */
 		direction: number;
-		/** greens the advance button once the step has nothing left to do */
 		nextReady?: boolean;
 		nextLoading?: boolean;
 		onBack: () => void;
 		onNext: () => void;
 		onSelect: (index: number) => void;
-		/** rendered per step index, frozen at pane creation so the outgoing pane keeps its own content */
 		children: Snippet<[number]>;
 	}
 
@@ -162,9 +159,6 @@
 		style="{height === null ? '' : `height: ${height}px;`} {heightTransition}"
 	>
 		{#key step}
-			<!-- untrack freezes the index at creation: `children` is a live snippet, so
-			     without this the leaving pane would re-render with the new step's content
-			     halfway through its own exit transition -->
 			{@const frozen = untrack(() => step)}
 			<!-- svelte-ignore a11y_no_noninteractive_tabindex -->
 			<div

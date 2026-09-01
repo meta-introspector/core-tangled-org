@@ -65,8 +65,6 @@
 
 	const toggle = () => onToggleRead?.(notification.uri, !notification.read);
 
-	// client-side navigation leaves a popover open, so a row inside the topbar
-	// dropdown has to dismiss it on the way out
 	const open = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
 		onToggleRead?.(notification.uri, true);
 		const popover = event.currentTarget.closest("[popover]");

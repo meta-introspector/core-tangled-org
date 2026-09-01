@@ -10,10 +10,7 @@ const COMMIT_LIMIT = 50;
 // enough of the real log to collect the repo's authors for the mock
 const AUTHOR_SAMPLE = 20;
 
-// the ref is a single encoded segment, `feature/x` arrives intact. the rest
-// param is already the path as git knows it
 export const load: PageLoad = async (event) => {
-	// a pathless history is the whole repo log, which lives at /commits
 	if (event.params.path === "") error(404, "Not found");
 	const parent = await event.parent();
 	const ref = event.params.ref;
@@ -35,7 +32,6 @@ export const load: PageLoad = async (event) => {
 					event.fetch
 				)
 			)
-			// a repo we cannot read still gets a history, just with invented names
 			.catch(() => []);
 		return mockFileHistory(repo.uri, path, authorsOf(sampled));
 	});
@@ -43,7 +39,6 @@ export const load: PageLoad = async (event) => {
 	const pageCount = historyPromise.then((history) =>
 		Math.max(Math.ceil(history.length / COMMIT_LIMIT), 1)
 	);
-	// a page past the end shows the last one, not an empty list
 	const commits = Promise.all([historyPromise, pageCount]).then(([history, count]) => {
 		const shown = Math.min(page, count);
 		return history.slice((shown - 1) * COMMIT_LIMIT, shown * COMMIT_LIMIT);

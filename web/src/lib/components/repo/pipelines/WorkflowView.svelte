@@ -30,8 +30,6 @@
 		error = null
 	}: Props = $props();
 
-	// the two levels talk through here: the log says what it is showing, the rail says
-	// where to go
 	let visibleStep = $state<number | undefined>(undefined);
 	let scrollToStep = $state<((id: number) => void) | undefined>(undefined);
 </script>
