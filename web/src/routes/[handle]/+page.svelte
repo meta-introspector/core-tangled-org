@@ -30,7 +30,11 @@
 			<Bones capture={profileOverviewtabSkeletonFixture} />
 		{/snippet}
 		{@const identity = await data.identity}
-		<OverviewTab pinned={await data.overview.pinned} handle={identity.handle} />
+		<OverviewTab
+			pinned={await data.overview.pinned}
+			activity={await data.overview.activity}
+			handle={identity.handle}
+		/>
 	</Pending>
 {:else if data.tab === "repos"}
 	<Pending>
