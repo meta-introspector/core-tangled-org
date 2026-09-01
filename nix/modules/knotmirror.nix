@@ -188,6 +188,7 @@ in
         wantedBy = ["multi-user.target"];
         path = [
           pkgs.git
+          pkgs.util-linux
         ];
         serviceConfig = {
           LogsDirectory = "knotmirror";
