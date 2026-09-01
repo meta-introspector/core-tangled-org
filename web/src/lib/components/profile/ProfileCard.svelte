@@ -146,6 +146,7 @@
 							variant="default"
 							class="w-full gap-2"
 							onclick={() => (editing = true)}
+							insetShadow={true}
 						>
 							<Pencil class="size-3" aria-hidden="true" />
 							Edit
