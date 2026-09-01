@@ -54,6 +54,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		ServiceAuth: serviceAuth,
 		IdResolver:  resolver,
 		Sender:      sender,
+		Invites:     NewInviteSync(database, bobbin, log.SubLogger(logger, "invites")),
 	}
 
 	if cfg.KvApiToken != "" && cfg.CloudflareAccountID != "" && cfg.KvNamespaceID != "" {
