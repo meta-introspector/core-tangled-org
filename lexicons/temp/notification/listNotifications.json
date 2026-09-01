@@ -63,7 +63,7 @@
         },
         "type": {
           "type": "string",
-          "description": "Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned."
+          "description": "Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned, knot_invited, collaborator_invited."
         },
         "category": {
           "type": "string",
@@ -85,6 +85,11 @@
           "type": "string",
           "format": "did",
           "description": "DID of the related repository, if applicable."
+        },
+        "knotDid": {
+          "type": "string",
+          "format": "did",
+          "description": "did:web of knot that offered membership. Only knot_invited has it for now! Though in future more notifs may use it."
         },
         "issueAt": {
           "type": "string",

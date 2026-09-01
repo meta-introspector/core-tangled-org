@@ -23,12 +23,14 @@ type TempNotificationListNotifications_Notification struct {
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
 	// issueAt: AT-URI of the related org.tangled.issue.issue record, if applicable.
 	IssueAt *string `json:"issueAt,omitempty" cborgen:"issueAt,omitempty"`
+	// knotDid: did:web of knot that offered membership. Only knot_invited has it for now! Though in future more notifs may use it.
+	KnotDid *string `json:"knotDid,omitempty" cborgen:"knotDid,omitempty"`
 	// pullAt: AT-URI of the related org.tangled.pulls.pull record, if applicable.
 	PullAt *string `json:"pullAt,omitempty" cborgen:"pullAt,omitempty"`
 	Read   bool    `json:"read" cborgen:"read"`
 	// repoDid: DID of the related repository, if applicable.
 	RepoDid *string `json:"repoDid,omitempty" cborgen:"repoDid,omitempty"`
-	// type: Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned.
+	// type: Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned, knot_invited, collaborator_invited.
 	Type string `json:"type" cborgen:"type"`
 	// uri: notification key; pass it back to updateSeen and deleteNotification.
 	Uri string `json:"uri" cborgen:"uri"`

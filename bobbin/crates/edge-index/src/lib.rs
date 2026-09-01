@@ -50,11 +50,13 @@ impl BucketKey {
 }
 
 pub mod coverage;
+pub mod invites;
 pub mod settle;
 mod sorted_blocks;
 pub mod state_index;
 mod state_view;
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
+pub use invites::{InviteIndex, InviteScope, Offer};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
 use sorted_blocks::{PageKey, SortedBlocks};
 pub use state_index::{

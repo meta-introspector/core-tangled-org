@@ -24,16 +24,17 @@ use axum::{
 };
 pub use bobbin_codesearch::{CodeSearch, CodeSearchError};
 use bobbin_edge_index::{
-    Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, IssueStateKind,
-    PageCursor, PageLimit, PageOffset, PageStart, PageToken, ParsedCid, PullStatusKind, Rejection,
-    Settlement, Settlements, SortDir, StateIndex, StateKind, TotalCount, Watch,
+    Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, InviteIndex,
+    InviteScope, IssueStateKind, Offer, PageCursor, PageLimit, PageOffset, PageStart, PageToken,
+    ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex, StateKind,
+    TotalCount, Watch,
 };
 use bobbin_knot_proxy::{
     KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
 };
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{IdentityResolveError, IdentityResolver, RepoIdResolver};
-use bobbin_runtime::ReqwestHttp;
+use bobbin_runtime::{ReqwestHttp, UnixMicros};
 use bobbin_search::{
     ActorIndex, ActorIndexError, SearchCursor, SearchError, SearchFilters, SearchHit, SearchOffset,
     SearchReader,
@@ -89,6 +90,7 @@ use bobbin_types::sh_tangled::string::{
 use futures::Stream;
 use futures::stream::{self, StreamExt, TryStreamExt};
 use jacquard_axum::service_auth::{self, ExtractOptionalServiceAuth, ServiceAuthConfig};
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::ident::AtIdentifier;
 use jacquard_common::types::nsid::Nsid;
@@ -136,6 +138,7 @@ const ACTOR_TYPEAHEAD_MAX_LIMIT: u32 = 100;
 const ACTOR_TYPEAHEAD_MAX_QUERY_BYTES: usize = 253;
 const FETCH_CONCURRENCY: usize = 8;
 const TANGLED_NSID_PREFIX: &str = "sh.tangled.";
+const MAX_OUTSTANDING_OFFERS: usize = 128;
 
 pub type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -165,6 +168,7 @@ pub struct AppState {
     pub awaiting: Arc<AwaitLimiter>,
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
+    pub invites: Arc<InviteIndex>,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
@@ -209,6 +213,7 @@ impl AppState {
             awaiting: Arc::new(AwaitLimiter::new(MaxAwaiting::default())),
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
+            invites: Arc::new(InviteIndex::new()),
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
                 directory,
@@ -259,6 +264,11 @@ impl AppState {
 
     pub fn with_settlements(mut self, settlements: Arc<Settlements>) -> Self {
         self.settlements = settlements;
+        self
+    }
+
+    pub fn with_invites(mut self, invites: Arc<InviteIndex>) -> Self {
+        self.invites = invites;
         self
     }
 
@@ -411,6 +421,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/sh.tangled.knot.listMembersBy",
             get(list_knot_members_by),
+        )
+        .route(
+            "/xrpc/sh.tangled.knot.listMemberInvitesBy",
+            get(list_knot_member_invites_by),
+        )
+        .route(
+            "/xrpc/sh.tangled.repo.listCollaboratorInvitesBy",
+            get(list_collaborator_invites_by),
         )
         .route(
             "/xrpc/sh.tangled.knot.countMembersBy",
@@ -907,6 +925,8 @@ pub enum XrpcError {
     Internal(String),
     #[error("overloaded, shedding under memory pressure")]
     Overloaded,
+    #[error("invite index is still warming, so it can't list offers yet")]
+    Warming,
     #[error("record has not been ingested yet")]
     NotSettled,
     #[error("not implemented: {0}")]
@@ -936,6 +956,7 @@ impl IntoResponse for XrpcError {
             Self::InvalidRecord(_) => (StatusCode::BAD_GATEWAY, "InvalidRecord"),
             Self::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "InternalError"),
             Self::Overloaded => (StatusCode::SERVICE_UNAVAILABLE, "Overloaded"),
+            Self::Warming => (StatusCode::SERVICE_UNAVAILABLE, "Warming"),
             Self::NotSettled => (StatusCode::GATEWAY_TIMEOUT, "NotSettled"),
             Self::NotImplemented(_) => (StatusCode::NOT_IMPLEMENTED, "MethodNotImplemented"),
         };
@@ -1727,7 +1748,7 @@ where
 }
 
 fn synth_knot_owned_value(source: KnotOwnedSource, sort_micros: u64) -> Option<serde_json::Value> {
-    let created_at = micros_to_rfc3339(sort_micros)?;
+    let created_at = datetime_of(UnixMicros::new(sort_micros))?;
     match source {
         KnotOwnedSource::Member { knot, subject } => Some(serde_json::json!({
             "domain": knot_did_host(&knot)?,
@@ -1742,10 +1763,9 @@ fn synth_knot_owned_value(source: KnotOwnedSource, sort_micros: u64) -> Option<s
     }
 }
 
-fn micros_to_rfc3339(micros: u64) -> Option<String> {
-    let micros = i64::try_from(micros).ok()?;
-    chrono::DateTime::from_timestamp_micros(micros)
-        .map(|dt| dt.to_rfc3339_opts(chrono::SecondsFormat::Micros, true))
+fn datetime_of(at: UnixMicros) -> Option<Datetime> {
+    let micros = i64::try_from(at.raw()).ok()?;
+    chrono::DateTime::from_timestamp_micros(micros).map(|dt| Datetime::new(dt.fixed_offset()))
 }
 
 #[derive(Clone, Copy)]
@@ -1814,6 +1834,7 @@ fn drop_unhydratable<V>(
         Err(
             err @ (XrpcError::Internal(_)
             | XrpcError::Overloaded
+            | XrpcError::Warming
             | XrpcError::NotSettled
             | XrpcError::AuthRequired(_)
             | XrpcError::NotImplemented(_)),
@@ -2589,6 +2610,126 @@ async fn count_knot_members_by(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<KnotMemberBy>(&state, q).map(Json)
+}
+
+#[derive(serde::Deserialize)]
+struct InvitesByQuery {
+    subject: Did<DefaultStr>,
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InviteItem {
+    uri: AtUri<DefaultStr>,
+    knot: Did<DefaultStr>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    repo: Option<Did<DefaultStr>>,
+    added_by: Did<DefaultStr>,
+    created_at: Datetime,
+}
+
+#[derive(serde::Serialize)]
+struct InvitesByOutput {
+    items: Vec<InviteItem>,
+    pending: Vec<Did<DefaultStr>>,
+    truncated: bool,
+}
+
+#[derive(Clone, Copy)]
+enum InviteFacet {
+    Knot,
+    Repo,
+}
+
+impl InviteFacet {
+    fn collection(self) -> &'static str {
+        match self {
+            Self::Knot => "sh.tangled.knot.memberInvite",
+            Self::Repo => "sh.tangled.repo.collaboratorInvite",
+        }
+    }
+
+    fn accepts(self, scope: &InviteScope) -> bool {
+        matches!(
+            (self, scope),
+            (Self::Knot, InviteScope::Knot(_)) | (Self::Repo, InviteScope::Repo { .. })
+        )
+    }
+}
+
+fn list_invites_by(
+    state: &AppState,
+    q: InvitesByQuery,
+    facet: InviteFacet,
+) -> Result<Json<InvitesByOutput>, XrpcError> {
+    let subject = q.subject;
+    if !state.invites.discovered() {
+        return Err(XrpcError::Warming);
+    }
+
+    let offered: Vec<(InviteScope, Offer)> = state
+        .invites
+        .outstanding(&subject)
+        .into_iter()
+        .filter(|(scope, _)| facet.accepts(scope))
+        .collect();
+    let truncated = offered.len() > MAX_OUTSTANDING_OFFERS;
+
+    let items = offered
+        .into_iter()
+        .take(MAX_OUTSTANDING_OFFERS)
+        .map(|(scope, offer)| {
+            let created_at = datetime_of(offer.offered_at).ok_or_else(|| {
+                XrpcError::Internal(format!(
+                    "offer to {} has timestamp we can't render, {}",
+                    subject.as_ref(),
+                    offer.offered_at.raw()
+                ))
+            })?;
+            let uri = AtUri::<DefaultStr>::new_owned(format!(
+                "at://{}/{}/{}",
+                scope.subject().as_ref(),
+                facet.collection(),
+                subject.as_ref()
+            ))
+            .map_err(|e| {
+                XrpcError::Internal(format!(
+                    "offer to {} won't form record uri, {e}",
+                    subject.as_ref()
+                ))
+            })?;
+            Ok(InviteItem {
+                uri,
+                knot: scope.knot().clone(),
+                repo: match &scope {
+                    InviteScope::Knot(_) => None,
+                    InviteScope::Repo { repo, .. } => Some(repo.clone()),
+                },
+                added_by: offer.invited_by,
+                created_at,
+            })
+        })
+        .collect::<Result<Vec<InviteItem>, XrpcError>>()?;
+
+    Ok(Json(InvitesByOutput {
+        items,
+        pending: state.invites.pending(),
+        truncated,
+    }))
+}
+
+async fn list_knot_member_invites_by(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<InvitesByQuery>,
+) -> Result<Json<InvitesByOutput>, XrpcError> {
+    list_invites_by(&state, q, InviteFacet::Knot)
+}
+
+async fn list_collaborator_invites_by(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<InvitesByQuery>,
+) -> Result<Json<InvitesByOutput>, XrpcError> {
+    list_invites_by(&state, q, InviteFacet::Repo)
 }
 
 async fn list_label_ops_by(
