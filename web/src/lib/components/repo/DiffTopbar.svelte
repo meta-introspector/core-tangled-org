@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Download from "$icon/download";
+	import FileDiff from "$icon/file-diff";
+	import FileCode from "$icon/file-code";
 	import FoldVertical from "$icon/fold-vertical";
 	import PanelLeft from "$icon/panel-left";
 	import SquareSplitHorizontal from "$icon/square-split-horizontal";
@@ -71,20 +73,14 @@
 
 	{#if downloadUrls}
 		<!-- below md these crowd the topbar into page-level horizontal scroll -->
-		<ButtonGroup spaced class="hidden md:inline-flex">
-			<Button
-				href={downloadUrls.patch as "/"}
-				data-sveltekit-reload
-				size="small"
-				icon={Download}>.patch</Button
+		<span class="inline-flex gap-2">
+			<Button href={downloadUrls.patch as "/"} data-sveltekit-reload icon={FileCode}
+				><span class="hidden sm:inline">Download patch</span></Button
 			>
-			<Button
-				href={downloadUrls.diff as "/"}
-				data-sveltekit-reload
-				size="small"
-				icon={Download}>.diff</Button
+			<Button href={downloadUrls.diff as "/"} data-sveltekit-reload icon={FileDiff}
+				><span class="hidden sm:inline">Download diff</span></Button
 			>
-		</ButtonGroup>
+		</span>
 	{/if}
 
 	{#if onSetAllOpen}
