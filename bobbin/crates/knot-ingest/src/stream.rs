@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::client::authority;
-use crate::firehose::{self, Frame, InviteEvent};
+use crate::firehose::{self, Frame, InviteEvent, InviteOp};
 use crate::legacy;
 
 const SUBSCRIBE_REPOS_PATH: &str = "xrpc/com.atproto.sync.subscribeRepos";
@@ -105,6 +105,7 @@ pub struct StreamConfig {
 pub trait FeedHandler: Send + Sync + 'static {
     fn roster_changed(&self);
     fn repo_roster_changed(&self, repo: &Did<DefaultStr>);
+    fn invite_op(&self, op: InviteOp);
 }
 
 #[derive(Debug)]
@@ -301,10 +302,20 @@ fn dispatch_commit(commit: &firehose::Commit, handler: &dyn FeedHandler) {
     commit
         .records
         .iter()
-        .filter_map(|op| InviteEvent::of(&op.collection))
-        .for_each(|invite| match invite {
-            InviteEvent::KnotMember => handler.roster_changed(),
-            InviteEvent::RepoCollaborator => handler.repo_roster_changed(&commit.repo),
+        .filter_map(|op| InviteEvent::of(&op.collection).map(|kind| (op, kind)))
+        .for_each(|(op, kind)| {
+            match kind {
+                InviteEvent::KnotMember => handler.roster_changed(),
+                InviteEvent::RepoCollaborator => handler.repo_roster_changed(&commit.repo),
+            }
+            match firehose::invite_op_of(op, kind, &commit.repo) {
+                Some(invite) => handler.invite_op(invite),
+                None => tracing::warn!(
+                    repo = %commit.repo.as_ref(),
+                    rkey = %op.rkey,
+                    "invite record didn't decode, periodic reconcile will cover it"
+                ),
+            }
         });
 }
 
@@ -328,20 +339,25 @@ mod tests {
     use std::collections::VecDeque;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    use bobbin_edge_index::Offer;
     use bobbin_runtime::{
         NetworkError, SimClock, SystemClock, UnixMicros, WsConnectFuture, WsMessageFuture,
         WsSendFuture, WsSink, WsStream,
     };
     use bytes::Bytes;
+    use jacquard_common::types::nsid::Nsid;
+    use jacquard_common::types::recordkey::Rkey;
     use parking_lot::Mutex;
 
     use super::*;
     use crate::firehose::testcbor::*;
+    use crate::firehose::{InviteTarget, OpAction};
 
     #[derive(Clone, Debug, PartialEq)]
     enum Entry {
         Full,
         Repo(Did<DefaultStr>),
+        Offer(InviteOp),
     }
 
     #[derive(Default)]
@@ -366,6 +382,10 @@ mod tests {
 
         fn repo_roster_changed(&self, repo: &Did<DefaultStr>) {
             self.push(Entry::Repo(repo.clone()));
+        }
+
+        fn invite_op(&self, op: InviteOp) {
+            self.push(Entry::Offer(op));
         }
     }
 
@@ -558,6 +578,87 @@ mod tests {
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);
         assert!(matches!(&sent[0], WsMessage::Pong(p) if p.as_ref() == b"ka"));
+    }
+
+    fn invite_record_commit(
+        repo: &str,
+        action: OpAction,
+        collection: &str,
+        rkey: &str,
+        record: Option<Vec<u8>>,
+    ) -> firehose::Commit {
+        firehose::Commit {
+            repo: did(repo),
+            seq: 12,
+            rev: "3zzzzzzzzzzzz".to_owned(),
+            records: vec![firehose::RecordOp {
+                action,
+                collection: Nsid::<DefaultStr>::new_owned(collection).unwrap(),
+                rkey: Rkey::<DefaultStr>::new_owned(rkey).unwrap(),
+                record: record.map(Bytes::from),
+            }],
+        }
+    }
+
+    #[test]
+    fn invite_create_both_nudges_roster_and_delivers_offer() {
+        let handler = RecordingHandler::default();
+        let collection = InviteEvent::KnotMember.collection();
+        let commit = invite_record_commit(
+            "did:web:knot.oyster.cafe",
+            OpAction::Create,
+            collection,
+            "did:plc:limpet",
+            Some(invite_record(
+                collection,
+                "2026-06-01T00:00:00Z",
+                "did:plc:akshay",
+            )),
+        );
+
+        dispatch_commit(&commit, &handler);
+
+        assert_eq!(
+            handler.entries(),
+            vec![
+                Entry::Full,
+                Entry::Offer(InviteOp {
+                    target: InviteTarget::Knot,
+                    invitee: did("did:plc:limpet"),
+                    offer: Some(Offer {
+                        invited_by: did("did:plc:akshay"),
+                        offered_at: UnixMicros::new(1_780_272_000_000_000),
+                    }),
+                }),
+            ],
+            "one record is both roster signal and standing offer"
+        );
+    }
+
+    #[test]
+    fn invite_delete_delivers_op_without_offer() {
+        let handler = RecordingHandler::default();
+        let commit = invite_record_commit(
+            "did:plc:scallop",
+            OpAction::Delete,
+            InviteEvent::RepoCollaborator.collection(),
+            "did:plc:olaren",
+            None,
+        );
+
+        dispatch_commit(&commit, &handler);
+
+        assert_eq!(
+            handler.entries(),
+            vec![
+                Entry::Repo(did("did:plc:scallop")),
+                Entry::Offer(InviteOp {
+                    target: InviteTarget::Repo(did("did:plc:scallop")),
+                    invitee: did("did:plc:olaren"),
+                    offer: None,
+                }),
+            ]
+        );
     }
 
     #[tokio::test]

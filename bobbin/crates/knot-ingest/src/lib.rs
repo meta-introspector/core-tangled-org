@@ -11,5 +11,5 @@ pub use client::{AclEntry, AclListing, Completeness, KnotClient, KnotClientError
 pub use gate::CapabilityGate;
 pub use orchestrator::Orchestrator;
 pub use registry::KnotRegistry;
-pub use roster::{Cursor, Roster};
+pub use roster::Roster;
 pub use stream::{Feed, StreamConfig, run_stream};
