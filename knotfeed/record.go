@@ -3,14 +3,18 @@ package knotfeed
 import (
 	"bytes"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/samber/lo"
 	cbg "github.com/whyrusleeping/cbor-gen"
+	"tangled.org/core/api/tangled"
 )
 
 const maxPushOptions = 64
-const GitRefCollection = "sh.tangled.git.ref"
+const GitRefCollection syntax.NSID = tangled.GitRefNSID
 
 const mstKeyBudget = 256
 
@@ -38,7 +42,7 @@ func allPlain(s string) bool {
 	return true
 }
 
-func EscapeRefname(refname string) (string, bool) {
+func EscapeRefname(refname string) (syntax.RecordKey, bool) {
 	out := make([]byte, 0, len(refname))
 	for i := range len(refname) {
 		b := refname[i]
@@ -48,19 +52,19 @@ func EscapeRefname(refname string) (string, bool) {
 		}
 		out = append(out, '~', hexDigits[b>>4], hexDigits[b&0x0f])
 	}
-	rkey := string(out)
-	if len(rkey) > MaxRefRkeyBytes {
+	if len(out) > MaxRefRkeyBytes {
 		return "", false
 	}
-	return rkey, true
+	return syntax.RecordKey(out), true
 }
 
-func UnescapeRkey(rkey string) (string, bool) {
-	if !strings.Contains(rkey, "~") {
-		return rkey, allPlain(rkey)
+func UnescapeRkey(rkey syntax.RecordKey) (string, bool) {
+	escaped := rkey.String()
+	if !strings.Contains(escaped, "~") {
+		return escaped, allPlain(escaped)
 	}
 	var out []byte
-	rest := rkey
+	rest := escaped
 	for {
 		idx := strings.IndexByte(rest, '~')
 		if idx < 0 {
@@ -102,13 +106,14 @@ func nibble(b byte) (byte, bool) {
 }
 
 type RefRecord struct {
-	Sha         string
-	Editor      string
+	Sha         ObjectID
+	Editor      syntax.DID
 	PushOptions []string
 }
 
 func DecodeRefRecord(data []byte) (RefRecord, error) {
 	var rec RefRecord
+	var rawSha, rawEditor string
 	r := bytes.NewReader(data)
 	maj, count, err := cbg.CborReadHeader(r)
 	if err != nil {
@@ -124,11 +129,11 @@ func DecodeRefRecord(data []byte) (RefRecord, error) {
 		}
 		switch key {
 		case "sha":
-			if rec.Sha, err = cbg.ReadString(r); err != nil {
+			if rawSha, err = cbg.ReadString(r); err != nil {
 				return rec, err
 			}
 		case "x-tngl-editor":
-			if rec.Editor, err = cbg.ReadString(r); err != nil {
+			if rawEditor, err = cbg.ReadString(r); err != nil {
 				return rec, err
 			}
 		case "x-tngl-push-options":
@@ -141,9 +146,22 @@ func DecodeRefRecord(data []byte) (RefRecord, error) {
 			}
 		}
 	}
-	if rec.Sha == "" {
-		return rec, fmt.Errorf("ref record is missing its sha")
+	if r.Len() != 0 {
+		return rec, fmt.Errorf("ref record has %d trailing bytes after its map", r.Len())
 	}
+	sha, ok := ParseObjectID(rawSha)
+	if !ok || sha.IsZero() {
+		return rec, fmt.Errorf("sha %q isn't 40 or 64 hex digits naming an object", rawSha)
+	}
+	rec.Sha = sha
+	if rawEditor == "" {
+		return rec, nil
+	}
+	editor, err := syntax.ParseDID(rawEditor)
+	if err != nil {
+		return rec, fmt.Errorf("ref record editor: %w", err)
+	}
+	rec.Editor = editor
 	return rec, nil
 }
 
@@ -167,4 +185,54 @@ func readStringArray(r *bytes.Reader) ([]string, error) {
 		out = append(out, s)
 	}
 	return out, nil
+}
+
+type cborBuf struct{ bytes.Buffer }
+
+func (b *cborBuf) header(major byte, count uint64) {
+	_ = cbg.CborWriteHeader(&b.Buffer, major, count)
+}
+
+func (b *cborBuf) str(s string) {
+	b.header(cbg.MajTextString, uint64(len(s)))
+	b.WriteString(s)
+}
+
+func (b *cborBuf) pair(key, value string) {
+	b.str(key)
+	b.str(value)
+}
+
+func encodeRefRecord(rec RefRecord) ([]byte, error) {
+	past := func(s string) bool { return len(s) > cbg.MaxLength }
+	switch {
+	case rec.Sha.IsZero():
+		return nil, fmt.Errorf("won't encode a ref record without a sha")
+	case len(rec.PushOptions) > maxPushOptions:
+		return nil, fmt.Errorf("won't encode %d push options, past the %d limit", len(rec.PushOptions), maxPushOptions)
+	case past(rec.Editor.String()) || slices.ContainsFunc(rec.PushOptions, past):
+		return nil, fmt.Errorf("ref record holds a string past the %d byte cbor limit", cbg.MaxLength)
+	}
+
+	pairs := uint64(2)
+	if rec.Editor != "" {
+		pairs++
+	}
+	if len(rec.PushOptions) > 0 {
+		pairs++
+	}
+
+	var out cborBuf
+	out.header(cbg.MajMap, pairs)
+	out.pair("sha", rec.Sha.String())
+	out.pair("$type", GitRefCollection.String())
+	if rec.Editor != "" {
+		out.pair("x-tngl-editor", rec.Editor.String())
+	}
+	if len(rec.PushOptions) > 0 {
+		out.str("x-tngl-push-options")
+		out.header(cbg.MajArray, uint64(len(rec.PushOptions)))
+		lo.ForEach(rec.PushOptions, func(option string, _ int) { out.str(option) })
+	}
+	return out.Bytes(), nil
 }
