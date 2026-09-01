@@ -74,8 +74,7 @@ export interface PullDiffFile {
 // rebased in memory for that one request, reachable by no ref, so its text can
 // only arrive inlined on the payload
 export type ContentsSource =
-	| { inlineOld?: false; oldRef: string; newRef: string }
-	| { inlineOld: true; newRef: string };
+	{ inlineOld?: false; oldRef: string; newRef: string } | { inlineOld: true; newRef: string };
 
 export interface PullDiff {
 	files: PullDiffFile[];
