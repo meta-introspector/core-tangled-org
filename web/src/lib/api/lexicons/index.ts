@@ -129,6 +129,7 @@ export * as ShTangledKnotCountMembersBy from "./types/sh/tangled/knot/countMembe
 export * as ShTangledKnotListKeys from "./types/sh/tangled/knot/listKeys.js";
 export * as ShTangledKnotListKnots from "./types/sh/tangled/knot/listKnots.js";
 export * as ShTangledKnotListMemberInvites from "./types/sh/tangled/knot/listMemberInvites.js";
+export * as ShTangledKnotListMemberInvitesBy from "./types/sh/tangled/knot/listMemberInvitesBy.js";
 export * as ShTangledKnotListMembers from "./types/sh/tangled/knot/listMembers.js";
 export * as ShTangledKnotListMembersBy from "./types/sh/tangled/knot/listMembersBy.js";
 export * as ShTangledKnotMember from "./types/sh/tangled/knot/member.js";
@@ -220,6 +221,7 @@ export * as ShTangledRepoLanguages from "./types/sh/tangled/repo/languages.js";
 export * as ShTangledRepoListArtifacts from "./types/sh/tangled/repo/listArtifacts.js";
 export * as ShTangledRepoListArtifactsBy from "./types/sh/tangled/repo/listArtifactsBy.js";
 export * as ShTangledRepoListCollaboratorInvites from "./types/sh/tangled/repo/listCollaboratorInvites.js";
+export * as ShTangledRepoListCollaboratorInvitesBy from "./types/sh/tangled/repo/listCollaboratorInvitesBy.js";
 export * as ShTangledRepoListCollaborators from "./types/sh/tangled/repo/listCollaborators.js";
 export * as ShTangledRepoListCollaboratorsBy from "./types/sh/tangled/repo/listCollaboratorsBy.js";
 export * as ShTangledRepoListIssues from "./types/sh/tangled/repo/listIssues.js";

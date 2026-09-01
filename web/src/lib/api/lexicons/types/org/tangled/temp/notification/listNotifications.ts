@@ -59,6 +59,10 @@ const _notificationSchema = /*#__PURE__*/ v.object({
    */
   issueAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
   /**
+   * did:web of knot that offered membership. Only knot_invited has it for now! Though in future more notifs may use it.
+   */
+  knotDid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
+  /**
    * AT-URI of the related org.tangled.pulls.pull record, if applicable.
    */
   pullAt: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.resourceUriString()),
@@ -68,7 +72,7 @@ const _notificationSchema = /*#__PURE__*/ v.object({
    */
   repoDid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.didString()),
   /**
-   * Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned.
+   * Notification type: repo_starred, issue_created, issue_commented, issue_closed, issue_reopen, issue_assigned, issue_unassigned, pull_created, pull_commented, pull_merged, pull_closed, pull_reopen, pull_assigned, pull_unassigned, followed, user_mentioned, knot_invited, collaborator_invited.
    */
   type: /*#__PURE__*/ v.string(),
   /**

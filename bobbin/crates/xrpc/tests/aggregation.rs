@@ -2,13 +2,13 @@ use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
 use bobbin_edge_index::{
-    Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind, PageToken, PullStatusKind,
-    StateIndex,
+    Coverage, CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, InviteScope, IssueStateKind,
+    Offer, PageToken, PullStatusKind, StateIndex,
 };
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_types::edges::Edge;
@@ -56,6 +56,7 @@ struct Harness {
     server: MockServer,
     edges: Arc<EdgeStore>,
     coverage: Arc<CoverageWatch>,
+    invites: Arc<InviteIndex>,
     state: AppState,
 }
 
@@ -72,6 +73,7 @@ impl Harness {
         let issue_states = Arc::new(StateIndex::new(RuntimeHasher::default()));
         let pull_statuses = Arc::new(StateIndex::new(RuntimeHasher::default()));
         let coverage = Arc::new(CoverageWatch::new());
+        let invites = Arc::new(InviteIndex::new());
         let state = AppState::new(
             Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(64 * 1024))),
             SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
@@ -93,11 +95,13 @@ impl Harness {
             ) as Arc<dyn SearchReader>,
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(bobbin_xrpc::default_directory()),
-        );
+        )
+        .with_invites(invites.clone());
         Self {
             server,
             edges,
             coverage,
+            invites,
             state,
         }
     }
@@ -3088,4 +3092,150 @@ async fn list_recipients_empty_for_unknown_subject() {
     let body: Value =
         serde_json::from_slice(&to_bytes(resp.into_body(), 1 << 20).await.unwrap()).unwrap();
     assert_eq!(body["dids"], json!([]));
+}
+
+const KNOT: &str = "did:web:knot.oyster.cafe";
+const MEMBER_INVITES_BY: &str = "sh.tangled.knot.listMemberInvitesBy";
+const COLLABORATOR_INVITES_BY: &str = "sh.tangled.repo.listCollaboratorInvitesBy";
+const JUNE_FIRST: u64 = 1_780_272_000_000_000;
+const JUNE_FOURTH: u64 = 1_780_531_200_000_000;
+
+fn offer(h: &Harness, repo: Option<&str>, invitee: &str, added_by: &str, micros: u64) {
+    h.invites.offer(
+        did(invitee),
+        match repo {
+            None => InviteScope::Knot(did(KNOT)),
+            Some(repo) => InviteScope::Repo {
+                knot: did(KNOT),
+                repo: did(repo),
+            },
+        },
+        Offer {
+            invited_by: did(added_by),
+            offered_at: UnixMicros::new(micros),
+        },
+    );
+}
+
+async fn invites_body(h: &Harness, endpoint: &str, subject: &str) -> (StatusCode, Value) {
+    let resp = router(h.state.clone())
+        .oneshot(
+            Request::builder()
+                .uri(format!("/xrpc/{endpoint}?subject={subject}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let status = resp.status();
+    let body: Value =
+        serde_json::from_slice(&to_bytes(resp.into_body(), 1 << 20).await.unwrap()).unwrap();
+    (status, body)
+}
+
+#[tokio::test]
+async fn each_listing_serves_invitee_one_facet_of_their_offers() {
+    let h = Harness::new().await;
+    h.invites.all_knots_discovered();
+    offer(&h, None, "did:plc:limpet", "did:plc:akshay", JUNE_FIRST);
+    offer(
+        &h,
+        Some("did:plc:scallop"),
+        "did:plc:limpet",
+        "did:plc:boltless",
+        JUNE_FOURTH,
+    );
+
+    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body,
+        json!({
+            "items": [{
+                "uri": "at://did:web:knot.oyster.cafe/sh.tangled.knot.memberInvite/did:plc:limpet",
+                "knot": KNOT,
+                "addedBy": "did:plc:akshay",
+                "createdAt": "2026-06-01T00:00:00.000000Z",
+            }],
+            "pending": [],
+            "truncated": false,
+        })
+    );
+
+    let (status, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["items"],
+        json!([{
+            "uri": "at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet",
+            "knot": KNOT,
+            "repo": "did:plc:scallop",
+            "addedBy": "did:plc:boltless",
+            "createdAt": "2026-06-04T00:00:00.000000Z",
+        }]),
+        "deliberi reads knot to tell withdrawal from unread knot, and repo to title row"
+    );
+}
+
+#[tokio::test]
+async fn index_still_finding_its_knots_answers_warming() {
+    let h = Harness::new().await;
+
+    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        body["error"], "Warming",
+        "before replay finishes bobbin can't even list which knots it is missing, so partial answers would be guesses"
+    );
+}
+
+#[tokio::test]
+async fn unread_knot_goes_into_pending_and_answer_still_serves() {
+    let h = Harness::new().await;
+    h.invites.all_knots_discovered();
+    h.invites.awaiting(did(KNOT));
+    offer(&h, None, "did:plc:limpet", "did:plc:akshay", JUNE_FIRST);
+
+    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["pending"],
+        json!([KNOT]),
+        "one knot mid-backfill skips withdrawal check for its own offers only"
+    );
+    assert_eq!(body["items"].as_array().unwrap().len(), 1);
+
+    h.invites.backfilled(&did(KNOT));
+    let (_, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    assert_eq!(body["pending"], json!([]));
+}
+
+#[tokio::test]
+async fn flood_of_offers_is_limited_and_says_so() {
+    let h = Harness::new().await;
+    h.invites.all_knots_discovered();
+    (0..200u64).for_each(|n| {
+        offer(
+            &h,
+            Some(&format!("did:plc:repo{n:0>3}")),
+            "did:plc:limpet",
+            "did:plc:boltless",
+            JUNE_FOURTH + n,
+        )
+    });
+
+    let (status, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
+
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        body["items"].as_array().unwrap().len(),
+        128,
+        "repositories are free to create, so one operator could otherwise mint one row per repo in strangers' inboxes"
+    );
+    assert_eq!(body["truncated"], json!(true));
+    assert_eq!(
+        body["items"][0]["createdAt"], "2026-06-04T00:00:00.000199Z",
+        "newest offers are kept, since those are the ones somebody might still answer"
+    );
 }
