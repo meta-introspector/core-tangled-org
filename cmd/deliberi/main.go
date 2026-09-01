@@ -45,11 +45,9 @@ func run(args []string) error {
 }
 
 func runDeliberi(ctx context.Context, cmd *cli.Command) error {
-	logger := log.FromContext(ctx)
 	cfg, err := config.Load(ctx)
 	if err != nil {
 		return err
 	}
-	logger.Debug("config loaded", "config", cfg)
 	return deliberi.Run(ctx, cfg)
 }

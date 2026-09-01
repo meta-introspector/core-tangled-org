@@ -41,6 +41,12 @@ To make that work:
         -addext "basicConstraints=critical,CA:TRUE,pathlen:1" \
         -addext "keyUsage=critical,keyCertSign,cRLSign" \
         -addext "nameConstraints=critical,permitted;DNS:tngl.boltless.dev"
+
+    test -f localinfra/certs/service-auth.env || (
+        umask 077
+        nix develop .#default -c go run ./cmd/knotmirror generate-service-auth-key \
+            > localinfra/certs/service-auth.env
+    )
     ```
 2. Trust generated `localinfra/certs/root.crt` in your system's trust store.
   - For example in MacOS, run

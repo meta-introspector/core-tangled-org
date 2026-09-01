@@ -307,6 +307,10 @@ services:
       MIRROR_APPVIEW_URL: http://appview:3000
       MIRROR_SEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev/indexserver
       MIRROR_V2_HOST: http://gitmirror:9001
+      MIRROR_DELIBERI_URL: http://deliberi:6565
+      MIRROR_DELIBERI_DID: did:web:deliberi.tngl.boltless.dev
+    env_file:
+      - ./localinfra/certs/service-auth.env
     volumes:
       - knotmirror-data:/data
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
@@ -439,6 +443,7 @@ services:
       DELIBERI_PDS_HOST: https://pds.tngl.boltless.dev
       # PDS admin password for minting invite codes + creating accounts
       DELIBERI_PDS_ADMIN_SECRET: ${TANGLED_PDS_ADMIN_SECRET}
+      DELIBERI_TRUSTED_SERVICE_DIDS: did:web:mirror.tngl.boltless.dev
     volumes:
       - deliberi-data:/var/lib/deliberi
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro

@@ -18,6 +18,7 @@ import (
 	"tangled.org/core/knotmirror/repoindexer"
 	"tangled.org/core/knotmirror/xrpc"
 	"tangled.org/core/log"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 func Run(ctx context.Context, cfg *config.Config) error {
@@ -26,6 +27,18 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	defer cancel()
 
 	logger := log.FromContext(ctx)
+
+	var serviceSigner *serviceauth.Signer
+	if cfg.ServicePrivateKey != "" {
+		var err error
+		serviceSigner, err = serviceauth.NewSigner(
+			serviceauth.DidWeb(cfg.Hostname),
+			cfg.ServicePrivateKey,
+		)
+		if err != nil {
+			return fmt.Errorf("initializing service auth signer: %w", err)
+		}
+	}
 
 	db, err := db.Make(ctx, cfg.DbUrl, 32)
 	if err != nil {
@@ -65,6 +78,7 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	crawler := NewCrawler(logger, db)
 	resyncer := NewResyncer(logger, db, gitm, indexScheduler, cfg)
 	xrpc := xrpc.New(logger, cfg, db, rdb, indexer, resolver, knotstream)
+	xrpc.SetServiceSigner(serviceSigner)
 	adminpage := NewAdminServer(logger, db, resyncer, xrpc, resolver)
 
 	// maintain repository list with tap
@@ -77,8 +91,11 @@ func Run(ctx context.Context, cfg *config.Config) error {
 
 		mux := chi.NewRouter()
 		mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-			w.Write([]byte("Welcome to a knotmirror server.\n"))
+			_, _ = w.Write([]byte("Welcome to a knotmirror server.\n"))
 		})
+		if serviceSigner != nil {
+			mux.Get("/.well-known/did.json", serviceSigner.ServeDIDDocument)
+		}
 		mux.Mount("/xrpc", xrpc.Router())
 
 		if err := http.ListenAndServe(cfg.Listen, mux); err != nil {
