@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -12,6 +13,7 @@ use http::{HeaderMap, StatusCode};
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
+use knot_capability::Capability;
 use serde::Deserialize;
 use thiserror::Error;
 use url::Url;
@@ -128,18 +130,36 @@ impl KnotClient {
         Ok(Self::new(ReqwestHttp::shared(client)))
     }
 
-    pub async fn capabilities(&self, host: &KnotHost) -> Result<Vec<String>, KnotClientError> {
+    pub async fn capabilities(
+        &self,
+        host: &KnotHost,
+    ) -> Result<HashSet<Capability>, KnotClientError> {
         let mut url = host.xrpc_url(&nsid(VERSION_NSID));
         url.set_query(None);
         let bytes = self.get_json(url).await?;
         let resp: VersionWire = serde_json::from_slice(&bytes)?;
-        Ok(resp.capabilities.unwrap_or_default())
+        Ok(resp
+            .capabilities
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|token| Capability::parse(&token))
+            .collect())
     }
 
-    pub async fn list_members(&self, host: &KnotHost) -> Result<AclListing, KnotClientError> {
-        let subject = authority(host);
-        self.drain(host, LIST_MEMBERS_NSID, subject, None, 0, Vec::new())
-            .await
+    pub async fn list_members(
+        &self,
+        host: &KnotHost,
+        knot: &Did<DefaultStr>,
+    ) -> Result<AclListing, KnotClientError> {
+        self.drain(
+            host,
+            LIST_MEMBERS_NSID,
+            knot.as_ref().to_owned(),
+            None,
+            0,
+            Vec::new(),
+        )
+        .await
     }
 
     pub async fn list_collaborators(
@@ -296,13 +316,17 @@ mod tests {
             .and(path("/xrpc/sh.tangled.knot.version"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "version": "1.0.0 (deadbeef)",
-                "capabilities": ["knot-acl"]
+                "capabilities": ["knot-acl", "shuck-oysters", "repo-did-input"]
             })))
             .mount(&server)
             .await;
 
         let caps = client().capabilities(&endpoint(&server)).await.unwrap();
-        assert_eq!(caps, vec!["knot-acl".to_owned()]);
+        assert_eq!(
+            caps,
+            HashSet::from([Capability::KnotAcl, Capability::RepoDidInput]),
+            "a token we never heard of is dropped instead of poisoning the set"
+        );
     }
 
     #[tokio::test]
@@ -317,7 +341,11 @@ mod tests {
             .await;
 
         let caps = client().capabilities(&endpoint(&server)).await.unwrap();
-        assert!(caps.is_empty());
+        assert_eq!(
+            caps,
+            HashSet::new(),
+            "a knot that declares no capabilities serves none"
+        );
     }
 
     #[tokio::test]
@@ -326,7 +354,7 @@ mod tests {
         let host = endpoint(&server);
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .and(query_param("subject", authority(&host).as_str()))
+            .and(query_param("subject", "did:web:knot.oyster.cafe"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [
                     {"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"},
@@ -336,7 +364,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let listing = client().list_members(&host).await.unwrap();
+        let knot = did("did:web:knot.oyster.cafe");
+        let listing = client().list_members(&host, &knot).await.unwrap();
         assert_eq!(listing.completeness, Completeness::Complete);
         assert_eq!(
             listing.entries,
@@ -374,7 +403,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let listing = client().list_members(&host).await.unwrap();
+        let knot = did("did:web:knot.oyster.cafe");
+        let listing = client().list_members(&host, &knot).await.unwrap();
         assert_eq!(listing.completeness, Completeness::Complete);
         let subjects: Vec<_> = listing.entries.into_iter().map(|m| m.subject).collect();
         assert_eq!(
@@ -418,7 +448,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let listing = client().list_members(&host).await.unwrap();
+        let knot = did("did:web:knot.oyster.cafe");
+        let listing = client().list_members(&host, &knot).await.unwrap();
         assert_eq!(
             listing.completeness,
             Completeness::Truncated,

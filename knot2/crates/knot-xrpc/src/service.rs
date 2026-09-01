@@ -5,6 +5,7 @@ use axum::extract::State;
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 
+use knot_capability::Capability;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::AccountDid;
 
@@ -19,7 +20,7 @@ const WIRE_VERSION: &str = "v1.15.0";
 #[derive(Serialize)]
 struct VersionWire {
     version: &'static str,
-    capabilities: [&'static str; 2],
+    capabilities: Vec<&'static str>,
 }
 
 #[derive(Serialize)]
@@ -53,7 +54,10 @@ struct OwnerWire {
 pub(crate) async fn version() -> Response {
     Json(VersionWire {
         version: WIRE_VERSION,
-        capabilities: ["knot-acl", "repo-did-input"],
+        capabilities: Capability::SERVED
+            .iter()
+            .map(|capability| capability.token())
+            .collect(),
     })
     .into_response()
 }

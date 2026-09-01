@@ -1859,7 +1859,7 @@ mod tests {
             true,
             true,
         );
-        assert!(gate.has_knot_acl(&KnotHostKey::new(&native_host)).await);
+        assert!(gate.admit(&KnotHostKey::new(&native_host)).await.is_some());
 
         let registry = KnotRegistry::new();
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
