@@ -9,17 +9,18 @@
 	// spinner swap can be asserted
 	const hang = () => new Promise<Response>(() => {});
 
-	// opens the popover, selects the "Vouch" choice (so save hits putVouch rather
+	// opens the modal, selects the "Vouch" choice (so save hits putVouch rather
 	// than the instant no-op of clearing an absent vouch), and clicks Save; returns
-	// the save button for further asserts
+	// the save button for further asserts. Modal portals onto <body>, so everything
+	// inside the panel is queried document-wide, not canvas-scoped.
 	const openAndSave = async (canvas: PlayContext["canvas"]) => {
 		const trigger = await canvas.findByRole("button", { name: "Vouch" });
 		await userEvent.click(trigger);
-		const choices = canvas.getAllByRole("button", { name: "Vouch" });
-		const vouchChoice = choices.find((button) => button.closest("[popover]"));
-		if (!vouchChoice) throw new Error("vouch choice not found in popover");
+		const choices = await screen.findAllByRole("button", { name: "Vouch" });
+		const vouchChoice = choices.find((button) => button.closest("dialog"));
+		if (!vouchChoice) throw new Error("vouch choice not found in modal");
 		await userEvent.click(vouchChoice);
-		const save = await canvas.findByRole("button", { name: "Save" });
+		const save = await screen.findByRole("button", { name: "Save" });
 		await userEvent.click(save);
 		return save;
 	};
@@ -44,9 +45,8 @@
 		);
 	};
 
-	// distinct dids per story keep the derived popover ids unique on the autodocs
-	// page (several triggers render there at once). none match the mock user's did
-	// (did:plc:alice), so the button always shows — except the "Self" story.
+	// none of the per-story dids match the mock user's did (did:plc:alice), so the
+	// button always shows — except the "Self" story.
 	const { Story } = defineMeta({
 		title: "Profile/VouchButton",
 		component: VouchButton,
@@ -65,7 +65,7 @@
 	});
 </script>
 
-<!-- signed in, no existing vouch: neutral trigger, popover opens on "None" -->
+<!-- signed in, no existing vouch: neutral trigger, modal opens on "None" -->
 <Story name="Undecided" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
@@ -74,7 +74,7 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has vouched: success trigger, popover preselects "Vouch" + reason -->
+<!-- viewer has vouched: success trigger, modal preselects "Vouch" + reason -->
 <Story name="Vouched" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
@@ -90,7 +90,7 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has denounced: danger trigger, popover preselects "Denounce" -->
+<!-- viewer has denounced: danger trigger, modal preselects "Denounce" -->
 <Story name="Denounced" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
@@ -160,7 +160,7 @@
 	{/snippet}
 </Story>
 
-<!-- submitting hits the mock agent's rejecting fetch, so the popover shows the
+<!-- submitting hits the mock agent's rejecting fetch, so the modal shows the
 	 error state after pressing Save -->
 <Story name="Submission fails" parameters={{ auth: true }}>
 	{#snippet template(args)}
