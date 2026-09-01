@@ -796,6 +796,7 @@ version = "0.0.1"
 dependencies = [
  "bobbin-runtime",
  "bobbin-types",
+ "divan",
  "either",
  "ftree",
  "itertools 0.14.0",
