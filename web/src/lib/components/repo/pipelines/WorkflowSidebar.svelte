@@ -10,11 +10,11 @@
 			list: "flex flex-col gap-2",
 			// the whole card is the link to the workflow
 			card: "flex flex-col gap-1.5 rounded-sm border px-3 py-2.5 no-underline transition-colors hover:no-underline",
-			// the step rows are buttons, and a button can't nest inside the <a> that used
-			// to be the whole card, so the active card's chrome moves to this wrapper and
-			// the <a> shrinks down to just its header area
+			// the step rows are buttons, and a button can't nest inside the card element
+			// itself, so the active card's chrome moves to this wrapper and the header
+			// shrinks down to just its own area
 			wrapper: `overflow-hidden rounded-sm border ${ACTIVE_CHROME}`,
-			link: "flex flex-col gap-1.5 px-3 py-2.5 no-underline transition-colors hover:no-underline",
+			header: "flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left no-underline transition-colors hover:no-underline",
 			divider: "border-t border-border-default dark:border-border-disabled",
 			top: "flex items-center justify-between gap-3",
 			name: "truncate font-medium text-foreground-default",
@@ -40,12 +40,13 @@
 </script>
 
 <script lang="ts">
-	import type { Snippet } from "svelte";
+	import { untrack, type Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { WorkflowSummary } from "$lib/components/repo/types";
-	import { STATUS_LABELS } from "./pipeline";
+	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
+	import { isLive, STATUS_LABELS } from "./pipeline";
 	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
 
 	interface Props {
@@ -71,6 +72,18 @@
 		resolve(
 			`/${ownerHandle}/${repoName}/pipelines/${pipelineId}/workflow/${encodeURIComponent(name)}` as "/"
 		);
+
+	const railId = $props.id();
+
+	// a run still going is news, so its steps are already open. a run you came to read
+	// after the fact opens on the header alone and unfolds when you ask. settled once,
+	// at mount: a run that finishes while you watch has no business folding itself shut
+	let expanded = $state(
+		untrack(() => {
+			const current = workflows.find((workflow) => workflow.name === active);
+			return current !== undefined && isLive(current.status);
+		})
+	);
 </script>
 
 {#snippet cardBody(workflow: WorkflowSummary)}
@@ -96,11 +109,30 @@
 	{#each workflows as workflow (workflow.name)}
 		{#if workflow.name === active && activeExtra}
 			<div class={classes().wrapper()}>
-				<a href={href(workflow.name)} class={classes().link()} aria-current="page">
+				<!-- already the workflow on screen, so the card has nowhere to go: pressing it
+				     folds the rail instead. reaching it from another card is the navigation,
+				     and the fold only comes into play once you are here -->
+				<button
+					type="button"
+					class={classes().header()}
+					aria-expanded={expanded}
+					aria-controls={railId}
+					onclick={() => (expanded = !expanded)}
+				>
 					{@render cardBody(workflow)}
-				</a>
-				<div class={classes().divider()}></div>
-				<div class={classes().extra()}>{@render activeExtra()}</div>
+				</button>
+				<div
+					id={railId}
+					class="rail"
+					class:open={expanded}
+					style:--rail-duration="{CROSSFADE_DURATION}ms"
+					style:--rail-easing={CROSSFADE_EASING}
+				>
+					<div class="min-h-0 overflow-hidden" inert={!expanded}>
+						<div class={classes().divider()}></div>
+						<div class={classes().extra()}>{@render activeExtra()}</div>
+					</div>
+				</div>
 			</div>
 		{:else}
 			{@const slots = classes({ active: workflow.name === active })}
@@ -114,3 +146,21 @@
 		{/if}
 	{/each}
 </div>
+
+<style>
+	.rail {
+		display: grid;
+		grid-template-rows: 0fr;
+		transition: grid-template-rows var(--rail-duration) var(--rail-easing);
+	}
+
+	.rail.open {
+		grid-template-rows: 1fr;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.rail {
+			transition: none;
+		}
+	}
+</style>
