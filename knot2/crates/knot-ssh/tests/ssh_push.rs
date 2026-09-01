@@ -9,6 +9,7 @@ use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
 use knot_git::{ArchiveLimit, Layout, Repo};
+use knot_fixtures::UNSHARED_SSH;
 use knot_index::{Index, Resolved};
 use knot_pack::MaxWireBytes;
 use knot_runtime::{
@@ -489,10 +490,7 @@ async fn spawn_server_core(
 }
 
 fn ssh_command(key_path: &str) -> String {
-    format!(
-        "ssh -i {key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes"
-    )
+    format!("ssh -i {key_path} {UNSHARED_SSH}")
 }
 
 async fn git_ssh(cwd: &Path, key: &str, args: &[&str]) -> (bool, String) {
@@ -1137,8 +1135,7 @@ async fn a_filled_key_set_refuses_an_unregistered_key_and_an_acl_write_reopens_t
 
     let (unregistered_path, _unregistered_line) = keygen(fx.scratch.path(), "unregistered");
     let two_ids = format!(
-        "ssh -i {unregistered_path} -i {} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes",
+        "ssh -i {unregistered_path} -i {} {UNSHARED_SSH}",
         fx.key_path
     );
     let (ok, out) = {
@@ -1177,8 +1174,7 @@ async fn key_recognition_edge_cases() {
 
     let (unregistered_path, _unregistered_line) = keygen(fx.scratch.path(), "unregistered");
     let two_ids = format!(
-        "ssh -i {unregistered_path} -i {} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes",
+        "ssh -i {unregistered_path} -i {} {UNSHARED_SSH}",
         fx.key_path
     );
     let (ok, out) = {
@@ -1321,8 +1317,7 @@ async fn a_handle_in_the_url_identifies_a_visitor_and_lets_a_multi_key_client_fi
 
     let (unregistered_path, _unregistered_line) = keygen(fx.scratch.path(), "unregistered");
     let two_ids = format!(
-        "ssh -i {unregistered_path} -i {} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes",
+        "ssh -i {unregistered_path} -i {} {UNSHARED_SSH}",
         fx.key_path
     );
     let identified = format!("ssh://nel.pet@127.0.0.1:{}/{REPO_DID}", fx.server.port);
@@ -1812,19 +1807,9 @@ fn ssh_bare(key_path: &str, port: u16) -> (bool, String) {
 
 fn ssh_bare_as(key_path: &str, user: &str, port: u16) -> (bool, String) {
     let out = Command::new("ssh")
+        .args(["-i", key_path])
+        .args(UNSHARED_SSH.split_whitespace())
         .args([
-            "-i",
-            key_path,
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "UserKnownHostsFile=/dev/null",
-            "-o",
-            "PreferredAuthentications=publickey",
-            "-o",
-            "BatchMode=yes",
             "-p",
             &port.to_string(),
             &format!("{user}@127.0.0.1"),
@@ -2016,19 +2001,9 @@ fn trickled_lfs_upload(
 ) -> (bool, String) {
     use std::io::Write;
     let mut child = Command::new("ssh")
+        .args(["-i", key_path])
+        .args(UNSHARED_SSH.split_whitespace())
         .args([
-            "-i",
-            key_path,
-            "-o",
-            "IdentitiesOnly=yes",
-            "-o",
-            "StrictHostKeyChecking=no",
-            "-o",
-            "UserKnownHostsFile=/dev/null",
-            "-o",
-            "PreferredAuthentications=publickey",
-            "-o",
-            "BatchMode=yes",
             "-p",
             &port.to_string(),
             "git@127.0.0.1",

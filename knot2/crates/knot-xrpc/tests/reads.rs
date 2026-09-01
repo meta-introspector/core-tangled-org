@@ -7,6 +7,7 @@ use futures::stream;
 use http::{HeaderMap, StatusCode, header};
 use tokio_tungstenite::tungstenite;
 
+use knot_capability::Capability;
 use knot_index::{Resolved, Standing};
 use knot_types::{AccountDid, Oid, RepoDid};
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
@@ -2013,10 +2014,13 @@ async fn service_metadata_endpoints_answer() {
     let world = World::new();
     let wire = get_json(&world, "/xrpc/sh.tangled.knot.version").await;
     assert_eq!(wire["version"], "v1.15.0");
-    assert_eq!(
-        wire["capabilities"],
-        serde_json::json!(["knot-acl", "repo-did-input"])
-    );
+    let served = [
+        Capability::KnotAcl,
+        Capability::RepoDidInput,
+        Capability::AtprotoFirehose,
+    ]
+    .map(Capability::token);
+    assert_eq!(wire["capabilities"], serde_json::json!(served));
 
     let owner = get_json(&world, "/xrpc/sh.tangled.owner").await;
     assert_eq!(owner["owner"], OWNER);

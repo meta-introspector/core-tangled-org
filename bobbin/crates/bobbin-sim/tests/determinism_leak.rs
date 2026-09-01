@@ -142,8 +142,8 @@ fn cold_start_under_live_load_is_byte_deterministic() {
                 "expected 250 (replay+live) frames",
             );
             assert_eq!(
-                result.first_report.edge_count, 250,
-                "diversified owners should yield 250 distinct edge keys",
+                result.first_report.edge_count, 251,
+                "250 diversified repo subjects, plus the one (sh.tangled.repo, Global) feed key they all share",
             );
         }
     }

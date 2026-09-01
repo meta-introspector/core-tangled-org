@@ -1,16 +1,18 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::Mutex;
 use std::time::Duration;
+
+use parking_lot::Mutex;
 
 use bobbin_runtime::Clock;
 use bobbin_types::knot_acl::KnotHostKey;
+use knot_capability::Capability;
 use tokio::time::Instant;
 
-use crate::client::{KnotClient, knot_endpoint};
+use crate::client::{KnotClient, KnotClientError, knot_endpoint};
+use crate::stream::Feed;
 
-const KNOT_ACL_CAPABILITY: &str = "knot-acl";
-const LEGACY_REPROBE_INTERVAL: Duration = Duration::from_secs(300);
+const NO_ACL_REPROBE_INTERVAL: Duration = Duration::from_secs(300);
 const ERROR_REPROBE_INTERVAL: Duration = Duration::from_secs(60);
 
 struct ProbeRecord {
@@ -23,7 +25,7 @@ pub struct CapabilityGate {
     clock: Arc<dyn Clock>,
     dev: bool,
     allow_private: bool,
-    native: Mutex<HashSet<KnotHostKey>>,
+    admitted: Mutex<HashMap<KnotHostKey, Feed>>,
     last_probe: Mutex<HashMap<KnotHostKey, ProbeRecord>>,
 }
 
@@ -34,56 +36,65 @@ impl CapabilityGate {
             clock,
             dev,
             allow_private,
-            native: Mutex::new(HashSet::new()),
+            admitted: Mutex::new(HashMap::new()),
             last_probe: Mutex::new(HashMap::new()),
         }
     }
 
     pub fn is_native(&self, host: &KnotHostKey) -> bool {
-        self.native.lock().unwrap().contains(host)
+        self.feed(host).is_some()
     }
 
-    pub async fn has_knot_acl(&self, host: &KnotHostKey) -> bool {
-        if self.is_native(host) {
-            return true;
+    fn feed(&self, host: &KnotHostKey) -> Option<Feed> {
+        self.admitted.lock().get(host).copied()
+    }
+
+    pub async fn admit(&self, host: &KnotHostKey) -> Option<Feed> {
+        if let Some(feed) = self.feed(host) {
+            return Some(feed);
         }
         let now = self.clock.now_instant();
         if self.throttled(host, now) {
-            return false;
+            return None;
         }
         match self.probe(host).await {
-            Ok(true) => {
-                self.native.lock().unwrap().insert(host.clone());
-                true
+            Ok(Some(feed)) => {
+                self.admitted.lock().insert(host.clone(), feed);
+                Some(feed)
             }
-            Ok(false) => {
-                self.mark(host, now, LEGACY_REPROBE_INTERVAL);
-                false
+            Ok(None) => {
+                self.mark(host, now, NO_ACL_REPROBE_INTERVAL);
+                None
             }
             Err(err) => {
                 tracing::warn!(host = %host, error = %err, "knot capability probe failed");
                 self.mark(host, now, ERROR_REPROBE_INTERVAL);
-                false
+                None
             }
         }
     }
 
-    async fn probe(&self, host: &KnotHostKey) -> Result<bool, crate::client::KnotClientError> {
+    async fn probe(&self, host: &KnotHostKey) -> Result<Option<Feed>, KnotClientError> {
         let endpoint = knot_endpoint(host.as_str(), self.dev, self.allow_private)?;
         let caps = self.client.capabilities(&endpoint).await?;
-        Ok(caps.iter().any(|cap| cap == KNOT_ACL_CAPABILITY))
+        Ok(caps.contains(&Capability::KnotAcl).then(|| {
+            if caps.contains(&Capability::AtprotoFirehose) {
+                Feed::Atproto
+            } else {
+                Feed::Legacy
+            }
+        }))
     }
 
     fn throttled(&self, host: &KnotHostKey, now: Instant) -> bool {
         self.last_probe
             .lock()
-            .unwrap()
             .get(host)
             .is_some_and(|rec| now.saturating_duration_since(rec.at) < rec.retry_after)
     }
 
     fn mark(&self, host: &KnotHostKey, now: Instant, retry_after: Duration) {
-        self.last_probe.lock().unwrap().insert(
+        self.last_probe.lock().insert(
             host.clone(),
             ProbeRecord {
                 at: now,
@@ -160,55 +171,64 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn declares_knot_acl() {
-        let server = MockServer::start().await;
-        mount_version(&server, json!(["knot-acl"]), 1).await;
-        let (gate, host) = gate(&server, Arc::new(ManualClock::new()));
-        assert!(gate.has_knot_acl(&host).await);
-        assert!(gate.is_native(&host));
+    async fn mounted_capabilities_pick_which_feed() {
+        for (caps, wanted) in [
+            (json!(["knot-acl"]), Some(Feed::Legacy)),
+            (json!(["knot-acl", "atproto-firehose"]), Some(Feed::Atproto)),
+            (json!([]), None),
+        ] {
+            let mounted = caps.to_string();
+            let server = MockServer::start().await;
+            mount_version(&server, caps, 1).await;
+            let (gate, host) = gate(&server, Arc::new(ManualClock::new()));
+
+            assert_eq!(gate.admit(&host).await, wanted, "knot serving {mounted}");
+            assert_eq!(
+                gate.feed(&host),
+                wanted,
+                "{mounted} latched the admitted feed"
+            );
+            assert_eq!(
+                gate.is_native(&host),
+                wanted.is_some(),
+                "{mounted} counts as native"
+            );
+        }
     }
 
     #[tokio::test]
-    async fn legacy_knot_without_capability() {
-        let server = MockServer::start().await;
-        mount_version(&server, json!([]), 1).await;
-        let (gate, host) = gate(&server, Arc::new(ManualClock::new()));
-        assert!(!gate.has_knot_acl(&host).await);
-        assert!(!gate.is_native(&host));
-    }
-
-    #[tokio::test]
-    async fn native_is_latched_and_survives_probe_error() {
+    async fn admission_is_latched_and_survives_probe_error() {
         let server = MockServer::start().await;
         mount_version(&server, json!(["knot-acl"]), 1).await;
         let clock = Arc::new(ManualClock::new());
         let (gate, host) = gate(&server, clock.clone());
-        assert!(gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, Some(Feed::Legacy));
 
         server.reset().await;
-        clock.advance(LEGACY_REPROBE_INTERVAL + Duration::from_secs(1));
-        assert!(
-            gate.has_knot_acl(&host).await,
-            "latched native never re-probes"
+        clock.advance(NO_ACL_REPROBE_INTERVAL + Duration::from_secs(1));
+        assert_eq!(
+            gate.admit(&host).await,
+            Some(Feed::Legacy),
+            "latch never re-probes"
         );
         assert!(gate.is_native(&host));
     }
 
     #[tokio::test]
-    async fn legacy_throttled_then_reprobed_after_interval() {
+    async fn unadmitted_throttled_then_reprobed_after_interval() {
         let server = MockServer::start().await;
         mount_version(&server, json!([]), 2).await;
         let clock = Arc::new(ManualClock::new());
         let (gate, host) = gate(&server, clock.clone());
-        assert!(!gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, None);
         clock.advance(Duration::from_secs(60));
-        assert!(!gate.has_knot_acl(&host).await);
-        clock.advance(LEGACY_REPROBE_INTERVAL);
-        assert!(!gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, None);
+        clock.advance(NO_ACL_REPROBE_INTERVAL);
+        assert_eq!(gate.admit(&host).await, None);
     }
 
     #[tokio::test]
-    async fn legacy_upgrade_is_detected_on_reprobe() {
+    async fn acl_upgrade_is_detected_on_reprobe() {
         let server = MockServer::start().await;
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.knot.version"))
@@ -226,9 +246,9 @@ mod tests {
             .await;
         let clock = Arc::new(ManualClock::new());
         let (gate, host) = gate(&server, clock.clone());
-        assert!(!gate.has_knot_acl(&host).await);
-        clock.advance(LEGACY_REPROBE_INTERVAL + Duration::from_secs(1));
-        assert!(gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, None);
+        clock.advance(NO_ACL_REPROBE_INTERVAL + Duration::from_secs(1));
+        assert_eq!(gate.admit(&host).await, Some(Feed::Legacy));
         assert!(gate.is_native(&host));
     }
 
@@ -243,13 +263,10 @@ mod tests {
             .await;
         let clock = Arc::new(ManualClock::new());
         let (gate, host) = gate(&server, clock.clone());
-        assert!(!gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, None);
         clock.advance(Duration::from_secs(1));
-        assert!(
-            !gate.has_knot_acl(&host).await,
-            "error reprobe is throttled"
-        );
+        assert_eq!(gate.admit(&host).await, None, "error reprobe is throttled");
         clock.advance(ERROR_REPROBE_INTERVAL);
-        assert!(!gate.has_knot_acl(&host).await);
+        assert_eq!(gate.admit(&host).await, None);
     }
 }

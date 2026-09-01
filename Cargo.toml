@@ -29,6 +29,7 @@ print_stdout = "deny"
 print_stderr = "warn"
 
 [workspace.dependencies]
+knot-capability = { path = "crates/knot-capability" }
 lexicons = { path = "crates/lexicons" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 

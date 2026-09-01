@@ -10,6 +10,7 @@ bobbin-edge-index = { workspace = true }
 bobbin-knot-proxy = { workspace = true }
 bobbin-runtime = { workspace = true }
 bobbin-types = { workspace = true }
+knot-capability = { workspace = true }
 jacquard-api = { workspace = true, features = ["com_atproto", "streaming"] }
 jacquard-common = { workspace = true }
 chrono = { workspace = true }

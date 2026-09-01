@@ -852,6 +852,7 @@ dependencies = [
  "http",
  "jacquard-api",
  "jacquard-common",
+ "knot-capability",
  "parking_lot",
  "reqwest 0.13.1",
  "serde",
@@ -4942,6 +4943,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "knot-capability"
+version = "0.0.1"
+
+[[package]]
 name = "knot-cob"
 version = "2.0.0"
 dependencies = [
@@ -5553,6 +5558,7 @@ dependencies = [
  "knot-acl",
  "knot-atproto",
  "knot-cache",
+ "knot-capability",
  "knot-cob",
  "knot-cobs",
  "knot-config",

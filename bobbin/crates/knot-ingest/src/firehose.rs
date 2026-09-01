@@ -7,11 +7,10 @@ use jacquard_api::com_atproto::sync::subscribe_repos;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::cid::Cid;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::nsid::Nsid;
+use jacquard_common::types::recordkey::Rkey;
 use serde::Deserialize;
 use thiserror::Error;
-
-pub const MEMBER_INVITE_COLLECTION: &str = "sh.tangled.knot.memberInvite";
-pub const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
 
 const TYPE_COMMIT: &str = "#commit";
 const TYPE_INFO: &str = "#info";
@@ -55,8 +54,8 @@ pub struct Commit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct RecordOp {
     pub action: OpAction,
-    pub collection: String,
-    pub rkey: String,
+    pub collection: Nsid<DefaultStr>,
+    pub rkey: Rkey<DefaultStr>,
     pub record: Option<Bytes>,
 }
 
@@ -70,6 +69,29 @@ pub enum OpAction {
 impl OpAction {
     pub fn is_delete(self) -> bool {
         matches!(self, Self::Delete)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum InviteEvent {
+    KnotMember,
+    RepoCollaborator,
+}
+
+impl InviteEvent {
+    const KINDS: [Self; 2] = [Self::KnotMember, Self::RepoCollaborator];
+
+    pub const fn collection(self) -> &'static str {
+        match self {
+            Self::KnotMember => "sh.tangled.knot.memberInvite",
+            Self::RepoCollaborator => "sh.tangled.repo.collaboratorInvite",
+        }
+    }
+
+    pub fn of(collection: &Nsid<DefaultStr>) -> Option<Self> {
+        Self::KINDS
+            .into_iter()
+            .find(|kind| kind.collection() == collection.as_str())
     }
 }
 
@@ -162,6 +184,8 @@ fn record_of(
         subscribe_repos::RepoOpAction::Other(_) => return None,
     };
     let (collection, rkey) = op.path.split_once('/')?;
+    let collection = Nsid::<DefaultStr>::new_owned(collection).ok()?;
+    let rkey = Rkey::<DefaultStr>::new_owned(rkey).ok()?;
     if !action.is_delete() && op.cid.is_none() {
         return None;
     }
@@ -178,8 +202,8 @@ fn record_of(
     };
     Some(RecordOp {
         action,
-        collection: collection.to_owned(),
-        rkey: rkey.to_owned(),
+        collection,
+        rkey,
         record,
     })
 }
@@ -303,8 +327,8 @@ mod tests {
         assert_eq!(commit.records.len(), 1);
         let op = &commit.records[0];
         assert_eq!(op.action, OpAction::Create);
-        assert_eq!(op.collection, GIT_REF_COLLECTION);
-        assert_eq!(op.rkey, "refs~2fheads~2fmain");
+        assert_eq!(op.collection.as_str(), GIT_REF_COLLECTION);
+        assert_eq!(op.rkey.as_str(), "refs~2fheads~2fmain");
         assert_eq!(op.record.as_deref(), Some(record.as_slice()));
     }
 
@@ -337,6 +361,32 @@ mod tests {
             panic!("expected a commit frame");
         };
         assert!(commit.records.is_empty());
+    }
+
+    #[test]
+    fn ops_whose_path_is_not_a_collection_and_record_key_are_dropped() {
+        let record = unhex(FROZEN_BARE_REF);
+        let cases = [
+            ("collection that is not an nsid", "not an nsid", "3mug"),
+            (
+                "record key with a slash in it",
+                InviteEvent::KnotMember.collection(),
+                "did:plc:limpet/extra",
+            ),
+        ];
+
+        cases.into_iter().for_each(|(case, collection, rkey)| {
+            let bytes = commit_frame(
+                "did:plc:scallop",
+                11,
+                vec![invite_op(collection, rkey, Some(TEST_CID.to_vec()))],
+                car(&[&record]),
+            );
+            let Frame::Commit(commit) = decode_frame(&bytes).unwrap() else {
+                panic!("expected a commit frame");
+            };
+            assert!(commit.records.is_empty(), "an op with a {case} survived");
+        });
     }
 
     #[test]
@@ -398,7 +448,7 @@ pub(crate) mod testcbor {
     pub(crate) const GIT_REF_COLLECTION: &str = "sh.tangled.git.ref";
 
     pub(crate) const FROZEN_PUSHED_REF: &str = "a4637368617828616261626162616261626162616261626162616261626162616261626162616261626162616261626524747970657273682e74616e676c65642e6769742e7265666d782d746e676c2d656469746f726e6469643a706c633a6c696d70657473782d746e676c2d707573682d6f7074696f6e738167736b69702d6369";
-    pub(crate) const FROZEN_BARE_REF: &str = "a2637368617840636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646524747970657273682e74616e676c65642e6769742e726566";
+    pub(crate) const FROZEN_BARE_REF: &str = "a2637368617840636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646364636463646524747970657273682e74616e676c65642e6769742e726566";
 
     #[derive(Clone)]
     pub(crate) enum Val {

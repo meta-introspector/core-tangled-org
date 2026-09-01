@@ -201,10 +201,7 @@ async fn spawn(published_line: String) -> Server {
 }
 
 fn ssh_command(key_path: &str) -> String {
-    format!(
-        "ssh -i {key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes"
-    )
+    format!("ssh -i {key_path} {}", knot_fixtures::UNSHARED_SSH)
 }
 
 fn seed_work(work: &Path) -> String {

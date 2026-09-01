@@ -104,23 +104,22 @@ impl Roster {
     }
 
     pub fn reap(&mut self, kind: AclKind<'_>, present: &HashSet<Did<DefaultStr>>, horizon: Cursor) {
-        let stale: Vec<Did<DefaultStr>> = self
-            .seen
-            .iter()
-            .filter_map(|(key, state)| {
-                let subject = match (key, kind) {
-                    (DedupKey::Member(subject), AclKind::Member) => subject,
-                    (DedupKey::Collaborator(edge_repo, subject), AclKind::Collaborator(repo))
-                        if edge_repo == repo =>
-                    {
-                        subject
-                    }
-                    _ => return None,
-                };
-                (state.present && state.cursor <= horizon && !present.contains(subject))
-                    .then(|| subject.clone())
-            })
-            .collect();
+        let stale: Vec<Did<DefaultStr>> =
+            self.seen
+                .iter()
+                .filter_map(|(key, state)| {
+                    let subject = match (key, kind) {
+                        (DedupKey::Member(subject), AclKind::Member) => subject,
+                        (
+                            DedupKey::Collaborator(edge_repo, subject),
+                            AclKind::Collaborator(repo),
+                        ) if edge_repo == repo => subject,
+                        _ => return None,
+                    };
+                    (state.present && state.cursor <= horizon && !present.contains(subject))
+                        .then(|| subject.clone())
+                })
+                .collect();
         stale
             .into_iter()
             .for_each(|subject| self.retire(kind, subject));
