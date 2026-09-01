@@ -4,7 +4,7 @@
 	export const stepStatusIcon = tv({
 		slots: {
 			root: "grid size-4 shrink-0 place-items-center",
-			chip: "grid size-4 place-items-center rounded-[5px]",
+			mark: "grid place-items-center",
 			dot: "size-1.25 rounded-xs bg-background-strong",
 			spinner: "size-3 text-foreground-muted"
 		},
@@ -12,10 +12,8 @@
 			status: {
 				pending: {},
 				active: {},
-				done: { chip: "bg-background-success-subtle text-foreground-success" },
-				error: {
-					chip: "bg-background-danger-subtle text-foreground-danger dark:text-foreground-danger-subtle"
-				}
+				done: { mark: "text-foreground-success" },
+				error: { mark: "text-foreground-danger" }
 			}
 		}
 	});
@@ -60,21 +58,21 @@
 <span class={slots.root({ class: className })}>
 	{#if status === "done"}
 		<span
-			class={slots.chip()}
+			class={slots.mark()}
 			class:pop={popping}
 			style:--pop-duration="{POP_DURATION}ms"
 			style:--pop-easing={POP_EASING}
 		>
-			<Check class="size-2.75" aria-hidden="true" />
+			<Check class="size-3.5" aria-hidden="true" />
 		</span>
 	{:else if status === "error"}
 		<span
-			class={slots.chip()}
+			class={slots.mark()}
 			class:pop={popping}
 			style:--pop-duration="{POP_DURATION}ms"
 			style:--pop-easing={POP_EASING}
 		>
-			<X class="size-2.5" aria-hidden="true" />
+			<X class="size-3.25" aria-hidden="true" />
 		</span>
 	{:else if status === "active"}
 		<Spinner class={slots.spinner()} />

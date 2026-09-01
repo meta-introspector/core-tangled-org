@@ -10,7 +10,7 @@
 			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left font-sans typography-paragraph-regular",
 			chevron: "size-4 shrink-0 text-foreground-muted",
 			name: "truncate text-foreground-default",
-			elapsed: "ml-auto shrink-0 text-foreground-muted tabular-nums",
+			elapsed: "ml-auto shrink-0 text-foreground-subtle tabular-nums",
 			body: "w-full min-w-0 border-x border-border-default bg-background-default px-3",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
@@ -27,9 +27,9 @@
 			// would too: background-danger-subtle is far too loud over the card
 			stepStatus: {
 				pending: { name: "text-foreground-muted" },
-				active: { name: "font-semibold" },
+				active: { name: "font-medium" },
 				done: { name: "text-foreground-default" },
-				error: { name: "font-semibold text-foreground-danger" }
+				error: { name: "font-medium text-foreground-danger" }
 			}
 		}
 	});
