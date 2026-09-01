@@ -13,8 +13,7 @@ type KnownOf<T> = T extends string ? (string extends T ? never : T) : never;
 export type KnownReasonType = KnownOf<ReasonType>;
 
 export type ReportSubject =
-	| { kind: "account"; did: string }
-	| { kind: "record"; uri: string; cid: string };
+	{ kind: "account"; did: string } | { kind: "record"; uri: string; cid: string };
 
 export interface ReportInput {
 	subject: ReportSubject;

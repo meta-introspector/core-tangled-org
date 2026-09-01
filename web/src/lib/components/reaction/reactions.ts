@@ -85,7 +85,7 @@ export function upsertViewerReaction(
 	const next = exists
 		? groups.map((g) => (g.kind === kind ? withViewerReaction(g, viewerHandle, rkey) : g))
 		: [...groups, { kind, count: 1, users: [viewerHandle], isReacted: true, viewerRkey: rkey }];
-	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map(
-		(k) => next.find((g) => g.kind === k)!
+	return ORDERED_REACTION_KINDS.filter((k) => next.some((g) => g.kind === k)).map((k) =>
+		next.find((g) => g.kind === k)!
 	);
 }
