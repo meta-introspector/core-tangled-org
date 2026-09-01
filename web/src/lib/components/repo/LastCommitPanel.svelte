@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import type { CommitSummary } from "./types";
 
 	interface Props {
@@ -16,27 +17,25 @@
 </script>
 
 <div
-	class="mb-3 hidden flex-wrap items-center justify-between gap-2 border-b border-border-default pb-2 typography-paragraph-small md:flex"
+	class="mb-3 hidden flex-wrap items-center justify-between gap-2 typography-paragraph-small md:flex"
 >
 	<div class="flex min-w-0 flex-wrap items-center gap-2">
 		{#if commit.authorName}
 			<!-- no email→did mapping yet, always the placeholder -->
 			<Avatar size="regular" />
 			<span class="truncate text-foreground-default">{commit.authorName}</span>
-			<span class="text-foreground-subtle" aria-hidden="true">&middot;</span>
+			<Separator variant="dot" class="text-foreground-subtle!" />
 		{/if}
 		<a {href} class="min-w-0 truncate text-foreground-default no-underline hover:underline">
 			{commit.subject}
 		</a>
 		{#if commit.when}
-			<span class="text-foreground-subtle" aria-hidden="true">&middot;</span>
-			<span class="text-foreground-subtle"><TimeAgo value={commit.when} /></span>
+			<Separator variant="dot" class="text-foreground-subtle!" />
+			<span class="text-foreground-muted"><TimeAgo value={commit.when} /></span>
 		{/if}
 	</div>
-	<a
-		{href}
-		class="w-fit rounded-sm bg-background-inset px-2 py-1 typography-monospace-small font-mono text-foreground-muted no-underline hover:underline"
-	>
+	<a {href} class="typography-monospace-small text-foreground-muted no-underline hover:underline">
 		{commit.shortHash}
 	</a>
 </div>
+<Separator class="my-4" />
