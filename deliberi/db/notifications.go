@@ -14,15 +14,19 @@ import (
 
 // CreateNotification inserts a row, deduped on (recipient_did, at_uri).
 func CreateNotification(e Execer, n *models.Notification) error {
+	if n.Created.IsZero() {
+		n.Created = time.Now().UTC()
+	}
 	query := `
 		insert into notifications
-			(recipient_did, at_uri, type, actor_did, repo_did, entity_at, entity_title, read)
-		values (?, ?, ?, ?, ?, ?, ?, ?)
+			(recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_title, read, created)
+		values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		on conflict(recipient_did, at_uri) do nothing
 	`
 	res, err := e.Exec(query,
 		n.RecipientDid, n.AtUri, string(n.Type), n.ActorDid,
-		n.RepoDid, n.EntityAt, n.EntityTitle, n.Read,
+		n.RepoDid, n.KnotDid, n.EntityAt, n.EntityTitle, n.Read,
+		n.Created.UTC().Format(time.RFC3339),
 	)
 	if err != nil {
 		return fmt.Errorf("failed to create notification: %w", err)
@@ -33,14 +37,14 @@ func CreateNotification(e Execer, n *models.Notification) error {
 	return nil
 }
 
-const notifCols = `id, recipient_did, at_uri, type, actor_did, repo_did, entity_at, entity_title, read, emailed, created`
+const notifCols = `id, recipient_did, at_uri, type, actor_did, repo_did, knot_did, entity_at, entity_title, read, emailed, created`
 
 func scanNotification(rows interface{ Scan(...any) error }) (*models.Notification, error) {
 	var n models.Notification
 	var typeStr, createdStr string
 	if err := rows.Scan(
 		&n.ID, &n.RecipientDid, &n.AtUri, &typeStr, &n.ActorDid,
-		&n.RepoDid, &n.EntityAt, &n.EntityTitle, &n.Read, &n.Emailed, &createdStr,
+		&n.RepoDid, &n.KnotDid, &n.EntityAt, &n.EntityTitle, &n.Read, &n.Emailed, &createdStr,
 	); err != nil {
 		return nil, err
 	}
@@ -93,6 +97,11 @@ func CountNotifications(e Execer, recipientDid string, filters ...orm.Filter) (i
 
 func MarkRead(e Execer, recipientDid, atUri string, read bool) error {
 	_, err := e.Exec(`update notifications set read = ? where recipient_did = ? and at_uri = ?`, read, recipientDid, atUri)
+	return err
+}
+
+func DeleteNotification(e Execer, recipientDid, atUri string) error {
+	_, err := e.Exec(`delete from notifications where recipient_did = ? and at_uri = ?`, recipientDid, atUri)
 	return err
 }
 

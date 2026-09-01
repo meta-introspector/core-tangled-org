@@ -5,8 +5,10 @@ import { getReposByRepoDids } from "./records";
 import { getIssues } from "./issue";
 import { getPulls } from "./records";
 import { didFromUri, rkeyFromUri } from "./uri";
+import { hostForServiceDid } from "$lib/auth/agent";
 import type {
 	NotificationActor,
+	NotificationKnot,
 	NotificationRepo,
 	NotificationSubject,
 	NotificationSummary,
@@ -52,6 +54,7 @@ export interface NotificationItem {
 	read: boolean;
 	createdAt: string;
 	repoDid?: string;
+	knotDid?: string;
 	issueAt?: string;
 	pullAt?: string;
 }
@@ -179,6 +182,9 @@ export const hydrateNotifications = async (
 			handle: item.actorDid
 		};
 		const repo = item.repoDid ? repoMap.get(item.repoDid) : undefined;
+		const knot: NotificationKnot | undefined = item.knotDid
+			? { did: item.knotDid, domain: hostForServiceDid(item.knotDid) ?? item.knotDid }
+			: undefined;
 		let subject: NotificationSubject | undefined;
 		if (item.issueAt) {
 			subject = subjectFromUri(item.issueAt, "issue", titleMap.get(item.issueAt));
@@ -193,6 +199,7 @@ export const hydrateNotifications = async (
 			createdAt: item.createdAt,
 			actor,
 			repo,
+			knot,
 			subject
 		};
 	});

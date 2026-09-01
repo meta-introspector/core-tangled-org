@@ -111,6 +111,7 @@
 		const wasStarred = relation.active;
 		const existingRkey = relation.rkey;
 		const delta = wasStarred ? -1 : 1;
+		const undo = wasStarred ? 1 : -1;
 		relation.begin(!wasStarred);
 		starCount.resetFailure();
 		starCount.adjust(delta);
@@ -127,9 +128,9 @@
 			}
 		} catch {
 			relation.fail();
-			starCount.adjust(-delta);
+			starCount.adjust(undo);
 			starCount.fail();
-			profileCounts?.adjust(agent.sub, "stars", -delta);
+			profileCounts?.adjust(agent.sub, "stars", undo);
 		}
 	};
 </script>

@@ -1,6 +1,7 @@
 package xrpc
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -28,6 +29,11 @@ type Xrpc struct {
 	IdResolver  *idresolver.Resolver
 	Sender      *mailer.Sender
 	KV          kv.EmailKV
+	Invites     InviteReconciler
+}
+
+type InviteReconciler interface {
+	Reconcile(ctx context.Context, recipientDid string)
 }
 
 func (x *Xrpc) Router() http.Handler {

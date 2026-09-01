@@ -7,9 +7,11 @@ import GitMerge from "$icon/git-merge";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
 import GitPullRequestCreate from "$icon/git-pull-request-create";
 import MessageSquare from "$icon/message-square";
+import Server from "$icon/server";
 import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
+import UsersRound from "$icon/users-round";
 import UserRoundArrowForward from "$lib/components/icons/UserRoundArrowForward.svelte";
 import type {
 	NotificationCategory,
@@ -38,7 +40,9 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	pull_reopen: "work",
 	pull_assigned: "work",
 	pull_unassigned: "work",
-	user_mentioned: "work"
+	user_mentioned: "work",
+	knot_invited: "work",
+	collaborator_invited: "work"
 };
 
 const ICONS: Record<NotificationType, IconComponent> = {
@@ -57,7 +61,9 @@ const ICONS: Record<NotificationType, IconComponent> = {
 	pull_reopen: GitPullRequestCreate,
 	pull_assigned: UserRoundArrowForward,
 	pull_unassigned: UserRoundMinus,
-	user_mentioned: AtSign
+	user_mentioned: AtSign,
+	knot_invited: Server,
+	collaborator_invited: UsersRound
 };
 
 // the design system has no purple, and a merged pull already reads as info on
@@ -78,7 +84,9 @@ const TONES: Record<NotificationType, string> = {
 	pull_reopen: "text-foreground-success",
 	pull_assigned: "text-foreground-info",
 	pull_unassigned: "text-foreground-muted",
-	user_mentioned: "text-foreground-info"
+	user_mentioned: "text-foreground-info",
+	knot_invited: "text-foreground-info",
+	collaborator_invited: "text-foreground-info"
 };
 
 const PHRASES: Record<NotificationType, string> = {
@@ -97,7 +105,9 @@ const PHRASES: Record<NotificationType, string> = {
 	pull_reopen: "reopened a PR on",
 	pull_assigned: "assigned you to a PR on",
 	pull_unassigned: "unassigned you from a PR on",
-	user_mentioned: "mentioned you in"
+	user_mentioned: "mentioned you in",
+	knot_invited: "invited you to",
+	collaborator_invited: "invited you to collaborate on"
 };
 
 export const notificationCategory = (type: NotificationType): NotificationCategory =>
@@ -118,7 +128,8 @@ export const notificationPhrase = (notification: NotificationSummary): string =>
 
 // the subject of the phrase, which the appview prints as owner/name after it
 export const notificationTarget = (notification: NotificationSummary): string =>
-	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
+	notification.knot?.domain ??
+	(notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "");
 
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;

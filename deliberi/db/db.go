@@ -87,6 +87,7 @@ create table if not exists notifications (
 	type text not null,
 	actor_did text not null,
 	repo_did text not null default '',
+	knot_did text not null default '',
 	entity_at text not null default '',
 	entity_title text not null default '',
 	read integer not null default 0,
@@ -207,6 +208,14 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 		}
 		_, err := tx.Exec(`update signups_inflight set last_sent = strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-1 day') where last_sent = ''`)
 		return err
+	}); err != nil {
+		return err
+	}
+	if err := orm.RunMigration(conn, logger, "notification-knot-did", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`alter table notifications add column knot_did text not null default ''`); err != nil && !isColumnExistsErr(err) {
+			return err
+		}
+		return nil
 	}); err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"tangled.org/core/deliberi/models"
 	"tangled.org/core/orm"
@@ -71,5 +72,87 @@ func TestCreateNotificationDedupe(t *testing.T) {
 	count, _ := CountNotifications(d, "did:plc:alice")
 	if count != 1 {
 		t.Fatalf("row count = %d, want 1 (deduped)", count)
+	}
+}
+
+const inviteUri = "at://did:web:knot.example/sh.tangled.knot.memberInvite/did:plc:alice"
+
+func inviteOffer(recipientDid string) *models.Notification {
+	return &models.Notification{
+		RecipientDid: recipientDid,
+		AtUri:        inviteUri,
+		Type:         models.NotificationTypeKnotInvited,
+		ActorDid:     "did:plc:admin",
+		KnotDid:      "did:web:knot.example",
+	}
+}
+
+func TestDeleteNotificationIsolatedPerRecipient(t *testing.T) {
+	d := testDB(t)
+
+	for _, did := range []string{"did:plc:alice", "did:plc:bob"} {
+		if err := CreateNotification(d, inviteOffer(did)); err != nil {
+			t.Fatalf("CreateNotification %s: %v", did, err)
+		}
+	}
+
+	if err := DeleteNotification(d, "did:plc:alice", inviteUri); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
+	}
+
+	aliceRows, _ := CountNotifications(d, "did:plc:alice")
+	bobRows, _ := CountNotifications(d, "did:plc:bob")
+	if aliceRows != 0 {
+		t.Fatalf("alice rows = %d, want 0", aliceRows)
+	}
+	if bobRows != 1 {
+		t.Fatalf("bob rows = %d, want 1 (alice's delete mustn't reach bob)", bobRows)
+	}
+}
+
+func TestCreateAfterDeleteInserts(t *testing.T) {
+	d := testDB(t)
+
+	if err := CreateNotification(d, inviteOffer("did:plc:alice")); err != nil {
+		t.Fatalf("first CreateNotification: %v", err)
+	}
+	if err := DeleteNotification(d, "did:plc:alice", inviteUri); err != nil {
+		t.Fatalf("DeleteNotification: %v", err)
+	}
+	if err := CreateNotification(d, inviteOffer("did:plc:alice")); err != nil {
+		t.Fatalf("second CreateNotification: %v", err)
+	}
+
+	rows, err := GetNotifications(d, "did:plc:alice", 0)
+	if err != nil {
+		t.Fatalf("GetNotifications: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("row count = %d, want 1 (re-offer must insert)", len(rows))
+	}
+	if rows[0].KnotDid != "did:web:knot.example" {
+		t.Fatalf("knotDid = %q, want did:web:knot.example", rows[0].KnotDid)
+	}
+}
+
+func TestCreateNotificationKeepsSuppliedCreated(t *testing.T) {
+	d := testDB(t)
+	made := time.Date(2026, 8, 24, 9, 30, 15, 0, time.UTC)
+
+	offer := inviteOffer("did:plc:alice")
+	offer.Created = made
+	if err := CreateNotification(d, offer); err != nil {
+		t.Fatalf("CreateNotification: %v", err)
+	}
+
+	rows, err := GetNotifications(d, "did:plc:alice", 0)
+	if err != nil {
+		t.Fatalf("GetNotifications: %v", err)
+	}
+	if len(rows) != 1 {
+		t.Fatalf("row count = %d, want 1", len(rows))
+	}
+	if !rows[0].Created.Equal(made) {
+		t.Fatalf("created = %s, want %s (offer's own timestamp)", rows[0].Created, made)
 	}
 }
