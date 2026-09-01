@@ -16,6 +16,7 @@ export default defineLexiconConfig({
 			"../lexicons/feed/**/*.json",
 			"../lexicons/git/**/*.json",
 			"../lexicons/graph/**/*.json",
+			"../lexicons/identity/**/*.json",
 			"../lexicons/issue/**/*.json",
 			"../lexicons/knot/**/*.json",
 			"../lexicons/label/**/*.json",

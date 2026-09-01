@@ -10,6 +10,7 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/go-chi/chi/v5"
 	tangled "tangled.org/core/api/org_tangled"
+	shTangled "tangled.org/core/api/tangled"
 	config "tangled.org/core/deliberi/config"
 	db "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/kv"
@@ -45,9 +46,10 @@ func (x *Xrpc) Router() http.Handler {
 	r.Post("/"+tangled.TempAccountResendSignupNSID, x.AccountResendSignup)
 	r.Post("/"+tangled.TempAccountCompleteSignupNSID, x.AccountCompleteSignup)
 	r.Post("/"+tangled.TempAccountVerifyEmailNSID, x.AccountVerifyEmail)
-
 	r.Group(func(r chi.Router) {
 		r.Use(x.ServiceAuth.VerifyServiceAuth)
+
+		r.Post("/"+shTangled.IdentityResolveCommittersNSID, x.ResolveCommitters)
 
 		r.Get("/"+tangled.TempNotificationListNotificationsNSID, x.NotificationList)
 		r.Get("/"+tangled.TempNotificationGetUnreadCountNSID, x.NotificationGetUnreadCount)
