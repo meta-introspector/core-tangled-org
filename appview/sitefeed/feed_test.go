@@ -14,6 +14,7 @@ import (
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/knotfeed"
+	"tangled.org/core/tapc"
 	"tangled.org/core/log"
 
 	cbg "github.com/whyrusleeping/cbor-gen"
@@ -24,6 +25,8 @@ const (
 	feedTestOtherHost = "other.knot.invalid"
 	feedTestRepoDid   = "did:plc:limpet"
 	feedTestOwner     = "did:plc:akshay"
+	feedTestSha       = "bcfa6359b037bc411e9626260cc3dd9a28408d2c"
+	feedTestOtherSha  = "9eab6c4f29bc9e609ec52888cd6a4ef716b567c9"
 )
 
 var errBoom = errors.New("boom")
@@ -121,7 +124,7 @@ func encodeRefRecord(t *testing.T, sha string) []byte {
 	return out.Bytes()
 }
 
-func refOpFor(t *testing.T, refname, action, sha string) knotfeed.RecordOp {
+func refOpFor(t *testing.T, refname string, action tapc.RecordAction, sha string) knotfeed.RecordOp {
 	t.Helper()
 	rkey, _ := knotfeed.EscapeRefname(refname)
 	op := knotfeed.RecordOp{Action: action, Collection: knotfeed.GitRefCollection, Rkey: rkey}
@@ -129,6 +132,15 @@ func refOpFor(t *testing.T, refname, action, sha string) knotfeed.RecordOp {
 		op.Bytes = encodeRefRecord(t, sha)
 	}
 	return op
+}
+
+func object(t *testing.T, hex string) knotfeed.ObjectID {
+	t.Helper()
+	sha, ok := knotfeed.ParseObjectID(hex)
+	if !ok {
+		t.Fatalf("ParseObjectID(%q)", hex)
+	}
+	return sha
 }
 
 func pollFor(t *testing.T, what string, ready func() bool) {
@@ -161,8 +173,7 @@ func TestFeedRefOp_BranchMatchTriggersDeploy(t *testing.T) {
 	r := &deployRecorder{}
 	f := feedFor(t, d, r.hook(nil))
 
-	f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", "create", "def456"))
-
+	f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
 	pollFor(t, "the deploy call", func() bool { return len(r.got()) == 1 })
 	calls := r.got()
 	if calls[0] != (deployCall{repoDid: feedTestRepoDid, branch: "main", dir: "/"}) {
@@ -184,7 +195,7 @@ func TestFeedRefOp_BranchMatchTriggersDeploy(t *testing.T) {
 	if deploy.Trigger != models.SiteDeployTriggerPush {
 		t.Errorf("trigger = %q, want push", deploy.Trigger)
 	}
-	if deploy.CommitSHA != "def456" || deploy.Branch != "main" || deploy.Dir != "/" {
+	if deploy.CommitSHA != feedTestSha || deploy.Branch != "main" || deploy.Dir != "/" {
 		t.Errorf("deploy row = %+v, want the pushed sha, branch and dir", deploy)
 	}
 }
@@ -203,55 +214,55 @@ func TestFeedSkipsNonDeployingOps(t *testing.T) {
 			name: "push to a branch other than the site branch",
 			seed: seedSiteRepo,
 			op: func(_ *testing.T, f *Feed) {
-				f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid}, "other", "abc123")
+				f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid}, "other", object(t, feedTestSha))
 			},
 		},
 		{
 			name: "push without a site config",
 			seed: seedFeedRepo,
 			op: func(_ *testing.T, f *Feed) {
-				f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid}, "main", "abc123")
+				f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid}, "main", object(t, feedTestSha))
 			},
 		},
 		{
 			name: "tag push",
 			seed: seedSiteRepo,
 			op: func(t *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/tags/v1", "create", "def456"))
+				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/tags/v1", tapc.RecordCreateAction, feedTestSha))
 			},
 		},
 		{
 			name: "deleted ref",
 			seed: seedSiteRepo,
 			op: func(t *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", "delete", ""))
+				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordDeleteAction, ""))
 			},
 		},
 		{
 			name: "record from a knot that doesn't host the repo",
 			seed: seedSiteRepo,
 			op: func(t *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestOtherHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", "create", "def456"))
+				f.refOp(context.Background(), feedTestOtherHost, feedTestRepoDid, refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
 			},
 		},
 		{
 			name: "repo missing from the index",
 			op: func(t *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestHost, "did:plc:unknown", refOpFor(t, "refs/heads/main", "create", "def456"))
+				f.refOp(context.Background(), feedTestHost, "did:plc:unknown", refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha))
 			},
 		},
 		{
 			name: "garbage rkey",
 			seed: seedSiteRepo,
 			op: func(_ *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: "create", Collection: knotfeed.GitRefCollection, Rkey: "~zz", Bytes: []byte{0xff}})
+				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: "~zz", Bytes: []byte{0xff}})
 			},
 		},
 		{
 			name: "garbage record bytes",
 			seed: seedSiteRepo,
 			op: func(_ *testing.T, f *Feed) {
-				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: "create", Collection: knotfeed.GitRefCollection, Rkey: "refs~2fheads~2fmain", Bytes: []byte{0xff}})
+				f.refOp(context.Background(), feedTestHost, feedTestRepoDid, knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: "refs~2fheads~2fmain", Bytes: []byte{0xff}})
 			},
 		},
 		{
@@ -262,7 +273,7 @@ func TestFeedSkipsNonDeployingOps(t *testing.T) {
 					Repo: feedTestRepoDid,
 					Seq:  7,
 					Records: []knotfeed.RecordOp{
-						{Action: "create", Collection: "sh.tangled.repo", Rkey: "abc", Bytes: []byte("x")},
+						{Action: tapc.RecordCreateAction, Collection: "sh.tangled.repo", Rkey: "abc", Bytes: []byte("x")},
 					},
 				}}
 				if err := f.handle(feedTestHost)(context.Background(), msg); err != nil {
@@ -293,7 +304,7 @@ func TestFeedTrigger_RecordsDeployFailure(t *testing.T) {
 	r := &deployRecorder{}
 	f := feedFor(t, d, r.hook(errBoom))
 
-	f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid, Knot: feedTestHost}, "main", "abc123")
+	f.maybeDeploy(context.Background(), &models.Repo{RepoDid: feedTestRepoDid, Knot: feedTestHost}, "main", object(t, feedTestSha))
 
 	pollFor(t, "the deploy call", func() bool { return len(r.got()) == 1 })
 	var deploy *models.SiteDeploy
@@ -328,7 +339,7 @@ func TestFeedHandleFailsTheCommitWhenTheDatabaseIsDown(t *testing.T) {
 		Repo: feedTestRepoDid,
 		Seq:  9,
 		Records: []knotfeed.RecordOp{
-			refOpFor(t, "refs/heads/main", "create", "def456"),
+			refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha),
 		},
 	}}
 	if err := f.handle(feedTestHost)(context.Background(), msg); err == nil {
@@ -380,11 +391,11 @@ func TestFeedTrigger_LastPushWinsOverARacingDeploy(t *testing.T) {
 	f := feedFor(t, d, r.hook(nil))
 	repo := &models.Repo{RepoDid: feedTestRepoDid, Knot: feedTestHost}
 
-	f.maybeDeploy(context.Background(), repo, "main", "shaA")
-	f.maybeDeploy(context.Background(), repo, "main", "shaB")
+	f.maybeDeploy(context.Background(), repo, "main", object(t, feedTestSha))
+	f.maybeDeploy(context.Background(), repo, "main", object(t, feedTestOtherSha))
 
 	var winner models.SiteDeploy
-	pollFor(t, "a successful shaB deploy row", func() bool {
+	pollFor(t, "a successful deploy row for the later push", func() bool {
 		rows, err := db.GetSiteDeploys(d, feedTestRepoDid, 10)
 		if err != nil {
 			t.Fatalf("GetSiteDeploys: %v", err)
@@ -394,6 +405,6 @@ func TestFeedTrigger_LastPushWinsOverARacingDeploy(t *testing.T) {
 				winner = row
 			}
 		}
-		return winner.CommitSHA == "shaB" && winner.Status == models.SiteDeployStatusSuccess
+		return winner.CommitSHA == feedTestOtherSha && winner.Status == models.SiteDeployStatusSuccess
 	})
 }

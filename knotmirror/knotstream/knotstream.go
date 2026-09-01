@@ -53,7 +53,6 @@ func (s *KnotStream) SubscribeHost(ctx context.Context, hostname string, noSSL b
 			Hostname: hostname,
 			NoSSL:    noSSL,
 			Status:   models.HostStatusActive,
-			LastSeq:  0,
 		}
 
 		if err := db.UpsertHost(ctx, s.db, host); err != nil {
@@ -71,9 +70,8 @@ func (s *KnotStream) SubscribeHost(ctx context.Context, hostname string, noSSL b
 		return fmt.Errorf("slurper: %w", err)
 	}
 
-	host.Status = models.HostStatusActive
-	if err := db.UpsertHost(ctx, s.db, host); err != nil {
-		return fmt.Errorf("upserting host status to db: %w", err)
+	if err := db.SetHostStatus(ctx, s.db, host.Hostname, models.HostStatusActive); err != nil {
+		return fmt.Errorf("marking host active in db: %w", err)
 	}
 
 	return nil

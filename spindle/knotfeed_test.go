@@ -22,6 +22,7 @@ import (
 	"tangled.org/core/rbac"
 	"tangled.org/core/spindle/db"
 	"tangled.org/core/spindle/webhook"
+	"tangled.org/core/tapc"
 )
 
 const (
@@ -29,10 +30,23 @@ const (
 	testForeign  = "barnacle.nel.pet"
 	testRepoDid  = syntax.DID("did:plc:limpet")
 	testSubject  = syntax.DID("did:plc:boltless")
-	testRkeyMain = "refs~2fheads~2fmain"
-	testShaOld   = "1111111111111111111111111111111111111111"
-	testShaNew   = "2222222222222222222222222222222222222222"
+	testRkeyMain = syntax.RecordKey("refs~2fheads~2fmain")
+	testHexOld   = "1111111111111111111111111111111111111111"
+	testHexNew   = "2222222222222222222222222222222222222222"
 )
+
+var (
+	testShaOld = mustObjectID(testHexOld)
+	testShaNew = mustObjectID(testHexNew)
+)
+
+func mustObjectID(hex string) knotfeed.ObjectID {
+	sha, ok := knotfeed.ParseObjectID(hex)
+	if !ok {
+		panic("test fixture " + hex + " is not an object id")
+	}
+	return sha
+}
 
 func newTestFeedSpindle(t *testing.T) *Spindle {
 	t.Helper()
@@ -45,7 +59,7 @@ func newTestFeedSpindle(t *testing.T) *Spindle {
 	return s
 }
 
-func feedCommit(repo string, ops ...knotfeed.RecordOp) knotfeed.Message {
+func feedCommit(repo syntax.DID, ops ...knotfeed.RecordOp) knotfeed.Message {
 	return knotfeed.Message{
 		Type: knotfeed.TypeCommit,
 		Commit: &knotfeed.Commit{
@@ -148,8 +162,8 @@ func TestKnotFeedRefOps(t *testing.T) {
 			t.Fatalf("seed ref state: %v", err)
 		}
 
-		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid.String(),
-			knotfeed.RecordOp{Action: "delete", Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain},
+		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid,
+			knotfeed.RecordOp{Action: tapc.RecordDeleteAction, Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain},
 		)); err != nil {
 			t.Fatalf("handleKnotFeed: %v", err)
 		}
@@ -167,8 +181,8 @@ func TestKnotFeedRefOps(t *testing.T) {
 			t.Fatalf("seed ref state: %v", err)
 		}
 
-		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid.String(),
-			knotfeed.RecordOp{Action: "create", Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain, Bytes: encodeRefRecord(testShaNew, "skip-ci")},
+		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid,
+			knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain, Bytes: encodeRefRecord(testHexNew, "skip-ci")},
 		)); err != nil {
 			t.Fatalf("handleKnotFeed: %v", err)
 		}
@@ -180,11 +194,11 @@ func TestKnotFeedRefOps(t *testing.T) {
 	t.Run("a create op that never materializes skips bootstrap", func(t *testing.T) {
 		for _, tc := range []struct {
 			name string
-			repo string
-			rkey string
+			repo syntax.DID
+			rkey syntax.RecordKey
 		}{
 			{"unknown repo", "did:plc:unknown", testRkeyMain},
-			{"ref outside heads and tags", testRepoDid.String(), "refs~2fnotes~2fwip"},
+			{"ref outside heads and tags", testRepoDid, "refs~2fnotes~2fwip"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				s := newTestFeedSpindle(t)
@@ -194,7 +208,7 @@ func TestKnotFeedRefOps(t *testing.T) {
 				}
 
 				if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(tc.repo,
-					knotfeed.RecordOp{Action: "create", Collection: knotfeed.GitRefCollection, Rkey: tc.rkey, Bytes: encodeRefRecord(testShaNew)},
+					knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: tc.rkey, Bytes: encodeRefRecord(testHexNew)},
 				)); err != nil {
 					t.Fatalf("handleKnotFeed: %v", err)
 				}
@@ -208,8 +222,8 @@ func TestKnotFeedRefOps(t *testing.T) {
 			return nil, nil
 		}
 
-		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid.String(),
-			knotfeed.RecordOp{Action: "create", Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain, Bytes: []byte{0xff}},
+		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid,
+			knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: knotfeed.GitRefCollection, Rkey: testRkeyMain, Bytes: []byte{0xff}},
 		)); err == nil {
 			t.Fatal("expected an error for an undecodable ref record")
 		}
@@ -223,8 +237,8 @@ func TestKnotFeedRefOps(t *testing.T) {
 			return nil, nil
 		}
 
-		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid.String(),
-			knotfeed.RecordOp{Action: "create", Collection: collaboratorInviteNSID, Rkey: testSubject.String()},
+		if err := s.handleKnotFeed(context.Background(), testKnot, feedCommit(testRepoDid,
+			knotfeed.RecordOp{Action: tapc.RecordCreateAction, Collection: collaboratorInviteNSID, Rkey: syntax.RecordKey(testSubject)},
 		)); err != nil {
 			t.Fatalf("handleKnotFeed: %v", err)
 		}
@@ -236,7 +250,7 @@ func TestKnotFeedRefOps(t *testing.T) {
 
 func TestKnotFeedSeedsRefStateOnce(t *testing.T) {
 	s := newTestFeedSpindle(t)
-	rkeyTag := "refs~2ftags~2fv1"
+	rkeyTag := syntax.RecordKey("refs~2ftags~2fv1")
 	fetched := 0
 	s.listRefRecords = func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error) {
 		if fetched++; fetched == 1 {
@@ -251,7 +265,10 @@ func TestKnotFeedSeedsRefStateOnce(t *testing.T) {
 	if err := s.ensureRefState(context.Background(), testKnot, testRepoDid); err != nil {
 		t.Fatalf("ensureRefState: %v", err)
 	}
-	for _, want := range []struct{ rkey, sha string }{
+	for _, want := range []struct {
+		rkey syntax.RecordKey
+		sha  knotfeed.ObjectID
+	}{
 		{testRkeyMain, testShaOld},
 		{rkeyTag, testShaNew},
 	} {
@@ -294,7 +311,7 @@ func TestAdmitChangedFilesUnderBudget(t *testing.T) {
 
 func TestChangedFilesUnderBudgetGuardsFirstSight(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if got := changedFilesUnderBudget(quiet, "/nonexistent/repo", "", "2222222222222222222222222222222222222222"); got != nil {
+	if got := changedFilesUnderBudget(quiet, "/nonexistent/repo", knotfeed.ObjectID{}, testShaNew); got != nil {
 		t.Errorf("first sight of a ref = %v, want nil without touching the repo", got)
 	}
 }
@@ -344,10 +361,10 @@ func TestChangedFilesUnderBudgetWithRealRepo(t *testing.T) {
 			t.Fatalf("write %s: %v", name, err)
 		}
 	}
-	commit := func() string {
+	commit := func() knotfeed.ObjectID {
 		run("-C", repoPath, "add", "-A")
 		run("-C", repoPath, "commit", "-q", "-m", "wip")
-		return run("-C", repoPath, "rev-parse", "HEAD")
+		return mustObjectID(run("-C", repoPath, "rev-parse", "HEAD"))
 	}
 
 	write("README.md", "one\n")
@@ -361,8 +378,8 @@ func TestChangedFilesUnderBudgetWithRealRepo(t *testing.T) {
 	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
 	for _, tc := range []struct {
 		name   string
-		oldSha string
-		newSha string
+		oldSha knotfeed.ObjectID
+		newSha knotfeed.ObjectID
 		want   []string
 	}{
 		{"a push commit lists its added and modified files", shaFirst, shaSecond, []string{".tangled/workflows/ci.yaml", "src/app.go"}},

@@ -67,7 +67,8 @@ func Make(ctx context.Context, dbPath string) (*DB, error) {
 
 		create table if not exists feed_cursors (
 			knot text primary key,
-			seq integer not null
+			seq integer not null,
+			feed text not null default 'atproto'
 		);
 
 		create table if not exists feed_refs (
@@ -1019,6 +1020,24 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 			drop table if exists events;
 			drop table if exists events_legacy;
 		`)
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if err := orm.RunMigration(conn, logger, "add-feed-to-feed-cursors", func(tx *sql.Tx) error {
+		var present int
+		if err := tx.QueryRow(
+			`select count(*) from pragma_table_info('feed_cursors') where name = 'feed'`,
+		).Scan(&present); err != nil {
+			return err
+		}
+		if present != 0 {
+			return nil
+		}
+		_, err := tx.Exec(
+			`alter table feed_cursors add column feed text not null default 'atproto'`,
+		)
 		return err
 	}); err != nil {
 		return err

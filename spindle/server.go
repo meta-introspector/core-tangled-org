@@ -28,6 +28,7 @@ import (
 	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/jetstream"
+	"tangled.org/core/knotfeed"
 	kgit "tangled.org/core/knotserver/git"
 	"tangled.org/core/log"
 	"tangled.org/core/notifier"
@@ -303,11 +304,16 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, engines map[string]m
 		return nil, fmt.Errorf("failed to start jetstream consumer: %w", err)
 	}
 	spindle.feed = feed.New(log.SubLogger(logger, "knotfeed"), feed.Hooks{
-		LoadCursor: func(ctx context.Context, knot string) (int64, error) {
-			return spindle.db.LoadFeedCursor(knot)
+		LoadCursor: func(ctx context.Context, knot string) (knotfeed.Cursor, error) {
+			cursor, err := spindle.db.LoadFeedCursor(knot)
+			if errors.Is(err, knotfeed.ErrUnrecognizedFeed) {
+				logger.Warn("stored feed didn't parse, so resuming live", "knot", knot, "err", err)
+				return knotfeed.Cursor{}, nil
+			}
+			return cursor, err
 		},
-		StoreCursor: func(ctx context.Context, knot string, seq int64) error {
-			return spindle.db.StoreFeedCursor(knot, seq)
+		StoreCursor: func(ctx context.Context, knot string, cursor knotfeed.Cursor) error {
+			return spindle.db.StoreFeedCursor(knot, cursor)
 		},
 		Handle:         spindle.handleKnotFeed,
 		OutdatedReplay: spindle.feedOutdatedReplay,
