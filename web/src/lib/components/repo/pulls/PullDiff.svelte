@@ -1,5 +1,7 @@
 <script lang="ts">
 	import Download from "$icon/download";
+	import FileDiff from "$icon/file-diff";
+	import FileCode from "$icon/file-code";
 	import PanelLeftClose from "$icon/panel-left-close";
 	import ListTree from "$icon/list-tree";
 	import LoaderCircle from "$icon/loader-circle";
@@ -96,22 +98,19 @@
 			</div>
 			<div class="flex gap-2">
 				{#if downloadUrls}
-					<ButtonGroup spaced class="hidden md:inline-flex">
+					<span class="inline-flex gap-2">
 						<Button
 							href={downloadUrls.patch as "/"}
 							data-sveltekit-reload
-							icon={Download}
+							icon={FileCode}
+							><span class="hidden sm:inline">Download patch</span></Button
 						>
-							.patch
-						</Button>
 						<Button
 							href={downloadUrls.diff as "/"}
 							data-sveltekit-reload
-							icon={Download}
+							icon={FileDiff}><span class="hidden sm:inline">Download diff</span></Button
 						>
-							.diff
-						</Button>
-					</ButtonGroup>
+					</span>
 				{/if}
 				<Button
 					icon={allOpen ? FoldVertical : UnfoldVertical}
