@@ -114,9 +114,11 @@ mod actor;
 mod backpressure;
 mod client_address;
 mod codesearch;
+mod commit_stats;
 mod enrich;
 mod feed;
 mod filter;
+mod profile_activity;
 mod recordpath;
 mod repo;
 mod view;
@@ -172,6 +174,7 @@ pub struct AppState {
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
+    commit_stats_cache: Arc<commit_stats::CommitStatsCache>,
 }
 
 impl AppState {
@@ -220,6 +223,7 @@ impl AppState {
             ),
             enrich_router: Arc::new(std::sync::OnceLock::new()),
             trending_cache: Arc::new(tokio::sync::Mutex::new(None)),
+            commit_stats_cache: Arc::new(commit_stats::CommitStatsCache::default()),
         }
     }
 
@@ -327,6 +331,10 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.getRepoByName", get(get_repo_by_name))
         .route("/xrpc/sh.tangled.actor.getProfile", get(get_profile))
         .route("/xrpc/sh.tangled.actor.getProfiles", get(get_profiles))
+        .route(
+            "/xrpc/sh.tangled.actor.getProfileActivity",
+            get(profile_activity::get_profile_activity),
+        )
         .route(
             "/xrpc/sh.tangled.actor.getTrending",
             get(actor::get_trending),
@@ -1238,7 +1246,6 @@ edge_kinds! {
     "org.tangled.feed.subscription" => SubscriptionRecord, SubjectShape::BareDidOrAnyAtUri;
 }
 
-// the fork edge is not a collection so it is not in the table above
 const FORK_SUBJECT_SHAPE: SubjectShape = SubjectShape::BareDid;
 
 fn parse_subject(raw: &SubjectQuery, shape: SubjectShape) -> Result<SubjectRef, XrpcError> {
