@@ -10,14 +10,20 @@
 
 	let { ownerHandle, repoName, ref, class: className = "" }: Props = $props();
 
+	const isCommit = $derived(/^[0-9a-f]{7,40}$/.test(ref));
+	const label = $derived(isCommit ? ref.slice(0, 8) : ref);
+	const description = $derived(isCommit ? `commit ${label}` : label);
+
 	const treeHref = $derived(
 		resolve(`/${ownerHandle}/${repoName}/tree/${encodeURIComponent(ref)}` as "/")
 	);
 </script>
 
-<div
-	class="flex w-fit items-center justify-center gap-1 rounded-sm border border-background-canvas bg-background-canvas px-2 py-1 whitespace-nowrap {className}"
->
-	<span class="text-foreground-muted">at</span>
-	<a href={treeHref} class="text-foreground-default no-underline hover:underline">{ref}</a>
+<div class="flex w-fit items-center justify-center gap-1 whitespace-nowrap {className}">
+	<span class="text-foreground-muted">at{isCommit ? " commit" : ""}</span>
+	<a
+		href={treeHref}
+		aria-label="Browse {description}"
+		class="text-foreground-default no-underline hover:underline">{label}</a
+	>
 </div>
