@@ -1,5 +1,6 @@
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
+import type * as ShTangledActorGetProfileActivity from "$lib/api/lexicons/types/sh/tangled/actor/getProfileActivity";
 import type * as ShTangledActorProfile from "$lib/api/lexicons/types/sh/tangled/actor/profile";
 import type * as ShTangledPullGetPullView from "$lib/api/lexicons/types/sh/tangled/pull/getPullView";
 import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
@@ -8,7 +9,6 @@ import type * as ShTangledRepo from "$lib/api/lexicons/types/sh/tangled/repo";
 import type * as ShTangledRepoPull from "$lib/api/lexicons/types/sh/tangled/repo/pull";
 import type * as ShTangledRepoPullStatus from "$lib/api/lexicons/types/sh/tangled/repo/pull/status";
 import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
-
 export interface RecordView<V> {
 	uri: string;
 	cid?: string;
@@ -26,6 +26,8 @@ export type PullStatusRecord = ShTangledRepoPullStatus.Main;
 export type StringRecord = ShTangledString.Main;
 export type StarRecord = ShTangledFeedStar.Main;
 export type VouchRecord = ShTangledGraphVouch.Main;
+export type ProfileActivityOutput = ShTangledActorGetProfileActivity.$output;
+export type ProfileActivityRepoRef = ShTangledActorGetProfileActivity.RepoRef;
 
 export const BULK_LIMIT = 50;
 
@@ -94,6 +96,19 @@ export const getReposByRepoDids = (
 	dids: readonly string[],
 	init?: XrpcRequestInit
 ) => jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getReposByRepoDids", { dids }, init);
+
+export const getProfileActivity = (
+	ctx: BobbinContext,
+	actor: string,
+	months = 7,
+	init?: XrpcRequestInit
+) =>
+	jsonGet<ProfileActivityOutput>(
+		ctx,
+		"sh.tangled.actor.getProfileActivity",
+		{ actor, months },
+		init
+	);
 
 export const getProfiles = (
 	ctx: BobbinContext,

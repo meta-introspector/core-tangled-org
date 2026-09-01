@@ -7,7 +7,8 @@ import {
 	fetchStringsPage,
 	fetchStarredPage,
 	fetchPeoplePage,
-	fetchPinned
+	fetchPinned,
+	fetchProfileActivity
 } from "$lib/components/profile/pages";
 import type { PageLoad } from "./$types";
 
@@ -97,7 +98,15 @@ export const load: PageLoad = async (event) => {
 					viewerDid
 				})
 			);
-			return { tab: "overview" as const, overview: { pinned: stream(pinned) } };
+			const activity = identity.then(({ did, handle }) =>
+				cached(`profile:${did}:activity`, 30_000, () =>
+					fetchProfileActivity(ctx, { did, handle })
+				)
+			);
+			return {
+				tab: "overview" as const,
+				overview: { pinned: stream(pinned), activity: stream(activity) }
+			};
 		}
 	}
 };

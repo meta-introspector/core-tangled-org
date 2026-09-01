@@ -104,3 +104,42 @@ export interface ProfileCardData {
 export type StarData =
 	| { kind: "repo"; uri: string; createdAt: string; repo: RepoCardData }
 	| { kind: "string"; uri: string; createdAt: string; ownerHandle: string; rkey: string };
+
+export interface ActivityRepoRef {
+	repoDid: string;
+	ownerHandle: string;
+	name: string;
+}
+
+export interface ActivityRepo extends ActivityRepoRef {
+	forked: boolean;
+}
+
+export interface ActivityIssue {
+	uri: string;
+	rkey: string;
+	title: string;
+	state: "open" | "closed";
+	repo: ActivityRepoRef;
+}
+
+export interface ActivityPull {
+	uri: string;
+	rkey: string;
+	title: string;
+	state: "open" | "closed" | "merged";
+	repo: ActivityRepoRef;
+}
+
+export interface ProfileActivityMonth {
+	monthsAgo: number;
+	commits: number;
+	repos: ActivityRepo[];
+	issues: ActivityIssue[];
+	pulls: ActivityPull[];
+}
+
+export interface ProfileActivityData {
+	months: ProfileActivityMonth[];
+	truncated: boolean;
+}
