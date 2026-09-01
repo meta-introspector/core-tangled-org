@@ -110,7 +110,7 @@ func TestDecodeDropsUnresolvableOpsAndKeepsFrame(t *testing.T) {
 		Seq:    43,
 		Commit: lexutil.LexLink(testCid(t)),
 		Ops: []*comatproto.SyncSubscribeRepos_RepoOp{
-			{Action: "create", Path: GitRefCollection + "/refs~2fheads~2fmain"},
+			{Action: "create", Path: GitRefCollection.String() + "/refs~2fheads~2fmain"},
 		},
 	}
 	if err := evt.MarshalCBOR(&payload); err != nil {
