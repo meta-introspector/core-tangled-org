@@ -8,8 +8,15 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import { formatCount } from "$lib/format";
 
-	let { person, onFollow }: { person: PersonData; onFollow?: (change: FollowChange) => void } =
-		$props();
+	let {
+		person,
+		onFollow,
+		followButton = true
+	}: {
+		person: PersonData;
+		onFollow?: (change: FollowChange) => void;
+		followButton?: boolean;
+	} = $props();
 
 	const followerCount = createOptimisticCount({
 		key: () => person.did,
@@ -68,7 +75,7 @@
 		</div>
 	</div>
 
-	{#if !person.isSelf}
+	{#if !person.isSelf && followButton}
 		<div class="w-full md:w-auto md:max-w-32">
 			<FollowButton
 				profileDid={person.did}

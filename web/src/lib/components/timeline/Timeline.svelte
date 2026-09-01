@@ -7,8 +7,13 @@
 
 	let {
 		feed,
-		emptyMessage = "Nothing here yet."
-	}: { feed: ShTangledFeedGetTimeline.$output["feed"]; emptyMessage?: string } = $props();
+		emptyMessage = "Nothing here yet.",
+		signedIn = false
+	}: {
+		feed: ShTangledFeedGetTimeline.$output["feed"];
+		emptyMessage?: string;
+		signedIn?: boolean;
+	} = $props();
 </script>
 
 {#if feed.length > 0}
@@ -24,11 +29,11 @@
 					></div>
 				{/if}
 				{#if event.$type === "sh.tangled.feed.getTimeline#repoEvent"}
-					<TimelineRepoEvent {event} eventAt={item.eventAt} />
+					<TimelineRepoEvent {event} eventAt={item.eventAt} {signedIn} />
 				{:else if event.$type === "sh.tangled.feed.getTimeline#starEvent"}
-					<TimelineStarEvent {event} eventAt={item.eventAt} />
+					<TimelineStarEvent {event} eventAt={item.eventAt} {signedIn} />
 				{:else if event.$type === "sh.tangled.feed.getTimeline#followEvent"}
-					<TimelineFollowEvent {event} eventAt={item.eventAt} />
+					<TimelineFollowEvent {event} eventAt={item.eventAt} {signedIn} />
 				{/if}
 			</div>
 		{/each}
