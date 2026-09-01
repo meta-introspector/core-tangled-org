@@ -9,6 +9,7 @@
 	import Timeline from "./Timeline.svelte";
 	import TimelineSkeleton from "./TimelineSkeleton.svelte";
 	import TrendingRepos from "./TrendingRepos.svelte";
+	import TrendingSkeleton from "./TrendingSkeleton.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -87,7 +88,11 @@
 	<div
 		class="order-1 flex flex-col gap-4 px-2 pt-4 md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-4"
 	>
-		<TrendingRepos repos={trending} />
+		{#if loading}
+			<TrendingSkeleton />
+		{:else}
+			<TrendingRepos repos={trending} />
+		{/if}
 
 		<div class="hidden md:block">
 			<Announcements />
