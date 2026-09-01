@@ -75,7 +75,7 @@
 					{#if entry.lastCommitHash && entry.lastCommitMessage}
 						<a
 							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-							class="block truncate text-foreground-subtle no-underline hover:underline"
+							class="block truncate text-foreground-muted no-underline hover:text-foreground-default hover:underline"
 						>
 							{splitMessage(entry.lastCommitMessage)[0]}
 						</a>
@@ -84,14 +84,14 @@
 			{/if}
 
 			<div
-				class={`text-right typography-paragraph-small text-foreground-subtle ${
+				class={`text-right text-foreground-subtle ${
 					withMessage ? "col-span-4 md:col-span-2" : "col-span-1"
 				}`}
 			>
 				{#if entry.lastCommitHash && entry.lastCommitWhen}
 					<a
 						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
-						class="text-foreground-subtle no-underline hover:underline"
+						class="text-foreground-muted no-underline hover:text-foreground-default hover:underline"
 						title={entry.lastCommitMessage}
 					>
 						<TimeAgo value={entry.lastCommitWhen} />

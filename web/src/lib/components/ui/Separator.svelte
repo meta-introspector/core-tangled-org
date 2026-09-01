@@ -18,5 +18,5 @@
 		<hr class="min-h-px w-full border-none bg-border-default {className}" />
 	{/if}
 {:else if variant === "dot"}
-	<span class="text-inherit {className}">&middot</span>
+	<span class="text-inherit select-none {className}">&middot</span>
 {/if}
