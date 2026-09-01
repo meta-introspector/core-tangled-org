@@ -58,52 +58,46 @@
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
-	// loading: the button keeps its "Watch" label + eye icon but is disabled, rather
-	// than swapping to a spinner-only loading state
+	// the two labels are layered in one grid cell so the box never resizes, so the
+	// button's text content always holds both words — assert on the accessible name,
+	// which comes from the single sr-only label.
+	const watchButton = (canvas: PlayContext["canvas"]) =>
+		canvas.findByRole("button", { name: /^watch$/i });
+	const unwatchButton = (canvas: PlayContext["canvas"]) =>
+		canvas.findByRole("button", { name: /^unwatch$/i });
+
+	// the initial read is still in flight: the button just reads "Watch" — there is no
+	// loading state, and a click before the read lands is ignored
 	const loadingState = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: /subscribe to notifications/i });
-		await expect(button).toBeDisabled();
-		await expect(button).toHaveTextContent("Watch");
+		await expect(await watchButton(canvas)).toBeVisible();
 	};
 
 	const notWatching = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: /subscribe to notifications/i });
+		const button = await watchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
-		await expect(button).toHaveTextContent("Watch");
 	};
 
 	const watching = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", {
-			name: /unsubscribe from notifications/i
-		});
+		const button = await unwatchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
-		await expect(button).toHaveTextContent("Watching");
 	};
 
-	// clicking subscribe: the icon swaps to a spinner while the request is in flight,
-	// then settles on "Watching" with the eye-off icon
+	// clicking watch: the icon swaps to a spinner while the request is in flight, then
+	// the eye swaps to eye-off and the label crossfades to "Unwatch"
 	const subscribing = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: /subscribe to notifications/i });
+		const button = await watchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
 		await userEvent.click(button);
 		await waitFor(() =>
-			expect(
-				canvas.getByRole("button", { name: /unsubscribe from notifications/i })
-			).toBeVisible()
+			expect(canvas.getByRole("button", { name: /^unwatch$/i })).toBeVisible()
 		);
 	};
 
 	const unsubscribing = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", {
-			name: /unsubscribe from notifications/i
-		});
+		const button = await unwatchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
 		await userEvent.click(button);
-		await waitFor(() =>
-			expect(
-				canvas.getByRole("button", { name: /subscribe to notifications/i })
-			).toBeVisible()
-		);
+		await waitFor(() => expect(canvas.getByRole("button", { name: /^watch$/i })).toBeVisible());
 	};
 
 	// the subscription query failed: the button turns red with a triangle-alert icon,
@@ -111,13 +105,12 @@
 	// after 2s, dropping the button back to its normal default state.
 	const loadError = async ({ canvas }: PlayContext) => {
 		await waitFor(() =>
-			expect(
-				canvas.getByRole("button", { name: /subscribe to notifications/i })
-			).toHaveAttribute("data-variant", "danger")
+			expect(canvas.getByRole("button", { name: /^watch$/i })).toHaveAttribute(
+				"data-variant",
+				"danger"
+			)
 		);
-		const button = canvas.getByRole("button", { name: /subscribe to notifications/i });
-		await expect(button).toHaveTextContent("Watch");
-		await userEvent.hover(button);
+		await userEvent.hover(canvas.getByRole("button", { name: /^watch$/i }));
 		await waitFor(() =>
 			expect(screen.getByRole("tooltip")).toHaveTextContent(
 				"Could not load subscription state"
@@ -125,32 +118,25 @@
 		);
 		await waitFor(
 			() =>
-				expect(
-					canvas.getByRole("button", { name: /subscribe to notifications/i })
-				).not.toHaveAttribute("data-variant", "danger"),
+				expect(canvas.getByRole("button", { name: /^watch$/i })).not.toHaveAttribute(
+					"data-variant",
+					"danger"
+				),
 			{ timeout: 3000 }
 		);
-		await expect(canvas.queryByRole("tooltip")).toBeNull();
+		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
 	};
 
 	// the toggle request failed: the button falls into the same red error state, then
 	// clears back to normal after 2s
 	const toggleError = async ({ canvas }: PlayContext) => {
-		const button = await canvas.findByRole("button", { name: /subscribe to notifications/i });
+		const button = await watchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
 		await userEvent.click(button);
-		await waitFor(() =>
-			expect(
-				canvas.getByRole("button", { name: /subscribe to notifications/i })
-			).toHaveAttribute("data-variant", "danger")
-		);
-		await waitFor(
-			() =>
-				expect(
-					canvas.getByRole("button", { name: /subscribe to notifications/i })
-				).not.toHaveAttribute("data-variant", "danger"),
-			{ timeout: 3000 }
-		);
+		await waitFor(() => expect(button).toHaveAttribute("data-variant", "danger"));
+		await waitFor(() => expect(button).not.toHaveAttribute("data-variant", "danger"), {
+			timeout: 3000
+		});
 	};
 
 	const { Story } = defineMeta({
