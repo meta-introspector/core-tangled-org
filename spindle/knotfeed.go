@@ -26,7 +26,7 @@ import (
 	"tangled.org/core/workflow"
 )
 
-const collaboratorInviteNSID = "sh.tangled.repo.collaboratorInvite"
+const collaboratorInviteNSID syntax.NSID = tangled.RepoCollaboratorInviteNSID
 
 const (
 	reconcileInterval = 10 * time.Minute
@@ -46,8 +46,8 @@ const (
 var knotHTTPClient = &http.Client{Timeout: 30 * time.Second}
 
 type refRecord struct {
-	Rkey string
-	Sha  string
+	Rkey syntax.RecordKey
+	Sha  knotfeed.ObjectID
 }
 
 func (s *Spindle) handleKnotFeed(ctx context.Context, knot string, msg knotfeed.Message) error {
@@ -58,7 +58,7 @@ func (s *Spindle) handleKnotFeed(ctx context.Context, knot string, msg knotfeed.
 	var invites []syntax.DID
 	seen := make(map[syntax.DID]struct{})
 	for _, op := range msg.Commit.Records {
-		repoDid := syntax.DID(msg.Commit.Repo)
+		repoDid := msg.Commit.Repo
 		switch op.Collection {
 		case knotfeed.GitRefCollection:
 			if err := s.handleRefOp(ctx, knot, repoDid, op); err != nil {
@@ -112,10 +112,6 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 		return nil
 	}
 
-	if err := s.ensureRefState(ctx, knot, repoDid); err != nil {
-		return fmt.Errorf("bootstrapping ref state: %w", err)
-	}
-
 	if op.Deleted() {
 		if err := s.db.DeleteFeedRef(repoDid, op.Rkey); err != nil {
 			return fmt.Errorf("forgetting ref state: %w", err)
@@ -129,9 +125,9 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 		return fmt.Errorf("decoding ref record: %w", err)
 	}
 
-	oldSha, _, err := s.db.FeedRefSha(repoDid, op.Rkey)
+	oldSha, err := s.priorSha(ctx, knot, repoDid, op)
 	if err != nil {
-		return fmt.Errorf("reading ref state: %w", err)
+		return err
 	}
 	if kgit.HasSkipCIPushOption(record.PushOptions) {
 		if err := s.db.PutFeedRef(repoDid, op.Rkey, record.Sha); err != nil {
@@ -143,7 +139,7 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 
 	repoCloneUri := s.newRepoCloneUrl(knot, repoDid)
 	repoPath := s.newRepoPath(repoDid)
-	if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, record.Sha, sparseWorkflowDir); err != nil {
+	if err := gitutil.SparseSync(ctx, repoCloneUri, repoPath, record.Sha.String(), sparseWorkflowDir); err != nil {
 		return fmt.Errorf("sync git repo: %w", err)
 	}
 	l.Info("synced git repo")
@@ -163,13 +159,13 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 		Kind: string(workflow.TriggerKindPush),
 		Push: &tangled.Pipeline_PushTriggerData{
 			Ref:    refname,
-			OldSha: oldSha,
-			NewSha: record.Sha,
+			OldSha: oldSha.String(),
+			NewSha: record.Sha.String(),
 		},
 		Repo: triggerRepo,
 	}
 
-	pipelineId, err := s.runPipeline(ctx, repoDid, trigger, changedFiles, repoCloneUri, repoPath, record.Sha, nil, triggerRepo)
+	pipelineId, err := s.runPipeline(ctx, repoDid, trigger, changedFiles, repoCloneUri, repoPath, record.Sha.String(), nil, triggerRepo)
 	if err != nil {
 		return err
 	}
@@ -183,6 +179,20 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 
 func isMaterializedRef(refname string) bool {
 	return strings.HasPrefix(refname, "refs/heads/") || strings.HasPrefix(refname, "refs/tags/")
+}
+
+func (s *Spindle) priorSha(ctx context.Context, knot string, repoDid syntax.DID, op knotfeed.RecordOp) (knotfeed.ObjectID, error) {
+	if sha, ok := op.Prior.Sha(); ok {
+		return sha, nil
+	}
+	if err := s.ensureRefState(ctx, knot, repoDid); err != nil {
+		return knotfeed.ObjectID{}, fmt.Errorf("bootstrapping ref state: %w", err)
+	}
+	sha, _, err := s.db.FeedRefSha(repoDid, op.Rkey)
+	if err != nil {
+		return knotfeed.ObjectID{}, fmt.Errorf("reading ref state: %w", err)
+	}
+	return sha, nil
 }
 
 func (s *Spindle) ensureRefState(ctx context.Context, knot string, repoDid syntax.DID) error {
@@ -203,16 +213,16 @@ func (s *Spindle) ensureRefState(ctx context.Context, knot string, repoDid synta
 	return nil
 }
 
-func changedFilesUnderBudget(l *slog.Logger, repoPath, oldSha, newSha string) []string {
-	if oldSha == "" {
+func changedFilesUnderBudget(l *slog.Logger, repoPath string, oldSha, newSha knotfeed.ObjectID) []string {
+	if oldSha.IsZero() {
 		return nil
 	}
-	gr, err := kgit.Open(repoPath, newSha)
+	gr, err := kgit.Open(repoPath, newSha.String())
 	if err != nil {
 		l.Warn("cannot open synced repo for changed files", "err", err)
 		return nil
 	}
-	paths, err := gr.ChangedFilesBetween(oldSha, newSha)
+	paths, err := gr.ChangedFilesBetween(oldSha.String(), newSha.String())
 	if err != nil {
 		l.Warn("changed files unavailable between revisions", "oldSha", oldSha, "newSha", newSha, "err", err)
 		return nil
@@ -319,11 +329,12 @@ func (s *Spindle) reconcileAllCollaborators(ctx context.Context) {
 	}
 }
 
-func (s *Spindle) feedOutdatedReplay(ctx context.Context, knot string) int64 {
+func (s *Spindle) feedOutdatedReplay(ctx context.Context, knot string, feed knotfeed.Feed) knotfeed.Cursor {
+	live := feed.Live(time.Now())
 	repos, err := s.db.AllRepos()
 	if err != nil {
 		s.l.Warn("failed to load repos after outdated cursor", "knot", knot, "err", err)
-		return 0
+		return live
 	}
 	reset := 0
 	for _, repo := range repos {
@@ -340,7 +351,7 @@ func (s *Spindle) feedOutdatedReplay(ctx context.Context, knot string) int64 {
 	if reset > 0 {
 		s.l.Warn("knot cannot replay from our cursor, ref state will be re-seeded live", "knot", knot, "repos", reset)
 	}
-	return 0
+	return live
 }
 
 func (s *Spindle) wipeFeedRefs(ctx context.Context, repoDid syntax.DID) error {
@@ -410,43 +421,39 @@ func (s *Spindle) refRecords(ctx context.Context, knot string, repoDid syntax.DI
 		return s.listRefRecords(ctx, knot, repoDid)
 	}
 
-	base, err := knotEndpoint(knot, "/xrpc/com.atproto.repo.listRecords")
+	base, err := knotEndpoint(knot, "/xrpc/sh.tangled.git.listRefs")
 	if err != nil {
 		return nil, err
 	}
 	var refs []refRecord
 	cursor := ""
-	pages := 0
-	for {
-		pages++
-		if pages > maxListPages {
-			return nil, fmt.Errorf("ref records for %s exceed %d pages", repoDid, maxListPages)
+	for page := 0; ; page++ {
+		if page >= maxListPages {
+			return nil, fmt.Errorf("refs for %s exceed %d pages", repoDid, maxListPages)
 		}
 		q := url.Values{}
 		q.Set("repo", repoDid.String())
-		q.Set("collection", knotfeed.GitRefCollection)
-		q.Set("limit", "100")
+		q.Set("limit", "1000")
 		if cursor != "" {
 			q.Set("cursor", cursor)
 		}
 		var out struct {
-			Records []struct {
-				Uri   string `json:"uri"`
-				Value struct {
-					Sha string `json:"sha"`
-				} `json:"value"`
-			} `json:"records"`
+			Refs []struct {
+				Ref string `json:"ref"`
+				Sha string `json:"sha"`
+			} `json:"refs"`
 			Cursor string `json:"cursor"`
 		}
 		if err := getJSON(ctx, base+"?"+q.Encode(), &out); err != nil {
 			return nil, err
 		}
-		for _, rec := range out.Records {
-			uri, err := syntax.ParseATURI(rec.Uri)
-			if err != nil {
-				return nil, fmt.Errorf("parsing ref record uri %s: %w", rec.Uri, err)
+		for _, ref := range out.Refs {
+			rkey, named := knotfeed.EscapeRefname(ref.Ref)
+			sha, isObject := knotfeed.ParseObjectID(ref.Sha)
+			if !named || !isObject {
+				continue
 			}
-			refs = append(refs, refRecord{Rkey: uri.RecordKey().String(), Sha: rec.Value.Sha})
+			refs = append(refs, refRecord{Rkey: rkey, Sha: sha})
 		}
 		if out.Cursor == "" {
 			return refs, nil

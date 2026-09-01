@@ -6,6 +6,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/knotfeed"
 	"tangled.org/core/log"
 )
@@ -25,8 +26,8 @@ type ParallelScheduler struct {
 type Task struct {
 	Key string
 
-	repoDid string
-	seq     int64
+	repoDid syntax.DID
+	cursor  knotfeed.Cursor
 	op      knotfeed.RecordOp
 }
 
