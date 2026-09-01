@@ -58,16 +58,11 @@
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
-	// the two labels are layered in one grid cell so the box never resizes, so the
-	// button's text content always holds both words — assert on the accessible name,
-	// which comes from the single sr-only label.
 	const watchButton = (canvas: PlayContext["canvas"]) =>
 		canvas.findByRole("button", { name: /^watch$/i });
 	const unwatchButton = (canvas: PlayContext["canvas"]) =>
 		canvas.findByRole("button", { name: /^unwatch$/i });
 
-	// the initial read is still in flight: the button just reads "Watch" — there is no
-	// loading state, and a click before the read lands is ignored
 	const loadingState = async ({ canvas }: PlayContext) => {
 		await expect(await watchButton(canvas)).toBeVisible();
 	};
@@ -82,8 +77,6 @@
 		await waitFor(() => expect(button).toBeEnabled());
 	};
 
-	// clicking watch: the icon swaps to a spinner while the request is in flight, then
-	// the eye swaps to eye-off and the label crossfades to "Unwatch"
 	const subscribing = async ({ canvas }: PlayContext) => {
 		const button = await watchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());

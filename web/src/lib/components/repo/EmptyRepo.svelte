@@ -8,10 +8,6 @@
 
 	interface Props {
 		repo: RepoInfo;
-		/**
-		 * Overrides the SSH key lookup, for deterministic stories/tests.
-		 * Left unset in real usage, in which case it's figured out from the API.
-		 */
 		hasSshKey?: boolean;
 	}
 
@@ -47,7 +43,6 @@
 			const result = await count(ctx, "sh.tangled.publicKey.countKeys", did);
 			return result.count > 0;
 		} catch {
-			// safe fallback: guide the owner through generating a key.
 			return false;
 		}
 	});

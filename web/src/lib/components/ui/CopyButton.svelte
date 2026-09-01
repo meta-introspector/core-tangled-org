@@ -22,7 +22,6 @@
 		copiedLabel?: string;
 		errorLabel?: string;
 		showLabel?: boolean;
-		/** temporary A/B switch: morph the icon instead of crossfading the three faces */
 		morph?: boolean;
 		timeout?: number;
 		variant?: ButtonVariants["variant"];
@@ -126,8 +125,6 @@
 </Button>
 
 <style>
-	/* the three faces share one grid cell, so the button never resizes as they
-	   swap and the label column stays as wide as its longest word */
 	.cell :global(.layer),
 	.label {
 		grid-column: 1;

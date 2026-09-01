@@ -12,8 +12,6 @@
 	const name = $props.id();
 </script>
 
-<!-- three 135px thumbnails need 437px, so on a phone they wrap two-up and Dark
-     drops onto a second line -->
 <div class="flex w-full flex-wrap gap-4 sm:w-auto">
 	<label class="flex w-33.75 cursor-pointer flex-col gap-2">
 		<span

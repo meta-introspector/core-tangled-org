@@ -1,6 +1,4 @@
 <script lang="ts">
-	// SelectOption and SelectAlign live in ./selectField, which owns the shape both renderings
-	// read; re-exporting them from here trips eslint's no-import-assign on module scripts
 	import ChevronDown from "$icon/chevron-down";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
@@ -9,22 +7,14 @@
 
 	interface Props {
 		options: SelectOption[];
-		/** two-way; the selected option's value. Pass without `bind:` when the truth lives
-		 *  elsewhere — a ref in the url, say — and let `onSelect` do the navigating. */
 		value?: string;
-		/** Swap the native control for a searchable listbox. Same options, same box: reach for it
-		 *  once a list is long enough that scanning it beats reading it. */
 		rich?: boolean;
 		onSelect?: (value: string) => void;
-		/** the empty row shown first, e.g. "Choose stat"; picking it clears the value */
 		placeholder?: string;
 		label?: string;
-		/** the icon stands for the current selection, so keep it in step with `value`
-		 *  rather than the list. */
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		error?: boolean;
 		disabled?: boolean;
-		/** lets a Field's label point at this control */
 		id?: string;
 		class?: string;
 		searchPlaceholder?: string;
@@ -58,8 +48,6 @@
 		footer
 	}: Props = $props();
 
-	// a native optgroup has to nest.
-	// the rich rendering keeps the array flat and emits headings between rows instead.
 	const groups = $derived(
 		options.reduce<{ label?: string; options: SelectOption[] }[]>((groups, option) => {
 			const last = groups.at(-1);

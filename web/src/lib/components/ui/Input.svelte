@@ -1,6 +1,4 @@
 <script lang="ts">
-	// inputField and InputTag live in ./inputField, which owns what both renderings read;
-	// re-exporting them from here trips eslint's no-import-assign on module scripts
 	import type { Component, Snippet } from "svelte";
 	import type { HTMLInputAttributes, SvelteHTMLElements } from "svelte/elements";
 	import {
@@ -25,35 +23,22 @@
 		suffixClass?: string;
 		element?: HTMLInputElement;
 		class?: string;
-		/** Turn the field into a token editor: it still takes a draft, but what's committed lands
-		 *  as a removable chip beside the caret. Same box, same states — reach for it once one
-		 *  value stops being enough. */
 		rich?: boolean;
 		// rich only
-		/** two-way; the tokens the field holds. A bare `value` is a tag, a `field` makes it a filter. */
 		tags?: InputTag[];
-		/** hard ceiling on tags; native `max` still reaches the plain input */
 		maxTags?: number;
-		/** what commits the draft: Enter, a typed space, a typed comma, or any mix. Defaults to
-		 *  Enter alone. Whatever's in here splits a paste too. */
 		commitOn?: TagCommitKey[];
 		allowDuplicates?: boolean;
-		/** vet a candidate before it lands; return a string to say why it didn't */
 		validate?: (value: string) => boolean | string;
-		/** typeahead source. Anything already added is dropped from the list. */
 		suggestions?: InputTag[];
-		/** take filtering over, e.g. to query a server: `suggestions` is then rendered as given */
 		onSearch?: (query: string) => void;
 		onAdd?: (tag: InputTag) => void;
 		onRemove?: (tag: InputTag) => void;
-		/** persistent helper text; a rejection cross-fades over it */
 		hint?: string;
 		emptyLabel?: string;
 		label?: string;
 		panelClass?: string;
-		/** the body of a chip — this is where a User, a ColorBall, an avatar stack goes */
 		tag?: Snippet<[InputTag]>;
-		/** the body of a suggestion row; defaults to the chip's rendering */
 		suggestion?: Snippet<[InputTag]>;
 	}
 

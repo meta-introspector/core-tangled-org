@@ -126,7 +126,6 @@ export const notificationPhrase = (notification: NotificationSummary): string =>
 	return PHRASES[notification.type];
 };
 
-// the subject of the phrase, which the appview prints as owner/name after it
 export const notificationTarget = (notification: NotificationSummary): string =>
 	notification.knot?.domain ??
 	(notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "");
@@ -144,8 +143,6 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	return `${base}/${subject.kind === "issue" ? "issues" : "pulls"}/${subject.uri}`;
 };
 
-// today, the six days before it, then everything older, same buckets the go page
-// builds in GroupNotificationsByDate
 export const groupNotificationsByDate = (
 	notifications: NotificationSummary[],
 	now: Date = new Date()

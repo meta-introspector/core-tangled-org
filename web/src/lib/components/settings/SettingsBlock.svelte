@@ -3,10 +3,8 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
-		/** Figma uses 16px on General's label blocks and 14px on Access/Pipelines */
 		title?: string;
 		titleSize?: "regular" | "large";
-		/** pass an array to get one line each */
 		description?: string | string[];
 		action?: Snippet;
 		separator?: boolean;
@@ -29,8 +27,6 @@
 
 <div class="flex w-full flex-col gap-4">
 	{#if title || lines.length > 0 || action}
-		<!-- the action sits on the last line of the description, not its middle — until
-		     the description needs the whole phone width, where it drops below instead -->
 		<div
 			class="flex w-full flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-16"
 		>

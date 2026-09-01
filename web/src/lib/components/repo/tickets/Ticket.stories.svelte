@@ -81,8 +81,6 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	{/snippet}
 </Story>
 
-<!-- signed in as someone else, with a moderation service configured: the body row gets a
-	report menu next to the reaction picker -->
 <Story name="Issue as Other User" parameters={{ auth: true, ...moderation }}>
 	{#snippet template(args)}
 		<Ticket {...args} ticket={{ ...args.ticket, author: otherAuthor }} />

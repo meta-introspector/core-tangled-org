@@ -42,16 +42,11 @@
 		sent = false;
 	};
 
-	// a new target starts a fresh form, but a dismissed one keeps its draft: clicking
-	// outside is easy to do by accident, and it should not eat what you typed
 	$effect(() => {
 		void subject;
 		clear();
 	});
 
-	// clearing on close would swap the form back in behind the panel while it is
-	// still fading out, so a sent report keeps its confirmation and resets on the
-	// way back in
 	let showing = false;
 	$effect(() => {
 		if (open && !showing && sent) clear();

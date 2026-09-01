@@ -123,7 +123,6 @@ export interface RepoIndexOptions {
 	requireRef?: boolean;
 }
 
-// a did-signed commit points at a real account, so trade the git author name
 // for the handle and the row reads like the rest of the site. a plain git
 // email that belongs to a verified signup resolves to that same did first, so
 // those rows get the identical treatment.

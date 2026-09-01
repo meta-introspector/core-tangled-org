@@ -30,8 +30,6 @@
 	name="Mixed outcomes"
 	args={{ workflows: pipelines[1].workflows, active: "test", createdAt: pipelines[1].createdAt }}
 />
-<!-- the step rail nests inside the active card, below its divider, at the width of the real column.
-     a running workflow shows it straight away -->
 <Story name="With steps">
 	{#snippet template(args)}
 		<div class="w-60">
@@ -43,7 +41,6 @@
 		</div>
 	{/snippet}
 </Story>
-<!-- a run that was already over folds its rail away, and the card unfolds it when pressed -->
 <Story
 	name="Finished, folded"
 	args={{

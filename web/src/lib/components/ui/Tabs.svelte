@@ -28,7 +28,6 @@
 					plate: "rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
 					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-3 py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
-					// Figma clips the item rather than letting a long label wrap it taller
 					label: "min-w-0 truncate",
 					count: "ml-auto"
 				},
@@ -117,7 +116,6 @@
 		class: navClass
 	}: Props = $props();
 
-	// resolved up front so the plate can match hrefs against the destination url
 	const items = $derived(
 		defs.map((tab) => ({
 			...tab,
@@ -127,9 +125,6 @@
 		}))
 	);
 
-	// the plate follows where we're heading rather than where we are, so it leaves
-	// the moment you click instead of waiting on the route's load; aria-current
-	// stays behind on the page that's still on screen
 	const selected = $derived.by(() => {
 		const dest = navigating.to?.url;
 		if (!dest) return active;
@@ -183,9 +178,6 @@
 		return () => observer.disconnect();
 	});
 
-	// the first placement lands instantly so the plate never slides in from nowhere;
-	// until it happens the selected tab wears the chrome itself, which is also what
-	// server-rendered and script-less pages get
 	let placed = false;
 	$effect(() => {
 		if (!box) return;

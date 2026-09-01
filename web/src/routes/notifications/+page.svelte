@@ -43,9 +43,6 @@
 		(loaded.data ?? []).map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
 	);
 
-	// the unread tab filters on the data as it loaded, never on the local read
-	// state, so toggling a row restyles it in place instead of dropping it out of
-	// the list under the cursor. the next load re-derives the set.
 	const unreadOnLoad = $derived(
 		new Set((loaded.data ?? []).filter((n) => !n.read).map((n) => n.uri))
 	);
@@ -69,8 +66,6 @@
 		unread(all.filter((n) => notificationCategory(n.type) === "social"))
 	);
 
-	// on the unread tab an empty social column is dead weight, so the work column
-	// takes the full width instead
 	const showSocial = $derived(data.readFilter !== "unread" || social.length > 0);
 
 	const toggleRead = async (uri: string, read: boolean) => {

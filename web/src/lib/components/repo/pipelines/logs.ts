@@ -123,11 +123,8 @@ export const rowKey = (row: LogRow): string => {
 	}
 };
 
-// "pending" never comes out of a live stream — a step only exists once its first frame arrives — it's here for a future plan-driven skeleton
 export type StepStatus = "pending" | "active" | "done" | "error";
 
-// the spindle writes a step's end frame unconditionally, before it checks whether the step errored,
-// and stops starting new steps the moment one does — so the failing step is always the last one present
 export const stepStatuses = (steps: LogStep[], workflow: PipelineStatus): StepStatus[] => {
 	if (steps.length === 0) return [];
 	const last = steps.length - 1;
@@ -141,7 +138,6 @@ export const stepStatuses = (steps: LogStep[], workflow: PipelineStatus): StepSt
 	return steps.map((_, i) => (i === last ? "error" : "done"));
 };
 
-// one sentence for a screen-reader live region
 export const narrate = (steps: LogStep[], workflow: PipelineStatus): string => {
 	if (steps.length === 0) return isLive(workflow) ? "Waiting for the spindle" : "";
 

@@ -43,9 +43,7 @@
 	interface Props {
 		steps: LogStep[];
 		workflowStatus: PipelineStatus;
-		/** the step the log viewport is currently showing, if any */
 		current?: number;
-		/** jump the log to a step */
 		onselect?: (id: number) => void;
 		ariaLabel?: string;
 	}
@@ -61,14 +59,8 @@
 	const classes = workflowSteps;
 	const statuses = $derived(stepStatuses(steps, workflowStatus));
 
-	// a run that was already over when the rail appeared has no news to break: every
-	// state was settled before we got here, so the ticks are simply there. a run we
-	// joined mid-flight keeps them arriving one by one
 	const animate = untrack(() => isLive(workflowStatus));
 
-	// the accumulator fills steps in place, so a keyed each over the step objects
-	// themselves never sees a step finish — the item reference never changes. these
-	// rows are rebuilt on every publish, which is what makes the row re-render
 	const rows = $derived(
 		steps.map((step, i) => ({
 			id: step.id,
@@ -81,10 +73,6 @@
 		}))
 	);
 
-	// a run can flip through several steps a second, so the live region is told about it
-	// half a beat late rather than on every transition. going through a derived is what
-	// keeps the wait finite: a busy step flushes a new `steps` every frame without
-	// changing the sentence, and only a new sentence may restart the timer
 	const message = $derived(narrate(steps, workflowStatus));
 	let spoken = $state("");
 	$effect(() => {
@@ -112,7 +100,6 @@
 						{row.name}
 					{/if}
 				</span>
-				<!-- the span stays mounted before the step ends so it has something to fade in; aria-hidden keeps the empty value out of the accessibility tree -->
 				<span class={slots.duration()} aria-hidden={revealed ? undefined : "true"}>
 					{row.duration}
 				</span>

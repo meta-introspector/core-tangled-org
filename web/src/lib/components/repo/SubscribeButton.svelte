@@ -126,7 +126,6 @@
 <span role="status" aria-live="polite" class="sr-only">{error ?? ""}</span>
 
 <style>
-	/* the three faces share one grid cell, so the icon never nudges the label as they swap */
 	.faces :global(.face) {
 		grid-column: 1;
 		grid-row: 1;

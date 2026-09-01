@@ -15,7 +15,6 @@
 	}: {
 		people: PersonData[];
 		repos: RepoCardData[];
-		/** fires once the viewer has followed or starred anything on this step */
 		onInteract?: () => void;
 	} = $props();
 

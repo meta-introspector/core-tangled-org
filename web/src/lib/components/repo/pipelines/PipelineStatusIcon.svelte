@@ -10,7 +10,6 @@
 	import X from "$icon/x";
 	import type { PipelineStatus } from "$lib/components/repo/types";
 
-	/** same icon per status as the appview's workflowSymbol fragment */
 	export const STATUS_ICONS: Record<PipelineStatus, Component<SvelteHTMLElements["svg"]>> = {
 		pending: CircleDashed,
 		running: RefreshCw,
@@ -20,7 +19,6 @@
 		cancelled: CircleSlash
 	};
 
-	// leave `status` off to let the icon inherit its colour, e.g. inside a Tag
 	export const pipelineStatusIcon = tv({
 		base: "size-3 shrink-0",
 		variants: {
@@ -41,7 +39,6 @@
 <script lang="ts">
 	interface Props {
 		status: PipelineStatus;
-		/** off inside a Tag */
 		colored?: boolean;
 		class?: string;
 	}

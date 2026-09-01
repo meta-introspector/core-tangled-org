@@ -1,22 +1,14 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the box, its border and its state colours come from inputField, shared with the plain
-	// rendering so flipping `rich` on an Input cannot change how the field looks
 	export const tagInput = tv({
 		slots: {
 			root: "relative inline-flex w-full flex-col",
-			// content-center is what centres a single row of tags on the min-h the size sets,
-			// the way a plain input centres its text
 			list: "flex min-w-0 flex-1 flex-wrap content-center items-center",
 			item: "flex min-w-0",
 			draftItem: "flex min-w-0 flex-1 items-center",
 			chip: "max-w-full",
-			// the leading icon pins to the first row rather than centring across all of them,
-			// so it stays put as tags wrap
 			icon: "text-foreground-subtle",
-			// dimmed off the chip's own colour rather than a fixed token: a filter can sit on any
-			// of Tag's six fills, and a muted grey goes muddy on the coloured ones in dark
 			field: "shrink-0 opacity-70",
 			label: "truncate",
 			remove: "text-foreground-inherit -mr-0.5 flex min-h-0 shrink-0 rounded-xs p-0 transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
@@ -28,8 +20,6 @@
 			optionLabel: "min-w-0 flex-1 truncate",
 			empty: "px-2 py-6 text-center text-foreground-muted",
 			footer: "mt-1.5 flex items-start gap-2",
-			// hint and rejection share one grid cell so one can cross-fade over the other
-			// without the footer changing height
 			message: "grid min-w-0 flex-1",
 			hint: "col-start-1 row-start-1 text-foreground-muted transition-opacity duration-200",
 			rejection:
@@ -59,9 +49,6 @@
 					panel: "typography-paragraph-regular"
 				}
 			},
-			// once a chip is in the row it says what the field is for better than the placeholder
-			// does, so the placeholder gets out of the way — fading, since the chip it makes room
-			// for arrives on a spring rather than appearing
 			hasTags: {
 				true: { draft: "placeholder:opacity-0" },
 				false: {}
@@ -75,17 +62,9 @@
 
 	export type TagInputVariants = VariantProps<typeof tagInput>;
 
-	// interior.dev's chip spring (stiffness 700, damping 46, mass 0.5) refitted to svelte/motion's
-	// per-frame coefficients, the same way Tabs and Pagination carry theirs — 0.4% rms off the
-	// original step response
 	const CHIP = { stiffness: 0.146, damping: 0.64 };
-	// how long the row takes to close over a chip that left — shared by the chips flipping into
-	// place and by the draft sliding after them
 	const REFLOW = 220;
-	// exit is a plain ease-in upstream too, so it stays a transition rather than a spring
 	const EXIT = 180;
-	// the leaving chip drifts a little way into the gap it vacates, as a share of its own width.
-	// Bounded, because a full width would slide it clean over its left-hand neighbour.
 	const EXIT_DRIFT = { share: 0.3, min: 10, max: 28 };
 	const REJECTION_LINGER = 2400;
 </script>
@@ -110,42 +89,28 @@
 	import Button from "$lib/components/ui/Button.svelte";
 
 	interface Props extends Omit<HTMLInputAttributes, "class" | "value" | "size" | "list"> {
-		/** two-way; the tokens the field holds, tags and filters alike */
 		tags?: InputTag[];
-		/** two-way; the uncommitted draft sitting after the last tag */
 		value?: string;
 		size?: InputFieldVariants["size"];
 		error?: boolean;
 		disabled?: boolean;
 		loading?: boolean;
 		iconLeft?: Component<SvelteHTMLElements["svg"]>;
-		/** hard ceiling; shows a counter and turns further drafts away. Not `max`, which stays the
-		 *  native numeric attribute the plain rendering forwards. */
 		maxTags?: number;
-		/** what commits the draft: hitting Enter, typing a space, typing a comma, or any mix of
-		 *  the three. Whatever's in here splits a paste too. */
 		commitOn?: TagCommitKey[];
 		allowDuplicates?: boolean;
-		/** vet a candidate before it lands; return a string to say why it didn't */
 		validate?: (value: string) => boolean | string;
-		/** typeahead source. Anything already added is dropped from the list. */
 		suggestions?: InputTag[];
-		/** take filtering over, e.g. to query a server: `suggestions` is then rendered as given */
 		onSearch?: (query: string) => void;
 		onAdd?: (tag: InputTag) => void;
 		onRemove?: (tag: InputTag) => void;
-		/** persistent helper text; a rejection cross-fades over it */
 		hint?: string;
 		emptyLabel?: string;
-		/** names the field for screen readers */
 		label?: string;
-		/** the draft input, for callers that have to focus or measure it */
 		element?: HTMLInputElement;
 		class?: string;
 		panelClass?: string;
-		/** the body of a chip — this is where a User, a ColorBall, an avatar stack goes */
 		tag?: Snippet<[InputTag]>;
-		/** the body of a suggestion row; defaults to the chip's rendering */
 		suggestion?: Snippet<[InputTag]>;
 	}
 
@@ -184,31 +149,22 @@
 	// stylesheet; naming it explicitly is also what keeps the panel off the viewport corner
 	const anchorName = `--tag-input-${panelId.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
 
-	/** index of the chip Backspace has highlighted but not yet removed, -1 for none */
 	let armed = $state(-1);
 	let rejection = $state<TagRejection>();
 	let rejectionDetail = $state<string>();
 	let rejectionTimer: ReturnType<typeof setTimeout>;
 	let announcement = $state("");
 	let draftFocused = $state(false);
-	/** Escape hides the panel without blurring, so it needs its own flag — reusing the focus
-	 *  one would keep the panel shut for the rest of the visit */
 	let dismissed = $state(false);
 	let activeIndex = $state(-1);
 
 	let panelEl = $state<HTMLElement>();
 	let optionsEl = $state<HTMLElement>();
 
-	// one spring covers both chip moments: a new chip springs up from 0.9, and a chip a duplicate
-	// landed on springs back down from 1.12. Only the chip at `popIndex` reads it, so there is no
-	// need for one spring per tag.
 	const pop = new Spring({ scale: 1, opacity: 1 }, CHIP);
 	let popIndex = $state(-1);
 
 	const atLimit = $derived(maxTags !== undefined && tags.length >= maxTags);
-	// what makes two tags the same tag: the pair, not the two halves glued together. A value
-	// is free to contain spaces, so joining on one would let `author` + `a b` collide with
-	// `author a` + `b`.
 	const identity = (tag: InputTag) => JSON.stringify([tag.field ?? "", tag.value]);
 	const chosen = $derived(new Set(tags.map(identity)));
 
@@ -224,11 +180,7 @@
 		).filter((option) => allowDuplicates || !chosen.has(identity(option)))
 	);
 
-	// a duplicate value is legal when allowDuplicates is on, so the key carries which occurrence
-	// this is — otherwise the second copy collides with the first and the each block throws
 	const rows = $derived.by(() => {
-		// a null-prototype bag, not a Map: this is a throwaway counter inside the derived, and a
-		// plain object can't be mistaken for the reactive state SvelteMap exists for
 		const seen: Record<string, number> = Object.create(null);
 		return tags.map((tag, index) => {
 			const key = identity(tag);
@@ -243,8 +195,6 @@
 	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
 	const glyphSize = $derived(size === "large" ? "size-3.5" : "size-3");
 
-	// Enter is a key, so the keydown handler takes it; space and comma arrive as text, so they're
-	// caught as the draft changes. Both readings come off the same list.
 	const commitsOnEnter = $derived(commitOn.includes("enter"));
 	const separators = $derived(commitOn.map((key) => TAG_COMMIT_CHARS[key]));
 	// newline, space and comma all stand for themselves inside a character class, so there is
@@ -271,7 +221,6 @@
 		pop.target = { scale: 1, opacity: 1 };
 	};
 
-	/** Commit a candidate. Returns whether it landed, so the caller knows to clear the draft. */
 	const add = (candidate: InputTag | string) => {
 		if (disabled) return false;
 
@@ -325,7 +274,6 @@
 		element?.focus();
 	};
 
-	/** Commit everything before the last separator, and hand back what should stay in the draft. */
 	const commitSplit = (raw: string, keepTail: boolean) => {
 		const parts = raw.split(splitter);
 		const tail = keepTail ? (parts.pop() ?? "") : "";
@@ -335,8 +283,6 @@
 
 	const setDraft = (next: string) => {
 		value = next;
-		// the element has to be written directly too: typing "a," leaves `value` at "a", so the
-		// attribute never changes and the comma would sit there in the DOM
 		if (element) element.value = next;
 	};
 
@@ -384,13 +330,10 @@
 				break;
 			case "Enter": {
 				const option = open ? visible[activeIndex] : undefined;
-				// taking the highlighted suggestion is what the panel is there for, no matter what
-				// commits a typed draft
 				if (option) {
 					event.preventDefault();
 					pick(option);
 				} else if (commitsOnEnter) {
-					// a bare Enter in a form would submit it, whether or not the draft lands
 					event.preventDefault();
 					if (add(value)) setDraft("");
 				}
@@ -400,7 +343,6 @@
 			case "Backspace":
 				if (value !== "" || tags.length === 0) break;
 				event.preventDefault();
-				// first press highlights the last chip, second one takes it
 				if (armed === -1) armed = tags.length - 1;
 				else removeAt(armed);
 				break;
@@ -431,8 +373,7 @@
 		}
 	};
 
-	// clicking the field's padding or the gaps between chips should land in the draft, the way
-	// clicking anywhere in a plain input does. pointerdown, so it beats the browser's own focus.
+	// pointerdown, so it beats the browser's own focus.
 	const onPointerDown = (event: PointerEvent) => {
 		if (disabled || (event.target as HTMLElement).closest("button")) return;
 		if (event.target === element) return;
@@ -451,14 +392,8 @@
 		else if (!wantsPanel && shown) el.hidePopover();
 	});
 
-	// fade and shrink, plus a short drift the way the row is closing. This is svelte's own `scale`
-	// shape, hand-rolled only because it has to carry the drift too.
 	const chipExit = (node: Element) => {
 		const el = node as HTMLElement;
-		// svelte pulls a leaving chip out of the flex flow and pins it back in place with an inline
-		// transform, since as the sole absolute child the browser would otherwise park it at the
-		// row's left edge. Keep that in front of ours, the way the built-in transitions do, or every
-		// chip but the first teleports before it fades.
 		const held = getComputedStyle(el).transform;
 		const drift = Math.min(
 			EXIT_DRIFT.max,
@@ -474,11 +409,6 @@
 
 	let draftItemEl = $state<HTMLLIElement>();
 
-	/** The chips after a removed one slide into the gap, and that sweep is what makes a removal
-	 *  read as a removal. The draft sits outside the each block, so it can't take an `animate:`
-	 *  directive and was snapping across instead — which is what made the LAST chip look like a
-	 *  bare fade: with nothing behind it, the draft is the only thing left to move. So FLIP it by
-	 *  hand around whatever changes the row, on the same curve the chips get. */
 	const sweepDraft = (change: () => void) => {
 		const el = draftItemEl;
 		const from = el?.getBoundingClientRect().left;
@@ -518,9 +448,6 @@
 </script>
 
 <div class={slots.root()}>
-	<!-- the box is chrome around the real controls, and the pointerdown is a mouse-only
-	     convenience — a keyboard reaches the draft by tabbing to it, so there is no key handler
-	     to pair with. role=presentation says that rather than inventing a widget role. -->
 	<div
 		class={box}
 		role="presentation"
@@ -555,14 +482,6 @@
 							<span class={slots.label()}>{labelOf(tag)}</span>
 						{/if}
 						{#if !disabled}
-							<!-- <button
-								type="button"
-								class={slots.remove()}
-								aria-label="Remove {labelOf(tag)}"
-								onclick={() => removeAt(index)}
-							>
-								<X class={glyphSize} aria-hidden="true" />
-							</button> -->
 							<Button
 								class={slots.remove()}
 								aria-label="Remove {labelOf(tag)}"
@@ -615,8 +534,6 @@
 		{/if}
 	</div>
 
-	<!-- no suggestions means no typeahead, so the popover isn't built at all rather than sitting
-	     in the top layer empty -->
 	{#if suggestions.length > 0}
 		<div
 			bind:this={panelEl}

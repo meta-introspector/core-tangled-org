@@ -9,10 +9,7 @@
 	// spinner swap can be asserted
 	const hang = () => new Promise<Response>(() => {});
 
-	// opens the modal, selects the "Vouch" choice (so save hits putVouch rather
 	// than the instant no-op of clearing an absent vouch), and clicks Save; returns
-	// the save button for further asserts. Modal portals onto <body>, so everything
-	// inside the panel is queried document-wide, not canvas-scoped.
 	const openAndSave = async (canvas: PlayContext["canvas"]) => {
 		const trigger = await canvas.findByRole("button", { name: "Vouch" });
 		await userEvent.click(trigger);
@@ -65,7 +62,6 @@
 	});
 </script>
 
-<!-- signed in, no existing vouch: neutral trigger, modal opens on "None" -->
 <Story name="Undecided" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
@@ -74,7 +70,6 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has vouched: success trigger, modal preselects "Vouch" + reason -->
 <Story name="Vouched" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
@@ -90,7 +85,6 @@
 	{/snippet}
 </Story>
 
-<!-- viewer has denounced: danger trigger, modal preselects "Denounce" -->
 <Story name="Denounced" parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class="w-64">
