@@ -30,7 +30,6 @@ export default defineLexiconConfig({
 			"../lexicons/string/**/*.json",
 			"../lexicons/temp/**/*.json",
 			"../lexicons/sync/**/*.json",
-			"../bobbin/crates/types/lexicons/**/*.json"
 		]
 	}
 });
