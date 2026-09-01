@@ -20,9 +20,13 @@
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const firstPage = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByRole("button", { name: "Previous page" })).toBeDisabled();
+		// Pagination spends its arrows with aria-disabled, never the attribute
+		await expect(canvas.getByRole("button", { name: "Previous page" })).toHaveAttribute(
+			"aria-disabled",
+			"true"
+		);
 		const next = canvas.getByRole("button", { name: "Next page" });
-		await expect(next).toBeEnabled();
+		await expect(next).not.toHaveAttribute("aria-disabled");
 		await expect(canvas.getByRole("button", { name: "Page 1" })).toHaveAttribute(
 			"aria-current",
 			"page"
@@ -30,7 +34,8 @@
 		await userEvent.click(next);
 		await expect(onPageChange).toHaveBeenCalledWith(2);
 
-		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length);
+		// desktop and mobile rows each render the sha cluster
+		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(commits.length * 2);
 		await expect(canvas.getAllByTitle("Browse repository at this commit")).toHaveLength(
 			commits.length * 2
 		);
@@ -42,8 +47,12 @@
 	};
 
 	const middlePage = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByRole("button", { name: "Previous page" })).toBeEnabled();
-		await expect(canvas.getByRole("button", { name: "Next page" })).toBeEnabled();
+		await expect(canvas.getByRole("button", { name: "Previous page" })).not.toHaveAttribute(
+			"aria-disabled"
+		);
+		await expect(canvas.getByRole("button", { name: "Next page" })).not.toHaveAttribute(
+			"aria-disabled"
+		);
 		await expect(canvas.getByRole("button", { name: "Page 4" })).toHaveAttribute(
 			"aria-current",
 			"page"
