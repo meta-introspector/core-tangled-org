@@ -7,16 +7,25 @@
 
 	const linksToTree = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("at")).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "main" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Browse main" })).toHaveAttribute(
 			"href",
 			"/dawn/tangled/tree/main"
 		);
 	};
 
 	const encodesRef = async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByRole("link", { name: "feature/split-diffs" })).toHaveAttribute(
+		await expect(
+			canvas.getByRole("link", { name: "Browse feature/split-diffs" })
+		).toHaveAttribute("href", "/dawn/tangled/tree/feature%2Fsplit-diffs");
+	};
+
+	const namesTheCommit = async ({ canvas }: PlayContext) => {
+		await expect(canvas.getByText("at commit")).toBeVisible();
+		const link = canvas.getByRole("link", { name: "Browse commit a76742de" });
+		await expect(link).toHaveTextContent("a76742de");
+		await expect(link).toHaveAttribute(
 			"href",
-			"/dawn/tangled/tree/feature%2Fsplit-diffs"
+			"/dawn/tangled/tree/a76742de1f9c4b0e8a3d5f6072819abcdef01234"
 		);
 	};
 
@@ -34,3 +43,8 @@
 
 <Story name="Branch" play={linksToTree} />
 <Story name="Branch with slash" args={{ ref: "feature/split-diffs" }} play={encodesRef} />
+<Story
+	name="Commit"
+	args={{ ref: "a76742de1f9c4b0e8a3d5f6072819abcdef01234" }}
+	play={namesTheCommit}
+/>
