@@ -20,6 +20,7 @@ import (
 	"tangled.org/core/knotmirror/knotstream"
 	"tangled.org/core/knotmirror/repoindexer"
 	"tangled.org/core/log"
+	"tangled.org/core/xrpc/serviceauth"
 )
 
 type Xrpc struct {
@@ -35,6 +36,7 @@ type Xrpc struct {
 	// write usually takes longer. for example; merge
 	v2WriteClient *http.Client
 	inflight      *inflightTracker
+	serviceSigner *serviceauth.Signer
 }
 
 func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client, indexer *repoindexer.Indexer, resolver *idresolver.Resolver, ks *knotstream.KnotStream) *Xrpc {
@@ -57,6 +59,10 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		v2WriteClient: &http.Client{Timeout: 5 * time.Minute},
 		inflight:      newInflightTracker(),
 	}
+}
+
+func (x *Xrpc) SetServiceSigner(signer *serviceauth.Signer) {
+	x.serviceSigner = signer
 }
 
 func (x *Xrpc) Router() http.Handler {

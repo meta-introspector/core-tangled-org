@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
 
+	"github.com/bluesky-social/indigo/atproto/atcrypto"
 	"github.com/carlmjohnson/versioninfo"
 	"github.com/urfave/cli/v3"
 	"tangled.org/core/knotmirror"
@@ -50,18 +52,30 @@ func run(args []string) error {
 			Action: runMigrateDisk,
 			Flags:  []cli.Flag{},
 		},
+		{
+			Name:   "generate-service-auth-key",
+			Usage:  "generate a private key for service authentication",
+			Action: generateServiceAuthKey,
+		},
 	}
 	return app.Run(ctx, args)
 }
 
+func generateServiceAuthKey(context.Context, *cli.Command) error {
+	key, err := atcrypto.GeneratePrivateKeyK256()
+	if err != nil {
+		return fmt.Errorf("generating service private key: %w", err)
+	}
+	fmt.Printf("MIRROR_SERVICE_PRIVATE_KEY=%s\n", key.Multibase())
+	return nil
+}
+
 func runKnotMirror(ctx context.Context, cmd *cli.Command) error {
-	logger := log.FromContext(ctx)
 	cfg, err := config.Load(ctx)
 	if err != nil {
 		return err
 	}
 
-	logger.Debug("config loaded:", "config", cfg)
 	return knotmirror.Run(ctx, cfg)
 }
 
