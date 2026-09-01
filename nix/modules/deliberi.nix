@@ -59,6 +59,12 @@ in
         default = false;
       };
 
+      trustedServiceDids = mkOption {
+        type = types.listOf types.str;
+        default = [];
+        description = "service DIDs authorized to call trusted internal XRPC endpoints";
+      };
+
       environmentFile = mkOption {
         type = types.nullOr types.path;
         default = null;
@@ -83,6 +89,7 @@ in
             "DELIBERI_JETSTREAM_ENDPOINT=${cfg.jetstreamEndpoint}"
             "DELIBERI_BOBBIN_API_URL=${cfg.bobbinApiUrl}"
             "DELIBERI_BASE_URL=${cfg.baseUrl}"
+            "DELIBERI_TRUSTED_SERVICE_DIDS=${concatStringsSep "," cfg.trustedServiceDids}"
             "DELIBERI_DEV=${boolToString cfg.dev}"
           ];
           ExecStart = "${getExe cfg.package} serve";

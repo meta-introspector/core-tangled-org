@@ -121,6 +121,7 @@ export * as ShTangledGraphListNetworkVouches from "./types/sh/tangled/graph/list
 export * as ShTangledGraphListVouches from "./types/sh/tangled/graph/listVouches.js";
 export * as ShTangledGraphListVouchesBy from "./types/sh/tangled/graph/listVouchesBy.js";
 export * as ShTangledGraphVouch from "./types/sh/tangled/graph/vouch.js";
+export * as ShTangledIdentityResolveCommitters from "./types/sh/tangled/identity/resolveCommitters.js";
 export * as ShTangledKnot from "./types/sh/tangled/knot.js";
 export * as ShTangledKnotAcceptMembership from "./types/sh/tangled/knot/acceptMembership.js";
 export * as ShTangledKnotAddMember from "./types/sh/tangled/knot/addMember.js";
