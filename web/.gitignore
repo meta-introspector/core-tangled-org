@@ -31,3 +31,5 @@ storybook-static
 
 # pnpm patches are part of the lockfile contract; the root ignore drops them
 !patches/
+
+.eslintcache
