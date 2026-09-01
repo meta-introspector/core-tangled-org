@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
 	"sync"
 	"time"
 
@@ -141,43 +140,43 @@ func (f *Feed) consumer(host string, noTLS bool) *knotfeed.Consumer {
 		LoadCursor:  f.loadCursor(host),
 		StoreCursor: f.storeCursor(host),
 		Handle:      f.handle(host),
-		OutdatedReplay: func(context.Context) int64 {
-			f.logger.Warn("site feed cursor is behind the knot, resuming live", "host", host)
-			return 0
+		OutdatedReplay: func(_ context.Context, feed knotfeed.Feed) knotfeed.Cursor {
+			f.logger.Warn("site feed cursor is behind the knot, resuming live", "host", host, "feed", feed)
+			return feed.Live(time.Now())
 		},
 	}
 }
 
-func (f *Feed) loadCursor(host string) func(context.Context) (int64, error) {
-	return func(ctx context.Context) (int64, error) {
+func (f *Feed) loadCursor(host string) func(context.Context) (knotfeed.Cursor, error) {
+	return func(ctx context.Context) (knotfeed.Cursor, error) {
 		if f.rdb == nil {
-			return 0, nil
+			return knotfeed.Cursor{}, nil
 		}
 		raw, err := f.rdb.Get(ctx, f.cursorKey(host)).Result()
 		if errors.Is(err, redis.Nil) {
-			return 0, nil
+			return knotfeed.Cursor{}, nil
 		}
 		if err != nil {
-			return 0, fmt.Errorf("loading the site feed cursor: %w", err)
+			return knotfeed.Cursor{}, fmt.Errorf("loading site feed cursor: %w", err)
 		}
-		seq, err := strconv.ParseInt(raw, 10, 64)
+		cursor, err := knotfeed.ParseCursor(raw)
 		if err != nil {
 			f.logger.Warn("unreadable site feed cursor, resuming live", "host", host, "err", err)
 			if err := f.rdb.Del(ctx, f.cursorKey(host)).Err(); err != nil {
-				return 0, fmt.Errorf("clearing an unreadable site feed cursor: %w", err)
+				return knotfeed.Cursor{}, fmt.Errorf("clearing unreadable site feed cursor: %w", err)
 			}
-			return 0, nil
+			return knotfeed.Cursor{}, nil
 		}
-		return seq, nil
+		return cursor, nil
 	}
 }
 
-func (f *Feed) storeCursor(host string) func(context.Context, int64) error {
-	return func(ctx context.Context, seq int64) error {
+func (f *Feed) storeCursor(host string) func(context.Context, knotfeed.Cursor) error {
+	return func(ctx context.Context, cursor knotfeed.Cursor) error {
 		if f.rdb == nil {
 			return nil
 		}
-		return f.rdb.Set(ctx, f.cursorKey(host), seq, 0).Err()
+		return f.rdb.Set(ctx, f.cursorKey(host), cursor.Encode(), 0).Err()
 	}
 }
 
@@ -201,7 +200,7 @@ func (f *Feed) handle(host string) func(context.Context, knotfeed.Message) error
 	}
 }
 
-func (f *Feed) refOp(ctx context.Context, host, repoDid string, op knotfeed.RecordOp) error {
+func (f *Feed) refOp(ctx context.Context, host string, repoDid syntax.DID, op knotfeed.RecordOp) error {
 	logger := f.logger.With("knot", host, "repo_did", repoDid)
 
 	refname, ok := knotfeed.UnescapeRkey(op.Rkey)
@@ -220,7 +219,7 @@ func (f *Feed) refOp(ctx context.Context, host, repoDid string, op knotfeed.Reco
 		return nil
 	}
 
-	repo, err := db.GetRepoByDid(f.d, repoDid)
+	repo, err := db.GetRepoByDid(f.d, repoDid.String())
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
@@ -244,7 +243,7 @@ func (f *Feed) refOp(ctx context.Context, host, repoDid string, op knotfeed.Reco
 	return nil
 }
 
-func (f *Feed) maybeDeploy(ctx context.Context, repo *models.Repo, branch, sha string) error {
+func (f *Feed) maybeDeploy(ctx context.Context, repo *models.Repo, branch string, sha knotfeed.ObjectID) error {
 	if f.cf == nil || !f.cf.Enabled() {
 		return nil
 	}
@@ -263,7 +262,7 @@ func (f *Feed) maybeDeploy(ctx context.Context, repo *models.Repo, branch, sha s
 	case f.deploySlots <- struct{}{}:
 	default:
 		f.logger.Warn("deploy queue saturated, dropping the deploy", "repo", repo.RepoDid, "branch", branch)
-		f.recordDroppedDeploy(repo, siteConfig, sha, "deploy queue saturated")
+		f.recordDroppedDeploy(repo, siteConfig, sha.String(), "deploy queue saturated")
 		return nil
 	}
 	go func() {
@@ -271,11 +270,11 @@ func (f *Feed) maybeDeploy(ctx context.Context, repo *models.Repo, branch, sha s
 		mu, _ := f.deployLocks.LoadOrStore(repo.RepoDid, &sync.Mutex{})
 		mu.(*sync.Mutex).Lock()
 		defer mu.(*sync.Mutex).Unlock()
-		if latest, ok := f.pendingSha.Load(repo.RepoDid); !ok || latest.(string) != sha {
+		if latest, ok := f.pendingSha.Load(repo.RepoDid); !ok || latest.(knotfeed.ObjectID) != sha {
 			f.logger.Info("superseded push deploy skipped", "repo", repo.RepoDid, "branch", branch, "sha", sha)
 			return
 		}
-		f.triggerDeploy(context.WithoutCancel(ctx), repo, siteConfig, sha)
+		f.triggerDeploy(context.WithoutCancel(ctx), repo, siteConfig, sha.String())
 	}()
 	return nil
 }

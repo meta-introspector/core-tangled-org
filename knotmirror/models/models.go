@@ -5,6 +5,7 @@ import (
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/knotfeed"
 )
 
 type Repo struct {
@@ -65,14 +66,14 @@ const (
 
 type HostCursor struct {
 	Hostname string
-	LastSeq  int64
+	Cursor   knotfeed.Cursor
 }
 
 type Host struct {
 	Hostname string
 	NoSSL    bool
 	Status   HostStatus
-	LastSeq  int64
+	Cursor   knotfeed.Cursor
 }
 
 type HostStatus string

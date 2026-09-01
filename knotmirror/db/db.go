@@ -69,6 +69,7 @@ func Make(ctx context.Context, dbUrl string, maxConns int) (*sql.DB, error) {
 			no_ssl boolean not null default false,
 			status text not null default 'active',
 			last_seq bigint not null default -1,
+			last_feed text not null default 'atproto',
 			db_created_at timestamptz not null default now(),
 			db_updated_at timestamptz not null default now(),
 

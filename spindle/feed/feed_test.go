@@ -7,23 +7,25 @@ import (
 	"log/slog"
 	"testing"
 	"time"
+
+	"tangled.org/core/knotfeed"
 )
 
 func TestFeedRefcountsAndReleasesSubscriptions(t *testing.T) {
 	entered := make(chan string, 8)
 	held := make(chan struct{})
 	f := New(slog.New(slog.NewTextHandler(io.Discard, nil)), Hooks{
-		LoadCursor: func(ctx context.Context, knot string) (int64, error) {
+		LoadCursor: func(ctx context.Context, knot string) (knotfeed.Cursor, error) {
 			select {
 			case entered <- knot:
 			case <-ctx.Done():
-				return 0, ctx.Err()
+				return knotfeed.Cursor{}, ctx.Err()
 			}
 			select {
 			case <-held:
 			case <-ctx.Done():
 			}
-			return 0, errors.New("no network in tests")
+			return knotfeed.Cursor{}, errors.New("no network in tests")
 		},
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -59,9 +61,9 @@ func TestFeedRefcountsAndReleasesSubscriptions(t *testing.T) {
 func TestFeedRejectsUnsubscribableHost(t *testing.T) {
 	entered := make(chan string, 1)
 	f := New(slog.New(slog.NewTextHandler(io.Discard, nil)), Hooks{
-		LoadCursor: func(ctx context.Context, knot string) (int64, error) {
+		LoadCursor: func(ctx context.Context, knot string) (knotfeed.Cursor, error) {
 			entered <- knot
-			return 0, errors.New("no network in tests")
+			return knotfeed.Cursor{}, errors.New("no network in tests")
 		},
 	})
 	ctx, cancel := context.WithCancel(context.Background())

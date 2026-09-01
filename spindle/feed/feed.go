@@ -4,16 +4,17 @@ import (
 	"context"
 	"log/slog"
 	"sync"
+	"time"
 
 	"tangled.org/core/hostutil"
 	knotfeed "tangled.org/core/knotfeed"
 )
 
 type Hooks struct {
-	LoadCursor     func(ctx context.Context, knot string) (int64, error)
-	StoreCursor    func(ctx context.Context, knot string, seq int64) error
+	LoadCursor     func(ctx context.Context, knot string) (knotfeed.Cursor, error)
+	StoreCursor    func(ctx context.Context, knot string, cursor knotfeed.Cursor) error
 	Handle         func(ctx context.Context, knot string, msg knotfeed.Message) error
-	OutdatedReplay func(ctx context.Context, knot string) int64
+	OutdatedReplay func(ctx context.Context, knot string, feed knotfeed.Feed) knotfeed.Cursor
 	OnConnectError func(knot string, err error)
 }
 
@@ -64,20 +65,20 @@ func (f *Feed) Subscribe(ctx context.Context, knot string) {
 		Host:   host,
 		NoTLS:  noTLS,
 		Logger: f.logger,
-		LoadCursor: func(ctx context.Context) (int64, error) {
+		LoadCursor: func(ctx context.Context) (knotfeed.Cursor, error) {
 			return f.hooks.LoadCursor(ctx, knot)
 		},
-		StoreCursor: func(ctx context.Context, seq int64) error {
-			return f.hooks.StoreCursor(ctx, knot, seq)
+		StoreCursor: func(ctx context.Context, cursor knotfeed.Cursor) error {
+			return f.hooks.StoreCursor(ctx, knot, cursor)
 		},
 		Handle: func(ctx context.Context, msg knotfeed.Message) error {
 			return f.hooks.Handle(ctx, knot, msg)
 		},
-		OutdatedReplay: func(ctx context.Context) int64 {
+		OutdatedReplay: func(ctx context.Context, feed knotfeed.Feed) knotfeed.Cursor {
 			if f.hooks.OutdatedReplay == nil {
-				return 0
+				return feed.Live(time.Now())
 			}
-			return f.hooks.OutdatedReplay(ctx, knot)
+			return f.hooks.OutdatedReplay(ctx, knot, feed)
 		},
 	}
 	if f.hooks.OnConnectError != nil {

@@ -11,14 +11,16 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/knotfeed"
+	"tangled.org/core/tapc"
 )
 
 func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 	addr := os.Getenv("KNOT_TEST_ADDR")
 	require.NotEmpty(t, addr, "KNOT_TEST_ADDR names the knot's host:port")
-	repoDid := os.Getenv("KNOT_TEST_REPO_DID")
-	require.NotEmpty(t, repoDid, "KNOT_TEST_REPO_DID names the pushed repository")
+	repoDid, err := syntax.ParseDID(os.Getenv("KNOT_TEST_REPO_DID"))
+	require.NoError(t, err, "KNOT_TEST_REPO_DID names the pushed repository")
 	editor := os.Getenv("KNOT_TEST_EDITOR")
 	require.NotEmpty(t, editor, "KNOT_TEST_EDITOR names the pushing account")
 	wantSha := os.Getenv("KNOT_TEST_SHA")
@@ -34,11 +36,11 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 		NoTLS:           true,
 		ReplayFromStart: true,
 		Logger:          slog.Default(),
-		LoadCursor: func(context.Context) (int64, error) {
-			return cursor.Load(), nil
+		LoadCursor: func(context.Context) (knotfeed.Cursor, error) {
+			return knotfeed.NewCursor(knotfeed.FeedAtproto, cursor.Load()), nil
 		},
-		StoreCursor: func(_ context.Context, seq int64) error {
-			cursor.Store(seq)
+		StoreCursor: func(_ context.Context, cur knotfeed.Cursor) error {
+			cursor.Store(cur.Seq())
 			return nil
 		},
 		Handle: func(_ context.Context, message knotfeed.Message) error {
@@ -49,7 +51,7 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 				return nil
 			}
 			for _, op := range message.Commit.Records {
-				if op.Collection == knotfeed.GitRefCollection && op.Action == "create" {
+				if op.Collection == knotfeed.GitRefCollection && op.Action == tapc.RecordCreateAction {
 					select {
 					case records <- op:
 					default:
@@ -68,8 +70,8 @@ func TestKnotfeedConsumerReadsRefRecords(t *testing.T) {
 		assert.Equal(t, "refs/heads/main", refname)
 		rec, err := knotfeed.DecodeRefRecord(op.Bytes)
 		require.NoError(t, err, "the frozen record envelope decodes")
-		assert.Equal(t, wantSha, rec.Sha, "the record carries the pushed tip")
-		assert.Equal(t, editor, rec.Editor, "the record names the pusher")
+		assert.Equal(t, wantSha, rec.Sha.String(), "the record carries the pushed tip")
+		assert.Equal(t, editor, rec.Editor.String(), "the record names the pusher")
 		require.Len(t, rec.PushOptions, 1)
 		assert.Equal(t, "skip-ci", rec.PushOptions[0], "the push options ride the undeclared field")
 		require.Eventually(t, func() bool { return cursor.Load() >= int64(1) },
