@@ -105,7 +105,7 @@ export * as ShTangledGitTempListCommits from "./types/sh/tangled/git/temp/listCo
 export * as ShTangledGitTempListLanguages from "./types/sh/tangled/git/temp/listLanguages.js";
 export * as ShTangledGitTempListTags from "./types/sh/tangled/git/temp/listTags.js";
 export * as ShTangledGitTemp2GetBlame from "./types/sh/tangled/git/temp2/getBlame.js";
-export * as ShTangledGitTemp2GetDiff from "./types/sh/tangled/git/temp2/getDiff.js";
+export * as ShTangledGitTemp2GetCommitStats from "./types/sh/tangled/git/temp2/getCommitStats.js";export * as ShTangledGitTemp2GetDiff from "./types/sh/tangled/git/temp2/getDiff.js";
 export * as ShTangledGitTemp2GetInterdiff from "./types/sh/tangled/git/temp2/getInterdiff.js";
 export * as ShTangledGitTemp2ListCommits from "./types/sh/tangled/git/temp2/listCommits.js";
 export * as ShTangledGitTemp2MergeCheck from "./types/sh/tangled/git/temp2/mergeCheck.js";

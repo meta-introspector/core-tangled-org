@@ -13,7 +13,9 @@ import (
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/util/ssrf"
 	"github.com/go-chi/chi/v5"
+	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/knotmirror/config"
@@ -24,19 +26,22 @@ import (
 )
 
 type Xrpc struct {
-	cfg        *config.Config
-	db         *sql.DB
-	rdb        *redis.Client
-	indexer    *repoindexer.Indexer
-	resolver   *idresolver.Resolver
-	ks         *knotstream.KnotStream
-	logger     *slog.Logger
-	httpClient *http.Client
-	v2Client   *http.Client
+	cfg            *config.Config
+	db             *sql.DB
+	rdb            *redis.Client
+	indexer        *repoindexer.Indexer
+	resolver       *idresolver.Resolver
+	ks             *knotstream.KnotStream
+	logger         *slog.Logger
+	httpClient     *http.Client
+	internalClient *http.Client
+	v2Client       *http.Client
 	// write usually takes longer. for example; merge
-	v2WriteClient *http.Client
-	inflight      *inflightTracker
-	serviceSigner *serviceauth.Signer
+	v2WriteClient  *http.Client
+	committers     *expirable.LRU[string, []string]
+	committerGroup singleflight.Group
+	inflight       *inflightTracker
+	serviceSigner  *serviceauth.Signer
 }
 
 func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client, indexer *repoindexer.Indexer, resolver *idresolver.Resolver, ks *knotstream.KnotStream) *Xrpc {
@@ -47,17 +52,19 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		httpClient.Transport = ssrf.PublicOnlyTransport()
 	}
 	return &Xrpc{
-		cfg:           cfg,
-		db:            db,
-		rdb:           rdb,
-		indexer:       indexer,
-		resolver:      resolver,
-		ks:            ks,
-		logger:        log.SubLogger(logger, "xrpc"),
-		httpClient:    httpClient,
-		v2Client:      &http.Client{Timeout: 10 * time.Second},
-		v2WriteClient: &http.Client{Timeout: 5 * time.Minute},
-		inflight:      newInflightTracker(),
+		cfg:            cfg,
+		db:             db,
+		rdb:            rdb,
+		indexer:        indexer,
+		resolver:       resolver,
+		ks:             ks,
+		logger:         log.SubLogger(logger, "xrpc"),
+		httpClient:     httpClient,
+		internalClient: &http.Client{Timeout: time.Second},
+		v2Client:       &http.Client{Timeout: 10 * time.Second},
+		v2WriteClient:  &http.Client{Timeout: 5 * time.Minute},
+		committers:     expirable.NewLRU[string, []string](committerCacheCapacity, nil, committerCacheFreshness),
+		inflight:       newInflightTracker(),
 	}
 }
 
@@ -68,6 +75,7 @@ func (x *Xrpc) SetServiceSigner(signer *serviceauth.Signer) {
 func (x *Xrpc) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(metricsMiddleware)
+	r.With(x.inflight.middleware).Get("/"+tangled.GitTemp2GetCommitStatsNSID, x.GetCommitStats)
 
 	r.Group(func(r chi.Router) {
 		r.Use(x.inflight.middleware)
