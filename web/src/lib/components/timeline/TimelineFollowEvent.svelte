@@ -7,7 +7,11 @@
 	import { toPerson } from "./mappers";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
-	let { event, eventAt }: { event: FollowEvent; eventAt: string } = $props();
+	let {
+		event,
+		eventAt,
+		signedIn = false
+	}: { event: FollowEvent; eventAt: string; signedIn?: boolean } = $props();
 </script>
 
 <TimelineCard>
@@ -22,5 +26,11 @@
 		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
 	{/snippet}
 
-	<FollowCard person={toPerson(event.subject)} border={false} shadow={false} background={false} />
+	<FollowCard
+		person={toPerson(event.subject)}
+		followButton={signedIn}
+		border={false}
+		shadow={false}
+		background={false}
+	/>
 </TimelineCard>

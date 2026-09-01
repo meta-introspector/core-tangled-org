@@ -8,6 +8,7 @@
 		border = false,
 		shadow = false,
 		background = false,
+		followButton = true,
 		onFollow
 	}: {
 		person: PersonData;
@@ -15,9 +16,10 @@
 		border?: CardVariants["border"];
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
+		followButton?: boolean;
 	} = $props();
 </script>
 
 <Card {border} {shadow} {background} padding={border || background ? "regular" : "none"}>
-	<FollowCardContent {person} {onFollow} />
+	<FollowCardContent {person} {followButton} {onFollow} />
 </Card>
