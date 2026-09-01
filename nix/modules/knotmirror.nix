@@ -67,6 +67,24 @@ in
         description = "Database URL. postgresql expected (required)";
       };
 
+      deliberiUrl = mkOption {
+        type = types.str;
+        default = "";
+        description = "base URL for Deliberi XRPC calls";
+      };
+
+      deliberiDid = mkOption {
+        type = types.str;
+        default = "";
+        description = "Deliberi service DID used as the service-auth audience";
+      };
+
+      environmentFile = mkOption {
+        type = types.nullOr types.path;
+        default = null;
+        description = "file with secret env vars such as MIRROR_SERVICE_PRIVATE_KEY";
+      };
+
       atpPlcUrl = mkOption {
         type = types.str;
         default = "https://plc.directory";
@@ -118,6 +136,17 @@ in
       };
     };
     config = mkIf cfg.enable {
+      assertions = [
+        {
+          assertion = (cfg.deliberiUrl == "") == (cfg.deliberiDid == "");
+          message = "services.tangled.knotmirror deliberiUrl and deliberiDid must be set together";
+        }
+        {
+          assertion = cfg.deliberiUrl == "" || cfg.environmentFile != null;
+          message = "services.tangled.knotmirror environmentFile is required when Deliberi is configured";
+        }
+      ];
+
       environment.systemPackages = [
         pkgs.git
         cfg.package
@@ -163,6 +192,7 @@ in
         serviceConfig = {
           LogsDirectory = "knotmirror";
           StateDirectory = "knotmirror";
+          EnvironmentFile = mkIf (cfg.environmentFile != null) cfg.environmentFile;
           Environment = [
             # TODO: add environment variables
             "MIRROR_LISTEN=${cfg.listenAddr}"
@@ -179,6 +209,8 @@ in
             "MIRROR_SLURPER_CONCURRENCY=4"
             "MIRROR_SEARCH_ZOEKT_URL=${cfg.zoektUrl}"
             "MIRROR_V2_HOST=http://${cfg.v2.listenAddr}"
+            "MIRROR_DELIBERI_URL=${cfg.deliberiUrl}"
+            "MIRROR_DELIBERI_DID=${cfg.deliberiDid}"
           ];
           ExecStart = "${getExe cfg.package} serve";
           Restart = "always";

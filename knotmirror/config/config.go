@@ -2,8 +2,10 @@ package config
 
 import (
 	"context"
+	"fmt"
 	"time"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/sethvargo/go-envconfig"
 )
 
@@ -26,6 +28,9 @@ type Config struct {
 	MetricsListen       string        `env:"MIRROR_METRICS_LISTEN, default=127.0.0.1:7100"`
 	AdminListen         string        `env:"MIRROR_ADMIN_LISTEN, default=127.0.0.1:7200"`
 	V2Host              string        `env:"MIRROR_V2_HOST"`
+	DeliberiURL         string        `env:"MIRROR_DELIBERI_URL"`
+	DeliberiDID         string        `env:"MIRROR_DELIBERI_DID"`
+	ServicePrivateKey   string        `env:"MIRROR_SERVICE_PRIVATE_KEY"`
 }
 
 func (c *Config) BaseUrl() string {
@@ -48,6 +53,17 @@ func Load(ctx context.Context) (*Config, error) {
 	var cfg Config
 	if err := envconfig.Process(ctx, &cfg); err != nil {
 		return nil, err
+	}
+	if (cfg.DeliberiURL == "") != (cfg.DeliberiDID == "") {
+		return nil, fmt.Errorf("MIRROR_DELIBERI_URL and MIRROR_DELIBERI_DID must be set together")
+	}
+	if cfg.DeliberiURL != "" && cfg.ServicePrivateKey == "" {
+		return nil, fmt.Errorf("MIRROR_SERVICE_PRIVATE_KEY is required when Deliberi is configured")
+	}
+	if cfg.DeliberiDID != "" {
+		if _, err := syntax.ParseDID(cfg.DeliberiDID); err != nil {
+			return nil, fmt.Errorf("MIRROR_DELIBERI_DID: %w", err)
+		}
 	}
 	return &cfg, nil
 }
