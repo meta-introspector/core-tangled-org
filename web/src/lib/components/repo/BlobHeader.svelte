@@ -82,7 +82,7 @@
 	<div class="flex flex-col gap-4 whitespace-nowrap md:flex-row md:items-center md:gap-2">
 		<div class="flex items-center gap-4 max-md:justify-between md:flex-row-reverse md:px-2">
 			{#if language && languageColor}
-				<div class="flex w-fit items-center px-1 md:px-0 gap-2 typography-paragraph-small">
+				<div class="flex w-fit items-center gap-2 px-1 typography-paragraph-small md:px-0">
 					<ColorBall color={languageColor} />
 					{language}
 				</div>

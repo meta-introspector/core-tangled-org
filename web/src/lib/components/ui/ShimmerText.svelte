@@ -2,7 +2,6 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const shimmerText = tv({
-		// the sweep is sized by the text rather than by the column
 		base: "inline-block w-fit",
 		variants: {
 			color: {
@@ -28,15 +27,9 @@
 	import type { Snippet } from "svelte";
 	import type { HTMLAttributes } from "svelte/elements";
 
-	// text whose own colour is swept by a lighter (or, in dark mode, darker)
-	// highlight — for pending states like "cloning", "running", "waiting for a
-	// runner". Ported from spelte.dev/docs/shimmer-text, with the js animation
-	// dropped for plain css and the palette swapped for our semantic tokens.
 	interface Props extends Omit<HTMLAttributes<HTMLSpanElement>, "class" | "children"> {
 		color?: ShimmerTextVariants["color"];
-		/** seconds for one full cycle — the sweep takes half of it, then it rests */
 		duration?: number;
-		/** seconds to wait before the first sweep, for staggering several lines */
 		delay?: number;
 		class?: string;
 		children: Snippet;
@@ -97,8 +90,6 @@
 		animation: shimmer var(--shimmer-duration) linear var(--shimmer-delay) infinite;
 	}
 
-	/* parked off to the left, the gradient never shows and the flat
-	   background-color paints the text in its own colour */
 	@media (prefers-reduced-motion: reduce) {
 		.shimmer {
 			animation: none;

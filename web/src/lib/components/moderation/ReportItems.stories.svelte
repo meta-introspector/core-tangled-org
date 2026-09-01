@@ -20,7 +20,6 @@
 	});
 </script>
 
-<!-- the items only make sense inside a menu, so every story wears one -->
 {#snippet template(args: ComponentProps<typeof ReportItems>)}
 	<MoreMenu label="More actions for @bob.pds.tngl.boltless.dev">
 		<ReportItems {...args} />
@@ -29,7 +28,6 @@
 
 <Story name="Default" {template} />
 
-<!-- one popover opening another: the dialog has to survive the click that picked the item -->
 <Story
 	name="Opens the dialog"
 	{template}
@@ -37,7 +35,6 @@
 		const canvas = within(canvasElement);
 		await userEvent.click(canvas.getByRole("button", { name: /more actions/i }));
 		await userEvent.click(canvas.getByRole("menuitem", { name: /report comment/i }));
-		// Modal portals the dialog onto <body>, out of the story canvas
 		const dialog = await waitFor(() => {
 			const el = screen.getByRole("dialog", { hidden: true });
 			expect(el).toBeVisible();
@@ -48,7 +45,6 @@
 	}}
 />
 
-<!-- the noun names the reported thing, on the menu item and in the dialog title -->
 <Story name="Reply" {template} args={{ subjectNoun: "reply" }} />
 
 <Story
@@ -69,7 +65,6 @@
 	}}
 />
 
-<!-- no labelerDid prop: the moderation service comes from the site config -->
 <Story
 	name="Labeler from site config"
 	{template}
@@ -81,7 +76,6 @@
 	}}
 />
 
-<!-- without a record ref only the account can be reported, like on a profile -->
 <Story name="Account only" {template} args={{ subjectUri: undefined, subjectCid: undefined }} />
 
 <Story name="Own comment" {template} args={{ authorDid: "did:plc:alice" }} />

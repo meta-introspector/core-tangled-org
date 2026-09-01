@@ -151,10 +151,7 @@ export interface CommitSummary {
 	body: string;
 	authorName: string;
 	authorEmail: string;
-	// a commit made through tangled signs with the author's did instead of an
-	// email, so unlike a git name that author is an account we can link to
 	authorDid?: string;
-	// filled in by the loader, since resolving the did takes a round trip
 	authorHandle?: string;
 	when: string;
 	changeId?: string;

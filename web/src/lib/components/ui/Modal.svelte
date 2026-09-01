@@ -56,9 +56,8 @@
 	let panel = $state<HTMLDialogElement>();
 	const titleId = $props.id();
 
-	// the top layer still needs a rendered element, so a modal opened from inside a
-	// popover (a dropdown item, say) would go dark with the popover that closes behind
-	// it. living on <body> keeps it clear of anything that hides its ancestors.
+	// portals to <body>: a modal opened from inside a popover must not go dark when
+	// that popover's top-layer entry closes.
 	const toBody = (node: HTMLElement) => {
 		document.body.appendChild(node);
 		return () => node.remove();
@@ -124,10 +123,6 @@
 		overflow: hidden;
 	}
 
-	/* the panel rides in on a spring (stiffness 420, damping 36, mass 0.9) sampled
-	   over its 300ms settle, while the fade finishes at 160ms — so it is fully
-	   painted while still travelling its last couple of pixels. leaving is a plain
-	   curve, shorter and closer in, because a dismissal should not linger. */
 	.modal-panel {
 		--modal-spring: linear(
 			0,

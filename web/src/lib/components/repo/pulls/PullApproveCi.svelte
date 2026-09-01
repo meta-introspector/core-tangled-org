@@ -1,22 +1,7 @@
 <script module lang="ts">
-	/**
-	 * What the approval needs from outside this component. Nothing fills it in yet, so the
-	 * approval never shows in the app — only the stories drive it.
-	 *
-	 * Whoever picks this up: the first two are reachable with code already in the repo.
-	 * hasPipeline is queryPipelines from $lib/api/spindle, called the way PipelineList
-	 * already calls it, narrowed to the round's head. changedWorkflows is the round's diff
-	 * from $lib/api/pullDiff, keeping the paths under .tangled/workflows. approve is the
-	 * only new piece: sh.tangled.ci.triggerPipeline is a procedure, so it wants an
-	 * authenticated spindle client, and every spindle call here so far has been a read.
-	 */
 	export interface PullCiApproval {
-		/** a pipeline already exists for the round's head, so there is nothing to approve */
 		hasPipeline: boolean;
-		/** workflow files this round changed; a non-empty list makes the warning loud */
 		changedWorkflows: string[];
-		/** dispatch the pipeline for this round. hasPipeline is stale until the caller
-		    invalidates the load, so the button only retires for this component's lifetime */
 		approve: () => Promise<void>;
 	}
 </script>
@@ -47,8 +32,6 @@
 		approved = true;
 	});
 
-	// a round that edits its own workflows is the case worth reading twice: the patch
-	// under review is also the code about to run
 	const changed = $derived(changedWorkflows.length > 0);
 </script>
 

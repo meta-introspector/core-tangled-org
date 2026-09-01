@@ -3,7 +3,6 @@
 
 	export const pipelineToolbar = tv({
 		slots: {
-			// same grid as IssueToolbar
 			root: "grid grid-cols-[auto_1fr_auto] gap-2",
 			search: "col-span-3 sm:col-span-1 sm:col-start-2",
 			group: "sm:row-start-1",
@@ -33,7 +32,6 @@
 		ownerHandle: string;
 		repoName: string;
 		filter: PipelineFilter;
-		/** how many runs match the tab and query */
 		total: number | Promise<number>;
 	}
 
@@ -41,7 +39,6 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}/pipelines`);
 
-	// keep the query when switching tabs
 	const segmentHref = (kind: PipelineFilter) => {
 		const query = page.url.searchParams.get("q");
 		const suffix = query ? `&q=${encodeURIComponent(query)}` : "";
@@ -57,7 +54,6 @@
 	</div>
 
 	<ButtonGroup class={classes.group()}>
-		<!-- no manual segment: the appview only filters push and pull request -->
 		<Button
 			size="small"
 			href={segmentHref("all")}

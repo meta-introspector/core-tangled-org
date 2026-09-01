@@ -385,16 +385,11 @@
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
-		await mergeCommit(
-			agent,
-			data.publicConfig.knotMirrorUrl,
-			data.repo.knot,
-			{
-				target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.hash },
-				source: { repo: data.sourceRepoDid, commit: head },
-				style: "rebase"
-			}
-		);
+		await mergeCommit(agent, data.publicConfig.knotMirrorUrl, data.repo.knot, {
+			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.hash },
+			source: { repo: data.sourceRepoDid, commit: head },
+			style: "rebase"
+		});
 		await putPullStatus(agent, data.uri, "merged");
 		pull = { ...pull, state: "merged" };
 	});
@@ -413,8 +408,6 @@
 
 	const sourceBranch = $derived(pull.source?.branch ?? "");
 
-	// a fork's workflows run only once someone with push access vouches for the round,
-	// and only while nothing has run for its head yet
 	const ciApproval = $derived(
 		canPush &&
 			pullState === "open" &&

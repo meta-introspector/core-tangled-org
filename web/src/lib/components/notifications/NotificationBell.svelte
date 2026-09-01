@@ -30,7 +30,6 @@
 
 	const auth = getAuth();
 
-	// the appview preview serves five rows and sends the rest to the full page
 	const PREVIEW_LIMIT = 5;
 
 	let readFilter = $state<ReadFilter>("unread");
@@ -66,13 +65,9 @@
 		notifications.map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
 	);
 
-	// the badge counts everything unread, not the rows this filter shows
 	const unreadCount = $derived(totalUnread);
 	const badge = $derived(unreadCount > 99 ? "99+" : String(unreadCount));
 
-	// the unread tab filters on the data as it loaded, never on the local read
-	// state, so toggling a row restyles it in place instead of dropping it out of
-	// the list under the cursor.
 	const unreadOnLoad = $derived(new Set(notifications.filter((n) => !n.read).map((n) => n.uri)));
 
 	const filtered = $derived(
@@ -107,7 +102,6 @@
 		await markAllNotificationsRead(deliberi).catch(() => {});
 	};
 
-	// the popover survives a client-side navigation unless something closes it
 	const dismiss = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
 		const popover = event.currentTarget.closest("[popover]");
 		if (popover instanceof HTMLElement) popover.hidePopover();
@@ -133,7 +127,6 @@
 	{/if}
 {/snippet}
 
-<!-- the popover needs the room a phone does not have, so mobile goes to the page -->
 <div class="relative flex md:hidden">
 	<Button
 		variant="ghost"

@@ -61,7 +61,6 @@
 	}}
 />
 
-<!-- logged in to several accounts: the reply box carries an account picker -->
 <Story
 	name="Replying with several accounts"
 	parameters={{ auth: { accounts: 2 } }}
@@ -77,8 +76,6 @@
 	}}
 />
 
-<!-- someone else's reply, with a moderation service configured: the actions row offers a
-	report menu instead of edit/delete -->
 <Story
 	name="Reporting a reply"
 	parameters={{
@@ -100,7 +97,6 @@
 	}}
 />
 
-<!-- an edit keeps the record's author, so no picker even with several accounts -->
 <Story
 	name="Editing with several accounts"
 	args={{ thread: myThread }}

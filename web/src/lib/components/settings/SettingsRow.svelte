@@ -3,21 +3,12 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 
 	interface Props {
-		/** plain-text label — omit and render whatever you need through `label` */
 		title?: string;
-		/** pass an array to get one line each */
 		description?: string | string[];
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		/** replaces `title`/`icon` when the leading side is more than a label */
 		label?: Snippet;
 		children?: Snippet;
-		/** top-align the control instead of centring it, for tall right-hand content */
 		align?: "center" | "start";
-		/**
-		 * drop the trailing controls onto their own line below sm. Set it wherever the
-		 * design does: rows carrying a 320px field, a long identifier, or a labelled
-		 * button next to a wide leading block. Short label/toggle pairs stay on one line.
-		 */
 		stack?: boolean;
 		class?: string;
 	}
@@ -70,7 +61,6 @@
 		</span>
 	{/if}
 	{#if children}
-		<!-- a field that wants the whole width says so with `w-full sm:w-80` and fills it instead -->
 		<div
 			class="flex items-center gap-2 {stack
 				? 'w-full justify-end sm:w-auto sm:shrink-0'

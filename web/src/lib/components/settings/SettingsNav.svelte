@@ -28,11 +28,7 @@
 	};
 </script>
 
-<!-- Below md the panel is only as wide as the phone, so the sidebar collapses into
-     a native picker rather than seven rows that push the page content off-screen.
-     The hairline under it stands in for the sidebar's edge. -->
 <div class="flex w-full flex-col gap-4 md:hidden">
-	<!-- the active tab lives in the url, so navigation is what updates it: no two way binding -->
 	<Select {options} value={active} onSelect={jump} {label} icon={ActiveGlyph} />
 	<Separator />
 </div>

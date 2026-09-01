@@ -36,7 +36,6 @@ const pinned = [
 	"height"
 ];
 
-/** where a `position: fixed` box in this parent resolves its origin from. */
 const fixedOrigin = (parent: HTMLElement) => {
 	const probe = document.createElement("div");
 	probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:0";
@@ -62,7 +61,6 @@ export const popoverExit =
 			const parent = node.parentElement;
 			if (!parent) return;
 			const origin = fixedOrigin(parent);
-			// read the box while the popover is still open — a frame later it is gone
 			const box = node.getBoundingClientRect();
 			const pin: Record<string, string> = {
 				display: getComputedStyle(node).display,

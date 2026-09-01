@@ -49,8 +49,6 @@
 		)
 	);
 
-	// green means "nothing left to do on this step", not "you may continue" —
-	// every field here is optional and Next is never blocked
 	const profileComplete = $derived(
 		(draft.avatarFile !== null || Boolean(loadedProfile?.avatar)) &&
 			[draft.description, draft.pronouns, draft.website].every((value) => value.trim() !== "")

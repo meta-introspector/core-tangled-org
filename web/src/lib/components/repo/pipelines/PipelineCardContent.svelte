@@ -3,8 +3,6 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			// does not wrap: a long branch name wraps inside the trigger group instead, so the
-			// sha stays pinned top-right
 			header: "flex items-start justify-between gap-3 pb-2 md:pb-0",
 			trigger: "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1",
 			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-1 text-foreground-default",
@@ -20,7 +18,6 @@
 			durationIcon: "size-3 shrink-0"
 		},
 		variants: {
-			// the trigger line is only a link once a workflow exists to open
 			linked: {
 				true: { triggerRow: "no-underline hover:underline" },
 				false: {}
@@ -65,7 +62,6 @@
 
 	const duration = $derived(totalDuration(pipeline));
 
-	// links to the first workflow's logs, plain text until a spindle reports one
 	const href = $derived(
 		pipeline.workflows.length > 0
 			? resolve(

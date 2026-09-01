@@ -9,7 +9,6 @@
 			clear: "absolute right-0.5"
 		},
 		variants: {
-			// room for the clear button so the text does not run under it
 			filled: {
 				true: { input: "pr-9" },
 				false: {}
@@ -30,14 +29,12 @@
 	import type { PipelineFilter } from "./pipeline";
 
 	interface Props {
-		/** kept in the form so searching does not reset the tab */
 		filter: PipelineFilter;
 	}
 
 	let { filter }: Props = $props();
 
 	let form: HTMLFormElement;
-	// seed from the url so the query (and the clear button) survive a submit
 	let value = $state(page.url.searchParams.get("q") ?? "");
 
 	const clear = () => {

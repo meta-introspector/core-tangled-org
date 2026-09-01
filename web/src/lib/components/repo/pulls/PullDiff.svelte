@@ -108,7 +108,8 @@
 						<Button
 							href={downloadUrls.diff as "/"}
 							data-sveltekit-reload
-							icon={FileDiff}><span class="hidden sm:inline">Download diff</span></Button
+							icon={FileDiff}
+							><span class="hidden sm:inline">Download diff</span></Button
 						>
 					</span>
 				{/if}

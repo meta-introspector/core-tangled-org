@@ -67,7 +67,6 @@ const seedOf = (key: string): number => {
 	return hash >>> 0;
 };
 
-// mulberry32, so one path always invents the same history
 const random = (seed: number) => {
 	let state = seed;
 	return () => {
@@ -80,10 +79,6 @@ const random = (seed: number) => {
 
 const DAY_MS = 86_400_000;
 
-/**
- * an invented history for one path: deterministic in `${repo}:${path}`, newest
- * first, spread over enough months to group and often long enough to paginate
- */
 export const mockFileHistory = (
 	repo: string,
 	path: string,

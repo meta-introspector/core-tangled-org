@@ -7,10 +7,6 @@ export type DidRkey = Did & { readonly [didRkey]: true };
 export const parseDidRkey = (did: string | undefined): DidRkey | undefined =>
 	did !== undefined && isDid(did) && isRecordKey(did) ? (did as DidRkey) : undefined;
 
-// mirrors org.tangled.temp.notification.listNotifications#notification, plus the
-// repo and issue/pull details the appview page renders. the xrpc method only
-// hands back at-uris for those, so a real loader has to hydrate them from bobbin
-// before it can build this shape.
 export type NotificationType =
 	| "repo_starred"
 	| "followed"

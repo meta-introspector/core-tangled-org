@@ -19,7 +19,6 @@
 		profileDid: string;
 		profileLabel?: string;
 		initialVouch?: DirectVouch | null;
-		// indirect vouches from the viewer's network, shown inside the modal
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
 		insetShadow?: boolean;

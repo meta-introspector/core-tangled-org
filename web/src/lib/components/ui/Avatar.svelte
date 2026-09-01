@@ -1,9 +1,6 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
-	// the sizes the design system names, from Figma's User component (node 723:254).
-	// Size=Header is not a rung here: it draws the same 26px circle as Size=Large
-	// and differs only in the text style beside it.
 	export const avatar = tv({
 		base: "shrink-0 rounded-full border border-border-default",
 		variants: {
@@ -25,9 +22,6 @@
 
 	export type AvatarSize = NonNullable<VariantProps<typeof avatar>["size"]>;
 
-	// the spacing unit is 4px, so these are the class numbers times four. the avatar is
-	// fetched at twice this so that it stays sharp at 2x. `full` has no size of its own,
-	// the layout decides it, so there is nothing to fetch at.
 	const sizePx = {
 		mini: 13,
 		small: 17,

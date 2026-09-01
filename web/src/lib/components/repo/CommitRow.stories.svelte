@@ -18,7 +18,6 @@
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const cells = async ({ canvas }: PlayContext) => {
-		// desktop and mobile rows each render the sha cluster
 		await expect(canvas.getAllByTitle("Copy SHA")).toHaveLength(2);
 		const chip = canvas.getAllByRole("link", { name: commit.shortHash })[0];
 		await expect(chip).toHaveAttribute("href", `/dawn/tangled/commit/${commit.hash}`);
@@ -45,7 +44,6 @@
 		}
 	});
 
-	// a row is a subgrid of CommitRows' columns, so it needs that grid around it
 	const frame = "divide-y divide-border-default border-y border-border-default";
 </script>
 

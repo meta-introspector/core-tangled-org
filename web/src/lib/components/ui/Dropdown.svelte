@@ -99,8 +99,6 @@
 	const focusTrigger = () => {
 		triggerElement?.focus();
 	};
-	// intentionally not $state: only used for imperative focus, and reactive
-	// reads inside DropdownItem's register $effect would loop it forever
 	let items: HTMLElement[] = [];
 
 	const close = () => {
@@ -166,9 +164,6 @@
 
 	setContext("dropdown-close", close);
 	setContext("dropdown-register", (el: HTMLElement) => {
-		// insert in DOM order, not mount order, since conditionally rendered
-		// items can register after already-registered items that appear later
-		// in the DOM
 		const index = items.findIndex(
 			(item) => item.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING
 		);

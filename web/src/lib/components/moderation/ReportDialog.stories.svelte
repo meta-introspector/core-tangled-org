@@ -11,14 +11,12 @@
 
 	const spam = "tools.ozone.report.defs#reasonMisleadingSpam";
 
-	// the reason field is a Combobox: a trigger button over a listbox popover
 	const pickReason = async () => {
 		await userEvent.click(screen.getByLabelText(/reason/i));
 		await userEvent.click(await screen.findByRole("option", { name: "Spam" }));
 	};
 	const details = "Posting the same link on every issue.";
 
-	// what the labeler answers with once it accepted the report
 	const reportAccepted = () =>
 		Response.json({
 			id: 4127,
@@ -47,7 +45,6 @@
 	});
 </script>
 
-<!-- Modal portals the dialog onto <body>, so the queries are document-wide, not canvas-scoped -->
 <Story name="Record" />
 
 <Story

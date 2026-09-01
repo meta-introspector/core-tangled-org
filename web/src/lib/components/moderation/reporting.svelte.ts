@@ -6,7 +6,6 @@ export interface Reporting {
 	canReport(authorDid: string): boolean;
 }
 
-/** Call at component init: reads the auth context. */
 export const createReporting = (labelerDid?: () => string | undefined): Reporting => {
 	const auth = getAuth();
 	const labeler = $derived(

@@ -32,8 +32,6 @@
 	});
 </script>
 
-<!-- the frame stretches to its container in the settings layout, so the stories put it
-     in a tall box rather than letting it hug its items -->
 <Story name="Default">
 	{#snippet template(args)}
 		<div class="flex h-142 w-44 items-stretch">
@@ -50,8 +48,6 @@
 	{/snippet}
 </Story>
 
-<!-- the sidebar is a md-and-up shape: narrow the browser under 768px and this story
-     renders the select it collapses into instead -->
 <Story name="Collapsed">
 	{#snippet template(args)}
 		<div class="flex w-94.5 items-stretch">

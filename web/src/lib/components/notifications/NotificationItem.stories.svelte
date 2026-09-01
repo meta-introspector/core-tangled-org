@@ -21,7 +21,6 @@
 
 	const read = (n: NotificationSummary): NotificationSummary => ({ ...n, read: true });
 
-	// a row is a subgrid of NotificationList's columns, so it needs that grid around it
 	const frame =
 		"grid grid-cols-[auto_1fr_auto] gap-x-4 divide-y divide-border-default overflow-hidden rounded-sm border border-border-default";
 

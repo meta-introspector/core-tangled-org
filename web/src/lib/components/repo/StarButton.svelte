@@ -107,7 +107,6 @@
 	const toggle = async () => {
 		const agent = auth.agent;
 		if (!agent || !relation.known || relation.loading || !repoDid) return;
-		// every read happens before begin(), which flips the relation to the intended state
 		const wasStarred = relation.active;
 		const existingRkey = relation.rkey;
 		const delta = wasStarred ? -1 : 1;
@@ -175,7 +174,6 @@
 </div>
 
 <style>
-	/* the three faces share one grid cell, so the icon never nudges the label as they swap */
 	.faces :global(.face) {
 		grid-column: 1;
 		grid-row: 1;

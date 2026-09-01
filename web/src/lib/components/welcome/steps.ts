@@ -12,5 +12,4 @@ export type WelcomeStepKey = (typeof WELCOME_STEPS)[number]["key"];
 
 export const WELCOME_TOTAL = WELCOME_STEPS.length;
 
-/** the last step has nothing left to skip past */
 export const LAST_STEP = WELCOME_TOTAL - 1;

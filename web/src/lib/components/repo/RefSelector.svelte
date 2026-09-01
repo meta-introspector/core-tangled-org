@@ -31,8 +31,6 @@
 		}
 	});
 
-	// no counts in the headings: the knot caps how many refs it hands back, so the length here
-	// is the loaded count rather than the repo's total, and it would not track the filter either
 	const options = $derived<SelectOption[]>([
 		...branches.map((branch) => ({
 			value: branch,

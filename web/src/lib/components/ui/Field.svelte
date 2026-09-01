@@ -8,8 +8,6 @@
 			subtitle: "typography-paragraph-small text-foreground-muted"
 		},
 		variants: {
-			// settings forms label their fields in small caps; the onboarding steps use
-			// sentence case, so the casing is a variant rather than baked into the slot
 			labelCase: {
 				upper: { label: "tracking-wide uppercase" },
 				normal: { label: "" }

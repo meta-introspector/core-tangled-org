@@ -7,7 +7,6 @@
 		backLabel: string;
 		backHref: string;
 		title: string;
-		/** pass an array to get one line each */
 		description?: string | string[];
 		children: Snippet;
 	}
@@ -19,8 +18,6 @@
 	);
 </script>
 
-<!-- Drill-downs are in-place content swaps: the sidebar stays put and the parent
-     tab stays active, so the only wayfinding is this back link above the title. -->
 <div class="flex items-center gap-2">
 	<a
 		href={resolve(backHref as "/")}
