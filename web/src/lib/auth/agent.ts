@@ -17,6 +17,17 @@ export interface ServiceAuthOptions {
 // did:web service id, with ports percent-encoded like serviceauth didweb.
 export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, "%3A")}`;
 
+export const hostForServiceDid = (did: string): string | null => {
+	if (!did.startsWith("did:web:")) return null;
+	const encoded = did.slice("did:web:".length);
+	if (encoded === "") return null;
+	try {
+		return decodeURIComponent(encoded);
+	} catch {
+		return null;
+	}
+};
+
 // mint a service-auth jwt for knot/spindle xrpc calls.
 export const mintServiceAuth = async (
 	agent: OAuthUserAgent,

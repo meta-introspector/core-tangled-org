@@ -12,22 +12,24 @@ import (
 type NotificationType string
 
 const (
-	NotificationTypeRepoStarred     NotificationType = "repo_starred"
-	NotificationTypeIssueCreated    NotificationType = "issue_created"
-	NotificationTypeIssueCommented  NotificationType = "issue_commented"
-	NotificationTypePullCreated     NotificationType = "pull_created"
-	NotificationTypePullCommented   NotificationType = "pull_commented"
-	NotificationTypeFollowed        NotificationType = "followed"
-	NotificationTypePullMerged      NotificationType = "pull_merged"
-	NotificationTypeIssueClosed     NotificationType = "issue_closed"
-	NotificationTypeIssueReopen     NotificationType = "issue_reopen"
-	NotificationTypePullClosed      NotificationType = "pull_closed"
-	NotificationTypePullReopen      NotificationType = "pull_reopen"
-	NotificationTypeUserMentioned   NotificationType = "user_mentioned"
-	NotificationTypeIssueAssigned   NotificationType = "issue_assigned"
-	NotificationTypeIssueUnassigned NotificationType = "issue_unassigned"
-	NotificationTypePullAssigned    NotificationType = "pull_assigned"
-	NotificationTypePullUnassigned  NotificationType = "pull_unassigned"
+	NotificationTypeRepoStarred         NotificationType = "repo_starred"
+	NotificationTypeIssueCreated        NotificationType = "issue_created"
+	NotificationTypeIssueCommented      NotificationType = "issue_commented"
+	NotificationTypePullCreated         NotificationType = "pull_created"
+	NotificationTypePullCommented       NotificationType = "pull_commented"
+	NotificationTypeFollowed            NotificationType = "followed"
+	NotificationTypePullMerged          NotificationType = "pull_merged"
+	NotificationTypeIssueClosed         NotificationType = "issue_closed"
+	NotificationTypeIssueReopen         NotificationType = "issue_reopen"
+	NotificationTypePullClosed          NotificationType = "pull_closed"
+	NotificationTypePullReopen          NotificationType = "pull_reopen"
+	NotificationTypeUserMentioned       NotificationType = "user_mentioned"
+	NotificationTypeIssueAssigned       NotificationType = "issue_assigned"
+	NotificationTypeIssueUnassigned     NotificationType = "issue_unassigned"
+	NotificationTypePullAssigned        NotificationType = "pull_assigned"
+	NotificationTypePullUnassigned      NotificationType = "pull_unassigned"
+	NotificationTypeKnotInvited         NotificationType = "knot_invited"
+	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
 )
 
 var SocialNotificationTypes = []NotificationType{
@@ -50,6 +52,8 @@ var WorkNotificationTypes = []NotificationType{
 	NotificationTypeIssueUnassigned,
 	NotificationTypePullAssigned,
 	NotificationTypePullUnassigned,
+	NotificationTypeKnotInvited,
+	NotificationTypeCollaboratorInvited,
 }
 
 // email digest types; social types (repo_starred, followed) are excluded.
@@ -77,6 +81,7 @@ type Notification struct {
 	Type         NotificationType
 	ActorDid     string
 	RepoDid      string
+	KnotDid      string
 	RepoName     string // not stored; filled from the repo cache when the digest reads
 	EntityAt     string // related issue/pull at-uri (for links); source itself for issue/pull
 	EntityTitle  string
@@ -109,6 +114,10 @@ func (n *Notification) Icon() string {
 		return "user-round-arrow-forward"
 	case NotificationTypeIssueUnassigned, NotificationTypePullUnassigned:
 		return "user-round-minus"
+	case NotificationTypeKnotInvited:
+		return "server"
+	case NotificationTypeCollaboratorInvited:
+		return "users-round"
 	default:
 		return ""
 	}
@@ -122,7 +131,8 @@ func (n *Notification) URL(res *idresolver.Resolver) string {
 		return did
 	}
 
-	if n.Type == NotificationTypeFollowed {
+	switch n.Type {
+	case NotificationTypeFollowed, NotificationTypeKnotInvited:
 		return "/" + resolve(n.ActorDid)
 	}
 	if n.RepoDid == "" || n.RepoName == "" {

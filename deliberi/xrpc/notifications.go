@@ -22,6 +22,10 @@ func (x *Xrpc) NotificationList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if x.Invites != nil {
+		x.Invites.Reconcile(r.Context(), did)
+	}
+
 	q := r.URL.Query()
 	filters := []orm.Filter{}
 	if q.Get("read") == "unread" {
@@ -65,6 +69,9 @@ func (x *Xrpc) NotificationList(w http.ResponseWriter, r *http.Request) {
 		if n.RepoDid != "" {
 			item.RepoDid = &n.RepoDid
 		}
+		if n.KnotDid != "" && n.Type == models.NotificationTypeKnotInvited {
+			item.KnotDid = &n.KnotDid
+		}
 		if n.EntityAt != "" {
 			switch syntax.ATURI(n.EntityAt).Collection().String() {
 			case "sh.tangled.repo.issue":
@@ -90,6 +97,10 @@ func (x *Xrpc) NotificationGetUnreadCount(w http.ResponseWriter, r *http.Request
 	if !ok {
 		writeError(w, xrpcerr.MissingActorDidError, http.StatusForbidden)
 		return
+	}
+
+	if x.Invites != nil {
+		x.Invites.Reconcile(r.Context(), did)
 	}
 
 	count, err := db.CountNotifications(x.DB, did, orm.FilterEq("read", 0))
