@@ -32,7 +32,7 @@ steps:
   - name: test web
     command: |
       cd web
-      corepack pnpm run test:unit -- --run
+      corepack pnpm run test
 
   - name: sync web static assets
     command: |

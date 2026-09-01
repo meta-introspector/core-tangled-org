@@ -35,7 +35,7 @@ steps:
   - name: run web unit tests
     command: |
       cd web
-      pnpm run test:unit -- --run
+      pnpm run test
 
   - name: build and deploy web dev worker
     command: |
