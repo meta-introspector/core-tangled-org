@@ -11,6 +11,7 @@
 		"deploy:cloudflare-dev": "./scripts/deploy-cloudflare-dev.sh",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"lint": "prettier --check . && eslint .",
+		"lint:cached": "prettier --check --cache . && eslint . --cache",
 		"format": "prettier --write .",
 		"test": "vitest --run --project server",
 		"test:storybook": "vitest --run --project storybook",
