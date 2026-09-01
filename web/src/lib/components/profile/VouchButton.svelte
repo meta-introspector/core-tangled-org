@@ -8,6 +8,7 @@
 	import X from "$icon/x";
 	import Check from "$icon/check";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
 	import NetworkVouches from "./NetworkVouches.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
@@ -18,7 +19,7 @@
 		profileDid: string;
 		profileLabel?: string;
 		initialVouch?: DirectVouch | null;
-		// indirect vouches from the viewer's network, shown inside the popover
+		// indirect vouches from the viewer's network, shown inside the modal
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
 		insetShadow?: boolean;
@@ -40,16 +41,10 @@
 	let committed = $state<{ did: string; vouch: DirectVouch | null } | null>(null);
 	const current = $derived(committed?.did === profileDid ? committed.vouch : initialVouch);
 
-	// popover form state
 	type Choice = VouchKind | "none";
+	let open = $state(false);
 	let choice = $state<Choice>("none");
 	let reason = $state("");
-
-	let popoverEl = $state<HTMLDivElement>();
-	// unique per instance: the same subject can render more than one vouch button on a
-	// page (e.g. several profile hovercards), and a did-derived id would collide
-	const uid = $props.id();
-	const popoverId = `vouch-popover-${uid}`;
 
 	const label = $derived(profileLabel ?? "this user");
 
@@ -90,10 +85,10 @@
 				};
 	});
 
-	const onToggle = (event: ToggleEvent) => {
-		if (event.newState !== "open") return;
+	const start = () => {
 		choice = current?.kind ?? "none";
 		reason = current?.reason ?? "";
+		open = true;
 	};
 
 	const choices: { value: Choice; icon: typeof ShieldCheck; text: string }[] = [
@@ -113,7 +108,7 @@
 			await putVouch(agent, profileDid, { kind: choice, reason: trimmed || undefined });
 			committed = { did: profileDid, vouch: { kind: choice, reason: trimmed || undefined } };
 		}
-		popoverEl?.hidePopover();
+		open = false;
 	});
 </script>
 
@@ -123,39 +118,29 @@
 		class="w-full gap-2 {trigger.colorClass}"
 		icon={trigger.icon}
 		{insetShadow}
-		popovertarget={popoverId}
-		popovertargetaction="toggle"
+		onclick={start}
 	>
 		{trigger.text}
 	</Button>
 
-	<div
-		bind:this={popoverEl}
-		id={popoverId}
-		popover="auto"
-		ontoggle={onToggle}
-		class="m-auto w-[95%] space-y-4 rounded-lg border border-border-default bg-background-default p-4 text-foreground-default shadow-lg backdrop:bg-black/40 md:w-96"
-	>
-		<div>
-			<p class="typography-paragraph-large font-semibold">Vouch for {label}</p>
-			<p class="typography-paragraph-small text-foreground-subtle">
-				{#if current}
-					You {current.kind === "vouch" ? "vouched for" : "denounced"}
-					{label}. You can change your decision below.
-				{:else}
-					Vouching builds a web-of-trust across Tangled. Vouch for users you have had
-					positive interactions with.
-					<a
-						href="https://blog.tangled.org/vouching"
-						target="_blank"
-						rel="external noopener noreferrer"
-						class="inline-flex items-center gap-1 hover:underline"
-					>
-						Read more <ArrowRight class="size-3" aria-hidden="true" />
-					</a>
-				{/if}
-			</p>
-		</div>
+	<Modal bind:open title="Vouch for {label}" titleIcon={trigger.icon}>
+		<p class="text-foreground-muted">
+			{#if current}
+				You {current.kind === "vouch" ? "vouched for" : "denounced"}
+				{label}. You can change your decision below.
+			{:else}
+				Vouching builds a web-of-trust across Tangled. Vouch for users you have had positive
+				interactions with.
+				<a
+					href="https://blog.tangled.org/vouching"
+					target="_blank"
+					rel="external noopener noreferrer"
+					class="inline-flex items-center gap-1 hover:underline"
+				>
+					Read more <ArrowRight class="size-3" aria-hidden="true" />
+				</a>
+			{/if}
+		</p>
 
 		{#if networkVouches.length > 0}
 			<div class="space-y-1">
@@ -203,14 +188,13 @@
 
 		<ErrorAlert label={save.error} />
 
-		<div class="flex gap-2">
+		{#snippet footer()}
 			<Button
 				variant="default"
 				class="flex-1 gap-2"
 				icon={X}
 				disabled={save.loading}
-				popovertarget={popoverId}
-				popovertargetaction="hide"
+				onclick={() => (open = false)}
 			>
 				Cancel
 			</Button>
@@ -223,6 +207,6 @@
 			>
 				{current ? "Update" : "Save"}
 			</Button>
-		</div>
-	</div>
+		{/snippet}
+	</Modal>
 {/if}
