@@ -2,7 +2,9 @@ package config
 
 import (
 	"context"
+	"fmt"
 
+	"github.com/bluesky-social/indigo/atproto/syntax"
 	"github.com/sethvargo/go-envconfig"
 )
 
@@ -30,7 +32,8 @@ type Config struct {
 	KvApiToken          string `env:"DELIBERI_KV_API_TOKEN"`
 	KvNamespaceID       string `env:"DELIBERI_KV_NAMESPACE_ID"`
 
-	TurnstileSecretKey string `env:"DELIBERI_TURNSTILE_SECRET_KEY"`
+	TurnstileSecretKey string   `env:"DELIBERI_TURNSTILE_SECRET_KEY"`
+	TrustedServiceDIDs []string `env:"DELIBERI_TRUSTED_SERVICE_DIDS"`
 
 	Dev bool `env:"DELIBERI_DEV, default=false"`
 }
@@ -51,10 +54,26 @@ func (c *Config) SignupEnabled() bool {
 	return c.Pds.AdminSecret != ""
 }
 
+func (c *Config) TrustsService(did string) bool {
+	for _, trusted := range c.TrustedServiceDIDs {
+		if did == trusted {
+			return true
+		}
+	}
+	return false
+}
+
 func Load(ctx context.Context) (*Config, error) {
 	var cfg Config
 	if err := envconfig.Process(ctx, &cfg); err != nil {
 		return nil, err
+	}
+	for i, value := range cfg.TrustedServiceDIDs {
+		did, err := syntax.ParseDID(value)
+		if err != nil {
+			return nil, fmt.Errorf("DELIBERI_TRUSTED_SERVICE_DIDS: %w", err)
+		}
+		cfg.TrustedServiceDIDs[i] = did.String()
 	}
 	return &cfg, nil
 }

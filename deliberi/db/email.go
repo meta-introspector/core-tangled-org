@@ -125,6 +125,28 @@ func GetEmailToDid(e Execer, emails []string, isVerifiedFilter bool) (map[string
 	return assoc, rows.Err()
 }
 
+func GetVerifiedEmailAddresses(e Execer, did string) ([]string, error) {
+	rows, err := e.Query(`
+		select lower(email)
+		from emails
+		where did = ? and verified = 1
+		order by lower(email)
+		limit 250`, did)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var addresses []string
+	for rows.Next() {
+		var address string
+		if err := rows.Scan(&address); err != nil {
+			return nil, err
+		}
+		addresses = append(addresses, address)
+	}
+	return addresses, rows.Err()
+}
+
 func GetVerificationCodeForEmail(e Execer, did string, email string) (string, error) {
 	query := `
 		select verification_code
