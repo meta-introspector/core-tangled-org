@@ -1,5 +1,5 @@
-use std::collections::{HashMap, HashSet};
 use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use crate::client::{AclListing, Completeness, KnotClient, KnotClientError, knot_
 use crate::gate::CapabilityGate;
 use crate::registry::KnotRegistry;
 use crate::roster::{AclKind, Cursor, Roster};
-use crate::stream::{FeedHandler, StreamConfig, run_stream};
+use crate::stream::{Feed, FeedHandler, StreamConfig, run_stream};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
 const RECONCILE_INTERVAL: Duration = Duration::from_secs(300);
@@ -66,15 +66,15 @@ impl Orchestrator {
             .into_iter()
             .filter(|host| !subscribed.contains_key(host) && !unspawnable.contains(host))
             .collect();
-        let approved: Vec<KnotHostKey> = futures::stream::iter(candidates)
-            .map(|host| async move { self.gate.has_knot_acl(&host).await.then_some(host) })
+        let approved: Vec<(KnotHostKey, Feed)> = futures::stream::iter(candidates)
+            .map(|host| async move { self.gate.admit(&host).await.map(|feed| (host, feed)) })
             .buffer_unordered(PROBE_CONCURRENCY)
             .filter_map(|approved| async move { approved })
             .collect()
             .await;
         approved
             .into_iter()
-            .for_each(|host| match self.spawn(&host) {
+            .for_each(|(host, feed)| match self.spawn(&host, feed) {
                 Some(token) => {
                     subscribed.insert(host, token);
                 }
@@ -85,12 +85,12 @@ impl Orchestrator {
             });
     }
 
-    fn spawn(&self, host: &KnotHostKey) -> Option<CancellationToken> {
+    fn spawn(&self, host: &KnotHostKey, feed: Feed) -> Option<CancellationToken> {
         let endpoint = knot_endpoint(host.as_str(), self.dev, self.allow_private).ok()?;
         let knot_did = host_to_knot_did(host.as_str())?;
         let roster = Arc::new(Mutex::new(Roster::new(
             self.store.clone(),
-            knot_did,
+            knot_did.clone(),
             self.registry.clone(),
             host.clone(),
         )));
@@ -107,8 +107,9 @@ impl Orchestrator {
             acl: nudge_tx,
         };
         let stream_endpoint = endpoint.clone();
+        let stream_cursor = crate::stream::Cursor::start(feed);
         tokio::spawn(async move {
-            run_stream(&stream_cfg, &stream_endpoint, &handlers, 0).await;
+            run_stream(&stream_cfg, &stream_endpoint, stream_cursor, &handlers).await;
         });
 
         let client = self.client.clone();
@@ -120,6 +121,7 @@ impl Orchestrator {
             let ctx = ReconcileCtx {
                 client: &client,
                 endpoint: &endpoint,
+                knot: &knot_did,
                 host: &host_owned,
                 registry: &registry,
                 roster: &roster,
@@ -158,22 +160,19 @@ impl KnotHandlers {
 }
 
 impl FeedHandler for KnotHandlers {
-    fn member_invite(&self, _subject: &Did<DefaultStr>) {
+    fn roster_changed(&self) {
         self.nudge(Nudge::Full);
     }
 
-    fn collaborator_invite(&self, repo: &Did<DefaultStr>, _subject: &Did<DefaultStr>) {
+    fn repo_roster_changed(&self, repo: &Did<DefaultStr>) {
         self.nudge(Nudge::Repo(repo.clone()));
-    }
-
-    fn outdated_cursor(&self) {
-        self.nudge(Nudge::Full);
     }
 }
 
 struct ReconcileCtx<'a> {
     client: &'a KnotClient,
     endpoint: &'a KnotHost,
+    knot: &'a Did<DefaultStr>,
     host: &'a KnotHostKey,
     registry: &'a KnotRegistry,
     roster: &'a Mutex<Roster>,
@@ -259,23 +258,17 @@ async fn apply_batch(ctx: &ReconcileCtx<'_>, batch: NudgeBatch) {
 async fn reconcile_once(ctx: &ReconcileCtx<'_>) {
     let horizon = ctx.roster.lock().max_cursor();
 
-    let members = ctx.client.list_members(ctx.endpoint).await;
+    let members = ctx.client.list_members(ctx.endpoint, ctx.knot).await;
     reconcile_listing(ctx, AclKind::Member, members, horizon);
 
     futures::stream::iter(ctx.registry.repos(ctx.host))
-        .for_each(|repo| async move {
-            reconcile_repo_once(ctx, &repo, horizon).await
-        })
+        .for_each(|repo| async move { reconcile_repo_once(ctx, &repo, horizon).await })
         .await;
 
     ctx.roster.lock().purge_legacy();
 }
 
-async fn reconcile_repo_once(
-    ctx: &ReconcileCtx<'_>,
-    repo: &Did<DefaultStr>,
-    horizon: Cursor,
-) {
+async fn reconcile_repo_once(ctx: &ReconcileCtx<'_>, repo: &Did<DefaultStr>, horizon: Cursor) {
     let collaborators = ctx.client.list_collaborators(ctx.endpoint, repo).await;
     reconcile_listing(ctx, AclKind::Collaborator(repo), collaborators, horizon);
 }
@@ -356,6 +349,7 @@ mod tests {
     struct Harness {
         server: MockServer,
         endpoint: KnotHost,
+        knot: Did<DefaultStr>,
         host: KnotHostKey,
         registry: Arc<KnotRegistry>,
         store: Arc<EdgeStore>,
@@ -368,6 +362,7 @@ mod tests {
             ReconcileCtx {
                 client: &self.client,
                 endpoint: &self.endpoint,
+                knot: &self.knot,
                 host: &self.host,
                 registry: &self.registry,
                 roster: &self.roster,
@@ -384,7 +379,7 @@ mod tests {
         let knot_did = host_to_knot_did(host.as_str()).unwrap();
         let roster = Arc::new(Mutex::new(Roster::new(
             store.clone(),
-            knot_did,
+            knot_did.clone(),
             registry.clone(),
             host.clone(),
         )));
@@ -392,6 +387,7 @@ mod tests {
         Harness {
             server,
             endpoint,
+            knot: knot_did,
             host,
             registry,
             store,
@@ -570,27 +566,27 @@ mod tests {
     }
 
     #[test]
-    fn handlers_nudge_full_for_member_and_outdated_events() {
+    fn handlers_nudge_full_for_roster_changes() {
         let (tx, mut rx) = mpsc::channel(4);
         let handlers = KnotHandlers {
             host: KnotHostKey::new("oyster.cafe"),
             acl: tx,
         };
-        handlers.member_invite(&did("did:plc:boltless"));
-        handlers.outdated_cursor();
+        handlers.roster_changed();
+        handlers.roster_changed();
         assert!(matches!(rx.try_recv(), Ok(Nudge::Full)));
         assert!(matches!(rx.try_recv(), Ok(Nudge::Full)));
         assert!(rx.try_recv().is_err());
     }
 
     #[test]
-    fn handlers_nudge_repo_for_collaborator_invites() {
+    fn handlers_nudge_repo_for_repo_roster_changes() {
         let (tx, mut rx) = mpsc::channel(4);
         let handlers = KnotHandlers {
             host: KnotHostKey::new("oyster.cafe"),
             acl: tx,
         };
-        handlers.collaborator_invite(&did("did:plc:scallop"), &did("did:plc:olaren"));
+        handlers.repo_roster_changed(&did("did:plc:scallop"));
         assert_eq!(rx.try_recv(), Ok(Nudge::Repo(did("did:plc:scallop"))),);
     }
 
@@ -599,6 +595,7 @@ mod tests {
         let Harness {
             server,
             endpoint,
+            knot,
             host,
             registry,
             store,
@@ -631,6 +628,7 @@ mod tests {
             let ctx = ReconcileCtx {
                 client: &client,
                 endpoint: &endpoint,
+                knot: &knot,
                 host: &loop_host,
                 registry: &loop_registry,
                 roster: &loop_roster,
