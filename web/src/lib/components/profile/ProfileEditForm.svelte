@@ -111,13 +111,25 @@
 	{/if}
 
 	<div class="flex items-center justify-between gap-2">
-		<Button type="submit" variant="default" class="w-full gap-2" loading={save.loading}>
-			<Check class="size-4" aria-hidden="true" />
-			Save
-		</Button>
-		<Button variant="default" class="w-full gap-2" disabled={save.loading} onclick={onCancel}>
+		<Button
+			insetShadow={true}
+			variant="default"
+			class="w-full gap-2"
+			disabled={save.loading}
+			onclick={onCancel}
+		>
 			<X class="size-4" aria-hidden="true" />
 			Cancel
+		</Button>
+		<Button
+			insetShadow={true}
+			type="submit"
+			variant="default"
+			class="w-full gap-2"
+			loading={save.loading}
+		>
+			<Check class="size-4" aria-hidden="true" />
+			Save
 		</Button>
 	</div>
 </form>
