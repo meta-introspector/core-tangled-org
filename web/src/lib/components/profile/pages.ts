@@ -27,7 +27,9 @@ import { fetchPage } from "$lib/api/pagination";
 import { IdentityCache, INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import {
 	getProfile,
+	getProfileActivity,
 	getProfiles,
+	type ProfileActivityRepoRef,
 	type RecordView,
 	type RepoRecord,
 	type ProfileRecord
@@ -46,10 +48,13 @@ import type {
 	VouchData,
 	StarData,
 	ProfileCardData,
-	DirectVouch
+	DirectVouch,
+	ActivityPull,
+	ActivityRepoRef,
+	ProfileActivityData,
+	ProfileActivityMonth
 } from "$lib/components/profile/types";
 import { repoKey } from "$lib/components/profile/types";
-
 export const PROFILE_PAGE_LIMIT = 30;
 
 export interface ListPage<T> {
@@ -478,4 +483,81 @@ export const fetchPinned = async (
 	return keys
 		.map((key) => cards.get(key))
 		.filter((card): card is RepoCardData => card !== undefined);
+};
+
+const PROFILE_ACTIVITY_MONTHS = 7;
+
+const monthOffset = (value: string, now: Date): number | null => {
+	const date = new Date(value);
+	if (Number.isNaN(date.getTime()) || date > now) return null;
+	const offset =
+		(now.getUTCFullYear() - date.getUTCFullYear()) * 12 +
+		(now.getUTCMonth() - date.getUTCMonth());
+	return offset >= 0 && offset < PROFILE_ACTIVITY_MONTHS ? offset : null;
+};
+
+const activityPullState = (state: string): ActivityPull["state"] => {
+	if (state === "closed") return "closed";
+	if (state === "merged") return "merged";
+	return "open";
+};
+
+const activityRepoRef = (
+	repo: ProfileActivityRepoRef,
+	profileDid: string,
+	profileHandle: string
+): ActivityRepoRef => ({
+	repoDid: repo.did ?? "",
+	ownerHandle:
+		repo.ownerDid === profileDid
+			? profileHandle
+			: repo.ownerHandle.endsWith(".invalid")
+				? repo.ownerDid
+				: repo.ownerHandle,
+	name: repo.name
+});
+
+export interface ProfileActivityOptions {
+	did: string;
+	handle: string;
+	now?: Date;
+}
+
+export const fetchProfileActivity = async (
+	ctx: BobbinContext,
+	{ did, handle, now = new Date() }: ProfileActivityOptions
+): Promise<ProfileActivityData> => {
+	const profileHandle = handle.endsWith(".invalid") ? did : handle;
+	const output = await getProfileActivity(ctx, did, PROFILE_ACTIVITY_MONTHS);
+	return {
+		months: output.months.flatMap((month): ProfileActivityMonth[] => {
+			const monthsAgo = monthOffset(month.start, now);
+			if (monthsAgo === null) return [];
+			return [
+				{
+					monthsAgo,
+					commits: Math.max(0, month.commits),
+					repos: month.repos.map((item) => ({
+						...activityRepoRef(item.repo, did, profileHandle),
+						forked: item.kind === "forked"
+					})),
+					issues: month.issues.map((item) => ({
+						uri: item.uri,
+						rkey: rkeyFromUri(item.uri),
+						title: item.title,
+						state: item.state === "closed" ? "closed" : "open",
+						repo: activityRepoRef(item.repo, did, profileHandle)
+					})),
+					pulls: month.pulls.map((item) => ({
+						uri: item.uri,
+						rkey: rkeyFromUri(item.uri),
+						title: item.title,
+						state: activityPullState(item.state),
+						repo: activityRepoRef(item.repo, did, profileHandle)
+					}))
+				}
+			];
+		}),
+		truncated: output.truncated
+	};
 };

@@ -4,10 +4,10 @@ import { TYPE_MINIDOC } from "$lib/api/enrich";
 import {
 	fetchPeoplePage,
 	fetchPinned,
+	fetchProfileActivity,
 	fetchReposPage,
 	fetchStarredPage
 } from "$lib/components/profile/pages";
-
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 
 const requestBody = (fetchMock: ReturnType<typeof vi.fn>, index = 0) => {
@@ -214,5 +214,129 @@ describe("fetchStarredPage", () => {
 		expect(result.items[0].repoDid).toBe("did:plc:repo-one");
 		expect(result.items[0].name).toBe("repo-one-dup");
 		expect(result.items[1].repoDid).toBe("did:plc:repo-two");
+	});
+});
+
+describe("fetchProfileActivity", () => {
+	it("maps one hydrated Bobbin response into the profile view model", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			Response.json({
+				months: [
+					{
+						start: "2026-09-01T00:00:00Z",
+						commits: 3,
+						repos: [
+							{
+								kind: "created",
+								repo: {
+									uri: "at://did:plc:alice/sh.tangled.repo/current",
+									did: "did:plc:current",
+									ownerDid: "did:plc:alice",
+									ownerHandle: "handle.invalid",
+									name: "current"
+								}
+							}
+						],
+						issues: [
+							{
+								uri: "at://did:plc:alice/sh.tangled.repo.issue/open",
+								title: "Open issue",
+								state: "open",
+								repo: {
+									uri: "at://did:plc:bob/sh.tangled.repo/target",
+									did: "did:plc:target",
+									ownerDid: "did:plc:bob",
+									ownerHandle: "handle.invalid",
+									name: "target"
+								}
+							}
+						],
+						pulls: [
+							{
+								uri: "at://did:plc:alice/sh.tangled.repo.pull/merged",
+								title: "Merged pull",
+								state: "merged",
+								repo: {
+									uri: "at://did:plc:bob/sh.tangled.repo/target",
+									did: "did:plc:target",
+									ownerDid: "did:plc:bob",
+									ownerHandle: "bob.test",
+									name: "target"
+								}
+							}
+						]
+					},
+					{
+						start: "2026-08-01T00:00:00Z",
+						commits: 0,
+						repos: [
+							{
+								kind: "forked",
+								repo: {
+									uri: "at://did:plc:alice/sh.tangled.repo/fork",
+									did: "did:plc:fork",
+									ownerDid: "did:plc:alice",
+									ownerHandle: "alice.test",
+									name: "fork"
+								}
+							}
+						],
+						issues: [],
+						pulls: []
+					},
+					{
+						start: "2026-03-01T00:00:00Z",
+						commits: 0,
+						repos: [],
+						issues: [
+							{
+								uri: "at://did:plc:alice/sh.tangled.repo.issue/closed",
+								title: "Closed issue",
+								state: "closed",
+								repo: {
+									uri: "at://did:plc:bob/sh.tangled.repo/target",
+									did: "did:plc:target",
+									ownerDid: "did:plc:bob",
+									ownerHandle: "bob.test",
+									name: "target"
+								}
+							}
+						],
+						pulls: []
+					}
+				],
+				truncated: true
+			})
+		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.test", fetch: fetchMock });
+
+		const activity = await fetchProfileActivity(ctx, {
+			did: "did:plc:alice",
+			handle: "alice.test",
+			now: new Date("2026-09-01T12:00:00Z")
+		});
+
+		expect(fetchMock).toHaveBeenCalledTimes(1);
+		const request = fetchMock.mock.calls[0][0];
+		const requestUrl = new URL(request instanceof Request ? request.url : String(request));
+		expect(requestUrl.pathname).toBe("/xrpc/sh.tangled.actor.getProfileActivity");
+		expect(requestUrl.searchParams.get("actor")).toBe("did:plc:alice");
+		expect(requestUrl.searchParams.get("months")).toBe("7");
+		expect(activity.months.map((month) => month.monthsAgo)).toEqual([0, 1, 6]);
+		expect(activity.truncated).toBe(true);
+		expect(activity.months[0].commits).toBe(3);
+		expect(activity.months[0].repos).toMatchObject([
+			{ name: "current", ownerHandle: "alice.test", forked: false }
+		]);
+		expect(activity.months[1].repos).toMatchObject([{ name: "fork", forked: true }]);
+		expect(activity.months[0].issues).toMatchObject([
+			{
+				rkey: "open",
+				state: "open",
+				repo: { repoDid: "did:plc:target", ownerHandle: "did:plc:bob", name: "target" }
+			}
+		]);
+		expect(activity.months[0].pulls).toMatchObject([{ rkey: "merged", state: "merged" }]);
+		expect(activity.months[2].issues).toMatchObject([{ rkey: "closed", state: "closed" }]);
 	});
 });
