@@ -8,6 +8,8 @@
 	const starred = notifications[2];
 	const merged = notifications[6];
 	const followed = notifications[4];
+	const knotInvite = notifications[7];
+	const collaboratorInvite = notifications[8];
 
 	const { Story } = defineMeta({
 		title: "Notifications/NotificationItem",
@@ -48,6 +50,18 @@
 </Story>
 
 <Story name="Merged pull" args={{ notification: merged }}>
+	{#snippet template(args)}
+		<div class={frame}><NotificationItem {...args} /></div>
+	{/snippet}
+</Story>
+
+<Story name="Knot invite" args={{ notification: knotInvite }}>
+	{#snippet template(args)}
+		<div class={frame}><NotificationItem {...args} /></div>
+	{/snippet}
+</Story>
+
+<Story name="Collaboration invite" args={{ notification: collaboratorInvite }}>
 	{#snippet template(args)}
 		<div class={frame}><NotificationItem {...args} /></div>
 	{/snippet}

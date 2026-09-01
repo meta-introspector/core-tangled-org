@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { notificationHref } from "./notification";
+import { notificationHref, notificationTarget } from "./notification";
 import type { NotificationSummary } from "./types";
 
 const summary = (overrides: Partial<NotificationSummary> = {}): NotificationSummary => ({
@@ -16,6 +16,13 @@ const summary = (overrides: Partial<NotificationSummary> = {}): NotificationSumm
 		title: "a bug"
 	},
 	...overrides
+});
+
+const knotOffer = summary({
+	type: "knot_invited",
+	knot: { did: "did:web:knot.test", domain: "knot.test" },
+	repo: undefined,
+	subject: undefined
 });
 
 describe("notificationHref", () => {
@@ -39,5 +46,21 @@ describe("notificationHref", () => {
 
 	it("falls back to the actor's page when there is no repo", () => {
 		expect(notificationHref(summary({ repo: undefined }))).toBe("/alice.test");
+	});
+
+	it("links knot offer at admin who made it, because knot pages don't exist yet", () => {
+		expect(notificationHref(knotOffer)).toBe("/alice.test");
+	});
+
+	it("links collaboration offer to its repository", () => {
+		expect(
+			notificationHref(summary({ type: "collaborator_invited", subject: undefined }))
+		).toBe("/alice.test/core");
+	});
+});
+
+describe("notificationTarget", () => {
+	it("titles knot offer with knot's domain", () => {
+		expect(notificationTarget(knotOffer)).toBe("knot.test");
 	});
 });

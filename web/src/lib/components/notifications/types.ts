@@ -18,7 +18,9 @@ export type NotificationType =
 	| "pull_reopen"
 	| "pull_assigned"
 	| "pull_unassigned"
-	| "user_mentioned";
+	| "user_mentioned"
+	| "knot_invited"
+	| "collaborator_invited";
 
 export type NotificationCategory = "work" | "social";
 
@@ -36,6 +38,11 @@ export interface NotificationRepo {
 	name: string;
 }
 
+export interface NotificationKnot {
+	did: string;
+	domain: string;
+}
+
 export interface NotificationSubject {
 	kind: "issue" | "pull";
 	uri: string;
@@ -51,6 +58,7 @@ export interface NotificationSummary {
 	createdAt: string;
 	actor: NotificationActor;
 	repo?: NotificationRepo;
+	knot?: NotificationKnot;
 	subject?: NotificationSubject;
 }
 
