@@ -79,7 +79,7 @@
 	});
 </script>
 
-<div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm drop-shadow-xs">
+<div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm">
 	<details id="file-{file.name}" {open} class="group w-full">
 		<summary
 			class={[
