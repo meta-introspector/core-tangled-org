@@ -48,6 +48,7 @@ export * as OrgTangledTempSpindleQuotaUnset from "./types/org/tangled/temp/spind
 export * as OrgTangledTempSpindleQuotaUsage from "./types/org/tangled/temp/spindle/quota/usage.js";
 export * as ShTangledActorDefs from "./types/sh/tangled/actor/defs.js";
 export * as ShTangledActorGetProfile from "./types/sh/tangled/actor/getProfile.js";
+export * as ShTangledActorGetProfileActivity from "./types/sh/tangled/actor/getProfileActivity.js";
 export * as ShTangledActorGetProfiles from "./types/sh/tangled/actor/getProfiles.js";
 export * as ShTangledActorGetTrending from "./types/sh/tangled/actor/getTrending.js";
 export * as ShTangledActorProfile from "./types/sh/tangled/actor/profile.js";
