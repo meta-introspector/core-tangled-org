@@ -2,6 +2,8 @@ use std::collections::HashMap;
 use std::convert::Infallible;
 use std::io::Cursor as IoCursor;
 
+use bobbin_edge_index::Offer;
+use bobbin_runtime::UnixMicros;
 use bytes::Bytes;
 use jacquard_api::com_atproto::sync::subscribe_repos;
 use jacquard_common::DefaultStr;
@@ -93,6 +95,49 @@ impl InviteEvent {
             .into_iter()
             .find(|kind| kind.collection() == collection.as_str())
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum InviteTarget {
+    Knot,
+    Repo(Did<DefaultStr>),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct InviteOp {
+    pub target: InviteTarget,
+    pub invitee: Did<DefaultStr>,
+    pub offer: Option<Offer>,
+}
+
+#[derive(Deserialize)]
+struct InviteWire {
+    #[serde(rename = "createdAt", deserialize_with = "crate::client::knot_stamp")]
+    created_at: UnixMicros,
+    #[serde(rename = "x-tngl-editor")]
+    editor: Did<DefaultStr>,
+}
+
+pub fn invite_op_of(op: &RecordOp, kind: InviteEvent, repo: &Did<DefaultStr>) -> Option<InviteOp> {
+    let target = match kind {
+        InviteEvent::KnotMember => InviteTarget::Knot,
+        InviteEvent::RepoCollaborator => InviteTarget::Repo(repo.clone()),
+    };
+    let invitee = Did::<DefaultStr>::new_owned(op.rkey.as_str()).ok()?;
+    let offer = if op.action.is_delete() {
+        None
+    } else {
+        let wire: InviteWire = serde_ipld_dagcbor::from_slice(op.record.as_deref()?).ok()?;
+        Some(Offer {
+            invited_by: wire.editor,
+            offered_at: wire.created_at,
+        })
+    };
+    Some(InviteOp {
+        target,
+        invitee,
+        offer,
+    })
 }
 
 #[derive(Deserialize)]
@@ -439,6 +484,38 @@ mod tests {
         bytes.extend(encode_one(&nest(MAX_CBOR_DEPTH - 4)));
         assert_eq!(decode_frame(&bytes).unwrap(), Frame::Other);
     }
+
+    #[test]
+    fn malformed_invite_never_decodes_to_offer() {
+        let collection = InviteEvent::KnotMember.collection();
+        let full = invite_record(collection, "2026-06-01T00:00:00Z", "did:plc:akshay");
+        let knot = Did::<DefaultStr>::new_owned("did:web:knot.oyster.cafe").unwrap();
+        let cases = [
+            (
+                "record key that isn't a did",
+                "3lkm2xqbolt2s",
+                full.clone(),
+            ),
+            (
+                "body cut short of its last field",
+                "did:plc:limpet",
+                full[..full.len() - 4].to_vec(),
+            ),
+        ];
+
+        cases.into_iter().for_each(|(case, rkey, body)| {
+            let op = RecordOp {
+                action: OpAction::Create,
+                collection: Nsid::<DefaultStr>::new_owned(collection).unwrap(),
+                rkey: Rkey::<DefaultStr>::new_owned(rkey).unwrap(),
+                record: Some(Bytes::from(body)),
+            };
+            assert!(
+                invite_op_of(&op, InviteEvent::KnotMember, &knot).is_none(),
+                "invite with {case} still decoded"
+            );
+        });
+    }
 }
 
 #[cfg(test)]
@@ -601,5 +678,13 @@ pub(crate) mod testcbor {
             pairs.push((t("cid"), Val::CidLink(cid)));
         }
         Val::Map(pairs)
+    }
+
+    pub(crate) fn invite_record(collection: &str, created_at: &str, editor: &str) -> Vec<u8> {
+        encode_one(&Val::Map(vec![
+            (t("$type"), t(collection)),
+            (t("createdAt"), t(created_at)),
+            (t("x-tngl-editor"), t(editor)),
+        ]))
     }
 }
