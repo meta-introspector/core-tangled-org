@@ -22,7 +22,7 @@
 	};
 
 	const linksToRaw = async ({ canvas }: PlayContext) => {
-		const raw = canvas.getByRole("link", { name: "Raw" });
+		const raw = canvas.getByRole("link", { name: "Open raw file" });
 		await expect(raw).toHaveAttribute(
 			"href",
 			"/dawn/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte"
@@ -36,8 +36,8 @@
 	};
 
 	const flipsView = async ({ canvas, userEvent }: PlayContext) => {
-		const source = canvas.getByRole("button", { name: "Source" });
-		const preview = canvas.getByRole("button", { name: "Preview" });
+		const source = canvas.getByRole("button", { name: "View source" });
+		const preview = canvas.getByRole("button", { name: "View rendered" });
 		await expect(preview).toHaveAttribute("aria-pressed", "true");
 		await userEvent.click(source);
 		await expect(source).toHaveAttribute("aria-pressed", "true");
@@ -100,6 +100,6 @@
 	play={async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("spindle")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "Download" })).toBeNull();
-		await expect(canvas.queryByRole("link", { name: "Raw" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Open raw file" })).toBeNull();
 	}}
 />
