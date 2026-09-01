@@ -2,11 +2,14 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import MarketingHome from "$lib/components/home/MarketingHome.svelte";
 	import TimelineView from "$lib/components/timeline/TimelineView.svelte";
-	import type { PageData } from "./$types";
-
-	let { data }: { data: PageData } = $props();
+	import { createTimelineFeed } from "$lib/components/timeline/timelineFeed.svelte";
 
 	const auth = getAuth();
+	const signedIn = $derived(Boolean(auth.currentUser));
+	const feedState = createTimelineFeed({
+		followingOnly: () => false,
+		enabled: () => signedIn
+	});
 </script>
 
 <svelte:head>
@@ -14,8 +17,15 @@
 	<meta name="description" content="The next-generation social coding platform." />
 </svelte:head>
 
-{#if auth.currentUser && data.timeline}
-	<TimelineView {...data.timeline} basePath="/" />
+{#if signedIn}
+	<TimelineView
+		feed={feedState.feed}
+		trending={feedState.trending}
+		loading={feedState.loading}
+		followingOnly={false}
+		signedIn={feedState.signedIn}
+		basePath="/"
+	/>
 {:else}
 	<MarketingHome />
 {/if}

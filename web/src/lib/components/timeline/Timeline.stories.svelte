@@ -18,3 +18,5 @@
 </Story>
 
 <Story name="Empty" args={{ feed: [], emptyMessage: "Nothing here yet." }} />
+
+<Story name="Skeleton fixture" args={{ feed }} />

@@ -7,6 +7,7 @@
 	import NotificationsPreview from "./NotificationsPreview.svelte";
 	import RecentsPreview from "./RecentsPreview.svelte";
 	import Timeline from "./Timeline.svelte";
+	import TimelineSkeleton from "./TimelineSkeleton.svelte";
 	import TrendingRepos from "./TrendingRepos.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
@@ -16,12 +17,14 @@
 		trending = [],
 		followingOnly = false,
 		signedIn = false,
+		loading = false,
 		basePath
 	}: {
 		feed?: ShTangledFeedGetTimeline.$output["feed"];
 		trending?: RepoCardData[];
 		followingOnly?: boolean;
 		signedIn?: boolean;
+		loading?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
 	} = $props();
@@ -66,12 +69,17 @@
 				{/if}
 			</div>
 
-			<Timeline
-				{feed}
-				emptyMessage={followingOnly
-					? "Nobody you follow has been busy."
-					: "Nothing here yet."}
-			/>
+			{#if loading}
+				<TimelineSkeleton />
+			{:else}
+				<Timeline
+					{feed}
+					{signedIn}
+					emptyMessage={followingOnly
+						? "Nobody you follow has been busy."
+						: "Nothing here yet."}
+				/>
+			{/if}
 		</div>
 	</div>
 

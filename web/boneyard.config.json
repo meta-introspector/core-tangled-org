@@ -1,5 +1,10 @@
 {
-	"breakpoints": [375, 768, 1024, 1440],
+	"breakpoints": [
+		375,
+		768,
+		1024,
+		1440
+	],
 	"out": "./src/lib/bones",
 	"wait": 100,
 	"animate": "pulse",
@@ -108,6 +113,9 @@
 		},
 		"repo-treeview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-treeview--skeleton-fixture&viewMode=story"
+		},
+		"timeline-timeline--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-timeline--skeleton-fixture&viewMode=story"
 		},
 		"settings-settingspanel--content-skeleton-fixture": {
 			"route": "/iframe.html?id=settings-settingspanel--content-skeleton-fixture&viewMode=story"

@@ -7,7 +7,11 @@
 	import { toRepoCard, repoHref } from "./mappers";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
-	let { event, eventAt }: { event: RepoEvent; eventAt: string } = $props();
+	let {
+		event,
+		eventAt,
+		signedIn = false
+	}: { event: RepoEvent; eventAt: string; signedIn?: boolean } = $props();
 </script>
 
 <TimelineCard>
@@ -32,6 +36,7 @@
 
 	<RepoCard
 		repo={toRepoCard(event.repo)}
+		starButton={signedIn}
 		border={false}
 		shadow={false}
 		background={false}
