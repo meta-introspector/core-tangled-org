@@ -21,6 +21,11 @@ var (
 		Help:    "HTTP request duration in seconds",
 		Buckets: prometheus.DefBuckets,
 	}, []string{"method", "path", "status", "repo"})
+
+	committerResolverFailures = promauto.NewCounter(prometheus.CounterOpts{
+		Name: "knotmirror_committer_resolver_failures_total",
+		Help: "Total failed verified committer identity resolutions",
+	})
 )
 
 type statusRecorder struct {

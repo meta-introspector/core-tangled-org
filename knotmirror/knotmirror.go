@@ -73,10 +73,14 @@ func Run(ctx context.Context, cfg *config.Config) error {
 	indexer := repoindexer.NewIndexer(logger, cfg, rdb)
 	indexScheduler := repoindexer.NewBackgroundIndexScheduler(logger, cfg, db, indexer)
 	indexScheduler.Start(ctx)
+	activityScheduler := repoindexer.NewCommitActivityScheduler(logger, db, cfg.GitRepoBasePath)
+	if err := activityScheduler.Start(ctx); err != nil {
+		return fmt.Errorf("starting commit activity indexer: %w", err)
+	}
 
 	knotstream := knotstream.NewKnotStream(logger, db, cfg)
 	crawler := NewCrawler(logger, db)
-	resyncer := NewResyncer(logger, db, gitm, indexScheduler, cfg)
+	resyncer := NewResyncer(logger, db, gitm, indexScheduler, activityScheduler, cfg)
 	xrpc := xrpc.New(logger, cfg, db, rdb, indexer, resolver, knotstream)
 	xrpc.SetServiceSigner(serviceSigner)
 	adminpage := NewAdminServer(logger, db, resyncer, xrpc, resolver)
