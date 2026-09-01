@@ -93,7 +93,6 @@ pub fn synthesize_created_at(bytes: &[u8], fallback_rfc3339: &str) -> Option<all
 #[derive(Clone, Copy, Debug)]
 enum FieldRule {
     DropIfEmptyString,
-    NullToEmptyArray,
     EnsureArray,
 }
 
@@ -101,11 +100,11 @@ fn scrub_rules(nsid: &str) -> &'static [(&'static str, FieldRule)] {
     match nsid {
         "sh.tangled.actor.profile" => &[("preferredHandle", FieldRule::DropIfEmptyString)],
         "sh.tangled.label.op" => &[
-            ("add", FieldRule::NullToEmptyArray),
-            ("delete", FieldRule::NullToEmptyArray),
+            ("add", FieldRule::EnsureArray),
+            ("delete", FieldRule::EnsureArray),
         ],
         "sh.tangled.repo.pull" => &[
-            ("rounds", FieldRule::NullToEmptyArray),
+            ("rounds", FieldRule::EnsureArray),
             ("versions", FieldRule::EnsureArray),
         ],
         _ => &[],
@@ -128,7 +127,6 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
             (FieldRule::DropIfEmptyString, Some(serde_json::Value::String(s))) if s.is_empty() => {
                 Some((*field, *rule))
             }
-            (FieldRule::NullToEmptyArray, Some(serde_json::Value::Null)) => Some((*field, *rule)),
             (FieldRule::EnsureArray, Some(serde_json::Value::Null) | None) => Some((*field, *rule)),
             _ => None,
         })
@@ -140,7 +138,7 @@ pub fn scrub_record_bytes<S: BosStr + AsRef<str>>(
         FieldRule::DropIfEmptyString => {
             obj.remove(*field);
         }
-        FieldRule::NullToEmptyArray | FieldRule::EnsureArray => {
+        FieldRule::EnsureArray => {
             obj.insert(
                 (*field).to_owned(),
                 serde_json::Value::Array(alloc::vec::Vec::new()),
@@ -604,6 +602,17 @@ mod tests {
         let obj = value.as_object().expect("object");
         assert_eq!(obj.get("delete"), Some(&serde_json::json!([])));
         assert!(obj.get("add").is_some_and(|v| v.is_array()));
+    }
+
+    #[test]
+    fn label_op_decodes_when_a_required_array_is_absent_rather_than_null() {
+        let json = br#"{"$type":"sh.tangled.label.op","add":[{"key":"at://did:plc:limpet/sh.tangled.label.definition/k","value":"v"}],"performedAt":"2026-05-01T00:00:00Z","subject":"at://did:plc:limpet/sh.tangled.repo.issue/3aaa"}"#;
+        let decoded = DecodedRecord::try_decode(&nsid("sh.tangled.label.op"), json)
+            .expect("label.op without a delete key must scrub-recover");
+        assert!(matches!(
+            decoded,
+            DecodedRecord::Canon(r) if matches!(*r, Record::LabelOp(_))
+        ));
     }
 
     #[test]

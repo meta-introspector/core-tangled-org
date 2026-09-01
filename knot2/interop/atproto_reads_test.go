@@ -15,25 +15,18 @@ import (
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	lexutil "github.com/bluesky-social/indigo/lex/util"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/samber/lo"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	cbg "github.com/whyrusleeping/cbor-gen"
+	"tangled.org/core/api/tangled"
 )
-
-const memberInviteNSID = "sh.tangled.knot.memberInvite"
 
 type MemberInvite struct {
 	CreatedAt string `json:"createdAt"`
 	Editor    string `json:"x-tngl-editor"`
 }
-
-func (invite *MemberInvite) MarshalCBOR(w io.Writer) error {
-	return fmt.Errorf("the interop suite only reads")
-}
-
 
 func (invite *MemberInvite) UnmarshalCBOR(r io.Reader) error {
 	maj, count, err := cbg.CborReadHeader(r)
@@ -91,7 +84,6 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 	did := os.Getenv("KNOT_TEST_DID")
 	collection := os.Getenv("KNOT_TEST_COLLECTION")
 	rkey := os.Getenv("KNOT_TEST_RKEY")
-	lexutil.RegisterType(memberInviteNSID, &MemberInvite{})
 
 	latest, err := comatproto.SyncGetLatestCommit(ctx, xc, did)
 	require.NoError(t, err, "sync.getLatestCommit answers an unmodified client")
@@ -144,10 +136,16 @@ func TestKnotServesComAtprotoReads(t *testing.T) {
 	records, err := comatproto.RepoListRecords(ctx, xc, collection, "", 50, did, false)
 	require.NoError(t, err, "repo.listRecords answers an unmodified client")
 	assert.Equal(t, "at://"+did+"/"+collection+"/"+rkey, records.Records[0].Uri)
-	invite, ok := records.Records[0].Value.Val.(*MemberInvite)
-	require.True(t, ok, "the value decodes as the registered lexicon type")
-	assert.Equal(t, "did:web:olaren.dev", invite.Editor)
+	invite, ok := records.Records[0].Value.Val.(*tangled.KnotMemberInvite)
+	require.True(t, ok, "the value decodes as the generated lexicon type")
 	assert.Equal(t, "1970-01-01T00:16:40Z", invite.CreatedAt)
+
+	raw, _, err := full.GetRecordBytes(ctx, nsid, recordKey)
+	require.NoError(t, err, "the stored record bytes come back out of the signed tree")
+	var stored MemberInvite
+	require.NoError(t, stored.UnmarshalCBOR(bytes.NewReader(raw)))
+	assert.Equal(t, "did:web:olaren.dev", stored.Editor, "the knot serves the undeclared editor field")
+	assert.Equal(t, "1970-01-01T00:16:40Z", stored.CreatedAt)
 
 	describe, err := comatproto.RepoDescribeRepo(ctx, xc, did)
 	require.NoError(t, err, "repo.describeRepo answers an unmodified client")

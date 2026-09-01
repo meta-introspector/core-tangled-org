@@ -10,13 +10,90 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::client::authority;
-use crate::firehose::{self, COLLABORATOR_INVITE_COLLECTION, Frame, MEMBER_INVITE_COLLECTION};
+use crate::firehose::{self, Frame, InviteEvent};
+use crate::legacy;
 
 const SUBSCRIBE_REPOS_PATH: &str = "xrpc/com.atproto.sync.subscribeRepos";
+const EVENTS_PATH: &str = "events";
 const RECONNECT_INITIAL: Duration = Duration::from_secs(1);
 const RECONNECT_MAX: Duration = Duration::from_secs(60);
 const HEALTHY_SESSION_MIN: Duration = Duration::from_secs(15);
 const LIVENESS_TIMEOUT: Duration = Duration::from_secs(90);
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Feed {
+    Atproto,
+    Legacy,
+}
+
+impl Feed {
+    fn spec(self) -> (Self, &'static str, &'static str) {
+        match self {
+            Self::Atproto => (Self::Legacy, SUBSCRIBE_REPOS_PATH, "atproto firehose"),
+            Self::Legacy => (Self::Atproto, EVENTS_PATH, "knot event stream"),
+        }
+    }
+
+    fn other(self) -> Self {
+        self.spec().0
+    }
+
+    fn label(self) -> &'static str {
+        self.spec().2
+    }
+
+    pub fn live(self, clock: &dyn Clock) -> Cursor {
+        match self {
+            Self::Atproto => Cursor::start(self),
+            Self::Legacy => Cursor::at(
+                self,
+                i64::try_from(clock.now_unix_micros().raw().saturating_mul(1_000))
+                    .unwrap_or(i64::MAX),
+            ),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Cursor {
+    feed: Feed,
+    seq: i64,
+}
+
+impl Cursor {
+    pub const fn start(feed: Feed) -> Self {
+        Self { feed, seq: 0 }
+    }
+
+    pub(crate) const fn at(feed: Feed, seq: i64) -> Self {
+        Self { feed, seq }
+    }
+
+    pub const fn feed(self) -> Feed {
+        self.feed
+    }
+
+    pub const fn seq(self) -> i64 {
+        self.seq
+    }
+
+    pub fn advance(&mut self, seq: i64) {
+        self.seq = self.seq.max(seq);
+    }
+
+    fn switched(self) -> Self {
+        Self::start(self.feed.other())
+    }
+
+    fn read(&mut self, message: &WsMessage, handler: &dyn FeedHandler) -> Outcome {
+        match (self.feed, message) {
+            (Feed::Atproto, WsMessage::Binary(bytes)) => dispatch(bytes, handler, self),
+            (Feed::Legacy, WsMessage::Text(text)) => legacy::dispatch(text, handler, self),
+            (_, WsMessage::Text(_) | WsMessage::Binary(_)) => Outcome::Mismatch,
+            _ => Outcome::Idle,
+        }
+    }
+}
 
 #[derive(Clone)]
 pub struct StreamConfig {
@@ -26,45 +103,66 @@ pub struct StreamConfig {
 }
 
 pub trait FeedHandler: Send + Sync + 'static {
-    fn member_invite(&self, _subject: &Did<DefaultStr>) {}
-    fn collaborator_invite(&self, _repo: &Did<DefaultStr>, _subject: &Did<DefaultStr>) {}
-    fn outdated_cursor(&self) {}
+    fn roster_changed(&self);
+    fn repo_roster_changed(&self, repo: &Did<DefaultStr>);
 }
 
+#[derive(Debug)]
 enum SessionEnd {
     Cancelled,
     Closed { progressed: bool },
     ConnectFailed,
+    Mismatch,
     Resync,
+    Unroutable,
 }
 
-enum Outcome {
+pub(crate) enum Outcome {
     Progressed,
     Idle,
+    Mismatch,
     Resync,
 }
 
 pub async fn run_stream(
     cfg: &StreamConfig,
     host: &KnotHost,
+    mut cursor: Cursor,
     handler: &dyn FeedHandler,
-    initial_cursor: i64,
 ) {
-    let mut cursor = initial_cursor;
+    let mut proven = false;
     let mut backoff = RECONNECT_INITIAL;
     loop {
         if cfg.cancel.is_cancelled() {
             return;
         }
         let started = cfg.clock.now_instant();
-        let end = run_session(cfg, host, handler, &mut cursor).await;
+        let mut position = session_cursor(cursor, cfg.clock.as_ref());
+        let end = run_session(cfg, host, handler, &mut position).await;
+        cursor = position;
+        proven |= feed_confirmed(&end);
+        if wrong_feed(&end, proven) {
+            let feed = cursor.feed();
+            let (knot, tried, next) = (authority(host), feed.label(), feed.other().label());
+            match &end {
+                SessionEnd::Mismatch => {
+                    tracing::warn!(host = %knot, tried, next, "switching feeds, since this knot sent the other one's frames")
+                }
+                _ => {
+                    tracing::info!(host = %knot, tried, next, "this knot won't serve the feed we asked for, so we try the other")
+                }
+            }
+            (cursor, proven) = (cursor.switched(), false);
+        }
         match end {
-            SessionEnd::Cancelled => return,
+            SessionEnd::Cancelled | SessionEnd::Unroutable => return,
             SessionEnd::Resync => {
-                cursor = 0;
+                cursor = Cursor::start(cursor.feed());
                 backoff = RECONNECT_INITIAL;
             }
-            SessionEnd::Closed { progressed: false } | SessionEnd::ConnectFailed => {}
+            SessionEnd::ConnectFailed
+            | SessionEnd::Mismatch
+            | SessionEnd::Closed { progressed: false } => {}
             SessionEnd::Closed { progressed: true } => {
                 let elapsed = cfg.clock.now_instant().saturating_duration_since(started);
                 if session_was_healthy(&end, elapsed) {
@@ -81,6 +179,21 @@ pub async fn run_stream(
     }
 }
 
+fn feed_confirmed(end: &SessionEnd) -> bool {
+    matches!(end, SessionEnd::Resync | SessionEnd::Closed { .. })
+}
+
+fn wrong_feed(end: &SessionEnd, proven: bool) -> bool {
+    matches!(end, SessionEnd::Mismatch) || matches!(end, SessionEnd::ConnectFailed if !proven)
+}
+
+fn session_cursor(cursor: Cursor, clock: &dyn Clock) -> Cursor {
+    match (cursor.feed(), cursor.seq()) {
+        (feed @ Feed::Legacy, 0) => feed.live(clock),
+        _ => cursor,
+    }
+}
+
 fn session_was_healthy(end: &SessionEnd, elapsed: Duration) -> bool {
     matches!(end, SessionEnd::Closed { progressed: true }) && elapsed >= HEALTHY_SESSION_MIN
 }
@@ -94,17 +207,19 @@ async fn run_session(
     cfg: &StreamConfig,
     host: &KnotHost,
     handler: &dyn FeedHandler,
-    cursor: &mut i64,
+    cursor: &mut Cursor,
 ) -> SessionEnd {
-    let Some(url) = subscribe_url(host, *cursor) else {
-        return SessionEnd::ConnectFailed;
+    let feed = cursor.feed();
+    let Some(url) = feed_url(host, *cursor) else {
+        tracing::warn!(host = %authority(host), feed = feed.label(), cursor = cursor.seq(), "knot's own hostname won't form a websocket url");
+        return SessionEnd::Unroutable;
     };
     let conn = tokio::select! {
         _ = cfg.cancel.cancelled() => return SessionEnd::Cancelled,
         res = cfg.ws.connect(url) => match res {
             Ok(conn) => conn,
             Err(err) => {
-                tracing::warn!(host = %authority(host), error = %err, "firehose connect failed");
+                tracing::warn!(host = %authority(host), feed = feed.label(), error = %err, "couldn't open knot stream");
                 return SessionEnd::ConnectFailed;
             }
         },
@@ -118,32 +233,32 @@ async fn run_session(
         let message = tokio::select! {
             _ = cfg.cancel.cancelled() => return SessionEnd::Cancelled,
             _ = cfg.clock.sleep(LIVENESS_TIMEOUT) => {
-                tracing::warn!(host = %authority(host), "firehose went quiet, reconnecting");
+                tracing::warn!(host = %authority(host), feed = feed.label(), "nothing came down the stream, reconnecting");
                 return SessionEnd::Closed { progressed };
             }
             message = stream.next() => message,
         };
         match message {
             None => return SessionEnd::Closed { progressed },
-            Some(Ok(WsMessage::Binary(bytes))) => match dispatch(&bytes, handler, cursor) {
-                Outcome::Resync => return SessionEnd::Resync,
-                Outcome::Progressed => progressed = true,
-                Outcome::Idle => {}
-            },
             Some(Ok(WsMessage::Ping(payload))) => {
                 let _ = sink.send(WsMessage::Pong(payload)).await;
             }
             Some(Ok(WsMessage::Close { .. })) => return SessionEnd::Closed { progressed },
-            Some(Ok(_)) => {}
+            Some(Ok(message)) => match cursor.read(&message, handler) {
+                Outcome::Resync => return SessionEnd::Resync,
+                Outcome::Mismatch => return SessionEnd::Mismatch,
+                Outcome::Progressed => progressed = true,
+                Outcome::Idle => {}
+            },
             Some(Err(err)) => {
-                tracing::warn!(host = %authority(host), error = %err, "firehose read error");
+                tracing::warn!(host = %authority(host), feed = feed.label(), error = %err, "read failed mid-stream");
                 return SessionEnd::Closed { progressed };
             }
         }
     }
 }
 
-fn dispatch(data: &[u8], handler: &dyn FeedHandler, cursor: &mut i64) -> Outcome {
+fn dispatch(data: &[u8], handler: &dyn FeedHandler, cursor: &mut Cursor) -> Outcome {
     let frame = match firehose::decode_frame(data) {
         Ok(frame) => frame,
         Err(err) => {
@@ -153,12 +268,12 @@ fn dispatch(data: &[u8], handler: &dyn FeedHandler, cursor: &mut i64) -> Outcome
     };
     match frame {
         Frame::Commit(commit) => {
-            *cursor = (*cursor).max(commit.seq);
+            cursor.advance(commit.seq);
             dispatch_commit(&commit, handler);
             Outcome::Progressed
         }
         _ if firehose::is_outdated_cursor(&frame) => {
-            handler.outdated_cursor();
+            handler.roster_changed();
             Outcome::Resync
         }
         _ if firehose::is_future_cursor(&frame) => {
@@ -183,34 +298,27 @@ fn log_undecodable(err: &firehose::FirehoseError) {
 }
 
 fn dispatch_commit(commit: &firehose::Commit, handler: &dyn FeedHandler) {
-    for op in &commit.records {
-        match op.collection.as_str() {
-            MEMBER_INVITE_COLLECTION => {
-                if let Ok(subject) = Did::new_owned(op.rkey.as_str()) {
-                    handler.member_invite(&subject);
-                }
-            }
-            COLLABORATOR_INVITE_COLLECTION => {
-                if let Ok(subject) = Did::new_owned(op.rkey.as_str()) {
-                    handler.collaborator_invite(&commit.repo, &subject);
-                }
-            }
-            _ => {}
-        }
-    }
+    commit
+        .records
+        .iter()
+        .filter_map(|op| InviteEvent::of(&op.collection))
+        .for_each(|invite| match invite {
+            InviteEvent::KnotMember => handler.roster_changed(),
+            InviteEvent::RepoCollaborator => handler.repo_roster_changed(&commit.repo),
+        });
 }
 
-fn subscribe_url(host: &KnotHost, cursor: i64) -> Option<Url> {
+fn feed_url(host: &KnotHost, cursor: Cursor) -> Option<Url> {
     let scheme = if host.url().scheme() == "https" {
         "wss"
     } else {
         "ws"
     };
-    let base = format!("{scheme}://{}/{SUBSCRIBE_REPOS_PATH}", authority(host));
-    let full = if cursor != 0 {
-        format!("{base}?cursor={cursor}")
-    } else {
-        base
+    let (_, path, _) = cursor.feed().spec();
+    let base = format!("{scheme}://{}/{path}", authority(host));
+    let full = match cursor.seq() {
+        0 => base,
+        seq => format!("{base}?cursor={seq}"),
     };
     Url::parse(&full).ok()
 }
@@ -221,7 +329,8 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use bobbin_runtime::{
-        NetworkError, SystemClock, WsConnectFuture, WsMessageFuture, WsSendFuture, WsSink, WsStream,
+        NetworkError, SimClock, SystemClock, UnixMicros, WsConnectFuture, WsMessageFuture,
+        WsSendFuture, WsSink, WsStream,
     };
     use bytes::Bytes;
     use parking_lot::Mutex;
@@ -231,9 +340,8 @@ mod tests {
 
     #[derive(Clone, Debug, PartialEq)]
     enum Entry {
-        Member(Did<DefaultStr>),
-        Collaborator(Did<DefaultStr>, Did<DefaultStr>),
-        Outdated,
+        Full,
+        Repo(Did<DefaultStr>),
     }
 
     #[derive(Default)]
@@ -252,16 +360,12 @@ mod tests {
     }
 
     impl FeedHandler for RecordingHandler {
-        fn member_invite(&self, subject: &Did<DefaultStr>) {
-            self.push(Entry::Member(subject.clone()));
+        fn roster_changed(&self) {
+            self.push(Entry::Full);
         }
 
-        fn collaborator_invite(&self, repo: &Did<DefaultStr>, subject: &Did<DefaultStr>) {
-            self.push(Entry::Collaborator(repo.clone(), subject.clone()));
-        }
-
-        fn outdated_cursor(&self) {
-            self.push(Entry::Outdated);
+        fn repo_roster_changed(&self, repo: &Did<DefaultStr>) {
+            self.push(Entry::Repo(repo.clone()));
         }
     }
 
@@ -290,8 +394,10 @@ mod tests {
     struct ScriptWs {
         sessions: Mutex<Vec<VecDeque<WsMessage>>>,
         sent: Arc<Mutex<Vec<WsMessage>>>,
+        urls: Mutex<Vec<String>>,
         connects: AtomicUsize,
         fail: bool,
+        fail_first: usize,
     }
 
     impl ScriptWs {
@@ -299,8 +405,10 @@ mod tests {
             Self {
                 sessions: Mutex::new(sessions),
                 sent: Arc::new(Mutex::new(Vec::new())),
+                urls: Mutex::new(Vec::new()),
                 connects: AtomicUsize::new(0),
                 fail: false,
+                fail_first: 0,
             }
         }
 
@@ -310,9 +418,10 @@ mod tests {
     }
 
     impl WsTransport for ScriptWs {
-        fn connect(&self, _url: Url) -> WsConnectFuture {
-            self.connects.fetch_add(1, Ordering::SeqCst);
-            if self.fail {
+        fn connect(&self, url: Url) -> WsConnectFuture {
+            let attempt = self.connects.fetch_add(1, Ordering::SeqCst);
+            self.urls.lock().push(url.to_string());
+            if self.fail || attempt < self.fail_first {
                 return Box::pin(async {
                     Err(NetworkError::Connect("scripted failure".to_owned()))
                 });
@@ -363,6 +472,31 @@ mod tests {
         Did::new_owned(s).unwrap()
     }
 
+    type Script = Vec<VecDeque<WsMessage>>;
+
+    const FIREHOSE_PATH: &str = "xrpc/com.atproto.sync.subscribeRepos";
+    const EVENTS_URL: &str = "ws://oyster.cafe/events";
+    const MEMBER_UPDATE: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.knot.memberUpdate",
+        "event":{"op":"add","subject":"did:plc:limpet"},"created":11}"#;
+    const STRAY_REF: &str = r#"{"nsid":"sh.tangled.git.refUpdate","created":9}"#;
+
+    fn text(json: &str) -> WsMessage {
+        WsMessage::Text(json.to_owned())
+    }
+
+    async fn drive(refusals: usize, sessions: Script) -> (Vec<Entry>, Vec<String>) {
+        let ws = Arc::new(ScriptWs {
+            fail_first: refusals,
+            ..ScriptWs::new(sessions)
+        });
+        let handler = RecordingHandler::default();
+        let config = cfg(ws.clone(), CancellationToken::new());
+        let host = KnotHost::parse("http://oyster.cafe").unwrap();
+        let stream = run_stream(&config, &host, Cursor::start(Feed::Atproto), &handler);
+        let _ = tokio::time::timeout(Duration::from_secs(30), stream).await;
+        (handler.entries(), ws.urls.lock().clone())
+    }
+
     #[tokio::test]
     async fn session_dispatches_invites_refs_pongs_and_advances_cursor() {
         let handler = RecordingHandler::default();
@@ -372,13 +506,13 @@ mod tests {
             invite_commit(
                 "did:plc:limpet",
                 100,
-                crate::firehose::MEMBER_INVITE_COLLECTION,
+                InviteEvent::KnotMember.collection(),
                 "did:plc:boltless",
             ),
             invite_commit(
                 repo,
                 200,
-                crate::firehose::COLLABORATOR_INVITE_COLLECTION,
+                InviteEvent::RepoCollaborator.collection(),
                 "did:plc:olaren",
             ),
             WsMessage::Ping(Bytes::from_static(b"ka")),
@@ -414,19 +548,13 @@ mod tests {
         let ws: Arc<dyn WsTransport> = Arc::new(script);
         let config = cfg(ws, CancellationToken::new());
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
-        let mut cursor = 0i64;
+        let mut cursor = Cursor::start(Feed::Atproto);
 
         let end = run_session(&config, &host, &handler, &mut cursor).await;
 
         assert!(matches!(end, SessionEnd::Closed { progressed: true }));
-        assert_eq!(cursor, 400);
-        assert_eq!(
-            handler.entries(),
-            vec![
-                Entry::Member(did("did:plc:boltless")),
-                Entry::Collaborator(did(repo), did("did:plc:olaren")),
-            ],
-        );
+        assert_eq!(cursor.seq(), 400);
+        assert_eq!(handler.entries(), vec![Entry::Full, Entry::Repo(did(repo))]);
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);
         assert!(matches!(&sent[0], WsMessage::Pong(p) if p.as_ref() == b"ka"));
@@ -449,12 +577,12 @@ mod tests {
         ])]));
         let config = cfg(ws, CancellationToken::new());
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
-        let mut cursor = 42i64;
+        let mut cursor = Cursor::at(Feed::Atproto, 42);
 
         let end = run_session(&config, &host, &handler, &mut cursor).await;
 
         assert!(matches!(end, SessionEnd::Resync));
-        assert_eq!(handler.entries(), vec![Entry::Outdated]);
+        assert_eq!(handler.entries(), vec![Entry::Full]);
     }
 
     #[tokio::test]
@@ -474,7 +602,7 @@ mod tests {
         ])]));
         let config = cfg(ws, CancellationToken::new());
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
-        let mut cursor = 42i64;
+        let mut cursor = Cursor::at(Feed::Atproto, 42);
 
         let end = run_session(&config, &host, &handler, &mut cursor).await;
 
@@ -490,7 +618,7 @@ mod tests {
             invite_commit(
                 "did:plc:limpet",
                 500,
-                crate::firehose::MEMBER_INVITE_COLLECTION,
+                InviteEvent::KnotMember.collection(),
                 "did:plc:boltless",
             ),
             WsMessage::Close {
@@ -500,16 +628,13 @@ mod tests {
         ])]));
         let config = cfg(ws, CancellationToken::new());
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
-        let mut cursor = 0i64;
+        let mut cursor = Cursor::start(Feed::Atproto);
 
         let end = run_session(&config, &host, &handler, &mut cursor).await;
 
         assert!(matches!(end, SessionEnd::Closed { progressed: true }));
-        assert_eq!(cursor, 500);
-        assert_eq!(
-            handler.entries(),
-            vec![Entry::Member(did("did:plc:boltless"))]
-        );
+        assert_eq!(cursor.seq(), 500);
+        assert_eq!(handler.entries(), vec![Entry::Full]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -525,7 +650,7 @@ mod tests {
             session(vec![invite_commit(
                 "did:plc:limpet",
                 700,
-                crate::firehose::MEMBER_INVITE_COLLECTION,
+                InviteEvent::KnotMember.collection(),
                 "did:plc:boltless",
             )]),
             session(vec![]),
@@ -535,7 +660,13 @@ mod tests {
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
         let task_handler = handler.clone();
         let task = tokio::spawn(async move {
-            run_stream(&config, &host, task_handler.as_ref(), 900).await;
+            run_stream(
+                &config,
+                &host,
+                Cursor::at(Feed::Atproto, 900),
+                task_handler.as_ref(),
+            )
+            .await;
         });
         for _ in 0..30 {
             tokio::time::advance(Duration::from_secs(1)).await;
@@ -548,7 +679,7 @@ mod tests {
 
         assert_eq!(
             handler.entries(),
-            vec![Entry::Outdated, Entry::Member(did("did:plc:boltless"))],
+            vec![Entry::Full, Entry::Full],
             "an outdated cursor resyncs to live and keeps delivering after the reconnect"
         );
         assert!(
@@ -557,39 +688,181 @@ mod tests {
         );
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn refused_firehose_falls_back_to_knot_event_stream() {
+        let sessions = vec![session(vec![text(MEMBER_UPDATE)]), session(vec![])];
+
+        let (entries, urls) = drive(1, sessions).await;
+
+        assert_eq!(
+            entries,
+            vec![Entry::Full],
+            "legacy frame arrives after the refusal"
+        );
+        assert!(urls[0].ends_with(FIREHOSE_PATH), "firehose is tried first");
+        let live = urls[1].strip_prefix(&format!("{EVENTS_URL}?cursor="));
+        let started_live = live.is_some_and(|at| at.parse::<i64>().is_ok_and(|nanos| nanos > 0));
+        assert!(
+            started_live,
+            "fresh legacy subscription starts at the present"
+        );
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn text_frame_on_firehose_switches_to_legacy_feed() {
+        let stray = session(vec![text(STRAY_REF)]);
+        let member = session(vec![text(MEMBER_UPDATE)]);
+
+        let (entries, urls) = drive(0, vec![stray, member]).await;
+
+        assert_eq!(
+            entries,
+            vec![Entry::Full],
+            "legacy frame shows up once we switch"
+        );
+        assert!(
+            urls[1].starts_with(EVENTS_URL),
+            "legacy path follows, got {}",
+            urls[1]
+        );
+    }
+
+    #[test]
+    fn wrong_kind_frame_reads_as_mismatch() {
+        let handler = RecordingHandler::default();
+
+        [
+            (Cursor::start(Feed::Atproto), text("{}")),
+            (Cursor::start(Feed::Legacy), WsMessage::Binary(Bytes::new())),
+        ]
+        .into_iter()
+        .for_each(|(mut cursor, frame)| {
+            assert!(matches!(cursor.read(&frame, &handler), Outcome::Mismatch));
+            assert_eq!(cursor.seq(), 0, "mismatched frame leaves the cursor alone");
+        });
+    }
+
+    #[test]
+    fn only_fresh_legacy_subscription_starts_at_present() {
+        let clock = SystemClock::new();
+        let live = session_cursor(Cursor::start(Feed::Legacy), &clock);
+        assert_eq!(live.feed(), Feed::Legacy);
+        assert!(live.seq() > 0, "fresh legacy feed resumes from now");
+
+        [
+            Cursor::at(Feed::Legacy, 1788245839553422000),
+            Cursor::start(Feed::Atproto),
+            Cursor::at(Feed::Atproto, 42),
+        ]
+        .into_iter()
+        .for_each(|at| {
+            assert_eq!(session_cursor(at, &clock), at, "resumed as it stands");
+        });
+    }
+
+    #[test]
+    fn switching_feeds_never_reuses_the_other_clocks_number() {
+        let legacy_nanos = 1788245839553422000;
+        let clock = SimClock::at(UnixMicros::new(1_788_245_839_553_422));
+
+        let from_legacy = Cursor::at(Feed::Legacy, legacy_nanos).switched();
+        assert_eq!(from_legacy.feed(), Feed::Atproto);
+        assert_eq!(
+            from_legacy.seq(),
+            0,
+            "a wall clock reading is not a firehose sequence number"
+        );
+
+        let from_atproto = Cursor::at(Feed::Atproto, 42).switched();
+        assert_eq!(from_atproto.feed(), Feed::Legacy);
+        assert_eq!(
+            from_atproto.seq(),
+            0,
+            "a firehose sequence number is not a wall clock reading"
+        );
+        assert!(
+            session_cursor(from_atproto, &clock).seq() >= legacy_nanos,
+            "the legacy feed opens at the present instead"
+        );
+    }
+
+    #[test]
+    fn session_end_says_whether_feed_is_proven_or_wrong() {
+        [
+            (SessionEnd::Resync, true, false),
+            (SessionEnd::Closed { progressed: true }, true, false),
+            (SessionEnd::Closed { progressed: false }, true, false),
+            (SessionEnd::ConnectFailed, false, true),
+            (SessionEnd::Mismatch, false, true),
+            (SessionEnd::Unroutable, false, false),
+        ]
+        .into_iter()
+        .for_each(|(end, proves, wrong)| {
+            assert_eq!(
+                feed_confirmed(&end),
+                proves,
+                "{end:?} proves the feed: {proves}"
+            );
+            assert_eq!(
+                wrong_feed(&end, false),
+                wrong,
+                "{end:?} is the wrong feed: {wrong}"
+            );
+        });
+
+        assert!(
+            !wrong_feed(&SessionEnd::ConnectFailed, true),
+            "proven feed is kept"
+        );
+    }
+
     #[tokio::test]
     async fn pre_cancelled_stream_returns_without_connecting() {
         let handler = RecordingHandler::default();
         let ws: Arc<dyn WsTransport> = Arc::new(ScriptWs {
-            sessions: Mutex::new(Vec::new()),
-            sent: Arc::new(Mutex::new(Vec::new())),
-            connects: AtomicUsize::new(0),
             fail: true,
+            ..ScriptWs::new(Vec::new())
         });
         let cancel = CancellationToken::new();
         cancel.cancel();
         let config = cfg(ws, cancel);
         let host = KnotHost::parse("http://oyster.cafe").unwrap();
 
-        run_stream(&config, &host, &handler, 0).await;
+        run_stream(&config, &host, Cursor::start(Feed::Atproto), &handler).await;
     }
 
     #[test]
-    fn subscribe_url_carries_scheme_path_and_cursor() {
-        let host = KnotHost::parse("http://oyster.cafe").unwrap();
-        assert_eq!(
-            subscribe_url(&host, 0).unwrap().as_str(),
-            "ws://oyster.cafe/xrpc/com.atproto.sync.subscribeRepos"
-        );
-        assert_eq!(
-            subscribe_url(&host, 42).unwrap().as_str(),
-            "ws://oyster.cafe/xrpc/com.atproto.sync.subscribeRepos?cursor=42"
-        );
+    fn each_feed_url_has_scheme_path_and_cursor() {
+        let plain = KnotHost::parse("http://oyster.cafe").unwrap();
         let secure = KnotHost::parse("https://nel.pet").unwrap();
-        assert_eq!(
-            subscribe_url(&secure, 7).unwrap().as_str(),
-            "wss://nel.pet/xrpc/com.atproto.sync.subscribeRepos?cursor=7"
-        );
+
+        [
+            (
+                &plain,
+                Cursor::start(Feed::Atproto),
+                format!("ws://oyster.cafe/{FIREHOSE_PATH}"),
+            ),
+            (
+                &plain,
+                Cursor::at(Feed::Atproto, 42),
+                format!("ws://oyster.cafe/{FIREHOSE_PATH}?cursor=42"),
+            ),
+            (&plain, Cursor::start(Feed::Legacy), EVENTS_URL.to_owned()),
+            (
+                &secure,
+                Cursor::at(Feed::Atproto, 7),
+                format!("wss://nel.pet/{FIREHOSE_PATH}?cursor=7"),
+            ),
+            (
+                &secure,
+                Cursor::at(Feed::Legacy, 7),
+                "wss://nel.pet/events?cursor=7".to_owned(),
+            ),
+        ]
+        .into_iter()
+        .for_each(|(host, cursor, wanted)| {
+            assert_eq!(feed_url(host, cursor).unwrap().as_str(), wanted);
+        });
     }
 
     #[test]

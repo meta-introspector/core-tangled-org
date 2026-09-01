@@ -537,10 +537,7 @@ async fn the_lfs_round_trip_gate_holds_over_both_transports_and_the_fork() {
 
     let media = media_bytes();
     let media_oid = LfsOid::from_digest(Sha256::digest(&media).into());
-    let ssh = format!(
-        "ssh -i {key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes"
-    );
+    let ssh = format!("ssh -i {key_path} {}", knot_fixtures::UNSHARED_SSH);
     let path_env = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path().to_str().unwrap().to_string();
     let env: Vec<(String, String)> = [
@@ -651,10 +648,7 @@ async fn many_objects_ride_default_git_lfs_concurrency_over_both_transports() {
     let (key_path, public_line) = keygen(scratch.path());
     let world = spawn_world(public_line).await;
 
-    let ssh = format!(
-        "ssh -i {key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes"
-    );
+    let ssh = format!("ssh -i {key_path} {}", knot_fixtures::UNSHARED_SSH);
     let path_env = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path().to_str().unwrap().to_string();
     let env: Vec<(String, String)> = [
@@ -797,10 +791,7 @@ async fn the_lfs_stack_is_conformant_with_the_reference_server_and_client() {
     ]
     .into();
 
-    let ssh = format!(
-        "ssh -i {key_path} -o IdentitiesOnly=yes -o StrictHostKeyChecking=no \
-         -o UserKnownHostsFile=/dev/null -o PreferredAuthentications=publickey -o BatchMode=yes"
-    );
+    let ssh = format!("ssh -i {key_path} {}", knot_fixtures::UNSHARED_SSH);
     let path_env = std::env::var("PATH").unwrap_or_default();
     let home = scratch.path().to_str().unwrap().to_string();
     let knot_env: Vec<(String, String)> = [
