@@ -8,11 +8,14 @@ import (
 	"io"
 	"log/slog"
 	"strings"
+	"unicode"
 
 	comatproto "github.com/bluesky-social/indigo/api/atproto"
 	atprotorepo "github.com/bluesky-social/indigo/atproto/repo"
 	"github.com/bluesky-social/indigo/atproto/syntax"
+	"github.com/samber/lo"
 	cbg "github.com/whyrusleeping/cbor-gen"
+	"tangled.org/core/tapc"
 )
 
 const (
@@ -26,6 +29,7 @@ const (
 
 type Message struct {
 	Type     string
+	Feed     Feed
 	Commit   *Commit
 	InfoName string
 	Error    string
@@ -33,18 +37,60 @@ type Message struct {
 }
 
 type RecordOp struct {
-	Action     string
-	Collection string
-	Rkey       string
+	Action     tapc.RecordAction
+	Collection syntax.NSID
+	Rkey       syntax.RecordKey
 	Bytes      []byte
+	Prior      PriorSha
 }
 
 func (op RecordOp) Deleted() bool {
-	return op.Action == "delete"
+	return op.Action == tapc.RecordDeleteAction
 }
 
+const (
+	sha1HexLen   = 40
+	sha256HexLen = 64
+)
+
+type ObjectID struct {
+	hex string
+}
+
+func ParseObjectID(reported string) (ObjectID, bool) {
+	sized := len(reported) == sha1HexLen || len(reported) == sha256HexLen
+	if !sized || strings.ContainsFunc(reported, notHexDigit) {
+		return ObjectID{}, false
+	}
+	if strings.Trim(reported, "0") == "" {
+		return ObjectID{}, true
+	}
+	return ObjectID{hex: reported}, true
+}
+
+func (o ObjectID) String() string { return o.hex }
+
+func (o ObjectID) IsZero() bool { return o.hex == "" }
+
+func notHexDigit(r rune) bool { return !strings.ContainsRune(hexDigits, unicode.ToLower(r)) }
+
+type PriorSha struct {
+	sha   ObjectID
+	known bool
+}
+
+func ParsePriorSha(reported string) PriorSha {
+	sha, ok := ParseObjectID(reported)
+	if !ok {
+		return PriorSha{}
+	}
+	return PriorSha{sha: sha, known: true}
+}
+
+func (p PriorSha) Sha() (ObjectID, bool) { return p.sha, p.known }
+
 type Commit struct {
-	Repo    string
+	Repo    syntax.DID
 	Seq     int64
 	Rev     string
 	Records []RecordOp
@@ -178,8 +224,12 @@ func decodeTyped(msgType string, r io.Reader, log *slog.Logger) (Message, error)
 }
 
 func resolveCommit(evt *comatproto.SyncSubscribeRepos_Commit, log *slog.Logger) (*Commit, error) {
+	repoDid, err := syntax.ParseDID(evt.Repo)
+	if err != nil {
+		return nil, fmt.Errorf("commit frame names repo %q, which isn't a did: %w", evt.Repo, err)
+	}
 	commit := &Commit{
-		Repo: evt.Repo,
+		Repo: repoDid,
 		Seq:  evt.Seq,
 		Rev:  evt.Rev,
 	}
@@ -189,36 +239,56 @@ func resolveCommit(evt *comatproto.SyncSubscribeRepos_Commit, log *slog.Logger) 
 	ctx := context.Background()
 	_, repo, err := atprotorepo.LoadRepoFromCAR(ctx, bytes.NewReader(evt.Blocks))
 	if err != nil {
-		log.Error("commit frame blocks didn't decode as a car, dropping the commit", "repo", evt.Repo, "seq", evt.Seq, "err", err)
+		log.Error("commit frame blocks didn't decode as a car, dropping the commit", "repo", repoDid, "seq", evt.Seq, "err", err)
 		return commit, nil
 	}
-	records := make([]RecordOp, 0, len(evt.Ops))
-	for _, op := range evt.Ops {
+	commit.Records = lo.FilterMap(evt.Ops, func(op *comatproto.SyncSubscribeRepos_RepoOp, _ int) (RecordOp, bool) {
 		if op == nil {
-			continue
+			return RecordOp{}, false
 		}
-		collection, rkey, found := strings.Cut(op.Path, "/")
-		if !found {
-			log.Warn("commit op path has no rkey, dropping the op", "repo", evt.Repo, "path", op.Path)
-			continue
+		record, err := resolveOp(ctx, op, repo)
+		if err != nil {
+			log.Warn("dropping a commit op", "repo", repoDid, "path", op.Path, "err", err)
+			return RecordOp{}, false
 		}
-		record := RecordOp{
-			Action:     op.Action,
-			Collection: collection,
-			Rkey:       rkey,
-		}
-		if !record.Deleted() && repo != nil {
-			payload, _, err := repo.GetRecordBytes(ctx, syntax.NSID(collection), syntax.RecordKey(rkey))
-			if err != nil {
-				log.Error("record bytes missing from the frame car, dropping the op", "repo", evt.Repo, "path", op.Path, "err", err)
-				continue
-			}
-			record.Bytes = payload
-		}
-		records = append(records, record)
-	}
-	commit.Records = records
+		return record, true
+	})
 	return commit, nil
+}
+
+var recordActions = map[string]tapc.RecordAction{
+	string(tapc.RecordCreateAction): tapc.RecordCreateAction,
+	string(tapc.RecordUpdateAction): tapc.RecordUpdateAction,
+	string(tapc.RecordDeleteAction): tapc.RecordDeleteAction,
+}
+
+func resolveOp(ctx context.Context, op *comatproto.SyncSubscribeRepos_RepoOp, repo *atprotorepo.Repo) (RecordOp, error) {
+	action, known := recordActions[op.Action]
+	if !known {
+		return RecordOp{}, fmt.Errorf("op action %q is none of create, update or delete", op.Action)
+	}
+	rawCollection, rawRkey, found := strings.Cut(op.Path, "/")
+	if !found {
+		return RecordOp{}, errors.New("op path has no rkey")
+	}
+	collection, err := syntax.ParseNSID(rawCollection)
+	if err != nil {
+		return RecordOp{}, fmt.Errorf("op collection: %w", err)
+	}
+	rkey, err := syntax.ParseRecordKey(rawRkey)
+	if err != nil {
+		return RecordOp{}, fmt.Errorf("op rkey: %w", err)
+	}
+	record := RecordOp{Action: action, Collection: collection, Rkey: rkey}
+	if record.Deleted() || repo == nil {
+		return record, nil
+	}
+	payload, _, err := repo.GetRecordBytes(ctx, collection, rkey)
+	if err != nil {
+		return RecordOp{}, fmt.Errorf("record bytes missing from the frame car: %w", err)
+	}
+	record.Bytes = payload
+	return record, nil
 }
 
 const maxCborDepth = 64
