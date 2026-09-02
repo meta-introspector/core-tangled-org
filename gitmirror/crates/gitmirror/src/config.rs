@@ -1,0 +1,111 @@
+use std::{net::SocketAddr, path::PathBuf, str::FromStr as _};
+
+use anyhow::Context as _;
+use confique::Config;
+use jacquard_common::types::did::Did;
+
+const SYSTEM_CONFIG_PATH: &str = "/etc/gitmirror/config.toml";
+
+#[derive(Debug, Config)]
+pub struct MirrorConfig {
+    #[config(nested)]
+    pub server: ServerConfig,
+    #[config(nested)]
+    pub repo: RepoConfig,
+
+    #[config(nested)]
+    pub service_auth: ServiceAuthConfig,
+    #[config(nested)]
+    pub identity: IdentityConfig,
+
+    #[config(nested)]
+    pub knot: KnotConfig,
+    #[config(nested)]
+    pub log: LogConfig,
+}
+
+#[derive(Debug, Config)]
+pub struct ServerConfig {
+    /// Addresses the XRPC server listens on. When using as an env var, comma-separated.
+    #[config(
+        env = "GITMIRROR_BIND",
+        parse_env = parse_binds,
+        default = ["127.0.0.1:9001", "[::1]:9001"]
+    )]
+    pub binds: Vec<SocketAddr>,
+}
+
+// TODO: share codes with bobbin
+
+#[derive(Debug, thiserror::Error)]
+pub enum BindParseError {
+    #[error("GITMIRROR_BIND must list at least one address")]
+    Empty,
+    #[error("invalid bind entry `{0}`: {1}")]
+    Invalid(String, std::net::AddrParseError),
+}
+
+fn parse_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
+    let addrs: Vec<SocketAddr> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|s| SocketAddr::from_str(s).map_err(|e| BindParseError::Invalid(s.to_owned(), e)))
+        .collect::<Result<_, _>>()?;
+    if addrs.is_empty() {
+        return Err(BindParseError::Empty);
+    }
+    Ok(addrs)
+}
+
+#[derive(Debug, Config)]
+pub struct RepoConfig {
+    #[config(env = "GITMIRROR_SCAN_PATH")]
+    pub scan_path: PathBuf,
+}
+
+#[derive(Debug, Config)]
+pub struct ServiceAuthConfig {
+    /// This service's own DID, e.g. `did:web:mirror.tangled.network`.
+    #[config(env = "GITMIRROR_SERVICE_DID")]
+    pub did: Did,
+}
+
+#[derive(Debug, Config)]
+pub struct IdentityConfig {
+    #[config(env = "GITMIRROR_PLC_URL", default = "https://plc.directory")]
+    pub plc_url: String,
+}
+
+#[derive(Debug, Config)]
+pub struct KnotConfig {
+    /// Allow knot endpoints on private or loopback addresses.
+    #[config(env = "GITMIRROR_KNOT_ALLOW_PRIVATE", default = false)]
+    pub allow_private: bool,
+
+    /// Require https on knot endpoints.
+    #[config(env = "GITMIRROR_KNOT_REQUIRE_HTTPS", default = true)]
+    pub require_https: bool,
+}
+
+#[derive(Debug, Config)]
+pub struct LogConfig {
+    /// `tracing-subscriber` env-filter directive, e.g. `gitmirror_xrpc=debug,info`.
+    #[config(env = "GITMIRROR_LOG", default = "info")]
+    pub filter: String,
+}
+
+pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {
+    let mut builder = MirrorConfig::builder().env();
+    if let Some(p) = path {
+        builder = builder.file(p);
+    }
+    builder
+        .file(SYSTEM_CONFIG_PATH)
+        .load()
+        .context("load configuration")
+}
+
+pub fn template() -> String {
+    confique::toml::template::<MirrorConfig>(confique::toml::FormatOptions::default())
+}

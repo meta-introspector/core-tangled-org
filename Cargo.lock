@@ -2741,39 +2741,71 @@ dependencies = [
 
 [[package]]
 name = "gitmirror"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "axum",
- "base64",
+ "bobbin-runtime",
+ "clap",
+ "confique",
+ "futures",
+ "gitmirror-xrpc",
+ "jacquard-axum",
+ "jacquard-common",
+ "jacquard-identity",
+ "reqwest 0.13.1",
+ "rustls",
+ "socket2",
+ "thiserror 2.0.18",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "gitmirror-git"
+version = "0.0.1"
+dependencies = [
+ "gix",
+ "gix-rebase",
+ "itertools 0.14.0",
+ "jacquard-common",
+ "tempfile",
+ "thiserror 2.0.18",
+]
+
+[[package]]
+name = "gitmirror-ingest"
+version = "0.0.1"
+
+[[package]]
+name = "gitmirror-xrpc"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
  "bobbin-knot-proxy",
  "bobbin-runtime",
- "bobbin-types",
- "bytes",
  "chrono",
- "clap",
  "futures-lite",
+ "gitmirror-git",
  "gix",
  "gix-pack",
- "gix-rebase",
  "gix-receive-pack",
  "gix-transport",
  "jacquard-axum",
  "jacquard-common",
  "jacquard-identity",
- "k256",
+ "lexicons",
  "line-numbers",
- "multibase",
  "reqwest 0.13.1",
  "rustc-hash",
- "serde",
  "serde_json",
+ "tangled-axum",
  "tempfile",
- "thiserror 2.0.18",
  "tokio",
- "tokio-stream",
  "tracing",
- "tracing-subscriber",
 ]
 
 [[package]]
@@ -8594,6 +8626,18 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7b2093cf4c8eb1e67749a6762251bc9cd836b6fc171623bd0a9d324d37af2417"
 
 [[package]]
+name = "tangled-axum"
+version = "0.0.1"
+dependencies = [
+ "axum",
+ "bobbin-runtime",
+ "jacquard-axum",
+ "jacquard-common",
+ "jacquard-identity",
+ "tokio",
+]
+
+[[package]]
 name = "tantivy"
 version = "0.26.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -8977,7 +9021,6 @@ dependencies = [
  "futures-core",
  "pin-project-lite",
  "tokio",
- "tokio-util",
 ]
 
 [[package]]
