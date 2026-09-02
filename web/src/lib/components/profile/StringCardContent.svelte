@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import { compactRelativeTime } from "$lib/format";
 	import type { StringCardData } from "./types";
 
@@ -25,12 +26,10 @@
 	{/if}
 
 	<div
-		class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-subtle"
+		class="mt-auto flex flex-wrap items-center gap-1 pt-2 typography-monospace-small text-foreground-subtle"
 	>
-		<span class="shrink-0"
-			>{entry.lines} line{entry.lines === 1 ? "" : "s"} &middot; {compactRelativeTime(
-				entry.createdAt
-			)}</span
-		>
+		<span class="shrink-0">{entry.lines} line{entry.lines === 1 ? "" : "s"}</span>
+		<Separator variant="dot" />
+		<span>{compactRelativeTime(entry.createdAt)}</span>
 	</div>
 </div>

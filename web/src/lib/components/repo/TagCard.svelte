@@ -2,6 +2,8 @@
 	import { resolve } from "$app/paths";
 	import GitCommitHorizontal from "$icon/git-commit-horizontal";
 	import TagIcon from "$icon/tag";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { TagSummary } from "./types";
 
@@ -33,13 +35,16 @@
 				{tag.name}
 			</a>
 			<div class="flex items-center gap-1 typography-paragraph-regular text-foreground-muted">
-				<a href={commitHref} class="font-mono no-underline hover:underline">{shortHash}</a>
+				<a
+					href={commitHref}
+					class="typography-monospace-regular no-underline hover:underline">{shortHash}</a
+				>
 				{#if tag.taggerName}
-					<span aria-hidden="true">&middot;</span>
+					<Separator variant="dot" />
 					<span>{tag.taggerName}</span>
 				{/if}
 				{#if tag.when}
-					<span aria-hidden="true">&middot;</span>
+					<Separator variant="dot" />
 					<TimeAgo value={tag.when} />
 				{/if}
 			</div>
