@@ -1,13 +1,32 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from "tailwind-variants";
+
+	export const commitHeader = tv({
+		slots: {
+			root: "flex flex-col gap-4 text-foreground-default",
+			header: "flex flex-col gap-2",
+			headerSubject: "typography-paragraph-large",
+			headerBody: "typography-monospace-regular whitespace-pre-wrap text-foreground-muted",
+			commitDetails: "flex flex-col gap-2 typography-paragraph-regular",
+			commitDetailsRow: "inline-flex flex-wrap items-center",
+			commitDetailsTitle: "w-32 text-foreground-muted select-none"
+		}
+	});
+
+	export type CommitHeaderVariants = VariantProps<typeof commitHeader>;
+</script>
+
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { CommitDetail } from "$lib/api/repo";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "$lib/format";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -37,108 +56,103 @@
 	const changeIdShort = $derived(changeId.slice(0, 8));
 
 	const absoluteTime = $derived(formatDateTime(commit.committerWhen));
+
+	const styles = $derived(commitHeader());
 </script>
 
-<section class="text-foreground-default">
-	<div>
-		<p class="pb-2 typography-paragraph-large">{commit.subject}</p>
+<section class={styles.root()}>
+	<div class={styles.header()}>
+		<p class={styles.headerSubject()}>{commit.subject}</p>
 		{#if commit.body}
-			<p class="mt-1 cursor-text pb-2 typography-paragraph-regular whitespace-pre-wrap">
+			<p class={styles.headerBody()}>
 				{commit.body}
 			</p>
 		{/if}
 	</div>
 
-	{#snippet attribution(
-		label: string,
-		name: string,
-		email: string,
-		did?: string,
-		handle?: string
-	)}
-		<span class="inline-flex flex-wrap items-center">
-			<span class="w-24 text-foreground-subtle select-none">{label}</span>
-			{#if handle}
-				<User {did} {handle} size="regular" link />
-			{:else}
-				<span class="flex items-center gap-1">
-					<Avatar size="large" />
-					{#if email}
-						<a href="mailto:{email}" class="no-underline hover:underline">{name}</a>
-					{:else}
-						<span>{name}</span>
+	<Separator />
+
+	<div class={styles.commitDetails()}>
+		{#snippet attribution(
+			label: string,
+			name: string,
+			email: string,
+			did?: string,
+			handle?: string
+		)}
+			<span class={styles.commitDetailsRow()}>
+				<span class={styles.commitDetailsTitle()}>{label}</span>
+				{#if handle}
+					<User {did} {handle} size="regular" link />
+				{:else}
+					<User size="regular" handle={name} link {email} />
+				{/if}
+			</span>
+		{/snippet}
+
+		{@render attribution(
+			"Author",
+			commit.authorName,
+			commit.authorEmail,
+			commit.authorDid,
+			commit.authorHandle
+		)}
+
+		{#each commit.coAuthors as coAuthor (coAuthor.email)}
+			{@render attribution("Co-author", coAuthor.name, coAuthor.email)}
+		{/each}
+
+		{#if showCommitter}
+			{@render attribution("Committer", commit.committerName, commit.committerEmail)}
+		{/if}
+
+		{#if commit.committerWhen}
+			<span class={styles.commitDetailsRow()}>
+				<span class={styles.commitDetailsTitle()}>Date</span>
+				<span class="flex flex-row gap-1">
+					<TimeAgo value={commit.committerWhen} variant="full" />
+					{#if absoluteTime}
+						<span class="hidden text-foreground-muted sm:inline">({absoluteTime})</span>
 					{/if}
 				</span>
-			{/if}
-		</span>
-	{/snippet}
+			</span>
+		{/if}
 
-	<div class="flex flex-col gap-2 pt-4 typography-paragraph-regular">
-		<div class="flex flex-col gap-1 font-mono text-foreground-muted">
-			{@render attribution(
-				"author",
-				commit.authorName,
-				commit.authorEmail,
-				commit.authorDid,
-				commit.authorHandle
-			)}
+		{#if commit.hash}
+			<span class={styles.commitDetailsRow()}>
+				<span class={styles.commitDetailsTitle()}>Commit</span>
+				<Link
+					href={resolve(`${base}/commit/${commit.hash}` as "/")}
+					class="typography-monospace-regular"
+				>
+					<span class="sm:hidden">{commit.shortHash}</span>
+					<span class="hidden sm:inline">{commit.hash}</span>
+				</Link>
+			</span>
+		{/if}
 
-			{#each commit.coAuthors as coAuthor (coAuthor.email)}
-				{@render attribution("co-author", coAuthor.name, coAuthor.email)}
-			{/each}
+		{#if parent}
+			<span class={styles.commitDetailsRow()}>
+				<span class={styles.commitDetailsTitle()}>Parent</span>
+				<Link
+					href={resolve(`${base}/commit/${parent}` as "/")}
+					class="typography-monospace-regular"
+				>
+					<span class="sm:hidden">{parentShort}</span>
+					<span class="hidden sm:inline">{parent}</span>
+				</Link>
+			</span>
+		{/if}
 
-			{#if showCommitter}
-				{@render attribution("committer", commit.committerName, commit.committerEmail)}
-			{/if}
-
-			{#if commit.committerWhen}
-				<span class="inline-flex flex-wrap items-center">
-					<span class="w-24 text-foreground-subtle select-none">date</span>
-					<span class="inline-flex flex-wrap items-center gap-1">
-						<TimeAgo value={commit.committerWhen} variant="full" />
-						{#if absoluteTime}
-							<span>({absoluteTime})</span>
-						{/if}
-					</span>
+		{#if changeId}
+			<span class={styles.commitDetailsRow()}>
+				<span class={styles.commitDetailsTitle()}>Change ID</span>
+				<span class="typography-monospace-regular break-all">
+					<span class="sm:hidden">{changeIdShort}</span>
+					<span class="hidden sm:inline">{changeId}</span>
 				</span>
-			{/if}
-
-			{#if commit.hash}
-				<span class="inline-flex flex-wrap items-center">
-					<span class="w-24 text-foreground-subtle select-none">commit</span>
-					<a
-						href={resolve(`${base}/commit/${commit.hash}` as "/")}
-						class="break-all no-underline hover:underline"
-					>
-						<span class="md:hidden">{commit.shortHash}</span>
-						<span class="hidden md:inline">{commit.hash}</span>
-					</a>
-				</span>
-			{/if}
-
-			{#if parent}
-				<span class="inline-flex flex-wrap items-center">
-					<span class="w-24 text-foreground-subtle select-none">parent</span>
-					<a
-						href={resolve(`${base}/commit/${parent}` as "/")}
-						class="break-all no-underline hover:underline"
-					>
-						<span class="md:hidden">{parentShort}</span>
-						<span class="hidden md:inline">{parent}</span>
-					</a>
-				</span>
-			{/if}
-
-			{#if changeId}
-				<span class="inline-flex flex-wrap items-center">
-					<span class="w-24 text-foreground-subtle select-none">change-id</span>
-					<span class="break-all">
-						<span class="md:hidden">{changeIdShort}</span>
-						<span class="hidden md:inline">{changeId}</span>
-					</span>
-				</span>
-			{/if}
-		</div>
+			</span>
+		{/if}
 	</div>
 
 	{#if pipelineStatuses}
