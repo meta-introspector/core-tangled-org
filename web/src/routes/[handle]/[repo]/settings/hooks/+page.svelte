@@ -8,6 +8,7 @@
 	import Toggle from "$lib/components/ui/Toggle.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import CodeChip from "$lib/components/settings/CodeChip.svelte";
 	import Plus from "$icon/plus";
@@ -60,9 +61,7 @@
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<div class="flex min-h-8 w-full items-center gap-4">
-		<h1 class="typography-heading-2 text-foreground-default">Hooks</h1>
-	</div>
+	<SettingsHeader title="Hooks" />
 
 	<SettingsBlock
 		description={[
