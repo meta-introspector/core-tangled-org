@@ -1314,15 +1314,10 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		lease *RemoteLease
 		ar    *millv1.AttemptResult
 	}
-	var pendingTerminals []pendingTerminal
-	var terminalCancelIDs []string
-	var artifactLeases []*RemoteLease
-	finishedInBatch := make(map[string]struct{})
 	type startupObservation struct {
 		engine string
 		delay  time.Duration
 	}
-	var startupObservations []startupObservation
 	leaseSet := make(map[*RemoteLease]struct{})
 	for _, entry := range newEntries {
 		m.mu.Lock()
@@ -1352,12 +1347,22 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		}
 	}
 
-	var highestSeqno uint64 = current
+	type batchApply struct {
+		terminalCancelIDs   []string
+		pendingTerminals    []pendingTerminal
+		artifactLeases      []*RemoteLease
+		startupObservations []startupObservation
+		highestSeqno        uint64
+	}
 
-	applyFunc := func(tx *db.EventBatchTx) error {
+	applyFunc := func(tx *db.EventBatchTx) (batchApply, error) {
+		var r batchApply
+		r.highestSeqno = current
+		finishedInBatch := make(map[string]struct{})
+
 		for _, entry := range newEntries {
 			if entry.GetAttemptResult() != nil {
-				terminalCancelIDs = append(terminalCancelIDs, entry.LeaseId)
+				r.terminalCancelIDs = append(r.terminalCancelIDs, entry.LeaseId)
 			}
 			m.mu.Lock()
 			lease := m.leases[entry.LeaseId]
@@ -1366,13 +1371,13 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 			// events for leases this node doesn't own are skipped but still
 			// count as processed
 			if lease == nil || lease.nodeID != sess.nodeID {
-				highestSeqno = entry.Seqno
+				r.highestSeqno = entry.Seqno
 				continue
 			}
 
 			// events arriving for a different epoch are invalid (different session)
 			if lease.epoch != "" && lease.epoch != sess.epoch {
-				return protoErrf("lease %q epoch %q does not match session %q", lease.id, lease.epoch, sess.epoch)
+				return batchApply{}, protoErrf("lease %q epoch %q does not match session %q", lease.id, lease.epoch, sess.epoch)
 			}
 
 			lease.mu.Lock()
@@ -1381,12 +1386,12 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 
 			// done leases can replay terminals on reconnect, skip them
 			if state == leaseDone {
-				highestSeqno = entry.Seqno
+				r.highestSeqno = entry.Seqno
 				continue
 			}
 
 			if _, finished := finishedInBatch[lease.id]; finished {
-				return protoErrf("stream entry follows terminal for lease %q", lease.id)
+				return batchApply{}, protoErrf("stream entry follows terminal for lease %q", lease.id)
 			}
 
 			switch {
@@ -1405,18 +1410,18 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				if tx != nil {
 					alreadyRunning, err := tx.HasWorkflowStatus(context.Background(), pipelineAtUri, lease.wid.Name, statusStr)
 					if err != nil {
-						return err
+						return batchApply{}, err
 					}
 					if err := tx.InsertStatusEvent(pipelineAtUri, lease.wid.Name, statusStr, errMsg, exitCode); err != nil {
-						return err
+						return batchApply{}, err
 					}
 					if !alreadyRunning {
 						delay, ok, err := tx.WorkflowStartupDelay(context.Background(), pipelineAtUri, lease.wid.Name)
 						if err != nil {
-							return err
+							return batchApply{}, err
 						}
 						if ok {
-							startupObservations = append(startupObservations, startupObservation{
+							r.startupObservations = append(r.startupObservations, startupObservation{
 								engine: lease.engine,
 								delay:  delay,
 							})
@@ -1437,7 +1442,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				case millv1.TerminalStatus_TERMINAL_STATUS_CANCELLED:
 					statusStr = "cancelled"
 				default:
-					return protoErrf("unsupported terminal status %v", ar.Status)
+					return batchApply{}, protoErrf("unsupported terminal status %v", ar.Status)
 				}
 				var errMsg *string
 				if e := ar.GetError(); e != "" {
@@ -1451,56 +1456,59 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 				pipelineAtUri := string(lease.wid.PipelineId.AtUri())
 				if tx != nil {
 					if err := tx.InsertStatusEvent(pipelineAtUri, lease.wid.Name, statusStr, errMsg, exitCode); err != nil {
-						return err
+						return batchApply{}, err
 					}
 					if err := tx.DeleteLease(lease.id); err != nil {
-						return err
+						return batchApply{}, err
 					}
 					if a := ar.GetLogArtifact(); a != nil {
 						if a.GetRef() == "" {
-							return protoErrf("empty log artifact ref")
+							return batchApply{}, protoErrf("empty log artifact ref")
 						}
 						// the ref names an object the mill deletes on wipe;
 						// pin it to the derived log key so an executor cannot
 						// point cleanup at someone else's objects
 						if a.GetRef() != "logs/"+lease.id+".log" {
-							return protoErrf("log artifact ref %q does not match lease %s", a.GetRef(), lease.id)
+							return batchApply{}, protoErrf("log artifact ref %q does not match lease %s", a.GetRef(), lease.id)
 						}
 						if !strings.HasPrefix(a.GetHash(), "sha256:") {
-							return protoErrf("invalid log artifact hash %q", a.GetHash())
+							return batchApply{}, protoErrf("invalid log artifact hash %q", a.GetHash())
 						}
 						if lease.wid.Knot == "" || lease.wid.Rkey == "" || lease.wid.Name == "" {
 							m.l.Error("skipping log artifact with incomplete workflow identity", "lease", lease.id, "wid", lease.wid)
 						} else {
 							if tx != nil {
 								if err := tx.InsertArtifactRef(lease.id, lease.repoDID, lease.wid, a.GetRef(), a.GetHash()); err != nil {
-									return err
+									return batchApply{}, err
 								}
 							}
-							artifactLeases = append(artifactLeases, lease)
+							r.artifactLeases = append(r.artifactLeases, lease)
 						}
 					}
 				}
-				pendingTerminals = append(pendingTerminals, pendingTerminal{
+				r.pendingTerminals = append(r.pendingTerminals, pendingTerminal{
 					lease: lease,
 					ar:    ar,
 				})
 			}
 
-			highestSeqno = entry.Seqno
+			r.highestSeqno = entry.Seqno
 		}
 
 		if tx != nil {
-			return tx.AdvanceCursor(sess.nodeID, sess.epoch, highestSeqno)
+			if err := tx.AdvanceCursor(sess.nodeID, sess.epoch, r.highestSeqno); err != nil {
+				return batchApply{}, err
+			}
 		}
-		return nil
+		return r, nil
 	}
 
+	var applied batchApply
 	var err error
 	if m.db != nil {
-		err = m.db.ApplyEventBatch(m.n, applyFunc)
+		applied, err = db.ApplyEventBatch(m.db, m.n, applyFunc)
 	} else {
-		err = applyFunc(nil)
+		applied, err = applyFunc(nil)
 	}
 
 	if err != nil {
@@ -1508,12 +1516,12 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		return err
 	}
 
-	for _, observation := range startupObservations {
+	for _, observation := range applied.startupObservations {
 		m.metrics.RecordWorkflowStartupDelay(context.Background(), observation.engine, "mill", observation.delay)
 	}
 
 	if m.cfg.LogDir != "" {
-		for _, lease := range artifactLeases {
+		for _, lease := range applied.artifactLeases {
 			path := models.LogFilePath(m.cfg.LogDir, lease.wid)
 			if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 				m.l.Warn("failed to remove live log file after artifact recorded", "path", path, "err", err)
@@ -1522,15 +1530,15 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	}
 
 	m.mu.Lock()
-	if highestSeqno > m.nodeSeqno[currentKey] {
-		m.nodeSeqno[currentKey] = highestSeqno
+	if applied.highestSeqno > m.nodeSeqno[currentKey] {
+		m.nodeSeqno[currentKey] = applied.highestSeqno
 	}
 	m.mu.Unlock()
 
-	for _, leaseID := range terminalCancelIDs {
+	for _, leaseID := range applied.terminalCancelIDs {
 		m.settleSessionCancel(sess, leaseID)
 	}
-	for _, pt := range pendingTerminals {
+	for _, pt := range applied.pendingTerminals {
 		if pt.lease.millRecordsTerminalMetrics &&
 			pt.ar.GetMillRecordsTerminalMetrics() &&
 			pt.ar.GetFailureClass() != "" &&
@@ -1555,7 +1563,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	}
 	unlockLeases()
 
-	return m.sendAck(sess, highestSeqno)
+	return m.sendAck(sess, applied.highestSeqno)
 }
 func terminalMetricResult(status millv1.TerminalStatus) string {
 	switch status {

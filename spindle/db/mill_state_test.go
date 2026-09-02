@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/mattn/go-sqlite3"
 	"tangled.org/core/notifier"
 	"tangled.org/core/spindle/models"
 )
@@ -86,6 +87,55 @@ func TestExecutorCursors(t *testing.T) {
 		t.Fatalf("unexpected cursors: %v", cursorMap)
 	}
 
+}
+
+func TestApplyEventBatchPublishesResultOnlyOnCommit(t *testing.T) {
+	d := newTestDB(t)
+	attempts := 0
+	res, err := ApplyEventBatch(d, nil, func(tx *EventBatchTx) ([]string, error) {
+		attempts++
+		if attempts == 1 {
+			// a result produced by a failed attempt must never escape
+			return []string{"ghost"}, sqlite3.Error{Code: sqlite3.ErrBusy}
+		}
+		if err := tx.AdvanceCursor("node-1", "inc-1", 7); err != nil {
+			return nil, err
+		}
+		return []string{"committed"}, nil
+	})
+	if err != nil {
+		t.Fatalf("ApplyEventBatch: %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("callback attempts = %d, want 2", attempts)
+	}
+	if len(res) != 1 || res[0] != "committed" {
+		t.Fatalf("result = %v, want [committed]", res)
+	}
+	if got, err := d.GetExecutorCursor("node-1", "inc-1"); err != nil || got != 7 {
+		t.Fatalf("cursor = %d, err = %v; want 7", got, err)
+	}
+}
+
+func TestApplyEventBatchRetriesBusy(t *testing.T) {
+	d := newTestDB(t)
+	attempts := 0
+	err := d.ApplyEventBatch(nil, func(tx *EventBatchTx) error {
+		attempts++
+		if attempts == 1 {
+			return sqlite3.Error{Code: sqlite3.ErrBusy}
+		}
+		return tx.AdvanceCursor("node-1", "inc-1", 5)
+	})
+	if err != nil {
+		t.Fatalf("ApplyEventBatch: %v", err)
+	}
+	if attempts != 2 {
+		t.Fatalf("callback attempts = %d, want 2", attempts)
+	}
+	if got, err := d.GetExecutorCursor("node-1", "inc-1"); err != nil || got != 5 {
+		t.Fatalf("cursor = %d, err = %v; want 5", got, err)
+	}
 }
 
 func TestCompleteMillLeaseIsAtomic(t *testing.T) {

@@ -111,96 +111,105 @@ func (d *DB) ListExecutorCursors() ([]ExecutorCursor, error) {
 }
 
 func (d *DB) SetOutboxEpoch(epoch string) error {
-	tx, err := d.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return retrySQLite(func() error {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
 
-	if _, err := tx.Exec(`delete from mill_outbox_rows`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`delete from mill_outbox_state`); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(`insert into mill_outbox_state (epoch, next_seqno) values (?, 1)`, epoch); err != nil {
-		return err
-	}
-	return tx.Commit()
+		if _, err := tx.Exec(`delete from mill_outbox_rows`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`delete from mill_outbox_state`); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(`insert into mill_outbox_state (epoch, next_seqno) values (?, 1)`, epoch); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
 }
 
 func (d *DB) AppendOutboxRow(payload []byte, control bool) (uint64, error) {
-	tx, err := d.Begin()
-	if err != nil {
-		return 0, err
-	}
-	defer tx.Rollback()
-
-	var epoch string
 	var nextSeqno uint64
-	err = tx.QueryRow(`
-		update mill_outbox_state
-		set next_seqno = next_seqno + 1
-		where epoch = (select epoch from mill_outbox_state limit 1)
-		returning epoch, next_seqno - 1
-	`).Scan(&epoch, &nextSeqno)
-	if err == sql.ErrNoRows {
-		return 0, fmt.Errorf("no outbox epoch set")
-	} else if err != nil {
-		return 0, err
-	}
+	err := retrySQLite(func() error {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
 
-	byteSize := int64(len(payload))
-	controlVal := 0
-	if control {
-		controlVal = 1
-	}
+		var epoch string
+		err = tx.QueryRow(`
+			update mill_outbox_state
+			set next_seqno = next_seqno + 1
+			where epoch = (select epoch from mill_outbox_state limit 1)
+			returning epoch, next_seqno - 1
+		`).Scan(&epoch, &nextSeqno)
+		if err == sql.ErrNoRows {
+			return fmt.Errorf("no outbox epoch set")
+		} else if err != nil {
+			return err
+		}
 
-	if _, err := tx.Exec(
-		`insert into mill_outbox_rows (epoch, seqno, payload, byte_size, control) values (?, ?, ?, ?, ?)`,
-		epoch, nextSeqno, payload, byteSize, controlVal,
-	); err != nil {
-		return 0, err
-	}
+		byteSize := int64(len(payload))
+		controlVal := 0
+		if control {
+			controlVal = 1
+		}
 
-	if err := tx.Commit(); err != nil {
+		if _, err := tx.Exec(
+			`insert into mill_outbox_rows (epoch, seqno, payload, byte_size, control) values (?, ?, ?, ?, ?)`,
+			epoch, nextSeqno, payload, byteSize, controlVal,
+		); err != nil {
+			return err
+		}
+
+		return tx.Commit()
+	})
+	if err != nil {
 		return 0, err
 	}
 	return nextSeqno, nil
 }
 
 func (d *DB) DeleteOutboxPrefix(ackedSeqno uint64) (OutboxDeletion, error) {
-	tx, err := d.Begin()
-	if err != nil {
-		return OutboxDeletion{}, err
-	}
-	defer tx.Rollback()
-
-	var epoch string
-	err = tx.QueryRow(`select epoch from mill_outbox_state limit 1`).Scan(&epoch)
-	if err == sql.ErrNoRows {
-		return OutboxDeletion{}, nil
-	}
-	if err != nil {
-		return OutboxDeletion{}, err
-	}
-
 	var deleted OutboxDeletion
-	if err := tx.QueryRow(`
-		select count(*),
-		       coalesce(sum(byte_size), 0)
-		from mill_outbox_rows
-		where epoch = ? and seqno <= ?
-	`, epoch, ackedSeqno).Scan(&deleted.Rows, &deleted.Bytes); err != nil {
-		return OutboxDeletion{}, err
-	}
-	if _, err := tx.Exec(
-		`delete from mill_outbox_rows where epoch = ? and seqno <= ?`,
-		epoch, ackedSeqno,
-	); err != nil {
-		return OutboxDeletion{}, err
-	}
-	if err := tx.Commit(); err != nil {
+	err := retrySQLite(func() error {
+		tx, err := d.Begin()
+		if err != nil {
+			return err
+		}
+		defer tx.Rollback()
+
+		var epoch string
+		err = tx.QueryRow(`select epoch from mill_outbox_state limit 1`).Scan(&epoch)
+		if err == sql.ErrNoRows {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+
+		deleted = OutboxDeletion{}
+		if err := tx.QueryRow(`
+			select count(*),
+			       coalesce(sum(byte_size), 0)
+			from mill_outbox_rows
+			where epoch = ? and seqno <= ?
+		`, epoch, ackedSeqno).Scan(&deleted.Rows, &deleted.Bytes); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(
+			`delete from mill_outbox_rows where epoch = ? and seqno <= ?`,
+			epoch, ackedSeqno,
+		); err != nil {
+			return err
+		}
+		return tx.Commit()
+	})
+	if err != nil {
 		return OutboxDeletion{}, err
 	}
 	return deleted, nil
@@ -418,31 +427,53 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 	return res, rows.Err()
 }
 
-func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
-	err := eventstream.WithClock(func(insert eventstream.Inserter) error {
-		tx, err := d.Begin()
-		if err != nil {
-			return err
-		}
-		defer tx.Rollback()
+// ApplyEventBatch runs fn in a transaction and retries it while sqlite reports
+// transient lock errors. fn may run more than once, so non-transactional side
+// effects must be returned through its result: the result is published only
+// from the attempt that commits, and a failed attempt's result is discarded.
+func ApplyEventBatch[T any](d *DB, n *notifier.Notifier, fn func(tx *EventBatchTx) (T, error)) (T, error) {
+	var result T
+	err := retrySQLite(func() error {
+		return eventstream.WithClock(func(insert eventstream.Inserter) error {
+			tx, err := d.Begin()
+			if err != nil {
+				return err
+			}
+			defer tx.Rollback()
 
-		batchTx := &EventBatchTx{
-			tx:     tx,
-			db:     d,
-			insert: insert,
-		}
-		if err := fn(batchTx); err != nil {
-			return err
-		}
-		return tx.Commit()
+			batchTx := &EventBatchTx{
+				tx:     tx,
+				db:     d,
+				insert: insert,
+			}
+			v, err := fn(batchTx)
+			if err != nil {
+				return err
+			}
+			if err := tx.Commit(); err != nil {
+				return err
+			}
+			result = v
+			return nil
+		})
 	})
 	if err != nil {
-		return err
+		var zero T
+		return zero, err
 	}
 	if n != nil {
 		n.NotifyAll()
 	}
-	return nil
+	return result, nil
+}
+
+// ApplyEventBatch is the package-level ApplyEventBatch for callers without a
+// result.
+func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
+	_, err := ApplyEventBatch(d, n, func(tx *EventBatchTx) (struct{}, error) {
+		return struct{}{}, fn(tx)
+	})
+	return err
 }
 
 func (d *DB) DeleteMillLeasesByRepo(repoDid string) ([]string, error) {
