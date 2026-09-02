@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Merge a commit into repository's branch",
+      "description": "DEPRECATED: use `org.tangled.temp.git.mergeCommit`",
       "input": {
         "encoding": "application/json",
         "schema": {
