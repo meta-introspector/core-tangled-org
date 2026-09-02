@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/language-colors";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import SearchTabs from "./SearchTabs.svelte";
 
 	const LANGUAGES = [

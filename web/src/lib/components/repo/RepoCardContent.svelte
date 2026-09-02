@@ -5,7 +5,9 @@
 	import GitFork from "$icon/git-fork";
 	import CircleDot from "$icon/circle-dot";
 	import GitPullRequest from "$icon/git-pull-request";
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import StarButton from "./StarButton.svelte";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./languageColors";
 	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
 	import { formatCount } from "$lib/format";
 	let {

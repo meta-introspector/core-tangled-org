@@ -1,6 +1,6 @@
 <script lang="ts">
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./language-colors";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./languageColors";
 	import type { LanguageSlice } from "./types";
 
 	interface Props {
