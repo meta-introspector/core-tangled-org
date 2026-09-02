@@ -56,7 +56,7 @@
 			<div class="flex flex-col typography-paragraph-regular text-foreground-muted">
 				<a
 					href={commitHref}
-					class="flex items-center gap-2 font-mono no-underline hover:underline"
+					class="flex items-center gap-2 typography-monospace-regular no-underline hover:underline"
 				>
 					<GitCommitHorizontal class="size-4" aria-hidden="true" />
 					{shortHash}

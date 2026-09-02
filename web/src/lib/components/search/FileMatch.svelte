@@ -44,7 +44,7 @@
 {#snippet spans(list: Span[])}{#each list as span, i (i)}{#if span.match}<span class="rounded-sm bg-background-highlight/70">{span.text}</span>{:else}{span.text}{/if}{:else}&ZeroWidthSpace;{/each}{/snippet}
 
 {#snippet body(chunk: Chunk)}
-	<div class="overflow-x-auto font-mono text-sm">
+	<div class="overflow-x-auto typography-monospace-small">
 		{#each chunkLines(chunk) as line (line.num)}
 			<div
 				class="flex w-max min-w-full gap-3 px-3 {line.highlight
