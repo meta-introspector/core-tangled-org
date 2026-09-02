@@ -7,7 +7,7 @@
       "enum": [
         "open",
         "closed",
-        "merged"
+        "completed"
       ]
     }
   }

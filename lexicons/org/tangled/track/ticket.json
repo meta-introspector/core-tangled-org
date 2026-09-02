@@ -31,7 +31,7 @@
           },
           "labels": {
             "type": "ref",
-            "description": "Self-label values for this record. Most common use-case is 'bot'.",
+            "description": "Self-label values for this record.",
             "ref": "com.atproto.label.defs#selfLabels"
           },
           "tangledLabels": {
