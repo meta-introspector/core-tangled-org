@@ -81,7 +81,7 @@
 			"#file-src/colors.ts"
 		);
 
-		await expect(canvas.getByRole("link", { name: ".patch" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Download patch" })).toHaveAttribute(
 			"href",
 			downloadUrls.patch
 		);

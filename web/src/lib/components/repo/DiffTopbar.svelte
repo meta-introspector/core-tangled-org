@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Download from "$icon/download";
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
 	import FoldVertical from "$icon/fold-vertical";
@@ -74,11 +73,19 @@
 	{#if downloadUrls}
 		<!-- below md these crowd the topbar into page-level horizontal scroll -->
 		<span class="inline-flex gap-2">
-			<Button href={downloadUrls.patch as "/"} data-sveltekit-reload icon={FileCode}
-				><span class="hidden sm:inline">Download patch</span></Button
+			<Button
+				href={downloadUrls.patch as "/"}
+				data-sveltekit-reload
+				icon={FileCode}
+				aria-label="Download patch"
+				><span class="hidden sm:inline" aria-hidden="true">Download patch</span></Button
 			>
-			<Button href={downloadUrls.diff as "/"} data-sveltekit-reload icon={FileDiff}
-				><span class="hidden sm:inline">Download diff</span></Button
+			<Button
+				href={downloadUrls.diff as "/"}
+				data-sveltekit-reload
+				icon={FileDiff}
+				aria-label="Download diff"
+				><span class="hidden sm:inline" aria-hidden="true">Download diff</span></Button
 			>
 		</span>
 	{/if}
@@ -88,8 +95,11 @@
 			size="small"
 			icon={allOpen ? FoldVertical : UnfoldVertical}
 			onclick={() => onSetAllOpen(!allOpen)}
+			aria-label={allOpen ? "Collapse all" : "Expand all"}
 		>
-			<span class="hidden md:inline">{allOpen ? "Collapse all" : "Expand all"}</span>
+			<span class="hidden md:inline" aria-hidden="true"
+				>{allOpen ? "Collapse all" : "Expand all"}</span
+			>
 		</Button>
 	{/if}
 

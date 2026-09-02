@@ -1,4 +1,22 @@
 <script module lang="ts">
+	import { tv } from "tailwind-variants";
+
+	const treeRow = tv({
+		slots: {
+			row: "pt-1",
+			label: "inline-flex items-center gap-2",
+			icon: "size-4 shrink-0 text-foreground-placeholder",
+			name: "truncate text-foreground-default",
+			children: "ml-1 border-l border-transparent pl-2"
+		},
+		variants: {
+			kind: {
+				dir: { row: "cursor-pointer list-none" },
+				file: { row: "flex items-center gap-2", name: "no-underline hover:underline" }
+			}
+		}
+	});
+
 	interface TreeDir {
 		type: "dir";
 		name: string;
@@ -14,7 +32,6 @@
 
 	type TreeNode = TreeDir | TreeFile;
 
-	// first-seen order (the diff's file order), no re-sorting
 	const buildTree = (paths: string[]): TreeNode[] => {
 		const roots: TreeNode[] = [];
 		const dirs: Record<string, TreeDir> = Object.create(null);
@@ -44,7 +61,7 @@
 	import FolderOpen from "$icon/folder-open";
 
 	interface Props {
-		// full slash-separated paths, anchors point at `#file-<path>`
+		// full slash-separated paths. anchors point at `#file-<path>`
 		files: { name: string }[];
 	}
 
@@ -52,10 +69,10 @@
 
 	const tree = $derived(buildTree(files.map((file) => file.name)));
 
-	// the appview names a tailwind group per nesting level (`group/level-3`) so a
-	// folder icon only follows its own <details>; tracking open state per path is
-	// the same result without the twelve-deep safelist
 	let closed = $state<Record<string, boolean>>({});
+
+	const dir = treeRow({ kind: "dir" });
+	const file = treeRow({ kind: "file" });
 </script>
 
 {#snippet nodes(list: TreeNode[])}
@@ -63,28 +80,24 @@
 		{#if node.type === "dir"}
 			{@const open = !closed[node.path]}
 			<details {open} ontoggle={(e) => (closed[node.path] = !e.currentTarget.open)}>
-				<summary class="cursor-pointer list-none pt-1">
-					<span class="tree-directory inline-flex items-center gap-2">
+				<summary class={dir.row()}>
+					<span class={dir.label()}>
 						{#if open}
-							<FolderOpen class="size-4 shrink-0" aria-hidden="true" />
+							<FolderOpen class={dir.icon()} aria-hidden="true" />
 						{:else}
-							<Folder class="size-4 shrink-0" aria-hidden="true" />
+							<Folder class={dir.icon()} aria-hidden="true" />
 						{/if}
-						<span class="filename truncate text-foreground-default">{node.name}</span>
+						<span class={dir.name()}>{node.name}</span>
 					</span>
 				</summary>
-				<div class="ml-1 border-l border-border-default pl-2">
+				<div class={dir.children()}>
 					{@render nodes(node.children)}
 				</div>
 			</details>
 		{:else}
-			<div class="tree-file flex items-center gap-2 pt-1">
-				<File class="size-4 shrink-0" aria-hidden="true" />
-				<a
-					href="#file-{node.path}"
-					data-path={node.path}
-					class="filetree-link filename truncate text-foreground-default no-underline hover:underline"
-				>
+			<div class={file.row()}>
+				<File class={file.icon()} aria-hidden="true" />
+				<a href="#file-{node.path}" class={file.name()}>
 					{node.name}
 				</a>
 			</div>

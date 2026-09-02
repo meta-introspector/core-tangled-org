@@ -30,17 +30,17 @@
 		}
 	}}
 	play={async ({ canvas }: PlayContext) => {
-		await expect(canvas.getByRole("link", { name: ".patch" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Download patch" })).toHaveAttribute(
 			"href",
 			expect.stringContaining(".patch")
 		);
-		await expect(canvas.getByRole("link", { name: ".diff" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Download diff" })).toHaveAttribute(
 			"href",
 			expect.stringContaining(".diff")
 		);
 		// reloads on purpose, the client router would shadow the endpoint with the
 		// commit page's [ref] route and 404
-		for (const link of canvas.getAllByRole("link", { name: /^\./ })) {
+		for (const link of canvas.getAllByRole("link", { name: /^Download/ })) {
 			await expect(link).toHaveAttribute("data-sveltekit-reload");
 		}
 	}}
@@ -87,7 +87,7 @@
 <Story name="Topbar slots" asChild>
 	<DiffTopbar stat={{ insertions: 19, deletions: 11, files_changed: 1 }} fileCount={1}>
 		{#snippet center()}
-			<span class="typography-monospace-small font-mono text-foreground-muted">Round #2</span>
+			<span class="typography-monospace-small text-foreground-muted">Round #2</span>
 		{/snippet}
 		{#snippet actions()}
 			<span class="typography-paragraph-small text-foreground-muted">review panel</span>
