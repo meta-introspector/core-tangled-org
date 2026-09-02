@@ -21,7 +21,7 @@
 		args: {
 			repo,
 			ref: "main",
-			refs: { branches: ["main", "feature/storybook"], tags: ["v1.0.0"] },
+			refs: { branches: ["main", "feature/storybook"], tags: ["v1.0.0"], capped: false },
 			totalCommits: 42,
 			totalBranches: 2,
 			totalTags: 1,
@@ -34,5 +34,13 @@
 <Story name="Detached commit ref" args={{ ref: "0123456789abcdef", totalCommits: 1 }} />
 <Story
 	name="Repository has no tags"
-	args={{ refs: { branches: ["main"], tags: [] }, totalTags: 0 }}
+	args={{ refs: { branches: ["main"], tags: [], capped: false }, totalTags: 0 }}
+/>
+<Story
+	name="Capped ref counts"
+	args={{
+		refs: { branches: ["main"], tags: ["v1.0.0"], capped: true },
+		totalBranches: 100,
+		totalTags: 100
+	}}
 />
