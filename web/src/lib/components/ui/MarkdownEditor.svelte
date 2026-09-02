@@ -4,6 +4,7 @@
 	import Pencil from "$icon/pencil";
 	import Button from "./Button.svelte";
 	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
+	import EmptyState from "./EmptyState.svelte";
 	import Pending from "./Pending.svelte";
 	import Textarea, { textareaMinHeight } from "./Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
@@ -125,11 +126,11 @@
 					{@html html}
 				</div>
 			{:else}
-				<div
-					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
-				>
-					Nothing to preview.
-				</div>
+				<EmptyState
+					size="inline"
+					message="Nothing to preview."
+					class={`justify-center italic ${pane} ${surface}`}
+				/>
 			{/if}
 		</Pending>
 	{/if}

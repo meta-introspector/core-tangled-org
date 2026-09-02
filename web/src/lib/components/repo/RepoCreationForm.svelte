@@ -228,9 +228,10 @@
 									</Radio>
 								</div>
 							{:else}
-								<p class="typography-paragraph-small text-foreground-subtle">
-									No knots are available for repository creation.
-								</p>
+								<EmptyState
+									size="inline"
+									message="No knots are available for repository creation."
+								/>
 							{/each}
 						{/if}
 					</div>
