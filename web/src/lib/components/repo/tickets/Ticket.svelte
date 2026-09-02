@@ -16,6 +16,7 @@
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
 	interface Props {
 		// ticketView
@@ -36,6 +37,8 @@
 			targetBranch?: string;
 		};
 		markup: MarkupContext;
+		reactions?: ReactionGroup[];
+		reactionsAlwaysShow?: boolean;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		// rendered after the built-in edit/delete pair, for actions that are not acl-gated
@@ -43,7 +46,16 @@
 		extraInfo?: Snippet;
 	}
 
-	let { ticket, markup, onedit, ondelete, extraActions, extraInfo }: Props = $props();
+	let {
+		ticket,
+		markup,
+		reactions = [],
+		reactionsAlwaysShow = false,
+		onedit,
+		ondelete,
+		extraActions,
+		extraInfo
+	}: Props = $props();
 
 	const auth = getAuth();
 	const reporting = createReporting();
@@ -82,15 +94,18 @@
 				</h1>
 				<div class="ml-auto flex items-center gap-2">
 					{#if isAuthor && onedit}
-						<Button icon={Pencil} onclick={() => (editing = true)}>Edit</Button>
+						<Button icon={Pencil} aria-label="Edit" onclick={() => (editing = true)}>
+							<span class="hidden md:inline">Edit</span>
+						</Button>
 					{/if}
 					{#if isAuthor && ondelete}
 						<Button
 							icon={remove.loading ? Spinner : Trash2}
+							aria-label="Delete"
 							disabled={remove.loading}
 							onclick={remove.run}
 						>
-							Delete
+							<span class="hidden md:inline">Delete</span>
 						</Button>
 						<Separator orientation="vertical" />
 					{/if}
@@ -114,7 +129,7 @@
 		<div class="space-y-2">
 			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
 			<div class="flex items-center gap-2">
-				<Reactions reactions={[]} subjectUri={ticket.uri} />
+				<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
 				{#if reporting.canReport(ticket.author.did)}
 					<MoreMenu
 						class="ml-auto"

@@ -3,7 +3,7 @@
 	import PullReviewCommentForm from "./PullReviewCommentForm.svelte";
 
 	const { Story } = defineMeta({
-		title: "Pull/ReviewCommentForm",
+		title: "Repo/Pulls/PullReviewCommentForm",
 		component: PullReviewCommentForm,
 		tags: ["autodocs"],
 		args: {
