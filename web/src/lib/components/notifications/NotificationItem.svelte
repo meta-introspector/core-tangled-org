@@ -6,7 +6,7 @@
 			// the row subscribes to NotificationList's columns, so every row shares one
 			// lead column width and the descriptions line up down the whole list. it
 			// only lays out correctly inside that grid.
-			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-1 px-2 py-4 transition-colors hover:border-border-disabled md:px-4",
+			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-1 px-2 py-4 hover:border-border-disabled md:px-4",
 			icon: "row-start-1 size-3.5 shrink-0",
 			header: "row-start-1 flex min-w-0 items-center gap-1.5 overflow-hidden typography-paragraph-small",
 			phrase: "truncate text-foreground-muted no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
