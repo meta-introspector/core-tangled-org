@@ -49,9 +49,7 @@
 		<div class="flex w-full flex-col gap-1">
 			{#each stableUrls as url (url)}
 				<div class="flex items-center gap-2">
-					<code
-						class="typography-monospace-regular font-mono break-all text-foreground-default"
-					>
+					<code class="typography-monospace-regular break-all text-foreground-default">
 						{url}
 					</code>
 					<CopyButton
