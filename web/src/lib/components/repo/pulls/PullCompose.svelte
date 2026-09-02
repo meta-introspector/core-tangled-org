@@ -1,3 +1,17 @@
+<script module lang="ts">
+	import { tv } from "tailwind-variants";
+
+	export const composeTab = tv({
+		base: "group flex flex-1 flex-col gap-1 rounded-sm p-3 text-left transition-colors disabled:cursor-not-allowed",
+		variants: {
+			active: {
+				true: "cursor-default border border-border-default bg-background-default shadow-xs",
+				false: "border border-transparent hover:bg-background-default/60"
+			}
+		}
+	});
+</script>
+
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { SvelteURLSearchParams } from "svelte/reactivity";
@@ -261,10 +275,6 @@
 		"+++ b/file.txt"
 	].join("\n");
 
-	const tabBase =
-		"group flex flex-1 flex-col gap-1 rounded-sm p-3 text-left transition-colors disabled:cursor-not-allowed";
-	const tabActive = "cursor-default border border-border-default bg-background-default shadow-xs";
-	const tabIdle = "border border-transparent hover:bg-background-default/60";
 	const connector = "absolute top-3 -bottom-6 left-3 w-px -translate-x-1/2 bg-border-default";
 </script>
 
@@ -289,7 +299,7 @@
 	<button
 		type="button"
 		{disabled}
-		class="{tabBase} {view.source === mode ? tabActive : tabIdle}"
+		class={composeTab({ active: view.source === mode })}
 		onclick={() => view.source !== mode && navigate({ source: mode })}
 	>
 		<span class="typography-paragraph-small font-medium text-foreground-default">{heading}</span
