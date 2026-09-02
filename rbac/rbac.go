@@ -1,13 +1,13 @@
 package rbac
 
 import (
-	"database/sql"
 	"slices"
 	"strings"
 
 	adapter "github.com/Blank-Xu/sql-adapter"
 	"github.com/casbin/casbin/v2"
 	"github.com/casbin/casbin/v2/model"
+	"tangled.org/core/sqlite"
 )
 
 const (
@@ -43,7 +43,7 @@ func NewEnforcer(path string) (*Enforcer, error) {
 		return nil, err
 	}
 
-	db, err := sql.Open("sqlite3", path+"?_foreign_keys=1&_journal_mode=WAL&_busy_timeout=5000")
+	db, err := sqlite.Open(path)
 	if err != nil {
 		return nil, err
 	}

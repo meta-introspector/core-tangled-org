@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 
-	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/sqlite"
 )
 
 type SqliteStore struct {
@@ -23,7 +23,7 @@ func WithTableName(name string) SqliteStoreOpt {
 }
 
 func NewSQLiteStore(dbPath string, opts ...SqliteStoreOpt) (*SqliteStore, error) {
-	db, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=1")
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}

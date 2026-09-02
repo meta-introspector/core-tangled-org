@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/sqlite"
 )
 
 type SqliteManager struct {
@@ -24,7 +24,7 @@ func WithTableName(name string) SqliteManagerOpt {
 }
 
 func NewSQLiteManager(dbPath string, opts ...SqliteManagerOpt) (*SqliteManager, error) {
-	db, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=1")
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open sqlite database: %w", err)
 	}

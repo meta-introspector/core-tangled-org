@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/syntax"
-	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/sqlite"
 )
 
 var (
@@ -68,7 +68,7 @@ func main() {
 		log.Fatalf("Invalid repo format: %s (expected: did:plc:xyz/reponame)", *repo)
 	}
 
-	db, err := sql.Open("sqlite3", *dbPath)
+	db, err := sqlite.Open(*dbPath)
 	if err != nil {
 		log.Fatalf("Failed to open database: %v", err)
 	}

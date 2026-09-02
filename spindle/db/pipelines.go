@@ -71,25 +71,45 @@ func (d *DB) QueryPipelines(ctx context.Context, repoDid string, commits []strin
 	if err != nil {
 		return nil, "", 0, err
 	}
-	defer rows.Close()
+
+	// mapToCiPipeline issues nested queries, so rows must be fully drained and
+	// released before mapping; the pool is a single connection and would
+	// otherwise deadlock
+	var rawRows []struct {
+		rkey      string
+		eventJson string
+		created   int64
+	}
+	for rows.Next() {
+		var row struct {
+			rkey      string
+			eventJson string
+			created   int64
+		}
+		if err := rows.Scan(&row.rkey, &row.eventJson, &row.created); err != nil {
+			rows.Close()
+			return nil, "", 0, err
+		}
+		rawRows = append(rawRows, row)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, "", 0, err
+	}
+	rows.Close()
 
 	var pipelines []*tangled.CiPipeline
 	var lastCreated int64
 
-	for rows.Next() {
-		var rkey, eventJson string
-		var created int64
-		if err := rows.Scan(&rkey, &eventJson, &created); err != nil {
-			return nil, "", 0, err
-		}
-		lastCreated = created
+	for _, row := range rawRows {
+		lastCreated = row.created
 
 		var rawPipeline tangled.Pipeline
-		if err := json.Unmarshal([]byte(eventJson), &rawPipeline); err != nil {
+		if err := json.Unmarshal([]byte(row.eventJson), &rawPipeline); err != nil {
 			continue
 		}
 
-		p, err := d.mapToCiPipeline(rkey, created, rawPipeline)
+		p, err := d.mapToCiPipeline(row.rkey, row.created, rawPipeline)
 		if err != nil {
 			return nil, "", 0, err
 		}

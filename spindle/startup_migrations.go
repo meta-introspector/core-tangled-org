@@ -2,14 +2,13 @@ package spindle
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 
-	_ "github.com/mattn/go-sqlite3"
 	"tangled.org/core/spindle/db"
+	"tangled.org/core/sqlite"
 )
 
 const forceTapResyncFlag = "force-tap-repo-resync-v1"
@@ -81,7 +80,7 @@ func nudgeTapForResync(ctx context.Context, d *db.DB, tapDBPath string, logger *
 		return fmt.Errorf("stat tap db: %w", err)
 	}
 
-	tdb, err := sql.Open("sqlite3", tapDBPath+"?_busy_timeout=5000")
+	tdb, err := sqlite.Open(tapDBPath)
 	if err != nil {
 		return fmt.Errorf("open tap db: %w", err)
 	}

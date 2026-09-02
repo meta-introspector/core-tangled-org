@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"os"
 
-	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/sqlite"
 )
 
 func main() {
@@ -24,13 +24,13 @@ func main() {
 	}
 	srcPath, dstPath := flag.Arg(0), flag.Arg(1)
 
-	src, err := sql.Open("sqlite3", srcPath+"?_journal_mode=WAL")
+	src, err := sqlite.Open(srcPath)
 	if err != nil {
 		fatal("open source: %v", err)
 	}
 	defer src.Close()
 
-	dst, err := sql.Open("sqlite3", dstPath+"?_foreign_keys=1&_journal_mode=WAL")
+	dst, err := sqlite.Open(dstPath)
 	if err != nil {
 		fatal("open dest: %v", err)
 	}

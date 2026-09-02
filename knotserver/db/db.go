@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"sync"
 
 	securejoin "github.com/cyphar/filepath-securejoin"
-	_ "github.com/mattn/go-sqlite3"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
+	"tangled.org/core/sqlite"
 )
 
 type DB struct {
@@ -47,19 +46,10 @@ func (d *DB) Query(query string, args ...any) (*sql.Rows, error) {
 }
 
 func Setup(ctx context.Context, dbPath string) (*DB, error) {
-	// https://github.com/mattn/go-sqlite3#connection-string
-	opts := []string{
-		"_foreign_keys=1",
-		"_journal_mode=WAL",
-		"_synchronous=NORMAL",
-		"_auto_vacuum=incremental",
-		"_busy_timeout=5000",
-	}
-
 	logger := log.FromContext(ctx)
 	logger = log.SubLogger(logger, "db")
 
-	db, err := sql.Open("sqlite3", dbPath+"?"+strings.Join(opts, "&"))
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, err
 	}

@@ -2,7 +2,6 @@ package spindle
 
 import (
 	"context"
-	"database/sql"
 	"fmt"
 	"net/url"
 	"sync/atomic"
@@ -12,7 +11,7 @@ import (
 	"github.com/bluesky-social/indigo/events"
 	"github.com/bluesky-social/indigo/events/schedulers/sequential"
 	"github.com/gorilla/websocket"
-	_ "github.com/mattn/go-sqlite3"
+	"tangled.org/core/sqlite"
 )
 
 const (
@@ -30,7 +29,7 @@ func (s *Spindle) watchTapDrain(ctx context.Context, stop context.CancelFunc) {
 		s.l.Info("tap drain watcher: relay head seq at startup", "head", headSeq, "relay", s.cfg.Server.Tap.RelayUrl)
 	}
 
-	conn, err := sql.Open("sqlite3", s.cfg.Server.Tap.DBPath)
+	conn, err := sqlite.Open(s.cfg.Server.Tap.DBPath)
 	if err != nil {
 		s.l.Warn("tap drain watcher: opening tap db failed", "err", err)
 		return

@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"strings"
 
-	_ "github.com/mattn/go-sqlite3"
 	"tangled.org/core/log"
 	"tangled.org/core/orm"
+	"tangled.org/core/sqlite"
 )
 
 type DB struct {
@@ -24,16 +24,9 @@ type Execer interface {
 }
 
 func Make(ctx context.Context, dbPath string) (*DB, error) {
-	opts := []string{
-		"_foreign_keys=1",
-		"_journal_mode=WAL",
-		"_synchronous=NORMAL",
-		"_busy_timeout=5000",
-	}
-
 	logger := log.SubLogger(log.FromContext(ctx), "db")
 
-	db, err := sql.Open("sqlite3", dbPath+"?"+strings.Join(opts, "&"))
+	db, err := sqlite.Open(dbPath)
 	if err != nil {
 		return nil, err
 	}
