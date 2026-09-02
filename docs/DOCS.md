@@ -1895,6 +1895,9 @@ cache (and read from it), configure the cache (prefix
   trusted public keys for those caches.
 - `SPINDLE_NIX_CACHE_UPLOAD_URL`: Cache URL that paths built
   in the guest are uploaded to.
+- `SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS`: Require uploaded
+  narinfos to be signed by one of the operator-configured trusted public
+  keys. Defaults to `false` for caches such as NCPS that sign on ingestion.
 
 ### Running spindle
 

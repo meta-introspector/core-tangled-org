@@ -347,6 +347,12 @@ in
               example = "local";
               description = "Optional cache upload URL used by live cache import paths.";
             };
+
+            requireSignedUploads = mkOption {
+              type = types.bool;
+              default = false;
+              description = "Require uploaded narinfos to have a signature from a configured trusted public key.";
+            };
           };
         };
 
@@ -734,6 +740,7 @@ in
         "SPINDLE_NIX_CACHE_READ_URLS=${concatStringsSep "," instance.pipelines.nixCache.readUrls}"
         "SPINDLE_NIX_CACHE_TRUSTED_PUBLIC_KEYS=${concatStringsSep "," instance.pipelines.nixCache.trustedPublicKeys}"
         "SPINDLE_NIX_CACHE_UPLOAD_URL=${instance.pipelines.nixCache.uploadUrl}"
+        "SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS=${lib.boolToString instance.pipelines.nixCache.requireSignedUploads}"
         "SPINDLE_QUOTA_USER_CACHE_STORAGE_MIB=${toString instance.quota.user.cacheStorageMiB}"
         "SPINDLE_QUOTA_USER_WORKFLOWS=${toString instance.quota.user.workflows}"
         "SPINDLE_QUOTA_USER_VCPUS=${toString instance.quota.user.vCPUs}"

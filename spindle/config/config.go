@@ -125,11 +125,12 @@ type DebugSSH struct {
 }
 
 type NixCache struct {
-	ReadURLs          []string `env:"READ_URLS"`
-	TrustedPublicKeys []string `env:"TRUSTED_PUBLIC_KEYS"`
-	UploadURL         string   `env:"UPLOAD_URL"`
-	MaxStagedMiB      int64    `env:"MAX_STAGED_MIB, default=5120"`
-	MaxStagedObjects  int      `env:"MAX_STAGED_OBJECTS, default=1024"`
+	ReadURLs             []string `env:"READ_URLS"`
+	TrustedPublicKeys    []string `env:"TRUSTED_PUBLIC_KEYS"`
+	UploadURL            string   `env:"UPLOAD_URL"`
+	RequireSignedUploads bool     `env:"REQUIRE_SIGNED_UPLOADS, default=false"`
+	MaxStagedMiB         int64    `env:"MAX_STAGED_MIB, default=5120"`
+	MaxStagedObjects     int      `env:"MAX_STAGED_OBJECTS, default=1024"`
 }
 
 type Quota struct {

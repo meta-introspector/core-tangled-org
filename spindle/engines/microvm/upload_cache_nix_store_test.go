@@ -80,10 +80,11 @@ func newTestNixStoreBackend(t *testing.T, target string, runner CommandRunner) (
 	if target == "" {
 		target = "ssh-ng://cache-host"
 	}
-	b, err := newNixStoreUploadBackend(target, staging, nil, slog.Default(), runner)
+	b, err := newNixStoreUploadBackend(target, staging, nil, slog.Default(), runner, "cache.example:test-key")
 	if err != nil {
 		t.Fatalf("newNixStoreUploadBackend: %v", err)
 	}
+	b.requireSignedUploads = true
 	return b, staging
 }
 
@@ -208,8 +209,8 @@ func TestNixStoreBackendImportsNarinfoImmediately(t *testing.T) {
 		"copy",
 		"--from", wantFrom,
 		"--to", "ssh-ng://spindle-upload@cache-host",
-		"--no-check-sigs",
 		"--substitute-on-destination",
+		"--option", "trusted-public-keys", "cache.example:test-key",
 		testStorePath,
 	}
 	if !slices.Equal(call, want) {
@@ -247,7 +248,7 @@ func TestNixStoreBackendBackfillsClosureDepNarinfo(t *testing.T) {
 
 	runner := &fakeRunner{}
 	staging := t.TempDir()
-	b, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, []CacheUpstream{{url: upURL}}, slog.Default(), runner)
+	b, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, []CacheUpstream{{url: upURL}}, slog.Default(), runner, "cache.example:test-key")
 	if err != nil {
 		t.Fatalf("newNixStoreUploadBackend: %v", err)
 	}
@@ -492,5 +493,25 @@ func TestParseNarinfoAcceptsLargeReferencesLine(t *testing.T) {
 	}
 	if info.StorePath != testStorePath {
 		t.Fatalf("StorePath: got %q, want %q", info.StorePath, testStorePath)
+	}
+}
+
+func TestNixStoreBackendUnsignedCompatibilityMode(t *testing.T) {
+	runner := &fakeRunner{}
+	staging := t.TempDir()
+	backend, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, nil, slog.Default(), runner)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mustUploadNar(t, backend, "foo.nar", "nar-body")
+	narinfo := "StorePath: " + testStorePath + "\nURL: nar/foo.nar\nNarHash: sha256:abc\nNarSize: 8\n"
+	rec := httptest.NewRecorder()
+	backend.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/"+testStoreHash+".narinfo", strings.NewReader(narinfo)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("PUT narinfo status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	calls := runner.Calls()
+	if len(calls) != 1 || !slices.Contains(calls[0], "--no-check-sigs") {
+		t.Fatalf("unsigned compatibility nix args: %v", calls)
 	}
 }

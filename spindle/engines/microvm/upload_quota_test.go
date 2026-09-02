@@ -515,7 +515,7 @@ func TestQuotaNixStoreSecondStageFailure(t *testing.T) {
 	store := newMockQuotaStore(true, "")
 
 	runner := &fakeRunner{nextErr: errors.New("nix copy failed")}
-	backend, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, nil, slog.Default(), runner)
+	backend, err := newNixStoreUploadBackend("ssh-ng://cache-host", staging, nil, slog.Default(), runner, "cache.example:test-key")
 	if err != nil {
 		t.Fatalf("failed to create nix store backend: %v", err)
 	}

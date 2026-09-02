@@ -104,6 +104,11 @@ func SpindleMicroVMRunCommand() *cli.Command {
 				Sources: cli.EnvVars("SPINDLE_NIX_CACHE_UPLOAD_URL"),
 				Usage:   "optional cache upload URL for guest-built store paths",
 			},
+			&cli.BoolFlag{
+				Name:    "cache-require-signed-uploads",
+				Sources: cli.EnvVars("SPINDLE_NIX_CACHE_REQUIRE_SIGNED_UPLOADS"),
+				Usage:   "require guest cache uploads to carry a trusted narinfo signature",
+			},
 			&cli.StringFlag{
 				Name:  "activate-config",
 				Usage: "JSON user config to activate before exec (e.g. '{\"services\":{\"openssh\":{\"enable\":true}}}')",
@@ -208,7 +213,10 @@ func runMicroVMRunDev(ctx context.Context, cmd *cli.Command) error {
 	var uploadCache *microvm.UploadCacheProxy
 	if cmd.String("cache-upload-url") != "" {
 		var err error
-		uploadCache, err = microvm.StartUploadCacheProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), logger, nil, "", "")
+		uploadCache, err = microvm.StartUploadCacheProxy(ctx, vm.CID(), cmd.String("cache-upload-url"), upstreams, filepath.Join(vm.WorkDir(), "upload-cache"), logger, nil, "", "", microvm.UploadCacheOptions{
+			TrustedPublicKeys:    cmd.StringSlice("cache-trusted-public-key"),
+			RequireSignedUploads: cmd.Bool("cache-require-signed-uploads"),
+		})
 		if err != nil {
 			return fmt.Errorf("start upload cache proxy: %w", err)
 		}

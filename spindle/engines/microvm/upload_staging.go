@@ -22,29 +22,59 @@ import (
 	"tangled.org/core/spindle/quota"
 )
 
+type stagedNarVerifier interface {
+	Verify(context.Context, string, string, []string, bool) error
+}
+
+type execStagedNarVerifier struct{}
+
+func (execStagedNarVerifier) Verify(ctx context.Context, stagingDir, storePath string, trustedPublicKeys []string, requireSigned bool) error {
+	if requireSigned && len(trustedPublicKeys) == 0 {
+		return errors.New("no trusted public keys configured for signed cache uploads")
+	}
+	fromURL := url.URL{Scheme: "file", Path: stagingDir}
+	args := []string{
+		"store", "verify",
+		"--store", fromURL.String(),
+	}
+	if requireSigned {
+		args = append(args, "--sigs-needed", "1")
+	} else {
+		args = append(args, "--no-trust")
+	}
+	if len(trustedPublicKeys) > 0 {
+		args = append(args, "--option", "trusted-public-keys", strings.Join(trustedPublicKeys, " "))
+	}
+	args = append(args, storePath)
+	return (execRunner{}).Run(ctx, "nix", args...)
+}
+
 type stagedNar struct {
 	size          int64
 	reservationID string
 }
 
 type stagingWrapper struct {
-	backend          UploadCacheBackend
-	stagingDir       string
-	quotaStore       quota.ReservationStore
-	ownerDID         string
-	repoDID          string
-	uploadURL        string
-	logger           *slog.Logger
-	metrics          *observability.Metrics
-	stageMu          sync.Mutex
-	stagedNARs       map[string]stagedNar
-	skippedNARs      map[string]bool
-	stagedBytes      int64
-	maxStagedBytes   int64
-	maxStagedObjects int
-	mu               sync.Mutex
-	pendingReleases  []string
-	pendingCommits   []string
+	backend              UploadCacheBackend
+	stagingDir           string
+	quotaStore           quota.ReservationStore
+	ownerDID             string
+	repoDID              string
+	uploadURL            string
+	logger               *slog.Logger
+	metrics              *observability.Metrics
+	stageMu              sync.Mutex
+	stagedNARs           map[string]stagedNar
+	skippedNARs          map[string]bool
+	stagedBytes          int64
+	maxStagedBytes       int64
+	maxStagedObjects     int
+	verifier             stagedNarVerifier
+	trustedPublicKeys    []string
+	requireSignedUploads bool
+	mu                   sync.Mutex
+	pendingReleases      []string
+	pendingCommits       []string
 }
 
 func NewStagingWrapper(backend UploadCacheBackend, stagingDir string, quotaStore quota.ReservationStore, ownerDID, repoDID string, uploadURL string, logger *slog.Logger, metrics *observability.Metrics) UploadCacheBackend {
@@ -305,6 +335,15 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	if s.verifier != nil {
+		if err := s.verifier.Verify(r.Context(), s.stagingDir, info.StorePath, s.trustedPublicKeys, s.requireSignedUploads); err != nil {
+			s.logger.Warn("refusing untrusted cache upload", "store_path", info.StorePath, "error", err.Error())
+			s.abortCleanup(staged.reservationID, narPath, dst)
+			http.Error(w, "cache object failed integrity or signature verification", http.StatusBadRequest)
+			return
+		}
+	}
+
 	if s.quotaStore != nil && staged.reservationID == "" {
 		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
 			Kind: quota.KindNixCache,

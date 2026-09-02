@@ -40,15 +40,17 @@ const (
 )
 
 type NixStoreUploadBackend struct {
-	stagingDir       string
-	targetStore      string
-	readUpstreams    []CacheUpstream
-	logger           *slog.Logger
-	runner           CommandRunner
-	maxNarUploadSize int64
+	stagingDir           string
+	targetStore          string
+	readUpstreams        []CacheUpstream
+	logger               *slog.Logger
+	runner               CommandRunner
+	maxNarUploadSize     int64
+	trustedPublicKeys    []string
+	requireSignedUploads bool
 }
 
-func newNixStoreUploadBackend(targetStore, stagingDir string, readUpstreams []CacheUpstream, logger *slog.Logger, runner CommandRunner) (*NixStoreUploadBackend, error) {
+func newNixStoreUploadBackend(targetStore, stagingDir string, readUpstreams []CacheUpstream, logger *slog.Logger, runner CommandRunner, trustedPublicKeys ...string) (*NixStoreUploadBackend, error) {
 	absStaging, err := filepath.Abs(stagingDir)
 	if err != nil {
 		return nil, fmt.Errorf("resolve staging dir %q: %w", stagingDir, err)
@@ -72,12 +74,13 @@ func newNixStoreUploadBackend(targetStore, stagingDir string, readUpstreams []Ca
 	}
 
 	return &NixStoreUploadBackend{
-		stagingDir:       absStaging,
-		targetStore:      targetStore,
-		readUpstreams:    readUpstreams,
-		logger:           logger,
-		runner:           runner,
-		maxNarUploadSize: maxNarUploadSize,
+		stagingDir:        absStaging,
+		targetStore:       targetStore,
+		readUpstreams:     readUpstreams,
+		logger:            logger,
+		runner:            runner,
+		maxNarUploadSize:  maxNarUploadSize,
+		trustedPublicKeys: append([]string(nil), trustedPublicKeys...),
 	}, nil
 }
 
@@ -435,6 +438,9 @@ func (b *NixStoreUploadBackend) fetchUpstreamNarinfo(ctx context.Context, hash s
 // todo(dawn): ideally we don't use `nix copy` here but instead have our own
 // `nix copy` impl so we don't need nix on host. but that's a far stretch goal :p
 func (b *NixStoreUploadBackend) importStorePath(ctx context.Context, storePath string) error {
+	if b.requireSignedUploads && len(b.trustedPublicKeys) == 0 {
+		return errors.New("signed cache uploads require operator-configured trusted public keys")
+	}
 	if err := b.ensureClosureStaged(ctx, storePath); err != nil {
 		return fmt.Errorf("stage closure for %s: %w", storePath, err)
 	}
@@ -444,12 +450,14 @@ func (b *NixStoreUploadBackend) importStorePath(ctx context.Context, storePath s
 		"copy",
 		"--from", fromURL.String(),
 		"--to", b.targetStore,
-		// todo(dawn): ideally we support signing in spindle itself.
-		// but for now harmonia can sign things on serve so this is ok.
-		"--no-check-sigs",
 		"--substitute-on-destination",
-		storePath,
 	}
+	if b.requireSignedUploads {
+		args = append(args, "--option", "trusted-public-keys", strings.Join(b.trustedPublicKeys, " "))
+	} else {
+		args = append(args, "--no-check-sigs")
+	}
+	args = append(args, storePath)
 
 	b.logger.Info("importing staged cache path", "target", b.targetStore, "storePath", storePath)
 	if err := b.runner.Run(ctx, "nix", args...); err != nil {

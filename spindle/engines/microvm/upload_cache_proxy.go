@@ -24,8 +24,10 @@ type UploadCacheBackend interface {
 }
 
 type UploadCacheOptions struct {
-	MaxStagedBytes   int64
-	MaxStagedObjects int
+	TrustedPublicKeys    []string
+	RequireSignedUploads bool
+	MaxStagedBytes       int64
+	MaxStagedObjects     int
 }
 
 type UploadCacheProxy struct {
@@ -40,10 +42,12 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
-
 	var opts UploadCacheOptions
 	if len(options) > 0 {
 		opts = options[0]
+	}
+	if opts.RequireSignedUploads && len(opts.TrustedPublicKeys) == 0 {
+		return nil, errors.New("signed cache uploads require operator-configured trusted public keys")
 	}
 
 	if logger == nil {
@@ -51,7 +55,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	}
 	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", uploadURL)
 
-	backend, err := newUploadCacheBackend(uploadURL, readUpstreams, stagingDir, logger)
+	backend, err := newUploadCacheBackend(uploadURL, readUpstreams, stagingDir, logger, opts.TrustedPublicKeys...)
 	if err != nil {
 		return nil, err
 	}
@@ -59,6 +63,12 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	metrics := observability.GetMetrics(ctx)
 	finalBackend := NewStagingWrapper(backend, stagingDir, quotaStore, ownerDID, repoDID, uploadURL, logger, metrics)
 	staging := finalBackend.(*stagingWrapper)
+	staging.verifier = execStagedNarVerifier{}
+	staging.trustedPublicKeys = append([]string(nil), opts.TrustedPublicKeys...)
+	staging.requireSignedUploads = opts.RequireSignedUploads
+	if nixBackend, ok := backend.(*NixStoreUploadBackend); ok {
+		nixBackend.requireSignedUploads = opts.RequireSignedUploads
+	}
 	if opts.MaxStagedBytes > 0 {
 		staging.maxStagedBytes = opts.MaxStagedBytes
 	}
@@ -97,7 +107,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	return proxy, nil
 }
 
-func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger) (UploadCacheBackend, error) {
+func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, trustedPublicKeys ...string) (UploadCacheBackend, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
 	}
@@ -115,12 +125,12 @@ func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stag
 		return newHTTPUploadProxyBackend(target, readUpstreams, logger), nil
 
 	case "ssh", "ssh-ng":
-		return newNixStoreUploadBackend(target.String(), stagingDir, readUpstreams, logger, nil)
+		return newNixStoreUploadBackend(target.String(), stagingDir, readUpstreams, logger, nil, trustedPublicKeys...)
 
 	case "":
 		switch uploadURL {
 		case "daemon", "local":
-			return newNixStoreUploadBackend(uploadURL, stagingDir, readUpstreams, logger, nil)
+			return newNixStoreUploadBackend(uploadURL, stagingDir, readUpstreams, logger, nil, trustedPublicKeys...)
 		default:
 			return nil, fmt.Errorf("unsupported upload URL %q", uploadURL)
 		}
