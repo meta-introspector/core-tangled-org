@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
+	import { toLines } from "./descriptionLines";
 
 	interface Props {
 		backLabel: string;
@@ -13,9 +14,7 @@
 
 	let { backLabel, backHref, title, description, children }: Props = $props();
 
-	const lines = $derived(
-		description === undefined ? [] : Array.isArray(description) ? description : [description]
-	);
+	const lines = $derived(toLines(description));
 </script>
 
 <div class="flex items-center gap-2">
