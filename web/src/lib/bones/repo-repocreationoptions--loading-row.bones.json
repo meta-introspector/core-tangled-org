@@ -29,7 +29,17 @@
 				[0, 3, 11.0381, 16, "50%"],
 				[16.5571, 2, 83.4429, 17, 4]
 			]
+		},
+		"1440": {
+			"name": "repo-repocreationoptions--loading-row",
+			"viewportWidth": 145,
+			"width": 145,
+			"height": 24,
+			"bones": [
+				[0, 3, 11.0381, 16, "50%"],
+				[16.5571, 2, 83.4429, 17, 4]
+			]
 		}
 	},
-	"_hash": "ddde24a7912049a68d7b5c7fcfb4323e"
+	"_hash": "be7eaaf0ad26efeb00fe5c4ee946ec97"
 }
