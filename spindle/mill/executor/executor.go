@@ -831,19 +831,27 @@ func (e *Executor) drainOutbox(ctx context.Context) error {
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
 
-	select {
-	case <-e.outboxIdle():
-		return nil
-	case <-timer.C:
-		e.eventMu.Lock()
-		outboxBytes := e.outboxBytes
-		e.eventMu.Unlock()
-		if outboxBytes > 0 {
-			e.l.Warn("executor drain left durable outbox for replay", "bytes", outboxBytes, "grace", grace)
+	for {
+		idle := e.outboxIdle()
+		select {
+		case <-idle:
+			e.eventMu.Lock()
+			outboxBytes := e.outboxBytes
+			e.eventMu.Unlock()
+			if outboxBytes == 0 {
+				return nil
+			}
+		case <-timer.C:
+			e.eventMu.Lock()
+			outboxBytes := e.outboxBytes
+			e.eventMu.Unlock()
+			if outboxBytes > 0 {
+				e.l.Warn("executor drain left durable outbox for replay", "bytes", outboxBytes, "grace", grace)
+			}
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
 	}
 }
 
