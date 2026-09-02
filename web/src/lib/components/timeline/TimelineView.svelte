@@ -19,6 +19,7 @@
 		followingOnly = false,
 		signedIn = false,
 		loading = false,
+		trendingLoading = loading,
 		basePath
 	}: {
 		feed?: ShTangledFeedGetTimeline.$output["feed"];
@@ -26,6 +27,7 @@
 		followingOnly?: boolean;
 		signedIn?: boolean;
 		loading?: boolean;
+		trendingLoading?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
 	} = $props();
@@ -88,7 +90,7 @@
 	<div
 		class="order-1 flex flex-col gap-4 px-2 pt-4 md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-4"
 	>
-		{#if loading}
+		{#if trendingLoading}
 			<TrendingSkeleton />
 		{:else}
 			<TrendingRepos repos={trending} />
