@@ -1,5 +1,5 @@
 use std::net::SocketAddr;
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
 use bobbin_resolver::{HydrantClient, IdentityResolver};
 use bobbin_runtime::{
     Clock, GuardedWs, MemoryBudget, NetworkError, OsEntropy, ReqwestHttp, RuntimeHasher,
-    SystemClock, TungsteniteWs, WsTransport,
+    SystemClock, TungsteniteWs, WsTls, WsTransport,
 };
 use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
@@ -184,7 +184,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
 
     let entropy = Arc::new(OsEntropy);
     let hasher = RuntimeHasher::from_entropy(&*entropy);
-    let ws = TungsteniteWs::shared();
+    let ws_tls = WsTls::from_native_roots()?;
+    let ws = TungsteniteWs::shared(ws_tls.clone());
 
     let records: Arc<dyn RecordStore> =
         Arc::new(LruRecordStore::new(CacheCapacity::from_bytes(lru_cap)));
@@ -292,10 +293,13 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         effective = parallelism.get(),
         "ingest parallelism"
     );
+    let idle_promote_min_events = NonZeroU64::new(cfg.ingest.idle_promote_min_events)
+        .ok_or_else(|| anyhow!("ingest.idle_promote_min_events must be at least 1"))?;
     let ingest_cfg = IngestConfig {
         hydrant_base: cfg.hydrant.url.clone(),
         start_cursor: HydrantCursor::new(cfg.hydrant.start_cursor),
         parallelism,
+        idle_promote_min_events,
     };
     let cancel = CancellationToken::new();
     let actor_rebuilder = actors.clone();
@@ -332,14 +336,17 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let knot_ws: Arc<dyn WsTransport> = if knot_allow_private {
         ws.clone()
     } else {
-        GuardedWs::shared(Arc::new(|addrs: &[SocketAddr]| {
-            match addrs.iter().find_map(|sa| classify_ip(&sa.ip())) {
-                Some(reason) => Err(NetworkError::Connect(format!(
-                    "knot firehose resolves to {reason} address space"
-                ))),
-                None => Ok(()),
-            }
-        }))
+        GuardedWs::shared(
+            Arc::new(|addrs: &[SocketAddr]| {
+                match addrs.iter().find_map(|sa| classify_ip(&sa.ip())) {
+                    Some(reason) => Err(NetworkError::Connect(format!(
+                        "knot firehose resolves to {reason} address space"
+                    ))),
+                    None => Ok(()),
+                }
+            }),
+            ws_tls,
+        )
     };
 
     let ingest_runtime = IngestRuntime {

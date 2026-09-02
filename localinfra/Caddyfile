@@ -52,10 +52,13 @@ jetstream.tngl.boltless.dev {
     reverse_proxy jetstream:6008
 }
 
-# knot2 serves no cors headers of its own.
+# knot2 answers preflight itself (knot2/crates/knot-edge/src/cors.rs), so this block
+# doesn't import cors: a browser rejects a response with two Access-Control-Allow-Origin
+# values, and web/ posts sh.tangled.knot.acceptMembership and sh.tangled.git.keepCommit
+# straight from the browser to the knot serving the repo.
 knot2.tngl.boltless.dev {
     tls internal
-    import cors knot2:5555
+    reverse_proxy knot2:5555
 }
 
 # spindle

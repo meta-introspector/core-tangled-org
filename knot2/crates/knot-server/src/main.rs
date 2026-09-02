@@ -602,7 +602,7 @@ async fn main() -> anyhow::Result<()> {
         appview: appview_endpoint,
         slots: slots.clone(),
         firehose: Arc::new(
-            knot_events::EventLog::new(SystemClock, replay_bounds).with_floor(firehose_floor),
+            knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
         lfs: lfs_handle
             .clone()
@@ -673,7 +673,6 @@ async fn main() -> anyhow::Result<()> {
         HomepageSource::Default => base_router.route("/", get(|| async { Html(DEFAULT_HOMEPAGE) })),
         HomepageSource::File(path) => base_router.route_service("/", ServeFile::new(path)),
     };
-    let base_router = base_router.layer(knot_xrpc::browser_cors());
     let app = knot_edge::RequiresFullHandshake::new(base_router);
     let scheme = if tls_setup.is_some() { "https" } else { "http" };
     let edge_config = knot_edge::EdgeConfig {

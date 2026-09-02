@@ -1,6 +1,7 @@
 use std::collections::{HashSet, VecDeque};
-use std::num::NonZeroUsize;
+use std::num::{NonZeroU64, NonZeroUsize};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use bobbin_edge_index::{
@@ -66,12 +67,17 @@ pub const DEFAULT_INGEST_PARALLELISM: NonZeroUsize = match NonZeroUsize::new(16)
     Some(n) => n,
     None => unreachable!(),
 };
+pub const DEFAULT_IDLE_PROMOTE_MIN_EVENTS: NonZeroU64 = match NonZeroU64::new(256) {
+    Some(n) => n,
+    None => unreachable!(),
+};
 
 #[derive(Clone, Debug)]
 pub struct IngestConfig {
     pub hydrant_base: Url,
     pub start_cursor: HydrantCursor,
     pub parallelism: NonZeroUsize,
+    pub idle_promote_min_events: NonZeroU64,
 }
 
 impl IngestConfig {
@@ -80,6 +86,7 @@ impl IngestConfig {
             hydrant_base,
             start_cursor: HydrantCursor::new(0),
             parallelism: DEFAULT_INGEST_PARALLELISM,
+            idle_promote_min_events: DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
         }
     }
 
@@ -293,15 +300,12 @@ pub async fn run<S: SearchSink + 'static>(
     config: IngestConfig,
     runtime: IngestRuntime<S>,
 ) -> Result<(), IngestError> {
+    let frames = FrameCounter::default();
     let metrics_dumper = spawn_metrics_dumper(&runtime);
-    let idle_promoter = spawn_idle_promoter(&runtime);
     let warming_flusher = spawn_warming_flusher(&runtime);
-    let result = run_inner(config, &runtime).await;
+    let result = run_inner(config, &runtime, &frames).await;
     if let Err(join) = metrics_dumper.await {
         warn!(?join, "metrics dumper task panicked");
-    }
-    if let Err(join) = idle_promoter.await {
-        warn!(?join, "idle promoter task panicked");
     }
     if let Some(handle) = warming_flusher
         && let Err(join) = handle.await
@@ -314,11 +318,14 @@ pub async fn run<S: SearchSink + 'static>(
 async fn run_inner<S: SearchSink + 'static>(
     config: IngestConfig,
     runtime: &IngestRuntime<S>,
+    frames: &FrameCounter,
 ) -> Result<(), IngestError> {
     let mut backoff = RECONNECT_INITIAL_DELAY;
     loop {
         let cursor = next_connect_cursor(runtime.coverage.snapshot(), config.start_cursor);
-        let SessionEnd { outcome, error } = run_session(&config, cursor, runtime).await;
+        let opened = runtime.clock.now_instant();
+        let SessionEnd { outcome, error } = run_session(&config, cursor, runtime, frames).await;
+        let open_for = runtime.clock.now_instant().duration_since(opened);
         if runtime.cancel.is_cancelled() {
             info!(
                 last_cursor = runtime.coverage.snapshot().last_cursor().raw(),
@@ -327,13 +334,19 @@ async fn run_inner<S: SearchSink + 'static>(
             return Ok(());
         }
         match (outcome, &error) {
-            (SessionOutcome::Progressed, None) => {
-                info!("hydrant stream closed after delivering frames, reconnecting")
-            }
-            (SessionOutcome::Empty, None) => {
-                warn!("hydrant stream closed without delivering frames")
-            }
-            (_, Some(err)) => warn!(?err, "hydrant stream errored"),
+            (SessionOutcome::Progressed, None) => info!(
+                open_secs = open_for.as_secs(),
+                "hydrant stream closed after delivering frames, reconnecting"
+            ),
+            (SessionOutcome::Empty, None) => warn!(
+                open_secs = open_for.as_secs(),
+                "hydrant stream closed without delivering frames"
+            ),
+            (_, Some(err)) => warn!(
+                ?err,
+                open_secs = open_for.as_secs(),
+                "hydrant stream errored"
+            ),
         }
         if let (Some(sink), Some(err)) = (runtime.disconnects.as_ref(), error.as_ref()) {
             sink.record(DisconnectSnapshot {
@@ -453,39 +466,39 @@ async fn flush_warming_buffer<S: SearchSink + 'static>(
     );
 }
 
-const IDLE_PROMOTE_WINDOW: Duration = Duration::from_secs(15);
-const IDLE_PROMOTE_MIN_EVENTS: u64 = 256;
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+struct FramesDelivered(u64);
 
-fn spawn_idle_promoter<S: SearchSink + 'static>(
+#[derive(Clone, Debug, Default)]
+struct FrameCounter(Arc<AtomicU64>);
+
+impl FrameCounter {
+    fn delivered(&self) -> FramesDelivered {
+        FramesDelivered(self.0.load(Ordering::Acquire))
+    }
+
+    fn deliver(&self) {
+        self.0.fetch_add(1, Ordering::Release);
+    }
+}
+
+fn promote_if_caught_up<S: SearchSink + 'static>(
     runtime: &IngestRuntime<S>,
-) -> tokio::task::JoinHandle<()> {
-    let rt = runtime.clone();
-    tokio::spawn(async move {
-        let mut prev = rt.coverage.snapshot().events_processed();
-        loop {
-            tokio::select! {
-                biased;
-                _ = rt.cancel.cancelled() => return,
-                _ = rt.clock.sleep(IDLE_PROMOTE_WINDOW) => {}
-            }
-            let snap = rt.coverage.snapshot();
-            if snap.is_ready() {
-                return;
-            }
-            let processed = snap.events_processed();
-            if processed >= IDLE_PROMOTE_MIN_EVENTS && processed == prev {
-                rt.coverage.update(|c| c.force_ready());
-                info!(
-                    target: "bobbin_ingest::coverage",
-                    events_processed = processed,
-                    last_cursor = snap.last_cursor().raw(),
-                    "stream idle, promoting coverage to ready",
-                );
-                return;
-            }
-            prev = processed;
-        }
-    })
+    min_events: NonZeroU64,
+    delivered: FramesDelivered,
+) {
+    let snap = runtime.coverage.snapshot();
+    if snap.is_ready() || snap.events_processed() < min_events.get() {
+        return;
+    }
+    runtime.coverage.update(|c| c.force_ready());
+    info!(
+        target: "bobbin_ingest::coverage",
+        events_processed = snap.events_processed(),
+        frames_delivered = delivered.0,
+        last_cursor = snap.last_cursor().raw(),
+        "a live socket didn't deliver a frame across a keepalive interval, promoting coverage to ready",
+    );
 }
 
 fn spawn_metrics_dumper<S: SearchSink + 'static>(
@@ -536,6 +549,7 @@ async fn run_session<S: SearchSink + 'static>(
     config: &IngestConfig,
     cursor: HydrantCursor,
     runtime: &IngestRuntime<S>,
+    frames: &FrameCounter,
 ) -> SessionEnd {
     let url = match config.stream_url(cursor) {
         Ok(u) => u,
@@ -596,10 +610,17 @@ async fn run_session<S: SearchSink + 'static>(
     let (control_tx, mut control_rx) = tokio::sync::mpsc::channel::<WsEvent>(CONTROL_CHANNEL_DEPTH);
     let session_cancel = runtime.cancel.child_token();
     let reader_cancel = session_cancel.clone();
-    let reader = tokio::spawn(reader_loop(ws_stream, frame_tx, control_tx, reader_cancel));
+    let reader = tokio::spawn(reader_loop(
+        ws_stream,
+        frame_tx,
+        control_tx,
+        frames.clone(),
+        reader_cancel,
+    ));
 
     let mut next_ping = runtime.clock.now_instant() + PING_INTERVAL;
     let mut pong_deadline: Option<Instant> = None;
+    let mut quiet: Option<FramesDelivered> = None;
 
     let writer_error: Option<IngestError> = loop {
         tokio::select! {
@@ -614,6 +635,10 @@ async fn run_session<S: SearchSink + 'static>(
             _ = runtime.clock.sleep_until(next_ping) => {
                 next_ping = runtime.clock.now_instant() + PING_INTERVAL;
                 if pong_deadline.is_none() {
+                    let delivered = frames.delivered();
+                    if quiet.replace(delivered) == Some(delivered) {
+                        promote_if_caught_up(runtime, config.idle_promote_min_events, delivered);
+                    }
                     if let Err(e) = timed_send(&mut ws_sink, WsMessage::Ping(Bytes::new())).await {
                         break Some(e);
                     }
@@ -671,6 +696,7 @@ async fn reader_loop(
     mut ws_stream: Box<dyn WsStream>,
     frame_tx: tokio::sync::mpsc::Sender<HydrantFrame>,
     control_tx: tokio::sync::mpsc::Sender<WsEvent>,
+    frames: FrameCounter,
     cancel: CancellationToken,
 ) -> SessionEnd {
     let mut outcome = SessionOutcome::Empty;
@@ -736,6 +762,7 @@ async fn reader_loop(
                             Ok(f) => f,
                             Err(e) => break Some(e),
                         };
+                        frames.deliver();
                         held.push_back(frame);
                     }
                     WsMessage::Binary(_) => {
@@ -1743,7 +1770,7 @@ mod tests {
     use super::*;
     use bobbin_edge_index::Coverage;
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
-    use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, TungsteniteWs};
+    use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_types::search::NoopSearchSink;
     use jacquard_common::types::handle::Handle;
     use jacquard_common::types::nsid::Nsid;
@@ -1751,6 +1778,64 @@ mod tests {
     use serde_json::json;
 
     const VALID_CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
+
+    struct ScriptedWs(std::sync::Mutex<Option<WsConn>>);
+
+    impl ScriptedWs {
+        fn undialed() -> Arc<dyn WsTransport> {
+            Arc::new(Self(std::sync::Mutex::new(None)))
+        }
+
+        fn dialing(conn: WsConn) -> Arc<dyn WsTransport> {
+            Arc::new(Self(std::sync::Mutex::new(Some(conn))))
+        }
+    }
+
+    impl WsTransport for ScriptedWs {
+        fn connect(&self, url: Url) -> WsConnectFuture {
+            let conn = self.0.lock().expect("scripted ws lock").take();
+            Box::pin(async move {
+                conn.ok_or_else(|| {
+                    NetworkError::Connect(format!("no scripted stream left for {url}"))
+                })
+            })
+        }
+    }
+
+    enum Backlog {
+        Drained,
+        Delivering(u64),
+    }
+
+    struct PongingSink {
+        ws: tokio::sync::mpsc::Sender<Result<WsMessage, NetworkError>>,
+        backlog: Backlog,
+    }
+
+    impl bobbin_runtime::WsSink for PongingSink {
+        fn send<'a>(&'a mut self, msg: WsMessage) -> bobbin_runtime::WsSendFuture<'a> {
+            Box::pin(async move {
+                let WsMessage::Ping(payload) = msg else {
+                    return Ok(());
+                };
+                let next = match &mut self.backlog {
+                    Backlog::Drained => None,
+                    Backlog::Delivering(id) => {
+                        *id += 1;
+                        Some(*id)
+                    }
+                };
+                let closed = || NetworkError::Connect("scripted stream closed".to_owned());
+                if let Some(id) = next {
+                    self.ws.send(other_frame(id)).await.map_err(|_| closed())?;
+                }
+                self.ws
+                    .send(Ok(WsMessage::Pong(payload)))
+                    .await
+                    .map_err(|_| closed())
+            })
+        }
+    }
 
     fn did_subj(s: &str) -> SubjectRef {
         SubjectRef::Did(Did::new_owned(s).unwrap())
@@ -2411,7 +2496,14 @@ mod tests {
             tokio::sync::mpsc::channel::<WsEvent>(CONTROL_CHANNEL_DEPTH);
         let cancel = CancellationToken::new();
 
-        let end = reader_loop(stream, frame_tx, control_tx, cancel).await;
+        let end = reader_loop(
+            stream,
+            frame_tx,
+            control_tx,
+            FrameCounter::default(),
+            cancel,
+        )
+        .await;
 
         match end.error {
             Some(IngestError::ConsumerTooSlow { message }) => {
@@ -2434,7 +2526,14 @@ mod tests {
             tokio::sync::mpsc::channel::<WsEvent>(CONTROL_CHANNEL_DEPTH);
         let cancel = CancellationToken::new();
 
-        let end = reader_loop(stream, frame_tx, control_tx, cancel).await;
+        let end = reader_loop(
+            stream,
+            frame_tx,
+            control_tx,
+            FrameCounter::default(),
+            cancel,
+        )
+        .await;
 
         match end.error {
             Some(IngestError::HydrantStream { code, message }) => {
@@ -2510,6 +2609,7 @@ mod tests {
             stream,
             frame_tx.clone(),
             control_tx.clone(),
+            FrameCounter::default(),
             cancel.clone(),
         ));
 
@@ -2580,6 +2680,7 @@ mod tests {
             stream,
             frame_tx.clone(),
             control_tx,
+            FrameCounter::default(),
             cancel.clone(),
         ));
 
@@ -2947,7 +3048,7 @@ mod tests {
             identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock: Arc::new(SystemClock::new()),
             entropy: Arc::new(OsEntropy),
-            ws: TungsteniteWs::shared(),
+            ws: ScriptedWs::undialed(),
             cancel,
             disconnects: None,
             warming_shadow: None,
@@ -2970,6 +3071,97 @@ mod tests {
             .await
             .expect("ingest must stop within timeout once cancel fires");
         assert!(matches!(outcome, Ok(Ok(()))), "got {outcome:?}");
+    }
+
+    struct Keepalives {
+        coverage: Arc<CoverageWatch>,
+        cancel: CancellationToken,
+        session: tokio::task::JoinHandle<SessionEnd>,
+    }
+
+    fn keepalives(backlog: Backlog) -> Keepalives {
+        let (ws, ws_rx) = tokio::sync::mpsc::channel(8);
+        let cancel = CancellationToken::new();
+        let mut runtime = fresh_runtime(cancel.clone());
+        runtime.ws = ScriptedWs::dialing(WsConn {
+            sink: Box::new(PongingSink { ws, backlog }),
+            stream: Box::new(ChannelWsStream { rx: ws_rx }),
+        });
+        runtime
+            .coverage
+            .update(|c| c.advance(HydrantCursor::new(1)));
+        let coverage = runtime.coverage.clone();
+        let mut cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"));
+        cfg.idle_promote_min_events = NonZeroU64::new(1).expect("one event is nonzero");
+        let session = tokio::spawn(async move {
+            run_session(
+                &cfg,
+                HydrantCursor::new(0),
+                &runtime,
+                &FrameCounter::default(),
+            )
+            .await
+        });
+        Keepalives {
+            coverage,
+            cancel,
+            session,
+        }
+    }
+
+    async fn promoted_within(k: &Keepalives, intervals: u32) -> bool {
+        let mut coverage = k.coverage.subscribe();
+        tokio::time::timeout(
+            PING_INTERVAL * intervals,
+            coverage.wait_for(|c| c.is_ready()),
+        )
+        .await
+        .is_ok()
+    }
+
+    fn other_frame(id: u64) -> Result<WsMessage, NetworkError> {
+        Ok(WsMessage::Text(
+            json!({"id": id, "type": "future_event"}).to_string(),
+        ))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_socket_answering_keepalives_without_a_frame_promotes_coverage() {
+        let idle = keepalives(Backlog::Drained);
+        assert!(
+            promoted_within(&idle, 4).await,
+            "the socket answers keepalives and doesn't deliver a record, so the ingest is at the tip",
+        );
+        idle.cancel.cancel();
+        idle.session.await.expect("session panicked");
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_socket_delivering_a_record_every_keepalive_stays_warming() {
+        let busy = keepalives(Backlog::Delivering(1));
+        assert!(
+            !promoted_within(&busy, 8).await,
+            "a record arrives in every interval, so the ingest is behind the tip",
+        );
+        busy.cancel.cancel();
+        busy.session.await.expect("session panicked");
+    }
+
+    #[tokio::test]
+    async fn a_quiet_socket_leaves_a_cold_ingest_warming() {
+        let runtime = fresh_runtime(CancellationToken::new());
+        runtime
+            .coverage
+            .update(|c| c.advance(HydrantCursor::new(1)));
+        promote_if_caught_up(
+            &runtime,
+            DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
+            FramesDelivered(0),
+        );
+        assert!(
+            !runtime.coverage.snapshot().is_ready(),
+            "a stream one event in just connected, so the default 256-event minimum leaves it warming",
+        );
     }
 
     #[test]
@@ -3732,49 +3924,29 @@ mod tests {
         assert!(matches!(outcome, Ok(Ok(()))), "got {outcome:?}");
     }
 
-    struct CloseOnConnectTransport {
-        used: std::sync::Mutex<bool>,
-    }
-    impl bobbin_runtime::WsTransport for CloseOnConnectTransport {
-        fn connect(&self, _url: Url) -> bobbin_runtime::WsConnectFuture {
-            let mut used = self.used.lock().unwrap();
-            if *used {
-                return Box::pin(async move {
-                    Err(NetworkError::Connect("only one connect allowed".to_owned()))
-                });
-            }
-            *used = true;
-            Box::pin(async move {
-                let mut q = std::collections::VecDeque::new();
-                q.push_back(Ok(WsMessage::Close {
-                    code: 1000,
-                    reason: "bye".to_owned(),
-                }));
-                let stream: Box<dyn WsStream> = Box::new(ScriptedWsStream { messages: q });
-                struct NoopSink;
-                impl bobbin_runtime::WsSink for NoopSink {
-                    fn send<'a>(&'a mut self, _m: WsMessage) -> bobbin_runtime::WsSendFuture<'a> {
-                        Box::pin(async move { Ok(()) })
-                    }
-                }
-                let sink: Box<dyn bobbin_runtime::WsSink> = Box::new(NoopSink);
-                Ok(bobbin_runtime::WsConn { sink, stream })
-            })
-        }
-    }
-
     #[tokio::test]
     async fn run_session_returns_after_remote_close_when_outer_cancel_unfired() {
         let cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").unwrap());
         let cancel = CancellationToken::new();
         let mut runtime = fresh_runtime(cancel.clone());
-        runtime.ws = Arc::new(CloseOnConnectTransport {
-            used: std::sync::Mutex::new(false),
+        runtime.ws = ScriptedWs::dialing(WsConn {
+            sink: Box::new(OkSink),
+            stream: Box::new(ScriptedWsStream {
+                messages: VecDeque::from([Ok(WsMessage::Close {
+                    code: 1000,
+                    reason: "bye".to_owned(),
+                })]),
+            }),
         });
 
         let res = tokio::time::timeout(
             Duration::from_secs(3),
-            run_session(&cfg, HydrantCursor::new(0), &runtime),
+            run_session(
+                &cfg,
+                HydrantCursor::new(0),
+                &runtime,
+                &FrameCounter::default(),
+            ),
         )
         .await;
         assert!(
@@ -3892,7 +4064,7 @@ mod tests {
             identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock,
             entropy: Arc::new(OsEntropy),
-            ws: TungsteniteWs::shared(),
+            ws: ScriptedWs::undialed(),
             cancel: CancellationToken::new(),
             disconnects: None,
             warming_shadow: None,
