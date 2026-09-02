@@ -45,3 +45,6 @@ knot2/pack-spike
 !bobbin/crates/types/src/
 !bobbin/crates/types/src/_lex/
 !bobbin/crates/types/src/_lex/**
+!crates/lexicons/src/
+!crates/lexicons/src/_lex/
+!crates/lexicons/src/_lex/**
