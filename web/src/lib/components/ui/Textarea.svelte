@@ -21,7 +21,8 @@
 			// editor-sized floor would swallow the form.
 			size: {
 				regular: { textarea: "min-h-63.5" },
-				small: { textarea: "min-h-20" }
+				small: { textarea: "min-h-20" },
+				unsized: { textarea: "" }
 			},
 			error: {
 				false: {
