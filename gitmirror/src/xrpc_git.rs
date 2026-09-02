@@ -90,6 +90,8 @@ pub(crate) async fn merge_commit(
             .map_err(|e| XrpcError::Internal(format!("could not resolve {repo}: {e}")))?;
         let endpoint = document
             .knot_endpoint()
+            // TODO(post-1.0): remove legacy `#atproto_pds` fallback
+            .or_else(|| document.pds_endpoint())
             .ok_or_else(|| {
                 XrpcError::InvalidRequest(format!("{repo} declares no knot service"))
             })?;
