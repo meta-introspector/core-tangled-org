@@ -145,7 +145,7 @@
 		{/snippet}
 
 		{#each pipeline.workflows as workflow (workflow.name)}
-			<DropdownItem href={workflowPath(workflow.name)} class={classes.item()}>
+			<DropdownItem href={resolve(workflowPath(workflow.name) as "/")} class={classes.item()}>
 				<span class={classes.row()}>
 					<span class={classes.name()}>
 						<PipelineStatusIcon status={workflow.status} colored />
