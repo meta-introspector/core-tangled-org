@@ -36,8 +36,6 @@
 			initialCount={counts}
 			initialRkey={viewerStarRkey}
 		/>
-		<SubscribeButton repoDid={repo.repoDid ?? ""} />
-
 		<ButtonGroup class="flex-1">
 			<Button
 				href={resolve(`${base}/fork` as "/")}
@@ -70,6 +68,7 @@
 				{/if}
 			</Button>
 		</ButtonGroup>
+		<SubscribeButton repoDid={repo.repoDid ?? ""} />
 	</div>
 {/snippet}
 
