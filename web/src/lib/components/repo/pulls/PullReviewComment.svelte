@@ -3,6 +3,7 @@
 	import type { CommentView } from "$lib/components/comment/comments";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
@@ -67,14 +68,14 @@
 				{/if}
 			</a>
 			{#if !comment.deleted}
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="small"
+					icon={Pencil}
 					aria-label="Edit comment"
-					class="cursor-pointer text-foreground-subtle hover:text-foreground-default"
+					class="text-foreground-subtle hover:text-foreground-default"
 					onclick={() => (editing = true)}
-				>
-					<Pencil class="size-4" aria-hidden="true" />
-				</button>
+				/>
 			{/if}
 		</div>
 	</header>

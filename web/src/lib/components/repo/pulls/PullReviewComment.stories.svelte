@@ -1,17 +1,19 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import ReviewComment from "./PullReviewComment.svelte";
-	import { sampleComments } from "$fixtures/comments";
+	import { sampleComments, sampleMarkup } from "$fixtures/comments";
 
 	const { byjp, samuel } = sampleComments;
 
 	const { Story } = defineMeta({
-		title: "Pull/ReviewComment",
+		title: "Repo/Pulls/PullReviewComment",
 		component: ReviewComment,
 		tags: ["autodocs"],
 		args: {
 			comment: byjp,
-			active: false
+			active: false,
+			markup: sampleMarkup,
+			onedit: async () => {}
 		}
 	});
 </script>
