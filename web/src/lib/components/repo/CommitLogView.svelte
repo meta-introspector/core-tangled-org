@@ -5,7 +5,7 @@
 	import CommitRows from "./CommitRows.svelte";
 	import CommitRow from "./CommitRow.svelte";
 	import type { CommitSummary } from "./types";
-	import TabPanel from "../ui/TabPanel.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import GitCommitVertical from "$icon/git-commit-vertical";
 
 	interface Props {

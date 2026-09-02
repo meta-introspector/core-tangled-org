@@ -1,5 +1,5 @@
 import { json } from "@sveltejs/kit";
-import metadata from "../../lib/oauth-client-metadata.json";
+import metadata from "$lib/oauth-client-metadata.json";
 
 export const GET = ({ url }) => {
 	const origin = url.origin;

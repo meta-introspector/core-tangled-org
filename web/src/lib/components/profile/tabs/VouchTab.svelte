@@ -2,12 +2,12 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
-	import VouchCard from "../VouchCard.svelte";
+	import VouchCard from "$lib/components/profile/VouchCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { fetchVouchesPage } from "../pages";
-	import type { VouchData } from "../types";
+	import { fetchVouchesPage } from "$lib/components/profile/pages";
+	import type { VouchData } from "$lib/components/profile/types";
 
 	interface Props {
 		did: string;
