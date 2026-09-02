@@ -1,4 +1,5 @@
 <script lang="ts">
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import CommitRows from "./CommitRows.svelte";
@@ -34,7 +35,7 @@
 
 <TabPanel padded={false}>
 	{#if commits.length === 0}
-		<p class="py-6 text-center text-foreground-subtle">No commits at {ref}.</p>
+		<EmptyState size="inline" message="No commits at {ref}." class="justify-center py-6" />
 	{:else}
 		<h2 class="flex flex-wrap items-center gap-2 p-4 typography-paragraph-regular font-medium">
 			<GitCommitVertical class="size-4 shrink-0" aria-hidden="true" />
