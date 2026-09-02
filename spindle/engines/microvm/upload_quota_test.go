@@ -336,16 +336,16 @@ func TestQuotaHTTPFailureRetention(t *testing.T) {
 	wrapper.ServeHTTP(rec, req)
 
 	store.mu.Lock()
-	if len(store.releaseCalls) != 0 {
+	if len(store.releaseCalls) != 1 || store.releaseCalls[0] != "res-abc" {
 		store.mu.Unlock()
-		t.Fatalf("HTTP refusal released reservations: %v", store.releaseCalls)
+		t.Fatalf("HTTP refusal release calls: %v", store.releaseCalls)
 	}
 	store.mu.Unlock()
 	sw := wrapper.(*stagingWrapper)
 	sw.mu.Lock()
 	defer sw.mu.Unlock()
-	if len(sw.pendingCommits) != 1 || sw.pendingCommits[0] != "res-abc" {
-		t.Errorf("pending commits = %v, want [res-abc]", sw.pendingCommits)
+	if len(sw.pendingCommits) != 0 {
+		t.Errorf("pending commits = %v, want none", sw.pendingCommits)
 	}
 }
 
@@ -376,9 +376,16 @@ func TestQuotaUncertainFailureRetention(t *testing.T) {
 	wrapper.ServeHTTP(rec, req)
 
 	store.mu.Lock()
-	defer store.mu.Unlock()
 	if len(store.releaseCalls) != 0 {
+		store.mu.Unlock()
 		t.Errorf("expected 0 release calls on uncertain failure, got %v", store.releaseCalls)
+	}
+	store.mu.Unlock()
+	sw := wrapper.(*stagingWrapper)
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if len(sw.pendingCommits) != 1 || sw.pendingCommits[0] != "res-abc" {
+		t.Errorf("pending commits = %v, want [res-abc] so the possibly published bytes stay charged", sw.pendingCommits)
 	}
 }
 
@@ -531,8 +538,8 @@ func TestQuotaNixStoreSecondStageFailure(t *testing.T) {
 	store.mu.Lock()
 	defer store.mu.Unlock()
 
-	if len(store.releaseCalls) != 0 {
-		t.Errorf("expected no release calls on nix import failure, got %v", store.releaseCalls)
+	if len(store.releaseCalls) != 1 || store.releaseCalls[0] != "res-abc" {
+		t.Errorf("expected release on nix import failure, got %v", store.releaseCalls)
 	}
 }
 
@@ -782,14 +789,24 @@ func TestQuotaBeginCommitFailure(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
 	wrapper.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusInternalServerError {
-		t.Fatalf("expected 500, got %d", rec.Code)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("expected 503, got %d", rec.Code)
 	}
 
 	store.mu.Lock()
-	defer store.mu.Unlock()
 	if len(store.releaseCalls) != 1 || store.releaseCalls[0] != "res-abc" {
-		t.Fatalf("expected release call with res-abc, got %v", store.releaseCalls)
+		store.mu.Unlock()
+		t.Fatalf("failed publishing transition leaked the reservation: %v", store.releaseCalls)
+	}
+	store.mu.Unlock()
+
+	sw := wrapper.(*stagingWrapper)
+	sw.stageMu.Lock()
+	defer sw.stageMu.Unlock()
+	for path, staged := range sw.stagedNARs {
+		if staged.reservationID != "" {
+			t.Fatalf("staged nar %s kept reservation %q after a failed publishing transition", path, staged.reservationID)
+		}
 	}
 }
 
@@ -797,10 +814,9 @@ func TestQuotaTransientReleaseFailure(t *testing.T) {
 	staging := t.TempDir()
 	store := newMockQuotaStore(true, "")
 	store.releaseErr = errors.New("transient release failure")
-	store.beginCommitErr = errors.New("begin publish failed")
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusForbidden)
 	}))
 	defer srv.Close()
 
@@ -866,6 +882,96 @@ func TestQuotaTransientReleaseFailure(t *testing.T) {
 	}
 	if !foundXYZ {
 		t.Fatal("expected Close to retry pending release for res-xyz")
+	}
+}
+
+func TestQuotaServerErrorPublishKeepsCharge(t *testing.T) {
+	staging := t.TempDir()
+	store := newMockQuotaStore(true, "")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
+	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+
+	rec := httptest.NewRecorder()
+	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
+
+	rec = httptest.NewRecorder()
+	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("narinfo status = %d, want 502", rec.Code)
+	}
+
+	store.mu.Lock()
+	if len(store.releaseCalls) != 0 {
+		store.mu.Unlock()
+		t.Fatalf("expected no release after a 5xx publish failure, got %v", store.releaseCalls)
+	}
+	store.mu.Unlock()
+
+	sw := wrapper.(*stagingWrapper)
+	sw.mu.Lock()
+	defer sw.mu.Unlock()
+	if len(sw.pendingCommits) != 1 || sw.pendingCommits[0] != "res-abc" {
+		t.Fatalf("pending commits = %v, want [res-abc]", sw.pendingCommits)
+	}
+}
+
+func TestQuotaLateReservationDenialSkipsUpload(t *testing.T) {
+	staging := t.TempDir()
+	store := newMockQuotaStore(true, "")
+	store.beginCommitErr = errors.New("begin publish failed")
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	u, _ := url.Parse(srv.URL)
+	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
+	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
+
+	rec := httptest.NewRecorder()
+	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("nar upload status = %d, want 200", rec.Code)
+	}
+
+	rec = httptest.NewRecorder()
+	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("failed publishing transition status = %d, want 503", rec.Code)
+	}
+
+	store.mu.Lock()
+	store.beginCommitErr = nil
+	store.allowed = false
+	store.reason = quota.ReasonUserLimit
+	store.mu.Unlock()
+
+	rec = httptest.NewRecorder()
+	wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("denied late reservation status = %d, want 200", rec.Code)
+	}
+
+	if _, err := os.Stat(filepath.Join(staging, "nar", "abc.nar.xz")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("staged nar survived a denied late reservation: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(staging, "00000000000000000000000000000000.narinfo")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("staged narinfo survived a denied late reservation: %v", err)
+	}
+
+	sw := wrapper.(*stagingWrapper)
+	sw.stageMu.Lock()
+	defer sw.stageMu.Unlock()
+	if !sw.skippedNARs["nar/abc.nar.xz"] {
+		t.Fatal("denied late reservation did not mark the nar skipped")
 	}
 }
 

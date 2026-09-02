@@ -220,6 +220,14 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 	w.WriteHeader(http.StatusOK)
 }
 
+func canonicalNarKey(raw string) (string, error) {
+	key := strings.TrimPrefix(raw, "/")
+	if strings.Contains(key, "..") || !isNarObjectPath(key) {
+		return "", fmt.Errorf("invalid nar URL %q", raw)
+	}
+	return key, nil
+}
+
 func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request, relPath string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxNarinfoSize+1))
 	if err != nil {
@@ -251,19 +259,20 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		http.Error(w, "narinfo filename does not match StorePath hash", http.StatusBadRequest)
 		return
 	}
-	if !isNarObjectPath(info.URL) {
-		s.logger.Warn("narinfo references invalid nar URL", "path", relPath, "url", info.URL)
+	narKey, err := canonicalNarKey(info.URL)
+	if err != nil {
+		s.logger.Warn("narinfo references invalid nar URL", "path", relPath, "url", info.URL, "error", err)
 		http.Error(w, "invalid nar URL", http.StatusBadRequest)
 		return
 	}
 
-	if s.skippedNARs[info.URL] {
-		delete(s.skippedNARs, info.URL)
+	if s.skippedNARs[narKey] {
+		delete(s.skippedNARs, narKey)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
 
-	narPath, err := s.stagingObjectPath(info.URL)
+	narPath, err := s.stagingObjectPath(narKey)
 	if err != nil {
 		s.logger.Warn("narinfo references unsafe nar URL", "path", relPath, "url", info.URL, "error", err)
 		http.Error(w, "invalid nar URL", http.StatusBadRequest)
@@ -296,6 +305,38 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	if s.quotaStore != nil && staged.reservationID == "" {
+		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
+			Kind: quota.KindNixCache,
+			Key:  narKey,
+			Identity: quota.Identity{
+				OwnerDID: s.ownerDID,
+				RepoDID:  s.repoDID,
+			},
+			Resources: quota.Resources{
+				quota.ResourceCacheStorageBytes: narSize,
+			},
+		})
+		if reserveErr != nil {
+			s.logger.Error("quota reservation failed", "error", reserveErr)
+			_ = os.Remove(dst)
+			http.Error(w, "quota reservation error", http.StatusServiceUnavailable)
+			return
+		}
+		if s.metrics != nil {
+			s.metrics.RecordQuotaDecision(string(quota.KindNixCache), quota.ResourceCacheStorageBytes, reservation.Allowed, reservation.Temporary, reservation.Reason)
+		}
+		if !reservation.Allowed {
+			s.removeStagedNar(narPath)
+			_ = os.Remove(dst)
+			s.skippedNARs[narKey] = true
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		staged.reservationID = reservation.ID
+		s.stagedNARs[narPath] = staged
+	}
+
 	backendName := "http"
 	if _, ok := s.backend.(*NixStoreUploadBackend); ok {
 		backendName = "nix_store"
@@ -319,8 +360,11 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	if s.quotaStore != nil {
 		if err := s.quotaStore.BeginCommit(r.Context(), resID.ID); err != nil {
 			s.logger.Error("quota publishing transition failed", "error", err)
-			s.abortCleanup(resID.ID, narPath, dst)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+			s.releaseOrTrack(resID.ID)
+			staged.reservationID = ""
+			s.stagedNARs[narPath] = staged
+			_ = os.Remove(dst)
+			http.Error(w, "quota commit failed", http.StatusServiceUnavailable)
 			return
 		}
 	}
@@ -328,10 +372,10 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	var pubErr error
 	var narPublished bool
 	if usesNixStore {
-		narPublished = true
 		pubErr = nixBackend.importStorePath(r.Context(), info.StorePath)
+		narPublished = pubErr == nil
 	} else {
-		pubErr = s.publishHTTP(r.Context(), info.URL, fNar, narSize)
+		pubErr = s.publishHTTP(r.Context(), narKey, fNar, narSize)
 		if pubErr == nil {
 			narPublished = true
 			pubErr = s.publishHTTP(r.Context(), relPath, bytes.NewReader(body), int64(len(body)))
@@ -339,13 +383,13 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	}
 
 	if pubErr != nil {
-		s.logger.Warn("backend publish failed", "error", pubErr)
-		if !narPublished && !s.isUncertain(pubErr) {
-			s.abortCleanup(resID.ID, narPath, dst)
-		} else {
+		s.logger.Warn("backend publish failed", "error", pubErr, "nar_published", narPublished)
+		if narPublished || s.isUncertain(pubErr) {
 			s.removeStagedNar(narPath)
 			_ = os.Remove(dst)
 			s.trackCommit(resID.ID)
+		} else {
+			s.abortCleanup(resID.ID, narPath, dst)
 		}
 		if metrics != nil {
 			metrics.RecordCacheUpload(backendName, "failed")
@@ -373,8 +417,6 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 
 	w.WriteHeader(http.StatusOK)
 }
-
-var errHTTPPublishUncertain = errors.New("http upload result is uncertain")
 
 func (s *stagingWrapper) publishHTTP(ctx context.Context, relPath string, body io.Reader, contentLength int64) error {
 	targetURL, err := url.Parse(s.uploadURL)
@@ -412,18 +454,28 @@ func (s *stagingWrapper) publishHTTP(ctx context.Context, relPath string, body i
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("%w: status %d: %s", errHTTPPublishUncertain, resp.StatusCode, string(respBody))
+		return publishStatusError{status: resp.StatusCode, body: string(respBody)}
 	}
 
 	return nil
+}
+
+type publishStatusError struct {
+	status int
+	body   string
+}
+
+func (e publishStatusError) Error() string {
+	return fmt.Sprintf("upload destination returned status %d: %s", e.status, e.body)
 }
 
 func (s *stagingWrapper) isUncertain(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, errHTTPPublishUncertain) {
-		return true
+	var statusErr publishStatusError
+	if errors.As(err, &statusErr) {
+		return statusErr.status >= 500
 	}
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
 		return true
