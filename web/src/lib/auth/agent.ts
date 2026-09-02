@@ -12,6 +12,7 @@ export interface ServiceAuthOptions {
 	lxm: string;
 	// clamped to at least 60s, matching appview's service client.
 	expiresInSeconds?: number;
+	signal?: AbortSignal;
 }
 
 // did:web service id, with ports percent-encoded like serviceauth didweb.
@@ -31,13 +32,14 @@ export const hostForServiceDid = (did: string): string | null => {
 // mint a service-auth jwt for knot/spindle xrpc calls.
 export const mintServiceAuth = async (
 	agent: OAuthUserAgent,
-	{ aud, lxm, expiresInSeconds = 60 }: ServiceAuthOptions
+	{ aud, lxm, expiresInSeconds = 60, signal }: ServiceAuthOptions
 ): Promise<string> => {
 	const client = createClient(agent);
 	const exp = Math.floor(Date.now() / 1000) + Math.max(expiresInSeconds, 60);
 	const { token } = await ok(
 		client.call(getServiceAuthSchema, {
-			params: { aud, exp, lxm: lxm as Nsid }
+			params: { aud, exp, lxm: lxm as Nsid },
+			signal
 		})
 	);
 	return token;
