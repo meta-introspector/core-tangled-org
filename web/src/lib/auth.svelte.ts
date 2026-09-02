@@ -93,6 +93,7 @@ export interface Auth {
 	readonly profile: AuthProfile | null;
 	readonly error: string | null;
 	readonly resolving: boolean;
+	readonly agentPending: boolean;
 	readonly currentUser: CurrentUser | null;
 	readonly accounts: AuthAccount[];
 	hasAccount(did: string): boolean;
@@ -515,6 +516,13 @@ export const createAuth = (
 				state.kind === "authenticating" ||
 				(state.kind === "profile-loading" && state.profile === null) ||
 				(state.kind === "loading" && state.did === null)
+			);
+		},
+		get agentPending() {
+			return (
+				state.kind === "authenticating" ||
+				state.kind === "loading" ||
+				(state.kind === "profile-loading" && state.profile === null)
 			);
 		},
 		get currentUser() {
