@@ -126,7 +126,7 @@ const REPO_PUSH_NSID = "sh.tangled.repo.push";
 
 export interface MergeCommitInput {
 	/** the repo and branch being merged into */
-	target: { repo: string; branch: string, commit: string };
+	target: { repo: string; branch: string; commit: string };
 	/** the repo the head commit lives in, and the commit itself */
 	source: { repo: string; commit: string };
 	style: "rebase";

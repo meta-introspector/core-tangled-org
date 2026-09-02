@@ -110,13 +110,13 @@ export const load: LayoutLoad = async (event) => {
 					: Promise.resolve(null),
 				issues: repoDid
 					? count(ctx, "sh.tangled.repo.countIssues", repoDid, { state: "open" }).catch(
-						() => null
-					)
+							() => null
+						)
 					: Promise.resolve(null),
 				pulls: repoDid
 					? count(ctx, "sh.tangled.repo.countPulls", repoDid, { status: "open" }).catch(
-						() => null
-					)
+							() => null
+						)
 					: Promise.resolve(null),
 				forks: repoDid
 					? count(ctx, "sh.tangled.repo.countForks", repoDid).catch(() => null)
