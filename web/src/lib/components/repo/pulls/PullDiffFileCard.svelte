@@ -79,12 +79,12 @@
 	});
 </script>
 
-<div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm">
+<div use:observe data-diff-key={file.key} class="overflow-clip">
 	<DiffCardChrome id="file-{file.name}" {open} {stickyTop}>
 		{#snippet header()}
-			<span class="flex items-center gap-2 typography-paragraph-small">
+			<span class="flex items-center gap-2">
 				<span>{file.name}</span>
-				<DiffStatPill size="small" stat={{ ...file.stat, files_changed: 1 }} />
+				<DiffStatPill stat={{ ...file.stat, files_changed: 1 }} />
 			</span>
 		{/snippet}
 

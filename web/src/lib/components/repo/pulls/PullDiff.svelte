@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FileDiff from "$icon/file-diff";
 	import FileCode from "$icon/file-code";
+	import FileDown from "$icon/file-down";
 	import PanelLeftClose from "$icon/panel-left-close";
 	import ListTree from "$icon/list-tree";
 	import LoaderCircle from "$icon/loader-circle";
@@ -17,6 +18,8 @@
 	import PullDiffFiles from "./PullDiffFiles.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 
 	interface Props {
 		deps: PullDiffDeps;
@@ -44,15 +47,13 @@
 	let diffStyle = $derived<DiffStyle>(initialDiffStyle);
 </script>
 
-<Card padding="none" class="flex gap-2 px-2 pb-4">
+<Card padding="none" class="flex gap-2 px-2">
 	<!-- file tree -->
 	{#if treeOpen}
 		<aside
 			class={[
-				"sticky flex w-fit max-w-80 min-w-40 shrink-0 flex-col self-start",
-				stickyTop === "viewport"
-					? "top-0 max-h-svh]"
-					: "top-11 max-h-[calc(100vh-3.75rem)]"
+				"sticky flex w-80 shrink-0 flex-col self-start",
+				stickyTop === "viewport" ? "top-0 max-h-svh" : "top-11 max-h-[calc(100vh-3.75rem)]"
 			]}
 		>
 			<div
@@ -61,9 +62,14 @@
 					stickyTop === "viewport" ? "top-0" : "top-11"
 				]}
 			>
-				<Button icon={PanelLeftClose} onclick={() => (treeOpen = false)} />
+				<Button
+					icon={PanelLeftClose}
+					title="Collapse file tree"
+					onclick={() => (treeOpen = false)}
+					variant="ghost"
+				/>
 			</div>
-			<div class="min-h-0 flex-1 overflow-y-auto typography-paragraph-small">
+			<div class="min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto">
 				{#if diff}
 					<DiffFileTree files={diff.files} />
 				{:else if loading}
@@ -74,6 +80,7 @@
 				{/if}
 			</div>
 		</aside>
+		<Separator orientation="vertical" />
 	{/if}
 	<!-- diffs -->
 	<div class="min-w-0 flex-1">
@@ -83,9 +90,14 @@
 				stickyTop === "viewport" ? "top-0" : "top-11"
 			]}
 		>
-			<div class="flex items-center gap-3">
+			<div class="{treeOpen ? 'pl-1' : ''} flex items-center gap-3">
 				{#if !treeOpen}
-					<Button icon={ListTree} onclick={() => (treeOpen = true)} />
+					<Button
+						title="Expand file tree"
+						icon={ListTree}
+						onclick={() => (treeOpen = true)}
+						variant="ghost"
+					/>
 				{/if}
 				{#if diff}
 					<DiffStatPill stat={diff.stat} />
@@ -98,31 +110,40 @@
 				{/if}
 			</div>
 			<div class="flex gap-2">
+				<Button
+					icon={allOpen ? FoldVertical : UnfoldVertical}
+					title={allOpen ? "Collapse lines" : "Expand lines"}
+					onclick={() => (allOpen = !allOpen)}
+					variant="ghost">{allOpen ? "Collapse" : "Expand"}</Button
+				>
 				{#if downloadUrls}
-					<span class="inline-flex gap-2">
-						<Button
+					<Dropdown
+						variant="button"
+						buttonVariant="ghost"
+						align="right"
+						label="Download commit"
+					>
+						{#snippet trigger()}
+							<FileDown />
+							Download commit
+						{/snippet}
+						<DropdownItem
 							href={downloadUrls.patch as "/"}
 							data-sveltekit-reload
 							icon={FileCode}
-							aria-label="Download patch"
-							><span class="hidden sm:inline" aria-hidden="true">Download patch</span
-							></Button
-						>
-						<Button
+							aria-label="As a patch file"
+							><span class="hidden sm:inline" aria-hidden="true">As a patch file</span
+							>
+						</DropdownItem>
+						<DropdownItem
 							href={downloadUrls.diff as "/"}
 							data-sveltekit-reload
 							icon={FileDiff}
-							aria-label="Download diff"
-							><span class="hidden sm:inline" aria-hidden="true">Download diff</span
-							></Button
-						>
-					</span>
+							aria-label="As a diff file"
+							><span class="hidden sm:inline" aria-hidden="true">As a diff file</span>
+						</DropdownItem>
+					</Dropdown>
 				{/if}
-				<Button
-					icon={allOpen ? FoldVertical : UnfoldVertical}
-					title={allOpen ? "Collapse all" : "Expand all"}
-					onclick={() => (allOpen = !allOpen)}
-				/>
 				<ButtonGroup>
 					<Button
 						icon={SquareSplitVertical}

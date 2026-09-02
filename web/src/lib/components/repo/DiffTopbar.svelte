@@ -77,14 +77,14 @@
 				href={downloadUrls.patch as "/"}
 				data-sveltekit-reload
 				icon={FileCode}
-				aria-label="Download patch"
+				aria-label="As .patch"
 				><span class="hidden sm:inline" aria-hidden="true">Download patch</span></Button
 			>
 			<Button
 				href={downloadUrls.diff as "/"}
 				data-sveltekit-reload
 				icon={FileDiff}
-				aria-label="Download diff"
+				aria-label="As .diff"
 				><span class="hidden sm:inline" aria-hidden="true">Download diff</span></Button
 			>
 		</span>
