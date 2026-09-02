@@ -2,7 +2,7 @@
 // this page hands back at-uris rather than repo names and titles, so nothing
 // reads from it yet.
 
-import type { NotificationSummary } from "./types";
+import type { DidRkey, NotificationSummary } from "./types";
 
 const minutes = (n: number) => n * 60_000;
 
@@ -18,6 +18,7 @@ const dave = { did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn", handle: "dave.tngl.sh" }
 const core = { ownerHandle: "tangled.org", name: "core" };
 const knot = { ownerHandle: "tangled.org", name: "knot" };
 const knotHost = { did: "did:web:knot.tangled.sh", domain: "knot.tangled.sh" };
+const knotUrl = new URL(`https://${knotHost.domain}`);
 
 const subjectUri = (kind: "issue" | "pull", number: string) =>
 	`at://did:plc:mock/sh.tangled.repo.${kind}/${number}`;
@@ -122,7 +123,8 @@ export const notifications: NotificationSummary[] = [
 		read: false,
 		createdAt: ago(60 * 33),
 		actor: alice,
-		knot: knotHost
+		knot: knotHost,
+		offer: { kind: "membership", knot: knotUrl, subject: "did:web:knot.tangled.sh" as DidRkey }
 	},
 	{
 		uri: `at://mock/notif/${17}`,
@@ -131,7 +133,12 @@ export const notifications: NotificationSummary[] = [
 		read: false,
 		createdAt: ago(60 * 36),
 		actor: bob,
-		repo: core
+		repo: core,
+		offer: {
+			kind: "collaboration",
+			knot: knotUrl,
+			subject: "did:plc:2r7kkzr5xtnrxdi7fdcpbxem" as DidRkey
+		}
 	},
 	{
 		uri: `at://mock/notif/${8}`,

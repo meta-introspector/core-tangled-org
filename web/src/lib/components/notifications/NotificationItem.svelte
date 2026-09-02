@@ -6,16 +6,17 @@
 			// the row subscribes to NotificationList's columns, so every row shares one
 			// lead column width and the descriptions line up down the whole list. it
 			// only lays out correctly inside that grid.
-			root: "group/notification col-span-full grid grid-cols-subgrid items-center gap-y-1 px-2 py-4 no-underline transition-colors hover:border-border-disabled hover:no-underline md:px-4",
+			root: "group/notification relative isolate col-span-full grid grid-cols-subgrid items-center gap-y-1 px-2 py-4 transition-colors hover:border-border-disabled md:px-4",
 			icon: "row-start-1 size-3.5 shrink-0",
 			header: "row-start-1 flex min-w-0 items-center gap-1.5 overflow-hidden typography-paragraph-small",
-			phrase: "truncate text-foreground-muted",
+			phrase: "truncate text-foreground-muted no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
 			target: "text-foreground-default",
 			meta: "relative row-start-1 flex items-center justify-end",
 			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
-			toggle: "absolute inset-0 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
+			toggle: "absolute inset-0 z-10 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
 			number: "col-start-1 row-start-2 text-left typography-paragraph-small text-foreground-muted",
-			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted"
+			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted",
+			action: "col-start-2 row-start-2"
 		},
 		variants: {
 			read: {
@@ -39,6 +40,7 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
+	import NotificationOfferAction from "./NotificationOfferAction.svelte";
 	import {
 		notificationHref,
 		notificationIcon,
@@ -61,12 +63,7 @@
 	const href = $derived(notificationHref(notification));
 	const target = $derived(notificationTarget(notification));
 
-	// the row is one big link, so the read toggle inside it must not navigate
-	const toggle = (event: MouseEvent) => {
-		event.preventDefault();
-		event.stopPropagation();
-		onToggleRead?.(notification.uri, !notification.read);
-	};
+	const toggle = () => onToggleRead?.(notification.uri, !notification.read);
 
 	// client-side navigation leaves a popover open, so a row inside the topbar
 	// dropdown has to dismiss it on the way out
@@ -77,9 +74,7 @@
 	};
 </script>
 
-<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
-<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
-<a {href} class={style.root()} onclick={open}>
+<div data-notification class={style.root()}>
 	<Icon class={style.icon({ class: notificationTone(notification.type) })} aria-hidden="true" />
 
 	<div class={style.header()}>
@@ -93,12 +88,14 @@
 			size="small"
 			class="shrink-0 text-foreground-default"
 		/>
-		<span class={style.phrase()}>
+		<!-- the href embeds an at:// subject uri whose // resolve() would collapse -->
+		<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
+		<a {href} class={style.phrase()} onclick={open}>
 			{notificationPhrase(notification)}
 			{#if target}
 				<span class={style.target()}>{target}</span>
 			{/if}
-		</span>
+		</a>
 	</div>
 
 	<div class={style.meta()}>
@@ -123,8 +120,10 @@
 		{/if}
 	</div>
 
-	{#if notification.subject}
+	{#if notification.offer}
+		<NotificationOfferAction offer={notification.offer} class={style.action()} />
+	{:else if notification.subject}
 		<span class={style.number()}>#{notification.subject.number}</span>
 		<div class={style.title()}>{notification.subject.title}</div>
 	{/if}
-</a>
+</div>

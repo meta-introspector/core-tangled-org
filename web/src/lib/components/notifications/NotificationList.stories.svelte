@@ -11,7 +11,8 @@
 		title: "Notifications/NotificationList",
 		component: NotificationList,
 		tags: ["autodocs"],
-		args: { notifications }
+		args: { notifications },
+		parameters: { auth: true }
 	});
 </script>
 
