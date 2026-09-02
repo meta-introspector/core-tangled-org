@@ -1,0 +1,18 @@
+[package]
+name = "gitmirror-git"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+gix-rebase = { workspace = true }
+
+gix = { workspace = true }
+tempfile = { workspace = true }
+thiserror = { workspace = true }
+itertools = { workspace = true }
+jacquard-common = { workspace = true }
+
+[lints]
+workspace = true
