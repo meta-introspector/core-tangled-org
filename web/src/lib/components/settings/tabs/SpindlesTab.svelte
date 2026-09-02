@@ -5,7 +5,7 @@
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
-	import SettingsEntry from "../SettingsEntry.svelte";
+	import SettingsRow from "../SettingsRow.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import DocsButton from "../DocsButton.svelte";
@@ -53,7 +53,7 @@
 	{:else}
 		<SettingsList>
 			{#each spindles as spindle (spindle.id)}
-				<SettingsEntry icon={Spool} title={spindle.hostname}>
+				<SettingsRow icon={Spool} title={spindle.hostname} stack>
 					{#snippet tags()}
 						{#if spindle.verified}
 							<Tag color="success" size="small" icon={Check}>Verified</Tag>
@@ -66,16 +66,13 @@
 							>{spindle.added}</span
 						>
 					{/snippet}
-					{#snippet actions()}
-						{#if !spindle.verified}
-							<Button icon={RotateCcw} onclick={() => retry(spindle.id)}>Retry</Button
-							>
-						{/if}
-						<Button variant="danger" icon={Trash} onclick={() => remove(spindle.id)}
-							>Delete</Button
-						>
-					{/snippet}
-				</SettingsEntry>
+					{#if !spindle.verified}
+						<Button icon={RotateCcw} onclick={() => retry(spindle.id)}>Retry</Button>
+					{/if}
+					<Button variant="danger" icon={Trash} onclick={() => remove(spindle.id)}
+						>Delete</Button
+					>
+				</SettingsRow>
 			{/each}
 		</SettingsList>
 	{/if}

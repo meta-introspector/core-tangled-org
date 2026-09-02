@@ -17,7 +17,7 @@
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
-	import SettingsEntry from "../SettingsEntry.svelte";
+	import SettingsRow from "../SettingsRow.svelte";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
@@ -87,11 +87,11 @@
 		{@const data = loaded.data}
 		<SettingsList>
 			{#each data.keys as k (k.rkey)}
-				<SettingsEntry icon={Key} title={k.value.name}>
+				<SettingsRow icon={Key} title={k.value.name} stack>
 					{#snippet meta()}
 						{#if data.fingerprints[k.rkey]}
 							<span
-								class="typography-monospace-regular font-mono break-all text-foreground-muted"
+								class="typography-monospace-regular break-all text-foreground-muted"
 							>
 								{data.fingerprints[k.rkey]}
 							</span>
@@ -100,17 +100,15 @@
 							added <TimeAgo value={k.value.createdAt} variant="full" />
 						</span>
 					{/snippet}
-					{#snippet actions()}
-						<Button
-							variant="danger"
-							icon={Trash}
-							loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
-							onclick={() => remove(k)}
-						>
-							Delete
-						</Button>
-					{/snippet}
-				</SettingsEntry>
+					<Button
+						variant="danger"
+						icon={Trash}
+						loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
+						onclick={() => remove(k)}
+					>
+						Delete
+					</Button>
+				</SettingsRow>
 			{/each}
 		</SettingsList>
 	{/if}

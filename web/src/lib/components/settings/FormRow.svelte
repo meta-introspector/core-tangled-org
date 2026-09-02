@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { toLines } from "./descriptionLines";
 
 	interface Props {
 		label: string;
@@ -19,9 +20,7 @@
 		children
 	}: Props = $props();
 
-	const lines = $derived(
-		description === undefined ? [] : Array.isArray(description) ? description : [description]
-	);
+	const lines = $derived(toLines(description));
 </script>
 
 <div
