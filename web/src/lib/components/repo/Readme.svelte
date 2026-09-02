@@ -1,5 +1,6 @@
 <script lang="ts">
 	import FileText from "$icon/file-text";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		filename: string;
@@ -10,9 +11,7 @@
 	let { filename, contents, html = null }: Props = $props();
 </script>
 
-<div
-	class="mt-4 w-full overflow-hidden rounded-sm border border-border-default bg-background-default"
->
+<Card padding="none" class="mt-4 w-full overflow-hidden">
 	<div class="border-b border-border-default px-4 py-2">
 		<span class="flex items-center gap-2">
 			<FileText class="size-4 text-foreground-subtle" aria-hidden="true" />
@@ -28,4 +27,4 @@
 				class="typography-monospace-small whitespace-pre text-foreground-default">{contents}</pre>
 		</div>
 	{/if}
-</div>
+</Card>

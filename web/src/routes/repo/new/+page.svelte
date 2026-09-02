@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BookPlus from "$icon/book-plus";
 	import { createRepo } from "$lib/api/repoCreate";
+	import Card from "$lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
 	} from "$lib/components/repo/RepoCreationForm.svelte";
@@ -30,7 +31,7 @@
 		</p>
 	</div>
 
-	<div class="rounded-sm border border-border-default bg-background-default">
+	<Card padding="none">
 		<RepoCreationForm
 			class="p-6"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
@@ -41,5 +42,5 @@
 			icon={BookPlus}
 			{submit}
 		/>
-	</div>
+	</Card>
 </div>

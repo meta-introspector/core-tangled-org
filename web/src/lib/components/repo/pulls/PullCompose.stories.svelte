@@ -85,14 +85,20 @@
 	name="Multiaccount"
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		const trigger = canvas.getByRole("button", { name: /open as alice/i });
-		await expect(trigger).toBeInTheDocument();
-		await userEvent.click(trigger);
-		await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
-		// the story's bobbin is fake, the diverged refetch fails and the fork
-		// lane falls back to its empty state
-		await canvas.findByText(/select a fork first/i, {}, { timeout: 5000 });
-		await expect(canvas.getByRole("button", { name: /open as bob/i })).toBeInTheDocument();
+		const originalFetch = window.fetch;
+		window.fetch = (async () => new Response(null, { status: 404 })) as typeof fetch;
+		try {
+			const trigger = canvas.getByRole("button", { name: /open as alice/i });
+			await expect(trigger).toBeInTheDocument();
+			await userEvent.click(trigger);
+			await userEvent.click(await canvas.findByRole("menuitem", { name: /bob/i }));
+			// the story's bobbin is fake, the diverged refetch fails and the fork
+			// lane falls back to its empty state
+			await canvas.findByText(/select a fork first/i);
+			await expect(canvas.getByRole("button", { name: /open as bob/i })).toBeInTheDocument();
+		} finally {
+			window.fetch = originalFetch;
+		}
 	}}
 >
 	{#snippet template(args)}

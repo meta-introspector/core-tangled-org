@@ -4,6 +4,7 @@
 	import PullCommitListHeader from "./PullCommitListHeader.svelte";
 	import IterationCcw from "$icon/iteration-ccw";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
 	import type { PullSubmission } from "$lib/api";
 
@@ -73,9 +74,9 @@
 </script>
 
 {#snippet frame(args: Props)}
-	<div class="w-150 space-y-2 rounded-sm border border-border-default bg-background-default p-4">
+	<Card padding="small" class="w-150 space-y-2">
 		<PullCommitListHeader {...args} />
-	</div>
+	</Card>
 {/snippet}
 
 <Story name="Latest version selected">
@@ -94,15 +95,13 @@
 <!-- the appview slots resubmit/approve buttons in here, next to the version list -->
 <Story name="With actions slot">
 	{#snippet template(args)}
-		<div
-			class="w-150 space-y-2 rounded-sm border border-border-default bg-background-default p-4"
-		>
+		<Card padding="small" class="w-150 space-y-2">
 			<PullCommitListHeader {...args}>
 				{#snippet actions()}
 					<Button icon={IterationCcw} title="Resubmit pull request">Resubmit</Button>
 				{/snippet}
 			</PullCommitListHeader>
-		</div>
+		</Card>
 	{/snippet}
 </Story>
 
@@ -117,9 +116,7 @@
 
 <Story name="Interactive">
 	{#snippet template(args)}
-		<div
-			class="w-150 space-y-2 rounded-sm border border-border-default bg-background-default p-4"
-		>
+		<Card padding="small" class="w-150 space-y-2">
 			<PullCommitListHeader
 				{...args}
 				versionRange={viewed}
@@ -132,6 +129,6 @@
 				viewing v{viewed.start}{viewed.start === viewed.end ? "" : `..v${viewed.end}`} · {commits_}
 				commit{commits_ === 1 ? "" : "s"}
 			</output>
-		</div>
+		</Card>
 	{/snippet}
 </Story>
