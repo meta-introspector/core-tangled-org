@@ -125,10 +125,10 @@
 								<Plus class="size-3.5" aria-hidden="true" />
 								<span class="hidden md:inline">New</span>
 							{/snippet}
-							<DropdownItem href="/repo/new" icon={BookPlus}
+							<DropdownItem href={resolve("/repo/new")} icon={BookPlus}
 								>New repository</DropdownItem
 							>
-							<DropdownItem href="/strings/new" icon={LineSquiggle}
+							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
 								>New string</DropdownItem
 							>
 						</Dropdown>
@@ -184,23 +184,31 @@
 									</DropdownItem>
 								{/each}
 							{/if}
-							<DropdownItem href={loginHref}>
+							<DropdownItem href={appPath(loginHref)}>
 								<span class={style.addBall()}>
 									<Plus class="size-3" aria-hidden="true" />
 								</span>
 								Add account
 							</DropdownItem>
 							<Separator />
-							<DropdownItem href={`/${user.handle}`} icon={UserIcon}
+							<DropdownItem href={appPath(`/${user.handle}`)} icon={UserIcon}
 								>Profile</DropdownItem
 							>
-							<DropdownItem href={`/${user.handle}?tab=repos`} icon={BookMarked}>
+							<DropdownItem
+								href={appPath(`/${user.handle}?tab=repos`)}
+								icon={BookMarked}
+							>
 								Repositories
 							</DropdownItem>
-							<DropdownItem href={`/${user.handle}?tab=strings`} icon={LineSquiggle}>
+							<DropdownItem
+								href={appPath(`/${user.handle}?tab=strings`)}
+								icon={LineSquiggle}
+							>
 								Strings
 							</DropdownItem>
-							<DropdownItem href="/settings" icon={Cog}>Settings</DropdownItem>
+							<DropdownItem href={resolve("/settings")} icon={Cog}
+								>Settings</DropdownItem
+							>
 							<DropdownItem danger icon={LogOut} onclick={onSignOut}
 								>Logout</DropdownItem
 							>
