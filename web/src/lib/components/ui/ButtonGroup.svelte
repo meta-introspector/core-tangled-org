@@ -24,12 +24,8 @@
 				]
 			},
 			direction: {
-				horizontal: [
-					"",
-				],
-				vertical: [
-					"flex-col",
-				]
+				horizontal: [""],
+				vertical: ["flex-col"]
 			}
 		},
 		defaultVariants: {

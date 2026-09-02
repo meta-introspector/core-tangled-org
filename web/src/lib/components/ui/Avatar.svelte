@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const avatar = tv({
-		base: "shrink-0 rounded-full border border-border-default",
+		base: "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-default bg-background-canvas text-foreground-subtle",
 		variants: {
 			size: {
 				mini: "size-3.25",
@@ -64,10 +64,7 @@
 </script>
 
 <span
-	class={avatar({
-		size,
-		class: `relative flex items-center justify-center overflow-hidden bg-background-canvas text-foreground-subtle ${className}`
-	})}
+	class={avatar({ size, class: className })}
 	role={handle ? "img" : undefined}
 	aria-label={handle ? `${handle}'s avatar` : undefined}
 	aria-hidden={handle ? undefined : "true"}
