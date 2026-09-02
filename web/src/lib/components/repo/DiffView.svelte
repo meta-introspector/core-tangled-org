@@ -2,8 +2,9 @@
 	import { diffFileName, type DiffFile, type DiffStat } from "$lib/api/diff";
 	import { fileStats } from "$lib/api/rawdiff";
 	import type { Snippet } from "svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import DiffFileCard from "./DiffFileCard.svelte";
-	import DiffFileList from "./DiffFileList.svelte";
+	import DiffFileTree from "./DiffFileTree.svelte";
 	import DiffTopbar from "./DiffTopbar.svelte";
 	import { diffRowKey, toFileDiffMetadata } from "./fileDiff";
 	import type { DiffStyle } from "./pierre";
@@ -90,16 +91,18 @@
 				<section
 					class="mx-auto min-h-full w-full overflow-x-auto rounded-sm border border-border-default bg-background-default px-6 py-2 typography-paragraph-regular"
 				>
-					<DiffFileList files={rows.map((row) => ({ name: row.name }))} />
+					<DiffFileTree files={rows.map((row) => ({ name: row.name }))} />
 				</section>
 			</aside>
 		{/if}
 
 		<div class="flex min-w-0 flex-1 flex-col gap-4">
 			{#if rows.length === 0}
-				<div class="py-8 text-center text-foreground-muted">
-					<p>No differences found between the selected revisions.</p>
-				</div>
+				<EmptyState
+					size="inline"
+					message="No differences found between the selected revisions."
+					class="justify-center py-8"
+				/>
 			{/if}
 			{#each rows as row (row.key)}
 				<DiffFileCard

@@ -1,12 +1,12 @@
 <script lang="ts">
 	import ArrowRight from "$icon/arrow-right";
-	import ChevronDown from "$icon/chevron-down";
-	import ChevronRight from "$icon/chevron-right";
 	import Eye from "$icon/eye";
 	import type { DiffFile, DiffStat } from "$lib/api/diff";
 	import type { FileDiffMetadata } from "@pierre/diffs";
 	import Button from "$lib/components/ui/Button.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import type { Snippet } from "svelte";
+	import DiffCardChrome from "./DiffCardChrome.svelte";
 	import DiffStatPill from "./DiffStatPill.svelte";
 	import PierreDiff from "./PierreDiff.svelte";
 	import type { DiffStyle } from "./pierre";
@@ -42,63 +42,49 @@
 	}: Props = $props();
 </script>
 
-<!-- the summary sticks below the topbar and needs a solid bg
-     or the diff shows through. z-[5] keeps it under the z-10 topbar it
-     shares its sticky band with -->
-<details
-	bind:open
-	id="file-{name}"
-	class="group mx-auto w-full rounded-sm border border-border-default bg-background-default"
->
-	<summary
-		class="sticky top-[calc(3rem+env(safe-area-inset-top))] z-5 cursor-pointer list-none rounded-sm bg-background-default group-open:rounded-b-none group-open:border-b group-open:border-border-default"
-	>
-		<div class="flex cursor-pointer justify-between">
-			<div class="flex items-center gap-2 overflow-x-auto p-2">
-				{#if open}
-					<ChevronDown class="size-4" />
-				{:else}
-					<ChevronRight class="size-4" />
-				{/if}
-				<DiffStatPill {stat} />
-
-				<div class="flex items-center gap-2 overflow-x-auto">
-					{#if file.name.old && file.name.new && file.name.old !== file.name.new}
-						{file.name.old}
-						<ArrowRight class="size-4" />
-						{file.name.new}
-					{:else}
-						{name}
-					{/if}
-				</div>
-			</div>
-			<div class="flex items-center pr-1">
-				{#if blobUrl}
-					<Button
-						href={blobUrl as "/"}
-						variant="ghost"
-						size="small"
-						icon={Eye}
-						class="hidden md:inline-flex"
-						onclick={(event) => event.stopPropagation()}
-					>
-						View file
-					</Button>
-				{/if}
-				{@render headerActions?.(file)}
-			</div>
+<DiffCardChrome id="file-{name}" bind:open stickyTop="commit">
+	{#snippet header()}
+		<DiffStatPill {stat} size="small" />
+		<div class="flex items-center gap-2 overflow-x-auto">
+			{#if file.name.old && file.name.new && file.name.old !== file.name.new}
+				{file.name.old}
+				<ArrowRight class="size-4" />
+				{file.name.new}
+			{:else}
+				{name}
+			{/if}
 		</div>
-	</summary>
+	{/snippet}
 
-	{#if file.is_binary}
-		<p class="p-4 text-center text-foreground-placeholder">
-			This is a binary file and will not be displayed.
-		</p>
-	{:else}
-		<PierreDiff
-			files={fileDiff ? [fileDiff] : []}
-			{diffStyle}
-			prerenderedHTML={[prerenderedHTML]}
-		/>
-	{/if}
-</details>
+	{#snippet actions()}
+		{#if blobUrl}
+			<Button
+				href={blobUrl as "/"}
+				variant="ghost"
+				size="small"
+				icon={Eye}
+				class="hidden md:inline-flex"
+				onclick={(event) => event.stopPropagation()}
+			>
+				View file
+			</Button>
+		{/if}
+		{@render headerActions?.(file)}
+	{/snippet}
+
+	{#snippet body()}
+		{#if file.is_binary}
+			<EmptyState
+				size="inline"
+				message="This is a binary file and will not be displayed."
+				class="justify-center p-4"
+			/>
+		{:else}
+			<PierreDiff
+				files={fileDiff ? [fileDiff] : []}
+				{diffStyle}
+				prerenderedHTML={[prerenderedHTML]}
+			/>
+		{/if}
+	{/snippet}
+</DiffCardChrome>
