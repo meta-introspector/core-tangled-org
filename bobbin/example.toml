@@ -70,6 +70,15 @@
 # Default value: 16
 #parallelism = 16
 
+# Events processed before a quiet stream may promote coverage to ready.
+# The invite listings will be `503 Warming` while a quiet stream is under
+# said count.
+#
+# Can also be specified via environment variable `BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS`.
+#
+# Default value: 256
+#idle_promote_min_events = 256
+
 [backpressure]
 # Estimated peak transient anonymous bytes a single hydrating request holds:
 # roughly the page of decoded records plus its serialized copy. Combined with

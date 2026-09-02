@@ -10,14 +10,16 @@ SHARED_DIR="${SHARED_DIR:-/shared}"
 
 . /scripts/lib.sh
 
+[ -f "${SHARED_DIR}/owner-did" ] || fail "no owner-did in $SHARED_DIR." \
+  '  init-accounts.sh writes it into the init-state volume, so it either never ran or failed.'
 OWNER_DID=$(cat "${SHARED_DIR}/owner-did")
 OWNER_JWT=$(login "$OWNER_DID")
 
-BOB_DID=$(resolve_handle "bob.${PDS_HOSTNAME}")
+BOB_DID=$(require_handle "bob.${PDS_HOSTNAME}")
 BOB_JWT=$(login "$BOB_DID")
 
-CHARLIE_DID=$(resolve_handle "charlie.${PDS_HOSTNAME}")
-DAVID_DID=$(resolve_handle "david.${PDS_HOSTNAME}")
+CHARLIE_DID=$(require_handle "charlie.${PDS_HOSTNAME}")
+DAVID_DID=$(require_handle "david.${PDS_HOSTNAME}")
 
 CORE_SOURCE=https://knot1.tangled.sh/did:plc:ioighzh4jnrhybayw65gfbia
 
@@ -67,9 +69,10 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
 (
   # idempotent: the knot no-ops a subject that is already a member or an admin
   for did in "$BOB_DID" "$CHARLIE_DID" "$DAVID_DID"; do
+    token=$(service_token "$OWNER_JWT" sh.tangled.knot.addMember "$KNOT_DID")
     curl -fsS -o /dev/null -X POST \
       -H "Content-Type: application/json" \
-      -H "Authorization: Bearer $(service_token "$OWNER_JWT" sh.tangled.knot.addMember "$KNOT_DID")" \
+      -H "Authorization: Bearer $token" \
       -d "$(jq -nc --arg subject "$did" '{subject:$subject}')" \
       "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
     printf '[knot2] member %s\n' "$did" >&2
@@ -80,12 +83,42 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
 
 # a fork adopts the source's object format, so this lands as sha1 despite knot2
 # defaulting to sha256.
-REPO_DID=$(curl -fsS \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(service_token "$OWNER_JWT" sh.tangled.repo.create "$KNOT_DID")" \
-  -d "$(jq -nc --arg source "$CORE_SOURCE" \
-    '{rkey:"core", name:"core", defaultBranch:"master", source:$source}')" \
-  "${KNOT_URL}/xrpc/sh.tangled.repo.create" | jq -er '.repoDid')
+attempt=1
+while :; do
+  token=$(service_token "$OWNER_JWT" sh.tangled.repo.create "$KNOT_DID")
+  resp=$(curl -sS -w '\n%{http_code}' \
+    -H "Content-Type: application/json" \
+    -H "Authorization: Bearer $token" \
+    -d "$(jq -nc --arg source "$CORE_SOURCE" \
+      '{rkey:"core", name:"core", defaultBranch:"master", source:$source}')" \
+    "${KNOT_URL}/xrpc/sh.tangled.repo.create")
+  body=$(printf '%s\n' "$resp" | sed '$d')
+  status=$(printf '%s\n' "$resp" | tail -n1)
+  [ "$status" = 503 ] && [ "$attempt" -lt 30 ] || break
+  printf '[knot] registry projection warming, retrying repo.create (%s/30)\n' "$attempt" >&2
+  attempt=$((attempt + 1))
+  sleep 2
+done
+
+case "$status" in
+  200) REPO_DID=$(printf '%s\n' "$body" | jq -er '.repoDid') ;;
+  409)
+    REPO_DID=$(curl -fsS \
+      "${PDS_URL}/xrpc/com.atproto.repo.getRecord?repo=${OWNER_DID}&collection=sh.tangled.repo&rkey=core" \
+      | jq -er '.value.repoDid') || fail \
+      "core exists on the knot, and the pds doesn't have a core record with a repoDid in it." \
+      "  The knot volume outlived the pds one, so the seed can't recover the repo DID." \
+      '  Wipe both with "compose down -v", or delete core on the knot and rerun.'
+    refs_status=$(curl -sS -o /dev/null -w '%{http_code}' \
+      "${KNOT_URL}/xrpc/sh.tangled.git.listRefs?repo=${REPO_DID}&limit=1")
+    [ "$refs_status" = 200 ] || fail \
+      "the pds has $REPO_DID as core, and the knot answered HTTP $refs_status for its refs." \
+      "  The pds volume outlived the knot one, so that repo DID doesn't point at a repository." \
+      '  Wipe both with "compose down -v".'
+    ;;
+  503) fail "the knot stayed warming through a minute of repo.create retries: $body" ;;
+  *) fail "repo.create core: HTTP $status: $body" ;;
+esac
 
 printf '[knot] core = %s\n' "$REPO_DID" >&2
 
@@ -96,9 +129,10 @@ put_record "$REPO_CORE" "$(jq -nc \
   --arg createdAt "$CREATED_AT" \
   '{knot:$knot, name:"core", repoDid:$repoDid, source:$source, createdAt:$createdAt}')" >/dev/null
 
+token=$(service_token "$BOB_JWT" sh.tangled.repo.create "$KNOT_DID")
 EMPTY_REPO_DID=$(curl -fsS \
   -H "Content-Type: application/json" \
-  -H "Authorization: Bearer $(service_token "$BOB_JWT" sh.tangled.repo.create "$KNOT_DID")" \
+  -H "Authorization: Bearer $token" \
   -d '{"rkey":"empty-repo", "name":"empty-repo", "defaultBranch":"master"}' \
   "${KNOT_URL}/xrpc/sh.tangled.repo.create" | jq -er '.repoDid')
 
@@ -180,22 +214,29 @@ PULL_HEAD_1=f3c356fc8da46818a8ab0c24f22ee61854fe4b5f
 PULL_HEAD_2=9a925efef6a0e6dfcd2d4317b4a1eee8752928b8
 
 patch_blob() {
+  pb_patch=$(mktemp)
   curl -fsS "${KNOT_URL}/xrpc/sh.tangled.repo.compare?repo=${REPO_DID}&rev1=${PULL_BASE}&rev2=$1" \
-    | jq -j '.patch' \
-    | gzip \
-    | curl -fsS --data-binary @- \
-        -H "Content-Type: application/gzip" \
-        -H "Authorization: Bearer ${OWNER_JWT}" \
-        "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
-    | jq -ec '.blob'
+    | jq -je '.patch | select(length > 0)' >"$pb_patch" || fail \
+    "repo.compare $PULL_BASE..$1 didn't give back any patch text." \
+    '  An empty patch uploads as a valid blob, so the seeded rounds would show an empty diff.' \
+    "  Both revisions have to be in the clone the knot took from $CORE_SOURCE."
+  gzip -c "$pb_patch" | curl -fsS --data-binary @- \
+    -H "Content-Type: application/gzip" \
+    -H "Authorization: Bearer ${OWNER_JWT}" \
+    "${PDS_URL}/xrpc/com.atproto.repo.uploadBlob" \
+    | jq -ec '.blob' || fail "uploadBlob for the $1 patch failed."
+  rm -f "$pb_patch"
 }
+
+ROUND_1=$(patch_blob "$PULL_HEAD_1")
+ROUND_2=$(patch_blob "$PULL_HEAD_2")
 
 put_record "$PULL_1" "$(jq -nc \
   --arg repo "$REPO_DID" \
   --arg title 'legacy PR' \
   --arg body 'two rounds, each a gzipped format-patch blob' \
-  --argjson round1 "$(patch_blob "$PULL_HEAD_1")" \
-  --argjson round2 "$(patch_blob "$PULL_HEAD_2")" \
+  --argjson round1 "$ROUND_1" \
+  --argjson round2 "$ROUND_2" \
   --arg createdAt1 '2025-09-22T10:40:35Z' \
   --arg createdAt2 '2025-09-22T10:41:35Z' \
   '{title:$title, body:$body, createdAt:$createdAt1,
@@ -205,18 +246,22 @@ put_record "$PULL_1" "$(jq -nc \
             {patchBlob:$round2, createdAt:$createdAt2}]}')" >/dev/null
 
 keep_commit() {
-  did=${3#at://}
-  did=${did%%/*}
+  kc_did=${3#at://}
+  kc_did=${kc_did%%/*}
+  kc_token=$(service_token "$(login "$kc_did")" sh.tangled.git.keepCommit "$KNOT_DID")
 
-  curl -fsS \
+  kc_kept=$(curl -sS -w '\n%{http_code}' \
     -H "Content-Type: application/json" \
-    -H "Authorization: Bearer $(service_token "$(login "$did")" sh.tangled.git.keepCommit "$KNOT_DID")" \
+    -H "Authorization: Bearer $kc_token" \
     -d "$(jq -nc --arg repo "$1" --arg oid "$2" --arg record "$3" \
       '{repo:$repo, record:$record,
         source:{"$type":"sh.tangled.git.keepCommit#commit", repo:$repo, oid:$oid}}')" \
-    "${KNOT_URL}/xrpc/sh.tangled.git.keepCommit" >/dev/null \
-    && printf '[keep] %s %s\n' "$2" "$3" >&2 \
-    || printf '[keep] %s failed, knot has no keepCommit\n' "$2" >&2
+    "${KNOT_URL}/xrpc/sh.tangled.git.keepCommit")
+  kc_status=$(printf '%s\n' "$kc_kept" | tail -n1)
+  [ "$kc_status" = 200 ] || fail \
+    "keepCommit $2 for $3: HTTP $kc_status: $(printf '%s\n' "$kc_kept" | sed '$d')" \
+    '  The record cites this commit, and a commit the knot never kept is one it may gc.'
+  printf '[keep] %s %s\n' "$2" "$3" >&2
 }
 
 keep_commit "$REPO_DID" "$PULL_HEAD_1" "$PULL_2"

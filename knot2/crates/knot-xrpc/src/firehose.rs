@@ -1161,7 +1161,7 @@ mod tests {
             ManualClock::new(UnixMicros::new(1_700_000_000_000_000 - 10_000_000)),
             drain_bounds(),
         )
-        .with_floor(floor);
+        .with_boot_floor(floor);
         let persisted = stepped_back.last_issued().get();
         assert!(
             !future_cursor(&stepped_back, persisted),

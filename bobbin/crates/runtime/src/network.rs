@@ -7,6 +7,7 @@ use bytes::Bytes;
 use futures::stream::{Stream, StreamExt};
 use http::{HeaderMap, StatusCode};
 use thiserror::Error;
+use tokio_tungstenite::Connector;
 use tokio_tungstenite::tungstenite::{
     Bytes as WsBytes, Message as TungsteniteMessage, protocol::CloseFrame as TungsteniteClose,
     protocol::frame::coding::CloseCode as TungsteniteCloseCode,
@@ -170,45 +171,94 @@ pub trait WsTransport: Send + Sync + 'static {
 
 pub type AddrGuard = Arc<dyn Fn(&[SocketAddr]) -> Result<(), NetworkError> + Send + Sync>;
 
-#[derive(Clone, Copy, Debug, Default)]
-pub struct TungsteniteWs;
+#[derive(Debug, Error)]
+pub enum WsTlsError {
+    #[error("no root certificates in the system trust store: {0:?}")]
+    NoRoots(Vec<rustls_native_certs::Error>),
+    #[error("all {0} certificates in the system trust store failed to parse")]
+    Unparsable(usize),
+    #[error("the aws-lc-rs provider doesn't support any of the default protocol versions: {0}")]
+    Versions(rustls::Error),
+}
+
+#[derive(Clone)]
+pub struct WsTls(Arc<rustls::ClientConfig>);
+
+impl WsTls {
+    pub fn from_native_roots() -> Result<Self, WsTlsError> {
+        let loaded = rustls_native_certs::load_native_certs();
+        if loaded.certs.is_empty() {
+            return Err(WsTlsError::NoRoots(loaded.errors));
+        }
+        let mut roots = rustls::RootCertStore::empty();
+        let (accepted, rejected) = roots.add_parsable_certificates(loaded.certs);
+        if accepted == 0 {
+            return Err(WsTlsError::Unparsable(rejected));
+        }
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
+        let config = rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(WsTlsError::Versions)?
+            .with_root_certificates(roots)
+            .with_no_client_auth();
+        Ok(Self(Arc::new(config)))
+    }
+
+    fn connector(&self) -> Connector {
+        Connector::Rustls(Arc::clone(&self.0))
+    }
+}
+
+pub struct TungsteniteWs {
+    tls: WsTls,
+}
 
 impl TungsteniteWs {
-    pub fn shared() -> Arc<dyn WsTransport> {
-        Arc::new(Self)
+    pub fn shared(tls: WsTls) -> Arc<dyn WsTransport> {
+        Arc::new(Self { tls })
+    }
+}
+
+fn wired(ws: TungsteniteWsStream) -> WsConn {
+    let (sink, stream) = futures::StreamExt::split(ws);
+    WsConn {
+        sink: Box::new(TungsteniteSink { inner: sink }),
+        stream: Box::new(TungsteniteStream { inner: stream }),
     }
 }
 
 impl WsTransport for TungsteniteWs {
     fn connect(&self, url: Url) -> WsConnectFuture {
+        let connector = self.tls.connector();
         Box::pin(async move {
-            let url_str = url.as_str().to_owned();
-            let (ws, _resp) = tokio_tungstenite::connect_async(&url_str)
-                .await
-                .map_err(|e| NetworkError::Connect(e.to_string()))?;
-            let (sink_inner, stream_inner) = futures::StreamExt::split(ws);
-            let sink: Box<dyn WsSink> = Box::new(TungsteniteSink { inner: sink_inner });
-            let stream: Box<dyn WsStream> = Box::new(TungsteniteStream {
-                inner: stream_inner,
-            });
-            Ok(WsConn { sink, stream })
+            let (ws, _resp) = tokio_tungstenite::connect_async_tls_with_config(
+                url.as_str(),
+                None,
+                false,
+                Some(connector),
+            )
+            .await
+            .map_err(|e| NetworkError::Connect(e.to_string()))?;
+            Ok(wired(ws))
         })
     }
 }
 
 pub struct GuardedWs {
     guard: AddrGuard,
+    tls: WsTls,
 }
 
 impl GuardedWs {
-    pub fn shared(guard: AddrGuard) -> Arc<dyn WsTransport> {
-        Arc::new(Self { guard })
+    pub fn shared(guard: AddrGuard, tls: WsTls) -> Arc<dyn WsTransport> {
+        Arc::new(Self { guard, tls })
     }
 }
 
 impl WsTransport for GuardedWs {
     fn connect(&self, url: Url) -> WsConnectFuture {
         let guard = self.guard.clone();
+        let connector = self.tls.connector();
         Box::pin(async move {
             let host = url
                 .host_str()
@@ -229,15 +279,15 @@ impl WsTransport for GuardedWs {
             let tcp = tokio::net::TcpStream::connect(addr)
                 .await
                 .map_err(|e| NetworkError::Connect(e.to_string()))?;
-            let (ws, _resp) = tokio_tungstenite::client_async_tls(url.as_str(), tcp)
-                .await
-                .map_err(|e| NetworkError::Connect(e.to_string()))?;
-            let (sink_inner, stream_inner) = futures::StreamExt::split(ws);
-            let sink: Box<dyn WsSink> = Box::new(TungsteniteSink { inner: sink_inner });
-            let stream: Box<dyn WsStream> = Box::new(TungsteniteStream {
-                inner: stream_inner,
-            });
-            Ok(WsConn { sink, stream })
+            let (ws, _resp) = tokio_tungstenite::client_async_tls_with_config(
+                url.as_str(),
+                tcp,
+                None,
+                Some(connector),
+            )
+            .await
+            .map_err(|e| NetworkError::Connect(e.to_string()))?;
+            Ok(wired(ws))
         })
     }
 }

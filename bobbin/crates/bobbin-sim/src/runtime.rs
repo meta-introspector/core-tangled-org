@@ -5,8 +5,8 @@ use std::time::Duration;
 
 use bobbin_edge_index::{CoverageWatch, EdgeStore};
 use bobbin_ingest::{
-    DEFAULT_INGEST_PARALLELISM, DisconnectSink, IngestConfig, IngestRuntime, RepoIdResolver,
-    WarmingBuffer, WarmingShadowBuffer, run as run_ingest,
+    DEFAULT_IDLE_PROMOTE_MIN_EVENTS, DEFAULT_INGEST_PARALLELISM, DisconnectSink, IngestConfig,
+    IngestRuntime, RepoIdResolver, WarmingBuffer, WarmingShadowBuffer, run as run_ingest,
 };
 use bobbin_record_lru::NoopRecordStore;
 use bobbin_resolver::IdentityResolver;
@@ -132,6 +132,7 @@ impl Sim {
             hydrant_base,
             start_cursor: bobbin_edge_index::HydrantCursor::new(0),
             parallelism,
+            idle_promote_min_events: DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
         };
         let mut ingest_handle = tokio::spawn(async move {
             let _ = run_ingest(ingest_config, ingest_runtime).await;

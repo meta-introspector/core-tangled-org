@@ -1,7 +1,7 @@
 # Development only. Not for production use.
 FROM node:24-slim
 
-RUN corepack enable && corepack install -g pnpm@11.10.0
+RUN corepack enable && corepack install -g pnpm@11.17.0
 
 COPY <<'EOF' /usr/local/bin/web-entrypoint.sh
 #!/bin/sh

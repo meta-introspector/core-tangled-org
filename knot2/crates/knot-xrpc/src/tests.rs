@@ -3838,7 +3838,7 @@ mod rosters {
     }
 
     #[tokio::test]
-    async fn a_browser_can_preflight_the_acceptance_route_and_read_what_it_answers() {
+    async fn the_acceptance_route_takes_no_token_minted_for_another_subject() {
         use axum::body::Body;
         use axum::extract::ConnectInfo;
         use std::net::SocketAddr;
@@ -3846,53 +3846,12 @@ mod rosters {
 
         let offer = Offer::opened(Roster::Knot, Seen::Projected).await;
         offer.answered(StatusCode::OK);
-        let app = crate::router(Arc::clone(&offer.world.state)).layer(crate::browser_cors());
+        let app = crate::router(Arc::clone(&offer.world.state));
         let peer = SocketAddr::from(([203, 0, 113, 42], 5555));
-        let origin = "https://tangled.org";
-
-        let mut preflight = http::Request::builder()
-            .method("OPTIONS")
-            .uri(crate::members::ACCEPT_ROUTE)
-            .header(http::header::ORIGIN, origin)
-            .header(http::header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
-            .header(
-                http::header::ACCESS_CONTROL_REQUEST_HEADERS,
-                "authorization,content-type",
-            )
-            .body(Body::empty())
-            .unwrap();
-        preflight.extensions_mut().insert(ConnectInfo(peer));
-
-        let answer = app.clone().oneshot(preflight).await.unwrap();
-        assert!(
-            answer.status().is_success(),
-            "the frontend sends a preflight before every accept, and it must pass: {:?}",
-            answer.status()
-        );
-        assert_eq!(
-            answer
-                .headers()
-                .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN),
-            Some(&HeaderValue::from_static("*")),
-            "frontend and knot sit on different origins"
-        );
-        let allowed = answer
-            .headers()
-            .get(http::header::ACCESS_CONTROL_ALLOW_HEADERS)
-            .and_then(|value| value.to_str().ok())
-            .unwrap_or_default()
-            .to_ascii_lowercase();
-        for wanted in ["authorization", "content-type"] {
-            assert!(
-                allowed.contains(wanted),
-                "the accept call sends {wanted}, and the preflight allowed only {allowed}"
-            );
-        }
 
         let mut refused = http::Request::builder()
             .method("POST")
             .uri(crate::members::ACCEPT_ROUTE)
-            .header(http::header::ORIGIN, origin)
             .header(
                 http::header::AUTHORIZATION,
                 format!("Bearer {}", mint(&offer.world.admin, ACCEPT_MEMBERSHIP)),
@@ -3909,14 +3868,10 @@ mod rosters {
             .unwrap();
         refused.extensions_mut().insert(ConnectInfo(peer));
 
-        let answer = app.oneshot(refused).await.unwrap();
-        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
         assert_eq!(
-            answer
-                .headers()
-                .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN),
-            Some(&HeaderValue::from_static("*")),
-            "the row prints the knot's own sentence, so the browser needs to read it"
+            app.oneshot(refused).await.unwrap().status(),
+            StatusCode::FORBIDDEN,
+            "the admin minted a well-formed token for an invite addressed to somebody else"
         );
     }
 

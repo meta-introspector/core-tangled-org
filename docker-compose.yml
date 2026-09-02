@@ -43,7 +43,9 @@ services:
     networks: [tngl]
 
   init-accounts:
-    image: alpine:3.22
+    build:
+      context: localinfra
+      dockerfile: seed.Dockerfile
     restart: "no"
     env_file: localinfra/pds.env
     environment:
@@ -54,14 +56,16 @@ services:
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared
-    command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-accounts.sh"
+    command: sh /scripts/init-accounts.sh
     depends_on:
       pds:
         condition: service_healthy
     networks: [tngl]
 
   init-data:
-    image: alpine:3.22
+    build:
+      context: localinfra
+      dockerfile: seed.Dockerfile
     restart: "no"
     env_file: localinfra/pds.env
     environment:
@@ -71,8 +75,10 @@ services:
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared:ro
-    command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-data.sh"
+    command: sh /scripts/init-data.sh
     depends_on:
+      init-accounts:
+        condition: service_completed_successfully
       knot2:
         condition: service_healthy
     networks: [tngl]
@@ -104,7 +110,7 @@ services:
       JETSTREAM_WS_URL: wss://pds.tngl.boltless.dev/xrpc/com.atproto.sync.subscribeRepos
     volumes:
       - jetstream-data:/data
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     depends_on:
       pds:
         condition: service_healthy
@@ -151,7 +157,7 @@ services:
         condition: service_started
       init-accounts:
         condition: service_completed_successfully
-    networks: [tngl]
+    networks: [tngl, upstream-cache]
 
   ncps-migrate:
     image: &ncps-image ghcr.io/kalbasit/ncps:v0.9.4
@@ -181,7 +187,7 @@ services:
     depends_on:
       ncps-migrate:
         condition: service_completed_successfully
-    networks: [tngl]
+    networks: [tngl, upstream-cache]
 
   spindle:
     profiles: ["linux"]
@@ -264,7 +270,7 @@ services:
         condition: service_completed_successfully
       ncps:
         condition: service_started
-    networks: [tngl]
+    networks: [tngl, upstream-cache]
 
   knotmirror-tap:
     image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8 # 0.1.10
@@ -279,7 +285,7 @@ services:
       TAP_RESYNC_PARALLELISM: "10"
       TAP_RETRY_TIMEOUT: 60s
     volumes:
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     depends_on:
       postgres:
         condition: service_started
@@ -361,7 +367,7 @@ services:
     environment:
       TANGLED_ZOEKT_INDEX_DIR: /data/index
       TANGLED_ZOEKT_PLC_URL: https://plc.tngl.boltless.dev
-      TANGLED_ZOEKT_APPVIEW_URL: http://127.0.0.1:3000
+      TANGLED_ZOEKT_APPVIEW_URL: http://appview:3000
       TANGLED_ZOEKT_ALLOW_HTTP: "true"
     volumes:
       - zoekt-index:/data/index
@@ -495,7 +501,7 @@ services:
       RUST_LOG: info
     volumes:
       - hydrant-data:/data
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     healthcheck:
       test: ["CMD", "bash", "-c", "echo > /dev/tcp/127.0.0.1/3000"]
       interval: 5s
@@ -523,15 +529,16 @@ services:
       BOBBIN_SLINGSHOT_URL: http://hydrant:3000
       BOBBIN_SERVICE_DID: did:web:bobbin.tngl.boltless.dev
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
-      BOBBIN_KNOT_REQUIRE_HTTPS: "false"
       BOBBIN_MIRROR_V2_URL: http://knotmirror:7000
       BOBBIN_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
       BOBBIN_LOG: info
+      BOBBIN_KNOT_REQUIRE_HTTPS: "true"
+      BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS: "1"
     volumes:
       - .:/src:cached
       - bobbin-cargo:/cargo
       - bobbin-target:/target
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/ca-certificates.crt:ro
+      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:8090/xrpc/sh.tangled.bobbin.getCoverage"]
       interval: 5s
@@ -671,6 +678,7 @@ services:
           - bobbin.tngl.boltless.dev
           - camo.tngl.boltless.dev
           - avatar.tngl.boltless.dev
+          - deliberi.tngl.boltless.dev
 
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -762,9 +770,13 @@ volumes:
 networks:
   tngl:
     driver: bridge
+    internal: true
     # Public-looking subnet so SSRF checks see container IPs as "public".
     # RFC1918 + doc/benchmark ranges are blocklisted; 11.x is unrouted on
     # the public internet, so it passes the check and won't collide.
     ipam:
       config:
         - subnet: 11.0.0.0/24
+
+  upstream-cache:
+    driver: bridge

@@ -16,5 +16,5 @@ pub use mem_network::{
 pub use network::{
     AddrGuard, BodyStream, GuardedWs, HttpRequest, HttpResponseFuture, HttpResponseHead,
     HttpResult, HttpTransport, NetworkError, ReqwestHttp, TungsteniteWs, WsConn, WsConnectFuture,
-    WsMessage, WsMessageFuture, WsSendFuture, WsSink, WsStream, WsTransport,
+    WsMessage, WsMessageFuture, WsSendFuture, WsSink, WsStream, WsTls, WsTlsError, WsTransport,
 };
