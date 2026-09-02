@@ -1,10 +1,10 @@
 <script lang="ts">
-	import IssueList from "$lib/components/repo/issues/IssueList.svelte";
-	import IssueToolbar from "$lib/components/repo/issues/IssueToolbar.svelte";
+	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
+	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoIssuesIssuelistDefault from "$lib/bones/repo-issues-issuelist--default.bones.json";
-	import repoIssuesIssuetoolbarOpen from "$lib/bones/repo-issues-issuetoolbar--open.bones.json";
+	import repoTicketsTicketlistIssues from "$lib/bones/repo-tickets-ticketlist--issues.bones.json";
+	import repoTicketsTickettoolbarIssuesOpen from "$lib/bones/repo-tickets-tickettoolbar--issues-open.bones.json";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
@@ -13,16 +13,16 @@
 <Pending>
 	{#snippet skeleton()}
 		<TabPanel padded={false} class="p-4">
-			<Bones capture={repoIssuesIssuetoolbarOpen} />
+			<Bones capture={repoTicketsTickettoolbarIssuesOpen} />
 		</TabPanel>
 		<div class="mt-2">
-			<Bones capture={repoIssuesIssuelistDefault} repeat={17} class="flex flex-col gap-2" />
+			<Bones capture={repoTicketsTicketlistIssues} repeat={17} class="flex flex-col gap-2" />
 		</div>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	<TabPanel padded={false} class="p-4">
-		<IssueToolbar
+		<TicketToolbar
 			ownerHandle={repo.ownerHandle}
 			repoName={repo.name}
 			state={data.state}
@@ -35,15 +35,15 @@
 		<Pending>
 			{#snippet skeleton()}
 				<Bones
-					capture={repoIssuesIssuelistDefault}
+					capture={repoTicketsTicketlistIssues}
 					repeat={17}
 					class="flex flex-col gap-2"
 				/>
 			{/snippet}
-			<IssueList
+			<TicketList
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
-				issues={await data.issues}
+				tickets={await data.issues}
 			/>
 		</Pending>
 	</div>

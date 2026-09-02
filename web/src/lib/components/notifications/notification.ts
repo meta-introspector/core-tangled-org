@@ -67,7 +67,7 @@ const ICONS: Record<NotificationType, IconComponent> = {
 };
 
 // the design system has no purple, and a merged pull already reads as info on
-// PullStatePill, so merges land on the same token here.
+// TicketStatePill, so merges land on the same token here.
 const TONES: Record<NotificationType, string> = {
 	repo_starred: "text-foreground-warning",
 	followed: "text-foreground-muted",

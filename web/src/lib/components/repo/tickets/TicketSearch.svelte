@@ -5,8 +5,15 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 
+	interface Props {
+		isPull?: boolean;
+	}
+
+	let { isPull = false }: Props = $props();
+
+	const label = $derived(isPull ? "Search pull requests" : "Search issues");
+
 	let form: HTMLFormElement;
-	// seed from the url so the query (and the clear button) survive a submit
 	let value = $state(page.url.searchParams.get("q") ?? "");
 
 	const clear = () => {
@@ -16,14 +23,13 @@
 </script>
 
 <form bind:this={form} class="flex w-full" method="GET">
-	<!-- TODO: wire up search query submission -->
 	<div class="relative flex w-full items-center">
 		<Input
 			bind:value
 			type="text"
 			name="q"
-			placeholder="Search pull requests..."
-			aria-label="Search pull requests"
+			placeholder="{label}..."
+			aria-label={label}
 			iconLeft={Search}
 			class={value ? "w-full pr-9" : "w-full"}
 		/>

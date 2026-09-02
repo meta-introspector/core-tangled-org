@@ -1,10 +1,10 @@
 <script lang="ts">
-	import PullList from "$lib/components/repo/pulls/PullList.svelte";
-	import PullToolbar from "$lib/components/repo/pulls/PullToolbar.svelte";
+	import TicketList from "$lib/components/repo/tickets/TicketList.svelte";
+	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import repoPullsPulllistSkeletonFixture from "$lib/bones/repo-pulls-pulllist--skeleton-fixture.bones.json";
-	import repoPullsPulltoolbarSkeletonFixture from "$lib/bones/repo-pulls-pulltoolbar--skeleton-fixture.bones.json";
+	import repoTicketsTicketlistPulls from "$lib/bones/repo-tickets-ticketlist--pulls.bones.json";
+	import repoTicketsTickettoolbarPullsOpen from "$lib/bones/repo-tickets-tickettoolbar--pulls-open.bones.json";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
@@ -13,16 +13,17 @@
 <Pending>
 	{#snippet skeleton()}
 		<TabPanel padded={false} class="p-4">
-			<Bones capture={repoPullsPulltoolbarSkeletonFixture} />
+			<Bones capture={repoTicketsTickettoolbarPullsOpen} />
 		</TabPanel>
 		<div class="mt-2">
-			<Bones capture={repoPullsPulllistSkeletonFixture} />
+			<Bones capture={repoTicketsTicketlistPulls} />
 		</div>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	<TabPanel padded={false} class="p-4">
-		<PullToolbar
+		<TicketToolbar
+			isPull
 			ownerHandle={repo.ownerHandle}
 			repoName={repo.name}
 			state={data.state}
@@ -35,12 +36,13 @@
 	<div class="mt-2">
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoPullsPulllistSkeletonFixture} />
+				<Bones capture={repoTicketsTicketlistPulls} />
 			{/snippet}
-			<PullList
+			<TicketList
+				isPull
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
-				pulls={await data.pulls}
+				tickets={await data.pulls}
 			/>
 		</Pending>
 	</div>
