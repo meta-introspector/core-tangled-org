@@ -154,7 +154,8 @@ export default {
       url.pathname === "/health" ||
       url.pathname.startsWith("/repos/") ||
       url.pathname === "/xrpc/com.atproto.repo.getRecord" ||
-      url.pathname === "/xrpc/com.bad-example.identity.resolveMiniDoc"
+      url.pathname === "/xrpc/com.bad-example.identity.resolveMiniDoc" ||
+      url.pathname === "/xrpc/blue.microcosm.identity.resolveMiniDoc"
     ) {
       return proxyHydrant(request, env);
     }
