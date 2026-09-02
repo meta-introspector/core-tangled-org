@@ -526,11 +526,11 @@
 	}
 
 	body {
-		@apply flex min-h-screen flex-col bg-background-canvas text-foreground-default transition-colors duration-200;
+		@apply flex min-h-screen flex-col bg-background-canvas text-foreground-default transition-colors duration-150;
 		font-size: 14px;
 	}
 
 	a {
-		@apply text-foreground-default no-underline hover:text-foreground-muted;
+		@apply text-foreground-default no-underline;
 	}
 }
