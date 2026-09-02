@@ -50,11 +50,13 @@ export interface IssueSummary {
 	commentCount: number;
 }
 
+export type PullState = "open" | "closed" | "merged";
+
 export interface PullSummary {
 	uri: string;
 	rkey: string;
 	title: string;
-	state: "open" | "closed" | "merged";
+	state: PullState;
 	authorHandle: string;
 	authorDid: string;
 	createdAt: string;

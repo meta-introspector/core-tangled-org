@@ -21,12 +21,7 @@
 
 	let { deps, diff, diffStyle = "unified", allOpen = true, stickyTop = "page" }: Props = $props();
 
-	// the payload carries no line text, so each card's two sides are fetched on
-	// demand as it nears the viewport, a few at a time. the caller wraps this
-	// component in `{#key diff}`, so a new diff gets a fresh pool by teardown --
-	// `blob()` takes no abort signal, and results of a torn-down pool go nowhere
 	const CONCURRENCY = 6;
-	// far enough ahead that a card is usually filled by the time it is scrolled to
 	const LOOKAHEAD = "1500px 0px";
 
 	const byKey = $derived(new Map(diff.files.map((file) => [file.key, file])));
@@ -34,8 +29,6 @@
 	let entries = $state<Record<string, FileContentsResult>>({});
 	let running = 0;
 	const queue: PullDiffFile[] = [];
-	// nothing renders from this, it only keeps a repeated intersection from
-	// queueing the same file twice
 	const started = new SvelteSet<string>();
 
 	const pump = () => {
@@ -55,24 +48,18 @@
 		if (started.has(key)) return;
 		started.add(key);
 		const file = byKey.get(key);
-		// a binary, submodule, oversize or over-the-ceiling file carries its note
-		// already, there is nothing to fetch for it
 		if (file?.sides) {
 			queue.push(file);
 			pump();
 		}
 	};
 
-	// one observer for the whole list -- a card each would be hundreds of them.
-	// built on first use, so it cannot race the cards' actions and never runs on
-	// the server, where actions do not run at all
 	let io: IntersectionObserver | undefined;
 	const observer = () =>
 		(io ??= new IntersectionObserver(
 			(records) => {
 				for (const record of records) {
 					if (!record.isIntersecting) continue;
-					// only the action observes, so every target is one of our cards
 					const key = (record.target as HTMLElement).dataset.diffKey;
 					if (key) want(key);
 				}

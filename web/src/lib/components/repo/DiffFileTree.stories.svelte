@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import DiffFileList from "./DiffFileList.svelte";
+	import DiffFileTree from "./DiffFileTree.svelte";
 
 	const nestedFiles = [
 		{ name: "src/lib/components/repo/DiffView.svelte" },
@@ -39,8 +39,8 @@
 	};
 
 	const { Story } = defineMeta({
-		title: "Repo/DiffFileList",
-		component: DiffFileList,
+		title: "Repo/DiffFileTree",
+		component: DiffFileTree,
 		tags: ["autodocs"],
 		args: { files: nestedFiles }
 	});

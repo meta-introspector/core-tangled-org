@@ -1,39 +1,59 @@
+<script module lang="ts">
+	import { tv, type VariantProps } from "tailwind-variants";
+
+	export const diffStatPill = tv({
+		slots: {
+			root: "flex items-center overflow-clip rounded-sm",
+			insertions: "text-foreground-success select-none",
+			deletions: "text-foreground-danger select-none"
+		},
+		variants: {
+			variant: {
+				flat: {
+					insertions: "p-0.5",
+					deletions: "p-0.5"
+				},
+				background: {
+					insertions: "bg-background-success-subtle px-1 py-0.5",
+					deletions: "bg-background-danger-subtle px-1 py-0.5"
+				}
+			},
+			size: {
+				small: { root: "typography-monospace-small" },
+				regular: { root: "typography-monospace-regular" }
+			}
+		},
+		defaultVariants: {
+			variant: "background",
+			size: "regular"
+		}
+	});
+
+	export type DiffStatPillVariants = VariantProps<typeof diffStatPill>;
+</script>
+
 <script lang="ts">
 	import type { DiffStat } from "$lib/api/diff";
 
 	interface Props {
 		stat: DiffStat;
 		class?: string;
+		size?: DiffStatPillVariants["size"];
+		variant?: DiffStatPillVariants["variant"];
 	}
 
-	let { stat, class: className = "" }: Props = $props();
+	let { stat, class: className = "", size, variant }: Props = $props();
+
+	const style = $derived(diffStatPill({ variant, size }));
 </script>
 
 {#if stat.insertions > 0 || stat.deletions > 0}
-	<div class="flex items-center typography-monospace-regular font-mono {className}">
-		{#if stat.insertions > 0 && stat.deletions > 0}
-			<span
-				class="rounded-l bg-background-success-subtle px-1 py-0.5 text-foreground-success select-none"
-			>
-				+{stat.insertions}
-			</span>
-			<span
-				class="rounded-r bg-background-danger-subtle px-1 py-0.5 text-foreground-danger select-none"
-			>
-				-{stat.deletions}
-			</span>
-		{:else if stat.insertions > 0}
-			<span
-				class="rounded-sm bg-background-success-subtle px-1 py-0.5 text-foreground-success select-none"
-			>
-				+{stat.insertions}
-			</span>
-		{:else}
-			<span
-				class="rounded-sm bg-background-danger-subtle px-1 py-0.5 text-foreground-danger select-none"
-			>
-				-{stat.deletions}
-			</span>
-		{/if}
+	<div class={style.root({ class: className })}>
+		<span class={style.insertions()}>
+			+{stat.insertions}
+		</span>
+		<span class={style.deletions()}>
+			-{stat.deletions}
+		</span>
 	</div>
 {/if}

@@ -1,10 +1,10 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { FileDiff } from "@pierre/diffs";
-	import ChevronDown from "$icon/chevron-down";
-	import ChevronRight from "$icon/chevron-right";
 	import LoaderCircle from "$icon/loader-circle";
+	import DiffCardChrome from "$lib/components/repo/DiffCardChrome.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import {
 		clearPierreRender,
 		pierreDiffOptions,
@@ -80,52 +80,32 @@
 </script>
 
 <div use:observe data-diff-key={file.key} class="overflow-clip rounded-sm">
-	<details id="file-{file.name}" {open} class="group w-full">
-		<summary
-			class={[
-				"sticky z-10 cursor-pointer list-none bg-background-default",
-				stickyTop === "viewport" ? "top-13.5" : "top-24.5"
-			]}
-		>
-			<div
-				class="flex justify-between rounded-sm border border-border-default bg-background-default group-open:rounded-b-none"
-			>
-				<div class="flex items-center gap-2 p-2 typography-paragraph-small">
-					<ChevronRight
-						class="inline size-4 shrink-0 group-open:hidden"
-						aria-hidden="true"
-					/>
-					<ChevronDown
-						class="hidden size-4 shrink-0 group-open:inline"
-						aria-hidden="true"
-					/>
-					<DiffStatPill stat={{ ...file.stat, files_changed: 1 }} />
-					<span>{file.name}</span>
-				</div>
-				<!-- the appview's `Reviewed` checkbox goes here, with the localStorage
-				     review state that drives it -->
-				<div class="flex items-center gap-2 px-2"></div>
-			</div>
-		</summary>
+	<DiffCardChrome id="file-{file.name}" {open} {stickyTop}>
+		{#snippet header()}
+			<span class="flex items-center gap-2 typography-paragraph-small">
+				<span>{file.name}</span>
+				<DiffStatPill size="small" stat={{ ...file.stat, files_changed: 1 }} />
+			</span>
+		{/snippet}
 
-		<div class="overflow-clip rounded-b-sm border-x border-b border-border-default">
-			{#if note}
-				<div class="p-4 text-center typography-paragraph-small text-foreground-placeholder">
-					{note}
-				</div>
-			{:else if pair}
-				<diffs-container class="diffs-container" bind:this={host}></diffs-container>
-			{:else}
-				<!-- reserves roughly the height the text will take, so the page does not
-				     jump as cards below the fold fill in. capped, a 5000-line file
-				     should not reserve a screen-mile -->
-				<div
-					style="min-height: min({file.lines}lh, 40rem)"
-					class="flex items-start justify-center p-4 text-foreground-subtle"
-				>
-					<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
-				</div>
-			{/if}
-		</div>
-	</details>
+		{#snippet body()}
+			<div class="overflow-clip">
+				{#if note}
+					<EmptyState size="inline" message={note} class="justify-center p-4" />
+				{:else if pair}
+					<diffs-container class="diffs-container" bind:this={host}></diffs-container>
+				{:else}
+					<!-- reserves roughly the height the text will take, so the page does not
+					     jump as cards below the fold fill in. capped, a 5000-line file
+					     should not reserve a screen-mile -->
+					<div
+						style="min-height: min({file.lines}lh, 40rem)"
+						class="flex items-start justify-center p-4 text-foreground-subtle"
+					>
+						<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
+					</div>
+				{/if}
+			</div>
+		{/snippet}
+	</DiffCardChrome>
 </div>

@@ -80,7 +80,7 @@
 		await expect(canvas.getByText("co-author")).toBeVisible();
 		await expect(canvas.getByText("committer")).toBeVisible();
 
-		await expect(canvas.getByRole("link", { name: ".patch" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: "Download patch" })).toHaveAttribute(
 			"href",
 			"/dawn/tangled/commit/0123456789abcdef0123456789abcdef01234567.patch"
 		);
@@ -96,8 +96,8 @@
 
 	const hidesDownloadsForShortRef = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByText("add a storybook fixture")).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: ".patch" })).toBeNull();
-		await expect(canvas.queryByRole("link", { name: ".diff" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Download patch" })).toBeNull();
+		await expect(canvas.queryByRole("link", { name: "Download diff" })).toBeNull();
 	};
 
 	const { Story } = defineMeta({
