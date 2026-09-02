@@ -49,7 +49,6 @@ services:
     environment:
       PDS_URL: http://pds:3000
       OWNER_USER: alice
-      GO_KNOT_HOSTNAME: knot.tngl.boltless.dev
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
     volumes:
@@ -67,8 +66,6 @@ services:
     env_file: localinfra/pds.env
     environment:
       PDS_URL: http://pds:3000
-      GO_KNOT_URL: http://knot:5555
-      GO_KNOT_HOSTNAME: knot.tngl.boltless.dev
       KNOT_URL: http://knot2:5555
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
     volumes:
@@ -76,8 +73,6 @@ services:
       - init-state:/shared:ro
     command: sh -c "apk add --no-cache curl jq >/dev/null && sh /scripts/init-data.sh"
     depends_on:
-      knot:
-        condition: service_healthy
       knot2:
         condition: service_healthy
     networks: [tngl]
@@ -157,46 +152,6 @@ services:
         condition: service_completed_successfully
     networks: [tngl]
 
-  knot:
-    build:
-      context: .
-      dockerfile: localinfra/knot.Dockerfile
-    restart: unless-stopped
-    environment:
-      KNOT_SERVER_HOSTNAME: knot.tngl.boltless.dev
-      KNOT_SERVER_LISTEN_ADDR: 0.0.0.0:5555
-      KNOT_SERVER_INTERNAL_LISTEN_ADDR: 127.0.0.1:5444
-      KNOT_SERVER_DB_PATH: /home/git/knotserver.db
-      KNOT_SERVER_PLC_URL: https://plc.tngl.boltless.dev
-      KNOT_SERVER_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
-      KNOT_SERVER_DEV: "false"
-      KNOT_REPO_SCAN_PATH: /home/git/repositories
-      APPVIEW_ENDPOINT: https://tangled.org
-      KNOT_MIRRORS: https://mirror.tngl.boltless.dev
-    ports:
-      - "2222:22"
-    volumes:
-      - knot-data:/home/git
-      - knot-ssh-keys:/etc/ssh/keys
-      - init-state:/shared:ro
-      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
-    healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://localhost:5555/"]
-      interval: 2s
-      timeout: 2s
-      retries: 60
-      start_period: 30s
-    depends_on:
-      plc:
-        condition: service_started
-      jetstream:
-        condition: service_started
-      knotmirror:
-        condition: service_healthy
-      init-accounts:
-        condition: service_completed_successfully
-    networks: [tngl]
-
   ncps-migrate:
     image: &ncps-image ghcr.io/kalbasit/ncps:v0.9.4
     profiles: ["linux"]
@@ -241,7 +196,7 @@ services:
       SPINDLE_SERVER_PLC_URL: https://plc.tngl.boltless.dev
       SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
       SPINDLE_SERVER_DEV: "true"
-      SPINDLE_SERVER_DEV_EXTRA_HOSTS: knot.tngl.boltless.dev,mirror.tngl.boltless.dev
+      SPINDLE_SERVER_DEV_EXTRA_HOSTS: knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
       SPINDLE_SERVER_TAP_DB_PATH: /var/lib/spindle/tap.db
       SPINDLE_SERVER_TAP_RELAY_URL: https://pds.tngl.boltless.dev
       SPINDLE_MICROVM_PIPELINES_IMAGE_DIR: /var/lib/spindle/images
@@ -697,7 +652,6 @@ services:
           - charlie.pds.tngl.boltless.dev
           - david.pds.tngl.boltless.dev
           - jetstream.tngl.boltless.dev
-          - knot.tngl.boltless.dev
           - knot2.tngl.boltless.dev
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
@@ -771,8 +725,6 @@ volumes:
   postgres-data:
   pds-data:
   jetstream-data:
-  knot-data:
-  knot-ssh-keys:
   knot2-data:
   knotmirror-data:
   zoekt-index:

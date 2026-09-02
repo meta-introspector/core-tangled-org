@@ -13,7 +13,7 @@ To make that work:
 - [did-method-plc](https://github.com/did-method-plc/did-method-plc) (<https://plc.tngl.boltless.dev>)
 - atproto_pds (<https://pds.tngl.boltless.dev>)
 - jetstream (<https://jetstream.tngl.boltless.dev>)
-- knot (<https://knot.tngl.boltless.dev>)
+- knot (<https://knot2.tngl.boltless.dev>)
 - spindle (<https://spindle.tngl.boltless.dev>)
 - knotmirror (<https://knotmirror.tngl.boltless.dev>)
 - appview (<https://tngl.boltless.dev>) (live reloading)

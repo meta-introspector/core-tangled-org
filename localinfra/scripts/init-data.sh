@@ -1,8 +1,6 @@
 #!/bin/sh
 set -eu
 
-: "${GO_KNOT_URL:?GO_KNOT_URL must be set}"
-: "${GO_KNOT_HOSTNAME:?GO_KNOT_HOSTNAME must be set}"
 : "${KNOT_URL:?KNOT_URL must be set}"
 : "${KNOT_HOSTNAME:?KNOT_HOSTNAME must be set}"
 : "${PDS_HOSTNAME:?PDS_HOSTNAME must be set}"
