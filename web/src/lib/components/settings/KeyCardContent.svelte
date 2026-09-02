@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { relativeTime } from "$lib/format";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import KeyIcon from "$icon/key";
 	import Trash2 from "$icon/trash-2";
 
@@ -27,9 +27,9 @@
 				>{fingerprint}</span
 			>
 		{/if}
-		<span class="typography-paragraph-small text-foreground-subtle"
-			>added {relativeTime(createdAt)}</span
-		>
+		<span class="typography-paragraph-small text-foreground-subtle">
+			added <TimeAgo value={createdAt} variant="full" />
+		</span>
 	</div>
 	<Button
 		variant="danger"

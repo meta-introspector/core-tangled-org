@@ -2,8 +2,8 @@
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import TimelineCard from "./TimelineCard.svelte";
-	import { relativeTime } from "$lib/format";
 	import { toPerson } from "./mappers";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -23,7 +23,7 @@
 		<ProfilePopover did={event.subject.did}>
 			<User handle={event.subject.handle} did={event.subject.did} link />
 		</ProfilePopover>
-		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
+		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}
 
 	<FollowCard

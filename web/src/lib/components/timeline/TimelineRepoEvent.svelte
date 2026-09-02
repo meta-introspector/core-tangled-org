@@ -2,8 +2,8 @@
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import TimelineCard from "./TimelineCard.svelte";
-	import { relativeTime } from "$lib/format";
 	import { toRepoCard, repoHref } from "./mappers";
 	import type { RepoEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -31,7 +31,7 @@
 		{:else}
 			<span>created {event.repo.slug}</span>
 		{/if}
-		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
+		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}
 
 	<RepoCard
