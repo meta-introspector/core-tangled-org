@@ -3,16 +3,19 @@
 
 	const treeRow = tv({
 		slots: {
-			row: "pt-1",
-			label: "inline-flex items-center gap-2",
-			icon: "size-4 shrink-0 text-foreground-placeholder",
-			name: "truncate text-foreground-default",
-			children: "ml-1 border-l border-transparent pl-2"
+			root: "pt-1 pr-4 pb-8 pl-1.5",
+			row: "group my-0.5 inline-flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-foreground-default transition-colors hover:bg-background-subtle",
+			icon: "size-4 shrink-0 text-foreground-placeholder transition-colors group-hover:text-foreground-default",
+			name: "truncate select-none",
+			children: "ml-4 border-l border-border-subtle pl-2"
 		},
 		variants: {
 			kind: {
-				dir: { row: "cursor-pointer list-none" },
-				file: { row: "flex items-center gap-2", name: "no-underline hover:underline" }
+				dir: {
+					row: "cursor-pointer list-none",
+					name: "text-foreground-muted group-hover:text-inherit"
+				},
+				file: { row: "flex items-center gap-2" }
 			}
 		}
 	});
@@ -81,28 +84,26 @@
 			{@const open = !closed[node.path]}
 			<details {open} ontoggle={(e) => (closed[node.path] = !e.currentTarget.open)}>
 				<summary class={dir.row()}>
-					<span class={dir.label()}>
-						{#if open}
-							<FolderOpen class={dir.icon()} aria-hidden="true" />
-						{:else}
-							<Folder class={dir.icon()} aria-hidden="true" />
-						{/if}
-						<span class={dir.name()}>{node.name}</span>
-					</span>
+					{#if open}
+						<FolderOpen class={dir.icon()} aria-hidden="true" />
+					{:else}
+						<Folder class={dir.icon()} aria-hidden="true" />
+					{/if}
+					<span class={dir.name()}>{node.name}</span>
 				</summary>
 				<div class={dir.children()}>
 					{@render nodes(node.children)}
 				</div>
 			</details>
 		{:else}
-			<div class={file.row()}>
+			<a href="#file-{node.path}" class={file.row()}>
 				<File class={file.icon()} aria-hidden="true" />
-				<a href="#file-{node.path}" class={file.name()}>
-					{node.name}
-				</a>
-			</div>
+				<span class={file.name()}>{node.name}</span>
+			</a>
 		{/if}
 	{/each}
 {/snippet}
 
-{@render nodes(tree)}
+<div class={dir.root()}>
+	{@render nodes(tree)}
+</div>
