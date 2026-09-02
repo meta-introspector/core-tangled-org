@@ -70,6 +70,10 @@ const _targetSchema = /*#__PURE__*/ v.object({
    */
   branch: /*#__PURE__*/ v.string(),
   /**
+   * Head commit ID of target branch
+   */
+  commit: /*#__PURE__*/ v.string(),
+  /**
    * DID of target git repository
    */
   repo: /*#__PURE__*/ v.didString(),
