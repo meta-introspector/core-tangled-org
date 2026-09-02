@@ -1,3 +1,12 @@
+import { isDid, isRecordKey, type Did } from "@atcute/lexicons/syntax";
+
+declare const didRkey: unique symbol;
+
+export type DidRkey = Did & { readonly [didRkey]: true };
+
+export const parseDidRkey = (did: string | undefined): DidRkey | undefined =>
+	did !== undefined && isDid(did) && isRecordKey(did) ? (did as DidRkey) : undefined;
+
 // mirrors org.tangled.temp.notification.listNotifications#notification, plus the
 // repo and issue/pull details the appview page renders. the xrpc method only
 // hands back at-uris for those, so a real loader has to hydrate them from bobbin
@@ -43,6 +52,12 @@ export interface NotificationKnot {
 	domain: string;
 }
 
+export interface NotificationOffer {
+	kind: "membership" | "collaboration";
+	knot: URL;
+	subject: DidRkey;
+}
+
 export interface NotificationSubject {
 	kind: "issue" | "pull";
 	uri: string;
@@ -60,6 +75,7 @@ export interface NotificationSummary {
 	repo?: NotificationRepo;
 	knot?: NotificationKnot;
 	subject?: NotificationSubject;
+	offer?: NotificationOffer;
 }
 
 export interface NotificationGroups {

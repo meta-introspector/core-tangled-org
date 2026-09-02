@@ -50,10 +50,10 @@
 
 	divide-y hangs the separator off the bottom of each child, so the line above a
 	row belongs to the row before it. a hovered row has to reach back one sibling to
-	recolor that line, and the rows are the only links in here.
+	recolor that line, and data-notification is what tells a row from a date heading.
 -->
 <div
-	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+a:hover)]:border-border-disabled {border
+	class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+[data-notification]:hover)]:border-border-disabled {border
 		? 'rounded-sm border border-border-default'
 		: ''}"
 >

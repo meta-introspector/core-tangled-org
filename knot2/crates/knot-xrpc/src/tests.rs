@@ -3690,6 +3690,16 @@ mod rosters {
                 "{from}: each route takes the did of its own subject as the token audience, \
                  service fragment and all"
             );
+
+            let swapped = match offer.repo() {
+                None => elsewhere.to_string(),
+                Some(_) => format!("did:web:{KNOT_HOST}"),
+            };
+            assert_eq!(
+                offer.accept_to(&swapped, offer.own()).await,
+                StatusCode::UNAUTHORIZED,
+                "{from}: a token audienced at any did but this subject's buys nothing here"
+            );
         })
         .await;
     }
@@ -3824,6 +3834,89 @@ mod rosters {
         assert_eq!(
             app.oneshot(post(ACCEPT_MEMBERSHIP)).await.unwrap().status(),
             StatusCode::OK
+        );
+    }
+
+    #[tokio::test]
+    async fn a_browser_can_preflight_the_acceptance_route_and_read_what_it_answers() {
+        use axum::body::Body;
+        use axum::extract::ConnectInfo;
+        use std::net::SocketAddr;
+        use tower::ServiceExt;
+
+        let offer = Offer::opened(Roster::Knot, Seen::Projected).await;
+        offer.answered(StatusCode::OK);
+        let app = crate::router(Arc::clone(&offer.world.state)).layer(crate::browser_cors());
+        let peer = SocketAddr::from(([203, 0, 113, 42], 5555));
+        let origin = "https://tangled.org";
+
+        let mut preflight = http::Request::builder()
+            .method("OPTIONS")
+            .uri(crate::members::ACCEPT_ROUTE)
+            .header(http::header::ORIGIN, origin)
+            .header(http::header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .header(
+                http::header::ACCESS_CONTROL_REQUEST_HEADERS,
+                "authorization,content-type",
+            )
+            .body(Body::empty())
+            .unwrap();
+        preflight.extensions_mut().insert(ConnectInfo(peer));
+
+        let answer = app.clone().oneshot(preflight).await.unwrap();
+        assert!(
+            answer.status().is_success(),
+            "the frontend sends a preflight before every accept, and it must pass: {:?}",
+            answer.status()
+        );
+        assert_eq!(
+            answer
+                .headers()
+                .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some(&HeaderValue::from_static("*")),
+            "frontend and knot sit on different origins"
+        );
+        let allowed = answer
+            .headers()
+            .get(http::header::ACCESS_CONTROL_ALLOW_HEADERS)
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        for wanted in ["authorization", "content-type"] {
+            assert!(
+                allowed.contains(wanted),
+                "the accept call sends {wanted}, and the preflight allowed only {allowed}"
+            );
+        }
+
+        let mut refused = http::Request::builder()
+            .method("POST")
+            .uri(crate::members::ACCEPT_ROUTE)
+            .header(http::header::ORIGIN, origin)
+            .header(
+                http::header::AUTHORIZATION,
+                format!("Bearer {}", mint(&offer.world.admin, ACCEPT_MEMBERSHIP)),
+            )
+            .header(http::header::CONTENT_TYPE, "application/json")
+            .body(Body::from(
+                serde_json::to_vec(&acceptance_uri(
+                    &offer.world.admin.did,
+                    None,
+                    &offer.named(),
+                ))
+                .unwrap(),
+            ))
+            .unwrap();
+        refused.extensions_mut().insert(ConnectInfo(peer));
+
+        let answer = app.oneshot(refused).await.unwrap();
+        assert_eq!(answer.status(), StatusCode::FORBIDDEN);
+        assert_eq!(
+            answer
+                .headers()
+                .get(http::header::ACCESS_CONTROL_ALLOW_ORIGIN),
+            Some(&HeaderValue::from_static("*")),
+            "the row prints the knot's own sentence, so the browser needs to read it"
         );
     }
 
