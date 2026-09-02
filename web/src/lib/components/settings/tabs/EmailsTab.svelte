@@ -13,7 +13,7 @@
 	} from "$lib/api/emails";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import uiLoadingprimitivesShortText from "$lib/bones/ui-loadingprimitives--short-text.bones.json";
+	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -99,12 +99,12 @@
 			{#each [0, 1, 2] as _, i (i)}
 				<div class="flex w-full items-center justify-between gap-4">
 					<div class="flex min-w-0 flex-col gap-1.5">
-						<Bones capture={uiLoadingprimitivesShortText} class="w-48" />
-						<Bones capture={uiLoadingprimitivesShortText} class="w-24" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-48" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-24" />
 					</div>
 					<div class="flex shrink-0 items-center gap-2">
-						<Bones capture={uiLoadingprimitivesShortText} class="w-20" />
-						<Bones capture={uiLoadingprimitivesShortText} class="w-8" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-20" />
+						<Bones capture={bonesLoadingprimitivesShortText} class="w-8" />
 					</div>
 				</div>
 			{/each}

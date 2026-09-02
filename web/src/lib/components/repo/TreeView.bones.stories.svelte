@@ -29,7 +29,7 @@
 		authorEmail: "dawn@example.test",
 		when: "2026-08-19T12:00:00Z"
 	};
-	const { Story } = defineMeta({ title: "Repo/TreeView" });
+	const { Story } = defineMeta({ title: "Bones/TreeView" });
 </script>
 
 <Story name="Skeleton fixture" asChild>

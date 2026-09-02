@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 
 	const { Story } = defineMeta({
-		title: "UI/LoadingPrimitives",
+		title: "Bones/LoadingPrimitives",
 		parameters: { bones: { class: "w-fit" } }
 	});
 </script>

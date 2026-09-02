@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Radio from "$lib/components/ui/Radio.svelte";
+	import Radio from "./Radio.svelte";
 
 	const { Story } = defineMeta({
-		title: "Repo/RepoCreationOptions",
+		title: "Bones/Radio",
 		parameters: { bones: { class: "w-fit" } }
 	});
 </script>
