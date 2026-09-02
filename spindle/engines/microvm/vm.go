@@ -30,6 +30,7 @@ import (
 
 const (
 	minGuestCID         = 3
+	maxGuestCID         = minGuestCID + 59999
 	vmCrashLogTailBytes = 8192
 )
 
@@ -39,6 +40,43 @@ func AllocateCID() (uint32, error) {
 		return 0, fmt.Errorf("allocate guest CID: %w", err)
 	}
 	return minGuestCID + binary.BigEndian.Uint32(data[:])%60000, nil
+}
+
+type cidRegistry struct {
+	mu    sync.Mutex
+	next  uint32
+	inUse map[uint32]struct{}
+}
+
+func newCIDRegistry() *cidRegistry {
+	return &cidRegistry{next: minGuestCID, inUse: make(map[uint32]struct{})}
+}
+
+func (r *cidRegistry) allocate() (uint32, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for range maxGuestCID - minGuestCID + 1 {
+		cid := r.next
+		r.next++
+		if r.next > maxGuestCID {
+			r.next = minGuestCID
+		}
+		if _, exists := r.inUse[cid]; exists {
+			continue
+		}
+		r.inUse[cid] = struct{}{}
+		return cid, nil
+	}
+	return 0, errors.New("no guest CIDs available")
+}
+
+func (r *cidRegistry) release(cid uint32) {
+	if cid == 0 {
+		return
+	}
+	r.mu.Lock()
+	delete(r.inUse, cid)
+	r.mu.Unlock()
 }
 
 func prepareWorkDir(workDir string) error {
@@ -213,6 +251,8 @@ func (e *Engine) cleanupState(ctx context.Context, wid models.WorkflowId, state 
 	err = errors.Join(err, closeIO(&state.UploadCache))
 	err = errors.Join(err, closeIO(&state.DNSProxy))
 	err = errors.Join(err, removeWorkDir(state))
+	e.cids.release(state.CID)
+	state.CID = 0
 	return err
 }
 

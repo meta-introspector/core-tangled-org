@@ -58,6 +58,7 @@ type Engine struct {
 	cgroupParent *CgroupParent
 	budget       Resources
 	maxWorkflow  Resources
+	cids         *cidRegistry
 
 	cleanupMu sync.Mutex
 	cleanup   map[string][]cleanupFunc
@@ -103,6 +104,7 @@ func New(ctx context.Context, cfg *config.Config, d *db.DB, quotaStore quota.Res
 		cgroupParent: cgroupParent,
 		budget:       budget,
 		maxWorkflow:  max,
+		cids:         newCIDRegistry(),
 		cleanup:      make(map[string][]cleanupFunc),
 		debug:        make(map[string]debugTarget),
 	}
@@ -318,10 +320,23 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return fmt.Errorf("workflow state is not initialized")
 	}
 
-	cid, err := AllocateCID()
+	cid, err := e.cids.allocate()
 	if err != nil {
 		return err
 	}
+	state.CID = cid
+	setupDone := false
+	defer func() {
+		if setupDone {
+			return
+		}
+		if detail := VMCrashLog(state.VM); detail != "" {
+			l.Error("microVM setup failed", "detail", detail)
+		}
+		if err := e.cleanupState(context.Background(), wid, state); err != nil {
+			l.Error("failed to cleanup failed setup", "error", err)
+		}
+	}()
 	agent, err := e.ensureAgentHub()
 	if err != nil {
 		return err
@@ -341,19 +356,6 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return fmt.Errorf("create workflow microVM directory: %w", err)
 	}
 	state.WorkDir = workDir
-
-	setupDone := false
-	defer func() {
-		if setupDone {
-			return
-		}
-		if detail := VMCrashLog(state.VM); detail != "" {
-			l.Error("microVM setup failed", "detail", detail)
-		}
-		if err := e.cleanupState(context.Background(), wid, state); err != nil {
-			l.Error("failed to cleanup failed setup", "error", err)
-		}
-	}()
 
 	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs)
 	if err != nil {
@@ -435,7 +437,6 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 	state.Agent = agentSession
-	state.CID = cid
 	wf.Data = state
 
 	e.registerCleanup(wid, func(ctx context.Context) error {

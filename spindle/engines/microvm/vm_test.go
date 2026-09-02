@@ -174,3 +174,29 @@ func TestCaptureResourceUsageMarksPartialVolumeSnapshotUnavailable(t *testing.T)
 		t.Fatal("partial volume snapshot lost successful measurements")
 	}
 }
+
+func TestCIDRegistryAvoidsCollisionsAndReusesReleasedCID(t *testing.T) {
+	registry := newCIDRegistry()
+	first, err := registry.allocate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := registry.allocate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first == second {
+		t.Fatalf("duplicate allocated CID %d", first)
+	}
+	registry.release(first)
+	registry.mu.Lock()
+	registry.next = first
+	registry.mu.Unlock()
+	reused, err := registry.allocate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if reused != first {
+		t.Fatalf("released CID: got %d, want %d", reused, first)
+	}
+}
