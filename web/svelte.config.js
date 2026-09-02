@@ -23,7 +23,12 @@ const config = {
 				})
 			: adapter(),
 		// storybook input, not app code. eslint keeps the app from importing it
-		alias: { $fixtures: "src/fixtures", $storybook: ".storybook" }
+		alias: {
+			$fixtures: "src/fixtures",
+			$routes: "src/routes",
+			$static: "static",
+			$storybook: ".storybook"
+		}
 	}
 };
 
