@@ -1,6 +1,7 @@
 <script lang="ts">
 	import GitFork from "$icon/git-fork";
 	import { createRepo, knotServiceUrl } from "$lib/api/repoCreate";
+	import Card from "$lib/components/ui/Card.svelte";
 	import RepoCreationForm, { type RepoCreationSubmit } from "./RepoCreationForm.svelte";
 	import type { RepoInfo } from "./types";
 
@@ -40,7 +41,7 @@
 		</h1>
 	</div>
 
-	<div class="overflow-hidden rounded-sm border border-border-default bg-background-default">
+	<Card padding="none" class="overflow-hidden">
 		<div class="border-b border-border-default px-6 py-4 typography-paragraph-small">
 			<p class="font-medium text-foreground-default">A fork is a copy of a repository.</p>
 			<p class="text-foreground-subtle">
@@ -58,5 +59,5 @@
 			icon={GitFork}
 			{submit}
 		/>
-	</div>
+	</Card>
 </div>

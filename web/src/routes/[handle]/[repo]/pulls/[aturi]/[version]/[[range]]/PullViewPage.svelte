@@ -34,6 +34,7 @@
 	import { renderMarkup } from "$lib/markup";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -519,9 +520,7 @@
 		</TabPanel>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
-			<div
-				class="space-y-2 rounded-sm border border-border-default bg-background-default p-4"
-			>
+			<Card padding="small" class="space-y-2">
 				<PullCommitListHeader
 					versions={pull.versions}
 					{commits}
@@ -560,11 +559,9 @@
 				{:else}
 					<PullCommitListDiff {commits} {commitRange} oncommitCommits={confirmCommits} />
 				{/if}
-			</div>
+			</Card>
 		{:else}
-			<div
-				class="space-y-2 rounded-sm border border-border-default bg-background-default p-4"
-			>
+			<Card padding="small" class="space-y-2">
 				<p class="text-foreground-subtle">
 					This pull request has no versions submitted yet.
 				</p>
@@ -585,7 +582,7 @@
 					</Button>
 				{/if}
 				<ErrorAlert label={resubmit.error} />
-			</div>
+			</Card>
 		{/if}
 		<div use:stickyTrigger class="h-0"></div>
 		<!-- PR Diff -->

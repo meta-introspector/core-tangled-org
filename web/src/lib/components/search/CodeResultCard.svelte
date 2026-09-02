@@ -4,6 +4,7 @@
 	import Star from "$icon/star";
 	import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
 	import { formatCount } from "$lib/format";
+	import Card from "$lib/components/ui/Card.svelte";
 	import FileMatch from "./FileMatch.svelte";
 
 	let { result }: { result: FileResult } = $props();
@@ -12,9 +13,7 @@
 	const branches = $derived(result.branches ?? []);
 </script>
 
-<div
-	class="flex flex-col gap-2 rounded-sm border border-border-default bg-background-default p-3 text-foreground-default"
->
+<Card padding="none" class="flex flex-col gap-2 p-3 text-foreground-default">
 	<div class="flex items-center gap-1 px-1">
 		<div class="flex min-w-0 items-center gap-1.5 font-medium">
 			<BookMarked class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
@@ -40,4 +39,4 @@
 	</div>
 
 	<FileMatch {result} />
-</div>
+</Card>

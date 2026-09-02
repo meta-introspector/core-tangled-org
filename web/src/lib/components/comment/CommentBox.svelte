@@ -2,6 +2,7 @@
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "$lib/markup";
+	import Card from "$lib/components/ui/Card.svelte";
 	import CommentEditor from "./CommentEditor.svelte";
 	import type { ThreadInput } from "./comments";
 
@@ -63,7 +64,7 @@
 		{@render editor()}
 	</div>
 {:else}
-	<div class="rounded-sm border border-border-default bg-background-default p-4 drop-shadow-xs">
+	<Card padding="small" class="drop-shadow-xs">
 		{@render editor()}
-	</div>
+	</Card>
 {/if}
