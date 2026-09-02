@@ -5,7 +5,7 @@
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
-	import SettingsEntry from "../SettingsEntry.svelte";
+	import SettingsRow from "../SettingsRow.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import DocsButton from "../DocsButton.svelte";
@@ -56,7 +56,7 @@
 	{:else}
 		<SettingsList>
 			{#each knots as knot (knot.id)}
-				<SettingsEntry icon={Server} title={knot.hostname}>
+				<SettingsRow icon={Server} title={knot.hostname} stack>
 					{#snippet tags()}
 						{#if knot.verified}
 							<Tag color="success" size="small" icon={Check}>Verified</Tag>
@@ -69,15 +69,13 @@
 							>{knot.added}</span
 						>
 					{/snippet}
-					{#snippet actions()}
-						{#if !knot.verified}
-							<Button icon={RotateCcw} onclick={() => retry(knot.id)}>Retry</Button>
-						{/if}
-						<Button variant="danger" icon={Trash} onclick={() => remove(knot.id)}
-							>Delete</Button
-						>
-					{/snippet}
-				</SettingsEntry>
+					{#if !knot.verified}
+						<Button icon={RotateCcw} onclick={() => retry(knot.id)}>Retry</Button>
+					{/if}
+					<Button variant="danger" icon={Trash} onclick={() => remove(knot.id)}
+						>Delete</Button
+					>
+				</SettingsRow>
 			{/each}
 		</SettingsList>
 	{/if}

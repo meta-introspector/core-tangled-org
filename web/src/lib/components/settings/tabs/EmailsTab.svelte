@@ -21,8 +21,8 @@
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
-	import SettingsEntry from "../SettingsEntry.svelte";
-	import { relativeTime } from "$lib/format";
+	import SettingsRow from "../SettingsRow.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 	import Mail from "$icon/mail";
@@ -114,7 +114,7 @@
 	{:else if !load.error}
 		<SettingsList>
 			{#each emails as email (email.address)}
-				<SettingsEntry icon={Mail} title={email.address}>
+				<SettingsRow icon={Mail} title={email.address} stack>
 					{#snippet tags()}
 						{#if email.verified}
 							<Tag color="success" size="small" icon={Check}>Verified</Tag>
@@ -126,41 +126,39 @@
 						{/if}
 					{/snippet}
 					{#snippet meta()}
-						<span class="typography-paragraph-regular text-foreground-muted"
-							>added {relativeTime(email.createdAt)}</span
+						<span class="typography-paragraph-regular text-foreground-muted">
+							added <TimeAgo value={email.createdAt} variant="full" />
+						</span>
+					{/snippet}
+					{#if email.verified && !email.primary}
+						<Button
+							icon={Star}
+							disabled={setPrimaryOne.loading}
+							onclick={() => setPrimaryOne.run(email.address)}
 						>
-					{/snippet}
-					{#snippet actions()}
-						{#if email.verified && !email.primary}
-							<Button
-								icon={Star}
-								disabled={setPrimaryOne.loading}
-								onclick={() => setPrimaryOne.run(email.address)}
-							>
-								Set as primary
-							</Button>
-						{/if}
-						{#if !email.verified}
-							<Button
-								icon={RefreshCw}
-								disabled={resendOne.loading}
-								onclick={() => resendOne.run(email.address)}
-							>
-								Resend link
-							</Button>
-						{/if}
-						{#if !email.primary}
-							<Button
-								variant="danger"
-								icon={Trash}
-								disabled={deleteOne.loading}
-								onclick={() => deleteOne.run(email.address)}
-							>
-								Delete
-							</Button>
-						{/if}
-					{/snippet}
-				</SettingsEntry>
+							Set as primary
+						</Button>
+					{/if}
+					{#if !email.verified}
+						<Button
+							icon={RefreshCw}
+							disabled={resendOne.loading}
+							onclick={() => resendOne.run(email.address)}
+						>
+							Resend link
+						</Button>
+					{/if}
+					{#if !email.primary}
+						<Button
+							variant="danger"
+							icon={Trash}
+							disabled={deleteOne.loading}
+							onclick={() => deleteOne.run(email.address)}
+						>
+							Delete
+						</Button>
+					{/if}
+				</SettingsRow>
 			{/each}
 		</SettingsList>
 	{/if}

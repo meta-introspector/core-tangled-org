@@ -6,7 +6,6 @@
 	import SettingsBlock from "./SettingsBlock.svelte";
 	import SettingsList from "./SettingsList.svelte";
 	import SettingsRow from "./SettingsRow.svelte";
-	import SettingsEntry from "./SettingsEntry.svelte";
 	import SettingsToolbar from "./SettingsToolbar.svelte";
 	import CodeChip from "./CodeChip.svelte";
 	import type { SettingsNavItem } from "./SettingsNav.svelte";
@@ -55,18 +54,14 @@
 				{/snippet}
 			</SettingsToolbar>
 			<SettingsList>
-				<SettingsEntry icon={Key} title="laptop">
+				<SettingsRow icon={Key} title="laptop" stack>
 					{#snippet meta()}
-						<span
-							class="typography-monospace-regular font-mono break-all text-foreground-muted"
-						>
+						<span class="typography-monospace-regular break-all text-foreground-muted">
 							SHA256:68LweWe1t0oBuxOD8CpUyhjxGzBiylRDTNVD8WMVKfg=
 						</span>
 					{/snippet}
-					{#snippet actions()}
-						<Button variant="danger" icon={Trash}>Delete</Button>
-					{/snippet}
-				</SettingsEntry>
+					<Button variant="danger" icon={Trash}>Delete</Button>
+				</SettingsRow>
 			</SettingsList>
 		</div>
 		<SettingsSection title="Account">
