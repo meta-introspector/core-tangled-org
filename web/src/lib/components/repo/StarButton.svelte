@@ -2,7 +2,6 @@
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import Star from "$icon/star";
-	import StarOff from "$icon/star-off";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
@@ -145,19 +144,19 @@
 				disabled={signedIn && (!relation.known || !repoDid)}
 				aria-busy={relation.loading}
 				onclick={signedIn ? toggle : undefined}
-				class="min-w-20 flex-1"
+				class="min-w-22 flex-1"
 				style="--swap: {fade}ms; --swap-ease: {CROSSFADE_EASING}"
 			>
 				<span class="faces grid size-4 shrink-0" data-face={face} aria-hidden="true">
 					<Star class="face off size-4" />
-					<StarOff class="face on size-4" />
+					<Star class="face on size-4 [&_path]:fill-current" />
 					<TriangleAlert class="face err size-4" />
 				</span>
 				<span class="labels" data-on={starred} aria-hidden="true">
 					<span class="label off">Star</span>
-					<span class="label on">Unstar</span>
+					<span class="label on">Starred</span>
 				</span>
-				<span class="sr-only">{starred ? "Unstar" : "Star"}</span>
+				<span class="sr-only">{starred ? "Starred" : "Star"}</span>
 			</Button>
 			<Button href={starsHref} variant="ghost" size="small" title="Starred by">
 				{#if loadedCount === undefined}
