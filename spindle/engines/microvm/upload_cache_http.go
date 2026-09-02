@@ -65,6 +65,7 @@ func (b *httpUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (b *httpUploadBackend) Close() error { return nil }
 
 func uploadProxyHandler(target *url.URL, readUpstreams []CacheUpstream, logger *slog.Logger) http.Handler {
+	readUpstreams = operatorCacheUpstreams(readUpstreams)
 	rp := httputil.NewSingleHostReverseProxy(target)
 	rp.ErrorLog = slog.NewLogLogger(logger.Handler(), slog.LevelError)
 

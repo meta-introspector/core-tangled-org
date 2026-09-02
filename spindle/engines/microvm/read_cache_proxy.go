@@ -192,6 +192,16 @@ func mergeCacheUpstreams(trusted, guarded []*url.URL) []CacheUpstream {
 	return merged
 }
 
+func operatorCacheUpstreams(upstreams []CacheUpstream) []CacheUpstream {
+	trusted := make([]CacheUpstream, 0, len(upstreams))
+	for _, upstream := range upstreams {
+		if !upstream.guarded {
+			trusted = append(trusted, upstream)
+		}
+	}
+	return trusted
+}
+
 func listenRandomVsockPort(ctx context.Context) (*vsock.Listener, uint32, error) {
 	var lastErr error
 	for range 32 {

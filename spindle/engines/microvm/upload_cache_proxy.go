@@ -55,7 +55,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	}
 	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", uploadURL)
 
-	backend, err := newUploadCacheBackend(uploadURL, readUpstreams, stagingDir, logger, opts.TrustedPublicKeys...)
+	backend, err := newUploadCacheBackend(uploadURL, operatorCacheUpstreams(readUpstreams), stagingDir, logger, opts.TrustedPublicKeys...)
 	if err != nil {
 		return nil, err
 	}

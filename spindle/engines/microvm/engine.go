@@ -709,7 +709,7 @@ func (e *Engine) activateConfig(ctx context.Context, wid models.WorkflowId, stat
 }
 
 func (e *Engine) anyCacheHasPath(ctx context.Context, state *workflowState, storePath string) bool {
-	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, state.CacheReadURLs)
+	upstreams, err := BuildCacheUpstreams(e.cfg.NixCache.ReadURLs, nil)
 	if err != nil {
 		e.l.Warn("config cache check: build upstreams failed; treating as absent", "path", storePath, "error", err)
 		return false
