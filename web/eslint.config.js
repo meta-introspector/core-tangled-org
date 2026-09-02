@@ -20,6 +20,11 @@ const relative = {
 	message: "import through $lib, not a relative path."
 };
 
+const relativeRoute = {
+	group: ["./*", "../*", "!./$types", "!./+*", "!../app.css"],
+	message: "import through $lib or $routes, not a relative path."
+};
+
 export default defineConfig(
 	{ ignores: ["src/lib/api/lexicons/"] },
 	includeIgnoreFile(gitignorePath),
@@ -77,9 +82,22 @@ export default defineConfig(
 		// them and ship sample data, which is how the notifications page got its
 		// mock feed
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js", "**/*.ts", "**/*.js"],
-		ignores: ["**/*.stories.svelte", "src/lib/**"],
+		ignores: ["**/*.stories.svelte", "src/lib/**", "src/routes/**"],
 		rules: {
 			"no-restricted-imports": ["error", { patterns: [fixtures] }]
+		}
+	},
+	{
+		files: ["src/routes/**"],
+		ignores: ["**/*.stories.svelte"],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [fixtures, relativeRoute] }]
+		}
+	},
+	{
+		files: ["src/routes/**/*.stories.svelte"],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [relativeRoute] }]
 		}
 	},
 	{
