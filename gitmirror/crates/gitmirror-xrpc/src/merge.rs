@@ -2,7 +2,7 @@ use gix::bstr::ByteSlice as _;
 use gix::diff::tree_with_rewrites::Change;
 use gix::merge::tree::{Conflict, TreatAsUnresolved};
 
-use bobbin_types::sh_tangled::git::temp2::merge_check::{
+use lexicons::sh_tangled::git::temp2::merge_check::{
     Conflict as MergeConflict, MergeCheckOutput,
 };
 

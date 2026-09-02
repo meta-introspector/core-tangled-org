@@ -193,6 +193,36 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "gitmirror-git" = rec {
+      packageId = "gitmirror-git";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gitmirror-git";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "gitmirror-ingest" = rec {
+      packageId = "gitmirror-ingest";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gitmirror-ingest";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "gitmirror-xrpc" = rec {
+      packageId = "gitmirror-xrpc";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "gitmirror-xrpc";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "gix-rebase" = rec {
       packageId = "gix-rebase";
       build = internal.buildRustCrateWithFeatures {
@@ -567,6 +597,16 @@ rec {
       packageId = "shuttle";
       build = internal.buildRustCrateWithFeatures {
         packageId = "shuttle";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
+    "tangled-axum" = rec {
+      packageId = "tangled-axum";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "tangled-axum";
       };
 
       # Debug support which might change between releases.
@@ -9533,7 +9573,7 @@ rec {
       };
       "gitmirror" = rec {
         crateName = "gitmirror";
-        version = "0.1.0";
+        version = "0.0.1";
         edition = "2024";
         crateBin = [
           {
@@ -9542,7 +9582,143 @@ rec {
             requiredFeatures = [ ];
           }
         ];
-        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror; };
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror; };
+        dependencies = [
+          {
+            name = "anyhow";
+            packageId = "anyhow";
+          }
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "clap";
+            packageId = "clap";
+            features = [ "derive" "env" ];
+          }
+          {
+            name = "confique";
+            packageId = "confique";
+            usesDefaultFeatures = false;
+            features = [ "toml" ];
+          }
+          {
+            name = "futures";
+            packageId = "futures";
+          }
+          {
+            name = "gitmirror-xrpc";
+            packageId = "gitmirror-xrpc";
+          }
+          {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.1";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "rustls";
+            packageId = "rustls";
+            features = [ "aws_lc_rs" "prefer-post-quantum" ];
+          }
+          {
+            name = "socket2";
+            packageId = "socket2";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            features = [ "rt" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
+          }
+        ];
+
+      };
+      "gitmirror-git" = rec {
+        crateName = "gitmirror-git";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-git; };
+        libName = "gitmirror_git";
+        dependencies = [
+          {
+            name = "gix";
+            packageId = "gix";
+            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+          }
+          {
+            name = "gix-rebase";
+            packageId = "gix-rebase";
+          }
+          {
+            name = "itertools";
+            packageId = "itertools 0.14.0";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+        ];
+
+      };
+      "gitmirror-ingest" = rec {
+        crateName = "gitmirror-ingest";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-ingest; };
+        libName = "gitmirror_ingest";
+
+      };
+      "gitmirror-xrpc" = rec {
+        crateName = "gitmirror-xrpc";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../gitmirror/crates/gitmirror-xrpc; };
+        libName = "gitmirror_xrpc";
         dependencies = [
           {
             name = "anyhow";
@@ -9562,22 +9738,17 @@ rec {
             packageId = "bobbin-runtime";
           }
           {
-            name = "bobbin-types";
-            packageId = "bobbin-types";
-          }
-          {
             name = "chrono";
             packageId = "chrono";
             features = [ "serde" ];
           }
           {
-            name = "clap";
-            packageId = "clap";
-            features = [ "derive" "env" ];
-          }
-          {
             name = "futures-lite";
             packageId = "futures-lite";
+          }
+          {
+            name = "gitmirror-git";
+            packageId = "gitmirror-git";
           }
           {
             name = "gix";
@@ -9589,10 +9760,6 @@ rec {
             packageId = "gix-pack";
             usesDefaultFeatures = false;
             features = [ "generate" "streaming-input" "sha1" "sha256" ];
-          }
-          {
-            name = "gix-rebase";
-            packageId = "gix-rebase";
           }
           {
             name = "gix-receive-pack";
@@ -9618,6 +9785,10 @@ rec {
             features = [ "cache" ];
           }
           {
+            name = "lexicons";
+            packageId = "lexicons";
+          }
+          {
             name = "line-numbers";
             packageId = "line-numbers";
           }
@@ -9632,22 +9803,13 @@ rec {
             packageId = "rustc-hash";
           }
           {
-            name = "serde";
-            packageId = "serde";
-            features = [ "derive" ];
-          }
-          {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
           }
           {
-            name = "tempfile";
-            packageId = "tempfile";
-          }
-          {
-            name = "thiserror";
-            packageId = "thiserror 2.0.18";
+            name = "tangled-axum";
+            packageId = "tangled-axum";
           }
           {
             name = "tokio";
@@ -9655,37 +9817,19 @@ rec {
             features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" ];
           }
           {
-            name = "tokio-stream";
-            packageId = "tokio-stream";
-            features = [ "sync" ];
-          }
-          {
             name = "tracing";
             packageId = "tracing";
-          }
-          {
-            name = "tracing-subscriber";
-            packageId = "tracing-subscriber";
-            features = [ "env-filter" ];
           }
         ];
         devDependencies = [
           {
-            name = "base64";
-            packageId = "base64";
+            name = "tempfile";
+            packageId = "tempfile";
           }
           {
-            name = "bytes";
-            packageId = "bytes";
-          }
-          {
-            name = "k256";
-            packageId = "k256";
-            features = [ "ecdsa" ];
-          }
-          {
-            name = "multibase";
-            packageId = "multibase";
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "io-util" ];
           }
         ];
 
@@ -30075,6 +30219,45 @@ rec {
         ];
 
       };
+      "tangled-axum" = rec {
+        crateName = "tangled-axum";
+        version = "0.0.1";
+        edition = "2024";
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/tangled-axum; };
+        libName = "tangled_axum";
+        dependencies = [
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "macros" "rt" ];
+          }
+        ];
+
+      };
       "tantivy" = rec {
         crateName = "tantivy";
         version = "0.26.1";
@@ -31307,11 +31490,6 @@ rec {
             packageId = "tokio";
             features = [ "sync" ];
           }
-          {
-            name = "tokio-util";
-            packageId = "tokio-util";
-            optional = true;
-          }
         ];
         devDependencies = [
           {
@@ -31331,7 +31509,7 @@ rec {
           "time" = [ "tokio/time" ];
           "tokio-util" = [ "dep:tokio-util" ];
         };
-        resolvedDefaultFeatures = [ "default" "sync" "time" "tokio-util" ];
+        resolvedDefaultFeatures = [ "default" "time" ];
       };
       "tokio-tungstenite 0.24.0" = rec {
         crateName = "tokio-tungstenite";

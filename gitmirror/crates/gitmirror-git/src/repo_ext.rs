@@ -1,10 +1,9 @@
-//! Merge operations layered onto [`gix::Repository`], so they read as repository methods rather
-//! than as free functions taking one.
+//! Extended [`gix::Repository`].
 
 use std::collections::{HashMap, HashSet};
 
 #[derive(Debug, thiserror::Error)]
-pub(crate) enum MergeError {
+pub enum MergeError {
     /// Not a failure so much as an answer: these paths couldn't be reconciled, and nothing
     /// reachable was written.
     #[error("the merge conflicted in {}", .0.join(", "))]
@@ -21,7 +20,7 @@ pub(crate) enum MergeError {
     Replay(#[from] gix_rebase::replay::Error),
 }
 
-pub(crate) trait RepositoryExt {
+pub trait RepositoryExt {
     /// Replay `source` and the ancestors of it that `onto` doesn't already have on top of `onto`.
     fn rebase(
         &self,

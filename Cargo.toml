@@ -1,7 +1,7 @@
 [workspace]
 resolver = "3"
-members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "gitmirror"]
-default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "gitmirror"]
+members = ["bobbin/crates/*", "crates/*", "shuttle", "knot2/crates/*", "gitmirror/crates/*"]
+default-members = ["bobbin/crates/*", "crates/*", "knot2/crates/*", "gitmirror/crates/*"]
 exclude = ["sites"]
 
 [workspace.package]
@@ -31,6 +31,7 @@ print_stderr = "warn"
 [workspace.dependencies]
 knot-capability = { path = "crates/knot-capability" }
 lexicons = { path = "crates/lexicons" }
+tangled-axum = { path = "crates/tangled-axum" }
 trusted-proxies = { path = "crates/trusted-proxies" }
 gix-rebase = { path = "crates/gix-rebase" }
 gix-receive-pack = { path = "crates/gix-receive-pack" }
@@ -80,6 +81,10 @@ knot-bench = { path = "knot2/crates/knot-bench" }
 knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
+
+gitmirror-git = { path = "gitmirror/crates/gitmirror-git" }
+gitmirror-ingest = { path = "gitmirror/crates/gitmirror-ingest" }
+gitmirror-xrpc = { path = "gitmirror/crates/gitmirror-xrpc" }
 
 jacquard-api = "0.12.1"
 jacquard-axum = "0.12.1"
