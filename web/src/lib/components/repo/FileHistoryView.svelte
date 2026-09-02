@@ -1,5 +1,6 @@
 <script lang="ts">
 	import History from "$icon/history";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import CommitRows from "./CommitRows.svelte";
@@ -62,9 +63,11 @@
 	</h2>
 
 	{#if commits.length === 0}
-		<p class="px-4 pb-8 text-center text-foreground-muted">
-			No commits touch this file at {ref}.
-		</p>
+		<EmptyState
+			size="inline"
+			message="No commits touch this file at {ref}."
+			class="justify-center px-4 pb-8"
+		/>
 	{:else}
 		<div class="flex flex-col gap-8 md:gap-6">
 			{#each groups as group (group.commits[0].hash)}

@@ -3,6 +3,7 @@
 	import Star from "$icon/star";
 	import { formatCount } from "$lib/format";
 	import { repoKey, type RepoCardData } from "$lib/components/profile/types";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 
 	let { repos }: { repos: RepoCardData[] } = $props();
 </script>
@@ -38,9 +39,9 @@
 		{/each}
 	</div>
 {:else}
-	<p
-		class="rounded-b bg-background-canvas p-6 text-center typography-paragraph-small text-foreground-subtle"
-	>
-		No trending repositories this week
-	</p>
+	<EmptyState
+		size="inline"
+		message="No trending repositories this week"
+		class="justify-center rounded-b bg-background-canvas p-6"
+	/>
 {/if}

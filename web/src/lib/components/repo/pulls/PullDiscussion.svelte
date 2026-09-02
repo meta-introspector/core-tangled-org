@@ -6,6 +6,7 @@
 	} from "$lib/components/comment/comments";
 	import ArrowRight from "$icon/arrow-right";
 	import type { CommitSummary } from "$lib/components/repo/types";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import PullReviewComment from "./PullReviewComment.svelte";
@@ -48,7 +49,7 @@
 
 <div class="space-y-4 px-2 pt-2 pb-80">
 	{#if !visible.length}
-		<p class="p-2 text-foreground-subtle">No comments yet.</p>
+		<EmptyState size="inline" message="No comments yet." class="p-2" />
 	{:else}
 		{#each groups as group (group.version ?? "pre")}
 			{#if group.version && group.version > 0}
