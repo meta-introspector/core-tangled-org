@@ -5,7 +5,6 @@
 <script lang="ts">
 	import Copy from "$icon/copy";
 	import X from "$icon/x";
-	import { Check as CheckNode, Copy as CopyNode, X as XNode } from "lucide";
 	import {
 		CROSSFADE_DURATION,
 		CROSSFADE_EASING,
@@ -14,7 +13,6 @@
 	} from "$lib/motion/spring";
 	import { prefersReducedMotion } from "svelte/motion";
 	import Button, { type ButtonVariants } from "./Button.svelte";
-	import MorphIcon from "./MorphIcon.svelte";
 
 	interface Props {
 		value: string;
@@ -22,7 +20,6 @@
 		copiedLabel?: string;
 		errorLabel?: string;
 		showLabel?: boolean;
-		morph?: boolean;
 		timeout?: number;
 		variant?: ButtonVariants["variant"];
 		size?: ButtonVariants["size"];
@@ -40,7 +37,6 @@
 		copiedLabel = "Copied",
 		errorLabel = "Failed",
 		showLabel = false,
-		morph = false,
 		timeout = 2000,
 		variant = "ghost",
 		size = "small",
@@ -73,7 +69,6 @@
 	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
 	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
 	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
-	const face = $derived({ idle: CopyNode, copied: CheckNode, error: XNode }[status]);
 	const labels = $derived<[CopyStatus, string][]>([
 		["idle", label],
 		["copied", copiedLabel],
@@ -91,27 +86,23 @@
 	onclick={() => void copy()}
 	style="--copy-fade: {fade}ms; --copy-fade-ease: {CROSSFADE_EASING}; --copy-draw: {draw}ms; --copy-draw-ease: {DRAW_EASING}"
 >
-	{#if morph}
-		<MorphIcon icon={face} class="{iconSize} shrink-0" />
-	{:else}
-		<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
-			<Copy class="layer idle {iconSize}" />
-			<!-- lucide's check reversed, so the stroke draws from the short leg up to the
-			     tip the way a hand would write it. pathLength normalises the dash to 1. -->
-			<svg
-				class="layer ok {iconSize}"
-				viewBox="0 0 24 24"
-				fill="none"
-				stroke="currentColor"
-				stroke-width="2"
-				stroke-linecap="round"
-				stroke-linejoin="round"
-			>
-				<path class="check" pathLength="1" d="M4 12l5 5L20 6" />
-			</svg>
-			<X class="layer err {iconSize}" />
-		</span>
-	{/if}
+	<span class="cell {iconSize} grid shrink-0" data-status={status} aria-hidden="true">
+		<Copy class="layer idle {iconSize}" />
+		<!-- lucide's check reversed, so the stroke draws from the short leg up to the
+		     tip the way a hand would write it. pathLength normalises the dash to 1. -->
+		<svg
+			class="layer ok {iconSize}"
+			viewBox="0 0 24 24"
+			fill="none"
+			stroke="currentColor"
+			stroke-width="2"
+			stroke-linecap="round"
+			stroke-linejoin="round"
+		>
+			<path class="check" pathLength="1" d="M4 12l5 5L20 6" />
+		</svg>
+		<X class="layer err {iconSize}" />
+	</span>
 	{#if showLabel}
 		<span class="cell grid" data-status={status} aria-hidden="true">
 			{#each labels as [key, text] (key)}
