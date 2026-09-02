@@ -22,36 +22,45 @@ import (
 	"tangled.org/core/spindle/quota"
 )
 
+type stagedNar struct {
+	size          int64
+	reservationID string
+}
+
 type stagingWrapper struct {
-	backend         UploadCacheBackend
-	stagingDir      string
-	quotaStore      quota.ReservationStore
-	ownerDID        string
-	repoDID         string
-	uploadURL       string
-	logger          *slog.Logger
-	metrics         *observability.Metrics
-	stageMu         sync.Mutex
-	stagedNARs      map[string]int64
-	stagedBytes     int64
-	maxStagedBytes  int64
-	mu              sync.Mutex
-	pendingReleases []string
-	pendingCommits  []string
+	backend          UploadCacheBackend
+	stagingDir       string
+	quotaStore       quota.ReservationStore
+	ownerDID         string
+	repoDID          string
+	uploadURL        string
+	logger           *slog.Logger
+	metrics          *observability.Metrics
+	stageMu          sync.Mutex
+	stagedNARs       map[string]stagedNar
+	skippedNARs      map[string]bool
+	stagedBytes      int64
+	maxStagedBytes   int64
+	maxStagedObjects int
+	mu               sync.Mutex
+	pendingReleases  []string
+	pendingCommits   []string
 }
 
 func NewStagingWrapper(backend UploadCacheBackend, stagingDir string, quotaStore quota.ReservationStore, ownerDID, repoDID string, uploadURL string, logger *slog.Logger, metrics *observability.Metrics) UploadCacheBackend {
 	return &stagingWrapper{
-		backend:        backend,
-		stagingDir:     stagingDir,
-		quotaStore:     quotaStore,
-		ownerDID:       ownerDID,
-		repoDID:        repoDID,
-		uploadURL:      uploadURL,
-		logger:         logger,
-		metrics:        metrics,
-		stagedNARs:     make(map[string]int64),
-		maxStagedBytes: int64(maxNarUploadSize),
+		backend:          backend,
+		stagingDir:       stagingDir,
+		quotaStore:       quotaStore,
+		ownerDID:         ownerDID,
+		repoDID:          repoDID,
+		uploadURL:        uploadURL,
+		logger:           logger,
+		metrics:          metrics,
+		stagedNARs:       make(map[string]stagedNar),
+		skippedNARs:      make(map[string]bool),
+		maxStagedBytes:   5120 << 20,
+		maxStagedObjects: 1024,
 	}
 }
 
@@ -119,13 +128,62 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 
-	oldSize := s.stagedNARs[dst]
-	remaining := s.maxStagedBytes - (s.stagedBytes - oldSize)
-	if remaining <= 0 {
+	old, replacing := s.stagedNARs[dst]
+	if replacing && old.reservationID != "" && r.ContentLength == old.size {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	if !replacing && !s.skippedNARs[relPath] && len(s.stagedNARs)+len(s.skippedNARs) >= s.maxStagedObjects {
+		http.Error(w, "workflow staging object limit reached", http.StatusTooManyRequests)
+		return
+	}
+	remaining := s.maxStagedBytes - (s.stagedBytes - old.size)
+	if remaining <= 0 || r.ContentLength > remaining {
 		http.Error(w, "workflow staging limit reached", http.StatusRequestEntityTooLarge)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, remaining)
+	if r.ContentLength <= 0 {
+		http.Error(w, "nar upload requires a positive Content-Length", http.StatusLengthRequired)
+		return
+	}
+	if replacing && old.reservationID != "" {
+		http.Error(w, "nar is already staged", http.StatusConflict)
+		return
+	}
+	if replacing {
+		delete(s.stagedNARs, dst)
+		s.stagedBytes -= old.size
+	}
+
+	reservationID := ""
+	if s.quotaStore != nil {
+		reservation, reserveErr := s.quotaStore.Reserve(r.Context(), quota.ReserveRequest{
+			Kind: quota.KindNixCache,
+			Key:  relPath,
+			Identity: quota.Identity{
+				OwnerDID: s.ownerDID,
+				RepoDID:  s.repoDID,
+			},
+			Resources: quota.Resources{
+				quota.ResourceCacheStorageBytes: r.ContentLength,
+			},
+		})
+		if reserveErr != nil {
+			s.logger.Error("quota reservation failed", "error", reserveErr)
+			http.Error(w, "quota reservation error", http.StatusInternalServerError)
+			return
+		}
+		if s.metrics != nil {
+			s.metrics.RecordQuotaDecision(string(quota.KindNixCache), quota.ResourceCacheStorageBytes, reservation.Allowed, reservation.Temporary, reservation.Reason)
+		}
+		if !reservation.Allowed {
+			s.skippedNARs[relPath] = true
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		reservationID = reservation.ID
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, r.ContentLength)
 
 	var copyErr error
 	written, err := writeFileAtomic(dst, ".tmp-nar", func(f *os.File) (int64, error) {
@@ -134,6 +192,7 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 		return n, err
 	})
 	if err != nil {
+		s.releaseOrTrack(reservationID)
 		s.logger.Warn("stage nar upload failed", "name", name, "error", err)
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
@@ -147,8 +206,15 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
-	s.stagedBytes += written - oldSize
-	s.stagedNARs[dst] = written
+	if written != r.ContentLength {
+		_ = os.Remove(dst)
+		s.releaseOrTrack(reservationID)
+		http.Error(w, "nar length does not match Content-Length", http.StatusBadRequest)
+		return
+	}
+	s.stagedBytes += written
+	s.stagedNARs[dst] = stagedNar{size: written, reservationID: reservationID}
+	delete(s.skippedNARs, relPath)
 
 	s.logger.Debug("staged nar", "name", name, "bytes", written)
 	w.WriteHeader(http.StatusOK)
@@ -191,6 +257,12 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		return
 	}
 
+	if s.skippedNARs[info.URL] {
+		delete(s.skippedNARs, info.URL)
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+
 	narPath, err := s.stagingObjectPath(info.URL)
 	if err != nil {
 		s.logger.Warn("narinfo references unsafe nar URL", "path", relPath, "url", info.URL, "error", err)
@@ -204,63 +276,32 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		return
 	}
 	narSize := narFi.Size()
-
-	req := quota.ReserveRequest{
-		Kind: quota.KindNixCache,
-		Key:  info.URL,
-		Identity: quota.Identity{
-			OwnerDID: s.ownerDID,
-			RepoDID:  s.repoDID,
-		},
-		Resources: quota.Resources{
-			quota.ResourceCacheStorageBytes: narSize,
-		},
-	}
-
-	backendName := "http"
-	if _, ok := s.backend.(*NixStoreUploadBackend); ok {
-		backendName = "nix_store"
-	}
-
-	resID, err := s.quotaStore.Reserve(r.Context(), req)
-	if err != nil {
-		s.logger.Error("quota reservation failed", "error", err)
-		http.Error(w, "quota reservation error", http.StatusInternalServerError)
-		return
-	}
-
-	metrics := s.metrics
-	if metrics != nil {
-		metrics.RecordQuotaDecision(string(quota.KindNixCache), quota.ResourceCacheStorageBytes, resID.Allowed, resID.Temporary, resID.Reason)
-	}
-
-	if !resID.Allowed {
-		s.removeStagedNar(narPath)
-		s.logger.Info("cache upload skipped after quota rejection",
-			"reason", string(resID.Reason),
-			"bytes", narSize,
-		)
-		if metrics != nil {
-			metrics.RecordCacheUpload(backendName, "quota_skipped")
-			metrics.RecordCacheUploadBytes(backendName, "quota_skipped", narSize)
-		}
-		w.WriteHeader(http.StatusOK)
+	staged := s.stagedNARs[narPath]
+	if staged.size != narSize {
+		s.abortCleanup(staged.reservationID, narPath, "")
+		http.Error(w, "staged nar size mismatch", http.StatusBadRequest)
 		return
 	}
 
 	dst, err := s.stagingObjectPath(relPath)
 	if err != nil {
 		s.logger.Warn("refusing narinfo upload with unsafe path", "path", relPath, "error", err)
-		s.abortCleanup(resID.ID, narPath, "")
+		s.abortCleanup(staged.reservationID, narPath, "")
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
 	if _, err := writeNarinfoFile(dst, body); err != nil {
 		s.logger.Warn("stage narinfo upload failed", "path", relPath, "error", err)
-		s.abortCleanup(resID.ID, narPath, dst)
+		s.abortCleanup(staged.reservationID, narPath, dst)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
+	backendName := "http"
+	if _, ok := s.backend.(*NixStoreUploadBackend); ok {
+		backendName = "nix_store"
+	}
+	resID := quota.Reservation{ID: staged.reservationID, Allowed: true}
+	metrics := s.metrics
 
 	nixBackend, usesNixStore := s.backend.(*NixStoreUploadBackend)
 	var fNar *os.File
@@ -275,11 +316,13 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		defer fNar.Close()
 	}
 
-	if err := s.quotaStore.BeginCommit(r.Context(), resID.ID); err != nil {
-		s.logger.Error("quota publishing transition failed", "error", err)
-		s.abortCleanup(resID.ID, narPath, dst)
-		http.Error(w, "internal error", http.StatusInternalServerError)
-		return
+	if s.quotaStore != nil {
+		if err := s.quotaStore.BeginCommit(r.Context(), resID.ID); err != nil {
+			s.logger.Error("quota publishing transition failed", "error", err)
+			s.abortCleanup(resID.ID, narPath, dst)
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
 	}
 
 	var pubErr error
@@ -312,10 +355,12 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	err = s.quotaStore.Commit(r.Context(), resID.ID)
-	if err != nil {
-		s.logger.Error("quota commit failed, retaining publishing reservation", "reservation_id", resID.ID, "error", err)
-		s.trackCommit(resID.ID)
+	if s.quotaStore != nil {
+		err = s.quotaStore.Commit(r.Context(), resID.ID)
+		if err != nil {
+			s.logger.Error("quota commit failed, retaining publishing reservation", "reservation_id", resID.ID, "error", err)
+			s.trackCommit(resID.ID)
+		}
 	}
 
 	s.removeStagedNar(narPath)
@@ -404,8 +449,8 @@ func (s *stagingWrapper) stagingObjectPath(relPath string) (string, error) {
 }
 
 func (s *stagingWrapper) removeStagedNar(path string) {
-	if size, ok := s.stagedNARs[path]; ok {
-		s.stagedBytes -= size
+	if staged, ok := s.stagedNARs[path]; ok {
+		s.stagedBytes -= staged.size
 		delete(s.stagedNARs, path)
 	}
 	_ = os.Remove(path)
@@ -435,6 +480,13 @@ func (s *stagingWrapper) trackCommit(resID string) {
 func (s *stagingWrapper) releaseOrTrack(resID string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	s.releaseOrTrackWithin(ctx, resID)
+}
+
+func (s *stagingWrapper) releaseOrTrackWithin(ctx context.Context, resID string) {
+	if resID == "" || s.quotaStore == nil {
+		return
+	}
 	err := s.quotaStore.Release(ctx, resID)
 	if err != nil {
 		s.logger.Error("quota reservation release failed", "reservation_id", resID, "error", err)
@@ -445,6 +497,9 @@ func (s *stagingWrapper) releaseOrTrack(resID string) {
 }
 
 func (s *stagingWrapper) cleanupPending() error {
+	if s.quotaStore == nil {
+		return nil
+	}
 	s.mu.Lock()
 	if len(s.pendingCommits) == 0 && len(s.pendingReleases) == 0 {
 		s.mu.Unlock()
@@ -495,6 +550,18 @@ func (s *stagingWrapper) cleanupPending() error {
 }
 
 func (s *stagingWrapper) Close() error {
+	s.stageMu.Lock()
+	staged := s.stagedNARs
+	s.stagedNARs = make(map[string]stagedNar)
+	s.stagedBytes = 0
+	s.stageMu.Unlock()
+
+	releaseCtx, cancelRelease := context.WithTimeout(context.Background(), 5*time.Second)
+	for _, nar := range staged {
+		s.releaseOrTrackWithin(releaseCtx, nar.reservationID)
+	}
+	cancelRelease()
+
 	cleanupErr := s.cleanupPending()
 	removeErr := os.RemoveAll(s.stagingDir)
 	backendErr := s.backend.Close()

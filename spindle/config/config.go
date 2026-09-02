@@ -128,6 +128,8 @@ type NixCache struct {
 	ReadURLs          []string `env:"READ_URLS"`
 	TrustedPublicKeys []string `env:"TRUSTED_PUBLIC_KEYS"`
 	UploadURL         string   `env:"UPLOAD_URL"`
+	MaxStagedMiB      int64    `env:"MAX_STAGED_MIB, default=5120"`
+	MaxStagedObjects  int      `env:"MAX_STAGED_OBJECTS, default=1024"`
 }
 
 type Quota struct {
@@ -225,6 +227,12 @@ func (c *Config) validate() error {
 	}
 	if c.Mill.DrainTimeout <= 0 {
 		return fmt.Errorf("SPINDLE_MILL_DRAIN_TIMEOUT must be greater than zero")
+	}
+	if c.NixCache.MaxStagedMiB <= 0 || c.NixCache.MaxStagedMiB > math.MaxInt64>>20 {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_MIB must be greater than zero and fit in bytes")
+	}
+	if c.NixCache.MaxStagedObjects <= 0 {
+		return fmt.Errorf("SPINDLE_NIX_CACHE_MAX_STAGED_OBJECTS must be greater than zero")
 	}
 	if c.Mill.JumpListenAddr != "" {
 		if c.Role != RoleMill {

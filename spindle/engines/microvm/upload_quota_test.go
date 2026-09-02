@@ -669,16 +669,7 @@ func TestQuotaCanceledContext(t *testing.T) {
 
 		ctx, cancel := context.WithCancel(context.Background())
 
-		store.mu.Lock()
-		store.ReserveFunc = func(c context.Context, req quota.ReserveRequest) (quota.Reservation, error) {
-			cancel()
-			return quota.Reservation{
-				ID:      "res-abc",
-				Allowed: true,
-				Reason:  quota.ReasonWithinLimit,
-			}, nil
-		}
-		store.mu.Unlock()
+		cancel()
 
 		rec = httptest.NewRecorder()
 		req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
@@ -742,12 +733,11 @@ func TestQuotaLocalStagingFailure(t *testing.T) {
 	backend := newHTTPUploadProxyBackend(u, nil, slog.Default())
 	wrapper := NewStagingWrapper(backend, staging, store, "owner-1", "repo-1", srv.URL, slog.Default(), nil)
 
-	narDir := filepath.Join(staging, "nar")
-	if err := os.MkdirAll(narDir, 0755); err != nil {
-		t.Fatalf("failed to create nar directory: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(narDir, "abc.nar.xz"), []byte("data"), 0644); err != nil {
-		t.Fatalf("failed to write nar file: %v", err)
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data"))
+	wrapper.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("stage nar: got %d, want 200", rec.Code)
 	}
 
 	dstDir := filepath.Join(staging, "00000000000000000000000000000000.narinfo")
@@ -755,8 +745,8 @@ func TestQuotaLocalStagingFailure(t *testing.T) {
 		t.Fatalf("failed to create directory at destination: %v", err)
 	}
 
-	rec := httptest.NewRecorder()
-	req := httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPut, validQuotaNarinfoPath, strings.NewReader(validQuotaNarinfo))
 	wrapper.ServeHTTP(rec, req)
 
 	if rec.Code == http.StatusOK {
@@ -969,16 +959,6 @@ func TestQuotaPublishingStateOrdering(t *testing.T) {
 		}
 		return nil
 	}
-	store.ReserveFunc = func(ctx context.Context, req quota.ReserveRequest) (quota.Reservation, error) {
-		mu.Lock()
-		trace = append(trace, "reserve")
-		mu.Unlock()
-		return quota.Reservation{
-			ID:      "res-abc",
-			Allowed: true,
-			Reason:  quota.ReasonWithinLimit,
-		}, nil
-	}
 	store.CommitFunc = func(ctx context.Context, id string) error {
 		mu.Lock()
 		trace = append(trace, "commit")
@@ -999,7 +979,6 @@ func TestQuotaPublishingStateOrdering(t *testing.T) {
 	defer mu.Unlock()
 
 	expectedTrace := []string{
-		"reserve",
 		"begin_publish",
 		"local_narinfo_exists",
 		"backend_/nar/abc.nar.xz",
@@ -1015,5 +994,97 @@ func TestQuotaPublishingStateOrdering(t *testing.T) {
 		if trace[i] != v {
 			t.Errorf("trace mismatch at step %d: got %q, want %q", i, trace[i], v)
 		}
+	}
+}
+
+func TestStagingWrapperCapsObjectCount(t *testing.T) {
+	target, err := url.Parse("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := NewStagingWrapper(newHTTPUploadProxyBackend(target, nil, slog.Default()), t.TempDir(), nil, "", "", target.String(), slog.Default(), nil)
+	staging := wrapper.(*stagingWrapper)
+	staging.maxStagedObjects = 1
+
+	first := httptest.NewRecorder()
+	wrapper.ServeHTTP(first, httptest.NewRequest(http.MethodPut, "/nar/first.nar", strings.NewReader("first")))
+	if first.Code != http.StatusOK {
+		t.Fatalf("first upload status = %d", first.Code)
+	}
+	second := httptest.NewRecorder()
+	wrapper.ServeHTTP(second, httptest.NewRequest(http.MethodPut, "/nar/second.nar", strings.NewReader("second")))
+	if second.Code != http.StatusTooManyRequests {
+		t.Fatalf("second upload status = %d, want 429", second.Code)
+	}
+}
+
+func TestStagingWrapperIdempotentNarReupload(t *testing.T) {
+	staging := t.TempDir()
+	store := newMockQuotaStore(true, "")
+	target, err := url.Parse("http://127.0.0.1:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := NewStagingWrapper(newHTTPUploadProxyBackend(target, nil, slog.Default()), staging, store, "owner-1", "repo-1", target.String(), slog.Default(), nil)
+
+	for attempt := range 2 {
+		rec := httptest.NewRecorder()
+		wrapper.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nar/abc.nar.xz", strings.NewReader("data")))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("upload %d status = %d, want 200", attempt, rec.Code)
+		}
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+	if len(store.reserveCalls) != 1 {
+		t.Fatalf("reserve calls = %d, want 1", len(store.reserveCalls))
+	}
+
+	sw := wrapper.(*stagingWrapper)
+	sw.stageMu.Lock()
+	defer sw.stageMu.Unlock()
+	if sw.stagedBytes != int64(len("data")) {
+		t.Fatalf("staged bytes = %d, want %d", sw.stagedBytes, len("data"))
+	}
+}
+
+func TestStagingWrapperRejectsUploadRequestBypass(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer srv.Close()
+	target, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wrapper := NewStagingWrapper(newHTTPUploadProxyBackend(target, nil, slog.Default()), t.TempDir(), nil, "", "", srv.URL, slog.Default(), nil)
+	cacheInfo := httptest.NewRecorder()
+	wrapper.ServeHTTP(cacheInfo, httptest.NewRequest(http.MethodGet, "/nix-cache-info", nil))
+	if cacheInfo.Code != http.StatusOK || cacheInfo.Body.String() != nixStoreCacheInfo {
+		t.Fatalf("local cache info: status=%d body=%q", cacheInfo.Code, cacheInfo.Body.String())
+	}
+	narProbe := httptest.NewRecorder()
+	wrapper.ServeHTTP(narProbe, httptest.NewRequest(http.MethodHead, "/nar/object.nar", nil))
+	if narProbe.Code != http.StatusNotFound {
+		t.Fatalf("local NAR probe: status=%d, want 404", narProbe.Code)
+	}
+	tests := []struct {
+		method string
+		target string
+		status int
+	}{
+		{http.MethodDelete, "/nar/object.nar", http.StatusMethodNotAllowed},
+		{http.MethodPut, "/nix-cache-info", http.StatusNotFound},
+		{http.MethodPut, "/nar/object.nar?delete=1", http.StatusNotFound},
+	}
+	for _, test := range tests {
+		rec := httptest.NewRecorder()
+		wrapper.ServeHTTP(rec, httptest.NewRequest(test.method, test.target, strings.NewReader("body")))
+		if rec.Code != test.status {
+			t.Errorf("%s %s = %d, want %d", test.method, test.target, rec.Code, test.status)
+		}
+	}
+	if hits != 0 {
+		t.Fatalf("rejected requests reached upload destination %d times", hits)
 	}
 }

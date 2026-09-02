@@ -371,7 +371,10 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	stagingDir := filepath.Join(workDir, "upload-cache")
 
-	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID)
+	uploadCache, err := StartUploadCacheProxy(ctx, cid, e.cfg.NixCache.UploadURL, upstreams, stagingDir, l, state.QuotaStore, state.OwnerDID, state.RepoDID, UploadCacheOptions{
+		MaxStagedBytes:   e.cfg.NixCache.MaxStagedMiB << 20,
+		MaxStagedObjects: e.cfg.NixCache.MaxStagedObjects,
+	})
 	if err != nil {
 		return err
 	}

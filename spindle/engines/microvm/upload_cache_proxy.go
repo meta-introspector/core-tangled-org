@@ -23,6 +23,11 @@ type UploadCacheBackend interface {
 	Close() error
 }
 
+type UploadCacheOptions struct {
+	MaxStagedBytes   int64
+	MaxStagedObjects int
+}
+
 type UploadCacheProxy struct {
 	port uint32
 
@@ -31,9 +36,14 @@ type UploadCacheProxy struct {
 	backend UploadCacheBackend
 }
 
-func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string) (*UploadCacheProxy, error) {
+func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, readUpstreams []CacheUpstream, stagingDir string, logger *slog.Logger, quotaStore quota.ReservationStore, ownerDID, repoDID string, options ...UploadCacheOptions) (*UploadCacheProxy, error) {
 	if strings.TrimSpace(uploadURL) == "" {
 		return nil, nil
+	}
+
+	var opts UploadCacheOptions
+	if len(options) > 0 {
+		opts = options[0]
 	}
 
 	if logger == nil {
@@ -46,10 +56,14 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 		return nil, err
 	}
 
-	var finalBackend UploadCacheBackend = backend
-	if quotaStore != nil {
-		metrics := observability.GetMetrics(ctx)
-		finalBackend = NewStagingWrapper(backend, stagingDir, quotaStore, ownerDID, repoDID, uploadURL, logger, metrics)
+	metrics := observability.GetMetrics(ctx)
+	finalBackend := NewStagingWrapper(backend, stagingDir, quotaStore, ownerDID, repoDID, uploadURL, logger, metrics)
+	staging := finalBackend.(*stagingWrapper)
+	if opts.MaxStagedBytes > 0 {
+		staging.maxStagedBytes = opts.MaxStagedBytes
+	}
+	if opts.MaxStagedObjects > 0 {
+		staging.maxStagedObjects = opts.MaxStagedObjects
 	}
 
 	ln, port, err := listenRandomVsockUploadPort(ctx)
