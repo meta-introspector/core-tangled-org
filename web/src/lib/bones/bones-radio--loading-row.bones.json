@@ -1,7 +1,7 @@
 {
 	"breakpoints": {
 		"375": {
-			"name": "repo-repocreationoptions--loading-row",
+			"name": "bones-radio--loading-row",
 			"viewportWidth": 145,
 			"width": 145,
 			"height": 24,
@@ -11,7 +11,7 @@
 			]
 		},
 		"768": {
-			"name": "repo-repocreationoptions--loading-row",
+			"name": "bones-radio--loading-row",
 			"viewportWidth": 145,
 			"width": 145,
 			"height": 24,
@@ -21,7 +21,7 @@
 			]
 		},
 		"1024": {
-			"name": "repo-repocreationoptions--loading-row",
+			"name": "bones-radio--loading-row",
 			"viewportWidth": 145,
 			"width": 145,
 			"height": 24,
@@ -31,7 +31,7 @@
 			]
 		},
 		"1440": {
-			"name": "repo-repocreationoptions--loading-row",
+			"name": "bones-radio--loading-row",
 			"viewportWidth": 145,
 			"width": 145,
 			"height": 24,

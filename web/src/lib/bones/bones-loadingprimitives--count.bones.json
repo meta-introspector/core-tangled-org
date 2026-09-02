@@ -1,28 +1,28 @@
 {
 	"breakpoints": {
 		"375": {
-			"name": "ui-loadingprimitives--count",
+			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 22,
 			"bones": [[0, 4, 100, 15, 4]]
 		},
 		"768": {
-			"name": "ui-loadingprimitives--count",
+			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 22,
 			"bones": [[0, 4, 100, 15, 4]]
 		},
 		"1024": {
-			"name": "ui-loadingprimitives--count",
+			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 22,
 			"bones": [[0, 4, 100, 15, 4]]
 		},
 		"1440": {
-			"name": "ui-loadingprimitives--count",
+			"name": "bones-loadingprimitives--count",
 			"viewportWidth": 23,
 			"width": 23,
 			"height": 22,

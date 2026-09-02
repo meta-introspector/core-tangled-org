@@ -1,7 +1,7 @@
 {
 	"breakpoints": {
 		"375": {
-			"name": "repo-treeview--skeleton-fixture",
+			"name": "bones-treeview--skeleton-fixture",
 			"viewportWidth": 343,
 			"width": 343,
 			"height": 797,
@@ -64,7 +64,7 @@
 			]
 		},
 		"768": {
-			"name": "repo-treeview--skeleton-fixture",
+			"name": "bones-treeview--skeleton-fixture",
 			"viewportWidth": 736,
 			"width": 736,
 			"height": 834,
@@ -153,7 +153,7 @@
 			]
 		},
 		"1024": {
-			"name": "repo-treeview--skeleton-fixture",
+			"name": "bones-treeview--skeleton-fixture",
 			"viewportWidth": 992,
 			"width": 992,
 			"height": 834,
@@ -242,7 +242,7 @@
 			]
 		},
 		"1440": {
-			"name": "repo-treeview--skeleton-fixture",
+			"name": "bones-treeview--skeleton-fixture",
 			"viewportWidth": 1408,
 			"width": 1408,
 			"height": 834,
@@ -331,5 +331,5 @@
 			]
 		}
 	},
-	"_hash": "073ee3a3e5492b1afa200dd5b44faa02"
+	"_hash": "9723e8a72a67149a318173140f3d57a1"
 }
