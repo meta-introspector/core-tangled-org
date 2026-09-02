@@ -6,14 +6,14 @@
 	import Tags from "$icon/tags";
 	import Input from "$lib/components/ui/Input.svelte";
 	import CloneDropdown from "./CloneDropdown.svelte";
+	import PanelHeader from "./PanelHeader.svelte";
 	import RefSelector from "./RefSelector.svelte";
 	import type { RepoInfo } from "./types";
-	import { formatCount } from "$lib/format";
 
 	interface Props {
 		repo: RepoInfo;
 		ref: string;
-		refs: { branches: string[]; tags: string[] };
+		refs: { branches: string[]; tags: string[]; capped: boolean };
 		totalCommits: number;
 		totalBranches: number;
 		totalTags: number;
@@ -52,27 +52,31 @@
 	</form>
 
 	<div class="flex items-center gap-3">
-		<a
-			href={resolve(`${base}/commits/${encodedRef}` as "/")}
-			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
-		>
-			<GitCommitHorizontal class="size-4" aria-hidden="true" />
-			{formatCount(totalCommits)}
-		</a>
-		<a
-			href={resolve(`${base}/branches` as "/")}
-			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
-		>
-			<GitBranch class="size-4" aria-hidden="true" />
-			{formatCount(totalBranches)}
-		</a>
-		<a
-			href={resolve(`${base}/tags` as "/")}
-			class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline md:hidden"
-		>
-			<Tags class="size-4" aria-hidden="true" />
-			{formatCount(totalTags)}
-		</a>
+		<div class="flex items-center gap-3 md:hidden">
+			<PanelHeader
+				compact
+				title="Commits"
+				icon={GitCommitHorizontal}
+				href={`${base}/commits/${encodedRef}`}
+				count={totalCommits}
+			/>
+			<PanelHeader
+				compact
+				title="Branches"
+				icon={GitBranch}
+				href={`${base}/branches`}
+				count={totalBranches}
+				approximate={refs.capped}
+			/>
+			<PanelHeader
+				compact
+				title="Tags"
+				icon={Tags}
+				href={`${base}/tags`}
+				count={totalTags}
+				approximate={refs.capped}
+			/>
+		</div>
 		<CloneDropdown {repo} {ref} {bobbinUrl} />
 	</div>
 </div>
