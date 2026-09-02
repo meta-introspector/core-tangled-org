@@ -138,8 +138,8 @@ printf '%s' "$LABEL_DEFAULTS" > "${SHARED_DIR}/label-defaults"
 printf '[env] wrote label-defaults, label-gfi\n' >&2
 
 # service definitions (under OWNER_DID)
+put_record "at://$OWNER_DID/sh.tangled.knot/$GO_KNOT_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
 put_record "at://$OWNER_DID/sh.tangled.knot/$KNOT_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
-put_record "at://$OWNER_DID/sh.tangled.knot/$KNOT2_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
 put_record "at://$OWNER_DID/sh.tangled.spindle/$SPINDLE_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
 
 printf 'done.\n' >&2
