@@ -6,7 +6,7 @@
 			root: "flex flex-col gap-4 text-foreground-default",
 			header: "flex flex-col gap-2",
 			headerSubject: "typography-paragraph-large",
-			headerBody: "typography-monospace-regular whitespace-pre-wrap text-foreground-muted",
+			headerBody: "typography-monospace-regular whitespace-pre-wrap",
 			commitDetails: "flex flex-col gap-2 typography-paragraph-regular",
 			commitDetailsRow: "inline-flex flex-wrap items-center",
 			commitDetailsTitle: "w-32 text-foreground-muted select-none"
@@ -62,7 +62,31 @@
 
 <section class={styles.root()}>
 	<div class={styles.header()}>
-		<p class={styles.headerSubject()}>{commit.subject}</p>
+		<span class="flex min-h-9 flex-row items-center justify-between">
+			<p class={styles.headerSubject()}>
+				{commit.subject}
+				<span
+					class="ml-1 min-w-0 rounded-sm bg-background-inset px-1 typography-monospace-regular text-foreground-default"
+				>
+					<!-- todo: print actual branch/bookmark name -->
+					master
+				</span>
+			</p>
+			{#if pipelineStatuses}
+				<Pending>
+					{@const pipeline = (await pipelineStatuses)[commit.hash]}
+					{#if pipeline}
+						<PipelineWorkflows
+							{ownerHandle}
+							{repoName}
+							{pipeline}
+							variant="symbol"
+							summary="long"
+						/>
+					{/if}
+				</Pending>
+			{/if}
+		</span>
 		{#if commit.body}
 			<p class={styles.headerBody()}>
 				{commit.body}
@@ -154,21 +178,4 @@
 			</span>
 		{/if}
 	</div>
-
-	{#if pipelineStatuses}
-		<Pending>
-			{@const pipeline = (await pipelineStatuses)[commit.hash]}
-			{#if pipeline}
-				<div class="pt-4">
-					<PipelineWorkflows
-						{ownerHandle}
-						{repoName}
-						{pipeline}
-						variant="symbol"
-						summary="long"
-					/>
-				</div>
-			{/if}
-		</Pending>
-	{/if}
 </section>

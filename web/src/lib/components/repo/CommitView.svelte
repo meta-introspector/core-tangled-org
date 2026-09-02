@@ -59,8 +59,8 @@
 	const blobBase = $derived(resolve(`${base}/blob/${encodeURIComponent(ref)}` as "/"));
 </script>
 
-<div class="flex flex-col gap-4">
-	<TabPanel>
+<div class="flex flex-col gap-4 px-4">
+	<TabPanel class="rounded-tl-none">
 		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
 	</TabPanel>
 	{#if mirror}
