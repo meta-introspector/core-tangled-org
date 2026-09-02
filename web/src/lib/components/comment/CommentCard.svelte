@@ -9,6 +9,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
@@ -96,7 +97,7 @@
 	};
 </script>
 
-{#snippet commentActions(comment: CommentView)}
+{#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	{#if currentUser}
 		<div
 			class="absolute top-4 right-4 flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
@@ -108,33 +109,33 @@
 				onunreacted={onUnreacted(comment.uri)}
 			/>
 			{#if auth?.hasAccount(comment.authorDid)}
-				<button
-					type="button"
+				<Button
+					variant="ghost"
+					size="small"
+					icon={Pencil}
 					aria-label="Edit comment"
-					class="cursor-pointer text-foreground-subtle hover:text-foreground-default"
+					class="text-foreground-subtle hover:text-foreground-default"
 					onclick={() => (editingUri = comment.uri)}
-				>
-					<Pencil class="size-3" />
-				</button>
-				<button
-					type="button"
+				/>
+				<Button
+					variant="ghost"
+					size="small"
+					icon={Trash2}
 					aria-label="Delete comment"
 					disabled={deleteSelected.loading &&
 						deleteSelected.args?.[0].uri === comment.uri}
-					class="cursor-pointer text-foreground-danger hover:text-foreground-danger-strong disabled:opacity-50"
+					class="text-foreground-danger hover:text-foreground-danger-strong"
 					onclick={() => handleDelete(comment)}
-				>
-					<Trash2 class="size-3" />
-				</button>
+				/>
 			{:else if reporting.canReport(comment.authorDid)}
 				<MoreMenu
 					group="comment-actions"
-					label={`More actions for ${comment.authorHandle}'s reply`}
+					label={`More actions for ${comment.authorHandle}'s ${noun}`}
 				>
 					<ReportItems
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}
-						subjectNoun="reply"
+						subjectNoun={noun}
 						authorDid={comment.authorDid}
 						authorHandle={comment.authorHandle}
 					/>
@@ -194,7 +195,7 @@
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
 		/>
 		{#if editingUri !== thread.self.uri && !thread.self.deleted}
-			{@render commentActions(thread.self)}
+			{@render commentActions(thread.self, "comment")}
 		{/if}
 	</div>
 
@@ -222,7 +223,7 @@
 						editor={editingUri === reply.uri ? replyEditor : undefined}
 					/>
 					{#if editingUri !== reply.uri}
-						{@render commentActions(reply)}
+						{@render commentActions(reply, "reply")}
 					{/if}
 				</div>
 			{/each}
