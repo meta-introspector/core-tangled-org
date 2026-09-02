@@ -79,7 +79,7 @@
 	});
 </script>
 
-<div class="space-y-4">
+<div class="space-y-2 pb-2">
 	{#each diff.files as file (file.key)}
 		<PullDiffFileCard
 			{file}

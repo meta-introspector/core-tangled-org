@@ -79,12 +79,12 @@
 }
 
 [data-expand-button] {
-    & > svg[data-icon] {
-        width: 14px;
-        height: 14px;
-    }
+	& > svg[data-icon] {
+		width: 14px;
+		height: 14px;
+	}
 }
 
 [data-separator-wrapper] [data-separator-multi-button] > [data-expand-button] {
-    border: none;
+	border: none;
 }

@@ -32,7 +32,7 @@
 	}: Props = $props();
 </script>
 
-<details bind:open {id} class="mx-auto w-full rounded-sm bg-background-default">
+<details bind:open {id} class="mx-auto w-full bg-background-default">
 	<summary
 		class={[
 			"sticky cursor-pointer list-none bg-background-default",
@@ -41,11 +41,11 @@
 	>
 		<div
 			class={[
-				"flex justify-between border border-border-default",
+				"flex justify-between border border-border-default transition-colors duration-150 hover:bg-background-subtle",
 				open ? "rounded-t-sm" : "rounded-sm"
 			]}
 		>
-			<div class="flex items-center gap-2 overflow-x-auto py-2 px-2.5">
+			<div class="flex items-center gap-2 overflow-x-auto px-2.5 py-2 select-none">
 				{#if open}
 					<ChevronDown class="size-3.5 shrink-0" aria-hidden="true" />
 				{:else}
