@@ -4,6 +4,21 @@
 	"wait": 100,
 	"animate": "pulse",
 	"skeletons": {
+		"bones-loadingprimitives--count": {
+			"route": "/iframe.html?id=bones-loadingprimitives--count&viewMode=story"
+		},
+		"bones-loadingprimitives--short-text": {
+			"route": "/iframe.html?id=bones-loadingprimitives--short-text&viewMode=story"
+		},
+		"bones-radio--loading-row": {
+			"route": "/iframe.html?id=bones-radio--loading-row&viewMode=story"
+		},
+		"bones-starredby--skeleton-fixture": {
+			"route": "/iframe.html?id=bones-starredby--skeleton-fixture&viewMode=story"
+		},
+		"bones-treeview--skeleton-fixture": {
+			"route": "/iframe.html?id=bones-treeview--skeleton-fixture&viewMode=story"
+		},
 		"profile-followcard--bordered": {
 			"route": "/iframe.html?id=profile-followcard--bordered&viewMode=story"
 		},
@@ -43,20 +58,11 @@
 		"repo-repoforkform--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-repoforkform--skeleton-fixture&viewMode=story"
 		},
-		"repo-repocreationoptions--loading-row": {
-			"route": "/iframe.html?id=repo-repocreationoptions--loading-row&viewMode=story"
-		},
 		"repo-issues-issueform--create": {
 			"route": "/iframe.html?id=repo-issues-issueform--create&viewMode=story"
 		},
-		"repo-issues-issuelist--default": {
-			"route": "/iframe.html?id=repo-issues-issuelist--default&viewMode=story"
-		},
 		"repo-issues-issuethreadview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-issues-issuethreadview--skeleton-fixture&viewMode=story"
-		},
-		"repo-issues-issuetoolbar--open": {
-			"route": "/iframe.html?id=repo-issues-issuetoolbar--open&viewMode=story"
 		},
 		"repo-pipelines-pipelinelist--default": {
 			"route": "/iframe.html?id=repo-pipelines-pipelinelist--default&viewMode=story"
@@ -69,12 +75,6 @@
 		},
 		"repo-pulls-pullcompose--default": {
 			"route": "/iframe.html?id=repo-pulls-pullcompose--default&viewMode=story"
-		},
-		"repo-pulls-pulllist--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-pulls-pulllist--skeleton-fixture&viewMode=story"
-		},
-		"repo-pulls-pulltoolbar--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-pulls-pulltoolbar--skeleton-fixture&viewMode=story"
 		},
 		"repo-pulls-pullviewpage--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-pulls-pullviewpage--skeleton-fixture&viewMode=story"
@@ -97,17 +97,23 @@
 		"repo-repoindexview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-repoindexview--skeleton-fixture&viewMode=story"
 		},
-		"repo-starredbylist--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-starredbylist--skeleton-fixture&viewMode=story"
-		},
 		"repo-tagcard--annotated": {
 			"route": "/iframe.html?id=repo-tagcard--annotated&viewMode=story"
 		},
 		"repo-taglist--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-taglist--skeleton-fixture&viewMode=story"
 		},
-		"repo-treeview--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-treeview--skeleton-fixture&viewMode=story"
+		"repo-tickets-ticketlist--issues": {
+			"route": "/iframe.html?id=repo-tickets-ticketlist--issues&viewMode=story"
+		},
+		"repo-tickets-ticketlist--pulls": {
+			"route": "/iframe.html?id=repo-tickets-ticketlist--pulls&viewMode=story"
+		},
+		"repo-tickets-tickettoolbar--issues-open": {
+			"route": "/iframe.html?id=repo-tickets-tickettoolbar--issues-open&viewMode=story"
+		},
+		"repo-tickets-tickettoolbar--pulls-open": {
+			"route": "/iframe.html?id=repo-tickets-tickettoolbar--pulls-open&viewMode=story"
 		},
 		"timeline-timeline--skeleton-fixture": {
 			"route": "/iframe.html?id=timeline-timeline--skeleton-fixture&viewMode=story"
@@ -117,12 +123,6 @@
 		},
 		"settings-settingspanel--skeleton-fixture": {
 			"route": "/iframe.html?id=settings-settingspanel--skeleton-fixture&viewMode=story"
-		},
-		"ui-loadingprimitives--count": {
-			"route": "/iframe.html?id=ui-loadingprimitives--count&viewMode=story"
-		},
-		"ui-loadingprimitives--short-text": {
-			"route": "/iframe.html?id=ui-loadingprimitives--short-text&viewMode=story"
 		},
 		"ui-toggle--checked": {
 			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"

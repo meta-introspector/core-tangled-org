@@ -1,7 +1,7 @@
 {
 	"breakpoints": {
 		"375": {
-			"name": "repo-pulls-pulltoolbar--skeleton-fixture",
+			"name": "repo-tickets-tickettoolbar--pulls-open",
 			"viewportWidth": 343,
 			"width": 343,
 			"height": 78,
@@ -17,7 +17,7 @@
 			]
 		},
 		"768": {
-			"name": "repo-pulls-pulltoolbar--skeleton-fixture",
+			"name": "repo-tickets-tickettoolbar--pulls-open",
 			"viewportWidth": 736,
 			"width": 736,
 			"height": 36,
@@ -33,7 +33,7 @@
 			]
 		},
 		"1024": {
-			"name": "repo-pulls-pulltoolbar--skeleton-fixture",
+			"name": "repo-tickets-tickettoolbar--pulls-open",
 			"viewportWidth": 992,
 			"width": 992,
 			"height": 36,
@@ -49,7 +49,7 @@
 			]
 		},
 		"1440": {
-			"name": "repo-pulls-pulltoolbar--skeleton-fixture",
+			"name": "repo-tickets-tickettoolbar--pulls-open",
 			"viewportWidth": 1408,
 			"width": 1408,
 			"height": 36,
@@ -65,5 +65,5 @@
 			]
 		}
 	},
-	"_hash": "0f93c3e758d92ac887aa7c4a775a0edc"
+	"_hash": "428ac8ec65777925e194e6dbdebe340f"
 }
