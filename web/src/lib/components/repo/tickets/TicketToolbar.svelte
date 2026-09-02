@@ -2,55 +2,76 @@
 	import { resolve } from "$app/paths";
 	import Ban from "$icon/ban";
 	import CircleDot from "$icon/circle-dot";
+	import GitMerge from "$icon/git-merge";
+	import GitPullRequest from "$icon/git-pull-request";
+	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
-	import IssueSearch from "./IssueSearch.svelte";
+	import TicketSearch from "./TicketSearch.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
+	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
 		ownerHandle: string;
 		repoName: string;
-		state: "open" | "closed";
+		isPull?: boolean;
+		state: "open" | "closed" | "merged";
 		openCount: number | Promise<number>;
 		closedCount: number | Promise<number>;
+		mergedCount?: number | Promise<number>;
 	}
 
-	let { ownerHandle, repoName, state, openCount, closedCount }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		isPull = false,
+		state,
+		openCount,
+		closedCount,
+		mergedCount
+	}: Props = $props();
 
-	const base = $derived(`/${ownerHandle}/${repoName}/issues`);
+	const base = $derived(`/${ownerHandle}/${repoName}/${isPull ? "pulls" : "issues"}`);
 </script>
 
-<!--
-	grid mirrors the appview: [group | search | new]. on mobile the search spans the
-	full width on its own row while the group and new button share the row below it.
--->
 <div class="grid grid-cols-[auto_1fr_auto] gap-2">
 	<div class="col-span-3 sm:col-span-1 sm:col-start-2">
-		<IssueSearch />
+		<TicketSearch {isPull} />
 	</div>
 
 	<ButtonGroup class="sm:row-start-1">
-		<!-- TODO: wire up state filter navigation -->
 		<Button
 			href={resolve(`${base}?state=open` as "/")}
 			{...segmentProps(state === "open")}
 			size="small"
-			icon={CircleDot}
+			icon={isPull ? GitPullRequest : CircleDot}
 		>
 			<span>
 				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
 				Open
 			</span>
 		</Button>
+		{#if isPull}
+			<Button
+				href={resolve(`${base}?state=merged` as "/")}
+				{...segmentProps(state === "merged")}
+				size="small"
+				icon={GitMerge}
+			>
+				<span>
+					<span class="hidden sm:inline">{@render pendingCount(mergedCount ?? 0)}</span>
+					Merged
+				</span>
+			</Button>
+		{/if}
 		<Button
 			href={resolve(`${base}?state=closed` as "/")}
 			{...segmentProps(state === "closed")}
 			size="small"
-			icon={Ban}
+			icon={isPull ? GitPullRequestClosed : Ban}
 		>
 			<span>
 				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
@@ -59,7 +80,6 @@
 		</Button>
 	</ButtonGroup>
 
-	<!-- TODO: point at the new issue route once it exists -->
 	<Button
 		href={resolve(`${base}/new` as "/")}
 		variant="primary"
@@ -71,11 +91,10 @@
 	</Button>
 </div>
 
-<!-- a boundary per count keeps the tabs clickable while a count is still loading -->
 {#snippet pendingCount(value: number | Promise<number>)}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={uiLoadingprimitivesCount} class="inline-block w-5 align-middle" />
+			<Bones capture={bonesLoadingprimitivesCount} class="inline-block w-5 align-middle" />
 		{/snippet}
 		{formatCount(await value)}
 	</Pending>

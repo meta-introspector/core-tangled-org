@@ -4,6 +4,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		isPull?: boolean;
@@ -34,9 +35,8 @@
 		<User handle={authorHandle} did={authorDid} link />
 	</span>
 
-	<span class="before:mr-1 before:content-['·']">
-		<TimeAgo value={createdAt} />
-	</span>
+	<Separator variant="dot" />
+	<TimeAgo value={createdAt} />
 
 	{#if targetBranch}
 		<span class="ml-1">

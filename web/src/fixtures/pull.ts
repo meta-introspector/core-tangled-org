@@ -1,5 +1,5 @@
 // the fixture pull request the pull page stories share: ten commits over three
-// versions, a five-file diff, and a fetch mock standing in for bobbin, the knot
+// versions, a two-file diff, and a fetch mock standing in for bobbin, the knot
 // mirror and gitmirror, so a story can reach a rendered diff instead of an error.
 import type { CommentView } from "$lib/components/comment/comments";
 import type { CommitSummary } from "$lib/api/repo";
@@ -190,39 +190,7 @@ export const createNotifications = () => {
 	{/each}
 </ul>
 `
-	},
-	{
-		path: "src/routes/notifications/+page.server.ts",
-		row: 3,
-		old: `import type { PageServerLoad } from "./$types";
-
-export const load: PageServerLoad = async ({ locals, url }) => {
-	const unreadOnly = url.searchParams.get("unread") === "1";
-	return { notifications: await locals.deliberi.list({ unreadOnly }) };
-};
-`
-	},
-	{
-		path: "src/lib/api/notifications.ts",
-		oldPath: "src/lib/api/notifs.ts",
-		row: 5,
-		old: `import { jsonGet } from "./_request";
-
-const LIST_NSID = "org.tangled.notification.list";
-
-export const listNotifications = (ctx: BobbinContext) =>
-	jsonGet<ListOutput>(ctx, LIST_NSID, {});
-`,
-		next: `import { jsonGet } from "./_request";
-
-const LIST_NSID = "org.tangled.notification.list";
-
-export const listNotifications = (ctx: BobbinContext, cursor?: string) =>
-	jsonGet<ListOutput>(ctx, LIST_NSID, { cursor, limit: 50 });
-`
-	},
-	// both sides exist, so the card shows its name and a binary note instead of a diff
-	{ path: "static/notification-bell.png", row: 4, old: "", next: "", binary: true }
+	}
 ];
 
 const rowOf = (ref: string): number => {
