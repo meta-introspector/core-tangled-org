@@ -90,6 +90,8 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/sh.tangled.git.temp2.listCommits", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.mergeCheck", x.proxyV2)
 		r.Post("/sh.tangled.git.mergeCommit", x.proxyV2)
+		r.Post("/org.tangled.temp.git.mergeCommit", x.proxyV2)
+		r.Post("/org.tangled.temp.git.deleteBranch", x.proxyV2)
 	})
 
 	return r
