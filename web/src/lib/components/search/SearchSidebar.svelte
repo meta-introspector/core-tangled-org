@@ -47,7 +47,7 @@
 					<button
 						type="button"
 						onclick={() => addLang(lang)}
-						class="flex w-fit shrink-0 items-center gap-2 rounded border border-border-default bg-background-default px-2 py-1 text-sm text-foreground-default transition-colors hover:bg-background-subtle"
+						class="flex w-fit shrink-0 items-center gap-2 rounded-sm border border-border-default bg-background-default px-2 py-1 text-sm text-foreground-default transition-colors hover:bg-background-subtle"
 					>
 						<span
 							class="inline-block size-2.5 shrink-0 rounded-full"
@@ -59,7 +59,7 @@
 			</div>
 			<p class="mt-3 text-xs text-foreground-subtle">
 				Click a language to add it to your query, then search. You can also type
-				<code class="rounded bg-background-inset px-1 py-0.5 text-xs">lang:name</code>
+				<code class="rounded-sm bg-background-inset px-1 py-0.5 text-xs">lang:name</code>
 				into the search bar yourself.
 			</p>
 		</div>
