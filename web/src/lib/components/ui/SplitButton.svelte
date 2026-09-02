@@ -15,10 +15,10 @@
 
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
-	import Button, { type ButtonVariants } from "./Button.svelte";
-	import ButtonGroup from "./ButtonGroup.svelte";
-	import Dropdown, { type DropdownVariants } from "./Dropdown.svelte";
-	import DropdownItem from "./DropdownItem.svelte";
+	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 
 	interface Props {
 		options: SplitButtonOption[];

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StepStatusIcon from "./StepStatusIcon.svelte";
-	import type { StepStatus } from "./logs";
+	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
+	import type { StepStatus } from "$lib/components/repo/pipelines/logs";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/StepStatusIcon",

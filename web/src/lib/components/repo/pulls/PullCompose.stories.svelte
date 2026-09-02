@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
-	import PullCompose from "./PullCompose.svelte";
+	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
 	import type { ComposeData } from "$lib/api/pullCompose";
 
 	const branch = (name: string, isDefault = false) => ({

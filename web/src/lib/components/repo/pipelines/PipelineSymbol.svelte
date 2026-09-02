@@ -28,8 +28,8 @@
 <script lang="ts">
 	import Hourglass from "$icon/hourglass";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { statusCounts, STATUS_ORDER } from "./pipeline";
-	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
+	import { statusCounts, STATUS_ORDER } from "$lib/components/repo/pipelines/pipeline";
+	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 
 	interface Props {
 		pipeline: PipelineSummary;

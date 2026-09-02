@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RangeSelector from "./RangeSelector.svelte";
+	import RangeSelector from "$lib/components/ui/RangeSelector.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/RangeSelector",
@@ -34,9 +34,9 @@
 </script>
 
 <script lang="ts">
-	import type { Range, RowActions } from "./RangeSelector.svelte";
-	import Link from "./Link.svelte";
-	import Tag from "./Tag.svelte";
+	import type { Range, RowActions } from "$lib/components/ui/RangeSelector.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
 
 	let plain = $state<Range>({ start: 1, end: 3 });
 	let long = $state<Range>({ start: 1, end: 3 });

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ReactionPicker from "./ReactionPicker.svelte";
+	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 
 	const { Story } = defineMeta({
 		title: "Reaction/ReactionPicker",

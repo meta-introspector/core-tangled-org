@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import CommentBox from "./CommentBox.svelte";
+	import CommentBox from "$lib/components/comment/CommentBox.svelte";
 
 	const { Story } = defineMeta({
 		title: "Comment/CommentBox",

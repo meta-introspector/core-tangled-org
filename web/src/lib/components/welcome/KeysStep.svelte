@@ -21,7 +21,7 @@
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import KeyCard from "$lib/components/settings/KeyCard.svelte";
-	import StepHeader from "./StepHeader.svelte";
+	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
 
 	let {
 		keys,

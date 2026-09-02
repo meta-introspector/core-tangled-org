@@ -1,7 +1,11 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { FileDiff, type FileDiffMetadata } from "@pierre/diffs";
-	import { clearPierreRender, pierreDiffOptions, type DiffStyle } from "./pierre";
+	import {
+		clearPierreRender,
+		pierreDiffOptions,
+		type DiffStyle
+	} from "$lib/components/repo/pierre";
 
 	interface Props {
 		files: FileDiffMetadata[];

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
-	import RepoHeader from "./RepoHeader.svelte";
-	import RepoTabs from "./RepoTabs.svelte";
+	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
+	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 
 	interface Props {
 		// awaited here, below the layout's boundary, so the navigation is never held

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import BranchList from "./BranchList.svelte";
+	import BranchList from "$lib/components/repo/BranchList.svelte";
 
 	const branches = [
 		{

@@ -1,7 +1,7 @@
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import { tv, type VariantProps } from "tailwind-variants";
-import type { TagVariants } from "./Tag.svelte";
+import type { TagVariants } from "$lib/components/ui/Tag.svelte";
 
 export interface InputTag {
 	value: string;

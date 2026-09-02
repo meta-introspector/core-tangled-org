@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ReviewComment from "./PullReviewComment.svelte";
+	import ReviewComment from "$lib/components/repo/pulls/PullReviewComment.svelte";
 	import { sampleComments, sampleMarkup } from "$fixtures/comments";
 
 	const { byjp, samuel } = sampleComments;

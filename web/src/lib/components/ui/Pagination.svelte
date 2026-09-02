@@ -45,7 +45,7 @@
 	import ChevronRight from "$icon/chevron-right";
 	import { untrack } from "svelte";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
-	import Button from "./Button.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		page: number;

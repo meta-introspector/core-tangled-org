@@ -4,7 +4,7 @@ import {
 	filterCommentsByCommit,
 	groupCommentsByVersion,
 	type CommentView
-} from "./comments";
+} from "$lib/components/comment/comments";
 import type { CommitSummary } from "$lib/api/repo";
 
 const comment = (rkey: string, createdAt: string): CommentView => ({

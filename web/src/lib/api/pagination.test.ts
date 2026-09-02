@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { createBobbinClient, type BobbinContext } from "./client";
-import { collect, pages, paginateBy } from "./pagination";
+import { createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { collect, pages, paginateBy } from "$lib/api/pagination";
 
 const NAME = "sh.tangled.feed.listStars";
 const PARAMS = { subject: "did:plc:x" } as const;

@@ -27,7 +27,7 @@
 	import X from "$icon/x";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import { POP_DURATION, POP_EASING } from "$lib/motion/spring";
-	import type { StepStatus } from "./logs";
+	import type { StepStatus } from "$lib/components/repo/pipelines/logs";
 
 	interface Props {
 		status: StepStatus;

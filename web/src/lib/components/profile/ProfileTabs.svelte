@@ -5,7 +5,7 @@
 	import LineSquiggle from "$icon/line-squiggle";
 	import Shield from "$icon/shield";
 	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import type { ProfileCounts } from "./types";
+	import type { ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
 		handle: string;

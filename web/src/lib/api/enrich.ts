@@ -1,8 +1,8 @@
-import type { BobbinContext, XrpcRequestInit } from "./client";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import type { Nsid } from "@atcute/lexicons/syntax";
-import { INVALID_HANDLE, type MiniDoc } from "./identity";
-import { jsonPost } from "./_request";
-import { didFromUri, rkeyFromUri } from "./uri";
+import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
+import { jsonPost } from "$lib/api/_request";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 
 // payload types, also the keys payloads land under in the data sidecar
 export const TYPE_COUNT = "sh.tangled.query.enrichResponse#count";

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import SettingsNav, { type SettingsNavItem } from "./SettingsNav.svelte";
+	import SettingsNav, { type SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import User from "$icon/user-round";
 	import Key from "$icon/key";
 	import Mail from "$icon/mail";

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { notificationHref, notificationTarget } from "./notification";
-import type { NotificationSummary } from "./types";
+import { notificationHref, notificationTarget } from "$lib/components/notifications/notification";
+import type { NotificationSummary } from "$lib/components/notifications/types";
 
 const summary = (overrides: Partial<NotificationSummary> = {}): NotificationSummary => ({
 	uri: "at://did:plc:owner/sh.tangled.repo.issue/abc",

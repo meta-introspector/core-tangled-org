@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { hydrateNotifications, type NotificationItem } from "./notifications";
-import { createBobbinClient, type BobbinContext } from "./client";
+import { hydrateNotifications, type NotificationItem } from "$lib/api/notifications";
+import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 
 const knotOffer: NotificationItem = {
 	uri: "at://did:web:knot.oyster.cafe/sh.tangled.knot.memberInvite/did:plc:limpet",

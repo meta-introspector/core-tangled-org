@@ -1,5 +1,5 @@
-import { authedGet, authedPost, type AppviewContext } from "./appview";
-import type { XrpcRequestInit } from "./client";
+import { authedGet, authedPost, type AppviewContext } from "$lib/api/appview";
+import type { XrpcRequestInit } from "$lib/api/client";
 
 // org.tangled.temp.site.getDomainClaim — domain is absent when unclaimed.
 interface DomainClaimResponse {

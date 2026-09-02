@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Button from "./Button.svelte";
-	import Modal from "./Modal.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Modal from "$lib/components/ui/Modal.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Modal",

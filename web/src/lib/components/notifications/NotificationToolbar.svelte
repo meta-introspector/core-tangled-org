@@ -8,7 +8,7 @@
 	import Inbox from "$icon/inbox";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
-	import type { CategoryFilter, ReadFilter } from "./types";
+	import type { CategoryFilter, ReadFilter } from "$lib/components/notifications/types";
 
 	interface Props {
 		readFilter?: ReadFilter;

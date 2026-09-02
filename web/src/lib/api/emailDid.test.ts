@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { resolveEmailToDid } from "./emailDid";
+import { resolveEmailToDid } from "$lib/api/emailDid";
 
 describe("resolveEmailToDid", () => {
 	it("short-circuits on an empty list without fetching", async () => {

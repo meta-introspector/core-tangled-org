@@ -16,10 +16,10 @@ import {
 	type LogCommit,
 	type TagEntry,
 	type TreeEntrySummary
-} from "./repo";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "./client";
-import type { NiceCommit } from "./diff";
-import type { RecordView, RepoRecord } from "./records";
+} from "$lib/api/repo";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
+import type { NiceCommit } from "$lib/api/diff";
+import type { RecordView, RepoRecord } from "$lib/api/records";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {

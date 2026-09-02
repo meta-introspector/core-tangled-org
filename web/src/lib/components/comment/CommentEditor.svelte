@@ -17,7 +17,7 @@
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
 	import type { CommentRecord } from "$lib/api/comment";
-	import type { ThreadInput } from "./comments";
+	import type { ThreadInput } from "$lib/components/comment/comments";
 
 	interface Props {
 		subjectUri: string;

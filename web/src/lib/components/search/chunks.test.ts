@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { chunkLines, matchCount } from "./chunks";
+import { chunkLines, matchCount } from "$lib/components/search/chunks";
 
 /** compact view of a line: line number + its spans as "plain" / "[match]" */
 const shape = (chunk: Parameters<typeof chunkLines>[0]) =>

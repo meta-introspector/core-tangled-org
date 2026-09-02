@@ -4,7 +4,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { count } from "$lib/api/count";
 	import { createLoad } from "$lib/action.svelte";
-	import type { RepoInfo } from "./types";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;

@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import ArrowRight from "$icon/arrow-right";
 	import ExternalLink from "$icon/external-link";
-	import Link from "./Link.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Link",

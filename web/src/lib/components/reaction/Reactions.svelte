@@ -4,15 +4,15 @@
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
-	import Reaction from "./Reaction.svelte";
-	import ReactionPicker from "./ReactionPicker.svelte";
+	import Reaction from "$lib/components/reaction/Reaction.svelte";
+	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
 		withViewerReaction,
 		withoutViewerReaction,
 		upsertViewerReaction,
 		type ReactionGroup,
 		type ReactionKind
-	} from "./reactions";
+	} from "$lib/components/reaction/reactions";
 
 	interface Props {
 		reactions: ReactionGroup[];

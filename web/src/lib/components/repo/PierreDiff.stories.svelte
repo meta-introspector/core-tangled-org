@@ -2,8 +2,8 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import { LineOp, type DiffFile } from "$lib/api/diff";
-	import { toFileDiffMetadata } from "./fileDiff";
-	import PierreDiff from "./PierreDiff.svelte";
+	import { toFileDiffMetadata } from "$lib/components/repo/fileDiff";
+	import PierreDiff from "$lib/components/repo/PierreDiff.svelte";
 
 	const context = (line: string) => ({ Op: LineOp.Context, Line: `${line}\n` });
 	const deletion = (line: string) => ({ Op: LineOp.Delete, Line: `${line}\n` });

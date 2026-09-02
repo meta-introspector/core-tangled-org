@@ -7,7 +7,7 @@ import {
 	stepStatuses,
 	toRows,
 	type LogStep
-} from "./logs";
+} from "$lib/components/repo/pipelines/logs";
 
 const start = (step: number, name: string, over: Record<string, unknown> = {}): LogFrame => ({
 	kind: "control",

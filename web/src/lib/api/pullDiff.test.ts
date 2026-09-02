@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "./client";
-import { gitTarget } from "./gitclient";
-import { fetchSides, loadDiff, resolveChange } from "./pullDiff";
-import type { MirrorFileDiff } from "./gitmirror";
+import { createBobbinClient } from "$lib/api/client";
+import { gitTarget } from "$lib/api/gitclient";
+import { fetchSides, loadDiff, resolveChange } from "$lib/api/pullDiff";
+import type { MirrorFileDiff } from "$lib/api/gitmirror";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,

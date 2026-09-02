@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Radio from "./Radio.svelte";
+	import Radio from "$lib/components/ui/Radio.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Radio",

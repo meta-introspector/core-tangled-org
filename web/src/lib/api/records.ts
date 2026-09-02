@@ -1,13 +1,13 @@
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
-import type * as ShTangledActorProfile from "./lexicons/types/sh/tangled/actor/profile";
-import type * as ShTangledPullGetPullView from "./lexicons/types/sh/tangled/pull/getPullView";
-import type * as ShTangledFeedStar from "./lexicons/types/sh/tangled/feed/star";
-import type * as ShTangledGraphVouch from "./lexicons/types/sh/tangled/graph/vouch";
-import type * as ShTangledRepo from "./lexicons/types/sh/tangled/repo";
-import type * as ShTangledRepoPull from "./lexicons/types/sh/tangled/repo/pull";
-import type * as ShTangledRepoPullStatus from "./lexicons/types/sh/tangled/repo/pull/status";
-import type * as ShTangledString from "./lexicons/types/sh/tangled/string";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import type * as ShTangledActorProfile from "$lib/api/lexicons/types/sh/tangled/actor/profile";
+import type * as ShTangledPullGetPullView from "$lib/api/lexicons/types/sh/tangled/pull/getPullView";
+import type * as ShTangledFeedStar from "$lib/api/lexicons/types/sh/tangled/feed/star";
+import type * as ShTangledGraphVouch from "$lib/api/lexicons/types/sh/tangled/graph/vouch";
+import type * as ShTangledRepo from "$lib/api/lexicons/types/sh/tangled/repo";
+import type * as ShTangledRepoPull from "$lib/api/lexicons/types/sh/tangled/repo/pull";
+import type * as ShTangledRepoPullStatus from "$lib/api/lexicons/types/sh/tangled/repo/pull/status";
+import type * as ShTangledString from "$lib/api/lexicons/types/sh/tangled/string";
 
 export interface RecordView<V> {
 	uri: string;

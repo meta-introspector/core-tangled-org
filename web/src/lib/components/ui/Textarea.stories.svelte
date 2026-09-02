@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Pencil from "$icon/pencil";
 	import Sun from "$icon/sun";
-	import Textarea from "./Textarea.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Textarea",

@@ -5,7 +5,7 @@
 	import Layers2 from "$icon/layers-2";
 	import Settings from "$icon/settings";
 	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import type { RepoCounts, RepoInfo } from "./types";
+	import type { RepoCounts, RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;

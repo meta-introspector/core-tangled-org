@@ -1,5 +1,5 @@
 import { error, type NumericRange } from "@sveltejs/kit";
-import { ClientResponseError } from "./client";
+import { ClientResponseError } from "$lib/api/client";
 
 export const httpStatusFor = (cause: unknown): number => {
 	if (cause instanceof ClientResponseError) {

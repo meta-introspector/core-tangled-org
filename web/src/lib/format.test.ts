@@ -6,7 +6,7 @@ import {
 	formatDateTime,
 	formatDuration,
 	relativeTime
-} from "./format";
+} from "$lib/format";
 
 describe("formatCount", () => {
 	it("leaves counts under a thousand alone", () => {

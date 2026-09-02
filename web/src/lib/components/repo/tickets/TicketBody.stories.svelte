@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TicketBody from "./TicketBody.svelte";
+	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
 
 	const sampleHtml = `<p>I'd like a <code>/trending</code> view that shows more than the five repositories currently listed in the timeline sidebar.</p>
 <ul><li>discover active projects</li><li>understand what's happening</li></ul>

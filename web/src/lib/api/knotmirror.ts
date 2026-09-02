@@ -1,11 +1,16 @@
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { createBobbinClient } from "./client";
-import { buildUrl, jsonGet, rawGet } from "./_request";
-import type { RepoTagResponse } from "./repo";
-import type * as RepoBlob from "./lexicons/types/sh/tangled/repo/blob";
-import type * as LegacyTree from "./lexicons/types/sh/tangled/git/temp/getTree";
-import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
-import { treeEntryKind, type BranchesResponse, type LogResponse, type TagsResponse } from "./repo";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { createBobbinClient } from "$lib/api/client";
+import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
+import type { RepoTagResponse } from "$lib/api/repo";
+import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
+import type * as LegacyTree from "$lib/api/lexicons/types/sh/tangled/git/temp/getTree";
+import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
+import {
+	treeEntryKind,
+	type BranchesResponse,
+	type LogResponse,
+	type TagsResponse
+} from "$lib/api/repo";
 
 const TREE_NSID = "sh.tangled.git.temp.getTree";
 const ENTRY_NSID = "sh.tangled.git.temp.getEntry";

@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import { compactRelativeTime } from "$lib/format";
-	import type { StringCardData } from "./types";
+	import type { StringCardData } from "$lib/components/profile/types";
 
 	let { entry }: { entry: StringCardData } = $props();
 </script>

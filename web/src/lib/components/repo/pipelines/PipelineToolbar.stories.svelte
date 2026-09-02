@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PipelineToolbar from "./PipelineToolbar.svelte";
+	import PipelineToolbar from "$lib/components/repo/pipelines/PipelineToolbar.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/PipelineToolbar",

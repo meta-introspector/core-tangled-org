@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import NotificationList from "./NotificationList.svelte";
-	import { notificationCategory } from "./notification";
-	import { notifications } from "./mock";
+	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
+	import { notificationCategory } from "$lib/components/notifications/notification";
+	import { notifications } from "$lib/components/notifications/mock";
 
 	const work = notifications.filter((n) => notificationCategory(n.type) === "work");
 	const social = notifications.filter((n) => notificationCategory(n.type) === "social");

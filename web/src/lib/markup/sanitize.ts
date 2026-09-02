@@ -1,6 +1,6 @@
 import sanitizeHtml from "sanitize-html";
-import { isRepoRelative, mediaSrcset, mediaUrl, treeUrl } from "./paths";
-import type { MarkupContext } from "./paths";
+import { isRepoRelative, mediaSrcset, mediaUrl, treeUrl } from "$lib/markup/paths";
+import type { MarkupContext } from "$lib/markup/paths";
 
 const HEADINGS = ["h1", "h2", "h3", "h4", "h5", "h6"];
 

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ClientResponseError } from "./client";
-import { classifyRepoAvailability, withAuthorHandles } from "./repoIndex";
+import { ClientResponseError } from "$lib/api/client";
+import { classifyRepoAvailability, withAuthorHandles } from "$lib/api/repoIndex";
 import type { CommitSummary } from "$lib/components/repo/types";
 
 const unsupported = () =>

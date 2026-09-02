@@ -33,8 +33,8 @@
 		crossfadeEasing,
 		EXIT_DURATION
 	} from "$lib/motion/spring";
-	import Steps from "./Steps.svelte";
-	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "./steps";
+	import Steps from "$lib/components/welcome/Steps.svelte";
+	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "$lib/components/welcome/steps";
 
 	interface Props {
 		step: number;

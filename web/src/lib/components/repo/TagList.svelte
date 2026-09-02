@@ -2,7 +2,7 @@
 	import { resolve } from "$app/paths";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TagSummary } from "./types";
+	import type { TagSummary } from "$lib/components/repo/types";
 
 	interface Props {
 		ownerHandle: string;

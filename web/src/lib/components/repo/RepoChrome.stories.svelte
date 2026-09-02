@@ -2,8 +2,8 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import repoRepochromeSkeletonFixture from "$lib/bones/repo-repochrome--skeleton-fixture.bones.json";
-	import RepoChrome from "./RepoChrome.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
+	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
+	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

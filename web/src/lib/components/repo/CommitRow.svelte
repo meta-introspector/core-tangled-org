@@ -9,8 +9,8 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary } from "./types";
+	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary } from "$lib/components/repo/types";
 
 	interface Props {
 		ownerHandle: string;

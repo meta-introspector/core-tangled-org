@@ -1,11 +1,11 @@
 <script lang="ts">
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import PipelineCard from "./PipelineCard.svelte";
-	import PipelineEmptyState from "./PipelineEmptyState.svelte";
+	import PipelineCard from "$lib/components/repo/pipelines/PipelineCard.svelte";
+	import PipelineEmptyState from "$lib/components/repo/pipelines/PipelineEmptyState.svelte";
 	import type { PipelineSummary } from "$lib/components/repo/types";
 	import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
-	import type { PipelineFilter } from "./pipeline";
-	import { pollPipelineCollection } from "./livePipelines";
+	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
+	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons";
 

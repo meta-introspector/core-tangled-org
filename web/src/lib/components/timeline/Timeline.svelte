@@ -1,8 +1,8 @@
 <script lang="ts">
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TimelineRepoEvent from "./TimelineRepoEvent.svelte";
-	import TimelineStarEvent from "./TimelineStarEvent.svelte";
-	import TimelineFollowEvent from "./TimelineFollowEvent.svelte";
+	import TimelineRepoEvent from "$lib/components/timeline/TimelineRepoEvent.svelte";
+	import TimelineStarEvent from "$lib/components/timeline/TimelineStarEvent.svelte";
+	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {

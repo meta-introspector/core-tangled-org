@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Separator from "./Separator.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Separator",

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import PipelineList from "./PipelineList.svelte";
+	import PipelineList from "$lib/components/repo/pipelines/PipelineList.svelte";
 	import { pipelines } from "$fixtures/pipelines";
 	import { expect, fn, waitFor } from "storybook/test";
 

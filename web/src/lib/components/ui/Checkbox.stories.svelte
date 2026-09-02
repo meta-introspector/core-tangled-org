@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Checkbox from "./Checkbox.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Checkbox",

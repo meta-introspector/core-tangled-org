@@ -36,9 +36,9 @@
 	import type { PipelineStatus } from "$lib/components/repo/types";
 	import { formatDuration } from "$lib/format";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import StepStatusIcon from "./StepStatusIcon.svelte";
-	import { isLive } from "./pipeline";
-	import { narrate, stepStatuses, type LogStep } from "./logs";
+	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
+	import { isLive } from "$lib/components/repo/pipelines/pipeline";
+	import { narrate, stepStatuses, type LogStep } from "$lib/components/repo/pipelines/logs";
 
 	interface Props {
 		steps: LogStep[];

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Elapsed from "./Elapsed.svelte";
+	import Elapsed from "$lib/components/repo/pipelines/Elapsed.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pipelines/Elapsed",

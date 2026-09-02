@@ -1,6 +1,6 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
-import { items } from "./pagination";
+import type { BobbinContext } from "$lib/api/client";
+import { items } from "$lib/api/pagination";
 
 export const resolvePushAccess = async (
 	ctx: BobbinContext,

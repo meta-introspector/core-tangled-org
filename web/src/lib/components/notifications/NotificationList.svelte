@@ -2,10 +2,10 @@
 	import BellOff from "$icon/bell-off";
 	import Inbox from "$icon/inbox";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import NotificationItem from "./NotificationItem.svelte";
-	import { groupNotificationsByDate } from "./notification";
+	import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
+	import { groupNotificationsByDate } from "$lib/components/notifications/notification";
 	import { formatCount } from "$lib/format";
-	import type { NotificationSummary, ReadFilter } from "./types";
+	import type { NotificationSummary, ReadFilter } from "$lib/components/notifications/types";
 
 	interface Props {
 		notifications: NotificationSummary[];

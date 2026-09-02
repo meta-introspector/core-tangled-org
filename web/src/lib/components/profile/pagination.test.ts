@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { createOffsetPager, discoveredPageCount, pageCount, pageRows } from "./pagination.svelte";
+import {
+	createOffsetPager,
+	discoveredPageCount,
+	pageCount,
+	pageRows
+} from "$lib/components/profile/pagination.svelte";
 
 describe("profile pagination counts", () => {
 	it("uses the known total for profile lists", () => {

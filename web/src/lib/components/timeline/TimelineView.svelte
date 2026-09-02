@@ -3,13 +3,13 @@
 	import GalleryVertical from "$icon/gallery-vertical";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import Announcements from "./Announcements.svelte";
-	import NotificationsPreview from "./NotificationsPreview.svelte";
-	import RecentsPreview from "./RecentsPreview.svelte";
-	import Timeline from "./Timeline.svelte";
-	import TimelineSkeleton from "./TimelineSkeleton.svelte";
-	import TrendingRepos from "./TrendingRepos.svelte";
-	import TrendingSkeleton from "./TrendingSkeleton.svelte";
+	import Announcements from "$lib/components/timeline/Announcements.svelte";
+	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
+	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
+	import Timeline from "$lib/components/timeline/Timeline.svelte";
+	import TimelineSkeleton from "$lib/components/timeline/TimelineSkeleton.svelte";
+	import TrendingRepos from "$lib/components/timeline/TrendingRepos.svelte";
+	import TrendingSkeleton from "$lib/components/timeline/TrendingSkeleton.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 

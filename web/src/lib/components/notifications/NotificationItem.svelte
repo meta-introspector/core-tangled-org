@@ -40,15 +40,15 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import NotificationOfferAction from "./NotificationOfferAction.svelte";
+	import NotificationOfferAction from "$lib/components/notifications/NotificationOfferAction.svelte";
 	import {
 		notificationHref,
 		notificationIcon,
 		notificationPhrase,
 		notificationTarget,
 		notificationTone
-	} from "./notification";
-	import type { NotificationSummary } from "./types";
+	} from "$lib/components/notifications/notification";
+	import type { NotificationSummary } from "$lib/components/notifications/types";
 
 	interface Props {
 		notification: NotificationSummary;

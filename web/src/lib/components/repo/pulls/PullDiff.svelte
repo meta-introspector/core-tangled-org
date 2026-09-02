@@ -15,7 +15,7 @@
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import PullDiffFiles from "./PullDiffFiles.svelte";
+	import PullDiffFiles from "$lib/components/repo/pulls/PullDiffFiles.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";

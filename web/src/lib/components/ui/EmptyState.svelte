@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Card, { type CardVariants } from "./Card.svelte";
+	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 

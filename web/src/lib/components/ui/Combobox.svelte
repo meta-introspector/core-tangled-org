@@ -34,8 +34,12 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tick } from "svelte";
-	import Input from "./Input.svelte";
-	import { selectField, type SelectAlign, type SelectOption } from "./selectField";
+	import Input from "$lib/components/ui/Input.svelte";
+	import {
+		selectField,
+		type SelectAlign,
+		type SelectOption
+	} from "$lib/components/ui/selectField";
 
 	interface Props {
 		options: SelectOption[];

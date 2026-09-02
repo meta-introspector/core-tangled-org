@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ColorBall from "./ColorBall.svelte";
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ColorBall",

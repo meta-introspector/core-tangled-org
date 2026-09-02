@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import SettingsNav, { type SettingsNavItem } from "./SettingsNav.svelte";
+	import SettingsNav, { type SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 
 	interface Props {
 		items: SettingsNavItem[];

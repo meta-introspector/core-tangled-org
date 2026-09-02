@@ -6,7 +6,7 @@
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import { repoKey, type PersonData, type RepoCardData } from "$lib/components/profile/types";
-	import StepHeader from "./StepHeader.svelte";
+	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
 
 	let {
 		people,

@@ -9,9 +9,9 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import StarButton from "./StarButton.svelte";
-	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
-	import SubscribeButton from "./SubscribeButton.svelte";
+	import StarButton from "$lib/components/repo/StarButton.svelte";
+	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
+	import SubscribeButton from "$lib/components/repo/SubscribeButton.svelte";
 	import { formatCount } from "$lib/format";
 	interface Props {
 		repo: RepoInfo;

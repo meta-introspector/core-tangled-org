@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rangeFor, type RangeMode } from "./rangeMode";
+import { rangeFor, type RangeMode } from "$lib/components/ui/rangeMode";
 
 // 5 rows, the range sits on 1..3, and nothing shorter than 3 rows is legal
 const at = (mode: RangeMode, row: number, moving: "start" | "end" = "start") =>

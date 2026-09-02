@@ -10,7 +10,7 @@ import {
 	getSession
 } from "@atcute/oauth-browser-client";
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth } from "./auth.svelte";
+import { createAuth } from "$lib/auth.svelte";
 
 interface MockAgent {
 	sub: string;
