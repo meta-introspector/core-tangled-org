@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import { vi } from "vitest";
 	import StarButton from "./StarButton.svelte";
 
 	// the toggle (create/delete) goes through the mock agent's handler, so a story
@@ -65,26 +66,30 @@
 	const toggleError = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Star" });
 		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() =>
-			expect(canvas.getByRole("button", { name: "Star" })).toHaveAttribute(
-				"data-variant",
-				"danger"
-			)
-		);
-		await userEvent.hover(button);
-		await waitFor(() =>
-			expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
-		);
-		await waitFor(
-			() =>
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			await userEvent.click(button);
+			await waitFor(() =>
+				expect(canvas.getByRole("button", { name: "Star" })).toHaveAttribute(
+					"data-variant",
+					"danger"
+				)
+			);
+			await userEvent.hover(button);
+			await waitFor(() =>
+				expect(screen.getByRole("tooltip")).toHaveTextContent("Something went wrong")
+			);
+			await vi.advanceTimersByTimeAsync(2000);
+			await waitFor(() =>
 				expect(canvas.getByRole("button", { name: "Star" })).not.toHaveAttribute(
 					"data-variant",
 					"danger"
-				),
-			{ timeout: 3000 }
-		);
-		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
+				)
+			);
+			await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
+		} finally {
+			vi.useRealTimers();
+		}
 	};
 
 	const signedOutStars = async ({ canvas }: PlayContext) => {

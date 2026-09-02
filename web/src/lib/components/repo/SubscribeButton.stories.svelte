@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
+	import { vi } from "vitest";
 	import SubscribeButton from "./SubscribeButton.svelte";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
@@ -43,6 +44,11 @@
 
 	// the toggle (create/delete) goes through the mock agent's handler instead, so a
 	// story that needs a successful toggle passes `respond` on the auth parameter.
+	const fakeTimers = () => {
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		return () => vi.useRealTimers();
+	};
+
 	const respond = (pathname: string): Response => {
 		if (pathname.includes("createRecord")) {
 			return Response.json({
@@ -109,13 +115,12 @@
 				"Could not load subscription state"
 			)
 		);
-		await waitFor(
-			() =>
-				expect(canvas.getByRole("button", { name: /^watch$/i })).not.toHaveAttribute(
-					"data-variant",
-					"danger"
-				),
-			{ timeout: 3000 }
+		await vi.advanceTimersByTimeAsync(2000);
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: /^watch$/i })).not.toHaveAttribute(
+				"data-variant",
+				"danger"
+			)
 		);
 		await waitFor(() => expect(canvas.queryByRole("tooltip")).toBeNull());
 	};
@@ -125,11 +130,15 @@
 	const toggleError = async ({ canvas }: PlayContext) => {
 		const button = await watchButton(canvas);
 		await waitFor(() => expect(button).toBeEnabled());
-		await userEvent.click(button);
-		await waitFor(() => expect(button).toHaveAttribute("data-variant", "danger"));
-		await waitFor(() => expect(button).not.toHaveAttribute("data-variant", "danger"), {
-			timeout: 3000
-		});
+		vi.useFakeTimers({ shouldAdvanceTime: true });
+		try {
+			await userEvent.click(button);
+			await waitFor(() => expect(button).toHaveAttribute("data-variant", "danger"));
+			await vi.advanceTimersByTimeAsync(2000);
+			await waitFor(() => expect(button).not.toHaveAttribute("data-variant", "danger"));
+		} finally {
+			vi.useRealTimers();
+		}
 	};
 
 	const { Story } = defineMeta({
@@ -180,7 +189,13 @@
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
-<Story name="Load error" asChild play={loadError} parameters={{ auth: true, fetchMode: "error" }}>
+<Story
+	name="Load error"
+	asChild
+	play={loadError}
+	beforeEach={fakeTimers}
+	parameters={{ auth: true, fetchMode: "error" }}
+>
 	<SubscribeButton repoDid="did:plc:repo" />
 </Story>
 
