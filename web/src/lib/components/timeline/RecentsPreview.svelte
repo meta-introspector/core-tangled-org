@@ -1,6 +1,7 @@
 <script lang="ts">
 	import History from "$icon/history";
 	import Route from "$icon/route";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import PreviewCard from "./PreviewCard.svelte";
 	import PreviewEmpty from "./PreviewEmpty.svelte";
 	import RecentItem, { recentPath } from "./RecentItem.svelte";
@@ -20,7 +21,7 @@
 		</div>
 	{:else}
 		<PreviewEmpty icon={Route}>
-			<p class="text-foreground-subtle">No recent pages yet.</p>
+			<EmptyState size="inline" message="No recent pages yet." class="justify-center" />
 		</PreviewEmpty>
 	{/if}
 </PreviewCard>

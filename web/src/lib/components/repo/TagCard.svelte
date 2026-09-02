@@ -83,7 +83,7 @@
 				<p class="cursor-text py-2 whitespace-pre-wrap">{messageParts[1]}</p>
 			{/if}
 		{:else}
-			<p class="text-foreground-muted italic">No message</p>
+			<EmptyState size="inline" message="No message" class="italic" />
 		{/if}
 	</div>
 </div>
