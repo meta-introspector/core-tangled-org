@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import OverviewTab from "./OverviewTab.svelte";
-	import type { RepoCardData } from "../types";
+	import type { RepoCardData } from "$lib/components/profile/types";
 
 	const pinned: RepoCardData[] = Array.from({ length: 6 }, (_, index) => ({
 		name: `pinned-${index}`,

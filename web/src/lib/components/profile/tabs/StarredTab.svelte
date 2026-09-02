@@ -5,11 +5,11 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import PagedList from "../PagedList.svelte";
-	import { createOffsetPager, pageCount } from "../pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "../pages";
+	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchStarredPage } from "$lib/components/profile/pages";
 	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
-	import type { StarData } from "../types";
+	import type { StarData } from "$lib/components/profile/types";
 
 	interface Props {
 		initial: StarData[];

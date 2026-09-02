@@ -36,9 +36,9 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Button from "../ui/Button.svelte";
-	import Dropdown from "../ui/Dropdown.svelte";
-	import DropdownItem from "../ui/DropdownItem.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import BookPlus from "$icon/book-plus";
@@ -48,13 +48,13 @@
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
 	import UserIcon from "$icon/user";
-	import Spinner from "../ui/Spinner.svelte";
-	import Logo from "../ui/Logo.svelte";
-	import User from "../ui/User.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Logo from "$lib/components/ui/Logo.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import TopbarSearch from "./TopbarSearch.svelte";
-	import NotificationBell from "../notifications/NotificationBell.svelte";
+	import NotificationBell from "$lib/components/notifications/NotificationBell.svelte";
 	import type { AuthAccount, CurrentUser } from "$lib/auth.svelte";
-	import Separator from "../ui/Separator.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		variant: NonNullable<TopbarVariants["variant"]>;

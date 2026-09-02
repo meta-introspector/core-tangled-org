@@ -6,12 +6,12 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorBox from "$lib/components/ui/Error.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import CodeResultCard from "../CodeResultCard.svelte";
-	import SearchBar from "../SearchBar.svelte";
-	import SearchSidebar from "../SearchSidebar.svelte";
-	import { searchUrl } from "../SearchTabs.svelte";
-	import { matchCount } from "../chunks";
-	import { createCodeSearch } from "../codeSearch.svelte";
+	import CodeResultCard from "$lib/components/search/CodeResultCard.svelte";
+	import SearchBar from "$lib/components/search/SearchBar.svelte";
+	import SearchSidebar from "$lib/components/search/SearchSidebar.svelte";
+	import { searchUrl } from "$lib/components/search/SearchTabs.svelte";
+	import { matchCount } from "$lib/components/search/chunks";
+	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
 
 	interface Props {
 		/** the committed query from the url */

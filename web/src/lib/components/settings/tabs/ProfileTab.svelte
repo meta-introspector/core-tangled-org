@@ -7,11 +7,11 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
-	import SettingsSection from "../SettingsSection.svelte";
-	import SettingsRow from "../SettingsRow.svelte";
-	import SettingsSaveBar from "../SettingsSaveBar.svelte";
-	import CodeChip from "../CodeChip.svelte";
-	import ThemePicker from "../ThemePicker.svelte";
+	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
+	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
+	import CodeChip from "$lib/components/settings/CodeChip.svelte";
+	import ThemePicker from "$lib/components/settings/ThemePicker.svelte";
 	import { createLoad } from "$lib/action.svelte";
 	import Pencil from "$icon/pencil";
 	import Key from "$icon/key";

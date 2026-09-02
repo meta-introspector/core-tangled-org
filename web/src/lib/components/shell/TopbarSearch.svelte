@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Search from "$icon/search";
-	import Input from "../ui/Input.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
 
 	interface Props {
 		class?: string;
