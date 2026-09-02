@@ -5,6 +5,7 @@
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import PipelineWorkflows from "../pipelines/PipelineWorkflows.svelte";
@@ -99,7 +100,7 @@
 					/>
 				{/if}
 			{/await}
-			<span class="after:text-foreground-muted after:content-['·']"></span>
+			<Separator variant="dot" class="text-foreground-muted" />
 		{/if}
 		{#if commit.commentCount !== undefined}
 			<div class="flex items-center gap-2 px-1 text-foreground-muted">
