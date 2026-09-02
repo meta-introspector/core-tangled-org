@@ -37,7 +37,7 @@
 	});
 
 	// the pull page is full screen view
-	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/"));
+	const bare = $derived((page.route.id ?? "").startsWith("/[handle]/[repo]/pulls/[aturi]"));
 	const standalone = $derived((page.route.id ?? "").endsWith("/fork"));
 
 	// commit and pull pages break out of the reading column, everything else
