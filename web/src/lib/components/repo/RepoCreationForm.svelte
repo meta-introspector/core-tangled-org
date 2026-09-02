@@ -135,15 +135,14 @@
 							<Avatar did={user?.did} handle={user?.handle} size="regular" />
 							<span>{user?.handle ?? "…"}</span>
 						</div>
-						<input
+						<Input
 							id="repo_name"
 							name="repo_name"
-							type="text"
 							placeholder="repository-name"
 							maxlength={100}
 							bind:value={name}
 							required
-							class="flex-1 rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none md:rounded-l-none md:rounded-r"
+							class="flex-1 md:rounded-l-none md:rounded-r"
 						/>
 					</div>
 					<p class="mt-1 typography-paragraph-small text-foreground-subtle">
@@ -159,14 +158,12 @@
 					>
 						Description
 					</label>
-					<input
+					<Input
 						id="repo_description"
 						name="description"
-						type="text"
 						placeholder="A brief description of your project..."
 						maxlength={140}
 						bind:value={description}
-						class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 					/>
 					<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 						{[...description].length}/140 characters
@@ -198,13 +195,11 @@
 						>
 							Default branch
 						</label>
-						<input
+						<Input
 							id="default_branch"
 							name="branch"
-							type="text"
 							bind:value={defaultBranch}
 							required
-							class="w-full rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none"
 						/>
 						<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 							The primary branch where development happens. Common choices are "main"
