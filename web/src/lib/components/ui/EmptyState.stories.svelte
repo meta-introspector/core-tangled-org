@@ -27,3 +27,5 @@
 	name="Card"
 	args={{ message: "No issues yet.", icon: Inbox, shadow: true, background: true }}
 />
+
+<Story name="Inline" args={{ size: "inline", message: "No comments yet." }} />
