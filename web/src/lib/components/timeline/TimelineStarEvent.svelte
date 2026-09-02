@@ -2,8 +2,8 @@
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import TimelineCard from "./TimelineCard.svelte";
-	import { relativeTime } from "$lib/format";
 	import { toRepoCard, repoHref } from "./mappers";
 	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
@@ -23,7 +23,7 @@
 		<a href={repoHref(event.repo)} class="text-foreground-default"
 			>{event.repo.owner.handle}/{event.repo.slug}</a
 		>
-		<span class="text-foreground-subtle">{relativeTime(eventAt)}</span>
+		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}
 
 	<RepoCard

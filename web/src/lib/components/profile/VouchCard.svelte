@@ -2,29 +2,28 @@
 	import { resolve } from "$app/paths";
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
-	import { relativeTime } from "$lib/format";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { VouchData } from "./types";
 
 	let { vouch, profileLabel }: { vouch: VouchData; profileLabel: string } = $props();
 
 	const denounce = $derived(vouch.kind === "denounce");
 	const outgoing = $derived(vouch.direction === "outgoing");
+	const tone = $derived(
+		denounce
+			? { bg: "bg-background-danger-subtle", fg: "text-foreground-danger" }
+			: { bg: "bg-background-success-subtle", fg: "text-foreground-success" }
+	);
 </script>
 
 <div class="relative z-10 -ml-4 flex items-start gap-3">
 	<div
-		class={`flex size-8 shrink-0 items-center justify-center rounded-full border border-border-default ${denounce ? "bg-background-danger-subtle" : "bg-background-success-subtle"}`}
+		class={`flex size-8 shrink-0 items-center justify-center rounded-full border border-border-default ${tone.bg}`}
 	>
 		{#if outgoing}
-			<ArrowUpRight
-				class={`size-5 ${denounce ? "text-foreground-danger" : "text-foreground-success"}`}
-				aria-hidden="true"
-			/>
+			<ArrowUpRight class={`size-5 ${tone.fg}`} aria-hidden="true" />
 		{:else}
-			<ArrowDownLeft
-				class={`size-5 ${denounce ? "text-foreground-danger" : "text-foreground-success"}`}
-				aria-hidden="true"
-			/>
+			<ArrowDownLeft class={`size-5 ${tone.fg}`} aria-hidden="true" />
 		{/if}
 	</div>
 
@@ -45,9 +44,10 @@
 			{:else}
 				<span class="font-medium">{profileLabel}</span>
 			{/if}
-			<span class="typography-paragraph-small text-foreground-placeholder"
-				>{relativeTime(vouch.createdAt)}</span
-			>
+			<TimeAgo
+				value={vouch.createdAt}
+				class="typography-paragraph-small text-foreground-placeholder"
+			/>
 		</div>
 		{#if vouch.reason}
 			<p class="typography-paragraph-small text-foreground-subtle">{vouch.reason}</p>
