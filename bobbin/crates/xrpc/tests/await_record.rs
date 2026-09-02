@@ -14,7 +14,7 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_xrpc::{AppState, MaxAwaiting, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
-use jacquard_common::types::string::{AtUri, Cid};
+use jacquard_common::types::string::AtUri;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use url::Url;

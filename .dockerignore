@@ -10,7 +10,8 @@ genjwks.out
 blog/build
 build/
 .wrangler/
-localinfra/certs/root.key
+localinfra/certs/*.key
+localinfra/ncps-secret-key
 
 appview/pages/static/tw.css
 appview/pages/static/x

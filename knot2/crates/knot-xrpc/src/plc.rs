@@ -488,4 +488,21 @@ mod backoff_tests {
             "the sweep parks the repository on the twelfth failure"
         );
     }
+
+    #[test]
+    fn a_repository_parks_after_five_hours_of_failing_at_every_due_time() {
+        let mut memory = SweepMemory::default();
+        let did = "did:plc:nelpet";
+        let due_at_last_retry = (1..MAX_ATTEMPTS).fold(0u64, |now, _| {
+            memory.schedule(did, now);
+            memory.waiting[did].due_at_micros
+        });
+        assert_eq!(
+            (memory.is_parked(did), due_at_last_retry / 1_000_000),
+            (false, 18_210),
+            "the eleven delays sum to five hours, so the test asserts the arithmetic instead of sleeping"
+        );
+        memory.schedule(did, due_at_last_retry);
+        assert!(memory.is_parked(did), "the twelfth failure parks the repo");
+    }
 }

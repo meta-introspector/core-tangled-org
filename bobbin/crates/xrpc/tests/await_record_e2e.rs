@@ -144,6 +144,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         hydrant_base: Url::parse("ws://hydrant.invalid").unwrap(),
         start_cursor: HydrantCursor::new(0),
         parallelism: bobbin_ingest::DEFAULT_INGEST_PARALLELISM,
+        idle_promote_min_events: bobbin_ingest::DEFAULT_IDLE_PROMOTE_MIN_EVENTS,
     };
     let ingesting = tokio::spawn(run_ingest(config, ingest));
     let answer = tokio::time::timeout(Duration::from_secs(10), router(state).oneshot(request))

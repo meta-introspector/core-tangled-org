@@ -4,6 +4,13 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/../.." && pwd)
 image_root="${1:-$repo/out/localinfra-spindle-images}"
 
+case "$image_root" in
+  /)
+    printf 'refusing / as the image root: this script deletes paths under it.\n' >&2
+    exit 1
+    ;;
+esac
+
 mkdir -p "$image_root"
 
 extract_image() {
@@ -15,13 +22,13 @@ extract_image() {
     tarball=$(nix build "$repo#$package" --no-link --print-out-paths)
 
     [ -d "$image_root/$name" ] && chmod -R +w "$image_root/$name" || true
-    rm -rf "$image_root/$name"
+    rm -rf "${image_root:?}/$name"
     mkdir -p "$image_root/$name"
     tar -C "$image_root/$name" -xzf "$tarball"
 
     local alias
     for alias in "$@"; do
-        rm -rf "$image_root/$alias"
+        rm -rf "${image_root:?}/$alias"
         ln -s "$name" "$image_root/$alias"
     done
 }

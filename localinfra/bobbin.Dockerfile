@@ -1,5 +1,5 @@
 # Development only. Not for production use.
-FROM rust:1.96-slim-trixie
+FROM rust:1.96.0-slim-trixie
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates pkg-config perl make cmake clang mold git curl wget \

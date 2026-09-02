@@ -1,6 +1,7 @@
 mod acme;
 mod altsvc;
 mod compression;
+mod cors;
 mod limits;
 mod peer;
 mod protocol;
@@ -184,9 +185,9 @@ pub async fn serve(
         .as_ref()
         .and_then(|setup| setup.internal.as_ref())
         .is_some();
-    let base = base_router(app, early_data_safe);
+    let base = cors::preflight(base_router(app, early_data_safe));
     let internal_router = wants_internal.then(|| finish(base.clone()));
-    let router = finish(robustness::apply(base, layers));
+    let router = finish(cors::origin_header(robustness::apply(base, layers)));
     let listener = TcpListener::bind(http_addr.get()).await?;
 
     let Some(setup) = tls else {
@@ -301,7 +302,8 @@ mod tests {
         let full = RequiresFullHandshake::new(
             Router::new().route("/git-upload-pack", post(|| async { "pack" })),
         );
-        finish(robustness::apply(base_router(full, safe), test_layers()))
+        let base = cors::preflight(base_router(full, safe));
+        finish(cors::origin_header(robustness::apply(base, test_layers())))
     }
 
     fn tight_layers() -> robustness::GuardLayers {
@@ -348,6 +350,21 @@ mod tests {
             .body(Body::empty())
             .unwrap();
         assert_eq!(status_of(request).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_preflight_in_early_data_is_answered_and_not_deferred_to_425() {
+        let request = Request::options("/git-upload-pack")
+            .header("early-data", "1")
+            .header(http::header::ORIGIN, "https://tangled.org")
+            .header(http::header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+            .body(Body::empty())
+            .unwrap();
+        let answer = status_of(request).await;
+        assert!(
+            answer.is_success(),
+            "a preflight answer is a constant, so replaying one doesn't get an attacker a write: got {answer}"
+        );
     }
 
     #[tokio::test]
