@@ -2,7 +2,6 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import StarredBy from "./StarredBy.svelte";
 
-	// skeleton capture spreads short and long handles across the 50-row page
 	const handles = [
 		"joshka.net",
 		"byjp.me",
@@ -18,7 +17,7 @@
 		createdAt: new Date(Date.UTC(2026, 7, 19 - index, 9, 0, 0)).toISOString()
 	}));
 
-	const { Story } = defineMeta({ title: "Repo/StarredByList" });
+	const { Story } = defineMeta({ title: "Bones/StarredBy" });
 </script>
 
 <Story name="Skeleton fixture" asChild>

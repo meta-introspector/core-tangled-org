@@ -8,7 +8,7 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
+	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import StarButton from "./StarButton.svelte";
 	import type { RepoCounts, RepoInfo, RepoSource } from "./types";
 	import SubscribeButton from "./SubscribeButton.svelte";
@@ -57,7 +57,7 @@
 					<Pending>
 						{#snippet skeleton()}
 							<Bones
-								capture={uiLoadingprimitivesCount}
+								capture={bonesLoadingprimitivesCount}
 								class="inline-block w-8 align-middle"
 							/>
 						{/snippet}

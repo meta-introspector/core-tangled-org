@@ -30,12 +30,14 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Plus from "$icon/plus";
 	import { createAction } from "$lib/action.svelte";
-	import repoCreationoptionsLoadingRow from "$lib/bones/repo-repocreationoptions--loading-row.bones.json";
+	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
 	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 
@@ -217,7 +219,7 @@
 					</div>
 					<div class="space-y-2">
 						{#if knotOptions === null}
-							<Bones capture={repoCreationoptionsLoadingRow} class="w-36.25" />
+							<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 						{:else}
 							{#each knotOptions as knot (knot)}
 								<div>
@@ -273,7 +275,7 @@
 						>
 					</div>
 					{#await spindles}
-						<Bones capture={repoCreationoptionsLoadingRow} class="w-36.25" />
+						<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 					{:then options}
 						{#each options as spindle (spindle)}
 							<div>
