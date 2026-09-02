@@ -446,6 +446,7 @@ services:
       DELIBERI_TRUSTED_SERVICE_DIDS: did:web:mirror.tngl.boltless.dev
     volumes:
       - deliberi-data:/var/lib/deliberi
+      - init-state:/shared:ro
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://localhost:6565/xrpc/_health"]
@@ -458,6 +459,8 @@ services:
     depends_on:
       pds:
         condition: service_healthy
+      init-accounts:
+        condition: service_completed_successfully
     networks: [tngl]
 
   pdsls:
