@@ -58,38 +58,50 @@ describe("availableSpindles", () => {
 
 describe("availableKnots", () => {
 	it("merges owned knots and memberships", async () => {
-		const responses = [
-			{
+		const call = vi.fn(async (_schema: unknown, _options: unknown) => ({
+			ok: true,
+			data: {
 				items: [
 					{
 						uri: "at://did:plc:alice/sh.tangled.knot/owned.example",
 						value: {}
 					}
 				]
-			},
-			{
-				items: [
-					{
-						uri: "at://did:plc:owner/sh.tangled.knot.member/one",
-						value: { domain: "member.example" }
-					},
-					{
-						uri: "at://did:plc:owner/sh.tangled.knot.member/two",
-						value: { domain: "owned.example" }
-					}
-				]
 			}
-		];
-		const call = vi.fn(async (_schema: unknown, _options: unknown) => ({
-			ok: true,
-			data: responses.shift()
 		}));
-		const ctx = { xrpc: { call } } as unknown as BobbinContext;
+		const fetch = vi.fn(
+			async () =>
+				new Response(
+					JSON.stringify({
+						items: [
+							{
+								uri: "at://did:plc:owner/sh.tangled.knot.member/one",
+								value: { domain: "member.example" }
+							},
+							{
+								uri: "at://did:plc:owner/sh.tangled.knot.member/two",
+								value: { domain: "owned.example" }
+							}
+						]
+					}),
+					{ status: 200, headers: { "content-type": "application/json" } }
+				)
+		);
+		const ctx = {
+			xrpc: { call },
+			serviceUrl: "https://bobbin.example",
+			fetch
+		} as unknown as BobbinContext;
 
 		await expect(availableKnots(ctx, did)).resolves.toEqual([
 			"member.example",
 			"owned.example"
 		]);
-		expect(call).toHaveBeenCalledTimes(2);
+		expect(call).toHaveBeenCalledTimes(1);
+		expect(fetch).toHaveBeenCalledTimes(1);
+		const [url] = fetch.mock.calls[0];
+		expect(String(url)).toBe(
+			"https://bobbin.example/xrpc/sh.tangled.knot.listMembers?subject=did%3Aplc%3Aalice&limit=1000"
+		);
 	});
 });
