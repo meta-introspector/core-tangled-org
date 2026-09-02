@@ -24,7 +24,7 @@
 			bind:value={query}
 			{placeholder}
 			iconLeft={Search}
-			class={mono ? "flex-1 font-mono" : "flex-1"}
+			class={mono ? "flex-1 typography-monospace-regular" : "flex-1"}
 		/>
 		<Button type="submit" icon={Search} aria-label="Search" />
 	</ButtonGroup>

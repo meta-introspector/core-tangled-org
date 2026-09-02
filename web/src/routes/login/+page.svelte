@@ -76,12 +76,12 @@
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in.
 				If you're unsure, this is likely your Tangled
 				<code
-					class="rounded-sm bg-background-inset px-1 typography-monospace-small font-mono text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 typography-monospace-small text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded-sm bg-background-inset px-1 typography-monospace-small font-mono text-foreground-default"
+					class="rounded-sm bg-background-inset px-1 typography-monospace-small text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
