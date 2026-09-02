@@ -2,7 +2,7 @@
 	import { untrack } from "svelte";
 	import { hasTextView, type BlobKind, type RepoBlobView } from "$lib/api/blob";
 	import BlobHeader from "./BlobHeader.svelte";
-	import { languageForPath } from "./language-colors";
+	import { languageForPath } from "./languageColors";
 	import LastCommitPanel from "./LastCommitPanel.svelte";
 	import PierreFile from "./PierreFile.svelte";
 	import { baseName, rawBlobHref } from "./urls";
