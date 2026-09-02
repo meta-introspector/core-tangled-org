@@ -104,9 +104,6 @@ func (b *NixStoreUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request
 
 	case http.MethodPut:
 		switch {
-		case relPath == "nix-cache-info":
-			b.putCacheInfo(w, r)
-			return
 		case isNarObjectPath(relPath):
 			b.putNar(w, r, relPath)
 			return
@@ -127,11 +124,6 @@ func (b *NixStoreUploadBackend) serveCacheInfo(w http.ResponseWriter, r *http.Re
 		return
 	}
 	_, _ = w.Write([]byte(nixStoreCacheInfo))
-}
-
-func (b *NixStoreUploadBackend) putCacheInfo(w http.ResponseWriter, r *http.Request) {
-	_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, int64(len(nixStoreCacheInfo))+1))
-	w.WriteHeader(http.StatusOK)
 }
 
 func (b *NixStoreUploadBackend) serveNarinfo(w http.ResponseWriter, r *http.Request, relPath string) {

@@ -23,7 +23,42 @@ func newHTTPUploadProxyBackend(target *url.URL, readUpstreams []CacheUpstream, l
 	return &httpUploadBackend{handler: uploadProxyHandler(target, readUpstreams, logger)}
 }
 
+func serveUploadCacheInfo(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/x-nix-cache-info")
+	if r.Method == http.MethodGet {
+		_, _ = io.WriteString(w, nixStoreCacheInfo)
+	}
+}
+
 func (b *httpUploadBackend) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	relPath, err := normalizeUploadCachePath(r.URL.Path)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.RawQuery == "" {
+		if relPath == "nix-cache-info" {
+			serveUploadCacheInfo(w, r)
+			return
+		}
+		if isNarinfoObjectPath(relPath) {
+			b.handler.ServeHTTP(w, r)
+			return
+		}
+		if isNarObjectPath(relPath) {
+			http.NotFound(w, r)
+			return
+		}
+	}
+	if r.Method != http.MethodPut {
+		w.Header().Set("Allow", http.MethodPut)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if r.URL.RawQuery != "" || (!isNarObjectPath(relPath) && !isNarinfoObjectPath(relPath)) {
+		http.NotFound(w, r)
+		return
+	}
 	b.handler.ServeHTTP(w, r)
 }
 

@@ -119,8 +119,8 @@ func TestNixStoreBackendNixCacheInfo(t *testing.T) {
 
 	rec = httptest.NewRecorder()
 	b.ServeHTTP(rec, httptest.NewRequest(http.MethodPut, "/nix-cache-info", strings.NewReader("ignored")))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("PUT /nix-cache-info status: got %d, want 200", rec.Code)
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("PUT /nix-cache-info status: got %d, want 404", rec.Code)
 	}
 }
 

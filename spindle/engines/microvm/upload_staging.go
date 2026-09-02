@@ -70,13 +70,27 @@ func (s *stagingWrapper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.RawQuery == "" {
+		if relPath == "nix-cache-info" {
+			serveUploadCacheInfo(w, r)
+			return
+		}
+		if isNarinfoObjectPath(relPath) {
+			s.backend.ServeHTTP(w, r)
+			return
+		}
+		if isNarObjectPath(relPath) {
+			http.NotFound(w, r)
+			return
+		}
+	}
 	if r.Method != http.MethodPut {
-		s.backend.ServeHTTP(w, r)
+		w.Header().Set("Allow", http.MethodPut)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
-	if relPath == "nix-cache-info" {
-		s.backend.ServeHTTP(w, r)
+	if r.URL.RawQuery != "" || (!isNarObjectPath(relPath) && !isNarinfoObjectPath(relPath)) {
+		http.NotFound(w, r)
 		return
 	}
 
