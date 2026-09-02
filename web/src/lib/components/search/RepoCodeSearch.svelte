@@ -17,7 +17,7 @@
 
 	// NOTE: we do full service-auth round trip for every search. Thus we have super long debounce
 	const DEBOUNCE_MS = 800;
-	const HINT = "rounded-sm bg-background-subtle px-1 py-0.5 font-mono text-xs";
+	const HINT = "rounded-sm bg-background-subtle px-1 py-0.5 typography-monospace-small";
 
 	interface Props {
 		ownerHandle: string;

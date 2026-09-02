@@ -363,7 +363,7 @@
 						<Textarea
 							rows={12}
 							bind:value={patch}
-							class="resize-y font-mono"
+							class="resize-y typography-monospace-regular"
 							placeholder={PATCH_PLACEHOLDER}
 						/>
 					</div>

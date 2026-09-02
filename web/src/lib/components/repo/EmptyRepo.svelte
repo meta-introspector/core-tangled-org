@@ -50,7 +50,7 @@
 
 {#snippet bullet(n: number)}
 	<span
-		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle typography-monospace-small font-mono"
+		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle typography-monospace-small"
 	>
 		{n}
 	</span>
@@ -114,7 +114,9 @@
 				</p>
 				<p>
 					{@render bullet(3)}Configure your remote to
-					<code class="rounded-sm bg-background-inset px-1 font-mono">{remote}</code>
+					<code class="rounded-sm bg-background-inset px-1 typography-monospace-regular"
+						>{remote}</code
+					>
 				</p>
 				<p>{@render bullet(4)}Push!</p>
 			</div>
