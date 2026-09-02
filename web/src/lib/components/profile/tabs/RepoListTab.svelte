@@ -4,6 +4,7 @@
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
+	import Input from "$lib/components/ui/Input.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import PagedList from "../PagedList.svelte";
 	import { createOffsetPager, discoveredPageCount, pageCount } from "../pagination.svelte";
@@ -25,6 +26,8 @@
 	const auth = getAuth();
 
 	let searchQuery = $derived(page.url.searchParams.get("q") ?? "");
+	let queryValue = $derived(searchQuery);
+	const hasQuery = $derived(queryValue.length > 0);
 	const pager = createOffsetPager(
 		untrack(() => initial),
 		PROFILE_PAGE_LIMIT,
@@ -63,16 +66,18 @@
 			<form class="relative flex" method="GET">
 				<input type="hidden" name="tab" value="repos" />
 				<div class="relative flex flex-1">
-					<input
-						class="peer flex-1 rounded-l border border-border-default bg-background-default py-1.5 pr-10 pl-3 outline-none focus:border-border-strong focus:ring-1 focus:ring-border-strong"
-						type="text"
+					<Input
 						name="q"
-						value={searchQuery}
+						bind:value={queryValue}
 						placeholder="Search repositories..."
+						class="rounded-l rounded-r-none pr-10 pl-3"
 					/>
 					<a
 						href={resolve(`${page.url.pathname}?tab=repos` as "/")}
-						class="absolute top-1/2 right-3 hidden -translate-y-1/2 text-foreground-subtle peer-not-placeholder-shown:block hover:text-foreground-default"
+						class={[
+							"absolute top-1/2 right-3 -translate-y-1/2 text-foreground-subtle hover:text-foreground-default",
+							hasQuery ? "block" : "hidden"
+						]}
 					>
 						<X class="size-4" />
 					</a>

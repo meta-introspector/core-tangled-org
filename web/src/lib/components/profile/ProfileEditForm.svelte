@@ -5,6 +5,10 @@
 	import MapPin from "$icon/map-pin";
 	import X from "$icon/x";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { putProfile } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
@@ -31,9 +35,6 @@
 			value: (seed?.links?.[index] as string | undefined) ?? ""
 		}))
 	);
-	const inputClass =
-		"w-full rounded border border-border-default bg-background-default px-2 py-1 outline-none focus:border-border-strong focus:ring-1 focus:ring-border-strong";
-
 	const save = createAction(
 		async (event: SubmitEvent) => {
 			event.preventDefault();
@@ -58,51 +59,33 @@
 </script>
 
 <form class="my-2 flex max-w-full flex-col gap-4 typography-paragraph-small" onsubmit={save.run}>
-	<div class="flex flex-col gap-1">
-		<label for="profile-bio">Bio</label>
-		<textarea
-			id="profile-bio"
-			class={inputClass}
-			rows="3"
-			placeholder="Write a bio"
-			bind:value={description}></textarea>
-	</div>
+	<Field label="Bio" labelCase="normal">
+		{#snippet children({ id })}
+			<Textarea {id} rows={3} resizeable placeholder="Write a bio" bind:value={description} />
+		{/snippet}
+	</Field>
 
-	<div class="flex flex-col gap-1">
-		<label for="profile-pronouns">Pronouns</label>
-		<input
-			id="profile-pronouns"
-			type="text"
-			class={inputClass}
-			placeholder="they/them"
-			bind:value={pronouns}
-		/>
-	</div>
+	<Field label="Pronouns" labelCase="normal">
+		{#snippet children({ id })}
+			<Input {id} placeholder="they/them" bind:value={pronouns} />
+		{/snippet}
+	</Field>
 
-	<div class="flex flex-col gap-1">
-		<label for="profile-location">Location</label>
-		<div class="flex w-full items-center gap-2">
-			<MapPin class="size-4 shrink-0" aria-hidden="true" />
-			<input id="profile-location" type="text" class={inputClass} bind:value={location} />
-		</div>
-	</div>
+	<Field label="Location" labelCase="normal">
+		{#snippet children({ id })}
+			<Input {id} iconLeft={MapPin} bind:value={location} />
+		{/snippet}
+	</Field>
 
 	<div class="flex flex-col gap-1">
 		<span>Social links</span>
-		<label class="flex items-center gap-2 py-1">
-			<input type="checkbox" bind:checked={bluesky} />
-			Link to Bluesky account
-		</label>
+		<Checkbox class="py-1" bind:checked={bluesky}>Link to Bluesky account</Checkbox>
 		{#each links as link, index (index)}
-			<div class="flex w-full items-center gap-2">
-				<Link class="size-4 shrink-0" aria-hidden="true" />
-				<input
-					type="text"
-					class={inputClass}
-					placeholder={`Social link ${index + 1}`}
-					bind:value={link.value}
-				/>
-			</div>
+			<Input
+				iconLeft={Link}
+				placeholder={`Social link ${index + 1}`}
+				bind:value={link.value}
+			/>
 		{/each}
 	</div>
 
