@@ -6,19 +6,22 @@ import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangl
 
 const PAGE_LIMIT = 50;
 
-export interface LoadTimelineOptions {
+export interface LoadFeedOptions {
 	ctx: BobbinContext;
 	followingOnly: boolean;
 }
 
 // shared by /timeline and the signed-in homescreen at /
-export const loadTimeline = async ({ ctx, followingOnly }: LoadTimelineOptions) => {
-	const [{ feed }, trending] = await Promise.all([
-		jsonGet<ShTangledFeedGetTimeline.$output>(ctx, "sh.tangled.feed.getTimeline", {
-			followingOnly,
-			limit: PAGE_LIMIT
-		}),
-		getTrending(ctx).catch(() => ({ people: [], repos: [] }))
-	]);
-	return { feed, trending: trending.repos.map(toRepoCard), followingOnly };
+export const loadFeed = async ({ ctx, followingOnly }: LoadFeedOptions) => {
+	const { feed } = await jsonGet<ShTangledFeedGetTimeline.$output>(
+		ctx,
+		"sh.tangled.feed.getTimeline",
+		{ followingOnly, limit: PAGE_LIMIT }
+	);
+	return feed;
+};
+
+export const loadTrendingRepos = async (ctx: BobbinContext) => {
+	const trending = await getTrending(ctx).catch(() => ({ people: [], repos: [] }));
+	return trending.repos.map(toRepoCard);
 };
