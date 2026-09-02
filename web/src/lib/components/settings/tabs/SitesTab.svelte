@@ -14,7 +14,7 @@
 	import SettingsHeader from "../SettingsHeader.svelte";
 	import SettingsToolbar from "../SettingsToolbar.svelte";
 	import SettingsList from "../SettingsList.svelte";
-	import SettingsEntry from "../SettingsEntry.svelte";
+	import SettingsRow from "../SettingsRow.svelte";
 	import FormRow from "../FormRow.svelte";
 	import DocsButton from "../DocsButton.svelte";
 	import { createAction, createLoad } from "$lib/action.svelte";
@@ -106,21 +106,19 @@
 		</SettingsList>
 	{:else if loaded.data}
 		<SettingsList>
-			<SettingsEntry icon={Globe} title={loaded.data}>
+			<SettingsRow icon={Globe} title={loaded.data} stack>
 				{#snippet tags()}
 					<Tag color="success" size="small" icon={Check}>Active</Tag>
 				{/snippet}
-				{#snippet actions()}
-					<Button
-						variant="danger"
-						icon={Unlink}
-						loading={release.loading}
-						onclick={releaseDomainClaim}
-					>
-						Release
-					</Button>
-				{/snippet}
-			</SettingsEntry>
+				<Button
+					variant="danger"
+					icon={Unlink}
+					loading={release.loading}
+					onclick={releaseDomainClaim}
+				>
+					Release
+				</Button>
+			</SettingsRow>
 		</SettingsList>
 	{:else if loaded.data !== undefined}
 		<form class="flex w-full flex-col gap-4" onsubmit={claim.run}>

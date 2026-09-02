@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import { toLines } from "./descriptionLines";
 
 	interface Props {
 		title?: string;
@@ -20,9 +21,7 @@
 		children
 	}: Props = $props();
 
-	const lines = $derived(
-		description === undefined ? [] : Array.isArray(description) ? description : [description]
-	);
+	const lines = $derived(toLines(description));
 </script>
 
 <div class="flex w-full flex-col gap-4">
