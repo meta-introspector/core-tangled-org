@@ -10,21 +10,40 @@
 		icon: Component<SvelteHTMLElements["svg"]>;
 		count?: number;
 		approximate?: boolean;
+		compact?: boolean;
 	}
 
-	let { title, href, icon, count, approximate = false }: Props = $props();
+	let { title, href, icon, count, approximate = false, compact = false }: Props = $props();
 	const Glyph = $derived(icon);
+	const formattedCount = $derived(
+		count === undefined
+			? undefined
+			: approximate && count > 0
+				? `${formatCount(count)}+`
+				: formatCount(count)
+	);
 </script>
 
-<a
-	href={resolve(href as "/")}
-	class="flex items-center gap-2 pb-2 font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
->
-	<Glyph class="size-4 shrink-0" aria-hidden="true" />
-	{title}
-	{#if count !== undefined}
-		<span class="mt-px rounded-sm bg-background-inset px-1 typography-paragraph-small">
-			{approximate && count > 0 ? `${formatCount(count)}+` : formatCount(count)}
-		</span>
-	{/if}
-</a>
+{#if compact}
+	<a
+		href={resolve(href as "/")}
+		aria-label={title}
+		class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
+	>
+		<Glyph class="size-4 shrink-0" aria-hidden="true" />
+		{formattedCount}
+	</a>
+{:else}
+	<a
+		href={resolve(href as "/")}
+		class="flex items-center gap-2 pb-2 font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
+	>
+		<Glyph class="size-4 shrink-0" aria-hidden="true" />
+		{title}
+		{#if count !== undefined}
+			<span class="mt-px rounded-sm bg-background-inset px-1 typography-paragraph-small">
+				{formattedCount}
+			</span>
+		{/if}
+	</a>
+{/if}
