@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullCommitListDiff from "./PullCommitListDiff.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import type { CommitSummary } from "$lib/components/repo/types";
 
@@ -57,9 +58,9 @@
 </script>
 
 {#snippet frame(args: Props)}
-	<div class="w-150 rounded-sm border border-border-default bg-background-default p-4">
+	<Card padding="small" class="w-150">
 		<PullCommitListDiff {...args} />
-	</div>
+	</Card>
 {/snippet}
 
 <Story name="Whole version selected">
@@ -89,9 +90,7 @@
 
 <Story name="Interactive">
 	{#snippet template(args)}
-		<div
-			class="w-150 space-y-2 rounded-sm border border-border-default bg-background-default p-4"
-		>
+		<Card padding="small" class="w-150 space-y-2">
 			<PullCommitListDiff
 				{...args}
 				commitRange={picked}
@@ -99,6 +98,6 @@
 			/>
 			<output class="typography-monospace-small">picked v{picked.start}..v{picked.end}</output
 			>
-		</div>
+		</Card>
 	{/snippet}
 </Story>
