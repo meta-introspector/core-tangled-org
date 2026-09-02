@@ -9,6 +9,8 @@
 		border?: CardVariants["border"];
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
+		size?: "default" | "inline";
+		class?: string;
 		children?: Snippet;
 	}
 
@@ -18,21 +20,34 @@
 		border = true,
 		shadow = false,
 		background = false,
+		size = "default",
+		class: className,
 		children
 	}: Props = $props();
 
 	const Icon = $derived(icon);
 </script>
 
-<Card
-	{border}
-	{shadow}
-	{background}
-	padding="none"
-	class="flex flex-col items-center justify-center gap-6 p-12 typography-paragraph-large text-foreground-subtle"
->
-	{#if Icon}
-		<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />
-	{/if}
-	<span class="flex items-center gap-2">{message}{@render children?.()}</span>
-</Card>
+{#if size === "inline"}
+	<p
+		class={[
+			"flex items-center gap-2 typography-paragraph-regular text-foreground-muted",
+			className
+		]}
+	>
+		{message}{@render children?.()}
+	</p>
+{:else}
+	<Card
+		{border}
+		{shadow}
+		{background}
+		padding="none"
+		class="flex flex-col items-center justify-center gap-6 p-12 typography-paragraph-large text-foreground-subtle"
+	>
+		{#if Icon}
+			<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />
+		{/if}
+		<span class="flex items-center gap-2">{message}{@render children?.()}</span>
+	</Card>
+{/if}
