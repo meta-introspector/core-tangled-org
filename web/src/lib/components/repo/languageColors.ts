@@ -1,7 +1,3 @@
-// language colours as the appview renders them, ported from go-enry's
-// LanguagesColor, itself extracted from github/linguist 537297cdae3a
-// the knot names languages with enry too, so these keys line up
-
 export const LANGUAGE_COLORS: Record<string, string> = {
 	"1C Enterprise": "#814CCC",
 	"2-Dimensional Array": "#38761D",
@@ -671,8 +667,6 @@ export const LANGUAGE_COLORS: Record<string, string> = {
 
 export const LANGUAGE_COLOR_FALLBACK = "#cccccc";
 
-// the blob xrpc doesn't carry a language, fall back to extension and
-// special-filename guesses
 const EXTENSION_LANGUAGES: Record<string, string> = {
 	astro: "Astro",
 	c: "C",
@@ -739,7 +733,6 @@ const FILENAME_LANGUAGES: Record<string, string> = {
 	"cargo.lock": "TOML"
 };
 
-// best-effort enry name for a path, null when nothing matches
 export const languageForPath = (path: string): string | null => {
 	const filename = (path.split("/").pop() ?? path).toLowerCase();
 	const byName = FILENAME_LANGUAGES[filename];
