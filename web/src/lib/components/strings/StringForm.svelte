@@ -3,8 +3,12 @@
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { now as tidNow } from "@atcute/tid";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import ArrowUp from "$icon/arrow-up";
 	import X from "$icon/x";
 	import { getAuth } from "$lib/auth.svelte";
@@ -70,49 +74,48 @@
 	});
 </script>
 
-<div class="rounded-sm border border-border-default bg-background-default">
+<Card padding="none">
 	<form onsubmit={publish.run}>
 		<div class="flex flex-col gap-2 p-4">
 			<div class="flex flex-col gap-2 md:flex-row">
-				<input
-					type="text"
+				<Input
 					id="filename"
 					name="filename"
 					placeholder="Filename"
 					required
 					bind:value={filename}
 					disabled={publish.loading}
-					class="rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50 md:max-w-64"
+					class="md:max-w-64"
 				/>
-				<input
-					type="text"
+				<Input
 					id="description"
 					name="description"
 					placeholder="Description ..."
 					maxlength={280}
 					bind:value={description}
 					disabled={publish.loading}
-					class="flex-1 rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
+					class="flex-1"
 				/>
 			</div>
 
-			<textarea
+			<Textarea
 				id="content"
 				name="content"
 				placeholder="Paste your string here!"
 				required
 				rows={20}
 				spellcheck={false}
+				resizeable
 				bind:value={content}
 				disabled={publish.loading}
-				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 typography-monospace-small text-foreground-default placeholder:text-foreground-placeholder focus:ring-1 focus:ring-border-strong focus:outline-none disabled:opacity-50"
-			></textarea>
+				class="typography-monospace-small"
+			/>
 		</div>
 
 		<div class="flex items-center justify-between px-4 py-3">
 			<div class="typography-paragraph-small text-foreground-subtle">
 				<span>{lineCount} line{lineCount !== 1 ? "s" : ""}</span>
-				<span class="px-1 select-none">·</span>
+				<Separator variant="dot" class="px-1" />
 				<span>{byteCount} byte{byteCount !== 1 ? "s" : ""}</span>
 			</div>
 
@@ -154,4 +157,4 @@
 			</div>
 		{/if}
 	</form>
-</div>
+</Card>

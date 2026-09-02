@@ -1,4 +1,43 @@
+<script module lang="ts">
+	import { tv } from "tailwind-variants";
+
+	export const choiceButton = tv({
+		base: "flex flex-col items-center gap-1 rounded-sm border p-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+		variants: {
+			active: {
+				true: "",
+				false: "border-border-default hover:bg-background-subtle"
+			},
+			value: {
+				vouch: "",
+				denounce: "",
+				none: ""
+			}
+		},
+		compoundVariants: [
+			{
+				active: true,
+				value: "vouch",
+				class: "border-border-success bg-background-success-subtle text-foreground-success"
+			},
+			{
+				active: true,
+				value: "denounce",
+				class: "border-border-danger bg-background-danger-subtle text-foreground-danger"
+			},
+			{
+				active: true,
+				value: "none",
+				class: "border-border-strong bg-background-subtle text-foreground-default"
+			}
+		]
+	});
+</script>
+
 <script lang="ts">
+	import { page } from "$app/state";
+	import { resolve } from "$app/paths";
+	import { loginWithReturn } from "$lib/auth/guards";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ShieldCheck from "$icon/shield-check";
 	import ShieldBan from "$icon/shield-ban";
@@ -9,6 +48,7 @@
 	import Check from "$icon/check";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import NetworkVouches from "./NetworkVouches.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
@@ -36,6 +76,9 @@
 	const auth = getAuth();
 	const signedIn = $derived(Boolean(auth.currentDid));
 	const isSelf = $derived(auth.currentDid === profileDid);
+	const loginHref = $derived(
+		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
+	);
 
 	let committed = $state<{ did: string; vouch: DirectVouch | null } | null>(null);
 	const current = $derived(committed?.did === profileDid ? committed.vouch : initialVouch);
@@ -111,13 +154,14 @@
 	});
 </script>
 
-{#if !isSelf && signedIn}
+{#if !isSelf}
 	<Button
 		variant={trigger.variant}
 		class="w-full gap-2 {trigger.colorClass}"
 		icon={trigger.icon}
 		{insetShadow}
-		onclick={start}
+		href={signedIn ? undefined : loginHref}
+		onclick={signedIn ? start : undefined}
 	>
 		{trigger.text}
 	</Button>
@@ -157,16 +201,7 @@
 					onclick={() => (choice = option.value)}
 					disabled={save.loading}
 					aria-pressed={active}
-					class={[
-						"flex flex-col items-center gap-1 rounded-sm border p-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
-						active
-							? option.value === "vouch"
-								? "border-border-success bg-background-success-subtle text-foreground-success"
-								: option.value === "denounce"
-									? "border-border-danger bg-background-danger-subtle text-foreground-danger"
-									: "border-border-strong bg-background-subtle text-foreground-default"
-							: "border-border-default hover:bg-background-subtle"
-					]}
+					class={choiceButton({ active, value: option.value })}
 				>
 					<Icon class="size-5" aria-hidden="true" />
 					<span class="typography-paragraph-small font-medium">{option.text}</span>
@@ -175,14 +210,15 @@
 		</div>
 
 		{#if choice !== "none"}
-			<textarea
+			<Textarea
 				bind:value={reason}
 				rows={2}
+				size="small"
 				maxlength={256}
+				resizeable
 				placeholder="Write a reason..."
 				disabled={save.loading}
-				class="w-full resize-y rounded-sm border border-border-default bg-background-default p-2 typography-paragraph-small outline-none placeholder:text-foreground-placeholder focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong disabled:cursor-not-allowed disabled:opacity-60"
-			></textarea>
+			/>
 		{/if}
 
 		<ErrorAlert label={save.error} />
