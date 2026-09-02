@@ -1,3 +1,11 @@
+<script module lang="ts">
+	import { tv } from "tailwind-variants";
+
+	export const refChip = tv({
+		base: "flex w-fit items-center justify-center gap-1 whitespace-nowrap"
+	});
+</script>
+
 <script lang="ts">
 	import { resolve } from "$app/paths";
 
@@ -19,7 +27,7 @@
 	);
 </script>
 
-<div class="flex w-fit items-center justify-center gap-1 whitespace-nowrap {className}">
+<div class={refChip({ class: className })}>
 	<span class="text-foreground-muted">at{isCommit ? " commit" : ""}</span>
 	<a
 		href={treeHref}
