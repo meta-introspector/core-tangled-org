@@ -4,6 +4,7 @@ import { resolveMiniDoc } from "$lib/api/identity";
 import { getReposByRepoDids } from "$lib/api/records";
 import { getIssues } from "$lib/api/issue";
 import { getPulls } from "$lib/api/records";
+import { repoNameOf } from "$lib/api/repo";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { hostForServiceDid } from "$lib/auth/agent";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
@@ -183,7 +184,7 @@ export const hydrateNotifications = async (
 		const ownerHandle = ownerMap.get(ownerDid) ?? ownerDid;
 		repoMap.set(repoDid, {
 			ownerHandle,
-			name: record.value.name ?? repoDid
+			name: repoNameOf(record)
 		});
 		if (isDid(repoDid)) {
 			const knot = asKnot(record.value.knot);
