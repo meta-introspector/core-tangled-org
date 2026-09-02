@@ -52,15 +52,7 @@ jetstream.tngl.boltless.dev {
     reverse_proxy jetstream:6008
 }
 
-# knot. no cors import: the go knot sets its own headers (knotserver/middleware.go),
-# and a second set here would send duplicates, which browsers reject outright.
-knot.tngl.boltless.dev {
-    tls internal
-    reverse_proxy knot:5555
-}
-
-# knot2 serves no cors headers of its own, and web/ posts sh.tangled.git.keepCommit to
-# whichever knot hosts the repo, straight from the browser.
+# knot2 serves no cors headers of its own.
 knot2.tngl.boltless.dev {
     tls internal
     import cors knot2:5555
