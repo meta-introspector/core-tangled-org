@@ -23,7 +23,7 @@ export const createTimelineFeed = (opts: TimelineFeedOptions) => {
 
 	$effect(() => {
 		const isEnabled = opts.enabled ? opts.enabled() : true;
-		if (!isEnabled || auth.resolving) return;
+		if (!isEnabled || auth.agentPending) return;
 
 		const agent = auth.agent ?? undefined;
 		const wantFollowing = opts.followingOnly() && Boolean(auth.currentDid);
@@ -53,7 +53,7 @@ export const createTimelineFeed = (opts: TimelineFeedOptions) => {
 
 	$effect(() => {
 		const isEnabled = opts.enabled ? opts.enabled() : true;
-		if (!isEnabled || auth.resolving) return;
+		if (!isEnabled || auth.agentPending) return;
 
 		const agent = auth.agent ?? undefined;
 
