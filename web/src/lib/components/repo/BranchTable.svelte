@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "./types";
@@ -57,10 +58,10 @@
 							{branch.name}
 						</a>
 						{#if branch.isDefault}
-							<Tag color="gray" class="font-mono">Default</Tag>
+							<Tag color="gray" class="typography-monospace-regular">Default</Tag>
 						{/if}
 					</div>
-					<div class="col-span-2 align-top font-mono">
+					<div class="col-span-2 align-top typography-monospace-regular">
 						<a href={logHref(branch.name)} class="no-underline hover:underline">
 							{branch.hash.slice(0, 8)}
 						</a>
@@ -92,7 +93,7 @@
 							{branch.name}
 						</a>
 						{#if branch.isDefault}
-							<Tag color="gray" class="font-mono">Default</Tag>
+							<Tag color="gray" class="typography-monospace-regular">Default</Tag>
 						{/if}
 					</div>
 					<div
@@ -100,12 +101,12 @@
 					>
 						<a
 							href={logHref(branch.name)}
-							class="font-mono no-underline hover:underline"
+							class="typography-monospace-regular no-underline hover:underline"
 						>
 							{branch.hash.slice(0, 8)}
 						</a>
 						{#if branch.when}
-							<span aria-hidden="true">&middot;</span>
+							<Separator variant="dot" />
 							<TimeAgo value={branch.when} />
 						{/if}
 					</div>

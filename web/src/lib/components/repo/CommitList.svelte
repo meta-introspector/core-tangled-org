@@ -83,13 +83,13 @@
 					/>
 				{/if}
 				{#if commit.when}
-					<span aria-hidden="true">&middot;</span>
+					<Separator variant="dot" />
 					<TimeAgo value={commit.when} />
 				{/if}
 				{#if (tagsByCommit[commit.hash] ?? []).length > 0}
 					<Separator variant="dot" />
 					{#each tagsByCommit[commit.hash] as name (name)}
-						<Tag color="gray" class="font-mono">{name}</Tag>
+						<Tag color="gray" class="typography-monospace-regular">{name}</Tag>
 					{/each}
 				{/if}
 				{#if pipelineStatuses}

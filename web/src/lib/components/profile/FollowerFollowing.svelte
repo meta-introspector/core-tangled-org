@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Users from "$icon/users";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
@@ -19,7 +20,7 @@
 			>{formatCount(followers)} followers</a
 		>
 	</span>
-	<span class="select-none after:content-['·']"></span>
+	<Separator variant="dot" />
 	<span>
 		<a href={resolve(`/${handle}?tab=following` as "/")} class="no-underline hover:underline"
 			>{formatCount(following)} following</a
