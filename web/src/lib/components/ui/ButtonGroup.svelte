@@ -29,10 +29,19 @@
 					// by bordered neighbours. draw it inside the child instead.
 					"[&>*:focus-visible]:-outline-offset-2"
 				]
+			},
+			direction: {
+				horizontal: [
+					"",
+				],
+				vertical: [
+					"flex-col",
+				]
 			}
 		},
 		defaultVariants: {
-			spaced: false
+			spaced: false,
+			direction: "horizontal"
 		}
 	});
 
@@ -54,13 +63,20 @@
 
 	interface Props {
 		spaced?: ButtonGroupVariants["spaced"];
+		direction?: ButtonGroupVariants["direction"];
 		class?: string;
 		children: Snippet;
 	}
 
-	let { spaced = false, class: className, children, ...rest }: Props = $props();
+	let {
+		spaced = false,
+		direction = "horizontal",
+		class: className,
+		children,
+		...rest
+	}: Props = $props();
 
-	const classes = $derived(buttonGroup({ spaced, class: className }));
+	const classes = $derived(buttonGroup({ spaced, direction, class: className }));
 </script>
 
 <div class={classes} {...rest}>
