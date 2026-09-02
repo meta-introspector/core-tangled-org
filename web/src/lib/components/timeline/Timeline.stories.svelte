@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, within } from "storybook/test";
 	import { feed } from "$fixtures/timeline";
 	import Timeline from "./Timeline.svelte";
 
@@ -17,7 +18,14 @@
 	{/snippet}
 </Story>
 
-<Story name="Empty" args={{ feed: [], emptyMessage: "Nothing here yet." }} />
+<Story
+	name="Empty"
+	args={{ feed: [], emptyMessage: "No activity to show." }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(canvas.getByText("No activity to show.")).toBeInTheDocument();
+	}}
+/>
 
 <Story name="Skeleton fixture" args={{ feed }}>
 	{#snippet template(args)}

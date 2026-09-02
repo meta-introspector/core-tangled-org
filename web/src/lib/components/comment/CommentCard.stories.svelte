@@ -78,6 +78,7 @@
 
 <Story
 	name="Reporting a reply"
+	args={{ thread: sampleThread }}
 	parameters={{
 		auth: true,
 		sveltekit_experimental: {
@@ -86,7 +87,9 @@
 	}}
 	play={async ({ canvasElement }) => {
 		const canvas = within(canvasElement);
-		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
+		await userEvent.click(
+			canvas.getByRole("button", { name: /more actions for camsmith\.dev's reply/i })
+		);
 		// the actions row fades in on real hover, which a synthetic pointer cannot do, so
 		// assert the menu is in the tree rather than painted
 		await expect(
@@ -94,6 +97,13 @@
 		).toBeInTheDocument();
 		await expect(canvas.getByRole("menuitem", { name: /report user/i })).toBeInTheDocument();
 		expect(canvas.queryByRole("button", { name: "Edit comment" })).toBeNull();
+
+		await userEvent.click(
+			canvas.getByRole("button", { name: /more actions for byjp\.me's comment/i })
+		);
+		await expect(
+			await canvas.findByRole("menuitem", { name: /report comment/i })
+		).toBeInTheDocument();
 	}}
 />
 

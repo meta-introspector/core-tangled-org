@@ -18,7 +18,7 @@ const event = (
 
 describe("GET /_internal/email-did", () => {
 	it("rejects anonymous callers without touching kv", async () => {
-		const get = vi.fn(async (key: string) => "did:plc:alice");
+		const get = vi.fn(async (_key: string) => "did:plc:alice");
 		const res = await GET(
 			event("http://localhost/_internal/email-did?emails=alice%40example.com", {
 				kv: { get },
@@ -30,7 +30,7 @@ describe("GET /_internal/email-did", () => {
 	});
 
 	it("rejects a session cookie that is not a did", async () => {
-		const get = vi.fn(async (key: string) => "did:plc:alice");
+		const get = vi.fn(async (_key: string) => "did:plc:alice");
 		const res = await GET(
 			event("http://localhost/_internal/email-did?emails=alice%40example.com", {
 				kv: { get },

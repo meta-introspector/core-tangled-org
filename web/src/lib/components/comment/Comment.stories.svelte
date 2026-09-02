@@ -33,6 +33,7 @@
 		authorDid: samuel.authorDid,
 		createdAt: samuel.createdAt,
 		body: samuel.body,
-		bodyHtml: samuel.bodyHtml
+		bodyHtml: samuel.bodyHtml,
+		subjectUri: samuel.uri
 	}}
 />
