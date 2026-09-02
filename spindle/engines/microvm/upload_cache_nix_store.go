@@ -29,7 +29,7 @@ func (execRunner) Run(ctx context.Context, name string, args ...string) error {
 	cmd := exec.CommandContext(ctx, name, args...)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
-		return fmt.Errorf("%s %s: %w\n%s", name, strings.Join(args, " "), err, string(out))
+		return fmt.Errorf("%s failed: %w: %s", name, redactingError{err}, sanitizeExternalText(string(out)))
 	}
 	return nil
 }
@@ -459,9 +459,9 @@ func (b *NixStoreUploadBackend) importStorePath(ctx context.Context, storePath s
 	}
 	args = append(args, storePath)
 
-	b.logger.Info("importing staged cache path", "target", b.targetStore, "storePath", storePath)
+	b.logger.Info("importing staged cache path", "target", cacheURLForLog(b.targetStore), "storePath", sanitizeExternalText(storePath))
 	if err := b.runner.Run(ctx, "nix", args...); err != nil {
-		return fmt.Errorf("nix copy to %s: %w", b.targetStore, err)
+		return fmt.Errorf("nix copy to %s: %w", cacheURLForLog(b.targetStore), err)
 	}
 	return nil
 }

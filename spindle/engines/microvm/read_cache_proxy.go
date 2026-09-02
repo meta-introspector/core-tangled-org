@@ -125,10 +125,28 @@ func (l *cidFilteredVsockListener) Accept() (net.Conn, error) {
 	}
 }
 
+func cacheURLForLog(raw string) string {
+	switch raw {
+	case "daemon", "local":
+		return raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "<unparseable>"
+	}
+	redacted := *u
+	redacted.User = nil
+	redacted.RawQuery = ""
+	redacted.ForceQuery = false
+	redacted.Fragment = ""
+	redacted.RawFragment = ""
+	return redacted.String()
+}
+
 func parseCacheUpstreams(raw []string) ([]*url.URL, error) {
 	upstreams := make([]*url.URL, 0, len(raw))
 	seen := make(map[string]struct{}, len(raw))
-	for _, value := range raw {
+	for i, value := range raw {
 		value = strings.TrimSpace(value)
 		if value == "" {
 			continue
@@ -140,13 +158,13 @@ func parseCacheUpstreams(raw []string) ([]*url.URL, error) {
 
 		parsed, err := url.Parse(value)
 		if err != nil {
-			return nil, fmt.Errorf("parse URL %q: %w", value, err)
+			return nil, fmt.Errorf("invalid cache URL at index %d: %s", i, cacheURLForLog(value))
 		}
 		if parsed.Scheme != "http" && parsed.Scheme != "https" {
-			return nil, fmt.Errorf("URL %q uses unsupported scheme %q", value, parsed.Scheme)
+			return nil, fmt.Errorf("cache URL at index %d (%s) uses unsupported scheme %q", i, cacheURLForLog(value), parsed.Scheme)
 		}
 		if parsed.Host == "" {
-			return nil, fmt.Errorf("URL %q is missing host", value)
+			return nil, fmt.Errorf("cache URL at index %d (%s) is missing host", i, cacheURLForLog(value))
 		}
 		upstreams = append(upstreams, parsed)
 	}
@@ -420,8 +438,8 @@ func (t *parallelRacingTransport) RoundTrip(req *http.Request) (*http.Response, 
 		if res.err != nil {
 			if !errors.Is(res.err, context.Canceled) {
 				t.logger.Warn("upstream failed",
-					"path", req.URL.Path,
-					"error", res.err,
+					"path", sanitizeExternalText(req.URL.Path),
+					"error", sanitizeExternalText(res.err.Error()),
 				)
 			}
 			continue

@@ -3,10 +3,14 @@
 package microvm
 
 import (
+	"context"
+	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -208,5 +212,40 @@ func TestCacheProxyRejectsUnsafeRequestShapes(t *testing.T) {
 	}
 	if hits != 0 {
 		t.Fatalf("rejected requests reached upstream %d times", hits)
+	}
+}
+
+func TestCacheURLForLogRedactsCredentials(t *testing.T) {
+	got := cacheURLForLog("https://user:password@cache.example/base?token=secret#fragment")
+	if got != "https://cache.example/base" {
+		t.Fatalf("redacted URL = %q", got)
+	}
+}
+
+func TestRedactURLsInTextStripsCredentialsAndSecrets(t *testing.T) {
+	got := redactURLsInText(`Put "https://user:password@cache.example/nar/abc.nar.xz?token=secret#frag": write: broken pipe`)
+	want := `Put "https://REDACTED@cache.example/nar/abc.nar.xz": write: broken pipe`
+	if got != want {
+		t.Fatalf("redacted text = %q, want %q", got, want)
+	}
+}
+
+func TestRedactingErrorKeepsErrorChain(t *testing.T) {
+	wrapped := redactingError{err: &url.Error{
+		Op:  "Put",
+		URL: "https://user:password@cache.example/nar/abc.nar.xz?token=secret",
+		Err: context.DeadlineExceeded,
+	}}
+
+	message := wrapped.Error()
+	if strings.Contains(message, "password") || strings.Contains(message, "token=secret") {
+		t.Fatalf("redacted error still leaks credentials: %q", message)
+	}
+	if !errors.Is(wrapped, context.DeadlineExceeded) {
+		t.Error("errors.Is(context.DeadlineExceeded) no longer matches")
+	}
+	var netErr net.Error
+	if !errors.As(wrapped, &netErr) {
+		t.Error("errors.As(net.Error) no longer matches")
 	}
 }

@@ -53,7 +53,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", uploadURL)
+	logger = logger.With("where", "upload_cache_proxy", "cid", cid, "uploadURL", cacheURLForLog(uploadURL))
 
 	backend, err := newUploadCacheBackend(uploadURL, operatorCacheUpstreams(readUpstreams), stagingDir, logger, opts.TrustedPublicKeys...)
 	if err != nil {
@@ -103,7 +103,7 @@ func StartUploadCacheProxy(ctx context.Context, cid uint32, uploadURL string, re
 		}
 	}()
 
-	logger.Info("started upload cache proxy", "port", port, "target", uploadURL, "readUpstreams", len(readUpstreams))
+	logger.Info("started upload cache proxy", "port", port, "target", cacheURLForLog(uploadURL), "readUpstreams", len(readUpstreams))
 	return proxy, nil
 }
 
@@ -114,13 +114,13 @@ func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stag
 
 	target, err := url.Parse(uploadURL)
 	if err != nil {
-		return nil, fmt.Errorf("parse upload URL %q: %w", uploadURL, err)
+		return nil, fmt.Errorf("invalid upload URL %s", cacheURLForLog(uploadURL))
 	}
 
 	switch target.Scheme {
 	case "http", "https":
 		if target.Host == "" {
-			return nil, fmt.Errorf("upload URL %q is missing host", uploadURL)
+			return nil, fmt.Errorf("upload URL %s is missing host", cacheURLForLog(uploadURL))
 		}
 		return newHTTPUploadProxyBackend(target, readUpstreams, logger), nil
 
@@ -132,11 +132,11 @@ func newUploadCacheBackend(uploadURL string, readUpstreams []CacheUpstream, stag
 		case "daemon", "local":
 			return newNixStoreUploadBackend(uploadURL, stagingDir, readUpstreams, logger, nil, trustedPublicKeys...)
 		default:
-			return nil, fmt.Errorf("unsupported upload URL %q", uploadURL)
+			return nil, fmt.Errorf("unsupported upload URL %s", cacheURLForLog(uploadURL))
 		}
 
 	default:
-		return nil, fmt.Errorf("upload URL %q uses unsupported scheme %q", uploadURL, target.Scheme)
+		return nil, fmt.Errorf("upload URL %s uses unsupported scheme %q", cacheURLForLog(uploadURL), target.Scheme)
 	}
 }
 

@@ -14,13 +14,64 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"tangled.org/core/spindle/observability"
 	"tangled.org/core/spindle/quota"
 )
+
+func sanitizeExternalText(value string) string {
+	value = redactURLsInText(value)
+	const maxRunes = 256
+	var b strings.Builder
+	count := 0
+	for _, r := range value {
+		if count == maxRunes {
+			b.WriteString("…")
+			break
+		}
+		if unicode.IsControl(r) {
+			b.WriteRune('�')
+		} else {
+			b.WriteRune(r)
+		}
+		count++
+	}
+	return b.String()
+}
+
+var urlInTextRe = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s"'<>]+`)
+
+func redactURLsInText(value string) string {
+	return urlInTextRe.ReplaceAllStringFunc(value, redactURLToken)
+}
+
+func redactURLToken(raw string) string {
+	trimmed := strings.TrimRight(raw, `.,;:!?)]}"'`)
+	suffix := raw[len(trimmed):]
+	parsed, err := url.Parse(trimmed)
+	if err != nil {
+		scheme, _, _ := strings.Cut(trimmed, "://")
+		return scheme + "://REDACTED" + suffix
+	}
+	if parsed.User != nil {
+		parsed.User = url.User("REDACTED")
+	}
+	parsed.RawQuery = ""
+	parsed.ForceQuery = false
+	parsed.Fragment = ""
+	parsed.RawFragment = ""
+	return parsed.String() + suffix
+}
+
+type redactingError struct{ err error }
+
+func (e redactingError) Error() string { return redactURLsInText(e.err.Error()) }
+func (e redactingError) Unwrap() error { return e.err }
 
 type stagedNarVerifier interface {
 	Verify(context.Context, string, string, []string, bool) error
@@ -99,7 +150,7 @@ func (s *stagingWrapper) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	relPath, err := normalizeUploadCachePath(r.URL.Path)
 	if err != nil {
-		s.logger.Warn("refusing upload cache request with unsafe path", "path", r.URL.Path, "error", err)
+		s.logger.Warn("refusing upload cache request with unsafe path", "path", sanitizeExternalText(r.URL.Path), "error", err)
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
@@ -153,7 +204,7 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 	name := strings.TrimPrefix(relPath, "nar/")
 	dst, err := s.stagingObjectPath(relPath)
 	if err != nil {
-		s.logger.Warn("refusing nar upload with unsafe path", "name", name, "error", err)
+		s.logger.Warn("refusing nar upload with unsafe path", "name", sanitizeExternalText(name), "error", err)
 		http.Error(w, "invalid nar path", http.StatusBadRequest)
 		return
 	}
@@ -223,7 +274,7 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 	})
 	if err != nil {
 		s.releaseOrTrack(reservationID)
-		s.logger.Warn("stage nar upload failed", "name", name, "error", err)
+		s.logger.Warn("stage nar upload failed", "name", sanitizeExternalText(name), "error", err)
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			http.Error(w, "nar too large", http.StatusRequestEntityTooLarge)
@@ -246,7 +297,7 @@ func (s *stagingWrapper) handlePutNar(w http.ResponseWriter, r *http.Request, re
 	s.stagedNARs[dst] = stagedNar{size: written, reservationID: reservationID}
 	delete(s.skippedNARs, relPath)
 
-	s.logger.Debug("staged nar", "name", name, "bytes", written)
+	s.logger.Debug("staged nar", "name", sanitizeExternalText(name), "bytes", written)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -261,37 +312,37 @@ func canonicalNarKey(raw string) (string, error) {
 func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request, relPath string) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, maxNarinfoSize+1))
 	if err != nil {
-		s.logger.Warn("read narinfo body failed", "path", relPath, "error", err)
+		s.logger.Warn("read narinfo body failed", "path", sanitizeExternalText(relPath), "error", err)
 		http.Error(w, "upload failed", http.StatusBadRequest)
 		return
 	}
 	if len(body) > maxNarinfoSize {
-		s.logger.Warn("narinfo body exceeds maximum size", "path", relPath, "bytes", len(body))
+		s.logger.Warn("narinfo body exceeds maximum size", "path", sanitizeExternalText(relPath), "bytes", len(body))
 		http.Error(w, "narinfo too large", http.StatusBadRequest)
 		return
 	}
 
 	info, err := parseNarinfo(bytes.NewReader(body))
 	if err != nil {
-		s.logger.Warn("refusing narinfo upload with invalid body", "path", relPath, "error", err)
-		http.Error(w, "invalid narinfo: "+err.Error(), http.StatusBadRequest)
+		s.logger.Warn("refusing narinfo upload with invalid body", "path", sanitizeExternalText(relPath), "error", sanitizeExternalText(err.Error()))
+		http.Error(w, "invalid narinfo", http.StatusBadRequest)
 		return
 	}
 	storePathHash, _, err := parseStorePath(info.StorePath)
 	if err != nil {
-		s.logger.Warn("refusing narinfo upload with invalid store path", "path", relPath, "store_path", info.StorePath, "error", err)
+		s.logger.Warn("refusing narinfo upload with invalid store path", "path", sanitizeExternalText(relPath), "store_path", sanitizeExternalText(info.StorePath), "error", err)
 		http.Error(w, "invalid StorePath", http.StatusBadRequest)
 		return
 	}
 	fileHash := strings.TrimSuffix(filepath.Base(relPath), ".narinfo")
 	if fileHash != storePathHash {
-		s.logger.Warn("refusing narinfo upload with mismatched filename hash", "path", relPath, "store_path", info.StorePath)
+		s.logger.Warn("refusing narinfo upload with mismatched filename hash", "path", sanitizeExternalText(relPath), "store_path", sanitizeExternalText(info.StorePath))
 		http.Error(w, "narinfo filename does not match StorePath hash", http.StatusBadRequest)
 		return
 	}
 	narKey, err := canonicalNarKey(info.URL)
 	if err != nil {
-		s.logger.Warn("narinfo references invalid nar URL", "path", relPath, "url", info.URL, "error", err)
+		s.logger.Warn("narinfo references invalid nar URL", "path", sanitizeExternalText(relPath), "url", sanitizeExternalText(info.URL), "error", sanitizeExternalText(err.Error()))
 		http.Error(w, "invalid nar URL", http.StatusBadRequest)
 		return
 	}
@@ -304,13 +355,13 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 
 	narPath, err := s.stagingObjectPath(narKey)
 	if err != nil {
-		s.logger.Warn("narinfo references unsafe nar URL", "path", relPath, "url", info.URL, "error", err)
+		s.logger.Warn("narinfo references unsafe nar URL", "path", sanitizeExternalText(relPath), "url", sanitizeExternalText(info.URL), "error", err)
 		http.Error(w, "invalid nar URL", http.StatusBadRequest)
 		return
 	}
 	narFi, err := os.Stat(narPath)
 	if err != nil {
-		s.logger.Warn("narinfo references missing nar", "path", relPath, "url", info.URL, "error", err)
+		s.logger.Warn("narinfo references missing nar", "path", sanitizeExternalText(relPath), "url", sanitizeExternalText(info.URL), "error", err)
 		http.Error(w, "referenced nar does not exist", http.StatusBadRequest)
 		return
 	}
@@ -324,20 +375,20 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 
 	dst, err := s.stagingObjectPath(relPath)
 	if err != nil {
-		s.logger.Warn("refusing narinfo upload with unsafe path", "path", relPath, "error", err)
+		s.logger.Warn("refusing narinfo upload with unsafe path", "path", sanitizeExternalText(relPath), "error", err)
 		s.abortCleanup(staged.reservationID, narPath, "")
 		http.Error(w, "invalid path", http.StatusBadRequest)
 		return
 	}
 	if _, err := writeNarinfoFile(dst, body); err != nil {
-		s.logger.Warn("stage narinfo upload failed", "path", relPath, "error", err)
+		s.logger.Warn("stage narinfo upload failed", "path", sanitizeExternalText(relPath), "error", err)
 		s.abortCleanup(staged.reservationID, narPath, dst)
 		http.Error(w, "internal error", http.StatusInternalServerError)
 		return
 	}
 	if s.verifier != nil {
 		if err := s.verifier.Verify(r.Context(), s.stagingDir, info.StorePath, s.trustedPublicKeys, s.requireSignedUploads); err != nil {
-			s.logger.Warn("refusing untrusted cache upload", "store_path", info.StorePath, "error", err.Error())
+			s.logger.Warn("refusing untrusted cache upload", "store_path", sanitizeExternalText(info.StorePath), "error", sanitizeExternalText(err.Error()))
 			s.abortCleanup(staged.reservationID, narPath, dst)
 			http.Error(w, "cache object failed integrity or signature verification", http.StatusBadRequest)
 			return
@@ -422,7 +473,7 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 	}
 
 	if pubErr != nil {
-		s.logger.Warn("backend publish failed", "error", pubErr, "nar_published", narPublished)
+		s.logger.Warn("backend publish failed", "error", sanitizeExternalText(pubErr.Error()), "nar_published", narPublished)
 		if narPublished || s.isUncertain(pubErr) {
 			s.removeStagedNar(narPath)
 			_ = os.Remove(dst)
@@ -434,7 +485,7 @@ func (s *stagingWrapper) handlePutNarinfo(w http.ResponseWriter, r *http.Request
 			metrics.RecordCacheUpload(backendName, "failed")
 			metrics.RecordCacheUploadBytes(backendName, "failed", narSize)
 		}
-		http.Error(w, "publish failed: "+pubErr.Error(), http.StatusBadGateway)
+		http.Error(w, "publish failed", http.StatusBadGateway)
 		return
 	}
 
@@ -487,13 +538,13 @@ func (s *stagingWrapper) publishHTTP(ctx context.Context, relPath string, body i
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return err
+		return redactingError{err}
 	}
 	defer resp.Body.Close()
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return publishStatusError{status: resp.StatusCode, body: string(respBody)}
+		return publishStatusError{status: resp.StatusCode, body: sanitizeExternalText(string(respBody))}
 	}
 
 	return nil
@@ -528,12 +579,12 @@ func (s *stagingWrapper) isUncertain(err error) bool {
 
 func (s *stagingWrapper) stagingObjectPath(relPath string) (string, error) {
 	if !isNarObjectPath(relPath) && !isNarinfoObjectPath(relPath) {
-		return "", fmt.Errorf("invalid cache object path %q", relPath)
+		return "", fmt.Errorf("invalid cache object path %q", sanitizeExternalText(relPath))
 	}
 
 	local, err := filepath.Localize(relPath)
 	if err != nil {
-		return "", fmt.Errorf("unsafe cache object path %q: %w", relPath, err)
+		return "", fmt.Errorf("unsafe cache object path %q: %w", sanitizeExternalText(relPath), err)
 	}
 
 	return filepath.Join(s.stagingDir, local), nil
