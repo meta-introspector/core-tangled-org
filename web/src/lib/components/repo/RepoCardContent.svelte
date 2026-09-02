@@ -66,14 +66,14 @@
 
 	{#if repo.language !== undefined || stats.length > 0}
 		<div
-			class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small font-mono text-foreground-muted"
+			class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small text-foreground-muted"
 		>
 			{#if repo.language}
 				<span class="flex items-center gap-2">
-					<span
-						class="inline-block size-2.5 shrink-0 rounded-full"
-						style="background-color: var(--color-background-success-emphasis);"
-					></span>
+					<ColorBall
+						color={LANGUAGE_COLORS[repo.language] ?? LANGUAGE_COLOR_FALLBACK}
+						class="size-2.5"
+					/>
 					<span>{repo.language}</span>
 				</span>
 			{/if}

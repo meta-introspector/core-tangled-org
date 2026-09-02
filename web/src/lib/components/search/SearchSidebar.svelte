@@ -50,10 +50,7 @@
 						onclick={() => addLang(lang)}
 						class="flex w-fit shrink-0 items-center gap-2 rounded-sm border border-border-default bg-background-default px-2 py-1 text-sm text-foreground-default transition-colors hover:bg-background-subtle"
 					>
-						<span
-							class="inline-block size-2.5 shrink-0 rounded-full"
-							style={`background-color: ${langColor(lang)}`}
-						></span>
+						<ColorBall color={langColor(lang)} class="size-2.5" />
 						<span>{lang}</span>
 					</button>
 				{/each}

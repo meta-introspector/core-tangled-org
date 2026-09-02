@@ -30,9 +30,6 @@
 	const visible = $derived(chunks.slice(0, VISIBLE_CHUNKS));
 	const hidden = $derived(chunks.slice(VISIBLE_CHUNKS));
 	const hiddenMatches = $derived(matchCount(hidden));
-	const dotColor = $derived(
-		result.language ? (LANGUAGE_COLORS[result.language] ?? LANGUAGE_COLOR_FALLBACK) : undefined
-	);
 </script>
 
 {#snippet gap()}
@@ -71,16 +68,16 @@
 		<div class="flex min-w-0 items-center gap-2">
 			<File class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<!-- prettier-ignore -->
-			<a href={fileHref} class="min-w-0 truncate font-mono no-underline hover:underline"
+			<a href={fileHref} class="min-w-0 truncate typography-monospace-regular no-underline hover:underline"
 				>{@render spans(pathSpans)}</a
 			>
 		</div>
 		{#if result.language}
 			<div class="flex shrink-0 items-center gap-2 text-foreground-muted">
-				<span
-					class="inline-block size-2.5 shrink-0 rounded-full"
-					style={`background-color: ${dotColor}`}
-				></span>
+				<ColorBall
+					color={LANGUAGE_COLORS[result.language] ?? LANGUAGE_COLOR_FALLBACK}
+					class="size-2.5"
+				/>
 				<span>{result.language}</span>
 			</div>
 		{/if}
