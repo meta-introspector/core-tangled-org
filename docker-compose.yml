@@ -49,8 +49,8 @@ services:
     environment:
       PDS_URL: http://pds:3000
       OWNER_USER: alice
-      KNOT_HOSTNAME: knot.tngl.boltless.dev
-      KNOT2_HOSTNAME: knot2.tngl.boltless.dev
+      GO_KNOT_HOSTNAME: knot.tngl.boltless.dev
+      KNOT_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
@@ -67,10 +67,10 @@ services:
     env_file: localinfra/pds.env
     environment:
       PDS_URL: http://pds:3000
-      KNOT_URL: http://knot:5555
-      KNOT_HOSTNAME: knot.tngl.boltless.dev
-      KNOT2_URL: http://knot2:5555
-      KNOT2_HOSTNAME: knot2.tngl.boltless.dev
+      GO_KNOT_URL: http://knot:5555
+      GO_KNOT_HOSTNAME: knot.tngl.boltless.dev
+      KNOT_URL: http://knot2:5555
+      KNOT_HOSTNAME: knot2.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared:ro
