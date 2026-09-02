@@ -96,7 +96,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import { formatCount } from "$lib/format";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import uiLoadingprimitivesCount from "$lib/bones/ui-loadingprimitives--count.bones.json";
+	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 
 	interface Props {
 		tabs: TabDef[];
@@ -225,7 +225,7 @@
 					<Pending>
 						{#snippet skeleton()}
 							<Bones
-								capture={uiLoadingprimitivesCount}
+								capture={bonesLoadingprimitivesCount}
 								class="inline-block h-5 w-8 overflow-hidden {style.count({
 									selected: isSelected
 								})}"
