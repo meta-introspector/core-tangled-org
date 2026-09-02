@@ -26,10 +26,10 @@ login() {
     | jq -er '.accessJwt'
 }
 
-# service_token JWT LXM → service auth JWT for the knot, on stdout.
+# service_token JWT LXM [AUD] → service auth JWT for the knot, on stdout.
+# AUD defaults to the did:web of $KNOT_HOSTNAME.
 service_token() {
-  : "${KNOT_HOSTNAME:?KNOT_HOSTNAME must be set}"
-  aud="did:web:$(printf '%s' "$KNOT_HOSTNAME" | sed 's/:/%3A/g')"
+  aud=${3:-"did:web:$(printf '%s' "${KNOT_HOSTNAME:?KNOT_HOSTNAME must be set}" | sed 's/:/%3A/g')"}
 
   curl -fsS -H "Authorization: Bearer $1" \
     "${PDS_URL}/xrpc/com.atproto.server.getServiceAuth?aud=${aud}&lxm=$2&exp=$(( $(date +%s) + 240 ))" \
