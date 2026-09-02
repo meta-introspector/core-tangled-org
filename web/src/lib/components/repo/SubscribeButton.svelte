@@ -106,7 +106,7 @@
 			size="small"
 			insetShadow={true}
 			href={signedIn ? undefined : loginHref}
-			class="min-w-23"
+			class="min-w-24"
 			onclick={signedIn ? toggle : undefined}
 			style="--swap: {fade}ms; --swap-ease: {CROSSFADE_EASING}"
 		>
@@ -117,9 +117,9 @@
 			</span>
 			<span class="labels" data-on={subscribed} aria-hidden="true">
 				<span class="label off">Watch</span>
-				<span class="label on">Unwatch</span>
+				<span class="label on">Watching</span>
 			</span>
-			<span class="sr-only">{subscribed ? "Unwatch" : "Watch"}</span>
+			<span class="sr-only">{subscribed ? "Watching" : "Watch"}</span>
 		</Button>
 	</ButtonGroup>
 </Tooltip>
