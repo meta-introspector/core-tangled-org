@@ -15,6 +15,7 @@
 	feed={feedState.feed}
 	trending={feedState.trending}
 	loading={feedState.loading}
+	trendingLoading={feedState.trendingLoading}
 	followingOnly={followingOnly && feedState.signedIn}
 	signedIn={feedState.signedIn}
 	basePath="/timeline"
