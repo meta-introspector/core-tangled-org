@@ -18,14 +18,14 @@
 </script>
 
 <script lang="ts">
-	import { resolve } from "$app/paths";
+	import type { ResolvedPathname } from "$app/types";
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
 	import Button, { type ButtonVariants } from "./Button.svelte";
 
 	interface Props {
-		href?: string;
+		href?: ResolvedPathname;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];
 		onclick?: (event: MouseEvent) => void;
@@ -71,7 +71,7 @@
 	{...rest}
 	bind:ref={el}
 	variant="ghost"
-	href={href ? resolve(href as "/") : undefined}
+	{href}
 	class={classes}
 	{icon}
 	role="menuitem"

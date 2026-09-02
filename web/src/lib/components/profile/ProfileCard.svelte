@@ -8,6 +8,7 @@
 	import Link from "$icon/link";
 	import Pencil from "$icon/pencil";
 	import Rss from "$icon/rss";
+	import { resolve } from "$app/paths";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -164,7 +165,10 @@
 						buttonVariant="default"
 						insetShadow={true}
 					>
-						<DropdownItem icon={Rss} href={`/${identity.handle}/feed.atom`}>
+						<DropdownItem
+							icon={Rss}
+							href={resolve(`/${identity.handle}/feed.atom` as "/")}
+						>
 							Atom feed
 						</DropdownItem>
 						<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
