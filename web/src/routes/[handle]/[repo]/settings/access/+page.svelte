@@ -6,6 +6,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
@@ -47,9 +48,7 @@
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<div class="flex min-h-8 w-full items-center gap-4">
-		<h1 class="typography-heading-2 text-foreground-default">Access</h1>
-	</div>
+	<SettingsHeader title="Access" />
 
 	<SettingsBlock
 		title="Collaborators"
