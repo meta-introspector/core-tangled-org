@@ -230,18 +230,18 @@ const tailFrames: LogFrame[] = [
 	output(-1, "starting microVM image alpine\n"),
 	finish(-1, 3),
 	control(0, "install dependencies", { command: "pnpm install --frozen-lockfile" }),
-	...Array.from({ length: 30 }, (_, index) =>
+	...Array.from({ length: 3 }, (_, index) =>
 		output(0, `\u001b[90m+\u001b[0m package-${index} \u001b[32m1.${index}.0\u001b[0m\n`)
 	),
 	finish(0, 41),
 	control(1, "run tests", { command: "pnpm test" }),
 	output(1, "\u001b[1mRUN\u001b[0m  v4.1.10\n"),
-	...Array.from({ length: 40 }, (_, index) =>
+	...Array.from({ length: 3 }, (_, index) =>
 		output(1, `\u001b[32m✓\u001b[0m src/lib/suite-${index}.test.ts (${index + 2})\n`)
 	),
 	finish(1, 96),
 	control(2, "build the site", { command: "pnpm build" }),
-	...Array.from({ length: 40 }, (_, index) =>
+	...Array.from({ length: 3 }, (_, index) =>
 		output(2, `[${index}] \u001b[36mbundle\u001b[0m src/module-${index}.ts\n`)
 	)
 ];
@@ -279,7 +279,7 @@ export const createLogTail = (): { advance: () => LogStep[]; exhausted: () => bo
 /** a step big enough that the viewport can only hold a slice of it */
 export const longWorkflowLog: LogStep[] = drain([
 	control(1, "build everything", { command: "make -j8" }),
-	...Array.from({ length: 4_000 }, (_, index) =>
+	...Array.from({ length: 300 }, (_, index) =>
 		output(1, `[${index}] \u001b[36mCC\u001b[0m src/module-${index}.c\n`)
 	)
 ]);

@@ -42,6 +42,11 @@
 		);
 	};
 
+	const signedOutCta = async ({ canvas }: PlayContext) => {
+		const link = await canvas.findByRole("link", { name: "Vouch" });
+		expect(link.getAttribute("href")).toContain("/login");
+	};
+
 	// none of the per-story dids match the mock user's did (did:plc:alice), so the
 	// button always shows — except the "Self" story.
 	const { Story } = defineMeta({
@@ -179,7 +184,7 @@
 </Story>
 
 <!-- signed out: falls back to a login call-to-action -->
-<Story name="Signed out" parameters={{ auth: false }}>
+<Story name="Signed out" play={signedOutCta} parameters={{ auth: false }}>
 	{#snippet template(args)}
 		<div class="w-64">
 			<VouchButton {...args} initialVouch={null} />
