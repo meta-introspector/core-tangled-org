@@ -7,7 +7,8 @@
 		Chunk,
 		FileResult
 	} from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/language-colors";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import { chunkLines, matchCount, type Span } from "./chunks";
 
 	// rest of the chunks go behind a "show more" disclosure
