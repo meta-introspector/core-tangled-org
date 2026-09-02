@@ -10,6 +10,7 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
 	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
@@ -63,16 +64,16 @@
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const subPath = `${domain}/${repo.name}`}
-	<div class="flex min-h-9 w-full items-center justify-between gap-4">
-		<h1 class="typography-heading-2 text-foreground-default">Sites</h1>
-		<SettingsSaveBar {dirty} onreset={reset} />
-	</div>
+	<SettingsHeader title="Sites">
+		{#snippet action()}
+			<SettingsSaveBar {dirty} onreset={reset} />
+		{/snippet}
+	</SettingsHeader>
 
 	<div class="flex w-full flex-col gap-4">
 		<p class="typography-paragraph-regular text-foreground-muted">
 			Serve a static site directly from this repository. Choose a branch and the directory
-			containing your <code class="typography-monospace-regular font-mono">index.html</code
-			>.<br />
+			containing your <code class="typography-monospace-regular">index.html</code>.<br />
 			Only repository owners can configure sites.
 		</p>
 
@@ -155,9 +156,7 @@
 				<SettingsRow>
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-2">
-							<span
-								class="typography-monospace-regular font-mono text-foreground-default"
-							>
+							<span class="typography-monospace-regular text-foreground-default">
 								{deploy.branch}
 							</span>
 							<Tag color="success" size="small" icon={Check}>{deploy.status}</Tag>

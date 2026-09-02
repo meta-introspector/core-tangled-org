@@ -7,6 +7,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
 	import DocsButton from "$lib/components/settings/DocsButton.svelte";
@@ -50,9 +51,7 @@
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<div class="flex min-h-8 w-full items-center gap-4">
-		<h1 class="typography-heading-2 text-foreground-default">Pipelines</h1>
-	</div>
+	<SettingsHeader title="Pipelines" />
 
 	<SettingsBlock
 		title="Spindle"
@@ -96,7 +95,7 @@
 					{#snippet label()}
 						<span class="flex min-w-0 flex-col gap-1">
 							<span
-								class="typography-monospace-regular font-mono break-all text-foreground-default"
+								class="typography-monospace-regular break-all text-foreground-default"
 							>
 								{secret.name}
 							</span>

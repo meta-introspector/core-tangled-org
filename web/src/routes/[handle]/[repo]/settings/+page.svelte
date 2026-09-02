@@ -13,6 +13,7 @@
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
@@ -92,10 +93,11 @@
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<div class="flex min-h-9 w-full items-center justify-between gap-4">
-		<h1 class="typography-heading-2 text-foreground-default">General</h1>
-		<SettingsSaveBar {dirty} onreset={reset} />
-	</div>
+	<SettingsHeader title="General">
+		{#snippet action()}
+			<SettingsSaveBar {dirty} onreset={reset} />
+		{/snippet}
+	</SettingsHeader>
 
 	<div class="flex w-full flex-col gap-10">
 		<div class="flex w-full flex-col gap-4">
