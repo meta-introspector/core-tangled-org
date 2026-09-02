@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -251,6 +252,15 @@ var guardedProxyTransport = &http.Transport{
 // merging)
 const nixCacheInfo = "StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 40\n"
 
+var (
+	readNarinfoPathRe = regexp.MustCompile(`^/[0-9abcdfghijklmnpqrsvwxyz]{32}\.narinfo$`)
+	readNarPathRe     = regexp.MustCompile(`^/nar/[0-9abcdfghijklmnpqrsvwxyz]{32,64}\.nar(?:\.(?:xz|zst|bz2|gz|lzip|br))?$`)
+)
+
+func allowedReadCachePath(path string) bool {
+	return path == "/nix-cache-info" || readNarinfoPathRe.MatchString(path) || readNarPathRe.MatchString(path)
+}
+
 func cacheProxyHandler(upstreams []CacheUpstream, logger *slog.Logger) http.Handler {
 	proxy := &httputil.ReverseProxy{
 		// nothing to do here: the racing transport builds the full URL per
@@ -266,9 +276,20 @@ func cacheProxyHandler(upstreams []CacheUpstream, logger *slog.Logger) http.Hand
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if r.URL.RawQuery != "" || !allowedReadCachePath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
 		if r.URL.Path == "/nix-cache-info" {
 			w.Header().Set("Content-Type", "text/x-nix-cache-info")
-			_, _ = io.WriteString(w, nixCacheInfo)
+			if r.Method == http.MethodGet {
+				_, _ = io.WriteString(w, nixCacheInfo)
+			}
 			return
 		}
 		proxy.ServeHTTP(w, r)

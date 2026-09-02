@@ -18,8 +18,8 @@ func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 	first := httptest.NewServer(http.NotFoundHandler())
 	defer first.Close()
 	second := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/abc.narinfo" {
-			t.Fatalf("path: got %q, want /abc.narinfo", req.URL.Path)
+		if req.URL.Path != "/00000000000000000000000000000000.narinfo" {
+			t.Fatalf("path: got %q, want /00000000000000000000000000000000.narinfo", req.URL.Path)
 		}
 		_, _ = io.WriteString(w, "ok")
 	}))
@@ -30,7 +30,7 @@ func TestCacheProxyFallsBackOnNotFound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
 	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
@@ -81,7 +81,7 @@ func TestCacheProxyErrorStatusDoesNotWinRace(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
 	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
@@ -95,8 +95,8 @@ func TestCacheProxyErrorStatusDoesNotWinRace(t *testing.T) {
 
 func TestCacheProxyJoinsSubpathQueryAndAuth(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if req.URL.Path != "/sub/cache/abc.narinfo" {
-			t.Errorf("path: got %q, want /sub/cache/abc.narinfo", req.URL.Path)
+		if req.URL.Path != "/sub/cache/00000000000000000000000000000000.narinfo" {
+			t.Errorf("path: got %q, want /sub/cache/00000000000000000000000000000000.narinfo", req.URL.Path)
 		}
 		if got := req.URL.Query().Get("token"); got != "s3cret" {
 			t.Errorf("token: got %q, want s3cret", got)
@@ -114,7 +114,7 @@ func TestCacheProxyJoinsSubpathQueryAndAuth(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
 	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
@@ -145,7 +145,7 @@ func TestCacheProxyGuardedUpstreamCannotReachBlockedRanges(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "http://guest/abc.narinfo", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo", nil)
 	rec := httptest.NewRecorder()
 	cacheProxyHandler(mergeCacheUpstreams(nil, upstreams), slog.Default()).ServeHTTP(rec, req)
 
@@ -170,12 +170,43 @@ func TestCacheProxyRewritesHostHeader(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10500/abc.narinfo", nil)
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10500/00000000000000000000000000000000.narinfo", nil)
 	req.Host = "127.0.0.1:10500"
 	rec := httptest.NewRecorder()
 	cacheProxyHandler(mergeCacheUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+}
+
+func TestCacheProxyRejectsUnsafeRequestShapes(t *testing.T) {
+	var hits int
+	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
+	defer upstream.Close()
+	parsed, err := parseCacheUpstreams([]string{upstream.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := cacheProxyHandler(mergeCacheUpstreams(parsed, nil), slog.Default())
+	tests := []struct {
+		method string
+		target string
+		status int
+	}{
+		{http.MethodPost, "http://guest/00000000000000000000000000000000.narinfo", http.StatusMethodNotAllowed},
+		{http.MethodGet, "http://guest/arbitrary", http.StatusNotFound},
+		{http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo?delete=1", http.StatusNotFound},
+		{http.MethodGet, "http://guest/nar/not-a-hash.nar", http.StatusNotFound},
+	}
+	for _, test := range tests {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(test.method, test.target, nil))
+		if rec.Code != test.status {
+			t.Errorf("%s %s: got %d, want %d", test.method, test.target, rec.Code, test.status)
+		}
+	}
+	if hits != 0 {
+		t.Fatalf("rejected requests reached upstream %d times", hits)
 	}
 }
