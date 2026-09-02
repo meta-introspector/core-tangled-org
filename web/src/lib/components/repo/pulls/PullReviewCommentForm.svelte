@@ -6,7 +6,7 @@
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 
 	interface Props {
@@ -36,6 +36,8 @@
 		draft = "";
 	});
 
+	const rows = $derived(Math.min(draft.split("\n").length, 4));
+
 	const short = (hash: string) => hash.slice(0, 8);
 </script>
 
@@ -43,12 +45,14 @@
 	<Checkbox bind:checked={pinToCommit}>
 		<span>Comment on <Tag>{short(currentCommit)}</Tag></span>
 	</Checkbox>
-	<ButtonGroup class="w-full">
-		<Input
+	<ButtonGroup direction={rows > 1 ? "vertical" : "horizontal"} class="w-full">
+		<Textarea
 			class="flex-1"
 			bind:value={draft}
 			{placeholder}
 			disabled={disabled || publish.loading}
+			size="unsized"
+			{rows}
 		/>
 		<Button
 			type="submit"

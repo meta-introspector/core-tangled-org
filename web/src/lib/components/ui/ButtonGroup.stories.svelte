@@ -8,10 +8,11 @@
 		component: ButtonGroup,
 		tags: ["autodocs"],
 		argTypes: {
-			spaced: { control: "boolean" }
+			spaced: { control: "boolean" },
 		},
 		args: {
-			spaced: false
+			spaced: false,
+			direction: "horizontal"
 		}
 	});
 </script>
@@ -67,4 +68,15 @@
 			<Button {...segmentProps(false)}>Pull request</Button>
 		</ButtonGroup>
 	</div>
+</Story>
+
+<Story name="Vertical">
+	{#snippet template()}
+		<div class="">
+			<ButtonGroup direction="vertical">
+				<Button {...segmentProps(true)}>Open</Button>
+				<Button {...segmentProps(true)}>Closed</Button>
+			</ButtonGroup>
+		</div>
+	{/snippet}
 </Story>
