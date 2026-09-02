@@ -13,7 +13,7 @@
 </script>
 
 <div
-	class="flex flex-col gap-2 rounded border border-border-default bg-background-default p-3 text-foreground-default"
+	class="flex flex-col gap-2 rounded-sm border border-border-default bg-background-default p-3 text-foreground-default"
 >
 	<div class="flex items-center gap-1 px-1">
 		<div class="flex min-w-0 items-center gap-1.5 font-medium">
