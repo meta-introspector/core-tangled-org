@@ -12,7 +12,7 @@
 		DRAW_EASING
 	} from "$lib/motion/spring";
 	import { prefersReducedMotion } from "svelte/motion";
-	import Button, { type ButtonVariants } from "./Button.svelte";
+	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		value: string;

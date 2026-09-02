@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import { toLines } from "./descriptionLines";
+	import { toLines } from "$lib/components/settings/descriptionLines";
 
 	interface Props {
 		title?: string;

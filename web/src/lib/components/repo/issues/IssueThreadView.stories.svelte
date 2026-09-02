@@ -1,7 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { sampleMarkup, sampleThreads } from "$fixtures/comments";
-	import IssueThreadView, { type IssueData } from "./IssueThreadView.svelte";
+	import IssueThreadView, {
+		type IssueData
+	} from "$lib/components/repo/issues/IssueThreadView.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	const issue: IssueData = {

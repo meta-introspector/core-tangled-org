@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { File, type FileOptions } from "@pierre/diffs";
-	import { clearPierreRender, pierreFileOptions } from "./pierre";
+	import { clearPierreRender, pierreFileOptions } from "$lib/components/repo/pierre";
 
 	interface Props {
 		// used for the header and to infer the highlighting language

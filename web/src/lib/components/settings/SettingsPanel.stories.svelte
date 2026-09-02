@@ -1,14 +1,14 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import SettingsPanel from "./SettingsPanel.svelte";
-	import SettingsHeader from "./SettingsHeader.svelte";
-	import SettingsSection from "./SettingsSection.svelte";
-	import SettingsBlock from "./SettingsBlock.svelte";
-	import SettingsList from "./SettingsList.svelte";
-	import SettingsRow from "./SettingsRow.svelte";
-	import SettingsToolbar from "./SettingsToolbar.svelte";
-	import CodeChip from "./CodeChip.svelte";
-	import type { SettingsNavItem } from "./SettingsNav.svelte";
+	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
+	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
+	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
+	import SettingsList from "$lib/components/settings/SettingsList.svelte";
+	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
+	import CodeChip from "$lib/components/settings/CodeChip.svelte";
+	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";

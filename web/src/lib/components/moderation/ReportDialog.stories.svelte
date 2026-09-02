@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import ReportDialog from "./ReportDialog.svelte";
+	import ReportDialog from "$lib/components/moderation/ReportDialog.svelte";
 
 	const subject = {
 		kind: "record" as const,

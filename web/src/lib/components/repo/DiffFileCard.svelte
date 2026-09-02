@@ -6,10 +6,10 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import type { Snippet } from "svelte";
-	import DiffCardChrome from "./DiffCardChrome.svelte";
-	import DiffStatPill from "./DiffStatPill.svelte";
-	import PierreDiff from "./PierreDiff.svelte";
-	import type { DiffStyle } from "./pierre";
+	import DiffCardChrome from "$lib/components/repo/DiffCardChrome.svelte";
+	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
+	import PierreDiff from "$lib/components/repo/PierreDiff.svelte";
+	import type { DiffStyle } from "$lib/components/repo/pierre";
 
 	interface Props {
 		file: DiffFile;

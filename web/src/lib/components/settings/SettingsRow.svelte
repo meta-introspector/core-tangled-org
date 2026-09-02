@@ -1,7 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
-	import { toLines } from "./descriptionLines";
+	import { toLines } from "$lib/components/settings/descriptionLines";
 
 	interface Props {
 		icon?: Component<SvelteHTMLElements["svg"]>;

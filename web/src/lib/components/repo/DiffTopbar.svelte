@@ -7,11 +7,11 @@
 	import SquareSplitVertical from "$icon/square-split-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import type { DiffStat } from "$lib/api/diff";
-	import type { DiffStyle } from "./pierre";
+	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import type { Snippet } from "svelte";
-	import DiffStatPill from "./DiffStatPill.svelte";
+	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 
 	interface Props {
 		stat?: DiffStat;

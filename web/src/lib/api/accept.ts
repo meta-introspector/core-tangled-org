@@ -6,15 +6,15 @@ import type { NotificationOffer } from "$lib/components/notifications/types";
 import {
 	mainSchema as acceptCollaborationSchema,
 	type $input as CollaborationInput
-} from "./lexicons/types/sh/tangled/repo/acceptCollaboration";
+} from "$lib/api/lexicons/types/sh/tangled/repo/acceptCollaboration";
 import {
 	mainSchema as acceptMembershipSchema,
 	type $input as MembershipInput
-} from "./lexicons/types/sh/tangled/knot/acceptMembership";
-import type * as CollaboratorAcceptance from "./lexicons/types/sh/tangled/repo/collaboratorAcceptance";
-import type * as MemberAcceptance from "./lexicons/types/sh/tangled/knot/memberAcceptance";
-import { toResponseError } from "./_request";
-import { putRecord } from "./write";
+} from "$lib/api/lexicons/types/sh/tangled/knot/acceptMembership";
+import type * as CollaboratorAcceptance from "$lib/api/lexicons/types/sh/tangled/repo/collaboratorAcceptance";
+import type * as MemberAcceptance from "$lib/api/lexicons/types/sh/tangled/knot/memberAcceptance";
+import { toResponseError } from "$lib/api/_request";
+import { putRecord } from "$lib/api/write";
 
 const ACCEPTANCES: {
 	membership: {

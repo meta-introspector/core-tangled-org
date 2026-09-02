@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import IssueLabelPanel from "./IssueLabelPanel.svelte";
+	import IssueLabelPanel from "$lib/components/repo/issues/IssueLabelPanel.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Issues/IssueLabelPanel",

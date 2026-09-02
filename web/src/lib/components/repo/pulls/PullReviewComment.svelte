@@ -9,7 +9,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import { renderMarkdown } from "$lib/markup/markdown";
-	import PullReviewCommentEditor from "./PullReviewCommentEditor.svelte";
+	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 
 	interface Props {
 		comment: CommentView;

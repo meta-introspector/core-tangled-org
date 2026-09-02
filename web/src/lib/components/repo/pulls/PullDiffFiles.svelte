@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { SvelteSet } from "svelte/reactivity";
-	import PullDiffFileCard from "./PullDiffFileCard.svelte";
+	import PullDiffFileCard from "$lib/components/repo/pulls/PullDiffFileCard.svelte";
 	import {
 		fetchSides,
 		type FileContentsResult,

@@ -6,8 +6,8 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary } from "./types";
+	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary } from "$lib/components/repo/types";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 
 	interface Props {

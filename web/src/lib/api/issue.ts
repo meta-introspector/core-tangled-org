@@ -1,11 +1,11 @@
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { deleteRecord, putRecord } from "./write";
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
-import type { RecordList, RecordView } from "./records";
-import type * as ShTangledRepoIssue from "./lexicons/types/sh/tangled/repo/issue";
-import type * as ShTangledRepoIssueState from "./lexicons/types/sh/tangled/repo/issue/state";
+import { deleteRecord, putRecord } from "$lib/api/write";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import type { RecordList, RecordView } from "$lib/api/records";
+import type * as ShTangledRepoIssue from "$lib/api/lexicons/types/sh/tangled/repo/issue";
+import type * as ShTangledRepoIssueState from "$lib/api/lexicons/types/sh/tangled/repo/issue/state";
 
 export type IssueRecord = ShTangledRepoIssue.Main;
 export type IssueStateRecord = ShTangledRepoIssueState.Main;

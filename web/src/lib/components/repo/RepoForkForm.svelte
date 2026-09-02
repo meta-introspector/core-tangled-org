@@ -2,8 +2,10 @@
 	import GitFork from "$icon/git-fork";
 	import { createRepo, knotServiceUrl } from "$lib/api/repoCreate";
 	import Card from "$lib/components/ui/Card.svelte";
-	import RepoCreationForm, { type RepoCreationSubmit } from "./RepoCreationForm.svelte";
-	import type { RepoInfo } from "./types";
+	import RepoCreationForm, {
+		type RepoCreationSubmit
+	} from "$lib/components/repo/RepoCreationForm.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	let {
 		repo,

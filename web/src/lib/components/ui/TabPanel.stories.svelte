@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TabPanel from "./TabPanel.svelte";
-	import Tabs from "./Tabs.svelte";
+	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Tabs from "$lib/components/ui/Tabs.svelte";
 	import SquareChartGantt from "$icon/square-chart-gantt";
 	import CircleDot from "$icon/circle-dot";
 	import GitPullRequest from "$icon/git-pull-request";

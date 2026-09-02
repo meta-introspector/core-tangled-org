@@ -1,6 +1,6 @@
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { diff as knotDiff } from "./knot";
-import type { GitSignature } from "./repo";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { diff as knotDiff } from "$lib/api/knot";
+import type { GitSignature } from "$lib/api/repo";
 
 export interface NiceCommit {
 	hash?: number[];

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
-	import PullCommitListHeader from "./PullCommitListHeader.svelte";
+	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import IterationCcw from "$icon/iteration-ccw";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";

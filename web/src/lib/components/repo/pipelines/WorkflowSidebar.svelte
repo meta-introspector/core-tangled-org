@@ -42,8 +42,8 @@
 	import { formatDuration } from "$lib/format";
 	import type { WorkflowSummary } from "$lib/components/repo/types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
-	import { isLive, STATUS_LABELS } from "./pipeline";
-	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
+	import { isLive, STATUS_LABELS } from "$lib/components/repo/pipelines/pipeline";
+	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 
 	interface Props {
 		ownerHandle: string;

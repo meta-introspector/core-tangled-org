@@ -3,8 +3,8 @@
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "./TimelineCard.svelte";
-	import { toRepoCard, repoHref } from "./mappers";
+	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import { toRepoCard, repoHref } from "$lib/components/timeline/mappers";
 	import type { StarEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {

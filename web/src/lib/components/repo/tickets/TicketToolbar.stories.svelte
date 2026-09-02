@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TicketToolbar from "./TicketToolbar.svelte";
+	import TicketToolbar from "$lib/components/repo/tickets/TicketToolbar.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Tickets/TicketToolbar",

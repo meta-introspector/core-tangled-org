@@ -1,5 +1,5 @@
 import type { PipelineSummary } from "$lib/components/repo/types";
-import { aggregateStatus, isLive } from "./pipeline";
+import { aggregateStatus, isLive } from "$lib/components/repo/pipelines/pipeline";
 
 const POLL_INTERVAL = 5_000;
 

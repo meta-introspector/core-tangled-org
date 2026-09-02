@@ -1,10 +1,10 @@
 import { error } from "@sveltejs/kit";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { RepoInfo } from "$lib/components/repo/types";
-import { createBobbinClient } from "./client";
-import { branches as listBranches, gitTarget, type GitServiceConfig } from "./gitclient";
-import { listCommits, toMirrorCommitSummary } from "./gitmirror";
-import { listRepos } from "./records";
+import { createBobbinClient } from "$lib/api/client";
+import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib/api/gitclient";
+import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
+import { listRepos } from "$lib/api/records";
 import {
 	repoNameOf,
 	sortBranches,
@@ -12,7 +12,7 @@ import {
 	type BranchEntry,
 	type BranchSummary,
 	type CommitSummary
-} from "./repo";
+} from "$lib/api/repo";
 
 export type PullSource = "patch" | "branch" | "fork";
 

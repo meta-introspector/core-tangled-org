@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import TagCard from "./TagCard.svelte";
-	import type { TagSummary } from "./types";
+	import TagCard from "$lib/components/repo/TagCard.svelte";
+	import type { TagSummary } from "$lib/components/repo/types";
 
 	const annotated: TagSummary = {
 		name: "v1.2.0",

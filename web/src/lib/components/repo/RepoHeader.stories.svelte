@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import RepoHeader from "./RepoHeader.svelte";
-	import type { RepoInfo } from "./types";
+	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 

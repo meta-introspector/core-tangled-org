@@ -3,7 +3,7 @@
 	import ArrowUpRight from "$icon/arrow-up-right";
 	import ArrowDownLeft from "$icon/arrow-down-left";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { VouchData } from "./types";
+	import type { VouchData } from "$lib/components/profile/types";
 
 	let { vouch, profileLabel }: { vouch: VouchData; profileLabel: string } = $props();
 

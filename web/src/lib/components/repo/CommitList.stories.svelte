@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import CommitList from "./CommitList.svelte";
+	import CommitList from "$lib/components/repo/CommitList.svelte";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommitSummary } from "./types";
+	import type { CommitSummary } from "$lib/components/repo/types";
 
 	const commits: CommitSummary[] = [
 		{

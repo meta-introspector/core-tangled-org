@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import StringForm from "./StringForm.svelte";
+	import StringForm from "$lib/components/strings/StringForm.svelte";
 
 	const noop = () => undefined;
 

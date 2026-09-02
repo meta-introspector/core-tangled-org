@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Hash from "$icon/hash";
-	import Tag from "./Tag.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Tag",

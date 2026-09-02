@@ -1,7 +1,7 @@
 import type * as BlueMicrocosmIdentityResolveMiniDoc from "@atcute/microcosm/types/blue/microcosm/identity/resolveMiniDoc";
-import { cached } from "./cache";
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
+import { cached } from "$lib/api/cache";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
 
 export type MiniDoc = BlueMicrocosmIdentityResolveMiniDoc.$output;
 

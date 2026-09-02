@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
-	import PullCommitListDiff from "./PullCommitListDiff.svelte";
+	import PullCommitListDiff from "$lib/components/repo/pulls/PullCommitListDiff.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 	import type { CommitSummary } from "$lib/components/repo/types";

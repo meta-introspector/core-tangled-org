@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import TicketCardContent from "./TicketCardContent.svelte";
+	import TicketCardContent from "$lib/components/repo/tickets/TicketCardContent.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 
 	interface Props {

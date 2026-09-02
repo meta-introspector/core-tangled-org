@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Card from "./Card.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Card",

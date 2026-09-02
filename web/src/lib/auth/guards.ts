@@ -1,7 +1,7 @@
 import { goto } from "$app/navigation";
 import { resolve } from "$app/paths";
 import { redirect, type RequestEvent } from "@sveltejs/kit";
-import { CURRENT_DID_KEY, CURRENT_HANDLE_KEY } from "./accounts";
+import { CURRENT_DID_KEY, CURRENT_HANDLE_KEY } from "$lib/auth/accounts";
 import type { Auth } from "$lib/auth.svelte";
 
 export interface RequireAuthResult {

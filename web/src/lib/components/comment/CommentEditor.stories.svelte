@@ -3,7 +3,7 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import MessageSquarePlus from "$icon/message-square-plus";
 	import Pencil from "$icon/pencil";
-	import CommentEditor from "./CommentEditor.svelte";
+	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,

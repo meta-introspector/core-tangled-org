@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { pipelines } from "$fixtures/pipelines";
-	import WorkflowRunView from "./WorkflowRunView.svelte";
+	import WorkflowRunView from "$lib/components/repo/pipelines/WorkflowRunView.svelte";
 
 	const pipeline = pipelines[0];
 	const workflow = pipeline.workflows[0];

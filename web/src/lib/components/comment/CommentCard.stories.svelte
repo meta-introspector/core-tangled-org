@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import CommentCard from "./CommentCard.svelte";
+	import CommentCard from "$lib/components/comment/CommentCard.svelte";
 	import {
 		sampleComments,
 		sampleMarkup,

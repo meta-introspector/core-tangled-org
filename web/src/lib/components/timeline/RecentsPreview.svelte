@@ -2,10 +2,10 @@
 	import History from "$icon/history";
 	import Route from "$icon/route";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import PreviewCard from "./PreviewCard.svelte";
-	import PreviewEmpty from "./PreviewEmpty.svelte";
-	import RecentItem, { recentPath } from "./RecentItem.svelte";
-	import type { RecentItemData } from "./types";
+	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
+	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
+	import RecentItem, { recentPath } from "$lib/components/timeline/RecentItem.svelte";
+	import type { RecentItemData } from "$lib/components/timeline/types";
 
 	let { items = [] }: { items?: RecentItemData[] } = $props();
 </script>

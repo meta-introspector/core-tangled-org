@@ -52,7 +52,7 @@
 	import Server from "$icon/server";
 	import Twitter from "$icon/twitter";
 	import Bluesky from "$lib/components/icons/Bluesky.svelte";
-	import StepHeader from "./StepHeader.svelte";
+	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
 
 	const slot = tile();
 

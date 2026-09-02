@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
-import { createBobbinClient } from "./client";
-import { stream } from "./load";
-import { availableKnots, availableSpindles } from "./repoCreationTargets";
+import { createBobbinClient } from "$lib/api/client";
+import { stream } from "$lib/api/load";
+import { availableKnots, availableSpindles } from "$lib/api/repoCreationTargets";
 
 interface RepoCreationParent {
 	auth?: { did: string } | null;

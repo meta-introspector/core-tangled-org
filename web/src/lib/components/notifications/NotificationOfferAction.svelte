@@ -5,7 +5,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { missingPermissions } from "$lib/auth/scopes";
 	import Button from "$lib/components/ui/Button.svelte";
-	import type { NotificationOffer } from "./types";
+	import type { NotificationOffer } from "$lib/components/notifications/types";
 
 	interface Props {
 		offer: NotificationOffer;

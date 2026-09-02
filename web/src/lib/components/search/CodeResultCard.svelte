@@ -5,7 +5,7 @@
 	import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
 	import { formatCount } from "$lib/format";
 	import Card from "$lib/components/ui/Card.svelte";
-	import FileMatch from "./FileMatch.svelte";
+	import FileMatch from "$lib/components/search/FileMatch.svelte";
 
 	let { result }: { result: FileResult } = $props();
 

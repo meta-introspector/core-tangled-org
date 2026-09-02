@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Plus from "$icon/plus";
-	import Button from "./Button.svelte";
-	import Tooltip from "./Tooltip.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Tooltip",

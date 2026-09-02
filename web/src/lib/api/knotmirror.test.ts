@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import * as knotmirror from "./knotmirror";
+import * as knotmirror from "$lib/api/knotmirror";
 
 const jsonResponse = (body: unknown): Response =>
 	new Response(JSON.stringify(body), {

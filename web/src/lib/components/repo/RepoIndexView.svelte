@@ -3,22 +3,22 @@
 	import Logs from "$icon/logs";
 	import Tags from "$icon/tags";
 	import TriangleAlert from "$icon/triangle-alert";
-	import BranchList from "./BranchList.svelte";
-	import CommitList from "./CommitList.svelte";
-	import EmptyRepo from "./EmptyRepo.svelte";
-	import FileTree from "./FileTree.svelte";
-	import LanguageBar from "./LanguageBar.svelte";
-	import PanelHeader from "./PanelHeader.svelte";
-	import Readme from "./Readme.svelte";
-	import RepoIndexPanelSkeleton from "./RepoIndexPanelSkeleton.svelte";
-	import RepoReadmeSkeleton from "./RepoReadmeSkeleton.svelte";
-	import TagList from "./TagList.svelte";
-	import RepoToolbar from "./RepoToolbar.svelte";
+	import BranchList from "$lib/components/repo/BranchList.svelte";
+	import CommitList from "$lib/components/repo/CommitList.svelte";
+	import EmptyRepo from "$lib/components/repo/EmptyRepo.svelte";
+	import FileTree from "$lib/components/repo/FileTree.svelte";
+	import LanguageBar from "$lib/components/repo/LanguageBar.svelte";
+	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
+	import Readme from "$lib/components/repo/Readme.svelte";
+	import RepoIndexPanelSkeleton from "$lib/components/repo/RepoIndexPanelSkeleton.svelte";
+	import RepoReadmeSkeleton from "$lib/components/repo/RepoReadmeSkeleton.svelte";
+	import TagList from "$lib/components/repo/TagList.svelte";
+	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import type { RepoInfo } from "./types";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;

@@ -1,7 +1,7 @@
 import { ok } from "@atcute/client";
 import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
-import { mainSchema as awaitRecordSchema } from "./lexicons/types/sh/tangled/bobbin/awaitRecord";
+import type { BobbinContext } from "$lib/api/client";
+import { mainSchema as awaitRecordSchema } from "$lib/api/lexicons/types/sh/tangled/bobbin/awaitRecord";
 
 export interface RecordRevision {
 	uri: ResourceUri;

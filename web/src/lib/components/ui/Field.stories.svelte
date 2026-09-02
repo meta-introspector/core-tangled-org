@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Field from "./Field.svelte";
-	import Select from "./Select.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
+	import Select from "$lib/components/ui/Select.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Field",

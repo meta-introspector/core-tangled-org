@@ -3,7 +3,7 @@
 import { AnsiUp } from "ansi_up";
 import type { LogFrame } from "$lib/api/spindleLogs";
 import type { PipelineStatus } from "$lib/components/repo/types";
-import { isLive, STATUS_LABELS } from "./pipeline";
+import { isLive, STATUS_LABELS } from "$lib/components/repo/pipelines/pipeline";
 
 export interface LogStep {
 	id: number;

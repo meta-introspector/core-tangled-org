@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import BlobHeader from "./BlobHeader.svelte";
+	import BlobHeader from "$lib/components/repo/BlobHeader.svelte";
 
 	type PlayContext = Pick<
 		StoryContext<Record<string, unknown>>,

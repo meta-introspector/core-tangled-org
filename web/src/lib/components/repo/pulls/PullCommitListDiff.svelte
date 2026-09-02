@@ -7,7 +7,7 @@
 		type RowActions
 	} from "$lib/components/ui/RangeSelector.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
-	import PullCommitRow from "./PullCommitRow.svelte";
+	import PullCommitRow from "$lib/components/repo/pulls/PullCommitRow.svelte";
 
 	interface Props {
 		commits: CommitSummary[];

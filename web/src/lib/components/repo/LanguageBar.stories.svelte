@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import LanguageBar from "./LanguageBar.svelte";
+	import LanguageBar from "$lib/components/repo/LanguageBar.svelte";
 
 	const languages = [
 		{ name: "TypeScript", percentage: 58, share: 58.2 },

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PipelineStatus, PipelineSummary } from "$lib/components/repo/types";
-import { pollPipelineCollection } from "./livePipelines";
+import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 
 const pipeline = (status: PipelineStatus): PipelineSummary => ({
 	id: "3lz",

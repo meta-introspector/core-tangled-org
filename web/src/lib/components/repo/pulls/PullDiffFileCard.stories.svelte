@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import type { FileContentsResult, PullDiffFile } from "$lib/api/pullDiff";
-	import PullDiffFileCard from "./PullDiffFileCard.svelte";
+	import PullDiffFileCard from "$lib/components/repo/pulls/PullDiffFileCard.svelte";
 
 	const textFile: PullDiffFile = {
 		key: "src/lib/notifications.svelte.ts→src/lib/notifications.svelte.ts",

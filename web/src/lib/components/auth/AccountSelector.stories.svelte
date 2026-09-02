@@ -3,7 +3,7 @@
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { AuthAccount } from "$lib/auth.svelte";
-	import AccountSelector from "./AccountSelector.svelte";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 
 	const accounts: AuthAccount[] = [
 		{ did: "did:plc:alice" as Did, handle: "alice.tangled.sh", addedAt: 1 },

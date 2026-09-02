@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Inbox from "$icon/inbox";
-	import EmptyState from "./EmptyState.svelte";
-	import Link from "./Link.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/EmptyState",

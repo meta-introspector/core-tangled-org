@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Pagination from "./Pagination.svelte";
+	import Pagination from "$lib/components/ui/Pagination.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Pagination",

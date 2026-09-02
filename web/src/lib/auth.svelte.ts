@@ -20,7 +20,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata from "./oauth-client-metadata.json";
+import oauthMetadata from "$lib/oauth-client-metadata.json";
 import {
 	type AuthAccount,
 	clearActive,
@@ -31,9 +31,9 @@ import {
 	reconcileAccounts,
 	saveAccounts,
 	upsertAccount
-} from "./auth/accounts";
-import { writePendingLogin } from "./auth/pending";
-import { safeReturnTo } from "./auth/returnTo";
+} from "$lib/auth/accounts";
+import { writePendingLogin } from "$lib/auth/pending";
+import { safeReturnTo } from "$lib/auth/returnTo";
 
 export const AUTH_KEY = Symbol("auth");
 const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
@@ -84,7 +84,7 @@ export type AuthState =
 			profile?: AuthProfile;
 	  };
 
-export type { AuthAccount } from "./auth/accounts";
+export type { AuthAccount } from "$lib/auth/accounts";
 
 export interface Auth {
 	readonly state: AuthState;

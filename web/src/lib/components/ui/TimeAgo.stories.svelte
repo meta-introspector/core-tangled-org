@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TimeAgo from "./TimeAgo.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 
 	const recent = "2026-07-28T08:00:00Z";
 

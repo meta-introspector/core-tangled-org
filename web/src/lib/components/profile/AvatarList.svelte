@@ -8,7 +8,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Avatar, { type AvatarSize } from "$lib/components/ui/Avatar.svelte";
-	import ProfilePopover from "./ProfilePopover.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 
 	interface Props {
 		people: AvatarPerson[];

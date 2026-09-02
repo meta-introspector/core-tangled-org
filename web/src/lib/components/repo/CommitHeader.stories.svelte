@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import type { CommitDetail } from "$lib/api/repo";
-	import CommitHeader from "./CommitHeader.svelte";
+	import CommitHeader from "$lib/components/repo/CommitHeader.svelte";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
 
 	const fullCommit: CommitDetail = {

@@ -35,9 +35,13 @@
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { formatDuration } from "$lib/format";
 	import type { PipelineSummary } from "$lib/components/repo/types";
-	import { longSummary, shortSummary, STATUS_LABELS } from "./pipeline";
-	import PipelineStatusIcon from "./PipelineStatusIcon.svelte";
-	import PipelineSymbol from "./PipelineSymbol.svelte";
+	import {
+		longSummary,
+		shortSummary,
+		STATUS_LABELS
+	} from "$lib/components/repo/pipelines/pipeline";
+	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
+	import PipelineSymbol from "$lib/components/repo/pipelines/PipelineSymbol.svelte";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 	import Link from "$lib/components/ui/Link.svelte";

@@ -3,13 +3,13 @@ import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploa
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import { FOLLOW_VIEWER, STAR_VIEWER } from "./descriptors";
-import { enrich, target } from "./enrich";
-import { jsonGet } from "./_request";
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { putRecord } from "./write";
-import type * as ShTangledActorGetTrending from "./lexicons/types/sh/tangled/actor/getTrending";
-import type { ProfileRecord } from "./records";
+import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
+import { enrich, target } from "$lib/api/enrich";
+import { jsonGet } from "$lib/api/_request";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { putRecord } from "$lib/api/write";
+import type * as ShTangledActorGetTrending from "$lib/api/lexicons/types/sh/tangled/actor/getTrending";
+import type { ProfileRecord } from "$lib/api/records";
 
 const PROFILE_COLLECTION = "sh.tangled.actor.profile" as Nsid;
 

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import MarkdownEditor from "./MarkdownEditor.svelte";
+	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/MarkdownEditor",

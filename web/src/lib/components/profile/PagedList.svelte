@@ -4,7 +4,7 @@
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
-	import { pageRows, type OffsetPager } from "./pagination.svelte";
+	import { pageRows, type OffsetPager } from "$lib/components/profile/pagination.svelte";
 
 	interface Props {
 		pager: OffsetPager<T>;

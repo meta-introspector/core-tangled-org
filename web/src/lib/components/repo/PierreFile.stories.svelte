@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import PierreFile from "./PierreFile.svelte";
+	import PierreFile from "$lib/components/repo/PierreFile.svelte";
 
-	const contents = `import { serve } from "./server";
+	const contents = `import { serve } from "$lib/components/repo/server";
 
 // start the knot on the configured port
 export const main = () => {

@@ -5,7 +5,7 @@ import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRec
 import type { Cid, Nsid, RecordKey, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
-import { clear } from "./cache";
+import { clear } from "$lib/api/cache";
 
 export interface WrittenRecord {
 	uri: ResourceUri;

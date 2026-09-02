@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import NotificationBell from "./NotificationBell.svelte";
-	import { notifications } from "./mock";
+	import NotificationBell from "$lib/components/notifications/NotificationBell.svelte";
+	import { notifications } from "$lib/components/notifications/mock";
 
 	const read = notifications.map((n) => ({ ...n, read: true }));
 

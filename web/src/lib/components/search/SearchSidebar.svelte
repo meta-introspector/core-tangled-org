@@ -2,7 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import SearchTabs from "./SearchTabs.svelte";
+	import SearchTabs from "$lib/components/search/SearchTabs.svelte";
 
 	const LANGUAGES = [
 		"Go",

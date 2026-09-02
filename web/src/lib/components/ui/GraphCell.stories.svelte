@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import GraphCell, { type Band } from "./GraphCell.svelte";
+	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
 
 	const run: Band[] = ["first", "middle", "middle", "last"];
 	// where the accent overlay starts and stops within that run

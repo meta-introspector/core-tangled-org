@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Hovercard from "./Hovercard.svelte";
-	import Button from "./Button.svelte";
+	import Hovercard from "$lib/components/ui/Hovercard.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 
 	// generic hover-triggered card. the trigger goes in the default slot, the card body
 	// in the `content` snippet; `onOpen` fires when it opens (lazy-load content there).

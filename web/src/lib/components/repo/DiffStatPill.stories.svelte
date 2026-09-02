@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import DiffStatPill from "./DiffStatPill.svelte";
+	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;
 

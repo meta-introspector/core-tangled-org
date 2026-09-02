@@ -3,8 +3,8 @@
 	import Reply from "$icon/reply";
 	import { type MarkupContext } from "$lib/markup";
 	import Card from "$lib/components/ui/Card.svelte";
-	import CommentEditor from "./CommentEditor.svelte";
-	import type { ThreadInput } from "./comments";
+	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
+	import type { ThreadInput } from "$lib/components/comment/comments";
 
 	interface Props {
 		subjectUri: string;

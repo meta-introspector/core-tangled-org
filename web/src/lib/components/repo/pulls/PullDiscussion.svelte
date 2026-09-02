@@ -9,7 +9,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { MarkupContext } from "$lib/markup";
-	import PullReviewComment from "./PullReviewComment.svelte";
+	import PullReviewComment from "$lib/components/repo/pulls/PullReviewComment.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import TicketStatePill from "./TicketStatePill.svelte";
+	import TicketStatePill from "$lib/components/repo/tickets/TicketStatePill.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";

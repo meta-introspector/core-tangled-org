@@ -5,8 +5,8 @@
 	import repoRepoindexviewPanelSkeletonFixture from "$lib/bones/repo-repoindexview--panel-skeleton-fixture.bones.json";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import RepoIndexView from "./RepoIndexView.svelte";
-	import type { RepoInfo } from "./types";
+	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

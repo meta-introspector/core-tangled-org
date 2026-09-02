@@ -1,6 +1,6 @@
 import { createBobbinClient } from "$lib/api/client";
 import { getAuth } from "$lib/auth.svelte";
-import { loadFeed, loadTrendingRepos } from "./load";
+import { loadFeed, loadTrendingRepos } from "$lib/components/timeline/load";
 import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 import type { RepoCardData } from "$lib/components/profile/types";
 

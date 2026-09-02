@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import type { RecentItemData } from "./types";
+	import type { RecentItemData } from "$lib/components/timeline/types";
 
 	/** the unresolved app path a recent row points at */
 	export const recentPath = (item: RecentItemData): string => {
