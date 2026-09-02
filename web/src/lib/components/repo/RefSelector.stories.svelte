@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RefSelector from "./RefSelector.svelte";
+	import RefSelector from "$lib/components/repo/RefSelector.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/RefSelector",

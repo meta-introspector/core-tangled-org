@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StringCard from "./StringCard.svelte";
-	import type { StringCardData } from "./types";
+	import StringCard from "$lib/components/profile/StringCard.svelte";
+	import type { StringCardData } from "$lib/components/profile/types";
 
 	const entry: StringCardData = {
 		rkey: "3mrkgcxb4m422",

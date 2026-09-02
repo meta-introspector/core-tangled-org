@@ -5,7 +5,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TagSummary } from "./types";
+	import type { TagSummary } from "$lib/components/repo/types";
 
 	interface Props {
 		ownerHandle: string;

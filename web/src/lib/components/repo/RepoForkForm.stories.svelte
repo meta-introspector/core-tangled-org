@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RepoForkForm from "./RepoForkForm.svelte";
-	import type { RepoInfo } from "./types";
+	import RepoForkForm from "$lib/components/repo/RepoForkForm.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:alice/sh.tangled.repo/meow",

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn } from "storybook/test";
-	import DiffTopbar from "./DiffTopbar.svelte";
+	import DiffTopbar from "$lib/components/repo/DiffTopbar.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 

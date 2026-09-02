@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import PipelineCardContent from "./PipelineCardContent.svelte";
+	import PipelineCardContent from "$lib/components/repo/pipelines/PipelineCardContent.svelte";
 	import type { PipelineSummary } from "$lib/components/repo/types";
 
 	interface Props {

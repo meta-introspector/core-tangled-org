@@ -1,19 +1,19 @@
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
-import { buildUrl, jsonGet, rawGet } from "./_request";
-import type * as Archive from "./lexicons/types/sh/tangled/repo/archive";
-import type * as Blob_ from "./lexicons/types/sh/tangled/repo/blob";
-import type * as Branch from "./lexicons/types/sh/tangled/repo/branch";
-import type * as Branches from "./lexicons/types/sh/tangled/repo/branches";
-import type * as Compare from "./lexicons/types/sh/tangled/repo/compare";
-import type * as DescribeRepo from "./lexicons/types/sh/tangled/repo/describeRepo";
-import type * as Diff from "./lexicons/types/sh/tangled/repo/diff";
-import type * as GetDefaultBranch from "./lexicons/types/sh/tangled/repo/getDefaultBranch";
-import type * as Languages from "./lexicons/types/sh/tangled/repo/languages";
-import type * as ListSecrets from "./lexicons/types/sh/tangled/repo/listSecrets";
-import type * as Log from "./lexicons/types/sh/tangled/repo/log";
-import type * as Tag from "./lexicons/types/sh/tangled/repo/tag";
-import type * as Tags from "./lexicons/types/sh/tangled/repo/tags";
-import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
+import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
+import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
+import type * as Archive from "$lib/api/lexicons/types/sh/tangled/repo/archive";
+import type * as Blob_ from "$lib/api/lexicons/types/sh/tangled/repo/blob";
+import type * as Branch from "$lib/api/lexicons/types/sh/tangled/repo/branch";
+import type * as Branches from "$lib/api/lexicons/types/sh/tangled/repo/branches";
+import type * as Compare from "$lib/api/lexicons/types/sh/tangled/repo/compare";
+import type * as DescribeRepo from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
+import type * as Diff from "$lib/api/lexicons/types/sh/tangled/repo/diff";
+import type * as GetDefaultBranch from "$lib/api/lexicons/types/sh/tangled/repo/getDefaultBranch";
+import type * as Languages from "$lib/api/lexicons/types/sh/tangled/repo/languages";
+import type * as ListSecrets from "$lib/api/lexicons/types/sh/tangled/repo/listSecrets";
+import type * as Log from "$lib/api/lexicons/types/sh/tangled/repo/log";
+import type * as Tag from "$lib/api/lexicons/types/sh/tangled/repo/tag";
+import type * as Tags from "$lib/api/lexicons/types/sh/tangled/repo/tags";
+import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 
 // wrappers for bobbin's knot-proxied repo endpoints.
 

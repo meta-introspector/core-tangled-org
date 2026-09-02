@@ -37,8 +37,8 @@
 	import { splitMessage } from "$lib/api/repo";
 	import { navigatingTo } from "$lib/navPulse";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import type { TreeEntrySummary } from "./types";
-	import { encodePathSegments } from "./urls";
+	import type { TreeEntrySummary } from "$lib/components/repo/types";
+	import { encodePathSegments } from "$lib/components/repo/urls";
 
 	interface Props {
 		ownerHandle: string;

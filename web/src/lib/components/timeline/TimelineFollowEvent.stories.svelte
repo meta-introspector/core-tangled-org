@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TimelineFollowEvent from "./TimelineFollowEvent.svelte";
+	import TimelineFollowEvent from "$lib/components/timeline/TimelineFollowEvent.svelte";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	const event = {

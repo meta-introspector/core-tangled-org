@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Spinner from "./Spinner.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Spinner",

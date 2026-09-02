@@ -9,8 +9,8 @@ import {
 	setPrimaryEmail,
 	verifyEmailByToken,
 	type ListEmailItem
-} from "./emails";
-import { createDeliberiClient } from "./deliberi";
+} from "$lib/api/emails";
+import { createDeliberiClient } from "$lib/api/deliberi";
 
 vi.mock("$lib/auth/agent", () => ({
 	mintServiceAuth: vi.fn(async () => "test-token"),

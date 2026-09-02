@@ -2,7 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowLeft from "$icon/arrow-left";
-	import { toLines } from "./descriptionLines";
+	import { toLines } from "$lib/components/settings/descriptionLines";
 
 	interface Props {
 		backLabel: string;

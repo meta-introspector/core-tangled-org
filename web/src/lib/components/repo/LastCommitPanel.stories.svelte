@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import LastCommitPanel from "./LastCommitPanel.svelte";
+	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 
 	const commit = {
 		hash: "0123456789abcdef0123456789abcdef01234567",

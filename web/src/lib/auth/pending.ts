@@ -1,6 +1,6 @@
 import { browser } from "$app/environment";
 import type { Did } from "@atcute/lexicons/syntax";
-import { safeReturnTo } from "./returnTo";
+import { safeReturnTo } from "$lib/auth/returnTo";
 
 const PENDING_LOGIN_KEY = "tangled.pendingLogin";
 const PENDING_CALLBACK_KEY = "tangled.pendingCallback";

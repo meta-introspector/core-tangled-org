@@ -1,12 +1,12 @@
 import { ok } from "@atcute/client";
 import type { Cid, Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitIndexedRecord } from "./awaitRecord";
-import { createBobbinClient, type BobbinContext } from "./client";
-import { mainSchema as createRepoSchema } from "./lexicons/types/sh/tangled/repo/create";
-import { mainSchema as deleteRepoSchema } from "./lexicons/types/sh/tangled/repo/delete";
-import type { RepoRecord } from "./records";
-import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "./write";
+import { awaitIndexedRecord } from "$lib/api/awaitRecord";
+import { createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
+import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
+import type { RepoRecord } from "$lib/api/records";
+import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
 const DEFAULT_LABELS = [

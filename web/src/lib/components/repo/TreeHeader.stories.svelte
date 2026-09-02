@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TreeHeader from "./TreeHeader.svelte";
+	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
 
 	const entries = [
 		{ name: "components", kind: "directory" as const, size: 0 },

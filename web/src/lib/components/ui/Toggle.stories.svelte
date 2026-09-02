@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Toggle from "./Toggle.svelte";
+	import Toggle from "$lib/components/ui/Toggle.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Toggle",

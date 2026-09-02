@@ -3,8 +3,8 @@
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TimelineCard from "./TimelineCard.svelte";
-	import { toPerson } from "./mappers";
+	import TimelineCard from "$lib/components/timeline/TimelineCard.svelte";
+	import { toPerson } from "$lib/components/timeline/mappers";
 	import type { FollowEvent } from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {

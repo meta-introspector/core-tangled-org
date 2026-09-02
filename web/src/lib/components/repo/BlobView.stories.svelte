@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import type { RepoBlobView } from "$lib/api/blob";
-	import BlobView from "./BlobView.svelte";
+	import BlobView from "$lib/components/repo/BlobView.svelte";
 
 	const lastCommit = {
 		hash: "0123456789abcdef0123456789abcdef01234567",
@@ -14,9 +14,9 @@
 		when: "2026-07-28T09:00:00Z"
 	};
 
-	const codeContents = `import { serve } from "./server";
-import { createRouter, type Router } from "./router";
-import { logger } from "./logger";
+	const codeContents = `import { serve } from "$lib/components/repo/server";
+import { createRouter, type Router } from "$lib/components/repo/router";
+import { logger } from "$lib/components/repo/logger";
 
 interface ServerOptions {
 	port: number;

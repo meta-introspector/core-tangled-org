@@ -1,15 +1,15 @@
 import type { Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { ClientResponseError, type BobbinContext } from "./client";
-import { jsonGet } from "./_request";
-import { httpStatusFor } from "./load";
-import { didFromUri, rkeyFromUri } from "./uri";
-import { createRecord, deleteRecord, putRecord } from "./write";
-import type { VouchRecord } from "./records";
-import type * as ShTangledFeedGetStar from "./lexicons/types/sh/tangled/feed/getStar";
-import type * as ShTangledGraphFollow from "./lexicons/types/sh/tangled/graph/follow";
-import type * as ShTangledGraphGetFollow from "./lexicons/types/sh/tangled/graph/getFollow";
-import type * as ShTangledGraphListNetworkVouches from "./lexicons/types/sh/tangled/graph/listNetworkVouches";
+import { ClientResponseError, type BobbinContext } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import { httpStatusFor } from "$lib/api/load";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { createRecord, deleteRecord, putRecord } from "$lib/api/write";
+import type { VouchRecord } from "$lib/api/records";
+import type * as ShTangledFeedGetStar from "$lib/api/lexicons/types/sh/tangled/feed/getStar";
+import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
+import type * as ShTangledGraphGetFollow from "$lib/api/lexicons/types/sh/tangled/graph/getFollow";
+import type * as ShTangledGraphListNetworkVouches from "$lib/api/lexicons/types/sh/tangled/graph/listNetworkVouches";
 
 export type FollowRecord = ShTangledGraphFollow.Main;
 export type { VouchRecord };

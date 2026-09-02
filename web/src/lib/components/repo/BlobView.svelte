@@ -1,11 +1,11 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { hasTextView, type BlobKind, type RepoBlobView } from "$lib/api/blob";
-	import BlobHeader from "./BlobHeader.svelte";
-	import { languageForPath } from "./languageColors";
-	import LastCommitPanel from "./LastCommitPanel.svelte";
-	import PierreFile from "./PierreFile.svelte";
-	import { baseName, rawBlobHref } from "./urls";
+	import BlobHeader from "$lib/components/repo/BlobHeader.svelte";
+	import { languageForPath } from "$lib/components/repo/languageColors";
+	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
+	import PierreFile from "$lib/components/repo/PierreFile.svelte";
+	import { baseName, rawBlobHref } from "$lib/components/repo/urls";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	interface Props {

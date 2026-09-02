@@ -3,7 +3,7 @@
 	import { expect, waitFor } from "storybook/test";
 	import type { NiceDiff } from "$lib/api/diff";
 	import { toCommitDetail } from "$lib/api/repo";
-	import CommitView from "./CommitView.svelte";
+	import CommitView from "$lib/components/repo/CommitView.svelte";
 
 	const diff: NiceDiff = {
 		commit: {

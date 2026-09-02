@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RepoToolbar from "./RepoToolbar.svelte";
-	import type { RepoInfo } from "./types";
+	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	const repo: RepoInfo = {
 		uri: "at://did:plc:repo/sh.tangled.repo.repo/3jzrepo",

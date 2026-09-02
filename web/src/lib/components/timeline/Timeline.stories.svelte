@@ -2,7 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, within } from "storybook/test";
 	import { feed } from "$fixtures/timeline";
-	import Timeline from "./Timeline.svelte";
+	import Timeline from "$lib/components/timeline/Timeline.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/Timeline",

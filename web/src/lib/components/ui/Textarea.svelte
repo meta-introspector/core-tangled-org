@@ -60,7 +60,7 @@
 <script lang="ts">
 	import type { Component } from "svelte";
 	import type { HTMLTextareaAttributes, SvelteHTMLElements } from "svelte/elements";
-	import Spinner from "./Spinner.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 
 	interface Props extends Omit<HTMLTextareaAttributes, "class" | "value"> {
 		value?: string;

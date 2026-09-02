@@ -4,15 +4,15 @@
 	import Hovercard from "$lib/components/ui/Hovercard.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import FollowButton from "./FollowButton.svelte";
-	import VouchButton from "./VouchButton.svelte";
-	import NetworkVouches from "./NetworkVouches.svelte";
-	import FollowerFollowing from "./FollowerFollowing.svelte";
+	import FollowButton from "$lib/components/profile/FollowButton.svelte";
+	import VouchButton from "$lib/components/profile/VouchButton.svelte";
+	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
+	import FollowerFollowing from "$lib/components/profile/FollowerFollowing.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
-	import { fetchProfileCard, fetchVouchesPage } from "./pages";
-	import type { ProfileCardData, NetworkVouch } from "./types";
+	import { fetchProfileCard, fetchVouchesPage } from "$lib/components/profile/pages";
+	import type { ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
 		did: string;

@@ -5,8 +5,8 @@
 	import type { ReportSubject } from "$lib/api/moderation";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import { tick } from "svelte";
-	import ReportDialog from "./ReportDialog.svelte";
-	import { createReporting } from "./reporting.svelte";
+	import ReportDialog from "$lib/components/moderation/ReportDialog.svelte";
+	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 
 	type SubjectNoun = "comment" | "reply" | "issue" | "pull request";
 

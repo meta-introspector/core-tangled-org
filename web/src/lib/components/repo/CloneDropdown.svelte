@@ -4,7 +4,7 @@
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import type { RepoInfo } from "./types";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;

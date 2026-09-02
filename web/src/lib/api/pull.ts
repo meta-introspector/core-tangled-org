@@ -4,9 +4,9 @@ import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
-import { deleteRecord, putRecord } from "./write";
-import { buildUrl, toResponseError } from "./_request";
-import type { PullRecord, PullState, PullStatusRecord, RecordView } from "./records";
+import { deleteRecord, putRecord } from "$lib/api/write";
+import { buildUrl, toResponseError } from "$lib/api/_request";
+import type { PullRecord, PullState, PullStatusRecord, RecordView } from "$lib/api/records";
 
 const PULL_COLLECTION = "sh.tangled.repo.pull" as Nsid;
 const PULL_STATUS_COLLECTION = "sh.tangled.repo.pull.status" as Nsid;

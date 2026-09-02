@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import GraphCell, { type Band } from "./GraphCell.svelte";
+	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
 
 	interface Props {
 		index: number;

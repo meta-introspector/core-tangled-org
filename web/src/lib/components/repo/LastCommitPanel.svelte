@@ -3,7 +3,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import type { CommitSummary } from "./types";
+	import type { CommitSummary } from "$lib/components/repo/types";
 
 	interface Props {
 		ownerHandle: string;

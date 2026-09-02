@@ -4,7 +4,7 @@
 	import Circle from "$icon/circle";
 	import type { CommitSummary } from "$lib/components/repo/types";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import PullVersionList from "./PullVersionList.svelte";
+	import PullVersionList from "$lib/components/repo/pulls/PullVersionList.svelte";
 	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { PullSubmission } from "$lib/api";
 	import Separator from "$lib/components/ui/Separator.svelte";

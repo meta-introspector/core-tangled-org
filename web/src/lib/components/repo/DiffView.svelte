@@ -3,12 +3,12 @@
 	import { fileStats } from "$lib/api/rawdiff";
 	import type { Snippet } from "svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import DiffFileCard from "./DiffFileCard.svelte";
-	import DiffFileTree from "./DiffFileTree.svelte";
-	import DiffTopbar from "./DiffTopbar.svelte";
-	import { diffRowKey, toFileDiffMetadata } from "./fileDiff";
-	import type { DiffStyle } from "./pierre";
-	import { encodePathSegments } from "./urls";
+	import DiffFileCard from "$lib/components/repo/DiffFileCard.svelte";
+	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
+	import DiffTopbar from "$lib/components/repo/DiffTopbar.svelte";
+	import { diffRowKey, toFileDiffMetadata } from "$lib/components/repo/fileDiff";
+	import type { DiffStyle } from "$lib/components/repo/pierre";
+	import { encodePathSegments } from "$lib/components/repo/urls";
 
 	interface Props {
 		files: DiffFile[];

@@ -1,12 +1,12 @@
 <script lang="ts">
 	import TriangleAlert from "$icon/triangle-alert";
 	import type { PipelineSummary, WorkflowSummary } from "$lib/components/repo/types";
-	import WorkflowLogs from "./WorkflowLogs.svelte";
-	import WorkflowSidebar from "./WorkflowSidebar.svelte";
-	import WorkflowSteps from "./WorkflowSteps.svelte";
-	import { errorDetails, errorMessage } from "./pipeline";
-	import type { LogStep } from "./logs";
-	import type { LogStreamStatus } from "./logStream.svelte";
+	import WorkflowLogs from "$lib/components/repo/pipelines/WorkflowLogs.svelte";
+	import WorkflowSidebar from "$lib/components/repo/pipelines/WorkflowSidebar.svelte";
+	import WorkflowSteps from "$lib/components/repo/pipelines/WorkflowSteps.svelte";
+	import { errorDetails, errorMessage } from "$lib/components/repo/pipelines/pipeline";
+	import type { LogStep } from "$lib/components/repo/pipelines/logs";
+	import type { LogStreamStatus } from "$lib/components/repo/pipelines/logStream.svelte";
 
 	interface Props {
 		ownerHandle: string;

@@ -1,4 +1,4 @@
-import { createBobbinClient, type BobbinContext } from "./client";
+import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 import {
 	branches as knotMirrorBranches,
 	blob as knotMirrorBlob,
@@ -9,15 +9,15 @@ import {
 	getTag as knotMirrorGetTag,
 	tags as knotMirrorTags,
 	tree as knotMirrorTree
-} from "./knotmirror";
+} from "$lib/api/knotmirror";
 import {
 	blob as knotBlob,
 	blobRawUrl as knotBlobRawUrl,
 	getDefaultBranch,
 	languages as knotLanguages,
 	tree as knotTree
-} from "./knot";
-import { branchesFor, logFor, tagFor, tagsFor } from "./repo";
+} from "$lib/api/knot";
+import { branchesFor, logFor, tagFor, tagsFor } from "$lib/api/repo";
 import type { Did, ResourceUri } from "@atcute/lexicons";
 
 export interface GitServiceConfig {

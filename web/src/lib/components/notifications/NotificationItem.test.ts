@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { render } from "svelte/server";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import NotificationItem from "./NotificationItem.svelte";
-import { notifications } from "./mock";
-import type { NotificationSummary } from "./types";
+import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
+import { notifications } from "$lib/components/notifications/mock";
+import type { NotificationSummary } from "$lib/components/notifications/types";
 import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
 import oauthMetadata from "$lib/oauth-client-metadata.json";
 

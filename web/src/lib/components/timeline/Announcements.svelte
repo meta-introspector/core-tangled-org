@@ -1,8 +1,8 @@
 <script lang="ts">
 	import Megaphone from "$icon/megaphone";
 	import { formatDate } from "$lib/format";
-	import PreviewCard from "./PreviewCard.svelte";
-	import type { BlogPost } from "./types";
+	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
+	import type { BlogPost } from "$lib/components/timeline/types";
 
 	let { posts = [] }: { posts?: BlogPost[] } = $props();
 </script>

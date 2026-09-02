@@ -100,7 +100,7 @@
 		HTMLButtonAttributes,
 		SvelteHTMLElements
 	} from "svelte/elements";
-	import Spinner from "./Spinner.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 
 	interface Props extends Omit<
 		HTMLAnchorAttributes & HTMLButtonAttributes,

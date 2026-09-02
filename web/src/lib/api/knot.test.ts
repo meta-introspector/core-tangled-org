@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import * as knot from "./knot";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "./client";
+import * as knot from "$lib/api/knot";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 	new Response(JSON.stringify(body), {

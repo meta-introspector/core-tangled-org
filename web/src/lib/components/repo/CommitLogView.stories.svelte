@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, fn, userEvent } from "storybook/test";
-	import CommitLogView from "./CommitLogView.svelte";
+	import CommitLogView from "$lib/components/repo/CommitLogView.svelte";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommitSummary } from "./types";
+	import type { CommitSummary } from "$lib/components/repo/types";
 
 	const commit = (index: number): CommitSummary => ({
 		hash: `${String(index).padStart(8, "0")}56789abcdef0123456789abcdef01234567`.slice(0, 40),

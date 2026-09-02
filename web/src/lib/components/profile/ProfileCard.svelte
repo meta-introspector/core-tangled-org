@@ -1,9 +1,9 @@
 <script lang="ts">
-	import FollowButton from "./FollowButton.svelte";
-	import VouchButton from "./VouchButton.svelte";
-	import NetworkVouches from "./NetworkVouches.svelte";
-	import ProfileEditForm from "./ProfileEditForm.svelte";
-	import FollowerFollowing from "./FollowerFollowing.svelte";
+	import FollowButton from "$lib/components/profile/FollowButton.svelte";
+	import VouchButton from "$lib/components/profile/VouchButton.svelte";
+	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
+	import ProfileEditForm from "$lib/components/profile/ProfileEditForm.svelte";
+	import FollowerFollowing from "$lib/components/profile/FollowerFollowing.svelte";
 	import MapPin from "$icon/map-pin";
 	import Link from "$icon/link";
 	import Pencil from "$icon/pencil";
@@ -16,7 +16,7 @@
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
-	import type { DirectVouch, NetworkVouch } from "./types";
+	import type { DirectVouch, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Identity {
 		did: string;

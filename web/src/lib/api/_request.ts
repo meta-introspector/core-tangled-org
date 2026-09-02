@@ -1,5 +1,5 @@
 import { ClientResponseError, isXRPCErrorPayload, type XRPCErrorPayload } from "@atcute/client";
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
+import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
 
 export const buildUrl = (
 	origin: string,

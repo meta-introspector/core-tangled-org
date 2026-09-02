@@ -5,7 +5,7 @@ import {
 	parseInterdiffRoute,
 	parseRange,
 	type PullView
-} from "./pullRoute";
+} from "$lib/api/pullRoute";
 
 const versions = [
 	{ base: "b0", head: "h0" },

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import EmptyState from "./EmptyState.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 
 	interface Props {
 		title?: string;

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import AvatarList, { type AvatarPerson } from "./AvatarList.svelte";
+	import AvatarList, { type AvatarPerson } from "$lib/components/profile/AvatarList.svelte";
 
 	const people: AvatarPerson[] = [
 		{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "joshka.net" },

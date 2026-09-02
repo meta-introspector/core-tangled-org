@@ -1,6 +1,6 @@
 <script lang="ts">
 	import Radio from "$lib/components/ui/Radio.svelte";
-	import ThemePreview from "./ThemePreview.svelte";
+	import ThemePreview from "$lib/components/settings/ThemePreview.svelte";
 	import SunMoon from "$icon/sun-moon";
 
 	interface Props {

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import type { AvatarSize } from "./Avatar.svelte";
+	import type { AvatarSize } from "$lib/components/ui/Avatar.svelte";
 
 	export const user = tv({
 		slots: {
@@ -55,7 +55,7 @@
 
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "./Avatar.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 
 	interface Props {
 		handle?: string;

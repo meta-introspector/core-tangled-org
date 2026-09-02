@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import type { DiffFile } from "$lib/api/diff";
-	import DiffView from "./DiffView.svelte";
+	import DiffView from "$lib/components/repo/DiffView.svelte";
 
 	const textFile: DiffFile = {
 		name: { old: "src/colors.ts", new: "src/colors.ts" },

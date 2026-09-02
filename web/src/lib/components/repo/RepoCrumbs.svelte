@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import { encodePathSegments } from "./urls";
+	import { encodePathSegments } from "$lib/components/repo/urls";
 
 	interface Props {
 		ownerHandle: string;

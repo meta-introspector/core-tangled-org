@@ -9,7 +9,7 @@
 	} from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import { chunkLines, matchCount, type Span } from "./chunks";
+	import { chunkLines, matchCount, type Span } from "$lib/components/search/chunks";
 
 	// rest of the chunks go behind a "show more" disclosure
 	const VISIBLE_CHUNKS = 3;

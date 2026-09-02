@@ -2,7 +2,7 @@
 	import Inbox from "$icon/inbox";
 	import GitPullRequest from "$icon/git-pull-request";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TicketCard from "./TicketCard.svelte";
+	import TicketCard from "$lib/components/repo/tickets/TicketCard.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 
 	interface Props {

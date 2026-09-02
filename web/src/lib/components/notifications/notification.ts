@@ -18,7 +18,7 @@ import type {
 	NotificationGroups,
 	NotificationSummary,
 	NotificationType
-} from "./types";
+} from "$lib/components/notifications/types";
 
 type IconComponent = Component<SvelteHTMLElements["svg"]>;
 

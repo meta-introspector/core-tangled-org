@@ -1,7 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
 import { TYPE_MINIDOC } from "$lib/api/enrich";
-import { fetchPeoplePage, fetchPinned, fetchReposPage, fetchStarredPage } from "./pages";
+import {
+	fetchPeoplePage,
+	fetchPinned,
+	fetchReposPage,
+	fetchStarredPage
+} from "$lib/components/profile/pages";
 
 const enriched = () => Response.json({ output: { items: [], hits: [] }, data: {} });
 

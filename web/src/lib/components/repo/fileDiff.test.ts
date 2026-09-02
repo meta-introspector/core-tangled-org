@@ -2,7 +2,7 @@ import { processFile, type FileDiffMetadata } from "@pierre/diffs";
 import { describe, expect, it } from "vitest";
 import { LineOp, type DiffFile } from "$lib/api/diff";
 import { renderUnifiedDiff } from "$lib/api/rawdiff";
-import { toFileDiffMetadata } from "./fileDiff";
+import { toFileDiffMetadata } from "$lib/components/repo/fileDiff";
 
 // the mapper must produce exactly what pierre's own parser
 // produces from the rendered text!

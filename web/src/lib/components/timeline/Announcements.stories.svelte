@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Announcements from "./Announcements.svelte";
-	import type { BlogPost } from "./types";
+	import Announcements from "$lib/components/timeline/Announcements.svelte";
+	import type { BlogPost } from "$lib/components/timeline/types";
 
 	const posts: BlogPost[] = [
 		{

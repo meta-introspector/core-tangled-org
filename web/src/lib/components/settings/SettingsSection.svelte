@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import SettingsList from "./SettingsList.svelte";
+	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 
 	interface Props {
 		title?: string;

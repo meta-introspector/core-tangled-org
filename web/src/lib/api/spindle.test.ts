@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { spindleUrl, toPipelineSummary } from "./spindle";
-import type * as Pipeline from "./lexicons/types/sh/tangled/ci/pipeline";
+import { spindleUrl, toPipelineSummary } from "$lib/api/spindle";
+import type * as Pipeline from "$lib/api/lexicons/types/sh/tangled/ci/pipeline";
 
 describe("spindleUrl", () => {
 	it("gives bare hosts https and localhost plain http", () => {

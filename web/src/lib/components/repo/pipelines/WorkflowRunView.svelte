@@ -6,7 +6,7 @@
 	import { LogStream } from "$lib/components/repo/pipelines/logStream.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
-	import { pollPipelineCollection } from "./livePipelines";
+	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
 
 	// the log stream's effects need a sync context, so the page awaits before rendering this

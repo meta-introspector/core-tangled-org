@@ -4,7 +4,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TicketStatePill from "./TicketStatePill.svelte";
+	import TicketStatePill from "$lib/components/repo/tickets/TicketStatePill.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import { formatCount } from "$lib/format";

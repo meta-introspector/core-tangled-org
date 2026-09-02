@@ -24,7 +24,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import { formatDateTime } from "$lib/format";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
+	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 

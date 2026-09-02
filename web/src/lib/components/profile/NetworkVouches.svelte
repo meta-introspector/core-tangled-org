@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import AvatarList from "./AvatarList.svelte";
-	import type { NetworkVouch } from "./types";
+	import AvatarList from "$lib/components/profile/AvatarList.svelte";
+	import type { NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
 		// handle of the profile these vouches are about

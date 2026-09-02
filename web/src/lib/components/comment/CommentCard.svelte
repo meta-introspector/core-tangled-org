@@ -18,10 +18,10 @@
 		type ReactionGroup,
 		type ReactionKind
 	} from "$lib/components/reaction/reactions";
-	import Comment from "./Comment.svelte";
-	import CommentBox from "./CommentBox.svelte";
-	import CommentEditor from "./CommentEditor.svelte";
-	import type { CommentThread, CommentView, ThreadInput } from "./comments";
+	import Comment from "$lib/components/comment/Comment.svelte";
+	import CommentBox from "$lib/components/comment/CommentBox.svelte";
+	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
+	import type { CommentThread, CommentView, ThreadInput } from "$lib/components/comment/comments";
 	import { createAction } from "$lib/action.svelte";
 
 	interface Props {

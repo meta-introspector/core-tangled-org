@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Avatar, { avatarSizeNames } from "./Avatar.svelte";
+	import Avatar, { avatarSizeNames } from "$lib/components/ui/Avatar.svelte";
 
 	// `full` takes its size from the layout, so it has nothing to show in a ramp
 	const scale = avatarSizeNames.filter((size) => size !== "full");

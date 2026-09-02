@@ -1,8 +1,8 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import type { ProfileRecord } from "$lib/api/records";
-	import ProfileChrome from "./ProfileChrome.svelte";
-	import type { DirectVouch, ProfileCounts } from "./types";
+	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
+	import type { DirectVouch, ProfileCounts } from "$lib/components/profile/types";
 
 	interface Identity {
 		did: string;

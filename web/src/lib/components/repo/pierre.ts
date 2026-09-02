@@ -7,7 +7,7 @@ import {
 	type FileOptions
 } from "@pierre/diffs";
 import { browser } from "$app/environment";
-import diffShadowCSS from "./pierreDiff.css?raw";
+import diffShadowCSS from "$lib/components/repo/pierreDiff.css?raw";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the
 // FileDiff instances

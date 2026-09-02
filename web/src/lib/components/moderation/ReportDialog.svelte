@@ -12,7 +12,7 @@
 	import Field from "$lib/components/ui/Field.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import { REPORT_REASONS } from "./reportReasons";
+	import { REPORT_REASONS } from "$lib/components/moderation/reportReasons";
 
 	interface Props {
 		open?: boolean;

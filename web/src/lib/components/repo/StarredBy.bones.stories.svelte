@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import StarredBy from "./StarredBy.svelte";
+	import StarredBy from "$lib/components/repo/StarredBy.svelte";
 
 	const handles = [
 		"joshka.net",

@@ -6,7 +6,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
-	import { ORDERED_REACTION_KINDS, type ReactionKind } from "./reactions";
+	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
 
 	interface Props {
 		subjectUri: string;

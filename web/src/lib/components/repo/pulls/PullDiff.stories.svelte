@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullDiff from "./PullDiff.svelte";
+	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
 	import type { PullDiff as PullDiffData, PullDiffDeps, PullDiffFile } from "$lib/api/pullDiff";
 
 	// every file below inlines `content` on both sides, so `fetchSides` never

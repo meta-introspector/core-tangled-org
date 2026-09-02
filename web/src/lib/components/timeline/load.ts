@@ -1,6 +1,6 @@
 import { jsonGet } from "$lib/api/_request";
 import { getTrending } from "$lib/api/profile";
-import { toRepoCard } from "./mappers";
+import { toRepoCard } from "$lib/components/timeline/mappers";
 import type { BobbinContext } from "$lib/api/client";
 import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 

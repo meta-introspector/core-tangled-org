@@ -1,9 +1,9 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RepoListTab from "./tabs/RepoListTab.svelte";
-	import ProfileChrome from "./ProfileChrome.svelte";
+	import RepoListTab from "$lib/components/profile/tabs/RepoListTab.svelte";
+	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
-	import type { ProfileCounts, RepoCardData } from "./types";
+	import type { ProfileCounts, RepoCardData } from "$lib/components/profile/types";
 
 	const identity = { did: "did:plc:dawn", handle: "dawn.tngl.sh" };
 	const profile = {

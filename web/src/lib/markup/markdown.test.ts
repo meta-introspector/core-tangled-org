@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { isMarkdownFile } from "./format";
-import { renderMarkdown } from "./markdown";
-import type { MarkupContext } from "./paths";
+import { isMarkdownFile } from "$lib/markup/format";
+import { renderMarkdown } from "$lib/markup/markdown";
+import type { MarkupContext } from "$lib/markup/paths";
 
 const ctx: MarkupContext = { repo: "ada.test/infra", ref: "main", host: "tangled.org" };
 const render = (source: string, overrides: Partial<MarkupContext> = {}) =>

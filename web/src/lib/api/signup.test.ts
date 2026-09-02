@@ -1,5 +1,5 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { beginSignup, completeSignup, resendSignup } from "./signup";
+import { beginSignup, completeSignup, resendSignup } from "$lib/api/signup";
 
 const calledInit = (mock: Mock<typeof globalThis.fetch>) => mock.mock.calls[0][1] as RequestInit;
 

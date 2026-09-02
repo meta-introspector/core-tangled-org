@@ -1,5 +1,5 @@
-import { diffFileName, type DiffFile, type NiceDiff, type TextFragment } from "./diff";
-import { hexFromBytes } from "./repo";
+import { diffFileName, type DiffFile, type NiceDiff, type TextFragment } from "$lib/api/diff";
+import { hexFromBytes } from "$lib/api/repo";
 
 // port of appview/repo/rawdiff.go
 

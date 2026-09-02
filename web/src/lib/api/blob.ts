@@ -4,7 +4,7 @@ import { blob as gitBlob, gitTarget } from "$lib/api/gitclient";
 import { toHttpError } from "$lib/api/load";
 import { toTreeCommitSummary, type CommitSummary } from "$lib/api/repo";
 import { isMarkdownFile } from "$lib/markup";
-import { renderReadme, type RepoLoadEvent, type RepoParent } from "./repoIndex";
+import { renderReadme, type RepoLoadEvent, type RepoParent } from "$lib/api/repoIndex";
 
 export type BlobKind = "code" | "markup" | "svg" | "image" | "video" | "submodule" | "other";
 

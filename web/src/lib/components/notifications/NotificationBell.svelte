@@ -16,10 +16,14 @@
 	} from "$lib/api/notifications";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createLoad } from "$lib/action.svelte";
-	import { notificationCategory } from "./notification";
-	import NotificationList from "./NotificationList.svelte";
-	import NotificationToolbar from "./NotificationToolbar.svelte";
-	import type { CategoryFilter, NotificationSummary, ReadFilter } from "./types";
+	import { notificationCategory } from "$lib/components/notifications/notification";
+	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
+	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
+	import type {
+		CategoryFilter,
+		NotificationSummary,
+		ReadFilter
+	} from "$lib/components/notifications/types";
 
 	interface Props {
 		/** optional fixture override for storybook; omitted → loads from deliberi */

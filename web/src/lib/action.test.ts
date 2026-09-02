@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createAction } from "./action.svelte";
+import { createAction } from "$lib/action.svelte";
 
 describe("createAction", () => {
 	it("derives ergonomic projections from one state", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
-import { ClientResponseError, createBobbinClient, type BobbinContext } from "./client";
-import { jsonGet, rawGet } from "./_request";
+import { ClientResponseError, createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { jsonGet, rawGet } from "$lib/api/_request";
 
 const jsonResponse = (body: unknown, init: ResponseInit = {}): Response =>
 	new Response(JSON.stringify(body), {

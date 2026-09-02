@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
 	import { vi } from "vitest";
-	import SubscribeButton from "./SubscribeButton.svelte";
+	import SubscribeButton from "$lib/components/repo/SubscribeButton.svelte";
 
 	const BOBBIN_URL = "https://bobbin.example.test";
 	const GET_SUB = "org.tangled.feed.subscription.getForActor";

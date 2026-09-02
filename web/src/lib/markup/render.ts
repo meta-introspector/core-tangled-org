@@ -1,5 +1,5 @@
-import { isMarkdownFile } from "./format";
-import type { MarkupContext } from "./paths";
+import { isMarkdownFile } from "$lib/markup/format";
+import type { MarkupContext } from "$lib/markup/paths";
 
 export const renderDocument = async (
 	filename: string,

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { signableTarget } from "./camotarget";
+import { signableTarget } from "$lib/server/camotarget";
 
 const target = (url: string) => signableTarget(new URL(url));
 

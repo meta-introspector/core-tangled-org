@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Logo from "./Logo.svelte";
+	import Logo from "$lib/components/ui/Logo.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Logo",

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, screen, userEvent, waitFor } from "storybook/test";
-	import VouchButton from "./VouchButton.svelte";
+	import VouchButton from "$lib/components/profile/VouchButton.svelte";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
