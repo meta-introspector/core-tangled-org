@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, within } from "storybook/test";
 	import { notifications as mockNotifications } from "$lib/components/notifications/mock";
 	import NotificationsPreview from "./NotificationsPreview.svelte";
 
@@ -15,8 +16,10 @@
 
 <Story
 	name="Caught up"
-	args={{
-		notifications: mockNotifications.slice(0, 2).map((n) => ({ ...n, read: true }))
+	args={{ notifications: [] }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await expect(await canvas.findByText("All caught up!")).toBeInTheDocument();
 	}}
 />
 
