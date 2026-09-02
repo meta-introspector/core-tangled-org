@@ -2,7 +2,7 @@
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import Eye from "$icon/eye";
-	import EyeOff from "$icon/eye-off";
+	import EyeFilled from "$lib/components/icons/EyeFilled.svelte";
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
@@ -112,7 +112,7 @@
 		>
 			<span class="faces grid size-4 shrink-0" data-face={face} aria-hidden="true">
 				<Eye class="face off size-4" />
-				<EyeOff class="face on size-4" />
+				<EyeFilled class="face on size-4" />
 				<TriangleAlert class="face err size-4" />
 			</span>
 			<span class="labels" data-on={subscribed} aria-hidden="true">
