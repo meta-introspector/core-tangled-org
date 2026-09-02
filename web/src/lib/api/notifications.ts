@@ -6,6 +6,8 @@ import { getIssues } from "./issue";
 import { getPulls } from "./records";
 import { didFromUri, rkeyFromUri } from "./uri";
 import { hostForServiceDid } from "$lib/auth/agent";
+import { isDid, type Did } from "@atcute/lexicons/syntax";
+import { parseDidRkey, type NotificationOffer } from "$lib/components/notifications/types";
 import type {
 	NotificationActor,
 	NotificationKnot,
@@ -111,6 +113,27 @@ const subjectFromUri = (
 	title: title ?? rkeyFromUri(uri)
 });
 
+const asKnot = (host: string | null | undefined): URL | null =>
+	host ? URL.parse(`https://${host}`) : null;
+
+const OFFERS: Partial<
+	Record<
+		NotificationType,
+		(item: NotificationItem, knotOfRepo: ReadonlyMap<Did, URL>) => NotificationOffer | undefined
+	>
+> = {
+	knot_invited: (item) => {
+		const subject = parseDidRkey(item.knotDid);
+		const knot = subject ? asKnot(hostForServiceDid(subject)) : null;
+		return subject && knot ? { kind: "membership", knot, subject } : undefined;
+	},
+	collaborator_invited: (item, knotOfRepo) => {
+		const subject = parseDidRkey(item.repoDid);
+		const knot = subject ? knotOfRepo.get(subject) : undefined;
+		return subject && knot ? { kind: "collaboration", knot, subject } : undefined;
+	}
+};
+
 /** resolve rows best-effort: missing actor, repo, or entity falls back to the raw value */
 export const hydrateNotifications = async (
 	ctx: BobbinContext,
@@ -152,6 +175,7 @@ export const hydrateNotifications = async (
 	}
 
 	const repoMap = new Map<string, NotificationRepo>();
+	const knotOfRepo = new Map<Did, URL>();
 	for (const record of repoList.items) {
 		const repoDid = record.value.repoDid;
 		if (!repoDid) continue;
@@ -161,6 +185,10 @@ export const hydrateNotifications = async (
 			ownerHandle,
 			name: record.value.name ?? repoDid
 		});
+		if (isDid(repoDid)) {
+			const knot = asKnot(record.value.knot);
+			if (knot) knotOfRepo.set(repoDid, knot);
+		}
 	}
 	for (const repoDid of repoDids) {
 		if (!repoMap.has(repoDid)) {
@@ -200,7 +228,8 @@ export const hydrateNotifications = async (
 			actor,
 			repo,
 			knot,
-			subject
+			subject,
+			offer: OFFERS[item.type as NotificationType]?.(item, knotOfRepo)
 		};
 	});
 };

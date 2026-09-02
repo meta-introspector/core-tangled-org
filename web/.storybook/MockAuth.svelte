@@ -13,6 +13,7 @@
 		expired?: string[];
 		// answer xrpc calls instead of failing them, so a story can reach a success state
 		respond?: (pathname: string, init: RequestInit) => Response | Promise<Response>;
+		scope?: string;
 	}
 
 	// absent: no auth context at all, like a story with no provider.
@@ -27,6 +28,7 @@
 	// land in the form's catch block by default.
 	import { setContext, type Snippet } from "svelte";
 	import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
+	import oauthMetadata from "$lib/oauth-client-metadata.json";
 
 	interface Props {
 		auth?: MockAuthParam;
@@ -52,6 +54,7 @@
 
 	const agent = {
 		sub: knownAccounts[0]?.did,
+		session: { token: { scope: config.scope ?? oauthMetadata.scope } },
 		handle: (pathname: string, init: RequestInit) =>
 			config.respond
 				? Promise.resolve(config.respond(pathname, init))

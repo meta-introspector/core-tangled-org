@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
+import { createBobbinClient, type BobbinContext } from "./client";
 import { availableKnots, availableSpindles } from "./repoCreationTargets";
 
 const did = "did:plc:alice" as Did;
@@ -58,50 +58,44 @@ describe("availableSpindles", () => {
 
 describe("availableKnots", () => {
 	it("merges owned knots and memberships", async () => {
-		const call = vi.fn(async (_schema: unknown, _options: unknown) => ({
-			ok: true,
-			data: {
+		const pages: Record<string, unknown> = {
+			"/xrpc/sh.tangled.knot.listKnots": {
+				items: [{ uri: "at://did:plc:alice/sh.tangled.knot/owned.example", value: {} }]
+			},
+			"/xrpc/sh.tangled.knot.listMembers": {
 				items: [
 					{
-						uri: "at://did:plc:alice/sh.tangled.knot/owned.example",
-						value: {}
-					}
+						uri: "at://did:plc:owner/sh.tangled.knot.member/one",
+						value: { domain: "member.example" }
+					},
+					{
+						uri: "at://did:plc:owner/sh.tangled.knot.member/two",
+						value: { domain: "owned.example" }
+					},
+					{ uri: "at://did:plc:owner/sh.tangled.knot.member/bad", value: {} }
 				]
 			}
-		}));
-		const fetch = vi.fn(
-			async () =>
-				new Response(
-					JSON.stringify({
-						items: [
-							{
-								uri: "at://did:plc:owner/sh.tangled.knot.member/one",
-								value: { domain: "member.example" }
-							},
-							{
-								uri: "at://did:plc:owner/sh.tangled.knot.member/two",
-								value: { domain: "owned.example" }
-							}
-						]
-					}),
-					{ status: 200, headers: { "content-type": "application/json" } }
-				)
-		);
-		const ctx = {
-			xrpc: { call },
-			serviceUrl: "https://bobbin.example",
-			fetch
-		} as unknown as BobbinContext;
+		};
+		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
+			const asked = new URL(String(input));
+			const page = pages[asked.pathname];
+			return new Response(JSON.stringify(page ?? { error: "MethodNotImplemented" }), {
+				status: page ? 200 : 501,
+				headers: { "content-type": "application/json" }
+			});
+		});
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.oyster.cafe", fetch });
 
 		await expect(availableKnots(ctx, did)).resolves.toEqual([
 			"member.example",
 			"owned.example"
 		]);
-		expect(call).toHaveBeenCalledTimes(1);
-		expect(fetch).toHaveBeenCalledTimes(1);
-		const [url] = fetch.mock.calls[0];
-		expect(String(url)).toBe(
-			"https://bobbin.example/xrpc/sh.tangled.knot.listMembers?subject=did%3Aplc%3Aalice&limit=1000"
+		expect(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
+			"/xrpc/sh.tangled.knot.listKnots",
+			"/xrpc/sh.tangled.knot.listMembers"
+		]);
+		expect(String(fetch.mock.calls[1][0])).toBe(
+			"https://bobbin.oyster.cafe/xrpc/sh.tangled.knot.listMembers?subject=did%3Aplc%3Aalice&limit=1000"
 		);
 	});
 });
