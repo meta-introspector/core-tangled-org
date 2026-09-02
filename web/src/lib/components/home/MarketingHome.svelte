@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ArrowRight from "$icon/arrow-right";
-	import Button from "../ui/Button.svelte";
-	import Input from "../ui/Input.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
 </script>
 
 {#snippet signupForm(label: string, showArrow: boolean, formClass: string)}

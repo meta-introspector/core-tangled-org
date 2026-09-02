@@ -14,8 +14,8 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import uiToggleChecked from "$lib/bones/ui-toggle--checked.bones.json";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import SettingsHeader from "../SettingsHeader.svelte";
-	import SettingsList from "../SettingsList.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
+	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import Save from "$icon/save";
 	import Star from "$icon/star";

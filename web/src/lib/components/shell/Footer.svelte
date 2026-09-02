@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Bluesky from "../icons/Bluesky.svelte";
-	import Logo from "../ui/Logo.svelte";
+	import Bluesky from "$lib/components/icons/Bluesky.svelte";
+	import Logo from "$lib/components/ui/Logo.svelte";
 
 	interface Props {
 		variant?: "full" | "minimal";

@@ -11,7 +11,7 @@
 	import type { MarkupContext } from "$lib/markup";
 	import PullReviewComment from "./PullReviewComment.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import PipelineWorkflows from "../pipelines/PipelineWorkflows.svelte";
+	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface PullVersion {

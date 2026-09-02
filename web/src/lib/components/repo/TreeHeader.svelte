@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Separator from "../ui/Separator.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import RefChip from "./RefChip.svelte";
 	import RepoCrumbs from "./RepoCrumbs.svelte";
 	import type { TreeEntrySummary } from "./types";
