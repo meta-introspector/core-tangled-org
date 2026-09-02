@@ -80,13 +80,6 @@
 	{/snippet}
 </Story>
 
-<!-- the commit with no change id renders muted and is not clickable -->
-<Story name="Commit without a change id" args={{ changeId: "" }}>
-	{#snippet template(args)}
-		{@render frame(args)}
-	{/snippet}
-</Story>
-
 <Story
 	name="With pipeline statuses"
 	args={{
