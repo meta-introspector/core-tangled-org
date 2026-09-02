@@ -10,6 +10,16 @@ import ts from "typescript-eslint";
 
 const gitignorePath = path.resolve(import.meta.dirname, ".gitignore");
 
+const fixtures = {
+	group: ["$fixtures", "$fixtures/*", "**/src/fixtures", "**/src/fixtures/*"],
+	message: "fixtures are storybook input: import them from a *.stories.svelte file."
+};
+
+const relative = {
+	group: ["./*", "../*"],
+	message: "import through $lib, not a relative path."
+};
+
 export default defineConfig(
 	{ ignores: ["src/lib/api/lexicons/"] },
 	includeIgnoreFile(gitignorePath),
@@ -67,19 +77,22 @@ export default defineConfig(
 		// them and ship sample data, which is how the notifications page got its
 		// mock feed
 		files: ["**/*.svelte", "**/*.svelte.ts", "**/*.svelte.js", "**/*.ts", "**/*.js"],
+		ignores: ["**/*.stories.svelte", "src/lib/**"],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [fixtures] }]
+		}
+	},
+	{
+		files: ["src/lib/**"],
 		ignores: ["**/*.stories.svelte"],
 		rules: {
-			"no-restricted-imports": [
-				"error",
-				{
-					patterns: [
-						{
-							group: ["$fixtures", "$fixtures/*", "**/src/fixtures", "**/src/fixtures/*"],
-							message: "fixtures are storybook input: import them from a *.stories.svelte file."
-						}
-					]
-				}
-			]
+			"no-restricted-imports": ["error", { patterns: [fixtures, relative] }]
+		}
+	},
+	{
+		files: ["src/lib/**/*.stories.svelte"],
+		rules: {
+			"no-restricted-imports": ["error", { patterns: [relative] }]
 		}
 	}
 );
