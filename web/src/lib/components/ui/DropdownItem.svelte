@@ -33,9 +33,20 @@
 		class?: string;
 		children: Snippet;
 		size?: ButtonVariants["size"];
+		"aria-label"?: string;
+		[attr: `data-${string}`]: unknown;
 	}
 
-	let { href, icon, danger = false, onclick, class: className, children, size }: Props = $props();
+	let {
+		href,
+		icon,
+		danger = false,
+		onclick,
+		class: className,
+		children,
+		size,
+		...rest
+	}: Props = $props();
 	const classes = $derived(dropdownItem({ danger, class: className }));
 
 	const closeDropdown = getContext<(() => void) | undefined>("dropdown-close");
@@ -57,6 +68,7 @@
 </script>
 
 <Button
+	{...rest}
 	bind:ref={el}
 	variant="ghost"
 	href={href ? resolve(href as "/") : undefined}
