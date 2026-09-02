@@ -1,9 +1,9 @@
-import { createBobbinClient, type BobbinContext, type QueryValue } from "./client";
-import type { XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
-import type * as GetPipeline from "./lexicons/types/sh/tangled/ci/getPipeline";
-import type * as Pipeline from "./lexicons/types/sh/tangled/ci/pipeline";
-import type * as QueryPipelines from "./lexicons/types/sh/tangled/ci/queryPipelines";
+import { createBobbinClient, type BobbinContext, type QueryValue } from "$lib/api/client";
+import type { XrpcRequestInit } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import type * as GetPipeline from "$lib/api/lexicons/types/sh/tangled/ci/getPipeline";
+import type * as Pipeline from "$lib/api/lexicons/types/sh/tangled/ci/pipeline";
+import type * as QueryPipelines from "$lib/api/lexicons/types/sh/tangled/ci/queryPipelines";
 import type { PipelineStatus, PipelineSummary, PipelineTrigger } from "$lib/components/repo/types";
 
 const asParams = (params: object): Record<string, QueryValue> =>

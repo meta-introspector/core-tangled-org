@@ -2,7 +2,7 @@
 // this page hands back at-uris rather than repo names and titles, so nothing
 // reads from it yet.
 
-import type { DidRkey, NotificationSummary } from "./types";
+import type { DidRkey, NotificationSummary } from "$lib/components/notifications/types";
 
 const minutes = (n: number) => n * 60_000;
 

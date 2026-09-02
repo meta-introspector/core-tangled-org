@@ -3,7 +3,7 @@
 	import type { ComponentProps } from "svelte";
 	import { expect, screen, userEvent, waitFor, within } from "storybook/test";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import ReportItems from "./ReportItems.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 
 	const { Story } = defineMeta({
 		title: "Moderation/ReportItems",

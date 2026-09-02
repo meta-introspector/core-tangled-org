@@ -6,8 +6,8 @@ import {
 	parseSource,
 	sortBranchesByRecency,
 	sourceBranchChoices
-} from "./pullCompose";
-import type { BranchEntry } from "./repo";
+} from "$lib/api/pullCompose";
+import type { BranchEntry } from "$lib/api/repo";
 
 const branch = (name: string, when?: string, isDefault = false): BranchEntry => ({
 	reference: { name, hash: `hash-${name}` },

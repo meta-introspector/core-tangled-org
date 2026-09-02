@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
-	import TicketForm from "./TicketForm.svelte";
+	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
 
 	// no-ops; submitting is inert here (needs an authed agent context)
 	const noop = () => undefined;

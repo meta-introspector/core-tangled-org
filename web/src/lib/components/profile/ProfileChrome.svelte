@@ -7,11 +7,11 @@
 	import type { ProfileRecord } from "$lib/api/records";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import { createProfileCounts, PROFILE_COUNTS_KEY } from "./counts.svelte";
-	import { fetchVouchesPage } from "./pages";
-	import ProfileCard from "./ProfileCard.svelte";
-	import ProfileTabs from "./ProfileTabs.svelte";
-	import type { DirectVouch, NetworkVouch, ProfileCounts } from "./types";
+	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
+	import { fetchVouchesPage } from "$lib/components/profile/pages";
+	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
+	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
+	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
 		identity: { did: string; handle: string };

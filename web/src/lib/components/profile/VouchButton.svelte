@@ -49,11 +49,11 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Modal from "$lib/components/ui/Modal.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
-	import NetworkVouches from "./NetworkVouches.svelte";
+	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
 	import { putVouch, deleteVouch, type VouchKind } from "$lib/api/graph";
-	import type { DirectVouch, NetworkVouch } from "./types";
+	import type { DirectVouch, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
 		profileDid: string;

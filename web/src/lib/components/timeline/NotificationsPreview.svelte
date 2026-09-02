@@ -8,8 +8,8 @@
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
 	import { getNotifications, type Notifications } from "$lib/notifications.svelte";
-	import PreviewCard from "./PreviewCard.svelte";
-	import PreviewEmpty from "./PreviewEmpty.svelte";
+	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
+	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
 
 	// the appview preview serves five rows and sends the rest to the full page
 	const PREVIEW_LIMIT = 5;

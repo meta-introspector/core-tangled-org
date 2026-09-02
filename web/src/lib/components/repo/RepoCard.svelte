@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import RepoCardContent from "./RepoCardContent.svelte";
+	import RepoCardContent from "$lib/components/repo/RepoCardContent.svelte";
 	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
 	import { navigatingTo } from "$lib/navPulse";
 	let {

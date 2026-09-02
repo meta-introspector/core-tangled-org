@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import KeyCard from "./KeyCard.svelte";
+	import KeyCard from "$lib/components/settings/KeyCard.svelte";
 
 	const { Story } = defineMeta({
 		title: "Settings/KeyCard",

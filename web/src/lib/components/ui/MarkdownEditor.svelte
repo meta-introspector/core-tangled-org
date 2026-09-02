@@ -2,11 +2,11 @@
 	import type { KeyboardEventHandler } from "svelte/elements";
 	import Eye from "$icon/eye";
 	import Pencil from "$icon/pencil";
-	import Button from "./Button.svelte";
-	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
-	import EmptyState from "./EmptyState.svelte";
-	import Pending from "./Pending.svelte";
-	import Textarea, { textareaMinHeight } from "./Textarea.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import Textarea, { textareaMinHeight } from "$lib/components/ui/Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 
 	interface Props {

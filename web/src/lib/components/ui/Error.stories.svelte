@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Error from "./Error.svelte";
+	import Error from "$lib/components/ui/Error.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Error",

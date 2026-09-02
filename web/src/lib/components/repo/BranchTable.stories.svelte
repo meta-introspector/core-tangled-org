@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import BranchTable from "./BranchTable.svelte";
-	import type { BranchSummary } from "./types";
+	import BranchTable from "$lib/components/repo/BranchTable.svelte";
+	import type { BranchSummary } from "$lib/components/repo/types";
 
 	const branches: BranchSummary[] = [
 		{

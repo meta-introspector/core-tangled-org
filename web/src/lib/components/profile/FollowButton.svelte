@@ -8,8 +8,8 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createFollow, deleteFollow } from "$lib/api/graph";
-	import { getProfileCounts } from "./counts.svelte";
-	import type { FollowChange } from "./types";
+	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
+	import type { FollowChange } from "$lib/components/profile/types";
 	import { createOptimisticRelation } from "$lib/optimistic.svelte";
 
 	interface Props {

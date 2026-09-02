@@ -5,10 +5,10 @@
 	import SearchCode from "$icon/search-code";
 	import Tags from "$icon/tags";
 	import Input from "$lib/components/ui/Input.svelte";
-	import CloneDropdown from "./CloneDropdown.svelte";
-	import PanelHeader from "./PanelHeader.svelte";
-	import RefSelector from "./RefSelector.svelte";
-	import type { RepoInfo } from "./types";
+	import CloneDropdown from "$lib/components/repo/CloneDropdown.svelte";
+	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
+	import RefSelector from "$lib/components/repo/RefSelector.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;

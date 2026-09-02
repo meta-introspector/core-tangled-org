@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ShimmerText from "./ShimmerText.svelte";
+	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ShimmerText",

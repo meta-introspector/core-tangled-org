@@ -26,7 +26,7 @@
 	import X from "$icon/x";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import type { PipelineFilter } from "./pipeline";
+	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 
 	interface Props {
 		filter: PipelineFilter;

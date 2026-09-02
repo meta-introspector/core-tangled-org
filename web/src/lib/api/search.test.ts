@@ -1,9 +1,9 @@
 import { describe, expect, it, vi, type Mock } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import * as v from "@atcute/lexicons/validations";
-import { ClientResponseError, createBobbinClient } from "./client";
-import { fileResultSchema } from "./lexicons/types/org/tangled/temp/search/searchCode";
-import { searchCode } from "./search";
+import { ClientResponseError, createBobbinClient } from "$lib/api/client";
+import { fileResultSchema } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
+import { searchCode } from "$lib/api/search";
 
 const NSID = "org.tangled.temp.search.searchCode";
 const BOBBIN_URL = "http://127.0.0.1:8090";

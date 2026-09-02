@@ -1,11 +1,11 @@
 import { now as tidNow } from "@atcute/tid";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { jsonGet } from "./_request";
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { rkeyFromUri } from "./uri";
-import { createRecord, deleteRecord } from "./write";
-import type * as ShTangledPublicKey from "./lexicons/types/sh/tangled/publicKey";
+import { jsonGet } from "$lib/api/_request";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { rkeyFromUri } from "$lib/api/uri";
+import { createRecord, deleteRecord } from "$lib/api/write";
+import type * as ShTangledPublicKey from "$lib/api/lexicons/types/sh/tangled/publicKey";
 
 export type PublicKeyRecord = ShTangledPublicKey.Main;
 

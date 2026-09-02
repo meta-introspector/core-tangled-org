@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
-	import type { LogRow } from "./logs";
+	import type { LogRow } from "$lib/components/repo/pipelines/logs";
 
 	export const workflowLogs = tv({
 		slots: {
@@ -71,11 +71,18 @@
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import type { PipelineStatus } from "$lib/components/repo/types";
-	import Elapsed from "./Elapsed.svelte";
-	import StepStatusIcon from "./StepStatusIcon.svelte";
-	import { isLastRow, rowKey, stepStatuses, toRows, type LogStep, type StepStatus } from "./logs";
-	import { isLive } from "./pipeline";
-	import type { LogStreamStatus } from "./logStream.svelte";
+	import Elapsed from "$lib/components/repo/pipelines/Elapsed.svelte";
+	import StepStatusIcon from "$lib/components/repo/pipelines/StepStatusIcon.svelte";
+	import {
+		isLastRow,
+		rowKey,
+		stepStatuses,
+		toRows,
+		type LogStep,
+		type StepStatus
+	} from "$lib/components/repo/pipelines/logs";
+	import { isLive } from "$lib/components/repo/pipelines/pipeline";
+	import type { LogStreamStatus } from "$lib/components/repo/pipelines/logStream.svelte";
 
 	interface Props {
 		steps: LogStep[];

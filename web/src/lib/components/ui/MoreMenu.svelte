@@ -1,6 +1,6 @@
 <script lang="ts">
 	import EllipsisVertical from "$icon/ellipsis-vertical";
-	import Dropdown, { type DropdownProps } from "./Dropdown.svelte";
+	import Dropdown, { type DropdownProps } from "$lib/components/ui/Dropdown.svelte";
 
 	type Props = Omit<DropdownProps, "trigger" | "variant" | "label"> & { label: string };
 

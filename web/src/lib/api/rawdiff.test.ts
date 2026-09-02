@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { LineOp, type NiceDiff } from "./diff";
-import { renderFormatPatch, renderUnifiedDiff } from "./rawdiff";
+import { LineOp, type NiceDiff } from "$lib/api/diff";
+import { renderFormatPatch, renderUnifiedDiff } from "$lib/api/rawdiff";
 
 const modifiedFile: NiceDiff = {
 	diff: [

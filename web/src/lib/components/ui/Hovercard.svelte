@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
-	import { popoverAnchorName, popoverSingleton } from "./popover.svelte";
+	import { popoverAnchorName, popoverSingleton } from "$lib/components/ui/popover.svelte";
 
 	export const hovercard = tv({
 		slots: {

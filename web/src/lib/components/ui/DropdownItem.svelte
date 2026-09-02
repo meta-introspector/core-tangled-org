@@ -22,7 +22,7 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { getContext } from "svelte";
-	import Button, { type ButtonVariants } from "./Button.svelte";
+	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		href?: ResolvedPathname;

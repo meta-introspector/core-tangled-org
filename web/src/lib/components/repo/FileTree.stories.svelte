@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import FileTree from "./FileTree.svelte";
+	import FileTree from "$lib/components/repo/FileTree.svelte";
 
 	const entries = [
 		{

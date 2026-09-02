@@ -4,8 +4,8 @@ import { tasklist } from "@mdit/plugin-tasklist";
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import { full as emoji } from "markdown-it-emoji";
-import { sanitizeMarkup } from "./sanitize";
-import type { MarkupContext } from "./paths";
+import { sanitizeMarkup } from "$lib/markup/sanitize";
+import type { MarkupContext } from "$lib/markup/paths";
 
 // past this a document renders as plain text, a readme this big is pathological
 export const SOURCE_LIMIT = 512 * 1024;

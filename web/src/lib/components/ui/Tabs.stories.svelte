@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import Tabs from "./Tabs.svelte";
+	import Tabs from "$lib/components/ui/Tabs.svelte";
 	import BookMarked from "$icon/book-marked";
 	import Star from "$icon/star";
 	import SquareChartGantt from "$icon/square-chart-gantt";

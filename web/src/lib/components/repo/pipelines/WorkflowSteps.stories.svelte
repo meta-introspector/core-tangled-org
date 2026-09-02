@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
-	import WorkflowSteps from "./WorkflowSteps.svelte";
+	import WorkflowSteps from "$lib/components/repo/pipelines/WorkflowSteps.svelte";
 	import {
 		workflowLog,
 		runningWorkflowLog,
@@ -22,8 +22,8 @@
 </script>
 
 <script lang="ts">
-	import WorkflowRunReplay from "../../../../../.storybook/WorkflowRunReplay.svelte";
-	import { createLogAccumulator, type LogStep } from "./logs";
+	import WorkflowRunReplay from "$storybook/WorkflowRunReplay.svelte";
+	import { createLogAccumulator, type LogStep } from "$lib/components/repo/pipelines/logs";
 
 	const finishing = () => {
 		const accumulator = createLogAccumulator();

@@ -7,9 +7,9 @@
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import TicketBody from "./TicketBody.svelte";
-	import TicketForm from "./TicketForm.svelte";
-	import TicketInfoBar from "./TicketInfoBar.svelte";
+	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
+	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
+	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { createAction } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { MarkupContext } from "$lib/markup";

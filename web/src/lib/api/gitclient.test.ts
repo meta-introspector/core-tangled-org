@@ -9,7 +9,7 @@ import {
 	tag,
 	tags,
 	tree
-} from "./gitclient";
+} from "$lib/api/gitclient";
 
 const config = { bobbinUrl: "https://bobbin.example", knotMirrorUrl: "https://km.example" };
 const repo = {

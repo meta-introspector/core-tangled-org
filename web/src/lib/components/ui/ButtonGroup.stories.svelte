@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Button from "./Button.svelte";
-	import ButtonGroup, { segmentProps } from "./ButtonGroup.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/ButtonGroup",

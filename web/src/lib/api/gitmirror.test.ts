@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createBobbinClient } from "./client";
+import { createBobbinClient } from "$lib/api/client";
 import {
 	commitAtRef,
 	diffFileKind,
@@ -10,7 +10,7 @@ import {
 	toMirrorCommitSummary,
 	type MirrorCommit,
 	type MirrorFileDiff
-} from "./gitmirror";
+} from "$lib/api/gitmirror";
 
 const signature = (when: string) => ({ name: "alice", email: "alice@example.com", when });
 

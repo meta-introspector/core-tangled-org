@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import DiffFileTree from "./DiffFileTree.svelte";
+	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 
 	const nestedFiles = [
 		{ name: "src/lib/components/repo/DiffView.svelte" },

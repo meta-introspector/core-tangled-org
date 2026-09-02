@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ReactionGroup } from "./reactions";
+	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 	import { formatCount } from "$lib/format";
 
 	interface Props {

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import Logs from "$icon/logs";
-	import PanelHeader from "./PanelHeader.svelte";
+	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/PanelHeader",

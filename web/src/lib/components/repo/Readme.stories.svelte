@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Readme from "./Readme.svelte";
+	import Readme from "$lib/components/repo/Readme.svelte";
 
 	const contents = `# tangled
 

@@ -1,11 +1,11 @@
 import { ok } from "@atcute/client";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
-import { jsonGet } from "./_request";
-import { mainSchema as listKnotsSchema } from "./lexicons/types/sh/tangled/knot/listKnots";
-import { mainSchema as listSpindleMembersSchema } from "./lexicons/types/sh/tangled/spindle/listMembers";
-import { mainSchema as listSpindlesSchema } from "./lexicons/types/sh/tangled/spindle/listSpindles";
-import { rkeyFromUri } from "./uri";
+import type { BobbinContext } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import { mainSchema as listKnotsSchema } from "$lib/api/lexicons/types/sh/tangled/knot/listKnots";
+import { mainSchema as listSpindleMembersSchema } from "$lib/api/lexicons/types/sh/tangled/spindle/listMembers";
+import { mainSchema as listSpindlesSchema } from "$lib/api/lexicons/types/sh/tangled/spindle/listSpindles";
+import { rkeyFromUri } from "$lib/api/uri";
 
 interface Page<T> {
 	items: T[];

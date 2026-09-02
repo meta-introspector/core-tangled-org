@@ -1,10 +1,10 @@
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import type { BobbinContext, XrpcRequestInit } from "./client";
-import { jsonGet } from "./_request";
-import type { RecordView } from "./records";
-import { deleteRecord, putRecord } from "./write";
-import type * as ShTangledFeedComment from "./lexicons/types/sh/tangled/feed/comment";
+import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
+import { jsonGet } from "$lib/api/_request";
+import type { RecordView } from "$lib/api/records";
+import { deleteRecord, putRecord } from "$lib/api/write";
+import type * as ShTangledFeedComment from "$lib/api/lexicons/types/sh/tangled/feed/comment";
 
 export type CommentRecord = ShTangledFeedComment.Main;
 

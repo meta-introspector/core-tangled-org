@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { resolve } from "$app/paths";
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import Select from "./Select.svelte";
-	import type { SelectOption } from "./selectField";
+	import Select from "$lib/components/ui/Select.svelte";
+	import type { SelectOption } from "$lib/components/ui/selectField";
 
 	const { Story } = defineMeta({
 		title: "UI/Select",

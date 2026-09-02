@@ -12,8 +12,8 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import FileMatch from "./FileMatch.svelte";
-	import { createCodeSearch } from "./codeSearch.svelte";
+	import FileMatch from "$lib/components/search/FileMatch.svelte";
+	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
 
 	// NOTE: we do full service-auth round trip for every search. Thus we have super long debounce
 	const DEBOUNCE_MS = 800;

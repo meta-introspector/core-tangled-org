@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TicketCard from "./TicketCard.svelte";
+	import TicketCard from "$lib/components/repo/tickets/TicketCard.svelte";
 	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 
 	const issue: IssueSummary = {

@@ -11,10 +11,10 @@
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "./languageColors";
-	import RefChip from "./RefChip.svelte";
-	import RepoCrumbs from "./RepoCrumbs.svelte";
-	import { baseName, fileHistoryHref, rawBlobHref } from "./urls";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import RefChip from "$lib/components/repo/RefChip.svelte";
+	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
+	import { baseName, fileHistoryHref, rawBlobHref } from "$lib/components/repo/urls";
 
 	interface Props {
 		ownerHandle: string;

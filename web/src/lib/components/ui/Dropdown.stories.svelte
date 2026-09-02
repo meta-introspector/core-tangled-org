@@ -4,8 +4,8 @@
 	import Pencil from "$icon/pencil";
 	import Settings from "$icon/settings";
 	import LogOut from "$icon/log-out";
-	import Dropdown from "./Dropdown.svelte";
-	import DropdownItem from "./DropdownItem.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 
 	const { Story } = defineMeta({
 		title: "UI/Dropdown",

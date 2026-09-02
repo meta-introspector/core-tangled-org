@@ -47,8 +47,8 @@ import type {
 	StarData,
 	ProfileCardData,
 	DirectVouch
-} from "./types";
-import { repoKey } from "./types";
+} from "$lib/components/profile/types";
+import { repoKey } from "$lib/components/profile/types";
 
 export const PROFILE_PAGE_LIMIT = 30;
 

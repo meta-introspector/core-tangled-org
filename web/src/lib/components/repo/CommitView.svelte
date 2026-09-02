@@ -4,10 +4,10 @@
 	import type { PullDiff as MirrorDiff, PullDiffDeps } from "$lib/api/pullDiff";
 	import type { CommitDetail } from "$lib/api/repo";
 	import { FULL_HASH_RE } from "$lib/api/repo";
-	import CommitHeader from "./CommitHeader.svelte";
-	import DiffView from "./DiffView.svelte";
-	import PullDiff from "./pulls/PullDiff.svelte";
-	import type { DiffStyle } from "./pierre";
+	import CommitHeader from "$lib/components/repo/CommitHeader.svelte";
+	import DiffView from "$lib/components/repo/DiffView.svelte";
+	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
+	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 

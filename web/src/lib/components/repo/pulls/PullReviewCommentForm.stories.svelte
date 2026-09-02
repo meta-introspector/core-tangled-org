@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullReviewCommentForm from "./PullReviewCommentForm.svelte";
+	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullReviewCommentForm",

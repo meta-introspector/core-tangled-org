@@ -17,7 +17,7 @@
 	import { prefersReducedMotion } from "svelte/motion";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import type { StarChange } from "$lib/components/profile/types";
-	import type { RepoCounts } from "./types";
+	import type { RepoCounts } from "$lib/components/repo/types";
 
 	interface Props {
 		repoDid: string;

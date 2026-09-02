@@ -1,12 +1,17 @@
-import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "./client";
-import type { NiceCommit } from "./diff";
-import { REPO_OWNER_DOCS } from "./descriptors";
-import { authorOf, enrich, target } from "./enrich";
-import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "./records";
-import { branches as knotBranches, log as knotLog, tag as knotTag, tags as knotTags } from "./knot";
-import { httpStatusFor } from "./load";
-import { rkeyFromUri } from "./uri";
-import type * as Tree from "./lexicons/types/sh/tangled/repo/tree";
+import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
+import type { NiceCommit } from "$lib/api/diff";
+import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, target } from "$lib/api/enrich";
+import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
+import {
+	branches as knotBranches,
+	log as knotLog,
+	tag as knotTag,
+	tags as knotTags
+} from "$lib/api/knot";
+import { httpStatusFor } from "$lib/api/load";
+import { rkeyFromUri } from "$lib/api/uri";
+import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
 // from core/types by hand. anything go-git touches keeps its go field names and

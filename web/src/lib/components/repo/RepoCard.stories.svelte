@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import RepoCard from "./RepoCard.svelte";
+	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 
 	const repo: RepoCardData = {

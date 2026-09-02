@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { browser } from "$app/environment";
 	import type { Snippet } from "svelte";
-	import Delayed from "./Delayed.svelte";
+	import Delayed from "$lib/components/ui/Delayed.svelte";
 
 	interface Props {
 		/** omit to fill in silently, the boundary still owns the suspension */

@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import CopyButton from "./CopyButton.svelte";
+	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 
 	const SHA = "013b7330f0a2a7f4d0d1d6f4c9d51d1f3a0e1b2c";
 

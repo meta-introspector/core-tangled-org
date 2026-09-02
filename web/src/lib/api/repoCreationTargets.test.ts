@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Did } from "@atcute/lexicons/syntax";
-import { createBobbinClient, type BobbinContext } from "./client";
-import { availableKnots, availableSpindles } from "./repoCreationTargets";
+import { createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { availableKnots, availableSpindles } from "$lib/api/repoCreationTargets";
 
 const did = "did:plc:alice" as Did;
 

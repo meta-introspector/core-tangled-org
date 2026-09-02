@@ -1,7 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { WorkflowSummary } from "$lib/components/repo/types";
-	import WorkflowView from "./WorkflowView.svelte";
+	import WorkflowView from "$lib/components/repo/pipelines/WorkflowView.svelte";
 	import {
 		cancelledWorkflowLog,
 		createLogTail,
@@ -41,7 +41,7 @@
 </script>
 
 <script lang="ts">
-	import type { LogStep } from "./logs";
+	import type { LogStep } from "$lib/components/repo/pipelines/logs";
 
 	const feed = () => {
 		const tail = createLogTail();

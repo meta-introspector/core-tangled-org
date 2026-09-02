@@ -2,9 +2,9 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import CommitRows from "./CommitRows.svelte";
-	import CommitRow from "./CommitRow.svelte";
-	import type { CommitSummary } from "./types";
+	import CommitRows from "$lib/components/repo/CommitRows.svelte";
+	import CommitRow from "$lib/components/repo/CommitRow.svelte";
+	import type { CommitSummary } from "$lib/components/repo/types";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import GitCommitVertical from "$icon/git-commit-vertical";
 

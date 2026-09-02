@@ -51,7 +51,7 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Logo from "$lib/components/ui/Logo.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import TopbarSearch from "./TopbarSearch.svelte";
+	import TopbarSearch from "$lib/components/shell/TopbarSearch.svelte";
 	import NotificationBell from "$lib/components/notifications/NotificationBell.svelte";
 	import type { AuthAccount, CurrentUser } from "$lib/auth.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";

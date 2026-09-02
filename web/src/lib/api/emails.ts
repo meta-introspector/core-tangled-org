@@ -1,5 +1,5 @@
-import { authedGet, authedPost, type DeliberiContext } from "./deliberi";
-import { buildUrl } from "./_request";
+import { authedGet, authedPost, type DeliberiContext } from "$lib/api/deliberi";
+import { buildUrl } from "$lib/api/_request";
 
 export interface ListEmailItem {
 	address: string;

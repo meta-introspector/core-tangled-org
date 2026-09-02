@@ -24,8 +24,8 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
-	import type { PipelineFilter } from "./pipeline";
-	import PipelineSearch from "./PipelineSearch.svelte";
+	import type { PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
+	import PipelineSearch from "$lib/components/repo/pipelines/PipelineSearch.svelte";
 	import { formatCount } from "$lib/format";
 
 	interface Props {

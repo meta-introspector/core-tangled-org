@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { ClientResponseError } from "./client";
-import { createRequestCache, httpStatusFor, parallel, toHttpError } from "./load";
+import { ClientResponseError } from "$lib/api/client";
+import { createRequestCache, httpStatusFor, parallel, toHttpError } from "$lib/api/load";
 
 const cre = (status: number, error: string, message?: string): ClientResponseError =>
 	new ClientResponseError({ status, data: { error, message } });

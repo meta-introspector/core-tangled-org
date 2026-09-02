@@ -1,5 +1,5 @@
-import { MAX_INLINE_SIZE } from "./blob";
-import { blob } from "./gitclient";
+import { MAX_INLINE_SIZE } from "$lib/api/blob";
+import { blob } from "$lib/api/gitclient";
 import {
 	diffFileKind,
 	diffFileStat,
@@ -9,15 +9,15 @@ import {
 	listLog,
 	type MirrorFileDiff,
 	type MirrorFileKind
-} from "./gitmirror";
+} from "$lib/api/gitmirror";
 import type { FileContents } from "@pierre/diffs";
-import type * as ShTangledGitDefs from "./lexicons/types/sh/tangled/git/defs";
+import type * as ShTangledGitDefs from "$lib/api/lexicons/types/sh/tangled/git/defs";
 import type { Did } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
-import type { GitTarget } from "./gitclient";
-import type { DiffStat } from "./diff";
-import type { Revspec } from "./pullRoute";
-import type { CommitSummary } from "./repo";
+import type { BobbinContext } from "$lib/api/client";
+import type { GitTarget } from "$lib/api/gitclient";
+import type { DiffStat } from "$lib/api/diff";
+import type { Revspec } from "$lib/api/pullRoute";
+import type { CommitSummary } from "$lib/api/repo";
 
 type DiffSrc = ShTangledGitDefs.DiffSrc;
 

@@ -1,10 +1,10 @@
-import { authedGet, authedPost, type DeliberiContext } from "./deliberi";
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "./client";
-import { resolveMiniDoc } from "./identity";
-import { getReposByRepoDids } from "./records";
-import { getIssues } from "./issue";
-import { getPulls } from "./records";
-import { didFromUri, rkeyFromUri } from "./uri";
+import { authedGet, authedPost, type DeliberiContext } from "$lib/api/deliberi";
+import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
+import { resolveMiniDoc } from "$lib/api/identity";
+import { getReposByRepoDids } from "$lib/api/records";
+import { getIssues } from "$lib/api/issue";
+import { getPulls } from "$lib/api/records";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import { hostForServiceDid } from "$lib/auth/agent";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { parseDidRkey, type NotificationOffer } from "$lib/components/notifications/types";

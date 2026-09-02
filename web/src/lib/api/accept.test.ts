@@ -4,7 +4,7 @@ import { ClientResponseError } from "@atcute/client";
 import oauthMetadata from "$lib/oauth-client-metadata.json";
 import { missingPermissions } from "$lib/auth/scopes";
 import type { DidRkey, NotificationOffer } from "$lib/components/notifications/types";
-import type * as Accept from "./accept";
+import type * as Accept from "$lib/api/accept";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const KNOT = "knot.oyster.cafe";

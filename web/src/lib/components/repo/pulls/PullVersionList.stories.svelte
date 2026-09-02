@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullVersionList from "./PullVersionList.svelte";
+	import PullVersionList from "$lib/components/repo/pulls/PullVersionList.svelte";
 	import type { PullSubmission } from "$lib/api";
 
 	const versions: PullSubmission[] = [

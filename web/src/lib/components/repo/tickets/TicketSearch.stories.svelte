@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import TicketSearch from "./TicketSearch.svelte";
+	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Tickets/TicketSearch",

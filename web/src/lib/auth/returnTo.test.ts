@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeReturnTo } from "./returnTo";
+import { safeReturnTo } from "$lib/auth/returnTo";
 
 describe("safeReturnTo", () => {
 	it("keeps same-origin paths with query and hash", () => {

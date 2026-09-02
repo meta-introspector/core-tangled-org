@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
-import type { BobbinContext } from "./client";
-import { awaitIndexedRecord, awaitRecord } from "./awaitRecord";
+import type { BobbinContext } from "$lib/api/client";
+import { awaitIndexedRecord, awaitRecord } from "$lib/api/awaitRecord";
 
 const revision = {
 	uri: "at://did:plc:alice/sh.tangled.repo/demo" as ResourceUri,

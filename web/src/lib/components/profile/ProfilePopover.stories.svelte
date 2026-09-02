@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import ProfilePopover from "./ProfilePopover.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import type { ProfileCardData, NetworkVouch } from "./types";
+	import type { ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
 
 	// the trigger's own display handle — the card resolves its own from the did
 	const HANDLE = "example.tngl.sh";

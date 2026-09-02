@@ -1,4 +1,4 @@
-import type { CommitSummary } from "./repo";
+import type { CommitSummary } from "$lib/api/repo";
 
 // MOCK. sh.tangled.repo.log takes a `path` param but no knot filters on it
 // yet, so there is no real file history to read: asking for one makes bobbin

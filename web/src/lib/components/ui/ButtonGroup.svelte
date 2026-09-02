@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import type { ButtonVariants } from "./Button.svelte";
+	import type { ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	export const buttonGroup = tv({
 		base: "inline-flex items-center",

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import Card, { type CardVariants } from "$lib/components/ui/Card.svelte";
-	import StringCardContent from "./StringCardContent.svelte";
-	import type { StringCardData } from "./types";
+	import StringCardContent from "$lib/components/profile/StringCardContent.svelte";
+	import type { StringCardData } from "$lib/components/profile/types";
 
 	let {
 		entry,

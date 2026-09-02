@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { type MarkupContext } from "$lib/markup";
-	import CommentCard from "./CommentCard.svelte";
-	import type { CommentThread, ThreadInput } from "./comments";
+	import CommentCard from "$lib/components/comment/CommentCard.svelte";
+	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
 
 	interface Props {
 		threads: CommentThread[];

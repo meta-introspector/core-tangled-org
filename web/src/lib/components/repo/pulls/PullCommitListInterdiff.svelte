@@ -3,7 +3,7 @@
 	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { CommitSummary } from "$lib/components/repo/types";
-	import PullCommitRow from "./PullCommitRow.svelte";
+	import PullCommitRow from "$lib/components/repo/pulls/PullCommitRow.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 

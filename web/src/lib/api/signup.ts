@@ -1,4 +1,4 @@
-import { buildUrl, toResponseError } from "./_request";
+import { buildUrl, toResponseError } from "$lib/api/_request";
 
 const BEGIN_SIGNUP = "org.tangled.temp.account.beginSignup";
 const RESEND_SIGNUP = "org.tangled.temp.account.resendSignup";
