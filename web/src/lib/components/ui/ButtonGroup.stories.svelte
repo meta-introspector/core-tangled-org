@@ -8,7 +8,7 @@
 		component: ButtonGroup,
 		tags: ["autodocs"],
 		argTypes: {
-			spaced: { control: "boolean" },
+			spaced: { control: "boolean" }
 		},
 		args: {
 			spaced: false,

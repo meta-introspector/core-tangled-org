@@ -29,7 +29,7 @@ export default defineLexiconConfig({
 			"../lexicons/spindle/**/*.json",
 			"../lexicons/string/**/*.json",
 			"../lexicons/temp/**/*.json",
-			"../lexicons/sync/**/*.json",
+			"../lexicons/sync/**/*.json"
 		]
 	}
 });
