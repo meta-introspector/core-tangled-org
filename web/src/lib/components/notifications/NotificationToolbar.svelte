@@ -68,8 +68,9 @@
 				size="small"
 				icon={CheckCheck}
 				onclick={() => onMarkAllRead?.()}
+				aria-label="Mark all read"
 			>
-				<span class="hidden sm:inline">Mark all read</span>
+				<span class="hidden sm:inline" aria-hidden="true">Mark all read</span>
 			</Button>
 		{/if}
 	</div>
@@ -96,8 +97,9 @@
 			size="small"
 			icon={Cog}
 			href={resolve("/settings/notifications" as "/")}
+			aria-label="Preferences"
 		>
-			<span class="hidden md:inline">Preferences</span>
+			<span class="hidden md:inline" aria-hidden="true">Preferences</span>
 		</Button>
 	{/if}
 </div>

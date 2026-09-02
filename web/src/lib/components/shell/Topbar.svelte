@@ -120,10 +120,11 @@
 							group="topbar"
 							variant="button"
 							align="right"
+							label="New"
 						>
 							{#snippet trigger()}
 								<Plus class="size-3.5" aria-hidden="true" />
-								<span class="hidden md:inline">New</span>
+								<span class="hidden md:inline" aria-hidden="true">New</span>
 							{/snippet}
 							<DropdownItem href={resolve("/repo/new")} icon={BookPlus}
 								>New repository</DropdownItem
