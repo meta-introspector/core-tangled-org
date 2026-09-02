@@ -1,5 +1,5 @@
 import { dev } from "$app/environment";
-import dolly from "../../../static/logos/dolly.svg?raw";
+import dolly from "$static/logos/dolly.svg?raw";
 import type { RequestHandler } from "./$types";
 
 const devTint = "#d97706"; // --color-foreground-warning
