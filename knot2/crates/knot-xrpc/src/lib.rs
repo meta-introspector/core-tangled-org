@@ -58,13 +58,9 @@ use axum::middleware::{Next, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use http::request::Parts;
-use http::{
-    HeaderMap, HeaderValue, StatusCode,
-    header::{AUTHORIZATION, CONTENT_TYPE},
-};
+use http::{HeaderMap, HeaderValue, StatusCode, header::AUTHORIZATION};
 use serde::de::DeserializeOwned;
 use serde_json::json;
-use tower_http::cors::{Any, CorsLayer};
 
 use knot_atproto::{Atproto, AtprotoError, ServiceJwt};
 use knot_events::{EventLog, SubscriberGate};
@@ -287,13 +283,6 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
             .map(Self)
             .map_err(|_| XrpcError::internal("route nsid is always a valid nsid"))
     }
-}
-
-pub fn browser_cors() -> CorsLayer {
-    CorsLayer::new()
-        .allow_origin(Any)
-        .allow_methods([http::Method::GET, http::Method::POST, http::Method::OPTIONS])
-        .allow_headers([AUTHORIZATION, CONTENT_TYPE])
 }
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {

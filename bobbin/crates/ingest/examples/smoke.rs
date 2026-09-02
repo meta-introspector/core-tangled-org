@@ -5,7 +5,7 @@ use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run};
 use bobbin_record_lru::{NoopRecordStore, RecordStore};
 use bobbin_resolver::IdentityResolver;
-use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, TungsteniteWs};
+use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, TungsteniteWs, WsTls};
 use bobbin_types::search::NoopSearchSink;
 use futures::stream::{self, StreamExt};
 use tokio_util::sync::CancellationToken;
@@ -43,7 +43,9 @@ async fn main() {
         identity: Arc::new(IdentityResolver::detached(hasher)),
         clock: Arc::new(SystemClock::new()),
         entropy: Arc::new(OsEntropy),
-        ws: TungsteniteWs::shared(),
+        ws: TungsteniteWs::shared(
+            WsTls::from_native_roots().expect("a system trust store for wss certificates"),
+        ),
         cancel: cancel.clone(),
         disconnects: None,
         warming_shadow: None,

@@ -11,7 +11,7 @@ axum = { workspace = true }
 hyper = { workspace = true }
 hyper-util = { workspace = true }
 tower = { workspace = true, features = ["limit", "load-shed"] }
-tower-http = { workspace = true, features = ["compression-zstd", "compression-br", "compression-gzip", "timeout", "map-request-body"] }
+tower-http = { workspace = true, features = ["compression-zstd", "compression-br", "compression-gzip", "timeout", "map-request-body", "cors", "set-header"] }
 tower_governor = { workspace = true }
 governor = { workspace = true }
 http-body = { workspace = true }

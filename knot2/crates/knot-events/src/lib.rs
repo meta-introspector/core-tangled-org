@@ -173,8 +173,14 @@ impl<C: Clock> EventLog<C> {
         }
     }
 
-    pub fn with_floor(self, floor: UnixMicros) -> Self {
-        self.raise_floor(floor);
+    pub fn with_boot_floor(self, floor: UnixMicros) -> Self {
+        {
+            let mut ring = self.inner.lock();
+            ring.last_micros = ring.last_micros.max(floor);
+            let booted = (ring.last_micros > UnixMicros::new(0))
+                .then(|| EventCursor::from_unix_micros(ring.last_micros));
+            ring.evicted_through = ring.evicted_through.max(booted);
+        }
         self
     }
 
@@ -438,6 +444,38 @@ mod tests {
             "the second eviction takes an event the first consumer still needs"
         );
         assert!(!log.lost_before(fourth));
+    }
+
+    #[test]
+    fn a_boot_floor_loses_every_cursor_below_it_and_survives_a_lower_floor() {
+        let floor = UnixMicros::new(1_700_000_000_000_000);
+        let low = UnixMicros::new(1_600_000_000_000_000);
+        let at_floor = EventCursor::from_unix_micros(floor);
+        let booted = log(8).with_boot_floor(floor);
+        assert!(
+            booted.lost_before(EventCursor::START)
+                && booted.lost_before(EventCursor::new(at_floor.get() - 1)),
+            "a just-booted ring can't replay an event from below its floor"
+        );
+        assert!(
+            !booted.lost_before(at_floor),
+            "the floor is the highest seq issued, so a cursor there didn't miss an event"
+        );
+        let unbooted = log(8).with_boot_floor(UnixMicros::new(0));
+        assert!(
+            !unbooted.lost_before(EventCursor::START),
+            "a knot that hasn't issued an event hasn't evicted one either"
+        );
+        let lowered = booted.with_boot_floor(low);
+        assert!(
+            lowered.lost_before(EventCursor::from_unix_micros(low)),
+            "lowering the floor after boot doesn't bring back events from before it"
+        );
+        assert_eq!(
+            lowered.last_issued(),
+            floor,
+            "the higher floor is still the highest seq issued"
+        );
     }
 
     #[test]

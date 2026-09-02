@@ -20,6 +20,7 @@ const KNOWN_KEYS: &[&str] = &[
     "hydrant.url",
     "hydrant.start_cursor",
     "ingest.parallelism",
+    "ingest.idle_promote_min_events",
     "backpressure.per_request_anon_bytes",
     "backpressure.adjust_interval_ms",
     "backpressure.relieve_below_ratio",
@@ -47,6 +48,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_HYDRANT_URL",
     "BOBBIN_START_CURSOR",
     "BOBBIN_INGEST_PARALLELISM",
+    "BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS",
     "BOBBIN_BACKPRESSURE_PER_REQUEST_ANON_BYTES",
     "BOBBIN_BACKPRESSURE_ADJUST_INTERVAL_MS",
     "BOBBIN_BACKPRESSURE_RELIEVE_BELOW_RATIO",
@@ -197,6 +199,12 @@ pub struct IngestConfig {
     /// serial so that like, cursor and Spur allocation order are preserved.
     #[config(env = "BOBBIN_INGEST_PARALLELISM", default = 16)]
     pub parallelism: usize,
+
+    /// Events processed before a quiet stream may promote coverage to ready.
+    /// The invite listings will be `503 Warming` while a quiet stream is under
+    /// said count.
+    #[config(env = "BOBBIN_INGEST_IDLE_PROMOTE_MIN_EVENTS", default = 256)]
+    pub idle_promote_min_events: u64,
 }
 
 #[derive(Debug, Config)]

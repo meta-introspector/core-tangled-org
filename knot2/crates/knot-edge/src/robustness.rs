@@ -545,6 +545,76 @@ mod tests {
         );
     }
 
+    fn browser_edge(router: Router, guards: EdgeGuards) -> Router {
+        crate::cors::origin_header(guarded_router(crate::cors::preflight(router), guards))
+    }
+
+    fn preflight(method: &str, headers: &str) -> Request<Body> {
+        Request::options("/")
+            .header(http::header::ORIGIN, "https://tangled.org")
+            .header(http::header::ACCESS_CONTROL_REQUEST_METHOD, method)
+            .header(http::header::ACCESS_CONTROL_REQUEST_HEADERS, headers)
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    fn from_tangled_org() -> Request<Body> {
+        Request::get("/")
+            .header(http::header::ORIGIN, "https://tangled.org")
+            .body(Body::empty())
+            .unwrap()
+    }
+
+    #[tokio::test]
+    async fn the_cors_layer_answers_a_full_preflight_from_under_the_governor() {
+        let app = browser_edge(
+            Router::new().route("/", get(|| async { "ok" })),
+            guards(1, 1, 1_024, 60_000, 30_000, ProxyTrust::default()),
+        );
+        let ask = || from_peer(preflight("POST", "authorization,content-type"), 12);
+        let answer = app.clone().oneshot(ask()).await.unwrap();
+        assert!(answer.status().is_success(), "got {:?}", answer.status());
+        let allowed = answer.headers()[http::header::ACCESS_CONTROL_ALLOW_HEADERS]
+            .to_str()
+            .map(str::to_ascii_lowercase)
+            .unwrap();
+        assert!(
+            allowed.contains("authorization") && allowed.contains("content-type"),
+            "every authed xrpc call sends both headers: allowed {allowed}"
+        );
+        assert_eq!(
+            answer.headers()[http::header::ACCESS_CONTROL_MAX_AGE],
+            "86400",
+            "without a max-age a browser re-preflights and every call costs two tokens"
+        );
+        assert_eq!(
+            app.oneshot(ask()).await.unwrap().status(),
+            StatusCode::TOO_MANY_REQUESTS,
+            "an unmetered OPTIONS would bypass every guard"
+        );
+    }
+
+    #[tokio::test]
+    async fn the_allow_origin_header_outlives_a_handler_403_and_a_governor_429() {
+        let app = browser_edge(
+            Router::new().route("/", get(|| async { StatusCode::FORBIDDEN })),
+            guards(1, 1, 1_024, 60_000, 30_000, ProxyTrust::default()),
+        );
+        let ask = || from_peer(from_tangled_org(), 13);
+        let denied = app.clone().oneshot(ask()).await.unwrap();
+        let refused = app.oneshot(ask()).await.unwrap();
+        assert_eq!(denied.status(), StatusCode::FORBIDDEN);
+        assert_eq!(refused.status(), StatusCode::TOO_MANY_REQUESTS);
+        [denied, refused].into_iter().for_each(|answer| {
+            assert_eq!(
+                answer.headers()[http::header::ACCESS_CONTROL_ALLOW_ORIGIN],
+                "*",
+                "the frontend prints the {} itself, since this header is set outside the governor",
+                answer.status()
+            );
+        });
+    }
+
     #[tokio::test]
     async fn requests_beyond_the_inflight_limit_are_shed_with_503() {
         let app = guarded_router(
