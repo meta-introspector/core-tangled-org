@@ -13,7 +13,7 @@
 	<title>Search &middot; Tangled</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-screen-lg flex-col gap-4 px-4 py-8">
+<div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-8">
 	<h1 class="mb-4 px-2 text-2xl font-semibold">Search</h1>
 	<div class="grid grid-cols-1 gap-4 px-2 md:grid-cols-4">
 		<div class="col-span-1 space-y-4 md:col-span-3">
