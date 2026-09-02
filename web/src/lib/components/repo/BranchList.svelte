@@ -2,6 +2,7 @@
 	import { resolve } from "$app/paths";
 	import GitCompare from "$icon/git-compare";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import type { BranchSummary } from "./types";
@@ -29,16 +30,14 @@
 					{branch.name}
 				</a>
 				{#if branch.when}
-					<span aria-hidden="true" class="shrink-0 text-foreground-subtle select-none"
-						>&middot;</span
-					>
+					<Separator variant="dot" class="shrink-0 text-foreground-subtle" />
 					<TimeAgo
 						value={branch.when}
 						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted"
 					/>
 				{/if}
 				{#if branch.isDefault}
-					<Tag color="gray" class="shrink-0 font-mono">Default</Tag>
+					<Tag color="gray" class="shrink-0 typography-monospace-regular">Default</Tag>
 				{/if}
 			</div>
 			{#if branch.name !== currentRef}
