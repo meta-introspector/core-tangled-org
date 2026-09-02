@@ -1,3 +1,33 @@
+<script module lang="ts">
+	import { tv } from "tailwind-variants";
+
+	export const fileRow = tv({
+		slots: {
+			root: "grid items-center gap-4 py-1",
+			link: "flex min-w-0 items-center gap-2 text-foreground-default no-underline hover:underline",
+			message: "hidden min-w-0 md:col-span-6 md:block",
+			time: "text-right text-foreground-subtle"
+		},
+		variants: {
+			withMessage: {
+				true: {
+					root: "grid-cols-12",
+					link: "col-span-8 md:col-span-4",
+					time: "col-span-4 md:col-span-2"
+				},
+				false: {
+					root: "grid-cols-3",
+					link: "col-span-2",
+					time: "col-span-1"
+				}
+			}
+		},
+		defaultVariants: {
+			withMessage: false
+		}
+	});
+</script>
+
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import File from "$icon/file";
@@ -23,6 +53,7 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	const encodedRef = $derived(encodeURIComponent(ref));
+	const row = $derived(fileRow({ withMessage }));
 
 	const linkFor = (entry: TreeEntrySummary) => {
 		const target = path ? `${path}/${entry.name}` : entry.name;
@@ -54,16 +85,8 @@
 	{#each entries as entry (entry.name)}
 		{@const Glyph = iconFor(entry)}
 		{@const href = resolve(linkFor(entry) as "/")}
-		<div
-			class={`grid items-center gap-4 py-1 ${withMessage ? "grid-cols-12" : "grid-cols-3"}`}
-			class:row-breathe={navigatingTo(href)}
-		>
-			<a
-				{href}
-				class={`flex min-w-0 items-center gap-2 text-foreground-default no-underline hover:underline ${
-					withMessage ? "col-span-8 md:col-span-4" : "col-span-2"
-				}`}
-			>
+		<div class={row.root()} class:row-breathe={navigatingTo(href)}>
+			<a {href} class={row.link()}>
 				<span class="text-foreground-muted">
 					<Glyph class={iconClassFor(entry)} aria-hidden="true" />
 				</span>
@@ -71,7 +94,7 @@
 			</a>
 
 			{#if withMessage}
-				<div class="hidden min-w-0 md:col-span-6 md:block">
+				<div class={row.message()}>
 					{#if entry.lastCommitHash && entry.lastCommitMessage}
 						<a
 							href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
@@ -83,11 +106,7 @@
 				</div>
 			{/if}
 
-			<div
-				class={`text-right text-foreground-subtle ${
-					withMessage ? "col-span-4 md:col-span-2" : "col-span-1"
-				}`}
-			>
+			<div class={row.time()}>
 				{#if entry.lastCommitHash && entry.lastCommitWhen}
 					<a
 						href={resolve(`${base}/commit/${entry.lastCommitHash}` as "/")}
