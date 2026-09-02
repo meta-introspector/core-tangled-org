@@ -8,8 +8,8 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import PipelineWorkflows from "../pipelines/PipelineWorkflows.svelte";
-	import type { CommitSummary } from "../types";
+	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
+	import type { CommitSummary } from "$lib/components/repo/types";
 
 	interface Props {
 		commit: CommitSummary;

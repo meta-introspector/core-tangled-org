@@ -5,7 +5,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import User from "$lib/components/ui/User.svelte";
-	import Separator from "../ui/Separator.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "./pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "./types";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";

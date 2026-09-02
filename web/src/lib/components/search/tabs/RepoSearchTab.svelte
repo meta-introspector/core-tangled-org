@@ -1,8 +1,8 @@
 <script lang="ts">
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import SearchBar from "../SearchBar.svelte";
-	import SearchSidebar from "../SearchSidebar.svelte";
-	import { searchUrl } from "../SearchTabs.svelte";
+	import SearchBar from "$lib/components/search/SearchBar.svelte";
+	import SearchSidebar from "$lib/components/search/SearchSidebar.svelte";
+	import { searchUrl } from "$lib/components/search/SearchTabs.svelte";
 
 	let { query }: { query: string } = $props();
 

@@ -2,12 +2,12 @@
 	import { untrack } from "svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import FollowCard from "../FollowCard.svelte";
-	import PagedList from "../PagedList.svelte";
-	import { createOffsetPager, pageCount } from "../pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "../pages";
+	import FollowCard from "$lib/components/profile/FollowCard.svelte";
+	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchPeoplePage } from "$lib/components/profile/pages";
 	import profileFollowcardBordered from "$lib/bones/profile-followcard--bordered.bones.json";
-	import type { PersonData } from "../types";
+	import type { PersonData } from "$lib/components/profile/types";
 
 	interface Props {
 		initial: PersonData[];

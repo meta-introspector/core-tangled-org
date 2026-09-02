@@ -6,11 +6,15 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import Input from "$lib/components/ui/Input.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
-	import PagedList from "../PagedList.svelte";
-	import { createOffsetPager, discoveredPageCount, pageCount } from "../pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchReposPage } from "../pages";
+	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import {
+		createOffsetPager,
+		discoveredPageCount,
+		pageCount
+	} from "$lib/components/profile/pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchReposPage } from "$lib/components/profile/pages";
 	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
-	import { repoKey, type RepoCardData } from "../types";
+	import { repoKey, type RepoCardData } from "$lib/components/profile/types";
 	import Search from "$icon/search";
 	import X from "$icon/x";
 

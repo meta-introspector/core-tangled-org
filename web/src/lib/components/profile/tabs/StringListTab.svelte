@@ -2,12 +2,12 @@
 	import { untrack } from "svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import StringCard from "../StringCard.svelte";
-	import PagedList from "../PagedList.svelte";
-	import { createOffsetPager, pageCount } from "../pagination.svelte";
-	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "../pages";
+	import StringCard from "$lib/components/profile/StringCard.svelte";
+	import PagedList from "$lib/components/profile/PagedList.svelte";
+	import { createOffsetPager, pageCount } from "$lib/components/profile/pagination.svelte";
+	import { PROFILE_PAGE_LIMIT, fetchStringsPage } from "$lib/components/profile/pages";
 	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
-	import type { StringCardData } from "../types";
+	import type { StringCardData } from "$lib/components/profile/types";
 
 	interface Props {
 		initial: StringCardData[];
