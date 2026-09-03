@@ -7,6 +7,7 @@
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
+	import Dropdown from "../ui/Dropdown.svelte";
 
 	interface Props {
 		subjectUri: string;
@@ -53,23 +54,11 @@
 	};
 </script>
 
-<button
-	type="button"
-	popovertarget={popoverId}
-	style={`anchor-name: ${anchorName}`}
-	aria-label="Add reaction"
-	class="flex cursor-pointer items-center justify-center rounded-sm py-2 text-foreground-subtle transition hover:text-foreground-default"
->
-	<SmilePlus class="size-3.5" />
-</button>
+<Dropdown variant="button" buttonVariant="ghost" size="small" label="React" title="React" menuClass="w-fit">
+	{#snippet trigger()}
+		<SmilePlus class="size-3.5" />
+	{/snippet}
 
-<div
-	bind:this={panel}
-	id={popoverId}
-	popover="auto"
-	style={`position-anchor: ${anchorName}`}
-	class="inset-auto mt-1 h-fit w-max popover-transition rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular [position-area:bottom_center]"
->
 	<div class="grid grid-cols-4 p-1">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
 			<Button
@@ -83,4 +72,4 @@
 			</Button>
 		{/each}
 	</div>
-</div>
+</Dropdown>

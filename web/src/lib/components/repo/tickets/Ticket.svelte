@@ -61,6 +61,11 @@
 	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
+	const showActionRow = $derived(
+		reactions.length > 0 ||
+			(reactionsAlwaysShow && auth.currentUser !== null) ||
+			reporting.canReport(ticket.author.did)
+	);
 
 	let editing = $state(false);
 
@@ -85,7 +90,7 @@
 		oncancel={() => (editing = false)}
 	/>
 {:else}
-	<div class="space-y-5">
+	<div class="flex flex-col gap-4">
 		<header>
 			<div class="mb-2 flex flex-wrap items-center">
 				<h1 class="typography-paragraph-large">
@@ -126,27 +131,33 @@
 				{extraInfo}
 			/>
 		</header>
-		<div class="space-y-2">
+		<div class="flex flex-col gap-4">
 			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
-			<div class="flex items-center gap-2">
-				<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
-				{#if reporting.canReport(ticket.author.did)}
-					<MoreMenu
-						class="ml-auto"
-						label={isPull
-							? "More actions for this pull request"
-							: "More actions for this issue"}
-					>
-						<ReportItems
-							subjectUri={ticket.uri}
-							subjectCid={ticket.cid}
-							subjectNoun={isPull ? "pull request" : "issue"}
-							authorDid={ticket.author.did}
-							authorHandle={ticket.author.handle ?? ticket.author.did}
-						/>
-					</MoreMenu>
-				{/if}
-			</div>
+			{#if showActionRow}
+				<div class="flex items-center gap-2">
+					<Reactions
+						{reactions}
+						subjectUri={ticket.uri}
+						alwaysShow={reactionsAlwaysShow}
+					/>
+					{#if reporting.canReport(ticket.author.did)}
+						<MoreMenu
+							class="ml-auto"
+							label={isPull
+								? "More actions for this pull request"
+								: "More actions for this issue"}
+						>
+							<ReportItems
+								subjectUri={ticket.uri}
+								subjectCid={ticket.cid}
+								subjectNoun={isPull ? "pull request" : "issue"}
+								authorDid={ticket.author.did}
+								authorHandle={ticket.author.handle ?? ticket.author.did}
+							/>
+						</MoreMenu>
+					{/if}
+				</div>
+			{/if}
 		</div>
 		<ErrorAlert label={remove.error} />
 	</div>
