@@ -20,11 +20,12 @@ jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
 serde_json = { workspace = true }
-tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync"] }
+tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time"] }
+thiserror = { workspace = true }
 tracing = "0.1"
 line-numbers = "0.4.0"
 rustc-hash = "2.1.2"
-gix = { version = "0.84", features = ["parallel", "blob-diff", "merge", "sha1", "sha256", "revision", "tree-editor"] }
+gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor"] }
 gix-pack = { workspace = true }
 gix-transport = { workspace = true, features = ["async-client"] }
 futures-lite = { workspace = true }
