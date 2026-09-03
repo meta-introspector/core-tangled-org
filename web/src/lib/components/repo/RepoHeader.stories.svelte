@@ -5,6 +5,7 @@
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	type InteractionPlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
 
 	// the star control is the same ButtonGroup signed in or out, so it always
 	// stands exactly as tall as the fork group beside it
@@ -30,6 +31,26 @@
 	};
 	const counts = { stars: 128, issues: 7, pulls: 3, forks: 12 };
 
+	const topicsExpand = async ({ canvas, userEvent }: InteractionPlayContext) => {
+		const summary = await canvas.findByText(/^\+\d+ more$/);
+		const details = summary.closest("details")!;
+		await expect(details.open).toBe(false);
+		await userEvent.click(summary);
+		await expect(details.open).toBe(true);
+	};
+
+	const manyTopics = Array.from({ length: 20 }, (_, i) => `topic-${i + 1}`);
+
+	const noPlaceholderWhenForked = async ({ canvas }: PlayContext) => {
+		await canvas.findByText("forked from");
+		expect(canvas.queryByText("This repository has no description")).toBe(null);
+	};
+
+	const placeholderWhenTrulyEmpty = async ({ canvas }: PlayContext) => {
+		const placeholder = await canvas.findByText("This repository has no description");
+		expect(placeholder).toBeTruthy();
+	};
+
 	const signedOutStars = async ({
 		canvas
 	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
@@ -50,11 +71,26 @@
 <Story name="Full metadata" asChild play={groupsShareAHeight}>
 	<RepoHeader {repo} {counts} />
 </Story>
-<Story name="No description or website" asChild>
+<Story name="No description or website, still a fork" asChild play={noPlaceholderWhenForked}>
 	<RepoHeader
 		repo={{ ...repo, description: undefined, website: undefined, topics: [] }}
 		{counts}
 	/>
+</Story>
+<Story name="No metadata at all" asChild play={placeholderWhenTrulyEmpty}>
+	<RepoHeader
+		repo={{
+			...repo,
+			description: undefined,
+			website: undefined,
+			topics: [],
+			source: undefined
+		}}
+		{counts}
+	/>
+</Story>
+<Story name="Many topics" asChild play={topicsExpand}>
+	<RepoHeader repo={{ ...repo, topics: manyTopics }} {counts} />
 </Story>
 <Story name="Not a fork" asChild>
 	<RepoHeader repo={{ ...repo, source: undefined }} {counts} />
