@@ -11,6 +11,7 @@
 	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
 	import { notificationCategory } from "$lib/components/notifications/notification";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createLoad } from "$lib/action.svelte";
 	import type { PageData } from "./$types";
@@ -25,10 +26,13 @@
 	let overrides = $state<Record<string, boolean>>({});
 
 	const loaded = createLoad(async () => {
-		const agent = auth.agent;
+		const did = auth.currentDid;
+		if (!did) return [];
+
+		const agent = auth.agent ?? (await auth.agentFor(did));
 		const deliberiUrl = data.deliberiUrl;
 		const bobbinUrl = data.bobbinUrl;
-		if (!agent || !deliberiUrl || !bobbinUrl) throw new Error("Not ready");
+		if (!agent || !deliberiUrl || !bobbinUrl) return [];
 
 		const deliberi = createDeliberiClient({ deliberiUrl, agent });
 		const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
@@ -39,6 +43,9 @@
 		});
 		return hydrateNotifications(bobbin, result.notifications);
 	});
+
+	const loading = $derived(loaded.loading || !loaded.data);
+
 	const all = $derived(
 		(loaded.data ?? []).map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
 	);
@@ -96,12 +103,15 @@
 
 	<NotificationToolbar
 		readFilter={data.readFilter}
-		hasNotifications={visible.length > 0}
+		hasNotifications={loading ? false : visible.length > 0}
 		onMarkAllRead={markAllRead}
 	/>
 
+	<ErrorAlert label={loaded.error} />
+
 	<div class="md:hidden">
 		<NotificationList
+			{loading}
 			notifications={mobile}
 			readFilter={data.readFilter}
 			onToggleRead={toggleRead}
@@ -110,6 +120,7 @@
 
 	<div class="hidden md:grid md:gap-6 {showSocial ? 'md:grid-cols-2' : 'md:grid-cols-1'}">
 		<NotificationList
+			{loading}
 			notifications={work}
 			title="work"
 			unreadCount={workUnread}
@@ -118,6 +129,7 @@
 		/>
 		{#if showSocial}
 			<NotificationList
+				{loading}
 				notifications={social}
 				title="social"
 				unreadCount={socialUnread}
