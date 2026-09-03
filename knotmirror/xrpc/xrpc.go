@@ -84,6 +84,7 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.GitTempListTagsNSID, x.ListTags)
 		r.Post("/"+tangled.SyncRequestCrawlNSID, x.RequestCrawl)
 
+		r.Get("/sh.tangled.git.temp2.getBlame", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getBlob", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getDiff", x.proxyV2)
 		r.Get("/sh.tangled.git.temp2.getInterdiff", x.proxyV2)
