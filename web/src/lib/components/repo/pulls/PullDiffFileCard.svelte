@@ -1,10 +1,11 @@
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { FileDiff } from "@pierre/diffs";
-	import LoaderCircle from "$icon/loader-circle";
 	import DiffCardChrome from "$lib/components/repo/DiffCardChrome.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import repoDifffilecardSkeletonFixture from "$lib/bones/repo-difffilecard--skeleton-fixture.bones.json";
+	import Bones from "$lib/components/ui/Bones.svelte";
 	import {
 		clearPierreRender,
 		pierreDiffOptions,
@@ -98,12 +99,7 @@
 					<!-- reserves roughly the height the text will take, so the page does not
 					     jump as cards below the fold fill in. capped, a 5000-line file
 					     should not reserve a screen-mile -->
-					<div
-						style="min-height: min({file.lines}lh, 40rem)"
-						class="flex items-start justify-center p-4 text-foreground-subtle"
-					>
-						<LoaderCircle class="size-4 animate-spin" aria-hidden="true" />
-					</div>
+					<Bones capture={repoDifffilecardSkeletonFixture} />
 				{/if}
 			</div>
 		{/snippet}

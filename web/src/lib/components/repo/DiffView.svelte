@@ -9,9 +9,12 @@
 	import { diffRowKey, toFileDiffMetadata } from "$lib/components/repo/fileDiff";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import { encodePathSegments } from "$lib/components/repo/urls";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
 
 	interface Props {
 		files: DiffFile[];
+		loading?: boolean;
 		stat?: DiffStat;
 		// side-by-side or stacked, persisted by the route in ?diff=
 		diffStyle?: DiffStyle;
@@ -38,7 +41,8 @@
 		prerendered,
 		topbarCenter,
 		topbarActions,
-		fileHeaderActions
+		fileHeaderActions,
+		loading = false
 	}: Props = $props();
 
 	// one structured diff per text file, binary notes stay
@@ -69,54 +73,58 @@
 	let filesOpen = $state(true);
 </script>
 
-<div class="flex flex-col">
-	<DiffTopbar
-		{stat}
-		fileCount={files.length}
-		{diffStyle}
-		{downloadUrls}
-		{filesOpen}
-		onToggleFiles={rows.length > 0 ? () => (filesOpen = !filesOpen) : undefined}
-		{allOpen}
-		onSetAllOpen={setAll}
-		center={topbarCenter}
-		actions={topbarActions}
-	/>
+{#if loading}
+	<Bones capture={repoDiffviewSkeletonFixture} />
+{:else}
+	<div class="flex flex-col">
+		<DiffTopbar
+			{stat}
+			fileCount={files.length}
+			{diffStyle}
+			{downloadUrls}
+			{filesOpen}
+			onToggleFiles={rows.length > 0 ? () => (filesOpen = !filesOpen) : undefined}
+			{allOpen}
+			onSetAllOpen={setAll}
+			center={topbarCenter}
+			actions={topbarActions}
+		/>
 
-	<div class="flex grow gap-4">
-		{#if rows.length > 0 && filesOpen}
-			<aside
-				class="sticky top-[calc(3rem+env(safe-area-inset-top))] hidden max-h-[calc(100vh-3rem-env(safe-area-inset-top))] w-fit max-w-60 shrink-0 overflow-y-auto md:block"
-			>
-				<section
-					class="mx-auto min-h-full w-full overflow-x-auto rounded-sm border border-border-default bg-background-default px-6 py-2 typography-paragraph-regular"
+		<div class="flex grow gap-4">
+			{#if rows.length > 0 && filesOpen}
+				<aside
+					class="sticky top-[calc(3rem+env(safe-area-inset-top))] hidden max-h-[calc(100vh-3rem-env(safe-area-inset-top))] w-fit max-w-60 shrink-0 overflow-y-auto md:block"
 				>
-					<DiffFileTree files={rows.map((row) => ({ name: row.name }))} />
-				</section>
-			</aside>
-		{/if}
-
-		<div class="flex min-w-0 flex-1 flex-col gap-4">
-			{#if rows.length === 0}
-				<EmptyState
-					size="inline"
-					message="No differences found between the selected revisions."
-					class="justify-center py-8"
-				/>
+					<section
+						class="mx-auto min-h-full w-full overflow-x-auto rounded-sm border border-border-default bg-background-default px-6 py-2 typography-paragraph-regular"
+					>
+						<DiffFileTree files={rows.map((row) => ({ name: row.name }))} />
+					</section>
+				</aside>
 			{/if}
-			{#each rows as row (row.key)}
-				<DiffFileCard
-					file={row.file}
-					name={row.name}
-					stat={row.stat}
-					fileDiff={row.fileDiff}
-					prerenderedHTML={row.prerenderedHTML}
-					{diffStyle}
-					blobUrl={row.blobUrl}
-					bind:open={() => isOpen(row.key), (open) => (openStates[row.key] = open)}
-					headerActions={fileHeaderActions}
-				/>
-			{/each}
+
+			<div class="flex min-w-0 flex-1 flex-col gap-4">
+				{#if rows.length === 0}
+					<EmptyState
+						size="inline"
+						message="No differences found between the selected revisions."
+						class="justify-center py-8"
+					/>
+				{/if}
+				{#each rows as row (row.key)}
+					<DiffFileCard
+						file={row.file}
+						name={row.name}
+						stat={row.stat}
+						fileDiff={row.fileDiff}
+						prerenderedHTML={row.prerenderedHTML}
+						{diffStyle}
+						blobUrl={row.blobUrl}
+						bind:open={() => isOpen(row.key), (open) => (openStates[row.key] = open)}
+						headerActions={fileHeaderActions}
+					/>
+				{/each}
+			</div>
 		</div>
 	</div>
-</div>
+{/if}

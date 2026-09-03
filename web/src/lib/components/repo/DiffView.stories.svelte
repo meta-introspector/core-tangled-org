@@ -81,7 +81,7 @@
 			"#file-src/colors.ts"
 		);
 
-		await expect(canvas.getByRole("link", { name: "Download patch" })).toHaveAttribute(
+		await expect(canvas.getByRole("link", { name: ".patch" })).toHaveAttribute(
 			"href",
 			downloadUrls.patch
 		);
@@ -137,3 +137,12 @@
 <Story name="With blob base" args={{ blobBase }} play={viewFileLinks} />
 
 <Story name="No downloads" args={{ downloadUrls: undefined }} />
+
+<Story
+	name="Skeleton fixture"
+	args={{
+		files: [textFile, binaryFile],
+		stat: { insertions: 2, deletions: 1, files_changed: 2 },
+		downloadUrls
+	}}
+/>
