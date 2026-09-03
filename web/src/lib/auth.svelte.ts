@@ -20,7 +20,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata from "$lib/oauth-client-metadata.json";
+import oauthMetadata from "$lib/oauth-client-metadata";
 import {
 	type AuthAccount,
 	clearActive,
