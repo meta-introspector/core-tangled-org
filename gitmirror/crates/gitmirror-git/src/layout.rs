@@ -34,6 +34,10 @@ impl Layout {
         self.scan_path.join(repo.as_str())
     }
 
+    pub fn open(&self, repo: &Did) -> Result<gix::Repository, gix::open::Error> {
+        gix::open(self.repo_path(repo))
+    }
+
     pub fn open_scratch(&self, dids: &[&Did]) -> Result<TempRepository, Error> {
         if dids.is_empty() {
             return Err(Error::NotEnoughRepos);
