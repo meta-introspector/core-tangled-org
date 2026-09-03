@@ -32,10 +32,8 @@
 	}: Props = $props();
 
 	async function submit(body: string) {
-		const newComment = { ...comment, body };
-		await onedit(newComment);
-		comment = newComment;
-		comment.bodyHtml = renderMarkdown(body, markup);
+		const bodyHtml = renderMarkdown(body, markup);
+		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}
 </script>
