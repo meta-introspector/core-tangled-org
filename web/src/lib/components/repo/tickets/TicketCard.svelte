@@ -24,6 +24,6 @@
 	}: Props = $props();
 </script>
 
-<Card {border} {shadow} {background} padding="small">
+<Card {border} {shadow} {background}>
 	<TicketCardContent {ownerHandle} {repoName} {ticket} {isPull} />
 </Card>
