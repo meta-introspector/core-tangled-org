@@ -10,7 +10,7 @@ import {
 	tags as knotTags
 } from "$lib/api/knot";
 import { httpStatusFor } from "$lib/api/load";
-import { rkeyFromUri } from "$lib/api/uri";
+import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 
 // log, branches and tags are `*/*` in the lexicons, so these shapes are copied
@@ -140,6 +140,44 @@ export const resolveForkRepoLabels = async (
 		labels[item.value.repoDid] = `${owner.handle}/${repoNameOf(item)}`;
 	}
 	return labels;
+};
+
+export interface ResolvedRepoLocation {
+	owner: string;
+	name: string;
+}
+
+// resolve a repoDid to its owner handle/did and repository name
+export const resolveRepoByRepoDid = async (
+	ctx: BobbinContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<ResolvedRepoLocation | null> => {
+	try {
+		const page = await enrich<RecordView<RepoRecord>>(
+			ctx,
+			{
+				xrpc: "sh.tangled.repo.getRepoByRepoDid",
+				params: { repoDid },
+				enrich: [target(REPO_OWNER_DOCS, ["uri"])]
+			},
+			init
+		);
+		const view = page.output;
+		if (!view?.uri) return null;
+		const owner = authorOf(page.data, view.uri, REPO_OWNER_DOCS);
+		const ownerIdentifier =
+			owner.handle && !owner.handle.endsWith(".invalid")
+				? owner.handle
+				: didFromUri(view.uri);
+		return {
+			owner: ownerIdentifier,
+			name: repoNameOf(view)
+		};
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && httpStatusFor(cause) === 404) return null;
+		return null;
+	}
 };
 
 // org.tangled.review.patch record

@@ -10,7 +10,7 @@ import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { parallel, stream, toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
-import { repoNameOf, resolveRepoByName } from "$lib/api/repo";
+import { repoNameOf, resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { BobbinContext } from "$lib/api/client";
 import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
@@ -60,9 +60,19 @@ export const load: LayoutLoad = async (event) => {
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
-		const doc = await resolveMiniDoc(ctx, identifier).catch((cause) =>
-			toHttpError(cause, "Could not resolve user")
-		);
+		const doc = await resolveMiniDoc(ctx, identifier).catch(async (cause) => {
+			if (identifier.startsWith("did:")) {
+				const repo = await resolveRepoByRepoDid(ctx, identifier);
+				if (repo) {
+					const prefix = `/${event.params.handle}`;
+					const remainder = event.url.pathname.startsWith(prefix)
+						? event.url.pathname.slice(prefix.length)
+						: "";
+					redirect(307, `/${repo.owner}/${repo.name}${remainder}${event.url.search}`);
+				}
+			}
+			return toHttpError(cause, "Could not resolve user");
+		});
 		const view = await resolveRepoByName(ctx, doc.did, name).catch((cause) =>
 			toHttpError(cause, "Could not load repository")
 		);
@@ -144,7 +154,7 @@ export const load: LayoutLoad = async (event) => {
 		resolved.then(({ repo }) => resolvePushAccess(ctx, repo, viewerDid).catch(() => false))
 	);
 
-	if (!browser) {
+	if (!browser || identifier.startsWith("did:")) {
 		const { repo, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
