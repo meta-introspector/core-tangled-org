@@ -4,7 +4,7 @@
 	export const accountSelector = tv({
 		slots: {
 			chevron: "size-3 shrink-0",
-			header: "border-b-0 px-2 py-1.5"
+			header: "font-medium px-2 py-1.5"
 		}
 	});
 </script>
@@ -12,7 +12,7 @@
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
 	import type { AuthAccount } from "$lib/auth.svelte";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import User from "$lib/components/ui/User.svelte";
 
@@ -23,6 +23,7 @@
 		disabled?: boolean;
 		group?: string;
 		class?: string;
+		align?: DropdownVariants["align"];
 	}
 
 	let {
@@ -31,7 +32,8 @@
 		label = "Post as",
 		disabled = false,
 		group,
-		class: className
+		class: className,
+		align
 	}: Props = $props();
 
 	const selected = $derived(accounts.find((account) => account.did === value));
@@ -43,9 +45,11 @@
 	<Dropdown
 		{group}
 		{disabled}
+		{align}
 		label={`${label} ${selected.handle}`}
 		class={className}
 		variant="button"
+		title="Select an account"
 	>
 		{#snippet trigger()}
 			<User did={selected.did} handle={selected.handle} class="min-w-0" />

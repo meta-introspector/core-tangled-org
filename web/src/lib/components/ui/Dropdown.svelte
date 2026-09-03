@@ -39,6 +39,7 @@
 		trigger: Snippet;
 		children: Snippet;
 		xOffset?: number;
+		title?: string;
 	}
 
 	// opening one dropdown in a group closes its siblings.
@@ -85,7 +86,8 @@
 		class: className,
 		trigger,
 		children,
-		xOffset
+		xOffset,
+		title
 	}: DropdownProps = $props();
 
 	let open = $state(false);
@@ -182,7 +184,7 @@
 	});
 </script>
 
-<div class={classes.root({ class: className })}>
+<div class={classes.root({ class: className })} {title}>
 	<Button
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}

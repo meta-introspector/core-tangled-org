@@ -16,6 +16,7 @@
 	import { putString } from "$lib/api/strings";
 	import type { StringRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
 
 	interface Props {
 		mode?: "create" | "edit";
@@ -74,49 +75,57 @@
 	});
 </script>
 
-<Card padding="none">
-	<form onsubmit={publish.run}>
-		<div class="flex flex-col gap-2 p-4">
+<Card>
+	<form onsubmit={publish.run} class="flex flex-col gap-4">
+		<div class="flex flex-col gap-2">
 			<div class="flex flex-col gap-2 md:flex-row">
-				<Input
-					id="filename"
-					name="filename"
-					placeholder="Filename"
-					required
-					bind:value={filename}
-					disabled={publish.loading}
-					class="md:max-w-64"
-				/>
-				<Input
-					id="description"
-					name="description"
-					placeholder="Description ..."
-					maxlength={280}
-					bind:value={description}
-					disabled={publish.loading}
-					class="flex-1"
-				/>
+				<Field label="Filename" required={true}>
+					<Input
+						id="filename"
+						name="filename"
+						placeholder="main.rs"
+						required
+						bind:value={filename}
+						disabled={publish.loading}
+						class="md:max-w-64"
+					/>
+				</Field>
+				<Field label="Description" class="flex-1">
+					<Input
+						id="description"
+						name="description"
+						placeholder="What this string is for"
+						maxlength={280}
+						bind:value={description}
+						disabled={publish.loading}
+					/>
+				</Field>
 			</div>
 
-			<Textarea
-				id="content"
-				name="content"
-				placeholder="Paste your string here!"
-				required
-				rows={20}
-				spellcheck={false}
-				resizeable
-				bind:value={content}
-				disabled={publish.loading}
-				class="typography-monospace-small"
-			/>
+			<Field label="Content" required={true}>
+				<Textarea
+					id="content"
+					name="content"
+					placeholder="Paste or write your content here"
+					required
+					rows={20}
+					spellcheck={false}
+					resizeable
+					bind:value={content}
+					disabled={publish.loading}
+				/>
+			</Field>
 		</div>
 
-		<div class="flex items-center justify-between px-4 py-3">
-			<div class="typography-paragraph-small text-foreground-subtle">
-				<span>{lineCount} line{lineCount !== 1 ? "s" : ""}</span>
+		<div class="flex items-center justify-between">
+			<div class="px-2 text-foreground-muted">
+				<span class="typography-monospace-small"
+					>{lineCount} line{lineCount !== 1 ? "s" : ""}</span
+				>
 				<Separator variant="dot" class="px-1" />
-				<span>{byteCount} byte{byteCount !== 1 ? "s" : ""}</span>
+				<span class="typography-monospace-small"
+					>{byteCount} byte{byteCount !== 1 ? "s" : ""}</span
+				>
 			</div>
 
 			<div class="flex items-center gap-2">
@@ -134,6 +143,7 @@
 				{#if mode === "create"}
 					<AccountSelector
 						{accounts}
+						align="right"
 						bind:value={() => acting.did, (did) => (picked = did)}
 						label="Publish as"
 						disabled={publish.loading}
@@ -145,6 +155,7 @@
 					variant="primary"
 					icon={publish.loading ? Spinner : ArrowUp}
 					disabled={publish.loading}
+					insetShadow={true}
 				>
 					Publish
 				</Button>
@@ -152,9 +163,7 @@
 		</div>
 
 		{#if publish.error}
-			<div class="px-4 pb-4">
-				<ErrorAlert label={publish.error} />
-			</div>
+			<ErrorAlert label={publish.error} />
 		{/if}
 	</form>
 </Card>
