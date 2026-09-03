@@ -1,12 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import type { ResolvedPathname } from "$app/types";
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
-	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import TicketStatePill from "$lib/components/repo/tickets/TicketStatePill.svelte";
-	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
+	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import type { IssueSummary, PullSummary } from "$lib/components/repo/types";
 	import { formatCount } from "$lib/format";
 
 	interface Props {
@@ -32,23 +29,18 @@
 	</a>
 </div>
 
-<div class="flex flex-wrap items-center gap-x-1 gap-y-1.5 text-foreground-muted">
-	<TicketStatePill {isPull} state={ticket.state} />
-
-	<span class="ml-1 flex items-center gap-1">
-		<ProfilePopover did={ticket.authorDid}>
-			<User handle={ticket.authorHandle} did={ticket.authorDid} link />
-		</ProfilePopover>
-	</span>
-
-	<Separator variant="dot" />
-
-	<TimeAgo value={ticket.createdAt} />
-
-	<Separator variant="dot" />
-
-	<a {href} class="text-foreground-muted no-underline hover:underline">
-		{formatCount(ticket.commentCount)}
-		{ticket.commentCount === 1 ? "comment" : "comments"}
-	</a>
-</div>
+<TicketInfoBar
+	{isPull}
+	state={ticket.state}
+	authorHandle={ticket.authorHandle}
+	authorDid={ticket.authorDid}
+	createdAt={ticket.createdAt}
+>
+	{#snippet extraInfo()}
+		<Separator variant="dot" />
+		<a {href} class="text-foreground-muted no-underline hover:underline">
+			{formatCount(ticket.commentCount)}
+			{ticket.commentCount === 1 ? "comment" : "comments"}
+		</a>
+	{/snippet}
+</TicketInfoBar>
