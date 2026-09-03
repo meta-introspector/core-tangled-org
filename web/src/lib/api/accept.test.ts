@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError } from "@atcute/client";
-import oauthMetadata from "$lib/oauth-client-metadata.json";
+import oauthMetadata from "$lib/oauth-client-metadata";
 import { missingPermissions } from "$lib/auth/scopes";
 import type { DidRkey, NotificationOffer } from "$lib/components/notifications/types";
 import type * as Accept from "$lib/api/accept";
