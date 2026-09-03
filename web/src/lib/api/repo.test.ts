@@ -5,6 +5,7 @@ import {
 	repoNameOf,
 	resolveForkRepoLabels,
 	resolveRepoByName,
+	resolveRepoByRepoDid,
 	sortTreeEntries,
 	toBranchSummary,
 	toCommitDetail,
@@ -348,5 +349,85 @@ describe("resolveForkRepoLabels", () => {
 		const fetchMock = vi.fn<typeof globalThis.fetch>();
 		expect(await resolveForkRepoLabels(makeCtx(fetchMock), [])).toEqual({});
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+});
+
+describe("resolveRepoByRepoDid", () => {
+	const enrichReply = jsonResponse({
+		output: {
+			uri: "at://did:plc:owner/sh.tangled.repo/core",
+			value: {
+				$type: "sh.tangled.repo",
+				knot: "knot.test",
+				name: "core",
+				repoDid: "did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
+			}
+		},
+		data: {
+			"did:plc:owner": {
+				"sh.tangled.repo:.repo": {
+					"blue.microcosm.identity.resolveMiniDoc": {
+						did: "did:plc:owner",
+						handle: "tangled.org"
+					}
+				}
+			}
+		}
+	});
+
+	it("resolves owner handle and repo name from repo did", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReply);
+		const result = await resolveRepoByRepoDid(
+			makeCtx(fetchMock),
+			"did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
+		);
+		expect(result).toEqual({ owner: "tangled.org", name: "core" });
+
+		const [url, request] = fetchMock.mock.calls[0];
+		expect(String(url)).toContain("/xrpc/sh.tangled.query.enrichResponse");
+		expect(JSON.parse(String(request?.body))).toMatchObject({
+			xrpc: "sh.tangled.repo.getRepoByRepoDid",
+			params: { repoDid: "did:plc:j5hmlfdrwkvtxm7cjmu7j2is" }
+		});
+	});
+
+	it("falls back to owner did when handle is missing or .invalid", async () => {
+		const enrichReplyNoHandle = jsonResponse({
+			output: {
+				uri: "at://did:plc:owner/sh.tangled.repo/core",
+				value: {
+					$type: "sh.tangled.repo",
+					knot: "knot.test",
+					name: "core",
+					repoDid: "did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
+				}
+			},
+			data: {
+				"did:plc:owner": {
+					"sh.tangled.repo:.repo": {
+						"blue.microcosm.identity.resolveMiniDoc": {
+							did: "did:plc:owner",
+							handle: "handle.invalid"
+						}
+					}
+				}
+			}
+		});
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(enrichReplyNoHandle);
+		const result = await resolveRepoByRepoDid(
+			makeCtx(fetchMock),
+			"did:plc:j5hmlfdrwkvtxm7cjmu7j2is"
+		);
+		expect(result).toEqual({ owner: "did:plc:owner", name: "core" });
+	});
+
+	it("returns null when bobbin has no such repo", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
+			new Response(JSON.stringify({ error: "RecordNotFound" }), {
+				status: 404,
+				headers: { "content-type": "application/json" }
+			})
+		);
+		expect(await resolveRepoByRepoDid(makeCtx(fetchMock), "did:plc:missing")).toBeNull();
 	});
 });
