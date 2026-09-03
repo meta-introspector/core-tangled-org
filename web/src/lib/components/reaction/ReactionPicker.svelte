@@ -54,7 +54,14 @@
 	};
 </script>
 
-<Dropdown variant="button" buttonVariant="ghost" size="small" label="React" title="React" menuClass="w-fit">
+<Dropdown
+	variant="button"
+	buttonVariant="ghost"
+	size="small"
+	label="React"
+	title="React"
+	menuClass="w-fit"
+>
 	{#snippet trigger()}
 		<SmilePlus class="size-3.5" />
 	{/snippet}

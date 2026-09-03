@@ -8,16 +8,27 @@
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 
 	export const statePill = tv({
-		base: "inline-flex items-center gap-1 rounded-sm px-2 py-1 text-foreground-on-emphasis select-none",
+		slots: {
+			base: "inline-flex items-center gap-1 rounded-sm py-0.5 text-foreground-on-emphasis select-none",
+			icon: "shrink-0"
+		},
 		variants: {
 			state: {
 				open: "bg-background-success-emphasis",
 				closed: "bg-background-emphasis dark:bg-background-subtle",
 				merged: "bg-background-info-emphasis"
+			},
+			size: {
+				small: {
+					base: "px-1.5 typography-paragraph-small",
+					icon: "size-3"
+				},
+				regular: { base: "px-2 typography-paragraph-regular", icon: "size-3.5" }
 			}
 		},
 		defaultVariants: {
-			state: "open"
+			state: "open",
+			size: "regular"
 		}
 	});
 
@@ -49,16 +60,18 @@
 		isPull?: boolean;
 		state?: TicketState;
 		class?: string;
+		size?: StatePillVariants["size"];
 	}
 
-	let { isPull = false, state = "open", class: className }: Props = $props();
+	let { isPull = false, state = "open", class: className, size }: Props = $props();
 
 	const kind = $derived(isPull ? "pull" : "issue");
 	const Icon = $derived(ICONS[kind][state]);
 	const label = $derived(LABELS[state]);
+	const style = $derived(statePill({ state, size }));
 </script>
 
-<span class={statePill({ state, class: className })}>
-	<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+<span class={style.base({ class: className })}>
+	<Icon class={style.icon()} aria-hidden="true" />
 	<span>{label}</span>
 </span>

@@ -1,19 +1,22 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		message?: string;
 	}
 
-	let { message = "to add to the discussion" }: Props = $props();
+	let { message = "to add to the discussion." }: Props = $props();
 </script>
 
 <div
-	class="flex flex-wrap items-center gap-2 rounded-sm border border-foreground-warning bg-background-warning-subtle p-4 typography-paragraph-small text-foreground-warning-strong drop-shadow-xs"
+	class="flex flex-wrap items-center gap-2 rounded-sm border border-background-info-subtle-hover bg-background-info-subtle p-4"
 >
-	<Button variant="primary" href={resolve("/signup")}>Sign up</Button>
-	<span>or</span>
-	<a href={resolve("/login")} class="text-foreground-warning-strong underline">Login</a>
-	<span>{message}</span>
+	<Button variant="primary" insetShadow={true} href={resolve("/signup")}>Sign up</Button>
+	<span>
+		or
+		<Link href={resolve("/login")} class="underline">Login</Link>
+		{message}
+	</span>
 </div>

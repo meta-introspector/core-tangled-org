@@ -92,7 +92,7 @@
 	{#snippet content()}
 		{#if status === "loaded" && card}
 			{@const cardHandle = card.handle}
-			<div class="space-y-2">
+			<div class="flex flex-col gap-2">
 				<div class="flex items-center gap-2">
 					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
 						<Avatar did={card.did} handle={cardHandle} size="full" />
@@ -101,12 +101,12 @@
 						<a
 							href={resolve(`/${cardHandle}` as "/")}
 							title={cardHandle}
-							class="block truncate font-bold text-foreground-default hover:underline"
+							class="block truncate font-medium text-foreground-default hover:underline"
 						>
 							{cardHandle}
 						</a>
 						{#if card.pronouns}
-							<p class="text-sm text-foreground-subtle">
+							<p class="typography-paragraph-small text-foreground-muted">
 								{card.pronouns}
 							</p>
 						{/if}
@@ -114,7 +114,9 @@
 				</div>
 
 				{#if card.description}
-					<p class="line-clamp-3 text-sm wrap-break-word">
+					<p
+						class="mt-0.5 line-clamp-3 px-0.5 typography-paragraph-small wrap-break-word"
+					>
 						{card.description}
 					</p>
 				{/if}
@@ -123,6 +125,7 @@
 					handle={cardHandle}
 					followers={card.followers}
 					following={card.following}
+					class="my-1! px-1"
 				/>
 
 				{#if !card.isSelf}
@@ -155,9 +158,11 @@
 				{/if}
 			</div>
 		{:else if status === "error"}
-			<p class="py-4 text-center text-sm text-foreground-subtle">Couldn't load profile.</p>
+			<p class="py-4 text-center typography-paragraph-small text-foreground-muted">
+				Couldn't load profile.
+			</p>
 		{:else}
-			<div class="flex items-center justify-center py-6 text-foreground-subtle">
+			<div class="flex items-center justify-center py-6 text-foreground-muted">
 				<Spinner class="size-5" />
 			</div>
 		{/if}
