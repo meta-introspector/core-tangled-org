@@ -5,7 +5,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import TopicList from "$lib/components/repo/TopicList.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
@@ -96,49 +96,45 @@
 		{@render repoActions("hidden shrink-0 items-start gap-2 sm:flex")}
 	</div>
 
-	<div
-		class="flex h-5 items-center gap-x-4 overflow-x-auto overflow-y-hidden typography-paragraph-small whitespace-nowrap text-foreground-muted"
-	>
-		{#if repo.description}
-			<span class="shrink-0">{repo.description}</span>
-		{:else}
-			<span class="shrink-0 italic">This repository has no description</span>
-		{/if}
+	<div class="flex flex-col gap-1">
+		<div
+			class="flex flex-wrap items-center gap-x-4 gap-y-1 typography-paragraph-small text-foreground-muted"
+		>
+			{#if repo.description}
+				<span>{repo.description}</span>
+			{/if}
 
-		<Pending>
-			{@const resolvedSource = await (source ?? repo.source)}
-			{#if resolvedSource}
-				<span class="flex shrink-0 items-center gap-1">
-					<GitFork class="size-3 shrink-0" aria-hidden="true" />
-					<span>forked from</span>
-					<a
-						href={resolve(
-							`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
-						)}
-						class="underline"
+			<Pending>
+				{@const resolvedSource = await (source ?? repo.source)}
+				{#if resolvedSource}
+					<span class="flex items-center gap-1">
+						<GitFork class="size-3 shrink-0" aria-hidden="true" />
+						<span>forked from</span>
+						<a
+							href={resolve(
+								`/${resolvedSource.ownerHandle}/${resolvedSource.name}` as "/"
+							)}
+							class="underline"
+						>
+							{resolvedSource.ownerHandle}/{resolvedSource.name}
+						</a>
+					</span>
+				{:else if !repo.description && !repo.website && topics.length === 0}
+					<span class="italic">This repository has no description</span>
+				{/if}
+			</Pending>
+
+			{#if repo.website}
+				<span class="flex items-center gap-1">
+					<Globe class="size-4 shrink-0" aria-hidden="true" />
+					<a href={repo.website} rel="external ugc nofollow noopener noreferrer"
+						>{trimScheme(repo.website)}</a
 					>
-						{resolvedSource.ownerHandle}/{resolvedSource.name}
-					</a>
 				</span>
 			{/if}
-		</Pending>
+		</div>
 
-		{#if repo.website}
-			<span class="flex shrink-0 items-center gap-1">
-				<Globe class="size-4 shrink-0" aria-hidden="true" />
-				<a href={repo.website} rel="external ugc nofollow noopener noreferrer"
-					>{trimScheme(repo.website)}</a
-				>
-			</span>
-		{/if}
-
-		{#if topics.length}
-			<div class="flex shrink-0 items-center gap-1">
-				{#each topics as topic (topic)}
-					<Tag color="gray">{topic}</Tag>
-				{/each}
-			</div>
-		{/if}
+		<TopicList {topics} />
 	</div>
 
 	{@render repoActions("mt-2 flex flex-wrap items-start justify-end gap-2 sm:hidden")}
