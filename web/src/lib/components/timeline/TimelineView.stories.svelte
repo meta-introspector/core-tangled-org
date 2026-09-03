@@ -34,3 +34,12 @@
 
 <!-- nobody you follow has been busy, but trending still has something to say -->
 <Story name="Following empty" args={{ followingOnly: true, feed: [] }} />
+
+<!-- loading state with pending feed and trending skeletons -->
+<Story
+	name="Loading"
+	args={{
+		feed: new Promise(() => {}),
+		trending: new Promise(() => {})
+	}}
+/>

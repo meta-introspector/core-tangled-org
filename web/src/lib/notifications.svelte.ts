@@ -40,8 +40,10 @@ export const createNotifications = (
 	};
 
 	const preview = async (limit: number): Promise<NotificationsPreview | null> => {
-		const agent = auth.agent;
-		if (!agent || !deliberiUrl) return null;
+		const did = auth.currentDid;
+		if (!did || !deliberiUrl) return null;
+		const agent = auth.agent ?? (await auth.agentFor(did).catch(() => null));
+		if (!agent) return null;
 		const deliberi = createDeliberiClient({ deliberiUrl, agent });
 		const hydrate = (items: NotificationItem[]): Promise<NotificationSummary[]> =>
 			hydrateNotifications(createBobbinClient({ serviceUrl: bobbinUrl }), items);

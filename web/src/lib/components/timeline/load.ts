@@ -13,15 +13,23 @@ export interface LoadFeedOptions {
 
 // shared by /timeline and the signed-in homescreen at /
 export const loadFeed = async ({ ctx, followingOnly }: LoadFeedOptions) => {
-	const { feed } = await jsonGet<ShTangledFeedGetTimeline.$output>(
-		ctx,
-		"sh.tangled.feed.getTimeline",
-		{ followingOnly, limit: PAGE_LIMIT }
-	);
-	return feed;
+	try {
+		const { feed } = await jsonGet<ShTangledFeedGetTimeline.$output>(
+			ctx,
+			"sh.tangled.feed.getTimeline",
+			{ followingOnly, limit: PAGE_LIMIT }
+		);
+		return feed;
+	} catch {
+		return [];
+	}
 };
 
 export const loadTrendingRepos = async (ctx: BobbinContext) => {
-	const trending = await getTrending(ctx).catch(() => ({ people: [], repos: [] }));
-	return trending.repos.map(toRepoCard);
+	try {
+		const trending = await getTrending(ctx);
+		return trending.repos.map(toRepoCard);
+	} catch {
+		return [];
+	}
 };

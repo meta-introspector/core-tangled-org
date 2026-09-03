@@ -27,16 +27,16 @@
 	}}
 />
 
-<Story name="Skeleton fixture" args={{ feed }}>
+<Story
+	name="Skeleton fixture"
+	args={{ feed }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-150"
+		}
+	}}
+>
 	{#snippet template(args)}
-		<div
-			class="mx-auto flex w-full max-w-[1920px] flex-col md:grid md:grid-cols-[minmax(0,25rem)_minmax(0,37.5rem)_minmax(0,25rem)] md:items-start md:justify-center"
-		>
-			<div class="hidden md:block"></div>
-			<div class="md:col-start-2 md:mx-auto md:w-full md:max-w-150">
-				<Timeline {...args} />
-			</div>
-			<div class="hidden md:block"></div>
-		</div>
+		<Timeline {...args} />
 	{/snippet}
 </Story>
