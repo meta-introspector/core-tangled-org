@@ -49,6 +49,40 @@
 		is_binary: true
 	};
 
+	const skeletonFixtureFile: DiffFile = {
+		name: { old: "src/lib/components/feed.svelte", new: "src/lib/components/feed.svelte" },
+		text_fragments: [
+			{
+				OldPosition: 1,
+				OldLines: 12,
+				NewPosition: 1,
+				NewLines: 18,
+				LinesAdded: 8,
+				LinesDeleted: 2,
+				Lines: [
+					{ Op: 0, Line: "// Svelte component\n" },
+					{ Op: 0, Line: '\timport { getAuth } from "$lib/auth.svelte";\n' },
+					{ Op: 1, Line: '\timport Bones from "$lib/components/ui/Bones.svelte";\n' },
+					{ Op: 1, Line: '\timport Pending from "$lib/components/ui/Pending.svelte";\n' },
+					{ Op: 0, Line: '\timport Timeline from "./Timeline.svelte";\n' },
+					{ Op: 0, Line: "\n" },
+					{ Op: 2, Line: "\tlet { feed = [], loading = false } = $props();\n" },
+					{ Op: 1, Line: "\tlet { feed = [], signedIn = false } = $props();\n" },
+					{ Op: 0, Line: "\n" },
+					{ Op: 0, Line: "\tconst auth = getAuth();\n" },
+					{ Op: 1, Line: "\tconst viewerDid = $derived(auth.currentDid);\n" },
+					{ Op: 0, Line: "<\x2fscript>\n" },
+					{ Op: 0, Line: "\n" },
+					{ Op: 2, Line: "{#if loading}\n" },
+					{ Op: 1, Line: "<Pending>\n" },
+					{ Op: 1, Line: "\t{#snippet skeleton()}\n" },
+					{ Op: 1, Line: "\t\t<Bones capture={fixture} />\n" },
+					{ Op: 1, Line: "\t{/snippet}\n" }
+				]
+			}
+		]
+	};
+
 	const diffFor = (file: DiffFile) => toFileDiffMetadata(file);
 
 	// pierre renders inside a shadow root, invisible to canvas queries
@@ -133,5 +167,15 @@
 			"href",
 			"/dawn/tangled/blob/master/src/colors.ts"
 		);
+	}}
+/>
+
+<Story
+	name="Skeleton fixture"
+	args={{
+		file: skeletonFixtureFile,
+		name: "src/lib/components/feed.svelte",
+		stat: { insertions: 8, deletions: 2, files_changed: 1 },
+		fileDiff: diffFor(skeletonFixtureFile)
 	}}
 />
