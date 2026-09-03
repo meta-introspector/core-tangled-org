@@ -10,6 +10,9 @@ pub(crate) enum XrpcError {
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
     CompareError(String),
+    FileNotFound { path: String },
+    BlameTooLarge,
+    BlameTimeout,
     MergeConflict(Vec<String>),
     PushRejected(String),
     Unauthorized(String),
@@ -49,6 +52,21 @@ impl IntoResponse for XrpcError {
                     "failed to compare revisions".to_owned(),
                 )
             }
+            Self::FileNotFound { path } => (
+                StatusCode::NOT_FOUND,
+                "FileNotFound",
+                format!("file not found: {path}"),
+            ),
+            Self::BlameTooLarge => (
+                StatusCode::PAYLOAD_TOO_LARGE,
+                "BlameTooLarge",
+                "blame exceeds resource limits".to_owned(),
+            ),
+            Self::BlameTimeout => (
+                StatusCode::GATEWAY_TIMEOUT,
+                "BlameTimeout",
+                "blame computation timed out".to_owned(),
+            ),
             Self::MergeConflict(paths) => (
                 StatusCode::CONFLICT,
                 "MergeConflict",
