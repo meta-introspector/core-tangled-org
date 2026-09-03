@@ -32,10 +32,8 @@
 		{/if}
 	</div>
 	<div class="flex gap-2">
-		{#if actions}
-			{@render actions()}
-			<Separator orientation="vertical" />
-		{/if}
+		{@render actions?.()}
+		<Separator orientation="vertical" class="first:hidden" />
 		<PullVersionList {versions} range={versionRange} oncommit={oncommitVersions} />
 	</div>
 </div>
