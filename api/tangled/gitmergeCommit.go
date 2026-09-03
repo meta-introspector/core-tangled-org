@@ -43,6 +43,8 @@ type GitMergeCommit_Source struct {
 type GitMergeCommit_Target struct {
 	// branch: Target branch to merge into
 	Branch string `json:"branch" cborgen:"branch"`
+	// commit: Head commit ID of target branch
+	Commit string `json:"commit" cborgen:"commit"`
 	// repo: DID of target git repository
 	Repo string `json:"repo" cborgen:"repo"`
 }
