@@ -5,29 +5,34 @@
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Announcements from "$lib/components/timeline/Announcements.svelte";
 	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
 	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
 	import Timeline from "$lib/components/timeline/Timeline.svelte";
-	import TimelineSkeleton from "$lib/components/timeline/TimelineSkeleton.svelte";
 	import TrendingRepos from "$lib/components/timeline/TrendingRepos.svelte";
-	import TrendingSkeleton from "$lib/components/timeline/TrendingSkeleton.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import timelineTimelineSkeletonFixture from "$lib/bones/timeline-timeline--skeleton-fixture.bones.json";
 	import type { RepoCardData } from "$lib/components/profile/types";
+	import type { NotificationSummary } from "$lib/components/notifications/types";
+	import type { RecentItemData } from "$lib/components/timeline/types";
 	import type * as ShTangledFeedGetTimeline from "$lib/api/lexicons/types/sh/tangled/feed/getTimeline";
 
 	let {
 		feed = [],
 		trending = [],
+		notifications,
+		recents,
 		followingOnly = false,
 		signedIn = false,
-		loading = false,
-		trendingLoading = loading,
 		basePath
 	}: {
-		feed?: ShTangledFeedGetTimeline.$output["feed"];
-		trending?: RepoCardData[];
+		feed?:
+			| ShTangledFeedGetTimeline.$output["feed"]
+			| Promise<ShTangledFeedGetTimeline.$output["feed"]>;
+		trending?: RepoCardData[] | Promise<RepoCardData[]>;
+		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
+		recents?: RecentItemData[] | Promise<RecentItemData[]>;
 		followingOnly?: boolean;
 		signedIn?: boolean;
-		loading?: boolean;
-		trendingLoading?: boolean;
 		/** route the global/following toggle stays on, e.g. "/" or "/timeline" */
 		basePath: string;
 	} = $props();
@@ -43,8 +48,8 @@
 	<div
 		class="hidden md:sticky md:top-0 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-4 md:overflow-y-auto md:p-4"
 	>
-		<NotificationsPreview {signedIn} />
-		<RecentsPreview />
+		<NotificationsPreview {signedIn} {notifications} />
+		<RecentsPreview items={recents} />
 	</div>
 
 	<div class="order-2 md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150">
@@ -72,8 +77,20 @@
 				{/if}
 			</div>
 
-			{#if loading}
-				<TimelineSkeleton />
+			{#if feed instanceof Promise}
+				<Pending>
+					{#snippet skeleton()}
+						<Bones capture={timelineTimelineSkeletonFixture} />
+					{/snippet}
+					{@const resolvedFeed = await feed}
+					<Timeline
+						feed={resolvedFeed}
+						{signedIn}
+						emptyMessage={followingOnly
+							? "Nobody you follow has been busy."
+							: "Nothing here yet."}
+					/>
+				</Pending>
 			{:else}
 				<Timeline
 					{feed}
@@ -90,11 +107,7 @@
 	<div
 		class="order-1 flex flex-col gap-4 px-2 pt-4 md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-4"
 	>
-		{#if trendingLoading}
-			<TrendingSkeleton />
-		{:else}
-			<TrendingRepos repos={trending} />
-		{/if}
+		<TrendingRepos repos={trending} />
 
 		<div class="hidden md:block">
 			<Announcements />

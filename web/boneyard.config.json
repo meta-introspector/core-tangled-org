@@ -132,6 +132,12 @@
 		},
 		"notifications-notificationlist--social-skeleton-fixture": {
 			"route": "/iframe.html?id=notifications-notificationlist--social-skeleton-fixture&viewMode=story"
+		},
+		"timeline-recentspreview--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-recentspreview--skeleton-fixture&viewMode=story"
+		},
+		"timeline-notificationspreview--skeleton-fixture": {
+			"route": "/iframe.html?id=timeline-notificationspreview--skeleton-fixture&viewMode=story"
 		}
 	}
 }

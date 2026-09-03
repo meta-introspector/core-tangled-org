@@ -1,10 +1,14 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import { getAuth } from "$lib/auth.svelte";
 	import TimelineView from "$lib/components/timeline/TimelineView.svelte";
-	import { createTimelineFeed } from "$lib/components/timeline/timelineFeed.svelte";
+	import type { PageData } from "./$types";
 
+	let { data }: { data: PageData } = $props();
+
+	const auth = getAuth();
+	const signedIn = $derived(Boolean(auth.currentUser));
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
-	const feedState = createTimelineFeed({ followingOnly: () => followingOnly });
 </script>
 
 <svelte:head>
@@ -12,11 +16,9 @@
 </svelte:head>
 
 <TimelineView
-	feed={feedState.feed}
-	trending={feedState.trending}
-	loading={feedState.loading}
-	trendingLoading={feedState.trendingLoading}
-	followingOnly={followingOnly && feedState.signedIn}
-	signedIn={feedState.signedIn}
+	feed={data.feed}
+	trending={data.trending}
+	followingOnly={followingOnly && signedIn}
+	{signedIn}
 	basePath="/timeline"
 />
