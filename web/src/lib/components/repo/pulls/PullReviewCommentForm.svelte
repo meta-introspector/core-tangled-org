@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { KeyboardEventHandler } from "svelte/elements";
 	import SendHorizontal from "$icon/send-horizontal";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -39,6 +40,14 @@
 	const rows = $derived(Math.min(draft.split("\n").length, 4));
 
 	const short = (hash: string) => hash.slice(0, 8);
+
+	// ctrl/cmd+enter submits, mirroring MarkdownEditor's shortcut
+	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
+		if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+			e.preventDefault();
+			e.currentTarget.form?.requestSubmit();
+		}
+	};
 </script>
 
 <form onsubmit={publish.run} class="space-y-2">
@@ -53,6 +62,7 @@
 			disabled={disabled || publish.loading}
 			size="unsized"
 			{rows}
+			onkeydown={handleKeydown}
 		/>
 		<Button
 			type="submit"

@@ -668,7 +668,7 @@
 				style={discussionWidth ? `width: ${discussionWidth}px` : ""}
 				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default p-2"
 			>
-				{#if check.data?.conflicts}
+				{#if check.data?.conflicts?.length}
 					<details
 						open
 						class="group flex max-h-96 flex-col overflow-y-scroll rounded-sm border border-border-default"

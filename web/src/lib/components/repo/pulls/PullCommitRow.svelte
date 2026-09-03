@@ -7,7 +7,6 @@
 	import Link from "$lib/components/ui/Link.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import User from "$lib/components/ui/User.svelte";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
 
@@ -34,40 +33,34 @@
 	const short = (id: string) => id.slice(0, 8);
 </script>
 
-<div class="flex min-h-10 flex-1 px-3">
+<div role="none" {onpointerenter} {onpointerleave} class="flex min-h-10 flex-1 px-3">
 	<div class="min-h-10 flex-1">
 		<div class="flex items-center gap-2">
-			{#if commit.authorHandle && commit.authorDid}
-				<ProfilePopover did={commit.authorDid}>
-					<Avatar
-						did={commit.authorDid}
-						handle={commit.authorHandle}
-						size="regular"
-						class="cursor-pointer"
-					/>
-				</ProfilePopover>
-			{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
-				<a href="mailto:{commit.authorEmail}" class="shrink-0 text-inherit hover:underline">
-					<User handle={commit.authorName} size="regular" link={false} />
-				</a>
-			{:else if commit.authorName}
-				<span class="typography-paragraph-small text-foreground-muted"
-					>{commit.authorName}</span
-				>
-			{/if}
-			<div class="flex w-39 gap-2">
-				<Tag
-					class="py-1 typography-monospace-small"
-					color={highlight ? "highlight" : "default"}
-				>
-					{commit.shortHash}
-				</Tag>
-				{#if commit.changeId}
-					<Tag class="py-1 typography-monospace-small">{short(commit.changeId)}</Tag>
+			<div class="flex h-10 min-w-0 flex-1 items-center gap-2">
+				<div class="flex w-39 shrink-0 gap-2">
+					<Tag
+						class="py-1 typography-monospace-small"
+						color={highlight ? "highlight" : "default"}
+					>
+						{commit.shortHash}
+					</Tag>
+					{#if commit.changeId}
+						<Tag class="py-1 typography-monospace-small">{short(commit.changeId)}</Tag>
+					{/if}
+				</div>
+				{#if commit.authorHandle && commit.authorDid}
+					<ProfilePopover did={commit.authorDid}>
+						<Avatar
+							did={commit.authorDid}
+							handle={commit.authorHandle}
+							size="large"
+							class="cursor-pointer"
+						/>
+					</ProfilePopover>
+				{:else}
+					<Avatar handle={commit.authorName} size="large" />
 				{/if}
-			</div>
-			<div role="none" {onpointerenter} {onpointerleave} class="flex h-10 items-center">
-				<Link {onclick}>{commit.subject}</Link>
+				<Link {onclick} class="truncate">{commit.subject}</Link>
 			</div>
 			{#if commit.body}
 				<button
