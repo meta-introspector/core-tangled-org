@@ -17,7 +17,7 @@
 		"test:storybook": "vitest --run --project storybook",
 		"storybook": "storybook dev -p 6006",
 		"codegen": "lex-cli generate",
-		"bones": "boneyard-js build http://127.0.0.1:${STORYBOOK_PORT:-6006} --force && rm -f src/lib/bones/registry.ts && prettier --write src/lib/bones",
+		"bones": "node scripts/bones.js",
 		"prepare": "svelte-kit sync || echo ''"
 	},
 	"devDependencies": {
