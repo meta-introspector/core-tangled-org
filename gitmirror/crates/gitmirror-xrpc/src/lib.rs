@@ -77,6 +77,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.listCommits", get(git::list_commits))
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
+        .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
         .with_state(state)
 }
 
