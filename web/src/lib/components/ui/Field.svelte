@@ -4,7 +4,7 @@
 	export const field = tv({
 		slots: {
 			root: "flex flex-col gap-1.5",
-			label: "typography-paragraph-small font-medium text-foreground-default",
+			label: "text-foreground-default",
 			subtitle: "typography-paragraph-small text-foreground-muted"
 		},
 		variants: {
@@ -14,7 +14,7 @@
 			}
 		},
 		defaultVariants: {
-			labelCase: "upper"
+			labelCase: "normal"
 		}
 	});
 
@@ -40,7 +40,7 @@
 		subtitle,
 		for: forId,
 		required = false,
-		labelCase = "upper",
+		labelCase,
 		class: className,
 		children,
 		...rest
