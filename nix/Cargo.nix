@@ -9680,7 +9680,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "gix-rebase";
@@ -9753,7 +9753,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "blob-diff" "merge" "sha1" "sha256" "revision" "tree-editor" ];
+            features = [ "parallel" "blob-diff" "blame" "merge" "sha1" "sha256" "revision" "tree-editor" ];
           }
           {
             name = "gix-pack";
@@ -9812,9 +9812,13 @@ rec {
             packageId = "tangled-axum";
           }
           {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+          }
+          {
             name = "tokio";
             packageId = "tokio";
-            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" ];
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" "net" "rt-multi-thread" "sync" "time" ];
           }
           {
             name = "tracing";
@@ -12164,7 +12168,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "tempfile";
@@ -12226,7 +12230,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
         ];
 
@@ -17820,7 +17824,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "knot-cob";
@@ -17907,7 +17911,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -18000,7 +18004,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "knot-git";
@@ -18334,7 +18338,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "gix-archive";
@@ -18348,6 +18352,10 @@ rec {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
+          }
+          {
+            name = "gix-odb";
+            packageId = "gix-odb";
           }
           {
             name = "gix-pack";
@@ -18733,7 +18741,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -18955,7 +18963,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "gix-hash";
@@ -19281,7 +19289,7 @@ rec {
           {
             name = "gix";
             packageId = "gix";
-            features = [ "parallel" "revision" "blob-diff" "worktree-archive" "tree-editor" "merge" "sha1" "sha256" ];
+            features = [ "parallel" "revision" "blob-diff" "blame" "merge" "worktree-archive" "tree-editor" "sha1" "sha256" ];
           }
           {
             name = "iroh-car";
