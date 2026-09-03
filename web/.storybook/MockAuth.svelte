@@ -28,7 +28,7 @@
 	// land in the form's catch block by default.
 	import { setContext, type Snippet } from "svelte";
 	import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
-	import oauthMetadata from "$lib/oauth-client-metadata.json";
+	import oauthMetadata from "$lib/oauth-client-metadata";
 
 	interface Props {
 		auth?: MockAuthParam;
