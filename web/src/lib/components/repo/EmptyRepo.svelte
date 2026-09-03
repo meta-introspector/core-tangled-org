@@ -8,10 +8,15 @@
 
 	interface Props {
 		repo: RepoInfo;
+		/**
+		 * Overrides the SSH key lookup, for deterministic stories/tests or when preloaded.
+		 * Left unset in real usage, in which case it's figured out from the API.
+		 */
 		hasSshKey?: boolean;
+		defaultBranch?: string;
 	}
 
-	let { repo, hasSshKey }: Props = $props();
+	let { repo, hasSshKey, defaultBranch }: Props = $props();
 
 	const auth = getAuth();
 	const isOwner = $derived(auth.currentDid === repo.ownerDid);
@@ -23,17 +28,19 @@
 	);
 	const remote = $derived(`git@${sshHost}:${repo.repoDid ?? `${repo.ownerHandle}/${repo.name}`}`);
 
-	let defaultBranch = $state("main");
+	let customBranch = $state<string | undefined>();
 	$effect(() => {
-		void repo.defaultBranch.then((b) => {
-			defaultBranch = b;
-		});
-	});
-	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {
-		if (hasSshKey !== undefined) {
-			return hasSshKey;
+		if (!defaultBranch) {
+			void repo.defaultBranch.then((b) => {
+				customBranch = b;
+			});
 		}
+	});
+	const resolvedBranch = $derived(defaultBranch ?? customBranch ?? "main");
 
+	// Only load on demand if hasSshKey was not provided
+	const keyStatus = createLoad(async (): Promise<boolean | undefined> => {
+		if (hasSshKey !== undefined) return hasSshKey;
 		const owner = isOwner;
 		const did = auth.currentDid;
 		const serviceUrl = auth.bobbinUrl;
@@ -46,6 +53,11 @@
 			return false;
 		}
 	});
+
+	const ownerHasKey = $derived(hasSshKey !== undefined ? hasSshKey : keyStatus.data);
+	const loadingKey = $derived(
+		hasSshKey === undefined && (keyStatus.loading || keyStatus.data === undefined)
+	);
 </script>
 
 {#snippet bullet(n: number)}
@@ -64,9 +76,9 @@
 {/snippet}
 
 {#if isOwner}
-	{#if keyStatus.loading || keyStatus.data === undefined}
+	{#if loadingKey}
 		<div class="py-6" aria-hidden="true"></div>
-	{:else if keyStatus.data}
+	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
 			<div class="flex w-fit flex-col gap-5 py-6 typography-paragraph-small">
 				<p>This is an empty repository.</p>
@@ -79,9 +91,9 @@
 						"git init",
 						"git add README.md",
 						'git commit -m "initial commit"',
-						`git branch -M ${defaultBranch}`,
+						`git branch -M ${resolvedBranch}`,
 						`git remote add origin ${remote}`,
-						`git push -u origin ${defaultBranch}`
+						`git push -u origin ${resolvedBranch}`
 					])}
 				</div>
 				<div class="flex flex-col gap-2">
@@ -90,8 +102,8 @@
 					</p>
 					{@render codeBlock([
 						`git remote add origin ${remote}`,
-						`git branch -M ${defaultBranch}`,
-						`git push -u origin ${defaultBranch}`
+						`git branch -M ${resolvedBranch}`,
+						`git push -u origin ${resolvedBranch}`
 					])}
 				</div>
 			</div>
