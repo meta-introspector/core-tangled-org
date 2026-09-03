@@ -3,6 +3,7 @@
 	import { expect, within } from "storybook/test";
 	import { notifications as mockNotifications } from "$lib/components/notifications/mock";
 	import NotificationsPreview from "$lib/components/timeline/NotificationsPreview.svelte";
+	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 
 	const { Story } = defineMeta({
 		title: "Timeline/NotificationsPreview",
@@ -27,3 +28,23 @@
 <Story name="Unknown" args={{ signedIn: true }} />
 
 <Story name="LoggedOut" args={{ signedIn: false }} />
+
+<Story
+	name="Skeleton fixture"
+	args={{ signedIn: true, notifications: mockNotifications.slice(0, 3) }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-100 [&_a::after]:hidden"
+		}
+	}}
+>
+	{#snippet template()}
+		<NotificationList
+			notifications={mockNotifications.slice(0, 3)}
+			border={false}
+			grouped={false}
+		/>
+	{/snippet}
+</Story>
+
+<Story name="Loading" args={{ signedIn: true, notifications: new Promise(() => {}) }} />

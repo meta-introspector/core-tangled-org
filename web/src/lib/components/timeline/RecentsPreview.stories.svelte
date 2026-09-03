@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import RecentsPreview from "$lib/components/timeline/RecentsPreview.svelte";
+	import RecentItem, { recentPath } from "$lib/components/timeline/RecentItem.svelte";
 	import type { RecentItemData } from "$lib/components/timeline/types";
 
 	const items: RecentItemData[] = [
@@ -51,3 +52,24 @@
 <Story name="Default" />
 
 <Story name="Empty" args={{ items: [] }} />
+
+<Story
+	name="Skeleton fixture"
+	args={{ items: items.slice(0, 3) }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-100"
+		}
+	}}
+>
+	{#snippet template()}
+		<div class="relative flex flex-col rounded-b bg-background-default">
+			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.875rem"></div>
+			{#each items.slice(0, 3) as item (recentPath(item))}
+				<RecentItem {item} />
+			{/each}
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Loading" args={{ items: new Promise(() => {}) }} />
