@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { browser } from "$app/environment";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
@@ -7,33 +8,64 @@
 	import { createLoad } from "$lib/action.svelte";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
-	import { getNotifications, type Notifications } from "$lib/notifications.svelte";
+	import {
+		getNotifications,
+		type Notifications,
+		type NotificationsPreview as PreviewData
+	} from "$lib/notifications.svelte";
 	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
+	import timelineNotificationspreviewSkeletonFixture from "$lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
+	import Bones from "$lib/components/ui/Bones.svelte";
 
-	// the appview preview serves five rows and sends the rest to the full page
 	const PREVIEW_LIMIT = 5;
 
 	let {
 		signedIn = false,
 		notifications: fixtures
-	}: { signedIn?: boolean; notifications?: NotificationSummary[] } = $props();
+	}: {
+		signedIn?: boolean;
+		notifications?: NotificationSummary[] | Promise<NotificationSummary[]>;
+	} = $props();
 
-	// stories render this card without the layout, so the context can be absent
 	const context = getNotifications() as Notifications | undefined;
 	const path = "/notifications";
 
-	const preview = createLoad(async () => {
-		if (!signedIn) return null;
-		if (fixtures) {
-			return { notifications: fixtures, totalUnread: fixtures.filter((n) => !n.read).length };
-		}
-		return (await context?.preview(PREVIEW_LIMIT)) ?? null;
+	const fixturePreview = $derived.by(() => {
+		if (!fixtures) return undefined;
+		if (fixtures instanceof Promise) return fixtures;
+		return {
+			notifications: fixtures,
+			totalUnread: fixtures.filter((n) => !n.read).length
+		};
 	});
 
-	const items = $derived(preview.data?.notifications ?? []);
-	const totalUnread = $derived(preview.data?.totalUnread ?? null);
+	// Use createLoad to reactively fetch preview in browser
+	const previewLoad = createLoad(async (): Promise<PreviewData | null> => {
+		if (!browser || !signedIn || !context) return null;
+		return await context.preview(PREVIEW_LIMIT);
+	});
+
+	const loading = $derived(
+		signedIn &&
+			fixtures === undefined &&
+			(previewLoad.loading || previewLoad.data === undefined)
+	);
 </script>
+
+{#snippet content(items: NotificationSummary[], totalUnread: number | null)}
+	{#if items.length > 0}
+		<NotificationList notifications={items} border={false} grouped={false} />
+	{:else if totalUnread === 0}
+		<PreviewEmpty icon={Inbox}>
+			<p>All caught up!</p>
+		</PreviewEmpty>
+	{:else}
+		<PreviewEmpty icon={Bell}>
+			<a href={resolve(path as "/")}>Open your inbox</a>
+		</PreviewEmpty>
+	{/if}
+{/snippet}
 
 <PreviewCard title="Notifications" icon={Bell} href={path}>
 	{#snippet action()}
@@ -50,12 +82,20 @@
 		<PreviewEmpty icon={BellOff}>
 			<a href={resolve("/login" as "/")}>Log in</a> to view your inbox
 		</PreviewEmpty>
-	{:else if items.length > 0}
-		<NotificationList notifications={items} border={false} grouped={false} />
-	{:else if totalUnread === 0}
-		<PreviewEmpty icon={Inbox}>
-			<p>All caught up!</p>
-		</PreviewEmpty>
+	{:else if loading}
+		<Bones capture={timelineNotificationspreviewSkeletonFixture} />
+	{:else if fixturePreview}
+		{#if fixturePreview instanceof Promise}
+			{#await fixturePreview}
+				<Bones capture={timelineNotificationspreviewSkeletonFixture} />
+			{:then resolved}
+				{@render content(resolved, null)}
+			{/await}
+		{:else}
+			{@render content(fixturePreview.notifications, fixturePreview.totalUnread)}
+		{/if}
+	{:else if previewLoad.data}
+		{@render content(previewLoad.data.notifications, previewLoad.data.totalUnread)}
 	{:else}
 		<PreviewEmpty icon={Bell}>
 			<a href={resolve(path as "/")}>Open your inbox</a>

@@ -3,6 +3,7 @@ import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { httpStatusFor, toHttpError } from "$lib/api/load";
 import { getProfile } from "$lib/api/records";
+import { loadFeed, loadTrendingRepos } from "$lib/components/timeline/load";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
@@ -27,5 +28,10 @@ export const load: PageLoad = async (event) => {
 		}
 	}
 
-	return {};
+	const followingOnly = event.url.searchParams.get("following") === "true";
+
+	return {
+		feed: loadFeed({ ctx, followingOnly }),
+		trending: loadTrendingRepos(ctx)
+	};
 };
