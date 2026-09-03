@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
-	import RepoIndexSkeleton from "$lib/components/repo/RepoIndexSkeleton.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import repoRepoindexviewSkeletonFixture from "$lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
 	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
@@ -16,7 +17,7 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<RepoIndexSkeleton />
+		<Bones capture={repoRepoindexviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
 	<RepoIndexView {repo} {data} bobbinUrl={data.publicConfig.bobbinUrl} {pipelineStatuses} />

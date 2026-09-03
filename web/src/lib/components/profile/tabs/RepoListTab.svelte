@@ -74,7 +74,7 @@
 						name="q"
 						bind:value={queryValue}
 						placeholder="Search repositories..."
-						class="rounded-l rounded-r-none pr-10 pl-3 flex-1"
+						class="flex-1 rounded-l rounded-r-none pr-10 pl-3"
 					/>
 					<a
 						href={resolve(`${page.url.pathname}?tab=repos` as "/")}
