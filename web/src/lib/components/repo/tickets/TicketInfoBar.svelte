@@ -2,6 +2,7 @@
 	import type { Snippet } from "svelte";
 	import TicketStatePill from "$lib/components/repo/tickets/TicketStatePill.svelte";
 	import User from "$lib/components/ui/User.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
@@ -13,6 +14,7 @@
 		authorDid: string;
 		createdAt: string;
 		targetBranch?: string;
+		openedBy?: boolean;
 		extraInfo?: Snippet;
 	}
 
@@ -23,6 +25,7 @@
 		authorDid,
 		createdAt,
 		targetBranch,
+		openedBy = false,
 		extraInfo
 	}: Props = $props();
 </script>
@@ -31,8 +34,12 @@
 	<TicketStatePill {isPull} {state} />
 
 	<span class="ml-1 flex items-center gap-1">
-		opened by
-		<User handle={authorHandle} did={authorDid} link />
+		{#if openedBy}
+			opened by
+		{/if}
+		<ProfilePopover did={authorDid}>
+			<User handle={authorHandle} did={authorDid} link />
+		</ProfilePopover>
 	</span>
 
 	<Separator variant="dot" />

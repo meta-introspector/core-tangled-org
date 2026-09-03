@@ -509,6 +509,7 @@
 						authorHandle={pull.author.handle}
 						authorDid={pull.author.did}
 						createdAt={pull.createdAt}
+						openedBy
 					/>
 				</div>
 				{#if !discussionOpen}

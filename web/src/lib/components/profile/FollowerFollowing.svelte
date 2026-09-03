@@ -8,19 +8,22 @@
 		handle: string;
 		followers: number;
 		following: number;
+		class?: string;
 	}
 
-	let { handle, followers, following }: Props = $props();
+	let { handle, followers, following, class: className }: Props = $props();
 </script>
 
-<div class="my-2 flex max-w-full items-center gap-2 truncate typography-paragraph-small">
+<div
+	class="my-2 flex max-w-full items-center gap-2 truncate typography-paragraph-small {className}"
+>
 	<span class="shrink-0"><Users class="size-4" aria-hidden="true" /></span>
 	<span>
 		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
 			>{formatCount(followers)} followers</a
 		>
 	</span>
-	<Separator variant="dot" />
+	<span class="text-foreground-subtle"><Separator variant="dot" /></span>
 	<span>
 		<a href={resolve(`/${handle}?tab=following` as "/")} class="no-underline hover:underline"
 			>{formatCount(following)} following</a

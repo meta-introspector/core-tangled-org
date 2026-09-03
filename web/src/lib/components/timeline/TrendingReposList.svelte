@@ -16,7 +16,7 @@
 				class="grid grid-cols-[3.5rem_minmax(0,1fr)] gap-x-4 px-4 py-3 no-underline hover:bg-background-subtle hover:no-underline"
 			>
 				<span
-					class="flex self-start items-center justify-end gap-1 typography-paragraph-small text-foreground-subtle tabular-nums"
+					class="flex items-center justify-end gap-1 self-start typography-paragraph-small text-foreground-subtle tabular-nums"
 				>
 					<Star class="size-3 shrink-0 [&_path]:fill-current" aria-hidden="true" />
 					{formatCount(repo.stars ?? 0)}

@@ -15,8 +15,8 @@
 	import type { MarkupContext } from "$lib/markup";
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		// ticketView
@@ -90,21 +90,29 @@
 		oncancel={() => (editing = false)}
 	/>
 {:else}
-	<div class="flex flex-col gap-4">
-		<header>
-			<div class="mb-2 flex flex-wrap items-center">
-				<h1 class="typography-paragraph-large">
+	<div class="flex flex-col gap-6">
+		<header class="flex flex-col gap-3">
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="flex-1 typography-paragraph-large">
 					<span class="font-medium">{ticket.title}</span>
-					<span class="text-foreground-muted">#{ticket.rkey}</span>
+					<span class="typography-monospace-large text-foreground-muted"
+						>#{ticket.rkey}</span
+					>
 				</h1>
-				<div class="ml-auto flex items-center gap-2">
+				<div class="ml-auto flex items-center gap-2 self-start">
 					{#if isAuthor && onedit}
-						<Button icon={Pencil} aria-label="Edit" onclick={() => (editing = true)}>
+						<Button
+							variant="ghost"
+							icon={Pencil}
+							aria-label="Edit"
+							onclick={() => (editing = true)}
+						>
 							<span class="hidden md:inline">Edit</span>
 						</Button>
 					{/if}
 					{#if isAuthor && ondelete}
 						<Button
+							variant="ghost"
 							icon={remove.loading ? Spinner : Trash2}
 							aria-label="Delete"
 							disabled={remove.loading}
@@ -112,7 +120,6 @@
 						>
 							<span class="hidden md:inline">Delete</span>
 						</Button>
-						<Separator orientation="vertical" />
 					{/if}
 					{#if extraActions}
 						<div class="flex items-center gap-2">
@@ -128,6 +135,7 @@
 				authorDid={ticket.author.did}
 				createdAt={ticket.createdAt}
 				targetBranch={ticket.targetBranch}
+				openedBy
 				{extraInfo}
 			/>
 		</header>
