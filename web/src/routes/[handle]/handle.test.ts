@@ -1,0 +1,110 @@
+import { describe, expect, it, vi } from "vitest";
+import { load as handleLayoutLoad } from "$routes/[handle]/+layout";
+import { load as repoLayoutLoad } from "$routes/[handle]/[repo]/+layout";
+import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
+import { TYPE_MINIDOC } from "$lib/api/enrich";
+
+const REPO_DID = "did:plc:j5hmlfdrwkvtxm7cjmu7j2is";
+const OWNER_DID = "did:plc:wshs7t2adsemcrrd4snkeqli";
+
+const jsonResponse = (body: unknown, status = 200): Response =>
+	new Response(JSON.stringify(body), {
+		status,
+		headers: { "content-type": "application/json" }
+	});
+
+const makeMockFetch = () =>
+	vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+		const str = String(input);
+		const bodyStr = init?.body ? String(init.body) : "";
+
+		// resolveMiniDoc fails for repo DID
+		if (
+			str.includes("resolveMiniDoc") ||
+			(bodyStr.includes("resolveMiniDoc") && !bodyStr.includes(REPO_OWNER_DOCS.source))
+		) {
+			return jsonResponse({ error: "InvalidRequest", message: "Failed to get DID doc" }, 400);
+		}
+
+		// getRepoByRepoDid enrich response
+		if (bodyStr.includes("getRepoByRepoDid")) {
+			return jsonResponse({
+				output: {
+					uri: `at://${OWNER_DID}/sh.tangled.repo/core`,
+					value: {
+						$type: "sh.tangled.repo",
+						name: "core",
+						repoDid: REPO_DID
+					}
+				},
+				data: {
+					[OWNER_DID]: {
+						[REPO_OWNER_DOCS.source]: {
+							[TYPE_MINIDOC]: { did: OWNER_DID, handle: "tangled.org" }
+						}
+					}
+				}
+			});
+		}
+
+		return jsonResponse({}, 404);
+	});
+
+describe("/[handle] repoDID navigation", () => {
+	it("redirects /[repoDID] to /[ownerHandle]/[repoName]", async () => {
+		const fetchMock = makeMockFetch();
+		const event = {
+			url: new URL(`http://web.test/${REPO_DID}`),
+			params: { handle: REPO_DID },
+			fetch: fetchMock,
+			parent: async () => ({
+				publicConfig: { bobbinUrl: "https://bobbin.test" },
+				auth: null
+			}),
+			route: { id: "/[handle]" }
+		} as never;
+
+		await expect(handleLayoutLoad(event)).rejects.toMatchObject({
+			status: 307,
+			location: "/tangled.org/core"
+		});
+	});
+
+	it("preserves search params when redirecting /[repoDID]", async () => {
+		const fetchMock = makeMockFetch();
+		const event = {
+			url: new URL(`http://web.test/${REPO_DID}?tab=stars`),
+			params: { handle: REPO_DID },
+			fetch: fetchMock,
+			parent: async () => ({
+				publicConfig: { bobbinUrl: "https://bobbin.test" },
+				auth: null
+			}),
+			route: { id: "/[handle]" }
+		} as never;
+
+		await expect(handleLayoutLoad(event)).rejects.toMatchObject({
+			status: 307,
+			location: "/tangled.org/core?tab=stars"
+		});
+	});
+
+	it("redirects /[repoDID]/[subpath] to /[ownerHandle]/[repoName]/[subpath]", async () => {
+		const fetchMock = makeMockFetch();
+		const event = {
+			url: new URL(`http://web.test/${REPO_DID}/issues`),
+			params: { handle: REPO_DID, repo: "issues" },
+			fetch: fetchMock,
+			parent: async () => ({
+				publicConfig: { bobbinUrl: "https://bobbin.test" },
+				auth: null
+			}),
+			route: { id: "/[handle]/[repo]/issues" }
+		} as never;
+
+		await expect(repoLayoutLoad(event)).rejects.toMatchObject({
+			status: 307,
+			location: "/tangled.org/core/issues"
+		});
+	});
+});

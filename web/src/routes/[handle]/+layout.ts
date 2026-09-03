@@ -16,6 +16,7 @@ import {
 import { toHttpError, httpStatusFor, stream } from "$lib/api/load";
 import { ClientResponseError } from "$lib/api/client";
 import { getViewerVouch } from "$lib/api/graph";
+import { resolveRepoByRepoDid } from "$lib/api/repo";
 import type { ProfileCounts, DirectVouch } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
@@ -50,7 +51,15 @@ export const load: LayoutLoad = async (event) => {
 			params: { identifier },
 			enrich: targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
 			viewer: viewerDid
-		}).catch((cause) => toHttpError(cause, "Could not resolve user"));
+		}).catch(async (cause) => {
+			if (identifier.startsWith("did:")) {
+				const repo = await resolveRepoByRepoDid(ctx, identifier);
+				if (repo) {
+					redirect(307, `/${repo.owner}/${repo.name}${event.url.search}`);
+				}
+			}
+			return toHttpError(cause, "Could not resolve user");
+		});
 		const doc = enriched.output;
 		const did = doc.did;
 
@@ -106,7 +115,7 @@ export const load: LayoutLoad = async (event) => {
 		)
 	);
 
-	if (!browser) {
+	if (!browser || identifier.startsWith("did:")) {
 		const { identity, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}${event.url.search}`);
