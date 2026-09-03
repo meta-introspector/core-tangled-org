@@ -27,7 +27,8 @@ const config = {
 			$fixtures: "src/fixtures",
 			$routes: "src/routes",
 			$static: "static",
-			$storybook: ".storybook"
+			$storybook: ".storybook",
+			"$storybook/*": ".storybook/*"
 		}
 	}
 };
