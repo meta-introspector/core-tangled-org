@@ -23,6 +23,7 @@
 	import CommentEditor from "$lib/components/comment/CommentEditor.svelte";
 	import type { CommentThread, CommentView, ThreadInput } from "$lib/components/comment/comments";
 	import { createAction } from "$lib/action.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		thread: CommentThread;
@@ -114,7 +115,7 @@
 					size="small"
 					icon={Pencil}
 					aria-label="Edit comment"
-					class="text-foreground-subtle hover:text-foreground-default"
+					class="text-foreground-muted hover:text-foreground-default"
 					onclick={() => (editingUri = comment.uri)}
 				/>
 				<Button
@@ -174,9 +175,7 @@
 	/>
 {/snippet}
 
-<div
-	class="overflow-hidden rounded-sm border border-border-default bg-background-canvas bg-background-default/50 drop-shadow-xs"
->
+<Card padding="none">
 	{#snippet selfEditor()}
 		{@render commentEditor(thread.self, undefined, undefined)}
 	{/snippet}
@@ -264,16 +263,16 @@
 			{#if currentUser}
 				<button
 					type="button"
-					class="w-full cursor-text text-left text-foreground-subtle focus:outline-none"
+					class="w-full cursor-text text-left text-foreground-muted focus:outline-none"
 					onclick={() => (replying = true)}
 				>
 					Leave a reply...
 				</button>
 			{:else}
-				<span class="text-foreground-subtle">
+				<span class="text-foreground-muted">
 					<a href={resolve("/login")} class="underline">Login</a> to leave a reply
 				</span>
 			{/if}
 		</div>
 	{/if}
-</div>
+</Card>

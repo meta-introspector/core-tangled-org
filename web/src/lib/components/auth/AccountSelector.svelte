@@ -4,7 +4,7 @@
 	export const accountSelector = tv({
 		slots: {
 			chevron: "size-3 shrink-0",
-			header: "font-medium px-2 py-1.5"
+			header: "px-2 py-1.5 font-medium"
 		}
 	});
 </script>

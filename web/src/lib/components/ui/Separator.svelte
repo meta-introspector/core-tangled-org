@@ -5,7 +5,7 @@
 		class?: string;
 	}
 
-	let { variant = "line", orientation = "horizontal", class: className = "" }: Props = $props();
+	let { variant = "line", orientation = "horizontal", class: className }: Props = $props();
 </script>
 
 {#if variant === "line"}

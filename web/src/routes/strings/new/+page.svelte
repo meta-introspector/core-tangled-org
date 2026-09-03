@@ -15,7 +15,7 @@
 
 <div class="mx-auto w-full max-w-5xl px-4 py-12">
 	<div class="flex flex-col gap-2 p-2">
-		<h1 class="typography-heading-4 text-foreground-default inline-flex gap-2 items-center">
+		<h1 class="inline-flex items-center gap-2 typography-heading-4 text-foreground-default">
 			<LineSquiggle />
 			Create a new string
 		</h1>

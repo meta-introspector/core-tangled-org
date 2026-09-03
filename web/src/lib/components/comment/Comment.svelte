@@ -38,7 +38,7 @@
 
 {#if deleted}
 	<div
-		class={`text-foreground-subtle italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
+		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
 		This comment was deleted.
 	</div>
@@ -53,7 +53,7 @@
 		</div>
 		<div class="min-w-0 flex-1">
 			<div
-				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-subtle"
+				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
 			>
 				<span class="text-foreground-default">{authorHandle}</span>
 				<Separator variant="dot" />
