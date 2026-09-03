@@ -127,6 +127,7 @@ services:
       KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
       KNOT_XRPC_TRUSTED_PROXY_HEADER: x-forwarded-for
       KNOT_XRPC_TRUSTED_PROXIES: 11.0.0.0/24
+      KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
       KNOT_TLS_HTTP3: "false"
       RUST_LOG: info
     ports:
