@@ -170,6 +170,7 @@
 		</div>
 
 		<NotificationList
+			loading={previewLoad.loading && !previewLoad.data}
 			notifications={preview}
 			{readFilter}
 			border={false}

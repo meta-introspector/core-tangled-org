@@ -246,5 +246,30 @@ export const notifications: NotificationSummary[] = [
 			number: "180",
 			title: "camo: cache remote images for a week"
 		}
+	},
+	{
+		uri: `at://mock/notif/20`,
+		id: 20,
+		type: "followed",
+		read: true,
+		createdAt: ago(60 * 24 * 7),
+		actor: { did: "did:plc:mock_sophie", handle: "sophies.rocks" }
+	},
+	{
+		uri: `at://mock/notif/21`,
+		id: 21,
+		type: "followed",
+		read: true,
+		createdAt: ago(60 * 24 * 7),
+		actor: { did: "did:plc:mock_karitham", handle: "karitham.dev" }
+	},
+	{
+		uri: `at://mock/notif/22`,
+		id: 22,
+		type: "repo_starred",
+		read: true,
+		createdAt: ago(60 * 24 * 14),
+		actor: { did: "did:plc:mock_jola", handle: "jola.dev" },
+		repo: { ownerHandle: "ptr.pet", name: "hydrant" }
 	}
 ];

@@ -126,6 +126,12 @@
 		},
 		"ui-toggle--checked": {
 			"route": "/iframe.html?id=ui-toggle--checked&viewMode=story"
+		},
+		"notifications-notificationlist--skeleton-fixture": {
+			"route": "/iframe.html?id=notifications-notificationlist--skeleton-fixture&viewMode=story"
+		},
+		"notifications-notificationlist--social-skeleton-fixture": {
+			"route": "/iframe.html?id=notifications-notificationlist--social-skeleton-fixture&viewMode=story"
 		}
 	}
 }

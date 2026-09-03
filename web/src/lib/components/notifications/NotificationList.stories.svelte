@@ -35,3 +35,46 @@
 <Story name="Empty inbox" args={{ notifications: [], readFilter: "inbox" }} />
 
 <Story name="Empty unread" args={{ notifications: [], readFilter: "unread" }} />
+
+<Story
+	name="Skeleton fixture"
+	args={{ notifications: work.slice(0, 4), title: "work", unreadCount: 2 }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-120"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<NotificationList {...args} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Social skeleton fixture"
+	args={{ notifications: social.slice(0, 6), title: "social", unreadCount: 0 }}
+	parameters={{
+		bones: {
+			class: "w-full max-w-120"
+		}
+	}}
+>
+	{#snippet template(args)}
+		<NotificationList {...args} />
+	{/snippet}
+</Story>
+
+<Story name="Loading two-column">
+	{#snippet template()}
+		<div class="mx-auto hidden max-w-5xl p-4 md:grid md:grid-cols-2 md:gap-6">
+			<NotificationList loading={true} title="work" />
+			<NotificationList loading={true} title="social" />
+		</div>
+	{/snippet}
+</Story>
+
+<style>
+	:global([data-notification] a::after) {
+		display: none !important;
+	}
+</style>
