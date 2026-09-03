@@ -7,27 +7,27 @@
 	let { entry }: { entry: StringCardData } = $props();
 </script>
 
-<div class="flex min-h-24 flex-col gap-1">
-	<div class="flex items-center justify-between font-medium text-foreground-default">
-		<div class="mr-2 flex min-w-0 flex-1 items-center">
+<div class="flex min-h-24 flex-col justify-between gap-1">
+	<div class="flex flex-1 flex-col gap-2">
+		<div
+			class="flex min-w-0 items-center justify-between pr-2 font-medium text-foreground-default"
+		>
 			<a
 				href={resolve(`/${entry.ownerHandle}/strings/${entry.rkey}` as "/")}
-				class="min-w-0 truncate font-bold text-foreground-default no-underline hover:underline"
+				class="min-w-0 truncate no-underline hover:underline"
 			>
 				{entry.filename}
 			</a>
 		</div>
+
+		{#if entry.description}
+			<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
+				{entry.description}
+			</p>
+		{/if}
 	</div>
 
-	{#if entry.description}
-		<p class="line-clamp-2 typography-paragraph-small text-foreground-muted">
-			{entry.description}
-		</p>
-	{/if}
-
-	<div
-		class="mt-auto flex flex-wrap items-center gap-1 pt-2 typography-monospace-small text-foreground-subtle"
-	>
+	<div class="flex flex-wrap items-center gap-1 typography-monospace-small text-foreground-muted">
 		<span class="shrink-0">{entry.lines} line{entry.lines === 1 ? "" : "s"}</span>
 		<Separator variant="dot" />
 		<span>{compactRelativeTime(entry.createdAt)}</span>

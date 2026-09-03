@@ -21,8 +21,8 @@
 				false: ""
 			},
 			padding: {
-				regular: "px-6 py-4",
-				small: "p-4",
+				regular: "p-4",
+				small: "p-2",
 				none: ""
 			}
 		},
