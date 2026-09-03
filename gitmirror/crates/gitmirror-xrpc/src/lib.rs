@@ -67,6 +67,7 @@ impl AtprotoService for AppState {
 pub fn router(state: AppState) -> Router {
     use routes::*;
     Router::new()
+        .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(git::get_diff))
         .route(
             "/xrpc/sh.tangled.git.temp2.getInterdiff",
