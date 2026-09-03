@@ -83,7 +83,7 @@
 				popovertarget={menuId}
 				popovertargetaction="hide"
 			>
-				{isInterdiff ? "Compare Versions" : "See Version"}
+				{isInterdiff ? "Compare versions" : "See version"}
 			</Button>
 		</div>
 	</div>
