@@ -5,7 +5,7 @@ import NotificationItem from "$lib/components/notifications/NotificationItem.sve
 import { notifications } from "$lib/components/notifications/mock";
 import type { NotificationSummary } from "$lib/components/notifications/types";
 import { AUTH_KEY, type Auth } from "$lib/auth.svelte";
-import oauthMetadata from "$lib/oauth-client-metadata.json";
+import oauthMetadata from "$lib/oauth-client-metadata";
 
 const rowOf = (type: NotificationSummary["type"]): NotificationSummary => {
 	const found = notifications.find((notification) => notification.type === type);
