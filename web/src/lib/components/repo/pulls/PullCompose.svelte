@@ -27,6 +27,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { getBranch, getMergeBase } from "$lib/api/knotmirror";
 	import { keepCommit, putPull } from "$lib/api/pull";
+	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
 	import {
 		composeQuery,
@@ -263,6 +264,13 @@
 		createEntitySubscription(agent, uri).catch((err) => {
 			console.error("Failed to auto-subscribe to pull:", err);
 		});
+
+		// TODO: indexnow send needs to happen after awaitRecord
+		if (typeof window !== "undefined") {
+			const pullPath = window.location.pathname.replace(/\/new\/?$/, `/${rkey}`);
+			pingIndexNow(`https://tangled.org${pullPath}`);
+		}
+
 		await goto(resolve(base as "/"));
 	});
 

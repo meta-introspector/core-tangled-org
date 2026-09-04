@@ -3,13 +3,17 @@
 	import { goto } from "$app/navigation";
 	import type { ResolvedPathname } from "$app/types";
 	import StringForm from "$lib/components/strings/StringForm.svelte";
+	import { pingIndexNow } from "$lib/api/indexnow";
 
 	const handleSaved = async (rkey: string, handle: string) => {
+		// TODO: indexnow send needs to happen after awaitRecord
+		pingIndexNow(`https://tangled.org/strings/${handle}/${rkey}`);
 		await goto(`/strings/${handle}/${rkey}` as ResolvedPathname);
 	};
 </script>
 
 <svelte:head>
+	<meta name="robots" content="noindex, nofollow" />
 	<title>New string &middot; Tangled</title>
 </svelte:head>
 

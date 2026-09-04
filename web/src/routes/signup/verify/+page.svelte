@@ -6,6 +6,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import { pingIndexNow } from "$lib/api/indexnow";
 
 	const appPath = (path: string) => resolve(path as "/");
 
@@ -43,7 +44,11 @@
 		const publishing = () => page.url.searchParams.get("token") === submitted;
 		try {
 			const result = await completeSignup(url, submitted, username, password);
-			if (publishing()) done = { handle: result.handle };
+			if (publishing()) {
+				done = { handle: result.handle };
+				// TODO: indexnow send needs to happen after awaitRecord
+				pingIndexNow(`https://tangled.org/${result.handle}`);
+			}
 		} catch (cause) {
 			if (publishing()) throw cause;
 		}
@@ -51,6 +56,7 @@
 </script>
 
 <svelte:head>
+	<meta name="robots" content="noindex, nofollow" />
 	<title>Complete signup &middot; Tangled</title>
 </svelte:head>
 
