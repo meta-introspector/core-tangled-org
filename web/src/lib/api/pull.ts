@@ -122,6 +122,7 @@ export const keepCommit = async (
 };
 
 const MERGE_COMMIT_NSID = "sh.tangled.git.mergeCommit";
+const DELETE_BRANCH_NSID = "org.tangled.temp.git.deleteBranch";
 const REPO_PUSH_NSID = "sh.tangled.repo.push";
 
 export interface MergeCommitInput {
@@ -132,31 +133,55 @@ export interface MergeCommitInput {
 	style: "rebase";
 }
 
-export const mergeCommit = async (
+const mirrorPush = async (
 	agent: OAuthUserAgent,
 	mirror: string,
 	knot: string,
-	input: MergeCommitInput,
-	fetch: typeof globalThis.fetch = globalThis.fetch
+	nsid: string,
+	body: unknown,
+	fetch: typeof globalThis.fetch
 ): Promise<void> => {
 	const token = await mintServiceAuth(agent, {
 		aud: serviceDidForHost(knot),
-		// `sh.tangled.git.mergeCommit` expects service-auth token minted for `sh.tangled.repo.push`
-		// so it can reuse it on git-push.
+		// git write operations expect `sh.tangled.repo.push` lxm token
 		lxm: REPO_PUSH_NSID
 	});
-	const response = await fetch(buildUrl(mirror, MERGE_COMMIT_NSID), {
+	const response = await fetch(buildUrl(mirror, nsid), {
 		method: "POST",
 		headers: {
 			"content-type": "application/json",
 			accept: "application/json",
 			authorization: `Bearer ${token}`
 		},
-		body: JSON.stringify({
-			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
-			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
-			style: input.style
-		})
+		body: JSON.stringify(body)
 	});
 	if (!response.ok) throw await toResponseError(response);
 };
+
+export const mergeCommit = (
+	agent: OAuthUserAgent,
+	mirror: string,
+	knot: string,
+	input: MergeCommitInput,
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<void> =>
+	mirrorPush(
+		agent,
+		mirror,
+		knot,
+		MERGE_COMMIT_NSID,
+		{
+			target: { $type: `${MERGE_COMMIT_NSID}#target`, ...input.target },
+			source: { $type: `${MERGE_COMMIT_NSID}#source`, ...input.source },
+			style: input.style
+		},
+		fetch
+	);
+
+export const deleteBranch = (
+	agent: OAuthUserAgent,
+	mirror: string,
+	knot: string,
+	input: { repo: string; branch: string },
+	fetch: typeof globalThis.fetch = globalThis.fetch
+): Promise<void> => mirrorPush(agent, mirror, knot, DELETE_BRANCH_NSID, input, fetch);
