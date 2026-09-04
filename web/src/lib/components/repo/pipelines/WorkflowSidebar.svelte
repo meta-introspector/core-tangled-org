@@ -88,7 +88,7 @@
 	</div>
 	<div class={classes().bottom()}>
 		<div class={classes().status()}>
-			<PipelineStatusIcon status={workflow.status} colored class="size-4" />
+			<PipelineStatusIcon status={workflow.status} colored />
 			<span class={classes().label()}>{STATUS_LABELS[workflow.status]}</span>
 		</div>
 		{#if workflow.duration > 0}
