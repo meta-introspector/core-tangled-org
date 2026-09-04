@@ -53,7 +53,9 @@
 	let knownAccounts = $state(seed.map((account, index) => ({ ...account, addedAt: index })));
 
 	const agent = {
-		sub: knownAccounts[0]?.did,
+		get sub() {
+			return knownAccounts[0]?.did;
+		},
 		session: { token: { scope: config.scope ?? oauthMetadata.scope } },
 		handle: (pathname: string, init: RequestInit) =>
 			config.respond
