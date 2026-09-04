@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { completeSignup } from "$lib/api/signup";
@@ -55,10 +56,7 @@
 	});
 </script>
 
-<svelte:head>
-	<meta name="robots" content="noindex, nofollow" />
-	<title>Complete signup &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Complete signup" />
 
 <section class="w-full max-w-md">
 	<div class="mb-4 flex flex-col items-center">

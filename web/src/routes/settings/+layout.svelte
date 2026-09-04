@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
 	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
@@ -31,9 +32,7 @@
 	const active = $derived(segment && items.some((i) => i.id === segment) ? segment : "profile");
 </script>
 
-<svelte:head>
-	<title>Settings &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Settings" />
 
 <div class="flex w-full flex-col items-center md:px-4 md:pt-16 md:pb-32">
 	<div class="flex w-full max-w-300 flex-col">

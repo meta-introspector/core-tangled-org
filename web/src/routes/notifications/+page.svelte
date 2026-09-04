@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
 	import { notificationCategory } from "$lib/components/notifications/notification";
@@ -44,9 +45,7 @@
 	const showSocial = $derived(data.readFilter !== "unread" || social.length > 0);
 </script>
 
-<svelte:head>
-	<title>Notifications &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Notifications" />
 
 <section class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-8 md:px-4">
 	<h1 class="flex items-center gap-2 typography-heading-3">Notifications</h1>
