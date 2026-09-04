@@ -325,8 +325,20 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 			case "sh.tangled.git.temp2.mergeCheck":
 				return json({
 					isConflicted: !!options.conflicted,
+					// two files, so a conflict list exercises both the file the diff
+					// opens on and one the reader has to be carried to
 					conflicts: options.conflicted
-						? [{ filename: "src/lib/notifications.svelte.ts", reason: "both modified" }]
+						? [
+								{
+									filename: "src/lib/notifications.svelte.ts",
+									reason: "both modified"
+								},
+								{
+									filename:
+										"src/lib/components/notifications/NotificationList.svelte",
+									reason: "both added"
+								}
+							]
 						: []
 				});
 

@@ -33,3 +33,5 @@ storybook-static
 !patches/
 
 .eslintcache
+
+.browser-artifacts

@@ -60,15 +60,18 @@
 
 <script lang="ts">
 	import File from "$icon/file";
+	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import Folder from "$icon/folder";
 	import FolderOpen from "$icon/folder-open";
 
 	interface Props {
-		// full slash-separated paths. anchors point at `#file-<path>`
+		/** full slash-separated paths, linked as the diff's own file anchors */
 		files: { name: string }[];
+		/** when the diff owns its own scroller, jumping is a call, not an anchor */
+		onSelect?: (path: string) => void;
 	}
 
-	let { files }: Props = $props();
+	let { files, onSelect }: Props = $props();
 
 	const tree = $derived(buildTree(files.map((file) => file.name)));
 
@@ -79,7 +82,7 @@
 </script>
 
 {#snippet nodes(list: TreeNode[])}
-	{#each list as node (node.path)}
+	{#each list as node (`${node.type}:${node.path}`)}
 		{#if node.type === "dir"}
 			{@const open = !closed[node.path]}
 			<details {open} ontoggle={(e) => (closed[node.path] = !e.currentTarget.open)}>
@@ -96,10 +99,22 @@
 				</div>
 			</details>
 		{:else}
-			<a href="#file-{node.path}" class={file.row()}>
+			<!-- an in-page anchor the scroller honours, so there is no route to resolve -->
+			<!-- eslint-disable svelte/no-navigation-without-resolve -->
+			<a
+				href={fileAnchor(node.path)}
+				class={file.row()}
+				onclick={onSelect
+					? (event) => {
+							event.preventDefault();
+							onSelect(node.path);
+						}
+					: undefined}
+			>
 				<File class={file.icon()} aria-hidden="true" />
 				<span class={file.name()}>{node.name}</span>
 			</a>
+			<!-- eslint-enable svelte/no-navigation-without-resolve -->
 		{/if}
 	{/each}
 {/snippet}

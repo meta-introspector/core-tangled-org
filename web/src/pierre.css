@@ -1,10 +1,6 @@
-/* pierre's -override properties must land on the diffs-container element
-   itself, its :host stylesheet beats inheriting from a wrapper. these rules
-   must stay UNLAYERED: pierre injects its :host stylesheet unlayered, which
-   beats anything in @layer. the doubled class lifts specificity above it
-   regardless of order */
+/* Override Pierre's unlayered :host stylesheet using unlayered :root diffs-container. */
 
-diffs-container.diffs-container {
+:root diffs-container {
 	--diffs-font-family: var(--font-mono);
 	--diffs-font-size: 0.875rem;
 	--diffs-line-height: 1.5;
@@ -42,7 +38,49 @@ diffs-container.diffs-container {
 	--diffs-token-changed: #df8e1d; /* yellow */
 }
 
-diffs-container.diffs-container {
+/* Card outer border. Rendered file headers draw bottom border only. */
+/* a card whose hunks are still on the wire has pierre's reserved height and
+   nothing to draw in it. the rows it is waiting for are 21px apart, so the wait
+   paints as those rows: a striped fill under a transparent diff background,
+   breathing until the real hunks replace it. geometry is untouched - this is
+   the host's own background, and pierre keeps measuring exactly what it did */
+:root .codeview diffs-container[data-pending] {
+	--diffs-background: transparent;
+	--diffs-light-bg: transparent;
+	--diffs-dark-bg: transparent;
+	background-image: repeating-linear-gradient(
+		to bottom,
+		var(--color-background-muted) 0 0.75rem,
+		transparent 0.75rem calc(var(--diffs-font-size) * var(--diffs-line-height))
+	);
+	animation: bone-breathe 1.6s ease-in-out infinite;
+}
+
+/* the header is transparent by design, so the stripes would run behind its text:
+   it covers its own band while the card waits, whatever height it measures at */
+:root .codeview diffs-container[data-pending] > [slot="header-custom"] > * {
+	background-color: var(--color-background-default);
+}
+
+@keyframes bone-breathe {
+	0%,
+	100% {
+		opacity: 0.45;
+	}
+	50% {
+		opacity: 0.7;
+	}
+}
+
+:root .codeview diffs-container {
+	border: 1px solid var(--color-border-default);
+	border-radius: var(--radius-sm, 0.25rem);
+	/* pierre paints an opaque square background inside, which pokes through the
+	   rounded corners unless the card clips it */
+	overflow: clip;
+}
+
+:root diffs-container {
 	@variant dark {
 		--diffs-fg-number-override: var(--color-foreground-subtle);
 
