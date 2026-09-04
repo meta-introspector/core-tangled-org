@@ -20,6 +20,7 @@
 	import { putComment, type CommentRecord } from "$lib/api/comment";
 	import { mergeCheck } from "$lib/api/gitmirror";
 	import {
+		deleteBranch,
 		deletePull,
 		editPull,
 		keepCommit,
@@ -29,6 +30,7 @@
 	} from "$lib/api/pull";
 	import { gitTarget } from "$lib/api/gitclient";
 	import { getPatchStream } from "$lib/api/patchStream";
+	import { getRepoByRepoDid } from "$lib/api/records";
 	import { loadDiff, type PullDiffDeps, type PullDiffSpec } from "$lib/api/pullDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
@@ -426,17 +428,32 @@
 			serviceUrl: data.publicConfig.knotMirrorUrl,
 			fetch: globalThis.fetch
 		});
-		const target = await getBranch(mirror, {
+		const branch = await getBranch(mirror, {
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
 		await mergeCommit(agent, data.publicConfig.knotMirrorUrl, data.repo.knot, {
-			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: target.hash },
+			target: { repo: data.repo.repoDid, branch: pull.targetBranch, commit: branch.hash },
 			source: { repo: data.sourceRepoDid, commit: head },
 			style: "rebase"
 		});
 		await putPullStatus(agent, data.uri, "merged");
 		pull = { ...pull, state: "merged" };
+	});
+
+	const deleteSourceBranch = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent || !sourceBranch) return;
+		const sourceKnot = await (async () => {
+			if (!isForkBased) return data.repo.knot;
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			return (await getRepoByRepoDid(ctx, data.sourceRepoDid)).value.knot;
+		})();
+		await deleteBranch(agent, data.publicConfig.knotMirrorUrl, sourceKnot, {
+			repo: data.sourceRepoDid,
+			branch: sourceBranch
+		});
+		sourceHead.update(() => undefined);
 	});
 
 	const runMerge = (style: MergeStyle) =>
@@ -466,14 +483,25 @@
 
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
-		if (!isAuthor || pullState !== "open" || !sourceBranch) return undefined;
+		if (!(isAuthor || canPush) || !sourceBranch) return undefined;
 		const mirror = createBobbinClient({
 			serviceUrl: data.publicConfig.knotMirrorUrl,
 			fetch: globalThis.fetch
 		});
-		return (await getBranch(mirror, { repo: data.sourceRepoDid, name: sourceBranch })).hash;
+		const branch = await getBranch(mirror, {
+			repo: data.sourceRepoDid,
+			name: sourceBranch
+		}).catch(() => undefined);
+		return branch?.hash;
 	});
+
 	const canResubmit = $derived(Boolean(sourceHead.data) && sourceHead.data !== head);
+	// TODO(pre-1.0): better ACL here
+	const canDeleteBranch = $derived(
+		Boolean(sourceHead.data) &&
+			(isForkBased ? isAuthor : canPush) &&
+			sourceBranch !== pull.targetBranch
+	);
 
 	const resubmit = createAction(async () => {
 		const agent = auth.agent;
@@ -769,10 +797,12 @@
 					conflicted={check.data?.isConflicted ?? false}
 					canChangeState={isAuthor}
 					canMerge={isAuthor && !!head}
+					{canDeleteBranch}
 					onChangeState={setStatus.run}
 					onMerge={runMerge}
-					loading={setStatus.loading || doMerge.loading}
-					error={setStatus.error ?? doMerge.error}
+					onDeleteBranch={deleteSourceBranch.run}
+					loading={setStatus.loading || doMerge.loading || deleteSourceBranch.loading}
+					error={setStatus.error ?? doMerge.error ?? deleteSourceBranch.error}
 				/>
 			</div>
 		</div>

@@ -13,6 +13,7 @@
 
 <script lang="ts">
 	import Circle from "$icon/circle";
+	import Trash2 from "$icon/trash-2";
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -27,8 +28,11 @@
 		canMerge?: boolean;
 		/** the merge check found conflicts, so the git-side merges cannot run */
 		conflicted?: boolean;
+		/** the viewer may push to the source repo and the branch is still there */
+		canDeleteBranch?: boolean;
 		onChangeState?: (state: PullState) => void;
 		onMerge?: (style: MergeStyle) => void;
+		onDeleteBranch?: () => void;
 		loading?: boolean;
 		error?: string;
 	}
@@ -38,8 +42,10 @@
 		canChangeState = false,
 		canMerge = false,
 		conflicted = false,
+		canDeleteBranch = false,
 		onChangeState,
 		onMerge,
+		onDeleteBranch,
 		loading = false,
 		error
 	}: Props = $props();
@@ -84,8 +90,11 @@
 				Reopen
 			</Button>
 		{/if}
-		<!-- TODO: wire branch deletion -->
-		<Button class="flex-1" icon={Circle}>Delete Branch</Button>
+		{#if canDeleteBranch}
+			<Button class="flex-1" icon={Trash2} {loading} onclick={onDeleteBranch}>
+				Delete Branch
+			</Button>
+		{/if}
 	{/if}
 </div>
 <ErrorAlert label={error} />
