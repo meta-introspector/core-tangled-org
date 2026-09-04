@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { browser } from "$app/environment";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
@@ -38,9 +39,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Login &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Login" />
 
 <section class="w-full max-w-md">
 	<div class="mb-4 flex flex-col items-center">

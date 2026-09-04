@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -31,13 +32,7 @@
 	};
 </script>
 
-<svelte:head>
-	<title
-		>New issue &middot; {decodeURIComponent(page.params.handle ?? "")}/{decodeURIComponent(
-			page.params.repo ?? ""
-		)} &middot; Tangled</title
-	>
-</svelte:head>
+<Meta noindex title="New issue · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(page.params.repo ?? '')}" />
 
 <TabPanel class="py-6">
 	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>

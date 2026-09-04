@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
 	import TimelineView from "$lib/components/timeline/TimelineView.svelte";
@@ -11,9 +12,7 @@
 	const followingOnly = $derived(page.url.searchParams.get("following") === "true");
 </script>
 
-<svelte:head>
-	<title>Timeline &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Timeline" />
 
 <TimelineView
 	feed={data.feed}
