@@ -7,8 +7,6 @@
 			waiting: "pl-2.5",
 			waitingSymbol: "animate-spin-step",
 			trigger: "flex items-center gap-2",
-			icon: "size-3 shrink-0",
-			symbol: "",
 			item: "[&>span]:w-full",
 			row: "flex w-full items-center justify-between gap-2",
 			name: "flex min-w-0 items-center gap-1.5",
@@ -18,7 +16,7 @@
 		},
 		variants: {
 			variant: {
-				count: { symbol: "size-4" },
+				count: {},
 				symbol: { trigger: "gap-1.5" }
 			}
 		},
@@ -43,7 +41,7 @@
 	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
 	import PipelineSymbol from "$lib/components/repo/pipelines/PipelineSymbol.svelte";
 	import ShimmerText from "$lib/components/ui/ShimmerText.svelte";
-	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon, type ButtonVariants } from "$lib/components/ui/Button.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
 	import { resolve } from "$app/paths";
 	import type { Component } from "svelte";
@@ -83,9 +81,9 @@
 
 {#snippet body()}
 	{#if Icon}
-		<Icon class="size-3 {iconClass}" aria-hidden="true" />
+		<Icon class={buttonIcon({ size, class: iconClass })} aria-hidden="true" />
 	{/if}
-	<PipelineSymbol {pipeline} class={classes.symbol()} />
+	<PipelineSymbol {pipeline} {size} />
 	{#if summary !== "none"}
 		<span class={classes.status()}>
 			{summary === "long" ? longSummary(pipeline) : shortSummary(pipeline)}
@@ -100,7 +98,7 @@
 				class={classes.trigger()}
 				title={variant === "symbol" ? "Waiting for a spindle" : undefined}
 			>
-				<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
+				<PipelineSymbol {pipeline} {size} class={classes.waitingSymbol()} />
 				{#if variant === "count"}
 					<span class={classes.status()}>Waiting…</span>
 				{/if}
@@ -113,7 +111,7 @@
 				title={variant === "symbol" ? "Waiting for a spindle" : undefined}
 				{size}
 			>
-				<PipelineSymbol {pipeline} class={classes.waitingSymbol()} />
+				<PipelineSymbol {pipeline} {size} class={classes.waitingSymbol()} />
 				{#if variant === "count"}
 					<span class={classes.status()}>Waiting…</span>
 				{/if}

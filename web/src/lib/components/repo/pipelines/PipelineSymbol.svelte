@@ -2,7 +2,6 @@
 	import { tv } from "tailwind-variants";
 	import type { PipelineStatus } from "$lib/components/repo/types";
 
-	// must match STATUS_STROKES to PipelineStatusIcon's colours or the ring/icon disagree
 	export const STATUS_STROKES: Record<PipelineStatus, string> = {
 		pending: "stroke-foreground-placeholder",
 		running: "stroke-foreground-warning",
@@ -14,10 +13,8 @@
 
 	export const pipelineSymbol = tv({
 		slots: {
-			icon: "size-4 shrink-0",
-			waiting: "size-4 shrink-0 text-foreground-muted",
-			// -rotate-90 puts the first arc at twelve o'clock instead of three
-			ring: "size-4 shrink-0 -rotate-90"
+			waiting: "text-foreground-muted",
+			ring: "-rotate-90"
 		}
 	});
 
@@ -30,13 +27,22 @@
 	import type { PipelineSummary } from "$lib/components/repo/types";
 	import { statusCounts, STATUS_ORDER } from "$lib/components/repo/pipelines/pipeline";
 	import PipelineStatusIcon from "$lib/components/repo/pipelines/PipelineStatusIcon.svelte";
+	import {
+		buttonIcon,
+		getButtonIconSize,
+		type ButtonIconVariants
+	} from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		pipeline: PipelineSummary;
 		class?: string;
+		size?: ButtonIconVariants["size"];
 	}
 
-	let { pipeline, class: className }: Props = $props();
+	let { pipeline, class: className, size }: Props = $props();
+
+	const inheritedSize = getButtonIconSize();
+	const iconClasses = $derived(buttonIcon({ size: size ?? inheritedSize?.() }));
 
 	const arcs = $derived.by(() => {
 		const counts = statusCounts(pipeline);
@@ -54,15 +60,15 @@
 </script>
 
 {#if arcs.length === 0}
-	<Hourglass class={classes.waiting({ class: className })} aria-hidden="true" />
+	<Hourglass class={classes.waiting({ class: [iconClasses, className] })} aria-hidden="true" />
 {:else if arcs.length === 1}
-	<PipelineStatusIcon
-		status={arcs[0].status}
-		colored
-		class={classes.icon({ class: className })}
-	/>
+	<PipelineStatusIcon status={arcs[0].status} colored {size} class={className} />
 {:else}
-	<svg class={classes.ring({ class: className })} viewBox="0 0 20 20" aria-hidden="true">
+	<svg
+		class={classes.ring({ class: [iconClasses, className] })}
+		viewBox="0 0 20 20"
+		aria-hidden="true"
+	>
 		{#each arcs as arc (arc.status)}
 			<circle
 				cx="10"
