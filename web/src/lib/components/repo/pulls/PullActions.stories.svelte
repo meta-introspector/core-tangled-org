@@ -49,6 +49,17 @@
 	args={{ pullState: "merged" as PullState, canChangeState: false, canMerge: false }}
 />
 
+<!-- the source branch is still around and the viewer may push to it -->
+<Story
+	name="Merged, can delete branch"
+	args={{
+		pullState: "merged" as PullState,
+		canChangeState: false,
+		canMerge: false,
+		canDeleteBranch: true
+	}}
+/>
+
 <Story name="Read-only viewer" args={{ canChangeState: false, canMerge: false }} />
 
 <Story name="Interactive">
