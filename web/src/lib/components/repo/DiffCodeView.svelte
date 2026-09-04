@@ -1,0 +1,308 @@
+<script lang="ts">
+	import { mount, unmount, untrack } from "svelte";
+	import { CodeView, type CodeViewDiffItem, type FileDiffMetadata } from "@pierre/diffs";
+	import {
+		getPierreWorkerPool,
+		pierreCodeViewOptions,
+		PIERRE_ITEM_METRICS,
+		type DiffStyle
+	} from "$lib/components/repo/pierre";
+	import DiffFileHeader from "$lib/components/repo/DiffFileHeader.svelte";
+	import { SvelteMap } from "svelte/reactivity";
+	import type { Snippet } from "svelte";
+	import { reservedRows, type DiffEntry } from "$lib/components/repo/fileDiff";
+
+	export interface CodeViewApi {
+		scrollToFile: (key: string) => number | undefined;
+	}
+
+	export interface CodeViewFile {
+		key: string;
+		name: string;
+		oldName?: string;
+		kind: "new" | "deleted" | "renamed" | "change";
+		stat: { insertions: number; deletions: number };
+		note?: string;
+		lines?: number;
+	}
+
+	interface Props {
+		files: CodeViewFile[];
+		entry: (key: string) => DiffEntry | undefined;
+		blobUrl?: (key: string) => string | undefined;
+		headerActions?: Snippet<[string]>;
+		diffStyle?: DiffStyle;
+		isOpen?: (key: string) => boolean;
+		onSetOpen?: (key: string, open: boolean) => void;
+		onWant?: (key: string) => void;
+		onFocus?: (key: string) => void;
+	}
+
+	let {
+		files,
+		entry,
+		blobUrl,
+		headerActions,
+		diffStyle = "unified",
+		isOpen,
+		onSetOpen,
+		onWant,
+		onFocus
+	}: Props = $props();
+
+	const HEADER_HEIGHT = 37;
+	const LOOKAHEAD_ITEMS = 8;
+
+	let root: HTMLElement | undefined = $state();
+	let view: CodeView | undefined = $state.raw();
+	let initError = $state<string | undefined>();
+
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- internal version tracking
+	const versions = new Map<string, number>();
+	const openState = new SvelteMap<string, boolean>();
+	const noteState = new SvelteMap<string, string>();
+
+	type HeaderEntry = { div: HTMLDivElement; app: Record<string, unknown> };
+	// eslint-disable-next-line svelte/prefer-svelte-reactivity -- dom bookkeeping
+	const headers = new Map<string, HeaderEntry>();
+
+	const mountHeader = (rendered: { id: string; element: HTMLElement }) => {
+		const file = files.find((candidate) => candidate.key === rendered.id);
+		if (!file || headers.has(rendered.id)) return;
+		const div = document.createElement("div");
+		div.slot = "header-custom";
+		const app = mount(DiffFileHeader, {
+			target: div,
+			props: {
+				file,
+				openState,
+				noteState,
+				note: noteOf(file),
+				blobUrl: blobUrl?.(file.key),
+				headerActions,
+				onToggle: () => onSetOpen?.(file.key, !(openState.get(file.key) ?? true))
+			}
+		});
+		rendered.element.appendChild(div);
+		headers.set(rendered.id, { div, app });
+	};
+
+	const dropHeader = (id: string) => {
+		const held = headers.get(id);
+		if (!held) return;
+		void unmount(held.app);
+		held.div.remove();
+		headers.delete(id);
+	};
+
+	const codeViewOptions = (style: DiffStyle) => ({
+		...pierreCodeViewOptions(style),
+		disableFileHeader: false,
+		// Presence of renderCustomHeader activates custom-header slot in Pierre's renderer.
+		renderCustomHeader: () => undefined,
+		itemMetrics: { ...PIERRE_ITEM_METRICS, diffHeaderHeight: HEADER_HEIGHT },
+		stickyHeaders: true,
+		layout: { paddingTop: 0, paddingBottom: 16, gap: 8 }
+	});
+
+	const placeholder = (file: CodeViewFile): FileDiffMetadata => {
+		const split = reservedRows(file, true);
+		const lines = reservedRows(file, false);
+		return {
+			name: file.name,
+			prevName: file.oldName,
+			type:
+				file.kind === "new"
+					? "new"
+					: file.kind === "deleted"
+						? "deleted"
+						: file.kind === "renamed"
+							? "rename-changed"
+							: "change",
+			hunks: [],
+			splitLineCount: split,
+			unifiedLineCount: lines,
+			isPartial: true,
+			deletionLines: [],
+			additionLines: []
+		} as FileDiffMetadata;
+	};
+
+	const metadataOf = (file: CodeViewFile): FileDiffMetadata => {
+		const parsed = entry(file.key);
+		if (parsed && "hunks" in parsed) return parsed;
+		return placeholder(file);
+	};
+
+	const noteOf = (file: CodeViewFile): string | undefined => {
+		const parsed = entry(file.key);
+		return file.note ?? (parsed && "note" in parsed ? parsed.note : undefined);
+	};
+
+	const bumpVersion = (key: string): number => {
+		const version = (versions.get(key) ?? 0) + 1;
+		versions.set(key, version);
+		return version;
+	};
+
+	const itemOf = (file: CodeViewFile): CodeViewDiffItem => {
+		const version = bumpVersion(file.key);
+		return {
+			id: file.key,
+			type: "diff",
+			fileDiff: metadataOf(file),
+			collapsed: isOpen ? !isOpen(file.key) : false,
+			version
+		};
+	};
+
+	$effect(() => {
+		const element = root;
+		if (!element) return;
+		let disposed = false;
+
+		void (async () => {
+			try {
+				await start(element);
+			} catch (error) {
+				if (!disposed) initError = "The diff viewer could not start in this browser.";
+				console.error("Failed to start the diff viewer:", error);
+			}
+		})();
+
+		async function start(element: HTMLElement) {
+			const pool = await getPierreWorkerPool();
+			if (disposed || !root) return;
+
+			const instance = new CodeView(codeViewOptions(diffStyle), pool, true);
+
+			let filled = false;
+			instance.setSlotCoordinator({
+				hasHeaderRenderers: true,
+				hasAnnotationRenderer: false,
+				hasGutterRenderer: false,
+				onSnapshotChange: (snapshot) => {
+					if (!snapshot) {
+						for (const id of [...headers.keys()]) dropHeader(id);
+						return;
+					}
+					const live = new Set(snapshot.map((rendered) => rendered.id));
+					for (const id of [...headers.keys()]) if (!live.has(id)) dropHeader(id);
+					for (const rendered of snapshot) {
+						if (!headers.has(rendered.id)) mountHeader(rendered);
+						rendered.element.toggleAttribute("data-pending", !entry(rendered.id));
+					}
+					if (!filled) {
+						filled = true;
+						requestContents();
+					}
+				}
+			});
+
+			instance.setup(element);
+			instance.setItems(files.map(itemOf));
+			appliedStyle = untrack(() => diffStyle);
+			appliedFiles = files;
+			instance.render(true);
+			view = instance;
+			requestContents();
+		}
+
+		return () => {
+			disposed = true;
+			for (const id of [...headers.keys()]) dropHeader(id);
+			view?.cleanUp();
+			view = undefined;
+		};
+	});
+
+	const requestContents = () => {
+		if (!view || !onWant) return;
+		const rendered = view.getRenderedItems();
+		if (!rendered.length) return;
+		const first = files.findIndex((file) => file.key === rendered[0]?.id);
+		if (first < 0) return;
+		if (rendered[0]) onFocus?.(rendered[0].id);
+		const last = first + rendered.length;
+		for (const file of files.slice(
+			Math.max(0, first - LOOKAHEAD_ITEMS),
+			last + LOOKAHEAD_ITEMS
+		)) {
+			if (!entry(file.key)) onWant(file.key);
+		}
+	};
+
+	$effect(() => {
+		const instance = view;
+		if (!instance) return;
+		return instance.subscribeToScroll(() => requestContents());
+	});
+
+	$effect(() => {
+		const instance = view;
+		if (!instance) return;
+		for (const file of files) {
+			const open = isOpen ? isOpen(file.key) : true;
+			if (openState.get(file.key) !== open) openState.set(file.key, open);
+			const item = instance.getItem(file.key);
+			if (item?.type !== "diff" || item.collapsed === !open) continue;
+			instance.updateItem({ ...item, collapsed: !open, version: bumpVersion(file.key) });
+		}
+	});
+
+	$effect(() => {
+		const instance = view;
+		if (!instance) return;
+		for (const file of files) {
+			const parsed = entry(file.key);
+			if (parsed && "note" in parsed && !file.note) {
+				if (untrack(() => noteState.get(file.key)) !== parsed.note) {
+					noteState.set(file.key, parsed.note);
+				}
+				continue;
+			}
+			if (!parsed || !("hunks" in parsed)) continue;
+			const current = untrack(() => instance.getItem(file.key));
+			if (current?.type === "diff" && current.fileDiff === parsed) continue;
+			instance.updateItem(itemOf(file));
+		}
+	});
+
+	let appliedStyle: DiffStyle | undefined;
+	let appliedFiles: CodeViewFile[] | undefined;
+	$effect(() => {
+		const instance = view;
+		if (!instance) return;
+		if (appliedStyle !== diffStyle) {
+			appliedStyle = diffStyle;
+			appliedFiles = files;
+			instance.setOptions(codeViewOptions(diffStyle));
+			instance.setItems(files.map(itemOf));
+		} else if (appliedFiles !== files) {
+			appliedFiles = files;
+			instance.setItems(files.map(itemOf));
+		}
+	});
+
+	export const scrollToFile = (key: string): number | undefined => {
+		const instance = view;
+		const top = instance?.getTopForItem(key);
+		if (!instance || top == null) return undefined;
+		root?.scrollIntoView({ block: "nearest" });
+		instance.scrollTo({ type: "item", id: key, align: "start", behavior: "instant" });
+		return top;
+	};
+</script>
+
+{#if initError}
+	<div class="flex min-h-32 items-center justify-center p-4">
+		<span class="typography-paragraph-small text-foreground-danger">{initError}</span>
+	</div>
+{:else}
+	<div class="relative flex min-h-0 flex-1 flex-col">
+		<div
+			bind:this={root}
+			class="codeview relative min-h-0 w-full flex-1 overflow-x-clip overflow-y-auto will-change-scroll contain-strict"
+		></div>
+	</div>
+{/if}

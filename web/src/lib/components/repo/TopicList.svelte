@@ -50,7 +50,9 @@
 			aria-hidden="true"
 		>
 			{#each topics as topic, i (topic)}
-				<span bind:this={tagRefs[i]} class="inline-flex shrink-0"><Tag color="gray">{topic}</Tag></span>
+				<span bind:this={tagRefs[i]} class="inline-flex shrink-0"
+					><Tag color="gray">{topic}</Tag></span
+				>
 			{/each}
 			<span bind:this={moreRef} class="inline-flex shrink-0"
 				><span class="text-foreground-default underline">+{topics.length} more</span></span

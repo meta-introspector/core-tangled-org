@@ -21,10 +21,6 @@ import type { CommitSummary } from "$lib/api/repo";
 
 type DiffSrc = ShTangledGitDefs.DiffSrc;
 
-// a sanity ceiling, not a render budget: contents are fetched per card on demand,
-// so this only stops a pathological diff from queueing unbounded work
-const FILE_LIMIT = 300;
-
 // pierre renders roughly one row per line pair, plus a little chrome per hunk. only
 // used to reserve height under a pending card, so an estimate is enough
 const HUNK_CHROME_LINES = 2;
@@ -64,8 +60,7 @@ export interface PullDiffFile {
 	stat: { insertions: number; deletions: number };
 	// rough rendered height, so a card can reserve space before its text lands
 	lines: number;
-	// set when there is nothing to render: binary, submodule, too large, or past
-	// the ceiling. a file with a note has no `sides` to fetch
+	// Explains unrenderable files (binary, submodule, oversized); suppresses sides fetch.
 	note?: string;
 	sides?: { lhs: DiffSrc; rhs: DiffSrc };
 }
@@ -79,8 +74,6 @@ export type ContentsSource =
 export interface PullDiff {
 	files: PullDiffFile[];
 	stat: DiffStat;
-	// how many files were listed but left unrendered by the ceiling
-	truncated: number;
 	contents: ContentsSource;
 }
 
@@ -91,6 +84,50 @@ export interface FilePair {
 }
 
 export type FileContentsResult = FilePair | { note: string };
+
+export const DIFF_TOO_LARGE_MESSAGE = "diff payload exceeds the ssr byte cap";
+
+export class DiffTooLargeError extends Error {
+	constructor() {
+		super(DIFF_TOO_LARGE_MESSAGE);
+		this.name = "DiffTooLargeError";
+	}
+}
+
+export const isDiffTooLarge = (cause: unknown): boolean =>
+	cause instanceof DiffTooLargeError ||
+	(cause instanceof Error && cause.message === DIFF_TOO_LARGE_MESSAGE);
+
+// Aborts streamed response when body exceeds maxBytes to trigger client-side fetch.
+export const cappedFetch =
+	(fetch: typeof globalThis.fetch, maxBytes: number): typeof globalThis.fetch =>
+	async (input, init) => {
+		const response = await fetch(input, init);
+		const body = response.body;
+		if (!response.ok || !body) return response;
+		const reader = body.getReader();
+		let total = 0;
+		const stream = new ReadableStream<Uint8Array>({
+			async pull(controller) {
+				const { done, value } = await reader.read();
+				if (done) {
+					controller.close();
+					return;
+				}
+				total += value.byteLength;
+				if (total > maxBytes) {
+					await reader.cancel().catch(() => undefined);
+					controller.error(new DiffTooLargeError());
+					return;
+				}
+				controller.enqueue(value);
+			},
+			cancel: () => {
+				void reader.cancel().catch(() => undefined);
+			}
+		});
+		return new Response(stream, { status: response.status, headers: response.headers });
+	};
 
 export const loadDiff = (deps: PullDiffDeps, spec: PullDiffSpec): Promise<PullDiff> => {
 	if (spec.kind === "diff") return plainDiff(deps, spec.repo, spec.version);
@@ -190,7 +227,7 @@ export const resolveChange = (
 // pierre diffs the two sides itself
 const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): PullDiff => {
 	const stat: DiffStat = { insertions: 0, deletions: 0, files_changed: diffs.length };
-	const files = diffs.map((file, index): PullDiffFile => {
+	const files = diffs.map((file): PullDiffFile => {
 		const fileStat = diffFileStat(file);
 		stat.insertions += fileStat.insertions;
 		stat.deletions += fileStat.deletions;
@@ -217,14 +254,10 @@ const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): PullDiff 
 		if (tooLarge(file.lhsSrc) || tooLarge(file.rhsSrc)) {
 			return { ...base, note: "This file is too large to display." };
 		}
-		if (index >= FILE_LIMIT) {
-			return { ...base, note: "Not rendered: too many files in this diff." };
-		}
-
 		return { ...base, sides: { lhs: file.lhsSrc, rhs: file.rhsSrc } };
 	});
 
-	return { files, stat, truncated: Math.max(diffs.length - FILE_LIMIT, 0), contents };
+	return { files, stat, contents };
 };
 
 const tooLarge = (src: DiffSrc): boolean => src.size > MAX_INLINE_SIZE;
@@ -232,8 +265,14 @@ const tooLarge = (src: DiffSrc): boolean => src.size > MAX_INLINE_SIZE;
 const renderedLines = (file: MirrorFileDiff): number =>
 	file.hunks.reduce((total, hunk) => total + hunk.lines.length + HUNK_CHROME_LINES, 0);
 
-// one side's text: inlined when gitmirror already sent it, otherwise a blob read.
-// `null` is a side that could not be read, which is not the same as an empty side
+// 429 burst limits, 5xx, and network drops are retryable; 404 is permanent.
+const isTransient = (cause: unknown): boolean => {
+	const status = (cause as { status?: unknown })?.status;
+	if (typeof status === "number") return status === 429 || status >= 500;
+	// a network failure carries no status at all
+	return cause instanceof TypeError;
+};
+
 const sideContents = async (
 	git: GitTarget,
 	ref: string | undefined,
@@ -245,12 +284,18 @@ const sideContents = async (
 	// the rebased tree an interdiff diffs against is reachable by no ref, so a
 	// missing inline side there can never be recovered
 	if (ref === undefined) return null;
-	const output = await blob(git, { ref, path: src.path }, MAX_INLINE_SIZE).catch(() => null);
+	// a rate-limited or briefly failing mirror is worth retrying; a blob that is
+	// really not there is not, so only the transient shape escapes
+	const output = await blob(git, { ref, path: src.path }, MAX_INLINE_SIZE).catch(
+		(cause: unknown) => {
+			if (isTransient(cause)) throw cause;
+			return null;
+		}
+	);
 	if (!output || output.encoding !== "utf-8") return null;
 	return output.content ?? "";
 };
 
-// phase two: one file's text, fetched when its card asks for it
 export const fetchSides = async (
 	deps: PullDiffDeps,
 	contents: ContentsSource,

@@ -1,7 +1,10 @@
 import { browser } from "$app/environment";
 import { redirect } from "@sveltejs/kit";
+import { formatPatchUrl } from "$lib/api/knotmirror";
+import { getPatchStream } from "$lib/api/patchStream";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { stream } from "$lib/api/load";
+import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 
 // nothing here touches the network: the commit list comes from the version layout, and
@@ -39,6 +42,28 @@ export const load: PageLoad = async (event) => {
 			route.changeId =
 				commits.find((commit) => commit.changeId?.startsWith(route.changeId))?.changeId ??
 				"";
+		}
+
+		// the patch carries the same versions the page is about to diff, so it
+		// downloads alongside the file list instead of after it - the component
+		// picks up whichever files have already parsed by the time it mounts.
+		// an interdiff's left side is a tree the mirror rebases in memory,
+		// reachable by no ref, so only a plain version diff has a patch to stream
+		if (
+			browser &&
+			route.mode === "diff" &&
+			route.base &&
+			route.head &&
+			parent.publicConfig.knotMirrorUrl &&
+			versionPage.sourceRepoDid
+		) {
+			getPatchStream(
+				formatPatchUrl(parent.publicConfig.knotMirrorUrl, {
+					repo: versionPage.sourceRepoDid as Did,
+					from: route.base,
+					to: route.head
+				})
+			);
 		}
 
 		return {

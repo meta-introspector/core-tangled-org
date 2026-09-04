@@ -1,7 +1,15 @@
 import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
 import { gitTarget } from "$lib/api/gitclient";
-import { fetchSides, loadDiff, resolveChange } from "$lib/api/pullDiff";
+import {
+	cappedFetch,
+	DiffTooLargeError,
+	isDiffTooLarge,
+	fetchSides,
+	loadDiff,
+	resolveChange,
+	type PullDiffFile
+} from "$lib/api/pullDiff";
 import type { MirrorFileDiff } from "$lib/api/gitmirror";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
@@ -99,7 +107,6 @@ describe("loadDiff", () => {
 		const diff = await loadDiff(deps, diffSpec);
 
 		expect(diff.stat).toEqual({ insertions: 3, deletions: 2, files_changed: 4 });
-		expect(diff.truncated).toBe(0);
 		expect(diff.contents).toEqual({ oldRef: "base", newRef: "head" });
 		expect(diff.files.map((file) => file.kind)).toEqual([
 			"changed",
@@ -339,5 +346,49 @@ describe("resolveChange", () => {
 			oldVersion: { base: "v1base", head: "aaa" },
 			version: { base: "bbbparent", head: "bbb" }
 		});
+	});
+});
+
+describe("cappedFetch", () => {
+	const bigJson = (bytes: number) =>
+		new Response("x".repeat(bytes), {
+			status: 200,
+			headers: { "content-type": "application/json" }
+		});
+
+	it("passes through bodies under the cap", async () => {
+		const capped = cappedFetch(
+			vi.fn(async () => json({ ok: true })),
+			1 << 20
+		);
+		const res = await capped("https://mirror.test/xrpc/nsid");
+		await expect(res.json()).resolves.toEqual({ ok: true });
+	});
+
+	it("fails fast once the body passes the cap", async () => {
+		const capped = cappedFetch(
+			vi.fn(async () => bigJson(4096)),
+			1024
+		);
+		const res = await capped("https://mirror.test/xrpc/nsid");
+		await expect(res.json()).rejects.toThrow(DiffTooLargeError);
+	});
+
+	it("is detectable through isDiffTooLarge", async () => {
+		const capped = cappedFetch(
+			vi.fn(async () => bigJson(4096)),
+			1024
+		);
+		const res = await capped("https://mirror.test/xrpc/nsid");
+		await expect(res.json().catch(isDiffTooLarge)).resolves.toBe(true);
+	});
+
+	it("does not touch non-ok responses", async () => {
+		const capped = cappedFetch(
+			vi.fn(async () => new Response("no", { status: 500 })),
+			8
+		);
+		const res = await capped("https://mirror.test/xrpc/nsid");
+		expect(res.status).toBe(500);
 	});
 });

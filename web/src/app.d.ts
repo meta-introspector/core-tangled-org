@@ -10,12 +10,18 @@ declare global {
 				moderationServiceDid: string;
 				turnstileSiteKey: string;
 				camoEnabled: boolean;
+				// when the server defers the diff fetch to the browser
+				ssrDiffMaxBytes: number;
 			};
 		}
 
 		interface Platform {
 			// worker service bindings, only present when running on Cloudflare
 			env?: {
+				// diff payloads above this many bytes are not buffered through the
+				// ssr worker; the page refetches them from the browser instead.
+				// "0" disables. defaults to 5 MiB
+				SSR_DIFF_MAX_BYTES?: string;
 				BOBBIN?: { fetch(request: Request): Promise<Response> };
 				// verified email → did lookup, populated once by cmd/email-did-migrate
 				EMAIL_DID?: { get(key: string): Promise<string | null> };

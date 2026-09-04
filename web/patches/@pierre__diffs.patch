@@ -1,0 +1,50 @@
+diff --git a/dist/components/VirtualizedFile.js b/dist/components/VirtualizedFile.js
+index abb195e6bf38e3a8f1e5c72f630f9c9809554774..45bc44ff026e3cb2c3020611e864acd2ea216934 100644
+--- a/dist/components/VirtualizedFile.js
++++ b/dist/components/VirtualizedFile.js
+@@ -431,12 +431,17 @@ var VirtualizedFile = class extends File {
+ 			const startingLine = Math.max(0, Math.min(idealStartHunk, totalHunksInFile)) * hunkLineCount;
+ 			const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
+ 			const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + startingLine * lineHeight;
+-			const renderedLines = Math.min(clampedTotalLines, lineCount - startingLine);
++			// tangled patch: the hunk-centered window under-allocates at the very end of
++			// content — render every remaining line when the item ends at the window bottom
++			const atContentEnd = sourceRowsBottom <= bottom + lineHeight;
++			const renderedLines = atContentEnd
++				? lineCount - startingLine
++				: Math.min(clampedTotalLines, lineCount - startingLine);
+ 			return {
+ 				startingLine,
+-				totalLines: clampedTotalLines,
++				totalLines: atContentEnd ? lineCount - startingLine : clampedTotalLines,
+ 				bufferBefore,
+-				bufferAfter: Math.max(0, (lineCount - startingLine - renderedLines) * lineHeight)
++				bufferAfter: atContentEnd ? 0 : Math.max(0, (lineCount - startingLine - renderedLines) * lineHeight)
+ 			};
+ 		}
+ 		const overflowHunks = totalHunks;
+diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
+index 3d48b53247ae3bd1f8b8c2b668efe084d723cdf5..c80c91b9c118f79f4826e64cafe65ff755c2da2d 100644
+--- a/dist/components/VirtualizedFileDiff.js
++++ b/dist/components/VirtualizedFileDiff.js
+@@ -734,13 +734,18 @@ var VirtualizedFileDiff = class extends FileDiff {
+ 		const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
+ 		const codeBufferBefore = hunkOffsets[startHunk] ?? 0;
+ 		const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + codeBufferBefore;
++		// tangled patch: at the very end of content the hunk-centered window
++		// under-allocates and leaves the final lines permanently unrendered at max
++		// scroll (12M+ px mega-diffs). when the item's rows end within a line-height
++		// of the window bottom, render every remaining line.
++		const atContentEnd = fileTop + codeRegionTop + codeHeight <= bottom + lineHeight;
+ 		const finalHunkIndex = startHunk + clampedTotalLines / hunkLineCount;
+ 		const bufferAfter = finalHunkIndex < hunkOffsets.length ? codeHeight - hunkOffsets[finalHunkIndex] : codeHeight - (absoluteLineTop - fileTop - codeRegionTop);
+ 		return {
+ 			startingLine,
+-			totalLines: clampedTotalLines,
++			totalLines: atContentEnd ? lineCount - startingLine : clampedTotalLines,
+ 			bufferBefore,
+-			bufferAfter: Math.max(0, bufferAfter)
++			bufferAfter: atContentEnd ? 0 : Math.max(0, bufferAfter)
+ 		};
+ 	}
+ };
