@@ -26,6 +26,7 @@ import {
 	clearActive,
 	dropAccount,
 	loadAccounts,
+	loadOrgDids,
 	persistActive,
 	readActiveDid,
 	reconcileAccounts,
@@ -161,6 +162,21 @@ const isDeadSessionError = (cause: unknown): boolean =>
 		cause.status === 400 &&
 		(cause.error === "invalid_grant" || cause.error === "invalid_token"));
 
+export const refreshSessionCandidates = (
+	activeDid: Did | null,
+	currentDid: Did | null,
+	storedDids: readonly Did[],
+	orgDids: readonly Did[]
+): Did[] => {
+	const candidates: Did[] = [];
+	for (const candidate of [activeDid, currentDid, ...storedDids]) {
+		if (candidate && !orgDids.includes(candidate) && !candidates.includes(candidate)) {
+			candidates.push(candidate);
+		}
+	}
+	return candidates;
+};
+
 const resolveProfile = async (
 	identifier: string,
 	bobbinUrl: string
@@ -219,7 +235,11 @@ export const createAuth = (
 
 	// merge atcute's stored sessions with persisted account metadata.
 	const syncAccounts = () => {
-		accounts = reconcileAccounts(browser ? listStoredSessions() : [], loadAccounts());
+		accounts = reconcileAccounts(
+			browser ? listStoredSessions() : [],
+			loadAccounts(),
+			loadOrgDids()
+		);
 		saveAccounts(accounts);
 	};
 
@@ -258,7 +278,7 @@ export const createAuth = (
 			addedAt: Math.floor(Date.now() / 1000)
 		});
 		saveAccounts(meta);
-		accounts = reconcileAccounts(listStoredSessions(), meta);
+		accounts = reconcileAccounts(listStoredSessions(), meta, loadOrgDids());
 		persistActive(did, nextProfile.handle);
 	};
 
@@ -350,10 +370,12 @@ export const createAuth = (
 		state = { kind: "loading", did: previousDid, profile: previousProfile };
 		syncAccounts();
 
-		const candidates: Did[] = [];
-		for (const candidate of [readActiveDid(), currentDid(), ...listStoredSessions()]) {
-			if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
-		}
+		const candidates = refreshSessionCandidates(
+			readActiveDid(),
+			currentDid(),
+			listStoredSessions(),
+			loadOrgDids()
+		);
 
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
@@ -471,7 +493,7 @@ export const createAuth = (
 
 		otherAgents.delete(did);
 		saveAccounts(dropAccount(loadAccounts(), did));
-		accounts = reconcileAccounts(listStoredSessions(), loadAccounts());
+		accounts = reconcileAccounts(listStoredSessions(), loadAccounts(), loadOrgDids());
 
 		if (wasActive) {
 			for (const account of accounts) {

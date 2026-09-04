@@ -10,7 +10,7 @@ import {
 	getSession
 } from "@atcute/oauth-browser-client";
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth, resumeSignIn } from "$lib/auth.svelte";
+import { createAuth, refreshSessionCandidates, resumeSignIn } from "$lib/auth.svelte";
 import { consumePendingCallback } from "$lib/auth/pending";
 
 interface MockAgent {
@@ -61,6 +61,21 @@ const liveSession = (did: Did): Session => ({ info: { sub: did } }) as unknown a
 beforeEach(() => {
 	vi.clearAllMocks();
 	MockedUserAgent.instances.length = 0;
+});
+
+describe("refreshSessionCandidates", () => {
+	it("excludes delegated organization sessions even when one was active", () => {
+		const org = "did:plc:org" as Did;
+		const bob = "did:plc:bob" as Did;
+
+		expect(refreshSessionCandidates(org, org, [org, alice, bob], [org])).toEqual([alice, bob]);
+	});
+
+	it("deduplicates personal session candidates in priority order", () => {
+		const bob = "did:plc:bob" as Did;
+
+		expect(refreshSessionCandidates(alice, bob, [bob, alice], [])).toEqual([alice, bob]);
+	});
 });
 
 describe("agentFor", () => {
