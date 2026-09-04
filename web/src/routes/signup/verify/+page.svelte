@@ -8,6 +8,12 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import { pingIndexNow } from "$lib/api/indexnow";
+	import {
+		isValidSubdomain,
+		SUBDOMAIN_MAX_LENGTH,
+		SUBDOMAIN_MIN_LENGTH,
+		SUBDOMAIN_PATTERN
+	} from "$lib/subdomain";
 
 	const appPath = (path: string) => resolve(path as "/");
 
@@ -15,15 +21,9 @@
 
 	const missingToken = $derived(!page.url.searchParams.get("token"));
 
-	const usernameRegex = /^[a-z0-9]([a-z0-9-]{2,61}[a-z0-9])?$/;
 	let username = $state("");
 	let password = $state("");
-	const valid = $derived(
-		username.length >= 4 &&
-			username.length <= 63 &&
-			usernameRegex.test(username) &&
-			password.length >= 8
-	);
+	const valid = $derived(isValidSubdomain(username) && password.length >= 8);
 
 	let done = $state<{ handle: string } | null>(null);
 
@@ -112,8 +112,10 @@
 					autocapitalize="none"
 					spellcheck="false"
 					required
+					minlength={SUBDOMAIN_MIN_LENGTH}
+					maxlength={SUBDOMAIN_MAX_LENGTH}
 					autocomplete="username"
-					pattern={usernameRegex.source}
+					pattern={SUBDOMAIN_PATTERN.source}
 					title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
 					error={!!submit.error}
 					class="w-full"
