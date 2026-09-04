@@ -1,5 +1,13 @@
 import { env } from "$env/dynamic/private";
 
+// accepts "0" to disable a limit; non-numeric values fall back
+const bytes = (value: string | undefined, fallback: number) => {
+	const raw = value?.trim();
+	if (!raw) return fallback;
+	const parsed = Number(raw);
+	return Number.isFinite(parsed) && parsed >= 0 ? parsed : fallback;
+};
+
 const cleanUrl = (value: string | undefined, fallback: string) => {
 	const raw = value?.trim() || fallback;
 	return raw.replace(/\/+$/, "");
@@ -19,6 +27,8 @@ export type WebConfig = {
 	avatarSecret: string;
 	moderationServiceDid: string;
 	turnstileSiteKey: string;
+	/** see SSR_DIFF_MAX_BYTES */
+	ssrDiffMaxBytes: number;
 };
 
 export type PublicWebConfig = Pick<
@@ -30,6 +40,7 @@ export type PublicWebConfig = Pick<
 	| "sitesDomain"
 	| "moderationServiceDid"
 	| "turnstileSiteKey"
+	| "ssrDiffMaxBytes"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -49,6 +60,9 @@ type WebConfigEnv = {
 	AVATAR_SHARED_SECRET?: string;
 	MODERATION_SERVICE_DID?: string;
 	TURNSTILE_SITE_KEY?: string;
+	/** diff payloads above this many bytes are not buffered through the ssr
+	 * worker; the page refetches them from the browser instead. "0" disables */
+	SSR_DIFF_MAX_BYTES?: string;
 };
 
 export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
@@ -62,7 +76,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
-	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? ""
+	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
+	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024)
 });
 
 export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
@@ -79,6 +94,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		sitesDomain: config.sitesDomain,
 		moderationServiceDid: config.moderationServiceDid,
 		turnstileSiteKey: config.turnstileSiteKey,
+		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

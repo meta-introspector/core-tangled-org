@@ -51,6 +51,12 @@ export default defineConfig({
 		allowedHosts: [".ts.net"],
 		watch
 	},
+	// pierre's worker entry pulls all of shiki (300+ lang/theme chunks). left to
+	// runtime discovery it triggers a re-optimize mid-page and in-flight dep
+	// requests 504 silently. dev-only, the production build ignores it
+	optimizeDeps: {
+		include: ["@pierre/diffs", "@pierre/diffs/worker", "@pierre/diffs/ssr"]
+	},
 	test: {
 		expect: {
 			requireAssertions: true

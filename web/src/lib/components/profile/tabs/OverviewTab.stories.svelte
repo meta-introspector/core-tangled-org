@@ -77,11 +77,13 @@
 			}
 		],
 		truncated: false
-	};	const { Story } = defineMeta({
+	};
+	const { Story } = defineMeta({
 		title: "Profile/OverviewTab",
 		component: OverviewTab,
 		tags: ["autodocs"],
-		args: { pinned, activity, handle: "wren.tngl.sh" }	});
+		args: { pinned, activity, handle: "wren.tngl.sh" }
+	});
 </script>
 
 <Story

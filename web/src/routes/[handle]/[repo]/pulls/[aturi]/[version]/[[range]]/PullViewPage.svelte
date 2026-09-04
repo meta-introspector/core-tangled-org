@@ -1,5 +1,7 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
+	import { browser } from "$app/environment";
+	import { goto, replaceState } from "$app/navigation";
+	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import { now as tidNow } from "@atcute/tid";
 	import BellPlus from "$icon/bell-plus";
@@ -26,9 +28,11 @@
 		resubmitPull
 	} from "$lib/api/pull";
 	import { gitTarget } from "$lib/api/gitclient";
+	import { getPatchStream } from "$lib/api/patchStream";
 	import { loadDiff, type PullDiffDeps, type PullDiffSpec } from "$lib/api/pullDiff";
+	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
-	import { getBranch, getMergeBase } from "$lib/api/knotmirror";
+	import { formatPatchUrl, getBranch, getMergeBase } from "$lib/api/knotmirror";
 	import { createAction, createLoad } from "$lib/action.svelte";
 	import { resizable } from "$lib/actions/resizable";
 	import { getAuth } from "$lib/auth.svelte";
@@ -294,8 +298,31 @@
 
 	const diff = createLoad(() => loadDiff(diffDeps, diffSpec));
 
+	// Interdiff left trees exist only in mirror memory; format-patch requires a ref.
+	const patchUrl = $derived(
+		diffSpec.kind === "diff" && diffDeps.git.via === "mirror"
+			? formatPatchUrl(diffDeps.git.ctx.serviceUrl, {
+					repo: data.sourceRepoDid,
+					from: diffSpec.version.base,
+					to: diffSpec.version.head
+				})
+			: undefined
+	);
+	// Lookup rather than effect to avoid an undefined frame triggering duplicate fetches.
+	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
+
+	let pullDiff = $state<{ jumpToFile: (path: string) => number | undefined }>();
 	const conflictAnchor = (filename: string) =>
-		diff.data?.files.some((file) => file.name === filename) ? `#file-${filename}` : undefined;
+		diff.data?.files.some((file) => file.name === filename) ? fileAnchor(filename) : undefined;
+
+	const jumpToConflict = (event: MouseEvent, filename: string, anchor: string) => {
+		if (event.metaKey || event.ctrlKey || event.shiftKey || event.button !== 0) return;
+		event.preventDefault();
+		// a hash on the page we are already on: nothing to resolve, nothing to load
+		// eslint-disable-next-line svelte/no-navigation-without-resolve
+		replaceState(anchor, page.state);
+		pullDiff?.jumpToFile(filename);
+	};
 
 	let discussionOpen = $state(true);
 	let discussion = $state<HTMLElement>();
@@ -605,7 +632,15 @@
 		<div use:stickyTrigger class="h-0"></div>
 		<!-- PR Diff -->
 		{#if pull.versions.length}
-			<PullDiff deps={diffDeps} diff={diff.data} error={diff.error} loading={diff.loading} />
+			<PullDiff
+				deps={diffDeps}
+				diff={diff.data}
+				error={diff.error}
+				loading={diff.loading}
+				{patchUrl}
+				{patch}
+				bind:this={pullDiff}
+			/>
 		{/if}
 	</div>
 	{#if discussionOpen}
@@ -687,9 +722,17 @@
 										<svelte:element
 											this={anchor ? "a" : "span"}
 											href={anchor}
+											onclick={anchor
+												? (event: MouseEvent) =>
+														jumpToConflict(
+															event,
+															conflict.filename,
+															anchor
+														)
+												: undefined}
 											class={[
 												"truncate px-2 typography-monospace-regular",
-												anchor && "hover:underline"
+												anchor && "cursor-pointer hover:underline"
 											]}
 											title={conflict.filename}
 										>

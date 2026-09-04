@@ -1,9 +1,19 @@
 import { error } from "@sveltejs/kit";
+import { browser } from "$app/environment";
 import { createBobbinClient } from "$lib/api/client";
 import { knotMirrorTarget } from "$lib/api/gitclient";
 import { commitAtRef, mirrorChangeId, toMirrorCommitDetail } from "$lib/api/gitmirror";
+import { formatPatchUrl } from "$lib/api/knotmirror";
+import { getPatchStream } from "$lib/api/patchStream";
 import { stream, toHttpError } from "$lib/api/load";
-import { loadDiff } from "$lib/api/pullDiff";
+import {
+	cappedFetch,
+	isDiffTooLarge,
+	loadDiff,
+	type PullDiffDeps,
+	type PullDiffSpec
+} from "$lib/api/pullDiff";
+
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
@@ -26,25 +36,50 @@ export const load: PageLoad = async (event) => {
 		);
 		if (!wire) error(404, "Commit not found");
 		const parentRef = wire.parents[0];
-		const diff = parentRef
-			? await loadDiff(
-					{
-						ctx,
-						git: knotMirrorTarget(parent.publicConfig, { repoDid }, event.fetch)
-					},
-					{
-						kind: "diff",
-						repo: repoDid,
-						version: { base: parentRef, head: wire.oid }
-					}
-				).catch((cause) => toHttpError(cause, "Could not load commit diff from the mirror"))
+		// the patch describes the same commit as the diff below, so it downloads
+		// alongside it instead of after it. the component picks up whichever files
+		// have already parsed by the time it mounts
+		if (browser && parentRef && parent.publicConfig.knotMirrorUrl) {
+			getPatchStream(
+				formatPatchUrl(parent.publicConfig.knotMirrorUrl, {
+					repo: repoDid,
+					from: parentRef,
+					to: wire.oid
+				})
+			);
+		}
+		const spec: PullDiffSpec | undefined = parentRef
+			? { kind: "diff", repo: repoDid, version: { base: parentRef, head: wire.oid } }
 			: undefined;
+		const git = knotMirrorTarget(parent.publicConfig, { repoDid }, event.fetch);
+		// the ssr worker has a memory ceiling a multi-megabyte diff payload blows
+		// through, so above the configured byte cap the body is abandoned mid-read
+		// and the page refetches the diff from the browser instead
+		const maxBytes = (await event.parent()).publicConfig.ssrDiffMaxBytes;
+		const diffDeps: PullDiffDeps = {
+			ctx:
+				!browser && maxBytes > 0
+					? { ...git.ctx, fetch: cappedFetch(git.ctx.fetch, maxBytes) }
+					: git.ctx,
+			git
+		};
+		let diff;
+		let diffSpec: PullDiffSpec | undefined;
+		try {
+			diff = spec ? await loadDiff(diffDeps, spec) : undefined;
+		} catch (cause) {
+			if (!isDiffTooLarge(cause)) {
+				toHttpError(cause, "Could not load commit diff from the mirror");
+			}
+			diffSpec = spec;
+		}
 		return {
 			repoDid,
 			commit: toMirrorCommitDetail(wire),
 			parent: parentRef ?? "",
 			changeId: mirrorChangeId(wire) ?? "",
 			diff,
+			diffSpec,
 			diffError: parentRef ? undefined : "Root commit diffs are not supported by the mirror."
 		};
 	});

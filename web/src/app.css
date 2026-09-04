@@ -14,6 +14,17 @@
 	}
 }
 
+/* UA widgets - scrollbars first among them - paint from color-scheme, not from
+   our var theme, so any scroller would carry a light system track over a dark
+   surface. one declaration at the root keeps every scrollbar - file tree, code
+   scroller, rails - matching the surface it sits on */
+html {
+	color-scheme: light;
+	@variant dark {
+		color-scheme: dark;
+	}
+}
+
 @theme {
 	--font-sans: "InterVariable", "system-ui", sans-serif, ui-sans-serif;
 	--font-mono:

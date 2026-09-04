@@ -18,7 +18,7 @@
 	const nestedTree = async ({ canvas, canvasElement, userEvent }: PlayContext) => {
 		await expect(canvas.getByRole("link", { name: "DiffView.svelte" })).toHaveAttribute(
 			"href",
-			"#file-src/lib/components/repo/DiffView.svelte"
+			"#file-src%2Flib%2Fcomponents%2Frepo%2FDiffView.svelte"
 		);
 		await expect(canvas.getByRole("link", { name: "package.json" })).toHaveAttribute(
 			"href",
