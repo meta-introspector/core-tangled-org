@@ -12,11 +12,12 @@ use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
 use jacquard_common::types::string::Datetime;
+use jacquard_identity::resolver::IdentityResolver as _;
 use lexicons::sh_tangled;
 use lexicons::sh_tangled::git::{
-    merge_commit, temp2::{get_blame, get_diff, get_interdiff, list_commits, merge_check}
+    merge_commit,
+    temp2::{get_blame, get_diff, get_interdiff, list_commits, merge_check},
 };
-use jacquard_identity::resolver::IdentityResolver as _;
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
 use tracing::info;
@@ -180,7 +181,6 @@ pub(crate) fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::Obje
         })?;
     Ok(oid)
 }
-
 
 // ── blame ──────────────────────────────────────────────────────────────
 
@@ -728,9 +728,7 @@ pub(crate) async fn merge_commit(
             .knot_endpoint()
             // TODO(post-1.0): remove legacy `#atproto_pds` fallback
             .or_else(|| document.pds_endpoint())
-            .ok_or_else(|| {
-                XrpcError::InvalidRequest(format!("{repo} declares no knot service"))
-            })?;
+            .ok_or_else(|| XrpcError::InvalidRequest(format!("{repo} declares no knot service")))?;
         let knot = safe_knot_host(endpoint.as_str(), state.knot_policy).map_err(|_reason| {
             XrpcError::InvalidRequest(format!("{repo} declares invalid knot service endpoint"))
         })?;
@@ -769,8 +767,7 @@ pub(crate) async fn merge_commit(
         })?;
 
         // 4. push the merged tip to the target repository
-        let mut transport =
-            crate::git_transport::HttpTransport::new(http, remote.clone(), token);
+        let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(
                 &mut transport,
@@ -1362,7 +1359,10 @@ mod merge_commit_tests {
             server_protocol_version: gix_transport::Protocol::V1,
             capabilities,
             remote_refs: [
-                (gix::refs::FullName::try_from("refs/heads/main").unwrap(), onto),
+                (
+                    gix::refs::FullName::try_from("refs/heads/main").unwrap(),
+                    onto,
+                ),
                 (
                     gix::refs::FullName::try_from("refs/heads/elsewhere").unwrap(),
                     gix::ObjectId::from_hex(b"1111111111111111111111111111111111111111").unwrap(),
@@ -1409,7 +1409,10 @@ mod merge_commit_tests {
             ],
         );
         git_stdin(&knot, &["unpack-objects", "-q"], &pack);
-        git(&knot, &["update-ref", "refs/heads/main", &merged.to_string()]);
+        git(
+            &knot,
+            &["update-ref", "refs/heads/main", &merged.to_string()],
+        );
         // Walks every object the branch reaches and fails on one that is not there.
         git(&knot, &["fsck", "--connectivity-only", "--no-dangling"]);
         assert_eq!(
@@ -1450,8 +1453,14 @@ mod merge_commit_tests {
             "the tagged repo path is not part of the knot's base"
         );
         assert_eq!(base("http://knot.example"), Err("is not https"));
-        assert_eq!(base("https://127.0.0.1/repo/abc"), Err("is a private address"));
-        assert_eq!(base("https://localhost/repo/abc"), Err("is a private address"));
+        assert_eq!(
+            base("https://127.0.0.1/repo/abc"),
+            Err("is a private address")
+        );
+        assert_eq!(
+            base("https://localhost/repo/abc"),
+            Err("is a private address")
+        );
         assert_eq!(base("not a url"), Err("is not a usable base URL"));
 
         // The local-development hatch: the same endpoints, minus both guards.

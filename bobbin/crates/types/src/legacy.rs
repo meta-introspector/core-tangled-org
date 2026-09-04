@@ -174,7 +174,6 @@ pub struct LegacyCollaborator<S: BosStr = DefaultStr> {
     pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
 }
 
-
 #[derive(Debug, Deserialize)]
 #[serde(
     rename_all = "camelCase",

@@ -88,7 +88,10 @@ impl TransportWithoutIO for HttpTransport {
         false
     }
 
-    fn configure(&mut self, _config: &dyn Any) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
+    fn configure(
+        &mut self,
+        _config: &dyn Any,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync + 'static>> {
         Ok(())
     }
 }
@@ -102,7 +105,10 @@ impl async_io::Transport for HttpTransport {
         service: Service,
         _extra_parameters: &'a [(&'a str, Option<&'a str>)],
     ) -> Result<SetServiceResponse<'_>, client::Error> {
-        let url = append_url(&self.url, &format!("info/refs?service={}", service.as_str()));
+        let url = append_url(
+            &self.url,
+            &format!("info/refs?service={}", service.as_str()),
+        );
         let response = self
             .http
             .get(url)
@@ -128,9 +134,13 @@ impl async_io::Transport for HttpTransport {
             let line_ = line_reader
                 .peek_line()
                 .await
-                .ok_or(client::Error::ExpectedLine("capabilities, version or service"))???;
+                .ok_or(client::Error::ExpectedLine(
+                    "capabilities, version or service",
+                ))???;
             let line = line_.as_text().ok_or(client::Error::ExpectedLine("text"))?;
-            line.as_bstr().strip_prefix(b"# service=").map(<[u8]>::to_vec)
+            line.as_bstr()
+                .strip_prefix(b"# service=")
+                .map(<[u8]>::to_vec)
         };
         if let Some(announced_service) = announced_service {
             if announced_service != service.as_str().as_bytes() {
@@ -179,7 +189,10 @@ impl async_io::Transport for HttpTransport {
                 let response = http
                     .post(url)
                     .header(reqwest::header::USER_AGENT, USER_AGENT)
-                    .header(reqwest::header::CONTENT_TYPE, content_type(service, "request"))
+                    .header(
+                        reqwest::header::CONTENT_TYPE,
+                        content_type(service, "request"),
+                    )
                     .header(reqwest::header::ACCEPT, content_type(service, "result"))
                     .bearer_auth(&token)
                     .body(body)
@@ -215,7 +228,11 @@ fn content_type(service: Service, kind: &str) -> String {
 }
 
 /// Reject anything but the smart protocol, which is the only one either side speaks.
-fn check_content_type(response: &reqwest::Response, service: Service, kind: &str) -> io::Result<()> {
+fn check_content_type(
+    response: &reqwest::Response,
+    service: Service,
+    kind: &str,
+) -> io::Result<()> {
     let wanted = content_type(service, kind);
     let found = response
         .headers()
@@ -234,7 +251,11 @@ fn check_content_type(response: &reqwest::Response, service: Service, kind: &str
 struct BodyWriter(Rc<RefCell<Vec<u8>>>);
 
 impl AsyncWrite for BodyWriter {
-    fn poll_write(self: Pin<&mut Self>, _cx: &mut Context<'_>, buf: &[u8]) -> Poll<io::Result<usize>> {
+    fn poll_write(
+        self: Pin<&mut Self>,
+        _cx: &mut Context<'_>,
+        buf: &[u8],
+    ) -> Poll<io::Result<usize>> {
         self.0.borrow_mut().extend_from_slice(buf);
         Poll::Ready(Ok(buf.len()))
     }
@@ -276,7 +297,11 @@ impl ResponseBody {
 }
 
 impl AsyncRead for ResponseBody {
-    fn poll_read(self: Pin<&mut Self>, cx: &mut Context<'_>, buf: &mut [u8]) -> Poll<io::Result<usize>> {
+    fn poll_read(
+        self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        buf: &mut [u8],
+    ) -> Poll<io::Result<usize>> {
         let this = self.get_mut();
         if let Some(pending) = this.pending.as_mut() {
             let body = ready!(pending.as_mut().poll(cx));
@@ -292,8 +317,8 @@ impl AsyncRead for ResponseBody {
 mod tests {
     use super::*;
     use futures_lite::{AsyncBufReadExt as _, AsyncWriteExt as _};
-    use gix_transport::client::async_io::Transport as _;
     use gix_transport::client::async_io::ReadlineBufRead as _;
+    use gix_transport::client::async_io::Transport as _;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 
     fn pkt(line: &str) -> String {
@@ -315,7 +340,11 @@ mod tests {
                 let mut request = Vec::new();
                 let mut byte = [0u8; 1];
                 while !request.ends_with(b"\r\n\r\n") {
-                    assert_eq!(socket.read(&mut byte).await.unwrap(), 1, "request cut short");
+                    assert_eq!(
+                        socket.read(&mut byte).await.unwrap(),
+                        1,
+                        "request cut short"
+                    );
                     request.push(byte[0]);
                 }
                 let head = String::from_utf8(request).unwrap().to_lowercase();
@@ -359,7 +388,9 @@ mod tests {
             format!(
                 "{}0000{}0000",
                 pkt("# service=git-receive-pack\n"),
-                pkt(&format!("{tip} refs/heads/main\0report-status side-band-64k\n")),
+                pkt(&format!(
+                    "{tip} refs/heads/main\0report-status side-band-64k\n"
+                )),
             ),
             format!("{}{}0000", pkt("unpack ok\n"), pkt("ok refs/heads/main\n")),
         ])
@@ -369,7 +400,10 @@ mod tests {
             HttpTransport::new(reqwest::Client::new(), url, "a.service.jwt".to_owned());
         // Scoped: the response borrows the transport, which the request below needs back.
         {
-            let response = transport.handshake(Service::ReceivePack, &[]).await.unwrap();
+            let response = transport
+                .handshake(Service::ReceivePack, &[])
+                .await
+                .unwrap();
             assert_eq!(response.actual_protocol, Protocol::V1);
             assert!(response.capabilities.contains("report-status"));
             let mut refs = response.refs.expect("v1 advertises refs");
