@@ -15,6 +15,7 @@ import {
 const TREE_NSID = "sh.tangled.git.temp.getTree";
 const ENTRY_NSID = "sh.tangled.git.temp.getEntry";
 const BLOB_NSID = "sh.tangled.git.temp.getBlob";
+const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
 const LOG_NSID = "sh.tangled.git.temp.listCommits";
 const BRANCHES_NSID = "sh.tangled.git.temp.listBranches";
 const TAGS_NSID = "sh.tangled.git.temp.listTags";
@@ -57,6 +58,14 @@ export const blobRawUrl = (
 	serviceUrl: string,
 	params: { repo: string; ref: string; path: string }
 ): string => buildUrl(serviceUrl, BLOB_NSID, params).toString();
+
+// the mirror streams `git format-patch --stdout` for a range, which is the only
+// way to get a large diff in one response: the knot builds the whole thing as
+// json first and refuses anything past its 5MB response ceiling
+export const formatPatchUrl = (
+	serviceUrl: string,
+	params: { repo: string; from: string; to: string }
+): string => buildUrl(serviceUrl, FORMAT_PATCH_NSID, params).toString();
 
 // same heuristic as git: a null byte in the first chunk means binary
 const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);

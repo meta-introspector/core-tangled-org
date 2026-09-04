@@ -46,6 +46,8 @@ func (x *Xrpc) FormatPatch(w http.ResponseWriter, r *http.Request) {
 	cmd.Stderr = stderr
 
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// a format-patch range is immutable by commit sha, so edges may cache it
+	w.Header().Set("Cache-Control", "public, max-age=3600, s-maxage=86400, immutable")
 	cmd.Stdout = w
 	if err := cmd.Run(); err != nil {
 		l.Error("running format-patch", "err", err, "stderr", stderr.String())

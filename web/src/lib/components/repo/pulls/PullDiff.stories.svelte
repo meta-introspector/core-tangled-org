@@ -363,7 +363,6 @@ export const formatPercent = (ratio: number): string => {
 	const skeletonDiff: PullDiffData = {
 		files: skeletonFixtureFiles,
 		stat: stat(skeletonFixtureFiles),
-		truncated: 0,
 		contents: { inlineOld: false, oldRef: "old-ref", newRef: "new-ref" }
 	};
 
@@ -372,7 +371,6 @@ export const formatPercent = (ratio: number): string => {
 	const diff: PullDiffData = {
 		files: mixedFiles,
 		stat: stat(mixedFiles),
-		truncated: 0,
 		contents: { inlineOld: false, oldRef: "old-ref", newRef: "new-ref" }
 	};
 
@@ -385,27 +383,6 @@ export const formatPercent = (ratio: number): string => {
 </script>
 
 <Story name="Mixed file kinds" />
-
-<Story
-	name="Truncated"
-	args={{
-		diff: {
-			...diff,
-			files: [
-				...mixedFiles,
-				{
-					key: "generated/huge.lock→generated/huge.lock",
-					name: "generated/huge.lock",
-					kind: "changed",
-					stat: { insertions: 0, deletions: 0 },
-					lines: 0,
-					note: "Not rendered: too many files in this diff."
-				}
-			],
-			truncated: 1
-		}
-	}}
-/>
 
 <Story
 	name="No change between two revisions"

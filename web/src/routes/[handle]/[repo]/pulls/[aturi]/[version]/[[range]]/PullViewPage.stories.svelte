@@ -233,10 +233,27 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 <Story
 	name="Conflicted"
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
-	play={async ({ canvas }) => {
+	play={async ({ canvas, canvasElement }) => {
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: /merge \(rebase\)/i })).toBeDisabled()
 		);
+		// a conflicted file is a link into the diff, and the diff virtualizes its
+		// cards: the click has to hand the scroller the file instead of leaving
+		// the browser hunting for an element id that never exists
+		const conflict = await waitFor(() =>
+			canvas.getByTitle("src/lib/components/notifications/NotificationList.svelte")
+		);
+		await expect(conflict).toHaveAttribute(
+			"href",
+			"#file-src%2Flib%2Fcomponents%2Fnotifications%2FNotificationList.svelte"
+		);
+		await userEvent.click(conflict);
+		// the scroller, not the browser, honours the anchor: proof is that the
+		// second file is under the reader after the click
+		const scroller = canvasElement.querySelector(".codeview");
+		await waitFor(() => expect(scroller?.scrollTop ?? 0).toBeGreaterThan(0), {
+			timeout: 5000
+		});
 	}}
 />
 

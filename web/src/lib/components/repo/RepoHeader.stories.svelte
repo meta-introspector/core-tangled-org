@@ -5,7 +5,10 @@
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
-	type InteractionPlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "userEvent">;
+	type InteractionPlayContext = Pick<
+		StoryContext<Record<string, unknown>>,
+		"canvas" | "userEvent"
+	>;
 
 	// the star control is the same ButtonGroup signed in or out, so it always
 	// stands exactly as tall as the fork group beside it

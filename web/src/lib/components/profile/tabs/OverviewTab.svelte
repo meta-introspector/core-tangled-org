@@ -2,7 +2,11 @@
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
 	import ProfileActivity from "$lib/components/profile/ProfileActivity.svelte";
-	import { repoKey, type ProfileActivityData, type RepoCardData } from "$lib/components/profile/types";
+	import {
+		repoKey,
+		type ProfileActivityData,
+		type RepoCardData
+	} from "$lib/components/profile/types";
 	interface Props {
 		pinned: RepoCardData[];
 		activity: ProfileActivityData;

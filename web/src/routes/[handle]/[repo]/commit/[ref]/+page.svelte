@@ -1,8 +1,8 @@
 <script lang="ts">
-	import type { ResourceUri } from "@atcute/lexicons";
 	import { page } from "$app/state";
 	import { createBobbinClient } from "$lib/api/client";
 	import { knotMirrorTarget } from "$lib/api/gitclient";
+	import { formatPatchUrl } from "$lib/api/knotmirror";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import type { CommitDetail } from "$lib/api/repo";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -37,9 +37,18 @@
 		authorDid: author?.did,
 		authorHandle: author?.handle
 	} satisfies CommitDetail}
+	{@const patchPreload =
+		commitPage.diffSpec && commitPage.parent && data.publicConfig.knotMirrorUrl
+			? formatPatchUrl(data.publicConfig.knotMirrorUrl, {
+					repo: commitPage.repoDid,
+					from: commitPage.parent,
+					to: data.ref
+				})
+			: undefined}
 	{@const mirror = {
 		diff: commitPage.diff,
 		error: commitPage.diffError,
+		pendingSpec: commitPage.diffSpec,
 		deps: {
 			ctx: createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl }),
 			git: knotMirrorTarget(
@@ -49,17 +58,24 @@
 			)
 		}
 	}}
+	{#if patchPreload}
+		<!-- In body because svelte:head cannot be placed inside conditional blocks. -->
+		<link
+			rel="preload"
+			href={patchPreload}
+			as="fetch"
+			crossorigin="anonymous"
+			fetchpriority="high"
+		/>
+	{/if}
 	<CommitView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
-		repoUri={repo.uri as ResourceUri}
 		repoDid={commitPage.repoDid}
-		bobbinUrl={data.publicConfig.bobbinUrl}
 		ref={data.ref}
 		{commit}
 		parent={commitPage.parent}
 		changeId={commitPage.changeId}
-		files={[]}
 		{mirror}
 		{diffStyle}
 		{pipelineStatuses}

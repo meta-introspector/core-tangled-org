@@ -33,10 +33,10 @@
 </script>
 
 <script lang="ts">
-	import type { DiffStat } from "$lib/api/diff";
+	import type { LineStat } from "$lib/api/diff";
 
 	interface Props {
-		stat: DiffStat;
+		stat: LineStat;
 		class?: string;
 		size?: DiffStatPillVariants["size"];
 		variant?: DiffStatPillVariants["variant"];
