@@ -6,6 +6,7 @@
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
 	import { putIssue } from "$lib/api/issue";
+	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
@@ -90,6 +91,12 @@
 			createEntitySubscription(agent, entityUri).catch((err) => {
 				console.error("Failed to auto-subscribe to issue:", err);
 			});
+
+			// TODO: indexnow send needs to happen after awaitRecord
+			if (typeof window !== "undefined") {
+				const issuePath = window.location.pathname.replace(/\/new\/?$/, `/${targetRkey}`);
+				pingIndexNow(`https://tangled.org${issuePath}`);
+			}
 		}
 		onsaved?.(saved);
 	});
