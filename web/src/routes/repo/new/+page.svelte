@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import BookPlus from "$icon/book-plus";
 	import { createRepo } from "$lib/api/repoCreate";
 	import Card from "$lib/components/ui/Card.svelte";
@@ -16,9 +17,7 @@
 		});
 </script>
 
-<svelte:head>
-	<title>New repository &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="New repository" />
 
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">

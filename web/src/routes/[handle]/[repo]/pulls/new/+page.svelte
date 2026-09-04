@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
 	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -18,13 +19,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title
-		>New pull &middot; {decodeURIComponent(page.params.handle ?? "")}/{decodeURIComponent(
-			page.params.repo ?? ""
-		)} &middot; Tangled</title
-	>
-</svelte:head>
+<Meta noindex title="New pull · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(page.params.repo ?? '')}" />
 
 <TabPanel class="py-6">
 	<Pending>

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import { persistActive } from "$lib/auth/accounts";
@@ -34,9 +35,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Signing in &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Signing in" />
 
 {#if auth.state.kind === "failed"}
 	<section class="mx-auto flex max-w-md flex-col items-center gap-4 px-7 py-16 text-center">

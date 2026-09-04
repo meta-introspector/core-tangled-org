@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import { beginSignup, resendSignup } from "$lib/api/signup";
@@ -45,9 +46,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Sign up &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Sign up" />
 
 <section class="w-full max-w-md">
 	<div class="mb-4 flex flex-col items-center">

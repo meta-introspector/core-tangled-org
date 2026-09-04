@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { browser } from "$app/environment";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
@@ -193,9 +194,7 @@
 	});
 </script>
 
-<svelte:head>
-	<title>Welcome &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="Welcome" />
 
 <div class="flex min-h-screen w-full items-start justify-center px-4 pt-16 pb-8">
 	<main class="w-full max-w-3xl">

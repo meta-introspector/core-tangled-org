@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import LineSquiggle from "$icon/line-squiggle";
 	import { goto } from "$app/navigation";
 	import type { ResolvedPathname } from "$app/types";
@@ -12,10 +13,7 @@
 	};
 </script>
 
-<svelte:head>
-	<meta name="robots" content="noindex, nofollow" />
-	<title>New string &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="New string" />
 
 <div class="mx-auto w-full max-w-5xl px-4 py-12">
 	<div class="flex flex-col gap-2 p-2">
