@@ -8,8 +8,8 @@ use futures::stream::StreamExt;
 use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange};
-use knot_git::{ArchiveLimit, Layout, Repo};
 use knot_fixtures::UNSHARED_SSH;
+use knot_git::{ArchiveLimit, Layout, Repo};
 use knot_index::{Index, Resolved};
 use knot_pack::MaxWireBytes;
 use knot_runtime::{
@@ -1809,11 +1809,7 @@ fn ssh_bare_as(key_path: &str, user: &str, port: u16) -> (bool, String) {
     let out = Command::new("ssh")
         .args(["-i", key_path])
         .args(UNSHARED_SSH.split_whitespace())
-        .args([
-            "-p",
-            &port.to_string(),
-            &format!("{user}@127.0.0.1"),
-        ])
+        .args(["-p", &port.to_string(), &format!("{user}@127.0.0.1")])
         .output()
         .expect("ssh runs");
     (

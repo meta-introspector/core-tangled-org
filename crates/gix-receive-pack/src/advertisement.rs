@@ -151,7 +151,10 @@ mod tests {
 
     #[test]
     fn a_line_without_a_space_is_rejected() {
-        assert!(matches!(from_v1_lines(A.into()), Err(Error::MalformedRefLine(_))));
+        assert!(matches!(
+            from_v1_lines(A.into()),
+            Err(Error::MalformedRefLine(_))
+        ));
     }
 
     #[test]
@@ -164,7 +167,8 @@ mod tests {
     fn object_format_defaults_to_sha1() {
         let advertised = |caps: &str| {
             let (capabilities, _) =
-                gix_transport::client::Capabilities::from_bytes(format!("\0{caps}").as_bytes()).unwrap();
+                gix_transport::client::Capabilities::from_bytes(format!("\0{caps}").as_bytes())
+                    .unwrap();
             ReceivePackAdvertisement {
                 server_protocol_version: gix_transport::Protocol::V1,
                 capabilities,
@@ -172,9 +176,14 @@ mod tests {
                 advertised_haves: Vec::new(),
             }
         };
-        assert_eq!(advertised("report-status").object_hash().unwrap(), gix_hash::Kind::Sha1);
         assert_eq!(
-            advertised("report-status object-format=sha256").object_hash().unwrap(),
+            advertised("report-status").object_hash().unwrap(),
+            gix_hash::Kind::Sha1
+        );
+        assert_eq!(
+            advertised("report-status object-format=sha256")
+                .object_hash()
+                .unwrap(),
             gix_hash::Kind::Sha256
         );
         assert!(matches!(

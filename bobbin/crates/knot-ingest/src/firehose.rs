@@ -491,11 +491,7 @@ mod tests {
         let full = invite_record(collection, "2026-06-01T00:00:00Z", "did:plc:akshay");
         let knot = Did::<DefaultStr>::new_owned("did:web:knot.oyster.cafe").unwrap();
         let cases = [
-            (
-                "record key that isn't a did",
-                "3lkm2xqbolt2s",
-                full.clone(),
-            ),
+            ("record key that isn't a did", "3lkm2xqbolt2s", full.clone()),
             (
                 "body cut short of its last field",
                 "did:plc:limpet",

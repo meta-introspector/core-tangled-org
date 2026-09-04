@@ -136,11 +136,9 @@ where
         .map(|key| match key.codec {
             KeyCodec::P256 => Ok(service_auth::PublicKey::from_p256_bytes(&key.bytes)),
             KeyCodec::Secp256k1 => Ok(service_auth::PublicKey::from_k256_bytes(&key.bytes)),
-            codec => {
-                Err(ServiceAuthError::InvalidKey(format!(
-                    "{codec:?} does not sign service auth tokens"
-                )))
-            }
+            codec => Err(ServiceAuthError::InvalidKey(format!(
+                "{codec:?} does not sign service auth tokens"
+            ))),
         })???;
 
     Ok(signing_key)

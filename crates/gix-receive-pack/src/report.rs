@@ -11,12 +11,15 @@ use crate::RefUpdateStatus;
 ///
 /// Stops at the first flush, which is the report's own terminator.
 pub(crate) fn unframe(mut input: &[u8]) -> Result<BString, gix_packetline::decode::Error> {
-    use gix_packetline::decode::{streaming, Stream};
+    use gix_packetline::decode::{Stream, streaming};
 
     let mut out = BString::default();
     while !input.is_empty() {
         let (line, consumed) = match streaming(input)? {
-            Stream::Complete { line, bytes_consumed } => (line, bytes_consumed),
+            Stream::Complete {
+                line,
+                bytes_consumed,
+            } => (line, bytes_consumed),
             Stream::Incomplete { .. } => break,
         };
         input = &input[consumed..];
@@ -39,7 +42,9 @@ pub enum Error {
     Unpack(BString),
     #[error("the remote sent no report at all")]
     Empty,
-    #[error("expected `unpack <result>`, `ok <ref>` or `ng <ref> <reason>` in the report, got {0:?}")]
+    #[error(
+        "expected `unpack <result>`, `ok <ref>` or `ng <ref> <reason>` in the report, got {0:?}"
+    )]
     MalformedLine(BString),
 }
 
@@ -125,15 +130,18 @@ mod tests {
 
     #[test]
     fn every_ref_rejected_is_still_a_completed_exchange() {
-        let report = parse_report_v1("unpack ok\nng refs/heads/main pre-receive hook declined\n".into())
-            .expect("the pack unpacked");
+        let report =
+            parse_report_v1("unpack ok\nng refs/heads/main pre-receive hook declined\n".into())
+                .expect("the pack unpacked");
         assert_eq!(report, [ng("refs/heads/main", "pre-receive hook declined")]);
     }
 
     #[test]
     fn a_failed_unpack_discards_the_per_ref_lines() {
-        let err = parse_report_v1("unpack index-pack abnormal exit\nng refs/heads/main unpacker error\n".into())
-            .unwrap_err();
+        let err = parse_report_v1(
+            "unpack index-pack abnormal exit\nng refs/heads/main unpacker error\n".into(),
+        )
+        .unwrap_err();
         assert_eq!(err, Error::Unpack("index-pack abnormal exit".into()));
     }
 
@@ -150,7 +158,10 @@ mod tests {
         let framed = b"000eunpack ok\n0017ok refs/heads/main\n0000";
         let text = unframe(framed).expect("well-formed framing");
         assert_eq!(text, "unpack ok\nok refs/heads/main\n");
-        assert_eq!(parse_report_v1(text.as_ref()).unwrap(), [ok("refs/heads/main")]);
+        assert_eq!(
+            parse_report_v1(text.as_ref()).unwrap(),
+            [ok("refs/heads/main")]
+        );
 
         // Trailing junk after the report's own flush is not part of the report.
         assert_eq!(unframe(b"000eunpack ok\n0000ffff").unwrap(), "unpack ok\n");
