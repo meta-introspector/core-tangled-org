@@ -4,12 +4,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use futures_lite::{AsyncBufReadExt as _, AsyncWriteExt};
 use gix_features::progress::Progress;
 use gix_object::bstr::{BString, ByteSlice, ByteVec};
-use gix_transport::client::async_io::{HandleProgress, ReadlineBufRead, SetServiceResponse, Transport};
-use gix_transport::client::{MessageKind, WriteMode};
 use gix_transport::Service;
+use gix_transport::client::async_io::{
+    HandleProgress, ReadlineBufRead, SetServiceResponse, Transport,
+};
+use gix_transport::client::{MessageKind, WriteMode};
 
 use crate::command::{encode_command_block, select_capabilities};
-use crate::{advertisement, report, Error, Options, ReceivePackAdvertisement, RefUpdateStatus, Update};
+use crate::{
+    Error, Options, ReceivePackAdvertisement, RefUpdateStatus, Update, advertisement, report,
+};
 
 pub struct Session<'a, T> {
     transport: &'a mut T,
@@ -23,10 +27,7 @@ where
     T: Transport,
 {
     /// Perform the `git-receive-pack` handshake over `transport` and capture what the remote said.
-    pub async fn handshake(
-        transport: &'a mut T,
-        agent: Option<&'a str>,
-    ) -> Result<Self, Error> {
+    pub async fn handshake(transport: &'a mut T, agent: Option<&'a str>) -> Result<Self, Error> {
         // Scoped because `SetServiceResponse` borrows `transport` mutably: everything it owns has
         // to become owned data before `Self` can take the transport back — rust-lang/rust#76149.
         let advertised = {
@@ -99,15 +100,16 @@ where
         progress: &mut impl Progress,
         should_interrupt: &AtomicBool,
     ) -> Result<Vec<RefUpdateStatus>, Error> {
-        let capabilities = select_capabilities(&self.advertised.capabilities, updates, &opts, self.agent)?;
+        let capabilities =
+            select_capabilities(&self.advertised.capabilities, updates, &opts, self.agent)?;
         let commands = encode_command_block(updates, capabilities.as_bstr(), opts.push_options)?;
 
         // `Binary` maps to `PostBodyDataKind::Unbounded`, which puts an HTTP backend into streaming
         // mode instead of buffering the whole packfile. `MessageKind::Flush` is inert: only
         // `into_read()` writes it, and we take `into_parts()` — our flush is already in `commands`.
-        let request = self
-            .transport
-            .request(WriteMode::Binary, MessageKind::Flush, trace_packetlines)?;
+        let request =
+            self.transport
+                .request(WriteMode::Binary, MessageKind::Flush, trace_packetlines)?;
 
         // `RequestWriter`'s `AsyncWrite` frames every write as a packet line, even under `Binary`;
         // `into_parts()` gives the unwrapped writer. The commands are framed already, and the pack
@@ -179,7 +181,11 @@ where
             }
         }
 
-        let lines = if sideband { report::unframe(&lines)? } else { lines };
+        let lines = if sideband {
+            report::unframe(&lines)?
+        } else {
+            lines
+        };
         Ok(report::parse_report_v1(lines.as_bstr())?)
     }
 }

@@ -2,9 +2,7 @@ use gix::bstr::ByteSlice as _;
 use gix::diff::tree_with_rewrites::Change;
 use gix::merge::tree::{Conflict, TreatAsUnresolved};
 
-use lexicons::sh_tangled::git::temp2::merge_check::{
-    Conflict as MergeConflict, MergeCheckOutput,
-};
+use lexicons::sh_tangled::git::temp2::merge_check::{Conflict as MergeConflict, MergeCheckOutput};
 
 /// Perform a 3-way merge check between `target` (ours) and `source` (theirs), using their
 /// merge base as the common ancestor.
