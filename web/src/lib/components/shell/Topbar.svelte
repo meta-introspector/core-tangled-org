@@ -42,6 +42,7 @@
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import BookPlus from "$icon/book-plus";
+	import Building2 from "$icon/building-2";
 	import Cog from "$icon/cog";
 	import LineSquiggle from "$icon/line-squiggle";
 	import LogOut from "$icon/log-out";
@@ -131,6 +132,9 @@
 							>
 							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
 								>New string</DropdownItem
+							>
+							<DropdownItem href={resolve("/org/new")} icon={Building2}
+								>New organization</DropdownItem
 							>
 						</Dropdown>
 					</div>
