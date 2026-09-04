@@ -5,16 +5,57 @@
 	import { formatPatchUrl } from "$lib/api/knotmirror";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import type { CommitDetail } from "$lib/api/repo";
+	import type { RepoInfo } from "$lib/components/repo/types";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 
 	let { data } = $props();
 
 	const diffStyle = $derived<DiffStyle>(
 		page.url.searchParams.get("diff") === "split" ? "split" : "unified"
+	);
+
+	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
+	let asyncRepo = $state<RepoInfo | null>(null);
+	let asyncCommitPage = $state<Awaited<typeof data.commitPage> | null>(null);
+	let asyncAuthor = $state<Awaited<typeof data.author> | null>(null);
+
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.repo).then((r) => {
+			if (active) asyncRepo = r;
+		});
+		void Promise.resolve(data.commitPage).then((cp) => {
+			if (active) asyncCommitPage = cp;
+		});
+		void Promise.resolve(data.author).then((a) => {
+			if (active) asyncAuthor = a;
+		});
+		return () => {
+			active = false;
+		};
+	});
+
+	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
+	const repoName = $derived(
+		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
+	);
+	const commitSummary = $derived(
+		asyncCommitPage?.commit?.subject || `Commit ${data.ref.slice(0, 8)}`
+	);
+	const commitTitle = $derived(`${commitSummary} · ${repoName} · Tangled`);
+	const authorLabel = $derived(
+		asyncAuthor?.handle
+			? `@${asyncAuthor.handle}`
+			: (asyncCommitPage?.commit?.authorName || "Unknown author")
+	);
+	const commitBodyText = $derived(asyncCommitPage?.commit?.body?.trim());
+	const commitDesc = $derived(
+		`${commitSummary} by ${authorLabel}${commitBodyText ? ` — ${commitBodyText.replace(/\s+/g, " ").slice(0, 100)}` : ""}`
 	);
 
 	const pipelineStatuses = liveCommitStatuses(() =>
@@ -24,6 +65,8 @@
 		}))
 	);
 </script>
+
+<Meta title={commitTitle} description={commitDesc} type="article" />
 
 <Pending>
 	{#snippet skeleton()}

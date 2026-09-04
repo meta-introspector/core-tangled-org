@@ -2,9 +2,11 @@
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
+	import type { ProfileRecord } from "$lib/api/records";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import ProfileShell from "$lib/components/profile/ProfileShell.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import profileProfilechromeSkeletonFixture from "$lib/bones/profile-profilechrome--skeleton-fixture.bones.json";
 
@@ -22,6 +24,65 @@
 	const viewerFollowRkey = $derived(data.viewerFollowRkey);
 	const viewerVouch = $derived(data.viewerVouch);
 	const notJoined = $derived(data.notJoined);
+
+	const synchronousProfile = $derived(
+		data.profile instanceof Promise ? null : data.profile
+	);
+	let asyncProfile = $state<ProfileRecord | null>(null);
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.profile)
+			.then((res) => {
+				if (active) asyncProfile = res;
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
+	const resolvedProfile = $derived(asyncProfile ?? synchronousProfile);
+
+	const synchronousIdentity = $derived(
+		data.identity instanceof Promise ? null : data.identity
+	);
+	let asyncIdentity = $state<{ did: string; handle: string } | null>(null);
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.identity)
+			.then((res) => {
+				if (active) asyncIdentity = res;
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
+	const resolvedIdentity = $derived(asyncIdentity ?? synchronousIdentity);
+
+	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
+	const handle = $derived(resolvedIdentity?.handle ?? rawHandle);
+	const displayName = $derived(
+		(resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined ||
+			resolvedProfile?.preferredHandle ||
+			handle
+	);
+	const profileBio = $derived(resolvedProfile?.description?.trim());
+	const metaDescription = $derived(
+		profileBio && profileBio.length > 0
+			? profileBio
+			: `Check out @${handle} on Tangled, the social coding platform.`
+	);
+	const pageTitle = $derived(`${displayName || handle} (@${handle}) · Tangled`);
+	const canonicalUrl = $derived(`https://tangled.org/${handle}`);
+
+	const personSchema = $derived({
+		"@context": "https://schema.org",
+		"@type": "Person",
+		name: displayName || handle,
+		alternateName: `@${handle}`,
+		url: canonicalUrl,
+		...(profileBio ? { description: profileBio } : {})
+	});
 
 	// kit's HttpError is not an Error subclass, the message lives on body
 	const failureLabel = (cause: unknown): string => {
@@ -51,9 +112,13 @@
 	});
 </script>
 
-<svelte:head>
-	<title>{decodeURIComponent(page.params.handle ?? "")} &middot; Tangled</title>
-</svelte:head>
+<Meta
+	title={pageTitle}
+	description={metaDescription}
+	canonical={canonicalUrl}
+	type="profile"
+	jsonLd={personSchema}
+/>
 
 <section class="mx-auto w-full max-w-5xl py-6">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
