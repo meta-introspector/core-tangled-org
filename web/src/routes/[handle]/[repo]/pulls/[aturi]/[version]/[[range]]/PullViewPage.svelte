@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { browser } from "$app/environment";
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -528,14 +529,19 @@
 		});
 		await goto(href("latest"), { invalidateAll: true });
 	});
+
+	const pullTitle = $derived(pull.title || "Pull Request");
+	const pullPageTitle = $derived(
+		`${pullTitle} · Pull Request #${pull.rkey} · ${data.repo.ownerHandle}/${data.repo.name} · Tangled`
+	);
+	const pullDesc = $derived(
+		pull.body?.trim()
+			? pull.body.trim().slice(0, 160).replace(/\s+/g, " ")
+			: `Pull request #${pull.rkey} in ${data.repo.ownerHandle}/${data.repo.name} on Tangled.`
+	);
 </script>
 
-<svelte:head>
-	<title
-		>{pull.title} &middot; Pull Request #{pull.rkey} &middot; {data.repo.ownerHandle}/{data.repo
-			.name} &middot; Tangled</title
-	>
-</svelte:head>
+<Meta title={pullPageTitle} description={pullDesc} type="article" />
 
 <div class="flex items-stretch gap-0">
 	<div class="min-w-0 flex-1 space-y-2 py-4">

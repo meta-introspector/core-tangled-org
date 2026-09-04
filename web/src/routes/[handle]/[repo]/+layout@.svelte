@@ -10,6 +10,8 @@
 	import repoRepochromeSkeletonFixture from "$lib/bones/repo-repochrome--skeleton-fixture.bones.json";
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
+	import type { RepoInfo } from "$lib/components/repo/types";
 
 	let { children, data } = $props();
 
@@ -17,6 +19,23 @@
 	const counts = $derived(data.counts);
 	const viewerStarRkey = $derived(data.viewerStarRkey);
 	const source = $derived(data.source);
+
+	const synchronousRepo = $derived(
+		data.repo instanceof Promise ? null : data.repo
+	);
+	let asyncRepo = $state<RepoInfo | null>(null);
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.repo)
+			.then((res) => {
+				if (active) asyncRepo = res;
+			})
+			.catch(() => {});
+		return () => {
+			active = false;
+		};
+	});
+	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
 
 	// head tags render from params on client nav so streaming never blocks the commit
 	const paramFullName = $derived(
@@ -28,6 +47,33 @@
 	);
 	const metaUrl = $derived(`${page.url.origin}/${metaFullName}`);
 	const metaFullNameWithoutAt = $derived(metaFullName.replace(/^@/, ""));
+
+	const repoOwner = $derived(
+		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
+	);
+	const repoName = $derived(
+		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
+	);
+	const repoDesc = $derived(resolvedRepo?.description?.trim() || repoMeta?.description?.trim());
+	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
+	const repoDescription = $derived(
+		repoDesc && repoDesc.length > 0
+			? repoDesc
+			: `Repository ${repoName} by ${repoOwner} on Tangled.`
+	);
+	const canonicalRepoUrl = $derived(`https://tangled.org/${repoOwner}/${repoName}`);
+
+	const softwareSchema = $derived({
+		"@context": "https://schema.org",
+		"@type": "SoftwareSourceCode",
+		name: repoName,
+		codeRepository: canonicalRepoUrl,
+		author: {
+			"@type": "Person",
+			name: repoOwner
+		},
+		...(repoDesc ? { description: repoDesc } : {})
+	});
 
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
@@ -91,11 +137,14 @@
 	});
 </script>
 
-<!-- todo: og and twitter card tags, the appview has repo/fragments/og.html -->
+<Meta
+	title={repoTitle}
+	description={repoDescription}
+	canonical={canonicalRepoUrl}
+	jsonLd={softwareSchema}
+/>
 <svelte:head>
-	<title>{paramFullName} &middot; Tangled</title>
 	{#if repoMeta}
-		<meta name="description" content={repoMeta.description ?? "A repository on Tangled"} />
 		<meta name="vcs:clone" content={metaUrl} />
 		<meta name="forge:summary" content={metaUrl} />
 		<meta name="forge:dir" content={`${metaUrl}/tree/{ref}/{path}`} />

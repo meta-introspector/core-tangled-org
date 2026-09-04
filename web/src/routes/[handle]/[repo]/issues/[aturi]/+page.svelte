@@ -1,14 +1,52 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import type { PageData } from "./$types";
+	import type { RepoInfo } from "$lib/components/repo/types";
+	import type { IssueThreadResult } from "./+page";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoIssuesIssuethreadviewSkeletonFixture from "$lib/bones/repo-issues-issuethreadview--skeleton-fixture.bones.json";
 	import IssueThreadView from "$lib/components/repo/issues/IssueThreadView.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
 
 	let { data }: { data: PageData } = $props();
+
+	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
+	let asyncRepo = $state<RepoInfo | null>(null);
+	let asyncPageResult = $state<IssueThreadResult | null>(null);
+
+	$effect(() => {
+		let active = true;
+		void Promise.resolve(data.repo).then((r) => {
+			if (active) asyncRepo = r;
+		});
+		void Promise.resolve(data.page).then((res) => {
+			if (active) asyncPageResult = res;
+		});
+		return () => {
+			active = false;
+		};
+	});
+
+	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
+	const repoName = $derived(
+		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
+	);
+	const issueData = $derived(
+		asyncPageResult?.kind === "ok" ? asyncPageResult.issue : null
+	);
+	const issueTitle = $derived(issueData?.title || "Issue");
+	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
+	const issueDesc = $derived(
+		issueData?.body?.trim()
+			? issueData.body.trim().slice(0, 160).replace(/\s+/g, " ")
+			: `Issue${issueData?.rkey ? ` #${issueData.rkey}` : ""} in ${repoName} on Tangled.`
+	);
 </script>
+
+<Meta title={pageTitle} description={issueDesc} type="article" />
 
 <Pending>
 	{#snippet skeleton()}
