@@ -42,6 +42,40 @@ services:
         condition: service_started
     networks: [tngl]
 
+  tranquil:
+    build:
+      context: .
+      dockerfile: localinfra/tranquil.Dockerfile
+    restart: unless-stopped
+    environment:
+      PDS_HOSTNAME: tranquil.tngl.boltless.dev
+      DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/tranquil
+      PLC_DIRECTORY_URL: http://plc:8080
+      JWT_SECRET: ed7fb58467a19ac446743b9dafc89983face3a73f6ed2abe5fef29a12357c94d
+      DPOP_SECRET: bae499d35b7410afa1babc52020687281210a1bf2b8ee70e24c212fe136ce5ea
+      MASTER_KEY: f69f8047bb0418fff099092b380527a63885ca7ea16216b0f5894a040bc0fafa
+      TRANQUIL_PDS_ALLOW_INSECURE_SECRETS: "true"
+      INVITE_CODE_REQUIRED: "false"
+      ALLOW_HTTP_PROXY: "true"
+      ALLOW_PRIVATE_FETCH: "true"
+      DISABLE_RATE_LIMITING: "true"
+      # no comms service configured here, so accounts could never verify otherwise
+      DISABLE_ACCOUNT_VERIFICATION_GATE: "true"
+    volumes:
+      - tranquil-data:/var/lib/tranquil-pds
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/xrpc/_health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+    depends_on:
+      plc:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks: [tngl]
+
   init-accounts:
     build:
       context: localinfra
@@ -53,12 +87,16 @@ services:
       OWNER_USER: alice
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
+      TRANQUIL_URL: http://tranquil:3000
+      TRANQUIL_HOSTNAME: tranquil.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared
     command: sh /scripts/init-accounts.sh
     depends_on:
       pds:
+        condition: service_healthy
+      tranquil:
         condition: service_healthy
     networks: [tngl]
 
@@ -491,7 +529,7 @@ services:
     environment:
       HYDRANT_API_BIND: 0.0.0.0:3000
       HYDRANT_DATABASE_PATH: /data/hydrant.db
-      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev
+      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev,pds::wss://tranquil.tngl.boltless.dev
       HYDRANT_CRAWLER_URLS: list_repos::https://pds.tngl.boltless.dev
       HYDRANT_PLC_URL: https://plc.tngl.boltless.dev
       HYDRANT_FILTER_COLLECTIONS: sh.tangled.*,org.tangled.*
@@ -679,6 +717,8 @@ services:
           - camo.tngl.boltless.dev
           - avatar.tngl.boltless.dev
           - deliberi.tngl.boltless.dev
+          - tranquil.tngl.boltless.dev
+          - troy.tranquil.tngl.boltless.dev
 
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -760,6 +800,7 @@ volumes:
   hydrant-data:
   bobbin-cargo:
   bobbin-target:
+  tranquil-data:
   web-node-modules:
   web-svelte-kit:
   camo-node-modules:

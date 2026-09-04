@@ -14,6 +14,7 @@ SYSTEM_USER="${SYSTEM_USER:-alice}"
 SHARED_DIR="${SHARED_DIR:-/shared}"
 VERIFIED_EMAILS_FILE="${SHARED_DIR}/verified-emails.jsonl"
 VERIFIED_EMAILS_TMP="${VERIFIED_EMAILS_FILE}.tmp"
+TRANQUIL_PASSWORD="${TRANQUIL_PASSWORD:-Tangled-Dev9}"
 
 # --- helpers ---
 
@@ -42,6 +43,31 @@ ensure_account() {
 
   did=$(printf '%s\n' "$result" | jq -er '.did')
   printf '[create] %s = %s (password: %s)\n' "$handle" "$did" "$PASSWORD" >&2
+  printf '%s\n' "$did"
+}
+
+# ensure_tranquil_account USERNAME → DID on stdout. same as ensure_account,
+# but against tranquil's own URL/hostname, password, and no invite code.
+ensure_tranquil_account() {
+  username="$1"
+  handle="${username}.${TRANQUIL_HOSTNAME}"
+  email="${username}@${TRANQUIL_HOSTNAME}"
+
+  did=$(curl -fsS "${TRANQUIL_URL}/xrpc/com.atproto.identity.resolveHandle?handle=${handle}" \
+    | jq -er '.did' 2>/dev/null) || did=""
+  if [ -n "$did" ]; then
+    printf '[skip] %s = %s\n' "$handle" "$did" >&2
+    printf '%s\n' "$did"
+    return 0
+  fi
+
+  result=$(curl -fsS \
+    -H "Content-Type: application/json" \
+    -d "{\"email\":\"${email}\",\"handle\":\"${handle}\",\"password\":\"${TRANQUIL_PASSWORD}\"}" \
+    "${TRANQUIL_URL}/xrpc/com.atproto.server.createAccount")
+
+  did=$(printf '%s\n' "$result" | jq -er '.did')
+  printf '[create] %s = %s (password: %s)\n' "$handle" "$did" "$TRANQUIL_PASSWORD" >&2
   printf '%s\n' "$did"
 }
 
@@ -150,5 +176,10 @@ printf '[env] wrote label-defaults, label-gfi\n' >&2
 # service definitions (under OWNER_DID)
 put_record "at://$OWNER_DID/sh.tangled.knot/$KNOT_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
 put_record "at://$OWNER_DID/sh.tangled.spindle/$SPINDLE_HOSTNAME" "{\"createdAt\": \"${CREATED_AT}\"}" >/dev/null
+
+# tranquil-pds: basic account for org/delegation testing
+if [ -n "${TRANQUIL_URL:-}" ]; then
+  ensure_tranquil_account troy >/dev/null
+fi
 
 printf 'done.\n' >&2
