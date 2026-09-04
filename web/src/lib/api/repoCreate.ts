@@ -7,6 +7,7 @@ import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangl
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
 import type { RepoRecord } from "$lib/api/records";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
+import { pingIndexNow } from "$lib/api/indexnow";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
 const DEFAULT_LABELS = [
@@ -207,6 +208,10 @@ export const createRepo = async (
 	}
 
 	const { repoDid } = await completeCreation(agent, bobbin, input, rkey, record, initial);
+
+	// TODO: indexnow send needs to happen after awaitRecord
+	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
+
 	return {
 		ownerHandle: input.ownerHandle,
 		name,
