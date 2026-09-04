@@ -289,6 +289,7 @@
           alejandra = {
             command = pkgs.lib.getExe pkgs.alejandra;
             includes = ["*.nix"];
+            excludes = ["nix/Cargo.nix"];
           };
 
           gofmt = {
@@ -301,7 +302,7 @@
             command = pkgs.lib.getExe' fenix.packages.${system}.stable.rustfmt "rustfmt";
             options = ["--edition" "2024"];
             includes = ["*.rs"];
-            excludes = ["**/src/_lex/**"];
+            excludes = ["**/src/_lex/**" "**/src/gen/**"];
           };
 
           prettier = {

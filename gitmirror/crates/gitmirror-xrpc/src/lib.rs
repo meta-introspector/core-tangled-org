@@ -8,15 +8,15 @@ mod routes;
 use std::{path::PathBuf, sync::Arc};
 
 use axum::{
-    routing::{get, post},
     Router,
+    routing::{get, post},
 };
 use bobbin_runtime::{Clock, ReqwestHttp};
-use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
 use gitmirror_git::layout::Layout;
 use jacquard_axum::service_auth::{self, ServiceAuthError};
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_identity::JacquardResolver;
+use tangled_axum::atproto::{AtprotoService, ClaimsPolicy, Verified};
 
 pub(crate) type Directory = JacquardResolver<ReqwestHttp>;
 
@@ -56,7 +56,10 @@ impl AtprotoService for AppState {
         self.service_auth.resolver()
     }
 
-    async fn verify_claims(&self, claims: &ServiceAuthClaims) -> Result<Verified, ServiceAuthError> {
+    async fn verify_claims(
+        &self,
+        claims: &ServiceAuthClaims,
+    ) -> Result<Verified, ServiceAuthError> {
         ClaimsPolicy::from(&self.service_auth)
             .skip_audience()
             .check(claims, self.clock.now_unix_micros())
@@ -64,23 +67,15 @@ impl AtprotoService for AppState {
     }
 }
 
+#[rustfmt::skip]
 pub fn router(state: AppState) -> Router {
     use routes::*;
     Router::new()
         .route("/xrpc/sh.tangled.git.temp2.getBlame", get(git::get_blame))
         .route("/xrpc/sh.tangled.git.temp2.getDiff", get(git::get_diff))
-        .route(
-            "/xrpc/sh.tangled.git.temp2.getInterdiff",
-            get(git::get_interdiff),
-        )
-        .route(
-            "/xrpc/sh.tangled.git.temp2.listCommits",
-            get(git::list_commits),
-        )
-        .route(
-            "/xrpc/sh.tangled.git.temp2.mergeCheck",
-            get(git::merge_check),
-        )
+        .route("/xrpc/sh.tangled.git.temp2.getInterdiff", get(git::get_interdiff))
+        .route("/xrpc/sh.tangled.git.temp2.listCommits", get(git::list_commits))
+        .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
         .with_state(state)
 }

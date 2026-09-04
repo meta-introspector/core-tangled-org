@@ -134,7 +134,8 @@ mod tests {
 
     fn advertised(caps: &str) -> ReceivePackAdvertisement {
         let (capabilities, _) =
-            gix_transport::client::Capabilities::from_bytes(format!("\0{caps}").as_bytes()).unwrap();
+            gix_transport::client::Capabilities::from_bytes(format!("\0{caps}").as_bytes())
+                .unwrap();
         ReceivePackAdvertisement {
             server_protocol_version: gix_transport::Protocol::V1,
             capabilities,
@@ -174,7 +175,9 @@ mod tests {
             block.to_str().unwrap(),
             format!(
                 "{}{}0000",
-                pkt(&format!("{A} {B} refs/heads/main\0report-status side-band-64k")),
+                pkt(&format!(
+                    "{A} {B} refs/heads/main\0report-status side-band-64k"
+                )),
                 pkt(&format!("{A} {B} refs/heads/next"))
             ),
             "one NUL in the whole block, and exactly one newline per line"
@@ -231,7 +234,10 @@ mod tests {
             )
             .unwrap()
         };
-        assert!(one(&[]).ends_with(b"0000"), "one flush when there are no options");
+        assert!(
+            one(&[]).ends_with(b"0000"),
+            "one flush when there are no options"
+        );
         assert_eq!(
             one(&["ci.skip".into()]).to_str().unwrap(),
             format!(
@@ -263,10 +269,17 @@ mod tests {
         assert_eq!(caps, "report-status ofs-delta side-band-64k agent=gix/1.0");
 
         let bare = advertised("report-status");
-        let caps =
-            select_capabilities(&bare.capabilities, &[update("refs/heads/main", A, B)], &opts(), Some("gix/1.0"))
-                .unwrap();
-        assert_eq!(caps, "report-status", "no agent, no side-band, no ofs-delta");
+        let caps = select_capabilities(
+            &bare.capabilities,
+            &[update("refs/heads/main", A, B)],
+            &opts(),
+            Some("gix/1.0"),
+        )
+        .unwrap();
+        assert_eq!(
+            caps, "report-status",
+            "no agent, no side-band, no ofs-delta"
+        );
     }
 
     #[test]
@@ -274,7 +287,10 @@ mod tests {
         let adv = advertised("report-status");
         let up = [update("refs/heads/main", A, B)];
 
-        let atomic = Options { atomic: true, ..opts() };
+        let atomic = Options {
+            atomic: true,
+            ..opts()
+        };
         assert!(matches!(
             select_capabilities(&adv.capabilities, &up, &atomic, None),
             Err(Error::UnsupportedCapability("atomic"))
@@ -295,10 +311,24 @@ mod tests {
     fn deleting_needs_delete_refs_but_never_sends_it() {
         let delete = [update("refs/heads/gone", A, NULL)];
         assert!(matches!(
-            select_capabilities(&advertised("report-status").capabilities, &delete, &opts(), None),
+            select_capabilities(
+                &advertised("report-status").capabilities,
+                &delete,
+                &opts(),
+                None
+            ),
             Err(Error::UnsupportedCapability("delete-refs"))
         ));
-        let caps = select_capabilities(&advertised("report-status delete-refs").capabilities, &delete, &opts(), None).unwrap();
-        assert_eq!(caps, "report-status", "the client does not echo `delete-refs`");
+        let caps = select_capabilities(
+            &advertised("report-status delete-refs").capabilities,
+            &delete,
+            &opts(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            caps, "report-status",
+            "the client does not echo `delete-refs`"
+        );
     }
 }
