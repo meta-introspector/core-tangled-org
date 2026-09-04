@@ -73,6 +73,8 @@
 
 <svelte:head>
 	<title>Tangled</title>
+	<meta property="og:site_name" content="Tangled" />
+	<meta name="twitter:card" content="summary" />
 </svelte:head>
 
 <div

@@ -3,10 +3,16 @@
 	<head>
 		<meta charset="utf-8" />
 		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-		<meta name="description" content="The next-generation social coding platform." />
+		<meta
+			name="description"
+			content="Tangled is a new social-enabled Git collaboration platform, built on top of the AT Protocol."
+		/>
 		<meta property="og:site_name" content="Tangled" />
 		<meta property="og:type" content="website" />
 		<meta property="og:locale" content="en_US" />
+		<meta name="twitter:card" content="summary" />
+		<meta name="twitter:site" content="@tangled_org" />
+		<!-- <meta name="google-site-verification" content="..." /> -->
 		<meta
 			name="keywords"
 			content="git, code collaboration, AT Protocol, open source, version control, social coding, code hosting"
@@ -19,6 +25,20 @@
 		<link rel="preconnect" href="https://avatar.tangled.sh" />
 		<link rel="preconnect" href="https://camo.tangled.sh" />
 		<link rel="preload" href="/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
+		<script type="application/ld+json">
+		{
+			"@context": "https://schema.org",
+			"@type": "Organization",
+			"name": "Tangled",
+			"url": "https://tangled.org",
+			"logo": "https://tangled.org/logos/dolly.png",
+			"sameAs": [
+				"https://bsky.app/profile/tangled.org",
+				"https://x.com/tangled_org",
+				"https://github.com/tangled-org"
+			]
+		}
+		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover" class="flex min-h-screen flex-col">
