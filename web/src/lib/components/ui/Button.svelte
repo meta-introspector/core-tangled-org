@@ -1,4 +1,5 @@
 <script module lang="ts">
+	import { getContext, setContext } from "svelte";
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const button = tv({
@@ -89,7 +90,31 @@
 		}
 	});
 
+	export const buttonIcon = tv({
+		base: "shrink-0",
+		variants: {
+			size: {
+				mini: "size-3.5",
+				small: "size-4",
+				regular: "size-4",
+				large: "size-5"
+			}
+		},
+		defaultVariants: {
+			size: "regular"
+		}
+	});
+
 	export type ButtonVariants = VariantProps<typeof button>;
+	export type ButtonIconVariants = VariantProps<typeof buttonIcon>;
+
+	const BUTTON_ICON_SIZE = Symbol("button-icon-size");
+
+	export const setButtonIconSize = (size: () => ButtonIconVariants["size"]) =>
+		setContext(BUTTON_ICON_SIZE, size);
+
+	export const getButtonIconSize = () =>
+		getContext<(() => ButtonIconVariants["size"]) | undefined>(BUTTON_ICON_SIZE);
 </script>
 
 <script lang="ts">
@@ -139,9 +164,11 @@
 	}: Props = $props();
 
 	const classes = $derived(button({ variant, size, insetShadow, class: className }));
-	const spinnerSize = $derived(spinnerClass ?? (size === "large" ? "size-5" : "size-4"));
-	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
+	const spinnerClasses = $derived(buttonIcon({ size, class: spinnerClass }));
+	const iconClasses = $derived(buttonIcon({ size }));
 	const Icon = $derived(icon);
+
+	setButtonIconSize(() => size);
 </script>
 
 {#snippet content()}
@@ -150,16 +177,16 @@
 		class="inline-flex min-w-0 items-center justify-center gap-[inherit] transition-transform duration-150 ease-in-out"
 	>
 		{#if loading}
-			<Spinner class={spinnerSize} />
+			<Spinner class={spinnerClasses} />
 		{:else}
 			{#if Icon && iconSide == "left"}
-				<Icon class="{iconSize} shrink-0" aria-hidden="true" />
+				<Icon class={iconClasses} aria-hidden="true" />
 			{/if}
 			{#if children}
 				{@render children()}
 			{/if}
 			{#if Icon && iconSide == "right"}
-				<Icon class="{iconSize} shrink-0" aria-hidden="true" />
+				<Icon class={iconClasses} aria-hidden="true" />
 			{/if}
 		{/if}
 	</span>

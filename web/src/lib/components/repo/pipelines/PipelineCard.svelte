@@ -33,7 +33,7 @@
 	{shadow}
 	{background}
 	padding="small"
-	class="md:flex md:flex-row md:items-center md:justify-between"
+	class="px-4 md:flex md:flex-row md:items-center md:justify-between"
 >
 	<PipelineCardContent {ownerHandle} {repoName} {pipeline} {forkLabels} />
 </Card>

@@ -27,7 +27,7 @@
 <div class="flex flex-col gap-4">
 	{#each commits as commit (commit.hash)}
 		<div>
-			<div class="flex items-start gap-1">
+			<span>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
 					class="no-underline hover:underline"
@@ -37,7 +37,7 @@
 				{#if commit.body}
 					<button
 						type="button"
-						class="mt-1 shrink-0 cursor-pointer rounded-sm bg-background-inset px-1 hover:bg-background-muted"
+						class="shrink-0 cursor-pointer rounded-sm bg-background-inset px-1 hover:bg-background-muted"
 						aria-expanded={expanded[commit.hash] === true}
 						aria-label="Toggle commit body"
 						onclick={() => (expanded[commit.hash] = !expanded[commit.hash])}
@@ -45,7 +45,7 @@
 						<Ellipsis class="size-3" aria-hidden="true" />
 					</button>
 				{/if}
-			</div>
+			</span>
 
 			{#if commit.body && expanded[commit.hash]}
 				<p

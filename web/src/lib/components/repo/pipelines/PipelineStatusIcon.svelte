@@ -20,7 +20,6 @@
 	};
 
 	export const pipelineStatusIcon = tv({
-		base: "size-3 shrink-0",
 		variants: {
 			status: {
 				pending: "text-foreground-muted",
@@ -37,17 +36,29 @@
 </script>
 
 <script lang="ts">
+	import {
+		buttonIcon,
+		getButtonIconSize,
+		type ButtonIconVariants
+	} from "$lib/components/ui/Button.svelte";
+
 	interface Props {
 		status: PipelineStatus;
 		colored?: boolean;
 		class?: string;
+		size?: ButtonIconVariants["size"];
 	}
 
-	let { status, colored = false, class: className }: Props = $props();
+	let { status, colored = false, class: className, size }: Props = $props();
+
+	const inheritedSize = getButtonIconSize();
 
 	const Icon = $derived(STATUS_ICONS[status]);
 	const classes = $derived(
-		pipelineStatusIcon({ status: colored ? status : undefined, class: className })
+		pipelineStatusIcon({
+			status: colored ? status : undefined,
+			class: [buttonIcon({ size: size ?? inheritedSize?.() }), className]
+		})
 	);
 </script>
 
