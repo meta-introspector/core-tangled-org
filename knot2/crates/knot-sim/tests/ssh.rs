@@ -156,6 +156,7 @@ async fn spawn(published_line: String) -> Server {
                 name: RepoName::new(REPO_NAME).unwrap(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(1),

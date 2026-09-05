@@ -18,7 +18,7 @@ use tempfile::TempDir;
 use knot_atproto::Atproto;
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Invite, MembersChange, MembersCob};
 use knot_git::{Layout, Repo};
-use knot_index::{Index, Resolved, Standing};
+use knot_index::{EntryState, Index, Resolved};
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, HttpTransport, K256Signer, ManualClock, NetworkError,
     OsEntropy, SeededEntropy, Signer, UnixMicros,
@@ -50,6 +50,7 @@ const CREATE: &str = "sh.tangled.repo.create";
 const RESERVE: &str = "sh.tangled.repo.reserveKey";
 const DELETE: &str = "sh.tangled.repo.delete";
 const RENAME: &str = "sh.tangled.repo.rename";
+const SET_POLICY: &str = "sh.tangled.repo.setContributionPolicy";
 const ADD_COLLAB: &str = "sh.tangled.repo.addCollaborator";
 const REMOVE_COLLAB: &str = "sh.tangled.repo.removeCollaborator";
 const SET_DEFAULT: &str = "sh.tangled.repo.setDefaultBranch";
@@ -289,6 +290,13 @@ fn bootstrap(
     (layout, index, meta_path)
 }
 
+fn generous_writes() -> knot_resource::RateLimit {
+    knot_resource::RateLimit {
+        burst: crate::Burst::literal(1_000),
+        refill: crate::RefillMicros::literal(1_000),
+    }
+}
+
 fn state_from(
     dir: &TempDir,
     boot: (Layout, Arc<Index>, PathBuf),
@@ -296,6 +304,7 @@ fn state_from(
     admission: AdmissionPolicy,
     reservations: Arc<crate::Reservations>,
     git_http: Arc<dyn HttpTransport>,
+    writes: knot_resource::RateLimit,
 ) -> (SharedState, Arc<ManualClock>) {
     let (layout, index, meta_path) = boot;
     let knot = knot_did();
@@ -326,10 +335,13 @@ fn state_from(
         ci_logs: None,
         admins: BTreeSet::from([account(ADMIN_HOST)]),
         admission,
+        contribution_policy: knot_types::ContributionPolicy::Anyone,
         knot_did: knot,
         knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
         meta_path,
         knot_service_url: knot_url,
+        writes: Arc::new(knot_resource::SubjectLimiter::new(writes)),
+        social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
         limiter: Arc::new(crate::PreAuthLimiter::default()),
         cob_locks: Arc::new(crate::CobLocks::default()),
         reservations,
@@ -444,6 +456,7 @@ impl World {
             AdmissionPolicy::Closed,
             None,
             knot_types::ObjectFormat::SHA1,
+            generous_writes(),
         )
     }
 
@@ -454,6 +467,7 @@ impl World {
             AdmissionPolicy::Open,
             None,
             knot_types::ObjectFormat::SHA1,
+            generous_writes(),
         )
     }
 
@@ -464,6 +478,7 @@ impl World {
             AdmissionPolicy::Closed,
             None,
             knot_types::ObjectFormat::SHA1,
+            generous_writes(),
         )
     }
 
@@ -474,6 +489,21 @@ impl World {
             AdmissionPolicy::Closed,
             None,
             knot_types::ObjectFormat::SHA1,
+            generous_writes(),
+        )
+    }
+
+    fn with_write_burst(burst: u32) -> Self {
+        Self::build(
+            256,
+            256,
+            AdmissionPolicy::Closed,
+            None,
+            knot_types::ObjectFormat::SHA1,
+            knot_resource::RateLimit {
+                burst: crate::Burst::of(burst).expect("Test burst allows at least one write"),
+                refill: crate::RefillMicros::literal(1_000_000),
+            },
         )
     }
 
@@ -487,6 +517,7 @@ impl World {
             AdmissionPolicy::Closed,
             Some(git_http),
             object_format,
+            generous_writes(),
         )
     }
 
@@ -496,6 +527,7 @@ impl World {
         admission: AdmissionPolicy,
         git_http: Option<Arc<dyn HttpTransport>>,
         object_format: knot_types::ObjectFormat,
+        writes: knot_resource::RateLimit,
     ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (layout, index, meta_path) = bootstrap(&dir, true, object_format);
@@ -537,6 +569,7 @@ impl World {
                 crate::GlobalQuota::new(global),
             )),
             git_http.unwrap_or_else(no_git_upstream),
+            writes,
         );
         Self {
             _dir: dir,
@@ -588,7 +621,8 @@ impl World {
 
     fn append<E>(&self, repo: Option<&RepoDid>, change: &E::Change)
     where
-        E: knot_cob::Evaluate<State = knot_cobs::Roster>,
+        E: knot_cob::Evaluate<State = knot_cobs::Roll>,
+        E::Change: knot_cob::KnotAuthored,
     {
         let git = match repo {
             None => Repo::open(&self.state.meta_path).unwrap(),
@@ -605,7 +639,7 @@ impl World {
             [] => _ = store.create(&home, change, &signer, at).unwrap(),
             [object] => _ = store.update(&home, *object, change, &signer, at).unwrap(),
             many => panic!(
-                "{} roster objects under a namespace that must hold one",
+                "{} roll objects under namespace that allows one",
                 many.len()
             ),
         }
@@ -636,11 +670,15 @@ impl World {
         }
     }
 
-    fn standing(&self, repo: Option<&RepoDid>, subject: &AccountDid) -> Resolved<Option<Standing>> {
+    fn entry_state(
+        &self,
+        repo: Option<&RepoDid>,
+        subject: &AccountDid,
+    ) -> Resolved<Option<EntryState>> {
         self.refresh(repo);
         match repo {
-            None => self.state.index.member_standing(subject),
-            Some(repo) => self.state.index.collaborator_standing(repo, subject),
+            None => self.state.index.member_state(subject),
+            Some(repo) => self.state.index.collaborator_state(repo, subject),
         }
     }
 }
@@ -667,6 +705,7 @@ fn build_state_with_clock(
             crate::GlobalQuota::new(256),
         )),
         no_git_upstream(),
+        generous_writes(),
     );
     (dir, state, clock)
 }
@@ -936,6 +975,99 @@ async fn rename_repo_as(world: &World, actor: &Actor, repo: &RepoDid, rkey: &str
     .status()
 }
 
+async fn set_policy_response(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    policy: &str,
+) -> axum::response::Response {
+    call(
+        world,
+        crate::repos::set_contribution_policy,
+        actor,
+        SET_POLICY,
+        json!({ "repo": repo, "contributionPolicy": policy }),
+    )
+    .await
+}
+
+async fn set_policy_as(world: &World, actor: &Actor, repo: &RepoDid, policy: &str) -> StatusCode {
+    set_policy_response(world, actor, repo, policy)
+        .await
+        .status()
+}
+
+#[tokio::test]
+async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operator_moves_it() {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&world, "anemone").await;
+    let policy_now = || {
+        world
+            .state
+            .index
+            .contribution_policy(&repo)
+            .map(|found| found.map(|record| record.policy()))
+    };
+
+    assert_eq!(
+        policy_now(),
+        Resolved::Ready(Some(knot_types::ContributionPolicy::Anyone)),
+        "Fresh repository takes the policy the operator configured"
+    );
+    assert_eq!(
+        set_policy_as(&world, &world.stranger, &repo, "collaborators").await,
+        StatusCode::FORBIDDEN,
+        "Stranger doesn't decide who may write to somebody else's repository"
+    );
+    assert_eq!(
+        set_policy_as(&world, &world.member, &repo, "collaborators").await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        policy_now(),
+        Resolved::Ready(Some(knot_types::ContributionPolicy::Collaborators)),
+        "Projection answers new policy on the very next read"
+    );
+    assert_eq!(
+        set_policy_as(&world, &world.admin, &repo, "anyone").await,
+        StatusCode::OK,
+        "operator answers for text this knot serves, policy is the operator's to move"
+    );
+    assert_eq!(
+        policy_now(),
+        Resolved::Ready(Some(knot_types::ContributionPolicy::Anyone))
+    );
+    assert_eq!(
+        set_policy_as(&world, &world.admin, &repo, "anyone").await,
+        StatusCode::OK,
+        "setting the same policy again doesn't write change. It still answers 200"
+    );
+}
+
+#[tokio::test]
+async fn a_second_write_inside_one_account_s_burst_answers_429_named_by_bucket() {
+    let world = World::with_write_burst(1);
+    world.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&world, "anemone").await;
+    let response = set_policy_response(&world, &world.member, &repo, "collaborators").await;
+    assert_eq!(
+        response.status(),
+        StatusCode::TOO_MANY_REQUESTS,
+        "create spent member's one token: next write is over the burst"
+    );
+    let body = axum::body::to_bytes(response.into_body(), 4096)
+        .await
+        .unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(json["bucket"], "actor-writes");
+    assert_eq!(
+        set_policy_as(&world, &world.admin, &repo, "collaborators").await,
+        StatusCode::OK,
+        "the limit is the writer's, leaving another account's token untouched"
+    );
+}
+
 #[tokio::test]
 async fn admission_gates_repo_creation() {
     let closed = World::new();
@@ -1045,8 +1177,8 @@ async fn member_lifecycle() {
 
     assert_eq!(offer(&world, None, &member).await, StatusCode::OK);
     assert_eq!(
-        world.state.index.member_standing(&member),
-        Resolved::Ready(Some(Standing::Invited)),
+        world.state.index.member_state(&member),
+        Resolved::Ready(Some(EntryState::Invited)),
         "only the knot has signed this membership, so the account stands Invited"
     );
     assert_eq!(answer(&world, &world.member, None).await, StatusCode::OK);
@@ -1220,9 +1352,9 @@ async fn concurrent_first_member_adds_converge_to_a_single_cob_object() {
     let hosts = ["witchcraft.systems", "isabelroses.com"];
     hosts.iter().for_each(|host| {
         assert_eq!(
-            world.standing(None, &account(host)),
-            Resolved::Ready(Some(Standing::Invited)),
-            "both concurrent adds reached the one roster, and {host} stands Invited"
+            world.entry_state(None, &account(host)),
+            Resolved::Ready(Some(EntryState::Invited)),
+            "both concurrent adds reached the one roll, and {host} is Invited"
         );
     });
 }
@@ -1277,7 +1409,7 @@ async fn re_adding_a_member_under_warming_appends_no_redundant_change() {
         .unwrap();
     assert!(
         delta.changes.is_empty(),
-        "re-adding an existing member appends no change, even while projection is warming"
+        "re-adding existing member doesn't append change, even while projection is warming"
     );
 }
 
@@ -1494,8 +1626,8 @@ async fn a_byo_did_web_repo_is_accepted_and_its_key_is_returned() {
         world
             .state
             .index
-            .collaborator_standing(&repo_did, &account("witchcraft.systems")),
-        Resolved::Ready(Some(Standing::Invited)),
+            .collaborator_state(&repo_did, &account("witchcraft.systems")),
+        Resolved::Ready(Some(EntryState::Invited)),
         "the collaborator COB signed by the knot-held repo key lands and is visible"
     );
 
@@ -1710,8 +1842,8 @@ async fn collaborator_lifecycle() {
         world
             .state
             .index
-            .collaborator_standing(&repo_did, &collaborator),
-        Resolved::Ready(Some(Standing::Invited)),
+            .collaborator_state(&repo_did, &collaborator),
+        Resolved::Ready(Some(EntryState::Invited)),
         "only the repository has signed this collaboration, so the account stands Invited"
     );
 
@@ -3391,18 +3523,18 @@ mod legacy_admin_route {
             StatusCode::OK
         );
         assert_eq!(
-            world.state.index.member_standing(&account(MEMBER_HOST)),
-            Resolved::Ready(Some(Standing::Invited)),
+            world.state.index.member_state(&account(MEMBER_HOST)),
+            Resolved::Ready(Some(EntryState::Invited)),
             "the legacy route can only invite, and the acceptance stays with the account"
         );
         let Resolved::Ready(members) = world.state.index.member_entries() else {
-            panic!("the member roster is warm in this test");
+            panic!("Member roll is warm in this test");
         };
         assert_eq!(
             members
                 .iter()
                 .find(|(subject, _)| *subject == account(MEMBER_HOST))
-                .expect("the member is in the roster")
+                .expect("Member is on roll")
                 .1
                 .added_by,
             world.state.service_owner,
@@ -3484,7 +3616,7 @@ mod legacy_admin_route {
     }
 }
 
-mod rosters {
+mod rolls {
     use super::*;
 
     const DENIED: &str = "you have no live collaboration on this repository";
@@ -3492,7 +3624,7 @@ mod rosters {
     const GRACE: u64 = 21_600;
 
     #[derive(Debug, Clone, Copy)]
-    enum Roster {
+    enum WhichRoll {
         Knot,
         Repository,
     }
@@ -3511,11 +3643,11 @@ mod rosters {
     }
 
     impl Offer {
-        async fn opened(roster: Roster, seen: Seen) -> Self {
+        async fn opened(which: WhichRoll, seen: Seen) -> Self {
             let world = World::new();
-            let repo = match roster {
-                Roster::Knot => None,
-                Roster::Repository => {
+            let repo = match which {
+                WhichRoll::Knot => None,
+                WhichRoll::Repository => {
                     world.grandfather(MEMBER_HOST);
                     Some(create_repo_helper(&world, "nautilus").await)
                 }
@@ -3524,14 +3656,14 @@ mod rosters {
             world.invite(repo.as_ref(), STRANGER_HOST);
             let offer = Self {
                 world,
-                from: format!("{roster:?}/{seen:?}"),
+                from: format!("{which:?}/{seen:?}"),
                 repo,
                 subject,
             };
             if matches!(seen, Seen::Projected) {
                 assert_eq!(
-                    offer.standing(),
-                    Resolved::Ready(Some(Standing::Invited)),
+                    offer.entry_state(),
+                    Resolved::Ready(Some(EntryState::Invited)),
                     "{}: the fixture must open at Invited",
                     offer.from
                 );
@@ -3547,8 +3679,8 @@ mod rosters {
             named_subject(&self.world, self.repo())
         }
 
-        fn standing(&self) -> Resolved<Option<Standing>> {
-            self.world.standing(self.repo(), &self.subject)
+        fn entry_state(&self) -> Resolved<Option<EntryState>> {
+            self.world.entry_state(self.repo(), &self.subject)
         }
 
         fn answered(&self, status: StatusCode) {
@@ -3587,21 +3719,21 @@ mod rosters {
         }
     }
 
-    async fn every_roster(check: impl AsyncFn(Offer)) {
-        check(Offer::opened(Roster::Knot, Seen::Projected).await).await;
-        check(Offer::opened(Roster::Repository, Seen::Projected).await).await;
+    async fn every_roll(check: impl AsyncFn(Offer)) {
+        check(Offer::opened(WhichRoll::Knot, Seen::Projected).await).await;
+        check(Offer::opened(WhichRoll::Repository, Seen::Projected).await).await;
     }
 
-    async fn every_roster_and_projection(check: impl AsyncFn(Offer)) {
-        check(Offer::opened(Roster::Knot, Seen::Projected).await).await;
-        check(Offer::opened(Roster::Knot, Seen::Unprojected).await).await;
-        check(Offer::opened(Roster::Repository, Seen::Projected).await).await;
-        check(Offer::opened(Roster::Repository, Seen::Unprojected).await).await;
+    async fn every_roll_and_projection(check: impl AsyncFn(Offer)) {
+        check(Offer::opened(WhichRoll::Knot, Seen::Projected).await).await;
+        check(Offer::opened(WhichRoll::Knot, Seen::Unprojected).await).await;
+        check(Offer::opened(WhichRoll::Repository, Seen::Projected).await).await;
+        check(Offer::opened(WhichRoll::Repository, Seen::Unprojected).await).await;
     }
 
     #[tokio::test]
     async fn only_the_accepters_own_published_record_moves_the_offer() {
-        every_roster(async |offer: Offer| {
+        every_roll(async |offer: Offer| {
             let from = &offer.from;
             let elsewhere = match offer.repo() {
                 None => "did:web:other.nel.pet",
@@ -3640,44 +3772,44 @@ mod rosters {
                     None => StatusCode::FORBIDDEN,
                     Some(_) => StatusCode::NOT_FOUND,
                 },
-                "{from}: an acceptance published against {elsewhere} answers no offer this \
-                 roster made"
+                "{from}: acceptance published against {elsewhere} doesn't answer any offer \
+                    this roll made"
             );
 
             assert_eq!(
                 offer.accepted_by(&offer.world.admin).await,
                 StatusCode::FORBIDDEN,
-                "{from}: an admin's authority is configuration, so no roster has a row to accept"
+                "rolls never have rows to accept, the admin's authority is configuration"
             );
             assert_eq!(
                 offer.accepted_by(&offer.world.member).await,
                 StatusCode::FORBIDDEN,
                 "{from}: an account with no entry here, owner of the thing or not, has nothing \
-                 to accept"
+                    to accept"
             );
             assert_eq!(
-                offer.standing(),
-                Resolved::Ready(Some(Standing::Invited)),
-                "{from}: a refused acceptance must leave the standing at Invited"
+                offer.entry_state(),
+                Resolved::Ready(Some(EntryState::Invited)),
+                "{from}: refused acceptance must leave entry at Invited"
             );
 
             assert_eq!(offer.accept(offer.own()).await, StatusCode::OK, "{from}");
-            let accepted = offer.standing();
+            let accepted = offer.entry_state();
             assert!(
-                matches!(accepted, Resolved::Ready(Some(Standing::Accepted { .. }))),
-                "{from}: standing must be Accepted with the time the knot verified it"
+                matches!(accepted, Resolved::Ready(Some(EntryState::Accepted { .. }))),
+                "{from}: entry must be Accepted with time knot verified it"
             );
             offer.answered(StatusCode::BAD_GATEWAY);
             assert_eq!(
                 offer.accept(offer.own()).await,
                 StatusCode::OK,
-                "{from}: a client retrying through its own PDS outage mustn't lose an acceptance \
-                 the knot holds"
+                "{from}: client retrying through its own PDS outage mustn't lose acceptance \
+                    knot already stored"
             );
             assert_eq!(
-                offer.standing(),
+                offer.entry_state(),
                 accepted,
-                "{from}: the retry re-verified and moved the standing"
+                "{from}: retry re-verifies and reads the same acceptance"
             );
 
             let fragment = format!("did:web:{KNOT_HOST}#tangled_knot");
@@ -3688,7 +3820,7 @@ mod rosters {
                     Some(_) => StatusCode::UNAUTHORIZED,
                 },
                 "{from}: each route takes the did of its own subject as the token audience, \
-                 service fragment and all"
+                    service fragment and all"
             );
 
             let swapped = match offer.repo() {
@@ -3706,7 +3838,7 @@ mod rosters {
 
     #[tokio::test]
     async fn a_second_offer_leaves_the_invitation_and_the_admins_revocation_clears_it() {
-        every_roster_and_projection(async |invited: Offer| {
+        every_roll_and_projection(async |invited: Offer| {
             let from = &invited.from;
             let world = &invited.world;
 
@@ -3714,13 +3846,13 @@ mod rosters {
             assert_eq!(
                 repeated,
                 StatusCode::OK,
-                "{from}: an operator offering again holds the same offer open, appending \
-                 nothing"
+                "{from}: operator offering again keeps same offer open rather \
+                    than appending again"
             );
             assert_eq!(
-                invited.standing(),
-                Resolved::Ready(Some(Standing::Invited)),
-                "{from}: the second offer moved the standing off Invited"
+                invited.entry_state(),
+                Resolved::Ready(Some(EntryState::Invited)),
+                "{from}: second offer leaves entry at Invited"
             );
 
             let body = subject_body(invited.repo(), &invited.subject);
@@ -3735,17 +3867,17 @@ mod rosters {
                 "{from}: a revocation is one of the two changes an acl consumer reads"
             );
             assert_eq!(
-                invited.standing(),
+                invited.entry_state(),
                 Resolved::Ready(None),
                 "{from}: the revocation has to leave a Removal behind, or a later acceptance \
-                 still grants"
+                    still grants"
             );
         })
         .await;
     }
 
     #[tokio::test]
-    async fn grandfathered_collaborator_pushes_off_roster_alone() {
+    async fn grandfathered_collaborator_pushes_off_the_roll_alone() {
         let world = World::new();
         world.grandfather(MEMBER_HOST);
         let repo = create_repo_helper(&world, "nautilus").await;
@@ -3763,7 +3895,7 @@ mod rosters {
             "a grandfathered entry is never resolved, so the grace passes with no PDS read"
         );
 
-        let idle = Offer::opened(Roster::Repository, Seen::Projected).await;
+        let idle = Offer::opened(WhichRoll::Repository, Seen::Projected).await;
         idle.world.advance(GRACE * 2);
         assert_eq!(
             idle.world.record_reads(),
@@ -3774,7 +3906,7 @@ mod rosters {
 
     #[tokio::test]
     async fn the_next_gated_call_reads_the_acceptance_and_a_deletion_revokes_inside_the_ttl() {
-        every_roster(async |invited: Offer| {
+        every_roll(async |invited: Offer| {
             let from = &invited.from;
             assert_eq!(
                 (invited.allowed().await, invited.world.record_reads()),
@@ -3787,7 +3919,7 @@ mod rosters {
             assert!(
                 invited.allowed().await,
                 "{from}: the acceptance is in the subject's own repository, and no second call \
-                 from them is needed for the knot to find it"
+                    from them is needed for the knot to find it"
             );
 
             invited.answered(StatusCode::NOT_FOUND);
@@ -3795,7 +3927,7 @@ mod rosters {
             assert!(
                 !invited.allowed().await,
                 "{from}: deleting the acceptance is the whole revocation, and the first read past \
-                 the ttl denies"
+                    the ttl denies"
             );
         })
         .await;
@@ -3808,7 +3940,7 @@ mod rosters {
         use std::net::SocketAddr;
         use tower::ServiceExt;
 
-        let offer = Offer::opened(Roster::Knot, Seen::Projected).await;
+        let offer = Offer::opened(WhichRoll::Knot, Seen::Projected).await;
         offer.answered(StatusCode::OK);
         let app = crate::router(Arc::clone(&offer.world.state));
         let peer = SocketAddr::from(([203, 0, 113, 41], 5555));
@@ -3844,7 +3976,7 @@ mod rosters {
         use std::net::SocketAddr;
         use tower::ServiceExt;
 
-        let offer = Offer::opened(Roster::Knot, Seen::Projected).await;
+        let offer = Offer::opened(WhichRoll::Knot, Seen::Projected).await;
         offer.answered(StatusCode::OK);
         let app = crate::router(Arc::clone(&offer.world.state));
         let peer = SocketAddr::from(([203, 0, 113, 42], 5555));
@@ -3890,14 +4022,14 @@ mod rosters {
                 .changes
         }
 
-        fn record_carrying(world: &World) -> knot_cob::Change {
+        fn record_with_bytes(world: &World) -> knot_cob::Change {
             members_changes(world)
                 .into_iter()
-                .find(|change| change.record.is_some())
+                .find(|change| change.record.bytes().is_some())
                 .expect("a change carries its materialized record")
         }
 
-        fn roster_history(
+        fn roll_history(
             world: &World,
             changes: Vec<(MembersChange, UnixSeconds)>,
         ) -> knot_cob::CobId {
@@ -3933,13 +4065,14 @@ mod rosters {
                 offer(&world, None, &account(STRANGER_HOST)).await,
                 StatusCode::OK
             );
-            let carrying = record_carrying(&world);
-            let MembersChange::Invite(invite) = MembersChange::decode(carrying.payload()).unwrap()
+            let with_bytes = record_with_bytes(&world);
+            let MembersChange::Invite(invite) =
+                MembersChange::decode(with_bytes.payload()).unwrap()
             else {
-                panic!("the record-carrying change is the invite");
+                panic!("invite is change that stores record");
             };
             assert_eq!(
-                carrying.record.unwrap().as_bytes(),
+                with_bytes.record.bytes().unwrap(),
                 InviteRecord::new(
                     knot_record::MEMBER_INVITE_COLLECTION,
                     invite.0.created_at,
@@ -3956,10 +4089,10 @@ mod rosters {
             let world = World::new();
             world.grandfather(MEMBER_HOST);
             assert_eq!(answer(&world, &world.member, None).await, StatusCode::OK);
-            let carrying = record_carrying(&world);
+            let with_bytes = record_with_bytes(&world);
             let grant = world.migrated(MEMBER_HOST);
             assert_eq!(
-                carrying.record.as_ref().unwrap().as_bytes(),
+                with_bytes.record.bytes().unwrap(),
                 InviteRecord::new(
                     knot_record::MEMBER_INVITE_COLLECTION,
                     grant.created_at,
@@ -3969,9 +4102,10 @@ mod rosters {
                 .bytes(),
                 "the minted-late invite names the admin whose offer it was, at the offer's time"
             );
-            let MembersChange::Accept(accept) = MembersChange::decode(carrying.payload()).unwrap()
+            let MembersChange::Accept(accept) =
+                MembersChange::decode(with_bytes.payload()).unwrap()
             else {
-                panic!("the record-carrying change is the acceptance");
+                panic!("acceptance is change that stores record");
             };
             assert_eq!(accept.subject, world.member.did);
         }
@@ -3986,7 +4120,7 @@ mod rosters {
             crate::materialize::upkeep::<MembersCob>(
                 &store,
                 object,
-                world.state.knot_did.as_str(),
+                &knot_types::RepoDid::new(world.state.knot_did.as_str()).unwrap(),
                 crate::materialize::MEMBER_INVITE_COLLECTION,
                 &signer,
                 &mut jacquard_common::types::tid::Ticker::new(),
@@ -4010,19 +4144,19 @@ mod rosters {
         }
 
         #[tokio::test]
-        async fn boot_pass_enables_roster_written_before_chain_existed() {
+        async fn boot_pass_enables_a_roll_written_before_the_chain_existed() {
             let world = World::new();
             world.invite(None, "limpet.nel.pet");
             world.invite(None, "whelk.nel.pet");
             let meta = Repo::open(world.state.meta_path.clone()).unwrap();
             assert!(
                 knot_record::chain::tip(&meta).unwrap().is_none(),
-                "the roster exists with no chain until something enables it"
+                "Roll exists with no chain until something enables said roll"
             );
             crate::materialize::enable_surfaces(&world.state);
             let tip = knot_record::chain::tip(&meta)
                 .unwrap()
-                .expect("the boot pass materialized the roster");
+                .expect("Boot pass materialized roll");
             let leaves = knot_record::chain::load_tree(&meta, &tip)
                 .leaves()
                 .await
@@ -4031,7 +4165,7 @@ mod rosters {
             assert_eq!(
                 framed_events(&world).len(),
                 2,
-                "the enabled chunk and its closing sync frame reach the firehose without any roster write"
+                "enabled chunk, and its closing sync frame, reach the firehose, without any roll write"
             );
             crate::materialize::enable_surfaces(&world.state);
             let again = knot_record::chain::tip(&meta).unwrap().unwrap();
@@ -4068,15 +4202,16 @@ mod rosters {
                 app.clone().oneshot(request)
             };
 
-            let holds =
-                |world: &World, subject: &str| match world.state.index.member_entries_where(
-                    |standing| matches!(standing, knot_cobs::Standing::Invited),
-                ) {
-                    knot_index::Resolved::Ready(entries) => {
-                        entries.iter().any(|(did, _)| did.as_str() == subject)
-                    }
-                    knot_index::Resolved::Warming => panic!("the members projection is warming"),
-                };
+            let holds = |world: &World, subject: &str| match world
+                .state
+                .index
+                .member_entries_where(|state| matches!(state, knot_cobs::EntryState::Invited))
+            {
+                knot_index::Resolved::Ready(entries) => {
+                    entries.iter().any(|(did, _)| did.as_str() == subject)
+                }
+                knot_index::Resolved::Warming => panic!("the members projection is warming"),
+            };
             let response = post(ADD_MEMBER, "did:plc:limpet").await.unwrap();
             assert_eq!(
                 response.status(),
@@ -4123,7 +4258,7 @@ mod rosters {
         #[tokio::test]
         async fn migration_of_grandfathered_entries_alone_leaves_chain_empty() {
             let world = World::new();
-            let object = roster_history(
+            let object = roll_history(
                 &world,
                 vec![(
                     MembersChange::Add(world.migrated("old0.nel.pet")),
@@ -4133,7 +4268,7 @@ mod rosters {
             let chunks = enable_at(&world, object).await.unwrap();
             assert!(
                 chunks.is_empty(),
-                "grandfathering writes no record, so a migration emits no commit at all"
+                "grandfathering doesn't write record. Migration doesn't emit commit at all"
             );
         }
 
@@ -4144,7 +4279,7 @@ mod rosters {
             let meta = Repo::open(world.state.meta_path.clone()).unwrap();
             let store = CobStore::new(&meta);
             let [object] = store.list::<MembersCob>().unwrap()[..] else {
-                panic!("one roster object exists");
+                panic!("one roll object exists");
             };
             enable_at(&world, object).await.unwrap();
             let tip = knot_record::chain::tip(&meta).unwrap().unwrap();
@@ -4190,7 +4325,7 @@ mod rosters {
 }
 
 #[tokio::test]
-async fn sweep_parks_tombstoned_repository_before_first_post() {
+async fn sweep_gives_up_on_tombstoned_repository_before_first_post() {
     let repo = minted_repo(PlcFake::default()).await;
     repo.fake
         .lock()
@@ -4207,11 +4342,11 @@ async fn sweep_parks_tombstoned_repository_before_first_post() {
         "the sweep reads the tombstone and stops before posting"
     );
     assert_eq!(memory.settled.len(), 0);
-    assert!(memory.is_parked(repo.did.as_str()));
+    assert!(memory.is_given_up(repo.did.as_str()));
 }
 
 #[tokio::test]
-async fn sweep_parks_legacy_rotation_missing_from_sealed_archive() {
+async fn sweep_gives_up_on_legacy_rotation_missing_from_sealed_archive() {
     let foreign_rotation = "did:key:z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
     let legacy = json!({
         "type": "plc_operation",
@@ -4241,11 +4376,11 @@ async fn sweep_parks_legacy_rotation_missing_from_sealed_archive() {
         "the sweep signs only from the sealed archive"
     );
     assert_eq!(memory.settled.len(), 0);
-    assert!(memory.is_parked(repo.did.as_str()));
+    assert!(memory.is_given_up(repo.did.as_str()));
 }
 
 #[tokio::test]
-async fn sweep_parks_permanently_refused_repository_after_one_post() {
+async fn sweep_gives_up_on_a_permanently_rejected_repository_after_one_post() {
     let repo = minted_repo(PlcFake {
         reject_posts: true,
         ..PlcFake::default()
@@ -4261,8 +4396,8 @@ async fn sweep_parks_permanently_refused_repository_after_one_post() {
     assert_eq!(
         repo.fake.lock().post_count,
         1,
-        "the sweep parks at the first permanent refusal, and the second due pass skips it"
+        "Sweep gives up at first permanent rejection. Second due pass skips that repository"
     );
     assert_eq!(memory.settled.len(), 0);
-    assert!(memory.is_parked(repo.did.as_str()));
+    assert!(memory.is_given_up(repo.did.as_str()));
 }

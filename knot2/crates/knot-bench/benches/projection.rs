@@ -1,6 +1,6 @@
 use divan::Bencher;
 use divan::counter::ItemsCount;
-use knot_bench::{RepoCount, RosterCount, build_collaborator_roster, build_registry};
+use knot_bench::{RepoCount, RollCount, build_collaborator_roll, build_registry};
 
 #[global_allocator]
 static ALLOC: divan::AllocProfiler = divan::AllocProfiler::system();
@@ -14,7 +14,7 @@ fn main() {
 
 #[divan::bench(args = ROSTER_GRADES)]
 fn collaborator_refresh(bencher: Bencher, collaborators: u32) {
-    let built = build_collaborator_roster(RosterCount::new(collaborators));
+    let built = build_collaborator_roll(RollCount::new(collaborators));
     let index = built.index();
     index.rebuild().expect("rebuild");
     index

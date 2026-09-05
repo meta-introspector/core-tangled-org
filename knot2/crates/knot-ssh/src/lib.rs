@@ -138,19 +138,19 @@ impl<H: HttpTransport, C: Clock> SshState<H, C> {
             lookup_slots: ResolveSlots::new(MAX_INFLIGHT_LOOKUPS),
             lookup_peers: Arc::new(PreAuthLimiter::with_config(LimitConfig {
                 rate: Some(RateLimit {
-                    burst: Burst::new(LOOKUP_BURST_PER_PEER),
-                    refill: RefillMicros::new(LOOKUP_REFILL_MICROS),
+                    burst: Burst::literal(LOOKUP_BURST_PER_PEER),
+                    refill: RefillMicros::literal(LOOKUP_REFILL_MICROS),
                 }),
                 per_peer_inflight: Some(PerPeerInflight::new(LOOKUP_INFLIGHT_PER_PEER)),
                 global_inflight: Some(GlobalInflight::new(MAX_PREAUTH_LOOKUPS)),
             })),
             probe_pace: SubjectPacer::new(RateLimit {
-                burst: Burst::new(PROBE_BURST_PER_ACCOUNT),
-                refill: RefillMicros::new(PROBE_REFILL_MICROS),
+                burst: Burst::literal(PROBE_BURST_PER_ACCOUNT),
+                refill: RefillMicros::literal(PROBE_REFILL_MICROS),
             }),
             miss_pace: PeerPacer::new(RateLimit {
-                burst: Burst::new(MISS_BURST_PER_PEER),
-                refill: RefillMicros::new(MISS_REFILL_MICROS),
+                burst: Burst::literal(MISS_BURST_PER_PEER),
+                refill: RefillMicros::literal(MISS_REFILL_MICROS),
             }),
             key_ttl: KeyTtl::DEFAULT,
             peer_slots: Arc::new(PreAuthLimiter::with_config(LimitConfig::per_peer_only(

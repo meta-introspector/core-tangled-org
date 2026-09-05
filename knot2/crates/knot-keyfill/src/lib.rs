@@ -8,7 +8,8 @@ use futures::{FutureExt, StreamExt};
 use knot_atproto::{Atproto, AtprotoError};
 use knot_index::{
     Coverage, HostedCoverage, Index, IndexGeneration, KeyLease, KeyRecord, KeyReprieve,
-    KeyReprieved, KeyTtl, MemberWork, Pushers, Resolved, StalePushers, SuspectPushers, SweepFloor,
+    KeyReprieved, KeyTtl, MemberWork, Pushers, Resolved, StalePushers, SuspectPushers,
+    SweepInterval,
 };
 use knot_resource::{Burst, HostKey, HostPacer, RateLimit, RefillMicros, SlotPermit, Slots};
 use knot_runtime::{Clock, HttpTransport};
@@ -99,7 +100,7 @@ pub struct Pace {
     pub floor: SettleFloor,
     pub ttl: KeyTtl,
     pub reprieve: KeyReprieve,
-    pub sweep: SweepFloor,
+    pub sweep: SweepInterval,
     pub stalled: StalledBackoff,
     pub settled: SettledPause,
     pub members: AccountBudget,
@@ -114,14 +115,14 @@ impl Default for Pace {
             floor: SettleFloor::from_millis(1_000),
             ttl: KeyTtl::DEFAULT,
             reprieve: KeyReprieve::DEFAULT,
-            sweep: SweepFloor::DEFAULT,
+            sweep: SweepInterval::DEFAULT,
             stalled: StalledBackoff::from_secs(30),
             settled: SettledPause::from_secs(60),
             members: AccountBudget::new(64),
             suspected: AccountBudget::new(256),
             host: RateLimit {
-                burst: Burst::new(10),
-                refill: RefillMicros::new(200_000),
+                burst: Burst::literal(10),
+                refill: RefillMicros::literal(200_000),
             },
         }
     }
@@ -129,7 +130,7 @@ impl Default for Pace {
 
 impl Pace {
     fn ttl_covering(self, accounts: usize) -> KeyTtl {
-        let micros = (accounts as u64).saturating_mul(self.host.interval().get());
+        let micros = (accounts as u64).saturating_mul(self.host.refill.get());
         let secs = (micros / 1_000_000).saturating_mul(u64::from(PASS_HEADROOM));
         self.ttl.longest(KeyTtl::from_secs(secs))
     }

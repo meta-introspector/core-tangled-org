@@ -143,10 +143,10 @@ pub(crate) async fn run_exec<H: HttpTransport, C: Clock>(
     };
     let _peer_guard = match peer_limiter.admit(peer, state.atproto.now()) {
         Ok(guard) => guard,
-        Err(refusal) => {
-            let reason = match refusal {
-                knot_resource::Refusal::RateLimited => "peer request rate exceeded",
-                knot_resource::Refusal::Saturated => "peer concurrency limit reached",
+        Err(rejection) => {
+            let reason = match rejection {
+                knot_resource::Rejection::RateLimited => "peer request rate exceeded",
+                knot_resource::Rejection::Saturated => "peer concurrency limit reached",
             };
             tracing::warn!(?peer, reason, "ssh exec rejected");
             return fail(channel, &state.catalog.ssh.too_many_operations.text()).await;
@@ -876,7 +876,7 @@ async fn describe_authorized<H: HttpTransport, C: Clock>(
 fn probe_due<H: HttpTransport, C: Clock>(state: &Arc<SshState<H, C>>, did: &AccountDid) -> bool {
     state
         .probe_pace
-        .reserve_now(&SubjectKey::new(did.as_str()), state.atproto.now())
+        .reserve_now(&SubjectKey::new(did), state.atproto.now())
 }
 
 async fn resolve_pusher<H: HttpTransport, C: Clock>(

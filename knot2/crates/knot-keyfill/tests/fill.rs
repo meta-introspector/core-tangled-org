@@ -6,7 +6,7 @@ use knot_atproto::Atproto;
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Grant, MembersChange, Registration, RegistryChange};
 use knot_git::{Layout, Repo};
-use knot_index::{Coverage, Index, KeyReprieve, KeyTtl, Resolved, SweepFloor};
+use knot_index::{Coverage, Index, KeyReprieve, KeyTtl, Resolved, SweepInterval};
 use knot_keyfill::{
     AccountBudget, BusyRetry, Cursors, Pace, SettleFloor, SettledPause, StalledBackoff, fill_once,
 };
@@ -82,6 +82,7 @@ fn hosted_index(scratch: &TempDir, repos: &[Hosted], members: &[AccountDid]) -> 
             name: hosted.name.clone(),
             repo: hosted.repo.clone(),
             created_at: UnixSeconds::new(1),
+            policy: knot_types::ContributionPolicy::default(),
         })
     };
     let (first, rest) = repos.split_first().expect("a knot under test hosts a repo");
@@ -219,14 +220,14 @@ fn brisk() -> Pace {
         floor: SettleFloor::from_millis(0),
         ttl: KeyTtl::from_secs(3_600),
         reprieve: KeyReprieve::from_secs(300, 21_600),
-        sweep: SweepFloor::DEFAULT,
+        sweep: SweepInterval::DEFAULT,
         stalled: StalledBackoff::from_secs(1),
         settled: SettledPause::from_secs(1),
         members: AccountBudget::new(64),
         suspected: AccountBudget::new(256),
         host: RateLimit {
-            burst: Burst::new(1),
-            refill: RefillMicros::new(1_000),
+            burst: Burst::literal(1),
+            refill: RefillMicros::literal(1_000),
         },
     }
 }

@@ -301,11 +301,19 @@ impl World {
             ci_logs: None,
             admins,
             admission: knot_types::AdmissionPolicy::Closed,
+            contribution_policy: knot_types::ContributionPolicy::Anyone,
             knot_did: knot,
             knot_hostname: KnotHostname::new(KNOT_HOST).unwrap(),
             meta_path,
             knot_service_url: knot_types::KnotServiceUrl::new(format!("https://{KNOT_HOST}"))
                 .unwrap(),
+            writes: Arc::new(knot_resource::SubjectLimiter::new(
+                knot_resource::RateLimit {
+                    burst: knot_xrpc::Burst::literal(1_000),
+                    refill: knot_xrpc::RefillMicros::literal(1_000),
+                },
+            )),
+            social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
             limiter: Arc::new(PreAuthLimiter::with_config(limits)),
             cob_locks: Arc::new(CobLocks::default()),
             reservations: Arc::new(Reservations::new(
@@ -365,6 +373,7 @@ impl World {
             name: RepoName::new(rkey).unwrap(),
             repo: did.clone(),
             created_at: UnixSeconds::new(1_000),
+            policy: self.state.contribution_policy,
         };
         match store.list::<RepoRegistryCob>().unwrap().as_slice() {
             [] => {
@@ -447,7 +456,7 @@ impl World {
         let git = self.layout.open(repo).unwrap();
         self.upkeep_chain::<CollaboratorsCob>(
             &git,
-            repo.as_str(),
+            repo,
             knot_xrpc::materialize::COLLABORATOR_INVITE_COLLECTION,
         );
         self.state.index.refresh_collaborators(repo).unwrap();
@@ -457,14 +466,14 @@ impl World {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         self.upkeep_chain::<MembersCob>(
             &meta,
-            self.state.knot_did.as_str(),
+            &knot_types::RepoDid::new(self.state.knot_did.as_str()).unwrap(),
             knot_xrpc::materialize::MEMBER_INVITE_COLLECTION,
         );
     }
 
-    fn upkeep_chain<E>(&self, git: &Repo, did: &str, collection: &'static str)
+    fn upkeep_chain<E>(&self, git: &Repo, did: &RepoDid, collection: &'static str)
     where
-        E: knot_cob::Checkpoint + knot_cob::Evaluate<State = knot_cobs::Roster>,
+        E: knot_cob::Checkpoint + knot_cob::Evaluate<State = knot_cobs::Roll>,
         E::Change: ChangePayload + knot_cobs::GrantChange + Clone,
     {
         let store = CobStore::new(git);
@@ -495,7 +504,7 @@ impl World {
                                 UnixSeconds::new(1_000),
                             ))
                             .unwrap();
-                        emit.finish();
+                        emit.finish().unwrap();
                     })
                     .join()
                     .unwrap();
@@ -503,12 +512,18 @@ impl World {
         }
     }
 
-    fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64) {
+    fn on_meta<E: Evaluate>(&self, change: E::Change, at: i64)
+    where
+        E::Change: knot_cob::KnotAuthored,
+    {
         let meta = Repo::open(&self.state.meta_path).unwrap();
         self.append::<E>(meta, CobHome::from(&self.state.knot_did), change, at);
     }
 
-    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: i64) {
+    fn append<E: Evaluate>(&self, git: Repo, home: CobHome, change: E::Change, at: i64)
+    where
+        E::Change: knot_cob::KnotAuthored,
+    {
         let store = CobStore::new(&git);
         let signer = self.state.secrets.signer(&self.state.knot_did).unwrap();
         let kind = <E::Change as ChangePayload>::TYPE;

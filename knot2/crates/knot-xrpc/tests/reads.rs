@@ -8,7 +8,7 @@ use http::{HeaderMap, StatusCode, header};
 use tokio_tungstenite::tungstenite;
 
 use knot_capability::Capability;
-use knot_index::{Resolved, Standing};
+use knot_index::{EntryState, Resolved};
 use knot_types::{AccountDid, Oid, RepoDid};
 use knot_xrpc::{ArchiveLimit, ResponseLimit};
 
@@ -1865,8 +1865,8 @@ async fn a_members_page_orders_on_when_each_member_started_granting() {
         column(&page, "subject"),
         ["did:plc:cowrie", "did:plc:limpet", "did:plc:whelk"],
         "listMembers must leave barnacle's invite out; whelk was offered before limpet and \
-         started granting after it, so ordering on the offer would shift the offsets under \
-         anybody mid-walk"
+            started granting after it, so ordering on the offer would shift the offsets under \
+                anybody mid-walk"
     );
     assert!(
         items[0]["verifiedAt"].is_null(),
@@ -1876,7 +1876,7 @@ async fn a_members_page_orders_on_when_each_member_started_granting() {
         stamps(1),
         stamps(2),
         "a grant and an invite both accepted late have the same two timestamps, so neither can \
-         be the sort key"
+            be the sort key"
     );
     assert_eq!(
         column(&page, "effectiveSince"),
@@ -1886,7 +1886,7 @@ async fn a_members_page_orders_on_when_each_member_started_granting() {
             "1970-01-01T02:30:00Z"
         ],
         "effectiveSince is the grant time for cowrie and limpet, and the acceptance time for \
-         whelk, so a late acceptance never moves a grandfathered row"
+            whelk, so a late acceptance never moves a grandfathered row"
     );
 
     let offers = get_json(&world, KNOT_OFFERS).await;
@@ -1895,8 +1895,8 @@ async fn a_members_page_orders_on_when_each_member_started_granting() {
         column(&offers, "subject"),
         ["did:plc:barnacle"],
         "whelk answered and the granted rows were never offered anything, so barnacle alone is \
-         outstanding, and the acl read above stays the effective set that knotacl takes a \
-         membership from"
+            outstanding, and the acl read above stays the effective set that knotacl takes a \
+                membership from"
     );
     assert_eq!(offer["addedBy"], OWNER);
     assert_eq!(offer["createdAt"], "1970-01-01T00:33:20Z");
@@ -1911,7 +1911,7 @@ async fn a_members_page_orders_on_when_each_member_started_granting() {
 }
 
 #[tokio::test]
-async fn either_roster_pages_its_outstanding_offers_and_drops_a_withdrawn_or_banned_one() {
+async fn either_roll_pages_its_outstanding_offers_and_drops_a_withdrawn_or_banned_one() {
     let world = World::new();
     let squid = RepoDid::new("did:plc:squid").unwrap();
     world.layout.create(&squid).unwrap();
@@ -1936,7 +1936,7 @@ async fn either_roster_pages_its_outstanding_offers_and_drops_a_withdrawn_or_ban
                 column(&page, "subject"),
                 ["did:plc:cowrie", "did:plc:barnacle"],
                 "the newest offer is served first without an order parameter, a granting row is \
-                 not an offer, and an offer belongs to the roster that made it, at {base}"
+                    not an offer, and an offer belongs to the roll that made it, at {base}"
             );
             let cursor = page["cursor"].as_str().unwrap();
             let next = get_json(w, &format!("{base}&limit=2&cursor={cursor}")).await;
@@ -1979,10 +1979,10 @@ async fn either_roster_pages_its_outstanding_offers_and_drops_a_withdrawn_or_ban
         world
             .state
             .index
-            .member_standing(&AccountDid::new("did:plc:whelk").unwrap()),
-        Resolved::Ready(Some(Standing::Invited)),
-        "the blocklist is a roster of its own and neither change rewrites whelk's entry on the \
-         members roster"
+            .member_state(&AccountDid::new("did:plc:whelk").unwrap()),
+        Resolved::Ready(Some(EntryState::Invited)),
+        "Blocklist runs its own roll, and whelk's entry on members roll \
+            survives both changes"
     );
 }
 
@@ -1997,7 +1997,7 @@ async fn the_member_listings_reject_a_subject_that_names_another_knot() {
             assert_eq!(status, StatusCode::BAD_REQUEST, "path {path}");
             assert_eq!(
                 error, "InvalidSubject",
-                "the subject must name this knot, whatever roster the method reads, at {path}"
+                "Subject must name this knot, whatever roll method reads, at {path}"
             );
         })
         .await;
@@ -2303,6 +2303,7 @@ async fn bad_post_bodies_are_invalid_request() {
 }
 
 #[tokio::test]
+#[ignore = "sh.tangled.repo.merge is unrouted since web calls gitmirror for git.mergeCommit"]
 async fn merge_applies_a_patch_under_the_supplied_author() {
     let world = World::new();
     let (_did, main_sha, feature_sha) = seeded_feature_branch(&world, "mussel");

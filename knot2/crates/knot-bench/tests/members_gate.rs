@@ -1,12 +1,12 @@
 #![cfg(feature = "instrument")]
 
-use knot_bench::{RosterCount, build_members_checkpointed};
+use knot_bench::{RollCount, build_members_checkpointed};
 use knot_cob::instrument::measure;
 
 #[test]
 fn a_checkpointed_member_write_reads_a_bounded_object_set() {
-    let small = build_members_checkpointed(RosterCount::new(512));
-    let large = build_members_checkpointed(RosterCount::new(1024));
+    let small = build_members_checkpointed(RollCount::new(512));
+    let large = build_members_checkpointed(RollCount::new(1024));
 
     let (_, full_small) = measure(|| small.full_fold());
     let (_, full_large) = measure(|| large.full_fold());

@@ -262,7 +262,7 @@ async fn get_repo_serves_the_whole_tree_and_get_blocks_serves_named_cids() {
     assert_eq!(
         cold_loaded_tree(&body).await.leaves().await.unwrap().len(),
         2,
-        "the whole roster exports"
+        "Whole roll exports"
     );
     for wanted in [head, "bafkqaaa".parse::<Cid>().unwrap()] {
         let (status, _content_type, body) = get(

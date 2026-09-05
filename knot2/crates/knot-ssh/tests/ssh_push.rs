@@ -331,6 +331,7 @@ async fn spawn_server_core(
                 name: RepoName::new(REPO_NAME).unwrap(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(1),
@@ -350,6 +351,7 @@ async fn spawn_server_core(
                 name: RepoName::new(TID_REPO_NAME).unwrap(),
                 repo: tid_repo_did,
                 created_at: UnixSeconds::new(2),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(2),
@@ -395,6 +397,14 @@ async fn spawn_server_core(
             ci_logs: None,
             admins: std::collections::BTreeSet::new(),
             admission: knot_types::AdmissionPolicy::Closed,
+            contribution_policy: knot_types::ContributionPolicy::Anyone,
+            writes: Arc::new(knot_resource::SubjectLimiter::new(
+                knot_resource::RateLimit {
+                    burst: knot_xrpc::Burst::literal(1_000),
+                    refill: knot_xrpc::RefillMicros::literal(1_000),
+                },
+            )),
+            social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
             knot_did: knot,
             knot_hostname: knot_types::KnotHostname::new("knot.test").unwrap(),
             meta_path: scan.path().join("meta"),
@@ -1383,6 +1393,7 @@ fn registered_index(
                 name: RepoName::new(REPO_NAME).unwrap(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(1),
@@ -1531,6 +1542,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
                 name: RepoName::new("anemone").unwrap(),
                 repo: repo_a.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(1),
@@ -1546,6 +1558,7 @@ async fn a_collaborator_pushes_its_repo_but_is_denied_on_a_repo_it_doesnt_collab
                 name: RepoName::new("barnacle").unwrap(),
                 repo: repo_b.clone(),
                 created_at: UnixSeconds::new(2),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(2),
@@ -1783,12 +1796,11 @@ async fn invitees_first_push_survives_a_strangers_failed_one() {
     let (ok, out) = invitation.push(&invitation.bystander_key).await;
     assert!(
         !ok,
-        "the bystander's key pushed, and no grant on this roster names it"
+        "bystander's push is refused, and roll doesn't list their key anywhere"
     );
     assert!(
         out.contains("couldn't read the account records"),
-        "the key is on file, so the session costs no miss reservation and the fan-out runs, \
-         which is what spends the invitee's pacer while their pds is down:\n{out}"
+        "key is on file: session doesn't cost a miss reservation, and fan-out runs, which is what spends invitee's pacer while their pds is down:\n{out}"
     );
 
     invitation.accounts.restore(INVITE_COLLAB);

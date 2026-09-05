@@ -197,7 +197,7 @@ async fn the_pusher_and_the_skip_ci_option_ride_the_undeclared_fields() {
     );
     assert!(
         feature["value"].get("x-tngl-push-options").is_none(),
-        "a push with no options writes no options field"
+        "Push without options doesn't write options field"
     );
 
     let settled = chain::tip(&world.layout.open(&did).unwrap())

@@ -271,6 +271,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
                 name: RepoName::new(REPO_NAME).unwrap(),
                 repo: repo_did.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &knot_signer,
             UnixSeconds::new(1),
@@ -336,6 +337,14 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         entropy: Arc::new(OsEntropy),
         admins: BTreeSet::from([AccountDid::new(OWNER_DID).unwrap()]),
         admission: AdmissionPolicy::Closed,
+        contribution_policy: knot_types::ContributionPolicy::Anyone,
+        writes: Arc::new(knot_resource::SubjectLimiter::new(
+            knot_resource::RateLimit {
+                burst: knot_xrpc::Burst::literal(1_000),
+                refill: knot_xrpc::RefillMicros::literal(1_000),
+            },
+        )),
+        social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
         knot_did: knot,
         knot_hostname: KnotHostname::new("nel.pet").unwrap(),
         meta_path,

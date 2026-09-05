@@ -681,6 +681,7 @@ fn register_seed_repo(
                 name: RepoName::new("anemone").expect("name"),
                 repo: repo.clone(),
                 created_at: UnixSeconds::new(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             UnixSeconds::new(1),
@@ -811,10 +812,18 @@ fn assemble_router(parts: StateParts) -> Router {
         ci_logs: None,
         admins,
         admission,
+        contribution_policy: knot_types::ContributionPolicy::Anyone,
         knot_did: knot,
         knot_hostname,
         meta_path,
         knot_service_url,
+        writes: Arc::new(knot_resource::SubjectLimiter::new(
+            knot_resource::RateLimit {
+                burst: knot_xrpc::Burst::literal(1_000),
+                refill: knot_xrpc::RefillMicros::literal(1_000),
+            },
+        )),
+        social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
         limiter: Arc::new(PreAuthLimiter::with_config(LimitConfig {
             rate: None,
             per_peer_inflight: Some(PerPeerInflight::new(4096)),

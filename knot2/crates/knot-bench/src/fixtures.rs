@@ -35,7 +35,7 @@ pub struct RepoCount(u64);
 pub struct RefCount(u32);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RosterCount(u32);
+pub struct RollCount(u32);
 
 impl CommitCount {
     pub fn new(value: u32) -> Self {
@@ -91,7 +91,7 @@ impl RefCount {
     }
 }
 
-impl RosterCount {
+impl RollCount {
     pub fn new(value: u32) -> Self {
         Self(value.max(1))
     }
@@ -304,6 +304,7 @@ fn registration(index: u64) -> Registration {
         name: RepoName::new(&rkey).expect("repo name"),
         repo: synthetic_repo_did(index),
         created_at: UnixSeconds::new(GENESIS_SECONDS + index as i64),
+        policy: knot_types::ContributionPolicy::default(),
     }
 }
 
@@ -403,14 +404,14 @@ pub fn build_registry(repos: RepoCount) -> BuiltRegistry {
     }
 }
 
-pub struct BuiltRoster {
+pub struct BuiltRoll {
     _dir: TempDir,
     meta_path: PathBuf,
     layout: Layout,
     repo: RepoDid,
 }
 
-impl BuiltRoster {
+impl BuiltRoll {
     pub fn index(&self) -> Index {
         Index::new(&self.meta_path, self.layout.clone())
     }
@@ -419,7 +420,7 @@ impl BuiltRoster {
     }
 }
 
-pub fn build_collaborator_roster(collaborators: RosterCount) -> BuiltRoster {
+pub fn build_collaborator_roll(collaborators: RollCount) -> BuiltRoll {
     let dir = tempfile::tempdir().expect("tempdir");
     let meta_path = dir.path().join("meta.git");
     Repo::create(&meta_path).expect("create meta");
@@ -453,7 +454,7 @@ pub fn build_collaborator_roster(collaborators: RosterCount) -> BuiltRoster {
             .expect("add collaborator");
     });
 
-    BuiltRoster {
+    BuiltRoll {
         _dir: dir,
         meta_path,
         layout,
@@ -546,8 +547,8 @@ impl BuiltMembersWriter {
                 self.object,
                 &self.signer,
                 UnixSeconds::new(GENESIS_SECONDS),
-                |roster| {
-                    Ok(if roster.standing(&grant(0).subject).is_some() {
+                |roll| {
+                    Ok(if roll.state(&grant(0).subject).is_some() {
                         None
                     } else {
                         Some(MembersChange::Add(grant(0)))
@@ -566,7 +567,7 @@ impl BuiltMembersWriter {
     }
 }
 
-pub fn build_members_checkpointed(members: RosterCount) -> BuiltMembersWriter {
+pub fn build_members_checkpointed(members: RollCount) -> BuiltMembersWriter {
     let dir = tempfile::tempdir().expect("tempdir");
     let meta_path = dir.path().join("meta.git");
     Repo::create(&meta_path).expect("create meta");
