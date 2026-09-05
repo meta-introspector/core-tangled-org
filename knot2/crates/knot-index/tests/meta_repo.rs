@@ -45,6 +45,7 @@ fn the_meta_repo_round_trips_every_projection_from_git() {
                 name: RepoName::new("anemone").unwrap(),
                 repo: repo.clone(),
                 created_at: at(1),
+                policy: knot_types::ContributionPolicy::default(),
             }),
             &signer,
             at(1),

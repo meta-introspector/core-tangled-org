@@ -2,12 +2,22 @@
 
 use std::path::PathBuf;
 
-use knot_cob::{ChangePayload, CobHome, CobId, CobStore};
-use knot_cobs::{CollaboratorsChange, Grant, MembersChange, Registration, RegistryChange, Removal};
+use knot_cob::{
+    Approved, Authored, ChangePayload, CobHome, CobId, CobStore, KnotAuthored, Materialized,
+    Record, WriteContext,
+};
+use knot_cobs::{
+    CollaboratorsChange, Creation, Editing, Erasure, Grant, MembersChange, Registration,
+    RegistryChange, Removal,
+};
 use knot_git::{Layout, Repo};
 use knot_index::{Index, KeyBudget};
 use knot_runtime::{K256Signer, SeededEntropy};
-use knot_types::{AccountDid, KnotId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{
+    AccountDid, Blocked, ContributionPermission, ContributionPolicy, KnotId, OwnerDid,
+    RecordAddress, RecordBody, RecordCid, RecordCollection, RecordRkey, RepoDid, RepoName,
+    RepoRkey, RepoRole, SubjectNumber, UnixSeconds,
+};
 use tempfile::TempDir;
 
 pub fn acc(suffix: &str) -> AccountDid {
@@ -49,6 +59,7 @@ pub fn registration(owner_id: &str, key: &str, repo: &RepoDid, seconds: i64) -> 
         name: RepoName::new(key).unwrap(),
         repo: repo.clone(),
         created_at: at(seconds),
+        policy: knot_types::ContributionPolicy::default(),
     }
 }
 
@@ -65,6 +76,7 @@ pub fn named_registration(
         name: RepoName::new(display).unwrap(),
         repo: repo.clone(),
         created_at: at(seconds),
+        policy: knot_types::ContributionPolicy::default(),
     }
 }
 
@@ -102,14 +114,14 @@ impl World {
         Index::with_key_budget(&self.meta_path, self.layout.clone(), budget)
     }
 
-    pub fn on_meta<P: ChangePayload>(&self, object: CobId, change: &P, t: i64) {
+    pub fn on_meta<P: KnotAuthored>(&self, object: CobId, change: &P, t: i64) {
         let meta = Repo::open(&self.meta_path).unwrap();
         CobStore::new(&meta)
             .update(&meta_home(), object, change, &self.signer, at(t))
             .unwrap();
     }
 
-    pub fn on_repo<P: ChangePayload>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
+    pub fn on_repo<P: KnotAuthored>(&self, repo: &RepoDid, object: CobId, change: &P, t: i64) {
         let git = self.layout.open(repo).unwrap();
         CobStore::new(&git)
             .update(&CobHome::from(repo), object, change, &self.signer, at(t))
@@ -227,5 +239,178 @@ impl World {
                 at(seconds),
             )
             .unwrap();
+    }
+
+    pub fn open_social(
+        &self,
+        repo: &RepoDid,
+        change: &NoteChange,
+        body: RecordBody,
+        seconds: i64,
+    ) -> CobId {
+        self.open_social_with(repo, change, Record::version(body), seconds)
+    }
+
+    pub fn open_social_with(
+        &self,
+        repo: &RepoDid,
+        change: &NoteChange,
+        record: Record,
+        seconds: i64,
+    ) -> CobId {
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
+        let author = change.author().clone();
+        let cx = as_author(&author, repo);
+        CobStore::new(&git)
+            .create_approved::<NoteCob>(
+                &CobHome::from(repo),
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change: change.clone(),
+                        record,
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap()
+            .object
+    }
+
+    pub fn append_social(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+        change: &NoteChange,
+        record: Record,
+        seconds: i64,
+    ) {
+        let git = self.layout.open(repo).unwrap();
+        let author = change.author().clone();
+        let cx = as_author(&author, repo);
+        CobStore::new(&git)
+            .append_approved::<NoteCob>(
+                &CobHome::from(repo),
+                object,
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change: change.clone(),
+                        record,
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap();
+    }
+}
+
+fn as_author<'a>(author: &'a AccountDid, repo: &'a RepoDid) -> WriteContext<'a> {
+    WriteContext::new(
+        author,
+        repo,
+        ContributionPermission::new(Blocked::No, RepoRole::Stranger, ContributionPolicy::Anyone),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct NoteBody {
+    pub text: String,
+}
+
+knot_cobs::social_cob! {
+    body = NoteBody,
+    change = NoteChange,
+    cob = NoteCob,
+    collection = "sh.tangled.test.note",
+}
+
+pub fn note_collection() -> RecordCollection {
+    NoteCob::collection()
+}
+
+pub fn note_address(tid: &str) -> RecordAddress {
+    RecordAddress::new(note_collection(), RecordRkey::new(tid).unwrap())
+}
+
+pub fn note_type_name() -> knot_types::TypeName {
+    NoteChange::type_name()
+}
+
+pub fn note_record(text: &str) -> (RecordBody, RecordCid) {
+    let body = RecordBody::new(
+        serde_ipld_dagcbor::to_vec(&NoteBody {
+            text: text.to_owned(),
+        })
+        .unwrap(),
+    )
+    .unwrap();
+    let cid = body.cid();
+    (body, cid)
+}
+
+pub fn opening(
+    tid: &str,
+    author: &str,
+    number: u32,
+    parent: Option<RecordAddress>,
+    text: &str,
+    seconds: i64,
+) -> (NoteChange, RecordBody) {
+    let (bytes, produces) = note_record(text);
+    (
+        NoteChange::Open {
+            creation: Creation {
+                address: note_address(tid),
+                author: acc(author),
+                number: SubjectNumber::new(number).expect("Subject is numbered from one"),
+                parent,
+                created_at: at(seconds),
+                produces,
+            },
+            body: NoteBody {
+                text: text.to_owned(),
+            },
+        },
+        bytes,
+    )
+}
+pub fn editing(
+    author: &str,
+    from: RecordCid,
+    text: &str,
+    seconds: i64,
+) -> (NoteChange, RecordBody) {
+    let (bytes, produces) = note_record(text);
+    (
+        NoteChange::Edit {
+            editing: Editing {
+                author: acc(author),
+                from,
+                produces,
+                edited_at: at(seconds),
+            },
+            body: NoteBody {
+                text: text.to_owned(),
+            },
+        },
+        bytes,
+    )
+}
+
+pub fn erasing(author: &str, from: RecordCid, seconds: i64) -> NoteChange {
+    NoteChange::Erase {
+        erasure: Erasure {
+            author: acc(author),
+            from,
+            erased_at: at(seconds),
+        },
     }
 }

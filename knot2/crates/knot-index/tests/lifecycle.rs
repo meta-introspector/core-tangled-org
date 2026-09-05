@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Accept, CollaboratorsChange, CollaboratorsCob, Invite, MembersChange, Offer};
 use knot_git::Repo;
-use knot_index::{Coverage, Entry, IndexCoverage, IndexError, OfferedKey, Resolved, Standing};
+use knot_index::{Coverage, Entry, EntryState, IndexCoverage, IndexError, OfferedKey, Resolved};
 use knot_types::AccountDid;
 
 mod common;
@@ -38,7 +38,7 @@ fn rebuild_folds_members_and_registry_and_collaborators_fold_on_access() {
     assert_eq!(
         index.effective_collaborator(&repo, &acc("lyna")),
         Resolved::Warming,
-        "rebuild doesn't fold collaborators, so roster reads warming until first access"
+        "roll reads warming until first access, rebuild doesn't fold collaborators"
     );
 
     index.ensure_collaborators(&repo).unwrap();
@@ -78,7 +78,7 @@ fn every_accessor_fails_closed_while_warming() {
     assert_eq!(
         index.collaborator_entries(&repo_did("squid")),
         Resolved::Warming,
-        "roster that has never been folded fails closed"
+        "Roll that has never been folded fails closed"
     );
     assert_eq!(
         index.resolve_repo(&own("nel"), &rkey("anemone")),
@@ -148,12 +148,12 @@ fn a_re_added_member_keeps_the_first_provenance() {
             (acc("nel"), asserted("nel", 1)),
             (acc("olaren"), asserted("nel", 2)),
         ]),
-        "duplicate add never rewrites original provenance, matching canonical roster"
+        "duplicate add never rewrites original provenance, matching canonical roll"
     );
 }
 
 #[test]
-fn collaborator_entries_match_the_canonical_roster() {
+fn collaborator_entries_match_the_canonical_roll() {
     let world = World::new();
     let repo = repo_did("squid");
     world.seed_registry(&repo);
@@ -198,7 +198,7 @@ fn collaborator_entries_match_the_canonical_roster() {
 }
 
 #[test]
-fn invited_subject_is_on_roster_and_gains_access_when_accept_lands() {
+fn invited_subject_is_on_the_roll_and_gains_access_when_the_accept_arrives() {
     let world = World::new();
     let members = world.seed_members();
     let repo = repo_did("squid");
@@ -240,9 +240,9 @@ fn invited_subject_is_on_roster_and_gains_access_when_accept_lands() {
     };
 
     assert_eq!(
-        index.member_standing(&acc("teq")),
-        Resolved::Ready(Some(Standing::Invited)),
-        "an invite is an entry on the roster with Standing::Invited"
+        index.member_state(&acc("teq")),
+        Resolved::Ready(Some(EntryState::Invited)),
+        "invite appears on roll as EntryState::Invited"
     );
     assert_eq!(
         acl(),
@@ -298,7 +298,7 @@ fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
             .collaborator_entries(&present)
             .map(|entries| entries.len()),
         Resolved::Ready(1),
-        "folded repo serves its roster"
+        "folded repo serves its roll"
     );
     assert_eq!(
         index.collaborator_entries(&absent),

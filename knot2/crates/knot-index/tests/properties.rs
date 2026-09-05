@@ -4,7 +4,7 @@ use knot_cobs::{
     Registration, RegistryChange, Removal, Rename, RepoRef, RepoRegistryCob,
 };
 use knot_git::Repo;
-use knot_index::{Index, Resolved, Standing};
+use knot_index::{EntryState, Index, Resolved};
 use knot_types::{AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use proptest::prelude::*;
 
@@ -75,6 +75,7 @@ fn registry_change(op: u8, who: u8, rkey: u8, repo: u8, t: i64) -> RegistryChang
             name: RepoName::new(format!("r{rkey}")).unwrap(),
             repo: repo_did(repo),
             created_at: UnixSeconds::new(t),
+            policy: knot_types::ContributionPolicy::default(),
         }),
         1 => RegistryChange::Rename(Rename {
             owner: owner(who),
@@ -121,16 +122,16 @@ proptest! {
         full.rebuild().unwrap();
 
         let canonical = store.get::<MembersCob>(object).unwrap();
-        let roster = canonical.state();
-        let expected: Vec<Resolved<Option<Standing>>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roster.standing(&acc(subject))))
+        let roll = canonical.state();
+        let expected: Vec<Resolved<Option<EntryState>>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roll.state(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.member_standing(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.member_state(&acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.member_standing(&acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.member_state(&acc(s))).collect::<Vec<_>>(),
             expected
         );
     }
@@ -167,16 +168,16 @@ proptest! {
         full.refresh_collaborators(&repo).unwrap();
 
         let canonical = store.get::<CollaboratorsCob>(object).unwrap();
-        let roster = canonical.state();
-        let expected: Vec<Resolved<Option<Standing>>> = (0u8..4)
-            .map(|subject| Resolved::Ready(roster.standing(&acc(subject))))
+        let roll = canonical.state();
+        let expected: Vec<Resolved<Option<EntryState>>> = (0u8..4)
+            .map(|subject| Resolved::Ready(roll.state(&acc(subject))))
             .collect();
         prop_assert_eq!(
-            (0u8..4).map(|s| incremental.collaborator_standing(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| incremental.collaborator_state(&repo, &acc(s))).collect::<Vec<_>>(),
             expected.clone()
         );
         prop_assert_eq!(
-            (0u8..4).map(|s| full.collaborator_standing(&repo, &acc(s))).collect::<Vec<_>>(),
+            (0u8..4).map(|s| full.collaborator_state(&repo, &acc(s))).collect::<Vec<_>>(),
             expected
         );
     }
