@@ -2,7 +2,7 @@ use std::fmt;
 use std::str::FromStr;
 
 use jacquard_common::types::crypto::{PublicKey, multikey};
-use jacquard_common::types::string::{Did as SpecDid, Handle, Nsid, Rkey};
+use jacquard_common::types::string::{Did as SpecDid, Handle, Nsid, Rkey, Tid};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -240,6 +240,22 @@ fn parse_rkey(value: &str) -> Option<Rkey<String>> {
     Rkey::new_owned(value).ok()
 }
 
+fn parse_tid(value: &str) -> Option<Tid> {
+    Tid::new(value).ok()
+}
+
+fn parse_record_collection(value: &str) -> Option<Nsid<String>> {
+    let nsid = parse_nsid(value)?;
+
+    // I try to capture why this isn't just me dicking around, in the test
+    // a_collection_that_would_overrun_an_mst_key_isnt_a_record_collection.
+    // Our rkeys are always gonna be 13 bytes, and an MST is not gonna like a key over 256 bytes,
+    // so we can handle those two things nicely here instead of downstream having to deal with
+    // len error later.
+    let room = crate::record::MST_KEY_MAX_BYTES - crate::record::RECORD_RKEY_BYTES - 1;
+    (nsid.as_str().len() <= room).then_some(nsid)
+}
+
 fn parse_did_rkey(value: &str) -> Option<Did> {
     let did = parse_did(value)?;
     Rkey::<String>::new_owned(did.as_str()).ok()?;
@@ -367,6 +383,8 @@ string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey<String>);
 string_id!(DidRkey, "DID record key", via parse_did_rkey => Did);
 string_id!(RefName, "ref name", parse_ref_name);
 string_id!(TypeName, "COB type name", via parse_nsid => Nsid<String>);
+string_id!(RecordCollection, "record collection", via parse_record_collection => Nsid<String>);
+string_id!(RecordRkey, "record key", via parse_tid => Tid);
 string_id!(ActorId, "actor public key", parse_multikey);
 string_id!(KnotHostname, "knot hostname", parse_knot_hostname);
 string_id!(BranchName, "branch name", parse_branch_name);
@@ -383,6 +401,11 @@ impl From<&DidRkey> for RepoDid {
     }
 }
 
+impl RecordRkey {
+    pub fn minted(tid: Tid) -> Self {
+        Self(tid)
+    }
+}
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
 pub struct PushOptions(Vec<PushOption>);
