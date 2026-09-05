@@ -9,12 +9,22 @@ pub use ids::{
     AccountDid, ActorId, AppviewEndpoint, AuthorName, BranchName, ChangeId, CiLogsAddr, ClonePath,
     CobId, DidRkey, Email, HttpStatus, KnotHostname, KnotId, KnotServiceUrl, LanguageBytes,
     LanguageName, LogsHost, LogsPort, ObjectCount, ObjectFormat, OfferedKey, Oid, OriginUrl,
-    OwnerDid, OwnerRef, ParseError, PushOption, PushOptions, RefName, RefTransition, RepoDid,
-    RepoName, RepoPath, RepoRkey, ServiceDid, TagName, TypeName, UnixMicros, UnixSeconds,
+    OwnerDid, OwnerRef, ParseError, PushOption, PushOptions, RecordCollection, RecordRkey, RefName,
+    RefTransition, RepoDid, RepoName, RepoPath, RepoRkey, ServiceDid, TagName, TypeName,
+    UnixMicros, UnixSeconds,
+};
+
+mod record;
+pub use record::{
+    BodyRef, MAX_RECORD_BYTES, MstKey, MstKeyTooLong, RecordAddress, RecordBody, RecordBodyError,
+    RecordCid, SubjectNumber, dag_cbor_cid,
 };
 
 mod policy;
-pub use policy::AdmissionPolicy;
+pub use policy::{
+    AdmissionPolicy, Blocked, ContributionPermission, ContributionPolicy, Decision, Membership,
+    RepoPolicy, RepoRole,
+};
 
 mod hex;
 pub use hex::{decode_hex, lowercase_hex};

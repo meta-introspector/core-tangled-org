@@ -55,7 +55,6 @@ macro_rules! scalar_order {
         }
     };
 }
-
 #[macro_export]
 macro_rules! text_mode {
     (verbatim, $value:expr) => {

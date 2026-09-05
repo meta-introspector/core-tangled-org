@@ -6,12 +6,16 @@ rust-version.workspace = true
 license.workspace = true
 
 [dependencies]
+cid = { workspace = true }
 jacquard-common = { workspace = true }
 gix-hash = { workspace = true }
+ipld-core = { workspace = true }
 http = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 thiserror = { workspace = true }
+sha2 = { workspace = true }
 trusted-proxies = { workspace = true }
 url = { workspace = true }
 
