@@ -1,9 +1,9 @@
 use std::path::{Path, PathBuf};
 
-use knot_cob::{Checkpoint, CobError, CobHome, CobStore, Evaluate};
+use knot_cob::{Checkpoint, CobError, CobHome, CobStore, Evaluate, KnotAuthored};
 use knot_cobs::{
     CollaboratorsChange, CollaboratorsCob, Grant, MembersChange, MembersCob, Registration,
-    RegistryChange, RegistryError, RepoRegistryCob,
+    RegistrationField, RegistryChange, RegistryError, RepoRegistryCob,
 };
 use knot_git::{GitError, Layout};
 use knot_runtime::Signer;
@@ -149,8 +149,9 @@ fn write_grant_set<E>(
     make: impl Fn(Grant) -> E::Change,
 ) -> Result<GrantSetOutcome, EmitError>
 where
-    E: Checkpoint + Evaluate<State = knot_cobs::Roster>,
+    E: Checkpoint + Evaluate<State = knot_cobs::Roll>,
     E::State: Serialize + DeserializeOwned,
+    E::Change: KnotAuthored + Clone,
 {
     write_batch::<E, MappedGrant>(
         store,
@@ -160,7 +161,7 @@ where
         signer,
         |grant| make(to_grant(grant)),
         |grant| grant.created_at,
-        |roster, grant| roster.standing(&grant.subject).is_some(),
+        |roll, grant| roll.state(&grant.subject).is_some(),
         |_| Ok(()),
     )
 }
@@ -190,11 +191,20 @@ fn write_registry(
                     registry.record_of(&repo.did),
                     registry.resolve(&repo.owner, &repo.rkey),
                 ) {
-                    (Some(record), _) if record.owner != repo.owner || record.rkey != repo.rkey => {
+                    (Some(record), _) if record.owner != repo.owner => {
                         Err(EmitError::Registry(RegistryError::AlreadyRegistered {
                             repo: repo.did.clone(),
                             owner: record.owner.clone(),
                             rkey: record.rkey.clone(),
+                            field: RegistrationField::Owner,
+                        }))
+                    }
+                    (Some(record), _) if record.rkey != repo.rkey => {
+                        Err(EmitError::Registry(RegistryError::AlreadyRegistered {
+                            repo: repo.did.clone(),
+                            owner: record.owner.clone(),
+                            rkey: record.rkey.clone(),
+                            field: RegistrationField::Rkey,
                         }))
                     }
                     (Some(record), _) if record.name != repo.name => {
@@ -233,21 +243,25 @@ fn write_batch<E, T>(
 where
     E: Checkpoint,
     E::State: Serialize + DeserializeOwned,
+    E::Change: KnotAuthored + Clone,
 {
     let fail = |source: CobError| EmitError::Cob { cob, source };
     let objects = store.list::<E>().map_err(fail)?;
     let (object, state, created) = match (objects.as_slice(), items) {
         (_, []) => return Ok(GrantSetOutcome::default()),
         ([], [first, ..]) => {
+            let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
             let change = make(first);
+            let state = E::apply(E::initial(), change.clone(), &author);
+            precheck(&state)?;
             let created = store
                 .create(home, &change, signer, stamp(first))
                 .map_err(fail)?;
-            let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
-            (created.object, E::apply(E::initial(), change, &author), 1)
+            (created.object, state, 1)
         }
         ([object], _) => {
             let (state, _) = store.materialize::<E>(*object).map_err(fail)?;
+            precheck(&state)?;
             (*object, state, 0)
         }
         (many, _) => {
@@ -257,7 +271,6 @@ where
             });
         }
     };
-    precheck(&state)?;
 
     let missing: Vec<&T> = items.iter().filter(|item| !present(&state, item)).collect();
     missing.split_last().map_or(Ok(()), |(last, head)| {
@@ -301,6 +314,7 @@ fn registration(repo: &AdoptRepo) -> Registration {
         name: repo.name.clone(),
         repo: repo.did.clone(),
         created_at: repo.created_at,
+        policy: knot_types::ContributionPolicy::default(),
     }
 }
 

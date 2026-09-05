@@ -3,8 +3,8 @@ mod common;
 use common::{account, at, did, fixture, grant, home, registration, rename, reopen, rkey, signer};
 use knot_cob::CobStore;
 use knot_cobs::{
-    CollaboratorsChange, MembersChange, MembersCob, RegistryChange, RegistryError, Removal,
-    RepoRegistryCob, register_repo, rename_repo,
+    CollaboratorsChange, MembersChange, MembersCob, RegistrationField, RegistryChange,
+    RegistryError, Removal, RepoRegistryCob, register_repo, rename_repo,
 };
 use knot_types::{AccountDid, OwnerDid, RepoDid};
 
@@ -53,23 +53,23 @@ fn members_roundtrip_and_reload_is_identical() {
         .unwrap();
 
     let object = store.get::<MembersCob>(created.object).unwrap();
-    let state = object.state();
-    assert!(state.standing(&account("nel")).is_some());
+    let roll = object.state();
+    assert!(roll.state(&account("nel")).is_some());
     assert_eq!(
-        state.get(&account("olaren")).unwrap().added_by,
+        roll.get(&account("olaren")).unwrap().added_by,
         account("nel")
     );
-    assert!(state.standing(&account("teq")).is_none());
-    assert_eq!(state.len(), 2);
+    assert!(roll.state(&account("teq")).is_none());
+    assert_eq!(roll.len(), 2);
 
-    let listed: Vec<&AccountDid> = state.entries().map(|(subject, _)| subject).collect();
+    let listed: Vec<&AccountDid> = roll.entries().map(|(subject, _)| subject).collect();
     assert_eq!(listed, vec![&account("nel"), &account("olaren")]);
 
     let reopened = reopen(repo);
     let reloaded = CobStore::new(&reopened)
         .get::<MembersCob>(created.object)
         .unwrap();
-    assert_eq!(state, reloaded.state());
+    assert_eq!(roll, reloaded.state());
 
     let (_dup_dir, dup_repo) = fixture();
     let dup_store = CobStore::new(&dup_repo);
@@ -183,20 +183,39 @@ fn registry_handler_semantics() {
     );
     assert!(
         matches!(clash, Err(RegistryError::RkeyTaken { .. })),
-        "register cannot claim the canonical rkey of a live repo under the same owner"
+        "register can't claim the canonical rkey, of live repo, under the same owner"
     );
     assert_eq!(
         register_repo(
             &store,
             &home(),
             object,
-            registration("nel", "anemone", "squid", 2),
+            registration("nel", "anemone", "squid", 1),
             &key,
             at(2),
         )
         .unwrap(),
         None,
-        "re-registering identical owner, rkey, and repo appends nothing"
+        "re-registering record registry already has doesn't append change"
+    );
+    let moved = register_repo(
+        &store,
+        &home(),
+        object,
+        registration("nel", "anemone", "squid", 2),
+        &key,
+        at(2),
+    );
+    assert!(
+        matches!(
+            moved,
+            Err(RegistryError::AlreadyRegistered {
+                field: RegistrationField::CreatedAt,
+                ..
+            })
+        ),
+        "Register that would move stored field answers with field's name instead of \
+            dropping change, got {moved:?}"
     );
 
     let renamed = rename_repo(
@@ -228,14 +247,14 @@ fn registry_handler_semantics() {
         &store,
         &home(),
         object,
-        registration("nel", "barnacle", "squid", 3),
+        registration("nel", "barnacle", "squid", 1),
         &key,
         at(3),
     )
     .unwrap();
     assert_eq!(
         redundant, None,
-        "re-register matching canonical owner and rkey appends nothing"
+        "re-register matching whole stored record doesn't append change"
     );
     assert_eq!(
         store

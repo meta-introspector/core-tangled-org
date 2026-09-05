@@ -10,6 +10,7 @@ knot-types = { workspace = true }
 knot-cob = { workspace = true }
 knot-runtime = { workspace = true }
 serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }
 thiserror = { workspace = true }
 
 [dev-dependencies]

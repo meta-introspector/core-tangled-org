@@ -6,9 +6,9 @@ use common::{
 };
 use knot_cob::{ChangePayload, CobError, CobHome, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    Accept, CollaboratorsChange, ImportError, Invite, MembersChange, MembersCob, RegistryChange,
-    RegistryError, Removal, RepoRef, RepoRegistryCob, Standing, deregister_repo, register_repo,
-    verify_cob_ref,
+    Accept, CollaboratorsChange, EntryState, ImportError, Invite, MembersChange, MembersCob,
+    RegistryChange, RegistryError, Removal, RepoRef, RepoRegistryCob, deregister_repo,
+    register_repo, verify_cob_ref,
 };
 use knot_git::RefUpdate;
 use knot_runtime::Signer;
@@ -44,7 +44,7 @@ fn accepted(subject: &str, seconds: i64) -> MembersChange {
 }
 
 #[test]
-fn only_invited_accounts_gain_standing_and_first_verification_wins() {
+fn only_invited_accounts_gain_an_entry_and_first_verification_wins() {
     let uninvited = build_members(
         3,
         &[
@@ -53,8 +53,8 @@ fn only_invited_accounts_gain_standing_and_first_verification_wins() {
         ],
     );
     assert!(
-        uninvited.standing(&account("nel")).is_none(),
-        "nel has a standing from an acceptance the knot never offered"
+        uninvited.state(&account("nel")).is_none(),
+        "nel has an entry from an acceptance the knot never offered"
     );
 
     let twice = build_members(
@@ -88,7 +88,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        readd.standing(&account("nel")).is_some(),
+        readd.state(&account("nel")).is_some(),
         "linear re-add after a remove is a legitimate decision and takes effect"
     );
 
@@ -105,7 +105,7 @@ fn linear_member_semantics() {
         ],
     );
     assert!(
-        stale_remove.standing(&account("nel")).is_none(),
+        stale_remove.state(&account("nel")).is_none(),
         "in a linear chain Remove is Add's child, so it applies last even with an older timestamp"
     );
 
@@ -368,7 +368,7 @@ fn registry_handler_guards() {
 }
 
 #[test]
-fn add_member_handler_lands_a_grant() {
+fn add_member_handler_stores_a_grant() {
     let (_dir, repo) = fixture();
     let key = signer(81);
     let store = CobStore::new(&repo);
@@ -395,7 +395,7 @@ fn add_member_handler_lands_a_grant() {
         .get::<MembersCob>(created.object)
         .unwrap()
         .into_state();
-    assert!(members.standing(&account("olaren")).is_some());
+    assert!(members.state(&account("olaren")).is_some());
 }
 
 #[test]
@@ -523,11 +523,11 @@ proptest! {
                 MembersCob::apply(state, change, &author)
             });
 
-        let unearned: Vec<(u8, Option<Standing>)> = (0u8..3)
-            .map(|who| (who, folded.standing(&account(&format!("s{who}")))))
-            .filter(|(who, standing)| match standing {
-                Some(Standing::Accepted { .. }) => true,
-                Some(Standing::Grandfathered { .. }) => {
+        let unearned: Vec<(u8, Option<EntryState>)> = (0u8..3)
+            .map(|who| (who, folded.state(&account(&format!("s{who}")))))
+            .filter(|(who, state)| match state {
+                Some(EntryState::Accepted { .. }) => true,
+                Some(EntryState::Grandfathered { .. }) => {
                     !ops.iter().any(|(op, subject)| *op == 2 && subject == who)
                 }
                 _ => false,
@@ -535,7 +535,7 @@ proptest! {
             .collect();
         prop_assert!(
             unearned.is_empty(),
-            "standings the knot signed for on its own: {unearned:?}"
+            "entry states the knot didn't earn: {unearned:?}"
         );
     }
 }

@@ -4,18 +4,24 @@ mod grant;
 mod import;
 mod members;
 mod registry;
+mod social;
 
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use grant::{
-    Accept, Effect, EffectiveSince, Entry, Grant, GrantChange, Invite, Offer, Removal, Roster,
-    Standing,
+    Accept, Effect, EffectiveSince, Entry, EntryState, Grant, GrantChange, Invite, Offer, Removal,
+    Roll,
 };
 pub use import::{ImportError, verify_cob_ref};
 pub use members::{Members, MembersChange, MembersCob};
 pub use registry::{
-    Registration, Registry, RegistryChange, RegistryError, Rename, RepoRecord, RepoRef,
-    RepoRegistryCob, deregister_repo, register_repo, rename_repo,
+    Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
+    RepoRecord, RepoRef, RepoRegistryCob, deregister_repo, register_repo, rename_repo,
+    set_repo_policy,
+};
+pub use social::{
+    AnyBody, Creation, Editing, Emission, Erasure, Social, SocialBody, SocialChange, SocialCob,
+    SocialObject, SocialState, SocialWire, decode_social,
 };
 
 #[doc(hidden)]
@@ -29,6 +35,7 @@ pub mod fuzz {
         let _ = MembersChange::decode(data);
         let _ = BlocklistChange::decode(data);
         let _ = CollaboratorsChange::decode(data);
+        let _ = crate::decode_social(data);
     }
 
     pub fn ref_parse(data: &[u8]) {

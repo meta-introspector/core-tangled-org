@@ -49,8 +49,8 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub fn standing(&self) -> Standing {
-        Standing::of(self.offer, self.created_at, self.verified_at)
+    pub fn state(&self) -> EntryState {
+        EntryState::of(self.offer, self.created_at, self.verified_at)
     }
 
     pub fn effective_since(&self) -> Option<EffectiveSince> {
@@ -71,11 +71,11 @@ impl EffectiveSince {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Roster {
+pub struct Roll {
     entries: BTreeMap<AccountDid, Entry>,
 }
 
-impl Roster {
+impl Roll {
     pub fn empty() -> Self {
         Self {
             entries: BTreeMap::new(),
@@ -117,8 +117,8 @@ impl Roster {
         }
     }
 
-    pub fn standing(&self, subject: &AccountDid) -> Option<Standing> {
-        self.entries.get(subject).map(Entry::standing)
+    pub fn state(&self, subject: &AccountDid) -> Option<EntryState> {
+        self.entries.get(subject).map(Entry::state)
     }
 
     pub fn get(&self, subject: &AccountDid) -> Option<&Entry> {
@@ -139,13 +139,13 @@ impl Roster {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Standing {
+pub enum EntryState {
     Invited,
     Accepted { verified_at: UnixSeconds },
     Grandfathered { granted_at: UnixSeconds },
 }
 
-impl Standing {
+impl EntryState {
     pub fn of(offer: Offer, created_at: UnixSeconds, verified_at: Option<UnixSeconds>) -> Self {
         match (verified_at, offer) {
             (Some(verified_at), _) => Self::Accepted { verified_at },
@@ -201,7 +201,7 @@ grant_change! {
     Removal(removal) => Effect::Revoke(&removal.subject),
 }
 
-macro_rules! roster_cob {
+macro_rules! roll_cob {
     (
         change = $change:ident,
         ops = { $($variant:ident($payload:ident)),+ $(,)? },
@@ -227,7 +227,9 @@ macro_rules! roster_cob {
             const TYPE: &'static str = $type_name;
         }
 
-        pub type $state = $crate::grant::Roster;
+        impl ::knot_cob::KnotAuthored for $change {}
+
+        pub type $state = $crate::grant::Roll;
 
         pub struct $cob;
 
@@ -238,7 +240,7 @@ macro_rules! roster_cob {
             const HISTORY: ::knot_cob::HistoryModel = ::knot_cob::HistoryModel::Linear;
 
             fn initial() -> Self::State {
-                $crate::grant::Roster::empty()
+                $crate::grant::Roll::empty()
             }
 
             fn apply(
@@ -274,18 +276,18 @@ macro_rules! roster_cob {
             assert_eq!(
                 $change::decode(&change.encode().unwrap()).unwrap(),
                 change,
-                "a change must decode from dag-cbor as itself, or replay folds a different roster"
+            "Change must decode from dag-cbor as itself, or its replay folds another roll"
             );
             assert_eq!(
                 $cob::apply($cob::initial(), change, &actor).len(),
                 1,
-                "the cob's fold has to write the change's subject into the roster"
+            "Cob's fold has to write change's subject into its roll"
             );
         }
     };
 }
 
-pub(crate) use roster_cob;
+pub(crate) use roll_cob;
 
 #[cfg(test)]
 mod tests {
@@ -320,8 +322,8 @@ mod tests {
         }
     }
 
-    fn fold(changes: Vec<MembersChange>) -> Roster {
-        changes.iter().fold(Roster::empty(), Roster::apply_change)
+    fn fold(changes: Vec<MembersChange>) -> Roll {
+        changes.iter().fold(Roll::empty(), Roll::apply_change)
     }
 
     fn entry(offer: Offer, added_by: &str, at: i64, verified: Option<i64>) -> Option<Entry> {
@@ -333,19 +335,19 @@ mod tests {
         })
     }
 
-    fn grandfathered(at: i64) -> Standing {
-        Standing::Grandfathered {
+    fn grandfathered(at: i64) -> EntryState {
+        EntryState::Grandfathered {
             granted_at: UnixSeconds::new(at),
         }
     }
 
-    fn accepted(at: i64) -> Standing {
-        Standing::Accepted {
+    fn accepted(at: i64) -> EntryState {
+        EntryState::Accepted {
             verified_at: UnixSeconds::new(at),
         }
     }
 
-    fn history() -> Roster {
+    fn history() -> Roll {
         fold(vec![
             change(b'g', "granted", "olaren", 1),
             change(b'i', "invited", "olaren", 1),
@@ -383,7 +385,7 @@ mod tests {
 
     #[test]
     fn a_fold_keeps_the_first_offer_and_the_first_acceptance_until_a_removal_clears_them() {
-        let roster = history();
+        let roll = history();
         [
             ("nobody", None),
             ("granted", entry(Granted, "olaren", 1, None)),
@@ -404,48 +406,48 @@ mod tests {
         .into_iter()
         .for_each(|(subject, expected)| {
             assert_eq!(
-                roster.get(&did(subject)).cloned(),
+                roll.get(&did(subject)).cloned(),
                 expected,
                 "the first offer sets an entry's provenance, and only a removal clears it: \
-                 {subject}"
+                    {subject}"
             );
         });
     }
 
     #[test]
-    fn a_standing_is_effective_exactly_when_it_has_a_since_key_to_page_on() {
-        let roster = history();
+    fn an_entry_is_effective_exactly_when_it_has_a_since_key_to_page_on() {
+        let roll = history();
         [
             ("granted", grandfathered(1), Some(1)),
-            ("invited", Standing::Invited, None),
+            ("invited", EntryState::Invited, None),
             ("grant_then_accept", accepted(7), Some(1)),
             ("invite_then_accept", accepted(7), Some(7)),
         ]
         .into_iter()
-        .for_each(|(subject, standing, since)| {
-            let entry = roster.get(&did(subject)).unwrap();
+        .for_each(|(subject, state, since)| {
+            let entry = roll.get(&did(subject)).unwrap();
             assert_eq!(
                 (
-                    entry.standing(),
+                    entry.state(),
                     entry.effective_since().map(EffectiveSince::seconds)
                 ),
-                (standing, since.map(UnixSeconds::new)),
+                (state, since.map(UnixSeconds::new)),
                 "effective_since comes from the offer, so accepting mustn't shift {subject} in \
-                 a page a reader is already walking"
+                    a page a reader is already walking"
             );
         });
-        roster.entries().for_each(|(subject, entry)| {
+        roll.entries().for_each(|(subject, entry)| {
             assert_eq!(
                 entry.effective_since().is_some(),
-                entry.standing().is_effective(),
+                entry.state().is_effective(),
                 "a listing that pages on the since-key must serve exactly the rows the acl \
-                 grants on, so the two readings of {subject} have to agree"
+                    grants on, so the two readings of {subject} have to agree"
             );
         });
         assert_eq!(
-            fold(vec![]).standing(&did("nel")),
+            fold(vec![]).state(&did("nel")),
             None,
-            "a standing for nel out of an empty change log"
+            "Entry for nel out of empty change log"
         );
     }
 
@@ -469,17 +471,16 @@ mod tests {
         );
         let decoded: Entry = serde_ipld_dagcbor::from_slice(&before).unwrap();
         assert_eq!(
-            decoded.standing(),
+            decoded.state(),
             grandfathered(7),
             "an entry from before invites existed must decode as grandfathered, not an acceptance"
         );
         let mixed = history();
-        let reread: Roster =
+        let reread: Roll =
             serde_ipld_dagcbor::from_slice(&serde_ipld_dagcbor::to_vec(&mixed).unwrap()).unwrap();
         assert_eq!(
             reread, mixed,
-            "a checkpoint is the roster's own encoding, so an outstanding invite has to come \
-             back out of one or the knot reads it as the grant it never was"
+            "the checkpoint is the roll's own encoding, outstanding invites have to come back out of one, or knot mistakes them for grants"
         );
     }
 
@@ -491,7 +492,7 @@ mod tests {
             ops in prop::collection::vec((0u8..4, 0u8..3), 0..12),
             (op, who) in (0u8..4, 0u8..3),
         ) {
-            let roster = fold(
+            let roll = fold(
                 ops.iter()
                     .enumerate()
                     .map(|(index, (op, who))| {
@@ -502,8 +503,8 @@ mod tests {
             );
             let next = change(ALPHABET[op as usize], &format!("s{who}"), "olaren", 99);
             prop_assert_eq!(
-                roster.would_change(&next),
-                roster.clone().apply_change(&next) != roster,
+                roll.would_change(&next),
+                roll.clone().apply_change(&next) != roll,
                 "the append-time predicate and the fold disagree on {:?}",
                 next
             );

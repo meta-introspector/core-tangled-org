@@ -1,6 +1,6 @@
-use crate::grant::roster_cob;
+use crate::grant::roll_cob;
 
-roster_cob! {
+roll_cob! {
     change = BlocklistChange,
     ops = { Add(Grant), Remove(Removal) },
     cob = BlocklistCob,

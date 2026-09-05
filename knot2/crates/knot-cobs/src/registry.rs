@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
+use std::fmt;
 
 use knot_cob::{
     ChangeId, ChangePayload, Checkpoint, CobError, CobHome, CobId, CobStore, Evaluate,
-    HistoryModel, SnapshotStride, StateSize,
+    HistoryModel, KnotAuthored, SnapshotStride, StateSize,
 };
 use knot_runtime::Signer;
-use knot_types::{ActorId, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
+use knot_types::{ActorId, ContributionPolicy, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -15,6 +16,53 @@ pub struct Registration {
     pub name: RepoName,
     pub repo: RepoDid,
     pub created_at: UnixSeconds,
+    #[serde(default)]
+    pub policy: ContributionPolicy,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RegistrationField {
+    Owner,
+    Rkey,
+    Name,
+    CreatedAt,
+    Policy,
+}
+
+impl fmt::Display for RegistrationField {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(match self {
+            Self::Owner => "owner",
+            Self::Rkey => "rkey",
+            Self::Name => "name",
+            Self::CreatedAt => "createdAt",
+            Self::Policy => "contributionPolicy",
+        })
+    }
+}
+
+impl Registration {
+    fn diverges_from(&self, record: &RepoRecord) -> Option<RegistrationField> {
+        [
+            (record.owner != self.owner, RegistrationField::Owner),
+            (record.rkey != self.rkey, RegistrationField::Rkey),
+            (record.name != self.name, RegistrationField::Name),
+            (
+                record.created_at != self.created_at,
+                RegistrationField::CreatedAt,
+            ),
+            (record.policy != self.policy, RegistrationField::Policy),
+        ]
+        .into_iter()
+        .find_map(|(moved, field)| moved.then_some(field))
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Policy {
+    pub owner: OwnerDid,
+    pub repo: RepoDid,
+    pub policy: ContributionPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -37,11 +85,14 @@ pub enum RegistryChange {
     Register(Registration),
     Rename(Rename),
     Deregister(RepoRef),
+    SetPolicy(Policy),
 }
 
 impl ChangePayload for RegistryChange {
     const TYPE: &'static str = "sh.tangled.knot.repoRegistry";
 }
+
+impl KnotAuthored for RegistryChange {}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RepoRecord {
@@ -49,6 +100,8 @@ pub struct RepoRecord {
     pub rkey: RepoRkey,
     pub name: RepoName,
     pub created_at: UnixSeconds,
+    #[serde(default)]
+    pub policy: ContributionPolicy,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -110,6 +163,7 @@ impl Registry {
                 rkey: registration.rkey,
                 name: registration.name,
                 created_at: registration.created_at,
+                policy: registration.policy,
             },
         );
         self
@@ -137,6 +191,17 @@ impl Registry {
             Some(repo) => self.drop_repo(&repo),
             None => self,
         }
+    }
+
+    fn set_policy(mut self, change: Policy) -> Self {
+        if let Some(record) = self
+            .records
+            .get_mut(&change.repo)
+            .filter(|record| record.owner == change.owner)
+        {
+            record.policy = change.policy;
+        }
+        self
     }
 
     fn steal_alias(mut self, owner: &OwnerDid, rkey: &RepoRkey, target: &RepoDid) -> Self {
@@ -190,6 +255,7 @@ impl Evaluate for RepoRegistryCob {
             RegistryChange::Register(registration) => state.register(registration),
             RegistryChange::Rename(rename) => state.rename(rename),
             RegistryChange::Deregister(target) => state.deregister(target),
+            RegistryChange::SetPolicy(policy) => state.set_policy(policy),
         }
     }
 }
@@ -214,11 +280,12 @@ pub enum RegistryError {
         expected: RepoDid,
         found: RepoDid,
     },
-    #[error("repo {repo} is already registered as {owner}/{rkey}")]
+    #[error("repo {repo} is already registered as {owner}/{rkey} with another {field}")]
     AlreadyRegistered {
         repo: RepoDid,
         owner: OwnerDid,
         rkey: RepoRkey,
+        field: RegistrationField,
     },
     #[error("record key {owner}/{rkey} is canonical key of {existing}")]
     RkeyTaken {
@@ -255,17 +322,17 @@ pub fn register_repo(
                     existing: holder.clone(),
                 });
             }
-            match registry.record_of(&registration.repo) {
-                Some(record)
-                    if record.owner != registration.owner || record.rkey != registration.rkey =>
-                {
-                    Err(RegistryError::AlreadyRegistered {
-                        repo: registration.repo.clone(),
-                        owner: record.owner.clone(),
-                        rkey: record.rkey.clone(),
-                    })
-                }
-                Some(_) => Ok(None),
+            match registry
+                .record_of(&registration.repo)
+                .map(|record| (record, registration.diverges_from(record)))
+            {
+                Some((record, Some(field))) => Err(RegistryError::AlreadyRegistered {
+                    repo: registration.repo.clone(),
+                    owner: record.owner.clone(),
+                    rkey: record.rkey.clone(),
+                    field,
+                }),
+                Some((_, None)) => Ok(None),
                 None => Ok(Some(RegistryChange::Register(registration.clone()))),
             }
         },
@@ -345,6 +412,37 @@ pub fn deregister_repo(
     )
 }
 
+pub fn set_repo_policy(
+    store: &CobStore,
+    home: &CobHome,
+    object: CobId,
+    change: Policy,
+    signer: &dyn Signer,
+    timestamp: UnixSeconds,
+) -> Result<Option<ChangeId>, RegistryError> {
+    store.update_maybe_checkpointed::<RepoRegistryCob, RegistryError>(
+        home,
+        object,
+        signer,
+        timestamp,
+        |registry| {
+            let record =
+                registry
+                    .record_of(&change.repo)
+                    .ok_or_else(|| RegistryError::NotHosted {
+                        repo: change.repo.clone(),
+                    })?;
+            if record.owner != change.owner {
+                return Err(RegistryError::OwnerMoved {
+                    repo: change.repo.clone(),
+                    expected: change.owner.clone(),
+                });
+            }
+            Ok((record.policy != change.policy).then(|| RegistryChange::SetPolicy(change.clone())))
+        },
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -372,6 +470,7 @@ mod tests {
             name: name(key),
             repo: repo(repo_id),
             created_at: UnixSeconds::new(at),
+            policy: ContributionPolicy::default(),
         })
     }
 
@@ -542,11 +641,80 @@ mod tests {
             register("nel", "anemone", "squid", 5),
             rename("nel", "barnacle", "squid"),
             deregister("nel", "anemone"),
+            RegistryChange::SetPolicy(Policy {
+                owner: owner("nel"),
+                repo: repo("squid"),
+                policy: ContributionPolicy::Anyone,
+            }),
         ]
         .into_iter()
         .for_each(|change| {
             let bytes = change.encode().unwrap();
             assert_eq!(RegistryChange::decode(&bytes).unwrap(), change);
         });
+    }
+
+    #[test]
+    fn a_registration_written_before_the_policy_field_still_folds() {
+        #[derive(Serialize)]
+        struct Before<'a> {
+            owner: &'a str,
+            rkey: &'a str,
+            name: &'a str,
+            repo: &'a str,
+            created_at: i64,
+        }
+
+        #[derive(Serialize)]
+        #[serde(tag = "op", content = "data", rename_all = "snake_case")]
+        enum BeforeChange<'a> {
+            Register(Before<'a>),
+        }
+
+        let bytes = serde_ipld_dagcbor::to_vec(&BeforeChange::Register(Before {
+            owner: "did:plc:nel",
+            rkey: "anemone",
+            name: "anemone",
+            repo: "did:plc:squid",
+            created_at: 5,
+        }))
+        .unwrap();
+        let decoded = RegistryChange::decode(&bytes)
+            .expect("Change from before this field existed still folds");
+        let folded = fold(vec![decoded]);
+        assert_eq!(
+            folded.record_of(&repo("squid")).unwrap().policy,
+            ContributionPolicy::Collaborators,
+            "Repository registered before this field existed takes the safe policy, not the open one"
+        );
+    }
+
+    #[test]
+    fn only_the_owner_moves_the_policy_and_a_repeat_doesnt_write_a_change() {
+        let opened = fold(vec![
+            register("nel", "anemone", "squid", 5),
+            RegistryChange::SetPolicy(Policy {
+                owner: owner("nel"),
+                repo: repo("squid"),
+                policy: ContributionPolicy::Anyone,
+            }),
+        ]);
+        assert_eq!(
+            opened.record_of(&repo("squid")).unwrap().policy,
+            ContributionPolicy::Anyone
+        );
+        let stranger = fold(vec![
+            register("nel", "anemone", "squid", 5),
+            RegistryChange::SetPolicy(Policy {
+                owner: owner("olaren"),
+                repo: repo("squid"),
+                policy: ContributionPolicy::Anyone,
+            }),
+        ]);
+        assert_eq!(
+            stranger.record_of(&repo("squid")).unwrap().policy,
+            ContributionPolicy::Collaborators,
+            "Fold answers to the owner the registry has on file, not to what the change claims"
+        );
     }
 }
