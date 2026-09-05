@@ -36,14 +36,14 @@ const TRY_AGAIN_LATER: u16 = 1013;
 
 pub struct FirehoseEmit<'a, C: Clock> {
     log: &'a EventLog<C>,
-    did: &'a str,
+    did: &'a RepoDid,
     now: UnixSeconds,
     reserved: Vec<knot_events::Reservation>,
     frames: Vec<Option<Bytes>>,
 }
 
 impl<'a, C: Clock> FirehoseEmit<'a, C> {
-    pub fn new(log: &'a EventLog<C>, did: &'a str, now: UnixSeconds) -> Self {
+    pub fn new(log: &'a EventLog<C>, did: &'a RepoDid, now: UnixSeconds) -> Self {
         Self {
             log,
             did,
@@ -53,12 +53,15 @@ impl<'a, C: Clock> FirehoseEmit<'a, C> {
         }
     }
 
-    pub fn finish(self) {
-        assert_eq!(
-            self.reserved.len(),
-            self.frames.len(),
-            "an emit must frame exactly the chunks it stamped"
-        );
+    pub fn finish(self) -> Result<(), UnstampedFrames> {
+        let (stamped, framed) = (self.reserved.len(), self.frames.len());
+        if stamped > framed {
+            tracing::warn!(
+                stamped,
+                framed,
+                "chain write stopped after stamping revisions it never committed, withdrawing their reservations, knot bug, please report"
+            );
+        }
         self.reserved
             .into_iter()
             .zip(self.frames)
@@ -66,6 +69,25 @@ impl<'a, C: Clock> FirehoseEmit<'a, C> {
                 Some(frame) => reservation.fulfill_frame(frame),
                 None => drop(reservation),
             });
+        if framed > stamped {
+            return Err(UnstampedFrames { stamped, framed });
+        }
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error(
+    "chain write committed {framed} commits, but stamped only {stamped} revisions, frames past last stamp have no sequence number, and don't go out, knot bug, please report"
+)]
+pub struct UnstampedFrames {
+    pub stamped: usize,
+    pub framed: usize,
+}
+
+impl From<UnstampedFrames> for XrpcError {
+    fn from(error: UnstampedFrames) -> Self {
+        Self::internal(error.to_string())
     }
 }
 
@@ -80,21 +102,27 @@ impl<C: Clock> Emit for FirehoseEmit<'_, C> {
         tid
     }
 
-    fn frame(&mut self, chunk: &CommitChunk) -> Option<Bytes> {
-        let frame = commit_frame(self.did, chunk, chunk.rev.timestamp(), self.now);
-        self.frames.push(frame.clone());
-        frame
+    fn frame(&self, chunk: &CommitChunk) -> Option<Bytes> {
+        commit_frame(
+            self.did,
+            chunk,
+            UnixMicros::new(chunk.rev.timestamp()),
+            self.now,
+        )
+    }
+
+    fn committed(&mut self, frame: Option<Bytes>) {
+        self.frames.push(frame);
     }
 }
-
-pub fn fulfill_identity(reservation: knot_events::Reservation, did: &str, now: UnixSeconds) {
+pub fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, now: UnixSeconds) {
     let seq = reservation.micros().get();
     fulfill(
         reservation,
-        "#identity",
+        FrameKind::Identity,
         &IdentityMessage {
             seq,
-            did: did.to_owned(),
+            did: did.as_str().to_owned(),
             time: rfc3339_utc_millis(now.get()),
         },
     );
@@ -102,7 +130,7 @@ pub fn fulfill_identity(reservation: knot_events::Reservation, did: &str, now: U
 
 pub fn fulfill_account(
     reservation: knot_events::Reservation,
-    did: &str,
+    did: &RepoDid,
     active: bool,
     status: Option<&'static str>,
     now: UnixSeconds,
@@ -110,10 +138,10 @@ pub fn fulfill_account(
     let seq = reservation.micros().get();
     fulfill(
         reservation,
-        "#account",
+        FrameKind::Account,
         &AccountMessage {
             seq,
-            did: did.to_owned(),
+            did: did.as_str().to_owned(),
             time: rfc3339_utc_millis(now.get()),
             active,
             status,
@@ -123,7 +151,7 @@ pub fn fulfill_account(
 
 pub fn publish_account<C: Clock>(
     log: &EventLog<C>,
-    did: &str,
+    did: &RepoDid,
     active: bool,
     status: Option<&'static str>,
     now: UnixSeconds,
@@ -131,13 +159,13 @@ pub fn publish_account<C: Clock>(
     fulfill_account(log.reserve(), did, active, status, now);
 }
 
-pub(crate) fn account_deleted_frame(did: &str, deleted_at_micros: u64) -> Bytes {
+pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> Bytes {
     frame(
-        "#account",
+        FrameKind::Account,
         &AccountMessage {
-            seq: deleted_at_micros,
-            did: did.to_owned(),
-            time: rfc3339_utc_millis((deleted_at_micros / 1_000_000) as i64),
+            seq: deleted_at.get(),
+            did: did.as_str().to_owned(),
+            time: rfc3339_utc_millis((deleted_at.get() / 1_000_000) as i64),
             active: false,
             status: Some("deleted"),
         },
@@ -146,7 +174,7 @@ pub(crate) fn account_deleted_frame(did: &str, deleted_at_micros: u64) -> Bytes 
 
 pub fn publish_sync<C: Clock>(
     log: &EventLog<C>,
-    did: &str,
+    did: &RepoDid,
     rev: &Tid,
     commit_bytes: &[u8],
     now: UnixSeconds,
@@ -154,7 +182,7 @@ pub fn publish_sync<C: Clock>(
     let commit = match chain::commit_cid(commit_bytes) {
         Ok(cid) => (cid, Bytes::copy_from_slice(commit_bytes)),
         Err(error) => {
-            tracing::error!(%error, did, "a commit this knot signed is missing its cid, so its sync frame is skipped");
+            tracing::error!(%error, did = did.as_str(), "missing cid skips the sync frame of the commit this knot signed");
             return;
         }
     };
@@ -163,10 +191,10 @@ pub fn publish_sync<C: Clock>(
     let seq = reservation.micros().get();
     fulfill(
         reservation,
-        "#sync",
+        FrameKind::Sync,
         &SyncMessage {
             seq,
-            did: did.to_owned(),
+            did: did.as_str().to_owned(),
             rev: rev.to_string(),
             blocks: car,
             time: rfc3339_utc_millis(now.get()),
@@ -174,8 +202,57 @@ pub fn publish_sync<C: Clock>(
     );
 }
 
-fn fulfill<M: Serialize>(reservation: knot_events::Reservation, t: &'static str, message: &M) {
+fn fulfill<M: Serialize>(reservation: knot_events::Reservation, t: FrameKind, message: &M) {
     reservation.fulfill_frame(frame(t, message));
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FrameKind {
+    Commit,
+    Sync,
+    Identity,
+    Account,
+    Info,
+}
+
+impl FrameKind {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::Commit => "#commit",
+            Self::Sync => "#sync",
+            Self::Identity => "#identity",
+            Self::Account => "#account",
+            Self::Info => "#info",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum ErrorCode {
+    FutureCursor,
+}
+
+impl ErrorCode {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::FutureCursor => "FutureCursor",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum InfoCode {
+    OutdatedCursor,
+    AgedNonCommitCursor,
+}
+
+impl InfoCode {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::OutdatedCursor => "OutdatedCursor",
+            Self::AgedNonCommitCursor => "AgedNonCommitCursor",
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -191,13 +268,13 @@ struct ErrorHeader {
 
 #[derive(Serialize)]
 struct FrameError<'a> {
-    error: &'a str,
+    error: &'static str,
     message: &'a str,
 }
 
 #[derive(Serialize)]
 struct FrameInfo<'a> {
-    name: &'a str,
+    name: &'static str,
     message: &'a str,
 }
 
@@ -265,22 +342,47 @@ fn glued<H: serde::Serialize, P: serde::Serialize>(header: &H, payload: &P) -> B
     out.extend_from_slice(&encode(payload));
     Bytes::from(out)
 }
-fn frame(t: &'static str, payload: &impl Serialize) -> Bytes {
-    glued(&Header { op: 1, t }, payload)
+
+fn frame(t: FrameKind, payload: &impl Serialize) -> Bytes {
+    glued(
+        &Header {
+            op: 1,
+            t: t.as_str(),
+        },
+        payload,
+    )
 }
 
-fn error_frame(error: &str, message: &str) -> Bytes {
-    glued(&ErrorHeader { op: -1 }, &FrameError { error, message })
-}
-fn info_frame(name: &str, message: &str) -> Bytes {
-    frame("#info", &FrameInfo { name, message })
+fn error_frame(code: ErrorCode, message: &str) -> Bytes {
+    glued(
+        &ErrorHeader { op: -1 },
+        &FrameError {
+            error: code.as_str(),
+            message,
+        },
+    )
 }
 
-fn commit_frame(did: &str, chunk: &CommitChunk, seq: u64, now: UnixSeconds) -> Option<Bytes> {
+fn info_frame(code: InfoCode, message: &str) -> Bytes {
+    frame(
+        FrameKind::Info,
+        &FrameInfo {
+            name: code.as_str(),
+            message,
+        },
+    )
+}
+
+fn commit_frame(
+    did: &RepoDid,
+    chunk: &CommitChunk,
+    seq: UnixMicros,
+    now: UnixSeconds,
+) -> Option<Bytes> {
     let commit_cid = match chain::commit_cid(&chunk.commit) {
         Ok(cid) => cid,
         Err(error) => {
-            tracing::error!(%error, did, "a chunk this knot signed is missing its cid, so its frame is skipped");
+            tracing::error!(%error, did = did.as_str(), "missing cid skips the frame of the chunk this knot signed");
             return None;
         }
     };
@@ -288,12 +390,12 @@ fn commit_frame(did: &str, chunk: &CommitChunk, seq: u64, now: UnixSeconds) -> O
     blocks.insert(commit_cid, Bytes::from(chunk.commit.clone()));
     let car = knot_record::car_bytes(commit_cid, &blocks);
     Some(frame(
-        "#commit",
+        FrameKind::Commit,
         &CommitMessage {
-            seq,
+            seq: seq.get(),
             rebase: false,
             too_big: blocks_bytes(&chunk.blocks) > MAX_COMMIT_BLOCKS_BYTES,
-            repo: did.to_owned(),
+            repo: did.as_str().to_owned(),
             commit: commit_cid,
             rev: chunk.rev.to_string(),
             since: chunk.prev_rev.as_ref().map(Tid::to_string),
@@ -349,7 +451,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
     let current = latest(&state.firehose).get() as u64 / 1_000;
     let asked_seq = asked.map(|seq| seq.max(0) as u64);
     if asked_seq.is_some_and(|asked_cursor| future_cursor(&state.firehose, asked_cursor)) {
-        let rejection = error_frame("FutureCursor", "the cursor is ahead of this stream");
+        let rejection = error_frame(ErrorCode::FutureCursor, "Cursor is ahead of this stream");
         return upgrade.on_upgrade(move |socket| async move {
             close_with(socket, rejection).await;
         });
@@ -381,7 +483,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
                 let mut opening = Vec::new();
                 if replay.capped {
                     opening.push(vec![Message::Binary(info_frame(
-                        "OutdatedCursor",
+                        InfoCode::OutdatedCursor,
                         "the replay index keeps a bounded number of frames, and this cursor reached below them; replay starts at the oldest frame kept",
                     ))]);
                 }
@@ -389,7 +491,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
                     (asked_cursor as i64).saturating_mul(1_000),
                 )) {
                     opening.push(vec![Message::Binary(info_frame(
-                        "AgedNonCommitCursor",
+                        InfoCode::AgedNonCommitCursor,
                         "non-commit events this cursor asked for have left the replay window; every commit still replays from the durable chains",
                     ))]);
                 }
@@ -411,9 +513,9 @@ fn replay_index(meta_path: &Path, layout: &Layout, hosted: &[RepoDid], cursor: u
             index_repo(&mut feed, 0, &meta, cursor, META_REPLAY_SHARE);
             match crate::plc::deleted_accounts(&meta) {
                 Ok(accounts) => accounts.into_iter().for_each(|(did, micros)| {
-                    if micros > cursor {
+                    if micros.get() > cursor {
                         feed.index.push_back(IndexEntry::Synthesized {
-                            micros,
+                            micros: micros.get(),
                             frame: account_deleted_frame(&did, micros),
                         });
                     }
@@ -708,7 +810,7 @@ fn pump<C: Clock>(
                     state.reported_lost = true;
                     return Some((
                         vec![Message::Binary(info_frame(
-                            "AgedNonCommitCursor",
+                            InfoCode::AgedNonCommitCursor,
                             "frames this cursor still owed have left the replay window; resume live",
                         ))],
                         state,
@@ -976,22 +1078,32 @@ mod tests {
         (dir, layout, did, repo, signer)
     }
 
-    fn invites(subjects: &[(&str, i64)]) -> BTreeMap<String, Vec<u8>> {
+    fn invites(subjects: &[(&str, i64)]) -> BTreeMap<knot_types::MstKey, knot_types::RecordBody> {
         subjects
             .iter()
             .map(|(subject, at)| {
                 (
-                    format!("sh.tangled.knot.memberInvite/{subject}"),
+                    knot_types::MstKey::new(format!(
+                        "{}/{}",
+                        knot_record::MEMBER_INVITE_COLLECTION,
+                        subject
+                    ))
+                    .unwrap(),
                     knot_record::InviteRecord::new(
                         knot_record::MEMBER_INVITE_COLLECTION,
                         UnixSeconds::new(*at),
                         knot_types::AccountDid::new("did:plc:nel").unwrap(),
                     )
                     .unwrap()
-                    .bytes(),
+                    .body()
+                    .unwrap(),
                 )
             })
             .collect()
+    }
+
+    fn did() -> knot_types::RepoDid {
+        knot_types::RepoDid::new(DID).unwrap()
     }
 
     fn header_t(frame: &[u8]) -> String {
@@ -1046,17 +1158,18 @@ mod tests {
     fn an_emitted_chunk_frames_with_the_rev_itself_as_the_seq() {
         let (_dir, _layout, _did, repo, signer) = rig();
         let log = log();
-        let mut emit = FirehoseEmit::new(&log, DID, UnixSeconds::new(1_000));
+        let did = did();
+        let mut emit = FirehoseEmit::new(&log, &did, UnixSeconds::new(1_000));
         let chunks = futures::executor::block_on(chain::materialize(
             &repo,
-            DID,
+            &did,
             &invites(&[("did:plc:limpet", 1_000)]),
             &signer,
             &mut emit,
             UnixSeconds::new(1),
         ))
         .unwrap();
-        emit.finish();
+        emit.finish().unwrap();
         let [event] = &log.replay(EventCursor::START, drain_bounds()).events[..] else {
             panic!("the emitted chunk reaches the ring");
         };
@@ -1100,7 +1213,8 @@ mod tests {
     #[test]
     fn unframeable_chunk_is_skipped_and_cursor_stands() {
         let log = log();
-        let mut emit = FirehoseEmit::new(&log, DID, UnixSeconds::new(1_000));
+        let did = did();
+        let mut emit = FirehoseEmit::new(&log, &did, UnixSeconds::new(1_000));
         let broken = CommitChunk {
             commit: vec![0xff, 0xff, 0xff, 0xff],
             rev: Emit::rev(&mut emit, None),
@@ -1111,10 +1225,10 @@ mod tests {
             blocks: BTreeMap::new(),
         };
         assert!(
-            Emit::frame(&mut emit, &broken).is_none(),
+            Emit::frame(&emit, &broken).is_none(),
             "Emit::frame answers None for a chunk missing its cid"
         );
-        emit.finish();
+        emit.finish().unwrap();
         assert!(
             log.replay(EventCursor::START, drain_bounds())
                 .events
@@ -1133,18 +1247,18 @@ mod tests {
         let (_dir, layout, did, repo, signer) = rig();
         let first = log();
         {
-            let mut emit = FirehoseEmit::new(&first, DID, UnixSeconds::new(1));
+            let mut emit = FirehoseEmit::new(&first, &did, UnixSeconds::new(1));
             let chunks = futures::executor::block_on(chain::materialize(
                 &repo,
-                DID,
+                &did,
                 &invites(&[("did:plc:limpet", 1_000)]),
                 &signer,
                 &mut emit,
                 UnixSeconds::new(1),
             ))
             .unwrap();
-            emit.finish();
-            publish_account(&first, DID, false, Some("deleted"), UnixSeconds::new(1));
+            emit.finish().unwrap();
+            publish_account(&first, &did, false, Some("deleted"), UnixSeconds::new(1));
             persist_seq(&first, repo.path());
             assert!(
                 chunks[0].rev.timestamp() < first.last_issued().get(),
@@ -1171,18 +1285,18 @@ mod tests {
             future_cursor(&stepped_back, persisted + 1),
             "one past the high-water mark is the future"
         );
-        let mut emit = FirehoseEmit::new(&stepped_back, DID, UnixSeconds::new(2));
+        let mut emit = FirehoseEmit::new(&stepped_back, &did, UnixSeconds::new(2));
         futures::executor::block_on(chain::sync(
             &repo,
-            DID,
-            knot_record::MEMBER_INVITE_COLLECTION,
+            &did,
+            &knot_record::member_invite_collection(),
             &invites(&[("did:plc:limpet", 1_000), ("did:plc:whelk", 2_000)]),
             &signer,
             &mut emit,
             UnixSeconds::new(2),
         ))
         .unwrap();
-        emit.finish();
+        emit.finish().unwrap();
         let replayed = stepped_back.replay(EventCursor::START, drain_bounds());
         let last = replayed
             .events
@@ -1197,16 +1311,17 @@ mod tests {
     #[tokio::test]
     async fn a_pending_reservation_gates_chain_frames_behind_it() {
         let (_dir, layout, did, repo, signer) = rig();
+        let did = &did;
         let log = Arc::new(log());
         let beneath = log.reserve();
         let reserved = std::thread::scope(|scope| {
             let log = log.as_ref();
             scope
                 .spawn(move || {
-                    let mut emit = FirehoseEmit::new(log, DID, UnixSeconds::new(1));
+                    let mut emit = FirehoseEmit::new(log, did, UnixSeconds::new(1));
                     futures::executor::block_on(chain::materialize(
                         &repo,
-                        DID,
+                        &did,
                         &invites(&[("did:plc:limpet", 1_000)]),
                         &signer,
                         &mut emit,
@@ -1229,7 +1344,7 @@ mod tests {
             binary_quiet(&drained(&mut pumped, 300).await),
             "no frame crosses the horizon while a reservation beneath it is pending"
         );
-        fulfill_identity(beneath, DID, UnixSeconds::new(1));
+        fulfill_identity(beneath, did, UnixSeconds::new(1));
         assert_eq!(header_t(&next_binary(&mut pumped).await), "#identity");
         assert!(
             binary_quiet(&drained(&mut pumped, 300).await),
@@ -1246,7 +1361,7 @@ mod tests {
         tokio::task::spawn_blocking(move || {
             futures::executor::block_on(chain::materialize(
                 &Repo::open(&path).unwrap(),
-                DID,
+                &did(),
                 &invites(&[("did:plc:limpet", 1_000)]),
                 &signer,
                 &mut Ticker::new(),

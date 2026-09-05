@@ -9,8 +9,7 @@ use serde_json::Value;
 use knot_atproto::AtprotoError;
 use knot_atproto::RepoTarget;
 use knot_git::Repo;
-use knot_runtime::Clock;
-use knot_runtime::HttpTransport;
+use knot_runtime::{Clock, HttpTransport, UnixMicros};
 use knot_types::RefName;
 use knot_types::RepoDid;
 
@@ -117,32 +116,36 @@ pub fn drop_pending_genesis(meta: &Repo, did: &RepoDid) -> Result<bool, XrpcErro
 pub fn record_deletion(
     meta: &Repo,
     did: &RepoDid,
-    deleted_at_micros: u64,
+    deleted_at: UnixMicros,
 ) -> Result<(), XrpcError> {
     edit_list(meta, DELETED_REF, |accounts: &mut Vec<DeletedAccount>| {
         accounts.retain(|account| account.did != did.as_str());
         accounts.push(DeletedAccount {
             did: did.as_str().to_owned(),
-            deleted_at_micros,
+            deleted_at_micros: deleted_at.get(),
         });
         true
     })
 }
 
-pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<String>, XrpcError> {
-    Ok(load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+pub fn deleted_dids(meta: &Repo) -> Result<BTreeSet<RepoDid>, XrpcError> {
+    load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
         .unwrap_or_default()
         .into_iter()
-        .map(|account| account.did)
-        .collect())
+        .map(|account| RepoDid::new(account.did))
+        .collect::<Result<_, _>>()
+        .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
-pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(String, u64)>, XrpcError> {
-    Ok(load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
+pub fn deleted_accounts(meta: &Repo) -> Result<Vec<(RepoDid, UnixMicros)>, XrpcError> {
+    load::<Vec<DeletedAccount>>(meta, DELETED_REF)?
         .unwrap_or_default()
         .into_iter()
-        .map(|account| (account.did, account.deleted_at_micros))
-        .collect())
+        .map(|account| {
+            RepoDid::new(account.did).map(|did| (did, UnixMicros::new(account.deleted_at_micros)))
+        })
+        .collect::<Result<_, _>>()
+        .map_err(|_| XrpcError::internal("Deletion tombstone has a did that won't parse"))
 }
 
 async fn with_meta<T, Q>(
@@ -169,9 +172,9 @@ async fn clear_pending(state: &XrpcState<impl HttpTransport, impl Clock>, did: &
 
 pub(crate) async fn is_deleted(
     state: &XrpcState<impl HttpTransport, impl Clock>,
-    did: &str,
+    did: &RepoDid,
 ) -> Result<bool, XrpcError> {
-    let wanted = did.to_owned();
+    let wanted = did.clone();
     with_meta(state, move |meta| {
         deleted_dids(meta).map(|set| set.contains(&wanted))
     })
@@ -198,7 +201,7 @@ impl SweepMemory {
     }
 
     #[cfg(test)]
-    pub(crate) fn is_parked(&self, did: &str) -> bool {
+    pub(crate) fn is_given_up(&self, did: &str) -> bool {
         self.waiting
             .get(did)
             .is_some_and(|waiter| waiter.due_at_micros == u64::MAX)
@@ -216,13 +219,13 @@ impl SweepMemory {
         if attempts >= MAX_ATTEMPTS {
             tracing::error!(
                 repo = did,
-                "plc reconciler parked this repository after {MAX_ATTEMPTS} failed attempts"
+                "plc reconciler gave up on this repository, after {MAX_ATTEMPTS} failed attempts"
             );
-            self.park(did);
+            self.give_up_on(did);
         }
         attempts
     }
-    fn park(&mut self, did: &str) {
+    fn give_up_on(&mut self, did: &str) {
         self.waiting.insert(
             did.to_owned(),
             Waiter {
@@ -246,7 +249,7 @@ enum Outcome {
     Settled,
     Submitted,
     Retriable(String),
-    Parked(String),
+    GivenUp(String),
 }
 
 pub async fn run_sweeper(
@@ -310,9 +313,9 @@ pub(crate) async fn sweep_tick(
                     tracing::warn!(repo = %did, %message, "plc submission will retry");
                 }
             }
-            Outcome::Parked(message) => {
-                memory.park(did.as_str());
-                tracing::error!(repo = %did, %message, "plc reconciler parked this repository");
+            Outcome::GivenUp(message) => {
+                memory.give_up_on(did.as_str());
+                tracing::error!(repo = %did, %message, "plc reconciler gave up on this repository");
             }
         }
         tokio::time::sleep(SUBMIT_GAP).await;
@@ -330,7 +333,7 @@ async fn reconcile(
         Err(error) => return Outcome::Retriable(error.to_string()),
     };
     if last_op.get("type").and_then(Value::as_str) == Some(PLC_TOMBSTONE_TYPE) {
-        return Outcome::Parked(format!(
+        return Outcome::GivenUp(format!(
             "{did} was tombstoned in the directory; its history is closed"
         ));
     }
@@ -346,10 +349,10 @@ async fn reconcile(
             };
             match knot_atproto::update_operation(&signer, &last_op, target) {
                 Ok(update) => post(state, did, &update).await,
-                Err(error) => Outcome::Parked(error.to_string()),
+                Err(error) => Outcome::GivenUp(error.to_string()),
             }
         }
-        Err(error) => Outcome::Parked(error.to_string()),
+        Err(error) => Outcome::GivenUp(error.to_string()),
     }
 }
 
@@ -367,7 +370,7 @@ async fn submit_genesis(
     {
         Err(error) => Outcome::Retriable(format!("couldn't read the pending queue: {error}")),
         Ok(None) => {
-            Outcome::Parked("the directory holds no operations and no genesis is queued".to_owned())
+            Outcome::GivenUp("directory has no operations and genesis isn't queued".to_owned())
         }
         Ok(Some(entry)) => post(state, did, &entry.operation).await,
     }
@@ -381,7 +384,7 @@ async fn post(
     match state.atproto.submit_plc_operation(did, operation).await {
         Ok(()) => Outcome::Submitted,
         Err(AtprotoError::PlcSubmit { status, .. }) if !status.is_transient() => {
-            Outcome::Parked(format!(
+            Outcome::GivenUp(format!(
                 "the directory rejected this operation with HTTP {status}; \
                  resubmitting identical bytes can't converge"
             ))
@@ -404,7 +407,7 @@ fn signer_for(
         return state
             .secrets
             .signer(&state.knot_did)
-            .map_err(|_| Outcome::Parked("the sealed knot signer is missing".to_owned()));
+            .map_err(|_| Outcome::GivenUp("Sealed knot signer is missing".to_owned()));
     }
     knot_types::KnotId::new(did.as_str())
         .ok()
@@ -415,7 +418,7 @@ fn signer_for(
                 .ok()
         })
         .ok_or_else(|| {
-            Outcome::Parked(format!(
+            Outcome::GivenUp(format!(
                 "{did} rotates on its migration per-repo key and none is sealed; \
                  point [atproto].repo_signing_keys at the migration archive"
             ))
@@ -475,7 +478,7 @@ mod backoff_tests {
     use super::*;
 
     #[test]
-    fn backoff_doubles_to_3600_seconds_and_sweep_parks_on_twelfth_failure() {
+    fn backoff_doubles_to_3600_seconds_and_the_sweep_gives_up_on_the_twelfth_failure() {
         let mut memory = SweepMemory::default();
         let did = "did:plc:nelpet";
         for want_seconds in [30u64, 60, 120, 240, 480, 960, 1920, 3600, 3600, 3600, 3600] {
@@ -484,13 +487,13 @@ mod backoff_tests {
         }
         memory.schedule(did, 0);
         assert!(
-            memory.is_parked(did),
-            "the sweep parks the repository on the twelfth failure"
+            memory.is_given_up(did),
+            "Sweep gives up on repository at twelfth failure"
         );
     }
 
     #[test]
-    fn a_repository_parks_after_five_hours_of_failing_at_every_due_time() {
+    fn the_sweep_gives_up_on_a_repository_after_five_hours_of_failing_at_every_due_time() {
         let mut memory = SweepMemory::default();
         let did = "did:plc:nelpet";
         let due_at_last_retry = (1..MAX_ATTEMPTS).fold(0u64, |now, _| {
@@ -498,11 +501,14 @@ mod backoff_tests {
             memory.waiting[did].due_at_micros
         });
         assert_eq!(
-            (memory.is_parked(did), due_at_last_retry / 1_000_000),
+            (memory.is_given_up(did), due_at_last_retry / 1_000_000),
             (false, 18_210),
             "the eleven delays sum to five hours, so the test asserts the arithmetic instead of sleeping"
         );
         memory.schedule(did, due_at_last_retry);
-        assert!(memory.is_parked(did), "the twelfth failure parks the repo");
+        assert!(
+            memory.is_given_up(did),
+            "Twelfth failure is where sweep gives up on repo"
+        );
     }
 }

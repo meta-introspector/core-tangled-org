@@ -33,23 +33,24 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
             tracing::error!(
                 repo = did.as_str(),
                 %error,
-                "the ref record set wouldn't build; a restart resyncs it"
+                "the ref record set wouldn't build, a restart resyncs it"
             );
             return 0;
         }
     };
-    let mut emit = firehose::FirehoseEmit::new(&state.firehose, did.as_str(), now);
+    let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
     let chunks = match futures::executor::block_on(async {
         match (chain::tip(git), records.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
-                chain::materialize(git, did.as_str(), &records, &signer, &mut emit, now).await
+                chain::materialize(git, did, &records, &signer, &mut emit, now).await
             }
             (Ok(Some(_)), _) => {
                 chain::sync(
                     git,
-                    did.as_str(),
-                    GIT_REF_COLLECTION,
+                    did,
+                    &knot_types::RecordCollection::new(GIT_REF_COLLECTION)
+                        .expect("Git ref collection is valid nsid"),
                     &records,
                     &signer,
                     &mut emit,
@@ -60,17 +61,16 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
             (Err(error), _) => Err(error),
         }
     }) {
-        Ok(chunks) => {
-            emit.finish();
-            chunks
-        }
+        Ok(chunks) => match emit.finish() {
+            Ok(()) => chunks,
+            Err(error) => {
+                out_of_step(did, &error);
+                return 0;
+            }
+        },
         Err(error) => {
             drop(emit);
-            tracing::error!(
-                repo = did.as_str(),
-                %error,
-                "the chain fell out of step with the refs; the next push or a restart resyncs it"
-            );
+            out_of_step(did, &error);
             return 0;
         }
     };
@@ -79,9 +79,17 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
         let last = chunks
             .last()
             .expect("a non-empty chunk list has a last chunk");
-        firehose::publish_sync(&state.firehose, did.as_str(), &last.rev, &last.commit, now);
+        firehose::publish_sync(&state.firehose, did, &last.rev, &last.commit, now);
     }
     chunks.len()
+}
+
+fn out_of_step(did: &RepoDid, error: &dyn std::fmt::Display) {
+    tracing::error!(
+        repo = did.as_str(),
+        %error,
+        "chain fell out of step with refs, next push, or restart, resyncs that mr chain"
+    );
 }
 
 pub(crate) async fn seal_ref_move<H: HttpTransport, C: Clock>(

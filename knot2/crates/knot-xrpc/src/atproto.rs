@@ -88,7 +88,9 @@ fn resolve<H: HttpTransport, C: Clock>(
             repo: state.layout.open(&did)?,
         }),
         Resolved::Ready(None) => Err(repo_not_found(repo)),
-        Resolved::Warming => Err(XrpcError::warming("registry projection is still warming")),
+        Resolved::Warming => Err(XrpcError::warming(
+            "registry projection is still warming, please retry shortly",
+        )),
     }
 }
 
@@ -343,7 +345,9 @@ pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(
         state.index.coverage().registry,
         knot_index::Coverage::Warming
     ) {
-        return Err(XrpcError::warming("registry projection is still warming"));
+        return Err(XrpcError::warming(
+            "registry projection is still warming, please retry shortly",
+        ));
     }
     let dids: Vec<String> = std::iter::once(state.knot_did.as_str().to_owned())
         .chain(
@@ -443,8 +447,12 @@ pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
             .await
         }
         Err(error) if error.is_repo_not_found() => {
-            match crate::plc::is_deleted(&state, &params.did).await {
-                Ok(true) => json(
+            let deleted = match knot_types::RepoDid::new(params.did.clone()) {
+                Ok(did) => crate::plc::is_deleted(&state, &did).await?,
+                Err(_) => false,
+            };
+            if deleted {
+                json(
                     RepoStatusOut {
                         did: params.did,
                         active: false,
@@ -452,9 +460,9 @@ pub(crate) async fn sync_get_repo_status<H: HttpTransport, C: Clock>(
                         rev: None,
                     },
                     response_limit,
-                ),
-                Ok(false) => Err(error),
-                Err(tombstone_error) => Err(tombstone_error),
+                )
+            } else {
+                Err(error)
             }
         }
         Err(error) => Err(error),
