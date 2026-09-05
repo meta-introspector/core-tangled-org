@@ -1,3 +1,4 @@
+use knot_types::MstKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -90,10 +91,10 @@ async fn the_covering_set_is_a_superset_that_inverts_cold_with_a_bounded_size() 
                 vector["rootAfterCommit"].as_str().unwrap(),
                 "{comment}: applying the vector's ops must reach rootAfterCommit"
             );
-            let all_keys: BTreeSet<String> = keys
+            let all_keys: BTreeSet<MstKey> = keys
                 .iter()
                 .chain(strings(vector, "adds").iter())
-                .cloned()
+                .map(|key| MstKey::new(key.to_owned()).unwrap())
                 .collect();
             let covering = proof::covering_blocks(&after.tree, &after.diff, &all_keys)
                 .await

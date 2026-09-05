@@ -6,7 +6,7 @@ pub mod proof;
 
 use bytes::Bytes;
 use cid::Cid;
-use knot_types::{AccountDid, UnixSeconds};
+use knot_types::{AccountDid, RecordBody, RecordBodyError, UnixSeconds};
 use serde::Serialize;
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
@@ -23,6 +23,16 @@ pub type Result<T, E = RecordError> = std::result::Result<T, E>;
 pub const MEMBER_INVITE_COLLECTION: &str = "sh.tangled.knot.memberInvite";
 
 pub const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
+
+pub fn member_invite_collection() -> knot_types::RecordCollection {
+    knot_types::RecordCollection::new(MEMBER_INVITE_COLLECTION)
+        .expect("Member invite collection is valid nsid")
+}
+
+pub fn collaborator_invite_collection() -> knot_types::RecordCollection {
+    knot_types::RecordCollection::new(COLLABORATOR_INVITE_COLLECTION)
+        .expect("Collaborator invite collection is valid nsid")
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct InviteRecord {
@@ -52,11 +62,14 @@ impl InviteRecord {
     pub fn bytes(&self) -> Vec<u8> {
         serde_ipld_dagcbor::to_vec(self).expect("three text fields always encode as dag-cbor")
     }
+
+    pub fn body(&self) -> Result<RecordBody, RecordBodyError> {
+        RecordBody::new(self.bytes())
+    }
 }
 
-pub fn cid_of(bytes: &[u8]) -> Cid {
-    jacquard_repo::mst::util::compute_cid(bytes)
-        .expect("sha2-256 over dag-cbor always builds a cid")
+pub fn cid_of(block: &[u8]) -> Cid {
+    knot_types::dag_cbor_cid(block)
 }
 
 pub fn car_bytes(root: Cid, blocks: &std::collections::BTreeMap<Cid, Bytes>) -> Vec<u8> {

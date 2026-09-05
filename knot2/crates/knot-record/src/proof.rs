@@ -7,12 +7,14 @@ use jacquard_repo::{Mst, MstDiff};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound::{Excluded, Unbounded};
 
+use knot_types::MstKey;
+
 use crate::{RecordError, Result};
 
 pub async fn covering_blocks<S: jacquard_repo::storage::BlockStore + Sync + 'static>(
     after: &Mst<S>,
     diff: &MstDiff,
-    all_keys: &BTreeSet<String>,
+    all_keys: &BTreeSet<MstKey>,
 ) -> Result<BTreeMap<Cid, Bytes>> {
     let mut blocks = diff.new_mst_blocks.clone();
     futures::stream::iter(
@@ -25,7 +27,7 @@ pub async fn covering_blocks<S: jacquard_repo::storage::BlockStore + Sync + 'sta
         |collected, key| async move {
             let blocks = collected?;
             after
-                .blocks_for_path(&key, blocks)
+                .blocks_for_path(key.as_str(), blocks)
                 .await
                 .map_err(RecordError::Block)?;
             Ok(blocks)
@@ -67,7 +69,7 @@ fn mutated_keys(diff: &MstDiff) -> BTreeSet<String> {
         .collect()
 }
 
-fn neighbors(all_keys: &BTreeSet<String>, key: &str) -> Vec<String> {
+fn neighbors(all_keys: &BTreeSet<MstKey>, key: &str) -> Vec<MstKey> {
     let before = all_keys
         .range::<str, _>((Unbounded, Excluded(key)))
         .next_back()
@@ -76,7 +78,7 @@ fn neighbors(all_keys: &BTreeSet<String>, key: &str) -> Vec<String> {
         .range::<str, _>((Excluded(key), Unbounded))
         .next()
         .cloned();
-    [before, after, Some(key.to_owned())]
+    [before, after, MstKey::new(key.to_owned()).ok()]
         .into_iter()
         .flatten()
         .collect()
