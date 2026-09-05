@@ -68,7 +68,7 @@ fn order(changes: &BTreeMap<ChangeId, Change>) -> Vec<ChangeId> {
         .filter(|change| indegree[&change.id] == 0)
         .map(|change| Reverse(change.sort_key()))
         .collect();
-    std::iter::from_fn(move || {
+    let ordered: Vec<ChangeId> = std::iter::from_fn(move || {
         let Reverse((_, id)) = ready.pop()?;
         children.get(&id).into_iter().flatten().for_each(|child| {
             let degree = indegree
@@ -81,7 +81,13 @@ fn order(changes: &BTreeMap<ChangeId, Change>) -> Vec<ChangeId> {
         });
         Some(id)
     })
-    .collect()
+    .collect();
+    debug_assert_eq!(
+        ordered.len(),
+        changes.len(),
+        "the graph out of git is acyclic, which lets sorting reach every change"
+    );
+    ordered
 }
 
 #[derive(Debug)]

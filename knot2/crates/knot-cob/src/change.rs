@@ -2,7 +2,10 @@ use k256::ecdsa::signature::Verifier as _;
 use k256::ecdsa::{Signature as K256Signature, VerifyingKey};
 use knot_runtime::Signature;
 use knot_types::crypto::PublicKey;
-use knot_types::{ActorId, ChangeId, CobId, KnotId, Oid, RepoDid, TypeName, UnixSeconds};
+use knot_types::{
+    ActorId, ChangeId, CobId, KnotId, Oid, RecordAddress, RecordBody, RecordCid, RecordCollection,
+    RepoDid, TypeName, UnixSeconds,
+};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -55,8 +58,73 @@ impl Payload {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub enum Record {
+    #[default]
+    Bare,
+    Version(RecordBody),
+    Tombstone,
+}
+
+impl Record {
+    pub fn version(body: RecordBody) -> Self {
+        Self::Version(body)
+    }
+
+    pub fn into_body(self) -> Option<RecordBody> {
+        match self {
+            Self::Version(body) => Some(body),
+            Self::Bare | Self::Tombstone => None,
+        }
+    }
+
+    pub fn bytes(&self) -> Option<&[u8]> {
+        match self {
+            Self::Version(body) => Some(body.as_bytes()),
+            Self::Bare | Self::Tombstone => None,
+        }
+    }
+
+    pub const fn is_tombstone(&self) -> bool {
+        matches!(self, Self::Tombstone)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Emits {
+    #[default]
+    Unclaimed,
+    Version(RecordCid),
+    Tombstone,
+}
+
+impl Emits {
+    pub const fn version(self) -> Option<RecordCid> {
+        match self {
+            Self::Version(cid) => Some(cid),
+            Self::Unclaimed | Self::Tombstone => None,
+        }
+    }
+}
+
 pub trait ChangePayload: Serialize + DeserializeOwned + Sized {
     const TYPE: &'static str;
+
+    fn address(&self) -> Option<RecordAddress> {
+        None
+    }
+
+    fn emits(&self) -> Emits {
+        Emits::Unclaimed
+    }
+
+    fn collection() -> Option<RecordCollection> {
+        None
+    }
+
+    fn stamped_at(&self) -> Option<UnixSeconds> {
+        None
+    }
 
     fn type_name() -> TypeName {
         TypeName::new(Self::TYPE).expect("ChangePayload::TYPE must be valid nsid")
@@ -67,9 +135,12 @@ pub trait ChangePayload: Serialize + DeserializeOwned + Sized {
     }
 
     fn decode(bytes: &[u8]) -> Result<Self, PayloadError> {
-        serde_ipld_dagcbor::from_slice(bytes)
-            .map_err(|error| PayloadError::Decode(error.to_string()))
+        decode_payload(bytes)
     }
+}
+
+pub fn decode_payload<T: DeserializeOwned>(bytes: &[u8]) -> Result<T, PayloadError> {
+    serde_ipld_dagcbor::from_slice(bytes).map_err(|error| PayloadError::Decode(error.to_string()))
 }
 
 const SIGNING_CONTEXT: &str = "sh.tangled.knot.cob.change.v1";
@@ -160,7 +231,7 @@ pub struct Change {
     pub author: ActorId,
     pub signature: Signature,
     pub payload: Payload,
-    pub record: Option<Payload>,
+    pub record: Record,
     pub timestamp: UnixSeconds,
 }
 
@@ -227,7 +298,7 @@ mod tests {
             author,
             signature: signer.sign(&bytes),
             payload: Payload::new(Vec::new()),
-            record: None,
+            record: Record::Bare,
             timestamp,
         }
     }
@@ -351,7 +422,7 @@ mod tests {
             author,
             signature: signer.sign(&bytes),
             payload: Payload::new(Vec::new()),
-            record: None,
+            record: Record::Bare,
             timestamp,
         };
         assert!(bound.verify(&cob_home(), &bound.author, Some(home)));

@@ -1,4 +1,7 @@
-use knot_types::{ActorId, ChangeId, CobId, TypeName};
+use knot_types::{
+    AccountDid, ActorId, ChangeId, CobId, ContributionPermission, Decision, RecordCid, RepoDid,
+    TypeName,
+};
 
 use crate::change::{Change, ChangePayload};
 use crate::error::CobError;
@@ -18,6 +21,60 @@ pub trait Evaluate {
 
     fn initial() -> Self::State;
     fn apply(state: Self::State, change: Self::Change, author: &ActorId) -> Self::State;
+}
+
+pub struct WriteContext<'a> {
+    actor: &'a AccountDid,
+    repo: &'a RepoDid,
+    permission: ContributionPermission,
+}
+
+impl<'a> WriteContext<'a> {
+    pub const fn new(
+        actor: &'a AccountDid,
+        repo: &'a RepoDid,
+        permission: ContributionPermission,
+    ) -> Self {
+        Self {
+            actor,
+            repo,
+            permission,
+        }
+    }
+
+    pub const fn actor(&self) -> &'a AccountDid {
+        self.actor
+    }
+
+    pub const fn repo(&self) -> &'a RepoDid {
+        self.repo
+    }
+
+    pub const fn permission(&self) -> ContributionPermission {
+        self.permission
+    }
+}
+
+pub trait Authored {
+    fn author(&self) -> &AccountDid;
+}
+
+pub trait KnotAuthored: ChangePayload {}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum Append {
+    Allow,
+    Deny,
+    Stale { current: RecordCid },
+}
+
+pub trait Authorize: Evaluate
+where
+    Self::Change: Authored,
+{
+    fn may_create(cx: &WriteContext<'_>) -> Decision;
+    fn may_append(cx: &WriteContext<'_>, state: &Self::State, change: &Self::Change) -> Append;
 }
 
 knot_types::scalar_newtype! {

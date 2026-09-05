@@ -2,11 +2,14 @@ use std::collections::BTreeMap;
 
 use gix::bstr::{BStr, ByteSlice as _};
 use gix::date::Time;
+use gix::objs::FindHeader as _;
 use knot_git::Repo;
 use knot_runtime::{Signature, Signer};
-use knot_types::{ActorId, ChangeId, CobId, Oid, RefName, TypeName, UnixSeconds};
+use knot_types::{
+    ActorId, ChangeId, CobId, MAX_RECORD_BYTES, Oid, RecordBody, RefName, TypeName, UnixSeconds,
+};
 
-use crate::change::{Change, CobHome, Payload};
+use crate::change::{Change, CobHome, Payload, Record};
 use crate::error::CobError;
 use crate::graph::ChangeGraph;
 use crate::object::HistoryModel;
@@ -18,6 +21,7 @@ const SIG_HEADER: &str = "cob-sig";
 const AUTHOR_HEADER: &str = "cob-author";
 const PAYLOAD_BLOB: &str = "payload";
 const RECORD_BLOB: &str = "record";
+const TOMBSTONE_BLOB: &str = "tombstone";
 pub(crate) const MAX_GRAPH_CHANGES: usize = 100_000;
 const REBUILD_CHANGE_BYTES: u64 = 2560;
 const REBUILD_FOLD_DIVISOR: u64 = 4;
@@ -88,6 +92,41 @@ pub(crate) fn list_objects(repo: &Repo, type_name: &TypeName) -> Result<Vec<CobI
         .collect())
 }
 
+pub(crate) fn list_cobs(repo: &Repo) -> Result<Vec<(TypeName, CobId)>, CobError> {
+    Ok(repo
+        .references()?
+        .into_iter()
+        .filter_map(|record| parse_cob_ref(record.name.as_str()))
+        .collect())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Blob {
+    Payload,
+    Record,
+}
+
+impl Blob {
+    const fn name(self) -> &'static str {
+        match self {
+            Self::Payload => PAYLOAD_BLOB,
+            Self::Record => RECORD_BLOB,
+        }
+    }
+}
+
+pub(crate) fn check_blob_size(bytes: usize, blob: Blob) -> Result<(), CobError> {
+    if bytes > MAX_RECORD_BYTES {
+        Err(CobError::ChangeTooLarge {
+            blob: blob.name(),
+            bytes,
+            limit: MAX_RECORD_BYTES,
+        })
+    } else {
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn write_change(
@@ -101,7 +140,15 @@ pub(crate) fn write_change(
     timestamp: UnixSeconds,
 ) -> Result<ChangeId, CobError> {
     write_change_with_record(
-        home, repo, type_name, payload, None, parents, object, signer, timestamp,
+        home,
+        repo,
+        type_name,
+        payload,
+        &Record::Bare,
+        parents,
+        object,
+        signer,
+        timestamp,
     )
 }
 
@@ -111,26 +158,39 @@ pub(crate) fn write_change_with_record(
     repo: &Repo,
     type_name: &TypeName,
     payload: &[u8],
-    record: Option<&[u8]>,
+    record: &Record,
     parents: &[ChangeId],
     object: Option<CobId>,
     signer: &dyn Signer,
     timestamp: UnixSeconds,
 ) -> Result<ChangeId, CobError> {
+    check_blob_size(payload.len(), Blob::Payload)?;
+    if let Some(bytes) = record.bytes() {
+        check_blob_size(bytes.len(), Blob::Record)?;
+    }
     let git = repo.git();
     let payload_oid = git
         .write_blob(payload)
         .map_err(|error| CobError::Write(error.to_string()))?
         .detach();
     let record_oid = record
+        .bytes()
         .map(|bytes| {
             git.write_blob(bytes)
                 .map(|oid| oid.detach())
                 .map_err(|error| CobError::Write(error.to_string()))
         })
         .transpose()?;
+    let tombstone_oid = record
+        .is_tombstone()
+        .then(|| {
+            git.write_blob([])
+                .map(|oid| oid.detach())
+                .map_err(|error| CobError::Write(error.to_string()))
+        })
+        .transpose()?;
     let revision = git
-        .write_object(build_tree(payload_oid, record_oid))
+        .write_object(build_tree(payload_oid, record_oid, tombstone_oid))
         .map_err(|error| CobError::Write(error.to_string()))?
         .detach();
     let author = ActorId::from_secp256k1(signer.public_key().as_bytes());
@@ -232,7 +292,22 @@ pub(crate) fn check_delta_shape(
     if !changes.is_empty() && !descends {
         return Err(CobError::DivergedTip { object, since });
     }
-    Ok(())
+    // The descends check isn't good enough because it only proves that
+    // 1 given collected change has `since` as a parent - what might not have that? A merge, for example.
+    let detached = changes.values().find(|change| {
+        change.parents.is_empty()
+            || change
+                .parents
+                .iter()
+                .any(|parent| *parent != since && !changes.contains_key(parent))
+    });
+    match detached {
+        Some(change) => Err(CobError::DeltaNotDescended {
+            object,
+            change: change.id,
+        }),
+        None => Ok(()),
+    }
 }
 
 fn check_no_forbidden_merge(
@@ -350,12 +425,12 @@ pub(crate) fn read_change(repo: &Repo, id: ChangeId) -> Result<Change, CobError>
         author,
         signature: Signature::from_bytes(signature),
         payload: Payload::new(payload),
-        record: record.map(Payload::new),
+        record,
         timestamp,
     })
 }
 
-fn read_tree_blobs(repo: &Repo, revision: Oid) -> Result<(Vec<u8>, Option<Vec<u8>>), CobError> {
+fn read_tree_blobs(repo: &Repo, revision: Oid) -> Result<(Vec<u8>, Record), CobError> {
     let malformed = |reason: String| CobError::MalformedChange {
         oid: revision,
         reason,
@@ -370,18 +445,39 @@ fn read_tree_blobs(repo: &Repo, revision: Oid) -> Result<(Vec<u8>, Option<Vec<u8
         .data;
     let tree = gix::objs::TreeRef::from_bytes(&data, repo.git().object_hash())
         .map_err(|error| malformed(error.to_string()))?;
-    let read = |name: &str| {
-        entry_oid(&tree, name).map(|oid| {
+    let read = |blob: Blob| {
+        entry_oid(&tree, blob.name()).map(|oid| {
+            let header = repo
+                .git()
+                .objects
+                .try_header(&oid)
+                .map_err(|error| malformed(error.to_string()))?
+                .ok_or_else(|| malformed(format!("missing {} blob", blob.name())))?;
+            check_blob_size(header.size as usize, blob)?;
             repo.git()
                 .find_object(oid)
                 .map(|object| object.detach().data)
                 .map_err(|error| malformed(error.to_string()))
         })
     };
-    let payload = read(PAYLOAD_BLOB)
+    let payload = read(Blob::Payload)
         .transpose()?
         .ok_or_else(|| malformed("missing payload blob".into()))?;
-    let record = read(RECORD_BLOB).transpose()?;
+    let record = match (
+        read(Blob::Record).transpose()?,
+        entry_oid(&tree, TOMBSTONE_BLOB),
+    ) {
+        (Some(_), Some(_)) => {
+            return Err(malformed(
+                "Change has both record and tombstone for said record".into(),
+            ));
+        }
+        (Some(bytes), None) => {
+            Record::version(RecordBody::new(bytes).map_err(|error| malformed(error.to_string()))?)
+        }
+        (None, Some(_)) => Record::Tombstone,
+        (None, None) => Record::Bare,
+    };
     Ok((payload, record))
 }
 
@@ -392,11 +488,16 @@ fn entry_oid(tree: &gix::objs::TreeRef<'_>, name: &str) -> Option<gix::ObjectId>
         .map(|entry| entry.oid.to_owned())
 }
 
-fn build_tree(payload_oid: gix::ObjectId, record_oid: Option<gix::ObjectId>) -> gix::objs::Tree {
+fn build_tree(
+    payload_oid: gix::ObjectId,
+    record_oid: Option<gix::ObjectId>,
+    tombstone_oid: Option<gix::ObjectId>,
+) -> gix::objs::Tree {
     gix::objs::Tree {
         entries: [
             Some(blob_entry(PAYLOAD_BLOB, payload_oid)),
             record_oid.map(|oid| blob_entry(RECORD_BLOB, oid)),
+            tombstone_oid.map(|oid| blob_entry(TOMBSTONE_BLOB, oid)),
         ]
         .into_iter()
         .flatten()
