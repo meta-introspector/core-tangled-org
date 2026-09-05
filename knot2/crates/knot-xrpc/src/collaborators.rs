@@ -13,8 +13,8 @@ use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
-use crate::cob::{Authorized, roster_apply};
-use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_gate};
+use crate::cob::{Authorized, roll_apply};
+use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_check};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -63,7 +63,7 @@ pub(crate) async fn add_collaborator<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let CollaboratorInput { repo, subject } = decode(&body)?;
     let owner = require_owner(&state, &actor, &repo)?;
     let now = state.now();
@@ -88,7 +88,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
     change: Authorized<CollaboratorsChange>,
     now: UnixSeconds,
 ) -> Result<Response, XrpcError> {
-    let did = repo.as_str().to_owned();
+    let did = repo.clone();
     let signer = state.secrets.signer(&state.knot_did)?;
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
@@ -103,7 +103,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
         let git = layout.open(&repo)?;
         let store = CobStore::new(&git);
         let collection = crate::materialize::COLLABORATOR_INVITE_COLLECTION;
-        roster_apply::<CollaboratorsCob>(
+        roll_apply::<CollaboratorsCob>(
             &store,
             &CobHome::from(&repo),
             Some(collection),
@@ -146,7 +146,7 @@ pub(crate) async fn remove_collaborator<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let CollaboratorInput { repo, subject } = decode(&body)?;
     let owner = require_owner(&state, &actor, &repo)?;
 
@@ -171,16 +171,16 @@ pub(crate) async fn accept_collaboration<H: HttpTransport, C: Clock>(
     let repo = RepoDid::from(reference.subject());
 
     let actor = state
-        .authenticate_for_repo(&headers, &method, &repo)
+        .authenticate_write_for_repo(&headers, &method, &repo)
         .await?;
     let acceptance = reference.written_by(&actor)?;
     let owner = registered_owner(&state, &repo)?;
 
     crate::fold_collaborators(&state, &repo).await?;
-    let standing = state.index.collaborator_standing(&repo, &actor);
+    let state_of_actor = state.index.collaborator_state(&repo, &actor);
     if matches!(
-        consent_gate(
-            standing,
+        consent_check(
+            state_of_actor,
             "no collaboration offer for you on this repository"
         )?,
         Consent::Recorded

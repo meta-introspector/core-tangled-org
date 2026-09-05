@@ -353,7 +353,7 @@ pub(crate) async fn merge<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let input: MergeInput = decode(&body)?;
     let repo_did = require_hosted(&state, input.repo.clone())?;
     crate::authorize_push(

@@ -258,6 +258,14 @@ async fn main() -> anyhow::Result<()> {
     ));
     let admins: BTreeSet<_> = config.server.admins.iter().cloned().collect();
     let admission = config.acl.admission;
+    let contribution_policy = config.repo.contribution_policy;
+    let write_limits = knot_resource::RateLimit {
+        burst: knot_xrpc::Burst::of(config.repo.write_burst)
+            .context("repo.write_burst must be at least 1")?,
+        refill: knot_xrpc::RefillMicros::of(config.repo.write_refill_ms.saturating_mul(1_000))
+            .context("repo.write_refill_ms must be at least 1")?,
+    };
+    let social_budget = knot_resource::SocialBudgetBytes::new(config.repo.social_budget_bytes);
     let service_owner = config
         .server
         .admins
@@ -410,10 +418,12 @@ async fn main() -> anyhow::Result<()> {
 
     let xrpc_limits = knot_xrpc::LimitConfig {
         rate: Some(knot_xrpc::RateLimit {
-            burst: knot_xrpc::Burst::new(config.xrpc.preauth_burst),
-            refill: knot_xrpc::RefillMicros::new(
+            burst: knot_xrpc::Burst::of(config.xrpc.preauth_burst)
+                .context("xrpc.preauth_burst must be at least 1")?,
+            refill: knot_xrpc::RefillMicros::of(
                 config.xrpc.preauth_refill_ms.saturating_mul(1_000),
-            ),
+            )
+            .context("xrpc.preauth_refill_ms must be at least 1")?,
         }),
         per_peer_inflight: Some(knot_xrpc::PerPeerInflight::new(
             config.xrpc.per_peer_inflight as usize,
@@ -583,10 +593,13 @@ async fn main() -> anyhow::Result<()> {
         ci_logs,
         admins,
         admission,
+        contribution_policy,
         knot_did,
         knot_hostname: hostname,
         meta_path,
         knot_service_url,
+        writes: Arc::new(knot_resource::SubjectLimiter::new(write_limits)),
+        social_budget,
         limiter: Arc::new(knot_xrpc::PreAuthLimiter::with_config(xrpc_limits)),
         cob_locks: Arc::new(knot_xrpc::CobLocks::default()),
         reservations,

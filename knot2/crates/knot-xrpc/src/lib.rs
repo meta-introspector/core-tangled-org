@@ -72,13 +72,15 @@ use knot_resource::Slots;
 use knot_runtime::{Clock, Entropy, HttpTransport};
 use knot_secrets::SealedStore;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, ClonePath, KnotHostname, KnotId,
-    KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, CiLogsAddr, ClonePath, ContributionPolicy,
+    KnotHostname, KnotId, KnotServiceUrl, Nsid, OwnerDid, OwnerRef, RepoDid, UnixSeconds,
 };
 
 use base64::Engine;
 use knot_pack::SocketPeer;
-use knot_resource::{AdmitGuard, Refusal};
+use knot_resource::{
+    AdmitGuard, Rejection, SocialBudgetBytes, SocialCharge, SubjectKey, SubjectLimiter,
+};
 
 pub(crate) const PUSH_NSID: &str = "sh.tangled.repo.push";
 
@@ -172,11 +174,14 @@ pub struct XrpcState<H, C> {
     pub entropy: Arc<dyn Entropy>,
     pub admins: BTreeSet<AccountDid>,
     pub admission: AdmissionPolicy,
+    pub contribution_policy: ContributionPolicy,
     pub knot_did: KnotId,
     pub knot_hostname: KnotHostname,
     pub ci_logs: Option<CiLogsAddr>,
     pub meta_path: PathBuf,
     pub knot_service_url: KnotServiceUrl,
+    pub writes: Arc<SubjectLimiter>,
+    pub social_budget: SocialBudgetBytes,
     pub limiter: Arc<PreAuthLimiter>,
     pub cob_locks: Arc<CobLocks>,
     pub reservations: Arc<Reservations>,
@@ -228,6 +233,27 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)
+    }
+
+    pub(crate) async fn authenticate_write(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+    ) -> Result<AccountDid, XrpcError> {
+        let actor = self.authenticate(headers, method).await?;
+        admit_write(self, &actor)?;
+        Ok(actor)
+    }
+
+    pub(crate) async fn authenticate_write_for_repo(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+        repo: &RepoDid,
+    ) -> Result<AccountDid, XrpcError> {
+        let actor = self.authenticate_for_repo(headers, method, repo).await?;
+        admit_write(self, &actor)?;
+        Ok(actor)
     }
 
     pub(crate) async fn authenticate_push(
@@ -315,6 +341,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
         .route(repos::RENAME_ROUTE, post(repos::rename_repo::<H, C>))
+        .route(
+            repos::POLICY_ROUTE,
+            post(repos::set_contribution_policy::<H, C>),
+        )
         .route(repos::RESERVE_ROUTE, post(repos::reserve_key::<H, C>))
         .route(
             branches::SET_DEFAULT_ROUTE,
@@ -449,14 +479,49 @@ pub(crate) fn admit_pre_auth<H: HttpTransport, C: Clock>(
     state
         .limiter
         .admit(peer, state.atproto.now())
-        .map_err(|refusal| match refusal {
-            Refusal::RateLimited => {
-                XrpcError::rate_limited("too many pre-authentication requests, retry shortly")
-            }
-            Refusal::Saturated => {
+        .map_err(|rejection| match rejection {
+            Rejection::RateLimited => XrpcError::rate_limited(
+                knot_resource::Bucket::Peer,
+                "too many pre-authentication requests, please retry shortly",
+            ),
+            Rejection::Saturated => {
                 XrpcError::overloaded("knot is shedding pre-authentication load, retry shortly")
             }
         })
+}
+
+pub(crate) fn admit_write<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    actor: &AccountDid,
+) -> Result<(), XrpcError> {
+    state
+        .writes
+        .admit(&SubjectKey::new(actor), state.atproto.now())
+        .map_err(|rejection| match rejection {
+            Rejection::RateLimited => XrpcError::rate_limited(
+                knot_resource::Bucket::ActorWrites,
+                "this account is writing faster than knot takes writes, please retry shortly",
+            ),
+            Rejection::Saturated => {
+                XrpcError::overloaded("knot already tracks as many writers as it can take, please retry shortly, thank you for your patience")
+            }
+        })
+}
+
+pub fn admit_structure(budget: SocialBudgetBytes, charge: SocialCharge) -> Result<(), XrpcError> {
+    if budget.allows(charge) {
+        return Ok(());
+    }
+    Err(XrpcError::rate_limited(
+        knot_resource::Bucket::RepoStorage,
+        format!(
+            "this repository is at {} bytes of social structure and this write adds {} more, \
+             over its {} byte budget",
+            charge.current.get(),
+            charge.adding.get(),
+            budget.get()
+        ),
+    ))
 }
 
 pub(crate) const BASIC_CHALLENGE: HeaderValue = HeaderValue::from_static("Basic realm=\"knot\"");
@@ -552,13 +617,13 @@ pub(crate) async fn fold_collaborators<H: HttpTransport, C: Clock>(
     run_blocking(move || index.ensure_collaborators(&target).map_err(XrpcError::from)).await
 }
 
-pub(crate) async fn folded_member_standing<H: HttpTransport, C: Clock>(
+pub(crate) async fn folded_member_state<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     actor: &AccountDid,
-) -> Result<Resolved<Option<knot_index::Standing>>, XrpcError> {
+) -> Result<Resolved<Option<knot_index::EntryState>>, XrpcError> {
     let index = Arc::clone(&state.index);
     run_blocking(move || index.refresh_members().map_err(XrpcError::from)).await?;
-    Ok(state.index.member_standing(actor))
+    Ok(state.index.member_state(actor))
 }
 
 pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(

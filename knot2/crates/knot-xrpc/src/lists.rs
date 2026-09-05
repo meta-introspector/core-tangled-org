@@ -7,7 +7,7 @@ use http::StatusCode;
 use http::request::Parts;
 use serde::{Deserialize, Serialize};
 
-use knot_index::{EffectiveSince, Entry, Resolved, Standing};
+use knot_index::{EffectiveSince, Entry, EntryState, Resolved};
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, KnotId, RepoDid, UnixSeconds};
 
@@ -117,8 +117,8 @@ struct PageWire {
     cursor: Option<String>,
 }
 
-fn invited(standing: Standing) -> bool {
-    matches!(standing, Standing::Invited)
+fn invited(state: EntryState) -> bool {
+    matches!(state, EntryState::Invited)
 }
 
 fn page(entries: Vec<(AccountDid, Entry)>, window: Window) -> Response {
@@ -172,7 +172,7 @@ pub(crate) async fn list_members<H: HttpTransport, C: Clock>(
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    match state.index.member_entries_where(Standing::is_effective) {
+    match state.index.member_entries_where(EntryState::is_effective) {
         Resolved::Warming => Err(members_warming()),
         Resolved::Ready(entries) => Ok(page(entries, window)),
     }
@@ -205,7 +205,7 @@ async fn collaborator_page<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
     window: Window,
-    keep: fn(Standing) -> bool,
+    keep: fn(EntryState) -> bool,
 ) -> Result<Response, XrpcError> {
     match state.index.owner_of(repo) {
         Resolved::Warming => return Err(crate::reads::warming()),
@@ -233,7 +233,7 @@ pub(crate) async fn list_collaborators<H: HttpTransport, C: Clock>(
     ValidatedQuery(paging): ValidatedQuery<Paging>,
 ) -> Result<Response, XrpcError> {
     let window = paging.window();
-    collaborator_page(&state, &repo, window, Standing::is_effective).await
+    collaborator_page(&state, &repo, window, EntryState::is_effective).await
 }
 
 pub(crate) async fn list_collaborator_invites<H: HttpTransport, C: Clock>(

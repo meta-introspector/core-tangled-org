@@ -1,5 +1,5 @@
 use knot_atproto::RecordPresence;
-use knot_cobs::Standing;
+use knot_cobs::EntryState;
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, AtUri, DidRkey, KnotId, Nsid};
@@ -112,18 +112,18 @@ pub(crate) enum Consent {
     Recorded,
 }
 
-pub(crate) fn consent_gate(
-    standing: Resolved<Option<Standing>>,
+pub(crate) fn consent_check(
+    state: Resolved<Option<EntryState>>,
     no_offer: &'static str,
 ) -> Result<Consent, XrpcError> {
-    match standing {
-        Resolved::Ready(Some(Standing::Accepted { .. })) => Ok(Consent::Recorded),
-        Resolved::Ready(Some(Standing::Invited | Standing::Grandfathered { .. })) => {
+    match state {
+        Resolved::Ready(Some(EntryState::Accepted { .. })) => Ok(Consent::Recorded),
+        Resolved::Ready(Some(EntryState::Invited | EntryState::Grandfathered { .. })) => {
             Ok(Consent::Awaited)
         }
         Resolved::Ready(None) => Err(XrpcError::forbidden(no_offer)),
         Resolved::Warming => Err(XrpcError::warming(
-            "roster projection is still warming, retry shortly",
+            "roll projection is still warming, please retry shortly",
         )),
     }
 }

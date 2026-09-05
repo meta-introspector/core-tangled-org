@@ -1,0 +1,36 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.repo.setContributionPolicy",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Set who may contribute issues, comments, labels, reactions and pulls to repository this knot hosts. Repository owner and knot's admins may call it. Repository takes knot-wide default at creation.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": [
+            "repo",
+            "contributionPolicy"
+          ],
+          "properties": {
+            "repo": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of repository whose policy changes"
+            },
+            "contributionPolicy": {
+              "type": "string",
+              "enum": [
+                "anyone",
+                "members",
+                "collaborators"
+              ],
+              "description": "anyone: any account with DID may contribute. Members: accounts on this knot's member roll. Collaborators: owner and repository's collaborators."
+            }
+          }
+        }
+      }
+    }
+  }
+}

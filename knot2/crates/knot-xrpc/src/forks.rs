@@ -483,7 +483,7 @@ pub(crate) async fn fork_sync<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let input: ForkSyncInput = decode(&body)?;
     let repo_did = require_hosted(&state, input.repo)?;
     crate::authorize_push(&state, &actor, &repo_did, FORK_DENIED).await?;
@@ -544,7 +544,7 @@ pub(crate) async fn hidden_ref<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let input: HiddenRefInput = decode(&body)?;
     let repo_did = require_hosted(&state, input.repo)?;
     crate::authorize_push(&state, &actor, &repo_did, FORK_DENIED).await?;

@@ -127,7 +127,7 @@ fn names_reserved(refspec: &str) -> bool {
 }
 
 pub(crate) fn warming() -> XrpcError {
-    XrpcError::warming("registry projection is still warming")
+    XrpcError::warming("registry projection is still warming, please retry shortly")
 }
 
 #[derive(Clone)]
@@ -1386,7 +1386,7 @@ fn short_ref(refspec: &str) -> &str {
 
 fn sanitize_filename(name: &str) -> String {
     name.replace(
-        |c: char| c.is_ascii_control() || matches!(c, '"' | '\\' | '/'),
+        |c: char| c.is_ascii_control() || matches!(c, '"' | '\'' | '/'),
         "-",
     )
 }

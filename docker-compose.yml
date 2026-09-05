@@ -135,6 +135,7 @@ services:
       KNOT_XRPC_TRUSTED_PROXIES: 11.0.0.0/24
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
       KNOT_TLS_HTTP3: "false"
+      KNOT_CONTRIBUTION_POLICY: anyone
       RUST_LOG: info
     ports:
       - "2223:2222"

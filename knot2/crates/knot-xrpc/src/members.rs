@@ -11,10 +11,10 @@ use knot_cob::{CobHome, CobStore};
 use knot_cobs::{Grant, Invite, MembersChange, MembersCob, Removal};
 use knot_git::Repo;
 use knot_runtime::{Clock, HttpTransport};
-use knot_types::{AccountDid, UnixSeconds};
+use knot_types::{AccountDid, RepoDid, UnixSeconds};
 
-use crate::cob::{Authorized, roster_apply};
-use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_gate};
+use crate::cob::{Authorized, roll_apply};
+use crate::consent::{AcceptanceInput, AcceptanceRef, Acceptances, Consent, consent_check};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -33,7 +33,7 @@ pub(crate) async fn add_member<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden("only knot admin may add members"));
@@ -78,14 +78,15 @@ async fn commit_members<H: HttpTransport, C: Clock>(
     let index = Arc::clone(&state.index);
     let cob_locks = Arc::clone(&state.cob_locks);
     let firehose_state = Arc::clone(state);
-    let knot_did = state.knot_did.as_str().to_owned();
+    let knot_did =
+        RepoDid::new(state.knot_did.as_str()).expect("Knot's did heads the members chain");
     let home = CobHome::from(&state.knot_did);
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
         let store = CobStore::new(&meta);
         let collection = crate::materialize::MEMBER_INVITE_COLLECTION;
-        roster_apply::<MembersCob>(&store, &home, Some(collection), change, &signer, now)?;
+        roll_apply::<MembersCob>(&store, &home, Some(collection), change, &signer, now)?;
         crate::materialize::sync_and_publish::<MembersCob, H, C>(
             &firehose_state,
             &meta,
@@ -108,7 +109,7 @@ pub(crate) async fn remove_member<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden("only knot admin may remove members"));
@@ -129,14 +130,17 @@ pub(crate) async fn accept_membership<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let AcceptanceInput { acceptance: uri } = decode(&body)?;
     let acceptance = AcceptanceRef::parse(&uri, Acceptances::OfMembership)?.written_by(&actor)?;
     acceptance.names_knot(&state.knot_did)?;
 
-    let standing = crate::folded_member_standing(&state, &actor).await?;
+    let state_of_actor = crate::folded_member_state(&state, &actor).await?;
     if matches!(
-        consent_gate(standing, "no membership offer for you on this knot")?,
+        consent_check(
+            state_of_actor,
+            "this account has no membership offer on this knot"
+        )?,
         Consent::Recorded
     ) {
         return Ok(ok_empty());

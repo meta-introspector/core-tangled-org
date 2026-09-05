@@ -8,7 +8,8 @@ use base64::Engine;
 use confique::Config;
 use knot_runtime::HttpLimits;
 use knot_types::{
-    AccountDid, AdmissionPolicy, AppviewEndpoint, ProxyNetError, TrustedProxies, comma_separated,
+    AccountDid, AdmissionPolicy, AppviewEndpoint, ContributionPolicy, ProxyNetError,
+    TrustedProxies, comma_separated,
 };
 use url::Url;
 
@@ -162,6 +163,18 @@ pub struct RepoConfig {
 
     #[config(env = "KNOT_DEFAULT_BRANCH", default = "main")]
     pub default_branch: String,
+
+    #[config(env = "KNOT_CONTRIBUTION_POLICY", default = "collaborators")]
+    pub contribution_policy: ContributionPolicy,
+
+    #[config(env = "KNOT_REPO_WRITE_BURST", default = 30)]
+    pub write_burst: u32,
+
+    #[config(env = "KNOT_REPO_WRITE_REFILL_MS", default = 500)]
+    pub write_refill_ms: u64,
+
+    #[config(env = "KNOT_REPO_SOCIAL_BUDGET_BYTES", default = 268_435_456u64)]
+    pub social_budget_bytes: u64,
 }
 
 #[derive(Debug, Config)]
@@ -534,6 +547,18 @@ impl KnotConfig {
             check(
                 self.repo.scan_path.is_absolute(),
                 "repo.scan_path must be absolute path",
+            ),
+            check(
+                self.repo.write_burst > 0,
+                "repo.write_burst must be at least 1",
+            ),
+            check(
+                (1..=MAX_WRITE_REFILL_MS).contains(&self.repo.write_refill_ms),
+                "repo.write_refill_ms must be between one millisecond and one minute",
+            ),
+            check(
+                self.repo.social_budget_bytes > 0,
+                "repo.social_budget_bytes must be at least 1",
             ),
             check(
                 self.secrets.sealed_key_file.is_absolute(),
@@ -1081,6 +1106,8 @@ const MAX_SPAN_SECS: u64 = 365 * 24 * 60 * 60;
 
 const MAX_KEYFILL_BUDGET_MIB: u32 = 1024 * 1024;
 
+const MAX_WRITE_REFILL_MS: u64 = 60_000;
+
 fn verify_writable_dir(field: &'static str, path: &Path) -> Result<(), EnvError> {
     let metadata = std::fs::metadata(path).map_err(|source| EnvError::DirInaccessible {
         field,
@@ -1255,6 +1282,10 @@ mod tests {
             repo: RepoConfig {
                 scan_path: PathBuf::from("/srv/git"),
                 default_branch: "main".to_string(),
+                contribution_policy: ContributionPolicy::Collaborators,
+                write_burst: 30,
+                write_refill_ms: 500,
+                social_budget_bytes: 268_435_456,
             },
             git: GitConfig {
                 user_name: "Tangled".to_string(),
@@ -1510,6 +1541,26 @@ mod tests {
                 "a_zero_pack_cache_ttl",
                 |config| config.pack_cache.ttl_secs = 0,
                 "pack_cache.ttl_secs",
+            ),
+            (
+                "a_zero_write_burst",
+                |config| config.repo.write_burst = 0,
+                "repo.write_burst",
+            ),
+            (
+                "a_zero_write_refill",
+                |config| config.repo.write_refill_ms = 0,
+                "repo.write_refill_ms",
+            ),
+            (
+                "a_write_refill_past_a_minute",
+                |config| config.repo.write_refill_ms = 60_001,
+                "repo.write_refill_ms",
+            ),
+            (
+                "a_zero_social_budget",
+                |config| config.repo.social_budget_bytes = 0,
+                "repo.social_budget_bytes",
             ),
             (
                 "a_zero_pack_cache_entry_limit",

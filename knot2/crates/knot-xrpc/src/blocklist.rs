@@ -13,7 +13,7 @@ use knot_git::Repo;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::AccountDid;
 
-use crate::cob::{Authorized, roster_apply};
+use crate::cob::{Authorized, roll_apply};
 use crate::error::XrpcError;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
 
@@ -31,7 +31,7 @@ pub(crate) async fn ban<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden("only knot admin may ban accounts"));
@@ -56,7 +56,7 @@ pub(crate) async fn ban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        roster_apply::<BlocklistCob>(
+        roll_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
             None,
@@ -77,7 +77,7 @@ pub(crate) async fn unban<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     if !can_admin_knot(&acl, &actor).is_allowed() {
         return Err(XrpcError::forbidden("only knot admin may unban accounts"));
@@ -95,7 +95,7 @@ pub(crate) async fn unban<H: HttpTransport, C: Clock>(
     run_blocking(move || {
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
-        roster_apply::<BlocklistCob>(
+        roll_apply::<BlocklistCob>(
             &CobStore::new(&meta),
             &home,
             None,

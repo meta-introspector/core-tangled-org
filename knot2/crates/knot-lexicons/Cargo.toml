@@ -25,5 +25,6 @@ walkdir = { workspace = true }
 [features]
 default = ["sh_tangled"]
 com_atproto = []
+org_tangled = []
 sh_tangled = ["com_atproto"]
 streaming = []

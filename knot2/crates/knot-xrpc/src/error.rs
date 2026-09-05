@@ -1,13 +1,22 @@
 use axum::Json;
 use axum::response::{IntoResponse, Response};
 use http::StatusCode;
+use knot_types::{AtUri, RecordCid};
 use serde_json::json;
+
+#[derive(Debug, Clone)]
+enum Detail {
+    None,
+    Bucket(knot_resource::Bucket),
+    AtVersion { uri: AtUri<String>, cid: RecordCid },
+}
 
 #[derive(Debug, Clone)]
 pub struct XrpcError {
     status: StatusCode,
     error: &'static str,
     message: String,
+    detail: Detail,
 }
 
 impl XrpcError {
@@ -16,6 +25,7 @@ impl XrpcError {
             status,
             error,
             message: message.into(),
+            detail: Detail::None,
         }
     }
     pub(crate) const REPO_NOT_FOUND: &str = "RepoNotFound";
@@ -72,8 +82,26 @@ impl XrpcError {
         )
     }
 
-    pub fn rate_limited(message: impl Into<String>) -> Self {
-        Self::new(StatusCode::TOO_MANY_REQUESTS, "RateLimitExceeded", message)
+    pub fn rate_limited(bucket: knot_resource::Bucket, message: impl Into<String>) -> Self {
+        Self {
+            detail: Detail::Bucket(bucket),
+            ..Self::new(StatusCode::TOO_MANY_REQUESTS, "RateLimitExceeded", message)
+        }
+    }
+
+    pub fn stale(uri: AtUri<String>, cid: RecordCid, message: impl Into<String>) -> Self {
+        Self {
+            detail: Detail::AtVersion { uri, cid },
+            ..Self::new(StatusCode::CONFLICT, "StaleRecord", message)
+        }
+    }
+
+    pub fn stored_but_stale(message: impl Into<String>) -> Self {
+        Self::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "StoredProjectionStale",
+            message,
+        )
     }
 
     pub fn overloaded(message: impl Into<String>) -> Self {
@@ -159,14 +187,19 @@ impl From<knot_record::chain::ChainError> for XrpcError {
         use knot_record::chain::ChainError;
         let message = error.to_string();
         match error {
-            ChainError::RecordTooLarge(_) | ChainError::ChunkTooLarge => {
-                Self::request_too_large(message)
-            }
-            ChainError::NotEnabled => Self::not_found(message),
+            ChainError::ChunkTooLarge => Self::request_too_large(message),
+            ChainError::NotEnabled | ChainError::RecordAbsent { .. } => Self::not_found(message),
+            ChainError::RecordExists { uri, current }
+            | ChainError::RecordMoved { uri, current, .. } => Self::stale(uri, current, message),
             ChainError::AlreadyMaterialized => Self::conflict(message),
+            ChainError::RecordContested { .. } | ChainError::TooManyOps { .. } => {
+                Self::invalid_request(message)
+            }
             ChainError::Record(_)
             | ChainError::Block(_)
             | ChainError::Git(_)
+            | ChainError::LeafForeign { .. }
+            | ChainError::PartlyApplied { .. }
             | ChainError::Malformed(_) => Self::internal(message),
         }
     }
@@ -194,9 +227,15 @@ impl From<crate::materialize::EnableError> for XrpcError {
 impl From<knot_cob::CobError> for XrpcError {
     fn from(error: knot_cob::CobError) -> Self {
         use knot_cob::CobError;
+        let message = error.to_string();
         match error {
-            CobError::Contended(_) | CobError::StaleTip { .. } => Self::conflict(error.to_string()),
-            other => Self::internal(other.to_string()),
+            CobError::Contended(_) | CobError::StaleTip { .. } => Self::conflict(message),
+            CobError::StaleRecord { uri, current, .. } => Self::stale(uri, current, message),
+            CobError::Impersonation { .. }
+            | CobError::CreateRejected { .. }
+            | CobError::AppendRejected { .. } => Self::forbidden(message),
+            CobError::ChangeTooLarge { .. } => Self::request_too_large(message),
+            _ => Self::internal(message),
         }
     }
 }
@@ -296,11 +335,21 @@ impl IntoResponse for XrpcError {
             ),
             _ => {}
         }
-        (
-            self.status,
-            Json(json!({ "error": self.error, "message": self.message })),
-        )
-            .into_response()
+        let body = match self.detail {
+            Detail::Bucket(bucket) => json!({
+                "error": self.error,
+                "message": self.message,
+                "bucket": bucket.name(),
+            }),
+            Detail::AtVersion { uri, cid } => json!({
+                "error": self.error,
+                "message": self.message,
+                "uri": uri.as_str(),
+                "cid": cid.to_string(),
+            }),
+            Detail::None => json!({ "error": self.error, "message": self.message }),
+        };
+        (self.status, Json(body)).into_response()
     }
 }
 
@@ -336,7 +385,7 @@ mod tests {
                 "RequestTooLarge",
             ),
             (
-                XrpcError::rate_limited("x"),
+                XrpcError::rate_limited(knot_resource::Bucket::ActorWrites, "x"),
                 StatusCode::TOO_MANY_REQUESTS,
                 "RateLimitExceeded",
             ),
@@ -426,5 +475,61 @@ mod tests {
         cases.iter().for_each(|(error, status, why)| {
             assert_eq!(error.status(), *status, "{why}");
         });
+    }
+
+    #[tokio::test]
+    async fn a_shed_request_names_the_bucket_it_came_from_and_a_clock_answer_names_none() {
+        let limited = XrpcError::rate_limited(
+            knot_resource::Bucket::ActorWrites,
+            "this account is writing too fast",
+        )
+        .into_response();
+        assert_eq!(limited.status(), StatusCode::TOO_MANY_REQUESTS);
+        let body = axum::body::to_bytes(limited.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(
+            json["bucket"], "actor-writes",
+            "the bucket field separates the limiter answer from the lease answer, without reading prose"
+        );
+
+        let conflict = XrpcError::conflict("Acceptance lease expired").into_response();
+        let body = axum::body::to_bytes(conflict.into_body(), 4096)
+            .await
+            .unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
+        assert!(
+            json.get("bucket").is_none(),
+            "the absence of the bucket field means the other kind of answer, only the limiter answer has one"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_stale_write_answers_the_uri_and_cid_a_client_rebases_onto() {
+        let uri = knot_types::AtUri::from_parts_owned(
+            "did:plc:squid",
+            "sh.tangled.repo.issue",
+            "3lubrptx57d22",
+        )
+        .unwrap();
+        let body =
+            knot_types::RecordBody::new(serde_ipld_dagcbor::to_vec(&"kelp").unwrap()).unwrap();
+        let stale = XrpcError::from(knot_cob::CobError::StaleRecord {
+            object: knot_cob::CobId::new(knot_types::Oid::null()),
+            uri: uri.clone(),
+            current: body.cid(),
+        })
+        .into_response();
+        assert_eq!(stale.status(), StatusCode::CONFLICT);
+        let bytes = axum::body::to_bytes(stale.into_body(), 4096).await.unwrap();
+        let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(json["error"], "StaleRecord");
+        assert_eq!(
+            json["uri"],
+            uri.as_str(),
+            "Record's at-uri is field, not substring of prose"
+        );
+        assert_eq!(json["cid"], body.cid().to_string());
     }
 }

@@ -35,7 +35,7 @@ pub(crate) async fn keep_commit<H: HttpTransport, C: Clock>(
     method: crate::Method,
     ExtractXrpc(input): ExtractXrpc<keep_commit::KeepCommitRequest>,
 ) -> Result<XrpcResponse<keep_commit::KeepCommitRequest>, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let repo_did = RepoDid::new(input.repo.as_str()).map_err(|_e| {
         XrpcError::from_status(StatusCode::BAD_REQUEST, "repo should be valid DID")
     })?;

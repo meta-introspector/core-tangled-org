@@ -127,6 +127,22 @@
 # Default value: "main"
 #default_branch = "main"
 
+# Can also be specified via environment variable `KNOT_CONTRIBUTION_POLICY`.
+# Default value: "collaborators"
+#contribution_policy = "collaborators"
+
+# Can also be specified via environment variable `KNOT_REPO_WRITE_BURST`.
+# Default value: 30
+#write_burst = 30
+
+# Can also be specified via environment variable `KNOT_REPO_WRITE_REFILL_MS`.
+# Default value: 500
+#write_refill_ms = 500
+
+# Can also be specified via environment variable `KNOT_REPO_SOCIAL_BUDGET_BYTES`.
+# Default value: 268435456
+#social_budget_bytes = 268435456
+
 [git]
 # Committer identity stamped on merge commits the knot creates.
 #

@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use knot_acl::{KnotAcl, can_admin_knot, can_delete_repo};
 use knot_atproto::{PreparedRepoDid, RecordPresence};
-use knot_cob::{CobHome, CobStore};
+use knot_cob::{CobHome, CobId, CobStore};
 use knot_cobs::{
     Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
 };
@@ -17,7 +17,8 @@ use knot_git::{GitError, Layout, Repo};
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
-    AccountDid, ActorId, BranchName, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, ActorId, BranchName, ContributionPolicy, OwnerDid, RefName, RepoDid, RepoName,
+    RepoRkey, UnixSeconds,
 };
 
 use crate::body::SourceUrl;
@@ -29,6 +30,7 @@ pub(crate) const CREATE_ROUTE: &str = "/xrpc/sh.tangled.repo.create";
 pub(crate) const DELETE_ROUTE: &str = "/xrpc/sh.tangled.repo.delete";
 pub(crate) const RENAME_ROUTE: &str = "/xrpc/sh.tangled.repo.rename";
 pub(crate) const RESERVE_ROUTE: &str = "/xrpc/sh.tangled.repo.reserveKey";
+pub(crate) const POLICY_ROUTE: &str = "/xrpc/sh.tangled.repo.setContributionPolicy";
 
 #[derive(Deserialize)]
 struct CreateInput {
@@ -84,7 +86,7 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     crate::authorize_create(
         &state,
         &actor,
@@ -109,7 +111,9 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
             ));
         }
         Resolved::Warming => {
-            return Err(XrpcError::warming("registry projection is still warming"));
+            return Err(XrpcError::warming(
+                "registry projection is still warming, please retry shortly",
+            ));
         }
         Resolved::Ready(None) => {}
     }
@@ -125,11 +129,13 @@ pub(crate) async fn reserve_key<H: HttpTransport, C: Clock>(
         }
         ReserveDecision::PerActorFull => {
             return Err(XrpcError::rate_limited(
+                knot_resource::Bucket::ActorReservations,
                 "you are holding maximum number of reserved repository keys awaiting creation",
             ));
         }
         ReserveDecision::GlobalFull => {
             return Err(XrpcError::rate_limited(
+                knot_resource::Bucket::KnotReservations,
                 "knot is holding maximum number of reserved repository keys awaiting creation",
             ));
         }
@@ -154,7 +160,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     crate::authorize_create(
         &state,
         &actor,
@@ -174,12 +180,16 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                 ));
             }
             Resolved::Warming => {
-                return Err(XrpcError::warming("registry projection is still warming"));
+                return Err(XrpcError::warming(
+                    "registry projection is still warming, please retry shortly",
+                ));
             }
             _ => {}
         },
         Resolved::Warming => {
-            return Err(XrpcError::warming("registry projection is still warming"));
+            return Err(XrpcError::warming(
+                "registry projection is still warming, please retry shortly",
+            ));
         }
         Resolved::Ready(None) => {}
     }
@@ -202,6 +212,7 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         name: input.name,
         repo: repo_did.clone(),
         created_at: now,
+        policy: state.contribution_policy,
     };
 
     let lfs_store = state.lfs.as_ref().map(|web| Arc::clone(&web.handle.store));
@@ -333,10 +344,10 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         let account = firehose.reserve();
         let _guard = cob_locks.repo(&initialized);
         let git = layout.open(&initialized)?;
-        let mut emit = crate::FirehoseEmit::new(&firehose, did.as_str(), now);
+        let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
         let tail = futures::executor::block_on(knot_record::chain::initialize(
             &git,
-            did.as_str(),
+            &did,
             &knot_signer,
             &mut emit,
             now,
@@ -351,8 +362,9 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
             Some(drift) => {
                 match futures::executor::block_on(knot_record::chain::sync(
                     &git,
-                    did.as_str(),
-                    knot_record::git_ref::GIT_REF_COLLECTION,
+                    &did,
+                    &knot_types::RecordCollection::new(knot_record::git_ref::GIT_REF_COLLECTION)
+                        .expect("Git ref collection is valid nsid"),
                     &drift,
                     &knot_signer,
                     &mut emit,
@@ -367,19 +379,13 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
             }
             None => tail,
         };
-        emit.finish();
-        crate::firehose::fulfill_identity(identity, did.as_str(), now);
-        crate::firehose::fulfill_account(account, did.as_str(), true, None, now);
+        emit.finish()?;
+        crate::firehose::fulfill_identity(identity, &did, now);
+        crate::firehose::fulfill_account(account, &did, true, None, now);
         Ok(tail)
     })
     .await?;
-    crate::firehose::publish_sync(
-        &state.firehose,
-        repo_did.as_str(),
-        &chunk.rev,
-        &chunk.commit,
-        now,
-    );
+    crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
 
     Ok((
         http::StatusCode::OK,
@@ -455,7 +461,9 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
                     ));
                 }
                 Resolved::Warming => {
-                    return Err(XrpcError::warming("registry projection is still warming"));
+                    return Err(XrpcError::warming(
+                        "registry projection is still warming, please retry shortly",
+                    ));
                 }
                 Resolved::Ready(None) => {}
             }
@@ -471,8 +479,8 @@ async fn provision_repo_did<H: HttpTransport, C: Clock>(
                 .await
                 .map_err(|error| match error {
                     knot_atproto::AtprotoError::Resolve(_) => XrpcError::invalid_request(
-                        "the did:web document must publish an #atproto verification method \
-                         holding this knot's key and an #atproto_pds service pointing at it",
+                        "did:web document must publish #atproto verification method naming \
+                            this knot's key and #atproto_pds service pointing at it",
                     ),
                     other => other.into(),
                 })?;
@@ -501,6 +509,21 @@ fn stage_repo(repo: &Repo, head: Option<&RefName>) -> Result<(), XrpcError> {
     Ok(())
 }
 
+fn registry_object(store: &CobStore) -> Result<Option<CobId>, XrpcError> {
+    match store
+        .list::<RepoRegistryCob>()
+        .map_err(XrpcError::from)?
+        .as_slice()
+    {
+        [] => Ok(None),
+        [object] => Ok(Some(*object)),
+        many => Err(XrpcError::internal(format!(
+            "{} repo registry objects share meta-repo",
+            many.len()
+        ))),
+    }
+}
+
 fn register(
     store: &CobStore,
     home: &CobHome,
@@ -508,22 +531,14 @@ fn register(
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    match store
-        .list::<RepoRegistryCob>()
-        .map_err(XrpcError::from)?
-        .as_slice()
-    {
-        [] => store
+    match registry_object(store)? {
+        None => store
             .create(home, &RegistryChange::Register(registration), signer, now)
             .map(|_| ())
             .map_err(XrpcError::from),
-        [object] => register_repo(store, home, *object, registration, signer, now)
+        Some(object) => register_repo(store, home, object, registration, signer, now)
             .map(|_| ())
             .map_err(XrpcError::from),
-        many => Err(XrpcError::internal(format!(
-            "{} repo registry objects share meta-repo",
-            many.len()
-        ))),
     }
 }
 
@@ -533,7 +548,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let DeleteInput {
         repo: repo_did,
         force,
@@ -543,7 +558,9 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
         Resolved::Ready(Some(found)) => found,
         Resolved::Ready(None) => return Ok(ok_empty()),
         Resolved::Warming => {
-            return Err(XrpcError::warming("registry projection is still warming"));
+            return Err(XrpcError::warming(
+                "registry projection is still warming, please retry shortly",
+            ));
         }
     };
 
@@ -580,7 +597,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
     }
 
     let now = state.now();
-    let now_micros = state.atproto.now().get();
+    let now_micros = state.atproto.now();
     let knot_signer = state.secrets.signer(&state.knot_did)?;
     let layout = state.layout.clone();
     let index = Arc::clone(&state.index);
@@ -623,7 +640,7 @@ pub(crate) async fn delete_repo<H: HttpTransport, C: Clock>(
 
     crate::firehose::publish_account(
         &state.firehose,
-        repo_did.as_str(),
+        &repo_did,
         false,
         Some("deleted"),
         state.now(),
@@ -639,19 +656,11 @@ fn deregister(
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> Result<(), XrpcError> {
-    match store
-        .list::<RepoRegistryCob>()
-        .map_err(XrpcError::from)?
-        .as_slice()
-    {
-        [] => Ok(()),
-        [object] => deregister_repo(store, home, *object, target, expected.clone(), signer, now)
+    match registry_object(store)? {
+        None => Ok(()),
+        Some(object) => deregister_repo(store, home, object, target, expected.clone(), signer, now)
             .map(|_| ())
             .map_err(XrpcError::from),
-        many => Err(XrpcError::internal(format!(
-            "{} repo registry objects share meta-repo",
-            many.len()
-        ))),
     }
 }
 
@@ -661,7 +670,7 @@ pub(crate) async fn rename_repo<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let RenameInput { repo, rkey, name } = decode(&body)?;
 
     let owner = match state.index.owner_of(&repo) {
@@ -670,7 +679,9 @@ pub(crate) async fn rename_repo<H: HttpTransport, C: Clock>(
             return Err(XrpcError::not_found("no such repository on this knot"));
         }
         Resolved::Warming => {
-            return Err(XrpcError::warming("registry projection is still warming"));
+            return Err(XrpcError::warming(
+                "registry projection is still warming, please retry shortly",
+            ));
         }
     };
 
@@ -694,45 +705,109 @@ pub(crate) async fn rename_repo<H: HttpTransport, C: Clock>(
             let _guard = cob_locks.meta();
             let meta = Repo::open(&meta_path)?;
             let store = CobStore::new(&meta);
-            match store
-                .list::<RepoRegistryCob>()
-                .map_err(XrpcError::from)?
-                .as_slice()
-            {
-                [] => {
-                    return Err(XrpcError::not_found(
-                        "no repositories are registered on this knot",
-                    ));
-                }
-                [object] => {
-                    knot_cobs::rename_repo(
-                        &store,
-                        &home,
-                        *object,
-                        Rename {
-                            owner,
-                            rkey,
-                            name,
-                            repo: renamed.clone(),
-                        },
-                        &knot_signer,
-                        now,
-                    )
-                    .map(|_| ())
-                    .map_err(XrpcError::from)?;
-                }
-                many => {
-                    return Err(XrpcError::internal(format!(
-                        "{} repo registry objects share meta-repo",
-                        many.len()
-                    )));
-                }
-            }
+            let object = registry_object(&store)?.ok_or_else(|| {
+                XrpcError::not_found("no repositories are registered on this knot")
+            })?;
+            knot_cobs::rename_repo(
+                &store,
+                &home,
+                object,
+                Rename {
+                    owner,
+                    rkey,
+                    name,
+                    repo: renamed.clone(),
+                },
+                &knot_signer,
+                now,
+            )
+            .map(|_| ())
+            .map_err(XrpcError::from)?;
         }
         index.refresh_registry().map_err(|error| {
             XrpcError::internal(format!(
                 "repo {renamed} was renamed but registry projection refresh failed: {error}"
             ))
+        })
+    })
+    .await?;
+
+    Ok(ok_empty())
+}
+
+#[derive(serde::Deserialize)]
+pub(crate) struct PolicyInput {
+    repo: RepoDid,
+    #[serde(rename = "contributionPolicy")]
+    policy: ContributionPolicy,
+}
+
+pub(crate) async fn set_contribution_policy<H: HttpTransport, C: Clock>(
+    State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let actor = state.authenticate_write(&headers, &method).await?;
+    let PolicyInput { repo, policy } = decode(&body)?;
+
+    let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
+    if !knot_acl::can_set_contribution_policy(&acl, &actor, &repo).is_allowed() {
+        return Err(XrpcError::forbidden(
+            "only repository owner, or knot admin, may set who may contribute to it, please ask one of them",
+        ));
+    }
+    let owner = match state.index.owner_of(&repo) {
+        Resolved::Ready(Some(owner)) => owner,
+        Resolved::Ready(None) => {
+            return Err(XrpcError::not_found("no such repository on this knot"));
+        }
+        Resolved::Warming => {
+            return Err(XrpcError::warming(
+                "registry projection is still warming, please retry shortly",
+            ));
+        }
+    };
+
+    let now = state.now();
+    let knot_signer = state.secrets.signer(&state.knot_did)?;
+    let index = Arc::clone(&state.index);
+    let cob_locks = Arc::clone(&state.cob_locks);
+    let meta_path = state.meta_path.clone();
+    let target = repo.clone();
+    let home = CobHome::from(&state.knot_did);
+    run_blocking(move || {
+        {
+            let _guard = cob_locks.meta();
+            let meta = Repo::open(&meta_path)?;
+            let store = CobStore::new(&meta);
+            let object = registry_object(&store)?.ok_or_else(|| {
+                XrpcError::not_found("no repositories are registered on this knot")
+            })?;
+            knot_cobs::set_repo_policy(
+                &store,
+                &home,
+                object,
+                knot_cobs::Policy {
+                    owner,
+                    repo: target.clone(),
+                    policy,
+                },
+                &knot_signer,
+                now,
+            )
+            .map(|_| ())
+            .map_err(XrpcError::from)?;
+        }
+        index.refresh_registry().map_err(|error| {
+            tracing::error!(
+                %target,
+                %error,
+                "reads fail closed until the next one, after repository took its new contribution policy, and registry projection refresh failed"
+            );
+            XrpcError::stored_but_stale(
+                "retry is no-op, policy was stored and only projection refresh failed, thank you for retrying",
+            )
         })
     })
     .await?;

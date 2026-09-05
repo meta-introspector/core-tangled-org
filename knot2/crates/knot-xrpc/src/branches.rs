@@ -38,7 +38,7 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let input: SetDefaultBranchInput = decode(&body)?;
     let repo_did = require_hosted(&state, input.repo)?;
     crate::authorize_push(&state, &actor, &repo_did, BRANCH_DENIED).await?;
@@ -66,7 +66,7 @@ pub(crate) async fn delete_branch<H: HttpTransport, C: Clock>(
     method: crate::Method,
     body: Bytes,
 ) -> Result<Response, XrpcError> {
-    let actor = state.authenticate(&headers, &method).await?;
+    let actor = state.authenticate_write(&headers, &method).await?;
     let input: DeleteBranchInput = decode(&body)?;
     let repo_did = require_hosted(&state, input.repo)?;
     crate::authorize_push(&state, &actor, &repo_did, BRANCH_DENIED).await?;
