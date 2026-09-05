@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use knot_types::{AccountDid, OwnerDid, RepoDid, RepoName, RepoRkey};
+use knot_types::{AccountDid, OwnerDid, RecordCollection, RecordRkey, RepoDid, RepoName, RepoRkey};
 use lasso::{Spur, ThreadedRodeo};
 
 #[derive(Debug, Clone, Default)]
@@ -51,4 +51,6 @@ interned! {
     OwnerKey of OwnerDid { intern_owner, owner, resolve_owner, "owner DID" }
     RkeyKey of RepoRkey { intern_rkey, rkey, resolve_rkey, "rkey" }
     NameKey of RepoName { intern_name, name }
+    CollectionKey of RecordCollection { intern_collection, collection, resolve_collection, "record collection" }
+    RecordKey of RecordRkey { intern_record_rkey, record_rkey, resolve_record_rkey, "record key" }
 }

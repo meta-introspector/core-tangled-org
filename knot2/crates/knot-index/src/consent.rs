@@ -646,7 +646,7 @@ mod tests {
         assert_eq!(
             checks(&index, &leaving, consent, 30),
             Consented::Stale,
-            "the readings map can't outgrow the roster, so a dropped subject resolves again"
+            "dropped subject resolves again, keeping readings map within roll's size"
         );
     }
 }

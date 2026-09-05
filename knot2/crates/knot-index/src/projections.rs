@@ -6,17 +6,19 @@ use std::sync::{Arc, Mutex};
 
 use knot_cob::{Change, ChangeId, ChangePayload, Checkpoint, CobId, CobStore, Evaluate};
 use knot_cobs::{
-    CollaboratorsChange, CollaboratorsCob, Effect, Entry, Grant, GrantChange, Offer, Registration,
-    Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roster, Standing,
+    CollaboratorsChange, CollaboratorsCob, Effect, Entry, EntryState, Grant, GrantChange, Offer,
+    Policy, Registration, Registry, RegistryChange, Rename, RepoRef, RepoRegistryCob, Roll,
 };
-use knot_types::{AccountDid, ClonePath, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds};
+use knot_types::{
+    AccountDid, ClonePath, ContributionPolicy, OfferedKey, OwnerDid, RepoDid, RepoRkey, UnixSeconds,
+};
 
 use crate::consent::Consent;
 use crate::coverage::{Coverage, CoverageCell, Resolved};
 use crate::error::IndexError;
 use crate::intern::{AccountKey, Interner, NameKey, OwnerKey, RepoKey, RkeyKey};
 use crate::{
-    IndexGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepFloor,
+    IndexGeneration, KeyBudget, KeyLease, KeyRecord, KeyReprieve, KeyReprieved, SweepInterval,
 };
 
 #[derive(Debug, Clone, Copy)]
@@ -51,8 +53,8 @@ impl Provenance {
         self
     }
 
-    pub(crate) fn standing(self) -> Standing {
-        Standing::of(self.offer, self.created_at, self.verified_at)
+    pub(crate) fn state(self) -> EntryState {
+        EntryState::of(self.offer, self.created_at, self.verified_at)
     }
 
     pub(crate) fn consent(self) -> Consent {
@@ -159,7 +161,7 @@ where
     fn rows_where<T>(
         &self,
         interner: &Interner,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
         row: impl Fn(AccountDid, Provenance) -> T,
     ) -> Resolved<Vec<T>> {
         match self.coverage.get() {
@@ -167,7 +169,7 @@ where
             Coverage::Ready => {
                 let mut out = BTreeMap::new();
                 self.membership.iter_sync(|&subject, slot| {
-                    if keep(slot.standing()) {
+                    if keep(slot.state()) {
                         let did = interner.resolve_account(subject);
                         out.insert(did.clone(), row(did, *slot));
                     }
@@ -181,7 +183,7 @@ where
     pub(crate) fn entries_where(
         &self,
         interner: &Interner,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<(AccountDid, Entry)>> {
         self.rows_where(interner, keep, |did, slot| (did, slot.entry(interner)))
     }
@@ -189,7 +191,7 @@ where
     pub(crate) fn subjects_where(
         &self,
         interner: &Interner,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<AccountDid>> {
         self.rows_where(interner, keep, |did, _| did)
     }
@@ -201,7 +203,7 @@ where
         object: CobId,
     ) -> Result<(), IndexError>
     where
-        Cob: Checkpoint + Evaluate<State = Roster>,
+        Cob: Checkpoint + Evaluate<State = Roll>,
     {
         let mut tip = self
             .tip
@@ -209,10 +211,10 @@ where
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         match *tip {
             None => {
-                let (roster, seeded) = store
+                let (roll, seeded) = store
                     .materialize::<Cob>(object)
                     .inspect_err(|_| self.coverage.set(Coverage::Warming))?;
-                self.seed(interner, &roster);
+                self.seed(interner, &roll);
                 *tip = Some(seeded);
             }
             Some(prev) => {
@@ -229,9 +231,9 @@ where
         Ok(())
     }
 
-    fn seed(&self, interner: &Interner, roster: &Roster) {
+    fn seed(&self, interner: &Interner, roll: &Roll) {
         self.membership.clear_sync();
-        roster.entries().for_each(|(subject, entry)| {
+        roll.entries().for_each(|(subject, entry)| {
             let _ = self.membership.insert_sync(
                 interner.intern_account(subject),
                 Provenance::seeded(interner, entry),
@@ -275,7 +277,7 @@ where
     }
 }
 
-struct RepoRoster {
+struct RepoRoll {
     tip: Option<ChangeId>,
     entries: BTreeMap<AccountKey, Provenance>,
 }
@@ -283,24 +285,23 @@ struct RepoRoster {
 const REPO_LOCK_STRIPES: usize = 256;
 
 pub(crate) struct CollaboratorsProjection {
-    rosters: scc::HashMap<RepoKey, RepoRoster>,
+    rolls: scc::HashMap<RepoKey, RepoRoll>,
     locks: [Mutex<()>; REPO_LOCK_STRIPES],
 }
 
 impl CollaboratorsProjection {
     pub(crate) fn new() -> Self {
         Self {
-            rosters: scc::HashMap::new(),
+            rolls: scc::HashMap::new(),
             locks: std::array::from_fn(|_| Mutex::new(())),
         }
     }
 
     pub(crate) fn any_invited(&self) -> bool {
-        !self.rosters.iter_sync(|_, roster| {
-            roster
-                .entries
+        !self.rolls.iter_sync(|_, roll| {
+            roll.entries
                 .values()
-                .all(|slot| !matches!(slot.standing(), Standing::Invited))
+                .all(|slot| !matches!(slot.state(), EntryState::Invited))
         })
     }
 
@@ -317,7 +318,7 @@ impl CollaboratorsProjection {
     pub(crate) fn is_folded(&self, interner: &Interner, repo: &RepoDid) -> bool {
         interner
             .repo(repo)
-            .is_some_and(|repo| self.rosters.contains_sync(&repo))
+            .is_some_and(|repo| self.rolls.contains_sync(&repo))
     }
 
     pub(crate) fn slot<T>(
@@ -330,10 +331,10 @@ impl CollaboratorsProjection {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
-        match self.rosters.read_sync(&repo, |_, roster| {
+        match self.rolls.read_sync(&repo, |_, roll| {
             interner
                 .account(did)
-                .and_then(|account| roster.entries.get(&account))
+                .and_then(|account| roll.entries.get(&account))
                 .map(|slot| read(*slot))
         }) {
             Some(value) => Resolved::Ready(value),
@@ -342,10 +343,9 @@ impl CollaboratorsProjection {
     }
 
     pub(crate) fn conditional(&self, repo: RepoKey, subject: AccountKey) -> bool {
-        self.rosters
-            .read_sync(&repo, |_, roster| {
-                roster
-                    .entries
+        self.rolls
+            .read_sync(&repo, |_, roll| {
+                roll.entries
                     .get(&subject)
                     .is_some_and(|slot| slot.consent().is_conditional())
             })
@@ -356,17 +356,16 @@ impl CollaboratorsProjection {
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
         row: impl Fn(AccountDid, Provenance) -> T,
     ) -> Resolved<Vec<T>> {
         let Some(repo) = interner.repo(repo) else {
             return Resolved::Warming;
         };
-        match self.rosters.read_sync(&repo, |_, roster| {
-            roster
-                .entries
+        match self.rolls.read_sync(&repo, |_, roll| {
+            roll.entries
                 .iter()
-                .filter(|(_, slot)| keep(slot.standing()))
+                .filter(|(_, slot)| keep(slot.state()))
                 .map(|(&subject, slot)| {
                     let did = interner.resolve_account(subject);
                     (did.clone(), row(did, *slot))
@@ -384,7 +383,7 @@ impl CollaboratorsProjection {
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<(AccountDid, Entry)>> {
         self.rows_where(interner, repo, keep, |did, slot| {
             (did, slot.entry(interner))
@@ -395,7 +394,7 @@ impl CollaboratorsProjection {
         &self,
         interner: &Interner,
         repo: &RepoDid,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<AccountDid>> {
         self.rows_where(interner, repo, keep, |did, _| did)
     }
@@ -405,7 +404,7 @@ impl CollaboratorsProjection {
         let _guard = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         self.install(
             repo,
-            RepoRoster {
+            RepoRoll {
                 tip: None,
                 entries: BTreeMap::new(),
             },
@@ -432,14 +431,11 @@ impl CollaboratorsProjection {
         repo: RepoKey,
         object: CobId,
     ) -> Result<(), IndexError> {
-        let prev = self
-            .rosters
-            .read_sync(&repo, |_, roster| roster.tip)
-            .flatten();
+        let prev = self.rolls.read_sync(&repo, |_, roll| roll.tip).flatten();
         match prev {
             None => {
-                let (roster, tip) = store.materialize::<CollaboratorsCob>(object)?;
-                let entries = roster
+                let (roll, tip) = store.materialize::<CollaboratorsCob>(object)?;
+                let entries = roll
                     .entries()
                     .map(|(subject, entry)| {
                         (
@@ -450,7 +446,7 @@ impl CollaboratorsProjection {
                     .collect();
                 self.install(
                     repo,
-                    RepoRoster {
+                    RepoRoll {
                         tip: Some(tip),
                         entries,
                     },
@@ -459,17 +455,17 @@ impl CollaboratorsProjection {
             Some(prev) => {
                 let delta = store.changes_since::<CollaboratorsCob>(object, Some(prev))?;
                 let decoded = decode_delta::<CollaboratorsChange>(&delta.changes)?;
-                let mut occupied = self.rosters.entry_sync(repo).or_insert_with(|| RepoRoster {
+                let mut occupied = self.rolls.entry_sync(repo).or_insert_with(|| RepoRoll {
                     tip: None,
                     entries: BTreeMap::new(),
                 });
-                let roster = occupied.get_mut();
-                roster.entries = decoded
+                let roll = occupied.get_mut();
+                roll.entries = decoded
                     .into_iter()
-                    .fold(std::mem::take(&mut roster.entries), |entries, change| {
+                    .fold(std::mem::take(&mut roll.entries), |entries, change| {
                         apply(interner, entries, change)
                     });
-                roster.tip = Some(delta.tip);
+                roll.tip = Some(delta.tip);
             }
         }
         Ok(())
@@ -482,16 +478,16 @@ impl CollaboratorsProjection {
     }
 
     fn purge_repo(&self, repo: RepoKey) {
-        let _ = self.rosters.remove_sync(&repo);
+        let _ = self.rolls.remove_sync(&repo);
     }
 
-    fn install(&self, repo: RepoKey, roster: RepoRoster) {
-        match self.rosters.entry_sync(repo) {
+    fn install(&self, repo: RepoKey, roll: RepoRoll) {
+        match self.rolls.entry_sync(repo) {
             scc::hash_map::Entry::Occupied(mut occupied) => {
-                let _ = occupied.insert(roster);
+                let _ = occupied.insert(roll);
             }
             scc::hash_map::Entry::Vacant(vacant) => {
-                vacant.insert_entry(roster);
+                vacant.insert_entry(roll);
             }
         }
     }
@@ -530,6 +526,7 @@ struct RecordSlot {
     rkey: RkeyKey,
     name: NameKey,
     created_at: UnixSeconds,
+    policy: ContributionPolicy,
 }
 
 pub(crate) struct RegistryProjection {
@@ -555,12 +552,17 @@ impl RegistryProjection {
         self.coverage.get()
     }
 
+    pub(crate) fn warm(&self) {
+        self.coverage.set(Coverage::Warming);
+    }
+
     pub(crate) fn reset(&self, interner: &Interner) -> Vec<RepoDid> {
         let mut tip = self
             .tip
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let evacuated = self.hosted_repos(interner);
+        self.coverage.set(Coverage::Warming);
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
@@ -671,6 +673,20 @@ impl RegistryProjection {
         )
     }
 
+    pub(crate) fn policy_of(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+    ) -> Resolved<Option<ContributionPolicy>> {
+        if self.coverage.get() == Coverage::Warming {
+            return Resolved::Warming;
+        }
+        let Some(target) = interner.repo(repo) else {
+            return Resolved::Ready(None);
+        };
+        Resolved::Ready(self.records.read_sync(&target, |_, slot| slot.policy))
+    }
+
     pub(crate) fn ownership(
         &self,
         interner: &Interner,
@@ -736,6 +752,7 @@ impl RegistryProjection {
     }
 
     fn seed(&self, interner: &Interner, registry: &Registry) {
+        self.coverage.set(Coverage::Warming);
         self.aliases.clear_sync();
         self.names.clear_sync();
         self.records.clear_sync();
@@ -749,6 +766,7 @@ impl RegistryProjection {
                 interner.intern_rkey(&record.rkey),
                 name,
                 record.created_at,
+                record.policy,
             );
             self.bind_name(owner, name, record.created_at, repo);
         });
@@ -795,6 +813,7 @@ impl RegistryProjection {
                 RegistryChange::Deregister(target) => {
                     self.apply_deregister(interner, target, displaced)
                 }
+                RegistryChange::SetPolicy(policy) => self.apply_policy(interner, policy, displaced),
             })
     }
 
@@ -813,7 +832,14 @@ impl RegistryProjection {
             displaced.push(repo);
         }
         displaced.extend(self.steal_alias(owner, rkey, repo));
-        self.upsert_record(repo, owner, rkey, name, registration.created_at);
+        self.upsert_record(
+            repo,
+            owner,
+            rkey,
+            name,
+            registration.created_at,
+            registration.policy,
+        );
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, registration.created_at, repo);
         displaced
@@ -829,21 +855,50 @@ impl RegistryProjection {
         let owner = interner.intern_owner(&rename.owner);
         let rkey = interner.intern_rkey(&rename.rkey);
         let name = interner.intern_name(&rename.name);
-        let held = self
+        let record = self
             .records
             .read_sync(&repo, |_, slot| {
-                (slot.owner == owner).then_some((slot.created_at, slot.name))
+                (slot.owner == owner).then_some((slot.created_at, slot.name, slot.policy))
             })
             .flatten();
-        let Some((created_at, previous)) = held else {
+        let Some((created_at, previous, policy)) = record else {
             return displaced;
         };
         displaced.extend(self.steal_alias(owner, rkey, repo));
-        self.upsert_record(repo, owner, rkey, name, created_at);
+        self.upsert_record(repo, owner, rkey, name, created_at, policy);
         self.upsert_alias(owner, rkey, repo);
         self.bind_name(owner, name, created_at, repo);
         if previous != name {
             self.unbind_name(owner, previous, created_at, repo);
+        }
+        displaced
+    }
+
+    fn apply_policy(
+        &self,
+        interner: &Interner,
+        change: Policy,
+        displaced: Vec<RepoKey>,
+    ) -> Vec<RepoKey> {
+        let repo = interner.intern_repo(&change.repo);
+        let owner = interner.intern_owner(&change.owner);
+        let applied = self
+            .records
+            .update_sync(&repo, |_, slot| {
+                let owner_match = slot.owner == owner;
+                if owner_match {
+                    slot.policy = change.policy;
+                }
+                owner_match
+            })
+            .unwrap_or(false);
+        if !applied {
+            tracing::warn!(
+                repo = %change.repo,
+                owner = %change.owner,
+                policy = %change.policy,
+                "contribution policy change names repository registry doesn't have under that owner. Its policy stays put"
+            );
         }
         displaced
     }
@@ -918,6 +973,7 @@ impl RegistryProjection {
         rkey: RkeyKey,
         name: NameKey,
         created_at: UnixSeconds,
+        policy: ContributionPolicy,
     ) {
         if self
             .records
@@ -926,6 +982,7 @@ impl RegistryProjection {
                 slot.rkey = rkey;
                 slot.name = name;
                 slot.created_at = created_at;
+                slot.policy = policy;
             })
             .is_none()
         {
@@ -936,6 +993,7 @@ impl RegistryProjection {
                     rkey,
                     name,
                     created_at,
+                    policy,
                 },
             );
         }
@@ -1081,14 +1139,14 @@ impl KeyProjection {
         self.suspect.store(true, Ordering::Release);
     }
 
-    pub(crate) fn take_suspicion(&self, now: UnixSeconds, floor: SweepFloor) -> bool {
-        let held_until = |swept: i64| swept.saturating_add(crate::whole_secs(floor.get()));
+    pub(crate) fn take_suspicion(&self, now: UnixSeconds, interval: SweepInterval) -> bool {
+        let due_at = |swept: i64| swept.saturating_add(crate::whole_secs(interval.get()));
         match self.suspect.load(Ordering::Acquire) {
             false => false,
             true => {
                 self.swept_at
                     .fetch_update(Ordering::AcqRel, Ordering::Acquire, |swept| {
-                        (now.get() >= held_until(swept)).then_some(now.get())
+                        (now.get() >= due_at(swept)).then_some(now.get())
                     })
                     .is_ok()
                     && self.suspect.swap(false, Ordering::AcqRel)
@@ -1233,9 +1291,9 @@ impl KeyProjection {
         };
         match grace.extend(slot.get().lease, now) {
             Some(lease) => {
-                let carried = slot.get().reading.is_published();
+                let published = slot.get().reading.is_published();
                 slot.get_mut().lease = lease;
-                match carried {
+                match published {
                     true => KeyReprieved::Extended,
                     false => KeyReprieved::Pending,
                 }

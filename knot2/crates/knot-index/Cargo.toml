@@ -12,6 +12,7 @@ test-support = []
 knot-types = { workspace = true }
 knot-git = { workspace = true }
 knot-cob = { workspace = true }
+knot-resource = { workspace = true }
 knot-cobs = { workspace = true }
 scc = { workspace = true }
 lasso = { workspace = true }
@@ -24,3 +25,4 @@ knot-runtime = { workspace = true }
 tempfile = { workspace = true }
 proptest = { workspace = true }
 serde = { workspace = true }
+serde_ipld_dagcbor = { workspace = true }

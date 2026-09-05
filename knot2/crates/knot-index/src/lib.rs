@@ -3,6 +3,7 @@ mod coverage;
 mod error;
 mod intern;
 mod projections;
+mod social;
 
 pub use consent::{
     Acceptance, AcceptanceGrace, AcceptanceTtl, Acceptances, Answer, CollaborationConsent,
@@ -11,19 +12,24 @@ pub use consent::{
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use knot_types::OfferedKey;
+pub use social::SocialResidency;
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use knot_cob::{ChangePayload, CobStore};
+use knot_cob::{ChangePayload, CobId, CobStore};
 use knot_cobs::{
     BlocklistChange, BlocklistCob, CollaboratorsChange, CollaboratorsCob, MembersChange,
     MembersCob, RegistryChange, RepoRef, RepoRegistryCob,
 };
-pub use knot_cobs::{EffectiveSince, Entry, Offer, Standing};
+pub use knot_cobs::{EffectiveSince, Entry, EntryState, Offer};
 use knot_git::{Layout, Repo};
-use knot_types::{AccountDid, ClonePath, OwnerDid, RepoDid, RepoRkey, UnixSeconds};
+use knot_resource::StructureBytes;
+use knot_types::{
+    AccountDid, ClonePath, OwnerDid, RecordAddress, RecordCid, RecordCollection, RepoDid,
+    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+};
 use tokio::sync::watch;
 
 use consent::ConsentProjection;
@@ -125,9 +131,9 @@ impl Folded {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct SweepFloor(Duration);
+pub struct SweepInterval(Duration);
 
-impl SweepFloor {
+impl SweepInterval {
     pub const DEFAULT: Self = Self::from_secs(60);
 
     pub const fn from_secs(secs: u64) -> Self {
@@ -322,6 +328,7 @@ pub struct Index {
     blocklist: GrantSetProjection<BlocklistCob>,
     collaborators: CollaboratorsProjection,
     registry: RegistryProjection,
+    social: social::SocialProjection,
     keys: KeyProjection,
     consents: ConsentProjection,
     freshness: Freshness,
@@ -348,6 +355,7 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
+            social: social::SocialProjection::new(SocialResidency::DEFAULT),
             keys: KeyProjection::new(budget),
             consents: ConsentProjection::new(),
             freshness: Freshness::DEFAULT,
@@ -359,6 +367,11 @@ impl Index {
 
     pub fn with_freshness(mut self, freshness: Freshness) -> Self {
         self.freshness = freshness;
+        self
+    }
+
+    pub fn with_social_residency(mut self, residency: SocialResidency) -> Self {
+        self.social = social::SocialProjection::new(residency);
         self
     }
 
@@ -444,6 +457,11 @@ impl Index {
     }
 
     pub fn refresh_registry(&self) -> Result<(), IndexError> {
+        self.registry_refresh()
+            .inspect_err(|_| self.registry.warm())
+    }
+
+    fn registry_refresh(&self) -> Result<(), IndexError> {
         let meta = Repo::open(&self.meta_path)?;
         let store = CobStore::new(&meta);
         let evacuated = match store.list::<RepoRegistryCob>()?.as_slice() {
@@ -459,6 +477,7 @@ impl Index {
         evacuated.iter().for_each(|repo| {
             if let Some(key) = self.interner.repo(repo) {
                 self.collaborators.drop_repo(key);
+                self.social.drop_repo(key);
                 self.consents.forget_repo(key);
                 self.unreadable.remove_sync(&key);
             }
@@ -509,13 +528,107 @@ impl Index {
         Ok(())
     }
 
-    pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
-        self.member_standing(did)
-            .map(|standing| standing.is_some_and(Standing::is_effective))
+    pub fn ensure_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
+        if self.social.is_folded(&self.interner, repo) {
+            return Ok(());
+        }
+        self.refresh_social(repo)
     }
 
-    pub fn member_standing(&self, did: &AccountDid) -> Resolved<Option<Standing>> {
-        self.members.slot(&self.interner, did, Provenance::standing)
+    pub fn refresh_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
+        let git = self.layout.open(repo)?;
+        let store = CobStore::new(&git);
+        let repo_key = self.interner.intern_repo(repo);
+        self.social
+            .refresh_repo(&self.interner, &store, repo_key)
+            .inspect(|()| self.bump_generation())
+    }
+
+    pub fn refresh_social_object(
+        &self,
+        repo: &RepoDid,
+        type_name: &TypeName,
+        object: CobId,
+    ) -> Result<(), IndexError> {
+        let git = self.layout.open(repo)?;
+        let store = CobStore::new(&git);
+        let repo_key = self.interner.intern_repo(repo);
+        self.social
+            .refresh_object(&self.interner, &store, repo_key, type_name, object)
+            .inspect(|()| self.bump_generation())
+    }
+
+    pub fn social_object_at(
+        &self,
+        repo: &RepoDid,
+        address: &RecordAddress,
+    ) -> Resolved<Option<CobId>> {
+        self.social.object_at(&self.interner, repo, address)
+    }
+
+    pub fn social_address_of(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+    ) -> Resolved<Option<RecordAddress>> {
+        self.social.address_of(&self.interner, repo, object)
+    }
+
+    pub fn social_of_kind(
+        &self,
+        repo: &RepoDid,
+        collection: &RecordCollection,
+    ) -> Resolved<Vec<CobId>> {
+        self.social.of_kind(&self.interner, repo, collection)
+    }
+
+    pub fn social_children_of(
+        &self,
+        repo: &RepoDid,
+        parent: &RecordAddress,
+    ) -> Resolved<Vec<CobId>> {
+        self.social.children_of(&self.interner, repo, parent)
+    }
+
+    pub fn social_latest_child(
+        &self,
+        repo: &RepoDid,
+        parent: &RecordAddress,
+        collection: &RecordCollection,
+    ) -> Resolved<Option<RecordAddress>> {
+        self.social
+            .latest_child(&self.interner, repo, parent, collection)
+    }
+
+    pub fn social_author_of(&self, repo: &RepoDid, object: CobId) -> Resolved<Option<AccountDid>> {
+        self.social.author_of(&self.interner, repo, object)
+    }
+
+    pub fn social_version_of(&self, repo: &RepoDid, object: CobId) -> Resolved<Option<RecordCid>> {
+        self.social.version_of(&self.interner, repo, object)
+    }
+
+    pub fn next_subject_number(
+        &self,
+        repo: &RepoDid,
+        collection: &RecordCollection,
+    ) -> Resolved<Option<SubjectNumber>> {
+        self.social
+            .highest_number(&self.interner, repo, collection)
+            .map(social::next_number)
+    }
+
+    pub fn social_structure(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
+        self.social.structure(&self.interner, repo)
+    }
+
+    pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
+        self.member_state(did)
+            .map(|state| state.is_some_and(EntryState::is_effective))
+    }
+
+    pub fn member_state(&self, did: &AccountDid) -> Resolved<Option<EntryState>> {
+        self.members.slot(&self.interner, did, Provenance::state)
     }
 
     pub fn member_entries(&self) -> Resolved<Vec<(AccountDid, Entry)>> {
@@ -524,20 +637,20 @@ impl Index {
 
     pub fn member_entries_where(
         &self,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<(AccountDid, Entry)>> {
         self.members.entries_where(&self.interner, keep)
     }
 
     pub fn effective_members(&self) -> Resolved<Vec<AccountDid>> {
         self.members
-            .subjects_where(&self.interner, Standing::is_effective)
+            .subjects_where(&self.interner, EntryState::is_effective)
     }
 
     pub fn is_blocked(&self, did: &AccountDid) -> Resolved<bool> {
         self.blocklist
-            .slot(&self.interner, did, Provenance::standing)
-            .map(|standing| standing.is_some())
+            .slot(&self.interner, did, Provenance::state)
+            .map(|state| state.is_some())
     }
 
     pub fn blocked(&self) -> Resolved<Vec<AccountDid>> {
@@ -545,17 +658,17 @@ impl Index {
     }
 
     pub fn effective_collaborator(&self, repo: &RepoDid, did: &AccountDid) -> Resolved<bool> {
-        self.collaborator_standing(repo, did)
-            .map(|standing| standing.is_some_and(Standing::is_effective))
+        self.collaborator_state(repo, did)
+            .map(|state| state.is_some_and(EntryState::is_effective))
     }
 
-    pub fn collaborator_standing(
+    pub fn collaborator_state(
         &self,
         repo: &RepoDid,
         did: &AccountDid,
-    ) -> Resolved<Option<Standing>> {
+    ) -> Resolved<Option<EntryState>> {
         self.collaborators
-            .slot(&self.interner, repo, did, Provenance::standing)
+            .slot(&self.interner, repo, did, Provenance::state)
     }
 
     pub fn collaborator_entries(&self, repo: &RepoDid) -> Resolved<Vec<(AccountDid, Entry)>> {
@@ -565,20 +678,20 @@ impl Index {
     pub fn collaborator_entries_where(
         &self,
         repo: &RepoDid,
-        keep: impl Fn(Standing) -> bool,
+        keep: impl Fn(EntryState) -> bool,
     ) -> Resolved<Vec<(AccountDid, Entry)>> {
         self.collaborators.entries_where(&self.interner, repo, keep)
     }
 
     pub fn effective_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
         self.collaborators
-            .subjects_where(&self.interner, repo, Standing::is_effective)
+            .subjects_where(&self.interner, repo, EntryState::is_effective)
     }
 
     pub fn invited_collaborators(&self, repo: &RepoDid) -> Resolved<Vec<AccountDid>> {
         self.collaborators
-            .subjects_where(&self.interner, repo, |standing| {
-                matches!(standing, Standing::Invited)
+            .subjects_where(&self.interner, repo, |state| {
+                matches!(state, EntryState::Invited)
             })
     }
 
@@ -609,6 +722,12 @@ impl Index {
 
     pub fn rkey_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRkey>> {
         self.registry.rkey_of(&self.interner, repo)
+    }
+
+    pub fn contribution_policy(&self, repo: &RepoDid) -> Resolved<Option<RepoPolicy>> {
+        self.registry
+            .policy_of(&self.interner, repo)
+            .map(|policy| policy.map(|policy| RepoPolicy::new(repo.clone(), policy)))
     }
 
     pub fn ownership_of(&self, repo: &RepoDid) -> Resolved<Option<RepoRef>> {
@@ -765,14 +884,14 @@ impl KeySet<'_> {
         self.0.keys.any_unheld()
     }
 
-    pub fn work(&self, now: UnixSeconds, floor: SweepFloor) -> Resolved<KeyWork> {
+    pub fn work(&self, now: UnixSeconds, interval: SweepInterval) -> Resolved<KeyWork> {
         let index = self.0;
         let generation = index.generation();
         let Resolved::Ready(granted) = index.push_grants() else {
             return Resolved::Warming;
         };
         let pushers = granted.subjects;
-        let against = match index.keys.take_suspicion(now, floor) {
+        let against = match index.keys.take_suspicion(now, interval) {
             true => Recheck::Everything,
             false => Recheck::Renewals,
         };
