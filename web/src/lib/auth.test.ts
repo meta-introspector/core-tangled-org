@@ -10,7 +10,8 @@ import {
 	getSession
 } from "@atcute/oauth-browser-client";
 import { type Mock, beforeEach, describe, expect, it, vi } from "vitest";
-import { createAuth } from "$lib/auth.svelte";
+import { createAuth, resumeSignIn } from "$lib/auth.svelte";
+import { consumePendingCallback } from "$lib/auth/pending";
 
 interface MockAgent {
 	sub: string;
@@ -41,12 +42,18 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	};
 });
 
+vi.mock("$lib/auth/pending", () => ({
+	consumePendingCallback: vi.fn(),
+	writePendingLogin: vi.fn()
+}));
+
 // the vi.mock above swaps in a class that records its instances
 const MockedUserAgent = OAuthUserAgent as unknown as { instances: MockAgent[] };
 
 const mockedGetSession = vi.mocked(getSession);
 const mockedDeleteStoredSession = vi.mocked(deleteStoredSession);
 const mockedFinalize = vi.mocked(finalizeAuthorization);
+const mockedConsumePending = vi.mocked(consumePendingCallback);
 
 const alice = "did:plc:alice" as Did;
 const liveSession = (did: Did): Session => ({ info: { sub: did } }) as unknown as Session;
@@ -158,5 +165,51 @@ describe("completePendingSignIn", () => {
 		// the adopted session satisfies agentFor without a storage reload
 		expect((await agentPromise).sub).toBe(alice);
 		expect(mockedGetSession).not.toHaveBeenCalled();
+	});
+});
+
+describe("resumeSignIn", () => {
+	const seeded = { did: alice, handle: "alice.example" };
+	const stash = {
+		hash: "#state=sid&code=c",
+		login: { did: alice, handle: "alice.example", returnTo: "/", at: Date.now() }
+	};
+
+	it("starts the exchange before it returns, so agentFor has something to park on", () => {
+		mockedConsumePending.mockReturnValue(stash);
+		mockedFinalize.mockReturnValue(Promise.withResolvers<never>().promise);
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		const resumed = resumeSignIn(auth, "/");
+
+		expect(mockedFinalize).toHaveBeenCalledTimes(1);
+		expect(resumed).toMatchObject({ handle: "alice.example", returnTo: "/" });
+	});
+
+	it("leaves the callback route to run its own exchange", () => {
+		mockedConsumePending.mockReturnValue(stash);
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		expect(resumeSignIn(auth, "/oauth/callback")).toBeNull();
+		expect(mockedConsumePending).not.toHaveBeenCalled();
+	});
+
+	it("does nothing without a stashed callback", () => {
+		mockedConsumePending.mockReturnValue(null);
+		const auth = createAuth("http://127.0.0.1:1", null);
+
+		expect(resumeSignIn(auth, "/")).toBeNull();
+		expect(mockedFinalize).not.toHaveBeenCalled();
+	});
+
+	it("hands a failed exchange to the caller without an unhandled rejection", async () => {
+		mockedConsumePending.mockReturnValue(stash);
+		mockedFinalize.mockRejectedValue(new LoginError("unknown state provided"));
+		const auth = createAuth("http://127.0.0.1:1", seeded);
+
+		const resumed = resumeSignIn(auth, "/");
+
+		await expect(resumed?.done).rejects.toThrow(/unknown state/);
+		expect(auth.state.kind).toBe("logged-out");
 	});
 });
