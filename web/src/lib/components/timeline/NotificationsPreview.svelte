@@ -8,11 +8,7 @@
 	import { createLoad } from "$lib/action.svelte";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
-	import {
-		getNotifications,
-		type Notifications,
-		type NotificationsPreview as PreviewData
-	} from "$lib/notifications.svelte";
+	import { getNotifications, type Notifications } from "$lib/notifications.svelte";
 	import PreviewCard from "$lib/components/timeline/PreviewCard.svelte";
 	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
 	import timelineNotificationspreviewSkeletonFixture from "$lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
@@ -34,16 +30,12 @@
 	const fixturePreview = $derived.by(() => {
 		if (!fixtures) return undefined;
 		if (fixtures instanceof Promise) return fixtures;
-		return {
-			notifications: fixtures,
-			totalUnread: fixtures.filter((n) => !n.read).length
-		};
+		return { notifications: fixtures, totalUnread: fixtures.filter((n) => !n.read).length };
 	});
 
-	// Use createLoad to reactively fetch preview in browser
-	const previewLoad = createLoad(async (): Promise<PreviewData | null> => {
+	const previewLoad = createLoad(async (): Promise<NotificationSummary[] | null> => {
 		if (!browser || !signedIn || !context) return null;
-		return await context.preview(PREVIEW_LIMIT);
+		return context.overlay(await context.list({ limit: PREVIEW_LIMIT }));
 	});
 
 	const loading = $derived(
@@ -95,7 +87,7 @@
 			{@render content(fixturePreview.notifications, fixturePreview.totalUnread)}
 		{/if}
 	{:else if previewLoad.data}
-		{@render content(previewLoad.data.notifications, previewLoad.data.totalUnread)}
+		{@render content(previewLoad.data, context?.unread ?? null)}
 	{:else}
 		<PreviewEmpty icon={Bell}>
 			<a href={resolve(path as "/")}>Open your inbox</a>
