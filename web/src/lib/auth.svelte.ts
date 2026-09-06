@@ -32,7 +32,7 @@ import {
 	saveAccounts,
 	upsertAccount
 } from "$lib/auth/accounts";
-import { writePendingLogin } from "$lib/auth/pending";
+import { consumePendingCallback, writePendingLogin } from "$lib/auth/pending";
 import { safeReturnTo } from "$lib/auth/returnTo";
 
 export const AUTH_KEY = Symbol("auth");
@@ -86,6 +86,12 @@ export type AuthState =
 
 export type { AuthAccount } from "$lib/auth/accounts";
 
+export interface AgentOptions {
+	// a dead session sends the browser off to the pds, so only ask for this from
+	// something the user clicked
+	relogin?: boolean;
+}
+
 export interface Auth {
 	readonly state: AuthState;
 	readonly agent: OAuthUserAgent | null;
@@ -104,7 +110,7 @@ export interface Auth {
 	completeSignIn(): Promise<string>;
 	completePendingSignIn(hash: string): Promise<void>;
 	switchAccount(did: Did, returnTo?: string): Promise<boolean>;
-	agentFor(did: Did): Promise<OAuthUserAgent>;
+	agentFor(did: Did, options?: AgentOptions): Promise<OAuthUserAgent>;
 	removeAccount(did: Did): Promise<void>;
 	signOut(): Promise<void>;
 	signOutAll(): Promise<void>;
@@ -295,7 +301,10 @@ export const createAuth = (
 	};
 
 	// allowStale would let a dead session through, the write then fails with the raw pds error
-	const agentFor = async (did: Did): Promise<OAuthUserAgent> => {
+	const agentFor = async (
+		did: Did,
+		{ relogin = true }: AgentOptions = {}
+	): Promise<OAuthUserAgent> => {
 		configure();
 		// a sign-in exchange may still be storing this session
 		if (pendingExchange) await pendingExchange.catch(() => {});
@@ -318,7 +327,7 @@ export const createAuth = (
 				forgetSession(did);
 				syncAccounts();
 			}
-			if (browser) {
+			if (browser && relogin) {
 				try {
 					await signIn(did, location.pathname + location.search);
 					// the page is navigating away, stay pending so the form keeps its spinner
@@ -552,3 +561,23 @@ export const createAuth = (
 };
 
 export const getAuth = () => getContext<Auth>(AUTH_KEY);
+
+export interface ResumedSignIn {
+	handle: string;
+	returnTo: string;
+	done: Promise<void>;
+}
+
+// the layout calls this while it initialises. child effects mount before its
+// onMount, and one that asks for an agent before the exchange finishes sees a
+// revoked session and starts oauth over
+export const resumeSignIn = (auth: Auth, pathname: string): ResumedSignIn | null => {
+	if (pathname === "/oauth/callback") return null;
+	const pending = consumePendingCallback();
+	if (!pending) return null;
+
+	const done = auth.completePendingSignIn(pending.hash);
+	// onMount reports it, this only keeps the rejection from going unhandled
+	done.catch(() => {});
+	return { handle: pending.login.handle, returnTo: pending.login.returnTo, done };
+};

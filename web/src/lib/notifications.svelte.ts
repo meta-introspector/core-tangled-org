@@ -42,7 +42,8 @@ export const createNotifications = (
 	const preview = async (limit: number): Promise<NotificationsPreview | null> => {
 		const did = auth.currentDid;
 		if (!did || !deliberiUrl) return null;
-		const agent = auth.agent ?? (await auth.agentFor(did).catch(() => null));
+		const agent =
+			auth.agent ?? (await auth.agentFor(did, { relogin: false }).catch(() => null));
 		if (!agent) return null;
 		const deliberi = createDeliberiClient({ deliberiUrl, agent });
 		const hydrate = (items: NotificationItem[]): Promise<NotificationSummary[]> =>
