@@ -1,21 +1,16 @@
 <script lang="ts">
-	import { page } from "$app/state";
+	import { untrack } from "svelte";
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
-	import { createBobbinClient } from "$lib/api/client";
-	import { createDeliberiClient } from "$lib/api/deliberi";
-	import {
-		getUnreadCount,
-		hydrateNotifications,
-		listNotifications,
-		markAllNotificationsRead,
-		updateNotificationSeen
-	} from "$lib/api/notifications";
-	import { getAuth } from "$lib/auth.svelte";
 	import { createLoad } from "$lib/action.svelte";
+	import {
+		createFixtureNotifications,
+		getNotifications,
+		type Notifications
+	} from "$lib/notifications.svelte";
 	import { notificationCategory } from "$lib/components/notifications/notification";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
@@ -32,79 +27,33 @@
 
 	let { notifications: fixtures }: Props = $props();
 
-	const auth = getAuth();
+	const shared: Notifications = untrack(() =>
+		fixtures
+			? createFixtureNotifications(fixtures)
+			: (getNotifications() ?? createFixtureNotifications([]))
+	);
 
 	const PREVIEW_LIMIT = 5;
 
 	let readFilter = $state<ReadFilter>("unread");
 	let categoryFilter = $state<CategoryFilter>("all");
 
-	let overrides = $state<Record<string, boolean>>({});
+	const previewLoad = createLoad(() => shared.list({ read: readFilter, limit: PREVIEW_LIMIT }));
 
-	const previewLoad = createLoad(async () => {
-		if (fixtures) {
-			const unread = fixtures.filter((n) => !n.read).length;
-			return { summaries: fixtures, totalUnread: unread };
-		}
-		const agent = auth.agent;
-		const config = page.data.publicConfig;
-		if (!agent || !config?.deliberiUrl || !config?.bobbinUrl) throw new Error("Not ready");
+	const loaded = $derived(previewLoad.data ?? []);
+	const all = $derived(shared.overlay(loaded));
+	const badge = $derived(shared.unread > 99 ? "99+" : String(shared.unread));
 
-		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
-		const bobbin = createBobbinClient({ serviceUrl: config.bobbinUrl });
+	const unreadOnLoad = $derived(new Set(loaded.filter((n) => !n.read).map((n) => n.uri)));
 
-		const [countResult, listResult] = await Promise.all([
-			getUnreadCount(deliberi),
-			listNotifications(deliberi, { read: readFilter, limit: PREVIEW_LIMIT }).then((r) =>
-				hydrateNotifications(bobbin, r.notifications)
-			)
-		]);
-		return { summaries: listResult, totalUnread: countResult.count };
-	});
-
-	const notifications = $derived(previewLoad.data?.summaries ?? []);
-	const totalUnread = $derived(previewLoad.data?.totalUnread ?? 0);
-
-	const all = $derived(
-		notifications.map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
-	);
-
-	const unreadCount = $derived(totalUnread);
-	const badge = $derived(unreadCount > 99 ? "99+" : String(unreadCount));
-
-	const unreadOnLoad = $derived(new Set(notifications.filter((n) => !n.read).map((n) => n.uri)));
-
-	const filtered = $derived(
+	const preview = $derived(
 		all
 			.filter((n) => readFilter !== "unread" || unreadOnLoad.has(n.uri))
 			.filter(
 				(n) => categoryFilter === "all" || notificationCategory(n.type) === categoryFilter
 			)
+			.slice(0, PREVIEW_LIMIT)
 	);
-
-	const preview = $derived(filtered.slice(0, PREVIEW_LIMIT));
-
-	const toggleRead = async (uri: string, read: boolean) => {
-		overrides = { ...overrides, [uri]: read };
-		if (fixtures) return;
-		const agent = auth.agent;
-		const config = page.data.publicConfig;
-		if (!agent || !config?.deliberiUrl) return;
-		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
-		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {});
-	};
-
-	const markAllRead = async () => {
-		const next: Record<string, boolean> = {};
-		for (const n of filtered) next[n.uri] = true;
-		overrides = { ...overrides, ...next };
-		if (fixtures) return;
-		const agent = auth.agent;
-		const config = page.data.publicConfig;
-		if (!agent || !config?.deliberiUrl) return;
-		const deliberi = createDeliberiClient({ deliberiUrl: config.deliberiUrl, agent });
-		await markAllNotificationsRead(deliberi).catch(() => {});
-	};
 
 	const dismiss = (event: MouseEvent & { currentTarget: HTMLAnchorElement }) => {
 		const popover = event.currentTarget.closest("[popover]");
@@ -121,7 +70,7 @@
 </script>
 
 {#snippet count()}
-	{#if unreadCount > 0}
+	{#if shared.unread > 0}
 		<span
 			class="pointer-events-none absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-background-info-emphasis px-1 typography-paragraph-mini text-foreground-on-emphasis"
 			aria-hidden="true"
@@ -137,7 +86,7 @@
 		size="small"
 		href={resolve("/notifications")}
 		icon={Bell}
-		aria-label="Notifications, {unreadCount} unread"
+		aria-label="Notifications, {shared.unread} unread"
 	/>
 	{@render count()}
 </div>
@@ -150,7 +99,7 @@
 		buttonVariant="ghost"
 		size="small"
 		align="right"
-		label="Notifications, {unreadCount} unread"
+		label="Notifications, {shared.unread} unread"
 		menuClass="w-[36rem]"
 	>
 		{#snippet trigger()}
@@ -161,11 +110,11 @@
 			<NotificationToolbar
 				{readFilter}
 				{categoryFilter}
-				hasNotifications={filtered.length > 0}
+				hasNotifications={preview.length > 0}
 				preferences={false}
 				onReadFilter={(filter) => (readFilter = filter)}
 				onCategoryFilter={(filter) => (categoryFilter = filter)}
-				onMarkAllRead={markAllRead}
+				onMarkAllRead={shared.markAllRead}
 			/>
 		</div>
 
@@ -175,7 +124,7 @@
 			{readFilter}
 			border={false}
 			grouped={false}
-			onToggleRead={toggleRead}
+			onToggleRead={shared.setRead}
 		/>
 
 		<a

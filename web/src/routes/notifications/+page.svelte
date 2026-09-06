@@ -1,55 +1,27 @@
 <script lang="ts">
-	import { createBobbinClient } from "$lib/api/client";
-	import { createDeliberiClient } from "$lib/api/deliberi";
-	import {
-		hydrateNotifications,
-		listNotifications,
-		markAllNotificationsRead,
-		updateNotificationSeen
-	} from "$lib/api/notifications";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import NotificationToolbar from "$lib/components/notifications/NotificationToolbar.svelte";
 	import { notificationCategory } from "$lib/components/notifications/notification";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import { getAuth } from "$lib/auth.svelte";
 	import { createLoad } from "$lib/action.svelte";
+	import { getNotifications } from "$lib/notifications.svelte";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 
-	const auth = getAuth();
+	const shared = getNotifications();
 
-	// local read-state overrides keyed by notification uri so toggling a row
-	// restyles it in place instead of dropping it out of the list. the server
-	// call fires optimistically and a reload re-derives the canonical set.
-	let overrides = $state<Record<string, boolean>>({});
-
-	const loaded = createLoad(async () => {
-		const did = auth.currentDid;
-		if (!did) return [];
-
-		const agent = auth.agent ?? (await auth.agentFor(did));
-		const deliberiUrl = data.deliberiUrl;
-		const bobbinUrl = data.bobbinUrl;
-		if (!agent || !deliberiUrl || !bobbinUrl) return [];
-
-		const deliberi = createDeliberiClient({ deliberiUrl, agent });
-		const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
-
-		const result = await listNotifications(deliberi, {
-			read: data.readFilter,
-			category: data.categoryFilter === "all" ? undefined : data.categoryFilter
-		});
-		return hydrateNotifications(bobbin, result.notifications);
-	});
+	const loaded = createLoad(() =>
+		shared.list({ read: data.readFilter, category: data.categoryFilter })
+	);
 
 	const loading = $derived(loaded.loading || !loaded.data);
 
-	const all = $derived(
-		(loaded.data ?? []).map((n) => (n.uri in overrides ? { ...n, read: overrides[n.uri] } : n))
-	);
+	const all = $derived(shared.overlay(loaded.data ?? []));
 
+	// rows keep their slot after being read so the unread filter does not yank
+	// them out from under the cursor
 	const unreadOnLoad = $derived(
 		new Set((loaded.data ?? []).filter((n) => !n.read).map((n) => n.uri))
 	);
@@ -58,40 +30,18 @@
 		data.readFilter === "unread" ? all.filter((n) => unreadOnLoad.has(n.uri)) : all
 	);
 
-	const work = $derived(visible.filter((n) => notificationCategory(n.type) === "work"));
-	const social = $derived(visible.filter((n) => notificationCategory(n.type) === "social"));
+	const ofCategory = (list: NotificationSummary[], category: "work" | "social") =>
+		list.filter((n) => notificationCategory(n.type) === category);
+	const unread = (list: NotificationSummary[]) => list.filter((n) => !n.read).length;
+
+	const work = $derived(ofCategory(visible, "work"));
+	const social = $derived(ofCategory(visible, "social"));
 
 	const mobile = $derived(
-		data.categoryFilter === "all"
-			? visible
-			: visible.filter((n) => notificationCategory(n.type) === data.categoryFilter)
-	);
-
-	const unread = (list: NotificationSummary[]) => list.filter((n) => !n.read).length;
-	const workUnread = $derived(unread(all.filter((n) => notificationCategory(n.type) === "work")));
-	const socialUnread = $derived(
-		unread(all.filter((n) => notificationCategory(n.type) === "social"))
+		data.categoryFilter === "all" ? visible : ofCategory(visible, data.categoryFilter)
 	);
 
 	const showSocial = $derived(data.readFilter !== "unread" || social.length > 0);
-
-	const toggleRead = async (uri: string, read: boolean) => {
-		overrides = { ...overrides, [uri]: read };
-		const agent = auth.agent;
-		if (!agent || !data.deliberiUrl) return;
-		const deliberi = createDeliberiClient({ deliberiUrl: data.deliberiUrl, agent });
-		await updateNotificationSeen(deliberi, { uri, read }).catch(() => {});
-	};
-
-	const markAllRead = async () => {
-		const next: Record<string, boolean> = {};
-		for (const n of visible) next[n.uri] = true;
-		overrides = { ...overrides, ...next };
-		const agent = auth.agent;
-		if (!agent || !data.deliberiUrl) return;
-		const deliberi = createDeliberiClient({ deliberiUrl: data.deliberiUrl, agent });
-		await markAllNotificationsRead(deliberi).catch(() => {});
-	};
 </script>
 
 <svelte:head>
@@ -104,7 +54,7 @@
 	<NotificationToolbar
 		readFilter={data.readFilter}
 		hasNotifications={loading ? false : visible.length > 0}
-		onMarkAllRead={markAllRead}
+		onMarkAllRead={shared.markAllRead}
 	/>
 
 	<ErrorAlert label={loaded.error} />
@@ -114,7 +64,7 @@
 			{loading}
 			notifications={mobile}
 			readFilter={data.readFilter}
-			onToggleRead={toggleRead}
+			onToggleRead={shared.setRead}
 		/>
 	</div>
 
@@ -123,18 +73,18 @@
 			{loading}
 			notifications={work}
 			title="work"
-			unreadCount={workUnread}
+			unreadCount={unread(ofCategory(all, "work"))}
 			readFilter={data.readFilter}
-			onToggleRead={toggleRead}
+			onToggleRead={shared.setRead}
 		/>
 		{#if showSocial}
 			<NotificationList
 				{loading}
 				notifications={social}
 				title="social"
-				unreadCount={socialUnread}
+				unreadCount={unread(ofCategory(all, "social"))}
 				readFilter={data.readFilter}
-				onToggleRead={toggleRead}
+				onToggleRead={shared.setRead}
 			/>
 		{/if}
 	</div>
