@@ -4,9 +4,8 @@
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
-	import { createAuth, AUTH_KEY } from "$lib/auth.svelte";
+	import { createAuth, resumeSignIn, AUTH_KEY } from "$lib/auth.svelte";
 	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
-	import { consumePendingCallback } from "$lib/auth/pending";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
 	import { onMount, setContext, untrack } from "svelte";
@@ -22,26 +21,23 @@
 	);
 	setContext(NOTIFICATIONS_KEY, notifications);
 
+	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
+
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;
-		const pending = consumePendingCallback();
-		if (!pending) {
+		if (!resumed) {
 			void auth.refresh();
 			return;
 		}
-		void (async () => {
-			try {
-				await auth.completePendingSignIn(pending.hash);
-			} catch (cause) {
-				// a previous account may still be live, recover it first
-				await auth.refresh();
-				await loginErrorRedirect(
-					cause instanceof AuthorizationError ? "access_denied" : "exchange",
-					pending.login.handle,
-					pending.login.returnTo
-				);
-			}
-		})();
+		void resumed.done.catch(async (cause) => {
+			// a previous account may still be live, recover it first
+			await auth.refresh();
+			await loginErrorRedirect(
+				cause instanceof AuthorizationError ? "access_denied" : "exchange",
+				resumed.handle,
+				resumed.returnTo
+			);
+		});
 	});
 
 	const loginErrorRedirect = (error: string, identifier: string, returnTo: string) => {
