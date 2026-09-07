@@ -4,17 +4,17 @@
 	import { untrack } from "svelte";
 	import {
 		loadDiff,
-		type PullDiff as MirrorDiff,
-		type PullDiffDeps,
-		type PullDiffSpec
-	} from "$lib/api/pullDiff";
+		type RepoDiff,
+		type RepoDiffDeps,
+		type RepoDiffSpec
+	} from "$lib/api/repoDiff";
 	import { browser } from "$app/environment";
 	import { formatPatchUrl } from "$lib/api/knotmirror";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import type { CommitDetail } from "$lib/api/repo";
 	import { FULL_HASH_RE } from "$lib/api/repo";
 	import CommitHeader from "$lib/components/repo/CommitHeader.svelte";
-	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
+	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -33,10 +33,10 @@
 		// the commit diff always comes from the mirror. pendingSpec: the payload was
 		// too big to buffer through ssr, so the browser fetches it on mount
 		mirror: {
-			diff?: MirrorDiff;
+			diff?: RepoDiff;
 			error?: string;
-			pendingSpec?: PullDiffSpec;
-			deps: PullDiffDeps;
+			pendingSpec?: RepoDiffSpec;
+			deps: RepoDiffDeps;
 		};
 		// side-by-side or stacked
 		diffStyle?: DiffStyle;
@@ -58,7 +58,7 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 
-	let deferred = $state<{ spec?: PullDiffSpec; diff?: MirrorDiff; error?: string }>({});
+	let deferred = $state<{ spec?: RepoDiffSpec; diff?: RepoDiff; error?: string }>({});
 	$effect(() => {
 		const spec = mirror.pendingSpec;
 		if (!spec || deferred.spec === spec) return;
@@ -110,7 +110,7 @@
 	<TabPanel class="rounded-tl-none">
 		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
 	</TabPanel>
-	<PullDiff
+	<DiffView
 		deps={mirror.deps}
 		diff={mirrorDiff}
 		error={mirrorError}

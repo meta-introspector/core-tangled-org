@@ -43,15 +43,15 @@ export interface InterdiffSpec {
 	changeId?: string;
 }
 
-export type PullDiffSpec = DiffSpec | InterdiffSpec;
+export type RepoDiffSpec = DiffSpec | InterdiffSpec;
 
-export interface PullDiffDeps {
+export interface RepoDiffDeps {
 	ctx: BobbinContext;
 	// where the blob text comes from; the diff payload carries line numbers only
 	git: GitTarget;
 }
 
-export interface PullDiffFile {
+export interface RepoDiffFile {
 	// stable across sides, used for anchors
 	key: string;
 	name: string;
@@ -71,8 +71,8 @@ export interface PullDiffFile {
 export type ContentsSource =
 	{ inlineOld?: false; oldRef: string; newRef: string } | { inlineOld: true; newRef: string };
 
-export interface PullDiff {
-	files: PullDiffFile[];
+export interface RepoDiff {
+	files: RepoDiffFile[];
 	stat: DiffStat;
 	contents: ContentsSource;
 }
@@ -129,13 +129,13 @@ export const cappedFetch =
 		return new Response(stream, { status: response.status, headers: response.headers });
 	};
 
-export const loadDiff = (deps: PullDiffDeps, spec: PullDiffSpec): Promise<PullDiff> => {
+export const loadDiff = (deps: RepoDiffDeps, spec: RepoDiffSpec): Promise<RepoDiff> => {
 	if (spec.kind === "diff") return plainDiff(deps, spec.repo, spec.version);
 	if (!spec.changeId) return interdiff(deps, spec.repo, spec.oldVersion, spec.version);
 	return oneChange(deps, spec);
 };
 
-const plainDiff = async (deps: PullDiffDeps, repo: Did, version: Revspec): Promise<PullDiff> => {
+const plainDiff = async (deps: RepoDiffDeps, repo: Did, version: Revspec): Promise<RepoDiff> => {
 	const { diffs } = await getDiff(deps.ctx, {
 		baseRepo: repo,
 		baseCommit: version.base,
@@ -151,11 +151,11 @@ const plainDiff = async (deps: PullDiffDeps, repo: Did, version: Revspec): Promi
 // an interdiff's right side is the new version's head tree, so it reads like any
 // other diff -- its left side comes inlined, see `ContentsSource`
 const interdiff = async (
-	deps: PullDiffDeps,
+	deps: RepoDiffDeps,
 	repo: Did,
 	oldVersion: Revspec,
 	version: Revspec
-): Promise<PullDiff> => {
+): Promise<RepoDiff> => {
 	const { diffs } = await getInterdiff(deps.ctx, {
 		baseRepo: repo,
 		baseCommit1: oldVersion.base,
@@ -169,7 +169,7 @@ const interdiff = async (
 
 // a change id names the same logical commit in both versions, so narrowing to it
 // means interdiffing that one commit's span on each side
-const oneChange = async (deps: PullDiffDeps, spec: InterdiffSpec): Promise<PullDiff> => {
+const oneChange = async (deps: RepoDiffDeps, spec: InterdiffSpec): Promise<RepoDiff> => {
 	const [oldCommits, newCommits] = await Promise.all([
 		listLog(deps.ctx, spec.repo, spec.oldVersion),
 		listLog(deps.ctx, spec.repo, spec.version)
@@ -225,16 +225,16 @@ export const resolveChange = (
 // the diff endpoint answers metadata only -- `diffSrc` is path/oid/size/flags and
 // a hunk is aligned line numbers -- so the text comes from the blob endpoint and
 // pierre diffs the two sides itself
-const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): PullDiff => {
+const buildDiff = (diffs: MirrorFileDiff[], contents: ContentsSource): RepoDiff => {
 	const stat: DiffStat = { insertions: 0, deletions: 0, files_changed: diffs.length };
-	const files = diffs.map((file): PullDiffFile => {
+	const files = diffs.map((file): RepoDiffFile => {
 		const fileStat = diffFileStat(file);
 		stat.insertions += fileStat.insertions;
 		stat.deletions += fileStat.deletions;
 
 		const kind = diffFileKind(file);
 		const name = file.rhsSrc.path || file.lhsSrc.path;
-		const base: PullDiffFile = {
+		const base: RepoDiffFile = {
 			key: `${file.lhsSrc.path}→${file.rhsSrc.path}`,
 			name,
 			oldName: kind === "renamed" ? file.lhsSrc.path : undefined,
@@ -297,9 +297,9 @@ const sideContents = async (
 };
 
 export const fetchSides = async (
-	deps: PullDiffDeps,
+	deps: RepoDiffDeps,
 	contents: ContentsSource,
-	file: PullDiffFile
+	file: RepoDiffFile
 ): Promise<FileContentsResult> => {
 	const sides = file.sides;
 	if (!sides) return { note: file.note ?? "Contents could not be loaded." };

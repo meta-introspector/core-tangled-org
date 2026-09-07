@@ -139,8 +139,8 @@
 		"timeline-notificationspreview--skeleton-fixture": {
 			"route": "/iframe.html?id=timeline-notificationspreview--skeleton-fixture&viewMode=story"
 		},
-		"repo-pulls-pulldiff--skeleton-fixture": {
-			"route": "/iframe.html?id=repo-pulls-pulldiff--skeleton-fixture&viewMode=story"
+		"repo-diffview--skeleton-fixture": {
+			"route": "/iframe.html?id=repo-diffview--skeleton-fixture&viewMode=story"
 		},
 		"repo-difffilecard--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-difffilecard--skeleton-fixture&viewMode=story"

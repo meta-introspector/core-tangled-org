@@ -14,20 +14,20 @@
 	import Card from "$lib/components/ui/Card.svelte";
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
-	import PullDiffFiles from "$lib/components/repo/pulls/PullDiffFiles.svelte";
+	import DiffFiles from "$lib/components/repo/DiffFiles.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import type { PatchStream } from "$lib/api/patchStream";
-	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
+	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import repoPullsPulldiffSkeletonFixture from "$lib/bones/repo-pulls-pulldiff--skeleton-fixture.bones.json";
+	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
-		deps: PullDiffDeps;
+		deps: RepoDiffDeps;
 		// absent while loading and on an error
-		diff?: PullDiff;
+		diff?: RepoDiff;
 		error?: string;
 		loading?: boolean;
 		/** the style to open with, and the live one when the route owns it */
@@ -128,7 +128,7 @@
 </script>
 
 {#if loading && !diff}
-	<Bones capture={repoPullsPulldiffSkeletonFixture} />
+	<Bones capture={repoDiffviewSkeletonFixture} />
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
@@ -264,7 +264,7 @@
 					<!-- a new diff gets a fresh fill pool by teardown, so a version switch
 			     cannot show the previous version's text under a repeated file path -->
 					{#key diff}
-						<PullDiffFiles
+						<DiffFiles
 							{deps}
 							{diff}
 							{diffStyle}

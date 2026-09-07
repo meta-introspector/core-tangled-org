@@ -1,13 +1,13 @@
 import type { FileDiffMetadata } from "@pierre/diffs";
-import { fetchSides, type PullDiff, type PullDiffDeps, type PullDiffFile } from "$lib/api/pullDiff";
+import { fetchSides, type RepoDiff, type RepoDiffDeps, type RepoDiffFile } from "$lib/api/repoDiff";
 import { parseDiffInWorker, streamPatchInWorker } from "$lib/components/repo/diffRpc";
 import type { DiffEntry } from "$lib/components/repo/fileDiff";
 
 export type { DiffEntry };
 
 export interface DiffQueueHost {
-	deps: () => PullDiffDeps;
-	diff: () => PullDiff;
+	deps: () => RepoDiffDeps;
+	diff: () => RepoDiff;
 	entry: (key: string) => DiffEntry | undefined;
 	put: (parsed: Record<string, DiffEntry>) => void;
 	/** true while a patch is still expected to deliver the whole diff */
@@ -36,8 +36,8 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	let focusIndex = 0;
 
 	let indexed: {
-		files: PullDiffFile[];
-		byKey: Map<string, { file: PullDiffFile; index: number }>;
+		files: RepoDiffFile[];
+		byKey: Map<string, { file: RepoDiffFile; index: number }>;
 	};
 	const byKey = () => {
 		const files = host.diff().files;
@@ -83,7 +83,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 	const backoff = (attempt: number) =>
 		new Promise((resolve) => setTimeout(resolve, 300 * 3 ** attempt + Math.random() * 200));
 
-	const fetchWithRetry = async (file: PullDiffFile) => {
+	const fetchWithRetry = async (file: RepoDiffFile) => {
 		for (let attempt = 0; ; attempt++) {
 			try {
 				return await fetchSides(host.deps(), host.diff().contents, file);
@@ -94,7 +94,7 @@ export const createDiffQueue = (host: DiffQueueHost): DiffQueue => {
 		}
 	};
 
-	const fill = async (file: PullDiffFile) => {
+	const fill = async (file: RepoDiffFile) => {
 		running++;
 		inFlight.add(file.key);
 		try {

@@ -32,7 +32,7 @@
 	import { gitTarget } from "$lib/api/gitclient";
 	import { getPatchStream } from "$lib/api/patchStream";
 	import { getRepoByRepoDid } from "$lib/api/records";
-	import { loadDiff, type PullDiffDeps, type PullDiffSpec } from "$lib/api/pullDiff";
+	import { loadDiff, type RepoDiffDeps, type RepoDiffSpec } from "$lib/api/repoDiff";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
 	import { formatPatchUrl, getBranch, getMergeBase } from "$lib/api/knotmirror";
@@ -52,7 +52,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
+	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
 	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
@@ -271,7 +271,7 @@
 				: view.to.head
 	);
 
-	const diffSpec = $derived<PullDiffSpec>(
+	const diffSpec = $derived<RepoDiffSpec>(
 		view.mode === "diff"
 			? {
 					kind: "diff",
@@ -287,7 +287,7 @@
 				}
 	);
 
-	const diffDeps = $derived<PullDiffDeps>({
+	const diffDeps = $derived<RepoDiffDeps>({
 		ctx: createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
@@ -314,7 +314,7 @@
 	// Lookup rather than effect to avoid an undefined frame triggering duplicate fetches.
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
 
-	let pullDiff = $state<{ jumpToFile: (path: string) => number | undefined }>();
+	let diffView = $state<{ jumpToFile: (path: string) => number | undefined }>();
 	const conflictAnchor = (filename: string) =>
 		diff.data?.files.some((file) => file.name === filename) ? fileAnchor(filename) : undefined;
 
@@ -324,7 +324,7 @@
 		// a hash on the page we are already on: nothing to resolve, nothing to load
 		// eslint-disable-next-line svelte/no-navigation-without-resolve
 		replaceState(anchor, page.state);
-		pullDiff?.jumpToFile(filename);
+		diffView?.jumpToFile(filename);
 	};
 
 	let discussionOpen = $state(true);
@@ -674,7 +674,7 @@
 		<div use:stickyTrigger class="h-0"></div>
 		<!-- PR Diff -->
 		{#if pull.versions.length}
-			<PullDiff
+			<DiffView
 				deps={diffDeps}
 				diff={diff.data}
 				error={diff.error}
@@ -682,7 +682,7 @@
 				{patchUrl}
 				{patch}
 				stickyOffset={stickyHeaderHeight}
-				bind:this={pullDiff}
+				bind:this={diffView}
 			/>
 		{/if}
 	</div>
