@@ -18,6 +18,7 @@ use chrono::Utc;
 use futures::stream::{self, StreamExt};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -2177,6 +2178,7 @@ async fn profile_activity_returns_one_hydrated_aggregate() {
             target_rkey,
             Some(target_repo_did.clone()),
             Some(DefaultStr::from("core")),
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
         )
         .await;
     h.mount(

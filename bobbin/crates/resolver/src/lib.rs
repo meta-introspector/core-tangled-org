@@ -24,6 +24,7 @@ use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::ids::{RepoIdent, nsid_static};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -54,6 +55,25 @@ impl AuthoritativeResolution {
             None => Self::NoRepoDid,
         }
     }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct RepoDidHolder {
+    ident: RepoIdent,
+    created_at: Datetime,
+}
+
+impl RepoDidHolder {
+    // a backfill replays a repo in rkey order, so the stamp decides and not arrival
+    fn yields_to(&self, incoming: &Self) -> bool {
+        self.ident == incoming.ident || incoming.created_at >= self.created_at
+    }
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum RepoClaim {
+    Current { displaced: Option<RepoIdent> },
+    Superseded { by: RepoIdent },
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -174,7 +194,7 @@ pub(crate) struct SlingshotProbe {
 
 pub struct RepoIdResolver {
     cache: SccMap<RepoIdent, CacheEntry, RuntimeHasher>,
-    by_repo_did: SccMap<Did<DefaultStr>, RepoIdent, RuntimeHasher>,
+    by_repo_did: SccMap<Did<DefaultStr>, RepoDidHolder, RuntimeHasher>,
     by_rkey: SccSet<RepoIdent, RuntimeHasher>,
     by_name: SccMap<(Did<DefaultStr>, DefaultStr), RepoIdent, RuntimeHasher>,
     in_flight: SccMap<RepoIdent, Arc<OnceCell<Resolution>>, RuntimeHasher>,
@@ -235,7 +255,7 @@ impl RepoIdResolver {
         self.by_repo_did
             .get_async(repo_did)
             .await
-            .map(|e| e.get().clone())
+            .map(|e| e.get().ident.clone())
     }
 
     pub async fn lookup_by_name(&self, owner: &Did<DefaultStr>, name: &str) -> Option<RepoIdent> {
@@ -243,13 +263,25 @@ impl RepoIdResolver {
         if let Ok(rkey) = Rkey::new_owned(name) {
             let ident = RepoIdent::new(owner.clone(), rkey);
             if self.by_rkey.contains_async(&ident).await {
-                return Some(ident);
+                return Some(self.current_record(ident).await);
             }
         }
-        self.by_name
+        let named = self
+            .by_name
             .get_async(&(owner.clone(), DefaultStr::from(name)))
             .await
-            .map(|e| e.get().clone())
+            .map(|e| e.get().clone())?;
+        Some(self.current_record(named).await)
+    }
+
+    // the names a rename leaves behind still have to answer with the repo as it stands
+    async fn current_record(&self, ident: RepoIdent) -> RepoIdent {
+        let Some(Resolution::Mapped(repo_did)) =
+            self.cached_resolution(&ident.owner, &ident.rkey).await
+        else {
+            return ident;
+        };
+        self.lookup_by_repo_did(&repo_did).await.unwrap_or(ident)
     }
 
     pub async fn observe_rkey(&self, owner: Did<DefaultStr>, rkey: Rkey<DefaultStr>) {
@@ -262,7 +294,8 @@ impl RepoIdResolver {
         rkey: Rkey<DefaultStr>,
         repo_did: Option<Did<DefaultStr>>,
         name: Option<DefaultStr>,
-    ) -> Option<RepoIdent> {
+        created_at: &Datetime,
+    ) -> RepoClaim {
         let ident = RepoIdent::new(owner, rkey);
         self.observe_rkey(ident.owner.clone(), ident.rkey.clone())
             .await;
@@ -280,19 +313,32 @@ impl RepoIdResolver {
             .and_modify(|existing| *existing = entry.clone())
             .or_insert(entry);
 
-        let repo_did = repo_did?;
-        let mut prior: Option<RepoIdent> = None;
+        let Some(repo_did) = repo_did else {
+            return RepoClaim::Current { displaced: None };
+        };
+        let incoming = RepoDidHolder {
+            ident,
+            created_at: created_at.clone(),
+        };
+        let mut outcome = RepoClaim::Current { displaced: None };
         self.by_repo_did
             .entry_async(repo_did)
             .await
-            .and_modify(|existing| {
-                if *existing != ident {
-                    prior = Some(existing.clone());
-                    *existing = ident.clone();
+            .and_modify(|held| {
+                let yields = held.yields_to(&incoming);
+                outcome = yields
+                    .then(|| RepoClaim::Current {
+                        displaced: (held.ident != incoming.ident).then(|| held.ident.clone()),
+                    })
+                    .unwrap_or_else(|| RepoClaim::Superseded {
+                        by: held.ident.clone(),
+                    });
+                if yields {
+                    *held = incoming.clone();
                 }
             })
-            .or_insert(ident);
-        prior
+            .or_insert(incoming);
+        outcome
     }
 
     pub async fn forget(&self, owner: &Did<DefaultStr>, rkey: &Rkey<DefaultStr>) {
@@ -304,7 +350,7 @@ impl RepoIdResolver {
             .map(|(_, entry)| entry.into_resolution());
         if let Some(Resolution::Mapped(repo_did)) = prior_resolution {
             self.by_repo_did
-                .remove_if_async(&repo_did, |existing| *existing == ident)
+                .remove_if_async(&repo_did, |held| held.ident == ident)
                 .await;
         }
         self.by_rkey.remove_async(&ident).await;
@@ -489,51 +535,117 @@ mod tests {
         Arc::new(SystemClock::new())
     }
 
+    fn made(day: u32) -> Datetime {
+        Datetime::raw_str(format!("2026-05-{day:02}T00:00:00Z"))
+    }
+
     #[tokio::test]
     async fn observation_returns_prior_ident_when_repo_did_moves() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let prior = resolver
+        let claim = resolver
             .observe(
                 did("did:plc:nel"),
                 rkey("3liuighjy2h22"),
                 Some(did("did:plc:clam")),
                 None,
-            )
-            .await;
-        assert!(prior.is_none(), "first observation has no prior");
-
-        let prior = resolver
-            .observe(
-                did("did:plc:nel"),
-                rkey("core"),
-                Some(did("did:plc:clam")),
-                None,
+                &made(1),
             )
             .await;
         assert_eq!(
-            prior,
-            Some(RepoIdent::new(did("did:plc:nel"), rkey("3liuighjy2h22"))),
-            "same repoDID at a new (owner, rkey) returns the prior ident so callers can evict the stale at-uri",
+            claim,
+            RepoClaim::Current { displaced: None },
+            "first observation has no prior"
         );
 
-        let prior = resolver
+        let claim = resolver
             .observe(
                 did("did:plc:nel"),
                 rkey("core"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(2),
             )
             .await;
-        assert!(prior.is_none(), "re-observing the same ident is a no-op");
+        assert_eq!(
+            claim,
+            RepoClaim::Current {
+                displaced: Some(RepoIdent::new(did("did:plc:nel"), rkey("3liuighjy2h22"))),
+            },
+            "same repoDID at a new (owner, rkey) returns the prior ident so callers can evict the stale at-uri",
+        );
+
+        let claim = resolver
+            .observe(
+                did("did:plc:nel"),
+                rkey("core"),
+                Some(did("did:plc:clam")),
+                None,
+                &made(2),
+            )
+            .await;
+        assert_eq!(
+            claim,
+            RepoClaim::Current { displaced: None },
+            "re-observing the same ident is a no-op"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_record_older_than_the_holder_cannot_take_the_repo_did() {
+        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
+        let owner = did("did:plc:oppi");
+        let repo_did = did("did:plc:clam");
+        resolver
+            .observe(
+                owner.clone(),
+                rkey("stinkpot"),
+                Some(repo_did.clone()),
+                None,
+                &made(24),
+            )
+            .await;
+        let claim = resolver
+            .observe(
+                owner.clone(),
+                rkey("tortu"),
+                Some(repo_did.clone()),
+                None,
+                &made(20),
+            )
+            .await;
+
+        let stinkpot = RepoIdent::new(owner.clone(), rkey("stinkpot"));
+        assert_eq!(
+            claim,
+            RepoClaim::Superseded {
+                by: stinkpot.clone()
+            },
+            "the older record is the alias a rename left behind",
+        );
+        assert_eq!(
+            resolver.lookup_by_repo_did(&repo_did).await,
+            Some(stinkpot.clone()),
+        );
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "tortu").await,
+            Some(stinkpot),
+            "the name a rename left behind has to answer with the repo as it stands now",
+        );
     }
 
     #[tokio::test]
     async fn observation_without_repo_did_does_not_track_reverse() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let prior = resolver
-            .observe(did("did:plc:nel"), rkey("abcabcabcabcz"), None, None)
+        let claim = resolver
+            .observe(
+                did("did:plc:nel"),
+                rkey("abcabcabcabcz"),
+                None,
+                None,
+                &made(1),
+            )
             .await;
-        assert!(prior.is_none());
+        assert_eq!(claim, RepoClaim::Current { displaced: None });
     }
 
     #[tokio::test]
@@ -545,6 +657,7 @@ mod tests {
                 rkey("3liuighjy2h22"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(1),
             )
             .await;
         resolver
@@ -553,6 +666,7 @@ mod tests {
                 rkey("core"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(1),
             )
             .await;
 
@@ -560,17 +674,20 @@ mod tests {
             .forget(&did("did:plc:nel"), &rkey("3liuighjy2h22"))
             .await;
 
-        let prior = resolver
+        let claim = resolver
             .observe(
                 did("did:plc:nel"),
                 rkey("core-renamed"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(1),
             )
             .await;
         assert_eq!(
-            prior,
-            Some(RepoIdent::new(did("did:plc:nel"), rkey("core"))),
+            claim,
+            RepoClaim::Current {
+                displaced: Some(RepoIdent::new(did("did:plc:nel"), rkey("core"))),
+            },
             "stale at-uri's forget must not displace the live owner of did:plc:clam",
         );
     }
@@ -622,6 +739,7 @@ mod tests {
                 rkey("3liuighjy2h22"),
                 Some(did("did:plc:clam")),
                 Some(DefaultStr::from("ark")),
+                &made(1),
             )
             .await;
         let got = resolver.lookup_by_name(&did("did:plc:nel"), "ark").await;
@@ -640,6 +758,7 @@ mod tests {
                 rkey("3liuighjy2h22"),
                 None,
                 Some(DefaultStr::from("ark")),
+                &made(1),
             )
             .await;
         let got = resolver.lookup_by_name(&did("did:plc:olaren"), "ark").await;
@@ -653,7 +772,7 @@ mod tests {
     async fn lookup_by_name_prefers_rkey_over_claimed_name() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         resolver
-            .observe(did("did:plc:nel"), rkey("core"), None, None)
+            .observe(did("did:plc:nel"), rkey("core"), None, None, &made(1))
             .await;
         resolver
             .observe(
@@ -661,6 +780,7 @@ mod tests {
                 rkey("3liuighjy2h22"),
                 None,
                 Some(DefaultStr::from("core")),
+                &made(1),
             )
             .await;
         let got = resolver.lookup_by_name(&did("did:plc:nel"), "core").await;
@@ -691,6 +811,7 @@ mod tests {
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(1),
             )
             .await;
         let got = resolver
@@ -703,7 +824,13 @@ mod tests {
     async fn observation_without_repo_did_resolves_no_repo_did() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         resolver
-            .observe(did("did:plc:nel"), rkey("abcabcabcabcz"), None, None)
+            .observe(
+                did("did:plc:nel"),
+                rkey("abcabcabcabcz"),
+                None,
+                None,
+                &made(1),
+            )
             .await;
         let got = resolver
             .resolve(&did("did:plc:nel"), &rkey("abcabcabcabcz"))
@@ -733,6 +860,7 @@ mod tests {
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:limpet")),
                 None,
+                &made(1),
             )
             .await;
         let got = resolver.lookup_by_repo_did(&did("did:plc:limpet")).await;
@@ -753,7 +881,13 @@ mod tests {
     async fn lookup_by_repo_did_misses_when_repo_did_was_none() {
         let resolver = RepoIdResolver::detached(RuntimeHasher::default());
         resolver
-            .observe(did("did:plc:nel"), rkey("abcabcabcabcz"), None, None)
+            .observe(
+                did("did:plc:nel"),
+                rkey("abcabcabcabcz"),
+                None,
+                None,
+                &made(1),
+            )
             .await;
         let got = resolver.lookup_by_repo_did(&did("did:plc:limpet")).await;
         assert_eq!(got, None);
@@ -768,6 +902,7 @@ mod tests {
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:limpet")),
                 None,
+                &made(1),
             )
             .await;
         resolver
@@ -776,6 +911,7 @@ mod tests {
                 rkey("xyzxyzxyzxyzx"),
                 Some(did("did:plc:limpet")),
                 None,
+                &made(1),
             )
             .await;
         let got = resolver.lookup_by_repo_did(&did("did:plc:limpet")).await;
@@ -794,6 +930,7 @@ mod tests {
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:clam")),
                 None,
+                &made(1),
             )
             .await;
         resolver
@@ -802,6 +939,7 @@ mod tests {
                 rkey("abcabcabcabcz"),
                 Some(did("did:plc:uni")),
                 None,
+                &made(1),
             )
             .await;
         let got = resolver
@@ -816,7 +954,13 @@ mod tests {
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
         resolver
-            .observe(owner.clone(), key.clone(), Some(did("did:plc:clam")), None)
+            .observe(
+                owner.clone(),
+                key.clone(),
+                Some(did("did:plc:clam")),
+                None,
+                &made(1),
+            )
             .await;
         resolver
             .fill_provisional(
@@ -838,7 +982,7 @@ mod tests {
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
         resolver
-            .observe(owner.clone(), key.clone(), None, None)
+            .observe(owner.clone(), key.clone(), None, None, &made(1))
             .await;
         resolver
             .fill_provisional(
@@ -1180,7 +1324,7 @@ mod tests {
             )
             .await;
         resolver
-            .observe(owner.clone(), key.clone(), None, None)
+            .observe(owner.clone(), key.clone(), None, None, &made(1))
             .await;
         let got = resolver.resolve(&owner, &key).await;
         assert_eq!(
@@ -1196,7 +1340,13 @@ mod tests {
         let owner = did("did:plc:nel");
         let key = rkey("abcabcabcabcz");
         resolver
-            .observe(owner.clone(), key.clone(), Some(did("did:plc:clam")), None)
+            .observe(
+                owner.clone(),
+                key.clone(),
+                Some(did("did:plc:clam")),
+                None,
+                &made(1),
+            )
             .await;
         assert_eq!(
             resolver.cached_resolution(&owner, &key).await,

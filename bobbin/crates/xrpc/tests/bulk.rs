@@ -11,6 +11,7 @@ use bobbin_slingshot_client::SlingshotClient;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::handle::Handle;
 use jacquard_common::types::nsid::Nsid;
@@ -558,6 +559,7 @@ async fn get_repos_by_repo_dids_returns_resolved_repos() {
             rkey("abalone"),
             Some(did("did:plc:limpet")),
             None,
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
         )
         .await;
     h.state
@@ -567,6 +569,7 @@ async fn get_repos_by_repo_dids_returns_resolved_repos() {
             rkey("coral"),
             Some(did("did:plc:coral")),
             None,
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
         )
         .await;
     h.mount(
@@ -615,6 +618,7 @@ async fn get_repos_by_repo_dids_skips_unobserved_dids() {
             rkey("abalone"),
             Some(did("did:plc:limpet")),
             None,
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
         )
         .await;
     h.mount(

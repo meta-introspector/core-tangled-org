@@ -12,6 +12,7 @@ use bobbin_xrpc::{AppState, router};
 use futures::stream::{self, StreamExt};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -648,7 +649,13 @@ async fn get_repo_by_repo_did_returns_observed_record() {
     let state = fresh_app(&Url::parse(&server.uri()).unwrap()).await;
     state
         .resolver
-        .observe(owner_did.clone(), rk.clone(), Some(repo_did.clone()), None)
+        .observe(
+            owner_did.clone(),
+            rk.clone(),
+            Some(repo_did.clone()),
+            None,
+            &Datetime::raw_str("2026-05-01T00:00:00Z"),
+        )
         .await;
 
     let app = router(state);
