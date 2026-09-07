@@ -77,10 +77,10 @@
             scrollbar-gutter: stable;
 
             color-scheme: light;
+        }
 
-            @media (prefers-color-scheme: dark) {
-                color-scheme: dark;
-            }
+        :root[data-theme="dark"] {
+            color-scheme: dark;
         }
 
         @supports (font-variation-settings: normal) {
