@@ -36,8 +36,8 @@
 
 <div
 	class={[
-		"flex justify-between transition-colors duration-150 hover:bg-background-subtle",
-		open && "border-b border-border-default"
+		"flex justify-between rounded-t-sm border border-border-default bg-background-default transition-colors duration-150 hover:bg-background-subtle",
+		!open && "rounded-b-sm"
 	]}
 >
 	{#snippet titleContent()}
