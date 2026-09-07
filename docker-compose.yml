@@ -192,6 +192,8 @@ services:
       retries: 60
       start_period: 10s
     depends_on: [postgres]
+    ports:
+      - "127.0.0.1:8085:8080"
     networks: [tngl]
 
   knot2:
@@ -783,6 +785,7 @@ services:
       TANGLED_API_URL: http://127.0.0.1:3000
       # suffix shown in the sites claim UI; must match the appview's TANGLED_SITES_DOMAIN
       SITES_DOMAIN: tngl.io
+      TANGLED_SITES_URL: https://sites.tngl.boltless.dev
       DELIBERI_URL: https://deliberi.tngl.boltless.dev
       PRIMARY_KNOT: knot2.tngl.boltless.dev
       PRIMARY_SPINDLE: spindle.tngl.boltless.dev
@@ -1049,10 +1052,50 @@ services:
       - "127.0.0.1:3001:3000"
     networks: [tngl]
 
+  sitesd:
+    build:
+      context: .
+      dockerfile: localinfra/sitesd.Dockerfile
+    restart: unless-stopped
+    environment:
+      SITESD_LISTEN: :8080
+      SITESD_INTERNAL_ADDR: :8081
+      SITESD_WORKER_URL: http://host.docker.internal:8787
+      SITESD_AUDIENCE: did:web:sites.tngl.boltless.dev
+      SITESD_ISSUER: did:key:zDnaeg9UkMwsCRgMWXhSc6cn2VUfBLoypo3sRx4GovnUUA6e8
+      SITESD_PRIVATE_KEY: 708539e1ad16e9f26329b470f51d328de0977982e8d63da6238c76f134224e68
+      SITESD_KNOTS: knot.tngl.boltless.dev,knot2.tngl.boltless.dev
+      CLOUDFLARE_ACCOUNT_ID: ${TANGLED_CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_R2_ACCESS_KEY_ID: ${TANGLED_CLOUDFLARE_R2_ACCESS_KEY_ID:-}
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${TANGLED_CLOUDFLARE_R2_SECRET_ACCESS_KEY:-}
+      CLOUDFLARE_R2_BUCKET: ${TANGLED_CLOUDFLARE_R2_BUCKET:-tangled-sites}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "knot.tngl.boltless.dev:host-gateway"
+      - "knot2.tngl.boltless.dev:host-gateway"
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:8086:8081"
+    networks: [tngl]
+
+  sites:
+    build:
+      context: .
+      dockerfile: localinfra/sites.Dockerfile
+    restart: unless-stopped
+    profiles: ["sites-worker"]
+    volumes:
+      - ./sites:/sites:cached
+      - sites-wrangler-state:/sites/.wrangler
+    ports:
+      - "8787:8787"
+    networks: [tngl]
+
 volumes:
   migrator-data:
   github-stub-data:
   caddy-data:
+  sites-wrangler-state:
   postgres-data:
   pds-data:
   knot2-data:
