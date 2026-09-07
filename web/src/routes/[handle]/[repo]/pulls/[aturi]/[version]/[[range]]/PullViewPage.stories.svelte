@@ -143,9 +143,11 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 
 	const diffRendered = async ({ canvas }: PlayContext) => {
 		const card = await canvas.findByText("src/lib/notifications.svelte.ts");
-		card.scrollIntoView();
 		await waitFor(
-			() => expect(card.closest("details")?.querySelector("diffs-container")).not.toBeNull(),
+			() =>
+				expect(
+					card.closest("diffs-container")?.querySelector("[data-diff]")
+				).not.toBeNull(),
 			{ timeout: 5000 }
 		);
 	};
@@ -233,7 +235,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 <Story
 	name="Conflicted"
 	parameters={{ auth: asAuthor, pullFetch: { conflicted: true } }}
-	play={async ({ canvas, canvasElement }) => {
+	play={async ({ canvas }) => {
 		await waitFor(() =>
 			expect(canvas.getByRole("button", { name: /merge \(rebase\)/i })).toBeDisabled()
 		);
@@ -248,10 +250,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 			"#file-src%2Flib%2Fcomponents%2Fnotifications%2FNotificationList.svelte"
 		);
 		await userEvent.click(conflict);
-		// the scroller, not the browser, honours the anchor: proof is that the
-		// second file is under the reader after the click
-		const scroller = canvasElement.querySelector(".codeview");
-		await waitFor(() => expect(scroller?.scrollTop ?? 0).toBeGreaterThan(0), {
+		await waitFor(() => expect(window.scrollY).toBeGreaterThan(0), {
 			timeout: 5000
 		});
 	}}
