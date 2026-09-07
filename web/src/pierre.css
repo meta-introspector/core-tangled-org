@@ -38,7 +38,6 @@
 	--diffs-token-changed: #df8e1d; /* yellow */
 }
 
-/* Card outer border. Rendered file headers draw bottom border only. */
 /* a card whose hunks are still on the wire has pierre's reserved height and
    nothing to draw in it. the rows it is waiting for are 21px apart, so the wait
    paints as those rows: a striped fill under a transparent diff background,
@@ -56,12 +55,6 @@
 	animation: bone-breathe 1.6s ease-in-out infinite;
 }
 
-/* the header is transparent by design, so the stripes would run behind its text:
-   it covers its own band while the card waits, whatever height it measures at */
-:root .codeview diffs-container[data-pending] > [slot="header-custom"] > * {
-	background-color: var(--color-background-default);
-}
-
 @keyframes bone-breathe {
 	0%,
 	100% {
@@ -73,11 +66,7 @@
 }
 
 :root .codeview diffs-container {
-	border: 1px solid var(--color-border-default);
 	border-radius: var(--radius-sm, 0.25rem);
-	/* pierre paints an opaque square background inside, which pokes through the
-	   rounded corners unless the card clips it */
-	overflow: clip;
 }
 
 :root diffs-container {
