@@ -32,6 +32,8 @@ export type WebConfig = {
 	delegationHandleDomain: string;
 	/** the domain user sites are served under, e.g. "tngl.io" */
 	sitesDomain: string;
+	/** the sites Worker (claims + serving), e.g. "https://sites.tangled.org" */
+	sitesUrl: string;
 	camoUrl: string;
 	avatarUrl: string;
 	ogreUrl: string;
@@ -68,6 +70,7 @@ export type PublicWebConfig = Pick<
 	| "delegationDid"
 	| "delegationHandleDomain"
 	| "sitesDomain"
+	| "sitesUrl"
 	| "moderationServiceDid"
 	| "primaryKnotHostname"
 	| "primarySpindleHostname"
@@ -93,6 +96,7 @@ type WebConfigEnv = {
 	DELEGATION_HANDLE_DOMAIN?: string;
 	KNOT_RESOLVER_URL?: string;
 	SITES_DOMAIN?: string;
+	TANGLED_SITES_URL?: string;
 	CAMO_URL?: string;
 	CAMO_SHARED_SECRET?: string;
 	AVATAR_URL?: string;
@@ -123,6 +127,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	delegationDid: values.DELEGATION_DID?.trim() ?? "",
 	delegationHandleDomain: values.DELEGATION_HANDLE_DOMAIN?.trim().toLowerCase() ?? "",
 	sitesDomain: values.SITES_DOMAIN?.trim() || "tngl.io",
+	sitesUrl: cleanUrl(values.TANGLED_SITES_URL, "https://sites.tangled.org"),
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
 	ogreUrl: cleanUrl(values.OGRE_URL, "https://ogre.tangled.network"),
@@ -162,6 +167,7 @@ export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
 		delegationDid: config.delegationDid,
 		delegationHandleDomain: config.delegationHandleDomain,
 		sitesDomain: config.sitesDomain,
+		sitesUrl: config.sitesUrl,
 		moderationServiceDid: config.moderationServiceDid,
 		primaryKnotHostname: config.primaryKnotHostname,
 		primarySpindleHostname: config.primarySpindleHostname,

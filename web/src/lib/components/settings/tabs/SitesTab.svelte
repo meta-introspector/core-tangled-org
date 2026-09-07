@@ -25,10 +25,19 @@
 	import Plus from "$icon/plus";
 
 	const auth = getAuth();
-	const apiUrl = $derived(page.data.publicConfig?.apiUrl as string | undefined);
+	const sitesUrl = $derived(page.data.publicConfig?.sitesUrl as string | undefined);
 	const sitesDomain = $derived((page.data.publicConfig?.sitesDomain as string | undefined) ?? "");
 
 	let subdomain = $state("");
+
+	const subdomainValid = $derived.by(() => {
+		const sub = subdomain.trim();
+		return (
+			sub.length >= 1 &&
+			sub.length <= 63 &&
+			/^[a-z0-9]([a-z0-9-]*[a-z0-9])?$/.test(sub)
+		);
+	});
 
 	// prefer the xrpc error's message/name over a generic client error string.
 	const errMessage = (err: unknown, fallback: string): string => {
@@ -38,7 +47,7 @@
 	const loaded = createLoad(
 		async (): Promise<string | null> => {
 			const agent = auth.agent;
-			const url = apiUrl;
+			const url = sitesUrl;
 			if (!agent || !url) return null;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
 			return getDomainClaim(ctx);
@@ -50,11 +59,11 @@
 		async (event: SubmitEvent) => {
 			event.preventDefault();
 			const agent = auth.agent;
-			const url = apiUrl;
-			const domain = subdomain.trim();
-			if (!agent || !url || !domain) return;
+			const url = sitesUrl;
+			const sub = subdomain.trim();
+			if (!agent || !url || !sub) return;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
-			await claimDomain(ctx, domain);
+			await claimDomain(ctx, `${sub}.${sitesDomain}`);
 			subdomain = "";
 			await loaded.run();
 		},
@@ -64,7 +73,7 @@
 	const release = createAction(
 		async () => {
 			const agent = auth.agent;
-			const url = apiUrl;
+			const url = sitesUrl;
 			const domain = loaded.data;
 			if (!agent || !url || !domain) return;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
@@ -74,11 +83,12 @@
 		(cause) => errMessage(cause, "Failed to release domain.")
 	);
 	const actionError = $derived(claim.error ?? release.error);
+	const isPermanent = $derived(loaded.data?.endsWith(".tngl.sh") ?? false);
 
 	let releaseConfirmOpen = $state(false);
 
 	const confirmRelease = () => {
-		if (!auth.agent || release.loading || !loaded.data) return;
+		if (!auth.agent || release.loading || !loaded.data || isPermanent) return;
 		releaseConfirmOpen = true;
 	};
 
@@ -115,8 +125,13 @@
 			<SettingsRow icon={Globe} title={loaded.data} stack>
 				{#snippet tags()}
 					<Tag color="success" icon={Check}>Active</Tag>
+					{#if isPermanent}
+						<Tag color="gray">Permanent</Tag>
+					{/if}
 				{/snippet}
-				<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
+				{#if !isPermanent}
+					<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
+				{/if}
 			</SettingsRow>
 		</SettingsList>
 		<ConfirmModal
@@ -131,7 +146,7 @@
 		<form class="flex w-full flex-col gap-md" onsubmit={claim.run}>
 			<FormRow
 				label="Subdomain"
-				description="Lowercase letters, digits, and hyphens; 4–63 characters."
+				description="Lowercase letters, digits, and hyphens; up to 63 characters, no leading or trailing hyphen."
 			>
 				<div class="flex items-center gap-xs">
 					<Input
@@ -139,6 +154,7 @@
 						placeholder="floo"
 						suffix={sitesDomain ? `.${sitesDomain}` : undefined}
 						disabled={claim.loading}
+						maxlength={63}
 						class="flex-1"
 					/>
 					<Button
@@ -146,7 +162,7 @@
 						variant="primary"
 						icon={Plus}
 						loading={claim.loading}
-						disabled={!subdomain.trim()}
+						disabled={!subdomainValid}
 					>
 						Claim
 					</Button>
