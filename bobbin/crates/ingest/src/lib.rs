@@ -9,7 +9,9 @@ use bobbin_edge_index::{
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
-use bobbin_resolver::{NormalizeRepoRefs, decode_canon_or_upgrade_bytes, synthesize_created_at};
+use bobbin_resolver::{
+    NormalizeRepoRefs, RepoClaim, decode_canon_or_upgrade_bytes, synthesize_created_at,
+};
 use bobbin_runtime::{
     Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
     WsTransport,
@@ -843,6 +845,11 @@ enum PendingOp {
         source: AtUri<DefaultStr>,
         nsid: Nsid<DefaultStr>,
     },
+    // somebody else owns this record, so any copy we indexed earlier has to go too
+    NotIndexed {
+        source: AtUri<DefaultStr>,
+        nsid: Nsid<DefaultStr>,
+    },
 }
 
 struct Prepared {
@@ -862,7 +869,7 @@ struct Resolved {
 fn pending_nsid(op: &PendingOp) -> Option<&Nsid<DefaultStr>> {
     match op {
         PendingOp::Upsert(pieces) => Some(&pieces.nsid),
-        PendingOp::Delete { nsid, .. } => Some(nsid),
+        PendingOp::Delete { nsid, .. } | PendingOp::NotIndexed { nsid, .. } => Some(nsid),
         PendingOp::Parked { nsid, .. } => Some(nsid),
         PendingOp::Noop | PendingOp::ClearCache { .. } => None,
     }
@@ -911,11 +918,20 @@ async fn claim_pending<S: SearchSink + 'static>(
     mut pending: Pending,
     ctx: &PipelineCtx<'_, S>,
 ) -> Pending {
+    let mut refused = None;
     match &mut pending.op {
         PendingOp::Upsert(pieces) => {
             evict_from_buffer(ctx.buffer, &pieces.source).await;
             if let Record::Repo(repo) = &pieces.parsed {
-                pieces.supersedes = claim_repo(&pieces.source, repo, ctx).await;
+                match claim_repo(&pieces.source, repo, ctx).await {
+                    RepoClaim::Current { displaced } => pieces.supersedes = displaced,
+                    RepoClaim::Superseded { .. } => {
+                        refused = Some(PendingOp::NotIndexed {
+                            source: pieces.source.clone(),
+                            nsid: pieces.nsid.clone(),
+                        });
+                    }
+                }
             }
         }
         PendingOp::ClearCache { source } => evict_from_buffer(ctx.buffer, source).await,
@@ -927,30 +943,38 @@ async fn claim_pending<S: SearchSink + 'static>(
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
         }
+        PendingOp::NotIndexed { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Noop | PendingOp::Parked { .. } => {}
+    }
+    if let Some(op) = refused {
+        pending.op = op;
     }
     pending
 }
 
-/// takes the rkey for this repo and hands back the ident it displaced, if any
 async fn claim_repo<S: SearchSink + 'static>(
     source: &AtUri<DefaultStr>,
     repo: &RepoRecord<DefaultStr>,
     ctx: &PipelineCtx<'_, S>,
-) -> Option<RepoIdent> {
-    let ident = repo_ident_of(source)?;
+) -> RepoClaim {
+    let Some(ident) = repo_ident_of(source) else {
+        return RepoClaim::Current { displaced: None };
+    };
     if let Some(shadow) = ctx.shadow {
         shadow.note_observed(&ident.owner, &ident.rkey).await;
     }
-    let supersedes = ctx
+    let claim = ctx
         .resolver
         .observe(
             ident.owner.clone(),
             ident.rkey.clone(),
             repo.repo_did.clone(),
+            &repo.created_at,
         )
         .await;
-    if let Some(prior) = supersedes.as_ref()
+    if let RepoClaim::Current {
+        displaced: Some(prior),
+    } = &claim
         && let Some(prior_uri) = repo_ident_uri(prior)
     {
         evict_from_buffer(ctx.buffer, &prior_uri).await;
@@ -963,7 +987,7 @@ async fn claim_repo<S: SearchSink + 'static>(
             None => registry.observe_host(&host),
         }
     }
-    supersedes
+    claim
 }
 
 async fn resolve_stage<S: SearchSink + 'static>(
@@ -1428,7 +1452,7 @@ async fn commit_pending<S: SearchSink>(
             log_unknown_state_variant(outcome, &source);
             index_search(search, resolver, &source, parsed).await;
         }
-        PendingOp::Delete { source, nsid } => {
+        PendingOp::Delete { source, nsid } | PendingOp::NotIndexed { source, nsid } => {
             store.remove_source(&source);
             apply_delete_to_state_index(issue_states, pull_statuses, &source, &nsid);
             records.remove(&source);
@@ -1641,6 +1665,7 @@ mod tests {
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, TungsteniteWs};
     use bobbin_types::search::NoopSearchSink;
+    use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::nsid::Nsid;
     use jacquard_common::types::tid::Tid;
     use serde_json::json;
@@ -2824,6 +2849,83 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_backfilled_rename_alias_cannot_steal_the_repo_did() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let search = NoopSearchSink;
+        let records = NoopRecordStore;
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            store: &store,
+            issue_states: &issue_states,
+            pull_statuses: &pull_statuses,
+            coverage: &cov,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            knot_registry: None,
+            knot_gate: None,
+        };
+        let repo_frame = |id: u64, rkey: &str, created_at: &str| {
+            parse_frame(json!({
+                "id": id,
+                "type": "record",
+                "record": {
+                    "live": false,
+                    "did": "did:plc:oppi",
+                    "rev": fresh_tid().as_str(),
+                    "collection": "sh.tangled.repo",
+                    "rkey": rkey,
+                    "action": "create",
+                    "record": {
+                        "$type": "sh.tangled.repo",
+                        "createdAt": created_at,
+                        "knot": "knot1.tangled.sh",
+                        "repoDid": "did:plc:abalone"
+                    }
+                }
+            }))
+        };
+        // a backfill replays a repo in rkey order, so the alias trails what replaced it
+        for frame in [
+            repo_frame(1, "stinkpot", "2026-07-24T14:33:33Z"),
+            repo_frame(2, "tortu", "2026-07-20T19:26:39Z"),
+        ] {
+            let pending = claim_pending(prepare_frame(frame, &ctx, now()).await, &ctx).await;
+            let pending = resolve_pending(pending, &ctx).await;
+            commit_pending(
+                pending,
+                &store,
+                &issue_states,
+                &pull_statuses,
+                &cov,
+                &search,
+                &records,
+                &resolver,
+            )
+            .await;
+        }
+
+        let owner = Did::new_owned("did:plc:oppi").unwrap();
+        assert_eq!(
+            resolver
+                .lookup_by_repo_did(&Did::new_owned("did:plc:abalone").unwrap())
+                .await,
+            Some(RepoIdent::new(owner, rkey("stinkpot"))),
+            "the newest record owns the repoDid, whichever rkey the replay ends on",
+        );
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static("sh.tangled.repo").unwrap(),
+            did_subj("did:plc:oppi"),
+        );
+        assert_eq!(
+            store.sources_for(&key),
+            vec![AtUri::new_owned("at://did:plc:oppi/sh.tangled.repo/stinkpot").unwrap()],
+            "only the renamed repo belongs in the owner's index",
+        );
+    }
+
+    #[tokio::test]
     async fn unresolvable_repo_subject_drops_edge() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let star: HydrantFrame = parse_frame(json!({
@@ -3007,6 +3109,7 @@ mod tests {
                 Did::new_owned("did:plc:nel").unwrap(),
                 Rkey::new_owned("abcabcabcabcz").unwrap(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         let issue: HydrantFrame = parse_frame(json!({
@@ -3067,6 +3170,7 @@ mod tests {
                 Did::new_owned("did:plc:nel").unwrap(),
                 Rkey::new_owned("abcabcabcabcz").unwrap(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         let search = RecordingSearchSink::default();
@@ -3120,6 +3224,7 @@ mod tests {
                 owner.clone(),
                 rkey.clone(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         assert!(
@@ -3306,7 +3411,12 @@ mod tests {
         let slow_rkeys: [Rkey<DefaultStr>; 2] = [rkey("slowrkeyaa01"), rkey("slowrkeyaa02")];
         for r in &fast_rkeys {
             resolver
-                .observe(owner.clone(), r.clone(), Some(abalone.clone()))
+                .observe(
+                    owner.clone(),
+                    r.clone(),
+                    Some(abalone.clone()),
+                    &Datetime::raw_str("2026-05-01T00:00:00Z"),
+                )
                 .await;
         }
 
