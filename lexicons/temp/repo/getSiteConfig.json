@@ -28,7 +28,10 @@
             }
           }
         }
-      }
+      },
+      "errors": [
+        { "name": "NotOwner", "description": "The repository's site configuration belongs to a different account." }
+      ]
     },
     "siteConfig": {
       "type": "object",

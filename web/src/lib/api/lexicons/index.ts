@@ -23,6 +23,7 @@ export * as OrgTangledTempNotificationUpdatePreferences from "./types/org/tangle
 export * as OrgTangledTempNotificationUpdateSeen from "./types/org/tangled/temp/notification/updateSeen.js";
 export * as OrgTangledTempRepoCreateWebhook from "./types/org/tangled/temp/repo/createWebhook.js";
 export * as OrgTangledTempRepoDeleteWebhook from "./types/org/tangled/temp/repo/deleteWebhook.js";
+export * as OrgTangledTempRepoDeploySite from "./types/org/tangled/temp/repo/deploySite.js";
 export * as OrgTangledTempRepoDisableSite from "./types/org/tangled/temp/repo/disableSite.js";
 export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/getSiteConfig.js";
 export * as OrgTangledTempRepoListWebhookDeliveries from "./types/org/tangled/temp/repo/listWebhookDeliveries.js";

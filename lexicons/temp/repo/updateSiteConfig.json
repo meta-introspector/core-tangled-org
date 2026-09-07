@@ -4,17 +4,29 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Create or update the site configuration for a repository and trigger a deployment.",
+      "description": "Create or update the site configuration for a repository owned by the authenticated user. Writing the config does not deploy; deploys run on a manual org.tangled.temp.repo.deploySite call or on a push to the configured branch.",
       "input": {
         "encoding": "application/json",
         "schema": {
           "type": "object",
-          "required": ["repoDid", "branch", "dir"],
+          "required": ["repoDid", "name", "rkey", "knot", "branch", "dir"],
           "properties": {
             "repoDid": {
               "type": "string",
               "format": "did",
               "description": "DID of the repository as minted by the knot."
+            },
+            "name": {
+              "type": "string",
+              "description": "Repository name (the first path segment its sub-path site is served under)."
+            },
+            "rkey": {
+              "type": "string",
+              "description": "Atproto record key of the repository; identifies the {did}/{rkey}/ prefix in R2."
+            },
+            "knot": {
+              "type": "string",
+              "description": "Knot host that hosts the repository."
             },
             "branch": {
               "type": "string",
@@ -32,7 +44,8 @@
         }
       },
       "errors": [
-        { "name": "NoDomainClaim", "description": "The account does not have an active domain claim." }
+        { "name": "NoDomainClaim", "description": "The account does not have an active domain claim." },
+        { "name": "InvalidDirectory", "description": "The deploy directory path is invalid." }
       ]
     }
   }
