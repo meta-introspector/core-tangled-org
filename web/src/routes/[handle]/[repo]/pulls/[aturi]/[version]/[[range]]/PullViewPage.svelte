@@ -724,7 +724,6 @@
 			>
 				{#if conflicts.length}
 					<details
-						open
 						class="conflicts group flex flex-col overflow-hidden rounded-sm border border-border-default bg-background-default"
 						style:--rail-duration="{CROSSFADE_DURATION}ms"
 						style:--rail-easing={CROSSFADE_EASING}
@@ -739,11 +738,12 @@
 								Conflicts
 							</span>
 							<span class="typography-monospace-regular font-normal"
-								>{conflicts.length}</span
+								>{conflicts.length}
+								{conflicts.length === 1 ? "file" : "files"}</span
 							>
 						</summary>
 						<div class="min-h-0 overflow-hidden">
-							<div class="max-h-76 overflow-y-auto">
+							<div class="max-h-76 overflow-auto">
 								<div class="flex flex-col gap-2 py-2">
 									{#each shownConflicts as conflict (conflict.filename)}
 										{@const anchor = conflictAnchor(conflict.filename)}
@@ -759,7 +759,7 @@
 														)
 												: undefined}
 											class={[
-												"truncate px-2 typography-monospace-regular",
+												"block w-max min-w-full px-2 whitespace-nowrap typography-monospace-regular",
 												anchor && "cursor-pointer hover:underline"
 											]}
 											title={conflict.filename}
