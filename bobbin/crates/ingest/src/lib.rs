@@ -12,7 +12,8 @@ use bobbin_edge_index::{
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
 use bobbin_resolver::{
-    IdentityResolver, NormalizeRepoRefs, decode_canon_or_upgrade_bytes, synthesize_created_at,
+    IdentityResolver, NormalizeRepoRefs, RepoClaim, decode_canon_or_upgrade_bytes,
+    synthesize_created_at,
 };
 use bobbin_runtime::{
     Clock, Entropy, NetworkError, RuntimeHasher, UnixMicros, WsConn, WsMessage, WsStream,
@@ -886,14 +887,17 @@ enum PendingOp {
         source: AtUri<DefaultStr>,
         nsid: Nsid<DefaultStr>,
     },
-    // a native knot is authoritative for this record. any copy indexed
-    // while the knot was still legacy has to go too
-    KnotOwned {
+    // somebody else owns this record, so any copy we indexed earlier has to go too
+    NotIndexed {
         source: AtUri<DefaultStr>,
         nsid: Nsid<DefaultStr>,
         cid: Option<Cid<DefaultStr>>,
+        detail: &'static str,
     },
 }
+
+const KNOT_AUTHORITATIVE: &str = "the knot is authoritative for this record";
+const STALE_RENAME_ALIAS: &str = "a newer sh.tangled.repo record owns this repoDid";
 
 struct Prepared {
     pending: Pending,
@@ -912,7 +916,7 @@ struct Resolved {
 fn pending_nsid(op: &PendingOp) -> Option<&Nsid<DefaultStr>> {
     match op {
         PendingOp::Upsert(pieces) => Some(&pieces.nsid),
-        PendingOp::Delete { nsid, .. } | PendingOp::KnotOwned { nsid, .. } => Some(nsid),
+        PendingOp::Delete { nsid, .. } | PendingOp::NotIndexed { nsid, .. } => Some(nsid),
         PendingOp::Parked { nsid, .. } => Some(nsid),
         PendingOp::Noop
         | PendingOp::Identity(_)
@@ -964,11 +968,22 @@ async fn claim_pending<S: SearchSink + 'static>(
     mut pending: Pending,
     ctx: &PipelineCtx<'_, S>,
 ) -> Pending {
+    let mut refused = None;
     match &mut pending.op {
         PendingOp::Upsert(pieces) => {
             evict_from_buffer(ctx.buffer, &pieces.source).await;
             if let Record::Repo(repo) = &pieces.parsed {
-                pieces.supersedes = claim_repo(&pieces.source, repo, ctx).await;
+                match claim_repo(&pieces.source, repo, ctx).await {
+                    RepoClaim::Current { displaced } => pieces.supersedes = displaced,
+                    RepoClaim::Superseded { .. } => {
+                        refused = Some(PendingOp::NotIndexed {
+                            source: pieces.source.clone(),
+                            nsid: pieces.nsid.clone(),
+                            cid: pieces.cid.clone(),
+                            detail: STALE_RENAME_ALIAS,
+                        });
+                    }
+                }
             }
         }
         PendingOp::Rejected { source, .. } => evict_from_buffer(ctx.buffer, source).await,
@@ -980,35 +995,42 @@ async fn claim_pending<S: SearchSink + 'static>(
                 ctx.resolver.forget(&ident.owner, &ident.rkey).await;
             }
         }
-        PendingOp::KnotOwned { source, .. } => evict_from_buffer(ctx.buffer, source).await,
+        PendingOp::NotIndexed { source, .. } => evict_from_buffer(ctx.buffer, source).await,
         PendingOp::Noop
         | PendingOp::Identity(_)
         | PendingOp::Account(_)
         | PendingOp::Parked { .. } => {}
     }
+    if let Some(op) = refused {
+        pending.op = op;
+    }
     pending
 }
 
-/// takes the rkey for this repo and hands back the ident it displaced, if any
 async fn claim_repo<S: SearchSink + 'static>(
     source: &AtUri<DefaultStr>,
     repo: &RepoRecord<DefaultStr>,
     ctx: &PipelineCtx<'_, S>,
-) -> Option<RepoIdent> {
-    let ident = repo_ident_of(source)?;
+) -> RepoClaim {
+    let Some(ident) = repo_ident_of(source) else {
+        return RepoClaim::Current { displaced: None };
+    };
     if let Some(shadow) = ctx.shadow {
         shadow.note_observed(&ident.owner, &ident.rkey).await;
     }
-    let supersedes = ctx
+    let claim = ctx
         .resolver
         .observe(
             ident.owner.clone(),
             ident.rkey.clone(),
             repo.repo_did.clone(),
             repo.name.clone(),
+            &repo.created_at,
         )
         .await;
-    if let Some(prior) = supersedes.as_ref()
+    if let RepoClaim::Current {
+        displaced: Some(prior),
+    } = &claim
         && let Some(prior_uri) = repo_ident_uri(prior)
     {
         evict_from_buffer(ctx.buffer, &prior_uri).await;
@@ -1021,7 +1043,7 @@ async fn claim_repo<S: SearchSink + 'static>(
             None => registry.observe_host(&host),
         }
     }
-    supersedes
+    claim
 }
 
 async fn resolve_stage<S: SearchSink + 'static>(
@@ -1180,7 +1202,12 @@ async fn prepare_record<S: SearchSink + 'static>(
                     if let Some(registry) = ctx.knot_registry {
                         registry.forget_legacy_member(&source);
                     }
-                    return PendingOp::KnotOwned { source, nsid, cid };
+                    return PendingOp::NotIndexed {
+                        source,
+                        nsid,
+                        cid,
+                        detail: KNOT_AUTHORITATIVE,
+                    };
                 }
                 AclDisposition::LegacyMember { host } => {
                     if let Some(registry) = ctx.knot_registry {
@@ -1573,17 +1600,19 @@ async fn commit_pending<S: SearchSink + 'static>(
                 outcome: RecordOutcome::Deleted,
             })
         }
-        PendingOp::KnotOwned { source, nsid, cid } => {
+        PendingOp::NotIndexed {
+            source,
+            nsid,
+            cid,
+            detail,
+        } => {
             delete_record_indexes(store, issue_states, pull_statuses, &source, &nsid);
             records.remove(&source);
             search.remove(&source).await;
             Some(Settlement {
                 source,
                 cid: settle_cid(cid.as_ref()),
-                outcome: RecordOutcome::rejected(
-                    Rejection::NotIndexed,
-                    Some("the knot is authoritative for this record"),
-                ),
+                outcome: RecordOutcome::rejected(Rejection::NotIndexed, Some(detail)),
             })
         }
     };
@@ -1772,6 +1801,7 @@ mod tests {
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
     use bobbin_types::search::NoopSearchSink;
+    use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::handle::Handle;
     use jacquard_common::types::nsid::Nsid;
     use jacquard_common::types::tid::Tid;
@@ -1989,7 +2019,7 @@ mod tests {
         let native =
             prepare_frame(member_frame(1, "aaaaaaaaaaaaz", &native_host), &ctx, now()).await;
         assert!(
-            matches!(native.op, PendingOp::KnotOwned { .. }),
+            matches!(native.op, PendingOp::NotIndexed { .. }),
             "member record for a native knot must be dropped"
         );
 
@@ -3330,6 +3360,92 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_backfilled_rename_alias_cannot_steal_the_repo_did() {
+        let (store, issue_states, pull_statuses, cov, resolver) = fresh();
+        let identity = detached_identity();
+        let search = NoopSearchSink;
+        let records = NoopRecordStore;
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            issue_states: &issue_states,
+            pull_statuses: &pull_statuses,
+            coverage: &cov,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            knot_registry: None,
+            knot_gate: None,
+            settlements: None,
+        };
+        let repo_frame = |id: u64, rkey: &str, created_at: &str| {
+            parse_frame(json!({
+                "id": id,
+                "type": "record",
+                "record": {
+                    "live": false,
+                    "did": "did:plc:oppi",
+                    "rev": fresh_tid().as_str(),
+                    "collection": "sh.tangled.repo",
+                    "rkey": rkey,
+                    "action": "create",
+                    "record": {
+                        "$type": "sh.tangled.repo",
+                        "createdAt": created_at,
+                        "knot": "knot1.tangled.sh",
+                        "repoDid": "did:plc:abalone"
+                    }
+                }
+            }))
+        };
+        // a backfill replays a repo in rkey order, so the alias trails what replaced it
+        let mut settled = Vec::new();
+        for frame in [
+            repo_frame(1, "stinkpot", "2026-07-24T14:33:33Z"),
+            repo_frame(2, "tortu", "2026-07-20T19:26:39Z"),
+        ] {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = claim_pending(pending, &ctx).await;
+            let pending = resolve_pending(pending, &ctx).await;
+            settled.push(commit_pending(pending, &ctx).await);
+        }
+
+        let owner = Did::new_owned("did:plc:oppi").unwrap();
+        let stinkpot = RepoIdent::new(owner.clone(), rkey("stinkpot"));
+        assert_eq!(
+            resolver
+                .lookup_by_repo_did(&Did::new_owned("did:plc:abalone").unwrap())
+                .await,
+            Some(stinkpot.clone()),
+            "the newest record owns the repoDid, whichever rkey the replay ends on",
+        );
+        assert_eq!(
+            resolver.lookup_by_name(&owner, "tortu").await,
+            Some(stinkpot),
+            "the old name has to answer with the repo as it stands now",
+        );
+        let key = bobbin_types::ids::EdgeKey::new(
+            Nsid::new_static("sh.tangled.repo").unwrap(),
+            did_subj("did:plc:oppi"),
+        );
+        assert_eq!(
+            store.sources_for(&key),
+            vec![AtUri::new_owned("at://did:plc:oppi/sh.tangled.repo/stinkpot").unwrap()],
+            "only the renamed repo belongs in the owner's index",
+        );
+        assert_eq!(
+            settled.pop().flatten().map(|s| s.outcome),
+            Some(RecordOutcome::rejected(
+                Rejection::NotIndexed,
+                Some(STALE_RENAME_ALIAS)
+            )),
+            "the alias is refused on purpose, so a writer polling for it is told",
+        );
+    }
+
+    #[tokio::test]
     async fn unresolvable_repo_subject_drops_edge() {
         let (store, issue_states, pull_statuses, cov, resolver) = fresh();
         let star: HydrantFrame = parse_frame(json!({
@@ -3514,6 +3630,7 @@ mod tests {
                 Rkey::new_owned("abcabcabcabcz").unwrap(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
                 None,
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         let issue: HydrantFrame = parse_frame(json!({
@@ -3583,6 +3700,7 @@ mod tests {
                 Rkey::new_owned("abcabcabcabcz").unwrap(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
                 None,
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         let search = RecordingSearchSink::default();
@@ -3758,6 +3876,7 @@ mod tests {
                 Rkey::new_owned("core").unwrap(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
                 None,
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         handle_frame(
@@ -3862,6 +3981,7 @@ mod tests {
                 rkey.clone(),
                 Some(Did::new_owned("did:plc:abalone").unwrap()),
                 None,
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         resolver.observe_rkey(owner.clone(), rkey.clone()).await;
@@ -4034,7 +4154,13 @@ mod tests {
         let slow_rkeys: [Rkey<DefaultStr>; 2] = [rkey("slowrkeyaa01"), rkey("slowrkeyaa02")];
         for r in &fast_rkeys {
             resolver
-                .observe(owner.clone(), r.clone(), Some(abalone.clone()), None)
+                .observe(
+                    owner.clone(),
+                    r.clone(),
+                    Some(abalone.clone()),
+                    None,
+                    &Datetime::raw_str("2026-05-01T00:00:00Z"),
+                )
                 .await;
         }
 
