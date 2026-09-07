@@ -546,19 +546,21 @@
 					? 'opacity-100'
 					: 'pointer-events-none opacity-0'}"
 			>
-				<div class="flex items-center gap-2">
-					<h1 class="typography-paragraph-large">
+				<div class="flex min-w-0 flex-1 items-center gap-2">
+					<h1 class="min-w-0 truncate typography-paragraph-large">
 						<span class="font-medium">{pull.title}</span>
 						<span class="text-foreground-muted">#{pull.rkey}</span>
 					</h1>
-					<TicketInfoBar
-						isPull
-						state={pull.state}
-						authorHandle={pull.author.handle}
-						authorDid={pull.author.did}
-						createdAt={pull.createdAt}
-						openedBy
-					/>
+					<div class="shrink-0 overflow-hidden">
+						<TicketInfoBar
+							isPull
+							state={pull.state}
+							authorHandle={pull.author.handle}
+							authorDid={pull.author.did}
+							createdAt={pull.createdAt}
+							openedBy
+						/>
+					</div>
 				</div>
 				{#if !discussionOpen}
 					<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
@@ -759,7 +761,7 @@
 														)
 												: undefined}
 											class={[
-												"block w-max min-w-full px-2 whitespace-nowrap typography-monospace-regular",
+												"block w-max min-w-full px-2 typography-monospace-regular whitespace-nowrap",
 												anchor && "cursor-pointer hover:underline"
 											]}
 											title={conflict.filename}
