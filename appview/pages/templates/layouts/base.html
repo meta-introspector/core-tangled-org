@@ -1,6 +1,6 @@
 {{ define "layouts/base" }}
     <!doctype html>
-    <html lang="en"{{ if or (eq .ThemePreference "dark") (eq .ThemePreference "light") }} data-theme="{{ .ThemePreference }}"{{ end }}>
+    <html lang="en" data-theme-preference="{{ or .ThemePreference "auto" }}"{{ if or (eq .ThemePreference "dark") (eq .ThemePreference "light") }} data-theme="{{ .ThemePreference }}"{{ end }}>
         <head>
             <meta charset="UTF-8" />
             <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
@@ -41,8 +41,14 @@
             <link rel="preload" href="/static/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin />
 
             <script>
-              if (!document.documentElement.dataset.theme && matchMedia('(prefers-color-scheme: dark)').matches)
-                document.documentElement.dataset.theme = 'dark';
+              (function () {
+                const root = document.documentElement;
+                if (root.dataset.themePreference !== 'auto') return;
+                const query = matchMedia('(prefers-color-scheme: dark)');
+                const apply = () => root.dataset.theme = query.matches ? 'dark' : 'light';
+                apply();
+                query.addEventListener('change', apply);
+              })();
             </script>
             <link rel="stylesheet" href="/static/tw.css?{{ cssContentHash }}" type="text/css" />
 
@@ -55,7 +61,7 @@
                 script.onload = async () => {
                   mermaid.initialize({
                     startOnLoad: true,
-                    theme: window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'default',
+                    theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default',
                   });
                   await mermaid.run({ nodes });
                 };
