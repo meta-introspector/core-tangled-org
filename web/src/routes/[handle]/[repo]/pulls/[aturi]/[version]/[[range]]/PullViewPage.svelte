@@ -66,7 +66,6 @@
 	import PullCommitListDiff from "$lib/components/repo/pulls/PullCommitListDiff.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { PageData } from "./$types";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
 
 	type PullViewData = PageData &
@@ -195,6 +194,7 @@
 	const CONFLICT_PREVIEW_COUNT = 10;
 
 	let allConflictsShown = $state(false);
+	let conflictsPreviewHeight = $state<number | undefined>(undefined);
 
 	const conflicts = $derived(check.data?.conflicts ?? []);
 	const shownConflicts = $derived(
@@ -730,7 +730,6 @@
 			>
 				{#if conflicts.length}
 					<details
-						open
 						class="conflicts group flex flex-col overflow-hidden rounded-sm border border-border-default bg-background-default"
 						style:--rail-duration="{CROSSFADE_DURATION}ms"
 						style:--rail-easing={CROSSFADE_EASING}
@@ -744,12 +743,19 @@
 								/>
 								Conflicts
 							</span>
-							<span class="typography-monospace-regular font-normal"
-								>{conflicts.length}</span
+							<span class="typography-paragraph-regular font-normal"
+								>{conflicts.length}
+								{conflicts.length === 1 ? "file" : "files"}</span
 							>
 						</summary>
 						<div class="min-h-0 overflow-hidden">
-							<div class="max-h-76 overflow-y-auto">
+							<div
+								bind:clientHeight={conflictsPreviewHeight}
+								class={["h-fit", allConflictsShown && "overflow-auto"]}
+								style={allConflictsShown && conflictsPreviewHeight
+									? `max-height: ${conflictsPreviewHeight}px`
+									: ""}
+							>
 								<div class="flex flex-col gap-2 py-2">
 									{#each shownConflicts as conflict (conflict.filename)}
 										{@const anchor = conflictAnchor(conflict.filename)}
@@ -765,7 +771,7 @@
 														)
 												: undefined}
 											class={[
-												"truncate px-2 typography-monospace-regular",
+												"block w-max min-w-full px-2 whitespace-nowrap typography-monospace-regular",
 												anchor && "cursor-pointer hover:underline"
 											]}
 											title={conflict.filename}
@@ -789,7 +795,6 @@
 							<div class="border-t border-border-default"></div>
 						</div>
 					</details>
-					<Separator />
 				{/if}
 
 				<PullReviewCommentForm
