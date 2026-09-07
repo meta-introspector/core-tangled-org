@@ -215,6 +215,7 @@ mod tests {
     use bobbin_runtime::{RuntimeHasher, SystemClock};
     use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
     use bobbin_slingshot_client::SlingshotClient;
+    use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::recordkey::Rkey;
     use serde_json::{Value, json};
     use std::sync::Arc;
@@ -342,6 +343,7 @@ mod tests {
                     Rkey::new_owned("r1").unwrap(),
                     Some(did(REPO)),
                     None,
+                    &Datetime::raw_str("2026-05-01T00:00:00Z"),
                 )
                 .await;
         }

@@ -14,6 +14,7 @@ use bobbin_types::ids::SubjectRef;
 use bobbin_xrpc::{AppState, router};
 use http::{Request, StatusCode};
 use jacquard_common::DefaultStr;
+use jacquard_common::types::datetime::Datetime;
 use jacquard_common::types::did::Did;
 use jacquard_common::types::nsid::Nsid;
 use jacquard_common::types::recordkey::Rkey;
@@ -114,6 +115,7 @@ impl Harness {
                 record_key.clone(),
                 Some(repo_did.clone()),
                 Some(name.into()),
+                &Datetime::raw_str("2026-05-01T00:00:00Z"),
             )
             .await;
         let uri = format!(
