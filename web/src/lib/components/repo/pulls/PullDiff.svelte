@@ -20,9 +20,9 @@
 	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import repoPullsPulldiffSkeletonFixture from "$lib/bones/repo-pulls-pulldiff--skeleton-fixture.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		deps: PullDiffDeps;
@@ -57,6 +57,33 @@
 	}: Props = $props();
 
 	let treeOpen = $state(true);
+	const TREE_WIDTH = 320;
+	const TREE_MIN_WIDTH = 200;
+	const TREE_MAX_WIDTH = 560;
+	let treeWidth = $state(TREE_WIDTH);
+	let resizing = $state(false);
+	const startResize = (event: PointerEvent) => {
+		const handle = event.currentTarget as HTMLElement;
+		const startX = event.clientX;
+		const startWidth = treeWidth;
+		handle.setPointerCapture(event.pointerId);
+		resizing = true;
+		const move = (moved: PointerEvent) => {
+			treeWidth = Math.min(
+				TREE_MAX_WIDTH,
+				Math.max(TREE_MIN_WIDTH, startWidth + moved.clientX - startX)
+			);
+		};
+		const stop = () => {
+			resizing = false;
+			handle.removeEventListener("pointermove", move);
+			handle.removeEventListener("pointerup", stop);
+			handle.removeEventListener("pointercancel", stop);
+		};
+		handle.addEventListener("pointermove", move);
+		handle.addEventListener("pointerup", stop);
+		handle.addEventListener("pointercancel", stop);
+	};
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
@@ -106,7 +133,7 @@
 {#if loading && !diff}
 	<Bones capture={repoPullsPulldiffSkeletonFixture} />
 {:else}
-	<div bind:this={shell}>
+	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
 			class="sticky flex gap-2 px-2"
@@ -114,7 +141,7 @@
 		>
 			<!-- file tree -->
 			{#if treeOpen}
-				<aside class="flex min-h-0 w-80 shrink-0 flex-col">
+				<aside class="flex min-h-0 shrink-0 flex-col" style:width="{treeWidth}px">
 					<div class="flex min-h-14 items-center bg-background-default py-2">
 						<Button
 							icon={PanelLeftClose}
@@ -131,7 +158,21 @@
 						{/if}
 					</div>
 				</aside>
-				<Separator orientation="vertical" />
+				<div
+					role="separator"
+					aria-orientation="vertical"
+					aria-valuenow={treeWidth}
+					aria-valuemin={TREE_MIN_WIDTH}
+					aria-valuemax={TREE_MAX_WIDTH}
+					class="group hit-area-x-1 z-10 -mx-1 flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 hover:bg-background-subtle"
+					onpointerdown={startResize}
+					ondblclick={() => (treeWidth = TREE_WIDTH)}
+				>
+					<Separator
+						orientation="vertical"
+						class="transition-colors duration-150 group-hover:bg-border-strong"
+					/>
+				</div>
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
