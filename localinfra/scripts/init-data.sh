@@ -79,6 +79,21 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
   done
 )
 
+# addMember only invites -- bob creates a repo below, which needs the knot to
+# see a completed membership: publish the acceptance record on his own repo,
+# then call acceptMembership so the knot picks it up.
+BOB_ACCEPTANCE=at://$BOB_DID/sh.tangled.knot.memberAcceptance/$KNOT_DID
+put_record "$BOB_ACCEPTANCE" "$(jq -nc --arg createdAt "$CREATED_AT" \
+  '{createdAt:$createdAt}')" >/dev/null
+
+accept_token=$(service_token "$BOB_JWT" sh.tangled.knot.acceptMembership "$KNOT_DID")
+curl -fsS -o /dev/null \
+  -H "Content-Type: application/json" \
+  -H "Authorization: Bearer $accept_token" \
+  -d "$(jq -nc --arg acceptance "$BOB_ACCEPTANCE" '{acceptance:$acceptance}')" \
+  "${KNOT_URL}/xrpc/sh.tangled.knot.acceptMembership"
+printf '[knot2] bob accepted membership\n' >&2
+
 # --- repo fixtures ---
 
 # a fork adopts the source's object format, so this lands as sha1 despite knot2
