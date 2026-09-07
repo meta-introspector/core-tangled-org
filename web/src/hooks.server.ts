@@ -12,6 +12,16 @@ export const handle: Handle = async ({ event, resolve }) => {
 		}
 	}
 
+	if (event.url.pathname === "/sitemap.xml" || event.url.pathname.startsWith("/sitemaps/")) {
+		const sitemap = event.platform?.env?.SITEMAP;
+		if (sitemap) {
+			const upstream = new URL(event.request.url);
+			upstream.hostname = "sitemap.internal";
+			return sitemap.fetch(new Request(upstream, event.request));
+		}
+		console.warn("[hooks.server] SITEMAP service binding not configured; sitemap request unhandled");
+	}
+
 	return resolve(event, {
 		// sveltekit blocks atcute fetch handler from reading headers
 		// because it assumes backend APIs might return sensitive headers.

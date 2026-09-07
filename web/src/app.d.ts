@@ -23,6 +23,7 @@ declare global {
 				// "0" disables. defaults to 5 MiB
 				SSR_DIFF_MAX_BYTES?: string;
 				BOBBIN?: { fetch(request: Request): Promise<Response> };
+				SITEMAP?: { fetch(request: Request): Promise<Response> };
 				// verified email → did lookup, populated once by cmd/email-did-migrate
 				EMAIL_DID?: { get(key: string): Promise<string | null> };
 			};
