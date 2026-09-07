@@ -42,7 +42,7 @@ type legacyRefUpdate struct {
 	Ref          string     `json:"ref"`
 	OldSha       string     `json:"oldSha"`
 	NewSha       string     `json:"newSha"`
-	CommitterDid syntax.DID `json:"committerDid"`
+	CommitterDid string     `json:"committerDid"`
 	PushOptions  []string   `json:"pushOptions"`
 }
 
@@ -92,9 +92,14 @@ func legacyRefOp(payload json.RawMessage, commit *Commit) error {
 		Prior:      ParsePriorSha(event.OldSha),
 	}
 	if !newSha.IsZero() {
+		// old knots leave committerDid empty; attribute those pushes to the repo itself
+		editor, err := syntax.ParseDID(event.CommitterDid)
+		if err != nil {
+			editor = event.Repo
+		}
 		record, err := encodeRefRecord(RefRecord{
 			Sha:         newSha,
-			Editor:      event.CommitterDid,
+			Editor:      editor,
 			PushOptions: event.PushOptions,
 		})
 		if err != nil {

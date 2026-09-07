@@ -118,7 +118,7 @@ func TestLegacyFrameReadsAsCommit(t *testing.T) {
 				Repo: "did:plc:scallop",
 				Seq:  11,
 				Records: []RecordOp{refOp(t, "refs/heads/new", zeroSha1,
-					RefRecord{Sha: sha(t, legacyNewSha)})},
+					RefRecord{Sha: sha(t, legacyNewSha), Editor: "did:plc:scallop"})},
 			},
 		},
 		{
@@ -128,7 +128,19 @@ func TestLegacyFrameReadsAsCommit(t *testing.T) {
 				Repo: "did:plc:scallop",
 				Seq:  11,
 				Records: []RecordOp{refOp(t, "refs/heads/new", "",
-					RefRecord{Sha: sha(t, legacyNewSha)})},
+					RefRecord{Sha: sha(t, legacyNewSha), Editor: "did:plc:scallop"})},
+			},
+		},
+		{
+			name: "push with an empty committerDid",
+			frame: `{"nsid":"sh.tangled.git.refUpdate","created":11,` +
+				`"event":{"ref":"refs/heads/main","repo":"did:plc:scallop","committerDid":"",` +
+				`"oldSha":"` + legacyOldSha + `","newSha":"` + legacyNewSha + `"}}`,
+			want: Commit{
+				Repo: "did:plc:scallop",
+				Seq:  11,
+				Records: []RecordOp{refOp(t, "refs/heads/main", legacyOldSha,
+					RefRecord{Sha: sha(t, legacyNewSha), Editor: "did:plc:scallop"})},
 			},
 		},
 		{
