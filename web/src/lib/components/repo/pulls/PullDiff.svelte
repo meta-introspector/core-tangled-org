@@ -40,7 +40,7 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
-		stickyTop?: "page" | "viewport";
+		hasPageHeader?: boolean;
 	}
 
 	let {
@@ -53,10 +53,38 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		stickyTop = "page"
+		hasPageHeader = true
 	}: Props = $props();
 
 	let treeOpen = $state(true);
+	let shell = $state<HTMLDivElement>();
+	let dock = $state(0);
+	let diffScroll = $state(0);
+	const HEADER_HEIGHT = 60;
+	const GAP = 16;
+	const stickyTop = $derived(hasPageHeader ? HEADER_HEIGHT : 0);
+	const maxHeight = $derived(
+		hasPageHeader ? `calc(100svh - ${HEADER_HEIGHT + GAP}px)` : "100svh"
+	);
+	const dockOffset = $derived(hasPageHeader ? HEADER_HEIGHT : GAP);
+	$effect(() => {
+		const element = shell;
+		if (!element) return;
+		const measure = () => {
+			dock = window.scrollY + element.getBoundingClientRect().top - dockOffset;
+		};
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(element);
+		window.addEventListener("scroll", measure, { passive: true });
+		window.addEventListener("resize", measure);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("scroll", measure);
+			window.removeEventListener("resize", measure);
+		};
+	});
+	const dockTop = () => dock;
 	// only pages without a url for it keep the style here, so the toolbar and the
 	// address bar can never disagree
 	let localStyle = $state<DiffStyle>(routeStyle);
@@ -78,161 +106,152 @@
 {#if loading && !diff}
 	<Bones capture={repoPullsPulldiffSkeletonFixture} />
 {:else}
-	<Card padding="none" class="flex gap-2 px-2">
-		<!-- file tree -->
-		{#if treeOpen}
-			<aside
-				class={[
-					"sticky flex w-80 shrink-0 flex-col self-start",
-					stickyTop === "viewport"
-						? "top-0 max-h-svh"
-						: "top-11 max-h-[calc(100vh-3.75rem)]"
-				]}
-			>
-				<div
-					class={[
-						"sticky flex min-h-14 items-center bg-background-default py-2",
-						stickyTop === "viewport" ? "top-0" : "top-11"
-					]}
-				>
-					<Button
-						icon={PanelLeftClose}
-						title="Collapse file tree"
-						onclick={() => (treeOpen = false)}
-						variant="ghost"
-					/>
-				</div>
-				<div class="min-h-0 flex-1 scrollbar-gutter-stable overflow-y-auto">
-					{#if diff}
-						<DiffFileTree files={diff.files} onSelect={jumpToFile} />
-					{/if}
-				</div>
-			</aside>
-			<Separator orientation="vertical" />
-		{/if}
-		<!-- diffs: a sized flex column, so the scroller takes exactly the room the
-		     toolbar leaves. a fixed height cannot: the toolbar wraps on narrow
-		     windows and the difference paints as dead space under the last card -->
-		<div
-			class={[
-				"flex min-w-0 flex-1 flex-col self-start",
-				stickyTop === "viewport" ? "h-svh" : "h-[calc(100vh-3.75rem)]"
-			]}
+	<div bind:this={shell}>
+		<Card
+			padding="none"
+			class="sticky flex gap-2 px-2"
+			style="top: {stickyTop}px; max-height: {maxHeight}"
 		>
-			<div
-				class={[
-					// nowrap: a wrapped toolbar grows past the space the file
-					// headers dock under. not sticky: the scroll is virtualized
-					// inside the container below, so stickiness only ever
-					// covered the docked file headers
-					"flex min-h-14 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
-				]}
-			>
-				<div class="{treeOpen ? 'pl-1' : ''} flex items-center gap-3">
-					{#if !treeOpen}
+			<!-- file tree -->
+			{#if treeOpen}
+				<aside class="flex min-h-0 w-80 shrink-0 flex-col">
+					<div class="flex min-h-14 items-center bg-background-default py-2">
 						<Button
-							title="Expand file tree"
-							icon={ListTree}
-							onclick={() => (treeOpen = true)}
+							icon={PanelLeftClose}
+							title="Collapse file tree"
+							onclick={() => (treeOpen = false)}
 							variant="ghost"
 						/>
-					{/if}
-					{#if diff}
-						<DiffStatPill stat={diff.stat} />
-						<span class="text-foreground-muted">
-							{diff.files.length} changed {diff.files.length === 1 ? "file" : "files"}
-						</span>
-					{/if}
-				</div>
-				<div class="flex gap-2">
-					<Button
-						icon={allOpen ? FoldVertical : UnfoldVertical}
-						title={allOpen ? "Collapse lines" : "Expand lines"}
-						onclick={() => setAllOpen(!allOpen)}
-						variant="ghost">{allOpen ? "Collapse" : "Expand"}</Button
+					</div>
+					<div
+						class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
 					>
-					{#if downloadUrls}
-						<Dropdown
-							variant="button"
-							buttonVariant="ghost"
-							align="right"
-							label="Download commit"
-						>
-							{#snippet trigger()}
-								<FileDown />
-								Download commit
-							{/snippet}
-							<DropdownItem
-								href={downloadUrls.patch as "/"}
-								data-sveltekit-reload
-								icon={FileCode}
-								aria-label="As a patch file"
-								><span class="hidden sm:inline" aria-hidden="true"
-									>As a patch file</span
-								>
-							</DropdownItem>
-							<DropdownItem
-								href={downloadUrls.diff as "/"}
-								data-sveltekit-reload
-								icon={FileDiff}
-								aria-label="As a diff file"
-								><span class="hidden sm:inline" aria-hidden="true"
-									>As a diff file</span
-								>
-							</DropdownItem>
-						</Dropdown>
-					{/if}
-					<ButtonGroup>
-						{#each ["unified", "split"] as const as style (style)}
-							<Button
-								icon={style === "split"
-									? SquareSplitHorizontal
-									: SquareSplitVertical}
-								title="{style === 'split' ? 'Split' : 'Unified'} diff"
-								href={styleHref ? (styleHref(style) as "/") : undefined}
-								data-sveltekit-replacestate
-								data-sveltekit-noscroll
-								onclick={styleHref ? undefined : () => (localStyle = style)}
-								{...segmentProps(diffStyle === style)}
-							>
-								{style === "split" ? "Split" : "Unified"}
-							</Button>
-						{/each}
-					</ButtonGroup>
-				</div>
-			</div>
-			{#if error}
-				<div
-					class="flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
-				>
-					<span>{error}</span>
-				</div>
-			{:else if diff && diff.files.length > 0}
-				<!-- a new diff gets a fresh fill pool by teardown, so a version switch
-			     cannot show the previous version's text under a repeated file path -->
-				{#key diff}
-					<PullDiffFiles
-						{deps}
-						{diff}
-						{diffStyle}
-						{patch}
-						bind:this={files}
-						{isOpen}
-						onSetOpen={(key, open) => (openStates[key] = open)}
-						patchUrl={patchUrl ?? downloadUrls?.diff}
-					/>
-				{/key}
-			{:else if diff}
-				<div
-					class="flex min-h-32 items-center justify-center rounded-sm border border-border-default bg-background-info-subtle p-4 typography-paragraph-regular text-foreground-info"
-				>
-					<span>No change between two revisions.</span>
-				</div>
-			{:else}
-				<div class="flex min-h-32 items-center justify-center text-foreground-subtle">
-					<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
-				</div>
+						{#if diff}
+							<DiffFileTree files={diff.files} onSelect={jumpToFile} />
+						{/if}
+					</div>
+				</aside>
+				<Separator orientation="vertical" />
 			{/if}
-		</div>
-	</Card>
+			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
+		     toolbar leaves -->
+			<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+				<!-- nowrap: a wrapped toolbar grows past the space the file
+			     headers dock under -->
+				<div
+					class="flex min-h-14 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
+				>
+					<div class="{treeOpen ? 'pl-1' : ''} flex items-center gap-3">
+						{#if !treeOpen}
+							<Button
+								title="Expand file tree"
+								icon={ListTree}
+								onclick={() => (treeOpen = true)}
+								variant="ghost"
+							/>
+						{/if}
+						{#if diff}
+							<DiffStatPill stat={diff.stat} />
+							<span class="text-foreground-muted">
+								{diff.files.length} changed {diff.files.length === 1
+									? "file"
+									: "files"}
+							</span>
+						{/if}
+					</div>
+					<div class="flex gap-2">
+						<Button
+							icon={allOpen ? FoldVertical : UnfoldVertical}
+							title={allOpen ? "Collapse lines" : "Expand lines"}
+							onclick={() => setAllOpen(!allOpen)}
+							variant="ghost">{allOpen ? "Collapse" : "Expand"}</Button
+						>
+						{#if downloadUrls}
+							<Dropdown
+								variant="button"
+								buttonVariant="ghost"
+								align="right"
+								label="Download commit"
+							>
+								{#snippet trigger()}
+									<FileDown />
+									Download commit
+								{/snippet}
+								<DropdownItem
+									href={downloadUrls.patch as "/"}
+									data-sveltekit-reload
+									icon={FileCode}
+									aria-label="As a patch file"
+									><span class="hidden sm:inline" aria-hidden="true"
+										>As a patch file</span
+									>
+								</DropdownItem>
+								<DropdownItem
+									href={downloadUrls.diff as "/"}
+									data-sveltekit-reload
+									icon={FileDiff}
+									aria-label="As a diff file"
+									><span class="hidden sm:inline" aria-hidden="true"
+										>As a diff file</span
+									>
+								</DropdownItem>
+							</Dropdown>
+						{/if}
+						<ButtonGroup>
+							{#each ["unified", "split"] as const as style (style)}
+								<Button
+									icon={style === "split"
+										? SquareSplitHorizontal
+										: SquareSplitVertical}
+									title="{style === 'split' ? 'Split' : 'Unified'} diff"
+									href={styleHref ? (styleHref(style) as "/") : undefined}
+									data-sveltekit-replacestate
+									data-sveltekit-noscroll
+									onclick={styleHref ? undefined : () => (localStyle = style)}
+									{...segmentProps(diffStyle === style)}
+								>
+									{style === "split" ? "Split" : "Unified"}
+								</Button>
+							{/each}
+						</ButtonGroup>
+					</div>
+				</div>
+				{#if error}
+					<div
+						class="flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
+					>
+						<span>{error}</span>
+					</div>
+				{:else if diff && diff.files.length > 0}
+					<!-- a new diff gets a fresh fill pool by teardown, so a version switch
+			     cannot show the previous version's text under a repeated file path -->
+					{#key diff}
+						<PullDiffFiles
+							{deps}
+							{diff}
+							{diffStyle}
+							{patch}
+							{dockTop}
+							onScrollExtent={(max) => (diffScroll = max)}
+							bind:this={files}
+							{isOpen}
+							onSetOpen={(key, open) => (openStates[key] = open)}
+							patchUrl={patchUrl ?? downloadUrls?.diff}
+						/>
+					{/key}
+				{:else if diff}
+					<div
+						class="flex min-h-32 items-center justify-center rounded-sm border border-border-default bg-background-info-subtle p-4 typography-paragraph-regular text-foreground-info"
+					>
+						<span>No change between two revisions.</span>
+					</div>
+				{:else}
+					<div class="flex min-h-32 items-center justify-center text-foreground-subtle">
+						<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
+					</div>
+				{/if}
+			</div>
+		</Card>
+		<div aria-hidden="true" style:height="{diffScroll}px"></div>
+	</div>
 {/if}

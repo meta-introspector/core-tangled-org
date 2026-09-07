@@ -22,6 +22,8 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with this diff's file list */
 		patch?: PatchStream;
+		dockTop?: () => number;
+		onScrollExtent?: (max: number) => void;
 	}
 
 	let {
@@ -31,7 +33,9 @@
 		isOpen = () => true,
 		onSetOpen,
 		patchUrl,
-		patch
+		patch,
+		dockTop,
+		onScrollExtent
 	}: Props = $props();
 
 	// parsed metadata only: raw text is dropped after parsing. a map, because
@@ -149,7 +153,7 @@
      a diff of this size -->
 <!-- fills whatever the sticky toolbar leaves of the column, so the scroller
      always reaches the bottom of the card -->
-<div class="flex min-h-0 flex-1 flex-col">
+<div class="flex min-h-0 shrink grow basis-auto flex-col">
 	<DiffCodeView
 		bind:this={view}
 		files={viewFiles}
@@ -157,6 +161,8 @@
 		{diffStyle}
 		{isOpen}
 		onSetOpen={(key, open) => onSetOpen?.(key, open)}
+		{dockTop}
+		{onScrollExtent}
 		onWant={(key) => queue.want(key)}
 		onFocus={(key) => queue.focus(key)}
 	/>
