@@ -45,7 +45,7 @@
 		title: "Repo/Pulls/PullCommitListDiff",
 		component: PullCommitListDiff,
 		tags: ["autodocs"],
-		args: { commits, commitRange: { start: 0, end: commits.length - 1 } }
+		args: { commits, commitRange: { start: 0, end: commits.length } }
 	});
 </script>
 
@@ -54,7 +54,7 @@
 
 	// the story is the owner: it holds the picked range and only moves it when
 	// `oncommitCommits` asks, same as the real page's confirmCommits
-	let picked = $state<Range>({ start: 0, end: commits.length - 1 });
+	let picked = $state<Range>({ start: 0, end: commits.length });
 </script>
 
 {#snippet frame(args: Props)}
@@ -69,7 +69,7 @@
 	{/snippet}
 </Story>
 
-<Story name="Narrowed to the latest commit" args={{ commitRange: { start: 0, end: 0 } }}>
+<Story name="Narrowed to the latest commit" args={{ commitRange: { start: 0, end: 1 } }}>
 	{#snippet template(args)}
 		{@render frame(args)}
 	{/snippet}
@@ -96,8 +96,7 @@
 				commitRange={picked}
 				oncommitCommits={(next) => (picked = next)}
 			/>
-			<output class="typography-monospace-small">picked v{picked.start}..v{picked.end}</output
-			>
+			<output class="typography-monospace-small">picked {picked.start}..{picked.end}</output>
 		</Card>
 	{/snippet}
 </Story>

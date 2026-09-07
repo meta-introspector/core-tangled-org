@@ -1,12 +1,10 @@
 <script lang="ts">
-	import type { CommitSummary } from "$lib/components/repo/types";
-
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
-	import RangeSelector, {
-		type Range,
-		type RowActions
-	} from "$lib/components/ui/RangeSelector.svelte";
+	import type { CommitSummary } from "$lib/components/repo/types";
+	import { type Range } from "$lib/components/ui/RangeSelector.svelte";
+	import GraphCell, { type Band } from "$lib/components/ui/GraphCell.svelte";
 	import Link from "$lib/components/ui/Link.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import PullCommitRow from "$lib/components/repo/pulls/PullCommitRow.svelte";
 
 	interface Props {
@@ -18,34 +16,88 @@
 
 	let { commits, pipelineStatuses, commitRange, oncommitCommits }: Props = $props();
 
-	const items = $derived<(CommitSummary | "base")[]>([...commits, "base"]);
+	// two selections only: the whole set of commits, or exactly one of them
+	const isWhole = $derived(commitRange.start === 0 && commitRange.end >= commits.length);
+	const selected = $derived(isWhole ? -1 : commitRange.start);
+
+	const listRange = $derived({ start: 0, end: commits.length - 1 });
+
+	function band(i: number, { start, end }: Range): Band {
+		if (i < start || i > end) return "none";
+		if (start === end) return "only";
+		if (i === start) return "first";
+		if (i === end) return "last";
+		return "middle";
+	}
+
+	const selectTotal = () => oncommitCommits({ start: 0, end: commits.length });
+	const selectCommit = (i: number) => oncommitCommits({ start: i, end: i + 1 });
+
+	let palette = $derived(
+		isWhole
+			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-subtle)"
+			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle)"
+	);
 </script>
 
-{#snippet row(i: number, item: CommitSummary | "base", actions: RowActions)}
-	{#if item === "base"}
-		<div
-			role="none"
-			onpointerenter={actions.onpointerenter}
-			onpointerleave={actions.onpointerleave}
-			class="flex h-10 flex-1 items-center px-3"
+{#snippet selectAllRow()}
+	<div
+		class="relative flex min-h-10 rounded-sm outline-border-default {isWhole
+			? 'bg-background-inset outline'
+			: 'hover:bg-background-subtle'}"
+	>
+		<button
+			class="relative size-10 cursor-pointer"
+			aria-label="Show total diff"
+			onclick={selectTotal}
 		>
-			<Link onclick={actions.onclick}>Base</Link>
+			<GraphCell class="h-13" band="only" direction="horizontal" fill tail />
+			<GraphCell
+				band={isWhole ? "only" : "none"}
+				direction="horizontal"
+				fill
+				tail
+				style="--graph-line: var(--range-accent)"
+				class="absolute top-0 left-0 z-10"
+			/>
+		</button>
+		<div class="flex h-10 flex-1 items-center px-3">
+			<Link onclick={selectTotal}>All commits</Link>
 		</div>
-	{:else}
-		<PullCommitRow
-			commit={item}
-			{pipelineStatuses}
-			highlight={commitRange.start == i}
-			{...actions}
-		/>
-	{/if}
+	</div>
 {/snippet}
 
-<RangeSelector
-	{items}
-	{row}
-	minLength={2}
-	muteFullSelection
-	mode="select-top"
-	bind:range={() => commitRange, (next) => oncommitCommits(next)}
-/>
+<div style={palette}>
+	{@render selectAllRow()}
+	<Separator class="my-2.5" />
+	{#each commits as commit, i (i)}
+		{@const isSelected = selected === i}
+		<div
+			class="relative flex min-h-10 rounded-sm outline-border-default {isSelected
+				? 'bg-background-inset outline'
+				: 'hover:bg-background-subtle'}"
+		>
+			<button
+				class="relative inset-y-0 w-10 cursor-pointer"
+				aria-label="Show changes in {commit.shortHash}"
+				onclick={() => selectCommit(i)}
+			>
+				<GraphCell band={band(i, listRange)} tail class="absolute inset-y-0" />
+				<GraphCell
+					band={isSelected || selected < 0 ? "only" : "none"}
+					direction="horizontal"
+					fill={isSelected}
+					tail
+					style="--graph-line: var(--range-accent)"
+					class="absolute top-0 left-0 z-10 h-13"
+				/>
+			</button>
+			<PullCommitRow
+				{commit}
+				{pipelineStatuses}
+				highlight={isSelected || (i == 0 && selected < 0)}
+				onclick={() => selectCommit(i)}
+			/>
+		</div>
+	{/each}
+</div>
