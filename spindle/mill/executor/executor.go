@@ -100,7 +100,7 @@ type reservation struct {
 
 	committed                  bool
 	cancelled                  bool
-	cancel                     context.CancelFunc
+	cancel                     context.CancelCauseFunc
 	ttlTimer                   *time.Timer
 	stopTail                   func()
 	runDone                    chan struct{}
@@ -186,9 +186,13 @@ func (e *Executor) Connect(ctx context.Context) {
 		if ctx.Err() != nil {
 			break
 		}
+		started := time.Now()
 		err := e.runSession(ctx)
 		if ctx.Err() != nil {
 			break
+		}
+		if time.Since(started) >= dialBackoffMax {
+			backoff = dialBackoffMin
 		}
 		e.l.Warn("mill session ended; reconnecting", "err", err, "backoff", backoff)
 		select {
@@ -664,7 +668,7 @@ func (e *Executor) handleCommit(ctx context.Context, cl *millv1.CommitLease) {
 		runSpan.SetAttributes(attrs...)
 	}
 
-	jobCtx, cancel := context.WithCancel(runCtx)
+	jobCtx, cancel := context.WithCancelCause(runCtx)
 	if cl.GetMillRecordsTerminalMetrics() {
 		jobCtx = observability.WithWorkflowTerminalObserver(jobCtx, func(_, _, failureClass, reason string) {
 			e.mu.Lock()
@@ -745,7 +749,7 @@ func (e *Executor) handleCancel(leaseID string) {
 
 	e.sendCancelAck(leaseID)
 	if cancel != nil {
-		cancel()
+		cancel(engine.ErrWorkflowCanceled)
 	}
 }
 

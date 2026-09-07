@@ -1,8 +1,10 @@
 package db
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
+	"time"
 
 	"tangled.org/core/eventstream"
 	"tangled.org/core/notifier"
@@ -293,7 +295,8 @@ func (tx *EventBatchTx) DeleteLease(leaseID string) error {
 func (tx *EventBatchTx) AdvanceCursor(nodeID, epoch string, seqno uint64) error {
 	_, err := tx.tx.Exec(
 		`insert into mill_executor_cursors (node_id, epoch, acked_seqno) values (?, ?, ?)
-		 on conflict(node_id, epoch) do update set acked_seqno = excluded.acked_seqno`,
+		 on conflict(node_id, epoch) do update set acked_seqno = excluded.acked_seqno
+		 where excluded.acked_seqno > mill_executor_cursors.acked_seqno`,
 		nodeID, epoch, seqno,
 	)
 	return err
@@ -432,8 +435,19 @@ func (d *DB) ListPendingArtifacts() ([]PendingArtifact, error) {
 // effects must be returned through its result: the result is published only
 // from the attempt that commits, and a failed attempt's result is discarded.
 func ApplyEventBatch[T any](d *DB, n *notifier.Notifier, fn func(tx *EventBatchTx) (T, error)) (T, error) {
+	return ApplyEventBatchCtx(context.Background(), d, n, fn)
+}
+
+func ApplyEventBatchCtx[T any](ctx context.Context, d *DB, n *notifier.Notifier, fn func(tx *EventBatchTx) (T, error)) (T, error) {
 	var result T
-	err := retrySQLite(func() error {
+	if err := ctx.Err(); err != nil {
+		var zero T
+		return zero, err
+	}
+	err := retrySQLiteCtx(ctx, 20*time.Second, func() error {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		return eventstream.WithClock(func(insert eventstream.Inserter) error {
 			tx, err := d.Begin()
 			if err != nil {
@@ -470,7 +484,11 @@ func ApplyEventBatch[T any](d *DB, n *notifier.Notifier, fn func(tx *EventBatchT
 // ApplyEventBatch is the package-level ApplyEventBatch for callers without a
 // result.
 func (d *DB) ApplyEventBatch(n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
-	_, err := ApplyEventBatch(d, n, func(tx *EventBatchTx) (struct{}, error) {
+	return d.ApplyEventBatchCtx(context.Background(), n, fn)
+}
+
+func (d *DB) ApplyEventBatchCtx(ctx context.Context, n *notifier.Notifier, fn func(tx *EventBatchTx) error) error {
+	_, err := ApplyEventBatchCtx(ctx, d, n, func(tx *EventBatchTx) (struct{}, error) {
 		return struct{}{}, fn(tx)
 	})
 	return err

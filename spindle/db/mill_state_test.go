@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -87,6 +88,13 @@ func TestExecutorCursors(t *testing.T) {
 		t.Fatalf("unexpected cursors: %v", cursorMap)
 	}
 
+	if err := d.ApplyEventBatch(nil, func(tx *EventBatchTx) error { return tx.AdvanceCursor("node-1", "inc-1", 4) }); err != nil {
+		t.Fatalf("AdvanceCursor(stale): %v", err)
+	}
+	cur, err := d.GetExecutorCursor("node-1", "inc-1")
+	if err != nil || cur != 9 {
+		t.Fatalf("cursor regressed to %d (err: %v), want 9", cur, err)
+	}
 }
 
 func TestApplyEventBatchPublishesResultOnlyOnCommit(t *testing.T) {
@@ -135,6 +143,25 @@ func TestApplyEventBatchRetriesBusy(t *testing.T) {
 	}
 	if got, err := d.GetExecutorCursor("node-1", "inc-1"); err != nil || got != 5 {
 		t.Fatalf("cursor = %d, err = %v; want 5", got, err)
+	}
+}
+
+func TestApplyEventBatchCtxAbortsOnCanceledContext(t *testing.T) {
+	d := newTestDB(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := ApplyEventBatchCtx(ctx, d, nil, func(tx *EventBatchTx) (string, error) {
+		return "committed", tx.AdvanceCursor("node-1", "inc-1", 10)
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("ApplyEventBatchCtx err = %v, want context.Canceled", err)
+	}
+	cur, err := d.GetExecutorCursor("node-1", "inc-1")
+	if err != nil {
+		t.Fatalf("GetExecutorCursor: %v", err)
+	}
+	if cur != 0 {
+		t.Fatalf("cursor advanced to %d on canceled context, want 0", cur)
 	}
 }
 

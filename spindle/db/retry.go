@@ -1,13 +1,14 @@
 package db
 
 import (
+	"context"
 	"errors"
 	"time"
 
 	"github.com/mattn/go-sqlite3"
 )
 
-const sqliteRetryAttempts = 4
+const defaultSQLiteRetryBudget = 20 * time.Second
 
 func isSQLiteBusy(err error) bool {
 	var sqliteErr sqlite3.Error
@@ -18,13 +19,34 @@ func isSQLiteBusy(err error) bool {
 }
 
 func retrySQLite(fn func() error) error {
-	var err error
-	for attempt := 0; attempt < sqliteRetryAttempts; attempt++ {
-		err = fn()
-		if !isSQLiteBusy(err) || attempt == sqliteRetryAttempts-1 {
+	return retrySQLiteCtx(context.Background(), defaultSQLiteRetryBudget, fn)
+}
+
+func retrySQLiteCtx(ctx context.Context, budget time.Duration, fn func() error) error {
+	if budget <= 0 {
+		budget = defaultSQLiteRetryBudget
+	}
+	deadline := time.Now().Add(budget)
+	backoff := 10 * time.Millisecond
+	const maxBackoff = 100 * time.Millisecond
+
+	for {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		time.Sleep(time.Duration(10*(1<<attempt)) * time.Millisecond)
+		err := fn()
+		if err == nil || !isSQLiteBusy(err) {
+			return err
+		}
+		if time.Now().After(deadline) {
+			return err
+		}
+
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, maxBackoff)
 	}
-	return err
 }

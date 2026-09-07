@@ -276,6 +276,21 @@ func (m *Mill) armSessionRecoveryLocked(sess *millSession, deadline time.Time) {
 	sess.graceTimer = time.AfterFunc(delay, func() { m.failLeasesAfterGrace(sess) })
 }
 
+func (m *Mill) extendGraceLocked(sess *millSession) {
+	if !sess.recovering || sess.recoveryExpired {
+		return
+	}
+	deadline := time.Now().Add(m.cfg.ReconnectGrace)
+	if deadline.After(sess.graceDeadline) {
+		sess.graceDeadline = deadline
+		if sess.graceTimer != nil {
+			sess.graceTimer.Stop()
+		}
+		delay := time.Until(deadline)
+		sess.graceTimer = time.AfterFunc(delay, func() { m.failLeasesAfterGrace(sess) })
+	}
+}
+
 func (m *Mill) maybeFinishSessionRecoveryLocked(sess *millSession) {
 	if m.sessions[sess.nodeID] != sess || sess.disconnected || !sess.recovering || sess.recoveryExpired ||
 		!sess.recoveryReady || len(sess.pendingCancels) != 0 {
@@ -1398,8 +1413,6 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		lease *RemoteLease
 		ar    *millv1.AttemptResult
 	}
-	cacheDeletes := make(map[string]db.CacheEntry)
-	cacheObjectDeletes := make(map[string]struct{})
 	type startupObservation struct {
 		engine string
 		delay  time.Duration
@@ -1433,17 +1446,37 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		}
 	}
 
+	// precompute storage sizes so object-storage stat does not run inside the write tx
+	precomputedSizes := make(map[string]int64)
+	for _, entry := range newEntries {
+		if u := entry.GetCacheUpdate(); u != nil && u.GetAction() == millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED {
+			var storageKey string
+			if m.db != nil {
+				_ = m.db.QueryRow(`select storage_key from mill_cache_capabilities where lease_id = ? and action = 'save' and cache_id = ?`, entry.LeaseId, u.GetId()).Scan(&storageKey)
+			}
+			if storageKey != "" {
+				if sz, err := m.cacheObjectSize(sess.ctx, storageKey); err == nil {
+					precomputedSizes[storageKey] = sz
+				}
+			}
+		}
+	}
+
 	type batchApply struct {
 		terminalCancelIDs   []string
 		pendingTerminals    []pendingTerminal
 		artifactLeases      []*RemoteLease
 		startupObservations []startupObservation
 		highestSeqno        uint64
+		cacheDeletes        map[string]db.CacheEntry
+		cacheObjectDeletes  map[string]struct{}
 	}
 
 	applyFunc := func(tx *db.EventBatchTx) (batchApply, error) {
 		var r batchApply
 		r.highestSeqno = current
+		r.cacheDeletes = make(map[string]db.CacheEntry)
+		r.cacheObjectDeletes = make(map[string]struct{})
 		finishedInBatch := make(map[string]struct{})
 
 		for _, entry := range newEntries {
@@ -1551,9 +1584,13 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							return batchApply{}, err
 						}
 					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_STORED:
-						actualSize, err := m.cacheObjectSize(context.Background(), ref)
-						if err != nil {
-							return batchApply{}, fmt.Errorf("stat stored cache object %q: %w", ref, err)
+						actualSize, ok := precomputedSizes[ref]
+						if !ok {
+							var err error
+							actualSize, err = m.cacheObjectSize(context.Background(), ref)
+							if err != nil {
+								return batchApply{}, fmt.Errorf("stat stored cache object %q: %w", ref, err)
+							}
 						}
 						superseded, ready, err := tx.MarkCacheEntryReadyWithChecksum(
 							context.Background(),
@@ -1567,13 +1604,13 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							return batchApply{}, err
 						}
 						for _, old := range superseded {
-							cacheDeletes[old.ID] = old
+							r.cacheDeletes[old.ID] = old
 						}
 						if !ready {
 							if err := tx.QueueCacheObjectDeletion(context.Background(), ref, at); err != nil {
 								return batchApply{}, err
 							}
-							cacheObjectDeletes[ref] = struct{}{}
+							r.cacheObjectDeletes[ref] = struct{}{}
 						}
 					case millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_DISCARDED, millv1.CacheUpdateAction_CACHE_UPDATE_ACTION_MISSING:
 						// A missing restore object must not let one executor delete a
@@ -1589,7 +1626,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 							return batchApply{}, err
 						}
 						if discarded != nil {
-							cacheDeletes[discarded.ID] = *discarded
+							r.cacheDeletes[discarded.ID] = *discarded
 						}
 					}
 				}
@@ -1671,7 +1708,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	var applied batchApply
 	var err error
 	if m.db != nil {
-		applied, err = db.ApplyEventBatch(m.db, m.n, applyFunc)
+		applied, err = db.ApplyEventBatchCtx(sess.ctx, m.db, m.n, applyFunc)
 	} else {
 		applied, err = applyFunc(nil)
 	}
@@ -1685,7 +1722,7 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 		m.metrics.RecordWorkflowStartupDelay(context.Background(), observation.engine, "mill", observation.delay)
 	}
 
-	m.enqueueCacheDeletions(cacheDeletes, cacheObjectDeletes)
+	m.enqueueCacheDeletions(applied.cacheDeletes, applied.cacheObjectDeletes)
 
 	if m.cfg.LogDir != "" {
 		for _, lease := range applied.artifactLeases {
@@ -1700,6 +1737,10 @@ func (m *Mill) onEventBatch(sess *millSession, batch *millv1.EventBatch) error {
 	if applied.highestSeqno > m.nodeSeqno[currentKey] {
 		m.nodeSeqno[currentKey] = applied.highestSeqno
 	}
+	if sess.recovering && !sess.recoveryExpired {
+		m.extendGraceLocked(sess)
+	}
+	m.maybeFinishSessionRecoveryLocked(sess)
 	m.mu.Unlock()
 
 	for _, leaseID := range applied.terminalCancelIDs {

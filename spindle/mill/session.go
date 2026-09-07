@@ -42,6 +42,9 @@ type millSession struct {
 	mu      sync.Mutex
 	pending map[string]chan *millproto.Message // maps lease ID to response waiter
 
+	ctx    context.Context
+	cancel context.CancelFunc
+
 	closeOnce sync.Once
 	closed    chan struct{}
 }
@@ -51,6 +54,7 @@ type messageEncoder interface {
 }
 
 func newSession(nodeID string, epoch string, labels []string, enc messageEncoder, l *slog.Logger) *millSession {
+	ctx, cancel := context.WithCancel(context.Background())
 	return &millSession{
 		nodeID:         nodeID,
 		epoch:          epoch,
@@ -61,6 +65,8 @@ func newSession(nodeID string, epoch string, labels []string, enc messageEncoder
 		pendingCancels: make(map[string]struct{}),
 		closed:         make(chan struct{}),
 		lastSeen:       time.Now(),
+		ctx:            ctx,
+		cancel:         cancel,
 	}
 }
 
@@ -75,6 +81,7 @@ func (s *millSession) send(msg *millproto.Message) error {
 
 func (s *millSession) close() {
 	s.closeOnce.Do(func() {
+		s.cancel()
 		close(s.closed)
 		if s.closeTransport != nil {
 			_ = s.closeTransport()
