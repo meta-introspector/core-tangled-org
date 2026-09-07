@@ -54,7 +54,7 @@
 		onScrollExtent
 	}: Props = $props();
 
-	const HEADER_HEIGHT = 37;
+	const HEADER_HEIGHT = 43;
 	const LOOKAHEAD_ITEMS = 8;
 
 	let root: HTMLElement | undefined = $state();
@@ -107,7 +107,7 @@
 		renderCustomHeader: () => undefined,
 		itemMetrics: { ...PIERRE_ITEM_METRICS, diffHeaderHeight: HEADER_HEIGHT },
 		stickyHeaders: true,
-		layout: { paddingTop: 0, paddingBottom: 16, gap: 8 }
+		layout: { paddingTop: 0, paddingBottom: 8, gap: 8 }
 	});
 
 	const placeholder = (file: CodeViewFile): FileDiffMetadata => {
