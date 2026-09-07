@@ -4,10 +4,10 @@
 	const treeRow = tv({
 		slots: {
 			root: "pt-1 pr-4 pb-8 pl-1.5",
-			row: "group my-0.5 inline-flex w-full items-center gap-2 rounded-sm px-2 py-1.5 text-foreground-default transition-colors hover:bg-background-subtle",
+			row: "group my-0.5 inline-flex w-full items-center gap-2 rounded-sm px-1.5 py-0.75 text-foreground-default transition-colors hover:bg-background-subtle",
 			icon: "size-4 shrink-0 text-foreground-placeholder transition-colors group-hover:text-foreground-default",
 			name: "truncate select-none",
-			children: "ml-4 border-l border-border-subtle pl-2"
+			children: "ml-0.5 border-l border-border-subtle pl-1.5"
 		},
 		variants: {
 			kind: {
