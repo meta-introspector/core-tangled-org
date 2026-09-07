@@ -3,7 +3,7 @@
 	import SendHorizontal from "$icon/send-horizontal";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -50,26 +50,28 @@
 	};
 </script>
 
-<form onsubmit={publish.run} class="space-y-2">
-	<Checkbox bind:checked={pinToCommit}>
-		<span>Comment on <Tag>{short(currentCommit)}</Tag></span>
-	</Checkbox>
-	<ButtonGroup direction={rows > 1 ? "vertical" : "horizontal"} class="w-full">
+<Card padding="small" class="drop-shadow-xs">
+	<form onsubmit={publish.run} class="flex flex-col gap-2">
 		<Textarea
-			class="flex-1"
 			bind:value={draft}
 			{placeholder}
 			disabled={disabled || publish.loading}
 			size="unsized"
+			resizeable
 			{rows}
 			onkeydown={handleKeydown}
 		/>
-		<Button
-			type="submit"
-			icon={publish.loading ? Spinner : SendHorizontal}
-			aria-label="Comment"
-			disabled={disabled || publish.loading || draft.trim() === ""}
-		/>
-	</ButtonGroup>
-	<ErrorAlert label={publish.error} />
-</form>
+		<ErrorAlert label={publish.error} />
+		<div class="flex items-center justify-between gap-2">
+			<Checkbox bind:checked={pinToCommit}>
+				<span>Comment on <Tag>{short(currentCommit)}</Tag></span>
+			</Checkbox>
+			<Button
+				type="submit"
+				icon={publish.loading ? Spinner : SendHorizontal}
+				aria-label="Comment"
+				disabled={disabled || publish.loading || draft.trim() === ""}
+			/>
+		</div>
+	</form>
+</Card>
