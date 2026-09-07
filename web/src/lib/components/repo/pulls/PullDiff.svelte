@@ -40,7 +40,7 @@
 		patchUrl?: string;
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
-		hasPageHeader?: boolean;
+		stickyOffset?: number;
 	}
 
 	let {
@@ -53,7 +53,7 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		hasPageHeader = true
+		stickyOffset = 0
 	}: Props = $props();
 
 	let treeOpen = $state(true);
@@ -87,13 +87,10 @@
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
-	const HEADER_HEIGHT = 60;
 	const GAP = 16;
-	const stickyTop = $derived(hasPageHeader ? HEADER_HEIGHT : 0);
-	const maxHeight = $derived(
-		hasPageHeader ? `calc(100svh - ${HEADER_HEIGHT + GAP}px)` : "100svh"
-	);
-	const dockOffset = $derived(hasPageHeader ? HEADER_HEIGHT : GAP);
+	const stickyTop = $derived(stickyOffset ? stickyOffset + GAP : 0);
+	const maxHeight = $derived(stickyTop ? `calc(100svh - ${stickyTop + GAP}px)` : "100svh");
+	const dockOffset = $derived(stickyTop || GAP);
 	$effect(() => {
 		const element = shell;
 		if (!element) return;

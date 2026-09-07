@@ -120,6 +120,5 @@
 		{downloadUrls}
 		{patchUrl}
 		{patch}
-		hasPageHeader={false}
 	/>
 </div>

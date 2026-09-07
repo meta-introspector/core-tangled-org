@@ -461,10 +461,15 @@
 		style === "manual" ? setStatus.run("merged") : doMerge.run();
 
 	let showHeader = $state(false);
+	let stickyHeaderHeight = $state(0);
+	const STICKY_TRIGGER = 68;
 	const stickyTrigger = (node: HTMLElement) => {
-		const io = new IntersectionObserver(([e]) => (showHeader = e.boundingClientRect.top < 68), {
-			rootMargin: "-68px 0px 0px 0px"
-		});
+		const io = new IntersectionObserver(
+			([e]) => (showHeader = e.boundingClientRect.top < STICKY_TRIGGER),
+			{
+				rootMargin: `-${STICKY_TRIGGER}px 0px 0px 0px`
+			}
+		);
 		io.observe(node);
 		return { destroy: () => io.disconnect() };
 	};
@@ -548,6 +553,7 @@
 		<!-- TODO: extract as a component -->
 		<div class="sticky top-0 z-30 mb-0 h-0">
 			<div
+				bind:offsetHeight={stickyHeaderHeight}
 				class="absolute inset-x-0 top-0 flex h-11 items-center justify-between border-x border-b border-border-default bg-background-default px-2 {showHeader
 					? 'opacity-100'
 					: 'pointer-events-none opacity-0'}"
@@ -675,6 +681,7 @@
 				loading={diff.loading}
 				{patchUrl}
 				{patch}
+				stickyOffset={stickyHeaderHeight}
 				bind:this={pullDiff}
 			/>
 		{/if}

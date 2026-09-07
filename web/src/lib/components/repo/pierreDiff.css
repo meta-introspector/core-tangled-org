@@ -29,9 +29,9 @@
 }
 
 [data-separator] {
-	block-size: 21px;
-	font-size: 14px;
-	line-height: 21px;
+	block-size: calc(var(--diffs-font-size) * var(--diffs-line-height));
+	font-size: var(--diffs-font-size);
+	line-height: calc(var(--diffs-font-size) * var(--diffs-line-height));
 	color: var(--diffs-fg-number-override, #9ca3af);
 }
 

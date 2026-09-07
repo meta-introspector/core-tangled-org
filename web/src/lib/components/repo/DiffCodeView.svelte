@@ -5,6 +5,7 @@
 		getPierreWorkerPool,
 		pierreCodeViewOptions,
 		PIERRE_ITEM_METRICS,
+		PIERRE_VALIDATE_ITEM_HEIGHTS,
 		type DiffStyle
 	} from "$lib/components/repo/pierre";
 	import DiffFileHeader from "$lib/components/repo/DiffFileHeader.svelte";
@@ -107,6 +108,7 @@
 		renderCustomHeader: () => undefined,
 		itemMetrics: { ...PIERRE_ITEM_METRICS, diffHeaderHeight: HEADER_HEIGHT },
 		stickyHeaders: true,
+		__devOnlyValidateItemHeights: PIERRE_VALIDATE_ITEM_HEIGHTS,
 		layout: { paddingTop: 0, paddingBottom: 8, gap: 8 }
 	});
 
