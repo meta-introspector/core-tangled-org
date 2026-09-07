@@ -7,6 +7,7 @@ declare global {
 				apiUrl: string;
 				deliberiUrl: string;
 				sitesDomain: string;
+				sitesUrl: string;
 				moderationServiceDid: string;
 				turnstileSiteKey: string;
 				camoEnabled: boolean;

@@ -1,7 +1,6 @@
 import { authedGet, authedPost, type AppviewContext } from "$lib/api/appview";
 import type { XrpcRequestInit } from "$lib/api/client";
 
-// org.tangled.temp.site.getDomainClaim — domain is absent when unclaimed.
 interface DomainClaimResponse {
 	domain?: string;
 }
@@ -9,8 +8,11 @@ interface DomainClaimResponse {
 const GET_DOMAIN_CLAIM = "org.tangled.temp.site.getDomainClaim";
 const CLAIM_DOMAIN = "org.tangled.temp.site.claimDomain";
 const RELEASE_DOMAIN = "org.tangled.temp.site.releaseDomain";
+const GET_SITE_CONFIG = "org.tangled.temp.repo.getSiteConfig";
+const UPDATE_SITE_CONFIG = "org.tangled.temp.repo.updateSiteConfig";
+const DISABLE_SITE = "org.tangled.temp.repo.disableSite";
 
-// returns the user's active sites domain, or null when none is claimed.
+
 export const getDomainClaim = async (
 	ctx: AppviewContext,
 	init?: XrpcRequestInit
@@ -19,15 +21,55 @@ export const getDomainClaim = async (
 	return res.domain ?? null;
 };
 
-// claims <subdomain>.<sites domain>; the server appends the configured suffix.
 export const claimDomain = (
 	ctx: AppviewContext,
-	subdomain: string,
+	domain: string,
 	init?: XrpcRequestInit
-): Promise<void> => authedPost(ctx, CLAIM_DOMAIN, { subdomain }, init).then(() => undefined);
+): Promise<void> => authedPost(ctx, CLAIM_DOMAIN, { domain }, init).then(() => undefined);
 
 export const releaseDomain = (
 	ctx: AppviewContext,
 	domain: string,
 	init?: XrpcRequestInit
 ): Promise<void> => authedPost(ctx, RELEASE_DOMAIN, { domain }, init).then(() => undefined);
+
+export interface SiteConfig {
+	branch: string;
+	dir: string;
+	isIndex: boolean;
+}
+
+interface SiteConfigResponse {
+	config?: SiteConfig;
+}
+
+export const getSiteConfig = async (
+	ctx: AppviewContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<SiteConfig | null> => {
+	const res = await authedGet<SiteConfigResponse>(ctx, GET_SITE_CONFIG, { repoDid }, init);
+	return res.config ?? null;
+};
+
+export interface SiteConfigParams {
+	repoDid: string;
+	name: string;
+	rkey: string;
+	knot: string;
+	branch: string;
+	dir: string;
+	isIndex: boolean;
+}
+
+export const updateSiteConfig = (
+	ctx: AppviewContext,
+	params: SiteConfigParams,
+	init?: XrpcRequestInit
+): Promise<void> => authedPost(ctx, UPDATE_SITE_CONFIG, params, init).then(() => undefined);
+
+export const disableSite = (
+	ctx: AppviewContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<void> => authedPost(ctx, DISABLE_SITE, { repoDid }, init).then(() => undefined);

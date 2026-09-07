@@ -20,6 +20,8 @@ export type WebConfig = {
 	deliberiUrl: string;
 	/** the domain user sites are served under, e.g. "tngl.io" */
 	sitesDomain: string;
+	/** the sites Worker (claims + serving), e.g. "https://sites.tangled.org" */
+	sitesUrl: string;
 	camoUrl: string;
 	avatarUrl: string;
 	/** the secrets camo and avatar sign with, so neither leaves the server */
@@ -38,6 +40,7 @@ export type PublicWebConfig = Pick<
 	| "apiUrl"
 	| "deliberiUrl"
 	| "sitesDomain"
+	| "sitesUrl"
 	| "moderationServiceDid"
 	| "turnstileSiteKey"
 	| "ssrDiffMaxBytes"
@@ -54,6 +57,7 @@ type WebConfigEnv = {
 	DELIBERI_URL?: string;
 	KNOT_RESOLVER_URL?: string;
 	SITES_DOMAIN?: string;
+	TANGLED_SITES_URL?: string;
 	CAMO_URL?: string;
 	CAMO_SHARED_SECRET?: string;
 	AVATAR_URL?: string;
@@ -71,6 +75,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	apiUrl: cleanUrl(values.TANGLED_API_URL ?? values.API_URL, "http://127.0.0.1:8080"),
 	deliberiUrl: cleanUrl(values.DELIBERI_URL, "https://notifs-dev.tangled.network"),
 	sitesDomain: values.SITES_DOMAIN?.trim() || "tngl.io",
+	sitesUrl: cleanUrl(values.TANGLED_SITES_URL, "https://sites.tangled.org"),
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
@@ -92,6 +97,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		apiUrl: config.apiUrl,
 		deliberiUrl: config.deliberiUrl,
 		sitesDomain: config.sitesDomain,
+		sitesUrl: config.sitesUrl,
 		moderationServiceDid: config.moderationServiceDid,
 		turnstileSiteKey: config.turnstileSiteKey,
 		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
