@@ -1,7 +1,7 @@
 {
 	"breakpoints": {
 		"375": {
-			"name": "repo-pulls-pulldiff--skeleton-fixture",
+			"name": "repo-diffview--skeleton-fixture",
 			"viewportWidth": 343,
 			"width": 343,
 			"height": 824,
@@ -31,7 +31,7 @@
 			]
 		},
 		"768": {
-			"name": "repo-pulls-pulldiff--skeleton-fixture",
+			"name": "repo-diffview--skeleton-fixture",
 			"viewportWidth": 736,
 			"width": 736,
 			"height": 2118,
@@ -256,7 +256,7 @@
 			]
 		},
 		"1024": {
-			"name": "repo-pulls-pulldiff--skeleton-fixture",
+			"name": "repo-diffview--skeleton-fixture",
 			"viewportWidth": 992,
 			"width": 992,
 			"height": 2118,
@@ -480,7 +480,7 @@
 			]
 		},
 		"1440": {
-			"name": "repo-pulls-pulldiff--skeleton-fixture",
+			"name": "repo-diffview--skeleton-fixture",
 			"viewportWidth": 1408,
 			"width": 1408,
 			"height": 2118,

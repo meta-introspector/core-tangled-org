@@ -2,7 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor } from "storybook/test";
 	import type { NiceCommit } from "$lib/api/diff";
-	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
+	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
 	import { toCommitDetail } from "$lib/api/repo";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 
@@ -18,7 +18,7 @@
 
 	// both sides inline their text, so `fetchSides` never reaches for a blob and
 	// `deps` is never touched
-	const deps = { ctx: {}, git: {} } as unknown as PullDiffDeps;
+	const deps = { ctx: {}, git: {} } as unknown as RepoDiffDeps;
 
 	const before = `export interface Palette {
 	background: string;
@@ -84,7 +84,7 @@ export const palette: Palette = {
 					note: "This is a binary file and will not be displayed."
 				}
 			]
-		} satisfies PullDiff
+		} satisfies RepoDiff
 	};
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas" | "canvasElement">;

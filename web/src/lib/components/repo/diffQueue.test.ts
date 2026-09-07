@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { PullDiff, PullDiffDeps, PullDiffFile } from "$lib/api/pullDiff";
-import { createDiffQueue, type DiffEntry } from "$lib/components/repo/pulls/diffQueue";
+import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "$lib/api/repoDiff";
+import { createDiffQueue, type DiffEntry } from "$lib/components/repo/diffQueue";
 
 const { fetchSides, parseDiffInWorker, streamPatchInWorker } = vi.hoisted(() => ({
 	fetchSides: vi.fn(),
@@ -8,7 +8,7 @@ const { fetchSides, parseDiffInWorker, streamPatchInWorker } = vi.hoisted(() => 
 	streamPatchInWorker: vi.fn()
 }));
 
-vi.mock("$lib/api/pullDiff", () => ({ fetchSides }));
+vi.mock("$lib/api/repoDiff", () => ({ fetchSides }));
 vi.mock("$lib/components/repo/diffRpc", () => ({ parseDiffInWorker, streamPatchInWorker }));
 
 // the real one fetches and parses in a worker, answering in batches; the mock
@@ -36,24 +36,24 @@ const side = (name: string, oid: string) => ({
 	size: 12
 });
 
-const file = (name: string): PullDiffFile => ({
+const file = (name: string): RepoDiffFile => ({
 	...base(name),
 	sides: { lhs: side(name, "a"), rhs: side(name, "b") }
 });
 
-const noteFile = (name: string): PullDiffFile => ({ ...base(name), note: "binary" });
+const noteFile = (name: string): RepoDiffFile => ({ ...base(name), note: "binary" });
 
-const diffOf = (...files: PullDiffFile[]): PullDiff => ({
+const diffOf = (...files: RepoDiffFile[]): RepoDiff => ({
 	files,
 	stat: { insertions: 1, deletions: 0, files_changed: files.length },
 	contents: { oldRef: "old", newRef: "new" }
 });
 
-const harness = (diff: PullDiff) => {
+const harness = (diff: RepoDiff) => {
 	let entries: Record<string, DiffEntry> = {};
 	let patchExpected = false;
 	const queue = createDiffQueue({
-		deps: () => ({}) as PullDiffDeps,
+		deps: () => ({}) as RepoDiffDeps,
 		diff: () => diff,
 		entry: (key) => entries[key],
 		put: (parsed) => (entries = { ...entries, ...parsed }),
@@ -229,7 +229,7 @@ describe("createDiffQueue", () => {
 
 	it("matches a renamed file through the patch's previous name", async () => {
 		patchYielding([{ name: "new.ts", prevName: "old.ts", hunks: [] }]);
-		const renamed: PullDiffFile = { ...file("new.ts"), oldName: "old.ts" };
+		const renamed: RepoDiffFile = { ...file("new.ts"), oldName: "old.ts" };
 		const h = harness(diffOf(renamed));
 
 		await h.queue.applyPatch("/commit.diff", new AbortController().signal);
@@ -241,7 +241,7 @@ describe("createDiffQueue", () => {
 		const order: string[] = [];
 		const gate = deferred<void>();
 		fetchSides.mockImplementation(
-			async (_deps: unknown, _contents: unknown, f: PullDiffFile) => {
+			async (_deps: unknown, _contents: unknown, f: RepoDiffFile) => {
 				order.push(f.name);
 				await gate.promise;
 				return {

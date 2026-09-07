@@ -1,23 +1,23 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullDiff from "$lib/components/repo/pulls/PullDiff.svelte";
-	import type { PullDiff as PullDiffData, PullDiffDeps, PullDiffFile } from "$lib/api/pullDiff";
+	import DiffView from "$lib/components/repo/DiffView.svelte";
+	import type { RepoDiff, RepoDiffDeps, RepoDiffFile } from "$lib/api/repoDiff";
 
 	// every file below inlines `content` on both sides, so `fetchSides` never
 	// falls back to `deps.git`'s blob endpoint -- `deps` itself is never touched
-	const deps = { ctx: {}, git: {} } as unknown as PullDiffDeps;
+	const deps = { ctx: {}, git: {} } as unknown as RepoDiffDeps;
 
 	const zeroOid = "0".repeat(40);
 
-	const changed: PullDiffFile = {
-		key: "src/lib/components/repo/pulls/PullDiff.svelte→src/lib/components/repo/pulls/PullDiff.svelte",
-		name: "src/lib/components/repo/pulls/PullDiff.svelte",
+	const changed: RepoDiffFile = {
+		key: "src/lib/components/repo/DiffView.svelte→src/lib/components/repo/DiffView.svelte",
+		name: "src/lib/components/repo/DiffView.svelte",
 		kind: "changed",
 		stat: { insertions: 2, deletions: 1 },
 		lines: 6,
 		sides: {
 			lhs: {
-				path: "src/lib/components/repo/pulls/PullDiff.svelte",
+				path: "src/lib/components/repo/DiffView.svelte",
 				oid: "1111111111111111111111111111111111111111",
 				isBinary: false,
 				isSubmodule: false,
@@ -25,7 +25,7 @@
 				content: "let treeOpen = true;\n"
 			},
 			rhs: {
-				path: "src/lib/components/repo/pulls/PullDiff.svelte",
+				path: "src/lib/components/repo/DiffView.svelte",
 				oid: "2222222222222222222222222222222222222222",
 				isBinary: false,
 				isSubmodule: false,
@@ -35,7 +35,7 @@
 		}
 	};
 
-	const added: PullDiffFile = {
+	const added: RepoDiffFile = {
 		key: "→src/lib/components/repo/pulls/PullFileTree.svelte",
 		name: "src/lib/components/repo/pulls/PullFileTree.svelte",
 		kind: "new",
@@ -54,7 +54,7 @@
 		}
 	};
 
-	const deleted: PullDiffFile = {
+	const deleted: RepoDiffFile = {
 		key: "src/lib/components/repo/pulls/PullOldPanel.svelte→",
 		name: "src/lib/components/repo/pulls/PullOldPanel.svelte",
 		kind: "deleted",
@@ -73,9 +73,9 @@
 		}
 	};
 
-	const renamed: PullDiffFile = {
-		key: "src/lib/components/repo/PierreDiff.svelte→src/lib/components/repo/pulls/PullDiffFileCard.svelte",
-		name: "src/lib/components/repo/pulls/PullDiffFileCard.svelte",
+	const renamed: RepoDiffFile = {
+		key: "src/lib/components/repo/PierreDiff.svelte→src/lib/components/repo/DiffFileCard.svelte",
+		name: "src/lib/components/repo/DiffFileCard.svelte",
 		oldName: "src/lib/components/repo/PierreDiff.svelte",
 		kind: "renamed",
 		stat: { insertions: 1, deletions: 1 },
@@ -90,7 +90,7 @@
 				content: "let diffStyle = 'unified';\n"
 			},
 			rhs: {
-				path: "src/lib/components/repo/pulls/PullDiffFileCard.svelte",
+				path: "src/lib/components/repo/DiffFileCard.svelte",
 				oid: "6666666666666666666666666666666666666666",
 				isBinary: false,
 				isSubmodule: false,
@@ -100,7 +100,7 @@
 		}
 	};
 
-	const binary: PullDiffFile = {
+	const binary: RepoDiffFile = {
 		key: "assets/diff-icon.png→assets/diff-icon.png",
 		name: "assets/diff-icon.png",
 		kind: "changed",
@@ -109,7 +109,7 @@
 		note: "This is a binary file and will not be displayed."
 	};
 
-	const submodule: PullDiffFile = {
+	const submodule: RepoDiffFile = {
 		key: "vendor/pierre→vendor/pierre",
 		name: "vendor/pierre",
 		kind: "changed",
@@ -118,7 +118,7 @@
 		note: "Submodule pointer, not shown."
 	};
 
-	const skelFile1: PullDiffFile = {
+	const skelFile1: RepoDiffFile = {
 		key: "src/lib/components/timeline/TimelineView.svelte→src/lib/components/timeline/TimelineView.svelte",
 		name: "src/lib/components/timeline/TimelineView.svelte",
 		kind: "changed",
@@ -174,7 +174,7 @@
 		}
 	};
 
-	const skelFile2: PullDiffFile = {
+	const skelFile2: RepoDiffFile = {
 		key: "src/lib/api/timelineFeed.ts→src/lib/api/timelineFeed.ts",
 		name: "src/lib/api/timelineFeed.ts",
 		kind: "changed",
@@ -215,7 +215,7 @@ export const loadFeed = async (ctx: Client) => {
 		}
 	};
 
-	const skelFile3: PullDiffFile = {
+	const skelFile3: RepoDiffFile = {
 		key: "src/lib/components/notifications/NotificationList.svelte→src/lib/components/notifications/NotificationList.svelte",
 		name: "src/lib/components/notifications/NotificationList.svelte",
 		kind: "changed",
@@ -277,7 +277,7 @@ export const loadFeed = async (ctx: Client) => {
 		}
 	};
 
-	const skelFile4: PullDiffFile = {
+	const skelFile4: RepoDiffFile = {
 		key: "src/routes/+page.svelte→src/routes/+page.svelte",
 		name: "src/routes/+page.svelte",
 		kind: "changed",
@@ -312,7 +312,7 @@ export const loadFeed = async (ctx: Client) => {
 		}
 	};
 
-	const skelFile5: PullDiffFile = {
+	const skelFile5: RepoDiffFile = {
 		key: "src/lib/format.ts→src/lib/format.ts",
 		name: "src/lib/format.ts",
 		kind: "changed",
@@ -354,13 +354,13 @@ export const formatPercent = (ratio: number): string => {
 
 	const skeletonFixtureFiles = [skelFile1, skelFile2, skelFile3, skelFile4, skelFile5];
 
-	const stat = (files: PullDiffFile[]) => ({
+	const stat = (files: RepoDiffFile[]) => ({
 		insertions: files.reduce((n, f) => n + f.stat.insertions, 0),
 		deletions: files.reduce((n, f) => n + f.stat.deletions, 0),
 		files_changed: files.length
 	});
 
-	const skeletonDiff: PullDiffData = {
+	const skeletonDiff: RepoDiff = {
 		files: skeletonFixtureFiles,
 		stat: stat(skeletonFixtureFiles),
 		contents: { inlineOld: false, oldRef: "old-ref", newRef: "new-ref" }
@@ -368,15 +368,15 @@ export const formatPercent = (ratio: number): string => {
 
 	const mixedFiles = [changed, added, deleted, renamed, binary, submodule];
 
-	const diff: PullDiffData = {
+	const diff: RepoDiff = {
 		files: mixedFiles,
 		stat: stat(mixedFiles),
 		contents: { inlineOld: false, oldRef: "old-ref", newRef: "new-ref" }
 	};
 
 	const { Story } = defineMeta({
-		title: "Repo/Pulls/PullDiff",
-		component: PullDiff,
+		title: "Repo/DiffView",
+		component: DiffView,
 		tags: ["autodocs"],
 		args: { deps, diff }
 	});

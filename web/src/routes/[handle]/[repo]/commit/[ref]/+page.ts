@@ -10,9 +10,9 @@ import {
 	cappedFetch,
 	isDiffTooLarge,
 	loadDiff,
-	type PullDiffDeps,
-	type PullDiffSpec
-} from "$lib/api/pullDiff";
+	type RepoDiffDeps,
+	type RepoDiffSpec
+} from "$lib/api/repoDiff";
 
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import type { Did } from "@atcute/lexicons/syntax";
@@ -48,7 +48,7 @@ export const load: PageLoad = async (event) => {
 				})
 			);
 		}
-		const spec: PullDiffSpec | undefined = parentRef
+		const spec: RepoDiffSpec | undefined = parentRef
 			? { kind: "diff", repo: repoDid, version: { base: parentRef, head: wire.oid } }
 			: undefined;
 		const git = knotMirrorTarget(parent.publicConfig, { repoDid }, event.fetch);
@@ -56,7 +56,7 @@ export const load: PageLoad = async (event) => {
 		// through, so above the configured byte cap the body is abandoned mid-read
 		// and the page refetches the diff from the browser instead
 		const maxBytes = (await event.parent()).publicConfig.ssrDiffMaxBytes;
-		const diffDeps: PullDiffDeps = {
+		const diffDeps: RepoDiffDeps = {
 			ctx:
 				!browser && maxBytes > 0
 					? { ...git.ctx, fetch: cappedFetch(git.ctx.fetch, maxBytes) }
@@ -64,7 +64,7 @@ export const load: PageLoad = async (event) => {
 			git
 		};
 		let diff;
-		let diffSpec: PullDiffSpec | undefined;
+		let diffSpec: RepoDiffSpec | undefined;
 		try {
 			diff = spec ? await loadDiff(diffDeps, spec) : undefined;
 		} catch (cause) {

@@ -7,14 +7,14 @@
 	} from "$lib/components/repo/DiffCodeView.svelte";
 	import { jumpToAnchoredFile } from "$lib/components/repo/fileAnchor.svelte";
 	import type { PatchStream } from "$lib/api/patchStream";
-	import type { PullDiff, PullDiffDeps } from "$lib/api/pullDiff";
+	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import type { DiffEntry } from "$lib/components/repo/fileDiff";
-	import { createDiffQueue } from "$lib/components/repo/pulls/diffQueue";
+	import { createDiffQueue } from "$lib/components/repo/diffQueue";
 
 	interface Props {
-		deps: PullDiffDeps;
-		diff: PullDiff;
+		deps: RepoDiffDeps;
+		diff: RepoDiff;
 		diffStyle?: DiffStyle;
 		isOpen?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;

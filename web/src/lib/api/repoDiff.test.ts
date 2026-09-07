@@ -7,9 +7,8 @@ import {
 	isDiffTooLarge,
 	fetchSides,
 	loadDiff,
-	resolveChange,
-	type PullDiffFile
-} from "$lib/api/pullDiff";
+	resolveChange
+} from "$lib/api/repoDiff";
 import type { MirrorFileDiff } from "$lib/api/gitmirror";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
