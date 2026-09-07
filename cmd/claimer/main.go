@@ -3,26 +3,29 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
+	"path"
+	"path/filepath"
 	"strings"
 
-	appviewdb "tangled.org/core/appview/db"
+	"tangled.org/core/cmd/sites-migrate/emit"
 	tlog "tangled.org/core/log"
-
-	_ "github.com/mattn/go-sqlite3"
 )
 
 var (
-	dbPath  = flag.String("db", "appview.db", "path to the appview SQLite database")
+	outFile = flag.String("out", "/tmp/claimer-claims.sql", "where to write the emitted claim SQL")
 	pdsHost = flag.String("pds", "https://tngl.sh", "PDS host URL")
-	dryRun  = flag.Bool("dry-run", false, "print what would be done without writing to the database")
+	dryRun  = flag.Bool("dry-run", false, "print what would be done without emitting SQL")
 	verbose = flag.Bool("v", false, "log pagination progress")
+	apply   = flag.Bool("apply", false, "execute the emitted SQL against D1 via wrangler")
+	local   = flag.Bool("local", false, "apply against the local D1 instead of remote")
+	d1Name  = flag.String("d1", "tangled-sites", "D1 database name for wrangler d1 execute")
 )
 
 type repo struct {
@@ -45,7 +48,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "Usage: claimer [flags]\n\n")
 		fmt.Fprintf(os.Stderr, "Backfills domain_claims for all existing users on the tngl.sh PDS.\n")
 		fmt.Fprintf(os.Stderr, "DIDs are fetched via com.atproto.sync.listRepos, handles are resolved\n")
-		fmt.Fprintf(os.Stderr, "via com.atproto.repo.describeRepo (no DNS verification required).\n\n")
+		fmt.Fprintf(os.Stderr, "via com.atproto.repo.describeRepo (no DNS verification required).\n")
+		fmt.Fprintf(os.Stderr, "Claims are emitted as literal INSERT OR IGNORE SQL for D1.\n\n")
 		fmt.Fprintf(os.Stderr, "Flags:\n")
 		flag.PrintDefaults()
 	}
@@ -64,16 +68,9 @@ func main() {
 	logger.Info("starting claimer",
 		"pds", *pdsHost,
 		"pds_domain", pdsDomain,
-		"db", *dbPath,
+		"out", *outFile,
 		"dry_run", *dryRun,
 	)
-
-	database, err := appviewdb.Make(ctx, *dbPath)
-	if err != nil {
-		logger.Error("failed to open database", "error", err)
-		os.Exit(1)
-	}
-	defer database.Close()
 
 	dids, err := fetchAllDIDs(ctx, *pdsHost, logger)
 	if err != nil {
@@ -86,10 +83,11 @@ func main() {
 	suffix := "." + pdsDomain
 
 	var (
-		created  int
+		rows     [][]emit.Cell
 		skipped  int
 		errCount int
 	)
+	var b strings.Builder
 
 	for _, did := range dids {
 		handle, err := describeRepo(ctx, *pdsHost, did)
@@ -105,52 +103,101 @@ func main() {
 			skipped++
 			continue
 		}
-
-		// The handle itself is the claim domain: <username>.<pds-domain>
-		claimDomain := handle
+		if !claimableHandle(handle, pdsDomain) {
+			logger.Warn("skipping account: handle fails the sites-domain label rules",
+				"did", did, "handle", handle)
+			skipped++
+			continue
+		}
+		if !strings.HasSuffix(handle, ".tngl.sh") {
+			logger.Warn("skipping account: only tngl.sh handle domains are claimed by the backfill",
+				"did", did, "handle", handle)
+			skipped++
+			continue
+		}
 
 		if *dryRun {
-			logger.Info("[dry-run] would claim domain",
-				"did", did,
-				"handle", handle,
-				"domain", claimDomain,
+			logger.Info("[dry-run] would claim domain", "did", did, "domain", handle)
+			continue
+		}
+
+		if !handleIsPermanent(handle) {
+			logger.Error("internal invariant broken: non-permanent handle reached emission",
+				"did", did, "handle", handle)
+			continue
+		}
+		b.WriteString("UPDATE domain_claims SET deleted = NULL WHERE domain = ")
+		b.WriteString(emit.Esc(handle))
+		b.WriteString(" AND did = ")
+		b.WriteString(emit.Esc(did))
+		b.WriteString(" AND deleted IS NOT NULL;\n")
+
+		cutoff := "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')"
+		b.WriteString("UPDATE domain_claims SET domain = ")
+		b.WriteString(emit.Esc(handle))
+		b.WriteString(", deleted = NULL WHERE did = ")
+		b.WriteString(emit.Esc(did))
+		b.WriteString(" AND domain != ")
+		b.WriteString(emit.Esc(handle))
+		b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
+		b.WriteString(cutoff)
+		b.WriteString(";\n")
+		b.WriteString("DELETE FROM domain_claims WHERE domain = ")
+		b.WriteString(emit.Esc(handle))
+		b.WriteString(" AND did != ")
+		b.WriteString(emit.Esc(did))
+		b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
+		b.WriteString(cutoff)
+		b.WriteString(";\n")
+
+		rows = append(rows, []emit.Cell{{V: did}, {V: handle}, {Nil: true}})
+		logger.Info("would claim domain", "did", did, "domain", handle)
+	}
+
+	if *dryRun {
+		logger.Info("dry run finished", "dids", len(dids), "skipped", skipped, "errors", errCount)
+		if errCount > 0 {
+			os.Exit(1)
+		}
+		return
+	}
+
+	emit.Insert(&b, "INSERT OR IGNORE INTO domain_claims (did, domain, deleted) VALUES ", rows)
+	absOut, err := filepath.Abs(*outFile)
+	if err != nil {
+		logger.Error("resolving output path", "path", *outFile, "error", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(absOut, []byte(b.String()), 0o644); err != nil {
+		logger.Error("writing output", "path", absOut, "error", err)
+		os.Exit(1)
+	}
+
+	if *apply && len(rows) > 0 {
+		args := []string{"wrangler", "d1", "execute", *d1Name, "--file", absOut}
+		if !*local {
+			args = append(args, "--remote")
+		}
+		cmd := exec.CommandContext(ctx, "npx", args...)
+		cmd.Dir = sitesDir()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			logger.Error("applying claims to D1 failed",
+				"error", err,
+				"output", strings.TrimSpace(string(out)),
 			)
-			created++
-			continue
+			os.Exit(1)
 		}
-
-		if err := appviewdb.ClaimDomain(database, did, claimDomain); err != nil {
-			switch {
-			case errors.Is(err, appviewdb.ErrDomainTaken):
-				logger.Warn("skipping: domain already claimed by another user",
-					"did", did, "domain", claimDomain)
-				skipped++
-			case errors.Is(err, appviewdb.ErrAlreadyClaimed):
-				logger.Warn("skipping: DID already has an active claim",
-					"did", did, "domain", claimDomain)
-				skipped++
-			case errors.Is(err, appviewdb.ErrDomainCooldown):
-				logger.Warn("skipping: domain is in 30-day cooldown",
-					"did", did, "domain", claimDomain)
-				skipped++
-			default:
-				logger.Error("failed to claim domain",
-					"did", did, "domain", claimDomain, "error", err)
-				errCount++
-			}
-			continue
-		}
-
-		logger.Info("claimed domain", "did", did, "domain", claimDomain)
-		created++
+		logger.Info("applied claims to D1", "out", absOut, "d1", *d1Name, "local", *local)
 	}
 
 	logger.Info("claimer finished",
 		slog.Group("results",
-			"created", created,
+			"claims", len(rows),
 			"skipped", skipped,
 			"errors", errCount,
 		),
+		"out", *outFile,
 	)
 
 	if errCount > 0 {
@@ -158,8 +205,46 @@ func main() {
 	}
 }
 
-// fetchAllDIDs pages through com.atproto.sync.listRepos (public, no auth)
-// and returns every DID hosted on the PDS.
+func sitesDir() string {
+	wd, err := os.Getwd()
+	if err != nil {
+		return "sites"
+	}
+	for dir := wd; ; dir = path.Dir(dir) {
+		if _, err := os.Stat(path.Join(dir, "sites", "wrangler.toml")); err == nil {
+			return path.Join(dir, "sites")
+		}
+		if dir == path.Dir(dir) || len(dir) < len(wd)-len("core")-2 {
+			break
+		}
+	}
+	return "sites"
+}
+
+// handleClaimsSQL wraps the permanent-handle claim statements; only tngl.sh
+// handle domains are emitted (the loop guard above already enforces this, the
+// wrapper keeps the invariant local to the emission).
+func handleIsPermanent(handle string) bool {
+	return strings.HasSuffix(handle, ".tngl.sh")
+}
+
+func claimableHandle(handle, pdsDomain string) bool {
+	label := strings.TrimSuffix(handle, "."+pdsDomain)
+	if label == "" || len(label) > 63 || strings.Contains(label, ".") {
+		return false
+	}
+	bytes := []byte(label)
+	if bytes[0] == '-' || bytes[len(bytes)-1] == '-' {
+		return false
+	}
+	for _, c := range bytes {
+		if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '-') {
+			return false
+		}
+	}
+	return true
+}
+
 func fetchAllDIDs(ctx context.Context, pdsHost string, logger *slog.Logger) ([]string, error) {
 	var all []string
 	cursor := ""
@@ -187,7 +272,6 @@ func fetchAllDIDs(ctx context.Context, pdsHost string, logger *slog.Logger) ([]s
 	return all, nil
 }
 
-// listRepos fetches one page of com.atproto.sync.listRepos.
 func listRepos(ctx context.Context, pdsHost, cursor string) ([]repo, string, error) {
 	params := url.Values{}
 	params.Set("limit", "100")
@@ -224,9 +308,6 @@ func listRepos(ctx context.Context, pdsHost, cursor string) ([]repo, string, err
 	return result.Repos, result.Cursor, nil
 }
 
-// describeRepo calls com.atproto.repo.describeRepo on the PDS (public, no auth)
-// and returns the handle for the given DID. This avoids DNS-based verification
-// so accounts with broken handles still resolve correctly.
 func describeRepo(ctx context.Context, pdsHost, did string) (string, error) {
 	params := url.Values{}
 	params.Set("repo", did)
@@ -260,7 +341,6 @@ func describeRepo(ctx context.Context, pdsHost, did string) (string, error) {
 	return result.Handle, nil
 }
 
-// domainFromURL strips the scheme from a URL and returns the bare hostname.
 func domainFromURL(rawURL string) (string, error) {
 	if !strings.Contains(rawURL, "://") {
 		return rawURL, nil
