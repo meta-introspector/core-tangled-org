@@ -36,6 +36,8 @@
 		onSetOpen?: (key: string, open: boolean) => void;
 		onWant?: (key: string) => void;
 		onFocus?: (key: string) => void;
+		dockTop?: () => number;
+		onScrollExtent?: (max: number) => void;
 	}
 
 	let {
@@ -47,13 +49,16 @@
 		isOpen,
 		onSetOpen,
 		onWant,
-		onFocus
+		onFocus,
+		dockTop = () => 0,
+		onScrollExtent
 	}: Props = $props();
 
 	const HEADER_HEIGHT = 37;
 	const LOOKAHEAD_ITEMS = 8;
 
 	let root: HTMLElement | undefined = $state();
+	let contentHeight = $state(0);
 	let view: CodeView | undefined = $state.raw();
 	let initError = $state<string | undefined>();
 
@@ -232,10 +237,48 @@
 		}
 	};
 
+	const syncScroll = () => {
+		const element = root;
+		if (!element) return;
+		const container = element.firstElementChild;
+		if (container) {
+			const style = getComputedStyle(container);
+			contentHeight =
+				container.getBoundingClientRect().height +
+				parseFloat(style.marginTop) +
+				parseFloat(style.marginBottom);
+		}
+		const max = Math.max(0, element.scrollHeight - element.clientHeight);
+		onScrollExtent?.(max);
+		const position = Math.min(Math.max(0, window.scrollY - dockTop()), max);
+		if (Math.abs(element.scrollTop - position) < 0.5) return;
+		element.scrollTop = position;
+	};
+
+	$effect(() => {
+		const instance = view;
+		const element = root;
+		if (!instance || !element) return;
+		syncScroll();
+		const observer = new ResizeObserver(syncScroll);
+		observer.observe(element);
+		if (element.firstElementChild) observer.observe(element.firstElementChild);
+		window.addEventListener("scroll", syncScroll, { passive: true });
+		window.addEventListener("resize", syncScroll);
+		return () => {
+			observer.disconnect();
+			window.removeEventListener("scroll", syncScroll);
+			window.removeEventListener("resize", syncScroll);
+		};
+	});
+
 	$effect(() => {
 		const instance = view;
 		if (!instance) return;
-		return instance.subscribeToScroll(() => requestContents());
+		return instance.subscribeToScroll(() => {
+			requestContents();
+			syncScroll();
+		});
 	});
 
 	$effect(() => {
@@ -248,6 +291,7 @@
 			if (item?.type !== "diff" || item.collapsed === !open) continue;
 			instance.updateItem({ ...item, collapsed: !open, version: bumpVersion(file.key) });
 		}
+		syncScroll();
 	});
 
 	$effect(() => {
@@ -266,6 +310,7 @@
 			if (current?.type === "diff" && current.fileDiff === parsed) continue;
 			instance.updateItem(itemOf(file));
 		}
+		syncScroll();
 	});
 
 	let appliedStyle: DiffStyle | undefined;
@@ -282,14 +327,14 @@
 			appliedFiles = files;
 			instance.setItems(files.map(itemOf));
 		}
+		syncScroll();
 	});
 
 	export const scrollToFile = (key: string): number | undefined => {
 		const instance = view;
 		const top = instance?.getTopForItem(key);
 		if (!instance || top == null) return undefined;
-		root?.scrollIntoView({ block: "nearest" });
-		instance.scrollTo({ type: "item", id: key, align: "start", behavior: "instant" });
+		window.scrollTo({ top: dockTop() + top, behavior: "instant" });
 		return top;
 	};
 </script>
@@ -299,10 +344,11 @@
 		<span class="typography-paragraph-small text-foreground-danger">{initError}</span>
 	</div>
 {:else}
-	<div class="relative flex min-h-0 flex-1 flex-col">
+	<div class="relative flex min-h-0 shrink grow basis-auto flex-col">
 		<div
 			bind:this={root}
-			class="codeview relative min-h-0 w-full flex-1 overflow-x-clip overflow-y-auto will-change-scroll contain-strict"
+			class="codeview relative min-h-0 w-full shrink grow basis-auto overflow-x-clip overflow-y-hidden will-change-scroll contain-strict"
+			style:height="{contentHeight}px"
 		></div>
 	</div>
 {/if}
