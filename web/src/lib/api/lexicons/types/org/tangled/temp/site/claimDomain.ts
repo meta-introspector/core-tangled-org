@@ -10,9 +10,9 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * Desired subdomain label (lowercase letters, digits, and hyphens; 4–63 characters).
+         * Full domain to claim, e.g. alice.tngl.io. Label rules: 1-63 lowercase letters, digits and hyphens, no leading/trailing hyphen.
          */
-        subdomain: /*#__PURE__*/ v.string(),
+        domain: /*#__PURE__*/ v.string(),
       }),
     },
     output: null,

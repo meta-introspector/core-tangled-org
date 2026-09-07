@@ -109,6 +109,7 @@ export * as OrgTangledTempNotificationMarkAllRead from "./types/org/tangled/temp
 export * as OrgTangledTempNotificationMarkEntityRead from "./types/org/tangled/temp/notification/markEntityRead.js";
 export * as OrgTangledTempNotificationUpdatePreferences from "./types/org/tangled/temp/notification/updatePreferences.js";
 export * as OrgTangledTempNotificationUpdateSeen from "./types/org/tangled/temp/notification/updateSeen.js";
+export * as OrgTangledTempRepoDeploySite from "./types/org/tangled/temp/repo/deploySite.js";
 export * as OrgTangledTempRepoDisableSite from "./types/org/tangled/temp/repo/disableSite.js";
 export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/getSiteConfig.js";
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";

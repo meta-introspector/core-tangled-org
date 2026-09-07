@@ -22,9 +22,21 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
          */
         isIndex: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
         /**
+         * Knot host that hosts the repository.
+         */
+        knot: /*#__PURE__*/ v.string(),
+        /**
+         * Repository name (the first path segment its sub-path site is served under).
+         */
+        name: /*#__PURE__*/ v.string(),
+        /**
          * DID of the repository as minted by the knot.
          */
         repoDid: /*#__PURE__*/ v.didString(),
+        /**
+         * Atproto record key of the repository; identifies the {did}/{rkey}/ prefix in R2.
+         */
+        rkey: /*#__PURE__*/ v.string(),
       }),
     },
     output: null,

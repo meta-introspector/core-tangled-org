@@ -20,7 +20,8 @@
         }
       },
       "errors": [
-        { "name": "SiteNotFound", "description": "No site configuration exists for this repository." }
+        { "name": "SiteNotFound", "description": "No site configuration exists for this repository." },
+        { "name": "NotOwner", "description": "The repository's site configuration belongs to a different account." }
       ]
     }
   }

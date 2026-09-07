@@ -22,8 +22,14 @@ type TempRepoUpdateSiteConfig_Input struct {
 	Dir string `json:"dir" cborgen:"dir"`
 	// isIndex: Whether this repo should serve as the index (root) for the claimed domain.
 	IsIndex *bool `json:"isIndex,omitempty" cborgen:"isIndex,omitempty"`
+	// knot: Knot host that hosts the repository.
+	Knot string `json:"knot" cborgen:"knot"`
+	// name: Repository name (the first path segment its sub-path site is served under).
+	Name string `json:"name" cborgen:"name"`
 	// repoDid: DID of the repository as minted by the knot.
 	RepoDid string `json:"repoDid" cborgen:"repoDid"`
+	// rkey: Atproto record key of the repository; identifies the {did}/{rkey}/ prefix in R2.
+	Rkey string `json:"rkey" cborgen:"rkey"`
 }
 
 // TempRepoUpdateSiteConfig calls the XRPC method "org.tangled.temp.repo.updateSiteConfig".

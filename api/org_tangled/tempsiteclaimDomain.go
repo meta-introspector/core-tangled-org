@@ -16,8 +16,8 @@ const (
 
 // TempSiteClaimDomain_Input is the input argument to a org.tangled.temp.site.claimDomain call.
 type TempSiteClaimDomain_Input struct {
-	// subdomain: Desired subdomain label (lowercase letters, digits, and hyphens; 4–63 characters).
-	Subdomain string `json:"subdomain" cborgen:"subdomain"`
+	// domain: Full domain to claim, e.g. alice.tngl.io. Label rules: 1-63 lowercase letters, digits and hyphens, no leading/trailing hyphen.
+	Domain string `json:"domain" cborgen:"domain"`
 }
 
 // TempSiteClaimDomain calls the XRPC method "org.tangled.temp.site.claimDomain".

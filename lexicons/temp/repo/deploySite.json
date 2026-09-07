@@ -1,0 +1,31 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.temp.repo.deploySite",
+  "defs": {
+    "main": {
+      "type": "procedure",
+      "description": "Manually deploy a repository's site now. Authenticated with the caller's serviceauth token (audience = sitesd); only the repository owner may trigger. Serves the result synchronously.",
+      "input": {
+        "encoding": "application/json",
+        "schema": {
+          "type": "object",
+          "required": ["repoDid"],
+          "properties": {
+            "repoDid": {
+              "type": "string",
+              "format": "did",
+              "description": "DID of the repository to deploy."
+            }
+          }
+        }
+      },
+      "errors": [
+        { "name": "AuthError", "description": "Serviceauth verification failed." },
+        { "name": "NotOwner", "description": "Only the repository owner can deploy." },
+        { "name": "SiteNotFound", "description": "The repository has no site configuration or the owner has no active claim." },
+        { "name": "DeployFailed", "description": "The deploy could not be completed." },
+        { "name": "WorkerUnavailable", "description": "The sites Worker could not be reached." }
+      ]
+    }
+  }
+}
