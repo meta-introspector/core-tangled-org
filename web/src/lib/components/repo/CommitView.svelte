@@ -106,7 +106,7 @@
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
 </script>
 
-<div class="flex flex-col gap-4 px-4">
+<div class="flex flex-col gap-4 px-4 pb-4">
 	<TabPanel class="rounded-tl-none">
 		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
 	</TabPanel>
@@ -120,6 +120,6 @@
 		{downloadUrls}
 		{patchUrl}
 		{patch}
-		stickyTop="viewport"
+		hasPageHeader={false}
 	/>
 </div>
