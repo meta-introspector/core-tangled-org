@@ -1,5 +1,4 @@
 {
-    # use pinned CA from ./localinfra/certs
     pki {
         ca local {
             name "Tangled Dev"
@@ -13,10 +12,6 @@
     }
 }
 
-# permissive CORS for the vhosts web/ hits cross-origin from the browser, for the ones
-# that serve no CORS headers of their own. prod puts the same header set at the edge in
-# front of these services, so localinfra matches it here rather than in each service.
-# import it only where the upstream is silent, since duplicate headers fail the check.
 (cors) {
     @cors_preflight method OPTIONS
     handle @cors_preflight {
@@ -34,19 +29,16 @@
     }
 }
 
-# did-method-plc
 plc.tngl.boltless.dev {
     tls internal
     reverse_proxy plc:8080
 }
 
-# pds
 *.pds.tngl.boltless.dev, pds.tngl.boltless.dev {
     tls internal
     reverse_proxy pds:3000
 }
 
-# jetstream
 jetstream.tngl.boltless.dev {
     tls internal
     reverse_proxy jetstream:6008
@@ -61,7 +53,6 @@ knot2.tngl.boltless.dev {
     reverse_proxy knot2:5555
 }
 
-# spindle
 http://spindle.tngl.boltless.dev {
     reverse_proxy spindle:6555
 }
@@ -71,7 +62,6 @@ spindle.tngl.boltless.dev {
     reverse_proxy spindle:6555
 }
 
-# knotmirror
 mirror.tngl.boltless.dev {
     tls internal
     import cors knotmirror:7000
@@ -82,11 +72,9 @@ gitmirror.tngl.boltless.dev {
     reverse_proxy gitmirror:9001
 }
 
-# zoekt (internal service)
 zoekt.tngl.boltless.dev {
     tls internal
 
-    # TODO: replace this with -indexserver_proxy flag
     handle_path /indexserver/* {
         reverse_proxy zoekt-tngl-indexserver:6060
     }
@@ -96,19 +84,16 @@ zoekt.tngl.boltless.dev {
     }
 }
 
-# appview
 tngl.boltless.dev {
     tls internal
     reverse_proxy appview:3000
 }
 
-# pdsls
 pdsls.tngl.boltless.dev {
     tls internal
     reverse_proxy pdsls:80
 }
 
-# camo and avatar
 camo.tngl.boltless.dev {
     tls internal
     reverse_proxy camo:8787
@@ -118,20 +103,27 @@ avatar.tngl.boltless.dev {
     tls internal
     reverse_proxy avatar:8787
 }
-# deliberi — sets its own CORS headers, no cors import
 deliberi.tngl.boltless.dev {
     tls internal
     reverse_proxy deliberi:6565
 }
 
 
-# bobbin (read appview / xrpc)
 bobbin.tngl.boltless.dev {
     tls internal
     import cors bobbin:8090
 }
 
-# bobbin over plain http on :8090, for local web/ dev
 :8090 {
     import cors bobbin:8090
+}
+
+sites.tngl.boltless.dev {
+    tls internal
+    reverse_proxy host.docker.internal:8787
+}
+
+sitesd.tngl.boltless.dev {
+    tls internal
+    reverse_proxy sitesd:8080
 }

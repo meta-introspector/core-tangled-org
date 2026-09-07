@@ -97,6 +97,8 @@ services:
       DB_CREDS_JSON: &DB_CREDS_JSON '{"username":"tnglr","password":"tnglr","host":"postgres","port":5432}'
       DB_MIGRATE_CREDS_JSON: *DB_CREDS_JSON
     depends_on: [postgres]
+    ports:
+      - "127.0.0.1:8085:8080"
     networks: [tngl]
 
   jetstream:
@@ -105,7 +107,6 @@ services:
     restart: unless-stopped
     environment:
       JETSTREAM_DATA_DIR: /data
-      # the local pds idles, and the default ttl makes jetstream exit every ~10m.
       JETSTREAM_LIVENESS_TTL: 8760h
       JETSTREAM_WS_URL: wss://pds.tngl.boltless.dev/xrpc/com.atproto.sync.subscribeRepos
     volumes:
@@ -127,7 +128,7 @@ services:
       KNOT_SSH_HOST_KEY_FILE: /home/git/keys/host_key
       KNOT_SEALED_KEY_FILE: /home/git/keys/sealed.bin
       KNOT_MASTER_KEY_ENV: KNOT_MASTER_KEY
-      KNOT_MASTER_KEY: "9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4=" # dev only
+      KNOT_MASTER_KEY: "9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4="
       KNOT_PLC_DIRECTORY: https://plc.tngl.boltless.dev
       KNOT_APPVIEW_ENDPOINT: https://tngl.boltless.dev
       KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
@@ -233,9 +234,6 @@ services:
       SPINDLE_LOGGING_ENDPOINT: "${SPINDLE_LOGGING_ENDPOINT:-}"
       SPINDLE_LOGGING_INSECURE: "${SPINDLE_LOGGING_INSECURE:-false}"
       SPINDLE_LOGGING_SERVICE_NAME: spindle
-    # these two are required for cgroups, uncomment if testing
-    # privileged: true
-    # cgroup: host
     devices:
       - /dev/vsock:/dev/vsock
       - /dev/kvm:/dev/kvm
@@ -273,12 +271,12 @@ services:
     networks: [tngl, upstream-cache]
 
   knotmirror-tap:
-    image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8 # 0.1.10
+    image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8
     restart: unless-stopped
     environment:
       TAP_BIND: ":2480"
       TAP_PLC_URL: https://plc.tngl.boltless.dev
-      TAP_RELAY_URL: https://pds.tngl.boltless.dev # PDS can be used as basic relay without collectiondir.
+      TAP_RELAY_URL: https://pds.tngl.boltless.dev
       TAP_DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/mirror_tap?sslmode=disable
       TAP_COLLECTION_FILTERS: sh.tangled.repo
       TAP_SIGNAL_COLLECTION: sh.tangled.repo
@@ -444,10 +442,8 @@ services:
       DELIBERI_PLC_URL: https://plc.tngl.boltless.dev
       DELIBERI_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
       DELIBERI_BOBBIN_API_URL: http://bobbin:8090
-      # browser-reachable frontend; the web service replaced the appview frontend
       DELIBERI_BASE_URL: http://127.0.0.1:5174
       DELIBERI_PDS_HOST: https://pds.tngl.boltless.dev
-      # PDS admin password for minting invite codes + creating accounts
       DELIBERI_PDS_ADMIN_SECRET: ${TANGLED_PDS_ADMIN_SECRET}
       DELIBERI_TRUSTED_SERVICE_DIDS: did:web:mirror.tngl.boltless.dev
     volumes:
@@ -558,15 +554,11 @@ services:
       dockerfile: localinfra/web.Dockerfile
     restart: unless-stopped
     environment:
-      # cloudflare adapter → vite dev emulates the worker platform (env bindings)
-      # from web/.wrangler/state, so local KV seeding works like the deployed worker
       SVELTE_ADAPTER: cloudflare
       BOBBIN_URL: https://bobbin.tngl.boltless.dev
-      # browser-reachable appview for authed xrpc; host must match the
-      # appview's TANGLED_APPVIEW_HOST so the service-auth aud lines up
       TANGLED_API_URL: http://127.0.0.1:3000
-      # suffix shown in the sites claim UI; must match the appview's TANGLED_SITES_DOMAIN
       SITES_DOMAIN: tngl.io
+      TANGLED_SITES_URL: https://sites.tngl.boltless.dev
       KNOTMIRROR_URL: https://mirror.tngl.boltless.dev
       DELIBERI_URL: https://deliberi.tngl.boltless.dev
       CAMO_URL: https://camo.tngl.boltless.dev
@@ -575,18 +567,14 @@ services:
       AVATAR_SHARED_SECRET: localinfra-avatar-secret
       VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
       VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
-      # public turnstile site key rendered by the /signup page widget
       TURNSTILE_SITE_KEY: ${TANGLED_CLOUDFLARE_TURNSTILE_SITE_KEY}
-      # host-side port; keeps the oauth loopback redirect consistent
       VITE_DEV_PORT: "5174"
-      # the bind mount below does not deliver inotify, see vite.config.ts
       VITE_WATCH_POLL: "true"
       NODE_EXTRA_CA_CERTS: /caddy-ca/root.crt
     ports:
       - "5174:5174"
     volumes:
       - ./web:/src:cached
-      # shadow generated dirs so the host tree stays untouched
       - web-node-modules:/src/node_modules
       - web-svelte-kit:/src/.svelte-kit
       - ./localinfra/certs/root.crt:/caddy-ca/root.crt:ro
@@ -613,7 +601,6 @@ services:
       WRANGLER_SEND_METRICS: "false"
     volumes:
       - ./camo:/src:cached
-      # shadow generated dirs so the host tree stays untouched
       - camo-node-modules:/src/node_modules
       - camo-wrangler:/src/.wrangler
       - ./localinfra/certs/root.crt:/caddy-ca/root.crt:ro
@@ -737,8 +724,48 @@ services:
       - "127.0.0.1:3001:3000"
     networks: [tngl]
 
+  sitesd:
+    build:
+      context: .
+      dockerfile: localinfra/sitesd.Dockerfile
+    restart: unless-stopped
+    environment:
+      SITESD_LISTEN: :8080
+      SITESD_INTERNAL_ADDR: :8081
+      SITESD_WORKER_URL: http://host.docker.internal:8787
+      SITESD_AUDIENCE: did:web:sites.tngl.boltless.dev
+      SITESD_ISSUER: did:key:zDnaeg9UkMwsCRgMWXhSc6cn2VUfBLoypo3sRx4GovnUUA6e8
+      SITESD_PRIVATE_KEY: 708539e1ad16e9f26329b470f51d328de0977982e8d63da6238c76f134224e68
+      SITESD_KNOTS: knot.tngl.boltless.dev,knot2.tngl.boltless.dev
+      CLOUDFLARE_ACCOUNT_ID: ${TANGLED_CLOUDFLARE_ACCOUNT_ID:-}
+      CLOUDFLARE_R2_ACCESS_KEY_ID: ${TANGLED_CLOUDFLARE_R2_ACCESS_KEY_ID:-}
+      CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${TANGLED_CLOUDFLARE_R2_SECRET_ACCESS_KEY:-}
+      CLOUDFLARE_R2_BUCKET: ${TANGLED_CLOUDFLARE_R2_BUCKET:-tangled-sites}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+      - "knot.tngl.boltless.dev:host-gateway"
+      - "knot2.tngl.boltless.dev:host-gateway"
+    ports:
+      - "8080:8080"
+      - "127.0.0.1:8086:8081"
+    networks: [tngl]
+
+  sites:
+    build:
+      context: .
+      dockerfile: localinfra/sites.Dockerfile
+    restart: unless-stopped
+    profiles: ["sites-worker"]
+    volumes:
+      - ./sites:/sites:cached
+      - sites-wrangler-state:/sites/.wrangler
+    ports:
+      - "8787:8787"
+    networks: [tngl]
+
 volumes:
   caddy-data:
+  sites-wrangler-state:
   postgres-data:
   pds-data:
   jetstream-data:
