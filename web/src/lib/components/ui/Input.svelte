@@ -21,6 +21,7 @@
 		suffix?: string;
 		/** classes for the suffix element; override the default muted text, e.g. a gray chip */
 		suffixClass?: string;
+		suffixInline?: boolean;
 		element?: HTMLInputElement;
 		class?: string;
 		rich?: boolean;
@@ -52,6 +53,7 @@
 		iconRight,
 		suffix,
 		suffixClass,
+		suffixInline = false,
 		element = $bindable(),
 		class: className,
 		rich = false,
@@ -75,6 +77,7 @@
 
 	const classes = $derived(inputField({ size, error, disabled, class: className }));
 	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
+	const mirror = $derived(value || (rest.placeholder ?? ""));
 </script>
 
 {#if rich}
@@ -110,16 +113,27 @@
 			{@const IconLeft = iconLeft}
 			<IconLeft class="{iconSize} shrink-0 text-foreground-subtle" aria-hidden="true" />
 		{/if}
-		<input
-			bind:this={element}
-			bind:value
-			{disabled}
-			aria-invalid={error}
-			aria-busy={loading}
-			aria-label={label}
-			class="mt-px min-w-0 flex-1 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed"
-			{...rest}
-		/>
+		{#snippet field(sizing: string)}
+			<input
+				bind:this={element}
+				bind:value
+				{disabled}
+				aria-invalid={error}
+				aria-busy={loading}
+				aria-label={label}
+				class="mt-px min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder disabled:cursor-not-allowed {sizing}"
+				{...rest}
+			/>
+		{/snippet}
+		{#if suffix && suffixInline}
+			<span class="relative min-w-0 shrink">
+				<span class="invisible block pr-px whitespace-pre" aria-hidden="true">{mirror}</span
+				>
+				{@render field("absolute inset-0 w-full")}
+			</span>
+		{:else}
+			{@render field("flex-1")}
+		{/if}
 		{#if suffix}
 			<span class="shrink-0 select-none {suffixClass ?? 'text-foreground-muted'}"
 				>{suffix}</span

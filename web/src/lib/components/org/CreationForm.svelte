@@ -37,6 +37,7 @@
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import AvatarPicker from "$lib/components/ui/AvatarPicker.svelte";
 	import MemberListInput from "$lib/components/ui/MemberListInput.svelte";
+	import FormStep from "$lib/components/ui/FormStep.svelte";
 	import type { InputTag } from "$lib/components/ui/inputField";
 	import DetailsFields from "$lib/components/org/DetailsFields.svelte";
 
@@ -99,39 +100,21 @@
 		if (!action.loading) void action.run();
 	}}
 >
-	<div class="relative flex gap-4 border-l border-border-default pb-10 pl-6">
-		<div
-			class="absolute top-0 -left-3 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
-		>
-			1
+	<FormStep step={1} title="Details" description="Basic organization information.">
+		<div class="grid gap-4 sm:grid-cols-3">
+			<AvatarPicker bind:file={avatarFile} class="sm:col-span-1" />
+			<DetailsFields class="sm:col-span-2" bind:handle bind:description bind:website />
 		</div>
-		<div class="flex-1">
-			<h2 class="typography-paragraph-large font-medium text-foreground-default">Details</h2>
-			<p class="mb-4 typography-paragraph-small text-foreground-subtle">
-				Basic organization information.
-			</p>
-			<div class="grid gap-4 sm:grid-cols-3">
-				<AvatarPicker bind:file={avatarFile} class="sm:col-span-1" />
-				<DetailsFields class="sm:col-span-2" bind:handle bind:description bind:website />
-			</div>
-		</div>
-	</div>
+	</FormStep>
 
-	<div class="relative flex gap-4 pb-10 pl-6">
-		<div
-			class="absolute top-0 -left-3 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
-		>
-			2
-		</div>
-		<div class="flex-1">
-			<h2 class="typography-paragraph-large font-medium text-foreground-default">Members</h2>
-			<p class="mb-4 typography-paragraph-small text-foreground-subtle">
-				Add members who can manage this organization's repositories. You're added
-				automatically as the owner.
-			</p>
-			<MemberListInput {bobbinUrl} bind:tags={members} class="w-full" />
-		</div>
-	</div>
+	<FormStep
+		step={2}
+		title="Members"
+		description="Add members who can manage this organization's repositories. You're added automatically as the owner."
+		connected={false}
+	>
+		<MemberListInput {bobbinUrl} bind:tags={members} class="w-full" />
+	</FormStep>
 
 	{#if incompleteOrg}
 		<div

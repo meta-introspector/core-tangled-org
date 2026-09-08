@@ -101,8 +101,6 @@
 				>
 					Username
 				</label>
-				<!-- flush chip: the negative margins cancel the field's gap-2.5 / px-3 / py-1
-				     (size large), so the suffix reads as the box's right segment -->
 				<Input
 					id="signup-username"
 					type="text"
@@ -120,7 +118,8 @@
 					error={!!submit.error}
 					class="w-full"
 					suffix=".tngl.sh"
-					suffixClass="flex items-center self-stretch -my-1 -mr-3 -ml-2.5 rounded-r-sm bg-background-inset px-2 typography-monospace-small text-foreground-subtle"
+					suffixInline
+					suffixClass="-ml-2.5 text-foreground-muted"
 				/>
 				<p class="mt-1 typography-paragraph-small text-foreground-subtle">
 					Lowercase letters, digits, and hyphens; 4-63 characters.
