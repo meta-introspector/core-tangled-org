@@ -181,7 +181,7 @@
 	{@render commentActions(thread.self, "comment")}
 {/snippet}
 
-<Card padding="none">
+<Card padding="none" class="bg-background-subtle dark:bg-background-default">
 	<div class="group">
 		<Comment
 			authorHandle={thread.self.authorHandle}
@@ -202,7 +202,7 @@
 	</div>
 
 	{#if thread.replies.length}
-		<div class="ml-10">
+		<div class="ml-8">
 			{#each thread.replies as reply, i (reply.uri)}
 				{#snippet replyEditor()}
 					{@render commentEditor(reply, thread.self.uri, thread.self.cid)}
