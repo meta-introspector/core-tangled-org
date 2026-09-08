@@ -42,36 +42,30 @@
 
 {#if deleted}
 	<div
-		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default py-4 pr-4 pl-6" : "py-4 pr-4"}`}
+		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default pt-4 pr-4 pb-5 pl-6" : "py-4 pr-4"}`}
 	>
 		This comment was deleted.
 	</div>
 {:else}
 	<div
-		class={`flex gap-2 ${variant === "top" ? "border-b border-border-default bg-background-default py-4 pr-4 pl-6" : "py-4 pr-4"}`}
+		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default pt-4 pr-4 pb-5 pl-6" : "py-4 pr-4"}`}
 	>
-		<div class="flex min-h-8 shrink-0 items-center self-start">
+		<div class="self-center">
 			<ProfilePopover did={authorDid}>
 				<Avatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
-		<div class="min-w-0 flex-1">
-			<div
-				class="flex min-h-8 flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
-			>
-				<User
-					handle={authorHandle}
-					did={authorDid}
-					size="regular"
-					showImage={false}
-					handleClass="text-foreground-default"
-				/>
-				<Separator variant="dot" />
-				<TimeAgo value={createdAt} />
-				{#if actions}
-					<div class="ml-auto shrink-0">{@render actions()}</div>
-				{/if}
-			</div>
+		<div class="flex flex-wrap items-center gap-2 text-foreground-muted">
+			<ProfilePopover did={authorDid}>
+				<User handle={authorHandle} did={authorDid} showImage={false} link />
+			</ProfilePopover>
+			<Separator variant="dot" />
+			<TimeAgo value={createdAt} />
+			{#if actions}
+				<div class="ml-auto shrink-0">{@render actions()}</div>
+			{/if}
+		</div>
+		<div class="col-start-2">
 			{#if editor}
 				<div class="mt-1">{@render editor()}</div>
 			{:else if bodyHtml}

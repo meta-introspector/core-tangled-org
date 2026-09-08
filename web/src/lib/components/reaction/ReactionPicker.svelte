@@ -10,16 +10,20 @@
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
-	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
+	import type { PopoverOrigin } from "$lib/components/ui/popover.svelte";
 
 	interface Props {
 		subjectUri: string;
 		reacted?: Map<ReactionKind, string>;
 		onreacted?: (kind: ReactionKind, rkey: string) => void;
 		onunreacted?: (kind: ReactionKind) => void;
+		dropdownAlign?: DropdownVariants["align"];
+		dropdownOrigin?: PopoverOrigin;
 	}
 
-	let { subjectUri, reacted, onreacted, onunreacted }: Props = $props();
+	let { subjectUri, reacted, onreacted, onunreacted, dropdownAlign, dropdownOrigin }: Props =
+		$props();
 
 	const auth = getAuth();
 
@@ -73,6 +77,8 @@
 	label="React"
 	title="React"
 	menuClass="w-fit"
+	align={dropdownAlign}
+	origin={dropdownOrigin}
 >
 	{#snippet trigger()}
 		<SmilePlus class="size-3.5" />
