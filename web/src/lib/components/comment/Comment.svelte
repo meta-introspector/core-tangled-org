@@ -20,6 +20,7 @@
 		subjectUri: string;
 		onreactionschange?: (next: ReactionGroup[]) => void;
 		editor?: Snippet;
+		actions?: Snippet;
 	}
 
 	let {
@@ -33,7 +34,8 @@
 		reactions = [],
 		subjectUri,
 		onreactionschange,
-		editor
+		editor,
+		actions
 	}: Props = $props();
 </script>
 
@@ -59,6 +61,9 @@
 				<span class="text-foreground-default">{authorHandle}</span>
 				<Separator variant="dot" />
 				<TimeAgo value={createdAt} />
+				{#if actions}
+					<div class="ml-auto shrink-0">{@render actions()}</div>
+				{/if}
 			</div>
 			{#if editor}
 				<div class="mt-1">{@render editor()}</div>
