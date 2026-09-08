@@ -14,7 +14,6 @@ COPY bobbin/crates ./bobbin/crates
 COPY shuttle ./shuttle
 COPY gitmirror ./gitmirror
 COPY lexicons ./lexicons
-COPY knot2/lexicons ./knot2/lexicons
 COPY knot2/crates ./knot2/crates
 COPY knot2/third_party ./knot2/third_party
 RUN cargo build --release --package knot-server

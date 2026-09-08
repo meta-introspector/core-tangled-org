@@ -12,24 +12,15 @@ const TEMP_SEGMENT: &str = "temp";
 
 fn main() -> Result<()> {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR")?);
-    let knot_root = manifest_dir
+    let workspace_root = manifest_dir
         .parent()
         .and_then(Path::parent)
-        .context("resolve knot root from manifest dir")?
+        .and_then(Path::parent)
+        .context("resolve workspace root from manifest dir")?
         .to_path_buf();
-    let workspace_root = knot_root
-        .parent()
-        .context("resolve workspace root from knot root")?
-        .to_path_buf();
+    let lexicons_dir = workspace_root.join(LEXICONS_SUBDIR);
 
-    let lexicons_dir = std::env::var("KNOT_LEXICONS_DIR")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| workspace_root.join(LEXICONS_SUBDIR));
-    let vendored_dir = knot_root.join(LEXICONS_SUBDIR);
-
-    println!("cargo:rerun-if-env-changed=KNOT_LEXICONS_DIR");
     println!("cargo:rerun-if-changed={}", lexicons_dir.display());
-    println!("cargo:rerun-if-changed={}", vendored_dir.display());
     println!("cargo:rerun-if-changed=build.rs");
 
     let out_dir = PathBuf::from(std::env::var("OUT_DIR")?);
@@ -38,7 +29,6 @@ fn main() -> Result<()> {
         std::fs::remove_dir_all(&staged).context("clean staged lexicons")?;
     }
     stage_lexicons(&lexicons_dir, &staged)?;
-    stage_lexicons(&vendored_dir, &staged)?;
 
     let corpus = LexiconCorpus::load_from_dir(&staged)
         .map_err(|e| anyhow::anyhow!("load lexicon corpus: {e:?}"))?;

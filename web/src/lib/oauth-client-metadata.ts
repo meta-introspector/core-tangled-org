@@ -28,6 +28,11 @@ const scopes = [
 	"repo:sh.tangled.spindle.member",
 	"repo:sh.tangled.string",
 	"rpc:com.atproto.moderation.createReport?aud=*",
+	"rpc:com.atproto.repo.createRecord?aud=*",
+	"rpc:com.atproto.repo.deleteRecord?aud=*",
+	"rpc:com.atproto.repo.putRecord?aud=*",
+	"rpc:com.atproto.repo.uploadBlob?aud=*",
+	"rpc:com.atproto.server.describeServer?aud=*",
 	"rpc:org.tangled.temp.account.addEmail?aud=*",
 	"rpc:org.tangled.temp.account.deleteEmail?aud=*",
 	"rpc:org.tangled.temp.account.listEmails?aud=*",
@@ -64,11 +69,13 @@ const scopes = [
 	"rpc:sh.tangled.repo.forkSync?aud=*",
 	"rpc:sh.tangled.repo.hiddenRef?aud=*",
 	"rpc:sh.tangled.repo.listSecrets?aud=*",
+	"rpc:sh.tangled.repo.listCobVersions?aud=*",
 	"rpc:sh.tangled.repo.merge?aud=*",
 	"rpc:sh.tangled.repo.mergeCheck?aud=*",
 	"rpc:sh.tangled.repo.push?aud=*",
 	"rpc:sh.tangled.repo.removeCollaborator?aud=*",
 	"rpc:sh.tangled.repo.removeSecret?aud=*",
+	"rpc:sh.tangled.repo.setContributionPolicy?aud=*",
 	"rpc:sh.tangled.repo.setDefaultBranch?aud=*"
 ];
 

@@ -15,6 +15,7 @@ knot-git = { workspace = true }
 knot-pack = { workspace = true }
 knot-cob = { workspace = true }
 knot-cobs = { workspace = true }
+knot-record = { workspace = true }
 knot-index = { workspace = true }
 knot-runtime = { workspace = true }
 gix = { workspace = true }

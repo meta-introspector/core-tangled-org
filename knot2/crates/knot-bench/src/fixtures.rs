@@ -11,93 +11,37 @@ use knot_git::{
 use knot_index::Index;
 use knot_runtime::{K256Signer, SeededEntropy};
 use knot_types::{
-    AccountDid, AuthorName, Email, KnotId, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey,
-    UnixSeconds,
+    AccountDid, AuthorName, Email, KnotId, Oid, OwnerDid, RecordCollection, RefName, RepoDid,
+    RepoName, RepoRkey, UnixSeconds,
 };
 use tempfile::TempDir;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct CommitCount(u32);
+macro_rules! at_least_one {
+    ($($name:ident of $value:ty)+) => {$(
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub struct $name($value);
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PathCount(u32);
+        impl $name {
+            pub fn new(value: $value) -> Self {
+                Self(value.max(1))
+            }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChurnCount(u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ChangeCount(u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RepoCount(u64);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RefCount(u32);
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct RollCount(u32);
-
-impl CommitCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
+            pub fn get(self) -> $value {
+                self.0
+            }
+        }
+    )+};
 }
 
-impl PathCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
-}
-
-impl ChurnCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
-}
-
-impl ChangeCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
-}
-
-impl RepoCount {
-    pub fn new(value: u64) -> Self {
-        Self(value.max(1))
-    }
-    pub fn get(self) -> u64 {
-        self.0
-    }
-}
-
-impl RefCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
-}
-
-impl RollCount {
-    pub fn new(value: u32) -> Self {
-        Self(value.max(1))
-    }
-    fn get(self) -> u32 {
-        self.0
-    }
+at_least_one! {
+    CommitCount of u32
+    PathCount of u32
+    ChurnCount of u32
+    ChangeCount of u32
+    RepoCount of u64
+    RefCount of u32
+    RollCount of u32
+    IssueCount of u32
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -120,6 +64,7 @@ fn splitmix(seed: u64) -> u64 {
 knot_types::scalar_newtype! {
     struct PathIndex(u32);
     struct Revision(u32);
+    pub struct RepoIndex(u64);
 }
 
 fn blob_content(path_index: PathIndex, revision: Revision) -> Vec<u8> {
@@ -284,8 +229,8 @@ fn synthetic_account(seed: u64) -> AccountDid {
     AccountDid::new(format!("did:plc:acct{seed:012}")).expect("account did")
 }
 
-fn synthetic_repo_did(index: u64) -> RepoDid {
-    RepoDid::new(format!("did:plc:repo{index:012}")).expect("repo did")
+fn synthetic_repo_did(index: RepoIndex) -> RepoDid {
+    RepoDid::new(format!("did:plc:repo{:012}", index.get())).expect("repo did")
 }
 
 fn registry_owner() -> OwnerDid {
@@ -296,14 +241,14 @@ fn knot_home() -> CobHome {
     CobHome::from(&KnotId::new("did:web:knot.nel.pet").expect("knot did"))
 }
 
-fn registration(index: u64) -> Registration {
-    let rkey = format!("repo{index:012}");
+fn registration(index: RepoIndex) -> Registration {
+    let rkey = format!("repo{:012}", index.get());
     Registration {
         owner: registry_owner(),
         rkey: RepoRkey::new(&rkey).expect("rkey"),
         name: RepoName::new(&rkey).expect("repo name"),
         repo: synthetic_repo_did(index),
-        created_at: UnixSeconds::new(GENESIS_SECONDS + index as i64),
+        created_at: UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
         policy: knot_types::ContributionPolicy::default(),
     }
 }
@@ -330,7 +275,7 @@ impl BuiltRegistry {
     pub fn dids(&self) -> &[RepoDid] {
         &self.dids
     }
-    pub fn alias(&self, index: u64) -> (OwnerDid, RepoRkey) {
+    pub fn alias(&self, index: RepoIndex) -> (OwnerDid, RepoRkey) {
         let reg = registration(index);
         (reg.owner, reg.rkey)
     }
@@ -363,25 +308,28 @@ pub fn build_registry(repos: RepoCount) -> BuiltRegistry {
     let registry_object = store
         .create(
             &knot_home(),
-            &RegistryChange::Register(registration(0)),
+            &RegistryChange::Register(registration(RepoIndex::new(0))),
             &signer,
             UnixSeconds::new(GENESIS_SECONDS),
         )
         .expect("create registry")
         .object;
     (1..repos.get()).for_each(|index| {
+        let index = RepoIndex::new(index);
         store
             .update(
                 &knot_home(),
                 registry_object,
                 &RegistryChange::Register(registration(index)),
                 &signer,
-                UnixSeconds::new(GENESIS_SECONDS + index as i64),
+                UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
             )
             .expect("register repo");
     });
 
-    let dids: Vec<RepoDid> = (0..repos.get()).map(synthetic_repo_did).collect();
+    let dids: Vec<RepoDid> = (0..repos.get())
+        .map(|index| synthetic_repo_did(RepoIndex::new(index)))
+        .collect();
 
     dids.iter().enumerate().for_each(|(index, did)| {
         let git = layout.create(did).expect("create repo dir");
@@ -425,11 +373,11 @@ pub fn build_collaborator_roll(collaborators: RollCount) -> BuiltRoll {
     let meta_path = dir.path().join("meta.git");
     Repo::create(&meta_path).expect("create meta");
     let layout = Layout::new(dir.path().join("repos"));
+    let repo = synthetic_repo_did(RepoIndex::new(0));
     let signer = K256Signer::generate(&SeededEntropy::new(9));
 
     seed_members(&meta_path, &signer);
 
-    let repo = synthetic_repo_did(0);
     let git = layout.create(&repo).expect("create repo dir");
     let store = CobStore::new(&git);
     let home = CobHome::from(&repo);
@@ -462,6 +410,213 @@ pub fn build_collaborator_roll(collaborators: RollCount) -> BuiltRoll {
     }
 }
 
+pub struct BuiltTracker {
+    _dir: TempDir,
+    meta_path: PathBuf,
+    layout: Layout,
+    repo: RepoDid,
+    first: CobId,
+    signer: K256Signer,
+}
+
+impl BuiltTracker {
+    pub fn index(&self) -> Index {
+        Index::new(&self.meta_path, self.layout.clone())
+    }
+    pub fn repo(&self) -> &RepoDid {
+        &self.repo
+    }
+    pub fn checkpoints(&self) -> Vec<RefName> {
+        let git = self.layout.open(&self.repo).expect("open repo");
+        git.git()
+            .references()
+            .expect("refs")
+            .prefixed(knot_cob::CHECKPOINTS_PREFIX)
+            .expect("checkpoint refs")
+            .filter_map(Result::ok)
+            .map(|reference| {
+                RefName::new(reference.name().as_bstr().to_string()).expect("checkpoint ref name")
+            })
+            .collect()
+    }
+    pub fn edit_first_issue_past_stride(&self) -> CobId {
+        let git = self.layout.open(&self.repo).expect("open repo");
+        let store = CobStore::new(&git);
+        let owner = synthetic_account(0);
+        let cx = owner_context(&owner, &self.repo);
+        let stride = <knot_cobs::IssueCob as knot_cob::Checkpoint>::SNAPSHOT_STRIDE.get() as u32;
+        (1..=stride).fold(issue_body(&self.repo, &owner, 0).cid(), |from, step| {
+            let produces = issue_body(&self.repo, &owner, step).cid();
+            let change = knot_cobs::IssueChange::Edit {
+                editing: knot_cobs::Editing {
+                    author: owner.clone(),
+                    from,
+                    produces,
+                    edited_at: UnixSeconds::new(GENESIS_SECONDS + i64::from(step)),
+                },
+                body: knot_cobs::Issue,
+            };
+            let approved = knot_cob::Approved::signed_by(
+                &cx,
+                knot_cob::Materialized {
+                    change,
+                    record: knot_cob::Record::Bare,
+                },
+            )
+            .expect("the owner signs its own change");
+            store
+                .append_approved::<knot_cobs::IssueCob>(
+                    &CobHome::from(&self.repo),
+                    self.first,
+                    &approved,
+                    &self.signer,
+                    UnixSeconds::new(GENESIS_SECONDS + i64::from(step)),
+                )
+                .expect("edit the first issue");
+            produces
+        });
+        self.first
+    }
+}
+
+fn owner_context<'a>(owner: &'a AccountDid, repo: &'a RepoDid) -> knot_cob::WriteContext<'a> {
+    knot_cob::WriteContext::new(
+        owner,
+        repo,
+        knot_types::ContributionPermission::new(
+            knot_types::Blocked::No,
+            knot_types::RepoRole::Owner,
+            knot_types::ContributionPolicy::Collaborators,
+        ),
+    )
+}
+
+fn issue_body(repo: &RepoDid, owner: &AccountDid, revision: u32) -> knot_types::RecordBody {
+    use knot_record::issue::{IssueProse, IssueRecord, IssueTitle};
+    let prose = IssueProse::new(
+        IssueTitle::new(format!("revision {revision}")).expect("a numbered title"),
+        None,
+        None,
+        None,
+    )
+    .expect("prose without lists");
+    IssueRecord::new(
+        repo.clone(),
+        prose,
+        UnixSeconds::new(GENESIS_SECONDS),
+        owner.clone(),
+    )
+    .expect("issue record")
+    .body()
+    .expect("issue record is dag-cbor")
+}
+
+fn issue_address(collection: RecordCollection, index: u32) -> knot_types::RecordAddress {
+    knot_types::RecordAddress::new(
+        collection,
+        knot_types::RecordRkey::minted(knot_types::Tid::from_time(
+            1_700_000_000_000_000 + u64::from(index),
+            0,
+        )),
+    )
+}
+
+fn open_social<B: knot_cobs::SocialBody>(
+    store: &CobStore,
+    cx: &knot_cob::WriteContext<'_>,
+    signer: &dyn knot_runtime::Signer,
+    creation: knot_cobs::Creation,
+    body: B,
+    record: knot_cob::Record,
+) -> CobId {
+    let change = knot_cobs::SocialChange::Open { creation, body };
+    let approved = knot_cob::Approved::signed_by(cx, knot_cob::Materialized { change, record })
+        .expect("the owner signs its own change");
+    store
+        .create_approved::<knot_cobs::SocialCob<B>>(
+            &CobHome::from(cx.repo()),
+            &approved,
+            signer,
+            UnixSeconds::new(GENESIS_SECONDS),
+        )
+        .expect("open social object")
+        .object
+}
+
+pub fn build_issue_tracker(issues: IssueCount) -> BuiltTracker {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let meta_path = dir.path().join("meta.git");
+    let repo = synthetic_repo_did(RepoIndex::new(0));
+    let layout = Layout::new(dir.path().join("repos"));
+    let signer = K256Signer::generate(&SeededEntropy::new(9));
+    seed_members(&meta_path, &signer);
+
+    let git = layout.create(&repo).expect("create repo dir");
+    let store = CobStore::new(&git);
+    let owner = synthetic_account(0);
+    let cx = owner_context(&owner, &repo);
+    let issue_body = issue_body(&repo, &owner, 0);
+    let closed = knot_record::issue::IssueState::Closed;
+    let opened: Vec<CobId> = (0..issues.get())
+        .map(|index| {
+            let number = knot_types::SubjectNumber::new(index + 1).expect("nonzero");
+            let creation = |address: knot_types::RecordAddress,
+                            parent: Option<knot_types::RecordAddress>,
+                            produces| {
+                knot_cobs::Creation {
+                    address,
+                    author: owner.clone(),
+                    number,
+                    parent,
+                    created_at: UnixSeconds::new(GENESIS_SECONDS),
+                    produces,
+                }
+            };
+            let address = issue_address(knot_record::issue::issue_collection(), index);
+            let object = open_social(
+                &store,
+                &cx,
+                &signer,
+                creation(address.clone(), None, issue_body.cid()),
+                knot_cobs::Issue,
+                knot_cob::Record::Bare,
+            );
+            let state = knot_record::issue::IssueStateRecord::new(
+                repo.clone(),
+                address.clone(),
+                closed,
+                UnixSeconds::new(GENESIS_SECONDS),
+                owner.clone(),
+            )
+            .expect("state record")
+            .body()
+            .expect("state record is dag-cbor");
+            open_social(
+                &store,
+                &cx,
+                &signer,
+                creation(
+                    issue_address(knot_record::issue::issue_state_collection(), index),
+                    Some(address),
+                    state.cid(),
+                ),
+                knot_cobs::Transition { state: closed },
+                knot_cob::Record::version(state),
+            );
+            object
+        })
+        .collect();
+
+    BuiltTracker {
+        _dir: dir,
+        meta_path,
+        layout,
+        repo,
+        first: opened[0],
+        signer,
+    }
+}
+
 pub struct BuiltRegistryWriter {
     _dir: TempDir,
     meta_path: PathBuf,
@@ -477,7 +632,7 @@ impl BuiltRegistryWriter {
             &store,
             &knot_home(),
             self.object,
-            registration(0),
+            registration(RepoIndex::new(0)),
             &self.signer,
             UnixSeconds::new(GENESIS_SECONDS),
         )
@@ -504,22 +659,23 @@ pub fn build_registry_checkpointed(repos: RepoCount) -> BuiltRegistryWriter {
     let object = store
         .create(
             &knot_home(),
-            &RegistryChange::Register(registration(0)),
+            &RegistryChange::Register(registration(RepoIndex::new(0))),
             &signer,
             UnixSeconds::new(GENESIS_SECONDS),
         )
         .expect("create registry")
         .object;
     (1..repos.get()).for_each(|index| {
-        register_repo(
-            &store,
-            &knot_home(),
-            object,
-            registration(index),
-            &signer,
-            UnixSeconds::new(GENESIS_SECONDS + index as i64),
-        )
-        .expect("register repo");
+        let index = RepoIndex::new(index);
+        store
+            .update(
+                &knot_home(),
+                object,
+                &RegistryChange::Register(registration(index)),
+                &signer,
+                UnixSeconds::new(GENESIS_SECONDS + index.get() as i64),
+            )
+            .expect("register repo");
     });
 
     BuiltRegistryWriter {
@@ -632,7 +788,7 @@ pub fn build_linear_cob(changes: ChangeCount) -> BuiltLinearCob {
     let object = store
         .create(
             &knot_home(),
-            &RegistryChange::Register(registration(0)),
+            &RegistryChange::Register(registration(RepoIndex::new(0))),
             &signer,
             UnixSeconds::new(GENESIS_SECONDS),
         )
@@ -643,7 +799,7 @@ pub fn build_linear_cob(changes: ChangeCount) -> BuiltLinearCob {
             .update(
                 &knot_home(),
                 object,
-                &RegistryChange::Register(registration(u64::from(index))),
+                &RegistryChange::Register(registration(RepoIndex::new(u64::from(index)))),
                 &signer,
                 UnixSeconds::new(GENESIS_SECONDS + i64::from(index)),
             )
