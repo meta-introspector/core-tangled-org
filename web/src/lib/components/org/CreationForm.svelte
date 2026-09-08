@@ -126,7 +126,7 @@
 				/>
 				<div class="min-w-0">
 					<p>
-						Organization {incompleteOrg.handle} was created, but some setup steps could not be completed:
+						Organization {incompleteOrg.handle} was created, but some setup did not finish:
 					</p>
 					<ul class="mt-1 list-disc pl-5">
 						{#each incompleteOrg.warnings as warning, index (index)}

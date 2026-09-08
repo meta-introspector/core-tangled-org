@@ -1,19 +1,44 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { provisionDelegate, type DelegationService } from "$lib/api/delegation";
+import { uploadProfileAvatar, putProfile, normalizeProfileLink } from "$lib/api/profile";
+import type { ProfileRecord } from "$lib/api/records";
 import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "$lib/subdomain";
+import { addController, getScopePresets } from "$lib/api/tranquil";
+import { provisionDelegate, type DelegationService } from "$lib/api/delegation";
 
 // TODO: change this
 export const ORG_HANDLE_SUFFIX = ".tranquil.tngl.boltless.dev";
+
+export interface OrgMember {
+	did: Did;
+	handle: string;
+}
+
+export interface OrgProfileInput {
+	description?: string;
+	website?: string;
+	avatarFile?: File;
+}
+
+export interface OrgCreationInput extends OrgProfileInput {
+	handle: string;
+	members: OrgMember[];
+}
+
+export interface AddOrgMembersInput {
+	ownerDid: Did;
+	members: OrgMember[];
+}
 
 export interface OrgAccount {
 	did: Did;
 	handle: string;
 }
 
-const messageOf = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause);
+export interface CreatedOrg extends OrgAccount {
+	warnings: string[];
+}
 
 const validateOrgHandle = (raw: string): string => {
 	const handle = raw.trim().toLowerCase();
@@ -42,29 +67,93 @@ export const createOrgAccount = async (
 	return { did: account.did, handle: account.handle };
 };
 
-// the account exists but its first sign-in failed. submitting again would
-// spend another quota slot, so the caller gets the org back to navigate to
-export class OrgSetupError extends Error {
-	readonly org: OrgAccount;
+export const writeOrgProfile = async (
+	orgAgent: OAuthUserAgent,
+	input: OrgProfileInput
+): Promise<void> => {
+	const description = input.description?.trim() || undefined;
+	const website = normalizeProfileLink(input.website ?? "");
+	const avatar = input.avatarFile
+		? await uploadProfileAvatar(orgAgent, input.avatarFile)
+		: undefined;
 
-	constructor(org: OrgAccount, cause: unknown) {
-		super(`${org.handle} was created, but could not be set up: ${messageOf(cause)}`, { cause });
-		this.name = "OrgSetupError";
-		this.org = org;
+	const record: ProfileRecord = {
+		$type: "sh.tangled.actor.profile",
+		bluesky: false,
+		isOrganization: true,
+		...(avatar ? { avatar } : {}),
+		...(description ? { description } : {}),
+		...(website ? { links: [website] } : {})
+	};
+	await putProfile(orgAgent, record);
+};
+
+export const addOrgMembers = async (
+	orgAgent: OAuthUserAgent,
+	input: AddOrgMembersInput
+): Promise<string[]> => {
+	const members = input.members.filter((member) => member.did !== input.ownerDid);
+	if (members.length === 0) return [];
+
+	const presets = await getScopePresets(orgAgent);
+	const memberPreset = presets.find((preset) => preset.name === "editor");
+	if (!memberPreset) {
+		throw new Error('tranquil has no "editor" scope preset available.');
 	}
-}
+
+	const results = await Promise.allSettled(
+		members.map((member) =>
+			addController(orgAgent, {
+				controllerDid: member.did,
+				grantedScopes: memberPreset.scopes
+			})
+		)
+	);
+	return results.flatMap((result, i) => {
+		if (result.status === "fulfilled") return [];
+		return [`Unable to add ${members[i].handle} as a member. Try again later.`];
+	});
+};
 
 export const createOrg = async (
 	controllerAgent: OAuthUserAgent,
-	rawHandle: string,
-	service: DelegationService
-): Promise<OrgAccount> => {
-	const org = await createOrgAccount(controllerAgent, rawHandle, service);
+	input: OrgCreationInput,
+	service: DelegationService,
+	existingOrg?: OrgAccount
+): Promise<CreatedOrg> => {
+	// Validate the website before creating an account we cannot roll back.
+	normalizeProfileLink(input.website ?? "");
+	const org = existingOrg ?? (await createOrgAccount(controllerAgent, input.handle, service));
+
+	let orgAgent: OAuthUserAgent;
 	try {
-		// minting the org's first session also writes its empty profile record
-		await getOrCreateDelegatedSession(controllerAgent, org.did);
-	} catch (cause) {
-		throw new OrgSetupError(org, cause);
+		orgAgent = await getOrCreateDelegatedSession(controllerAgent, org.did);
+	} catch {
+		return {
+			...org,
+			warnings: [
+				"Unable to authorize the organization, so its profile and members were not saved. Try again later."
+			]
+		};
 	}
-	return org;
+
+	const warnings: string[] = [];
+	try {
+		await writeOrgProfile(orgAgent, input);
+	} catch {
+		warnings.push("Unable to save the organization's profile. Try again later.");
+	}
+
+	try {
+		warnings.push(
+			...(await addOrgMembers(orgAgent, {
+				ownerDid: controllerAgent.sub,
+				members: input.members
+			}))
+		);
+	} catch {
+		warnings.push("Unable to add members. Try again later.");
+	}
+
+	return { ...org, warnings };
 };
