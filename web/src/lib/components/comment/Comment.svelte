@@ -42,13 +42,13 @@
 
 {#if deleted}
 	<div
-		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default pt-4 pr-4 pb-5 pl-6" : "py-4 pr-4"}`}
+		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default p-4 pb-5" : "pt-3 pb-4 pr-4"}`}
 	>
 		This comment was deleted.
 	</div>
 {:else}
 	<div
-		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default pt-4 pr-4 pb-5 pl-6" : "py-4 pr-4"}`}
+		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default p-4 pb-5" : "pt-3 pb-4 pr-4"}`}
 	>
 		<div class="self-center">
 			<ProfilePopover did={authorDid}>
