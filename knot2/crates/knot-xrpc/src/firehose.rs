@@ -18,12 +18,12 @@ use knot_events::{
 use knot_git::{Layout, RefUpdate, Repo};
 use knot_record::chain::{self, CommitChunk, Emit, MAX_COMMIT_BLOCKS_BYTES, Op, blocks_bytes};
 use knot_runtime::{Clock, HttpTransport, UnixMicros};
-use knot_types::{Oid, RefName, RepoDid, UnixSeconds};
-use serde::Serialize;
+use knot_types::{Datetime, Oid, RefName, RepoDid, UnixSeconds};
+use serde::{Deserialize, Serialize};
 
 use crate::XrpcState;
 use crate::error::XrpcError;
-use crate::wire::rfc3339_utc_millis;
+use crate::out::datetime_of;
 use Source::{Chains, Ring};
 
 const DRAIN_BATCH: usize = 100;
@@ -116,14 +116,14 @@ impl<C: Clock> Emit for FirehoseEmit<'_, C> {
     }
 }
 pub fn fulfill_identity(reservation: knot_events::Reservation, did: &RepoDid, now: UnixSeconds) {
-    let seq = reservation.micros().get();
+    let seq = reservation.micros();
     fulfill(
         reservation,
         FrameKind::Identity,
         &IdentityMessage {
             seq,
-            did: did.as_str().to_owned(),
-            time: rfc3339_utc_millis(now.get()),
+            did: did.clone(),
+            time: datetime_of(now),
         },
     );
 }
@@ -135,14 +135,14 @@ pub fn fulfill_account(
     status: Option<&'static str>,
     now: UnixSeconds,
 ) {
-    let seq = reservation.micros().get();
+    let seq = reservation.micros();
     fulfill(
         reservation,
         FrameKind::Account,
         &AccountMessage {
             seq,
-            did: did.as_str().to_owned(),
-            time: rfc3339_utc_millis(now.get()),
+            did: did.clone(),
+            time: datetime_of(now),
             active,
             status,
         },
@@ -163,9 +163,9 @@ pub(crate) fn account_deleted_frame(did: &RepoDid, deleted_at: UnixMicros) -> By
     frame(
         FrameKind::Account,
         &AccountMessage {
-            seq: deleted_at.get(),
-            did: did.as_str().to_owned(),
-            time: rfc3339_utc_millis((deleted_at.get() / 1_000_000) as i64),
+            seq: deleted_at,
+            did: did.clone(),
+            time: datetime_of(deleted_at.seconds()),
             active: false,
             status: Some("deleted"),
         },
@@ -188,16 +188,16 @@ pub fn publish_sync<C: Clock>(
     };
     let car = knot_record::car_bytes(commit.0, &BTreeMap::from([commit]));
     let reservation = log.reserve();
-    let seq = reservation.micros().get();
+    let seq = reservation.micros();
     fulfill(
         reservation,
         FrameKind::Sync,
         &SyncMessage {
             seq,
-            did: did.as_str().to_owned(),
-            rev: rev.to_string(),
+            did: did.clone(),
+            rev: rev.clone(),
             blocks: car,
-            time: rfc3339_utc_millis(now.get()),
+            time: datetime_of(now),
         },
     );
 }
@@ -206,25 +206,18 @@ fn fulfill<M: Serialize>(reservation: knot_events::Reservation, t: FrameKind, me
     reservation.fulfill_frame(frame(t, message));
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 enum FrameKind {
+    #[serde(rename = "#commit")]
     Commit,
+    #[serde(rename = "#sync")]
     Sync,
+    #[serde(rename = "#identity")]
     Identity,
+    #[serde(rename = "#account")]
     Account,
+    #[serde(rename = "#info")]
     Info,
-}
-
-impl FrameKind {
-    const fn as_str(self) -> &'static str {
-        match self {
-            Self::Commit => "#commit",
-            Self::Sync => "#sync",
-            Self::Identity => "#identity",
-            Self::Account => "#account",
-            Self::Info => "#info",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -254,11 +247,10 @@ impl InfoCode {
         }
     }
 }
-
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct Header {
     op: i64,
-    t: &'static str,
+    t: FrameKind,
 }
 
 #[derive(Serialize)]
@@ -278,46 +270,55 @@ struct FrameInfo<'a> {
     message: &'a str,
 }
 
-#[derive(Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+enum RepoAction {
+    #[serde(rename = "create")]
+    Create,
+    #[serde(rename = "update")]
+    Update,
+    #[serde(rename = "delete")]
+    Delete,
+}
+
+#[derive(Serialize, Deserialize)]
 struct RepoOp {
-    action: &'static str,
+    action: RepoAction,
     path: String,
     cid: Option<Cid>,
     #[serde(skip_serializing_if = "Option::is_none")]
     prev: Option<Cid>,
 }
-
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 struct CommitMessage {
-    seq: u64,
+    seq: UnixMicros,
     rebase: bool,
     #[serde(rename = "tooBig")]
     too_big: bool,
-    repo: String,
+    repo: RepoDid,
     commit: Cid,
-    rev: String,
-    since: Option<String>,
+    rev: Tid,
+    since: Option<Tid>,
     #[serde(with = "serde_bytes")]
     blocks: Vec<u8>,
     ops: Vec<RepoOp>,
     blobs: Vec<Cid>,
     #[serde(rename = "prevData", skip_serializing_if = "Option::is_none")]
     prev_data: Option<Cid>,
-    time: String,
+    time: Datetime,
 }
 
 #[derive(Serialize)]
 struct IdentityMessage {
-    seq: u64,
-    did: String,
-    time: String,
+    seq: UnixMicros,
+    did: RepoDid,
+    time: Datetime,
 }
 
 #[derive(Serialize)]
 struct AccountMessage<'a> {
-    seq: u64,
-    did: String,
-    time: String,
+    seq: UnixMicros,
+    did: RepoDid,
+    time: Datetime,
     active: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     status: Option<&'a str>,
@@ -325,12 +326,12 @@ struct AccountMessage<'a> {
 
 #[derive(Serialize)]
 struct SyncMessage {
-    seq: u64,
-    did: String,
-    rev: String,
+    seq: UnixMicros,
+    did: RepoDid,
+    rev: Tid,
     #[serde(with = "serde_bytes")]
     blocks: Vec<u8>,
-    time: String,
+    time: Datetime,
 }
 
 fn encode<T: Serialize>(value: &T) -> Bytes {
@@ -344,13 +345,25 @@ fn glued<H: serde::Serialize, P: serde::Serialize>(header: &H, payload: &P) -> B
 }
 
 fn frame(t: FrameKind, payload: &impl Serialize) -> Bytes {
-    glued(
-        &Header {
-            op: 1,
-            t: t.as_str(),
-        },
-        payload,
-    )
+    glued(&Header { op: 1, t }, payload)
+}
+#[cfg(test)]
+fn commit_message(frame: &[u8]) -> Option<(Header, CommitMessage)> {
+    let mut read = frame;
+    let header: Header = serde_ipld_dagcbor::de::from_reader_once(&mut read).ok()?;
+    if header.t != FrameKind::Commit {
+        return None;
+    }
+    let message = serde_ipld_dagcbor::from_slice::<CommitMessage>(read).ok()?;
+    Some((header, message))
+}
+
+#[cfg(test)]
+pub(crate) fn commit_blocks(frame: &[u8]) -> Vec<Cid> {
+    commit_message(frame)
+        .and_then(|(_, message)| knot_record::car_blocks(&message.blocks).ok())
+        .map(|car| car.blocks.keys().copied().collect())
+        .unwrap_or_default()
 }
 
 fn error_frame(code: ErrorCode, message: &str) -> Bytes {
@@ -392,22 +405,22 @@ fn commit_frame(
     Some(frame(
         FrameKind::Commit,
         &CommitMessage {
-            seq: seq.get(),
+            seq,
             rebase: false,
             too_big: blocks_bytes(&chunk.blocks) > MAX_COMMIT_BLOCKS_BYTES,
-            repo: did.as_str().to_owned(),
+            repo: did.clone(),
             commit: commit_cid,
-            rev: chunk.rev.to_string(),
-            since: chunk.prev_rev.as_ref().map(Tid::to_string),
+            rev: chunk.rev.clone(),
+            since: chunk.prev_rev.clone(),
             blocks: car,
             ops: chunk
                 .ops
                 .iter()
                 .map(|op| RepoOp {
                     action: match op {
-                        Op::Create { .. } => "create",
-                        Op::Update { .. } => "update",
-                        Op::Delete { .. } => "delete",
+                        Op::Create { .. } => RepoAction::Create,
+                        Op::Update { .. } => RepoAction::Update,
+                        Op::Delete { .. } => RepoAction::Delete,
                     },
                     path: op.key().to_owned(),
                     cid: op.cid(),
@@ -416,7 +429,7 @@ fn commit_frame(
                 .collect(),
             blobs: Vec::new(),
             prev_data: chunk.prev_data,
-            time: rfc3339_utc_millis(now.get()),
+            time: datetime_of(now),
         },
     ))
 }
@@ -448,8 +461,8 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
         )
         .into_response();
     };
-    let current = latest(&state.firehose).get() as u64 / 1_000;
-    let asked_seq = asked.map(|seq| seq.max(0) as u64);
+    let current = latest(&state.firehose).micros();
+    let asked_seq = asked.map(|seq| UnixMicros::new(seq.max(0) as u64));
     if asked_seq.is_some_and(|asked_cursor| future_cursor(&state.firehose, asked_cursor)) {
         let rejection = error_frame(ErrorCode::FutureCursor, "Cursor is ahead of this stream");
         return upgrade.on_upgrade(move |socket| async move {
@@ -487,9 +500,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
                         "the replay index keeps a bounded number of frames, and this cursor reached below them; replay starts at the oldest frame kept",
                     ))]);
                 }
-                if log.lost_before(EventCursor::new(
-                    (asked_cursor as i64).saturating_mul(1_000),
-                )) {
+                if log.lost_before(EventCursor::of_micros(asked_cursor)) {
                     opening.push(vec![Message::Binary(info_frame(
                         InfoCode::AgedNonCommitCursor,
                         "non-commit events this cursor asked for have left the replay window; every commit still replays from the durable chains",
@@ -497,7 +508,7 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
                 }
                 let cursor = replay
                     .first_seq()
-                    .map_or(asked_cursor, |oldest| oldest.saturating_sub(1).max(asked_cursor));
+                    .map_or(asked_cursor, |oldest| oldest.prev().max(asked_cursor));
                 (cursor, replay, opening)
             }
         };
@@ -505,7 +516,12 @@ pub(crate) async fn subscribe_repos<H: HttpTransport, C: Clock>(
     })
 }
 
-fn replay_index(meta_path: &Path, layout: &Layout, hosted: &[RepoDid], cursor: u64) -> ReplayFeed {
+fn replay_index(
+    meta_path: &Path,
+    layout: &Layout,
+    hosted: &[RepoDid],
+    cursor: UnixMicros,
+) -> ReplayFeed {
     let mut feed = ReplayFeed::empty();
     match Repo::open(meta_path) {
         Ok(meta) => {
@@ -513,9 +529,9 @@ fn replay_index(meta_path: &Path, layout: &Layout, hosted: &[RepoDid], cursor: u
             index_repo(&mut feed, 0, &meta, cursor, META_REPLAY_SHARE);
             match crate::plc::deleted_accounts(&meta) {
                 Ok(accounts) => accounts.into_iter().for_each(|(did, micros)| {
-                    if micros.get() > cursor {
+                    if micros > cursor {
                         feed.index.push_back(IndexEntry::Synthesized {
-                            micros: micros.get(),
+                            micros,
                             frame: account_deleted_frame(&did, micros),
                         });
                     }
@@ -552,10 +568,10 @@ fn replay_index(meta_path: &Path, layout: &Layout, hosted: &[RepoDid], cursor: u
     feed
 }
 
-fn index_repo(feed: &mut ReplayFeed, slot: usize, repo: &Repo, cursor: u64, cap: usize) {
+fn index_repo(feed: &mut ReplayFeed, slot: usize, repo: &Repo, cursor: UnixMicros, cap: usize) {
     match chain::tip(repo) {
         Ok(Some(tip)) => {
-            if tip.rev.timestamp() > cursor {
+            if UnixMicros::new(tip.rev.timestamp()) > cursor {
                 let budget = cap.saturating_sub(feed.index.len());
                 let walked = chain::framed_revs(repo, tip.git, cursor, budget);
                 feed.capped |= walked.hit_limit;
@@ -578,7 +594,7 @@ fn index_repo(feed: &mut ReplayFeed, slot: usize, repo: &Repo, cursor: u64, cap:
 
 #[derive(Clone)]
 struct FrameAt {
-    micros: u64,
+    micros: UnixMicros,
     repo: usize,
     oid: Oid,
 }
@@ -586,11 +602,11 @@ struct FrameAt {
 #[derive(Clone)]
 enum IndexEntry {
     Chain(FrameAt),
-    Synthesized { micros: u64, frame: Bytes },
+    Synthesized { micros: UnixMicros, frame: Bytes },
 }
 
 impl IndexEntry {
-    fn micros(&self) -> u64 {
+    fn micros(&self) -> UnixMicros {
         match self {
             Self::Chain(at) => at.micros,
             Self::Synthesized { micros, .. } => *micros,
@@ -601,7 +617,7 @@ impl IndexEntry {
 struct ReplayFeed {
     paths: Vec<PathBuf>,
     index: VecDeque<IndexEntry>,
-    buffer: VecDeque<(u64, Bytes)>,
+    buffer: VecDeque<(UnixMicros, Bytes)>,
     capped: bool,
     poisoned: bool,
 }
@@ -617,15 +633,15 @@ impl ReplayFeed {
         }
     }
 
-    fn first_seq(&self) -> Option<u64> {
+    fn first_seq(&self) -> Option<UnixMicros> {
         self.index.front().map(IndexEntry::micros)
     }
 
-    fn peek(&self) -> Option<&(u64, Bytes)> {
+    fn peek(&self) -> Option<&(UnixMicros, Bytes)> {
         self.buffer.front()
     }
 
-    fn pop(&mut self) -> Option<(u64, Bytes)> {
+    fn pop(&mut self) -> Option<(UnixMicros, Bytes)> {
         self.buffer.pop_front()
     }
 
@@ -692,13 +708,13 @@ impl ReplayFeed {
                                 continue;
                             }
                             Some(Ok(None)) => {
-                                tracing::error!(seq = chain_at.micros, "a promised commit frame is gone from its chain");
+                                tracing::error!(seq = chain_at.micros.get(), "a promised commit frame is gone from its chain");
                             }
                             Some(Err(error)) => {
-                                tracing::error!(seq = chain_at.micros, %error, "a stored frame wouldn't read back");
+                                tracing::error!(seq = chain_at.micros.get(), %error, "a stored frame wouldn't read back");
                             }
                             None => {
-                                tracing::error!(seq = chain_at.micros, "a repo wouldn't reopen for its promised frame");
+                                tracing::error!(seq = chain_at.micros.get(), "a repo wouldn't reopen for its promised frame");
                             }
                         }
                         split = position;
@@ -730,7 +746,7 @@ impl ReplayFeed {
 async fn stream<C: Clock>(
     socket: WebSocket,
     log: Arc<EventLog<C>>,
-    cursor: u64,
+    cursor: UnixMicros,
     replay: ReplayFeed,
     opening: Vec<Vec<Message>>,
 ) {
@@ -757,16 +773,16 @@ async fn stream<C: Clock>(
 struct Pumping<C: Clock> {
     log: Arc<EventLog<C>>,
     replay: ReplayFeed,
-    ring: VecDeque<Arc<knot_events::Event>>,
+    ring: VecDeque<(UnixMicros, Bytes)>,
     ring_end: BatchEnd,
-    cursor: u64,
+    cursor: UnixMicros,
     ring_served: bool,
     reported_lost: bool,
     head: tokio::sync::watch::Receiver<EventCursor>,
 }
 
-fn future_cursor<C: Clock>(log: &EventLog<C>, cursor: u64) -> bool {
-    cursor > log.last_issued().get()
+fn future_cursor<C: Clock>(log: &EventLog<C>, cursor: UnixMicros) -> bool {
+    cursor > log.last_issued()
 }
 
 fn latest<C: Clock>(log: &EventLog<C>) -> EventCursor {
@@ -782,7 +798,7 @@ fn drain_bounds() -> ReplayBounds {
 
 fn pump<C: Clock>(
     log: Arc<EventLog<C>>,
-    cursor: u64,
+    cursor: UnixMicros,
     replay: ReplayFeed,
     head: tokio::sync::watch::Receiver<EventCursor>,
 ) -> impl futures::Stream<Item = Vec<Message>> {
@@ -805,7 +821,7 @@ fn pump<C: Clock>(
                 return None;
             }
             if state.ring_served {
-                let here = EventCursor::new((state.cursor as i64).saturating_mul(1_000));
+                let here = EventCursor::of_micros(state.cursor);
                 if state.log.lost_before(here) {
                     state.reported_lost = true;
                     return Some((
@@ -818,11 +834,13 @@ fn pump<C: Clock>(
                 }
             }
             if state.ring.is_empty() && state.ring_end == BatchEnd::Bounded {
-                let Replayed { events, end } = state.log.replay(
-                    EventCursor::new((state.cursor as i64).saturating_mul(1_000)),
-                    drain_bounds(),
-                );
-                state.ring = events.into();
+                let Replayed { events, end } = state
+                    .log
+                    .replay(EventCursor::of_micros(state.cursor), drain_bounds());
+                let stamped = events
+                    .into_iter()
+                    .map(|event| (event.created.micros(), event.frame.clone()));
+                state.ring = stamped.collect();
                 state.ring_end = end;
             }
             if state.replay.needs_fetch() {
@@ -832,17 +850,13 @@ fn pump<C: Clock>(
             let held = state
                 .replay
                 .peek()
-                .is_some_and(|(micros, _)| horizon.is_some_and(|horizon| *micros >= horizon.get()));
+                .is_some_and(|(micros, _)| horizon.is_some_and(|horizon| *micros >= horizon));
             let mut batch = Vec::new();
             let mut bytes = 0usize;
             while batch.len() < DRAIN_BATCH {
                 let peeked = if held { None } else { state.replay.peek() };
                 let next = match (peeked, state.ring.front()) {
-                    (Some((micros, _)), Some(event))
-                        if (event.created.get() as u64) / 1_000 <= *micros =>
-                    {
-                        Ring
-                    }
+                    (Some((micros, _)), Some((ring_micros, _))) if *ring_micros <= *micros => Ring,
                     (Some(_), _) => Chains,
                     (None, Some(_)) => Ring,
                     (None, None) => break,
@@ -853,10 +867,9 @@ fn pump<C: Clock>(
                         (micros, Message::Binary(frame))
                     }
                     Ring => {
-                        let event = state.ring.pop_front().expect("peeked a ring event");
+                        let (micros, frame) = state.ring.pop_front().expect("peeked a ring event");
                         state.ring_served = true;
-                        let micros = (event.created.get() as u64) / 1_000;
-                        (micros, Message::Binary(event.frame.clone()))
+                        (micros, Message::Binary(frame))
                     }
                 };
                 if micros <= state.cursor {
@@ -884,7 +897,7 @@ fn pump<C: Clock>(
             }
             let drained = state.replay.exhausted() && state.ring.is_empty();
             if drained && state.ring_end == BatchEnd::CaughtUp {
-                let caught_up = EventCursor::new((state.cursor as i64).saturating_mul(1_000));
+                let caught_up = EventCursor::of_micros(state.cursor);
                 if *state.head.borrow_and_update() <= caught_up {
                     return match tokio::time::timeout(KEEPALIVE, state.head.changed()).await {
                         Err(_) => Some((vec![Message::Ping(Bytes::new())], state)),
@@ -930,10 +943,10 @@ pub const SEQ_REF: &str = "refs/atproto/seq";
 pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMicros {
     let mut floor = read_seq(meta).unwrap_or_else(|error| {
         tracing::warn!(%error, "the seq floor wouldn't read, so the firehose starts at the chains");
-        0
+        UnixMicros::new(0)
     });
     if let Ok(Some(tip)) = chain::tip(meta) {
-        floor = floor.max(tip.rev.timestamp());
+        floor = floor.max(UnixMicros::new(tip.rev.timestamp()));
     }
     for did in hosted {
         match layout
@@ -942,7 +955,7 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
             .and_then(|path| Repo::open(&path).map_err(|error| error.to_string()))
         {
             Ok(repo) => match chain::tip(&repo) {
-                Ok(Some(tip)) => floor = floor.max(tip.rev.timestamp()),
+                Ok(Some(tip)) => floor = floor.max(UnixMicros::new(tip.rev.timestamp())),
                 Ok(None) => {}
                 Err(error) => tracing::warn!(
                     repo = did.as_str(),
@@ -957,11 +970,11 @@ pub fn replay_floor(meta: &Repo, layout: &Layout, hosted: &[RepoDid]) -> UnixMic
             ),
         }
     }
-    UnixMicros::new(floor)
+    floor
 }
 
 pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
-    let issued = log.last_issued().get();
+    let issued = log.last_issued();
     let meta = match Repo::open(meta_path) {
         Ok(meta) => meta,
         Err(error) => {
@@ -969,7 +982,7 @@ pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
             return;
         }
     };
-    let persisted = read_seq(&meta).unwrap_or(0);
+    let persisted = read_seq(&meta).unwrap_or(UnixMicros::new(0));
     if issued <= persisted {
         return;
     }
@@ -980,7 +993,7 @@ pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
             return;
         }
     };
-    let blob = match meta.git().write_blob(issued.to_string().as_bytes()) {
+    let blob = match meta.git().write_blob(issued.get().to_string().as_bytes()) {
         Ok(blob) => blob.detach(),
         Err(error) => {
             tracing::warn!(%error, "the seq floor blob wouldn't write");
@@ -1007,7 +1020,7 @@ pub fn persist_seq<C: Clock>(log: &EventLog<C>, meta_path: &Path) {
     }
 }
 
-fn read_seq(meta: &Repo) -> Result<u64, String> {
+fn read_seq(meta: &Repo) -> Result<UnixMicros, String> {
     let name = RefName::new(SEQ_REF).map_err(|error| error.to_string())?;
     let oid = meta
         .find_ref(&name)
@@ -1021,6 +1034,7 @@ fn read_seq(meta: &Repo) -> Result<u64, String> {
         .map_err(|error| error.to_string())?
         .trim()
         .parse::<u64>()
+        .map(UnixMicros::new)
         .map_err(|error| error.to_string())
 }
 
@@ -1085,12 +1099,12 @@ mod tests {
                 (
                     knot_types::MstKey::new(format!(
                         "{}/{}",
-                        knot_record::MEMBER_INVITE_COLLECTION,
+                        knot_record::member_invite_collection().as_str(),
                         subject
                     ))
                     .unwrap(),
                     knot_record::InviteRecord::new(
-                        knot_record::MEMBER_INVITE_COLLECTION,
+                        knot_record::InviteCollection::Member,
                         UnixSeconds::new(*at),
                         knot_types::AccountDid::new("did:plc:nel").unwrap(),
                     )
@@ -1187,7 +1201,7 @@ mod tests {
         );
         assert_eq!(
             payload.seq,
-            event.created.get() as u64 / 1_000,
+            event.created.micros().get(),
             "the ring cursor and the seq agree"
         );
         assert_eq!(payload.rev, chunks[0].rev.to_string());
@@ -1276,21 +1290,24 @@ mod tests {
             drain_bounds(),
         )
         .with_boot_floor(floor);
-        let persisted = stepped_back.last_issued().get();
+        let persisted = stepped_back.last_issued();
         assert!(
             !future_cursor(&stepped_back, persisted),
             "a cursor at the persisted high-water mark is not the future"
         );
         assert!(
-            future_cursor(&stepped_back, persisted + 1),
+            future_cursor(&stepped_back, persisted.next()),
             "one past the high-water mark is the future"
         );
         let mut emit = FirehoseEmit::new(&stepped_back, &did, UnixSeconds::new(2));
         futures::executor::block_on(chain::sync(
             &repo,
             &did,
-            &knot_record::member_invite_collection(),
-            &invites(&[("did:plc:limpet", 1_000), ("did:plc:whelk", 2_000)]),
+            std::slice::from_ref(&knot_record::member_invite_collection()),
+            &chain::in_tree(invites(&[
+                ("did:plc:limpet", 1_000),
+                ("did:plc:whelk", 2_000),
+            ])),
             &signer,
             &mut emit,
             UnixSeconds::new(2),
@@ -1303,7 +1320,7 @@ mod tests {
             .last()
             .expect("the changed records published");
         assert!(
-            (last.created.get() as u64 / 1_000) > floor.get(),
+            last.created.micros().get() > floor.get(),
             "no seq is ever reissued, not even under a backward clock"
         );
     }
@@ -1321,7 +1338,7 @@ mod tests {
                     let mut emit = FirehoseEmit::new(log, did, UnixSeconds::new(1));
                     futures::executor::block_on(chain::materialize(
                         &repo,
-                        &did,
+                        did,
                         &invites(&[("did:plc:limpet", 1_000)]),
                         &signer,
                         &mut emit,
@@ -1336,10 +1353,15 @@ mod tests {
         let replay = replay_index(
             Path::new("/nonexistent-meta"),
             &layout,
-            std::slice::from_ref(&did),
-            0,
+            std::slice::from_ref(did),
+            UnixMicros::new(0),
         );
-        let mut pumped = Box::pin(pump(Arc::clone(&log), 0, replay, log.subscribe()));
+        let mut pumped = Box::pin(pump(
+            Arc::clone(&log),
+            UnixMicros::new(0),
+            replay,
+            log.subscribe(),
+        ));
         assert!(
             binary_quiet(&drained(&mut pumped, 300).await),
             "no frame crosses the horizon while a reservation beneath it is pending"
@@ -1379,7 +1401,7 @@ mod tests {
         let mut feed = ReplayFeed {
             paths: vec![repo.path().to_path_buf()],
             index: VecDeque::from([IndexEntry::Chain(FrameAt {
-                micros: tip.rev.timestamp(),
+                micros: UnixMicros::new(tip.rev.timestamp()),
                 repo: 0,
                 oid: tip.git,
             })]),

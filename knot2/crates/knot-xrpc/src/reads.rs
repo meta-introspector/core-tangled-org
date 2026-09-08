@@ -23,14 +23,14 @@ use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AuthorName, Email, Oid, OwnerDid, RepoDid, RepoPath, RepoRkey};
 
 use crate::error::XrpcError;
+use crate::out::{
+    BranchJson, CommitJson, FileJson, FormatPatchJson, PatchIdentityJson, TagJson, ZERO_TIME,
+    fold_subject, message_body, nice_diff, normalize_message_section, rfc2822, rfc3339,
+};
 use crate::patchtext::{render_format_patch, render_patches};
 use crate::query::{
     BranchArg, Limit, Offset, Order, RawFlag, RepoArg, Revspec, TagArg, Total, TreePath,
     ValidatedQuery, next_cursor,
-};
-use crate::wire::{
-    BranchWire, CommitWire, FileWire, FormatPatchWire, PatchIdentityWire, TagWire, ZERO_TIME,
-    fold_subject, message_body, nice_diff, normalize_message_section, rfc2822, rfc3339,
 };
 use crate::{XrpcState, run_blocking, sniff};
 
@@ -230,7 +230,7 @@ impl std::io::Write for LimitWriter {
     }
 }
 
-fn json(value: impl Serialize, limit: usize) -> Result<Response, XrpcError> {
+pub(crate) fn json(value: impl Serialize, limit: usize) -> Result<Response, XrpcError> {
     let mut writer = LimitWriter {
         buf: Vec::new(),
         limit,
@@ -433,7 +433,7 @@ pub(crate) struct LogParams {
 #[derive(Serialize)]
 struct LogOut {
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    commits: Vec<CommitWire>,
+    commits: Vec<CommitJson>,
     #[serde(rename = "ref", skip_serializing_if = "String::is_empty")]
     refspec: String,
     #[serde(skip_serializing_if = "String::is_empty")]
@@ -465,7 +465,7 @@ pub(crate) async fn repo_log<H: HttpTransport, C: Clock>(
             repo.log_window(start, LogSkip::new(offset), LogLimit::new(limit))?;
         json(
             LogOut {
-                commits: commits.iter().map(CommitWire::of).collect(),
+                commits: commits.iter().map(CommitJson::of).collect(),
                 refspec: params.refspec.as_str().to_string(),
                 description: params.path.as_str().to_string(),
                 log: true,
@@ -491,7 +491,7 @@ pub(crate) struct BranchesParams {
 #[derive(Serialize)]
 struct BranchesOut {
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    branches: Vec<BranchWire>,
+    branches: Vec<BranchJson>,
 }
 
 pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
@@ -516,12 +516,12 @@ pub(crate) async fn repo_branches<H: HttpTransport, C: Clock>(
             .default_branch()
             .map(|name| name.as_str().trim_start_matches("refs/heads/").to_string());
         let absent = repo.object_format().null_oid();
-        let window: Vec<BranchWire> = branches
+        let window: Vec<BranchJson> = branches
             .iter()
             .skip(offset)
             .take(limit)
             .map(|branch| {
-                BranchWire::of(
+                BranchJson::of(
                     branch,
                     default.as_deref() == Some(branch.name.as_str()),
                     absent,
@@ -611,7 +611,7 @@ pub(crate) struct TagsParams {
 #[derive(Serialize)]
 struct TagsOut {
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    tags: Vec<TagWire>,
+    tags: Vec<TagJson>,
 }
 
 pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
@@ -631,11 +631,11 @@ pub(crate) async fn repo_tags<H: HttpTransport, C: Clock>(
                 .cmp(&a.created_at)
                 .then_with(|| a.name.cmp(&b.name))
         });
-        let window: Vec<TagWire> = tags
+        let window: Vec<TagJson> = tags
             .iter()
             .skip(offset)
             .take(limit)
-            .map(TagWire::of)
+            .map(TagJson::of)
             .collect();
         json(TagsOut { tags: window }, response_limit)
     })
@@ -651,7 +651,7 @@ pub(crate) struct TagParams {
 
 #[derive(Serialize)]
 struct TagOut {
-    tag: TagWire,
+    tag: TagJson,
 }
 
 pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
@@ -675,7 +675,7 @@ pub(crate) async fn repo_tag<H: HttpTransport, C: Clock>(
             })?;
         json(
             TagOut {
-                tag: TagWire::of(&info),
+                tag: TagJson::of(&info),
             },
             limit,
         )
@@ -1051,7 +1051,7 @@ pub(crate) struct DiffParams {
 struct DiffOut {
     #[serde(rename = "ref", skip_serializing_if = "String::is_empty")]
     refspec: String,
-    diff: crate::wire::NiceDiffWire,
+    diff: crate::out::NiceDiffJson,
 }
 
 pub(crate) async fn repo_diff<H: HttpTransport, C: Clock>(
@@ -1099,11 +1099,11 @@ struct CompareOut {
     #[serde(skip_serializing_if = "Option::is_none")]
     merge_base: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    format_patch: Vec<FormatPatchWire>,
+    format_patch: Vec<FormatPatchJson>,
     #[serde(rename = "patch", skip_serializing_if = "String::is_empty")]
     patch_raw: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    combined_patch: Option<Vec<FileWire>>,
+    combined_patch: Option<Vec<FileJson>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     combined_patch_raw: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -1114,7 +1114,7 @@ fn format_patch_entry(
     commit: &Commit,
     patches: &[knot_git::FilePatch],
     raw: &str,
-) -> FormatPatchWire {
+) -> FormatPatchJson {
     let title = fold_subject(&commit.message);
     let mut raw_headers: BTreeMap<String, Vec<String>> = BTreeMap::from([
         (
@@ -1133,11 +1133,11 @@ fn format_patch_entry(
     if let Some(change_id) = commit.change_id() {
         raw_headers.insert("Change-Id".to_string(), vec![change_id.to_string()]);
     }
-    let files: Vec<FileWire> = patches.iter().map(FileWire::of).collect();
-    FormatPatchWire {
+    let files: Vec<FileJson> = patches.iter().map(FileJson::of).collect();
+    FormatPatchJson {
         files: (!files.is_empty()).then_some(files),
         sha: commit.id,
-        author: Some(PatchIdentityWire {
+        author: Some(PatchIdentityJson {
             name: commit.author.name.clone(),
             email: commit.author.email.clone(),
         }),
@@ -1237,7 +1237,7 @@ pub(crate) async fn repo_compare<H: HttpTransport, C: Clock>(
             .rev()
             .filter(|commit| commit.parents.len() <= 1)
             .collect();
-        let entries: Vec<(FormatPatchWire, String)> = commits
+        let entries: Vec<(FormatPatchJson, String)> = commits
             .iter()
             .map(|commit| {
                 repo.commit_patches(
@@ -1271,7 +1271,7 @@ pub(crate) async fn repo_compare<H: HttpTransport, C: Clock>(
                 .ok()
                 .map(|patches| {
                     (
-                        Some(patches.iter().map(FileWire::of).collect::<Vec<_>>()),
+                        Some(patches.iter().map(FileJson::of).collect::<Vec<_>>()),
                         Some(render_patches(&patches)),
                     )
                 })
@@ -1763,7 +1763,7 @@ struct RefWire {
 struct ListRefsOut {
     refs: Vec<RefWire>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
+    cursor: Option<crate::query::Cursor>,
     #[serde(rename = "defaultBranch", skip_serializing_if = "Option::is_none")]
     default_branch: Option<DefaultBranchWire>,
 }
@@ -1834,7 +1834,7 @@ struct RepoWire {
 struct ListReposOut {
     repos: Vec<RepoWire>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
+    cursor: Option<crate::query::Cursor>,
 }
 
 pub(crate) async fn sync_list_repos<H: HttpTransport, C: Clock>(

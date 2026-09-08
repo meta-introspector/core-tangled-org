@@ -6,7 +6,7 @@ use common::{
 };
 use knot_events::{EventCursor, ReplayBounds, ReplayBytes, ReplayEvents};
 use knot_record::{chain, git_ref};
-use knot_types::RepoDid;
+use knot_types::{RepoDid, UnixMicros};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -233,7 +233,7 @@ async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
 
     let repo = world.layout.open(&did).unwrap();
     let tip = chain::tip(&repo).unwrap().expect("the chain exists");
-    let framed = chain::framed_revs(&repo, tip.git, 0, 400);
+    let framed = chain::framed_revs(&repo, tip.git, UnixMicros::new(0), 400);
     assert!(framed.found.len() >= 2, "251 refs need several commits");
     let mut creates = 0usize;
     let seqs = framed
@@ -247,7 +247,8 @@ async fn a_mirror_sized_first_push_chunks_at_two_hundred_ops() {
             assert_eq!(kind, "#commit", "a chain commit frames as #commit");
             let payload = payload.expect("#commit carries its payload");
             assert_eq!(
-                payload.seq, *seq,
+                payload.seq,
+                seq.get(),
                 "a chunk's frame seq is the microsecond field of its own rev"
             );
             assert!(

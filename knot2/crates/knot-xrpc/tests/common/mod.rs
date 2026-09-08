@@ -115,10 +115,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use axum::Router;
-use axum::body::{Body, Bytes};
+use axum::body::{Body, Bytes, to_bytes};
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use http::{HeaderMap, StatusCode, header};
+use http::{HeaderMap, Request, StatusCode, header};
 use k256::ecdsa::signature::Signer;
 use k256::ecdsa::{Signature, SigningKey};
 use tower::ServiceExt;
@@ -351,6 +351,7 @@ impl World {
                     knot_events::ReplayBytes::new(16 << 20).unwrap(),
                 ),
             )),
+            rkeys: Default::default(),
         });
         let router = knot_xrpc::router(Arc::clone(&state));
         Self {
@@ -457,7 +458,7 @@ impl World {
         self.upkeep_chain::<CollaboratorsCob>(
             &git,
             repo,
-            knot_xrpc::materialize::COLLABORATOR_INVITE_COLLECTION,
+            knot_xrpc::materialize::InviteCollection::Collaborator,
         );
         self.state.index.refresh_collaborators(repo).unwrap();
     }
@@ -467,12 +468,16 @@ impl World {
         self.upkeep_chain::<MembersCob>(
             &meta,
             &knot_types::RepoDid::new(self.state.knot_did.as_str()).unwrap(),
-            knot_xrpc::materialize::MEMBER_INVITE_COLLECTION,
+            knot_xrpc::materialize::InviteCollection::Member,
         );
     }
 
-    fn upkeep_chain<E>(&self, git: &Repo, did: &RepoDid, collection: &'static str)
-    where
+    fn upkeep_chain<E>(
+        &self,
+        git: &Repo,
+        did: &RepoDid,
+        kind: knot_xrpc::materialize::InviteCollection,
+    ) where
         E: knot_cob::Checkpoint + knot_cob::Evaluate<State = knot_cobs::Roll>,
         E::Change: ChangePayload + knot_cobs::GrantChange + Clone,
     {
@@ -498,7 +503,7 @@ impl World {
                                 &store,
                                 *object,
                                 did,
-                                collection,
+                                kind,
                                 &signer,
                                 &mut emit,
                                 UnixSeconds::new(1_000),
@@ -548,14 +553,8 @@ fn actor_key() -> SigningKey {
     SigningKey::from_bytes(&[9u8; 32].into()).unwrap()
 }
 
-fn did_doc_for(did: &str) -> Bytes {
-    let sec1 = actor_key()
-        .verifying_key()
-        .to_encoded_point(true)
-        .as_bytes()
-        .to_vec();
-    let multikey = knot_types::crypto::multikey(0xe7, &sec1);
-    let body = serde_json::json!({
+fn did_doc(did: &str, multikey: &str, endpoint: &str) -> serde_json::Value {
+    serde_json::json!({
         "id": did,
         "alsoKnownAs": [],
         "verificationMethod": [{
@@ -567,20 +566,34 @@ fn did_doc_for(did: &str) -> Bytes {
         "service": [{
             "id": "#atproto_pds",
             "type": "AtprotoPersonalDataServer",
-            "serviceEndpoint": "https://pds.oyster.cafe"
+            "serviceEndpoint": endpoint
         }]
-    });
-    Bytes::from(serde_json::to_vec(&body).unwrap())
+    })
+}
+
+fn did_doc_for(did: &str) -> Bytes {
+    let sec1 = actor_key()
+        .verifying_key()
+        .to_encoded_point(true)
+        .as_bytes()
+        .to_vec();
+    let multikey = knot_types::crypto::multikey(0xe7, &sec1);
+    let doc = did_doc(did, &multikey, "https://pds.oyster.cafe");
+    Bytes::from(serde_json::to_vec(&doc).unwrap())
 }
 
 static JTI: AtomicU64 = AtomicU64::new(0);
 
 pub fn service_jwt(nsid: &str, actor: &str) -> String {
+    service_jwt_for(nsid, actor, &format!("did:web:{KNOT_HOST}"))
+}
+
+pub fn service_jwt_for(nsid: &str, actor: &str, audience: &str) -> String {
     let nonce = JTI.fetch_add(1, Ordering::SeqCst);
     let header = URL_SAFE_NO_PAD.encode(br#"{"alg":"ES256K","typ":"JWT"}"#);
     let claims = serde_json::json!({
         "iss": actor,
-        "aud": format!("did:web:{KNOT_HOST}"),
+        "aud": audience,
         "exp": 1_001,
         "iat": 999,
         "jti": format!("nonce-{nonce}"),
@@ -595,16 +608,33 @@ pub fn service_jwt(nsid: &str, actor: &str) -> String {
     )
 }
 
+async fn oneshot_json(world: &World, request: Request<Body>) -> (StatusCode, serde_json::Value) {
+    let response = world.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap())
+}
+
 pub async fn post_authed(
     world: &World,
     path: &str,
     actor: &str,
     value: serde_json::Value,
 ) -> (StatusCode, serde_json::Value) {
+    post_as(world, path, actor, &format!("did:web:{KNOT_HOST}"), value).await
+}
+
+pub async fn post_as(
+    world: &World,
+    path: &str,
+    actor: &str,
+    audience: &str,
+    value: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
     let nsid = path
         .strip_prefix("/xrpc/")
         .expect("post_authed path names an xrpc method");
-    let token = service_jwt(nsid, actor);
+    let token = service_jwt_for(nsid, actor, audience);
     let request = http::Request::builder()
         .method("POST")
         .uri(path)
@@ -612,12 +642,29 @@ pub async fn post_authed(
         .header(header::AUTHORIZATION, format!("Bearer {token}"))
         .body(Body::from(serde_json::to_vec(&value).unwrap()))
         .unwrap();
-    let response = world.router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (status, serde_json::from_slice(&body).unwrap())
+    oneshot_json(world, request).await
+}
+
+pub fn enable_chain(world: &World, did: &RepoDid) {
+    let now = UnixSeconds::new(1_000);
+    let git = Repo::open(world.layout.repo_path(did).unwrap()).unwrap();
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let mut emit = knot_xrpc::FirehoseEmit::new(&world.state.firehose, did, now);
+    let chain = knot_record::chain::initialize(&git, did, &signer, &mut emit, now);
+    futures::executor::block_on(chain).unwrap();
+    emit.finish().unwrap();
+}
+
+pub fn repo_did_document(world: &World, did: &RepoDid) -> serde_json::Value {
+    let signer = world.state.secrets.signer(&world.state.knot_did).unwrap();
+    let sec1 = knot_runtime::Signer::public_key(&signer)
+        .as_bytes()
+        .to_vec();
+    did_doc(
+        did.as_str(),
+        &knot_types::crypto::multikey(0xe7, &sec1),
+        world.state.knot_service_url.as_str(),
+    )
 }
 
 pub async fn post_json(
@@ -631,12 +678,7 @@ pub async fn post_json(
         .header(header::CONTENT_TYPE, "application/json")
         .body(Body::from(serde_json::to_vec(&value).unwrap()))
         .unwrap();
-    let response = world.router.clone().oneshot(request).await.unwrap();
-    let status = response.status();
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
-    (status, serde_json::from_slice(&body).unwrap())
+    oneshot_json(world, request).await
 }
 
 pub fn git_run(cwd: &Path, when: &str, author: (&str, &str), args: &[&str]) -> String {
@@ -827,9 +869,7 @@ pub async fn get_with_headers(
     let response = world.router.clone().oneshot(request).await.unwrap();
     let status = response.status();
     let response_headers = response.headers().clone();
-    let body = axum::body::to_bytes(response.into_body(), usize::MAX)
-        .await
-        .unwrap();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
     (status, response_headers, body)
 }
 

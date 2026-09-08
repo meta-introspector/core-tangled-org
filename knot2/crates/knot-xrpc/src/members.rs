@@ -85,13 +85,19 @@ async fn commit_members<H: HttpTransport, C: Clock>(
         let _guard = cob_locks.meta();
         let meta = Repo::open(&meta_path)?;
         let store = CobStore::new(&meta);
-        let collection = crate::materialize::MEMBER_INVITE_COLLECTION;
-        roll_apply::<MembersCob>(&store, &home, Some(collection), change, &signer, now)?;
+        roll_apply::<MembersCob>(
+            &store,
+            &home,
+            Some(crate::materialize::InviteCollection::Member),
+            change,
+            &signer,
+            now,
+        )?;
         crate::materialize::sync_and_publish::<MembersCob, H, C>(
             &firehose_state,
             &meta,
             &knot_did,
-            collection,
+            crate::materialize::InviteCollection::Member,
             &signer,
             now,
         );

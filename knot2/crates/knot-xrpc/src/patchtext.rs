@@ -3,7 +3,7 @@ use knot_git::{
     PatchStatus, quote_path,
 };
 
-use crate::wire::{entry_mode_octal, fold_subject, message_body, rfc2822};
+use crate::out::{entry_mode_octal, fold_subject, message_body, rfc2822};
 
 const GRAPH_WIDTH: usize = 60;
 

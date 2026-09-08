@@ -7,17 +7,17 @@ use knot_git::Repo;
 use knot_record::chain::{self, ChainError, CommitChunk};
 use knot_record::{InviteRecord, RecordError};
 use knot_runtime::{Clock, HttpTransport, Signer};
-use knot_types::{AccountDid, MstKey, RecordBody, RecordCollection, RepoDid, UnixSeconds};
+use knot_types::{AccountDid, MstKey, RecordBody, RepoDid, UnixSeconds};
 
 use crate::XrpcState;
 
-pub use knot_record::{COLLABORATOR_INVITE_COLLECTION, MEMBER_INVITE_COLLECTION};
+pub use knot_record::InviteCollection;
 
 pub async fn upkeep<E>(
     store: &CobStore<'_>,
     object: CobId,
     did: &RepoDid,
-    collection: &'static str,
+    kind: InviteCollection,
     signer: &dyn Signer,
     emit: &mut dyn knot_record::chain::Emit,
     now: UnixSeconds,
@@ -27,12 +27,22 @@ where
     E::Change: ChangePayload + GrantChange + Clone,
 {
     let repo = store.repo();
-    let typed = RecordCollection::new(collection).expect("Invite collection is valid nsid");
-    let keyed = keyed(live_records::<E>(store, object, collection)?, &typed)?;
+    let keyed = keyed(live_records::<E>(store, object, kind)?, kind)?;
     let chunks = match (chain::tip(repo)?, keyed.is_empty()) {
         (None, true) => Vec::new(),
         (None, false) => chain::materialize(repo, did, &keyed, signer, emit, now).await?,
-        (Some(_), _) => chain::sync(repo, did, &typed, &keyed, signer, emit, now).await?,
+        (Some(_), _) => {
+            chain::sync(
+                repo,
+                did,
+                std::slice::from_ref(&kind.collection()),
+                &chain::in_tree(keyed),
+                signer,
+                emit,
+                now,
+            )
+            .await?
+        }
     };
     Ok(chunks)
 }
@@ -40,7 +50,7 @@ where
 pub fn sync_roll<E>(
     repo: &Repo,
     did: &RepoDid,
-    collection: &'static str,
+    kind: InviteCollection,
     signer: &dyn Signer,
     emit: &mut dyn knot_record::chain::Emit,
     now: UnixSeconds,
@@ -51,9 +61,9 @@ where
 {
     let store = CobStore::new(repo);
     match store.list::<E>().map_err(EnableError::Cob)?.as_slice() {
-        [object] => futures::executor::block_on(upkeep::<E>(
-            &store, *object, did, collection, signer, emit, now,
-        )),
+        [object] => {
+            futures::executor::block_on(upkeep::<E>(&store, *object, did, kind, signer, emit, now))
+        }
         split => {
             tracing::warn!(
                 objects = split.len(),
@@ -69,7 +79,7 @@ pub fn sync_and_publish<E, H, C>(
     state: &Arc<XrpcState<H, C>>,
     git: &Repo,
     did: &RepoDid,
-    collection: &'static str,
+    kind: InviteCollection,
     signer: &dyn Signer,
     now: UnixSeconds,
 ) -> usize
@@ -80,7 +90,7 @@ where
     C: Clock,
 {
     let mut emit = crate::firehose::FirehoseEmit::new(&state.firehose, did, now);
-    let chunks = match sync_roll::<E>(git, did, collection, signer, &mut emit, now)
+    let chunks = match sync_roll::<E>(git, did, kind, signer, &mut emit, now)
         .and_then(|chunks| emit.finish().map(|()| chunks).map_err(EnableError::from))
     {
         Ok(chunks) => chunks,
@@ -141,7 +151,7 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                     state,
                     &meta,
                     &knot_did,
-                    MEMBER_INVITE_COLLECTION,
+                    InviteCollection::Member,
                     &signer,
                     now,
                 );
@@ -159,10 +169,11 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
                         state,
                         &git,
                         &did,
-                        COLLABORATOR_INVITE_COLLECTION,
+                        InviteCollection::Collaborator,
                         &signer,
                         now,
                     );
+                    commits += reconcile_social(state, &git, &did, &signer, now);
                     announce_unframed(state, &git, &did, now);
                 }
                 commits += crate::refrecords::sync_refs(
@@ -181,14 +192,44 @@ pub fn enable_surfaces<H: HttpTransport, C: Clock>(state: &Arc<XrpcState<H, C>>)
     }
     tracing::info!(commits, "atproto surfaces enabled");
 }
+
+fn reconcile_social<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    git: &Repo,
+    did: &RepoDid,
+    signer: &dyn Signer,
+    now: UnixSeconds,
+) -> usize {
+    match crate::social::reconcile(state, git, did, signer, now) {
+        Ok(reconciled) => {
+            if reconciled.commits > 0 {
+                tracing::warn!(
+                    repo = did.as_str(),
+                    commits = reconciled.commits,
+                    "social records had drifted from their projection and were reconciled at boot"
+                );
+            }
+            reconciled.commits
+        }
+        Err(error) => {
+            tracing::error!(
+                repo = did.as_str(),
+                %error,
+                "social records wouldn't reconcile at boot; the next restart retries"
+            );
+            0
+        }
+    }
+}
+
 fn keyed(
     records: BTreeMap<AccountDid, RecordBody>,
-    collection: &RecordCollection,
+    kind: InviteCollection,
 ) -> Result<BTreeMap<MstKey, RecordBody>, EnableError> {
     records
         .into_iter()
         .map(|(subject, body)| {
-            MstKey::new(format!("{}/{}", collection.as_str(), subject))
+            MstKey::new(format!("{}/{}", kind.collection().as_str(), subject))
                 .map(|key| (key, body))
                 .map_err(|_| EnableError::KeyTooLong(subject.to_string()))
         })
@@ -198,7 +239,7 @@ fn keyed(
 fn live_records<E>(
     store: &CobStore<'_>,
     object: CobId,
-    collection: &'static str,
+    kind: InviteCollection,
 ) -> Result<BTreeMap<AccountDid, RecordBody>, EnableError>
 where
     E: Checkpoint + Evaluate<State = Roll>,
@@ -210,7 +251,7 @@ where
     roll.entries()
         .filter(|(_, entry)| entry.offer == Offer::Invited || entry.verified_at.is_some())
         .map(|(subject, entry)| {
-            let record = InviteRecord::new(collection, entry.created_at, entry.added_by.clone())?;
+            let record = InviteRecord::new(kind, entry.created_at, entry.added_by.clone())?;
             Ok::<_, EnableError>((subject.clone(), record.body()?))
         })
         .collect::<Result<Vec<_>, _>>()?

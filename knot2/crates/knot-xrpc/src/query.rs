@@ -31,6 +31,11 @@ impl<const DEFAULT: usize, const MAX: usize> Limit<DEFAULT, MAX> {
     pub(crate) fn get(self) -> usize {
         self.0
     }
+
+    #[cfg(test)]
+    pub(crate) const fn literal(value: usize) -> Self {
+        Self(value)
+    }
 }
 
 impl<const DEFAULT: usize, const MAX: usize> Default for Limit<DEFAULT, MAX> {
@@ -73,16 +78,30 @@ knot_types::scalar_newtype! {
     pub(crate) struct Total(usize);
 }
 
+pub(crate) struct Cursor(usize);
+
+impl Cursor {
+    pub(crate) fn new(end: usize) -> Self {
+        Self(end)
+    }
+}
+
+impl serde::Serialize for Cursor {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0.to_string())
+    }
+}
+
 pub(crate) fn next_cursor<const DEFAULT: usize, const MAX: usize>(
     offset: Offset,
     limit: Limit<DEFAULT, MAX>,
     total: Total,
-) -> Option<String> {
+) -> Option<Cursor> {
     offset
         .get()
         .checked_add(limit.get())
         .filter(|&end| end < total.get())
-        .map(|end| end.to_string())
+        .map(Cursor::new)
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq)]

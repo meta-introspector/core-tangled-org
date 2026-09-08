@@ -20,8 +20,12 @@ impl EventCursor {
         self.0
     }
 
-    fn from_unix_micros(micros: UnixMicros) -> Self {
+    pub fn of_micros(micros: UnixMicros) -> Self {
         Self((micros.get() as i64).saturating_mul(1_000))
+    }
+
+    pub fn micros(self) -> UnixMicros {
+        UnixMicros::new((self.0 / 1_000) as u64)
     }
 }
 
@@ -178,7 +182,7 @@ impl<C: Clock> EventLog<C> {
             let mut ring = self.inner.lock();
             ring.last_micros = ring.last_micros.max(floor);
             let booted = (ring.last_micros > UnixMicros::new(0))
-                .then(|| EventCursor::from_unix_micros(ring.last_micros));
+                .then(|| EventCursor::of_micros(ring.last_micros));
             ring.evicted_through = ring.evicted_through.max(booted);
         }
         self
@@ -197,15 +201,15 @@ impl<C: Clock> EventLog<C> {
         self.inner
             .lock()
             .pending
-            .iter()
+            .range(EventCursor::START..)
             .next()
-            .map(|cursor| UnixMicros::new((cursor.get() / 1_000) as u64))
+            .map(|cursor| cursor.micros())
     }
 
     fn next_cursor(&self, ring: &mut Ring) -> (UnixMicros, EventCursor) {
         let micros = self.clock.now_unix_micros().max(ring.last_micros.next());
         ring.last_micros = micros;
-        (micros, EventCursor::from_unix_micros(micros))
+        (micros, EventCursor::of_micros(micros))
     }
 
     pub fn reserve(&self) -> Reservation {
@@ -450,7 +454,7 @@ mod tests {
     fn a_boot_floor_loses_every_cursor_below_it_and_survives_a_lower_floor() {
         let floor = UnixMicros::new(1_700_000_000_000_000);
         let low = UnixMicros::new(1_600_000_000_000_000);
-        let at_floor = EventCursor::from_unix_micros(floor);
+        let at_floor = EventCursor::of_micros(floor);
         let booted = log(8).with_boot_floor(floor);
         assert!(
             booted.lost_before(EventCursor::START)
@@ -468,7 +472,7 @@ mod tests {
         );
         let lowered = booted.with_boot_floor(low);
         assert!(
-            lowered.lost_before(EventCursor::from_unix_micros(low)),
+            lowered.lost_before(EventCursor::of_micros(low)),
             "lowering the floor after boot doesn't bring back events from before it"
         );
         assert_eq!(

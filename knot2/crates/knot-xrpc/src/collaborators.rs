@@ -102,11 +102,11 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
         }
         let git = layout.open(&repo)?;
         let store = CobStore::new(&git);
-        let collection = crate::materialize::COLLABORATOR_INVITE_COLLECTION;
+
         roll_apply::<CollaboratorsCob>(
             &store,
             &CobHome::from(&repo),
-            Some(collection),
+            Some(crate::materialize::InviteCollection::Collaborator),
             change,
             &signer,
             now,
@@ -115,7 +115,7 @@ async fn commit_collaborators<H: HttpTransport, C: Clock>(
             &firehose_state,
             &git,
             &did,
-            collection,
+            crate::materialize::InviteCollection::Collaborator,
             &signer,
             now,
         );
@@ -176,7 +176,7 @@ pub(crate) async fn accept_collaboration<H: HttpTransport, C: Clock>(
     let acceptance = reference.written_by(&actor)?;
     let owner = registered_owner(&state, &repo)?;
 
-    crate::fold_collaborators(&state, &repo).await?;
+    crate::project_collaborators(&state, &repo).await?;
     let state_of_actor = state.index.collaborator_state(&repo, &actor);
     if matches!(
         consent_check(

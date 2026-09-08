@@ -363,9 +363,13 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
                 match futures::executor::block_on(knot_record::chain::sync(
                     &git,
                     &did,
-                    &knot_types::RecordCollection::new(knot_record::git_ref::GIT_REF_COLLECTION)
+                    std::slice::from_ref(
+                        &knot_types::RecordCollection::new(
+                            knot_record::git_ref::GIT_REF_COLLECTION,
+                        )
                         .expect("Git ref collection is valid nsid"),
-                    &drift,
+                    ),
+                    &knot_record::chain::in_tree(drift),
                     &knot_signer,
                     &mut emit,
                     now,

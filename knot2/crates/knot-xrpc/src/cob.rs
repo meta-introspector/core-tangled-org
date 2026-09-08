@@ -50,7 +50,7 @@ impl<C: GrantChange> Authorized<C> {
 pub(crate) fn roll_apply<E>(
     store: &CobStore,
     home: &CobHome,
-    collection: Option<&'static str>,
+    kind: Option<knot_record::InviteCollection>,
     Authorized(change): Authorized<E::Change>,
     signer: &dyn Signer,
     now: UnixSeconds,
@@ -63,7 +63,7 @@ where
         [] => match rejection(&Roll::empty(), &change) {
             Some(error) => Err(error),
             None if Roll::empty().would_change(&change) => {
-                let record = record_for(&Roll::empty(), &change, collection)?;
+                let record = record_for(&Roll::empty(), &change, kind)?;
                 store
                     .create_materialized(
                         home,
@@ -84,7 +84,7 @@ where
                 match rejection(roll, &change) {
                     Some(error) => Err(error),
                     None => {
-                        let record = record_for(roll, &change, collection)?;
+                        let record = record_for(roll, &change, kind)?;
                         Ok(roll.would_change(&change).then(|| Materialized {
                             record,
                             change: change.clone(),
@@ -103,20 +103,20 @@ where
 fn record_for(
     roll: &Roll,
     change: &impl GrantChange,
-    collection: Option<&'static str>,
+    kind: Option<knot_record::InviteCollection>,
 ) -> Result<Record, XrpcError> {
-    match (change.effect(), collection) {
-        (Effect::Admit(Offer::Invited, grant), Some(collection)) => {
-            InviteRecord::new(collection, grant.created_at, grant.added_by.clone())
+    match (change.effect(), kind) {
+        (Effect::Admit(Offer::Invited, grant), Some(kind)) => {
+            InviteRecord::new(kind, grant.created_at, grant.added_by.clone())
                 .map_err(|error| XrpcError::internal(error.to_string()))?
                 .body()
                 .map(Record::version)
                 .map_err(|error| XrpcError::internal(error.to_string()))
         }
-        (Effect::Accept(accept), Some(collection)) => roll
+        (Effect::Accept(accept), Some(kind)) => roll
             .get(&accept.subject)
             .filter(|entry| entry.offer == Offer::Granted)
-            .map(|entry| InviteRecord::new(collection, entry.created_at, entry.added_by.clone()))
+            .map(|entry| InviteRecord::new(kind, entry.created_at, entry.added_by.clone()))
             .transpose()
             .map_err(|error| XrpcError::internal(error.to_string()))?
             .map_or(Ok(Record::Bare), |record| {

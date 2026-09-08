@@ -1,13 +1,14 @@
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use serde::ser::SerializeSeq;
-use serde::{Serialize, Serializer};
-
 use knot_git::{
     BranchInfo, BranchTip, Commit, CommitChangeId, EntryKind, FilePatch, Hunk, Identity, LineOp,
     PatchStatus, TagInfo,
 };
-use knot_types::{AuthorName, Email, Oid, TagName};
+use knot_types::{AuthorName, Datetime, Email, Oid, RecordCid, TagName, UnixSeconds};
+use serde::ser::SerializeSeq;
+use serde::{Deserialize, Serialize, Serializer};
+use std::fmt;
+use std::str::FromStr;
 
 pub(crate) const ZERO_TIME: &str = "0001-01-01T00:00:00Z";
 
@@ -33,12 +34,60 @@ pub(crate) fn rfc3339(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc3339_opts(chrono::SecondsFormat::Secs, true)
 }
 
-pub(crate) fn rfc3339_utc_millis(seconds: i64) -> String {
-    zoned(seconds, 0).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
-}
-
 pub(crate) fn rfc2822(seconds: i64, offset_seconds: i32) -> String {
     zoned(seconds, offset_seconds).to_rfc2822()
+}
+
+pub(crate) fn datetime_of(at: UnixSeconds) -> Datetime {
+    Datetime::new(
+        chrono::DateTime::from_timestamp(at.get(), 0)
+            .unwrap_or_default()
+            .fixed_offset(),
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CidString(cid::Cid);
+
+impl CidString {
+    pub(crate) fn cid(&self) -> cid::Cid {
+        self.0
+    }
+
+    pub(crate) fn record(self) -> Option<RecordCid> {
+        RecordCid::new(self.0)
+    }
+}
+impl From<cid::Cid> for CidString {
+    fn from(cid: cid::Cid) -> Self {
+        Self(cid)
+    }
+}
+
+impl From<RecordCid> for CidString {
+    fn from(cid: RecordCid) -> Self {
+        Self(cid.cid())
+    }
+}
+
+impl Serialize for CidString {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.0.to_string())
+    }
+}
+
+impl fmt::Display for CidString {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.pad(&self.0.to_string())
+    }
+}
+impl<'de> Deserialize<'de> for CidString {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = String::deserialize(deserializer)?;
+        cid::Cid::from_str(&raw)
+            .map(Self)
+            .map_err(serde::de::Error::custom)
+    }
 }
 
 pub(crate) struct HashBytes(pub Oid);
@@ -64,7 +113,7 @@ impl Serialize for Base64Bytes {
 }
 
 #[derive(Serialize)]
-pub(crate) struct SignatureWire {
+pub(crate) struct SignatureJson {
     #[serde(rename = "Name")]
     pub name: AuthorName,
     #[serde(rename = "Email")]
@@ -73,7 +122,7 @@ pub(crate) struct SignatureWire {
     pub when: String,
 }
 
-impl SignatureWire {
+impl SignatureJson {
     pub fn of(identity: &Identity) -> Self {
         Self {
             name: identity.name.clone(),
@@ -100,10 +149,10 @@ impl SignatureWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct CommitWire {
+pub(crate) struct CommitJson {
     pub hash: HashBytes,
-    pub author: SignatureWire,
-    pub committer: SignatureWire,
+    pub author: SignatureJson,
+    pub committer: SignatureJson,
     pub message: String,
     pub tree: Oid,
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -124,7 +173,7 @@ pub(crate) struct CommitWire {
     pub parent: Option<Oid>,
 }
 
-impl CommitWire {
+impl CommitJson {
     pub fn of(commit: &Commit) -> Self {
         let extra_headers: std::collections::BTreeMap<String, Base64Bytes> = commit
             .extra_headers
@@ -133,8 +182,8 @@ impl CommitWire {
             .collect();
         Self {
             hash: HashBytes(commit.id),
-            author: SignatureWire::of(&commit.author),
-            committer: SignatureWire::of(&commit.committer),
+            author: SignatureJson::of(&commit.author),
+            committer: SignatureJson::of(&commit.committer),
             message: commit.message.clone(),
             tree: commit.tree,
             parent_hashes: commit.parents.iter().map(|oid| HashBytes(*oid)).collect(),
@@ -149,13 +198,13 @@ impl CommitWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct BranchCommitWire {
+pub(crate) struct BranchCommitJson {
     #[serde(rename = "Hash")]
     pub hash: HashBytes,
     #[serde(rename = "Author")]
-    pub author: SignatureWire,
+    pub author: SignatureJson,
     #[serde(rename = "Committer")]
-    pub committer: SignatureWire,
+    pub committer: SignatureJson,
     #[serde(rename = "MergeTag")]
     pub merge_tag: String,
     #[serde(rename = "PGPSignature")]
@@ -179,14 +228,14 @@ pub(crate) struct Reference {
 }
 
 #[derive(Serialize)]
-pub(crate) struct BranchWire {
+pub(crate) struct BranchJson {
     pub reference: Reference,
-    pub commit: BranchCommitWire,
+    pub commit: BranchCommitJson,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub is_default: bool,
 }
 
-impl BranchWire {
+impl BranchJson {
     pub fn of(branch: &BranchInfo, is_default: bool, absent: Oid) -> Self {
         Self {
             reference: Reference {
@@ -194,10 +243,10 @@ impl BranchWire {
                 hash: branch.tip.id(),
             },
             commit: match &branch.tip {
-                BranchTip::Commit(commit) => BranchCommitWire {
+                BranchTip::Commit(commit) => BranchCommitJson {
                     hash: HashBytes(commit.id),
-                    author: SignatureWire::utc(&commit.author),
-                    committer: SignatureWire::utc(&commit.committer),
+                    author: SignatureJson::utc(&commit.author),
+                    committer: SignatureJson::utc(&commit.committer),
                     merge_tag: String::new(),
                     pgp_signature: String::new(),
                     message: commit.message.trim_end().to_string(),
@@ -206,10 +255,10 @@ impl BranchWire {
                     encoding: String::new(),
                     extra_headers: None,
                 },
-                BranchTip::Opaque { id, message, .. } => BranchCommitWire {
+                BranchTip::Opaque { id, message, .. } => BranchCommitJson {
                     hash: HashBytes(*id),
-                    author: SignatureWire::zero(),
-                    committer: SignatureWire::zero(),
+                    author: SignatureJson::zero(),
+                    committer: SignatureJson::zero(),
                     merge_tag: String::new(),
                     pgp_signature: String::new(),
                     message: message.trim_end().to_string(),
@@ -225,13 +274,13 @@ impl BranchWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TagObjectWire {
+pub(crate) struct TagObjectJson {
     #[serde(rename = "Hash")]
     pub hash: HashBytes,
     #[serde(rename = "Name")]
     pub name: TagName,
     #[serde(rename = "Tagger")]
-    pub tagger: SignatureWire,
+    pub tagger: SignatureJson,
     #[serde(rename = "Message")]
     pub message: String,
     #[serde(rename = "PGPSignature")]
@@ -243,26 +292,26 @@ pub(crate) struct TagObjectWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TagWire {
+pub(crate) struct TagJson {
     pub name: TagName,
     pub hash: Oid,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub tag: Option<TagObjectWire>,
+    pub tag: Option<TagObjectJson>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub message: String,
 }
 
 const TARGET_TYPE_TAG: i8 = 4;
 
-impl TagWire {
+impl TagJson {
     pub fn of(info: &TagInfo) -> Self {
         let message = recombine_message(&info.message);
         let tag =
-            info.annotated.as_ref().map(|annotated| TagObjectWire {
+            info.annotated.as_ref().map(|annotated| TagObjectJson {
                 hash: HashBytes(info.id),
                 name: info.name.clone(),
-                tagger: annotated.tagger.as_ref().map(SignatureWire::utc).unwrap_or(
-                    SignatureWire {
+                tagger: annotated.tagger.as_ref().map(SignatureJson::utc).unwrap_or(
+                    SignatureJson {
                         name: AuthorName::new(""),
                         email: Email::new(""),
                         when: rfc3339(0, 0),
@@ -312,7 +361,7 @@ fn recombine_message(message: &str) -> String {
 }
 
 #[derive(Serialize)]
-pub(crate) struct LineWire {
+pub(crate) struct LineJson {
     #[serde(rename = "Op")]
     pub op: u8,
     #[serde(rename = "Line")]
@@ -320,7 +369,7 @@ pub(crate) struct LineWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct TextFragmentWire {
+pub(crate) struct TextFragmentJson {
     #[serde(rename = "Comment")]
     pub comment: String,
     #[serde(rename = "OldPosition")]
@@ -340,15 +389,15 @@ pub(crate) struct TextFragmentWire {
     #[serde(rename = "TrailingContext")]
     pub trailing_context: i64,
     #[serde(rename = "Lines")]
-    pub lines: Vec<LineWire>,
+    pub lines: Vec<LineJson>,
 }
 
-impl TextFragmentWire {
+impl TextFragmentJson {
     pub fn of(hunk: &Hunk) -> Self {
-        let lines: Vec<LineWire> = hunk
+        let lines: Vec<LineJson> = hunk
             .lines
             .iter()
-            .map(|line| LineWire {
+            .map(|line| LineJson {
                 op: match line.op {
                     LineOp::Context => 0,
                     LineOp::Delete => 1,
@@ -379,15 +428,15 @@ impl TextFragmentWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffNameWire {
+pub(crate) struct DiffNameJson {
     pub old: String,
     pub new: String,
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffWire {
-    pub name: DiffNameWire,
-    pub text_fragments: Option<Vec<TextFragmentWire>>,
+pub(crate) struct DiffJson {
+    pub name: DiffNameJson,
+    pub text_fragments: Option<Vec<TextFragmentJson>>,
     pub is_binary: bool,
     pub is_new: bool,
     pub is_delete: bool,
@@ -395,12 +444,12 @@ pub(crate) struct DiffWire {
     pub is_rename: bool,
 }
 
-impl DiffWire {
+impl DiffJson {
     pub fn of(patch: &FilePatch) -> Self {
-        let fragments: Vec<TextFragmentWire> =
-            patch.hunks().iter().map(TextFragmentWire::of).collect();
+        let fragments: Vec<TextFragmentJson> =
+            patch.hunks().iter().map(TextFragmentJson::of).collect();
         Self {
-            name: DiffNameWire {
+            name: DiffNameJson {
                 old: match patch.status {
                     PatchStatus::Added => String::new(),
                     _ => patch.path.to_string(),
@@ -421,22 +470,22 @@ impl DiffWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct DiffStatWire {
+pub(crate) struct DiffStatJson {
     pub insertions: i64,
     pub deletions: i64,
     pub files_changed: i64,
 }
 
 #[derive(Serialize)]
-pub(crate) struct NiceDiffWire {
-    pub commit: CommitWire,
-    pub stat: DiffStatWire,
-    pub diff: Option<Vec<DiffWire>>,
+pub(crate) struct NiceDiffJson {
+    pub commit: CommitJson,
+    pub stat: DiffStatJson,
+    pub diff: Option<Vec<DiffJson>>,
 }
 
-pub(crate) fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffWire {
-    let diffs: Vec<DiffWire> = patches.iter().map(DiffWire::of).collect();
-    let stat = DiffStatWire {
+pub(crate) fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffJson {
+    let diffs: Vec<DiffJson> = patches.iter().map(DiffJson::of).collect();
+    let stat = DiffStatJson {
         insertions: patches
             .iter()
             .flat_map(|patch| patch.hunks().iter())
@@ -449,15 +498,15 @@ pub(crate) fn nice_diff(commit: &Commit, patches: &[FilePatch]) -> NiceDiffWire 
             .sum(),
         files_changed: patches.len() as i64,
     };
-    NiceDiffWire {
-        commit: CommitWire::of(commit),
+    NiceDiffJson {
+        commit: CommitJson::of(commit),
         stat,
         diff: (!diffs.is_empty()).then_some(diffs),
     }
 }
 
 #[derive(Serialize)]
-pub(crate) struct PatchIdentityWire {
+pub(crate) struct PatchIdentityJson {
     #[serde(rename = "Name")]
     pub name: AuthorName,
     #[serde(rename = "Email")]
@@ -465,13 +514,13 @@ pub(crate) struct PatchIdentityWire {
 }
 
 #[derive(Serialize)]
-pub(crate) struct FormatPatchWire {
+pub(crate) struct FormatPatchJson {
     #[serde(rename = "Files")]
-    pub files: Option<Vec<FileWire>>,
+    pub files: Option<Vec<FileJson>>,
     #[serde(rename = "SHA")]
     pub sha: Oid,
     #[serde(rename = "Author")]
-    pub author: Option<PatchIdentityWire>,
+    pub author: Option<PatchIdentityJson>,
     #[serde(rename = "AuthorDate")]
     pub author_date: String,
     #[serde(rename = "Committer")]
@@ -526,7 +575,7 @@ pub(crate) fn entry_mode_octal(kind: EntryKind) -> String {
 }
 
 #[derive(Serialize)]
-pub(crate) struct FileWire {
+pub(crate) struct FileJson {
     #[serde(rename = "OldName")]
     pub old_name: String,
     #[serde(rename = "NewName")]
@@ -550,7 +599,7 @@ pub(crate) struct FileWire {
     #[serde(rename = "Score")]
     pub score: i64,
     #[serde(rename = "TextFragments")]
-    pub text_fragments: Option<Vec<TextFragmentWire>>,
+    pub text_fragments: Option<Vec<TextFragmentJson>>,
     #[serde(rename = "IsBinary")]
     pub is_binary: bool,
     #[serde(rename = "BinaryFragment")]
@@ -559,10 +608,10 @@ pub(crate) struct FileWire {
     pub reverse_binary_fragment: Option<()>,
 }
 
-impl FileWire {
+impl FileJson {
     pub fn of(patch: &FilePatch) -> Self {
-        let fragments: Vec<TextFragmentWire> =
-            patch.hunks().iter().map(TextFragmentWire::of).collect();
+        let fragments: Vec<TextFragmentJson> =
+            patch.hunks().iter().map(TextFragmentJson::of).collect();
         let same_mode = patch.old_kind.is_some() && patch.old_kind == patch.new_kind;
         Self {
             old_name: match patch.status {
@@ -602,7 +651,7 @@ impl FileWire {
 
 #[cfg(test)]
 mod tests {
-    use super::{rfc2822, rfc3339, rfc3339_utc_millis};
+    use super::{rfc2822, rfc3339};
 
     const A_JUNE_INSTANT: i64 = 1_717_236_600;
 
@@ -611,11 +660,6 @@ mod tests {
         assert!(rfc3339(A_JUNE_INSTANT, 7200).ends_with("+02:00"));
         assert!(rfc3339(A_JUNE_INSTANT, -18000).ends_with("-05:00"));
         assert!(rfc3339(A_JUNE_INSTANT, 0).ends_with('Z'));
-    }
-
-    #[test]
-    fn rfc3339_utc_millis_carries_the_reference_precision() {
-        assert!(rfc3339_utc_millis(A_JUNE_INSTANT).ends_with(".000Z"));
     }
 
     #[test]

@@ -49,9 +49,11 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
                 chain::sync(
                     git,
                     did,
-                    &knot_types::RecordCollection::new(GIT_REF_COLLECTION)
-                        .expect("Git ref collection is valid nsid"),
-                    &records,
+                    std::slice::from_ref(
+                        &knot_types::RecordCollection::new(GIT_REF_COLLECTION)
+                            .expect("Git ref collection is valid nsid"),
+                    ),
+                    &chain::in_tree(records),
                     &signer,
                     &mut emit,
                     now,

@@ -381,6 +381,7 @@ string_id!(ServiceDid, "service DID", via parse_did => Did);
 string_id!(RepoName, "repo name", parse_repo_name);
 string_id!(RepoRkey, "repo record key", via parse_rkey => Rkey<String>);
 string_id!(DidRkey, "DID record key", via parse_did_rkey => Did);
+string_id!(UriRkey, "at-uri record key", via parse_rkey => Rkey<String>);
 string_id!(RefName, "ref name", parse_ref_name);
 string_id!(TypeName, "COB type name", via parse_nsid => Nsid<String>);
 string_id!(RecordCollection, "record collection", via parse_record_collection => Nsid<String>);
@@ -800,6 +801,10 @@ impl UnixMicros {
         Self(self.0.saturating_add(1))
     }
 
+    pub const fn prev(self) -> Self {
+        Self(self.0.saturating_sub(1))
+    }
+
     pub const fn seconds(self) -> UnixSeconds {
         UnixSeconds((self.0 / 1_000_000) as i64)
     }
@@ -1038,7 +1043,19 @@ mod tests {
     }
 
     #[test]
-    fn appview_endpoints_require_an_http_base_url() {
+    fn uri_rkeys_accept_record_key_alphabet_and_reject_dot_and_dotdot() {
+        assert!(
+            UriRkey::new("refs~1").is_ok(),
+            "an escaped git ref should be a rkey"
+        );
+        assert!(UriRkey::new("3lubrptx57d22").is_ok());
+        assert!(UriRkey::new(".").is_err());
+        assert!(UriRkey::new("..").is_err());
+        assert!(UriRkey::new("a/b").is_err());
+    }
+
+    #[test]
+    fn appview_endpoints_require_http_base_url() {
         assert_eq!(
             AppviewEndpoint::new("https://tangled.test/")
                 .unwrap()

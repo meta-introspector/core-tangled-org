@@ -13,8 +13,8 @@ use knot_types::{AccountDid, KnotId, RepoDid, UnixSeconds};
 
 use crate::XrpcState;
 use crate::error::XrpcError;
+use crate::out::rfc3339;
 use crate::query::{Limit, Offset, Order, Total, ValidatedQuery, next_cursor};
-use crate::wire::rfc3339;
 
 pub(crate) const LIST_MEMBERS_ROUTE: &str = "/xrpc/sh.tangled.knot.listMembers";
 pub(crate) const LIST_COLLABORATORS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCollaborators";
@@ -114,7 +114,7 @@ struct ItemWire {
 struct PageWire {
     items: Vec<ItemWire>,
     #[serde(skip_serializing_if = "Option::is_none")]
-    cursor: Option<String>,
+    cursor: Option<crate::query::Cursor>,
 }
 
 fn invited(state: EntryState) -> bool {

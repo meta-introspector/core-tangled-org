@@ -123,26 +123,6 @@ impl fmt::Display for SubjectNumber {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(transparent)]
-pub struct BodyRef(BlockCid);
-
-impl BodyRef {
-    pub fn new(cid: BlockCid) -> Option<Self> {
-        RecordCid::new(cid).is_some().then_some(Self(cid))
-    }
-
-    pub const fn cid(self) -> BlockCid {
-        self.0
-    }
-}
-
-impl fmt::Display for BodyRef {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        fmt::Display::fmt(&self.0, f)
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct RecordCid([u8; SHA2_256_BYTES]);
 
@@ -392,11 +372,7 @@ mod tests {
             ),
         ];
         cases.iter().for_each(|(door, why, bytes)| {
-            assert_eq!(
-                door_out_of(bytes),
-                *door,
-                "would give CID naming bytes nobody else reproduces, that mr cid leaves through {door}"
-            );
+            assert_eq!(door_out_of(bytes), *door, "{why} is {door}");
         });
         assert_eq!(
             door_out_of(&[0x05]),
