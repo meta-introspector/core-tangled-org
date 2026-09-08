@@ -16,6 +16,7 @@ mod locks;
 pub mod materialize;
 mod members;
 mod merge;
+mod out;
 mod patchtext;
 pub mod plc;
 mod query;
@@ -26,7 +27,7 @@ mod repos;
 mod reservations;
 mod service;
 mod sniff;
-mod wire;
+mod social;
 
 #[cfg(test)]
 mod tests;
@@ -43,6 +44,7 @@ pub use merge::Committer;
 pub use receive::advertiser as receive_advertiser;
 pub use refrecords::RefProjection;
 pub use reservations::{GlobalQuota, PerActorQuota, ReservationTtl, Reservations};
+pub use social::RecordKeys;
 
 use std::collections::BTreeSet;
 use std::net::IpAddr;
@@ -199,6 +201,7 @@ pub struct XrpcState<H, C> {
     pub lfs: Option<LfsWeb>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
+    pub rkeys: RecordKeys,
 }
 
 impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
@@ -337,6 +340,19 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(
             collaborators::ACCEPT_ROUTE,
             post(collaborators::accept_collaboration::<H, C>),
+        )
+        .route(
+            social::CREATE_RECORD_ROUTE,
+            post(social::create_record::<H, C>),
+        )
+        .route(social::PUT_RECORD_ROUTE, post(social::put_record::<H, C>))
+        .route(
+            social::DELETE_RECORD_ROUTE,
+            post(social::delete_record::<H, C>),
+        )
+        .route(
+            social::LIST_COB_VERSIONS_ROUTE,
+            get(social::list_cob_versions::<H, C>),
         )
         .route(repos::CREATE_ROUTE, post(repos::create_repo::<H, C>))
         .route(repos::DELETE_ROUTE, post(repos::delete_repo::<H, C>))
@@ -508,15 +524,14 @@ pub(crate) fn admit_write<H: HttpTransport, C: Clock>(
         })
 }
 
-pub fn admit_structure(budget: SocialBudgetBytes, charge: SocialCharge) -> Result<(), XrpcError> {
+pub fn admit_social(budget: SocialBudgetBytes, charge: SocialCharge) -> Result<(), XrpcError> {
     if budget.allows(charge) {
         return Ok(());
     }
     Err(XrpcError::rate_limited(
-        knot_resource::Bucket::RepoStorage,
+        knot_resource::Bucket::RepoSocial,
         format!(
-            "this repository is at {} bytes of social structure and this write adds {} more, \
-             over its {} byte budget",
+            "this repository is at {} bytes of serving record text and this write leaves {} more, over its {} byte budget; editing or deleting a record frees the bytes of the version it replaces",
             charge.current.get(),
             charge.adding.get(),
             budget.get()
@@ -608,7 +623,7 @@ pub(crate) fn ok_empty() -> Response {
     (StatusCode::OK, Json(json!({}))).into_response()
 }
 
-pub(crate) async fn fold_collaborators<H: HttpTransport, C: Clock>(
+pub(crate) async fn project_collaborators<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     repo: &RepoDid,
 ) -> Result<(), XrpcError> {
@@ -632,7 +647,7 @@ pub(crate) async fn authorize_push<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
     denied: &str,
 ) -> Result<(), XrpcError> {
-    fold_collaborators(state, repo).await?;
+    project_collaborators(state, repo).await?;
     let consent = state
         .index
         .consents()
@@ -669,7 +684,9 @@ pub(crate) async fn authorize_create<H: HttpTransport, C: Clock>(
     }
 }
 
-fn pds<H: HttpTransport, C: Clock>(state: &XrpcState<H, C>) -> knot_consent::Pds<'_, H, C> {
+pub(crate) fn pds<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+) -> knot_consent::Pds<'_, H, C> {
     knot_consent::Pds::reading(&state.atproto, &state.knot_did)
 }
 

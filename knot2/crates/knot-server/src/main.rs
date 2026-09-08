@@ -265,7 +265,7 @@ async fn main() -> anyhow::Result<()> {
         refill: knot_xrpc::RefillMicros::of(config.repo.write_refill_ms.saturating_mul(1_000))
             .context("repo.write_refill_ms must be at least 1")?,
     };
-    let social_budget = knot_resource::SocialBudgetBytes::new(config.repo.social_budget_bytes);
+    let social_budget = knot_resource::SocialBudgetBytes::new(config.social.repo_budget_bytes);
     let service_owner = config
         .server
         .admins
@@ -621,6 +621,7 @@ async fn main() -> anyhow::Result<()> {
             .clone()
             .map(|handle| knot_xrpc::LfsWeb::new(handle, lfs_max_http_downloads)),
         catalog: Arc::clone(&catalog),
+        rkeys: Default::default(),
     });
     let ssh_base = ssh_base.with_ref_surface(Arc::new(knot_xrpc::RefProjection {
         state: Arc::clone(&xrpc_state),

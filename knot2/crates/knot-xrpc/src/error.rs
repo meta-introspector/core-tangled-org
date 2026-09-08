@@ -92,7 +92,7 @@ impl XrpcError {
     pub fn stale(uri: AtUri<String>, cid: RecordCid, message: impl Into<String>) -> Self {
         Self {
             detail: Detail::AtVersion { uri, cid },
-            ..Self::new(StatusCode::CONFLICT, "StaleRecord", message)
+            ..Self::new(StatusCode::CONFLICT, "InvalidSwap", message)
         }
     }
 
@@ -236,6 +236,22 @@ impl From<knot_cob::CobError> for XrpcError {
             | CobError::AppendRejected { .. } => Self::forbidden(message),
             CobError::ChangeTooLarge { .. } => Self::request_too_large(message),
             _ => Self::internal(message),
+        }
+    }
+}
+
+impl From<knot_record::RecordError> for XrpcError {
+    fn from(error: knot_record::RecordError) -> Self {
+        Self::internal(error.to_string())
+    }
+}
+
+impl From<knot_types::RecordBodyError> for XrpcError {
+    fn from(error: knot_types::RecordBodyError) -> Self {
+        use knot_types::RecordBodyError;
+        match error {
+            RecordBodyError::Oversized(_) => Self::request_too_large(error.to_string()),
+            other => Self::internal(other.to_string()),
         }
     }
 }
@@ -524,7 +540,7 @@ mod tests {
         assert_eq!(stale.status(), StatusCode::CONFLICT);
         let bytes = axum::body::to_bytes(stale.into_body(), 4096).await.unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-        assert_eq!(json["error"], "StaleRecord");
+        assert_eq!(json["error"], "InvalidSwap");
         assert_eq!(
             json["uri"],
             uri.as_str(),

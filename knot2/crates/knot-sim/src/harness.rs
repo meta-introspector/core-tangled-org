@@ -874,6 +874,7 @@ fn assemble_router(parts: StateParts) -> Router {
         slots: knot_resource::Slots::testing(8),
         lfs: None,
         catalog: Arc::new(knot_messages::Catalog::defaults()),
+        rkeys: Default::default(),
     });
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
         let index = Arc::clone(&index);

@@ -42,6 +42,8 @@ pub struct KnotConfig {
     #[config(nested)]
     pub lfs: LfsConfig,
     #[config(nested)]
+    pub social: SocialConfig,
+    #[config(nested)]
     pub keyfill: KeyfillConfig,
     #[config(nested)]
     pub resources: ResourcesConfig,
@@ -169,12 +171,8 @@ pub struct RepoConfig {
 
     #[config(env = "KNOT_REPO_WRITE_BURST", default = 30)]
     pub write_burst: u32,
-
     #[config(env = "KNOT_REPO_WRITE_REFILL_MS", default = 500)]
     pub write_refill_ms: u64,
-
-    #[config(env = "KNOT_REPO_SOCIAL_BUDGET_BYTES", default = 268_435_456u64)]
-    pub social_budget_bytes: u64,
 }
 
 #[derive(Debug, Config)]
@@ -456,6 +454,15 @@ pub struct LfsConfig {
 }
 
 #[derive(Debug, Config)]
+pub struct SocialConfig {
+    /// Byte budget over the live record versions of one repository, summed from every atproto collection in the projection.
+    /// An edit swaps the old version's bytes for the new one's, and a delete frees the record's bytes back out of the budget.
+    /// A write past the budget 429s.
+    #[config(env = "KNOT_SOCIAL_REPO_BUDGET_BYTES", default = 1_073_741_824u64)]
+    pub repo_budget_bytes: u64,
+}
+
+#[derive(Debug, Config)]
 pub struct KeyfillConfig {
     #[config(env = "KNOT_KEYFILL_KEY_BUDGET_MIB", default = 64)]
     pub key_budget_mib: u32,
@@ -544,10 +551,7 @@ impl KnotConfig {
                 !self.server.admins.is_empty(),
                 "server.admins must list at least one DID",
             ),
-            check(
-                self.repo.scan_path.is_absolute(),
-                "repo.scan_path must be absolute path",
-            ),
+            absolute(Field::RepoScanPath, Some(&self.repo.scan_path)),
             check(
                 self.repo.write_burst > 0,
                 "repo.write_burst must be at least 1",
@@ -556,32 +560,14 @@ impl KnotConfig {
                 (1..=MAX_WRITE_REFILL_MS).contains(&self.repo.write_refill_ms),
                 "repo.write_refill_ms must be between one millisecond and one minute",
             ),
-            check(
-                self.repo.social_budget_bytes > 0,
-                "repo.social_budget_bytes must be at least 1",
-            ),
-            check(
-                self.secrets.sealed_key_file.is_absolute(),
-                "secrets.sealed_key_file must be absolute path",
-            ),
-            check(
-                self.server.ssh_host_key_file.is_absolute(),
-                "server.ssh_host_key_file must be absolute path",
-            ),
+            absolute(Field::SealedKeyFile, Some(&self.secrets.sealed_key_file)),
+            absolute(Field::SshHostKeyFile, Some(&self.server.ssh_host_key_file)),
             check(
                 self.tls.cert_path.is_some() == self.tls.key_path.is_some(),
                 "tls.cert_path and tls.key_path must both be set or both unset",
             ),
-            self.tls
-                .cert_path
-                .as_ref()
-                .filter(|path| !path.is_absolute())
-                .map(|_| "tls.cert_path must be absolute path".to_string()),
-            self.tls
-                .key_path
-                .as_ref()
-                .filter(|path| !path.is_absolute())
-                .map(|_| "tls.key_path must be absolute path".to_string()),
+            absolute(Field::TlsCertPath, self.tls.cert_path.as_deref()),
+            absolute(Field::TlsKeyPath, self.tls.key_path.as_deref()),
             check(
                 !(self.tls.acme_enabled && self.static_cert_enabled()),
                 "tls.acme_enabled cannot combine with a static tls.cert_path and tls.key_path",
@@ -590,11 +576,7 @@ impl KnotConfig {
                 !self.tls.acme_enabled || self.tls.acme_cache_dir.is_some(),
                 "tls.acme_cache_dir is required when tls.acme_enabled is set",
             ),
-            self.tls
-                .acme_cache_dir
-                .as_ref()
-                .filter(|path| !path.is_absolute())
-                .map(|_| "tls.acme_cache_dir must be absolute path".to_string()),
+            absolute(Field::TlsAcmeCacheDir, self.tls.acme_cache_dir.as_deref()),
             check(
                 !self.tls.acme_enabled
                     || self
@@ -612,11 +594,7 @@ impl KnotConfig {
                 !self.tls.mtls_enabled || self.tls.mtls_client_ca_path.is_some(),
                 "tls.mtls_client_ca_path is required when tls.mtls_enabled is set",
             ),
-            self.tls
-                .mtls_client_ca_path
-                .as_ref()
-                .filter(|path| !path.is_absolute())
-                .map(|_| "tls.mtls_client_ca_path must be absolute path".to_string()),
+            absolute(Field::TlsMtlsClientCaPath, self.tls.mtls_client_ca_path.as_deref()),
             check(
                 !self.tls.mtls_enabled
                     || self
@@ -888,18 +866,17 @@ impl KnotConfig {
                 self.pack.selection_time_budget_secs > 0,
                 "pack.selection_time_budget_secs must be greater than zero",
             ),
-            self.lfs
-                .store_path
-                .as_ref()
-                .filter(|path| !path.is_absolute())
-                .map(|_| "lfs.store_path must be absolute path".to_string()),
-            self.lfs
-                .store_path
-                .as_ref()
-                .filter(|path| {
-                    path.starts_with(&self.repo.scan_path) || self.repo.scan_path.starts_with(path)
-                })
-                .map(|_| "lfs.store_path mustn't overlap repo.scan_path".to_string()),
+            absolute(Field::LfsStorePath, self.lfs.store_path.as_deref()),
+            disjoint(
+                Field::LfsStorePath,
+                self.lfs.store_path.as_deref(),
+                Field::RepoScanPath,
+                &self.repo.scan_path,
+            ),
+            check(
+                self.social.repo_budget_bytes > 0,
+                "social.repo_budget_bytes must be at least 1",
+            ),
             check(
                 self.lfs.max_object_bytes > 0,
                 "lfs.max_object_bytes must be greater than zero",
@@ -937,9 +914,7 @@ impl KnotConfig {
                         .to_string()
                 }),
             match self.homepage.source() {
-                HomepageSource::File(path) if !path.is_absolute() => {
-                    Some("homepage.path must be absolute path".to_string())
-                }
+                HomepageSource::File(path) => absolute(Field::HomepagePath, Some(&path)),
                 _ => None,
             },
         ]
@@ -981,6 +956,45 @@ impl KnotConfig {
 
 fn check(ok: bool, message: &str) -> Option<String> {
     (!ok).then(|| message.to_string())
+}
+
+#[derive(Clone, Copy)]
+enum Field {
+    RepoScanPath,
+    SealedKeyFile,
+    SshHostKeyFile,
+    TlsCertPath,
+    TlsKeyPath,
+    TlsAcmeCacheDir,
+    TlsMtlsClientCaPath,
+    LfsStorePath,
+    HomepagePath,
+}
+
+impl Field {
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::RepoScanPath => "repo.scan_path",
+            Self::SealedKeyFile => "secrets.sealed_key_file",
+            Self::SshHostKeyFile => "server.ssh_host_key_file",
+            Self::TlsCertPath => "tls.cert_path",
+            Self::TlsKeyPath => "tls.key_path",
+            Self::TlsAcmeCacheDir => "tls.acme_cache_dir",
+            Self::TlsMtlsClientCaPath => "tls.mtls_client_ca_path",
+            Self::LfsStorePath => "lfs.store_path",
+            Self::HomepagePath => "homepage.path",
+        }
+    }
+}
+
+fn absolute(field: Field, path: Option<&Path>) -> Option<String> {
+    path.filter(|path| !path.is_absolute())
+        .map(|_| format!("{} must be absolute path", field.as_str()))
+}
+
+fn disjoint(field: Field, a: Option<&Path>, other: Field, b: &Path) -> Option<String> {
+    a.filter(|a| a.starts_with(b) || b.starts_with(*a))
+        .map(|_| format!("{} mustn't overlap {}", field.as_str(), other.as_str()))
 }
 
 fn is_http_token(value: &str) -> bool {
@@ -1285,7 +1299,6 @@ mod tests {
                 contribution_policy: ContributionPolicy::Collaborators,
                 write_burst: 30,
                 write_refill_ms: 500,
-                social_budget_bytes: 268_435_456,
             },
             git: GitConfig {
                 user_name: "Tangled".to_string(),
@@ -1364,6 +1377,9 @@ mod tests {
                 max_ssh_transfers: 16,
                 max_http_downloads: 64,
             },
+            social: SocialConfig {
+                repo_budget_bytes: 1_073_741_824,
+            },
             keyfill: KeyfillConfig {
                 key_budget_mib: 64,
                 ttl_secs: 3_600,
@@ -1419,6 +1435,12 @@ mod tests {
             (
                 "an_immediate_prune_grace",
                 |config| config.maintenance.prune_grace_secs = 0,
+                false,
+                false,
+            ),
+            (
+                "one_byte_social_repo_budget",
+                |config| config.social.repo_budget_bytes = 1,
                 false,
                 false,
             ),
@@ -1558,9 +1580,9 @@ mod tests {
                 "repo.write_refill_ms",
             ),
             (
-                "a_zero_social_budget",
-                |config| config.repo.social_budget_bytes = 0,
-                "repo.social_budget_bytes",
+                "zero_social_repo_budget",
+                |config| config.social.repo_budget_bytes = 0,
+                "social.repo_budget_bytes",
             ),
             (
                 "a_zero_pack_cache_entry_limit",

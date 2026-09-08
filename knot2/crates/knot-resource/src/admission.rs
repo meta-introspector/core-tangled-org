@@ -487,6 +487,7 @@ pub enum Bucket {
     ActorReservations,
     KnotReservations,
     RepoStorage,
+    RepoSocial,
 }
 
 impl Bucket {
@@ -497,6 +498,7 @@ impl Bucket {
             Self::ActorReservations => "actor-reservations",
             Self::KnotReservations => "knot-reservations",
             Self::RepoStorage => "repo-storage",
+            Self::RepoSocial => "repo-social",
         }
     }
 }

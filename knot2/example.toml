@@ -139,10 +139,6 @@
 # Default value: 500
 #write_refill_ms = 500
 
-# Can also be specified via environment variable `KNOT_REPO_SOCIAL_BUDGET_BYTES`.
-# Default value: 268435456
-#social_budget_bytes = 268435456
-
 [git]
 # Committer identity stamped on merge commits the knot creates.
 #
@@ -437,6 +433,16 @@
 # Can also be specified via environment variable `KNOT_LFS_MAX_HTTP_DOWNLOADS`.
 # Default value: 64
 #max_http_downloads = 64
+
+[social]
+# Byte budget over the live record versions of one repository, summed from every atproto collection in the projection.
+# An edit swaps the old version's bytes for the new one's, and a delete frees the record's bytes back out of the budget.
+# A write past the budget 429s.
+#
+# Can also be specified via environment variable `KNOT_SOCIAL_REPO_BUDGET_BYTES`.
+#
+# Default value: 1073741824
+#repo_budget_bytes = 1073741824
 
 [keyfill]
 # Can also be specified via environment variable `KNOT_KEYFILL_KEY_BUDGET_MIB`.

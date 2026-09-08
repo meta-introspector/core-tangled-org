@@ -389,6 +389,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         slots: knot_resource::Slots::testing(8),
         lfs: Some(knot_xrpc::LfsWeb::new(lfs.clone(), 8)),
         catalog: Arc::new(knot_messages::Catalog::defaults()),
+        rkeys: Default::default(),
     });
 
     let resolver: Arc<dyn knot_pack::RepoResolver> = {
