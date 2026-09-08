@@ -22,6 +22,7 @@ social_cob! {
     change = NoteChange,
     cob = NoteCob,
     collection = "sh.tangled.test.note",
+    opening = knot_cobs::Opening::Contribution,
 }
 
 fn squid() -> RepoDid {

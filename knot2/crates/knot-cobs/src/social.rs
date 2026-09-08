@@ -6,8 +6,8 @@ use knot_cob::{
     SnapshotStride, StateSize, WriteContext,
 };
 use knot_types::{
-    AccountDid, ActorId, Blocked, Decision, RecordAddress, RecordCid, RecordCollection,
-    SubjectNumber, UnixSeconds,
+    AccountDid, ActorId, Blocked, ContributionPermission, Decision, RecordAddress, RecordCid,
+    RecordCollection, SubjectNumber, UnixSeconds,
 };
 use serde::de::{DeserializeOwned, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -37,10 +37,28 @@ pub struct Erasure {
     pub erased_at: UnixSeconds,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opening {
+    Contribution,
+    Moderation,
+}
+
+impl Opening {
+    pub fn decide(self, permission: ContributionPermission) -> Decision {
+        match self {
+            Self::Contribution => permission.contributes(),
+            Self::Moderation => Decision::allow_if(
+                permission.contributes().is_allowed() || permission.moderates().is_allowed(),
+            ),
+        }
+    }
+}
+
 pub trait SocialBody:
     Serialize + DeserializeOwned + Debug + Clone + PartialEq + Eq + Sized
 {
     const COLLECTION: &'static str;
+    const OPENING: Opening;
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
@@ -133,7 +151,7 @@ impl<B: SocialBody> Checkpoint for SocialCob<B> {
 
 impl<B: SocialBody> Authorize for SocialCob<B> {
     fn may_create(cx: &WriteContext<'_>) -> Decision {
-        cx.permission().contributes()
+        B::OPENING.decide(cx.permission())
     }
 
     fn may_append(cx: &WriteContext<'_>, state: &Self::State, change: &Self::Change) -> Append {
@@ -147,10 +165,12 @@ macro_rules! social_cob {
         body = $body:ty,
         change = $change:ident,
         cob = $cob:ident,
-        collection = $collection:literal $(,)?
+        collection = $collection:expr,
+        opening = $opening:expr $(,)?
     ) => {
         impl $crate::SocialBody for $body {
             const COLLECTION: &'static str = $collection;
+            const OPENING: $crate::Opening = $opening;
         }
 
         pub type $change = $crate::SocialChange<$body>;
@@ -298,7 +318,10 @@ impl SocialState {
         let own = object.author == *cx.actor() && matches!(permission.blocked(), Blocked::No);
         let permitted = match emission {
             Emission::Open(_) => false,
-            Emission::Edit(_) => own && permission.contributes().is_allowed(),
+            Emission::Edit(_) => {
+                (own && permission.contributes().is_allowed())
+                    || permission.moderates().is_allowed()
+            }
             Emission::Erase(_) => own || permission.moderates().is_allowed(),
         };
         match (permitted, object.version) {
@@ -418,9 +441,9 @@ impl<'de> Visitor<'de> for Bounded {
     }
 }
 
-pub type SocialWire = SocialChange<AnyBody>;
+pub type AnySocialChange = SocialChange<AnyBody>;
 
-pub fn decode_social(payload: &[u8]) -> Result<SocialWire, knot_cob::PayloadError> {
+pub fn decode_social(payload: &[u8]) -> Result<AnySocialChange, knot_cob::PayloadError> {
     knot_cob::decode_payload(payload)
 }
 
@@ -440,6 +463,7 @@ mod tests {
         change = NoteChange,
         cob = NoteCob,
         collection = "sh.tangled.test.note",
+        opening = Opening::Contribution,
     }
 
     fn who(suffix: u8) -> AccountDid {
@@ -468,15 +492,15 @@ mod tests {
         }
     }
 
-    fn opened(author: u8, seed: u8) -> SocialWire {
-        SocialWire::Open {
+    fn opened(author: u8, seed: u8) -> AnySocialChange {
+        AnySocialChange::Open {
             creation: creation(author, seed),
             body: AnyBody,
         }
     }
 
-    fn edited(author: u8, from: u8, seed: u8, at: i64) -> SocialWire {
-        SocialWire::Edit {
+    fn edited(author: u8, from: u8, seed: u8, at: i64) -> AnySocialChange {
+        AnySocialChange::Edit {
             editing: Editing {
                 author: who(author),
                 from: version(from),
@@ -487,8 +511,8 @@ mod tests {
         }
     }
 
-    fn erased(author: u8, from: u8, at: i64) -> SocialWire {
-        SocialWire::Erase {
+    fn erased(author: u8, from: u8, at: i64) -> AnySocialChange {
+        AnySocialChange::Erase {
             erasure: Erasure {
                 author: who(author),
                 from: version(from),
@@ -497,7 +521,7 @@ mod tests {
         }
     }
 
-    fn folded(changes: &[SocialWire]) -> SocialState {
+    fn folded(changes: &[AnySocialChange]) -> SocialState {
         changes
             .iter()
             .fold(SocialState::Unopened, |state, change| state.fold(change))
@@ -540,7 +564,7 @@ mod tests {
         let stale = folded(&[opened(1, 1), edited(1, 1, 2, 2), edited(1, 1, 3, 3)]);
         assert_eq!(
             live, stale,
-            "Edit names the version it was made from, and fold pins that version there"
+            "the projection ought to pin the version Edit states it was made from"
         );
     }
 
@@ -613,7 +637,7 @@ mod tests {
         state: &SocialState,
         actor: u8,
         permission: knot_types::ContributionPermission,
-        change: &SocialWire,
+        change: &AnySocialChange,
     ) -> Append {
         let actor = who(actor);
         let repo = knot_types::RepoDid::new("did:plc:squid").unwrap();
@@ -675,43 +699,106 @@ mod tests {
             Append::Allow,
             "but words are still the author's to take back under any policy"
         );
+        let banned = knot_types::ContributionPermission::new(
+            Blocked::Yes,
+            RepoRole::Stranger,
+            knot_types::ContributionPolicy::Anyone,
+        );
+        assert_eq!(
+            decide(&live, 1, banned, &erased(1, 1, 2)),
+            Append::Deny,
+            "a blocked account mustn't write anything, retraction included"
+        );
     }
 
     #[test]
-    fn an_edit_is_the_author_s_and_an_erasure_is_the_author_s_or_a_moderator_s() {
+    fn openings_decide_from_role_policy_and_block() {
+        use knot_types::{ContributionPolicy, Membership};
+        [
+            (
+                Opening::Contribution,
+                RepoRole::KnotAdmin(Membership::Outsider),
+                ContributionPolicy::Collaborators,
+                Blocked::No,
+                Decision::Deny,
+                "an admin can't open an issue on a collaborators-only repo",
+            ),
+            (
+                Opening::Moderation,
+                RepoRole::KnotAdmin(Membership::Outsider),
+                ContributionPolicy::Collaborators,
+                Blocked::No,
+                Decision::Allow,
+                "but closes one",
+            ),
+            (
+                Opening::Moderation,
+                RepoRole::Stranger,
+                ContributionPolicy::Collaborators,
+                Blocked::No,
+                Decision::Deny,
+                "the policy that shut the author out of editing shuts them out of transitions too",
+            ),
+            (
+                Opening::Moderation,
+                RepoRole::Stranger,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Allow,
+                "and a contributor opens one",
+            ),
+            (
+                Opening::Moderation,
+                RepoRole::Owner,
+                ContributionPolicy::Anyone,
+                Blocked::Yes,
+                Decision::Deny,
+                "the blocklist fronts both roles",
+            ),
+        ]
+        .into_iter()
+        .for_each(|(opening, role, policy, blocked, expected, why)| {
+            let permission = knot_types::ContributionPermission::new(blocked, role, policy);
+            assert_eq!(opening.decide(permission), expected, "{why}");
+        });
+    }
+
+    #[test]
+    fn edit_and_erasure_belong_to_author_or_moderator() {
         let live = folded(&[opened(1, 1)]);
         let open = opened(2, 5);
         let good = permission(RepoRole::Stranger, Blocked::No);
-        assert_eq!(
-            decide(&live, 2, good, &edited(2, 1, 2, 2)),
-            Append::Deny,
-            "Stranger doesn't edit somebody else's text"
-        );
-        assert_eq!(
-            decide(&live, 2, good, &erased(2, 1, 2)),
-            Append::Deny,
-            "and doesn't erase text without moderation carve-out"
-        );
-        assert_eq!(
-            decide(
-                &live,
-                2,
-                permission(RepoRole::Collaborator, Blocked::No),
-                &erased(2, 1, 2)
+        let collaborator = permission(RepoRole::Collaborator, Blocked::No);
+        [
+            (
+                good,
+                edited(2, 1, 2, 2),
+                Append::Deny,
+                "stranger doesn't edit somebody else's text",
             ),
-            Append::Allow,
-            "Collaborator takes down the text the repository publishes"
-        );
-        assert_eq!(
-            decide(
-                &live,
-                2,
-                permission(RepoRole::Collaborator, Blocked::No),
-                &edited(2, 1, 2, 2)
+            (
+                good,
+                erased(2, 1, 2),
+                Append::Deny,
+                "doesn't erase text without a moderation carve-out either",
             ),
-            Append::Deny,
-            "moderation is a takedown, not a rewrite of somebody else's words"
-        );
+            (
+                collaborator,
+                erased(2, 1, 2),
+                Append::Allow,
+                "collaborator takes down the text the repository publishes",
+            ),
+            (
+                collaborator,
+                edited(2, 1, 2, 2),
+                Append::Allow,
+                "and rewrites it, with the collaborator as the new version's editor",
+            ),
+        ]
+        .into_iter()
+        .for_each(|(permission, change, expected, why)| {
+            assert_eq!(decide(&live, 2, permission, &change), expected, "{why}");
+        });
         assert_eq!(
             decide(&live, 1, good, &open),
             Append::Deny,
@@ -720,7 +807,7 @@ mod tests {
         assert_eq!(
             decide(&SocialState::Unopened, 1, good, &edited(1, 1, 2, 2)),
             Append::Deny,
-            "Object nobody opened doesn't take appends"
+            "An object no one opened doesn't take appends"
         );
     }
 
@@ -744,7 +831,7 @@ mod tests {
         );
     }
 
-    fn wires() -> impl Strategy<Value = Vec<SocialWire>> {
+    fn changes() -> impl Strategy<Value = Vec<AnySocialChange>> {
         proptest::collection::vec((0u8..3, 0u8..4, 1u8..5, 1u8..5), 0..8).prop_map(|ops| {
             std::iter::once(opened(0, 0))
                 .chain(
@@ -793,9 +880,9 @@ mod tests {
         #![proptest_config(ProptestConfig { cases: 64, ..ProptestConfig::default() })]
 
         #[test]
-        fn applying_a_change_twice_is_applying_it_once(changes in wires()) {
+        fn replayed_changes_fold_to_first_pass_state(changes in changes()) {
             let once = folded(&changes);
-            let doubled: Vec<SocialWire> = changes
+            let doubled: Vec<AnySocialChange> = changes
                 .iter()
                 .flat_map(|change| [change.clone(), change.clone()])
                 .collect();
@@ -807,7 +894,7 @@ mod tests {
         }
 
         #[test]
-        fn the_author_is_fixed_at_the_root_whatever_follows(changes in wires()) {
+        fn author_is_fixed_at_root_whatever_follows(changes in changes()) {
             prop_assume!(changes.len() > 1);
             let whole = folded(&changes);
             let prefix = folded(&changes[..changes.len().saturating_sub(1)]);

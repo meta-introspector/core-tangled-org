@@ -2,6 +2,7 @@ mod blocklist;
 mod collaborators;
 mod grant;
 mod import;
+mod issue;
 mod members;
 mod registry;
 mod social;
@@ -13,6 +14,10 @@ pub use grant::{
     Roll,
 };
 pub use import::{ImportError, verify_cob_ref};
+pub use issue::{
+    Issue, IssueChange, IssueCob, IssueStateChange, IssueStateCob, Transition, social_collections,
+    social_state,
+};
 pub use members::{Members, MembersChange, MembersCob};
 pub use registry::{
     Policy, Registration, RegistrationField, Registry, RegistryChange, RegistryError, Rename,
@@ -20,8 +25,8 @@ pub use registry::{
     set_repo_policy,
 };
 pub use social::{
-    AnyBody, Creation, Editing, Emission, Erasure, Social, SocialBody, SocialChange, SocialCob,
-    SocialObject, SocialState, SocialWire, decode_social,
+    AnyBody, AnySocialChange, Creation, Editing, Emission, Erasure, Opening, Social, SocialBody,
+    SocialChange, SocialCob, SocialObject, SocialState, decode_social,
 };
 
 #[doc(hidden)]
