@@ -3,6 +3,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import User from "$lib/components/ui/User.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
@@ -58,7 +59,13 @@
 			<div
 				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
 			>
-				<span class="text-foreground-default">{authorHandle}</span>
+				<User
+					handle={authorHandle}
+					did={authorDid}
+					size="regular"
+					showImage={false}
+					handleClass="text-foreground-default"
+				/>
 				<Separator variant="dot" />
 				<TimeAgo value={createdAt} />
 				{#if actions}
