@@ -169,6 +169,10 @@ impl GitBlocks {
     }
 
     fn blob(&self, cid: &Cid) -> Result<Option<Bytes>, RepoError> {
+        self.in_git(cid)
+    }
+
+    fn in_git(&self, cid: &Cid) -> Result<Option<Bytes>, RepoError> {
         let Some((first, second)) = shard(cid) else {
             return Ok(None);
         };

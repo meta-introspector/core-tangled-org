@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use crate::blocks::GitBlocks;
 use crate::chain::{self, ChainError};
+use crate::{dag_cbor, encoded};
 use futures::StreamExt;
 use futures::TryStreamExt as _;
 use jacquard_repo::storage::BlockStore;
@@ -89,11 +90,11 @@ impl RefRecord {
     }
 
     pub fn bytes(&self) -> Vec<u8> {
-        serde_ipld_dagcbor::to_vec(self).expect("text fields always encode as dag-cbor")
+        dag_cbor(self)
     }
 
     pub fn body(&self) -> Result<RecordBody, knot_types::RecordBodyError> {
-        RecordBody::new(self.bytes())
+        encoded(self)
     }
 }
 
@@ -209,6 +210,7 @@ fn stored_records(repo: &Repo, prefix: &str) -> Result<BTreeMap<MstKey, RecordBo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frozen;
     use knot_types::{RecordCollection, RepoDid};
 
     const PUSHED: &str = "a4637368617828616261626162616261626162616261626162616261626162616261626162616261626162616261626524747970657273682e74616e676c65642e6769742e7265666d782d746e676c2d656469746f726e6469643a706c633a6c696d70657473782d746e676c2d707573682d6f7074696f6e738167736b69702d6369";
@@ -216,13 +218,6 @@ mod tests {
 
     fn editor() -> AccountDid {
         AccountDid::new("did:plc:limpet").unwrap()
-    }
-
-    fn frozen(hex: &str) -> Vec<u8> {
-        hex.as_bytes()
-            .chunks_exact(2)
-            .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
-            .collect()
     }
 
     #[test]
@@ -343,11 +338,11 @@ mod tests {
         futures::executor::block_on(chain::sync(
             &repo,
             &RepoDid::new("did:web:knot.example").unwrap(),
-            &RecordCollection::new(GIT_REF_COLLECTION).unwrap(),
-            &BTreeMap::from([(
+            std::slice::from_ref(&RecordCollection::new(GIT_REF_COLLECTION).unwrap()),
+            &chain::in_tree(BTreeMap::from([(
                 MstKey::new(key.clone()).unwrap(),
                 RecordBody::new(stored.clone()).unwrap(),
-            )]),
+            )])),
             &signer,
             &mut jacquard_common::types::tid::Ticker::new(),
             knot_types::UnixSeconds::new(2),

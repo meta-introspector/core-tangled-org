@@ -1,71 +1,131 @@
 pub mod blocks;
 pub mod chain;
 pub mod git_ref;
+pub mod issue;
 pub mod mst;
 pub mod proof;
 
 use bytes::Bytes;
 use cid::Cid;
 use knot_types::{AccountDid, RecordBody, RecordBodyError, UnixSeconds};
-use serde::Serialize;
+use serde::{Serialize, Serializer};
 #[derive(Debug, thiserror::Error)]
 pub enum RecordError {
     #[error("atproto block error: {0}")]
     Block(#[from] jacquard_repo::RepoError),
     #[error("covering proof failed to invert the commit cold")]
     ColdInversion,
+    #[error("malformed atproto record: {0}")]
+    Malformed(String),
     #[error("createdAt {0} is outside the rfc3339 range")]
     CreatedAtUnrenderable(i64),
 }
 
 pub type Result<T, E = RecordError> = std::result::Result<T, E>;
 
-pub const MEMBER_INVITE_COLLECTION: &str = "sh.tangled.knot.memberInvite";
-
-pub const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
-
 pub fn member_invite_collection() -> knot_types::RecordCollection {
-    knot_types::RecordCollection::new(MEMBER_INVITE_COLLECTION)
-        .expect("Member invite collection is valid nsid")
+    InviteCollection::Member.collection()
 }
 
 pub fn collaborator_invite_collection() -> knot_types::RecordCollection {
-    knot_types::RecordCollection::new(COLLABORATOR_INVITE_COLLECTION)
-        .expect("Collaborator invite collection is valid nsid")
+    InviteCollection::Collaborator.collection()
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InviteCollection {
+    Member,
+    Collaborator,
+}
+
+impl InviteCollection {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Member => "sh.tangled.knot.memberInvite",
+            Self::Collaborator => "sh.tangled.repo.collaboratorInvite",
+        }
+    }
+
+    pub fn collection(self) -> knot_types::RecordCollection {
+        knot_types::RecordCollection::new(self.as_str()).expect("invite collection is a valid nsid")
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InviteRecord {
-    #[serde(rename = "$type")]
-    record_type: &'static str,
-    #[serde(rename = "createdAt")]
-    created_at: String,
-    #[serde(rename = "x-tngl-editor")]
+    kind: InviteCollection,
+    created_at: CreatedAt,
     editor: AccountDid,
 }
 
 impl InviteRecord {
     pub fn new(
-        collection: &'static str,
+        kind: InviteCollection,
         created_at: UnixSeconds,
         editor: AccountDid,
     ) -> Result<Self, RecordError> {
         Ok(Self {
-            record_type: collection,
-            created_at: chrono::DateTime::from_timestamp(created_at.get(), 0)
-                .map(|time| time.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
-                .ok_or(RecordError::CreatedAtUnrenderable(created_at.get()))?,
+            kind,
+            created_at: CreatedAt::at(created_at)?,
             editor,
         })
     }
 
     pub fn bytes(&self) -> Vec<u8> {
-        serde_ipld_dagcbor::to_vec(self).expect("three text fields always encode as dag-cbor")
+        dag_cbor(self)
     }
 
     pub fn body(&self) -> Result<RecordBody, RecordBodyError> {
-        RecordBody::new(self.bytes())
+        encoded(self)
     }
+}
+
+#[derive(Serialize)]
+struct InviteEncoding<'a> {
+    #[serde(rename = "$type")]
+    record_type: knot_types::RecordCollection,
+    #[serde(rename = "createdAt")]
+    created_at: &'a CreatedAt,
+    #[serde(rename = "x-tngl-editor")]
+    editor: &'a AccountDid,
+}
+
+impl Serialize for InviteRecord {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        InviteEncoding {
+            record_type: self.kind.collection(),
+            created_at: &self.created_at,
+            editor: &self.editor,
+        }
+        .serialize(serializer)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(transparent)]
+pub struct CreatedAt(String);
+
+impl CreatedAt {
+    pub fn at(time: UnixSeconds) -> Result<Self, RecordError> {
+        chrono::DateTime::from_timestamp(time.get(), 0)
+            .map(|at| Self(at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true)))
+            .ok_or(RecordError::CreatedAtUnrenderable(time.get()))
+    }
+}
+
+pub(crate) fn dag_cbor<T: Serialize>(value: &T) -> Vec<u8> {
+    serde_ipld_dagcbor::to_vec(value).expect("record text fields and lists encode as dag-cbor")
+}
+
+pub(crate) fn encoded<T: Serialize>(value: &T) -> Result<RecordBody, RecordBodyError> {
+    RecordBody::new(dag_cbor(value))
+}
+
+#[cfg(test)]
+pub(crate) fn frozen(hex: &str) -> Vec<u8> {
+    hex.as_bytes()
+        .chunks_exact(2)
+        .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
+        .collect()
 }
 
 pub fn cid_of(block: &[u8]) -> Cid {
@@ -87,15 +147,88 @@ pub fn car_bytes(root: Cid, blocks: &std::collections::BTreeMap<Cid, Bytes>) -> 
     out
 }
 
-fn varint(out: &mut Vec<u8>, mut value: usize) {
-    loop {
-        let byte = (value & 0x7f) as u8;
-        value >>= 7;
-        out.push(byte | if value == 0 { 0 } else { 0x80 });
-        if value == 0 {
-            return;
-        }
-    }
+fn varint(out: &mut Vec<u8>, value: usize) {
+    let chunks = std::iter::successors(Some(value), |value| (*value >= 0x80).then(|| value >> 7));
+    out.extend(chunks.map(|value| ((value & 0x7f) as u8) | u8::from(value >= 0x80) << 7));
+}
+
+#[derive(Debug, thiserror::Error)]
+pub enum CarError {
+    #[error("car is cut short at byte {0}")]
+    Truncated(usize),
+    #[error("car varint at byte {0} doesn't fit a length")]
+    Varint(usize),
+    #[error("car header doesn't decode: {0}")]
+    Header(String),
+    #[error("car section at byte {at} is missing its cid: {reason}")]
+    Cid { at: usize, reason: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Car {
+    pub roots: Vec<Cid>,
+    pub blocks: std::collections::BTreeMap<Cid, Bytes>,
+}
+
+struct Varint {
+    value: usize,
+    after: usize,
+}
+
+fn read_varint(bytes: &[u8], at: usize) -> Result<Varint, CarError> {
+    let tail = bytes.get(at..).ok_or(CarError::Truncated(at))?;
+    let last = tail
+        .iter()
+        .take(10)
+        .position(|byte| byte & 0x80 == 0)
+        .ok_or(CarError::Truncated(at))?;
+    let value = tail[..=last]
+        .iter()
+        .enumerate()
+        .try_fold(0usize, |value, (index, byte)| {
+            let part = usize::from(byte & 0x7f);
+            let shift = (7 * index) as u32;
+            part.checked_shl(shift)
+                .filter(|shifted| shifted >> shift == part)
+                .map(|shifted| value | shifted)
+        })
+        .ok_or(CarError::Varint(at))?;
+    Ok(Varint {
+        value,
+        after: at + last + 1,
+    })
+}
+
+pub fn car_blocks(bytes: &[u8]) -> Result<Car, CarError> {
+    let framed = read_varint(bytes, 0)?;
+    let header = bytes
+        .get(framed.after..framed.after + framed.value)
+        .ok_or(CarError::Truncated(framed.after))?;
+    let roots = iroh_car::CarHeader::decode(header)
+        .map_err(|error| CarError::Header(error.to_string()))?
+        .roots()
+        .to_vec();
+    let mut at = framed.after + framed.value;
+    let blocks = std::iter::from_fn(|| {
+        (at < bytes.len()).then(|| {
+            let framed = read_varint(bytes, at)?;
+            let section = bytes
+                .get(framed.after..framed.after + framed.value)
+                .ok_or(CarError::Truncated(framed.after))?;
+            let mut cursor = std::io::Cursor::new(&section);
+            let cid = Cid::read_bytes(&mut cursor).map_err(|error| CarError::Cid {
+                at: framed.after,
+                reason: error.to_string(),
+            })?;
+            at = framed.after + framed.value;
+            Ok((
+                cid,
+                Bytes::copy_from_slice(&section[cursor.position() as usize..]),
+            ))
+        })
+    })
+    .collect::<Result<std::collections::BTreeMap<_, _>, CarError>>()?;
+    Ok(Car { roots, blocks })
 }
 
 #[cfg(test)]
@@ -119,6 +252,33 @@ mod car_tests {
                 .await
                 .unwrap()
         );
+    }
+
+    #[test]
+    fn car_reader_inverts_car_writer() {
+        let one = cid_of(b"a record body");
+        let root = cid_of(b"a commit");
+        let blocks = BTreeMap::from([
+            (one, Bytes::from_static(b"a record body")),
+            (root, Bytes::from_static(b"a commit")),
+        ]);
+        let written = car_bytes(root, &blocks);
+        assert_eq!(
+            car_blocks(&written).unwrap(),
+            Car {
+                roots: vec![root],
+                blocks: blocks.clone()
+            }
+        );
+        assert_eq!(
+            car_bytes(root, &car_blocks(&written).unwrap().blocks),
+            written,
+            "a read then written car is the same bytes"
+        );
+        assert!(matches!(
+            car_blocks(&written[..written.len() - 3]),
+            Err(CarError::Truncated(_))
+        ));
     }
 }
 
@@ -144,6 +304,8 @@ impl jacquard_repo::commit::SigningKey for CommitSigner<'_> {
 mod tests {
     use super::*;
 
+    const MEMBER: &str = "a3652474797065781c73682e74616e676c65642e6b6e6f742e6d656d626572496e766974656963726561746564417474323032352d30382d31335431333a30313a33365a6d782d746e676c2d656469746f7278206469643a706c633a3366776563646e76746373636a6e72783270346e37616c7a";
+
     fn editor() -> AccountDid {
         AccountDid::new("did:plc:3fwecdnvtcscjnrx2p4n7alz").unwrap()
     }
@@ -151,28 +313,18 @@ mod tests {
     #[test]
     fn the_invite_record_bytes_are_frozen() {
         let member = InviteRecord::new(
-            MEMBER_INVITE_COLLECTION,
+            InviteCollection::Member,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
         .unwrap();
         assert_eq!(
             member.bytes(),
-            [
-                0xa3, 0x65, b'$', b't', b'y', b'p', b'e', 0x78, 0x1c, b's', b'h', b'.', b't', b'a',
-                b'n', b'g', b'l', b'e', b'd', b'.', b'k', b'n', b'o', b't', b'.', b'm', b'e', b'm',
-                b'b', b'e', b'r', b'I', b'n', b'v', b'i', b't', b'e', 0x69, b'c', b'r', b'e', b'a',
-                b't', b'e', b'd', b'A', b't', 0x74, b'2', b'0', b'2', b'5', b'-', b'0', b'8', b'-',
-                b'1', b'3', b'T', b'1', b'3', b':', b'0', b'1', b':', b'3', b'6', b'Z', 0x6d, b'x',
-                b'-', b't', b'n', b'g', b'l', b'-', b'e', b'd', b'i', b't', b'o', b'r', 0x78, 0x20,
-                b'd', b'i', b'd', b':', b'p', b'l', b'c', b':', b'3', b'f', b'w', b'e', b'c', b'd',
-                b'n', b'v', b't', b'c', b's', b'c', b'j', b'n', b'r', b'x', b'2', b'p', b'4', b'n',
-                b'7', b'a', b'l', b'z',
-            ],
-            "the first emitted record freezes this wire format: $type first, length-first key order, seconds precision, utc z"
+            frozen(MEMBER),
+            "the first emitted record freezes these bytes: $type first, length-first key order, seconds precision, utc z"
         );
         let collaborator = InviteRecord::new(
-            COLLABORATOR_INVITE_COLLECTION,
+            InviteCollection::Collaborator,
             UnixSeconds::new(1_755_090_096),
             editor(),
         )
@@ -188,7 +340,7 @@ mod tests {
     fn a_timestamp_outside_the_rfc3339_range_is_refused_at_construction() {
         assert!(matches!(
             InviteRecord::new(
-                MEMBER_INVITE_COLLECTION,
+                InviteCollection::Member,
                 UnixSeconds::new(i64::MAX),
                 editor()
             ),

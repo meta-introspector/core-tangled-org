@@ -15,7 +15,7 @@ use crate::graph::ChangeGraph;
 use crate::object::HistoryModel;
 
 const COBS_PREFIX: &str = "refs/cobs/";
-const CHECKPOINTS_PREFIX: &str = "refs/cob-checkpoints/";
+pub const CHECKPOINTS_PREFIX: &str = "refs/cob-checkpoints/";
 const TYPE_HEADER: &str = "cob-type";
 const SIG_HEADER: &str = "cob-sig";
 const AUTHOR_HEADER: &str = "cob-author";

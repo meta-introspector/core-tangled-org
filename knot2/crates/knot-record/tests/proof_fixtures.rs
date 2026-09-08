@@ -1,4 +1,3 @@
-use knot_types::MstKey;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
@@ -79,24 +78,15 @@ async fn the_covering_set_is_a_superset_that_inverts_cold_with_a_bounded_size() 
                 vector["rootBeforeCommit"].as_str().unwrap(),
                 "{comment}: the builder must reproduce rootBeforeCommit from the pairs alone"
             );
-            let after = mst::apply(
-                &mst::tree_of(&pairs(&keys, leaf)).await.unwrap(),
-                &ops(vector, leaf),
-            )
-            .await
-            .unwrap();
+            let before = mst::tree_of(&pairs(&keys, leaf)).await.unwrap();
+            let after = mst::apply(&before, &ops(vector, leaf)).await.unwrap();
             let root = mst::root(&after.tree).await.unwrap();
             assert_eq!(
                 root.to_string(),
                 vector["rootAfterCommit"].as_str().unwrap(),
                 "{comment}: applying the vector's ops must reach rootAfterCommit"
             );
-            let all_keys: BTreeSet<MstKey> = keys
-                .iter()
-                .chain(strings(vector, "adds").iter())
-                .map(|key| MstKey::new(key.to_owned()).unwrap())
-                .collect();
-            let covering = proof::covering_blocks(&after.tree, &after.diff, &all_keys)
+            let covering = proof::covering_blocks(&before, &after.tree, &after.diff)
                 .await
                 .unwrap();
             let expected: BTreeSet<Cid> = strings(vector, "blocksInProof")

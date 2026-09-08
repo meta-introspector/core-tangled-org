@@ -15,7 +15,7 @@ pub use object::{
     SnapshotStride, StateSize, WriteContext,
 };
 
-pub use backend::parse_cob_ref;
+pub use backend::{CHECKPOINTS_PREFIX, parse_cob_ref};
 
 use std::collections::BTreeSet;
 
@@ -2746,7 +2746,7 @@ mod tests {
     }
 
     #[test]
-    fn a_write_the_actor_didnt_author_never_reaches_git() {
+    fn impersonated_bylines_never_reach_git() {
         let nel = who("nel");
         let repo_did = squid();
         let cx = context(&nel, &repo_did, RepoRole::Stranger);
