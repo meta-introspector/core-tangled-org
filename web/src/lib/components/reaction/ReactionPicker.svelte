@@ -87,7 +87,7 @@
 				disabled={pick.loading}
 				onclick={() => handlePick(kind)}
 			>
-				{kind}
+				<span class="typography-paragraph-regular leading-none">{kind}</span>
 			</Button>
 		{/each}
 	</div>
