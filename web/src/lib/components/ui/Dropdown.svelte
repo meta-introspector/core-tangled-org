@@ -3,6 +3,7 @@
 	import { SvelteMap, SvelteSet } from "svelte/reactivity";
 	import { tv, type VariantProps } from "tailwind-variants";
 	import type { ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import type { PopoverOrigin } from "$lib/components/ui/popover.svelte";
 
 	export const dropdown = tv({
 		slots: {
@@ -40,6 +41,7 @@
 		children: Snippet;
 		xOffset?: number;
 		title?: string;
+		origin?: PopoverOrigin;
 	}
 
 	// opening one dropdown in a group closes its siblings.
@@ -70,6 +72,7 @@
 <script lang="ts">
 	import { onMount, setContext, tick } from "svelte";
 	import { popoverExit } from "$lib/popoverExit";
+	import { popoverOrigin } from "$lib/components/ui/popover.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 
 	let {
@@ -87,7 +90,8 @@
 		trigger,
 		children,
 		xOffset,
-		title
+		title,
+		origin
 	}: DropdownProps = $props();
 
 	let open = $state(false);
@@ -216,6 +220,10 @@
 		onkeydown={onMenuKeydown}
 		style="position-anchor: {anchorName}; transform: translateX({xOffset}px)"
 		{@attach popoverExit()}
+		{@attach popoverOrigin(
+			() => triggerElement,
+			() => origin
+		)}
 	>
 		{@render children()}
 	</div>

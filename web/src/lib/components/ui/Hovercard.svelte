@@ -1,6 +1,11 @@
 <script module lang="ts">
 	import { tv } from "tailwind-variants";
-	import { popoverAnchorName, popoverSingleton } from "$lib/components/ui/popover.svelte";
+	import {
+		popoverAnchorName,
+		popoverOrigin,
+		popoverSingleton,
+		type PopoverOrigin
+	} from "$lib/components/ui/popover.svelte";
 
 	export const hovercard = tv({
 		slots: {
@@ -39,6 +44,7 @@
 		cardClass?: string;
 		// fired when the card opens; a good place to lazily load its content
 		onOpen?: () => void;
+		origin?: PopoverOrigin;
 	}
 
 	let {
@@ -49,7 +55,8 @@
 		disabled = false,
 		class: className,
 		cardClass,
-		onOpen
+		onOpen,
+		origin
 	}: Props = $props();
 
 	const classes = hovercard();
@@ -163,6 +170,10 @@
 		style="position-anchor: {anchorName}"
 		class={classes.card({ class: cardClass })}
 		ontoggle={onToggle}
+		{@attach popoverOrigin(
+			() => wrapperEl,
+			() => origin
+		)}
 	>
 		{@render content()}
 	</div>
