@@ -44,9 +44,6 @@ export interface CreatedOrg extends OrgAccount {
 	warnings: string[];
 }
 
-const messageOf = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause);
-
 const validateOrgHandle = (raw: string): string => {
 	const handle = raw.trim().toLowerCase();
 	if (handle.length < SUBDOMAIN_MIN_LENGTH || handle.length > SUBDOMAIN_MAX_LENGTH) {
@@ -147,7 +144,7 @@ export const addOrgMembers = async (
 	);
 	return results.flatMap((result, i) => {
 		if (result.status === "fulfilled") return [];
-		return [`${members[i].handle}: ${messageOf(result.reason)}`];
+		return [`Unable to add ${members[i].handle} as a member. Try again later.`];
 	});
 };
 
@@ -162,18 +159,20 @@ export const createOrg = async (
 	let orgAgent: OAuthUserAgent;
 	try {
 		orgAgent = await getOrCreateDelegatedSession(controllerAgent, org.did);
-	} catch (cause) {
+	} catch {
 		return {
 			...org,
-			warnings: [`Authorization: ${messageOf(cause)}`]
+			warnings: [
+				"Unable to authorize the organization, so its profile and members were not saved. Try again later."
+			]
 		};
 	}
 
 	const warnings: string[] = [];
 	try {
 		await writeOrgProfile(orgAgent, input);
-	} catch (cause) {
-		warnings.push(`Profile: ${messageOf(cause)}`);
+	} catch {
+		warnings.push("Unable to save the organization's profile. Try again later.");
 	}
 
 	try {
@@ -183,8 +182,8 @@ export const createOrg = async (
 				members: input.members
 			}))
 		);
-	} catch (cause) {
-		warnings.push(`Members: ${messageOf(cause)}`);
+	} catch {
+		warnings.push("Unable to add members. Try again later.");
 	}
 
 	return { ...org, warnings };

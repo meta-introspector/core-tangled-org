@@ -120,7 +120,9 @@ describe("addOrgMembers", () => {
 			members: [{ did: memberDid, handle: "member.example" }]
 		});
 
-		expect(memberErrors).toEqual(["member.example: insufficient scope"]);
+		expect(memberErrors).toEqual([
+			"Unable to add member.example as a member. Try again later."
+		]);
 	});
 });
 
@@ -164,8 +166,8 @@ describe("createOrg", () => {
 
 		expect(addController).toHaveBeenCalled();
 		expect(org.warnings).toEqual([
-			"Profile: profile unavailable",
-			"member.example: controller rejected"
+			"Unable to save the organization's profile. Try again later.",
+			"Unable to add member.example as a member. Try again later."
 		]);
 	});
 
@@ -174,7 +176,9 @@ describe("createOrg", () => {
 
 		const org = await createOrg(controller, { handle: "acme", members: [] });
 
-		expect(org.warnings).toEqual(["Authorization: grant unavailable"]);
+		expect(org.warnings).toEqual([
+			"Unable to authorize the organization, so its profile and members were not saved. Try again later."
+		]);
 		expect(putProfile).not.toHaveBeenCalled();
 		expect(addController).not.toHaveBeenCalled();
 	});
