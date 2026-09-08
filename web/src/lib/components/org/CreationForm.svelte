@@ -1,51 +1,92 @@
 <script module lang="ts">
+	import type { Did } from "@atcute/lexicons/syntax";
 	import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-	import type { OrgAccount } from "$lib/api/orgCreate";
+	import type { CurrentUser } from "$lib/auth.svelte";
+	import type { CreatedOrg } from "$lib/api/orgCreate";
 
-	export type OrgCreationSubmit = (handle: string, agent: OAuthUserAgent) => Promise<OrgAccount>;
+	export interface OrgCreationValues {
+		handle: string;
+		description: string;
+		website: string;
+		avatarFile?: File;
+		members: { did: Did; handle: string }[];
+	}
+
+	export interface OrgCreationContext {
+		user: CurrentUser;
+		agent: OAuthUserAgent;
+		existingOrg?: CreatedOrg;
+	}
+
+	export type OrgCreationSubmit = (
+		values: OrgCreationValues,
+		context: OrgCreationContext
+	) => Promise<CreatedOrg>;
 </script>
 
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import type { Component } from "svelte";
+	import type { SvelteHTMLElements } from "svelte/elements";
 	import ArrowRight from "$icon/arrow-right";
-	import Building2 from "$icon/building-2";
+	import TriangleAlert from "$icon/triangle-alert";
 	import { createAction } from "$lib/action.svelte";
-	import { ORG_HANDLE_SUFFIX, OrgSetupError } from "$lib/api/orgCreate";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Input from "$lib/components/ui/Input.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import { SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH, SUBDOMAIN_PATTERN } from "$lib/subdomain";
+	import AvatarPicker from "$lib/components/ui/AvatarPicker.svelte";
+	import MemberListInput from "$lib/components/ui/MemberListInput.svelte";
+	import FormStep from "$lib/components/ui/FormStep.svelte";
+	import type { InputTag } from "$lib/components/ui/inputField";
+	import DetailsFields from "$lib/components/org/DetailsFields.svelte";
 
 	interface Props {
+		bobbinUrl: string;
+		submitLabel: string;
+		pendingLabel: string;
+		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: OrgCreationSubmit;
 		class?: string;
 	}
 
-	let { submit, class: className }: Props = $props();
+	let { bobbinUrl, submitLabel, pendingLabel, icon, submit, class: className }: Props = $props();
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
 
 	let handle = $state("");
-	// the account exists but its first sign-in failed; block a second submit
-	// (it would spend another quota slot) and offer the org page instead
-	let created = $state<OrgAccount>();
+	let description = $state("");
+	let website = $state("");
+	let avatarFile = $state<File>();
+	let members = $state<InputTag[]>([]);
+	let incompleteOrg = $state<CreatedOrg>();
 
-	const orgPath = (org: OrgAccount) => resolve(`/${org.handle}` as "/");
+	const proceed = async () => {
+		if (incompleteOrg) await goto(resolve(`/${incompleteOrg.handle}` as "/"));
+	};
 
 	const action = createAction(async () => {
 		if (!user) throw new Error("Sign in to continue.");
 		const agent = await auth.agentFor(user.did);
-		try {
-			const org = await submit(handle, agent);
-			await goto(orgPath(org));
-		} catch (cause) {
-			if (cause instanceof OrgSetupError) created = cause.org;
-			throw cause;
+		const org = await submit(
+			{
+				handle,
+				description,
+				website,
+				avatarFile,
+				members: members
+					.filter((tag) => tag.field)
+					.map((tag) => ({ did: tag.field as Did, handle: tag.value }))
+			},
+			{ user, agent, existingOrg: incompleteOrg }
+		);
+		if (org.warnings.length > 0) {
+			incompleteOrg = org;
+			return;
 		}
+		await goto(resolve(`/${org.handle}` as "/"));
 	});
 </script>
 
@@ -56,51 +97,67 @@
 		if (!action.loading) void action.run();
 	}}
 >
-	<label
-		for="org_handle"
-		class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
-	>
-		Organization handle
-	</label>
-	<Input
-		id="org_handle"
-		name="org_handle"
-		placeholder="organization-name"
-		minlength={SUBDOMAIN_MIN_LENGTH}
-		maxlength={SUBDOMAIN_MAX_LENGTH}
-		pattern={SUBDOMAIN_PATTERN.source}
-		title="Lowercase letters, digits, and hyphens; 4-63 characters; cannot start or end with a hyphen"
-		bind:value={handle}
-		required
-		disabled={action.loading || created !== undefined}
-		suffix={ORG_HANDLE_SUFFIX}
-		class="w-full"
-	/>
-	<p class="mt-1 typography-paragraph-small text-foreground-subtle">
-		Lowercase letters, digits, and hyphens; 4-63 characters. You are added as the owner.
-	</p>
+	<FormStep step={1} title="Details" description="Basic organization information.">
+		<div class="grid gap-4 sm:grid-cols-3">
+			<AvatarPicker bind:file={avatarFile} class="sm:col-span-1" />
+			<DetailsFields class="sm:col-span-2" bind:handle bind:description bind:website />
+		</div>
+	</FormStep>
 
+	<FormStep
+		step={2}
+		title="Members"
+		description="Add members who can manage this organization's repositories. You're added automatically as the owner."
+		connected={false}
+		spacing="none"
+	>
+		<MemberListInput {bobbinUrl} bind:tags={members} class="w-full" />
+	</FormStep>
+
+	{#if incompleteOrg}
+		<div
+			class="mt-6 rounded-sm border border-border-default bg-background-warning-subtle px-3 py-2 typography-paragraph-small text-foreground-warning-strong"
+			role="status"
+		>
+			<div class="flex items-start gap-2">
+				<TriangleAlert
+					class="mt-0.5 size-4 shrink-0 text-foreground-warning"
+					aria-hidden="true"
+				/>
+				<div class="min-w-0">
+					<p>
+						Organization {incompleteOrg.handle} was created, but some setup steps could not be completed:
+					</p>
+					<ul class="mt-1 list-disc pl-5">
+						{#each incompleteOrg.warnings as warning, index (index)}
+							<li>{warning}</li>
+						{/each}
+					</ul>
+				</div>
+			</div>
+		</div>
+	{/if}
 	<ErrorAlert label={action.error} class="mt-6" />
 	<div class="mt-8 flex justify-end gap-3">
-		{#if created}
-			<Button variant="primary" href={orgPath(created)} icon={ArrowRight} iconSide="right">
-				Continue to organization
-			</Button>
-		{:else}
-			<Button
-				variant="primary"
-				type="submit"
-				icon={action.loading ? undefined : Building2}
-				aria-busy={action.loading}
-				disabled={action.loading || !user || !handle}
+		{#if incompleteOrg}
+			<Button variant="default" type="button" onclick={proceed} disabled={action.loading}
+				>Continue to organization</Button
 			>
-				{#if action.loading}
-					<Spinner class="size-4" />
-					Creating organization…
-				{:else}
-					Create organization
-				{/if}
-			</Button>
 		{/if}
+		<Button
+			variant="primary"
+			type="submit"
+			icon={incompleteOrg ? ArrowRight : action.loading ? undefined : icon}
+			iconSide={incompleteOrg ? "right" : "left"}
+			aria-busy={action.loading}
+			disabled={action.loading || (!incompleteOrg && (!user || !handle))}
+		>
+			{#if action.loading}
+				<Spinner class="size-4" />
+				{pendingLabel}
+			{:else}
+				{incompleteOrg ? "Retry setup" : submitLabel}
+			{/if}
+		</Button>
 	</div>
 </form>
