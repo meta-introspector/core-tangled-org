@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Building2 from "$icon/building-2";
+	import Meta from "$lib/components/seo/Meta.svelte";
 	import { createOrg } from "$lib/api/orgCreate";
 	import Card from "$lib/components/ui/Card.svelte";
 	import CreationForm, { type OrgCreationSubmit } from "$lib/components/org/CreationForm.svelte";
@@ -16,9 +17,7 @@
 		});
 </script>
 
-<svelte:head>
-	<title>New organization &middot; Tangled</title>
-</svelte:head>
+<Meta noindex title="New organization" />
 
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
@@ -26,7 +25,7 @@
 			Create a new organization
 		</h1>
 		<p class="mb-1 typography-paragraph-small text-foreground-subtle">
-			Organizations are delegated accounts that let a team manage repositories together.
+			Organizations let a team own and manage repositories together.
 		</p>
 	</div>
 
