@@ -102,46 +102,44 @@
 </script>
 
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
-	{#if currentUser}
-		<div
-			class="absolute top-4 right-4 flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
-		>
-			<ReactionPicker
-				subjectUri={comment.uri}
-				reacted={reactedMap(comment.uri)}
-				onreacted={onReacted(comment.uri)}
-				onunreacted={onUnreacted(comment.uri)}
-			/>
-			{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
-				<MoreMenu
-					group="comment-actions"
-					label={`More actions for ${comment.authorHandle}'s ${noun}`}
-				>
-					{#if auth?.hasAccount(comment.authorDid)}
-						<DropdownItem icon={Pencil} onclick={() => (editingUri = comment.uri)}>
-							Edit {noun}
-						</DropdownItem>
-						<DropdownItem
-							icon={Trash2}
-							danger={true}
-							disabled={deleteSelected.loading &&
-								deleteSelected.args?.[0].uri === comment.uri}
-							onclick={() => handleDelete(comment)}
-						>
-							Delete {noun}
-						</DropdownItem>
-					{/if}
-					<ReportItems
-						subjectUri={comment.uri}
-						subjectCid={comment.cid}
-						subjectNoun={noun}
-						authorDid={comment.authorDid}
-						authorHandle={comment.authorHandle}
-					/>
-				</MoreMenu>
-			{/if}
-		</div>
-	{/if}
+	<div
+		class="flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+	>
+		<ReactionPicker
+			subjectUri={comment.uri}
+			reacted={reactedMap(comment.uri)}
+			onreacted={onReacted(comment.uri)}
+			onunreacted={onUnreacted(comment.uri)}
+		/>
+		{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
+			<MoreMenu
+				group="comment-actions"
+				label={`More actions for ${comment.authorHandle}'s ${noun}`}
+			>
+				{#if auth?.hasAccount(comment.authorDid)}
+					<DropdownItem icon={Pencil} onclick={() => (editingUri = comment.uri)}>
+						Edit {noun}
+					</DropdownItem>
+					<DropdownItem
+						icon={Trash2}
+						danger={true}
+						disabled={deleteSelected.loading &&
+							deleteSelected.args?.[0].uri === comment.uri}
+						onclick={() => handleDelete(comment)}
+					>
+						Delete {noun}
+					</DropdownItem>
+				{/if}
+				<ReportItems
+					subjectUri={comment.uri}
+					subjectCid={comment.cid}
+					subjectNoun={noun}
+					authorDid={comment.authorDid}
+					authorHandle={comment.authorHandle}
+				/>
+			</MoreMenu>
+		{/if}
+	</div>
 {/snippet}
 
 {#snippet commentEditor(
@@ -177,8 +175,12 @@
 	{@render commentEditor(thread.self, undefined, undefined)}
 {/snippet}
 
+{#snippet selfActions()}
+	{@render commentActions(thread.self, "comment")}
+{/snippet}
+
 <Card padding="none">
-	<div class="group relative">
+	<div class="group">
 		<Comment
 			authorHandle={thread.self.authorHandle}
 			authorDid={thread.self.authorDid}
@@ -191,10 +193,10 @@
 			subjectUri={thread.self.uri}
 			onreactionschange={(next) => setReactions(thread.self.uri, next)}
 			editor={editingUri === thread.self.uri ? selfEditor : undefined}
+			actions={currentUser && editingUri !== thread.self.uri && !thread.self.deleted
+				? selfActions
+				: undefined}
 		/>
-		{#if editingUri !== thread.self.uri && !thread.self.deleted}
-			{@render commentActions(thread.self, "comment")}
-		{/if}
 	</div>
 
 	{#if thread.replies.length}
@@ -202,6 +204,9 @@
 			{#each thread.replies as reply, i (reply.uri)}
 				{#snippet replyEditor()}
 					{@render commentEditor(reply, thread.self.uri, thread.self.cid)}
+				{/snippet}
+				{#snippet replyActions()}
+					{@render commentActions(reply, "reply")}
 				{/snippet}
 				<div class="group relative isolate -ml-4">
 					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
@@ -219,10 +224,8 @@
 						subjectUri={reply.uri}
 						onreactionschange={(next) => setReactions(reply.uri, next)}
 						editor={editingUri === reply.uri ? replyEditor : undefined}
+						actions={currentUser && editingUri !== reply.uri ? replyActions : undefined}
 					/>
-					{#if editingUri !== reply.uri}
-						{@render commentActions(reply, "reply")}
-					{/if}
 				</div>
 			{/each}
 		</div>
