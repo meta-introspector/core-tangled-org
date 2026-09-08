@@ -103,7 +103,7 @@
 
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	<div
-		class="flex items-center gap-2 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+		class="flex items-center gap-0 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 	>
 		<ReactionPicker
 			subjectUri={comment.uri}
