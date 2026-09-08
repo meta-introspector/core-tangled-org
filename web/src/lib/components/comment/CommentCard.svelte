@@ -11,7 +11,7 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import ReactionPicker from "$lib/components/reaction/ReactionPicker.svelte";
 	import {
@@ -112,30 +112,25 @@
 				onreacted={onReacted(comment.uri)}
 				onunreacted={onUnreacted(comment.uri)}
 			/>
-			{#if auth?.hasAccount(comment.authorDid)}
-				<Button
-					variant="ghost"
-					size="small"
-					icon={Pencil}
-					aria-label="Edit comment"
-					class="text-foreground-muted hover:text-foreground-default"
-					onclick={() => (editingUri = comment.uri)}
-				/>
-				<Button
-					variant="ghost"
-					size="small"
-					icon={Trash2}
-					aria-label="Delete comment"
-					disabled={deleteSelected.loading &&
-						deleteSelected.args?.[0].uri === comment.uri}
-					class="text-foreground-danger hover:text-foreground-danger-strong"
-					onclick={() => handleDelete(comment)}
-				/>
-			{:else if reporting.canReport(comment.authorDid)}
+			{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
 				<MoreMenu
 					group="comment-actions"
 					label={`More actions for ${comment.authorHandle}'s ${noun}`}
 				>
+					{#if auth?.hasAccount(comment.authorDid)}
+						<DropdownItem icon={Pencil} onclick={() => (editingUri = comment.uri)}>
+							Edit {noun}
+						</DropdownItem>
+						<DropdownItem
+							icon={Trash2}
+							danger={true}
+							disabled={deleteSelected.loading &&
+								deleteSelected.args?.[0].uri === comment.uri}
+							onclick={() => handleDelete(comment)}
+						>
+							Delete {noun}
+						</DropdownItem>
+					{/if}
 					<ReportItems
 						subjectUri={comment.uri}
 						subjectCid={comment.cid}

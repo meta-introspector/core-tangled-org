@@ -28,6 +28,7 @@
 		href?: ResolvedPathname;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		danger?: DropdownItemVariants["danger"];
+		disabled?: boolean;
 		onclick?: (event: MouseEvent) => void;
 		/** Button hugs its children, so a two-column row needs `[&>span]:w-full` here. */
 		class?: string;
@@ -41,6 +42,7 @@
 		href,
 		icon,
 		danger = false,
+		disabled = false,
 		onclick,
 		class: className,
 		children,
@@ -75,6 +77,7 @@
 	class={classes}
 	{icon}
 	role="menuitem"
+	{disabled}
 	tabindex={-1}
 	onclick={handleClick}
 	{size}
