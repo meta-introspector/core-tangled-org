@@ -50,14 +50,14 @@
 	<div
 		class={`flex gap-2 ${variant === "top" ? "border-b border-border-default bg-background-default px-6 py-4" : "py-4 pr-4"}`}
 	>
-		<div class="shrink-0">
+		<div class="flex min-h-8 shrink-0 items-center self-start">
 			<ProfilePopover did={authorDid}>
 				<Avatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
 		<div class="min-w-0 flex-1">
 			<div
-				class="flex flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
+				class="flex min-h-8 flex-wrap items-center gap-1 typography-paragraph-small text-foreground-muted"
 			>
 				<User
 					handle={authorHandle}
