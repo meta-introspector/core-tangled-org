@@ -19,14 +19,15 @@ use knot_atproto::Atproto;
 use knot_cobs::{CollaboratorsChange, CollaboratorsCob, Grant, Invite, MembersChange, MembersCob};
 use knot_git::{Layout, Repo};
 use knot_index::{EntryState, Index, Resolved};
+use knot_record::issue::IssueState;
 use knot_runtime::{
     FakeHttp, HttpRequest, HttpResponse, HttpTransport, K256Signer, ManualClock, NetworkError,
     OsEntropy, SeededEntropy, Signer, UnixMicros,
 };
 use knot_secrets::{MasterKey, SealedStore};
 use knot_types::{
-    AccountDid, AdmissionPolicy, AuthorName, Email, KnotHostname, KnotId, OriginUrl, OwnerDid,
-    RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AccountDid, AdmissionPolicy, AtUri, AuthorName, ContributionPolicy, Email, KnotHostname,
+    KnotId, OriginUrl, OwnerDid, RepoDid, RepoName, RepoRkey, UnixSeconds,
 };
 
 use crate::XrpcState;
@@ -37,6 +38,7 @@ const KNOT_HOST: &str = "knot.nel.pet";
 const ADMIN_HOST: &str = "admin.nel.pet";
 const MEMBER_HOST: &str = "member.nel.pet";
 const STRANGER_HOST: &str = "stranger.nel.pet";
+const PASSERBY_HOST: &str = "passerby.nel.pet";
 
 const ADD_MEMBER: &str = "sh.tangled.knot.addMember";
 const REMOVE_MEMBER: &str = "sh.tangled.knot.removeMember";
@@ -187,7 +189,7 @@ async fn repo_status(world: &World, did: &RepoDid) -> serde_json::Value {
         crate::atproto::sync_get_repo_status(
             State(Arc::clone(&world.state)),
             axum::extract::Query(crate::atproto::DidParams {
-                did: did.as_str().to_owned(),
+                did: crate::atproto::RepoSubject::Did(did.clone()),
             }),
         )
         .await
@@ -297,6 +299,11 @@ fn generous_writes() -> knot_resource::RateLimit {
     }
 }
 
+struct WriteSide {
+    rate: knot_resource::RateLimit,
+    social_budget: knot_resource::SocialBudgetBytes,
+}
+
 fn state_from(
     dir: &TempDir,
     boot: (Layout, Arc<Index>, PathBuf),
@@ -304,7 +311,10 @@ fn state_from(
     admission: AdmissionPolicy,
     reservations: Arc<crate::Reservations>,
     git_http: Arc<dyn HttpTransport>,
-    writes: knot_resource::RateLimit,
+    WriteSide {
+        rate: writes,
+        social_budget,
+    }: WriteSide,
 ) -> (SharedState, Arc<ManualClock>) {
     let (layout, index, meta_path) = boot;
     let knot = knot_did();
@@ -341,7 +351,7 @@ fn state_from(
         meta_path,
         knot_service_url: knot_url,
         writes: Arc::new(knot_resource::SubjectLimiter::new(writes)),
-        social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
+        social_budget,
         limiter: Arc::new(crate::PreAuthLimiter::default()),
         cob_locks: Arc::new(crate::CobLocks::default()),
         reservations,
@@ -371,6 +381,7 @@ fn state_from(
                 knot_events::ReplayBytes::new(16 << 20).unwrap(),
             ),
         )),
+        rkeys: Default::default(),
     });
     (state, clock)
 }
@@ -442,6 +453,7 @@ struct World {
     admin: Actor,
     member: Actor,
     stranger: Actor,
+    passerby: Actor,
     repo_docs: Arc<Mutex<HashMap<String, String>>>,
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
     clock: Arc<ManualClock>,
@@ -521,6 +533,18 @@ impl World {
         )
     }
 
+    fn with_social_budget(social_budget: knot_resource::SocialBudgetBytes) -> Self {
+        Self::assemble(
+            256,
+            256,
+            AdmissionPolicy::Closed,
+            None,
+            knot_types::ObjectFormat::SHA1,
+            generous_writes(),
+            social_budget,
+        )
+    }
+
     fn build(
         global: usize,
         per_actor: usize,
@@ -529,28 +553,49 @@ impl World {
         object_format: knot_types::ObjectFormat,
         writes: knot_resource::RateLimit,
     ) -> Self {
+        Self::assemble(
+            global,
+            per_actor,
+            admission,
+            git_http,
+            object_format,
+            writes,
+            knot_resource::SocialBudgetBytes::new(1 << 28),
+        )
+    }
+
+    fn assemble(
+        global: usize,
+        per_actor: usize,
+        admission: AdmissionPolicy,
+        git_http: Option<Arc<dyn HttpTransport>>,
+        object_format: knot_types::ObjectFormat,
+        writes: knot_resource::RateLimit,
+        social_budget: knot_resource::SocialBudgetBytes,
+    ) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let (layout, index, meta_path) = bootstrap(&dir, true, object_format);
         let admin = actor(1, ADMIN_HOST);
         let member = actor(2, MEMBER_HOST);
         let stranger = actor(3, STRANGER_HOST);
+        let passerby = actor(4, PASSERBY_HOST);
         let repo_docs: Arc<Mutex<HashMap<String, String>>> = Arc::new(Mutex::new(HashMap::new()));
         let pds_records: Arc<Mutex<HashMap<String, StatusCode>>> =
             Arc::new(Mutex::new(HashMap::new()));
-        let pubkeys = HashMap::from([
+        let pubkeys = [
+            (ADMIN_HOST, &admin),
+            (MEMBER_HOST, &member),
+            (STRANGER_HOST, &stranger),
+            (PASSERBY_HOST, &passerby),
+        ]
+        .into_iter()
+        .map(|(host, actor)| {
             (
-                ADMIN_HOST.to_string(),
-                admin.signer.public_key().as_bytes().to_vec(),
-            ),
-            (
-                MEMBER_HOST.to_string(),
-                member.signer.public_key().as_bytes().to_vec(),
-            ),
-            (
-                STRANGER_HOST.to_string(),
-                stranger.signer.public_key().as_bytes().to_vec(),
-            ),
-        ]);
+                host.to_string(),
+                actor.signer.public_key().as_bytes().to_vec(),
+            )
+        })
+        .collect();
         let reads = Arc::new(AtomicUsize::new(0));
         let responder = world_responder(
             pubkeys,
@@ -569,7 +614,10 @@ impl World {
                 crate::GlobalQuota::new(global),
             )),
             git_http.unwrap_or_else(no_git_upstream),
-            writes,
+            WriteSide {
+                rate: writes,
+                social_budget,
+            },
         );
         Self {
             _dir: dir,
@@ -578,6 +626,7 @@ impl World {
             admin,
             member,
             stranger,
+            passerby,
             repo_docs,
             pds_records,
             clock,
@@ -705,7 +754,10 @@ fn build_state_with_clock(
             crate::GlobalQuota::new(256),
         )),
         no_git_upstream(),
-        generous_writes(),
+        WriteSide {
+            rate: generous_writes(),
+            social_budget: knot_resource::SocialBudgetBytes::new(1 << 28),
+        },
     );
     (dir, state, clock)
 }
@@ -979,7 +1031,7 @@ async fn set_policy_response(
     world: &World,
     actor: &Actor,
     repo: &RepoDid,
-    policy: &str,
+    policy: knot_types::ContributionPolicy,
 ) -> axum::response::Response {
     call(
         world,
@@ -991,7 +1043,12 @@ async fn set_policy_response(
     .await
 }
 
-async fn set_policy_as(world: &World, actor: &Actor, repo: &RepoDid, policy: &str) -> StatusCode {
+async fn set_policy_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    policy: knot_types::ContributionPolicy,
+) -> StatusCode {
     set_policy_response(world, actor, repo, policy)
         .await
         .status()
@@ -1012,34 +1069,46 @@ async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operat
 
     assert_eq!(
         policy_now(),
-        Resolved::Ready(Some(knot_types::ContributionPolicy::Anyone)),
+        Resolved::Ready(Some(ContributionPolicy::Anyone)),
         "Fresh repository takes the policy the operator configured"
     );
     assert_eq!(
-        set_policy_as(&world, &world.stranger, &repo, "collaborators").await,
+        set_policy_as(
+            &world,
+            &world.stranger,
+            &repo,
+            ContributionPolicy::Collaborators
+        )
+        .await,
         StatusCode::FORBIDDEN,
         "Stranger doesn't decide who may write to somebody else's repository"
     );
     assert_eq!(
-        set_policy_as(&world, &world.member, &repo, "collaborators").await,
+        set_policy_as(
+            &world,
+            &world.member,
+            &repo,
+            ContributionPolicy::Collaborators
+        )
+        .await,
         StatusCode::OK
     );
     assert_eq!(
         policy_now(),
-        Resolved::Ready(Some(knot_types::ContributionPolicy::Collaborators)),
+        Resolved::Ready(Some(ContributionPolicy::Collaborators)),
         "Projection answers new policy on the very next read"
     );
     assert_eq!(
-        set_policy_as(&world, &world.admin, &repo, "anyone").await,
+        set_policy_as(&world, &world.admin, &repo, ContributionPolicy::Anyone).await,
         StatusCode::OK,
         "operator answers for text this knot serves, policy is the operator's to move"
     );
     assert_eq!(
         policy_now(),
-        Resolved::Ready(Some(knot_types::ContributionPolicy::Anyone))
+        Resolved::Ready(Some(ContributionPolicy::Anyone))
     );
     assert_eq!(
-        set_policy_as(&world, &world.admin, &repo, "anyone").await,
+        set_policy_as(&world, &world.admin, &repo, ContributionPolicy::Anyone).await,
         StatusCode::OK,
         "setting the same policy again doesn't write change. It still answers 200"
     );
@@ -1050,7 +1119,13 @@ async fn a_second_write_inside_one_account_s_burst_answers_429_named_by_bucket()
     let world = World::with_write_burst(1);
     world.grandfather(MEMBER_HOST);
     let repo = create_repo_helper(&world, "anemone").await;
-    let response = set_policy_response(&world, &world.member, &repo, "collaborators").await;
+    let response = set_policy_response(
+        &world,
+        &world.member,
+        &repo,
+        ContributionPolicy::Collaborators,
+    )
+    .await;
     assert_eq!(
         response.status(),
         StatusCode::TOO_MANY_REQUESTS,
@@ -1062,14 +1137,889 @@ async fn a_second_write_inside_one_account_s_burst_answers_429_named_by_bucket()
     let json: serde_json::Value = serde_json::from_slice(&body).unwrap();
     assert_eq!(json["bucket"], "actor-writes");
     assert_eq!(
-        set_policy_as(&world, &world.admin, &repo, "collaborators").await,
+        set_policy_as(
+            &world,
+            &world.admin,
+            &repo,
+            ContributionPolicy::Collaborators
+        )
+        .await,
         StatusCode::OK,
         "the limit is the writer's, leaving another account's token untouched"
     );
 }
 
+const CREATE_RECORD: &str = "com.atproto.repo.createRecord";
+const PUT_RECORD: &str = "com.atproto.repo.putRecord";
+const DELETE_RECORD: &str = "com.atproto.repo.deleteRecord";
+const ISSUE: &str = "sh.tangled.repo.issue";
+const ISSUE_STATE: &str = "sh.tangled.repo.issue.state";
+const OPEN: &str = "sh.tangled.repo.issue.state.open";
+const CLOSED: &str = "sh.tangled.repo.issue.state.closed";
+
+async fn on_repo<F, Fut>(
+    world: &World,
+    handler: F,
+    actor: &Actor,
+    nsid: &str,
+    repo: &RepoDid,
+    value: serde_json::Value,
+) -> (StatusCode, serde_json::Value)
+where
+    F: FnOnce(State<SharedState>, HeaderMap, crate::Method, Bytes) -> Fut,
+    Fut: Future<Output = Result<Response, crate::XrpcError>>,
+{
+    let token = mint_for(actor, nsid, repo.as_str());
+    let response = into_response(
+        handler(
+            world.state(),
+            bearer(&token),
+            crate::Method::from_nsid(nsid),
+            body(value),
+        )
+        .await,
+    );
+    let status = response.status();
+    (status, json_of(response).await)
+}
+
+fn merged(mut base: serde_json::Value, extra: serde_json::Value) -> serde_json::Value {
+    match (&mut base, extra) {
+        (serde_json::Value::Object(fields), serde_json::Value::Object(extra)) => {
+            fields.extend(extra);
+            base
+        }
+        _ => base,
+    }
+}
+
+fn retype(mut record: serde_json::Value, kind: &str) -> serde_json::Value {
+    record["$type"] = json!(kind);
+    record
+}
+
+fn issue_record(repo: &RepoDid, title: &str, text: &str) -> serde_json::Value {
+    json!({
+        "$type": ISSUE,
+        "repo": repo,
+        "title": title,
+        "body": text,
+        "createdAt": "2026-09-11T00:00:00Z"
+    })
+}
+
+async fn create_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    collection: &str,
+    rkey: Option<String>,
+    record: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let mut value = json!({ "repo": repo, "collection": collection, "record": record });
+    if let Some(rkey) = rkey {
+        value["rkey"] = json!(rkey);
+    }
+    on_repo(
+        world,
+        crate::social::create_record,
+        actor,
+        CREATE_RECORD,
+        repo,
+        value,
+    )
+    .await
+}
+
+async fn put_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    collection: &str,
+    rkey: String,
+    swap: serde_json::Value,
+    record: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let value = merged(
+        json!({ "repo": repo, "collection": collection, "rkey": rkey, "record": record }),
+        swap,
+    );
+    on_repo(
+        world,
+        crate::social::put_record,
+        actor,
+        PUT_RECORD,
+        repo,
+        value,
+    )
+    .await
+}
+
+async fn delete_as(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    collection: &str,
+    rkey: String,
+    swap: serde_json::Value,
+) -> (StatusCode, serde_json::Value) {
+    let value = merged(
+        json!({ "repo": repo, "collection": collection, "rkey": rkey }),
+        swap,
+    );
+    on_repo(
+        world,
+        crate::social::delete_record,
+        actor,
+        DELETE_RECORD,
+        repo,
+        value,
+    )
+    .await
+}
+
+async fn open_issue(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    title: &str,
+    text: &str,
+) -> (StatusCode, serde_json::Value) {
+    create_as(
+        world,
+        actor,
+        repo,
+        ISSUE,
+        None,
+        issue_record(repo, title, text),
+    )
+    .await
+}
+
+async fn edit_issue(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+    from: &crate::out::CidString,
+    title: &str,
+) -> (StatusCode, serde_json::Value) {
+    put_as(
+        world,
+        actor,
+        repo,
+        ISSUE,
+        rkey_of(uri),
+        json!({ "swapRecord": from }),
+        issue_record(repo, title, "kelp forest"),
+    )
+    .await
+}
+
+async fn transition(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+    state: IssueState,
+) -> (StatusCode, serde_json::Value) {
+    create_as(
+        world,
+        actor,
+        repo,
+        ISSUE_STATE,
+        None,
+        json!({
+            "$type": ISSUE_STATE,
+            "issue": uri,
+            "state": state,
+            "createdAt": "2026-09-11T00:00:00Z"
+        }),
+    )
+    .await
+}
+
+async fn delete_issue(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+    from: &crate::out::CidString,
+) -> (StatusCode, serde_json::Value) {
+    delete_as(
+        world,
+        actor,
+        repo,
+        ISSUE,
+        rkey_of(uri),
+        json!({ "swapRecord": from }),
+    )
+    .await
+}
+
+fn rkey_of(uri: &AtUri<String>) -> String {
+    uri.rkey()
+        .expect("an at-uri of a record has its record key")
+        .as_ref()
+        .to_owned()
+}
+
+fn record_of(
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+    cid: Option<crate::out::CidString>,
+) -> crate::atproto::RepoRecordParams {
+    crate::atproto::RepoRecordParams {
+        repo: crate::atproto::RepoSubject::Did(repo.clone()),
+        collection: knot_types::RecordCollection::new(
+            uri.collection()
+                .expect("an at-uri of a record has its collection")
+                .as_str(),
+        )
+        .unwrap(),
+        rkey: knot_types::UriRkey::new(rkey_of(uri)).unwrap(),
+        cid,
+    }
+}
+
+async fn record_at(
+    world: &World,
+    repo: &RepoDid,
+    uri: &AtUri<String>,
+    cid: Option<&crate::out::CidString>,
+) -> (StatusCode, serde_json::Value) {
+    let response = into_response(
+        crate::atproto::repo_get_record(
+            world.state(),
+            crate::query::ValidatedQuery(record_of(repo, uri, cid.cloned())),
+        )
+        .await,
+    );
+    let status = response.status();
+    (status, json_of(response).await)
+}
+
+async fn records_in(world: &World, repo: &RepoDid, collection: &str) -> Vec<String> {
+    let params: crate::atproto::ListRecordsParams =
+        serde_json::from_value(json!({ "repo": repo, "collection": collection })).unwrap();
+    let listed = json_of(
+        crate::atproto::repo_list_records(world.state(), crate::query::ValidatedQuery(params))
+            .await
+            .unwrap(),
+    )
+    .await;
+    listed["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["uri"].as_str().unwrap().to_owned())
+        .collect()
+}
+
+async fn block_served(world: &World, repo: &RepoDid, cid: &crate::out::CidString) -> bool {
+    let response = crate::atproto::sync_get_blocks(
+        world.state(),
+        crate::atproto::BlocksQuery {
+            did: crate::atproto::RepoSubject::Did(repo.clone()),
+            cids: vec![cid.cid()],
+        },
+    )
+    .await
+    .unwrap();
+    let car = axum::body::to_bytes(response.into_body(), usize::MAX)
+        .await
+        .unwrap();
+    knot_record::car_blocks(&car)
+        .unwrap()
+        .blocks
+        .keys()
+        .any(|block| block.to_string() == cid.to_string())
+}
+
+async fn versions_page(
+    world: &World,
+    uri: &AtUri<String>,
+    paging: Option<(usize, usize)>,
+) -> serde_json::Value {
+    let (limit, cursor) = paging.map_or_else(Default::default, |(limit, cursor)| {
+        (
+            crate::query::Limit::literal(limit),
+            crate::query::Offset::new(cursor),
+        )
+    });
+    json_of(into_response(
+        crate::social::list_cob_versions(
+            world.state(),
+            crate::query::ValidatedQuery(crate::social::VersionsQuery {
+                uri: uri.clone(),
+                limit,
+                cursor,
+            }),
+        )
+        .await,
+    ))
+    .await
+}
+
+fn replayed_blocks(world: &World) -> BTreeSet<cid::Cid> {
+    world
+        .state
+        .firehose
+        .replay(
+            knot_events::EventCursor::START,
+            knot_events::ReplayBounds::new(
+                knot_events::ReplayEvents::new(256).unwrap(),
+                knot_events::ReplayBytes::new(16 << 20).unwrap(),
+            ),
+        )
+        .events
+        .into_iter()
+        .flat_map(|event| crate::firehose::commit_blocks(&event.frame))
+        .collect()
+}
+
+fn ok((status, body): (StatusCode, serde_json::Value)) -> serde_json::Value {
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+fn failed((status, body): (StatusCode, serde_json::Value), want: StatusCode) -> serde_json::Value {
+    assert_eq!(status, want, "{body}");
+    body
+}
+
+fn message_contains(body: &serde_json::Value, fragments: &[&str]) {
+    let message = body["message"].as_str().unwrap_or_default();
+    assert!(
+        fragments.iter().all(|fragment| message.contains(fragment)),
+        "the answer oughtn't miss any of {fragments:?}: {body}"
+    );
+}
+
+async fn issue_world() -> (World, RepoDid) {
+    let world = World::new();
+    world.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&world, "anemone").await;
+    (world, repo)
+}
+
+async fn opened(
+    world: &World,
+    actor: &Actor,
+    repo: &RepoDid,
+    title: &str,
+) -> (AtUri<String>, crate::out::CidString) {
+    let written = ok(open_issue(world, actor, repo, title, "a forest").await);
+    (uri_of(&written), cid_of(&written))
+}
+
+fn uri_of(body: &serde_json::Value) -> AtUri<String> {
+    AtUri::new_owned(body["uri"].as_str().unwrap()).unwrap()
+}
+
+fn cid_of(body: &serde_json::Value) -> crate::out::CidString {
+    serde_json::from_value(body["cid"].clone()).unwrap()
+}
+
 #[tokio::test]
-async fn admission_gates_repo_creation() {
+async fn stranger_opens_issues_until_policy_closes_and_reads_collaborators_remedy() {
+    let (world, repo) = issue_world().await;
+
+    let written = ok(open_issue(&world, &world.stranger, &repo, "kelp", "a forest").await);
+    let uri = uri_of(&written);
+    assert!(
+        uri.as_str()
+            .starts_with(&format!("at://{}/{ISSUE}/", repo.as_str()))
+    );
+    assert!(written["cid"].as_str().unwrap().starts_with("bafyrei"));
+    assert!(
+        written["commit"]["cid"]
+            .as_str()
+            .unwrap()
+            .starts_with("bafyrei"),
+        "the answer oughtta include the signed commit stock clients expect"
+    );
+    assert!(!written["commit"]["rev"].as_str().unwrap().is_empty());
+    assert_eq!(written["validationStatus"], "valid");
+
+    let record = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(
+        record["cid"], written["cid"],
+        "getRecord answers the version createRecord wrote"
+    );
+    assert_eq!(record["value"]["$type"], ISSUE);
+    assert_eq!(record["value"]["repo"], repo.as_str());
+    assert_eq!(record["value"]["title"], "kelp");
+    assert_eq!(record["value"]["body"], "a forest");
+    assert_eq!(
+        record["value"]["x-tngl-editor"],
+        world.stranger.did.as_str(),
+        "the editor ought to be the authenticated writer, never the repo DID"
+    );
+    assert_eq!(
+        records_in(&world, &repo, ISSUE).await,
+        vec![uri.as_str().to_owned()]
+    );
+
+    assert_eq!(
+        set_policy_as(
+            &world,
+            &world.member,
+            &repo,
+            ContributionPolicy::Collaborators
+        )
+        .await,
+        StatusCode::OK
+    );
+    let rejected = failed(
+        open_issue(&world, &world.stranger, &repo, "urchin", "").await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &rejected,
+        &["stranger", "collaborators", "add you as a collaborator"],
+    );
+    ok(open_issue(&world, &world.member, &repo, "urchin", "").await);
+}
+
+#[tokio::test]
+async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
+    let (world, repo) = issue_world().await;
+    let (uri, cid) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let minted = failed(
+        create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            ISSUE,
+            Some(rkey_of(&uri)),
+            issue_record(&repo, "again", ""),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&minted, &["mints the record key"]);
+
+    futures::stream::iter([Some("3lubrptx57d22".to_owned()), None]).for_each(|rkey| {
+        let (world, repo) = (&world, &repo);
+        async move {
+            let rejected = failed(
+                create_as(
+                    world,
+                    &world.stranger,
+                    repo,
+                    "com.example.gripe",
+                    rkey,
+                    retype(issue_record(repo, "no", ""), "com.example.gripe"),
+                )
+                .await,
+                StatusCode::BAD_REQUEST,
+            );
+            message_contains(&rejected, &["isn't a collection this knot takes"]);
+        }
+    });
+
+    let wrong_type = failed(
+        create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            ISSUE,
+            None,
+            retype(issue_record(&repo, "kelp", ""), "sh.tangled.repo.pull"),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&wrong_type, &["$type"]);
+
+    let swap_commit = failed(
+        delete_as(
+            &world,
+            &world.stranger,
+            &repo,
+            ISSUE,
+            rkey_of(&uri),
+            json!({ "swapCommit": cid }),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&swap_commit, &["swapRecord"]);
+
+    let no_swap = failed(
+        delete_as(
+            &world,
+            &world.stranger,
+            &repo,
+            ISSUE,
+            rkey_of(&uri),
+            json!({}),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&no_swap, &["swapRecord"]);
+
+    let edit_state = failed(
+        put_as(
+            &world,
+            &world.member,
+            &repo,
+            ISSUE_STATE,
+            rkey_of(&uri),
+            json!({ "swapRecord": cid }),
+            json!({
+                "$type": ISSUE_STATE,
+                "issue": uri,
+                "state": OPEN,
+                "createdAt": "2026-09-11T00:00:00Z"
+            }),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&edit_state, &["never edited"]);
+}
+
+#[tokio::test]
+async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
+    let (world, repo) = issue_world().await;
+    let first = ok(open_issue(&world, &world.stranger, &repo, "kelp", "a forest").await);
+    let uri = uri_of(&first);
+    let v1 = cid_of(&first);
+    assert!(
+        block_served(&world, &repo, &v1).await,
+        "before the delete, getBlocks should serve the leaf from the tree"
+    );
+    assert!(
+        replayed_blocks(&world).contains(&v1.cid()),
+        "before the delete, replay off the ring oughtta serve the leaf"
+    );
+
+    let second = ok(edit_issue(&world, &world.stranger, &repo, &uri, &v1, "kelp, again").await);
+    let v2 = cid_of(&second);
+    assert_ne!(v1, v2);
+
+    let stale = failed(
+        edit_issue(&world, &world.stranger, &repo, &uri, &v1, "kelp, thrice").await,
+        StatusCode::CONFLICT,
+    );
+    assert_eq!(stale["error"], "InvalidSwap");
+    assert_eq!(stale["uri"], uri.as_str());
+    assert_eq!(
+        stale["cid"],
+        v2.to_string(),
+        "the 409 ought to return the version that stands"
+    );
+    failed(
+        edit_issue(
+            &world,
+            &world.passerby,
+            &repo,
+            &uri,
+            &v2,
+            "kelp, by the passerby",
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(records_in(&world, &repo, ISSUE).await.len(), 1);
+
+    let same = ok(edit_issue(&world, &world.stranger, &repo, &uri, &v2, "kelp, again").await);
+    assert_eq!(
+        same["cid"],
+        v2.to_string(),
+        "without writing, an edit that doesn't change anything oughtta answer the standing version"
+    );
+    assert_eq!(same["commit"], second["commit"]);
+
+    let third = ok(edit_issue(
+        &world,
+        &world.member,
+        &repo,
+        &uri,
+        &v2,
+        "kelp, by the owner",
+    )
+    .await);
+    let v3 = cid_of(&third);
+    let record = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(record["cid"], v3.to_string());
+    assert_eq!(record["value"]["title"], "kelp, by the owner");
+    assert_eq!(
+        record["value"]["x-tngl-editor"],
+        world.member.did.as_str(),
+        "the version ought to answer with the maintainer who wrote it"
+    );
+    let requested = ok(record_at(&world, &repo, &uri, Some(&v3)).await);
+    assert_eq!(
+        requested["cid"],
+        v3.to_string(),
+        "a cid matching the standing version should serve it"
+    );
+    let superseded = failed(
+        record_at(&world, &repo, &uri, Some(&v2)).await,
+        StatusCode::BAD_REQUEST,
+    );
+    assert_eq!(
+        superseded["error"], "RecordNotFound",
+        "a cid from a superseded version must answer as a record that left"
+    );
+
+    failed(
+        delete_as(
+            &world,
+            &world.admin,
+            &repo,
+            ISSUE,
+            rkey_of(&uri),
+            json!({ "swapRecord": "bafyreidoesnotparse" }),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    let deleted = ok(delete_issue(&world, &world.member, &repo, &uri, &v3).await);
+    assert!(
+        deleted.get("uri").is_none() && deleted.get("cid").is_none(),
+        "the tombstone answer oughtta be the stock commit alone"
+    );
+    assert!(
+        deleted["commit"]["cid"]
+            .as_str()
+            .unwrap()
+            .starts_with("bafyrei")
+    );
+
+    let (status, gone) = record_at(&world, &repo, &uri, None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(gone["error"], "RecordNotFound");
+    assert!(records_in(&world, &repo, ISSUE).await.is_empty());
+    assert!(
+        block_served(&world, &repo, &v1).await,
+        "the block tree still keeps the prose git can't delete"
+    );
+    let versions = versions_page(&world, &uri, None).await;
+    let chain = versions["versions"].as_array().unwrap();
+    assert_eq!(
+        chain.len(),
+        4,
+        "with the tombstone last, the chain must list every version"
+    );
+    assert_eq!(chain[0]["cid"], v1.to_string());
+    assert_eq!(
+        chain[0]["editor"],
+        world.stranger.did.as_str(),
+        "the chain lists the opener first"
+    );
+    assert_eq!(chain[1]["cid"], v2.to_string());
+    assert_eq!(chain[1]["editor"], world.stranger.did.as_str());
+    assert_eq!(chain[2]["cid"], v3.to_string());
+    assert_eq!(chain[2]["editor"], world.member.did.as_str());
+    assert!(chain[3].get("cid").is_none());
+    assert_eq!(chain[3]["editor"], world.member.did.as_str());
+
+    let first = versions_page(&world, &uri, Some((2, 0))).await;
+    assert_eq!(first["versions"].as_array().unwrap().len(), 2);
+    assert_eq!(first["cursor"], "2");
+    let last = versions_page(&world, &uri, Some((2, 2))).await;
+    assert_eq!(
+        (
+            last["versions"].as_array().unwrap().len(),
+            last["cursor"].clone()
+        ),
+        (2, serde_json::Value::Null),
+        "a paged chain ought to be the whole chain in the same order, and the last page hands \
+            back no cursor"
+    );
+
+    let again = failed(
+        delete_issue(&world, &world.member, &repo, &uri, &v1).await,
+        StatusCode::NOT_FOUND,
+    );
+    assert_eq!(again["message"], format!("issue at {uri} was deleted"));
+    assert!(
+        replayed_blocks(&world).contains(&v1.cid()),
+        "replay serves the stored frame, whose create commit still includes the leaf"
+    );
+}
+
+#[tokio::test]
+async fn state_transition_belongs_to_author_or_maintainer_and_repeat_answers_409() {
+    let (world, repo) = issue_world().await;
+    let (uri, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    failed(
+        transition(&world, &world.stranger, &repo, &uri, IssueState::Open).await,
+        StatusCode::CONFLICT,
+    );
+
+    let closed = ok(transition(&world, &world.stranger, &repo, &uri, IssueState::Closed).await);
+    let state_uri = closed["uri"].as_str().unwrap().to_owned();
+    assert!(state_uri.starts_with(&format!("at://{}/{ISSUE_STATE}/", repo.as_str())));
+    let state = AtUri::<String>::new_owned(state_uri).unwrap();
+    let record = ok(record_at(&world, &repo, &state, None).await);
+    assert_eq!(record["value"]["$type"], ISSUE_STATE);
+    assert_eq!(record["value"]["issue"], uri.as_str());
+    assert_eq!(record["value"]["state"], CLOSED);
+
+    failed(
+        transition(&world, &world.stranger, &repo, &uri, IssueState::Closed).await,
+        StatusCode::CONFLICT,
+    );
+
+    assert_eq!(
+        set_policy_as(
+            &world,
+            &world.member,
+            &repo,
+            ContributionPolicy::Collaborators
+        )
+        .await,
+        StatusCode::OK
+    );
+    ok(transition(&world, &world.admin, &repo, &uri, IssueState::Open).await);
+    failed(
+        transition(&world, &world.member, &repo, &uri, IssueState::Open).await,
+        StatusCode::CONFLICT,
+    );
+    assert_eq!(records_in(&world, &repo, ISSUE_STATE).await.len(), 2);
+    let shut_out = failed(
+        transition(&world, &world.stranger, &repo, &uri, IssueState::Closed).await,
+        StatusCode::FORBIDDEN,
+    );
+    assert!(
+        shut_out["message"]
+            .as_str()
+            .unwrap()
+            .ends_with("or to open the contribution policy to members or anyone"),
+        "{shut_out}"
+    );
+    assert_eq!(
+        set_policy_as(&world, &world.member, &repo, ContributionPolicy::Anyone).await,
+        StatusCode::OK
+    );
+
+    let (owners, _) = opened(&world, &world.member, &repo, "urchin").await;
+    let rejected = failed(
+        transition(&world, &world.stranger, &repo, &owners, IssueState::Closed).await,
+        StatusCode::FORBIDDEN,
+    );
+    assert_eq!(
+        rejected["message"],
+        "state changes belong to the issue's author or a maintainer"
+    );
+}
+
+#[tokio::test]
+async fn racing_creates_take_two_numbers_and_racing_closes_leave_one_transition() {
+    let (world, repo) = issue_world().await;
+    let (kelp, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let (urchin, whelk) = tokio::join!(
+        open_issue(&world, &world.stranger, &repo, "urchin", ""),
+        open_issue(&world, &world.member, &repo, "whelk", ""),
+    );
+    assert_eq!(
+        [urchin.0, whelk.0],
+        [StatusCode::OK, StatusCode::OK],
+        "{} / {}",
+        urchin.1,
+        whelk.1
+    );
+    assert_eq!(
+        world
+            .state
+            .index
+            .next_subject_number(&repo, &knot_record::issue::issue_collection()),
+        Resolved::Ready(knot_types::SubjectNumber::new(4)),
+        "#2 and #3 both go because each create must read the number under the lock the other one \
+            bumped"
+    );
+
+    let uri = kelp;
+    let (left, right) = tokio::join!(
+        transition(&world, &world.stranger, &repo, &uri, IssueState::Closed),
+        transition(&world, &world.member, &repo, &uri, IssueState::Closed),
+    );
+    let mut statuses = [left.0, right.0];
+    statuses.sort();
+    assert_eq!(
+        statuses,
+        [StatusCode::OK, StatusCode::CONFLICT],
+        "one close oughtta be stored and the other ought to read it under the lock: {} / {}",
+        left.1,
+        right.1
+    );
+    assert_eq!(records_in(&world, &repo, ISSUE_STATE).await.len(), 1);
+}
+
+fn issue_body_bytes(world: &World, actor: &Actor, repo: &RepoDid, title: &str, text: &str) -> u64 {
+    let prose = knot_record::issue::IssueProse::new(
+        knot_record::issue::IssueTitle::new(title).unwrap(),
+        Some(knot_record::issue::MarkdownBody::new(text).unwrap()),
+        None,
+        None,
+    )
+    .unwrap();
+    let record = knot_record::issue::IssueRecord::new(
+        repo.clone(),
+        prose,
+        world.state.now(),
+        actor.did.clone(),
+    )
+    .unwrap();
+    record.body().unwrap().as_bytes().len() as u64
+}
+
+#[tokio::test]
+async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() {
+    let probe = World::new();
+    probe.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&probe, "anemone").await;
+    let opened_bytes = issue_body_bytes(&probe, &probe.member, &repo, "kelp", "a forest");
+    let edited_bytes = issue_body_bytes(&probe, &probe.member, &repo, "kelp", "kelp forest");
+    assert!(opened_bytes < edited_bytes);
+
+    let world = World::with_social_budget(knot_resource::SocialBudgetBytes::new(edited_bytes));
+    world.grandfather(MEMBER_HOST);
+    let repo = create_repo_helper(&world, "anemone").await;
+
+    let (uri, v1) = opened(&world, &world.member, &repo, "kelp").await;
+    let edited = ok(edit_issue(&world, &world.member, &repo, &uri, &v1, "kelp").await);
+    let v2 = cid_of(&edited);
+    assert_ne!(v1, v2, "a different body mints a different version");
+
+    let rejected = failed(
+        open_issue(&world, &world.member, &repo, "kelp", "a forest").await,
+        StatusCode::TOO_MANY_REQUESTS,
+    );
+    assert_eq!(rejected["error"], "RateLimitExceeded");
+    assert_eq!(
+        rejected["bucket"], "repo-social",
+        "the edited version still occupies the budget until it is freed"
+    );
+    let message = rejected["message"].as_str().unwrap();
+    assert!(
+        message.contains("serving record text")
+            && message.contains("frees the bytes of the version it replaces")
+            && !message.contains("pool"),
+        "the 429 oughtta explain how to free the bytes: {rejected}"
+    );
+
+    ok(delete_issue(&world, &world.member, &repo, &uri, &v2).await);
+    let reopened = ok(open_issue(&world, &world.member, &repo, "kelp", "a forest").await);
+    assert!(
+        reopened["uri"]
+            .as_str()
+            .unwrap()
+            .contains("/sh.tangled.repo.issue/"),
+        "erasure frees the bytes of the version it retracts"
+    );
+}
+#[tokio::test]
+async fn admission_screens_repo_creation() {
     let closed = World::new();
     let make = || json!({ "rkey": "anemone", "name": "anemone" });
     assert_eq!(
@@ -1467,7 +2417,7 @@ async fn create_and_reserve_reject_bad_identities() {
         )
         .await,
         StatusCode::BAD_REQUEST,
-        "a did:plc cannot be brought; the knot mints those itself"
+        "a did:plc can't be brought; the knot mints those itself"
     );
 
     assert_eq!(
@@ -3830,7 +4780,7 @@ mod rolls {
             assert_eq!(
                 offer.accept_to(&swapped, offer.own()).await,
                 StatusCode::UNAUTHORIZED,
-                "{from}: a token audienced at any did but this subject's buys nothing here"
+                "{from}: a token audienced elsewhere mustn't pass here"
             );
         })
         .await;
@@ -4074,7 +5024,7 @@ mod rolls {
             assert_eq!(
                 with_bytes.record.bytes().unwrap(),
                 InviteRecord::new(
-                    knot_record::MEMBER_INVITE_COLLECTION,
+                    knot_record::InviteCollection::Member,
                     invite.0.created_at,
                     invite.0.added_by.clone(),
                 )
@@ -4094,13 +5044,13 @@ mod rolls {
             assert_eq!(
                 with_bytes.record.bytes().unwrap(),
                 InviteRecord::new(
-                    knot_record::MEMBER_INVITE_COLLECTION,
+                    knot_record::InviteCollection::Member,
                     grant.created_at,
                     grant.added_by.clone(),
                 )
                 .unwrap()
                 .bytes(),
-                "the minted-late invite names the admin whose offer it was, at the offer's time"
+                "the minted-late invite must give the admin whose offer it was, at the offer's time"
             );
             let MembersChange::Accept(accept) =
                 MembersChange::decode(with_bytes.payload()).unwrap()
@@ -4121,7 +5071,7 @@ mod rolls {
                 &store,
                 object,
                 &knot_types::RepoDid::new(world.state.knot_did.as_str()).unwrap(),
-                crate::materialize::MEMBER_INVITE_COLLECTION,
+                crate::materialize::InviteCollection::Member,
                 &signer,
                 &mut jacquard_common::types::tid::Ticker::new(),
                 UnixSeconds::new(2_000),
