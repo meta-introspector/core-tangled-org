@@ -30,6 +30,6 @@
 		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover"
 		: undefined}
 >
-	<span>{reaction.kind}</span>
-	<span>{formatCount(reaction.count)}</span>
+	<span class="typography-paragraph-large leading-none">{reaction.kind}</span>
+	<span class="typography-paragraph-small leading-none">{formatCount(reaction.count)}</span>
 </Button>
