@@ -52,5 +52,23 @@ interned! {
     RkeyKey of RepoRkey { intern_rkey, rkey, resolve_rkey, "rkey" }
     NameKey of RepoName { intern_name, name }
     CollectionKey of RecordCollection { intern_collection, collection, resolve_collection, "record collection" }
-    RecordKey of RecordRkey { intern_record_rkey, record_rkey, resolve_record_rkey, "record key" }
+}
+
+const TID_BYTES: usize = 13;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub(crate) struct RecordKey([u8; TID_BYTES]);
+
+impl RecordKey {
+    pub(crate) fn of(value: &RecordRkey) -> Self {
+        Self(
+            <[u8; TID_BYTES]>::try_from(value.as_str().as_bytes())
+                .expect("a record key is a TID of thirteen bytes"),
+        )
+    }
+
+    pub(crate) fn rkey(self) -> RecordRkey {
+        RecordRkey::new(std::str::from_utf8(&self.0).expect("record key bytes are TID ASCII"))
+            .expect("record key bytes spell a TID")
+    }
 }

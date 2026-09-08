@@ -12,7 +12,7 @@ pub use consent::{
 pub use coverage::{Coverage, Resolved};
 pub use error::IndexError;
 pub use knot_types::OfferedKey;
-pub use social::SocialResidency;
+pub use social::{SocialEntry, SocialEntryState, SocialGuard, SocialResidencyBytes};
 
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -27,8 +27,8 @@ pub use knot_cobs::{EffectiveSince, Entry, EntryState, Offer};
 use knot_git::{Layout, Repo};
 use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ClonePath, OwnerDid, RecordAddress, RecordCid, RecordCollection, RepoDid,
-    RepoPolicy, RepoRkey, SubjectNumber, TypeName, UnixSeconds,
+    AccountDid, ClonePath, OwnerDid, RecordAddress, RecordCollection, RepoDid, RepoPolicy,
+    RepoRkey, SubjectNumber, TypeName, UnixSeconds,
 };
 use tokio::sync::watch;
 
@@ -355,7 +355,7 @@ impl Index {
             blocklist: GrantSetProjection::new(),
             collaborators: CollaboratorsProjection::new(),
             registry: RegistryProjection::new(),
-            social: social::SocialProjection::new(SocialResidency::DEFAULT),
+            social: social::SocialProjection::new(SocialResidencyBytes::DEFAULT),
             keys: KeyProjection::new(budget),
             consents: ConsentProjection::new(),
             freshness: Freshness::DEFAULT,
@@ -370,7 +370,7 @@ impl Index {
         self
     }
 
-    pub fn with_social_residency(mut self, residency: SocialResidency) -> Self {
+    pub fn with_social_residency(mut self, residency: SocialResidencyBytes) -> Self {
         self.social = social::SocialProjection::new(residency);
         self
     }
@@ -532,7 +532,18 @@ impl Index {
         if self.social.is_folded(&self.interner, repo) {
             return Ok(());
         }
-        self.refresh_social(repo)
+        let git = self.layout.open(repo)?;
+        let store = CobStore::new(&git);
+        let repo_key = self.interner.intern_repo(repo);
+        if self.social.ensure_repo(&self.interner, &store, repo_key)? {
+            self.bump_generation();
+        }
+        Ok(())
+    }
+
+    pub fn guard_social(&self, repo: &RepoDid) -> Result<SocialGuard<'_>, IndexError> {
+        let guard = self.social.guard(self.interner.intern_repo(repo));
+        self.ensure_social(repo).map(|()| guard)
     }
 
     pub fn refresh_social(&self, repo: &RepoDid) -> Result<(), IndexError> {
@@ -600,12 +611,8 @@ impl Index {
             .latest_child(&self.interner, repo, parent, collection)
     }
 
-    pub fn social_author_of(&self, repo: &RepoDid, object: CobId) -> Resolved<Option<AccountDid>> {
-        self.social.author_of(&self.interner, repo, object)
-    }
-
-    pub fn social_version_of(&self, repo: &RepoDid, object: CobId) -> Resolved<Option<RecordCid>> {
-        self.social.version_of(&self.interner, repo, object)
+    pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {
+        self.social.entries(&self.interner, repo)
     }
 
     pub fn next_subject_number(
@@ -620,6 +627,18 @@ impl Index {
 
     pub fn social_structure(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
         self.social.structure(&self.interner, repo)
+    }
+
+    pub fn social_serving_bytes(&self, repo: &RepoDid) -> Resolved<StructureBytes> {
+        self.social.serving_bytes(&self.interner, repo)
+    }
+
+    pub fn social_serving_bytes_of(
+        &self,
+        repo: &RepoDid,
+        object: CobId,
+    ) -> Resolved<Option<StructureBytes>> {
+        self.social.serving_bytes_of(&self.interner, repo, object)
     }
 
     pub fn effective_member(&self, did: &AccountDid) -> Resolved<bool> {
