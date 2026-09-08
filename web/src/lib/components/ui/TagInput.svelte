@@ -84,6 +84,7 @@
 		type TagCommitKey,
 		type TagRejection
 	} from "$lib/components/ui/inputField";
+	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -110,6 +111,7 @@
 		element?: HTMLInputElement;
 		class?: string;
 		panelClass?: string;
+		origin?: PopoverOrigin;
 		tag?: Snippet<[InputTag]>;
 		suggestion?: Snippet<[InputTag]>;
 	}
@@ -136,6 +138,7 @@
 		element = $bindable(),
 		class: className,
 		panelClass,
+		origin,
 		tag: tagBody,
 		suggestion: suggestionBody,
 		...rest
@@ -158,6 +161,7 @@
 	let dismissed = $state(false);
 	let activeIndex = $state(-1);
 
+	let fieldEl = $state<HTMLElement>();
 	let panelEl = $state<HTMLElement>();
 	let optionsEl = $state<HTMLElement>();
 
@@ -450,6 +454,7 @@
 <div class={slots.root()}>
 	<div
 		class={box}
+		bind:this={fieldEl}
 		role="presentation"
 		onpointerdown={onPointerDown}
 		style="anchor-name: {anchorName}"
@@ -542,6 +547,10 @@
 			ontoggle={(event) => (open = (event as ToggleEvent).newState === "open")}
 			style="position-anchor: {anchorName}"
 			class={slots.panel({ class: panelClass })}
+			{@attach popoverOrigin(
+				() => fieldEl,
+				() => origin
+			)}
 		>
 			<div
 				bind:this={optionsEl}

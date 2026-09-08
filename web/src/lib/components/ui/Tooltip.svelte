@@ -1,6 +1,11 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
-	import { popoverAnchorName, popoverSingleton } from "$lib/components/ui/popover.svelte";
+	import {
+		popoverAnchorName,
+		popoverOrigin,
+		popoverSingleton,
+		type PopoverOrigin
+	} from "$lib/components/ui/popover.svelte";
 
 	export const tooltip = tv({
 		slots: {
@@ -50,6 +55,7 @@
 		id?: string;
 		class?: string;
 		bubbleClass?: string;
+		origin?: PopoverOrigin;
 		children: Snippet;
 	}
 
@@ -63,6 +69,7 @@
 		id,
 		class: className,
 		bubbleClass,
+		origin,
 		children
 	}: Props = $props();
 
@@ -240,6 +247,10 @@
 	style="position-anchor: {anchorName}; --tooltip-arrow: {arrowOffset}px"
 	class={classes.bubble({ class: bubbleClass })}
 	ontoggle={onToggle}
+	{@attach popoverOrigin(
+		() => wrapperEl,
+		() => origin
+	)}
 >
 	{#if typeof content === "string"}
 		{content}

@@ -35,6 +35,7 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tick } from "svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
 	import {
 		selectField,
 		type SelectAlign,
@@ -61,6 +62,7 @@
 		listClass?: string;
 		footer?: Snippet;
 		filter?: boolean;
+		origin?: PopoverOrigin;
 	}
 
 	let {
@@ -82,7 +84,8 @@
 		panelClass,
 		listClass,
 		footer,
-		filter = true
+		filter = true,
+		origin
 	}: Props = $props();
 
 	const panelId = $props.id();
@@ -263,6 +266,10 @@
 		ontoggle={onToggle}
 		style="position-anchor: {anchorName}"
 		class={classes.panel({ class: panelClass })}
+		{@attach popoverOrigin(
+			() => triggerEl,
+			() => origin
+		)}
 	>
 		{#if filter}
 			<div class={classes.search()}>

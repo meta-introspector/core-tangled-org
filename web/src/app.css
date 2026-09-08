@@ -279,7 +279,37 @@ html {
 
 @utility popover-transition {
 	opacity: 0;
-	scale: 0.98;
+	scale: 0.95;
+	transform-origin: center;
+
+	&[data-popover-origin="top-left"] {
+		transform-origin: top left;
+	}
+	&[data-popover-origin="top-center"] {
+		transform-origin: top center;
+	}
+	&[data-popover-origin="top-right"] {
+		transform-origin: top right;
+	}
+	&[data-popover-origin="center-left"] {
+		transform-origin: center left;
+	}
+	&[data-popover-origin="center-center"] {
+		transform-origin: center;
+	}
+	&[data-popover-origin="center-right"] {
+		transform-origin: center right;
+	}
+	&[data-popover-origin="bottom-left"] {
+		transform-origin: bottom left;
+	}
+	&[data-popover-origin="bottom-center"] {
+		transform-origin: bottom center;
+	}
+	&[data-popover-origin="bottom-right"] {
+		transform-origin: bottom right;
+	}
+
 	transition:
 		opacity 120ms ease-out,
 		scale 120ms ease-out,
@@ -294,7 +324,7 @@ html {
 	@starting-style {
 		&:is(:popover-open, :modal) {
 			opacity: 0;
-			scale: 0.98;
+			scale: 0.95;
 		}
 	}
 
