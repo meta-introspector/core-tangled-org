@@ -116,6 +116,7 @@ export const writeOrgProfile = async (
 	const record: ProfileRecord = {
 		$type: "sh.tangled.actor.profile",
 		bluesky: false,
+		isOrganization: true,
 		...(avatar ? { avatar } : {}),
 		...(description ? { description } : {}),
 		...(website ? { links: [website] } : {})

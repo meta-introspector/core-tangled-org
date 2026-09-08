@@ -33,6 +33,10 @@ const _mainSchema = /*#__PURE__*/ v.record(
       ]),
     ),
     /**
+     * Temporary flag indicating that this profile belongs to an organization.
+     */
+    isOrganization: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean()),
+    /**
      * @minLength 0
      * @maxLength 5
      */

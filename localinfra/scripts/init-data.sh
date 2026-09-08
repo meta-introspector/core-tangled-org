@@ -145,11 +145,22 @@ put_record "$REPO_CORE" "$(jq -nc \
   '{knot:$knot, name:"core", repoDid:$repoDid, source:$source, createdAt:$createdAt}')" >/dev/null
 
 token=$(service_token "$BOB_JWT" sh.tangled.repo.create "$KNOT_DID")
-EMPTY_REPO_DID=$(curl -fsS \
+resp=$(curl -sS -w '\n%{http_code}' \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $token" \
   -d '{"rkey":"empty-repo", "name":"empty-repo", "defaultBranch":"master"}' \
-  "${KNOT_URL}/xrpc/sh.tangled.repo.create" | jq -er '.repoDid')
+  "${KNOT_URL}/xrpc/sh.tangled.repo.create")
+body=$(printf '%s\n' "$resp" | sed '$d')
+status=$(printf '%s\n' "$resp" | tail -n1)
+case "$status" in
+  200) EMPTY_REPO_DID=$(printf '%s\n' "$body" | jq -er '.repoDid') ;;
+  409)
+    EMPTY_REPO_DID=$(curl -fsS \
+      "${PDS_URL}/xrpc/com.atproto.repo.getRecord?repo=${BOB_DID}&collection=sh.tangled.repo&rkey=empty-repo" \
+      | jq -er '.value.repoDid')
+    ;;
+  *) fail "repo.create empty-repo: HTTP $status: $body" ;;
+esac
 
 printf '[knot] empty-repo = %s\n' "$EMPTY_REPO_DID" >&2
 

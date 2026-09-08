@@ -81,6 +81,7 @@ describe("writeOrgProfile", () => {
 		expect(putProfile).toHaveBeenCalledWith(orgAgent, {
 			$type: "sh.tangled.actor.profile",
 			bluesky: false,
+			isOrganization: true,
 			description: "A software team",
 			links: ["https://example.com"]
 		});
