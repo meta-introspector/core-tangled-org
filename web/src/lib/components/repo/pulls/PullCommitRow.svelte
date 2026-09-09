@@ -14,6 +14,7 @@
 		commit: CommitSummary;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		highlight?: boolean;
+		showChangeId?: boolean;
 		onclick?: () => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -23,45 +24,62 @@
 		commit,
 		pipelineStatuses,
 		highlight = false,
+		showChangeId = true,
 		onclick,
 		onpointerenter,
 		onpointerleave
 	}: Props = $props();
 
 	let expanded = $state(false);
+	let flipped = $state(false);
 
 	const short = (id: string) => id.slice(0, 8);
+
+	const swappable = $derived(commit.changeId !== undefined);
+	const asChange = $derived(swappable && showChangeId !== flipped);
+	const label = $derived(asChange && commit.changeId ? short(commit.changeId) : commit.shortHash);
 </script>
 
 <div role="none" {onpointerenter} {onpointerleave} class="flex min-h-10 flex-1 px-3">
-	<div class="min-h-10 flex-1">
-		<div class="flex items-center gap-2">
-			<div class="flex h-10 min-w-0 flex-1 items-center gap-2">
-				<div class="flex w-39 shrink-0 gap-2">
+	<div class="grid min-h-10 flex-1 grid-cols-[6rem_minmax(0,1fr)] gap-x-2">
+		<div class="col-start-1 row-start-1 flex h-10 items-center">
+			{#if swappable}
+				<button
+					type="button"
+					class="cursor-pointer"
+					title={asChange ? "Show the commit hash" : "Show the change ID"}
+					onclick={() => (flipped = !flipped)}
+				>
 					<Tag
 						class="py-1 typography-monospace-small"
 						color={highlight ? "highlight" : "default"}
 					>
-						{commit.shortHash}
+						{label}
 					</Tag>
-					{#if commit.changeId}
-						<Tag class="py-1 typography-monospace-small">{short(commit.changeId)}</Tag>
-					{/if}
-				</div>
-				{#if commit.authorHandle && commit.authorDid}
-					<ProfilePopover did={commit.authorDid}>
-						<Avatar
-							did={commit.authorDid}
-							handle={commit.authorHandle}
-							size="large"
-							class="cursor-pointer"
-						/>
-					</ProfilePopover>
-				{:else}
-					<Avatar handle={commit.authorName} size="large" />
-				{/if}
-				<Link {onclick} class="truncate">{commit.subject}</Link>
-			</div>
+				</button>
+			{:else}
+				<Tag
+					class="py-1 typography-monospace-small"
+					color={highlight ? "highlight" : "default"}
+				>
+					{label}
+				</Tag>
+			{/if}
+		</div>
+		<div class="col-start-2 row-start-1 flex h-10 min-w-0 items-center gap-2">
+			{#if commit.authorHandle && commit.authorDid}
+				<ProfilePopover did={commit.authorDid}>
+					<Avatar
+						did={commit.authorDid}
+						handle={commit.authorHandle}
+						size="large"
+						class="cursor-pointer"
+					/>
+				</ProfilePopover>
+			{:else}
+				<Avatar handle={commit.authorName} size="large" />
+			{/if}
+			<Link {onclick} class="truncate">{commit.subject}</Link>
 			{#if commit.body}
 				<CommitBodyToggle {expanded} onclick={() => (expanded = !expanded)} />
 			{/if}
@@ -69,7 +87,7 @@
 
 		{#if commit.body && expanded}
 			<pre
-				class="mb-2 rounded-sm bg-background-subtle px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
+				class="col-start-2 row-start-2 mb-2 rounded-sm bg-background-subtle px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 		{/if}
 	</div>
 	<div class="flex h-10 items-center gap-2">
