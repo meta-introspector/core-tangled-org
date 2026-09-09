@@ -13,6 +13,7 @@
 		commit: CommitSummary;
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
+		showChangeId?: boolean;
 		onclick?: () => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -22,33 +23,42 @@
 		commit,
 		pipelineStatuses,
 		showAvatar = true,
+		showChangeId = true,
 		onclick,
 		onpointerenter,
 		onpointerleave
 	}: Props = $props();
 
 	let expanded = $state(false);
+	let flipped = $state(false);
 
 	const changeId = $derived(commit.changeId?.slice(0, 8));
+	const showingChangeId = $derived(flipped ? !showChangeId : showChangeId);
+	const id = $derived(showingChangeId && changeId ? changeId : commit.shortHash);
 </script>
 
 <div
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="grid min-h-10 flex-1 grid-cols-[5rem_5rem_minmax(0,1fr)_auto] gap-x-2 px-3"
+	class="grid min-h-10 flex-1 grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-2 px-3"
 >
-	<span
-		class="col-start-1 row-start-1 flex h-10 items-center truncate typography-monospace-regular text-foreground-muted"
-	>
-		{commit.shortHash}
-	</span>
-	<span
-		class="col-start-2 row-start-1 flex h-10 items-center truncate typography-monospace-regular text-foreground-placeholder"
-	>
-		{changeId ?? ""}
-	</span>
-	<div class="col-start-3 row-start-1 flex h-10 min-w-0 items-center gap-2">
+	{#if changeId}
+		<button
+			type="button"
+			class="col-start-1 row-start-1 flex h-10 cursor-pointer items-center truncate typography-monospace-regular text-foreground-muted"
+			onclick={() => (flipped = !flipped)}
+		>
+			{id}
+		</button>
+	{:else}
+		<span
+			class="col-start-1 row-start-1 flex h-10 items-center truncate typography-monospace-regular text-foreground-muted"
+		>
+			{id}
+		</span>
+	{/if}
+	<div class="col-start-2 row-start-1 flex h-10 min-w-0 items-center gap-2">
 		{#if showAvatar}
 			{#if commit.authorHandle && commit.authorDid}
 				<ProfilePopover did={commit.authorDid}>
@@ -68,7 +78,7 @@
 			<CommitBodyToggle {expanded} onclick={() => (expanded = !expanded)} />
 		{/if}
 	</div>
-	<div class="col-start-4 row-start-1 flex h-10 items-center gap-2">
+	<div class="col-start-3 row-start-1 flex h-10 items-center gap-2">
 		{#if pipelineStatuses}
 			{#await pipelineStatuses then statuses}
 				{#if statuses[commit.hash]}
@@ -92,6 +102,6 @@
 	</div>
 	{#if commit.body && expanded}
 		<pre
-			class="col-span-2 col-start-3 row-start-2 mb-2 rounded-sm bg-alpha-dark-5 px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
+			class="col-span-2 col-start-2 row-start-2 mb-2 rounded-sm bg-alpha-dark-5 px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 	{/if}
 </div>

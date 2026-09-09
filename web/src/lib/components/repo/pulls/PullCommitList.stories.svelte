@@ -107,6 +107,12 @@
 	{/snippet}
 </Story>
 
+<Story name="Showing commit hashes" args={{ showChangeIds: false }}>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
 <Story
 	name="With pipeline statuses"
 	args={{
