@@ -1,0 +1,13 @@
+bind = "0.0.0.0:3100"
+did = "did:web:gate.example"
+# Supply the base64-encoded secp256k1 private key using GATE_SIGNING_KEY.
+tranquil_url = "https://tranquil.example"
+tranquil_did = "did:web:tranquil.example"
+deliberi_url = "https://deliberi.example"
+deliberi_did = "did:web:deliberi.example"
+plc_url = "https://plc.directory"
+# extra_ca_file = "/etc/tranquil-gate/ca.pem"
+
+[log]
+format = "text" # or "json"
+filter = "info,tranquil_gate=debug"

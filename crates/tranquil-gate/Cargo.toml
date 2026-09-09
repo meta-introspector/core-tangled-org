@@ -1,0 +1,31 @@
+[package]
+name = "tranquil-gate"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+axum.workspace = true
+base64.workspace = true
+bobbin-runtime.workspace = true
+clap.workspace = true
+confique.workspace = true
+bs58.workspace = true
+jacquard-axum.workspace = true
+jacquard-common.workspace = true
+jacquard-identity.workspace = true
+k256.workspace = true
+reqwest = { workspace = true, features = ["query"] }
+serde.workspace = true
+serde_json.workspace = true
+tangled-axum.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+wiremock.workspace = true
+tower.workspace = true

@@ -7464,6 +7464,7 @@ dependencies = [
  "rustls-platform-verifier",
  "serde",
  "serde_json",
+ "serde_urlencoded",
  "sync_wrapper",
  "tokio",
  "tokio-rustls",
@@ -9324,6 +9325,33 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.118",
+]
+
+[[package]]
+name = "tranquil-gate"
+version = "0.0.1"
+dependencies = [
+ "anyhow",
+ "axum",
+ "base64",
+ "bobbin-runtime",
+ "bs58",
+ "clap",
+ "confique",
+ "jacquard-axum",
+ "jacquard-common",
+ "jacquard-identity",
+ "k256",
+ "reqwest 0.13.1",
+ "serde",
+ "serde_json",
+ "tangled-axum",
+ "tempfile",
+ "tokio",
+ "tower",
+ "tracing",
+ "tracing-subscriber",
+ "wiremock",
 ]
 
 [[package]]
