@@ -9,6 +9,9 @@ RUN rustup component add rustfmt clippy \
     && rustup target add wasm32-unknown-unknown
 
 ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=mold"
+# the workspace sets `lto = "fat"` for release builds; mold cannot link LTO
+# bitcode (undefined `anon.*.llvm.*` symbols), so opt out for this dev image.
+ENV CARGO_PROFILE_RELEASE_LTO=off
 ENV CARGO_HOME=/cargo
 ENV CARGO_TARGET_DIR=/target
 

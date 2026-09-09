@@ -46,6 +46,12 @@ plc.tngl.boltless.dev {
     reverse_proxy pds:3000
 }
 
+# tranquil-pds (separate from the reference pds above)
+*.tranquil.tngl.boltless.dev, tranquil.tngl.boltless.dev {
+    tls internal
+    reverse_proxy tranquil:3000
+}
+
 # hydrant: /subscribe is its jetstream-compatible feed (appview, spindle, deliberi)
 hydrant.tngl.boltless.dev {
     tls internal
@@ -147,4 +153,10 @@ bobbin.tngl.boltless.dev {
 # bobbin over plain http on :8090, for local web/ dev
 :8090 {
     import cors bobbin:8090
+}
+
+# Delegate provisioning sidecar
+delegates.tngl.boltless.dev {
+    tls internal
+    import cors tranquil-gate:3100
 }

@@ -44,6 +44,77 @@ services:
         condition: service_healthy
     networks: [tngl]
 
+  tranquil:
+    build:
+      context: ../tranquil-pds
+      dockerfile: ../tangled/localinfra/tranquil.Dockerfile
+    restart: unless-stopped
+    environment:
+      PDS_HOSTNAME: tranquil.tngl.boltless.dev
+      SSL_CERT_FILE: /certs/root.crt
+      DATABASE_URL: postgres://tnglr:tnglr@postgres:5432/tranquil
+      PLC_DIRECTORY_URL: http://plc:8080
+      JWT_SECRET: ed7fb58467a19ac446743b9dafc89983face3a73f6ed2abe5fef29a12357c94d
+      DPOP_SECRET: bae499d35b7410afa1babc52020687281210a1bf2b8ee70e24c212fe136ce5ea
+      MASTER_KEY: f69f8047bb0418fff099092b380527a63885ca7ea16216b0f5894a040bc0fafa
+      TRANQUIL_PDS_ALLOW_INSECURE_SECRETS: "true"
+      INVITE_CODE_REQUIRED: "false"
+      ALLOW_HTTP_PROXY: "true"
+      ALLOW_PRIVATE_FETCH: "true"
+      DISABLE_RATE_LIMITING: "true"
+      # no comms service configured here, so accounts could never verify otherwise
+      DISABLE_ACCOUNT_VERIFICATION_GATE: "true"
+      MAX_DELEGATED_ACCOUNTS_PER_CONTROLLER: "2"
+    volumes:
+      - tranquil-data:/var/lib/tranquil-pds
+      - ./localinfra/certs/root.crt:/certs/root.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/xrpc/_health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+      start_period: 5s
+    depends_on:
+      plc:
+        condition: service_started
+      postgres:
+        condition: service_healthy
+    networks: [tngl]
+
+  tranquil-gate:
+    build:
+      context: .
+      dockerfile: localinfra/tranquil-gate.Dockerfile
+    restart: unless-stopped
+    environment:
+      GATE_DID: did:web:delegates.tngl.boltless.dev
+      GATE_TRANQUIL_DID: did:web:tranquil.tngl.boltless.dev
+      GATE_TRANQUIL_URL: http://tranquil:3000
+      GATE_DELIBERI_URL: http://deliberi:6565
+      GATE_DELIBERI_DID: did:web:deliberi.tngl.boltless.dev
+      GATE_PLC_URL: http://plc:8080
+      # Local development key only. Provision a private key for deployment.
+      GATE_SIGNING_KEY: AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE=
+      GATE_EXTRA_CA_FILE: /certs/root.crt
+      RUST_LOG: info
+    volumes:
+      - ./localinfra/certs/root.crt:/certs/root.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3100/xrpc/_health"]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    depends_on:
+      tranquil:
+        condition: service_healthy
+      deliberi:
+        condition: service_healthy
+      init-accounts:
+        condition: service_completed_successfully
+      caddy:
+        condition: service_started
+    networks: [tngl]
+
   init-accounts:
     build:
       context: localinfra
@@ -55,12 +126,16 @@ services:
       OWNER_USER: alice
       KNOT_HOSTNAME: knot2.tngl.boltless.dev
       SPINDLE_HOSTNAME: spindle.tngl.boltless.dev
+      TRANQUIL_URL: http://tranquil:3000
+      TRANQUIL_HOSTNAME: tranquil.tngl.boltless.dev
     volumes:
       - ./localinfra/scripts:/scripts:ro
       - init-state:/shared
     command: sh /scripts/init-accounts.sh
     depends_on:
       pds:
+        condition: service_healthy
+      tranquil:
         condition: service_healthy
     networks: [tngl]
 
@@ -446,7 +521,7 @@ services:
       DELIBERI_PDS_HOST: https://pds.tngl.boltless.dev
       # PDS admin password for minting invite codes + creating accounts
       DELIBERI_PDS_ADMIN_SECRET: ${TANGLED_PDS_ADMIN_SECRET}
-      DELIBERI_TRUSTED_SERVICE_DIDS: did:web:mirror.tngl.boltless.dev
+      DELIBERI_TRUSTED_SERVICE_DIDS: did:web:mirror.tngl.boltless.dev,did:web:delegates.tngl.boltless.dev
     volumes:
       - deliberi-data:/var/lib/deliberi
       - init-state:/shared:ro
@@ -490,7 +565,7 @@ services:
     environment:
       HYDRANT_API_BIND: 0.0.0.0:3000
       HYDRANT_DATABASE_PATH: /data/hydrant.db
-      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev,pds::wss://knot2.tngl.boltless.dev
+      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev,pds::wss://knot2.tngl.boltless.dev,pds::wss://tranquil.tngl.boltless.dev
       HYDRANT_CRAWLER_URLS: list_repos::https://pds.tngl.boltless.dev
       HYDRANT_PLC_URL: https://plc.tngl.boltless.dev
       HYDRANT_FILTER_COLLECTIONS: sh.tangled.*,org.tangled.*
@@ -598,6 +673,8 @@ services:
       DELIBERI_URL: https://deliberi.tngl.boltless.dev
       PRIMARY_KNOT: knot2.tngl.boltless.dev
       PRIMARY_SPINDLE: spindle.tngl.boltless.dev
+      DELEGATION_URL: https://delegates.tngl.boltless.dev
+      DELEGATION_DID: did:web:tranquil.tngl.boltless.dev
       CAMO_URL: https://camo.tngl.boltless.dev
       CAMO_SHARED_SECRET: localinfra-camo-secret
       AVATAR_URL: https://avatar.tngl.boltless.dev
@@ -683,8 +760,8 @@ services:
     image: caddy:2-alpine
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443"
+      - "8080:80"
+      - "8443:443"
       - "8090:8090"
     volumes:
       - ./localinfra/Caddyfile:/etc/caddy/Caddyfile
@@ -712,6 +789,9 @@ services:
           - avatar.tngl.boltless.dev
           - deliberi.tngl.boltless.dev
           - web.tngl.boltless.dev
+          - delegates.tngl.boltless.dev
+          - tranquil.tngl.boltless.dev
+          - troy.tranquil.tngl.boltless.dev
 
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -793,6 +873,7 @@ volumes:
   pocket-data:
   bobbin-cargo:
   bobbin-target:
+  tranquil-data:
   web-node-modules:
   web-svelte-kit:
   camo-node-modules:
