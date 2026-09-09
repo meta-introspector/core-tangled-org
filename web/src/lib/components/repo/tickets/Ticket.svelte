@@ -1,12 +1,12 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
-	import Button from "$lib/components/ui/Button.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -60,19 +60,24 @@
 	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
+	const canReport = $derived(reporting.canReport(ticket.author.did));
+	const showMenu = $derived((isAuthor && (onedit || ondelete)) || canReport);
 	const showActionRow = $derived(
-		reactions.length > 0 ||
-			(reactionsAlwaysShow && auth.currentUser !== null) ||
-			reporting.canReport(ticket.author.did)
+		reactions.length > 0 || (reactionsAlwaysShow && auth.currentUser !== null)
 	);
 
 	let editing = $state(false);
+	let deleteConfirmOpen = $state(false);
 
 	const remove = createAction(async () => {
 		if (!ondelete) return;
-		if (!confirm("Delete this? This cannot be undone.")) return;
 		await ondelete();
 	});
+
+	const confirmRemove = async () => {
+		await remove.run();
+		if (!remove.error) deleteConfirmOpen = false;
+	};
 </script>
 
 {#if editing && onedit}
@@ -99,13 +104,37 @@
 					>
 				</h1>
 				<div class="ml-auto flex items-center gap-2 self-start">
-					{#if reporting.canReport(ticket.author.did)}
+					{#if extraActions}
+						<div class="flex items-center gap-2">
+							{@render extraActions()}
+						</div>
+					{/if}
+					{#if showMenu}
 						<MoreMenu
-							class="ml-auto"
 							label={isPull
 								? "More actions for this pull request"
 								: "More actions for this issue"}
 						>
+							{#if isAuthor && onedit}
+								<DropdownItem
+									icon={Pencil}
+									aria-label="Edit"
+									onclick={() => (editing = true)}
+								>
+									Edit
+								</DropdownItem>
+							{/if}
+							{#if isAuthor && ondelete}
+								<DropdownItem
+									icon={Trash2}
+									danger={true}
+									aria-label="Delete"
+									disabled={remove.loading}
+									onclick={() => (deleteConfirmOpen = true)}
+								>
+									Delete
+								</DropdownItem>
+							{/if}
 							<ReportItems
 								subjectUri={ticket.uri}
 								subjectCid={ticket.cid}
@@ -114,32 +143,6 @@
 								authorHandle={ticket.author.handle ?? ticket.author.did}
 							/>
 						</MoreMenu>
-					{/if}
-					{#if isAuthor && onedit}
-						<Button
-							variant="ghost"
-							icon={Pencil}
-							aria-label="Edit"
-							onclick={() => (editing = true)}
-						>
-							<span class="hidden md:inline">Edit</span>
-						</Button>
-					{/if}
-					{#if isAuthor && ondelete}
-						<Button
-							variant="ghost"
-							icon={remove.loading ? Spinner : Trash2}
-							aria-label="Delete"
-							disabled={remove.loading}
-							onclick={remove.run}
-						>
-							<span class="hidden md:inline">Delete</span>
-						</Button>
-					{/if}
-					{#if extraActions}
-						<div class="flex items-center gap-2">
-							{@render extraActions()}
-						</div>
 					{/if}
 				</div>
 			</div>
@@ -162,4 +165,12 @@
 		{/if}
 		<ErrorAlert label={remove.error} />
 	</div>
+	<ConfirmModal
+		bind:open={deleteConfirmOpen}
+		title={isPull ? "Delete this pull request?" : "Delete this issue?"}
+		description="This cannot be undone."
+		confirmLabel="Delete"
+		loading={remove.loading}
+		onconfirm={confirmRemove}
+	/>
 {/if}
