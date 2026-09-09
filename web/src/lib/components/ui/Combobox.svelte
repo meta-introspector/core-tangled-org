@@ -34,6 +34,7 @@
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import { tick } from "svelte";
+	import { createAttachmentKey } from "svelte/attachments";
 	import Input from "$lib/components/ui/Input.svelte";
 	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
 	import {
@@ -64,6 +65,8 @@
 		panelClass?: string;
 		listClass?: string;
 		footer?: Snippet;
+		trigger?: Snippet<[{ props: Record<string, unknown> }]>;
+		option?: Snippet<[SelectOption]>;
 		filter?: boolean;
 		origin?: PopoverOrigin;
 	}
@@ -90,6 +93,8 @@
 		panelClass,
 		listClass,
 		footer,
+		trigger,
+		option,
 		filter = true,
 		origin
 	}: Props = $props();
@@ -107,7 +112,7 @@
 	let activeIndex = $state(-1);
 	let scrollActiveIntoView = false;
 
-	let triggerEl = $state<HTMLButtonElement>();
+	let triggerEl = $state<HTMLElement>();
 	let panelEl = $state<HTMLElement>();
 	let searchEl = $state<HTMLInputElement>();
 	let listEl = $state<HTMLElement>();
@@ -212,6 +217,23 @@
 		}
 	};
 
+	const triggerAttachment = createAttachmentKey();
+
+	const triggerProps = $derived({
+		id,
+		disabled,
+		popovertarget: panelId,
+		popovertargetaction: "toggle" as const,
+		onkeydown: onTriggerKeydown,
+		"aria-haspopup": "listbox" as const,
+		"aria-expanded": open,
+		"aria-controls": panelId,
+		style: `anchor-name: ${anchorName}`,
+		[triggerAttachment]: (node: HTMLElement) => {
+			triggerEl = node;
+		}
+	});
+
 	const onSearchInput = (event: Event) => {
 		search = (event.currentTarget as HTMLInputElement).value;
 		onSearch?.(search.trim());
@@ -262,27 +284,22 @@
 </script>
 
 <div class={classes.root({ class: className })}>
-	<button
-		bind:this={triggerEl}
-		{id}
-		type="button"
-		{disabled}
-		class={field.box({ class: classes.trigger() })}
-		popovertarget={panelId}
-		popovertargetaction="toggle"
-		onkeydown={onTriggerKeydown}
-		aria-haspopup="listbox"
-		aria-expanded={open}
-		aria-controls={panelId}
-		aria-label={label}
-		style="anchor-name: {anchorName}"
-	>
-		{#if Icon}
-			<Icon class="size-4 shrink-0 text-foreground-default" aria-hidden="true" />
-		{/if}
-		<span class={classes.value()}>{triggerLabel === "" ? placeholder : triggerLabel}</span>
-		<ChevronsUpDown class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
-	</button>
+	{#if trigger}
+		{@render trigger({ props: triggerProps })}
+	{:else}
+		<button
+			type="button"
+			class={field.box({ class: classes.trigger() })}
+			aria-label={label}
+			{...triggerProps}
+		>
+			{#if Icon}
+				<Icon class="size-4 shrink-0 text-foreground-default" aria-hidden="true" />
+			{/if}
+			<span class={classes.value()}>{triggerLabel === "" ? placeholder : triggerLabel}</span>
+			<ChevronsUpDown class={field.chevron({ class: "size-3.5" })} aria-hidden="true" />
+		</button>
+	{/if}
 
 	<div
 		bind:this={panelEl}
@@ -327,7 +344,7 @@
 			aria-multiselectable={multiple || undefined}
 			class="{classes.list()} {listClass}"
 		>
-			{#each rows as { option, index, heading } (option.value)}
+			{#each rows as { option: item, index, heading } (item.value)}
 				{#if heading}
 					<div class={classes.groupHeading()}>{heading}</div>
 				{/if}
@@ -338,21 +355,25 @@
 					tabindex={-1}
 					class={classes.option()}
 					data-active={index === activeIndex || undefined}
-					aria-selected={isSelected(option)}
-					aria-disabled={option.disabled}
-					onclick={() => select(option)}
+					aria-selected={isSelected(item)}
+					aria-disabled={item.disabled}
+					onclick={() => select(item)}
 					onpointermove={() => {
-						if (!option.disabled && index !== activeIndex) setActive(index, false);
+						if (!item.disabled && index !== activeIndex) setActive(index, false);
 					}}
 				>
-					{#if isSelected(option)}
+					{#if isSelected(item)}
 						<Check class={classes.check()} aria-hidden="true" />
 					{:else}
 						<span class="size-4 shrink-0" aria-hidden="true"></span>
 					{/if}
-					<span class={classes.optionLabel()}>{option.label ?? option.value}</span>
-					{#if option.hint}
-						<span class={classes.hint()}>{option.hint}</span>
+					{#if option}
+						{@render option(item)}
+					{:else}
+						<span class={classes.optionLabel()}>{item.label ?? item.value}</span>
+						{#if item.hint}
+							<span class={classes.hint()}>{item.hint}</span>
+						{/if}
 					{/if}
 				</button>
 			{:else}
