@@ -98,7 +98,10 @@
 	{/snippet}
 </Story>
 
-<Story name="Showing change IDs" args={{ showChangeIds: true }}>
+<Story
+	name="Single author"
+	args={{ commits: commits.filter((commit) => commit.authorName === "oppi") }}
+>
 	{#snippet template(args)}
 		{@render frame(args)}
 	{/snippet}

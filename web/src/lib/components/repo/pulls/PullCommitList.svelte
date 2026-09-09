@@ -18,11 +18,10 @@
 	interface Props {
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
-		showChangeIds?: boolean;
 		selection: PullCommitSelection;
 	}
 
-	let { commits, pipelineStatuses, showChangeIds = true, selection }: Props = $props();
+	let { commits, pipelineStatuses, selection }: Props = $props();
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -47,14 +46,17 @@
 
 	const allSelected = $derived(selected < 0);
 
+	const authors = $derived(commits.map((commit) => commit.authorDid ?? commit.authorName));
+	const showAvatars = $derived(authors.some((author) => author !== authors[0]));
+
 	let palette = $derived(
 		allSelected
-			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-subtle)"
-			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle)"
+			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-muted)"
+			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover)"
 	);
 </script>
 
-{#snippet rangeRow(i: number, item: CommitSummary | "base", actions: RowActions)}
+{#snippet rangeRow(_i: number, item: CommitSummary | "base", actions: RowActions)}
 	{#if item === "base"}
 		<div
 			role="none"
@@ -62,16 +64,10 @@
 			onpointerleave={actions.onpointerleave}
 			class="flex h-10 flex-1 items-center px-3"
 		>
-			<Link onclick={actions.onclick}>Base</Link>
+			<Link onclick={actions.onclick} class="text-foreground-muted">Base</Link>
 		</div>
 	{:else}
-		<PullCommitRow
-			commit={item}
-			{pipelineStatuses}
-			showChangeId={showChangeIds}
-			highlight={selection.mode === "range" && selection.range.start == i}
-			{...actions}
-		/>
+		<PullCommitRow commit={item} {pipelineStatuses} showAvatar={showAvatars} {...actions} />
 	{/if}
 {/snippet}
 
@@ -146,8 +142,7 @@
 				<PullCommitRow
 					{commit}
 					{pipelineStatuses}
-					showChangeId={showChangeIds}
-					highlight={isRowSelected || (i == 0 && selected < 0)}
+					showAvatar={showAvatars}
 					onclick={focus}
 				/>
 			</div>

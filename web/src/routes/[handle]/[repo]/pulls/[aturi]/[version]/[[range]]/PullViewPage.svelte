@@ -348,7 +348,6 @@
 
 	let discussionOpen = $state(true);
 	let discussionWidth = $state(336);
-	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
 	const insertComment = async (body: string, commit?: string) => {
@@ -669,7 +668,6 @@
 					versions={pull.versions}
 					{commits}
 					{versionRange}
-					bind:showChangeIds
 					oncommitVersions={confirmVersions}
 				>
 					{#snippet actions()}
@@ -697,7 +695,6 @@
 				<ErrorAlert label={resubmit.error} />
 				<PullCommitList
 					{commits}
-					{showChangeIds}
 					selection={isInterdiff
 						? {
 								mode: "change",
