@@ -1,21 +1,27 @@
 <script lang="ts">
+	import { resolve } from "$app/paths";
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
+	import LinkIcon from "$icon/link";
+	import Rss from "$icon/rss";
 	import UserRoundCog from "$icon/user-round-cog";
+	import UsersRound from "$icon/users-round";
 	import Warehouse from "$icon/warehouse";
 	import type { ProfileRecord } from "$lib/api/records";
+	import Bluesky from "$lib/components/icons/Bluesky.svelte";
+	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import { organizationManager } from "$lib/components/profile/organization/mock";
-	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
-	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 	import type { ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
+	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import { formatCount } from "$lib/format";
 	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -28,8 +34,7 @@
 
 	let { identity, profile, counts, viewerFollowRkey, activeTab, content }: Props = $props();
 
-	const blurLayers = [1.5, 2, 4, 6];
-
+	const links = $derived((profile.links ?? []).filter((link) => link.trim().length > 0));
 	const followersHref = $derived(
 		`/${identity.handle}?${new URLSearchParams({
 			tab: "followers",
@@ -38,17 +43,24 @@
 				: {})
 		})}`
 	);
+	const linkLabel = (link: string) => {
+		try {
+			return new URL(link).hostname;
+		} catch {
+			return link;
+		}
+	};
 </script>
 
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} organization />
 <TabPanel as="div" padded={false} class="overflow-hidden">
 	{#if activeTab === "overview"}
-		<section class="relative text-foreground-default">
+		<section class="text-foreground-default">
 			<div
 				class="relative h-38 border-b border-border-default bg-linear-to-b from-background-default to-background-muted dark:bg-background-default dark:bg-none"
 			>
 				<div
-					class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[linear-gradient(to_bottom,transparent_0%,black_100%)] opacity-35"
+					class="absolute inset-3 grid grid-cols-[repeat(32,1.3125rem)] gap-x-2.5 gap-y-1.5 overflow-hidden mask-[radial-gradient(ellipse_at_90%_100%,black_20%,transparent_82%)] opacity-35"
 					aria-hidden="true"
 				>
 					{#each Array(160) as _, index (index)}
@@ -56,73 +68,85 @@
 					{/each}
 				</div>
 
-				<div class="absolute inset-x-0 bottom-0 h-20 max-sm:hidden" aria-hidden="true">
-					{#each blurLayers as strength, index (strength)}
-						<div
-							class="absolute inset-0"
-							style={`backdrop-filter:blur(${strength}px);mask-image:linear-gradient(to bottom, transparent ${index * 25}%, black ${(index + 1) * 25}%)`}
-						></div>
-					{/each}
+				<div class="absolute top-2 right-2 flex items-center gap-2 sm:top-25 sm:right-4">
+					<div class="min-w-23">
+						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
+					</div>
+					<MoreMenu label={`More actions for @${identity.handle}`}>
+						<DropdownItem
+							icon={Rss}
+							href={resolve(`/${identity.handle}/feed.atom` as "/")}
+						>
+							Atom feed
+						</DropdownItem>
+						<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
+					</MoreMenu>
 				</div>
 
 				<Avatar
 					did={identity.did}
 					handle={identity.handle}
 					size="full"
-					class="absolute top-20.75 left-1/2 size-34 -translate-x-1/2 bg-background-default sm:top-15"
+					class="absolute top-19 left-1/2 size-26 -translate-x-1/2 bg-background-default sm:top-15 sm:size-34"
 				/>
 			</div>
 
-			<div
-				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:items-start max-sm:gap-8 max-sm:pt-20.75 max-sm:pb-6 max-sm:text-left"
-			>
-				<div class="flex flex-col items-center gap-4 max-sm:items-start">
-					<h1 class="flex items-center gap-2 typography-heading-4">
-						<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
-						{identity.handle}
-					</h1>
+			<div class="flex flex-col items-center gap-4 px-4 pt-11 pb-8 text-center">
+				<h1 class="flex items-center gap-2 typography-heading-4">
+					<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
+					{identity.handle}
+				</h1>
 
-					{#if profile.description}
-						<p class="max-w-137 typography-paragraph-regular">{profile.description}</p>
-					{/if}
-				</div>
+				{#if profile.description}
+					<p class="max-w-137 typography-paragraph-regular">{profile.description}</p>
+				{/if}
 
 				<div
-					class="flex w-full items-center justify-between gap-2 sm:absolute sm:top-25 sm:right-4 sm:w-auto"
+					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small"
 				>
-					<div class="min-w-23">
-						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
-					</div>
-					<ProfileMoreMenu {identity} />
-				</div>
-
-				<div
-					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:-ml-1.5 max-sm:w-full max-sm:flex-col max-sm:items-start"
-				>
-					<span class="flex items-center gap-1 px-2.5 py-1">
+					<span
+						class="flex items-center gap-1 rounded-sm bg-background-inset px-2.5 py-1"
+					>
 						<UserRoundCog class="size-4" aria-hidden="true" />
 						<span>Managed by</span>
-						<ProfilePopover did={organizationManager.did}>
-							<User
-								did={organizationManager.did}
-								handle={organizationManager.handle}
-								size="small"
-								class="gap-1"
-								link={true}
-							/>
-						</ProfilePopover>
+						<User
+							did={organizationManager.did}
+							handle={organizationManager.handle}
+							size="small"
+							class="gap-1"
+						/>
 					</span>
-					<ProfileSocialLinks
-						{identity}
-						{profile}
-						followers={counts.followers}
-						{followersHref}
-						class="max-sm:flex-col max-sm:items-start max-sm:gap-3"
-					/>
+					<Link
+						href={resolve(followersHref as "/")}
+						class="px-2.5"
+					>
+						<UsersRound class="size-4" aria-hidden="true" />
+						{formatCount(counts.followers)} followers
+					</Link>
+					{#if profile.bluesky}
+						<Link
+							href={`https://bsky.app/profile/${identity.did}`}
+							class="px-2.5"
+							target="_blank"
+							rel="external noopener noreferrer"
+						>
+							<Bluesky class="size-4" aria-hidden="true" />
+							{identity.handle}
+						</Link>
+					{/if}
+					{#each links as link (link)}
+						<Link
+							href={link}
+							class="px-2.5"
+							target="_blank"
+							rel="external nofollow me noopener noreferrer"
+						>
+							<LinkIcon class="size-4 shrink-0" aria-hidden="true" />
+							<span class="max-w-48 truncate">{linkLabel(link)}</span>
+						</Link>
+					{/each}
 				</div>
 			</div>
-
-			<Separator class="sm:hidden" />
 		</section>
 		{@render content()}
 	{:else}
