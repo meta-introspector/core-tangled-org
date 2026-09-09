@@ -65,7 +65,7 @@
 	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
-	import PullLabelPanel from "$lib/components/repo/pulls/PullLabelPanel.svelte";
+	import LabelPanel from "$lib/components/repo/LabelPanel.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
@@ -218,7 +218,7 @@
 	let comments = $derived(data.comments);
 	let commits = $derived(data.commits);
 
-	const mockLabels = [
+	const mockLabelColors = [
 		{ name: "enhancement", color: "#06b6d4" },
 		{ name: "bugfix", color: "#ef4444" },
 		{ name: "svelte", color: "#f97316" },
@@ -229,6 +229,19 @@
 		{ name: "workflows", color: "#6b7280" }
 	];
 
+	const allMockLabels = $derived(
+		mockLabelColors.map((label) => ({
+			...label,
+			href: `${pullsBase}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
+		}))
+	);
+
+	let mockLabelNames = $state(mockLabelColors.map((label) => label.name));
+
+	const mockLabels = $derived(
+		allMockLabels.filter((label) => mockLabelNames.includes(label.name))
+	);
+
 	const participants = $derived.by(() => {
 		const people: { did: string; handle?: string }[] = [pull.author];
 		for (const comment of comments) {
@@ -237,6 +250,12 @@
 		}
 		return people;
 	});
+
+	let mockAssigneeDid = $state<string | undefined>();
+
+	const mockAssignee = $derived(
+		participants.find((person) => person.did === mockAssigneeDid) ?? pull.author
+	);
 
 	// the commit rows are `[...commits, "base"]`, newest first, so row 0 is the newest commit
 	// and row `commits.length` is the base marker -- the exclusive bottom of a range
@@ -654,11 +673,16 @@
 					{/if}
 				{/snippet}
 			</Ticket>
-			<PullLabelPanel
+			<LabelPanel
 				uri={data.uri}
 				labels={mockLabels}
-				assignee={pull.author}
+				allLabels={allMockLabels}
+				assignee={mockAssignee}
+				assigneeOptions={participants}
 				{participants}
+				canEdit
+				onLabelsChange={(names) => (mockLabelNames = names)}
+				onAssigneeChange={(did) => (mockAssigneeDid = did)}
 			/>
 		</TabPanel>
 		{#if pull.versions.length}

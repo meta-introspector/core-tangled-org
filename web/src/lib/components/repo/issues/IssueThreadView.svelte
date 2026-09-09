@@ -34,7 +34,7 @@
 	import { getNotifications } from "$lib/notifications.svelte";
 	import CommentSection from "$lib/components/comment/CommentSection.svelte";
 	import type { CommentThread } from "$lib/components/comment/comments";
-	import IssueLabelPanel from "$lib/components/repo/issues/IssueLabelPanel.svelte";
+	import LabelPanel from "$lib/components/repo/LabelPanel.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -223,6 +223,6 @@
 	</div>
 
 	<div class="lg:col-span-2">
-		<IssueLabelPanel />
+		<LabelPanel uri={issue.uri} direction="vertical" />
 	</div>
 </div>
