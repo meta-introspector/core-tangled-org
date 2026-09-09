@@ -15,18 +15,47 @@ interface Env {
   ENVIRONMENT: string;
 }
 
+export function decodePayload(raw: string): unknown {
+  const trimmed = raw.trim();
+  if (trimmed.startsWith("{")) {
+    return JSON.parse(trimmed);
+  }
+  const base64 = trimmed.replace(/-/g, "+").replace(/_/g, "/");
+  const pad = base64.length % 4;
+  const padded = pad ? base64 + "=".repeat(4 - pad) : base64;
+  const bin = atob(padded);
+  const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+  const jsonStr = new TextDecoder().decode(bytes);
+  return JSON.parse(jsonStr);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
-    if (request.method !== "POST") {
+    const url = new URL(request.url);
+
+    let rawPayload: unknown;
+    if (request.method === "POST") {
+      try {
+        rawPayload = await request.json();
+      } catch {
+        return new Response("Invalid JSON body", { status: 400 });
+      }
+    } else if (request.method === "GET") {
+      const param = url.searchParams.get("payload");
+      if (!param) {
+        return new Response("Missing payload parameter", { status: 400 });
+      }
+      try {
+        rawPayload = decodePayload(param);
+      } catch {
+        return new Response("Invalid payload encoding", { status: 400 });
+      }
+    } else {
       return new Response("Method not allowed", { status: 405 });
     }
 
-    const url = new URL(request.url);
-    const cardType = url.pathname.split("/").pop();
-
     try {
-      const body = await request.json();
-      const payload = cardPayloadSchema.parse(body);
+      const payload = cardPayloadSchema.parse(rawPayload);
 
       let component;
       switch (payload.type) {
@@ -44,10 +73,12 @@ export default {
       }
 
       const cacheKeyUrl = new URL(request.url);
+      cacheKeyUrl.pathname = `/card/${payload.type}`;
+      cacheKeyUrl.search = "";
       cacheKeyUrl.searchParams.set("payload", JSON.stringify(payload));
       const cacheKey = new Request(cacheKeyUrl.toString(), { method: "GET" });
-      const cache = caches.default;
-      const cached = await cache.match(cacheKey);
+      const cache = typeof caches !== "undefined" ? caches.default : null;
+      const cached = cache ? await cache.match(cacheKey) : null;
 
       if (cached) {
         return cached;
@@ -58,11 +89,13 @@ export default {
       const response = new Response(pngBuffer as any, {
         headers: {
           "Content-Type": "image/png",
-          "Cache-Control": "public, max-age=3600",
+          "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
         },
       });
 
-      await cache.put(cacheKey, response.clone());
+      if (cache) {
+        await cache.put(cacheKey, response.clone());
+      }
 
       return response;
     } catch (error) {
@@ -79,12 +112,9 @@ export default {
       console.error("Error generating card:", error);
       const errorMessage =
         error instanceof Error ? error.message : String(error);
-      const errorStack = error instanceof Error ? error.stack : "";
-      console.error("Error stack:", errorStack);
       return new Response(
         JSON.stringify({
           error: errorMessage,
-          stack: errorStack,
         }),
         {
           status: 500,

@@ -19,11 +19,15 @@ export function FooterStats({
     reactionCount,
     commentCount,
 }: FooterStatsProps) {
-    const formattedDate = new Intl.DateTimeFormat("en-GB", {
-        day: "numeric",
-        month: "short",
-        year: "numeric",
-    }).format(new Date(createdAt));
+    const dateObj = createdAt ? new Date(createdAt) : null;
+    const isValidDate = dateObj && !isNaN(dateObj.getTime());
+    const formattedDate = isValidDate
+        ? new Intl.DateTimeFormat("en-GB", {
+            day: "numeric",
+            month: "short",
+            year: "numeric",
+        }).format(dateObj)
+        : null;
 
     const handleLength = authorHandle?.length ?? 0;
     const showReactions = handleLength <= 16;
@@ -46,7 +50,7 @@ export function FooterStats({
                     </span>
                 </Row>
             ) : null}
-            <StatItem Icon={Calendar} value={formattedDate} />
+            {formattedDate ? <StatItem Icon={Calendar} value={formattedDate} /> : null}
             {showReactions && reactionCount ? (
                 <StatItem Icon={SmilePlus} value={reactionCount} />
             ) : null}

@@ -14,6 +14,7 @@ export interface RepoInfo {
 	description?: string;
 	website?: string;
 	topics?: string[];
+	createdAt?: string;
 	source?: RepoSource;
 	defaultBranch: Promise<string>;
 }

@@ -199,11 +199,13 @@ export const load: PageLoad = async (event) => {
 	const viewerDid = parent.auth?.did;
 
 	const page = loadThread(ctx, uri, Promise.resolve(parent.repo), event.url.host, viewerDid);
+	let initialResult: IssueThreadResult | null = null;
 	if (!browser) {
 		const resolved = await page;
 		if (resolved.kind === "not-found") error(404, "Issue not found");
 		if (resolved.kind === "error") error(500, resolved.message);
+		initialResult = resolved;
 	}
 
-	return { page: stream(page) };
+	return { page: stream(page), initialResult };
 };
