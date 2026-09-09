@@ -29,3 +29,14 @@
 		onconfirm={() => {}}
 	/>
 </Story>
+
+<Story name="Primary confirm" asChild>
+	<ConfirmModal
+		open
+		variant="primary"
+		title="Publish this site?"
+		description="It becomes reachable at its domain right away."
+		confirmLabel="Publish"
+		onconfirm={() => {}}
+	/>
+</Story>
