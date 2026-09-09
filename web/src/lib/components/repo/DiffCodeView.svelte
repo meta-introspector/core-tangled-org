@@ -15,6 +15,7 @@
 
 	export interface CodeViewApi {
 		scrollToFile: (key: string) => number | undefined;
+		resync: () => void;
 	}
 
 	export interface CodeViewFile {
@@ -342,6 +343,8 @@
 		window.scrollTo({ top: dockTop() + top, behavior: "instant" });
 		return top;
 	};
+
+	export const resync = () => syncScroll();
 </script>
 
 {#if initError}
