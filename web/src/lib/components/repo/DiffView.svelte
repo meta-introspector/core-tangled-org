@@ -164,6 +164,7 @@
 					</div>
 				</aside>
 				<ResizeHandle
+					class={treeToggled === null ? "hidden sm:flex" : "flex"}
 					bind:width={treeWidth}
 					bind:resizing
 					min={TREE_MIN_WIDTH}

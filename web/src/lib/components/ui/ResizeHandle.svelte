@@ -9,6 +9,7 @@
 		side: "before" | "after";
 		resizing?: boolean;
 		"aria-label"?: string;
+		class?: string;
 	}
 
 	let {
@@ -18,7 +19,8 @@
 		resetTo,
 		side,
 		resizing = $bindable(false),
-		"aria-label": ariaLabel
+		"aria-label": ariaLabel,
+		class: className
 	}: Props = $props();
 
 	const clamp = (value: number) => Math.min(max ?? Infinity, Math.max(min, value));
@@ -53,7 +55,7 @@
 	aria-valuemax={max}
 	aria-label={ariaLabel}
 	data-resizing={resizing || undefined}
-	class="group hit-area-x-1 z-10 -mx-1 flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150"
+	class="group hit-area-x-1 z-10 -mx-1 flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 {className}"
 	onpointerdown={startResize}
 	ondblclick={() => {
 		if (resetTo !== undefined) width = resetTo;
