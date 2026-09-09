@@ -6,12 +6,10 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
 	import { fetchVouchesPage } from "$lib/components/profile/pages";
-	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
-	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 	import OrganizationChrome from "$lib/components/profile/organization/OrganizationChrome.svelte";
+	import UserProfileChrome from "$lib/components/profile/UserProfileChrome.svelte";
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
@@ -90,26 +88,15 @@
 			{content}
 		/>
 	{:else}
-		<ProfileTabs handle={identity.handle} active={activeTab} {counts} />
-		<TabPanel as="div" padded={false} class="grid md:grid-cols-11 md:gap-4 md:p-6">
-			<aside
-				class="p-6 md:col-span-3 md:p-0 {activeTab !== 'overview' ? 'hidden md:block' : ''}"
-			>
-				<ProfileCard
-					{identity}
-					{profile}
-					followers={counts.followers}
-					following={counts.following}
-					{viewerFollowRkey}
-					{viewerVouch}
-					{networkVouches}
-				/>
-			</aside>
-			<div
-				class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0"
-			>
-				{@render content()}
-			</div>
-		</TabPanel>
+		<UserProfileChrome
+			{identity}
+			{profile}
+			{counts}
+			{viewerFollowRkey}
+			{viewerVouch}
+			{networkVouches}
+			{activeTab}
+			{content}
+		/>
 	{/if}
 {/if}

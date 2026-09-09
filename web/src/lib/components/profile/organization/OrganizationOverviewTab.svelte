@@ -1,13 +1,9 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
-	import ArrowRight from "$icon/arrow-right";
-	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import PinnedRepositories from "$lib/components/profile/PinnedRepositories.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
-	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 	import {
@@ -66,26 +62,7 @@
 		</div>
 	</section>
 
-	<section class="space-y-2 md:col-span-2">
-		<h2 class="px-2 typography-paragraph-regular font-medium">Pinned repositories</h2>
-		{#if repositories.length > 0}
-			<div class="grid gap-2 md:grid-cols-2">
-				{#each repositories as repo (repo.repoDid || repo.rkey || repo.name)}
-					<RepoCard {repo} starButton={false} showOwner={false} />
-				{/each}
-			</div>
-			<div class="flex justify-end pt-2">
-				<Button
-					variant="ghost"
-					href={resolve(repositoriesHref as "/")}
-					icon={ArrowRight}
-					iconSide="right"
-				>
-					View all repositories
-				</Button>
-			</div>
-		{:else}
-			<EmptyState message="No pinned repositories." />
-		{/if}
-	</section>
+	<div class="md:col-span-2">
+		<PinnedRepositories {repositories} {handle} href={repositoriesHref} />
+	</div>
 </div>

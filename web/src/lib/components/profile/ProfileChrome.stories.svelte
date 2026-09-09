@@ -1,11 +1,15 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
-	import RepoListTab from "$lib/components/profile/tabs/RepoListTab.svelte";
 	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
 	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
+	import OverviewTab from "$lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
-	import type { ProfileCounts, RepoCardData } from "$lib/components/profile/types";
+	import type {
+		ProfileActivityData,
+		ProfileCounts,
+		RepoCardData
+	} from "$lib/components/profile/types";
 
 	const identity = { did: "did:plc:dawn", handle: "dawn.tngl.sh" };
 	const profile = {
@@ -40,7 +44,51 @@
 		pronouns: undefined,
 		location: undefined
 	} as ProfileRecord;
+	const activityShape = [
+		{ commits: 268, repos: 1, issues: 3, pulls: 6 },
+		{ commits: 431, repos: 0, issues: 5, pulls: 12 },
+		{ commits: 152, repos: 2, issues: 1, pulls: 4 },
+		{ commits: 604, repos: 0, issues: 7, pulls: 15 },
+		{ commits: 312, repos: 1, issues: 2, pulls: 8 },
+		{ commits: 1300, repos: 3, issues: 4, pulls: 10 }
+	];
+	const activity: ProfileActivityData = {
+		months: activityShape.map((month, index) => {
+			const monthsAgo = 5 - index;
+			return {
+				monthsAgo,
+				commits: month.commits,
+				repos: Array.from({ length: month.repos }, (_, repo) => ({
+					repoDid: `did:plc:repo-${monthsAgo}-${repo}`,
+					ownerHandle: identity.handle,
+					name: `${["knot", "spindle", "bobbin"][repo % 3]}-${monthsAgo}${repo}`,
+					forked: repo % 3 === 2
+				})),
+				issues: Array.from({ length: month.issues }, (_, issue) => ({
+					uri: `at://${identity.did}/sh.tangled.repo.issue/3mi${monthsAgo}${issue}`,
+					rkey: `3mi${monthsAgo}${issue}`,
+					title: "Knot mirror drops refs after a force push",
+					state: issue % 3 === 0 ? ("closed" as const) : ("open" as const),
+					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+				})),
+				pulls: Array.from({ length: month.pulls }, (_, pull) => ({
+					uri: `at://${identity.did}/sh.tangled.repo.pull/3mp${monthsAgo}${pull}`,
+					rkey: `3mp${monthsAgo}${pull}`,
+					title: "Derive activity geometry from the measured width",
+					state: pull % 4 === 3 ? ("open" as const) : ("merged" as const),
+					repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+				}))
+			};
+		}),
+		truncated: true
+	};
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
+	const userOverview = async ({ canvas }: PlayContext) => {
+		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
+		await expect(canvas.getByRole("heading", { name: "Activity" })).toBeVisible();
+		await expect(canvas.getByText("1.3k commits")).toBeVisible();
+		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
+	};
 	const organizationOverview = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Repositories/ })).toBeVisible();
@@ -52,14 +100,14 @@
 </script>
 
 {#snippet content()}
-	<RepoListTab initial={repos} total={repos.length} did={identity.did} handle={identity.handle} />
+	<OverviewTab pinned={repos.slice(0, 4)} {activity} handle={identity.handle} />
 {/snippet}
 
 {#snippet organizationContent()}
 	<OrganizationOverviewTab pinned={repos.slice(0, 4)} handle={identity.handle} />
 {/snippet}
 
-<Story name="Skeleton fixture" asChild parameters={{ auth: true }}>
+<Story name="User overview" asChild play={userOverview} parameters={{ auth: true }}>
 	<ProfileChrome
 		{identity}
 		{profile}
@@ -67,7 +115,7 @@
 		viewerVouch={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
-		activeTab=""
+		activeTab="overview"
 		{content}
 	/>
 </Story>
