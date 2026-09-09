@@ -26,8 +26,9 @@
 	disabled={pending}
 	aria-pressed={reaction.isReacted}
 	onclick={ontoggle}
-	class={reaction.isReacted &&
-		"border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover"}
+	class={reaction.isReacted
+		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover"
+		: undefined}
 >
 	<span>{reaction.kind}</span>
 	<span>{formatCount(reaction.count)}</span>

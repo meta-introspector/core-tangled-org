@@ -175,10 +175,11 @@
 	/>
 {/snippet}
 
+{#snippet selfEditor()}
+	{@render commentEditor(thread.self, undefined, undefined)}
+{/snippet}
+
 <Card padding="none">
-	{#snippet selfEditor()}
-		{@render commentEditor(thread.self, undefined, undefined)}
-	{/snippet}
 	<div class="group relative">
 		<Comment
 			authorHandle={thread.self.authorHandle}
