@@ -1,23 +1,11 @@
 <script lang="ts">
-	import { goto } from "$app/navigation";
-	import { resolve } from "$app/paths";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoFilehistoryviewSkeletonFixture from "$lib/bones/repo-filehistoryview--skeleton-fixture.bones.json";
 	import FileHistoryView from "$lib/components/repo/FileHistoryView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import { encodePathSegments } from "$lib/components/repo/urls";
+	import { gotoPage } from "$lib/pagination.svelte";
 
 	let { data } = $props();
-
-	const changePage = (page: number) => {
-		void Promise.resolve(data.repo).then((repo) => {
-			void goto(
-				resolve(
-					`/${repo.ownerHandle}/${repo.name}/history/${encodeURIComponent(data.ref)}/${encodePathSegments(data.path)}${page > 1 ? `?page=${page}` : ""}` as "/"
-				)
-			);
-		});
-	};
 </script>
 
 <Pending>
@@ -33,6 +21,6 @@
 		commits={await data.commits}
 		page={data.page}
 		pageCount={await data.pageCount}
-		onPageChange={changePage}
+		onPageChange={gotoPage}
 	/>
 </Pending>

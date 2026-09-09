@@ -3,6 +3,7 @@ import { IdentityCache } from "$lib/api/identity";
 import { stream } from "$lib/api/load";
 import { listStars } from "$lib/api/records";
 import { didFromUri } from "$lib/api/uri";
+import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
 const LIMIT = 50;
@@ -16,24 +17,25 @@ export interface Starrer {
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
+	const page = pageParam(event.url);
+	const offset = offsetFor(page, LIMIT);
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
 	});
 
-	const starrers = repo.then(async (repo) => {
+	const resultPromise = repo.then(async (repo) => {
 		const repoDid = repo.repoDid;
+		if (!repoDid) return null;
 
-		// no repoDid means bobbin never indexed this repo, so there is nothing to list
-		if (!repoDid) {
-			return [] as Starrer[];
-		}
+		return listStars(ctx, repoDid, { limit: LIMIT, offset }).catch(() => null);
+	});
 
-		// TODO: paginate
-		const result = await listStars(ctx, repoDid, { limit: LIMIT }).catch(() => null);
+	const pages = resultPromise.then((res) => pageCount(res?.total ?? 0, LIMIT));
+
+	const starrers = resultPromise.then(async (result) => {
 		const items = result?.items ?? [];
-
 		const identity = new IdentityCache(ctx);
 		return Promise.all(
 			items.map(async (item): Promise<Starrer> => {
@@ -44,5 +46,9 @@ export const load: PageLoad = async (event) => {
 		);
 	});
 
-	return { starrers: stream(starrers) };
+	return {
+		page,
+		pageCount: stream(pages),
+		starrers: stream(starrers)
+	};
 };

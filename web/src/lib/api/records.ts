@@ -85,6 +85,7 @@ export interface PullListItem {
 
 export interface PullListPage {
 	cursor?: string | null;
+	total?: number;
 	items: PullListItem[];
 }
 
@@ -121,12 +122,13 @@ export const getPulls = (ctx: BobbinContext, pulls: readonly string[], init?: Xr
 
 export interface StarListPage {
 	cursor?: string | null;
+	total?: number;
 	items: RecordView<StarRecord>[];
 }
 
 export const listStars = (
 	ctx: BobbinContext,
 	subject: string,
-	filter: { limit?: number; cursor?: string; order?: "asc" | "desc" } = {},
+	filter: { limit?: number; cursor?: string; offset?: number; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
 ) => jsonGet<StarListPage>(ctx, "sh.tangled.feed.listStars", { subject, ...filter }, init);

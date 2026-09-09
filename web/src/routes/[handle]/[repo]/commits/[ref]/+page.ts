@@ -2,6 +2,7 @@ import { branches, gitTarget, log, tags } from "$lib/api/gitclient";
 import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
 import { tagsByCommitHash, toBranchSummary, toCommitSummary, toTagSummary } from "$lib/api/repo";
 import { stream } from "$lib/api/load";
+import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
 const COMMIT_LIMIT = 60;
@@ -11,10 +12,9 @@ export const load: PageLoad = async (event) => {
 	const repoPromise = Promise.resolve(parent.repo);
 	const ref = event.params.ref;
 
-	const rawPage = event.url.searchParams.get("page") ?? "";
-	const parsed = /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
-	const page = parsed >= 1 ? parsed : 1;
-	const cursor = page > 1 ? String((page - 1) * COMMIT_LIMIT) : undefined;
+	const page = pageParam(event.url);
+	const offset = offsetFor(page, COMMIT_LIMIT);
+	const cursor = offset !== undefined ? String(offset) : undefined;
 
 	const logPromise = repoPromise.then((repo) => {
 		const git = gitTarget(parent.publicConfig, repo, event.fetch);
@@ -29,12 +29,12 @@ export const load: PageLoad = async (event) => {
 		)
 	);
 	const totalCommits = logPromise.then((res) => res.total ?? 0);
-	const pageCount = logPromise.then((res) => {
+	const pages = logPromise.then((res) => {
 		const total = res.total ?? 0;
 		const count = res.commits?.length ?? 0;
 		return total > 0
-			? Math.ceil(total / COMMIT_LIMIT)
-			: page + (count === COMMIT_LIMIT ? 1 : 0);
+			? pageCount(total, COMMIT_LIMIT)
+			: discoveredPageCount(page, count === COMMIT_LIMIT);
 	});
 
 	const tagsPromise = repoPromise
@@ -64,7 +64,7 @@ export const load: PageLoad = async (event) => {
 	return {
 		ref,
 		page,
-		pageCount: stream(pageCount),
+		pageCount: stream(pages),
 		commits: stream(commits),
 		totalCommits: stream(totalCommits),
 		tagsByCommit: stream(tagsByCommit)

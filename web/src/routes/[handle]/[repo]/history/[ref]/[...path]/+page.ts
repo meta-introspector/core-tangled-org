@@ -4,6 +4,7 @@ import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
 import { stream } from "$lib/api/load";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { toCommitSummary } from "$lib/api/repo";
+import { pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
 const COMMIT_LIMIT = 50;
@@ -16,9 +17,7 @@ export const load: PageLoad = async (event) => {
 	const ref = event.params.ref;
 	const path = event.params.path;
 
-	const rawPage = event.url.searchParams.get("page") ?? "";
-	const parsed = /^\d+$/.test(rawPage) ? Number(rawPage) : 1;
-	const page = parsed >= 1 ? parsed : 1;
+	const page = pageParam(event.url);
 
 	// MOCK: the knot ignores log's `path`, so the history is invented from the
 	// repo's own authors. see $lib/api/fileHistory
@@ -36,10 +35,8 @@ export const load: PageLoad = async (event) => {
 		return mockFileHistory(repo.uri, path, authorsOf(sampled));
 	});
 
-	const pageCount = historyPromise.then((history) =>
-		Math.max(Math.ceil(history.length / COMMIT_LIMIT), 1)
-	);
-	const commits = Promise.all([historyPromise, pageCount]).then(([history, count]) => {
+	const pages = historyPromise.then((history) => pageCount(history.length, COMMIT_LIMIT));
+	const commits = Promise.all([historyPromise, pages]).then(([history, count]) => {
 		const shown = Math.min(page, count);
 		return history.slice((shown - 1) * COMMIT_LIMIT, shown * COMMIT_LIMIT);
 	});
@@ -49,6 +46,6 @@ export const load: PageLoad = async (event) => {
 		path,
 		page,
 		commits: stream(commits),
-		pageCount: stream(pageCount)
+		pageCount: stream(pages)
 	};
 };

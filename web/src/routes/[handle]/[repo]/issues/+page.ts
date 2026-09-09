@@ -7,47 +7,51 @@ import type { IssueListPage } from "$lib/api/issue";
 import { stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
+import { offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
+
+const ISSUE_LIMIT = 30;
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 	const state = event.url.searchParams.get("state") === "closed" ? "closed" : "open";
-	const cursor = event.url.searchParams.get("cursor");
+	const page = pageParam(event.url);
+	const offset = offsetFor(page, ISSUE_LIMIT);
 	const viewerDid = parent.auth?.did;
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
 	});
 
-	// returned unawaited so the page can paint its skeleton, ssr still waits for them
-	const issues = repo.then(async (r) => {
+	const issuesResult = repo.then(async (r) => {
 		const repoDid = r.repoDid;
-		if (!repoDid) return [] as IssueSummary[];
-		return cached(`issues:${viewerDid}:${repoDid}:${state}:${cursor ?? ""}`, 30_000, () =>
+		if (!repoDid) return null;
+		return cached(`issues:${viewerDid}:${repoDid}:${state}:${page}`, 30_000, () =>
 			enrich<IssueListPage>(ctx, {
 				xrpc: "sh.tangled.repo.listIssues",
-				params: { subject: repoDid, state },
+				params: { subject: repoDid, state, limit: ISSUE_LIMIT, offset },
 				enrich: [target(ISSUE_AUTHOR_DOCS, ["items[].uri"])]
-			}).then((page) =>
-				page.output.items.map((item): IssueSummary => {
-					const author = authorOf(page.data, item.uri, ISSUE_AUTHOR_DOCS);
-					return {
-						uri: item.uri,
-						rkey: rkeyFromUri(item.uri),
-						title: item.value.title,
-						state: item.state === "closed" ? "closed" : "open",
-						authorDid: author.did,
-						authorHandle: author.handle,
-						createdAt: item.value.createdAt,
-						commentCount: item.commentCount
-					};
-				})
-			)
+			})
 		);
 	});
 
-	// the layout only knows the open count, the closed tab needs its own
+	const issues = issuesResult.then((result) =>
+		(result?.output.items ?? []).map((item): IssueSummary => {
+			const author = authorOf(result!.data, item.uri, ISSUE_AUTHOR_DOCS);
+			return {
+				uri: item.uri,
+				rkey: rkeyFromUri(item.uri),
+				title: item.value.title,
+				state: item.state === "closed" ? "closed" : "open",
+				authorDid: author.did,
+				authorHandle: author.handle,
+				createdAt: item.value.createdAt,
+				commentCount: item.commentCount
+			};
+		})
+	);
+
 	const closedCount = repo.then(async (r) => {
 		const repoDid = r.repoDid;
 		if (!repoDid) return 0;
@@ -58,8 +62,19 @@ export const load: PageLoad = async (event) => {
 			.catch(() => 0);
 	});
 
+	const countPromise =
+		state === "closed" ? closedCount : Promise.resolve(parent.counts).then((c) => c.issues);
+	const pages = issuesResult.then((res) => {
+		if (!res) return 1;
+		const total = res.output.total;
+		if (total != null) return pageCount(total, ISSUE_LIMIT);
+		return countPromise.then((c) => pageCount(c, ISSUE_LIMIT));
+	});
+
 	return {
 		state: state as "open" | "closed",
+		page,
+		pageCount: stream(pages),
 		issues: stream(issues),
 		openCount: stream(Promise.resolve(parent.counts).then((c) => c.issues)),
 		closedCount: stream(closedCount)
