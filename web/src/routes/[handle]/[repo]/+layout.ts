@@ -92,6 +92,7 @@ export const load: LayoutLoad = async (event) => {
 			knot: record.knot,
 			spindle: record.spindle,
 			description: record.description,
+			createdAt: record.createdAt,
 			website: record.website,
 			topics: record.topics,
 			defaultBranch: stream(

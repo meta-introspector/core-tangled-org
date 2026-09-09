@@ -10,6 +10,8 @@
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Meta from "$lib/components/seo/Meta.svelte";
+	import { issueCard } from "$lib/seo/og";
+	import { avatarUrl } from "$lib/avatar";
 
 	let { data }: { data: PageData } = $props();
 
@@ -34,8 +36,9 @@
 	const repoName = $derived(
 		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
 	);
+	const currentResult = $derived(asyncPageResult ?? (data as any).initialResult);
 	const issueData = $derived(
-		asyncPageResult?.kind === "ok" ? asyncPageResult.issue : null
+		currentResult?.kind === "ok" ? currentResult.issue : null
 	);
 	const issueTitle = $derived(issueData?.title || "Issue");
 	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
@@ -46,7 +49,7 @@
 	);
 </script>
 
-<Meta title={pageTitle} description={issueDesc} type="article" />
+<Meta title={pageTitle} description={issueDesc} type="article" image={issueData && resolvedRepo ? issueCard(resolvedRepo, { ...issueData, commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0 }) : undefined} />
 
 <Pending>
 	{#snippet skeleton()}

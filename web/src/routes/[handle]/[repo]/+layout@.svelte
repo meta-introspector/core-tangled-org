@@ -11,6 +11,8 @@
 	import Error from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Meta from "$lib/components/seo/Meta.svelte";
+	import { repoCard } from "$lib/seo/og";
+	import { avatarUrl } from "$lib/avatar";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	let { children, data } = $props();
@@ -75,6 +77,11 @@
 		...(repoDesc ? { description: repoDesc } : {})
 	});
 
+	const isCustomOgChildRoute = $derived(
+		(page.route.id ?? "").includes("/issues/[aturi]") ||
+		(page.route.id ?? "").includes("/pulls/[aturi]")
+	);
+
 	const activeTab = $derived.by(() => {
 		const segment = page.route.id?.split("/")[3] ?? "";
 		return ["issues", "pulls", "pipelines", "settings"].includes(segment)
@@ -137,12 +144,15 @@
 	});
 </script>
 
+{#if !isCustomOgChildRoute}
 <Meta
 	title={repoTitle}
 	description={repoDescription}
 	canonical={canonicalRepoUrl}
 	jsonLd={softwareSchema}
+	image={(resolvedRepo || repoMeta) ? repoCard((resolvedRepo || repoMeta)!) : undefined}
 />
+{/if}
 <svelte:head>
 	{#if repoMeta}
 		<meta name="vcs:clone" content={metaUrl} />
