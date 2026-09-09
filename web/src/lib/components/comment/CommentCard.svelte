@@ -9,6 +9,7 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
@@ -94,10 +95,21 @@
 		ondeleted?.(comment.uri);
 	});
 
-	const handleDelete = (comment: CommentView) => {
+	let deleteConfirmOpen = $state(false);
+	let commentPendingDelete = $state<CommentView | null>(null);
+	let commentPendingDeleteNoun = $state<"comment" | "reply">("comment");
+
+	const handleDelete = (comment: CommentView, noun: "comment" | "reply") => {
 		if (deleteSelected.loading) return;
-		if (!confirm("Delete this comment? This cannot be undone.")) return;
-		void deleteSelected.run(comment);
+		commentPendingDelete = comment;
+		commentPendingDeleteNoun = noun;
+		deleteConfirmOpen = true;
+	};
+
+	const deleteSelectedConfirmed = async () => {
+		if (!commentPendingDelete) return;
+		await deleteSelected.run(commentPendingDelete);
+		if (!deleteSelected.error) deleteConfirmOpen = false;
 	};
 </script>
 
@@ -127,7 +139,7 @@
 						danger={true}
 						disabled={deleteSelected.loading &&
 							deleteSelected.args?.[0].uri === comment.uri}
-						onclick={() => handleDelete(comment)}
+						onclick={() => handleDelete(comment, noun)}
 					>
 						Delete {noun}
 					</DropdownItem>
@@ -280,3 +292,12 @@
 		</div>
 	{/if}
 </Card>
+
+<ConfirmModal
+	bind:open={deleteConfirmOpen}
+	title="Delete {commentPendingDeleteNoun}?"
+	description="This cannot be undone."
+	confirmLabel="Delete"
+	loading={deleteSelected.loading}
+	onconfirm={deleteSelectedConfirmed}
+/>

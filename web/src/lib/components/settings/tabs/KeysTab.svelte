@@ -13,6 +13,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -60,10 +61,19 @@
 		}));
 	});
 
-	const remove = (key: ListedRecord<PublicKeyRecord>) => {
+	let deleteConfirmOpen = $state(false);
+	let keyPendingDelete = $state<ListedRecord<PublicKeyRecord> | null>(null);
+
+	const confirmDelete = (key: ListedRecord<PublicKeyRecord>) => {
 		if (!auth.agent || removeKey.loading) return;
-		if (!confirm(`Are you sure you want to delete the key ${key.value.name}?`)) return;
-		void removeKey.run(key);
+		keyPendingDelete = key;
+		deleteConfirmOpen = true;
+	};
+
+	const removeSelected = async () => {
+		if (!keyPendingDelete) return;
+		await removeKey.run(keyPendingDelete);
+		if (!removeKey.error) deleteConfirmOpen = false;
 	};
 </script>
 
@@ -107,7 +117,7 @@
 						variant="danger"
 						icon={Trash}
 						loading={removeKey.loading && removeKey.args?.[0].rkey === k.rkey}
-						onclick={() => remove(k)}
+						onclick={() => confirmDelete(k)}
 					>
 						Delete
 					</Button>
@@ -116,3 +126,14 @@
 		</SettingsList>
 	{/if}
 </div>
+
+<ConfirmModal
+	bind:open={deleteConfirmOpen}
+	title="Delete key?"
+	description={keyPendingDelete
+		? `Are you sure you want to delete the key ${keyPendingDelete.value.name}?`
+		: undefined}
+	confirmLabel="Delete"
+	loading={removeKey.loading}
+	onconfirm={removeSelected}
+/>
