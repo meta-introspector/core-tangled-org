@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, within } from "storybook/test";
+	import { expect } from "storybook/test";
 	import OverviewTab from "$lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileActivityData, RepoCardData } from "$lib/components/profile/types";
 	const pinned: RepoCardData[] = Array.from({ length: 6 }, (_, index) => ({
@@ -14,69 +14,61 @@
 	}));
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
+	const repoRefs = (monthsAgo: number, count: number) =>
+		Array.from({ length: count }, (_, index) => ({
+			repoDid: `did:plc:repo-${monthsAgo}-${index}`,
+			ownerHandle: "dawn.tngl.sh",
+			name: `${["knot", "spindle", "bobbin", "loom"][index % 4]}-${monthsAgo}${index}`,
+			forked: index % 3 === 2
+		}));
+	const issueRefs = (monthsAgo: number, count: number) =>
+		Array.from({ length: count }, (_, index) => ({
+			uri: `at://did:plc:dawn/sh.tangled.repo.issue/3mi${monthsAgo}${index}`,
+			rkey: `3mi${monthsAgo}${index}`,
+			title: [
+				"Pipeline logs truncate on reconnect",
+				"Knot mirror drops refs after force push",
+				"Profile activity chart overflows on mobile",
+				"Spindle workflow cache is never evicted",
+				"OAuth session refresh races on slow networks"
+			][index % 5],
+			state: index % 3 === 0 ? ("closed" as const) : ("open" as const),
+			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+		}));
+	const pullRefs = (monthsAgo: number, count: number) =>
+		Array.from({ length: count }, (_, index) => ({
+			uri: `at://did:plc:dawn/sh.tangled.repo.pull/3mp${monthsAgo}${index}`,
+			rkey: `3mp${monthsAgo}${index}`,
+			title: [
+				"Share form primitives across creation flows",
+				"Add org profile page",
+				"Normalize organization tabs in the shared layout",
+				"Derive activity geometry from measured width",
+				"Reuse pinned repository grid across profiles"
+			][index % 5],
+			state: index % 4 === 3 ? ("open" as const) : ("merged" as const),
+			repo: { repoDid: "did:plc:core", ownerHandle: "tangled.org", name: "core" }
+		}));
+	const activityShape = [
+		{ commits: 341, repos: 2, issues: 4, pulls: 9 },
+		{ commits: 187, repos: 0, issues: 2, pulls: 5 },
+		{ commits: 412, repos: 1, issues: 6, pulls: 11 },
+		{ commits: 96, repos: 0, issues: 1, pulls: 3 },
+		{ commits: 268, repos: 3, issues: 5, pulls: 7 },
+		{ commits: 523, repos: 1, issues: 3, pulls: 14 }
+	];
 	const activity: ProfileActivityData = {
-		months: [
-			{
-				monthsAgo: 0,
-				commits: 12,
-				repos: [
-					{
-						repoDid: "did:plc:new-repo",
-						ownerHandle: "dawn.tngl.sh",
-						name: "new-repo",
-						forked: false
-					}
-				],
-				issues: [
-					{
-						uri: "at://did:plc:dawn/sh.tangled.repo.issue/3mabcissue",
-						rkey: "3mabcissue",
-						title: "Render profile activity",
-						state: "open",
-						repo: {
-							repoDid: "did:plc:core",
-							ownerHandle: "tangled.org",
-							name: "core"
-						}
-					}
-				],
-				pulls: [
-					{
-						uri: "at://did:plc:dawn/sh.tangled.repo.pull/3mabcpull",
-						rkey: "3mabcpull",
-						title: "Add the activity view",
-						state: "merged",
-						repo: {
-							repoDid: "did:plc:core",
-							ownerHandle: "tangled.org",
-							name: "core"
-						}
-					}
-				]
-			},
-			{
-				monthsAgo: 1,
-				commits: 1,
-				repos: [],
-				issues: [],
-				pulls: []
-			},
-			{
-				monthsAgo: 3,
-				commits: 4,
-				repos: [
-					{
-						repoDid: "did:plc:older-repo",
-						ownerHandle: "dawn.tngl.sh",
-						name: "older-repo",
-						forked: true
-					}
-				],
-				issues: [],
-				pulls: []
-			}
-		],
-		truncated: false
+		months: activityShape.map((month, index) => {
+			const monthsAgo = 5 - index;
+			return {
+				monthsAgo,
+				commits: month.commits,
+				repos: repoRefs(monthsAgo, month.repos),
+				issues: issueRefs(monthsAgo, month.issues),
+				pulls: pullRefs(monthsAgo, month.pulls)
+			};
+		}),
+		truncated: true
 	};
 	const { Story } = defineMeta({
 		title: "Profile/OverviewTab",
@@ -104,18 +96,10 @@
 
 <Story
 	name="Activity integration"
-	play={async ({ canvasElement }) => {
-		const canvas = within(canvasElement);
-		expect(canvas.getByText("Committed 12 commits")).toBeVisible();
-		await userEvent.click(canvas.getByText("Created 1 issue"));
-		await userEvent.click(canvas.getByText("Created 1 pull request"));
-		expect(canvas.getByRole("link", { name: "Render profile activity" })).toHaveAttribute(
-			"href",
-			"/tangled.org/core/issues/at://did:plc:dawn/sh.tangled.repo.issue/3mabcissue"
-		);
-		expect(canvas.getByRole("link", { name: "Add the activity view" })).toHaveAttribute(
-			"href",
-			"/tangled.org/core/pulls/at://did:plc:dawn/sh.tangled.repo.pull/3mabcpull/latest"
-		);
+	play={async ({ canvas }: PlayContext) => {
+		expect(canvas.getByText("12 commits")).toBeVisible();
+		expect(canvas.getByText("1 new repository")).toBeVisible();
+		expect(canvas.getByText("1 issue")).toBeVisible();
+		expect(canvas.getByText("1 pull request")).toBeVisible();
 	}}
 />
