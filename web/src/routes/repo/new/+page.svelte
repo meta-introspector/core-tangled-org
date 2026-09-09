@@ -21,12 +21,10 @@
 
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
-		<h1 class="typography-heading-4 font-bold text-foreground-default">
-			Create a new repository
-		</h1>
+		<h1 class="typography-heading-4 font-bold text-foreground-default">Create a new repository</h1>
 		<p class="mb-1 typography-paragraph-small text-foreground-subtle">
-			Repositories contain a project's files and version history. All repositories are
-			publicly accessible.
+			Repositories contain a project's files and version history. All repositories are publicly
+			accessible.
 		</p>
 	</div>
 
@@ -34,6 +32,8 @@
 		<RepoCreationForm
 			class="p-6"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
+			delegationDid={data.publicConfig.delegationDid}
+			bobbinUrl={data.publicConfig.bobbinUrl}
 			knots={data.knots}
 			spindles={data.spindles}
 			submitLabel="Create repository"
