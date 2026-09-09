@@ -13,39 +13,19 @@
 		versions: PullSubmission[];
 		commits: CommitSummary[];
 		versionRange: Range;
-		showChangeIds?: boolean;
 		oncommitVersions: (range: Range) => void;
 		actions?: Snippet;
 	}
 
-	let {
-		versions,
-		commits,
-		versionRange,
-		showChangeIds = $bindable(true),
-		oncommitVersions,
-		actions
-	}: Props = $props();
+	let { versions, commits, versionRange, oncommitVersions, actions }: Props = $props();
 
 	const isInterdiff = $derived(versionRange.start != versionRange.end);
-	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
 </script>
 
 <div class="flex justify-between">
 	<div class="flex items-center gap-2 px-3 py-1">
 		<Layers class="size-4" />
-		{#if hasChangeIds}
-			<button
-				type="button"
-				class="cursor-pointer"
-				title={showChangeIds ? "Show commit hashes" : "Show change IDs"}
-				onclick={() => (showChangeIds = !showChangeIds)}
-			>
-				Changes
-			</button>
-		{:else}
-			<span>Commits</span>
-		{/if}
+		<span>Commits</span>
 		<Tag color="gray" size="regular">{commits.length}</Tag>
 		{#if isInterdiff}
 			<Tag icon={Circle} color="highlight" size="regular">Interdiff</Tag>
