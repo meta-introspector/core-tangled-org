@@ -5,7 +5,7 @@
 	import { resolve } from "$app/paths";
 	import { onDestroy, untrack } from "svelte";
 	import X from "$icon/x";
-	import { uploadProfileAvatar, putProfile } from "$lib/api/profile";
+	import { uploadProfileAvatar, putProfile, normalizeProfileLink } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { createPubKey, deletePubKey, sshFingerprint } from "$lib/api/settings";
 	import { getAuth } from "$lib/auth.svelte";
@@ -102,17 +102,7 @@
 			if (!saveDraft) {
 				record = { $type: "sh.tangled.actor.profile", bluesky: false };
 			} else {
-				const website = draft.website.trim();
-				let firstLink: string | undefined;
-				if (website) {
-					const url = new URL(
-						/^[a-z][a-z\d+.-]*:/i.test(website) ? website : `https://${website}`
-					);
-					if (url.protocol !== "http:" && url.protocol !== "https:") {
-						throw new Error("Website must use http or https.");
-					}
-					firstLink = url.toString();
-				}
+				const firstLink = normalizeProfileLink(draft.website);
 				const remainingLinks = loadedProfile?.links?.slice(1) ?? [];
 				const links = firstLink ? [firstLink, ...remainingLinks] : remainingLinks;
 				const avatar = draft.avatarFile
@@ -125,7 +115,7 @@
 					avatar,
 					description: draft.description.trim() || undefined,
 					pronouns: draft.pronouns.trim() || undefined,
-					links: links.length > 0 ? (links as ProfileRecord["links"]) : undefined
+					links: links.length > 0 ? links : undefined
 				};
 			}
 

@@ -22,7 +22,7 @@
 	backLabel="Profile"
 	backHref="/settings"
 	title="Upload or remove avatar"
-	description="Upload a new image (PNG or JPEG, max 5MB) or remove your current avatar."
+	description="Upload a new image (PNG or JPEG, max 1MB) or remove your current avatar."
 >
 	<SettingsList padding="small">
 		<FormRow label="Avatar">

@@ -10,7 +10,7 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import { getAuth } from "$lib/auth.svelte";
-	import { putProfile } from "$lib/api/profile";
+	import { putProfile, normalizeProfileLink, type ProfileLink } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
 
@@ -40,7 +40,9 @@
 			event.preventDefault();
 			const agent = auth.agent;
 			if (!agent) return;
-			const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
+			const cleanLinks = links
+				.map((link) => normalizeProfileLink(link.value))
+				.filter((link): link is ProfileLink => link !== undefined);
 			// put replaces the whole record, so carry unedited fields (avatar, pins, stats).
 			const record: ProfileRecord = {
 				...profile,
@@ -49,12 +51,12 @@
 				description: description.trim() || undefined,
 				pronouns: pronouns.trim() || undefined,
 				location: location.trim() || undefined,
-				links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
+				links: cleanLinks.length > 0 ? cleanLinks : undefined
 			};
 			await putProfile(agent, record);
 			onSaved(record);
 		},
-		() => "Could not save profile. Try again."
+		(cause) => (cause instanceof Error ? cause.message : "Could not save profile. Try again.")
 	);
 </script>
 
