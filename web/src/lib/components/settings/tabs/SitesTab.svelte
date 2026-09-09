@@ -8,6 +8,7 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -74,11 +75,16 @@
 	);
 	const actionError = $derived(claim.error ?? release.error);
 
-	const releaseDomainClaim = () => {
-		const domain = loaded.data;
-		if (!auth.agent || release.loading || !domain) return;
-		if (!confirm(`Release ${domain}? This removes all site data served from it.`)) return;
-		void release.run();
+	let releaseConfirmOpen = $state(false);
+
+	const confirmRelease = () => {
+		if (!auth.agent || release.loading || !loaded.data) return;
+		releaseConfirmOpen = true;
+	};
+
+	const releaseDomainClaim = async () => {
+		await release.run();
+		if (!release.error) releaseConfirmOpen = false;
 	};
 </script>
 
@@ -110,16 +116,17 @@
 				{#snippet tags()}
 					<Tag color="success" size="small" icon={Check}>Active</Tag>
 				{/snippet}
-				<Button
-					variant="danger"
-					icon={Unlink}
-					loading={release.loading}
-					onclick={releaseDomainClaim}
-				>
-					Release
-				</Button>
+				<Button variant="danger" icon={Unlink} onclick={confirmRelease}>Release</Button>
 			</SettingsRow>
 		</SettingsList>
+		<ConfirmModal
+			bind:open={releaseConfirmOpen}
+			title="Release domain?"
+			description={`Release ${loaded.data}? This removes all site data served from it.`}
+			confirmLabel="Release"
+			loading={release.loading}
+			onconfirm={releaseDomainClaim}
+		/>
 	{:else if loaded.data !== undefined}
 		<form class="flex w-full flex-col gap-4" onsubmit={claim.run}>
 			<FormRow
