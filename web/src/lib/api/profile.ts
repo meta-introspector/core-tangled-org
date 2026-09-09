@@ -1,4 +1,5 @@
-import { ok } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
+import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
 import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
@@ -52,4 +53,30 @@ export const putProfile = async (
 	record: ProfileRecord
 ): Promise<WrittenRecord> => {
 	return putRecord(agent, PROFILE_COLLECTION, "self", record);
+};
+
+// asks the account's own pds rather than bobbin: a fresh account is not indexed
+// yet, and a stale index answer here would overwrite a profile the user edited
+export const hasProfile = async (agent: OAuthUserAgent): Promise<boolean> => {
+	try {
+		await ok(
+			createClient(agent).call(getRecordSchema, {
+				params: { repo: agent.sub, collection: PROFILE_COLLECTION, rkey: "self" }
+			})
+		);
+		return true;
+	} catch (cause) {
+		if (cause instanceof ClientResponseError && cause.error === "RecordNotFound") return false;
+		throw cause;
+	}
+};
+
+// the counterpart of the home page's getProfile check that sends new users to
+// /welcome; accounts nobody logs into as themselves get their profile written here
+export const ensureProfile = async (
+	agent: OAuthUserAgent,
+	record: ProfileRecord
+): Promise<void> => {
+	if (await hasProfile(agent)) return;
+	await putProfile(agent, record);
 };
