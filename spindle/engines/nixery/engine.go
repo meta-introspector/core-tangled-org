@@ -311,10 +311,16 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		extraHosts = append(extraHosts, h+":host-gateway")
 	}
 
+	keepaliveTimeout := e.WorkflowTimeout() + 5*time.Minute
+	if keepaliveTimeout <= 0 {
+		keepaliveTimeout = 2 * time.Hour
+	}
+
 	resp, err := e.docker.ContainerCreate(ctx, &container.Config{
-		Image:      addl.image,
-		Cmd:        []string{"cat"},
-		OpenStdin:  true, // so cat stays alive :3
+		Image:     addl.image,
+		OpenStdin: true, // so cat stays alive :3
+		// unless its eating too much :(
+		Cmd:        []string{"timeout", fmt.Sprintf("%ds", int64(keepaliveTimeout.Seconds())), "cat"},
 		Tty:        false,
 		Hostname:   "spindle",
 		WorkingDir: workspaceDir,
