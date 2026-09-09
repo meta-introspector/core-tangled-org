@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Ellipsis from "$icon/ellipsis";
+	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
 	import MessageSquare from "$icon/message-square";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
@@ -63,15 +63,7 @@
 				<Link {onclick} class="truncate">{commit.subject}</Link>
 			</div>
 			{#if commit.body}
-				<button
-					type="button"
-					class="shrink-0 cursor-pointer rounded-sm bg-background-inset px-1 hover:bg-background-muted"
-					aria-expanded={expanded}
-					aria-label="Toggle commit body"
-					onclick={() => (expanded = !expanded)}
-				>
-					<Ellipsis class="size-3" aria-hidden="true" />
-				</button>
+				<CommitBodyToggle {expanded} onclick={() => (expanded = !expanded)} />
 			{/if}
 		</div>
 
