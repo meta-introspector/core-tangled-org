@@ -36,7 +36,7 @@
 		description?: string;
 		size?: ModalVariants["size"];
 		class?: string;
-		children: Snippet;
+		children?: Snippet;
 		footer?: Snippet;
 	}
 
@@ -111,7 +111,7 @@
 		</div>
 	{/if}
 
-	{@render children()}
+	{@render children?.()}
 
 	{#if footer}
 		<div class={classes.footer()}>{@render footer()}</div>
