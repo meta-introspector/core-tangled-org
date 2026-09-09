@@ -40,7 +40,6 @@
 		reactionsAlwaysShow?: boolean;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
-		// rendered after the built-in edit/delete pair, for actions that are not acl-gated
 		extraActions?: Snippet;
 		extraInfo?: Snippet;
 	}
