@@ -66,7 +66,9 @@
 		timer = setTimeout(() => (status = "idle"), timeout);
 	};
 
-	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
+	const iconSize = $derived(
+		size === "large" ? "size-5" : size === "mini" ? "size-3.5" : "size-4"
+	);
 	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
 	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
 	const labels = $derived<[CopyStatus, string][]>([
