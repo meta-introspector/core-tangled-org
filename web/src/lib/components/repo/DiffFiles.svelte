@@ -145,6 +145,7 @@
 		const file = diff.files.find((candidate) => candidate.name === path);
 		return file ? view?.scrollToFile(file.key) : undefined;
 	};
+	export const resync = () => view?.resync();
 	jumpToAnchoredFile(jumpToFile);
 </script>
 

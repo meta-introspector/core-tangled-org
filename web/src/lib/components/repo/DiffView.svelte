@@ -23,6 +23,8 @@
 	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import { browser } from "$app/environment";
+	import { tick } from "svelte";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -56,7 +58,8 @@
 		stickyOffset = 0
 	}: Props = $props();
 
-	let treeOpen = $state(true);
+	const SM = 640;
+	let treeToggled = $state<boolean | null>(null);
 	const TREE_WIDTH = 250;
 	const TREE_MIN_WIDTH = 200;
 	const TREE_MAX_WIDTH = 560;
@@ -91,12 +94,14 @@
 	const stickyTop = $derived(stickyOffset ? stickyOffset + GAP : 0);
 	const maxHeight = $derived(stickyTop ? `calc(100svh - ${stickyTop + GAP}px)` : "100svh");
 	const dockOffset = $derived(stickyTop || GAP);
+	const measureDock = () => {
+		if (!shell) return;
+		dock = window.scrollY + shell.getBoundingClientRect().top - dockOffset;
+	};
 	$effect(() => {
 		const element = shell;
 		if (!element) return;
-		const measure = () => {
-			dock = window.scrollY + element.getBoundingClientRect().top - dockOffset;
-		};
+		const measure = measureDock;
 		measure();
 		const observer = new ResizeObserver(measure);
 		observer.observe(element);
@@ -116,8 +121,24 @@
 
 	// the scroller lives two levels down; the page's conflict list and this
 	// component's file tree both reach it through here
-	let files = $state<{ jumpToFile: (path: string) => number | undefined }>();
+	let files = $state<{
+		jumpToFile: (path: string) => number | undefined;
+		resync: () => void;
+	}>();
 	export const jumpToFile = (path: string): number | undefined => files?.jumpToFile(path);
+
+	const selectFromTree = (path: string): number | undefined => {
+		if (!browser || window.innerWidth >= SM) return jumpToFile(path);
+		treeToggled = false;
+		void (async () => {
+			await tick();
+			files?.resync();
+			await tick();
+			measureDock();
+			jumpToFile(path);
+		})();
+		return undefined;
+	};
 
 	let openStates = $state<Record<string, boolean>>({});
 	const isOpen = (key: string) => openStates[key] ?? true;
@@ -137,13 +158,18 @@
 			style="top: {stickyTop}px; max-height: {maxHeight}"
 		>
 			<!-- file tree -->
-			{#if treeOpen}
-				<aside class="flex min-h-0 shrink-0 flex-col" style:width="{treeWidth}px">
+			{#if treeToggled !== false}
+				<aside
+					class="{treeToggled === null
+						? 'hidden sm:flex'
+						: 'flex'} min-h-0 w-full shrink-0 flex-col sm:w-(--tree-width)"
+					style:--tree-width="{treeWidth}px"
+				>
 					<div class="flex min-h-14 items-center bg-background-default py-2">
 						<Button
 							icon={PanelLeftClose}
 							title="Collapse file tree"
-							onclick={() => (treeOpen = false)}
+							onclick={() => (treeToggled = false)}
 							variant="ghost"
 						/>
 					</div>
@@ -151,7 +177,7 @@
 						class="min-h-0 shrink grow basis-auto scrollbar-gutter-stable overflow-y-auto"
 					>
 						{#if diff}
-							<DiffFileTree files={diff.files} onSelect={jumpToFile} />
+							<DiffFileTree files={diff.files} onSelect={selectFromTree} />
 						{/if}
 					</div>
 				</aside>
@@ -161,7 +187,7 @@
 					aria-valuenow={treeWidth}
 					aria-valuemin={TREE_MIN_WIDTH}
 					aria-valuemax={TREE_MAX_WIDTH}
-					class="group hit-area-x-1 z-10 -mx-1 flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 hover:bg-background-subtle"
+					class="group hit-area-x-1 z-10 -mx-1 hidden w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 hover:bg-background-subtle sm:flex"
 					onpointerdown={startResize}
 					ondblclick={() => (treeWidth = TREE_WIDTH)}
 				>
@@ -173,20 +199,25 @@
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
-			<div class="flex min-h-0 min-w-0 flex-1 flex-col">
+			<div
+				class="{treeToggled === true
+					? 'hidden sm:flex'
+					: 'flex'} min-h-0 min-w-0 flex-1 flex-col"
+			>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
 					class="@container/toolbar flex min-h-14 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
 				>
-					<div class="{treeOpen ? 'pl-1' : ''} flex items-center gap-3">
-						{#if !treeOpen}
+					<div class="{treeToggled === false ? '' : 'sm:pl-1'} flex items-center gap-3">
+						{#if treeToggled !== true}
 							<Button
 								title="Expand file tree"
 								icon={ListTree}
-								onclick={() => (treeOpen = true)}
+								onclick={() => (treeToggled = true)}
 								variant="ghost"
+								class={treeToggled === false ? undefined : "sm:hidden"}
 							/>
 						{/if}
 						{#if diff}
