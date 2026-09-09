@@ -34,6 +34,24 @@ export const getTrendingWithViewerState = (
 		init
 	);
 
+export type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
+
+export const normalizeProfileLink = (raw: string): ProfileLink | undefined => {
+	const trimmed = raw.trim();
+	if (!trimmed) return undefined;
+
+	let url: URL;
+	try {
+		url = new URL(/^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`);
+	} catch {
+		throw new Error("Website must be a valid URL.");
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") {
+		throw new Error("Website must use http or https.");
+	}
+	return url.toString() as ProfileLink;
+};
+
 export const uploadProfileAvatar = async (
 	agent: OAuthUserAgent,
 	image: Blob

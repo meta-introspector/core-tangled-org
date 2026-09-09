@@ -1,8 +1,8 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
 import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
 import { TYPE_VIEWER } from "$lib/api/enrich";
-import { getTrendingWithViewerState } from "$lib/api/profile";
+import { getTrendingWithViewerState, normalizeProfileLink } from "$lib/api/profile";
 
 it("gets viewer-neutral trending data with relationship state in the enrichment sidecar", async () => {
 	const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
@@ -32,5 +32,30 @@ it("gets viewer-neutral trending data with relationship state in the enrichment 
 				targets: ["repos[].did"]
 			}
 		]
+	});
+});
+
+describe("normalizeProfileLink", () => {
+	it("treats blank input as no link", () => {
+		expect(normalizeProfileLink("")).toBeUndefined();
+		expect(normalizeProfileLink("   ")).toBeUndefined();
+	});
+
+	it("assumes https for a bare domain", () => {
+		expect(normalizeProfileLink("example.com")).toBe("https://example.com/");
+	});
+
+	it("keeps an explicit scheme and normalizes the url", () => {
+		expect(normalizeProfileLink("  http://example.com/a  ")).toBe("http://example.com/a");
+		expect(normalizeProfileLink("https://example.com")).toBe("https://example.com/");
+	});
+
+	it("rejects non-http(s) schemes", () => {
+		expect(() => normalizeProfileLink("mailto:someone@example.com")).toThrow(/http or https/);
+		expect(() => normalizeProfileLink("javascript:alert(1)")).toThrow(/http or https/);
+	});
+
+	it("rejects input that is not a url", () => {
+		expect(() => normalizeProfileLink("http://")).toThrow(/valid URL/);
 	});
 });
