@@ -8,6 +8,7 @@
 	import Link from "$icon/link";
 	import Pencil from "$icon/pencil";
 	import Rss from "$icon/rss";
+	import Building2 from "$icon/building-2";
 	import { resolve } from "$app/paths";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -69,6 +70,12 @@
 
 	<div class="col-span-2">
 		<div class="flex flex-row flex-nowrap items-center gap-2">
+			{#if shown?.isOrganization}
+				<span class="shrink-0" title="Organization">
+					<Building2 class="size-5" aria-hidden="true" />
+					<span class="sr-only">Organization</span>
+				</span>
+			{/if}
 			<h1 title={identity.handle} class="min-w-0 truncate typography-heading-4 font-bold">
 				{identity.handle}
 			</h1>
