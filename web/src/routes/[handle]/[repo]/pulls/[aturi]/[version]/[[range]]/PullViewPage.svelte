@@ -648,7 +648,11 @@
 					</div>
 				</div>
 				{#if !discussionOpen}
-					<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
+					<Button
+						variant="ghost"
+						icon={MessagesSquare}
+						onclick={() => (discussionOpen = true)}
+					/>
 				{/if}
 			</div>
 		</div>
@@ -672,7 +676,11 @@
 						<span role="status" class="text-sm text-foreground-danger">{subError}</span>
 					{/if}
 					{#if !discussionOpen}
-						<Button icon={MessagesSquare} onclick={() => (discussionOpen = true)} />
+						<Button
+							variant="ghost"
+							icon={MessagesSquare}
+							onclick={() => (discussionOpen = true)}
+						/>
 					{/if}
 				{/snippet}
 			</Ticket>
