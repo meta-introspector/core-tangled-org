@@ -39,11 +39,7 @@
 	}
 </script>
 
-<div
-	class="flex flex-col gap-2 rounded-sm border-border-default p-2 {active
-		? 'border text-foreground-default'
-		: 'text-foreground-muted'}"
->
+<div class="flex flex-col gap-2 p-2 {active ? 'text-foreground-default' : 'text-foreground-muted'}">
 	<header class="flex h-8 items-center justify-between">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
 		<User
