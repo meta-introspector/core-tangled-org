@@ -58,7 +58,7 @@
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
-					<div class="flex h-6 items-center justify-between">
+					<div class="flex h-6 items-center justify-between px-2">
 						<div class="flex items-center gap-2">
 							<span class:text-foreground-muted={!isActive}>v{group.version}</span>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
