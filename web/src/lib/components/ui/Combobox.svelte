@@ -46,6 +46,9 @@
 		options: SelectOption[];
 		value?: string;
 		onSelect?: (value: string) => void;
+		multiple?: boolean;
+		values?: string[];
+		onToggle?: (value: string) => void;
 		placeholder?: string;
 		searchPlaceholder?: string;
 		emptyLabel?: string;
@@ -69,6 +72,9 @@
 		options,
 		value = $bindable(""),
 		onSelect,
+		multiple = false,
+		values = $bindable([]),
+		onToggle,
 		placeholder = "Select an option",
 		searchPlaceholder = "Filter…",
 		emptyLabel = "No matches",
@@ -133,7 +139,18 @@
 	);
 
 	const selected = $derived(options.find((option) => option.value === value));
-	const triggerLabel = $derived(selected ? (selected.label ?? selected.value) : value);
+	const isSelected = (option: SelectOption) =>
+		multiple ? values.includes(option.value) : option.value === value;
+	const triggerLabel = $derived(
+		multiple
+			? options
+					.filter((option) => values.includes(option.value))
+					.map((option) => option.label ?? option.value)
+					.join(", ")
+			: selected
+				? (selected.label ?? selected.value)
+				: value
+	);
 
 	const classes = $derived(combobox({ placeholder: triggerLabel === "" || undefined }));
 	const field = $derived(selectField({ error, disabled }));
@@ -161,20 +178,29 @@
 
 	const select = (option: SelectOption) => {
 		if (option.disabled) return;
+		if (multiple) {
+			values = values.includes(option.value)
+				? values.filter((picked) => picked !== option.value)
+				: [...values, option.value];
+			onToggle?.(option.value);
+			return;
+		}
 		value = option.value;
 		onSelect?.(option.value);
 		close();
 		triggerEl?.focus();
 	};
 
-	const onToggle = (event: Event) => {
+	const onPanelToggle = (event: Event) => {
 		const { newState } = event as ToggleEvent;
 		open = newState === "open";
 		if (!open) return;
 
 		search = "";
 		onSearch?.("");
-		const selectedIndex = options.findIndex((option) => option.value === value);
+		const selectedIndex = multiple
+			? visible.findIndex((option) => values.includes(option.value))
+			: options.findIndex((option) => option.value === value);
 		setActive(selectable.includes(selectedIndex) ? selectedIndex : (selectable[0] ?? -1), true);
 		void tick().then(() => searchEl?.focus());
 	};
@@ -263,7 +289,7 @@
 		id={panelId}
 		data-align={align}
 		popover="auto"
-		ontoggle={onToggle}
+		ontoggle={onPanelToggle}
 		style="position-anchor: {anchorName}"
 		class={classes.panel({ class: panelClass })}
 		{@attach popoverOrigin(
@@ -298,6 +324,7 @@
 			id={listId}
 			role="listbox"
 			aria-label={label}
+			aria-multiselectable={multiple || undefined}
 			class="{classes.list()} {listClass}"
 		>
 			{#each rows as { option, index, heading } (option.value)}
@@ -311,14 +338,14 @@
 					tabindex={-1}
 					class={classes.option()}
 					data-active={index === activeIndex || undefined}
-					aria-selected={option.value === value}
+					aria-selected={isSelected(option)}
 					aria-disabled={option.disabled}
 					onclick={() => select(option)}
 					onpointermove={() => {
 						if (!option.disabled && index !== activeIndex) setActive(index, false);
 					}}
 				>
-					{#if option.value === value}
+					{#if isSelected(option)}
 						<Check class={classes.check()} aria-hidden="true" />
 					{:else}
 						<span class="size-4 shrink-0" aria-hidden="true"></span>
