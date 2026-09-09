@@ -66,7 +66,7 @@ export const clearPierreRender = (host: HTMLElement): void => {
 export const pierreCodeViewOptions = (style: DiffStyle) => ({
 	...PIERRE_BASE_OPTIONS,
 	diffStyle: style,
-	diffIndicators: "classic" as const,
+	diffIndicators: "bars" as const,
 	lineDiffType: "word-alt" as const,
 	hunkSeparators: "line-info" as const,
 	overflow: "scroll" as const,
