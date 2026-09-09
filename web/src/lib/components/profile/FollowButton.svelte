@@ -99,7 +99,7 @@
 			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
 		</Button>
 	{:else}
-		<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
+		<Tooltip content="Something went wrong. Try again." disabled={!failed}>
 			<Button
 				variant={failed ? "danger" : "default"}
 				class="w-full gap-2"

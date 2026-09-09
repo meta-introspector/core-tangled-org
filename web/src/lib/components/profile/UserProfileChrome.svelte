@@ -81,7 +81,7 @@
 
 			<h1
 				title={identity.handle}
-				class="absolute top-20 right-4 left-36 truncate typography-heading-4 sm:top-10 sm:left-43"
+				class="absolute top-20 right-4 left-36 w-fit truncate typography-heading-4 sm:top-10 sm:left-43"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}

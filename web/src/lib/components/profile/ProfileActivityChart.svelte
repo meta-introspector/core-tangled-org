@@ -178,19 +178,11 @@
 							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 							<span class="flex items-center whitespace-nowrap">
 								{formatCount(point.value)}
-								<span
-									class="grid transition-[grid-template-columns] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none {current
-										? 'grid-cols-[1fr]'
-										: 'grid-cols-[0fr] group-hover/stat:grid-cols-[1fr]'}"
-								>
-									<span
-										class="overflow-hidden whitespace-pre transition-opacity duration-150 ease-out motion-reduce:transition-none {current
-											? ''
-											: 'opacity-0 group-hover/stat:opacity-100'}"
-									>
+								{#if current}
+									<span class="whitespace-pre">
 										{` ${nameOf(point.value, metric)}`}
 									</span>
-								</span>
+								{/if}
 							</span>
 							{#if rising}
 								<ArrowUpRight
