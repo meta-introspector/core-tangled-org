@@ -19,9 +19,10 @@
 		commits: CommitSummary[];
 		pipelineStatuses?: Promise<CommitStatuses>;
 		selection: PullCommitSelection;
+		showChangeIds?: boolean;
 	}
 
-	let { commits, pipelineStatuses, selection }: Props = $props();
+	let { commits, pipelineStatuses, selection, showChangeIds = true }: Props = $props();
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -51,8 +52,8 @@
 
 	let palette = $derived(
 		allSelected
-			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-muted)"
-			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover)"
+			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-muted); --range-line: light-dark(#e2e4e8, #515968)"
+			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover); --range-line: light-dark(#dae3ff, #403ab3)"
 	);
 </script>
 
@@ -67,7 +68,13 @@
 			<Link onclick={actions.onclick} class="text-foreground-muted">Base</Link>
 		</div>
 	{:else}
-		<PullCommitRow commit={item} {pipelineStatuses} showAvatar={showAvatars} {...actions} />
+		<PullCommitRow
+			commit={item}
+			{pipelineStatuses}
+			showAvatar={showAvatars}
+			showChangeId={showChangeIds}
+			{...actions}
+		/>
 	{/if}
 {/snippet}
 
@@ -143,6 +150,7 @@
 					{commit}
 					{pipelineStatuses}
 					showAvatar={showAvatars}
+					showChangeId={showChangeIds}
 					onclick={focus}
 				/>
 			</div>
