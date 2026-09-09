@@ -39,7 +39,7 @@
 	import type { PullView as PullRouteView } from "$lib/api/pullRoute";
 	import { formatPatchUrl, getBranch, getMergeBase } from "$lib/api/knotmirror";
 	import { createAction, createLoad } from "$lib/action.svelte";
-	import { resizable } from "$lib/actions/resizable";
+	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
 	import { renderMarkup } from "$lib/markup";
@@ -64,8 +64,8 @@
 		type PullCiApproval
 	} from "$lib/components/repo/pulls/PullApproveCi.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
-	import PullCommitListInterdiff from "$lib/components/repo/pulls/PullCommitListInterdiff.svelte";
-	import PullCommitListDiff from "$lib/components/repo/pulls/PullCommitListDiff.svelte";
+	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
+	import PullLabelPanel from "$lib/components/repo/pulls/PullLabelPanel.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import type { PageData } from "./$types";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
@@ -218,6 +218,26 @@
 	let comments = $derived(data.comments);
 	let commits = $derived(data.commits);
 
+	const mockLabels = [
+		{ name: "enhancement", color: "#06b6d4" },
+		{ name: "bugfix", color: "#ef4444" },
+		{ name: "svelte", color: "#f97316" },
+		{ name: "js", color: "#eab308" },
+		{ name: "fe", color: "#2563eb" },
+		{ name: "api", color: "#a21caf" },
+		{ name: "pipelines", color: "#22d3ee" },
+		{ name: "workflows", color: "#6b7280" }
+	];
+
+	const participants = $derived.by(() => {
+		const people: { did: string; handle?: string }[] = [pull.author];
+		for (const comment of comments) {
+			if (people.some((person) => person.did === comment.authorDid)) continue;
+			people.push({ did: comment.authorDid, handle: comment.authorHandle });
+		}
+		return people;
+	});
+
 	// the commit rows are `[...commits, "base"]`, newest first, so row 0 is the newest commit
 	// and row `commits.length` is the base marker -- the exclusive bottom of a range
 	const rowOf = (hash: string) => {
@@ -327,8 +347,8 @@
 	};
 
 	let discussionOpen = $state(true);
-	let discussion = $state<HTMLElement>();
-	let discussionWidth = $state(0);
+	let discussionWidth = $state(336);
+	let showChangeIds = $state(true);
 	let formHeight = $state(0);
 
 	const insertComment = async (body: string, commit?: string) => {
@@ -635,7 +655,12 @@
 					{/if}
 				{/snippet}
 			</Ticket>
-			<!-- TODO: labels -->
+			<PullLabelPanel
+				uri={data.uri}
+				labels={mockLabels}
+				assignee={pull.author}
+				{participants}
+			/>
 		</TabPanel>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
@@ -644,6 +669,7 @@
 					versions={pull.versions}
 					{commits}
 					{versionRange}
+					bind:showChangeIds
 					oncommitVersions={confirmVersions}
 				>
 					{#snippet actions()}
@@ -669,15 +695,17 @@
 					{/snippet}
 				</PullCommitListHeader>
 				<ErrorAlert label={resubmit.error} />
-				{#if isInterdiff}
-					<PullCommitListInterdiff
-						{commits}
-						changeId={view.mode === "interdiff" ? view.changeId : ""}
-						onselect={confirmChangeId}
-					/>
-				{:else}
-					<PullCommitListDiff {commits} {commitRange} oncommitCommits={confirmCommits} />
-				{/if}
+				<PullCommitList
+					{commits}
+					{showChangeIds}
+					selection={isInterdiff
+						? {
+								mode: "change",
+								changeId: view.mode === "interdiff" ? view.changeId : "",
+								onselect: confirmChangeId
+							}
+						: { mode: "range", range: commitRange, oncommit: confirmCommits }}
+				/>
 			</Card>
 		{:else}
 			<Card padding="small" class="space-y-2">
@@ -719,19 +747,17 @@
 		{/if}
 	</div>
 	{#if discussionOpen}
-		<div
-			class="sticky top-0 flex max-h-screen w-2 shrink-0 cursor-col-resize flex-col items-center justify-center"
-			role="separator"
-			aria-orientation="vertical"
-			aria-label="Resize discussion panel"
-			use:resizable={{ target: () => discussion, direction: "after", min: 336 }}
-		></div>
+		<div class="sticky top-0 flex max-h-screen shrink-0">
+			<ResizeHandle
+				bind:width={discussionWidth}
+				min={336}
+				max={800}
+				side="after"
+				aria-label="Resize discussion panel"
+			/>
+		</div>
 		<!-- discussion sidebar -->
-		<div
-			bind:this={discussion}
-			bind:clientWidth={discussionWidth}
-			class="relative w-[max(20vw,21rem)] max-w-[min(50vw,800px)] shrink-0 pt-11.5"
-		>
+		<div class="relative shrink-0 pt-11.5" style:width="{discussionWidth}px">
 			<aside
 				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-sm border-t border-l border-border-default bg-background-default text-foreground-default"
 			>
@@ -743,6 +769,7 @@
 								Comments
 							</h2>
 							<Button
+								variant="ghost"
 								icon={PanelRightClose}
 								onclick={() => (discussionOpen = false)}
 							/>
@@ -766,8 +793,8 @@
 			<!-- action form -->
 			<div
 				bind:clientHeight={formHeight}
-				style={discussionWidth ? `width: ${discussionWidth}px` : ""}
-				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default px-2 pb-2"
+				style:width="{discussionWidth}px"
+				class="fixed right-0 bottom-0 space-y-2 border-l border-border-default bg-background-default px-2 pb-2"
 			>
 				{#if conflicts.length}
 					<details
@@ -823,6 +850,8 @@
 									{#if hiddenConflictCount > 0}
 										<div class="w-full flex-1 px-2">
 											<Button
+												variant="ghost"
+												size="small"
 												onclick={() => (allConflictsShown = true)}
 												class="w-full"
 												icon={ArrowDown}
