@@ -22,7 +22,7 @@
 		<GraphCell
 			band={displayed}
 			fill={displayed !== "middle"}
-			style="--graph-line: var(--range-accent); --graph-fill: var(--range-mid); --graph-dot: {displayed ===
+			style="--graph-line: var(--range-line); --graph-fill: var(--range-mid); --graph-dot: {displayed ===
 			'middle'
 				? 'var(--range-mid)'
 				: 'var(--range-accent)'}"
