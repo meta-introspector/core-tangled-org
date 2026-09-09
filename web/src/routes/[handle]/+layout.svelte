@@ -35,7 +35,9 @@
 	const viewerFollowRkey = $derived(data.viewerFollowRkey);
 	const notJoined = $derived(data.notJoined);
 
-	const synchronousProfile = $derived(data.profile instanceof Promise ? null : data.profile);
+	const synchronousProfile = $derived(
+		data.profile instanceof Promise ? null : data.profile
+	);
 	let asyncProfile = $state<ProfileRecord | null>(null);
 	$effect(() => {
 		let active = true;
@@ -50,7 +52,9 @@
 	});
 	const resolvedProfile = $derived(asyncProfile ?? synchronousProfile);
 
-	const synchronousIdentity = $derived(data.identity instanceof Promise ? null : data.identity);
+	const synchronousIdentity = $derived(
+		data.identity instanceof Promise ? null : data.identity
+	);
 	let asyncIdentity = $state<{ did: string; handle: string } | null>(null);
 	$effect(() => {
 		let active = true;
@@ -68,7 +72,7 @@
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
 	const handle = $derived(resolvedIdentity?.handle ?? rawHandle);
 	const displayName = $derived(
-		((resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined) ||
+		(resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined ||
 			resolvedProfile?.preferredHandle ||
 			handle
 	);
@@ -100,11 +104,13 @@
 		return "Couldn't load this profile";
 	};
 
-	// client navigation settles identity, so the canonical redirect happens here once it lands
+	// client navigations stream identity, so canonical redirects happen here once resolved
 	$effect(() => {
+		const pending = data.identity;
+		if (!(pending instanceof Promise)) return;
 		const identifier = decodeURIComponent(page.params.handle ?? "");
 		const search = page.url.search;
-		void Promise.resolve(data.identity)
+		void pending
 			.then((resolved) => {
 				const canonical = resolved.handle.endsWith(".invalid") ? null : resolved.handle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {

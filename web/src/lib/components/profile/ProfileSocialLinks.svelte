@@ -14,18 +14,9 @@
 		following?: number;
 		followersHref?: string;
 		followingHref?: string;
-		class?: string;
 	}
 
-	let {
-		identity,
-		profile,
-		followers,
-		following,
-		followersHref,
-		followingHref,
-		class: className
-	}: Props = $props();
+	let { identity, profile, followers, following, followersHref, followingHref }: Props = $props();
 
 	const links = $derived((profile.links ?? []).filter((link) => link.trim().length > 0));
 	const linkLabel = (link: string) => {
@@ -37,8 +28,8 @@
 	};
 </script>
 
-<div class={["flex max-w-full flex-wrap items-center gap-4 typography-paragraph-small", className]}>
-	<div class="flex items-center gap-2 px-2.5 py-1">
+<div class="flex max-w-full flex-wrap items-center gap-4 typography-paragraph-small">
+	<div class="flex items-center gap-2 px-2.5">
 		<UsersRound class="size-4 shrink-0" aria-hidden="true" />
 		<Link
 			href={resolve((followersHref ?? `/${identity.handle}?tab=followers`) as "/")}
@@ -62,7 +53,7 @@
 	{#if profile.bluesky}
 		<a
 			href={`https://bsky.app/profile/${identity.did}`}
-			class={link({ variant: "inherit", size: "small", class: "px-2.5 py-1" })}
+			class={link({ variant: "inherit", size: "small", class: "px-2.5" })}
 			target="_blank"
 			rel="external noopener noreferrer"
 		>
@@ -74,7 +65,7 @@
 	{#each links as profileLink (profileLink)}
 		<a
 			href={profileLink}
-			class={link({ variant: "inherit", size: "small", class: "px-2.5 py-1" })}
+			class={link({ variant: "inherit", size: "small", class: "px-2.5" })}
 			target="_blank"
 			rel="external nofollow me noopener noreferrer"
 		>

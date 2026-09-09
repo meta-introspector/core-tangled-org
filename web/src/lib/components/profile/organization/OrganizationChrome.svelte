@@ -1,27 +1,19 @@
 <script lang="ts">
-	import { resolve } from "$app/paths";
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
-	import LinkIcon from "$icon/link";
-	import Rss from "$icon/rss";
 	import UserRoundCog from "$icon/user-round-cog";
-	import UsersRound from "$icon/users-round";
 	import Warehouse from "$icon/warehouse";
 	import type { ProfileRecord } from "$lib/api/records";
-	import Bluesky from "$lib/components/icons/Bluesky.svelte";
-	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import { organizationManager } from "$lib/components/profile/organization/mock";
+	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
+	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
 	import type { ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
-	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import { formatCount } from "$lib/format";
 	import User from "$lib/components/ui/User.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -34,7 +26,6 @@
 
 	let { identity, profile, counts, viewerFollowRkey, activeTab, content }: Props = $props();
 
-	const links = $derived((profile.links ?? []).filter((link) => link.trim().length > 0));
 	const followersHref = $derived(
 		`/${identity.handle}?${new URLSearchParams({
 			tab: "followers",
@@ -43,13 +34,6 @@
 				: {})
 		})}`
 	);
-	const linkLabel = (link: string) => {
-		try {
-			return new URL(link).hostname;
-		} catch {
-			return link;
-		}
-	};
 </script>
 
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} organization />
@@ -72,15 +56,7 @@
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
 					</div>
-					<MoreMenu label={`More actions for @${identity.handle}`}>
-						<DropdownItem
-							icon={Rss}
-							href={resolve(`/${identity.handle}/feed.atom` as "/")}
-						>
-							Atom feed
-						</DropdownItem>
-						<ReportItems authorDid={identity.did} authorHandle={identity.handle} />
-					</MoreMenu>
+					<ProfileMoreMenu {identity} />
 				</div>
 
 				<Avatar
@@ -116,35 +92,12 @@
 							class="gap-1"
 						/>
 					</span>
-					<Link
-						href={resolve(followersHref as "/")}
-						class="px-2.5"
-					>
-						<UsersRound class="size-4" aria-hidden="true" />
-						{formatCount(counts.followers)} followers
-					</Link>
-					{#if profile.bluesky}
-						<Link
-							href={`https://bsky.app/profile/${identity.did}`}
-							class="px-2.5"
-							target="_blank"
-							rel="external noopener noreferrer"
-						>
-							<Bluesky class="size-4" aria-hidden="true" />
-							{identity.handle}
-						</Link>
-					{/if}
-					{#each links as link (link)}
-						<Link
-							href={link}
-							class="px-2.5"
-							target="_blank"
-							rel="external nofollow me noopener noreferrer"
-						>
-							<LinkIcon class="size-4 shrink-0" aria-hidden="true" />
-							<span class="max-w-48 truncate">{linkLabel(link)}</span>
-						</Link>
-					{/each}
+					<ProfileSocialLinks
+						{identity}
+						{profile}
+						followers={counts.followers}
+						{followersHref}
+					/>
 				</div>
 			</div>
 		</section>

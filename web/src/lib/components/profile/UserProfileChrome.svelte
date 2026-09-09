@@ -49,18 +49,39 @@
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">
 			<div
-				class="h-22.25 border-b border-border-default bg-linear-to-b from-background-default to-background-subtle dark:bg-background-default dark:bg-none"
+				class="h-34 border-b border-border-default bg-linear-to-b from-background-default to-background-subtle sm:h-22.25 dark:bg-background-default dark:bg-none"
 			></div>
 			<Avatar
 				did={identity.did}
 				handle={identity.handle}
 				size="full"
-				class="absolute top-6 left-1/2 size-32 -translate-x-1/2 bg-background-default sm:left-6 sm:translate-x-0"
+				class="absolute top-6 left-6 size-24 bg-background-default sm:size-32"
 			/>
+
+			<div class="absolute top-4 right-4 flex items-center gap-2 sm:top-9.25">
+				{#if isSelf}
+					<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
+						>Edit</Button
+					>
+				{:else}
+					<div class="min-w-23">
+						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
+					</div>
+					<div class="min-w-22.5">
+						<VouchButton
+							profileDid={identity.did}
+							profileLabel={identity.handle}
+							initialVouch={viewerVouch}
+							{networkVouches}
+						/>
+					</div>
+				{/if}
+				<ProfileMoreMenu {identity} />
+			</div>
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-4 pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
+				class="absolute top-20 right-4 left-36 truncate typography-heading-4 sm:top-10 sm:left-43"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
@@ -73,7 +94,7 @@
 			</h1>
 
 			<div
-				class="flex min-h-16 flex-col gap-4 px-4 pt-2 sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:py-3"
+				class="min-h-16 px-4 py-3 sm:ml-39 sm:flex sm:items-center sm:justify-between sm:gap-6"
 			>
 				{#if editing}
 					<div class="w-full">
@@ -98,43 +119,13 @@
 							profile={shown}
 							followers={counts.followers}
 							following={counts.following}
-							class="max-sm:order-3 max-sm:-ml-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
 						/>
 					{/if}
 				{/if}
-
-				<div
-					class="flex items-center justify-between gap-2 max-sm:order-2 sm:absolute sm:top-9.25 sm:right-4 sm:justify-end"
-				>
-					<div class="flex items-center gap-2">
-						{#if isSelf}
-							<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
-								>Edit</Button
-							>
-						{:else}
-							<div class="min-w-23">
-								<FollowButton
-									profileDid={identity.did}
-									initialRkey={viewerFollowRkey}
-								/>
-							</div>
-							<div class="sm:min-w-22.5">
-								<VouchButton
-									profileDid={identity.did}
-									profileLabel={identity.handle}
-									initialVouch={viewerVouch}
-									{networkVouches}
-									hideLabelOnMobile
-								/>
-							</div>
-						{/if}
-					</div>
-					<ProfileMoreMenu {identity} />
-				</div>
 			</div>
 
 			{#if networkVouches.length > 0}
-				<div class="p-4 sm:ml-39 sm:pt-0">
+				<div class="px-4 pb-4 sm:ml-39">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
