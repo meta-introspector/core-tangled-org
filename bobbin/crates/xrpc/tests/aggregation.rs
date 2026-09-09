@@ -395,6 +395,125 @@ async fn count_distinct_authors_dedupes_per_author() {
 }
 
 #[tokio::test]
+async fn list_stars_pages_one_newest_record_per_author() {
+    let h = Harness::new().await;
+    let subject_did = did("did:plc:abalone");
+    let subject = at(&format!("at://{}", subject_did.as_ref()));
+    let stars = [
+        ("did:plc:nel", "s1"),
+        ("did:plc:olaren", "s2"),
+        ("did:plc:nel", "s3"),
+    ];
+    for (author, record_key) in stars {
+        let author = did(author);
+        let record_key = rkey(record_key);
+        h.add_edge(
+            &nsid("sh.tangled.feed.star"),
+            &subject,
+            &at(&format!(
+                "at://{}/sh.tangled.feed.star/{}",
+                author.as_ref(),
+                record_key.as_ref(),
+            )),
+        );
+        h.mount(
+            &author,
+            &nsid("sh.tangled.feed.star"),
+            &record_key,
+            star_body(&subject_did),
+        )
+        .await;
+    }
+
+    let app = router(h.state.clone());
+    let (_, first) = json_response(
+        app.clone()
+            .oneshot(list_request(
+                "sh.tangled.feed.listStars",
+                subject.as_ref(),
+                &[("limit", "1")],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    assert_eq!(first["total"], json!(2));
+    assert_eq!(first["items"].as_array().unwrap().len(), 1);
+    assert!(first["items"][0]["uri"].as_str().unwrap().ends_with("/s3"));
+
+    let cursor = first["cursor"]
+        .as_str()
+        .expect("one distinct author remains");
+    let (_, second) = json_response(
+        app.oneshot(list_request(
+            "sh.tangled.feed.listStars",
+            subject.as_ref(),
+            &[("limit", "1"), ("cursor", cursor)],
+        ))
+        .await
+        .unwrap(),
+    )
+    .await;
+    assert_eq!(second["items"].as_array().unwrap().len(), 1);
+    assert!(second["items"][0]["uri"].as_str().unwrap().ends_with("/s2"));
+    assert!(second.get("cursor").is_none());
+}
+
+#[tokio::test]
+async fn list_follows_returns_one_newest_record_per_follower() {
+    let h = Harness::new().await;
+    let subject_did = did("did:plc:abalone");
+    let subject = at(&format!("at://{}", subject_did.as_ref()));
+    let follows = [
+        ("did:plc:nel", "f1"),
+        ("did:plc:olaren", "f2"),
+        ("did:plc:nel", "f3"),
+    ];
+    for (author, record_key) in follows {
+        let author = did(author);
+        let record_key = rkey(record_key);
+        h.add_edge(
+            &nsid("sh.tangled.graph.follow"),
+            &subject,
+            &at(&format!(
+                "at://{}/sh.tangled.graph.follow/{}",
+                author.as_ref(),
+                record_key.as_ref(),
+            )),
+        );
+        h.mount(
+            &author,
+            &nsid("sh.tangled.graph.follow"),
+            &record_key,
+            follow_body(&subject_did),
+        )
+        .await;
+    }
+
+    let (_, body) = json_response(
+        router(h.state.clone())
+            .oneshot(list_request(
+                "sh.tangled.graph.listFollows",
+                subject.as_ref(),
+                &[],
+            ))
+            .await
+            .unwrap(),
+    )
+    .await;
+    let uris = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["uri"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(body["total"], json!(2));
+    assert_eq!(uris.len(), 2);
+    assert!(uris.iter().any(|uri| uri.ends_with("/f3")));
+    assert!(!uris.iter().any(|uri| uri.ends_with("/f1")));
+}
+
+#[tokio::test]
 async fn count_forks_counts_repos_pointing_at_the_source() {
     let h = Harness::new().await;
     let subject = at("at://did:plc:abalone");
