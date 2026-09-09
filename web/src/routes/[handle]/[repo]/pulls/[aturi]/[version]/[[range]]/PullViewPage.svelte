@@ -782,15 +782,18 @@
 		{/if}
 	</div>
 	{#if discussionOpen}
-		<div class="sticky top-0 flex max-h-screen shrink-0 px-1 pt-11.5">
-			<ResizeHandle
-				bind:width={discussionWidth}
-				min={DISCUSSION_MIN_WIDTH}
-				max={DISCUSSION_MAX_WIDTH}
-				resetTo={DISCUSSION_WIDTH}
-				side="after"
-				aria-label="Resize discussion panel"
-			/>
+		<div class="flex shrink-0 px-1 pt-11.5">
+			<div class="sticky top-0 flex h-screen">
+				<ResizeHandle
+					bind:width={discussionWidth}
+					min={DISCUSSION_MIN_WIDTH}
+					max={DISCUSSION_MAX_WIDTH}
+					resetTo={DISCUSSION_WIDTH}
+					side="after"
+					aria-label="Resize discussion panel"
+					class="*:opacity-0 hover:*:opacity-100 data-resizing:*:opacity-100"
+				/>
+			</div>
 		</div>
 		<!-- discussion sidebar -->
 		<div class="relative shrink-0 pt-11.5" style:width="{discussionWidth}px">
