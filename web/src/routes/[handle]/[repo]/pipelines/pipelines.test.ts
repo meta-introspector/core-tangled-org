@@ -74,6 +74,8 @@ describe("pipelines load", () => {
 		const { event, fetchMock } = makeEvent({ spindle: null });
 		const data = await runLoad(event);
 		expect(fetchMock).not.toHaveBeenCalled();
+		expect(data.page).toBe(1);
+		expect(await data.pageCount).toBe(1);
 		expect(await data.pipelines).toEqual([]);
 		expect(await data.total).toBe(0);
 		expect(await data.filtered).toBe(false);
@@ -84,6 +86,8 @@ describe("pipelines load", () => {
 		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 1 }));
 
 		const data = await runLoad(event);
+		expect(data.page).toBe(1);
+		expect(await data.pageCount).toBe(1);
 		const pipelines = await data.pipelines;
 		expect(pipelines).toHaveLength(1);
 		expect(pipelines[0]).toMatchObject({
@@ -91,8 +95,6 @@ describe("pipelines load", () => {
 			workflows: [{ name: "build.yml", status: "success", duration: 120_000 }]
 		});
 		expect(await data.total).toBe(1);
-		// setup steps belong to a repo that never ran anything, with runs the
-		// flag just has to keep them hidden
 		expect(await data.filtered).toBe(true);
 	});
 
@@ -212,5 +214,49 @@ describe("pipelines load", () => {
 		expect(pipelines[0].trigger).not.toHaveProperty("sourceRepo");
 		await expect(data.forkLabels).resolves.toEqual({});
 		expect(fetchMock).toHaveBeenCalledTimes(1);
+	});
+	it("paginates pipelines across pages", async () => {
+		const { event, fetchMock } = makeEvent({ search: "?page=2" });
+		const allPipelines = Array.from({ length: 35 }, (_, i) =>
+			pushPipeline({ id: `pipe-${i}` })
+		);
+		fetchMock.mockResolvedValue(
+			jsonResponse({
+				pipelines: allPipelines,
+				total: 35
+			})
+		);
+
+		const data = await runLoad(event);
+		expect(data.page).toBe(2);
+		expect(await data.pageCount).toBe(2);
+
+		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		expect(url.searchParams.get("limit")).toBe("60");
+
+		const pipelines = await data.pipelines;
+		expect(pipelines).toHaveLength(5);
+		expect(pipelines[0].id).toBe("pipe-30");
+		expect(pipelines[4].id).toBe("pipe-34");
+	});
+
+	it("falls back to page 1 for invalid page numbers", async () => {
+		const { event, fetchMock } = makeEvent({ search: "?page=0" });
+		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 1 }));
+
+		const data = await runLoad(event);
+		expect(data.page).toBe(1);
+		expect(await data.pageCount).toBe(1);
+
+		const url = new URL(fetchMock.mock.calls[0][0] as string);
+		expect(url.searchParams.get("limit")).toBe("30");
+	});
+
+	it("clamps pageCount to the 250-fetch ceiling", async () => {
+		const { event, fetchMock } = makeEvent({ search: "?page=1" });
+		fetchMock.mockResolvedValue(jsonResponse({ pipelines: [pushPipeline()], total: 400 }));
+
+		const data = await runLoad(event);
+		expect(await data.pageCount).toBe(8);
 	});
 });

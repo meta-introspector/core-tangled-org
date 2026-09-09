@@ -45,6 +45,7 @@ export interface IssueListItem {
 
 export interface IssueListPage {
 	cursor?: string | null;
+	total?: number;
 	items: IssueListItem[];
 }
 

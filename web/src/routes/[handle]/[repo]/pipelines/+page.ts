@@ -4,14 +4,15 @@ import { resolveForkRepoLabels } from "$lib/api/repo";
 import { stream } from "$lib/api/load";
 import { matchesQuery, type PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 import type { PipelineSummary } from "$lib/components/repo/types";
+import { pageCount, pageParam } from "$lib/pagination";
 import type { Did } from "@atcute/lexicons";
 import type { PageLoad } from "./$types";
 
-// the appview only offers these two, a manual run still shows up under "all"
+// manual runs only surface under "all"
 const FILTERS: PipelineFilter[] = ["all", "push", "pull_request"];
 
-// same page size as the appview's pipelines tab
 const PIPELINE_LIMIT = 30;
+const MAX_FETCH = 250;
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
@@ -19,6 +20,9 @@ export const load: PageLoad = async (event) => {
 	const requested = event.url.searchParams.get("trigger") as PipelineFilter | null;
 	const filter = requested && FILTERS.includes(requested) ? requested : "all";
 	const query = event.url.searchParams.get("q") ?? "";
+	const page = pageParam(event.url);
+	// spindle queryPipelines has no offset and caps at 250, so fetch up to the requested page
+	const fetchLimit = Math.min(MAX_FETCH, page * PIPELINE_LIMIT);
 
 	const queryResult = repo.then(async (repo) => {
 		const { spindle, repoDid } = repo;
@@ -26,12 +30,12 @@ export const load: PageLoad = async (event) => {
 
 		const ctx = createSpindleClient(spindle, event.fetch);
 		try {
-			const page = await queryPipelines(ctx, {
+			const spindlePage = await queryPipelines(ctx, {
 				repo: repoDid as Did,
 				kinds: filter === "all" ? undefined : [filter],
-				limit: PIPELINE_LIMIT
+				limit: fetchLimit
 			});
-			return { page, spindleError: null };
+			return { page: spindlePage, spindleError: null };
 		} catch {
 			return { page: null, spindleError: `Could not reach ${spindle}` };
 		}
@@ -40,10 +44,10 @@ export const load: PageLoad = async (event) => {
 	// the lexicon says pipelines is required, but the spindle sends null for an
 	// empty result
 	const pipelines = Promise.all([repo, queryResult]).then(([repo, result]) => {
-		const page = result.page;
-		if (!page || !repo.repoDid) return [] as PipelineSummary[];
+		const resultPage = result.page;
+		if (!resultPage || !repo.repoDid) return [] as PipelineSummary[];
 		return (
-			(page.pipelines ?? [])
+			(resultPage.pipelines ?? [])
 				// a spindle answering for a different repo is misconfigured or lying
 				.filter((pipeline) => pipeline.repo === repo.repoDid)
 				.map((pipeline) => toPipelineSummary(pipeline, repo.repoDid!))
@@ -51,9 +55,12 @@ export const load: PageLoad = async (event) => {
 		);
 	});
 
-	// fork labels stream in behind the list, cards show a skeleton until bobbin
-	// answers. a failed resolve leaves the bare branch
-	const forkLabels = pipelines
+	const shown = pipelines.then((list) => {
+		const start = (page - 1) * PIPELINE_LIMIT;
+		return list.slice(start, start + PIPELINE_LIMIT);
+	});
+
+	const forkLabels = shown
 		.then((list) => {
 			const forkDids = [
 				...new Set(
@@ -78,10 +85,14 @@ export const load: PageLoad = async (event) => {
 
 	// the spindle counts every run matching the tab, the query narrows here
 	const total = Promise.all([queryResult, pipelines]).then(([result, list]) => {
-		const page = result.page;
-		if (!page) return 0;
-		return query === "" ? page.total : list.length;
+		const resultPage = result.page;
+		if (!resultPage) return 0;
+		return query === "" ? resultPage.total : list.length;
 	});
+
+	const pages = total.then((t) =>
+		Math.min(Math.floor(MAX_FETCH / PIPELINE_LIMIT), pageCount(t, PIPELINE_LIMIT))
+	);
 
 	const filtered = queryResult.then(({ page }) => {
 		if (!page) return filter !== "all" || query !== "";
@@ -93,7 +104,9 @@ export const load: PageLoad = async (event) => {
 	return {
 		filter,
 		query,
-		pipelines: stream(pipelines),
+		page,
+		pageCount: stream(pages),
+		pipelines: stream(shown),
 		forkLabels: stream(forkLabels),
 		total: stream(total),
 		filtered: stream(filtered),

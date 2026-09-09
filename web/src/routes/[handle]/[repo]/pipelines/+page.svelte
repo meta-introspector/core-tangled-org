@@ -3,6 +3,7 @@
 	import PipelineToolbar from "$lib/components/repo/pipelines/PipelineToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
+	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
 	import repoPipelinesPipelinelistDefault from "$lib/bones/repo-pipelines-pipelinelist--default.bones.json";
 	import repoPipelinesPipelinetoolbarAll from "$lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
@@ -22,8 +23,7 @@
 			/>
 		</TabPanel>
 	{/snippet}
-	<!-- an await at script level suspends the whole navigation batch; below the
-	     boundary the skeleton paints instead -->
+	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
 	<TabPanel padded={false}>
 		<div class="border-b border-border-default p-4">
@@ -60,6 +60,7 @@
 					filtered={await data.filtered}
 					forkLabels={data.forkLabels}
 				/>
+				<RoutePagination page={data.page} pageCount={data.pageCount} />
 			{/if}
 		</Pending>
 	</TabPanel>
