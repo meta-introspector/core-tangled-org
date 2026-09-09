@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "seo-reporter",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-03-07",
+  "workers_dev": false,
+  "routes": [],
+  "observability": {
+    "enabled": true
+  },
+  "triggers": {
+    "crons": ["0 12 * * 1"]
+  },
+  "vars": {
+    "BASE_URL": "https://tangled.org"
+  }
+}
