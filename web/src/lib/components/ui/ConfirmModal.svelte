@@ -1,12 +1,13 @@
 <script lang="ts">
 	import Modal from "$lib/components/ui/Modal.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		open?: boolean;
 		title: string;
 		description?: string;
 		confirmLabel: string;
+		variant?: ButtonVariants["variant"];
 		cancelLabel?: string;
 		loading?: boolean;
 		onconfirm: () => void;
@@ -17,6 +18,7 @@
 		title,
 		description,
 		confirmLabel,
+		variant = "danger",
 		cancelLabel = "Cancel",
 		loading = false,
 		onconfirm
@@ -27,7 +29,7 @@
 	<Button class="flex-1" disabled={loading} onclick={() => (open = false)}>
 		{cancelLabel}
 	</Button>
-	<Button variant="danger" class="flex-1" {loading} onclick={onconfirm}>
+	<Button {variant} class="flex-1" {loading} onclick={onconfirm}>
 		{confirmLabel}
 	</Button>
 {/snippet}
