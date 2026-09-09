@@ -165,3 +165,48 @@ The executors differ on the two axes placement cares about, so you can watch can
 So `image: nixos` has two candidates, `image: alpine` has three, and `runs_on: [gpu]` pins to executor-c. The alpine-only image set is staged by `prepare-spindle-images.sh` (step 4) alongside the full one, no extra step.
 
 Each executor needs its own identity (one live session per token), so the `mill-tokens` service registers a token per executor in the mill db and drops it into the shared volume for the executor to read.
+
+## Tranquil delegate provisioning
+
+The `tranquil-gate` Rust sidecar runs alongside Tranquil at
+`https://delegates.tngl.boltless.dev`. It requires service auth and a verified
+Deliberi email, and allows up to two currently controlled accounts per DID.
+See [the sidecar documentation](../crates/tranquil-gate/README.md) for the API,
+service-auth flow, registration policy, and Podman commands. Compose builds the
+local `../tranquil-pds` fork directly; keep that checkout beside this repository
+and rebuild `tranquil` after changing it.
+
+
+Run the live delegation checks from the repository root after rebuilding and
+recreating `tranquil`. On Nix, enter `nix shell nixpkgs#podman nixpkgs#podman-compose`
+first if the commands are not on PATH:
+
+```sh
+podman compose build tranquil tranquil-gate
+podman compose up -d --no-deps --force-recreate tranquil tranquil-gate
+python3 localinfra/scripts/test-tranquil-gate.py
+python3 localinfra/scripts/test-tranquil-gate.py --browser-fixture
+node localinfra/scripts/test-tranquil-org.mjs
+```
+
+These checks create fresh development accounts and organizations. The API test
+checks verified-email enforcement, service-auth method and audience checks,
+replay rejection, two successful remote creations, rejection of the third after
+restarting the gate, and
+Tranquil's controlled-account list. The browser test logs in through the reference
+Bluesky PDS, creates an organization without a popup, writes its profile through
+delegated OAuth, and exercises Tranquil's controller listing, identity resolution,
+audit log, add/remove controller, and scope updates. It uses the running web dev
+server on port 5174 and Caddy on port 8443. Install Playwright in `web` and set
+`CHROMIUM_PATH` if using a system Chromium instead of Playwright's browser.
+`CONTAINER_ENGINE` can select the Podman executable for the Python script.
+
+Verified against Tranquil fork `e2a1062` on 2026-09-09: all live checks above
+passed, along with 9 gate unit tests and 46 frontend tests. Live repository
+creation also passed for another authorized client account and for an organization.
+Creation/listing now use the `_delegation` HTTP routes while service JWTs retain
+`farm.tranquil.delegation.*` method bindings. The local Dockerfile enables
+`reqwest/rustls-tls-native-roots` to trust the mounted Compose CA.
+The two-account cap is a gate policy, not a global Tranquil registration limit.
+Fresh fixture handles are not Compose DNS aliases, so the controller test resolves
+the fresh owner by DID and the seeded Bob account by handle.

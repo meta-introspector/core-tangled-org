@@ -26,7 +26,7 @@ warm appview podman run --rm -v "$REPO_ROOT:/src" -w /src \
   -v "${PROJECT}_go-cache:/go/cache" -v "${PROJECT}_go-mod-cache:/go/mod" \
   -e CGO_ENABLED=1 -e GOCACHE=/go/cache -e GOMODCACHE=/go/mod \
   --entrypoint sh "localhost/${PROJECT}_appview:latest" \
-  -c 'go mod download && go build ./cmd/appview'
+  -c 'go mod download && go build -o /tmp/warm-appview ./cmd/appview'
 
 while read -r svc dir vol; do
   warm "$svc" podman run --rm -v "$REPO_ROOT/$svc:/src" -w /src \

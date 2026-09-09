@@ -1,0 +1,10 @@
+.git
+.jj
+.direnv
+target
+**/node_modules
+frontend/dist
+frontend/coverage
+frontend/.pnpm-store
+.env
+result
