@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::marker::PhantomData;
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -20,9 +20,27 @@ use scc::hash_map::Entry;
 use smallvec::SmallVec;
 use thiserror::Error;
 
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
-pub(crate) struct SortMicros(u64);
+pub(crate) struct SortMicros {
+    high: u32,
+    low: u32,
+}
 
+impl SortMicros {
+    const fn new(value: u64) -> Self {
+        Self {
+            high: (value >> 32) as u32,
+            low: value as u32,
+        }
+    }
+
+    const fn get(self) -> u64 {
+        ((self.high as u64) << 32) | self.low as u64
+    }
+}
+
+#[repr(C)]
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, Ord, PartialOrd)]
 pub(crate) struct BucketKey {
     micros: SortMicros,
@@ -30,22 +48,19 @@ pub(crate) struct BucketKey {
 }
 
 impl BucketKey {
-    pub(crate) fn new(micros: u64, source: SourceId) -> Self {
+    pub(crate) const fn new(micros: u64, source: SourceId) -> Self {
         Self {
-            micros: SortMicros(micros),
+            micros: SortMicros::new(micros),
             source,
         }
     }
 
     fn token(self) -> PageToken {
-        PageToken::new(self.micros.0, self.source.index())
+        PageToken::new(self.micros.get(), self.source.index())
     }
 
     fn from_token(tok: PageToken) -> Self {
-        Self {
-            micros: SortMicros(tok.micros),
-            source: SourceId::from_raw(tok.source),
-        }
+        Self::new(tok.micros, SourceId::from_raw(tok.source))
     }
 }
 
@@ -357,6 +372,13 @@ pub struct EdgePage {
 pub struct EdgeItem {
     pub uri: AtUri<DefaultStr>,
     pub sort_micros: u64,
+    pub sort_source: u32,
+}
+
+impl EdgeItem {
+    pub fn sort_token(&self) -> PageToken {
+        PageToken::new(self.sort_micros, self.sort_source)
+    }
 }
 
 impl AsRef<str> for EdgeItem {
@@ -487,13 +509,215 @@ pub(crate) fn drop_author(
     }
 }
 
+enum AuthorHistory {
+    Small(SmallVec<[BucketKey; 4]>),
+    Large(BlockStore),
+}
+
+impl AuthorHistory {
+    fn pair(left: BucketKey, right: BucketKey) -> Self {
+        let mut keys = SmallVec::from_slice(&[left, right]);
+        keys.sort_unstable();
+        Self::Small(keys)
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Self::Small(keys) => keys.len(),
+            Self::Large(keys) => keys.len(),
+        }
+    }
+
+    fn newest(&self) -> BucketKey {
+        match self {
+            Self::Small(keys) => *keys.last().unwrap(),
+            Self::Large(keys) => keys.last().expect("nonempty author history"),
+        }
+    }
+
+    fn insert(&mut self, key: BucketKey) -> bool {
+        match self {
+            Self::Small(keys) => match keys.binary_search(&key) {
+                Ok(_) => false,
+                Err(position) if keys.len() < keys.inline_size() => {
+                    keys.insert(position, key);
+                    true
+                }
+                Err(position) => {
+                    let mut promoted = keys.to_vec();
+                    promoted.insert(position, key);
+                    *self = Self::Large(BlockStore::from_sorted(promoted));
+                    true
+                }
+            },
+            Self::Large(keys) => keys.insert(key),
+        }
+    }
+
+    fn remove(&mut self, key: &BucketKey) -> bool {
+        match self {
+            Self::Small(keys) => keys
+                .binary_search(key)
+                .map(|position| {
+                    keys.remove(position);
+                })
+                .is_ok(),
+            Self::Large(keys) => {
+                if !keys.remove(key) {
+                    return false;
+                }
+                if keys.len() <= 4 {
+                    *self = Self::Small(keys.directed(PageCursor::Start, SortDir::Asc).collect());
+                }
+                true
+            }
+        }
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        match self {
+            Self::Small(keys) if keys.spilled() => keys.capacity() as u64 * BUCKET_KEY_BYTES,
+            Self::Small(_) => 0,
+            Self::Large(keys) => keys.heap_bytes(),
+        }
+    }
+}
+
+fn estimated_hashmap_heap_bytes<K, V, S>(map: &HashMap<K, V, S>) -> u64 {
+    let slot = std::mem::size_of::<(K, V)>() as u64 + 1;
+    map.capacity() as u64 * slot
+}
+
+struct AuthorIndex {
+    newest: HashMap<AuthorId, BucketKey, RuntimeHasher>,
+    histories: HashMap<AuthorId, Box<AuthorHistory>, RuntimeHasher>,
+    representatives: BlockStore,
+}
+
+impl AuthorIndex {
+    fn new(hasher: RuntimeHasher) -> Self {
+        Self {
+            newest: HashMap::with_hasher(hasher.clone()),
+            histories: HashMap::with_hasher(hasher),
+            representatives: BlockStore::from_sorted(Vec::new()),
+        }
+    }
+
+    fn len(&self) -> usize {
+        self.newest.len()
+    }
+
+    fn contains(&self, author: &AuthorId) -> bool {
+        self.newest.contains_key(author)
+    }
+
+    fn count(&self, author: &AuthorId) -> usize {
+        self.newest
+            .contains_key(author)
+            .then(|| {
+                self.histories
+                    .get(author)
+                    .map_or(1, |history| history.len())
+            })
+            .unwrap_or(0)
+    }
+
+    fn replace_representative(&mut self, previous: BucketKey, next: BucketKey) {
+        if self.representatives.replace_last(previous, next) {
+            return;
+        }
+        let removed = self.representatives.remove(&previous);
+        let inserted = self.representatives.insert(next);
+        debug_assert!(removed && inserted);
+    }
+
+    fn insert(&mut self, author: AuthorId, key: BucketKey) {
+        let Some(previous) = self.newest.get(&author).copied() else {
+            let inserted = self.representatives.insert(key);
+            debug_assert!(inserted);
+            self.newest.insert(author, key);
+            return;
+        };
+        let inserted = match self.histories.get_mut(&author) {
+            Some(history) => history.insert(key),
+            None => {
+                self.histories
+                    .insert(author, Box::new(AuthorHistory::pair(previous, key)));
+                true
+            }
+        };
+        debug_assert!(inserted);
+        if key > previous {
+            self.replace_representative(previous, key);
+            self.newest.insert(author, key);
+        }
+    }
+
+    fn remove(&mut self, author: AuthorId, key: &BucketKey) {
+        let Some(newest) = self.newest.get(&author).copied() else {
+            debug_assert!(false, "large bucket missing author");
+            return;
+        };
+        let Some(history) = self.histories.get_mut(&author) else {
+            debug_assert_eq!(*key, newest, "single author key is not newest");
+            self.newest.remove(&author);
+            let removed = self.representatives.remove(&newest);
+            debug_assert!(removed);
+            return;
+        };
+        let removed = history.remove(key);
+        debug_assert!(removed);
+        let next = history.newest();
+        if history.len() == 1 {
+            self.histories.remove(&author);
+        }
+        if *key == newest {
+            self.replace_representative(newest, next);
+            self.newest.insert(author, next);
+        }
+    }
+
+    fn heap_bytes(&self) -> u64 {
+        estimated_hashmap_heap_bytes(&self.newest)
+            + estimated_hashmap_heap_bytes(&self.histories)
+            + self.representatives.heap_bytes()
+            + self
+                .histories
+                .values()
+                .map(|history| std::mem::size_of::<AuthorHistory>() as u64 + history.heap_bytes())
+                .sum::<u64>()
+    }
+}
+
 struct LargeBucket {
     keys: BlockStore,
-    authors: HashMap<AuthorId, NonZeroU32, RuntimeHasher>,
+    authors: AuthorIndex,
+}
+
+impl LargeBucket {
+    fn insert(&mut self, key: BucketKey, author: Option<AuthorId>) -> bool {
+        if !self.keys.insert(key) {
+            return false;
+        }
+        if let Some(author) = author {
+            self.authors.insert(author, key);
+        }
+        true
+    }
+
+    fn remove(&mut self, key: &BucketKey, author: Option<AuthorId>) -> bool {
+        if !self.keys.remove(key) {
+            return false;
+        }
+        if let Some(author) = author {
+            self.authors.remove(author, key);
+        }
+        true
+    }
 }
 
 const BUCKET_PROMOTE_AT: usize = 256;
-const SOURCE_BYTES: u64 = 16;
+const BUCKET_KEY_BYTES: u64 = std::mem::size_of::<BucketKey>() as u64;
 
 type BlockStore = SortedBlocks<BucketKey>;
 
@@ -539,13 +763,7 @@ impl Sources {
                     true
                 }
             },
-            Self::Large(big) => {
-                let inserted = big.keys.insert(key);
-                if inserted && let Some(a) = author {
-                    bump_author(&mut big.authors, a);
-                }
-                inserted
-            }
+            Self::Large(big) => big.insert(key, author),
         }
     }
 
@@ -557,11 +775,7 @@ impl Sources {
                 }
             }
             Self::Large(big) => {
-                if big.keys.remove(key)
-                    && let Some(a) = author
-                {
-                    drop_author(&mut big.authors, a);
-                }
+                big.remove(key, author);
             }
         }
     }
@@ -605,16 +819,13 @@ impl Sources {
     }
 
     fn heap_bytes(&self) -> u64 {
-        const HASHMAP_FIXED: u64 = 48;
-        const HASHMAP_PER_CAP: u64 = 9;
         match self {
-            Self::Small(v) if v.spilled() => v.capacity() as u64 * SOURCE_BYTES,
+            Self::Small(v) if v.spilled() => v.capacity() as u64 * BUCKET_KEY_BYTES,
             Self::Small(_) => 0,
             Self::Large(big) => {
                 std::mem::size_of::<LargeBucket>() as u64
                     + big.keys.heap_bytes()
-                    + HASHMAP_FIXED
-                    + big.authors.capacity() as u64 * HASHMAP_PER_CAP
+                    + big.authors.heap_bytes()
             }
         }
     }
@@ -623,8 +834,19 @@ impl Sources {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ReverseEntry {
     key_id: EdgeKeyId,
-    sort_micros: u64,
+    sort_micros: SortMicros,
 }
+
+#[cfg(target_pointer_width = "64")]
+const _: () = {
+    assert!(std::mem::size_of::<SortMicros>() == 8);
+    assert!(std::mem::align_of::<SortMicros>() == 4);
+    assert!(std::mem::size_of::<BucketKey>() == 12);
+    assert!(std::mem::align_of::<BucketKey>() == 4);
+    assert!(std::mem::size_of::<ReverseEntry>() == 12);
+    assert!(std::mem::size_of::<(AuthorId, BucketKey)>() == 16);
+    assert!(std::mem::size_of::<(AuthorId, Box<AuthorHistory>)>() == 16);
+};
 
 pub struct EdgeStore {
     source_interner: Arc<ThreadedRodeo<Spur, RuntimeHasher>>,
@@ -762,7 +984,7 @@ impl EdgeStore {
         drop(entry);
 
         if let Some(keys) = promote_keys {
-            let authors = self.build_author_map(&keys);
+            let authors = self.build_author_index(&keys);
             let large = LargeBucket {
                 keys: BlockStore::from_sorted(keys),
                 authors,
@@ -776,7 +998,7 @@ impl EdgeStore {
             let mut rev = self.reverse.entry_sync(id).or_default();
             rev.get_mut().push(ReverseEntry {
                 key_id,
-                sort_micros,
+                sort_micros: SortMicros::new(sort_micros),
             });
         }
     }
@@ -799,7 +1021,7 @@ impl EdgeStore {
                  sort_micros,
              }| {
                 self.forward.update_sync(&key_id, |_, sources| {
-                    sources.remove(&BucketKey::new(sort_micros, id), author);
+                    sources.remove(&BucketKey::new(sort_micros.get(), id), author);
                 });
                 self.forward
                     .remove_if_sync(&key_id, |sources| sources.is_empty());
@@ -838,6 +1060,39 @@ impl EdgeStore {
         Some(format!("at://{did}/{collection}/{rkey}"))
     }
 
+    fn edge_item(&self, key: BucketKey) -> Option<EdgeItem> {
+        let spur = key.source.to_spur()?;
+        let stored = self.source_interner.try_resolve(&spur)?;
+        let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
+        Some(EdgeItem {
+            uri,
+            sort_micros: key.micros.get(),
+            sort_source: key.token().source(),
+        })
+    }
+
+    fn edge_page(
+        &self,
+        total: usize,
+        keys: impl Iterator<Item = BucketKey>,
+        limit: PageLimit,
+    ) -> EdgePage {
+        let limit = limit.get() as usize;
+        let entries = keys.take(limit + 1).collect::<Vec<_>>();
+        let has_more = entries.len() > limit;
+        let page = &entries[..entries.len().min(limit)];
+        let items = page.iter().filter_map(|&key| self.edge_item(key)).collect();
+        let next = has_more
+            .then(|| page.last().copied())
+            .flatten()
+            .map(BucketKey::token);
+        EdgePage {
+            items,
+            next,
+            total: Some(TotalCount::from(total)),
+        }
+    }
+
     fn author_of_stored(&self, stored: &str) -> Option<AuthorId> {
         match stored.strip_prefix("at://") {
             Some(rest) => {
@@ -869,16 +1124,15 @@ impl EdgeStore {
             .len() as u64
     }
 
-    fn build_author_map(&self, keys: &[BucketKey]) -> HashMap<AuthorId, NonZeroU32, RuntimeHasher> {
-        keys.iter().fold(
-            HashMap::with_hasher(self.hasher.clone()),
-            |mut authors, key| {
-                if let Some(a) = self.author_of(key.source) {
-                    bump_author(&mut authors, a);
-                }
-                authors
-            },
-        )
+    fn build_author_index(&self, keys: &[BucketKey]) -> AuthorIndex {
+        debug_assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
+        let mut authors = AuthorIndex::new(self.hasher.clone());
+        keys.iter().for_each(|&key| {
+            if let Some(author) = self.author_of(key.source) {
+                authors.insert(author, key);
+            }
+        });
+        authors
     }
     fn distinct_authors(&self, sources: &Sources) -> u64 {
         match sources {
@@ -890,7 +1144,7 @@ impl EdgeStore {
     fn distinct_authors_since(&self, sources: &Sources, since_micros: u64) -> u64 {
         sources
             .directed(PageCursor::Start, SortDir::Asc)
-            .filter(|key| key.micros.0 >= since_micros)
+            .filter(|key| key.micros.get() >= since_micros)
             .filter_map(|key| self.author_of(key.source))
             .collect::<std::collections::HashSet<AuthorId>>()
             .len() as u64
@@ -962,10 +1216,7 @@ impl EdgeStore {
         self.lookup_key(key)
             .and_then(|id| {
                 self.forward.read_sync(&id, |_, sources| match sources {
-                    Sources::Large(big) => big
-                        .authors
-                        .get(&author)
-                        .map_or(0, |count| count.get() as u64),
+                    Sources::Large(big) => big.authors.count(&author) as u64,
                     Sources::Small(keys) => keys
                         .iter()
                         .filter(|key| self.author_of(key.source) == Some(author))
@@ -1011,7 +1262,7 @@ impl EdgeStore {
                     key: entry.key_id,
                     kind,
                     author,
-                    micros: entry.sort_micros,
+                    micros: entry.sort_micros.get(),
                     by_bucket: edge_kinds[1..].contains(&key.kind.as_ref()),
                 })
             })
@@ -1118,15 +1369,7 @@ impl EdgeStore {
         let items = page
             .keys
             .iter()
-            .filter_map(|&k| {
-                let spur = k.source.to_spur()?;
-                let stored = self.source_interner.try_resolve(&spur)?;
-                let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
-                Some(EdgeItem {
-                    uri,
-                    sort_micros: k.micros.0,
-                })
-            })
+            .filter_map(|&key| self.edge_item(key))
             .collect();
         EdgePage {
             items,
@@ -1187,7 +1430,7 @@ impl EdgeStore {
             .read_sync(&key_id, |_, sources| {
                 // large buckets track authors, so a missing author fast-fails the scan
                 if let Sources::Large(big) = sources
-                    && !big.authors.contains_key(&author_id)
+                    && !big.authors.contains(&author_id)
                 {
                     return None;
                 }
@@ -1228,39 +1471,78 @@ impl EdgeStore {
         dir: SortDir,
     ) -> EdgePage {
         let start = start.into();
-        let limit_usize = limit.get() as usize;
         self.lookup_key(key)
             .and_then(|id| {
                 self.forward.read_sync(&id, |_, sources| {
-                    let total = Some(TotalCount::from(sources.len()));
+                    let total = sources.len();
                     let Some(cursor) = sources.resolve_start(start, dir) else {
                         return EdgePage {
                             items: Vec::new(),
                             next: None,
-                            total,
+                            total: Some(TotalCount::from(total)),
                         };
                     };
-                    let iter = sources.directed(cursor, dir);
-                    let entries: Vec<BucketKey> = iter.take(limit_usize + 1).collect();
-                    let has_more = entries.len() > limit_usize;
-                    let page = &entries[..entries.len().min(limit_usize)];
-                    let items = page
-                        .iter()
-                        .filter_map(|&key| {
-                            let spur = key.source.to_spur()?;
-                            let stored = self.source_interner.try_resolve(&spur)?;
-                            let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
-                            Some(EdgeItem {
-                                uri,
-                                sort_micros: key.micros.0,
+                    self.edge_page(total, sources.directed(cursor, dir), limit)
+                })
+            })
+            .unwrap_or(EdgePage {
+                items: Vec::new(),
+                next: None,
+                total: None,
+            })
+    }
+
+    pub fn list_distinct_authors(
+        &self,
+        key: &EdgeKey,
+        start: impl Into<PageStart>,
+        limit: PageLimit,
+        dir: SortDir,
+    ) -> EdgePage {
+        let start = start.into();
+        self.lookup_key(key)
+            .and_then(|id| {
+                self.forward.read_sync(&id, |_, sources| match sources {
+                    Sources::Small(keys) => {
+                        let mut seen = HashSet::with_hasher(self.hasher.clone());
+                        let mut representatives = keys
+                            .iter()
+                            .rev()
+                            .filter(|key| {
+                                self.author_of(key.source)
+                                    .is_some_and(|author| seen.insert(author))
                             })
-                        })
-                        .collect();
-                    let next = has_more
-                        .then(|| page.last().copied())
-                        .flatten()
-                        .map(BucketKey::token);
-                    EdgePage { items, next, total }
+                            .copied()
+                            .collect::<SmallVec<[BucketKey; 2]>>();
+                        representatives.reverse();
+                        let representatives = Sources::Small(representatives);
+                        let total = representatives.len();
+                        let Some(cursor) = representatives.resolve_start(start, dir) else {
+                            return EdgePage {
+                                items: Vec::new(),
+                                next: None,
+                                total: Some(TotalCount::from(total)),
+                            };
+                        };
+                        self.edge_page(total, representatives.directed(cursor, dir), limit)
+                    }
+                    Sources::Large(big) => {
+                        let total = big.authors.representatives.len();
+                        debug_assert_eq!(total, big.authors.len());
+                        let Some(cursor) = big.authors.representatives.resolve_start(start, dir)
+                        else {
+                            return EdgePage {
+                                items: Vec::new(),
+                                next: None,
+                                total: Some(TotalCount::from(total)),
+                            };
+                        };
+                        self.edge_page(
+                            total,
+                            big.authors.representatives.directed(cursor, dir),
+                            limit,
+                        )
+                    }
                 })
             })
             .unwrap_or(EdgePage {
@@ -1304,18 +1586,7 @@ impl EdgeStore {
 
         let has_more = top.len() > limit.get() as usize;
         let page = &top[..top.len().min(limit.get() as usize)];
-        let items = page
-            .iter()
-            .filter_map(|&k| {
-                let spur = k.source.to_spur()?;
-                let stored = self.source_interner.try_resolve(&spur)?;
-                let uri = AtUri::new_owned(self.decode_source(stored)?).ok()?;
-                Some(EdgeItem {
-                    uri,
-                    sort_micros: k.micros.0,
-                })
-            })
-            .collect();
+        let items = page.iter().filter_map(|&key| self.edge_item(key)).collect();
         let next = has_more
             .then(|| page.last().copied())
             .flatten()
@@ -1620,6 +1891,40 @@ mod tests {
         .collect()
     }
 
+    fn paginate_distinct_authors(
+        store: &EdgeStore,
+        key: &EdgeKey,
+        dir: SortDir,
+        page: PageLimit,
+    ) -> Vec<String> {
+        std::iter::successors(
+            Some(store.list_distinct_authors(key, PageCursor::Start, page, dir)),
+            |prev| {
+                prev.next.map(|token| {
+                    store.list_distinct_authors(key, PageCursor::After(token), page, dir)
+                })
+            },
+        )
+        .flat_map(|page| page.items.into_iter().map(|item| item.as_ref().to_owned()))
+        .collect()
+    }
+
+    fn newest_author_reference(rows: impl IntoIterator<Item = String>) -> Vec<String> {
+        let mut authors = HashSet::new();
+        let mut newest = rows
+            .into_iter()
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .filter(|uri| {
+                let author = split_record_uri(uri).unwrap().0;
+                authors.insert(author.to_owned())
+            })
+            .collect::<Vec<_>>();
+        newest.reverse();
+        newest
+    }
+
     #[test]
     fn pagination_matches_reference_across_small_and_large() {
         [64usize, 1000].into_iter().for_each(|n| {
@@ -1670,6 +1975,147 @@ mod tests {
         )
         .flat_map(|(_, p)| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect()
+    }
+
+    #[test]
+    fn distinct_author_pagination_matches_reference_across_small_and_large() {
+        [64usize, 1000].into_iter().for_each(|n| {
+            let store = store();
+            let key = fill_subject(&store, n);
+            let asc = newest_author_reference(reference(0..n));
+            let desc = asc.iter().rev().cloned().collect::<Vec<_>>();
+
+            [1u32, 2, 5].into_iter().for_each(|page| {
+                assert_eq!(
+                    paginate_distinct_authors(&store, &key, SortDir::Asc, limit(page)),
+                    asc,
+                    "asc distinct mismatch n={n} page={page}",
+                );
+                assert_eq!(
+                    paginate_distinct_authors(&store, &key, SortDir::Desc, limit(page)),
+                    desc,
+                    "desc distinct mismatch n={n} page={page}",
+                );
+            });
+
+            let offset =
+                store.list_distinct_authors(&key, PageOffset::new(2), limit(2), SortDir::Asc);
+            assert_eq!(
+                offset
+                    .items
+                    .iter()
+                    .map(|item| item.as_ref().to_owned())
+                    .collect::<Vec<_>>(),
+                asc.iter().skip(2).take(2).cloned().collect::<Vec<_>>(),
+            );
+            assert_eq!(
+                offset.total,
+                Some(TotalCount::from(NAMES.len())),
+                "distinct total n={n}",
+            );
+        });
+    }
+
+    #[test]
+    fn large_distinct_index_tracks_newest_representative() {
+        let store = store();
+        let subject = did("did:plc:large-subject");
+        let key = EdgeKey::new(
+            nsid("sh.tangled.feed.star"),
+            SubjectRef::Did(subject.clone()),
+        );
+        (0..255).for_each(|index| {
+            store.add(star_edge_at(
+                at(&format!(
+                    "at://did:plc:author{index}/sh.tangled.feed.star/r{index}"
+                )),
+                subject.clone(),
+                index as u64,
+            ));
+        });
+        let older = at("at://did:plc:repeat/sh.tangled.feed.star/older");
+        let newest = at("at://did:plc:repeat/sh.tangled.feed.star/newest");
+        store.add(star_edge_at(older.clone(), subject.clone(), 1_000));
+        store.add(star_edge_at(newest.clone(), subject.clone(), 2_000));
+
+        let listed = || {
+            store
+                .list_distinct_authors(
+                    &key,
+                    PageCursor::Start,
+                    limit(PageLimit::MAX),
+                    SortDir::Desc,
+                )
+                .items
+                .into_iter()
+                .map(|item| item.uri)
+                .collect::<HashSet<_>>()
+        };
+        assert_eq!(store.count(&key), 257);
+        assert_eq!(store.count_distinct_authors(&key), 256);
+        assert!(listed().contains(&newest));
+        assert!(!listed().contains(&older));
+
+        store.remove_source(&newest);
+        assert!(listed().contains(&older));
+
+        store.add(star_edge_at(newest.clone(), subject, 3_000));
+        store.remove_source(&older);
+        assert!(listed().contains(&newest));
+        assert_eq!(store.count_distinct_authors(&key), 256);
+    }
+
+    #[test]
+    fn author_history_promotes_and_shrinks_without_losing_the_newest() {
+        let store = store();
+        let subject = did("did:plc:large-subject");
+        let key = EdgeKey::new(
+            nsid("sh.tangled.feed.star"),
+            SubjectRef::Did(subject.clone()),
+        );
+        (0..255).for_each(|index| {
+            store.add(star_edge_at(
+                at(&format!(
+                    "at://did:plc:author{index}/sh.tangled.feed.star/r{index}"
+                )),
+                subject.clone(),
+                index as u64,
+            ));
+        });
+        let repeated = (0..6)
+            .map(|index| {
+                at(&format!(
+                    "at://did:plc:repeat/sh.tangled.feed.star/r{index}"
+                ))
+            })
+            .collect::<Vec<_>>();
+        repeated.iter().enumerate().for_each(|(index, source)| {
+            store.add(star_edge_at(
+                source.clone(),
+                subject.clone(),
+                1_000 + index as u64,
+            ));
+        });
+        let newest = || {
+            store
+                .list_distinct_authors(&key, PageCursor::Start, limit(1), SortDir::Desc)
+                .items[0]
+                .uri
+                .clone()
+        };
+
+        repeated
+            .iter()
+            .enumerate()
+            .rev()
+            .for_each(|(index, source)| {
+                assert_eq!(newest(), *source);
+                store.remove_source(source);
+                assert_eq!(
+                    store.count_distinct_authors(&key),
+                    255 + u64::from(index != 0),
+                );
+            });
     }
 
     #[test]
@@ -1739,6 +2185,7 @@ mod tests {
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
+        assert_eq!(got, asc.into_iter().skip(600).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1759,6 +2206,7 @@ mod tests {
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
+        assert_eq!(got, desc.into_iter().skip(2).collect::<Vec<_>>());
     }
 
     #[test]
@@ -1780,6 +2228,7 @@ mod tests {
         })
         .flat_map(|p| p.items.into_iter().map(|u| u.as_ref().to_owned()))
         .collect();
+        assert_eq!(got, desc.into_iter().skip(600).collect::<Vec<_>>());
     }
 
     #[test]
@@ -2733,6 +3182,54 @@ mod tests {
 
         store.remove_source(&s2);
         assert_eq!(store.count_distinct_authors(&key), 1, "user1 fully gone");
+    }
+
+    #[test]
+    fn packed_sort_micros_preserves_u64_ordering_and_cursor_values() {
+        let values = [
+            0,
+            u32::MAX as u64,
+            u32::MAX as u64 + 1,
+            1_730_000_000_000_000,
+            u64::MAX,
+        ];
+        let keys = values.map(|micros| BucketKey::new(micros, SourceId::from_raw(7)));
+        assert!(keys.windows(2).all(|pair| pair[0] < pair[1]));
+        keys.into_iter().zip(values).for_each(|(key, micros)| {
+            assert_eq!(key.micros.get(), micros);
+            assert_eq!(key.token(), PageToken::new(micros, 7));
+        });
+    }
+
+    #[test]
+    fn author_index_separates_and_rejoins_history() {
+        let author = AuthorId::from_raw(1);
+        let older = BucketKey::new(10, SourceId::from_raw(10));
+        let middle = BucketKey::new(20, SourceId::from_raw(20));
+        let newest = BucketKey::new(30, SourceId::from_raw(30));
+        let mut index = AuthorIndex::new(RuntimeHasher::default());
+
+        index.insert(author, newest);
+        assert_eq!(index.newest[&author], newest);
+        assert!(index.histories.is_empty());
+
+        index.insert(author, older);
+        index.insert(author, middle);
+        assert_eq!(index.newest[&author], newest);
+        assert_eq!(index.histories[&author].len(), 3);
+
+        index.remove(author, &older);
+        assert_eq!(index.histories[&author].len(), 2);
+        assert_eq!(index.newest[&author], newest);
+
+        index.remove(author, &newest);
+        assert!(index.histories.is_empty());
+        assert_eq!(index.newest[&author], middle);
+        assert_eq!(index.representatives.last(), Some(middle));
+
+        index.remove(author, &middle);
+        assert!(index.newest.is_empty());
+        assert!(index.representatives.last().is_none());
     }
 
     #[test]

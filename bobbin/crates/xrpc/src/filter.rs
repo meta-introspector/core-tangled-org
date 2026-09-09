@@ -169,6 +169,10 @@ impl VouchNetworkFilter {
         self.network.contains(did)
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.network.is_empty()
+    }
+
     pub fn matches(&self, item: &EdgeItem) -> bool {
         crate::source_authority_did(&item.uri)
             .is_some_and(|did| self.network.contains(did.as_ref()))

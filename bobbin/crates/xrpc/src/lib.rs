@@ -1878,7 +1878,9 @@ where
         let owned = owned.clone();
         let nsid = nsid.clone();
         async move {
-            let EdgeItem { uri, sort_micros } = item;
+            let EdgeItem {
+                uri, sort_micros, ..
+            } = item;
             let result = hydrate_record_view::<V>(&owned, &nsid, uri.clone(), sort_micros).await;
             if matches!(provenance, HitProvenance::Indexed)
                 && let Err(err) = &result
@@ -2033,6 +2035,7 @@ where
         .map(|uri| EdgeItem {
             uri,
             sort_micros: 0,
+            sort_source: 0,
         })
         .collect();
     let views = hydrate_record_stream::<V>(state, nsid, items, HitProvenance::ClientSupplied);
@@ -2083,6 +2086,24 @@ where
     Ok((page, nsid))
 }
 
+fn record_list_response<V>(
+    state: &AppState,
+    page: EdgePage,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError>
+where
+    V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
+{
+    let permit = state.heavy_permit()?;
+    let views = hydrate_record_stream::<V>(state, nsid, page.items, HitProvenance::Indexed);
+    Ok(json_stream::<RecordView<V>, _>(
+        "items",
+        views,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
+}
+
 async fn list_records<R, V, F>(
     state: &AppState,
     q: TypedListQuery<F>,
@@ -2093,14 +2114,26 @@ where
     F: ListFilter,
 {
     let (page, nsid) = record_edge_page::<R, F>(state, &q)?;
-    let permit = state.heavy_permit()?;
-    let views = hydrate_record_stream::<V>(state, nsid, page.items, HitProvenance::Indexed);
-    Ok(json_stream::<RecordView<V>, _>(
-        "items",
-        views,
-        paged_tail(page.next.map(PageToken::encode_token), page.total),
-        permit,
-    ))
+    record_list_response::<V>(state, page, nsid)
+}
+
+async fn list_records_by_distinct_author<R, V>(
+    state: &AppState,
+    q: TypedListQuery<NoFilter>,
+) -> Result<Response, XrpcError>
+where
+    R: XrpcResp + HasSubject,
+    V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
+{
+    let subject = parse_subject(&q.subject, R::SHAPE)?;
+    let start = parse_start(q.cursor.as_deref(), q.offset)?;
+    let limit = parse_limit(q.limit)?;
+    let nsid = nsid_static(R::NSID);
+    let key = EdgeKey::new(nsid.clone(), subject);
+    let page = state
+        .edges
+        .list_distinct_authors(&key, start, limit, q.dir());
+    record_list_response::<V>(state, page, nsid)
 }
 
 fn count_for<R: XrpcResp + HasSubject>(
@@ -2216,7 +2249,7 @@ async fn list_stars(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<StarRecord, Star<DefaultStr>, _>(&state, q).await
+    list_records_by_distinct_author::<StarRecord, Star<DefaultStr>>(&state, q).await
 }
 
 async fn count_stars(
@@ -2243,7 +2276,7 @@ async fn list_follows(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<FollowRecord, Follow<DefaultStr>, _>(&state, q).await
+    list_records_by_distinct_author::<FollowRecord, Follow<DefaultStr>>(&state, q).await
 }
 
 async fn count_follows(
@@ -2465,64 +2498,265 @@ fn vouch_network(state: &AppState, actor: &SubjectRef) -> std::collections::Hash
         .collect()
 }
 
-fn vouches_received(
-    state: &AppState,
-    actor: &SubjectRef,
-    network: &VouchNetworkFilter,
-) -> Vec<EdgeItem> {
-    let vouch = nsid_static("sh.tangled.graph.vouch");
-    state
-        .edges
-        .list(
-            &EdgeKey::new(vouch, actor.clone()),
-            PageCursor::Start,
-            PageLimit::new(PageLimit::MAX).unwrap(),
-            SortDir::Desc,
-        )
-        .items
-        .into_iter()
-        .filter(|item| network.matches(item))
-        .collect()
+#[derive(Clone, Copy)]
+enum VouchList {
+    Received,
+    Sent,
 }
 
-fn vouches_sent(state: &AppState, actor: &SubjectRef) -> Vec<EdgeItem> {
-    let vouch_by = nsid_static("sh.tangled.graph.vouch.by");
-    state
-        .edges
-        .list(
-            &EdgeKey::new(vouch_by, actor.clone()),
-            PageCursor::Start,
-            PageLimit::new(PageLimit::MAX).unwrap(),
-            SortDir::Desc,
-        )
-        .items
+fn vouch_page(edges: &EdgeStore, key: &EdgeKey, list: VouchList, cursor: PageCursor) -> EdgePage {
+    let limit = PageLimit::new(PageLimit::MAX).unwrap();
+    match list {
+        VouchList::Received => edges.list_distinct_authors(key, cursor, limit, SortDir::Desc),
+        VouchList::Sent => edges.list(key, cursor, limit, SortDir::Desc),
+    }
+}
+
+fn vouch_items(
+    edges: &EdgeStore,
+    key: EdgeKey,
+    list: VouchList,
+    start: PageCursor,
+) -> impl Iterator<Item = EdgeItem> + '_ {
+    vouch_items_from(start, move |cursor| vouch_page(edges, &key, list, cursor))
+}
+
+fn vouch_items_from(
+    start: PageCursor,
+    mut fetch: impl FnMut(PageCursor) -> EdgePage,
+) -> impl Iterator<Item = EdgeItem> {
+    let mut next = Some(start);
+    let mut items = Vec::<EdgeItem>::new().into_iter();
+    std::iter::from_fn(move || {
+        loop {
+            if let Some(item) = items.next() {
+                return Some(item);
+            }
+            let cursor = next.take()?;
+            let page = fetch(cursor);
+            next = page.next.map(PageCursor::After);
+            items = page.items.into_iter();
+        }
+    })
+}
+
+fn merge_vouches(
+    received: impl Iterator<Item = EdgeItem>,
+    sent: impl Iterator<Item = EdgeItem>,
+) -> impl Iterator<Item = EdgeItem> {
+    let mut received = received.peekable();
+    let mut sent = sent.peekable();
+    std::iter::from_fn(move || match (received.peek(), sent.peek()) {
+        (Some(left), Some(right)) => match left.sort_token().cmp(&right.sort_token()) {
+            std::cmp::Ordering::Greater => received.next(),
+            std::cmp::Ordering::Less => sent.next(),
+            std::cmp::Ordering::Equal => {
+                sent.next();
+                received.next()
+            }
+        },
+        (Some(_), None) => received.next(),
+        (None, Some(_)) => sent.next(),
+        (None, None) => None,
+    })
+}
+
+fn parse_vouch_cursor(raw: Option<&str>) -> Result<PageCursor, XrpcError> {
+    let Some(raw) = raw else {
+        return Ok(PageCursor::Start);
+    };
+    PageToken::decode_token(raw)
+        .or_else(|_| {
+            raw.parse::<u64>()
+                .map(|micros| PageToken::new(micros, 0))
+                .map_err(|_| CursorParseError::Malformed)
+        })
+        .map(PageCursor::After)
+        .map_err(|error| XrpcError::InvalidParams(format!("cursor: {error}")))
 }
 
 fn paginate_vouches(
     candidates: impl Iterator<Item = EdgeItem>,
-    cursor: Option<&str>,
     limit: PageLimit,
 ) -> (Vec<EdgeItem>, Option<String>) {
-    let mut seen = std::collections::HashSet::new();
-    let mut combined: Vec<EdgeItem> = candidates
-        .filter(|item| seen.insert(item.uri.as_ref().to_string()))
-        .collect();
-    combined.sort_by(|a, b| b.sort_micros.cmp(&a.sort_micros));
-
-    let start = match cursor.and_then(|s| s.parse::<u64>().ok()) {
-        None => 0,
-        Some(micros) => combined
-            .iter()
-            .position(|item| item.sort_micros < micros)
-            .unwrap_or(combined.len()),
-    };
     let limit = limit.get() as usize;
-    let has_more = combined.len() > start + limit;
-    let items: Vec<EdgeItem> = combined.into_iter().skip(start).take(limit).collect();
-    let next = has_more
-        .then(|| items.last().map(|item| item.sort_micros.to_string()))
-        .flatten();
+    let mut seen = std::collections::HashSet::new();
+    let mut items = candidates
+        .filter(|item| seen.insert(item.uri.clone()))
+        .take(limit + 1)
+        .collect::<Vec<_>>();
+    let has_more = items.len() > limit;
+    items.truncate(limit);
+    let next = has_more.then(|| items.last().unwrap().sort_token().encode_token());
     (items, next)
+}
+
+#[cfg(test)]
+mod vouch_pagination_tests {
+    use std::collections::HashSet;
+
+    use super::*;
+    use bobbin_runtime::RuntimeHasher;
+    use bobbin_types::edges::Edge;
+
+    fn did(value: &str) -> Did<DefaultStr> {
+        Did::new_owned(value).unwrap()
+    }
+
+    fn uri(value: String) -> AtUri<DefaultStr> {
+        AtUri::new_owned(value).unwrap()
+    }
+
+    fn edge(kind: &'static str, subject: &Did<DefaultStr>, author: usize, micros: u64) -> Edge {
+        Edge {
+            kind: nsid_static(kind),
+            subject: SubjectRef::Did(subject.clone()),
+            source: uri(format!(
+                "at://did:plc:author{author}/sh.tangled.graph.vouch/r{author}"
+            )),
+            sort_micros: micros,
+        }
+    }
+
+    #[test]
+    fn received_filter_reaches_beyond_the_first_candidate_page() {
+        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let subject = did("did:plc:subject");
+        (0..=PageLimit::MAX as usize).for_each(|author| {
+            store.add(edge(
+                "sh.tangled.graph.vouch",
+                &subject,
+                author,
+                author as u64,
+            ));
+        });
+        let key = EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch"),
+            SubjectRef::Did(subject),
+        );
+        let candidates = vouch_items(&store, key, VouchList::Received, PageCursor::Start)
+            .filter(|item| item.uri.as_ref().starts_with("at://did:plc:author0/"));
+        let (items, cursor) = paginate_vouches(candidates, PageLimit::new(1).unwrap());
+
+        assert_eq!(items.len(), 1);
+        assert!(items[0].uri.as_ref().starts_with("at://did:plc:author0/"));
+        assert!(cursor.is_none());
+    }
+
+    #[test]
+    fn cursor_walk_keeps_every_timestamp_tie() {
+        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let subject = did("did:plc:subject");
+        store.add(edge("sh.tangled.graph.vouch", &subject, 1, 42));
+        store.add(edge("sh.tangled.graph.vouch.by", &subject, 2, 42));
+        store.add(edge("sh.tangled.graph.vouch", &subject, 3, 42));
+        let received = EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch"),
+            SubjectRef::Did(subject.clone()),
+        );
+        let sent = EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch.by"),
+            SubjectRef::Did(subject),
+        );
+        let mut start = PageCursor::Start;
+        let mut uris = Vec::new();
+
+        loop {
+            let candidates = merge_vouches(
+                vouch_items(&store, received.clone(), VouchList::Received, start),
+                vouch_items(&store, sent.clone(), VouchList::Sent, start),
+            );
+            let (items, cursor) = paginate_vouches(candidates, PageLimit::new(1).unwrap());
+            uris.extend(items.into_iter().map(|item| item.uri));
+            let Some(cursor) = cursor else {
+                break;
+            };
+            assert_eq!(cursor.len(), 24);
+            start = parse_vouch_cursor(Some(&cursor)).unwrap();
+        }
+
+        assert_eq!(uris.len(), 3);
+        assert_eq!(uris.iter().collect::<HashSet<_>>().len(), 3);
+    }
+
+    #[test]
+    fn page_fetch_is_deferred_until_items_are_needed() {
+        let calls = std::cell::Cell::new(0usize);
+        let item = |source: u32| EdgeItem {
+            uri: uri(format!(
+                "at://did:plc:author/sh.tangled.graph.vouch/r{source}"
+            )),
+            sort_micros: 42,
+            sort_source: source,
+        };
+        let mut items = vouch_items_from(PageCursor::Start, |cursor| {
+            calls.set(calls.get() + 1);
+            match cursor {
+                PageCursor::Start => EdgePage {
+                    items: vec![item(3), item(2)],
+                    next: Some(PageToken::new(42, 2)),
+                    total: None,
+                },
+                PageCursor::After(token) => {
+                    assert_eq!(token, PageToken::new(42, 2));
+                    EdgePage {
+                        items: vec![item(1)],
+                        next: None,
+                        total: None,
+                    }
+                }
+            }
+        });
+        assert_eq!(calls.get(), 0);
+        assert_eq!(items.next().unwrap().sort_source, 3);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(items.next().unwrap().sort_source, 2);
+        assert_eq!(calls.get(), 1);
+        assert_eq!(items.next().unwrap().sort_source, 1);
+        assert_eq!(calls.get(), 2);
+        assert!(items.next().is_none());
+        assert!(items.next().is_none());
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn deferred_fetch_continues_through_an_empty_page_with_a_cursor() {
+        let calls = std::cell::Cell::new(0usize);
+        let mut items = vouch_items_from(PageCursor::Start, |cursor| {
+            calls.set(calls.get() + 1);
+            match cursor {
+                PageCursor::Start => EdgePage {
+                    items: Vec::new(),
+                    next: Some(PageToken::new(42, 2)),
+                    total: None,
+                },
+                PageCursor::After(token) => {
+                    assert_eq!(token, PageToken::new(42, 2));
+                    EdgePage {
+                        items: vec![EdgeItem {
+                            uri: uri("at://did:plc:author/sh.tangled.graph.vouch/r1".to_owned()),
+                            sort_micros: 42,
+                            sort_source: 1,
+                        }],
+                        next: None,
+                        total: None,
+                    }
+                }
+            }
+        });
+        assert_eq!(items.next().unwrap().sort_source, 1);
+        assert_eq!(calls.get(), 2);
+        assert!(items.next().is_none());
+        assert_eq!(calls.get(), 2);
+    }
+
+    #[test]
+    fn decimal_vouch_cursor_keeps_legacy_resume_semantics() {
+        assert_eq!(
+            parse_vouch_cursor(Some("42")).unwrap(),
+            PageCursor::After(PageToken::new(42, 0)),
+        );
+    }
 }
 
 async fn list_network_vouches(
@@ -2532,6 +2766,8 @@ async fn list_network_vouches(
 ) -> Result<Response, XrpcError> {
     let actor = SubjectRef::Did(q.actor.clone());
     let limit = parse_limit(q.limit.and_then(|n| u32::try_from(n).ok()))?;
+    let start = parse_vouch_cursor(q.cursor.as_deref())?;
+    let permit = state.heavy_permit()?;
     let vouch_nsid = nsid_static("sh.tangled.graph.vouch");
 
     let viewer = auth
@@ -2543,18 +2779,31 @@ async fn list_network_vouches(
             .map(|viewer| vouch_network(&state, viewer))
             .unwrap_or_default(),
     );
-    let received = vouches_received(&state, &actor, &network);
-
-    let sent = if network.contains(q.actor.as_ref()) {
-        vouches_sent(&state, &actor)
+    let (page_items, next_cursor) = if network.is_empty() {
+        (Vec::new(), None)
     } else {
-        Vec::new()
+        let received = vouch_items(
+            &state.edges,
+            EdgeKey::new(vouch_nsid.clone(), actor.clone()),
+            VouchList::Received,
+            start,
+        )
+        .filter(|item| network.matches(item));
+        let sent = network
+            .contains(q.actor.as_ref())
+            .then(|| {
+                vouch_items(
+                    &state.edges,
+                    EdgeKey::new(nsid_static("sh.tangled.graph.vouch.by"), actor),
+                    VouchList::Sent,
+                    start,
+                )
+            })
+            .into_iter()
+            .flatten();
+        paginate_vouches(merge_vouches(received, sent), limit)
     };
 
-    let (page_items, next_cursor) =
-        paginate_vouches(received.into_iter().chain(sent), q.cursor.as_deref(), limit);
-
-    let permit = state.heavy_permit()?;
     let views = hydrate_record_stream::<Vouch<DefaultStr>>(
         &state,
         vouch_nsid,
