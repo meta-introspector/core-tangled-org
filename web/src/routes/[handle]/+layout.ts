@@ -1,4 +1,4 @@
-import { browser, dev } from "$app/environment";
+import { browser } from "$app/environment";
 import { error, redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import type { MiniDoc } from "$lib/api/identity";
@@ -44,7 +44,7 @@ export const load: LayoutLoad = async (event) => {
 		fetch: event.fetch
 	});
 	const viewerDid = parent.auth?.did;
-	const previewOrganization = dev && event.url.searchParams.get("preview") === "organization";
+	const previewOrganization = event.url.searchParams.get("preview") === "organization";
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
