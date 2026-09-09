@@ -14,6 +14,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import User from "$lib/components/ui/User.svelte";
+	import ProfilePopover from "../ProfilePopover.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -67,7 +68,7 @@
 				/>
 			</div>
 
-			<div class="flex flex-col items-center gap-4 px-4 pt-11 pb-8 text-center">
+			<div class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center">
 				<h1 class="flex items-center gap-2 typography-heading-4">
 					<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
 					{identity.handle}
@@ -81,16 +82,19 @@
 					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small"
 				>
 					<span
-						class="flex items-center gap-1 rounded-sm bg-background-inset px-2.5 py-1"
+						class="flex items-center gap-1 rounded-sm bg-background-subtle border border-border-subtle px-2.5 py-1"
 					>
 						<UserRoundCog class="size-4" aria-hidden="true" />
 						<span>Managed by</span>
-						<User
-							did={organizationManager.did}
-							handle={organizationManager.handle}
-							size="small"
-							class="gap-1"
-						/>
+						<ProfilePopover did={organizationManager.did}>
+							<User
+								did={organizationManager.did}
+								handle={organizationManager.handle}
+								size="small"
+								class="gap-1"
+								link={true}
+							/>
+						</ProfilePopover>
 					</span>
 					<ProfileSocialLinks
 						{identity}
