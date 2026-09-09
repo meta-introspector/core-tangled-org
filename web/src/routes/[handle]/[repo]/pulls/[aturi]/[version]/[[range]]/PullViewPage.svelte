@@ -366,7 +366,10 @@
 	};
 
 	let discussionOpen = $state(true);
-	let discussionWidth = $state(336);
+	const DISCUSSION_WIDTH = 336;
+	const DISCUSSION_MIN_WIDTH = 336;
+	const DISCUSSION_MAX_WIDTH = 800;
+	let discussionWidth = $state(DISCUSSION_WIDTH);
 	let formHeight = $state(0);
 
 	const insertComment = async (body: string, commit?: string) => {
@@ -768,11 +771,12 @@
 		{/if}
 	</div>
 	{#if discussionOpen}
-		<div class="sticky top-0 flex max-h-screen shrink-0">
+		<div class="sticky top-0 flex max-h-screen shrink-0 px-1 pt-11.5">
 			<ResizeHandle
 				bind:width={discussionWidth}
-				min={336}
-				max={800}
+				min={DISCUSSION_MIN_WIDTH}
+				max={DISCUSSION_MAX_WIDTH}
+				resetTo={DISCUSSION_WIDTH}
 				side="after"
 				aria-label="Resize discussion panel"
 			/>
