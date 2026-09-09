@@ -17,6 +17,7 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 	const events: string[] = [];
 	const records: unknown[] = [];
 	const knotInputs: Record<string, unknown>[] = [];
+	const knotAgents: OAuthUserAgent[] = [];
 	const createRecord = vi.fn(async (_agent, _collection, record) => {
 		events.push("record:create");
 		records.push(record);
@@ -38,13 +39,20 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 
 	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord }));
 	vi.doMock("./client", () => ({
-		createBobbinClient: ({ serviceUrl }: { serviceUrl: string }) => ({
+		createBobbinClient: ({
+			serviceUrl,
+			agent: caller
+		}: {
+			serviceUrl: string;
+			agent?: OAuthUserAgent;
+		}) => ({
 			xrpc: {
 				call: async (_schema: unknown, options: { input?: Record<string, unknown> }) => {
 					if (serviceUrl === "https://bobbin.test") {
 						events.push("bobbin:await");
 						return { ok: true, data: { status: "indexed" } };
 					}
+					if (caller) knotAgents.push(caller);
 					if (options.input) knotInputs.push(options.input);
 					if (options.input && "repo" in options.input) {
 						events.push("knot:delete");
@@ -63,6 +71,7 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 		events,
 		records,
 		knotInputs,
+		knotAgents,
 		createRecord,
 		putRecord,
 		deleteRecord
@@ -80,6 +89,31 @@ const input = {
 };
 
 describe("repository creation", () => {
+	it("uses the organization agent for the PDS record and knot creation", async () => {
+		const { api, createRecord, putRecord, knotAgents } = await load();
+		const org = { sub: "did:plc:org" } as unknown as OAuthUserAgent;
+		const result = await api.createRepo(org, "https://bobbin.test", {
+			...input,
+			ownerDid: "did:plc:org",
+			ownerHandle: "org.test"
+		});
+		expect(createRecord.mock.calls[0][0]).toBe(org);
+		expect(putRecord.mock.calls[0][0]).toBe(org);
+		expect(knotAgents).toEqual([org]);
+		expect(result.ownerHandle).toBe("org.test");
+	});
+	it("rejects an organization owner paired with the controller's session", async () => {
+		const { api, createRecord } = await load();
+		await expect(
+			api.createRepo(agent, "https://bobbin.test", {
+				...input,
+				ownerDid: "did:plc:org",
+				ownerHandle: "org.test"
+			})
+		).rejects.toThrow("active account changed");
+		expect(createRecord).not.toHaveBeenCalled();
+	});
+
 	it("announces the record before creating the knot repo, then commits the repo DID", async () => {
 		const { api, events, records, putRecord } = await load();
 

@@ -34,6 +34,7 @@
 		<RepoCreationForm
 			class="p-6"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
+			delegationDid={data.publicConfig.delegationDid}
 			submitLabel="Create repository"
 			pendingLabel="Creating repository…"
 			icon={BookPlus}

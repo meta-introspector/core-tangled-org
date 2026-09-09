@@ -26,15 +26,19 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import type { Component } from "svelte";
 	import { untrack } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Plus from "$icon/plus";
 	import { createAction } from "$lib/action.svelte";
+	import { getOrCreateDelegatedSession } from "$lib/api/actAs";
 	import { createBobbinClient } from "$lib/api/client";
+	import { listDelegatedAccounts } from "$lib/api/delegation";
 	import { getPreferences, type Preferences } from "$lib/api/preferences";
 	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
-	import { getAuth } from "$lib/auth.svelte";
+	import { getAuth, type AuthAccount } from "$lib/auth.svelte";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -51,13 +55,69 @@
 		pendingLabel: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
 		submit: RepoCreationSubmit;
+		delegationDid?: string;
 		class?: string;
 	}
 
-	let { initial, submitLabel, pendingLabel, icon, submit, class: className }: Props = $props();
+	let {
+		initial,
+		submitLabel,
+		pendingLabel,
+		icon,
+		submit,
+		delegationDid,
+		class: className
+	}: Props = $props();
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
+	let organizations = $state<AuthAccount[]>([]);
+	let selectedOwnerDid = $state("");
+	let ownersLoading = $state(false);
+	let ownersError = $state<string | null>(null);
+	const owners = $derived([
+		...auth.accounts,
+		...organizations.filter((org) => !auth.accounts.some((account) => account.did === org.did))
+	]);
+	const owner = $derived(owners.find((account) => account.did === selectedOwnerDid) ?? user);
+	$effect(() => {
+		const did = user?.did;
+		const serviceDid = delegationDid;
+		let current = true;
+		selectedOwnerDid = did ?? "";
+		organizations = [];
+		ownersError = null;
+		ownersLoading = Boolean(did && serviceDid);
+		if (did && serviceDid) {
+			void auth
+				.agentFor(did, { relogin: false })
+				.then((agent) => listDelegatedAccounts(agent, serviceDid))
+				.then((accounts) => {
+					if (current)
+						organizations = accounts.map((account) => ({
+							did: account.did,
+							handle: account.handle ?? account.did,
+							addedAt: Date.parse(account.grantedAt) / 1000
+						}));
+				})
+				.catch((cause) => {
+					if (current)
+						ownersError = `Could not load organizations: ${cause instanceof Error ? cause.message : String(cause)}`;
+				})
+				.finally(() => {
+					if (current) ownersLoading = false;
+				});
+		}
+		return () => {
+			current = false;
+		};
+	});
+	const agentForOwner = async (ownerDid: Did, options?: { relogin?: boolean }) => {
+		if (!user) throw new Error("Sign in to continue.");
+		if (auth.accounts.some((account) => account.did === ownerDid))
+			return auth.agentFor(ownerDid, options);
+		return getOrCreateDelegatedSession(await auth.agentFor(user.did, options), ownerDid);
+	};
 	const showDefaultBranch = untrack(() => initial.defaultBranch !== undefined);
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
@@ -69,21 +129,21 @@
 	let selectedKnot = $state("");
 	let selectedSpindle = $state("");
 	$effect(() => {
-		const did = auth.currentDid;
+		const did = owner?.did;
 		let current = true;
 		const loading: Promise<Preferences> = did
-			? auth
-					.agentFor(did, { relogin: false })
+			? agentForOwner(did, { relogin: false })
 					.then((agent) =>
 						getPreferences(createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }))
 					)
 					.catch(() => NOTHING_SAVED)
 			: Promise.resolve(NOTHING_SAVED);
 		preferences = loading;
-		void loading.then(({ knots: saved }) => {
+		void loading.then((saved) => {
 			if (!current) return;
-			const knots = makeKnotList(saved);
+			const knots = makeKnotList(saved.knots);
 			if (!knots.includes(selectedKnot)) selectedKnot = knots[0] ?? "";
+			if (!makeSpindleList(saved.spindles).includes(selectedSpindle)) selectedSpindle = "";
 		});
 		return () => {
 			current = false;
@@ -92,7 +152,12 @@
 
 	const action = createAction(async () => {
 		if (!user) throw new Error("Sign in to continue.");
-		const agent = await auth.agentFor(user.did);
+		const controller = user;
+		const selectedOwner = owner;
+		if (!selectedOwner) throw new Error("Select a repository owner.");
+		const agent = await agentForOwner(selectedOwner.did);
+		if (auth.currentUser?.did !== controller.did)
+			throw new Error("The active account changed. Try again.");
 		const repo = await submit(
 			{
 				name,
@@ -101,7 +166,7 @@
 				...(showDefaultBranch ? { defaultBranch: defaultBranch.trim() || "main" } : {}),
 				...(selectedSpindle ? { spindle: selectedSpindle } : {})
 			},
-			{ user, agent }
+			{ user: selectedOwner, agent }
 		);
 		await goto(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
 	});
@@ -139,12 +204,25 @@
 						Repository name
 					</label>
 					<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
-						<div
-							class="hidden shrink-0 items-center gap-1 p-2 typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
-						>
-							<Avatar did={user?.did} handle={user?.handle} size="regular" />
-							<span>{user?.handle ?? "…"}</span>
-						</div>
+						{#if owners.length > 1}
+							<AccountSelector
+								accounts={owners}
+								bind:value={
+									() => owner?.did ?? "", (did) => (selectedOwnerDid = did)
+								}
+								label="Repository owner"
+								disabled={!user || action.loading}
+								group="repo-creation"
+								class="min-w-0 md:mr-2 md:max-w-[55%]"
+							/>
+						{:else}
+							<div
+								class="hidden shrink-0 items-center gap-1 p-2 typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
+							>
+								<Avatar did={user?.did} handle={user?.handle} size="regular" />
+								<span>{user?.handle ?? "…"}</span>
+							</div>
+						{/if}
 						<Input
 							id="repo_name"
 							name="repo_name"
@@ -152,9 +230,17 @@
 							maxlength={100}
 							bind:value={name}
 							required
-							class="flex-1 md:rounded-l-none md:rounded-r"
+							class={owners.length > 1
+								? "flex-1"
+								: "flex-1 md:rounded-l-none md:rounded-r"}
 						/>
 					</div>
+					{#if ownersLoading}<p
+							class="mt-1 typography-paragraph-small text-foreground-muted"
+						>
+							Loading organizations…
+						</p>{/if}
+					<ErrorAlert label={ownersError ?? undefined} class="mt-2" />
 					<p class="mt-1 typography-paragraph-small text-foreground-muted">
 						Choose a unique, descriptive name. Use letters, numbers, periods,
 						underscores, and hyphens.
