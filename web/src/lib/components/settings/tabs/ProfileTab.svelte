@@ -38,6 +38,7 @@
 		bluesky: true,
 		links: ["", "", ""],
 		stats: ["", ""],
+		orgLayout: false,
 		hideMine: false,
 		hideOthers: false,
 		theme: "light" as "auto" | "light" | "dark"
@@ -105,6 +106,13 @@
 		</SettingsRow>
 		<SettingsRow title="Personal Data Server (PDS)">
 			<CodeChip class="break-all">{pds.data ?? "…"}</CodeChip>
+		</SettingsRow>
+		<SettingsRow
+			title="Organization layout"
+			description="Show your profile as an organization instead of a personal profile."
+			stack
+		>
+			<Toggle bind:checked={form.orgLayout} aria-label="Organization layout" />
 		</SettingsRow>
 	</SettingsSection>
 
