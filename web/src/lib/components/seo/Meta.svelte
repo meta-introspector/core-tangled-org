@@ -5,6 +5,7 @@
 		canonical?: string;
 		type?: "website" | "profile" | "article";
 		card?: "summary" | "summary_large_image";
+		image?: string;
 		noindex?: boolean;
 		jsonLd?: Record<string, unknown> | Array<Record<string, unknown>>;
 	}
@@ -14,7 +15,8 @@
 		description,
 		canonical,
 		type = "website",
-		card = "summary",
+		card = "summary_large_image",
+		image,
 		noindex = false,
 		jsonLd
 	}: Props = $props();
@@ -53,6 +55,10 @@
 	{#if card}
 		<meta name="twitter:card" content={card} />
 	{/if}
+	<meta property="og:image" content={image || "https://assets.tangled.network/tangled_og.png"} />
+	<meta property="og:image:width" content="1200" />
+	<meta property="og:image:height" content="630" />
+	<meta name="twitter:image" content={image || "https://assets.tangled.network/tangled_og.png"} />
 	{#if noindex}
 		<meta name="robots" content="noindex, nofollow" />
 	{/if}
