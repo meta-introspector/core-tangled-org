@@ -11,6 +11,7 @@
 	import { fetchVouchesPage } from "$lib/components/profile/pages";
 	import ProfileCard from "$lib/components/profile/ProfileCard.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
+	import OrganizationChrome from "$lib/components/profile/organization/OrganizationChrome.svelte";
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
@@ -50,6 +51,7 @@
 	let networkVouches = $state<NetworkVouch[]>([]);
 
 	$effect(() => {
+		if (profile?.isOrganization) return;
 		const agent = auth.agent;
 		const did = identity.did;
 		const viewerDid = auth.currentDid;
@@ -78,21 +80,36 @@
 {#if notJoined}
 	<EmptyState message={`${identity.handle} hasn't joined Tangled yet.`} />
 {:else}
-	<ProfileTabs handle={identity.handle} active={activeTab} {counts} />
-	<TabPanel as="div" padded={false} class="grid md:grid-cols-11 md:gap-4 md:p-6">
-		<aside class="p-6 md:col-span-3 md:p-0 {activeTab !== 'overview' ? 'hidden md:block' : ''}">
-			<ProfileCard
-				{identity}
-				{profile}
-				followers={counts.followers}
-				following={counts.following}
-				{viewerFollowRkey}
-				{viewerVouch}
-				{networkVouches}
-			/>
-		</aside>
-		<div class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0">
-			{@render content()}
-		</div>
-	</TabPanel>
+	{#if profile?.isOrganization}
+		<OrganizationChrome
+			{identity}
+			{profile}
+			{counts}
+			{viewerFollowRkey}
+			{activeTab}
+			{content}
+		/>
+	{:else}
+		<ProfileTabs handle={identity.handle} active={activeTab} {counts} />
+		<TabPanel as="div" padded={false} class="grid md:grid-cols-11 md:gap-4 md:p-6">
+			<aside
+				class="p-6 md:col-span-3 md:p-0 {activeTab !== 'overview' ? 'hidden md:block' : ''}"
+			>
+				<ProfileCard
+					{identity}
+					{profile}
+					followers={counts.followers}
+					following={counts.following}
+					{viewerFollowRkey}
+					{viewerVouch}
+					{networkVouches}
+				/>
+			</aside>
+			<div
+				class="min-w-0 border-t border-border-default p-6 md:col-span-8 md:border-t-0 md:p-0"
+			>
+				{@render content()}
+			</div>
+		</TabPanel>
+	{/if}
 {/if}

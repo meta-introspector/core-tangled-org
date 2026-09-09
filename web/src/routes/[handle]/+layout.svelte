@@ -14,7 +14,9 @@
 
 	const tabParam = $derived(page.url.searchParams.get("tab") ?? "overview");
 	const activeTab = $derived(
-		["repos", "starred", "strings", "vouches"].includes(tabParam) ? tabParam : "overview"
+		["repos", "starred", "strings", "vouches", "members", "settings"].includes(tabParam)
+			? tabParam
+			: "overview"
 	);
 
 	// bare data accesses can see mid-commit state across child reads, derived stays coherent

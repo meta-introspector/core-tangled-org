@@ -5,6 +5,9 @@
 	import StarredTab from "$lib/components/profile/tabs/StarredTab.svelte";
 	import StringListTab from "$lib/components/profile/tabs/StringListTab.svelte";
 	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
+	import OrganizationMembersTab from "$lib/components/profile/organization/OrganizationMembersTab.svelte";
+	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
+	import OrganizationSettingsTab from "$lib/components/profile/organization/OrganizationSettingsTab.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
@@ -30,11 +33,16 @@
 			<Bones capture={profileOverviewtabSkeletonFixture} />
 		{/snippet}
 		{@const identity = await data.identity}
-		<OverviewTab
-			pinned={await data.overview.pinned}
-			activity={await data.overview.activity}
-			handle={identity.handle}
-		/>
+		{@const profile = await data.profile}
+		{#if profile?.isOrganization}
+			<OrganizationOverviewTab pinned={await data.overview.pinned} handle={identity.handle} />
+		{:else}
+			<OverviewTab
+				pinned={await data.overview.pinned}
+				activity={await data.overview.activity}
+				handle={identity.handle}
+			/>
+		{/if}
 	</Pending>
 {:else if data.tab === "repos"}
 	<Pending>
@@ -113,4 +121,12 @@
 		{@const identity = await data.identity}
 		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
 	</Pending>
+{:else if data.tab === "members"}
+	{#if (await data.profile)?.isOrganization}
+		<OrganizationMembersTab />
+	{/if}
+{:else if data.tab === "settings"}
+	{#if (await data.profile)?.isOrganization}
+		<OrganizationSettingsTab />
+	{/if}
 {/if}

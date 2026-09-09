@@ -20,7 +20,7 @@
 			size: {
 				small: "px-1 typography-paragraph-mini",
 				regular: "px-1.5 py-0.5 typography-paragraph-small",
-				large: "gap-2 px-2 py-1 typography-paragraph-regular font-normal"
+				large: "gap-2 px-2 py-1.5 typography-paragraph-regular font-normal"
 			}
 		},
 		defaultVariants: {
