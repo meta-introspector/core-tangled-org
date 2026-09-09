@@ -64,10 +64,22 @@
 	);
 
 	let availableWidth = $state(988);
+	let armed = $state(false);
+	let revealed = $state(false);
 	const layout = $derived(layoutActivityChart(values, availableWidth));
 	const viewport: Action<HTMLDivElement> = (node) => {
 		let followsCurrent = true;
 		let frame = 0;
+		armed = true;
+		const inView = new IntersectionObserver(
+			(entries) => {
+				if (!entries.some((entry) => entry.isIntersecting)) return;
+				revealed = true;
+				inView.disconnect();
+			},
+			{ threshold: 0.4 }
+		);
+		inView.observe(node);
 		const alignCurrent = () => {
 			cancelAnimationFrame(frame);
 			frame = requestAnimationFrame(() => {
@@ -88,6 +100,7 @@
 			destroy() {
 				cancelAnimationFrame(frame);
 				observer.disconnect();
+				inView.disconnect();
 				node.removeEventListener("scroll", onScroll);
 			}
 		};
@@ -103,13 +116,15 @@
 			<div
 				class="relative bg-background-default"
 				style={`width:${layout.width}px;height:${layout.height}px`}
+				data-armed={armed || undefined}
+				data-revealed={revealed || undefined}
 			>
 				<div
 					class="absolute top-0 right-0 h-full bg-background-subtle"
 					style={`width:${layout.columns.at(-1)!.width}px`}
 				></div>
 				<svg
-					class="pointer-events-none absolute inset-0 size-full opacity-25"
+					class="chart-lines pointer-events-none absolute inset-0 size-full opacity-25"
 					viewBox={`0 0 ${layout.width} ${layout.height}`}
 					fill="none"
 					aria-hidden="true"
@@ -136,7 +151,7 @@
 						style={`left:${column.left}px;width:${column.width}px`}
 					>
 						<span
-							class="absolute bottom-2 left-2 rounded-sm px-2 py-0.5 typography-paragraph-regular {monthIndex ===
+							class="chart-month absolute bottom-2 left-2 rounded-sm px-2 py-0.5 typography-paragraph-regular {monthIndex ===
 							5
 								? 'border border-border-subtle bg-background-default text-foreground-default'
 								: 'text-foreground-muted'}"
@@ -153,21 +168,29 @@
 						{@const rising = previous === null || point.value >= previous.value}
 						{@const current = monthIndex === 5}
 						<div
-							class="group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-2 rounded-sm px-1 py-0.5 typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
+							class="chart-stat group/stat absolute z-10 flex h-7 -translate-y-1/2 items-center gap-2 rounded-sm px-1 py-0.5 typography-paragraph-regular transition-colors duration-150 ease-out hover:z-20 {current
 								? 'bg-background-subtle text-foreground-default'
 								: 'bg-background-default text-foreground-muted hover:text-foreground-default'}"
-							style={`left:${point.x}px;top:${point.y}px`}
+							style={`left:${point.x}px;top:${point.y}px;animation-delay:${80 + point.rank * 70}ms`}
 							data-metric={metric.key}
 							data-month={monthIndex}
 						>
 							<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 							<span class="flex items-center whitespace-nowrap">
 								{formatCount(point.value)}
-								{#if current}
-									<span class="whitespace-pre">
+								<span
+									class="grid transition-[grid-template-columns] duration-200 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none {current
+										? 'grid-cols-[1fr]'
+										: 'grid-cols-[0fr] group-hover/stat:grid-cols-[1fr]'}"
+								>
+									<span
+										class="overflow-hidden whitespace-pre transition-opacity duration-150 ease-out motion-reduce:transition-none {current
+											? ''
+											: 'opacity-0 group-hover/stat:opacity-100'}"
+									>
 										{` ${nameOf(point.value, metric)}`}
 									</span>
-								{/if}
+								</span>
 							</span>
 							{#if rising}
 								<ArrowUpRight
@@ -196,3 +219,71 @@
 		{/if}
 	{/if}
 </section>
+
+<style>
+	@keyframes chart-unveil {
+		from {
+			mask-position: 100% 0;
+		}
+		to {
+			mask-position: 0% 0;
+		}
+	}
+
+	@keyframes chart-stat-in {
+		from {
+			opacity: 0;
+			transform: translateY(4px);
+		}
+		to {
+			opacity: 1;
+			transform: translateY(0);
+		}
+	}
+
+	@keyframes chart-fade-in {
+		from {
+			opacity: 0;
+		}
+		to {
+			opacity: 1;
+		}
+	}
+
+	[data-armed] .chart-lines {
+		mask-image: linear-gradient(to right, black 0 25%, transparent 54%);
+		mask-size: 200% 100%;
+		mask-repeat: no-repeat;
+		mask-position: 100% 0;
+	}
+
+	[data-armed] .chart-stat,
+	[data-armed] .chart-month {
+		opacity: 0;
+	}
+
+	[data-revealed] .chart-lines {
+		animation: chart-unveil 2000ms ease-out both;
+	}
+
+	[data-revealed] .chart-stat {
+		animation: chart-stat-in 220ms ease-out both;
+	}
+
+	[data-revealed] .chart-month {
+		animation: chart-fade-in 200ms ease-out 440ms both;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		[data-armed] .chart-lines {
+			mask-image: none;
+		}
+
+		[data-revealed] .chart-lines,
+		[data-revealed] .chart-stat,
+		[data-revealed] .chart-month {
+			animation: chart-fade-in 200ms ease-out both;
+			animation-delay: 0ms;
+		}
+	}
+</style>

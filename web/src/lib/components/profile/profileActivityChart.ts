@@ -12,6 +12,7 @@ export interface ActivityChartPoint {
 	x: number;
 	y: number;
 	value: number;
+	rank: number;
 }
 
 export interface ActivityChartSegment {
@@ -108,11 +109,13 @@ export const layoutActivityChart = (
 		const resolved = resolvePointCollisions(
 			ACTIVITY_METRICS.map((metric) => ({ metric, y: rawY[metric][monthIndex] }))
 		);
+		const ordered = ACTIVITY_METRICS.toSorted((a, b) => resolved.get(a)! - resolved.get(b)!);
 		for (const metric of ACTIVITY_METRICS) {
 			points[metric].push({
 				x: column.left + POINT_INSET,
 				y: resolved.get(metric)!,
-				value: values[metric][monthIndex]
+				value: values[metric][monthIndex],
+				rank: ordered.indexOf(metric)
 			});
 		}
 	}

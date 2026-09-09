@@ -86,16 +86,17 @@ describe("layoutActivityChart", () => {
 		}
 	});
 
-	it("separates each column's metrics from top to bottom", () => {
+	it("ranks each column's metrics from top to bottom", () => {
 		const layout = layoutActivityChart(values, 988);
 
 		for (let month = 0; month < 6; month += 1) {
-			const byY = ACTIVITY_METRICS.toSorted(
-				(a, b) => layout.points[a][month].y - layout.points[b][month].y
+			const byRank = ACTIVITY_METRICS.toSorted(
+				(a, b) => layout.points[a][month].rank - layout.points[b][month].rank
 			);
-			for (const [index, metric] of byY.slice(1).entries()) {
+			expect(byRank.map((metric) => layout.points[metric][month].rank)).toEqual([0, 1, 2, 3]);
+			for (const [index, metric] of byRank.slice(1).entries()) {
 				expect(layout.points[metric][month].y).toBeGreaterThan(
-					layout.points[byY[index]][month].y
+					layout.points[byRank[index]][month].y
 				);
 			}
 		}
