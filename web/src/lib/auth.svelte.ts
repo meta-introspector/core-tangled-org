@@ -26,6 +26,7 @@ import {
 	clearActive,
 	dropAccount,
 	loadAccounts,
+	loadOrgDids,
 	persistActive,
 	readActiveDid,
 	reconcileAccounts,
@@ -36,7 +37,7 @@ import { consumePendingCallback, writePendingLogin } from "$lib/auth/pending";
 import { safeReturnTo } from "$lib/auth/returnTo";
 
 export const AUTH_KEY = Symbol("auth");
-const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
+const DEV_REDIRECT_URI = `http://127.0.0.1:${import.meta.env.VITE_DEV_PORT ?? "5173"}/oauth/callback`;
 const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
@@ -151,7 +152,7 @@ const configure = () => {
 const errorMessage = (cause: unknown) => {
 	const message = cause instanceof Error ? cause.message : String(cause);
 	return message.toLowerCase().includes("unknown state")
-		? "Could not resume OAuth state. In local development, start login from http://127.0.0.1:5173 instead of localhost."
+		? `Could not resume OAuth state. In local development, start login from ${new URL(DEV_REDIRECT_URI).origin} instead of localhost.`
 		: message;
 };
 
@@ -160,6 +161,21 @@ const isDeadSessionError = (cause: unknown): boolean =>
 	(cause instanceof OAuthResponseError &&
 		cause.status === 400 &&
 		(cause.error === "invalid_grant" || cause.error === "invalid_token"));
+
+export const refreshSessionCandidates = (
+	activeDid: Did | null,
+	currentDid: Did | null,
+	storedDids: readonly Did[],
+	orgDids: readonly Did[]
+): Did[] => {
+	const candidates: Did[] = [];
+	for (const candidate of [activeDid, currentDid, ...storedDids]) {
+		if (candidate && !orgDids.includes(candidate) && !candidates.includes(candidate)) {
+			candidates.push(candidate);
+		}
+	}
+	return candidates;
+};
 
 const resolveProfile = async (
 	identifier: string,
@@ -219,7 +235,11 @@ export const createAuth = (
 
 	// merge atcute's stored sessions with persisted account metadata.
 	const syncAccounts = () => {
-		accounts = reconcileAccounts(browser ? listStoredSessions() : [], loadAccounts());
+		accounts = reconcileAccounts(
+			browser ? listStoredSessions() : [],
+			loadAccounts(),
+			loadOrgDids()
+		);
 		saveAccounts(accounts);
 	};
 
@@ -258,7 +278,7 @@ export const createAuth = (
 			addedAt: Math.floor(Date.now() / 1000)
 		});
 		saveAccounts(meta);
-		accounts = reconcileAccounts(listStoredSessions(), meta);
+		accounts = reconcileAccounts(listStoredSessions(), meta, loadOrgDids());
 		persistActive(did, nextProfile.handle);
 	};
 
@@ -350,10 +370,12 @@ export const createAuth = (
 		state = { kind: "loading", did: previousDid, profile: previousProfile };
 		syncAccounts();
 
-		const candidates: Did[] = [];
-		for (const candidate of [readActiveDid(), currentDid(), ...listStoredSessions()]) {
-			if (candidate && !candidates.includes(candidate)) candidates.push(candidate);
-		}
+		const candidates = refreshSessionCandidates(
+			readActiveDid(),
+			currentDid(),
+			listStoredSessions(),
+			loadOrgDids()
+		);
 
 		let lastFailure: string | undefined;
 		for (const candidate of candidates) {
@@ -471,7 +493,7 @@ export const createAuth = (
 
 		otherAgents.delete(did);
 		saveAccounts(dropAccount(loadAccounts(), did));
-		accounts = reconcileAccounts(listStoredSessions(), loadAccounts());
+		accounts = reconcileAccounts(listStoredSessions(), loadAccounts(), loadOrgDids());
 
 		if (wasActive) {
 			for (const account of accounts) {

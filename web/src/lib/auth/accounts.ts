@@ -6,6 +6,8 @@ import type { Did } from "@atcute/lexicons/syntax";
 export const CURRENT_DID_KEY = "tangled.currentDid";
 export const CURRENT_HANDLE_KEY = "tangled.currentHandle";
 const ACCOUNTS_KEY = "tangled.accounts";
+const ORG_DIDS_KEY = "tangled.orgDids";
+const ORG_CONTROLLERS_KEY = "tangled.orgControllers";
 
 // appview account cap parity
 export const MAX_ACCOUNTS = 20;
@@ -48,20 +50,76 @@ export const saveAccounts = (accounts: readonly AuthAccount[]): void => {
 	localStorage.setItem(ACCOUNTS_KEY, JSON.stringify(accounts));
 };
 
-// stored sessions are authoritative, metadata only supplies order and handle
+// stored sessions are authoritative, metadata only supplies order and handle.
+//
+// org dids are passed in so that they're excluded here
+// rather than showing up in the account switcher
 export const reconcileAccounts = (
 	stored: readonly Did[],
-	meta: readonly AuthAccount[]
+	meta: readonly AuthAccount[],
+	orgDids: readonly Did[] = []
 ): AuthAccount[] => {
+	const orgSet = new Set(orgDids);
 	const storedSet = new Set(stored);
 	const known = new Set(meta.map((account) => account.did));
-	const ordered = meta.filter((account) => storedSet.has(account.did));
+	const ordered = meta.filter(
+		(account) => storedSet.has(account.did) && !orgSet.has(account.did)
+	);
 	for (const did of stored) {
-		if (!known.has(did)) {
+		if (!known.has(did) && !orgSet.has(did)) {
 			ordered.push({ did, handle: did, addedAt: Math.floor(Date.now() / 1000) });
 		}
 	}
 	return ordered;
+};
+
+const isDidArray = (value: unknown): value is Did[] => Array.isArray(value) && value.every(isDid);
+
+export const loadOrgDids = (): Did[] => {
+	if (!browser) return [];
+	try {
+		const raw = localStorage.getItem(ORG_DIDS_KEY);
+		if (!raw) return [];
+		const parsed = JSON.parse(raw) as unknown;
+		return isDidArray(parsed) ? parsed : [];
+	} catch {
+		return [];
+	}
+};
+
+export const loadOrgControllers = (): Record<string, Did> => {
+	if (!browser) return {};
+	try {
+		const raw = localStorage.getItem(ORG_CONTROLLERS_KEY);
+		if (!raw) return {};
+		const parsed = JSON.parse(raw) as unknown;
+		if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
+		const controllers: Record<string, Did> = {};
+		for (const [delegatedDid, controllerDid] of Object.entries(parsed)) {
+			if (isDid(delegatedDid) && isDid(controllerDid)) {
+				controllers[delegatedDid] = controllerDid;
+			}
+		}
+		return controllers;
+	} catch {
+		return {};
+	}
+};
+
+export const orgControllerFor = (did: Did): Did | undefined => loadOrgControllers()[did];
+
+export const markOrgDid = (did: Did, controllerDid?: Did): void => {
+	if (!browser) return;
+	const current = loadOrgDids();
+	if (!current.includes(did)) {
+		localStorage.setItem(ORG_DIDS_KEY, JSON.stringify([...current, did]));
+	}
+	if (controllerDid) {
+		localStorage.setItem(
+			ORG_CONTROLLERS_KEY,
+			JSON.stringify({ ...loadOrgControllers(), [did]: controllerDid })
+		);
+	}
 };
 
 // dedupe by did, preserve insertion order, and keep the original addedAt.
