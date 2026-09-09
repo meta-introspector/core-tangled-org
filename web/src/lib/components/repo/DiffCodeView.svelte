@@ -290,14 +290,23 @@
 	$effect(() => {
 		const instance = view;
 		if (!instance) return;
+		let pinTo: number | undefined;
 		for (const file of files) {
 			const open = isOpen ? isOpen(file.key) : true;
 			if (openState.get(file.key) !== open) openState.set(file.key, open);
 			const item = instance.getItem(file.key);
 			if (item?.type !== "diff" || item.collapsed === !open) continue;
+			if (!open) {
+				const top = instance.getTopForItem(file.key);
+				if (top != null && window.scrollY > dockTop() + top) pinTo = top;
+			}
 			instance.updateItem({ ...item, collapsed: !open, version: bumpVersion(file.key) });
 		}
 		syncScroll();
+		if (pinTo != null) {
+			window.scrollTo({ top: dockTop() + pinTo, behavior: "instant" });
+			syncScroll();
+		}
 	});
 
 	$effect(() => {
