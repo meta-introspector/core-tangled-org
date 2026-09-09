@@ -4,7 +4,6 @@
 		groupCommentsByVersion,
 		type CommentView
 	} from "$lib/components/comment/comments";
-	import ArrowRight from "$icon/arrow-right";
 	import type { CommitSummary } from "$lib/components/repo/types";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
@@ -61,9 +60,6 @@
 					{@const version = versions[group.version]}
 					<div class="flex h-6 items-center justify-between">
 						<div class="flex items-center gap-2">
-							{#if isActive}
-								<ArrowRight class="size-3.5" />
-							{/if}
 							<span class:text-foreground-muted={!isActive}>v{group.version}</span>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>
