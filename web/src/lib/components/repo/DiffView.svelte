@@ -23,7 +23,7 @@
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
+	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { browser } from "$app/environment";
 	import { tick } from "svelte";
 
@@ -68,28 +68,6 @@
 	const TREE_MAX_WIDTH = 560;
 	let treeWidth = $state(TREE_WIDTH);
 	let resizing = $state(false);
-	const startResize = (event: PointerEvent) => {
-		const handle = event.currentTarget as HTMLElement;
-		const startX = event.clientX;
-		const startWidth = treeWidth;
-		handle.setPointerCapture(event.pointerId);
-		resizing = true;
-		const move = (moved: PointerEvent) => {
-			treeWidth = Math.min(
-				TREE_MAX_WIDTH,
-				Math.max(TREE_MIN_WIDTH, startWidth + moved.clientX - startX)
-			);
-		};
-		const stop = () => {
-			resizing = false;
-			handle.removeEventListener("pointermove", move);
-			handle.removeEventListener("pointerup", stop);
-			handle.removeEventListener("pointercancel", stop);
-		};
-		handle.addEventListener("pointermove", move);
-		handle.addEventListener("pointerup", stop);
-		handle.addEventListener("pointercancel", stop);
-	};
 	let shell = $state<HTMLDivElement>();
 	let dock = $state(0);
 	let diffScroll = $state(0);
@@ -185,21 +163,14 @@
 						{/if}
 					</div>
 				</aside>
-				<div
-					role="separator"
-					aria-orientation="vertical"
-					aria-valuenow={treeWidth}
-					aria-valuemin={TREE_MIN_WIDTH}
-					aria-valuemax={TREE_MAX_WIDTH}
-					class="group hit-area-x-1 z-10 -mx-1 hidden w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 hover:bg-background-subtle sm:flex"
-					onpointerdown={startResize}
-					ondblclick={() => (treeWidth = TREE_WIDTH)}
-				>
-					<Separator
-						orientation="vertical"
-						class="transition-colors duration-150 group-hover:bg-border-strong"
-					/>
-				</div>
+				<ResizeHandle
+					bind:width={treeWidth}
+					bind:resizing
+					min={TREE_MIN_WIDTH}
+					max={TREE_MAX_WIDTH}
+					resetTo={TREE_WIDTH}
+					side="before"
+				/>
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
