@@ -122,8 +122,8 @@
 
 	let palette = $derived(
 		muted && !interacting
-			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-subtle)"
-			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle)"
+			? "--range-accent: var(--color-foreground-placeholder); --range-fill: var(--color-background-inset); --range-mid: var(--color-background-muted)"
+			: "--range-accent: var(--color-background-info-emphasis); --range-fill: var(--color-background-info-subtle); --range-mid: var(--color-background-info-subtle-hover)"
 	);
 
 	let list: HTMLDivElement;
@@ -256,7 +256,7 @@
 		{#if !muted}
 			{@render bandBox(
 				selectedRange,
-				"bg-background-inset rounded border border-border-default"
+				"bg-background-subtle rounded border border-border-default"
 			)}
 		{/if}
 		{@render pill(displayRange)}

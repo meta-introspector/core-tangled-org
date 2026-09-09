@@ -22,7 +22,10 @@
 		<GraphCell
 			band={displayed}
 			fill={displayed !== "middle"}
-			style="--graph-line: var(--range-accent); --graph-fill: var(--range-fill)"
+			style="--graph-line: var(--range-accent); --graph-fill: var(--range-mid); --graph-dot: {displayed ===
+			'middle'
+				? 'var(--range-mid)'
+				: 'var(--range-accent)'}"
 			class="absolute inset-y-0 left-0"
 		/>
 	</div>
