@@ -22,6 +22,7 @@ export type WebConfig = {
 	sitesDomain: string;
 	camoUrl: string;
 	avatarUrl: string;
+	ogreUrl: string;
 	/** the secrets camo and avatar sign with, so neither leaves the server */
 	camoSecret: string;
 	avatarSecret: string;
@@ -41,6 +42,7 @@ export type PublicWebConfig = Pick<
 	| "moderationServiceDid"
 	| "turnstileSiteKey"
 	| "ssrDiffMaxBytes"
+	| "ogreUrl"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -58,6 +60,7 @@ type WebConfigEnv = {
 	CAMO_SHARED_SECRET?: string;
 	AVATAR_URL?: string;
 	AVATAR_SHARED_SECRET?: string;
+	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
 	TURNSTILE_SITE_KEY?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
@@ -73,6 +76,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	sitesDomain: values.SITES_DOMAIN?.trim() || "tngl.io",
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
+	ogreUrl: cleanUrl(values.OGRE_URL, "https://ogre.tangled.network"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
@@ -95,6 +99,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		moderationServiceDid: config.moderationServiceDid,
 		turnstileSiteKey: config.turnstileSiteKey,
 		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
+		ogreUrl: config.ogreUrl,
 		camoEnabled: config.camoSecret !== ""
 	};
 };

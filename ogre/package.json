@@ -9,6 +9,7 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
+    "deploy:dev": "wrangler deploy --config wrangler.dev.jsonc",
     "typecheck": "tsc --noEmit",
     "test": "bun test",
     "knip": "knip"

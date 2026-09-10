@@ -12,6 +12,7 @@ declare global {
 				camoEnabled: boolean;
 				// when the server defers the diff fetch to the browser
 				ssrDiffMaxBytes: number;
+				ogreUrl: string;
 			};
 		}
 

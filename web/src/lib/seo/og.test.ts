@@ -5,7 +5,8 @@ describe("og card URL generation", () => {
 	it("generates repository OG card URL with clean payload", () => {
 		const url = repoCard(
 			{ name: "core", ownerHandle: "tangled.org", ownerDid: "did:plc:123" },
-			{ stars: 42, pulls: 5, issues: 12 }
+			{ stars: 42, pulls: 5, issues: 12 },
+			"https://ogre.tangled.network"
 		);
 		expect(url).toContain("https://ogre.tangled.network/card?payload=");
 	});
@@ -19,7 +20,8 @@ describe("og card URL generation", () => {
 				state: "open",
 				createdAt: "2026-03-01T00:00:00Z",
 				author: { handle: "alice.tangled.org" }
-			}
+			},
+			"https://ogre.tangled.network"
 		);
 		expect(url).toContain("https://ogre.tangled.network/card?payload=");
 	});
@@ -34,7 +36,8 @@ describe("og card URL generation", () => {
 				createdAt: "2026-03-01T00:00:00Z",
 				author: { handle: "bob.tangled.org" }
 			},
-			3
+			3,
+			"https://ogre.tangled.network"
 		);
 		expect(url).toContain("https://ogre.tangled.network/card?payload=");
 	});
@@ -53,5 +56,14 @@ describe("og card URL generation", () => {
 		});
 		expect(decoded.stars).toBeUndefined();
 		expect(decoded.languages).toBeUndefined();
+	});
+
+	it("uses custom baseUrl when provided", () => {
+		const url = repoCard(
+			{ name: "core", ownerHandle: "tangled.org" },
+			null,
+			"https://ogre-dev.tangled.network"
+		);
+		expect(url).toContain("https://ogre-dev.tangled.network/card?payload=");
 	});
 });
