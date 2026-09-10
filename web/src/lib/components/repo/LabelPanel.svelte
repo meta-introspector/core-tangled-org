@@ -161,7 +161,7 @@
 		</section>
 
 		<div class="flex w-full flex-wrap items-start gap-4">
-			<section class="group flex min-w-28 flex-1 flex-col items-start gap-2">
+			<section class="group flex min-w-28 flex-none flex-col items-start gap-2">
 				<div class="flex w-full items-center justify-between">
 					{@render sectionHeading(assigneeHeadingId, "Assignee")}
 					{#if canEdit}
@@ -214,7 +214,7 @@
 				</ul>
 			</section>
 
-			<section class="flex min-w-28 flex-1 flex-col items-start gap-2">
+			<section class="flex min-w-28 flex-none flex-col items-start gap-2">
 				{@render sectionHeading(participantsHeadingId, "Participants")}
 				<div
 					role="group"
@@ -258,7 +258,7 @@
 				<Tag
 					aria-labelledby={atUriHeadingId}
 					size="small"
-					class="w-full truncate border-transparent bg-background-subtle py-1 typography-monospace-small"
+					class="max-w-full truncate border-transparent bg-background-subtle py-1 typography-monospace-regular"
 				>
 					{uri}
 				</Tag>
