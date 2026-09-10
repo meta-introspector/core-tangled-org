@@ -12,7 +12,6 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import { repoCard } from "$lib/seo/og";
-	import { avatarUrl } from "$lib/avatar";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	let { children, data } = $props();
@@ -22,9 +21,7 @@
 	const viewerStarRkey = $derived(data.viewerStarRkey);
 	const source = $derived(data.source);
 
-	const synchronousRepo = $derived(
-		data.repo instanceof Promise ? null : data.repo
-	);
+	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);
 	$effect(() => {
 		let active = true;
@@ -53,9 +50,7 @@
 	const repoOwner = $derived(
 		resolvedRepo?.ownerHandle ?? decodeURIComponent(page.params.handle ?? "")
 	);
-	const repoName = $derived(
-		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
-	);
+	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const repoDesc = $derived(resolvedRepo?.description?.trim() || repoMeta?.description?.trim());
 	const repoTitle = $derived(`${repoName} by ${repoOwner} · Tangled`);
 	const repoDescription = $derived(
@@ -79,7 +74,7 @@
 
 	const isCustomOgChildRoute = $derived(
 		(page.route.id ?? "").includes("/issues/[aturi]") ||
-		(page.route.id ?? "").includes("/pulls/[aturi]")
+			(page.route.id ?? "").includes("/pulls/[aturi]")
 	);
 
 	const activeTab = $derived.by(() => {
@@ -145,13 +140,15 @@
 </script>
 
 {#if !isCustomOgChildRoute}
-<Meta
-	title={repoTitle}
-	description={repoDescription}
-	canonical={canonicalRepoUrl}
-	jsonLd={softwareSchema}
-	image={(resolvedRepo || repoMeta) ? repoCard((resolvedRepo || repoMeta)!, null, data.publicConfig?.ogreUrl) : undefined}
-/>
+	<Meta
+		title={repoTitle}
+		description={repoDescription}
+		canonical={canonicalRepoUrl}
+		jsonLd={softwareSchema}
+		image={resolvedRepo || repoMeta
+			? repoCard((resolvedRepo || repoMeta)!, null, data.publicConfig?.ogreUrl)
+			: undefined}
+	/>
 {/if}
 <svelte:head>
 	{#if repoMeta}

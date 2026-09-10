@@ -19,7 +19,9 @@ export const handle: Handle = async ({ event, resolve }) => {
 			upstream.hostname = "sitemap.internal";
 			return sitemap.fetch(new Request(upstream, event.request));
 		}
-		console.warn("[hooks.server] SITEMAP service binding not configured; sitemap request unhandled");
+		console.warn(
+			"[hooks.server] SITEMAP service binding not configured; sitemap request unhandled"
+		);
 	}
 
 	return resolve(event, {

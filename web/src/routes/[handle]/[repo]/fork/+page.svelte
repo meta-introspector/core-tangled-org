@@ -9,7 +9,12 @@
 	let { data } = $props();
 </script>
 
-<Meta noindex title="Fork · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(page.params.repo ?? '')}" />
+<Meta
+	noindex
+	title="Fork · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
+		page.params.repo ?? ''
+	)}"
+/>
 
 <Pending>
 	{#snippet skeleton()}

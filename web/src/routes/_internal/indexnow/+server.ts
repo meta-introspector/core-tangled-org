@@ -22,7 +22,7 @@ export const POST: RequestHandler = async (event) => {
 		return json({ error: "unauthorized" }, { status: 401 });
 	}
 
-	let body: { urls?: string[] | string } = {};
+	let body: { urls?: string[] | string };
 	try {
 		body = await event.request.json();
 	} catch {
@@ -47,7 +47,9 @@ export const POST: RequestHandler = async (event) => {
 			const parsed = new URL(trimmed, allowedOrigin);
 			if (parsed.origin !== allowedOrigin) {
 				return json(
-					{ error: `invalid url domain: ${parsed.origin}. Only ${allowedOrigin} is permitted.` },
+					{
+						error: `invalid url domain: ${parsed.origin}. Only ${allowedOrigin} is permitted.`
+					},
 					{ status: 400 }
 				);
 			}

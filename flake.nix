@@ -298,48 +298,13 @@
             includes = ["*.go"];
           };
 
+          # web formats via pnpm lint (pinned prettier, svelte-aware); treefmt
+          # prettier would fight it on union types
           rustfmt = {
             command = pkgs.lib.getExe' fenix.packages.${system}.stable.rustfmt "rustfmt";
             options = ["--edition" "2024"];
             includes = ["*.rs"];
             excludes = ["**/src/_lex/**" "**/src/gen/**"];
-          };
-
-          prettier = {
-            command = pkgs.writeShellScript "prettier-wrapper" ''
-              cd web
-              args=()
-              for arg in "$@"; do
-                if [[ "$arg" == web/* ]]; then
-                  args+=("''${arg#web/}")
-                else
-                  args+=("$arg")
-                fi
-              done
-              exec ${pkgs.lib.getExe pkgs.prettier} "''${args[@]}"
-            '';
-            options = ["-w"];
-            includes = [
-              "web/**/*.cjs"
-              "web/**/*.css"
-              "web/**/*.html"
-              "web/**/*.js"
-              "web/**/*.json"
-              "web/**/*.json5"
-              "web/**/*.jsx"
-              "web/**/*.mdx"
-              "web/**/*.mjs"
-              "web/**/*.scss"
-              "web/**/*.ts"
-              "web/**/*.tsx"
-              "web/**/*.vue"
-              "web/**/*.yaml"
-              "web/**/*.yml"
-            ];
-            excludes = [
-              "web/static/**"
-              "web/src/lib/api/lexicons/**"
-            ];
           };
         };
       };

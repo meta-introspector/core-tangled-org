@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { encodeOgPayload, repoCard, issueCard, pullCard } from "./og";
+import { encodeOgPayload, repoCard, issueCard, pullCard } from "$lib/seo/og";
 
 describe("og card URL generation", () => {
 	it("generates repository OG card URL with clean payload", () => {

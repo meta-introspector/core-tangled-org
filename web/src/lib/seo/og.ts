@@ -84,7 +84,9 @@ export function repoCard(
 			pulls: counts?.pulls,
 			issues: counts?.issues,
 			createdAt: repo.createdAt,
-			avatarUrl: repo.ownerDid ? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}` : undefined
+			avatarUrl: repo.ownerDid
+				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
+				: undefined
 		},
 		baseUrl
 	);
@@ -117,8 +119,12 @@ export function issueCard(
 			issueNumber: issue.issueNumber ?? issue.rkey ?? "",
 			status: issue.state === "closed" ? "closed" : "open",
 			createdAt: issue.createdAt,
-			avatarUrl: repo.ownerDid ? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}` : undefined,
-			authorAvatarUrl: issue.author?.avatar || (authorDid ? `https://tangled.org${avatarUrl(authorDid, 256)}` : undefined),
+			avatarUrl: repo.ownerDid
+				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
+				: undefined,
+			authorAvatarUrl:
+				issue.author?.avatar ||
+				(authorDid ? `https://tangled.org${avatarUrl(authorDid, 256)}` : undefined),
 			commentCount: issue.commentCount
 		},
 		baseUrl
@@ -147,8 +153,12 @@ export function pullCard(
 			pullRequestNumber: pull.rkey,
 			status: pull.state ?? "open",
 			createdAt: pull.createdAt,
-			avatarUrl: repo.ownerDid ? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}` : undefined,
-			authorAvatarUrl: pull.author?.did ? `https://tangled.org${avatarUrl(pull.author.did, 256)}` : undefined,
+			avatarUrl: repo.ownerDid
+				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
+				: undefined,
+			authorAvatarUrl: pull.author?.did
+				? `https://tangled.org${avatarUrl(pull.author.did, 256)}`
+				: undefined,
 			commentCount
 		},
 		baseUrl

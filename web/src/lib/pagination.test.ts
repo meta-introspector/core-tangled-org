@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { discoveredPageCount, offsetFor, pageCount, pageParam } from "./pagination";
+import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 
 describe("pagination helpers", () => {
 	describe("pageParam", () => {

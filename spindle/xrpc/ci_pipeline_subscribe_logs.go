@@ -135,7 +135,7 @@ func (x *Xrpc) handleSubscribeLogs(w http.ResponseWriter, r *http.Request, pipel
 
 			wid := models.WorkflowId{
 				PipelineId: pipeline,
-				Name: wfName,
+				Name:       wfName,
 			}
 
 			// check if finished, but poll database to know when it finishes

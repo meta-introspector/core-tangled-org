@@ -17,7 +17,7 @@
 		ActivityPull,
 		ActivityRepoRef,
 		ProfileActivityData
-	} from "./types";
+	} from "$lib/components/profile/types";
 
 	let { activity }: { activity: ProfileActivityData } = $props();
 

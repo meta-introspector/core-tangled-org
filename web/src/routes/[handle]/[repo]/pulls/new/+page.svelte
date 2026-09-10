@@ -19,7 +19,12 @@
 	});
 </script>
 
-<Meta noindex title="New pull · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(page.params.repo ?? '')}" />
+<Meta
+	noindex
+	title="New pull · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
+		page.params.repo ?? ''
+	)}"
+/>
 
 <TabPanel class="py-6">
 	<Pending>

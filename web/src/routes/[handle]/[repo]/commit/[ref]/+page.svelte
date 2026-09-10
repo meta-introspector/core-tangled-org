@@ -41,9 +41,7 @@
 	});
 
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(
-		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
-	);
+	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const commitSummary = $derived(
 		asyncCommitPage?.commit?.subject || `Commit ${data.ref.slice(0, 8)}`
 	);
@@ -51,7 +49,7 @@
 	const authorLabel = $derived(
 		asyncAuthor?.handle
 			? `@${asyncAuthor.handle}`
-			: (asyncCommitPage?.commit?.authorName || "Unknown author")
+			: asyncCommitPage?.commit?.authorName || "Unknown author"
 	);
 	const commitBodyText = $derived(asyncCommitPage?.commit?.body?.trim());
 	const commitDesc = $derived(

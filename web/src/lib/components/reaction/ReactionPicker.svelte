@@ -7,7 +7,7 @@
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
 	import { ORDERED_REACTION_KINDS, type ReactionKind } from "$lib/components/reaction/reactions";
-	import Dropdown from "../ui/Dropdown.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 
 	interface Props {
 		subjectUri: string;
@@ -20,10 +20,6 @@
 	let { subjectUri, reacted, onreacted, onunreacted }: Props = $props();
 
 	const auth = getAuth();
-
-	const rawId = $props.id();
-	const popoverId = `reaction-picker-${rawId.replace(/[^a-zA-Z0-9]/g, "")}`;
-	const anchorName = `--${popoverId}`;
 
 	let panel = $state<HTMLElement>();
 

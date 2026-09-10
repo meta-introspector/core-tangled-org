@@ -11,9 +11,9 @@ use gix::revision::plumbing::Spec as RevSpec;
 use gix::revision::walk::Sorting;
 use jacquard_axum::{ExtractXrpc, XrpcResponse};
 use jacquard_common::ToSmolStr;
-use jacquard_common::types::string::Datetime;
 use jacquard_common::service_auth::ServiceAuthClaims;
 use jacquard_common::types::did::Did;
+use jacquard_common::types::string::Datetime;
 use jacquard_identity::resolver::IdentityResolver as _;
 use lexicons::org_tangled::temp::git::delete_branch;
 use lexicons::sh_tangled;
@@ -787,11 +787,12 @@ pub(crate) async fn delete_branch(
     let refname = head_ref(input.branch.as_str())?;
 
     let expected_old = {
-        let repo = state.layout.open(&input.repo).map_err(|e| {
-            XrpcError::RepoNotFound {
+        let repo = state
+            .layout
+            .open(&input.repo)
+            .map_err(|e| XrpcError::RepoNotFound {
                 detail: e.to_string(),
-            }
-        })?;
+            })?;
         let reference = repo
             .try_find_reference(refname.as_ref().as_partial_name())
             .map_err(|e| XrpcError::Internal(e.to_string()))?

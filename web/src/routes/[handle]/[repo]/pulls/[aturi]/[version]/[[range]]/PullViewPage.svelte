@@ -2,7 +2,6 @@
 	import { browser } from "$app/environment";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import { pullCard } from "$lib/seo/og";
-	import { avatarUrl } from "$lib/avatar";
 	import { goto, replaceState } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -548,7 +547,12 @@
 	);
 </script>
 
-<Meta title={pullPageTitle} description={pullDesc} type="article" image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)} />
+<Meta
+	title={pullPageTitle}
+	description={pullDesc}
+	type="article"
+	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
+/>
 
 <div class="flex items-stretch gap-0">
 	<div class="min-w-0 flex-1 space-y-2 py-4">
