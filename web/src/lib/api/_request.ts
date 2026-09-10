@@ -1,5 +1,17 @@
 import { ClientResponseError, isXRPCErrorPayload, type XRPCErrorPayload } from "@atcute/client";
-import type { BobbinContext, QueryValue, XrpcRequestInit } from "$lib/api/client";
+import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
+import {
+	createBobbinClient,
+	type BobbinContext,
+	type QueryValue,
+	type XrpcRequestInit
+} from "$lib/api/client";
+
+export const serviceUrlFor = (host: string): string =>
+	/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;
+
+export const serviceClient = (agent: OAuthUserAgent, host: string): BobbinContext =>
+	createBobbinClient({ serviceUrl: serviceUrlFor(host), agent });
 
 export const buildUrl = (
 	origin: string,
