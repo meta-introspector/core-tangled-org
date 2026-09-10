@@ -1,9 +1,10 @@
 import { ok } from "@atcute/client";
-import type { Cid, Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, Did, Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceUrlFor } from "$lib/api/_request";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
+import { DEFAULT_LABELS } from "$lib/api/labels";
 import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
 import type { RepoRecord } from "$lib/api/records";
@@ -11,13 +12,6 @@ import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/
 import { pingIndexNow } from "$lib/api/indexnow";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
-const DEFAULT_LABELS = [
-	"at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/wontfix",
-	"at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/good-first-issue",
-	"at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/duplicate",
-	"at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/documentation",
-	"at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.label.definition/assignee"
-] as ResourceUri[];
 
 export interface RepoCreationInput {
 	ownerDid: Did;
