@@ -6,14 +6,14 @@
 	interface Props {
 		/** omit to fill in silently, the boundary still owns the suspension */
 		skeleton?: Snippet;
-		/** ms to wait before painting the skeleton, 0 because a navigation commits in ~36ms */
+		/** ms to wait before painting the skeleton, so a fast navigation paints nothing at all */
 		delay?: number;
 		/** without it the error propagates to the nearest +error.svelte */
 		failed?: Snippet<[error: unknown]>;
 		children: Snippet;
 	}
 
-	let { skeleton, delay = 0, failed: failedProp, children }: Props = $props();
+	let { skeleton, delay = 200, failed: failedProp, children }: Props = $props();
 </script>
 
 <!-- keep the browser check, svelte throws the real children away on ssr if pending is set -->
@@ -31,7 +31,6 @@
 	</svelte:boundary>
 {/if}
 
-<!-- a skeleton that lives 66ms never passes ~55% opacity, so it needs no minimum display time -->
 {#snippet gated()}
 	{#if skeleton}
 		<Delayed ms={delay}>
