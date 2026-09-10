@@ -30,10 +30,14 @@
 	}: Props = $props();
 
 	let expanded = $state(false);
-	let flippedAgainst = $state<boolean | null>(null);
+	let flipped = $state(false);
+
+	$effect(() => {
+		void showChangeId;
+		flipped = false;
+	});
 
 	const changeId = $derived(commit.changeId?.slice(0, 8));
-	const flipped = $derived(flippedAgainst === showChangeId);
 	const showingChangeId = $derived(flipped ? !showChangeId : showChangeId);
 	const id = $derived(showingChangeId && changeId ? changeId : commit.shortHash);
 </script>
@@ -48,7 +52,7 @@
 		<button
 			type="button"
 			class="col-start-1 row-start-1 flex h-10 cursor-pointer items-center truncate typography-monospace-regular text-foreground-muted"
-			onclick={() => (flippedAgainst = flipped ? null : showChangeId)}
+			onclick={() => (flipped = !flipped)}
 		>
 			{id}
 		</button>
