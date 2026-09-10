@@ -51,12 +51,12 @@ const targetNames = (
 	return [...names].sort((a, b) => a.localeCompare(b));
 };
 
-export const availableKnots = async (ctx: BobbinContext, did: Did): Promise<string[]> => {
+export const availableKnots = async (ctx: BobbinContext, did: string): Promise<string[]> => {
 	const [owned, memberships] = await Promise.all([
 		allPages((cursor) =>
 			ok(
 				ctx.xrpc.call(listKnotsSchema, {
-					params: { subject: did, limit: 1_000, cursor }
+					params: { subject: did as Did, limit: 1_000, cursor }
 				})
 			)
 		),
@@ -71,19 +71,19 @@ export const availableKnots = async (ctx: BobbinContext, did: Did): Promise<stri
 	return targetNames(owned, memberships, knotDomain);
 };
 
-export const availableSpindles = async (ctx: BobbinContext, did: Did): Promise<string[]> => {
+export const availableSpindles = async (ctx: BobbinContext, did: string): Promise<string[]> => {
 	const [owned, memberships] = await Promise.all([
 		allPages((cursor) =>
 			ok(
 				ctx.xrpc.call(listSpindlesSchema, {
-					params: { subject: did, limit: 1_000, cursor }
+					params: { subject: did as Did, limit: 1_000, cursor }
 				})
 			)
 		),
 		allPages((cursor) =>
 			ok(
 				ctx.xrpc.call(listSpindleMembersSchema, {
-					params: { subject: did, limit: 1_000, cursor }
+					params: { subject: did as Did, limit: 1_000, cursor }
 				})
 			)
 		)

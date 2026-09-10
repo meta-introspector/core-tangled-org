@@ -27,14 +27,9 @@ export const listCollaborators = async (
 		const page = { ...init, max: MAX_COLLABORATORS };
 		const [accepted, invited] = await Promise.all([
 			collect(ctx, "sh.tangled.repo.listCollaborators", { subject, limit: 100 }, page),
-			collect(
-				ctx,
-				"sh.tangled.repo.listCollaboratorInvites",
-				{ subject, limit: 100 },
-				page
-			)
-			// fail open; knots and viewers without invite support reject the lookup
-			.catch(() => [])
+			collect(ctx, "sh.tangled.repo.listCollaboratorInvites", { subject, limit: 100 }, page)
+				// fail open; knots and viewers without invite support reject the lookup
+				.catch(() => [])
 		]);
 		const seen = new Set([repo.ownerDid]);
 		for (const item of accepted) {

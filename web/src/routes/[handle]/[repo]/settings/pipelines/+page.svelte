@@ -1,118 +1,169 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { createAction, createLoad } from "$lib/action.svelte";
+	import { saveRepoRecord } from "$lib/api/repoSettings";
+	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
+	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
+	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
 	import DocsButton from "$lib/components/settings/DocsButton.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
 
 	let { data } = $props();
 
+	const auth = getAuth();
+	const repo = $derived(data.repo);
+	const owner = $derived(data.access.canAdminister);
+	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
 	const path = (p: string) => resolve(p as "/");
 
-	// mocked — spindle selection and secrets are not wired up yet
-	let spindle = $state("spindle.tangled.sh");
-	const spindles = $derived([spindle, "spindle.user.tld"]);
+	const NO_SPINDLE = "";
+	const current = $derived(repo.spindle ?? NO_SPINDLE);
+	let picked = $state<string>();
+	const chosen = $derived(picked ?? current);
+	const dirty = $derived(chosen !== current);
+	const reset = () => (picked = undefined);
 
-	let secrets = $state([
-		{
-			name: "generic_secret",
-			added: "Added 5 hours ago by",
-			by: ""
-		}
-	]);
-
-	$effect(() => {
-		void Promise.resolve(data.repo).then((r) => {
-			if (r.spindle) spindle = r.spindle;
-			for (const s of secrets) {
-				s.by = r.ownerHandle;
-			}
+	const save = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent) return;
+		await saveRepoRecord(agent, data.publicConfig.bobbinUrl, data.record, {
+			spindle: chosen || undefined
 		});
+		await invalidateAll();
 	});
 
-	const remove = (name: string) => {
-		secrets = secrets.filter((s) => s.name !== name);
-	};
+	// spindle service auth needs the browser agent, so this cannot load in +page.ts
+	const secrets = createLoad(async (): Promise<Secret[] | null> => {
+		const agent = auth.agent;
+		const spindle = repo.spindle;
+		if (!agent || !spindle) return null;
+		return listSecrets(agent, spindle, repo.uri);
+	});
+
+	const drop = createAction(async (key: string) => {
+		const agent = auth.agent;
+		const spindle = repo.spindle;
+		if (!agent || !spindle) return;
+		await removeSecret(agent, spindle, repo.uri, key);
+		secrets.update((rows) => (rows ? rows.filter((row) => row.key !== key) : rows));
+	});
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{/snippet}
-	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
-	{@const repo = await data.repo}
-	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<SettingsHeader title="Pipelines" />
+<SettingsHeader title="Pipelines" />
 
-	<SettingsBlock
-		title="Spindle"
-		description={[
-			"Choose a spindle to execute your workflows on. Only repository owners can configure spindles.",
-			"Spindles can be selfhosted."
-		]}
-		separator
-	>
-		{#snippet action()}
+<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
+
+<SettingsBlock
+	title="Spindle"
+	description={[
+		"Choose a spindle to execute your workflows on. Only repository owners can configure spindles.",
+		"Spindles can be selfhosted."
+	]}
+	separator
+>
+	{#snippet action()}
+		<div class="flex items-center gap-4">
+			{#if owner}
+				<SettingsSaveBar {dirty} onreset={reset} onsave={save.run} />
+			{/if}
 			<DocsButton href="https://docs.tangled.org/spindles" />
-		{/snippet}
+		</div>
+	{/snippet}
 
+	<SettingsList>
+		<SettingsRow title="Spindle" stack>
+			{#if owner}
+				<Pending>
+					{#snippet skeleton()}
+						<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+					{/snippet}
+					{@const spindles = await data.spindles}
+					{@const options = [...new Set([repo.spindle, ...spindles])].filter(
+						(option) => option !== undefined
+					)}
+					<Select
+						bind:value={() => chosen, (value) => (picked = value)}
+						options={[
+							{ value: NO_SPINDLE, label: "No spindle" },
+							...options.map((option) => ({ value: option }))
+						]}
+						label="Spindle"
+						class="w-full sm:w-80"
+					/>
+				</Pending>
+			{:else}
+				<span class="typography-monospace-regular text-foreground-default">
+					{repo.spindle ?? "No spindle"}
+				</span>
+			{/if}
+		</SettingsRow>
+	</SettingsList>
+</SettingsBlock>
+
+<SettingsBlock
+	title="Secrets"
+	description={[
+		"Secrets are accessible in workflow runs via environment variables.",
+		"Anyone with collaborator access to this repository can add and use secrets in workflow runs."
+	]}
+	separator
+>
+	{#snippet action()}
+		<Button icon={Plus} disabled={!repo.spindle} href={path(`${base}/pipelines/secrets/new`)}
+			>Add secret</Button
+		>
+	{/snippet}
+
+	{#if !repo.spindle}
+		<SettingsEmpty message="Choose a spindle to store secrets on" />
+	{:else if secrets.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if secrets.error}
+		<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+	{:else if (secrets.data ?? []).length === 0}
+		<SettingsEmpty message="No secrets yet" />
+	{:else}
 		<SettingsList>
-			<SettingsRow title="Spindle" stack>
-				<Select
-					bind:value={spindle}
-					options={spindles.map((option) => ({ value: option }))}
-					label="Spindle"
-					class="w-full sm:w-80"
-				/>
-			</SettingsRow>
-		</SettingsList>
-	</SettingsBlock>
-
-	<SettingsBlock
-		title="Secrets"
-		description={[
-			"Secrets are accessible in workflow runs via environment variables.",
-			"Anyone with collaborator access to this repository can add and use secrets in workflow runs."
-		]}
-		separator
-	>
-		{#snippet action()}
-			<Button icon={Plus} href={path(`${base}/pipelines/secrets/new`)}>Add secret</Button>
-		{/snippet}
-
-		<SettingsList>
-			{#each secrets as secret (secret.name)}
+			{#each secrets.data ?? [] as secret (secret.key)}
 				<SettingsRow stack>
 					{#snippet label()}
 						<span class="flex min-w-0 flex-col gap-1">
 							<span
 								class="typography-monospace-regular break-all text-foreground-default"
 							>
-								{secret.name}
+								{secret.key}
 							</span>
 							<span
 								class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
 							>
-								{secret.added}
-								<Avatar handle={secret.by} size="small" />
-								{secret.by}
+								Added <TimeAgo value={secret.createdAt} /> by
+								<Avatar did={secret.createdBy} size="small" />
 							</span>
 						</span>
 					{/snippet}
-					<Button variant="danger" icon={Trash} onclick={() => remove(secret.name)}
-						>Delete</Button
+					<Button
+						variant="danger"
+						icon={Trash}
+						loading={drop.loading && drop.args?.[0] === secret.key}
+						onclick={() => drop.run(secret.key)}>Delete</Button
 					>
 				</SettingsRow>
 			{/each}
 		</SettingsList>
-	</SettingsBlock>
-</Pending>
+	{/if}
+</SettingsBlock>
