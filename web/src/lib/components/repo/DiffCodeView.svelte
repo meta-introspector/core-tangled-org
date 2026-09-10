@@ -195,9 +195,10 @@
 						for (const id of [...headers.keys()]) dropHeader(id);
 						return;
 					}
-					const live = new Set(snapshot.map((rendered) => rendered.id));
+					const items = snapshot.items ?? [];
+					const live = new Set(items.map((rendered) => rendered.id));
 					for (const id of [...headers.keys()]) if (!live.has(id)) dropHeader(id);
-					for (const rendered of snapshot) {
+					for (const rendered of items) {
 						if (!headers.has(rendered.id)) mountHeader(rendered);
 						rendered.element.toggleAttribute("data-pending", !entry(rendered.id));
 					}

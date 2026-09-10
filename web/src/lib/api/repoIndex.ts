@@ -10,7 +10,7 @@ import {
 	tags as gitTags,
 	tree as gitTree
 } from "$lib/api/gitclient";
-import { parallel, stream } from "$lib/api/load";
+import { orNull, parallel, stream } from "$lib/api/load";
 import {
 	sortBranches,
 	sortTreeEntries,
@@ -40,8 +40,6 @@ export interface RepoLoadEvent {
 	fetch: typeof globalThis.fetch;
 	url: URL;
 }
-
-const orNull = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
 
 interface Attempt<T> {
 	value: T | null;

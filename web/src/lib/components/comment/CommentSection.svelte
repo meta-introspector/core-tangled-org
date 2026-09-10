@@ -1,0 +1,67 @@
+<script lang="ts">
+	import { getAuth } from "$lib/auth.svelte";
+	import CommentBox from "$lib/components/comment/CommentBox.svelte";
+	import CommentList from "$lib/components/comment/CommentList.svelte";
+	import SignupPrompt from "$lib/components/ui/SignupPrompt.svelte";
+	import {
+		insertComment,
+		removeComment,
+		updateComment,
+		type CommentThread,
+		type ThreadInput
+	} from "$lib/components/comment/comments";
+	import type { MarkupContext } from "$lib/markup/paths";
+
+	interface Props {
+		threads: CommentThread[];
+		subjectUri: string;
+		subjectCid?: string;
+		markup: MarkupContext;
+		class?: string;
+	}
+
+	let {
+		threads = $bindable(),
+		subjectUri,
+		subjectCid,
+		markup,
+		class: className = ""
+	}: Props = $props();
+
+	const auth = getAuth();
+
+	const onsubmitted = (submitted: ThreadInput) => {
+		threads = insertComment(threads, submitted);
+	};
+	const onedited = (edited: ThreadInput) => {
+		threads = updateComment(threads, edited);
+	};
+	const ondeleted = (uri: string) => {
+		threads = removeComment(threads, uri);
+	};
+</script>
+
+<div class={["flex flex-col gap-4", className]}>
+	<CommentList
+		{threads}
+		{subjectUri}
+		{subjectCid}
+		{markup}
+		{onsubmitted}
+		{onedited}
+		{ondeleted}
+	/>
+
+	{#if auth.currentDid}
+		<CommentBox
+			{subjectUri}
+			{subjectCid}
+			authorDid={auth.currentDid}
+			authorHandle={auth.currentUser?.handle ?? ""}
+			{markup}
+			{onsubmitted}
+		/>
+	{:else}
+		<SignupPrompt />
+	{/if}
+</div>

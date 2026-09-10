@@ -1,28 +1,40 @@
 <script lang="ts">
 	import { untrack } from "svelte";
+	import type { ResolvedPathname } from "$app/types";
 	import { hasTextView, type BlobKind, type RepoBlobView } from "$lib/api/blob";
 	import BlobHeader from "$lib/components/repo/BlobHeader.svelte";
 	import { languageForPath } from "$lib/components/repo/languageColors";
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 	import PierreFile from "$lib/components/repo/PierreFile.svelte";
-	import { baseName, rawBlobHref } from "$lib/components/repo/urls";
+	import { baseName, fileHistoryHref } from "$lib/components/repo/urls";
 	import { createBlame, type BlameSource } from "$lib/components/repo/blame/request.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	interface Props {
 		ownerHandle: string;
-		repoName: string;
+		repoName?: string;
+		rawHref: ResolvedPathname;
 		blob: RepoBlobView;
-		// server-prerendered shadow dom for the code view, only for the initial ssr
-		prerenderedHTML?: string;
 		// enry language name override, defaults to the extension guess
 		language?: string | null;
+		timeLabel?: string | null;
 		blameSource?: BlameSource;
 	}
 
-	let { ownerHandle, repoName, blob, prerenderedHTML, language, blameSource }: Props = $props();
+	let {
+		ownerHandle,
+		repoName,
+		rawHref,
+		blob,
+		language,
+		timeLabel = null,
+		blameSource
+	}: Props = $props();
 
-	const rawHref = $derived(rawBlobHref(ownerHandle, repoName, blob.ref, blob.path));
+	const historyHref = $derived(
+		repoName ? fileHistoryHref(ownerHandle, repoName, blob.ref, blob.path) : null
+	);
 	const fileName = $derived(baseName(blob.path));
 	// the xrpc doesn't name a language, fall back to the extension map
 	const languageName = $derived(language ?? languageForPath(blob.path));
@@ -110,14 +122,15 @@
 
 <TabPanel padded={false} class="relative mx-auto w-full p-4">
 	<BlobHeader
-		{ownerHandle}
-		{repoName}
-		ref={blob.ref}
 		path={blob.path}
+		repo={repoName ? { ownerHandle, repoName, ref: blob.ref } : null}
+		{rawHref}
+		{historyHref}
 		kind={blob.kind}
 		language={languageName}
 		sizeLabel={blob.sizeLabel}
 		lines={blob.lines}
+		{timeLabel}
 		bind:view
 		bind:wrap
 		bind:blame
@@ -132,8 +145,10 @@
 		<p role="alert" class="px-4 py-2 text-foreground-danger">{blameRequest.error}</p>
 	{/if}
 
-	{#if blob.lastCommit}
+	{#if blob.lastCommit && repoName}
 		<LastCommitPanel {ownerHandle} {repoName} commit={blob.lastCommit} />
+	{:else}
+		<Separator class="my-4" />
 	{/if}
 
 	{#if blob.kind === "submodule" && blob.submodule}
@@ -178,7 +193,7 @@
 				name={fileName}
 				contents={blob.contents}
 				{wrap}
-				{prerenderedHTML}
+				prerenderedHTML={blob.prerenderedHTML}
 				{onPostRender}
 				blame={blame ? blameRequest.runs : undefined}
 			/>

@@ -5,12 +5,16 @@
 	import TriangleAlert from "$icon/triangle-alert";
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
-	import { createStar, deleteStar } from "$lib/api/graph";
+	import { createStar, deleteStar, type StarSubject } from "$lib/api/graph";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
-	import { createOptimisticRelation, createOptimisticCount } from "$lib/optimistic.svelte";
+	import {
+		createOptimisticCount,
+		createOptimisticRelation,
+		seededValue
+	} from "$lib/optimistic.svelte";
 	import { formatCount } from "$lib/format";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
@@ -20,69 +24,52 @@
 	import type { RepoCounts } from "$lib/components/repo/types";
 
 	interface Props {
-		repoDid: string;
-		repoOwnerHandle: string;
-		repoName: string;
+		subject: StarSubject;
 		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
 		initialRkey?: string | null | Promise<string | null>;
 		insetShadow?: boolean;
 		onCommit?: (change: StarChange) => void;
+		class?: string;
 	}
 	let {
-		repoDid,
-		repoOwnerHandle,
-		repoName,
+		subject,
 		initialCount,
 		initialRkey,
 		insetShadow = true,
-		onCommit
+		onCommit,
+		class: className = ""
 	}: Props = $props();
+
+	const subjectKey = $derived(subject.kind === "repo" ? subject.did : subject.uri);
 
 	const auth = getAuth();
 	const profileCounts = getProfileCounts();
 	const signedIn = $derived(Boolean(auth.currentDid));
-	let loadedRkey = $state<string | null | undefined>();
-	$effect(() => {
-		if (initialRkey instanceof Promise) {
-			loadedRkey = undefined;
-			void initialRkey
-				.then((rkey) => {
-					loadedRkey = rkey;
-				})
-				.catch(() => {
-					loadedRkey = null;
-				});
-		} else {
-			loadedRkey = initialRkey;
-		}
-	});
+	const initialRkeySync = (
+		val: string | null | Promise<string | null> | undefined
+	): string | null | undefined => (typeof val === "string" || val === null ? val : undefined);
 
-	let loadedCount = $state<number | undefined>();
-	$effect(() => {
-		if (initialCount instanceof Promise) {
-			loadedCount = undefined;
-			void (initialCount as Promise<number | RepoCounts>)
-				.then((val: number | RepoCounts) => {
-					loadedCount = typeof val === "number" ? val : (val?.stars ?? 0);
-				})
-				.catch(() => {
-					loadedCount = 0;
-				});
-		} else if (typeof initialCount === "number") {
-			loadedCount = initialCount;
-		} else if (typeof initialCount === "object" && initialCount !== null) {
-			loadedCount = (initialCount as RepoCounts).stars;
-		} else {
-			loadedCount = undefined;
+	const initialCountSync = (
+		val: number | RepoCounts | Promise<number> | Promise<RepoCounts> | undefined
+	): number | undefined => {
+		if (typeof val === "number") return val;
+		if (typeof val === "object" && val !== null && !("then" in (val as unknown as object))) {
+			return (val as RepoCounts).stars;
 		}
-	});
+		return undefined;
+	};
+
+	const rkeySeed = seededValue(() => initialRkey, initialRkeySync, null);
+	const countSeed = seededValue(() => initialCount, initialCountSync, 0);
+	const loadedRkey = $derived(rkeySeed.value);
+	const loadedCount = $derived(countSeed.value);
 
 	const relation = createOptimisticRelation({
-		key: () => `${auth.currentDid ?? ""}:${repoDid}`,
+		key: () => `${auth.currentDid ?? ""}:${subjectKey}`,
 		loadedRkey: () => loadedRkey
 	});
 	const starCount = createOptimisticCount({
-		key: () => repoDid,
+		key: () => subjectKey,
 		loaded: () => loadedCount
 	});
 	const starred = $derived(relation.active);
@@ -99,13 +86,17 @@
 	const loginHref = $derived(
 		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
 	);
-	const starsHref = $derived(resolve(`/${repoOwnerHandle}/${repoName}/stars` as "/"));
+	const starsHref = $derived(
+		subject.kind === "repo" && subject.ownerHandle && subject.name
+			? resolve(`/${subject.ownerHandle}/${subject.name}/stars` as "/")
+			: undefined
+	);
 	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
 	const face = $derived(failed ? "err" : starred ? "on" : "off");
 
 	const toggle = async () => {
 		const agent = auth.agent;
-		if (!agent || !relation.known || relation.loading || !repoDid) return;
+		if (!agent || !relation.known || relation.loading || !subjectKey) return;
 		const wasStarred = relation.active;
 		const existingRkey = relation.rkey;
 		const delta = wasStarred ? -1 : 1;
@@ -113,27 +104,47 @@
 		relation.begin(!wasStarred);
 		starCount.resetFailure();
 		starCount.adjust(delta);
-		profileCounts?.adjust(agent.sub, "stars", delta);
+		if (subject.kind === "repo") {
+			profileCounts?.adjust(agent.sub, "stars", delta);
+		}
 		try {
 			if (wasStarred && existingRkey) {
 				await deleteStar(agent, existingRkey);
 				relation.deleted();
-				onCommit?.({ viewerDid: agent.sub, repoDid, starred: false, rkey: null, delta });
+				if (subject.kind === "repo") {
+					onCommit?.({
+						viewerDid: agent.sub,
+						repoDid: subject.did,
+						starred: false,
+						rkey: null,
+						delta
+					});
+				}
 			} else {
-				const rkey = await createStar(agent, repoDid);
+				const rkey = await createStar(agent, subject);
 				relation.created(rkey);
-				onCommit?.({ viewerDid: agent.sub, repoDid, starred: true, rkey, delta });
+				if (subject.kind === "repo") {
+					onCommit?.({
+						viewerDid: agent.sub,
+						repoDid: subject.did,
+						starred: true,
+						rkey,
+						delta
+					});
+				}
 			}
 		} catch {
 			relation.fail();
 			starCount.adjust(undo);
 			starCount.fail();
-			profileCounts?.adjust(agent.sub, "stars", undo);
+			if (subject.kind === "repo") {
+				profileCounts?.adjust(agent.sub, "stars", undo);
+			}
 		}
 	};
 </script>
 
-<div class="flex flex-1 flex-col items-start">
+<div class={["flex flex-col items-start", className]}>
 	<Tooltip content="Something went wrong. Try again." disabled={!failed} class="w-full">
 		<ButtonGroup class="w-full">
 			<Button
@@ -141,7 +152,7 @@
 				size="small"
 				{insetShadow}
 				href={signedIn ? undefined : loginHref}
-				disabled={signedIn && (!relation.known || !repoDid)}
+				disabled={signedIn && (!relation.known || !subjectKey)}
 				aria-busy={relation.loading}
 				onclick={signedIn ? toggle : undefined}
 				class="min-w-22 flex-1"
@@ -158,7 +169,14 @@
 				</span>
 				<span class="sr-only">{starred ? "Starred" : "Star"}</span>
 			</Button>
-			<Button href={starsHref} variant="ghost" size="small" title="Starred by">
+			<Button
+				href={starsHref}
+				variant="ghost"
+				size="small"
+				title="Starred by"
+				class={starsHref ? undefined : "pointer-events-none"}
+				tabindex={starsHref ? undefined : -1}
+			>
 				{#if loadedCount === undefined}
 					<Bones
 						capture={bonesLoadingprimitivesCount}

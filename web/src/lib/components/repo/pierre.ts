@@ -13,12 +13,8 @@ import type { WorkerPoolManager } from "@pierre/diffs/worker";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the
 // FileDiff instances
-export type DiffStyle = NonNullable<FileDiffOptions<undefined>["diffStyle"]>;
+export type DiffStyle = NonNullable<FileDiffOptions<undefined, undefined>["diffStyle"]>;
 
-// pierre's theming hook is a registered shiki css-variable theme. the token
-// colors come from --diffs-token-* properties in pierre.css, they flip
-// with the media query. the name is pinned by app.css's @utility or tailwind
-// tree-shakes those rules away
 const PIERRE_THEME_NAME = "tangled";
 
 registerCustomCSSVariableTheme(PIERRE_THEME_NAME, {
@@ -73,11 +69,24 @@ export const pierreCodeViewOptions = (style: DiffStyle) => ({
 	unsafeCSS: diffShadowCSS
 });
 
-export const pierreFileOptions = (wrap: boolean): FileOptions<undefined> => ({
+export const pierreFileOptions = (wrap: boolean): FileOptions<undefined, undefined> => ({
 	...PIERRE_BASE_OPTIONS,
 	disableFileHeader: true,
 	overflow: wrap ? "wrap" : "scroll"
 });
+
+export const prerenderFile = async (
+	name: string,
+	contents: string | null
+): Promise<string | undefined> => {
+	if (browser || contents === null) return undefined;
+	const { preloadFile } = await import("@pierre/diffs/ssr");
+	const { prerenderedHTML } = await preloadFile({
+		file: { name, contents },
+		options: pierreFileOptions(false)
+	});
+	return prerenderedHTML;
+};
 
 // lazy dynamic imports: pierre's worker bundle trips vite's dev dependency optimizer
 let workerPool: WorkerPoolManager | undefined;

@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { untrack } from "svelte";
-	import { resolve } from "$app/paths";
+	import { stringHref } from "$lib/components/strings/urls";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
@@ -51,7 +51,7 @@
 		{:else}
 			<Card shadow={false} class="flex items-center gap-2">
 				<a
-					href={resolve(`/${star.ownerHandle}/strings/${star.rkey}` as "/")}
+					href={stringHref(star.ownerHandle, star.rkey)}
 					class="truncate font-bold text-foreground-default no-underline hover:underline"
 				>
 					{star.ownerHandle}/{star.rkey}

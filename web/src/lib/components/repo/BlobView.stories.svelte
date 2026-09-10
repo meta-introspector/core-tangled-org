@@ -178,7 +178,13 @@ here</a>.</p>
 		title: "Repo/BlobView",
 		component: BlobView,
 		tags: ["autodocs"],
-		args: { ownerHandle: "dawn", repoName: "tangled", blob: codeBlob, language: "TypeScript" }
+		args: {
+			ownerHandle: "dawn",
+			repoName: "tangled",
+			rawHref: "/dawn/tangled/raw/main/src/main.ts",
+			blob: codeBlob,
+			language: "TypeScript"
+		}
 	});
 </script>
 
@@ -196,7 +202,13 @@ here</a>.</p>
 />
 <Story name="Markdown skeleton fixture" asChild>
 	<div class="markdown-skeleton-fixture">
-		<BlobView ownerHandle="dawn" repoName="tangled" blob={markdownBlob} language="Markdown" />
+		<BlobView
+			ownerHandle="dawn"
+			repoName="tangled"
+			rawHref="/dawn/tangled/raw/main/README.md"
+			blob={markdownBlob}
+			language="Markdown"
+		/>
 	</div>
 </Story>
 

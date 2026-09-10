@@ -6,6 +6,7 @@
 	import blobCode from "$lib/bones/repo-blobview--code-file.bones.json";
 	import blobMarkdown from "$lib/bones/repo-blobview--markdown-skeleton-fixture.bones.json";
 	import BlobView from "$lib/components/repo/BlobView.svelte";
+	import { rawBlobHref } from "$lib/components/repo/urls";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
@@ -20,8 +21,8 @@
 	<BlobView
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
+		rawHref={rawBlobHref(repo.ownerHandle, repo.name, blob.ref, blob.path)}
 		{blob}
-		prerenderedHTML={blob.prerenderedHTML}
 		blameSource={{
 			bobbinUrl: data.publicConfig.bobbinUrl,
 			repo: repo.uri as ResourceUri,

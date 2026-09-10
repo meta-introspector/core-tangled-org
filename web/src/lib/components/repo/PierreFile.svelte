@@ -15,7 +15,7 @@
 		// server-prerendered shadow dom, only set for the initial ssr
 		prerenderedHTML?: string;
 		// forwarded to pierre, fires after every (async-safe) render pass
-		onPostRender?: FileOptions<undefined>["onPostRender"];
+		onPostRender?: FileOptions<undefined, undefined>["onPostRender"];
 		// one run per stretch of lines sharing a commit, absent when blame is off
 		blame?: Blame;
 	}
@@ -27,7 +27,7 @@
 
 	const hover = new BlameHover(() => wrapper);
 
-	const options = (forWrap: boolean): FileOptions<undefined> => ({
+	const options = (forWrap: boolean): FileOptions<undefined, undefined> => ({
 		...pierreFileOptions(forWrap),
 		onPostRender,
 		onLineEnter: ({ lineNumber, lineElement, event }) => {

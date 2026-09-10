@@ -30,11 +30,15 @@
 {#snippet repoActions(className: string)}
 	<div class={className}>
 		<StarButton
-			repoDid={repo.repoDid ?? ""}
-			repoOwnerHandle={repo.ownerHandle}
-			repoName={repo.name}
+			subject={{
+				kind: "repo",
+				did: repo.repoDid ?? "",
+				ownerHandle: repo.ownerHandle,
+				name: repo.name
+			}}
 			initialCount={counts}
 			initialRkey={viewerStarRkey}
+			class="flex-1"
 		/>
 		<ButtonGroup class="flex-1">
 			<Button

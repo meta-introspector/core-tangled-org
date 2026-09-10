@@ -1,0 +1,126 @@
+<script lang="ts">
+	import { goto, invalidateAll, replaceState } from "$app/navigation";
+	import { page } from "$app/state";
+	import { resolve } from "$app/paths";
+	import LineSquiggle from "$icon/line-squiggle";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { deleteString } from "$lib/api/strings";
+	import { createAction } from "$lib/action.svelte";
+	import Meta from "$lib/components/seo/Meta.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import StringView from "$lib/components/strings/StringView.svelte";
+	import StringForm from "$lib/components/strings/StringForm.svelte";
+	import CommentSection from "$lib/components/comment/CommentSection.svelte";
+	import type { CommentThread } from "$lib/components/comment/comments";
+	import type { MarkupContext } from "$lib/markup/paths";
+	import type { StringPage } from "./+page";
+
+	interface Props {
+		loaded: StringPage;
+		markup: MarkupContext;
+		bobbinUrl: string;
+		initEdit: boolean;
+		starCount: number | Promise<number>;
+		viewerStarRkey: string | null | Promise<string | null>;
+	}
+
+	let { loaded, markup, bobbinUrl, initEdit, starCount, viewerStarRkey }: Props = $props();
+
+	const auth = getAuth();
+
+	let editingOverride = $state<boolean | undefined>(undefined);
+	const isEditing = $derived(editingOverride ?? Boolean(initEdit && loaded.isOwner));
+
+	let threads = $state<CommentThread[]>(loaded.comments);
+
+	const removeAction = createAction(async () => {
+		if (!confirm(`Are you sure you want to delete the string '${loaded.string.filename}'?`))
+			return;
+		const agent = auth.agent;
+		if (!agent) return;
+		await deleteString(
+			agent,
+			createBobbinClient({ serviceUrl: bobbinUrl }),
+			loaded.uri,
+			loaded.cid
+		);
+		await goto(resolve(`/${loaded.ownerHandle}?tab=strings` as "/"));
+	});
+
+	const dropInitEdit = () => {
+		if (!page.url.searchParams.has("edit")) return;
+		const url = new URL(page.url);
+		url.searchParams.delete("edit");
+		replaceState(resolve(`${url.pathname}${url.search}` as "/"), {});
+	};
+
+	const handleSaved = async () => {
+		editingOverride = false;
+		dropInitEdit();
+		await invalidateAll();
+	};
+
+	const handleCancelled = () => {
+		editingOverride = false;
+		dropInitEdit();
+	};
+</script>
+
+<Meta
+	title="{loaded.string.filename} by {loaded.ownerHandle}"
+	description={loaded.string.description || undefined}
+/>
+
+{#if isEditing}
+	<div class="mx-auto w-full max-w-5xl py-6">
+		<div class="mb-4 flex flex-col gap-2 px-4">
+			<h1 class="inline-flex items-center gap-2 typography-heading-4 text-foreground-default">
+				<LineSquiggle />
+				Edit string
+			</h1>
+			<p class="text-foreground-muted">Editing {loaded.string.filename}</p>
+		</div>
+		<StringForm
+			mode="edit"
+			rkey={loaded.rkey}
+			swapRecord={loaded.cid}
+			createdAt={loaded.string.createdAt}
+			filename={loaded.string.filename}
+			description={loaded.string.description}
+			content={loaded.string.contents}
+			{bobbinUrl}
+			onsaved={handleSaved}
+			oncancel={handleCancelled}
+		/>
+	</div>
+{:else}
+	<div class="mx-auto flex w-full max-w-5xl flex-col gap-6 py-6">
+		{#if removeAction.error}
+			<ErrorAlert label={removeAction.error} />
+		{/if}
+
+		<StringView
+			ownerHandle={loaded.ownerHandle}
+			ownerDid={loaded.ownerDid}
+			rkey={loaded.rkey}
+			string={loaded.string}
+			blob={loaded.blob}
+			isOwner={loaded.isOwner}
+			uri={loaded.uri}
+			{starCount}
+			{viewerStarRkey}
+			onedit={() => (editingOverride = true)}
+			ondelete={removeAction.run}
+			deleting={removeAction.loading}
+		/>
+
+		<CommentSection
+			bind:threads
+			subjectUri={loaded.uri}
+			subjectCid={loaded.cid}
+			{markup}
+			class="mt-2"
+		/>
+	</div>
+{/if}

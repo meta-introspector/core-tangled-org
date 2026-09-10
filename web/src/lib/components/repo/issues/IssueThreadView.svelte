@@ -31,14 +31,12 @@
 	import { deleteIssue, putIssue, type IssueRecord } from "$lib/api/issue";
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
-	import CommentBox from "$lib/components/comment/CommentBox.svelte";
-	import CommentList from "$lib/components/comment/CommentList.svelte";
-	import type { CommentThread, ThreadInput } from "$lib/components/comment/comments";
+	import CommentSection from "$lib/components/comment/CommentSection.svelte";
+	import type { CommentThread } from "$lib/components/comment/comments";
 	import IssueLabelPanel from "$lib/components/repo/issues/IssueLabelPanel.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
-	import SignupPrompt from "$lib/components/ui/SignupPrompt.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import { renderMarkup } from "$lib/markup";
@@ -133,41 +131,6 @@
 
 	const issuesBase = $derived(`/${props.repo.ownerHandle}/${props.repo.name}/issues`);
 
-	const insertComment = ({ comment, replyTo }: ThreadInput) => {
-		if (replyTo === null) {
-			comments = [...comments, { self: comment, replies: [] }];
-		} else {
-			comments = comments.map((thread) =>
-				thread.self.uri === replyTo
-					? { ...thread, replies: [...thread.replies, comment] }
-					: thread
-			);
-		}
-	};
-
-	const updateComment = ({ comment }: ThreadInput) => {
-		comments = comments.map((thread) => ({
-			self: thread.self.uri === comment.uri ? comment : thread.self,
-			replies: thread.replies.map((reply) => (reply.uri === comment.uri ? comment : reply))
-		}));
-	};
-
-	const removeComment = (uri: string) => {
-		comments = comments
-			.map((thread) => {
-				if (thread.self.uri === uri) {
-					return thread.replies.length
-						? {
-								...thread,
-								self: { ...thread.self, body: "", bodyHtml: null, deleted: true }
-							}
-						: null;
-				}
-				return { ...thread, replies: thread.replies.filter((reply) => reply.uri !== uri) };
-			})
-			.filter((thread) => thread !== null);
-	};
-
 	const updateIssue = async ({ title, body }: { title: string; body: string }) => {
 		const agent = await auth.agentFor(issue.authorDid as Did);
 		const record: IssueRecord = {
@@ -243,30 +206,13 @@
 			</Ticket>
 		</TabPanel>
 
-		<div class="mt-4 flex flex-col gap-4">
-			<CommentList
-				threads={comments}
-				subjectUri={issue.uri}
-				subjectCid={issue.cid}
-				markup={props.markup}
-				onsubmitted={insertComment}
-				onedited={updateComment}
-				ondeleted={removeComment}
-			/>
-
-			{#if auth.currentUser}
-				<CommentBox
-					subjectUri={issue.uri}
-					subjectCid={issue.cid}
-					authorDid={auth.currentUser.did}
-					authorHandle={auth.currentUser.handle}
-					markup={props.markup}
-					onsubmitted={insertComment}
-				/>
-			{:else}
-				<SignupPrompt />
-			{/if}
-		</div>
+		<CommentSection
+			bind:threads={comments}
+			subjectUri={issue.uri}
+			subjectCid={issue.cid}
+			markup={props.markup}
+			class="mt-4"
+		/>
 	</div>
 
 	<div class="lg:col-span-2">

@@ -1,8 +1,8 @@
 diff --git a/dist/components/VirtualizedFile.js b/dist/components/VirtualizedFile.js
-index abb195e6bf38e3a8f1e5c72f630f9c9809554774..45bc44ff026e3cb2c3020611e864acd2ea216934 100644
+index 89e2d37f700c20b9a824cf85922439416d7683e9..a2383b5fab5e6a9e086de040b74c14764a4dc0f0 100644
 --- a/dist/components/VirtualizedFile.js
 +++ b/dist/components/VirtualizedFile.js
-@@ -431,12 +431,17 @@ var VirtualizedFile = class extends File {
+@@ -556,12 +556,17 @@ var VirtualizedFile = class extends File {
  			const startingLine = Math.max(0, Math.min(idealStartHunk, totalHunksInFile)) * hunkLineCount;
  			const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
  			const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + startingLine * lineHeight;
@@ -24,10 +24,10 @@ index abb195e6bf38e3a8f1e5c72f630f9c9809554774..45bc44ff026e3cb2c3020611e864acd2
  		}
  		const overflowHunks = totalHunks;
 diff --git a/dist/components/VirtualizedFileDiff.js b/dist/components/VirtualizedFileDiff.js
-index 3d48b53247ae3bd1f8b8c2b668efe084d723cdf5..c80c91b9c118f79f4826e64cafe65ff755c2da2d 100644
+index e268d0076b69a3e623846de82b3020c64916522a..5bce3dfa4a6c3ab4571eea7e7c2e52b53fc38054 100644
 --- a/dist/components/VirtualizedFileDiff.js
 +++ b/dist/components/VirtualizedFileDiff.js
-@@ -734,13 +734,18 @@ var VirtualizedFileDiff = class extends FileDiff {
+@@ -1038,13 +1038,18 @@ var VirtualizedFileDiff = class extends FileDiff {
  		const clampedTotalLines = idealStartHunk < 0 ? totalLines + idealStartHunk * hunkLineCount : totalLines;
  		const codeBufferBefore = hunkOffsets[startHunk] ?? 0;
  		const bufferBefore = startingLine === 0 ? 0 : fileAnnotationHeight + codeBufferBefore;
@@ -48,3 +48,39 @@ index 3d48b53247ae3bd1f8b8c2b668efe084d723cdf5..c80c91b9c118f79f4826e64cafe65ff7
  		};
  	}
  };
+diff --git a/dist/editor/tokenizer.js b/dist/editor/tokenizer.js
+index 804fb157d278ec26787fc0aede422ad205096780..8da1f56f3a672aee29046e0feab4c5b74b5163c8 100644
+--- a/dist/editor/tokenizer.js
++++ b/dist/editor/tokenizer.js
+@@ -170,12 +170,12 @@ var EditorTokenizer = class {
+     }`);
+ 		this.#themeName = themeName;
+ 		this.#themeType = themeType ?? theme.type;
+-		this.#colorMap = colorMap;
++		this.#colorMap = resolveColorMap(colorMap, theme);
+ 	}
+ 	#ensureActiveTheme() {
+ 		if (this.#themeName === "") return;
+-		const { colorMap } = this.#highlighter.setTheme(this.#themeName);
+-		this.#colorMap = colorMap;
++		const { theme, colorMap } = this.#highlighter.setTheme(this.#themeName);
++		this.#colorMap = resolveColorMap(colorMap, theme);
+ 	}
+ 	cleanUp() {
+ 		this.#isCleanedUp = true;
+@@ -544,6 +544,15 @@ var EditorTokenizer = class {
+ 		this.#postTokenizeMessage(jobId);
+ 	}
+ };
++// tangled patch: shiki encodes a css-variable theme's colors as sentinel hexes
++// and keeps the reverse map on theme.colorReplacements; codeToHast applies it
++// through applyColorReplacements, while this tokenizer wrote the sentinels
++// straight into inline styles and painted rgba(0, 0, 0, 0.004)
++function resolveColorMap(colorMap, theme) {
++	const replacements = theme?.colorReplacements;
++	if (replacements == null) return colorMap;
++	return colorMap.map((color) => replacements[color?.toLowerCase()] ?? color);
++}
+ function tokenizeLine(grammar, colorMap, lineText, stateStack, timeLimit, collectBracketIgnoredRanges = true, resolveTokens = true) {
+ 	const result = grammar.tokenizeLine2(lineText, stateStack, timeLimit);
+ 	if (result.stoppedEarly) console.warn(`[diffs] Time limit reached when tokenizing line: ${lineText.substring(0, 100)}`);

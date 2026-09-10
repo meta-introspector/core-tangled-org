@@ -6,8 +6,9 @@
 	import StringForm from "$lib/components/strings/StringForm.svelte";
 	import { pingIndexNow } from "$lib/api/indexnow";
 
+	let { data } = $props();
+
 	const handleSaved = async (rkey: string, handle: string) => {
-		// TODO: indexnow send needs to happen after awaitRecord
 		pingIndexNow(`https://tangled.org/strings/${handle}/${rkey}`);
 		await goto(`/strings/${handle}/${rkey}` as ResolvedPathname);
 	};
@@ -25,6 +26,6 @@
 	</div>
 
 	<div class="mt-4">
-		<StringForm mode="create" onsaved={handleSaved} />
+		<StringForm mode="create" bobbinUrl={data.publicConfig.bobbinUrl} onsaved={handleSaved} />
 	</div>
 </div>

@@ -144,6 +144,12 @@
 		},
 		"repo-difffilecard--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-difffilecard--skeleton-fixture&viewMode=story"
+		},
+		"strings-stringview--code-file": {
+			"route": "/iframe.html?id=strings-stringview--code-file&viewMode=story"
+		},
+		"strings-stringview--markdown-skeleton-fixture": {
+			"route": "/iframe.html?id=strings-stringview--markdown-skeleton-fixture&viewMode=story"
 		}
 	}
 }
