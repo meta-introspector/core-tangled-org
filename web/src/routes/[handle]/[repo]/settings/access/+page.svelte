@@ -1,8 +1,15 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { createAction } from "$lib/action.svelte";
+	import type { CollaboratorView } from "$lib/api/collaborators";
+	import { removeCollaborator } from "$lib/api/repoSettings";
+	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
@@ -14,56 +21,50 @@
 
 	let { data } = $props();
 
+	const auth = getAuth();
+	const repo = $derived(data.repo);
+	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
 	const path = (p: string) => resolve(p as "/");
 
-	// mocked — collaborator management is not wired up yet
-	let collaborators = $state<
-		Array<{ handle: string; did: string | undefined; role: string; owner: boolean }>
-	>([
-		{
-			handle: "",
-			did: undefined,
-			role: "Owner",
-			owner: true
-		},
-		{ handle: "user2.tld", did: undefined, role: "Collaborator", owner: false }
-	]);
-
-	$effect(() => {
-		void Promise.resolve(data.repo).then((r) => {
-			collaborators[0].handle = r.ownerHandle;
-			collaborators[0].did = r.ownerDid;
-		});
-	});
-
-	const remove = (handle: string) => {
-		collaborators = collaborators.filter((c) => c.handle !== handle);
+	const ROLE: Record<CollaboratorView["standing"], string> = {
+		owner: "Owner",
+		collaborator: "Collaborator",
+		invited: "Invited"
 	};
+
+	// revoking an invite uses the same knot call as removing a collaborator
+	const remove = createAction(async (subject: string) => {
+		const agent = auth.agent;
+		if (!agent || !repo.repoDid) return;
+		await removeCollaborator(agent, repo.knot, repo.repoDid, subject);
+		await invalidateAll();
+	});
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+<SettingsHeader title="Access" />
+
+<ErrorAlert label={remove.error} />
+
+<SettingsBlock
+	title="Collaborators"
+	description={[
+		"Any user added as a collaborator will be able to push commits and tags to this repository,",
+		"upload releases, and workflows.",
+		"An invited user holds no access until they accept the offer."
+	]}
+	separator
+>
+	{#snippet action()}
+		<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
 	{/snippet}
-	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
-	{@const repo = await data.repo}
-	{@const base = `/${repo.ownerHandle}/${repo.name}/settings`}
-	<SettingsHeader title="Access" />
 
-	<SettingsBlock
-		title="Collaborators"
-		description={[
-			"Any user added as a collaborator will be able to push commits and tags to this repository,",
-			"upload releases, and workflows."
-		]}
-		separator
-	>
-		{#snippet action()}
-			<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
+	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		{/snippet}
-
+		{@const collaborators = await data.collaborators}
 		<SettingsList>
-			{#each collaborators as person (person.handle)}
+			{#each collaborators as person (person.did)}
 				<SettingsRow stack>
 					{#snippet label()}
 						<span class="flex min-w-0 items-center gap-2">
@@ -71,18 +72,28 @@
 							<span class="typography-paragraph-regular text-foreground-default">
 								{person.handle}
 							</span>
-							<span class="typography-paragraph-regular text-foreground-muted"
-								>{person.role}</span
-							>
+							{#if person.standing === "invited"}
+								<Tag color="warning" size="small">{ROLE[person.standing]}</Tag>
+							{:else}
+								<span class="typography-paragraph-regular text-foreground-muted">
+									{ROLE[person.standing]}
+								</span>
+							{/if}
 						</span>
 					{/snippet}
-					{#if !person.owner}
-						<Button icon={UserRoundMinus} onclick={() => remove(person.handle)}>
-							Remove collaborator
+					{#if person.standing !== "owner"}
+						<Button
+							icon={UserRoundMinus}
+							loading={remove.loading && remove.args?.[0] === person.did}
+							onclick={() => remove.run(person.did)}
+						>
+							{person.standing === "invited"
+								? "Withdraw invite"
+								: "Remove collaborator"}
 						</Button>
 					{/if}
 				</SettingsRow>
 			{/each}
 		</SettingsList>
-	</SettingsBlock>
-</Pending>
+	</Pending>
+</SettingsBlock>
