@@ -866,25 +866,28 @@
 								<div class="flex flex-col gap-2 py-2">
 									{#each shownConflicts as conflict (conflict.filename)}
 										{@const anchor = conflictAnchor(conflict.filename)}
-										<svelte:element
-											this={anchor ? "a" : "span"}
-											href={anchor}
-											onclick={anchor
-												? (event: MouseEvent) =>
-														jumpToConflict(
-															event,
-															conflict.filename,
-															anchor
-														)
-												: undefined}
-											class={[
-												"block w-max min-w-full px-2 typography-monospace-small whitespace-nowrap",
-												anchor && "cursor-pointer hover:underline"
-											]}
-											title={conflict.filename}
-										>
-											{conflict.filename}
-										</svelte:element>
+										{#if anchor}
+											<a
+												href={anchor}
+												onclick={(event) =>
+													jumpToConflict(
+														event,
+														conflict.filename,
+														anchor
+													)}
+												class="block w-max min-w-full cursor-pointer px-2 typography-monospace-small whitespace-nowrap hover:underline"
+												title={conflict.filename}
+											>
+												{conflict.filename}
+											</a>
+										{:else}
+											<span
+												class="block w-max min-w-full px-2 typography-monospace-small whitespace-nowrap"
+												title={conflict.filename}
+											>
+												{conflict.filename}
+											</span>
+										{/if}
 									{/each}
 									{#if hiddenConflictCount > 0}
 										<div class="w-full flex-1 px-2">
