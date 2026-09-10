@@ -165,12 +165,13 @@
 						: 'flex'} min-h-0 w-full shrink-0 flex-col sm:w-(--tree-width)"
 					style:--tree-width="{treeWidth}px"
 				>
-					<div class="flex min-h-14 items-center bg-background-default py-2">
+					<div class="flex min-h-12 items-center bg-background-default py-2">
 						<Button
 							icon={PanelLeftClose}
 							title="Collapse file tree"
 							onclick={() => (treeToggled = false)}
 							variant="ghost"
+							size="small"
 						/>
 					</div>
 					<div
@@ -208,7 +209,7 @@
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
-					class="@container/toolbar flex min-h-14 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
+					class="@container/toolbar flex min-h-12 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
 				>
 					<div class="{treeToggled === false ? '' : 'sm:pl-1'} flex items-center gap-3">
 						{#if treeToggled !== true}
@@ -217,12 +218,13 @@
 								icon={ListTree}
 								onclick={() => (treeToggled = true)}
 								variant="ghost"
+								size="small"
 								class={treeToggled === false ? undefined : "sm:hidden"}
 							/>
 						{/if}
 						{#if diff}
-							<DiffStatPill stat={diff.stat} />
-							<span class="text-foreground-muted">
+							<DiffStatPill stat={diff.stat} size="small" />
+							<span class="typography-paragraph-small text-foreground-muted">
 								{diff.files.length} changed {diff.files.length === 1
 									? "file"
 									: "files"}
@@ -235,6 +237,7 @@
 							title={allOpen ? "Collapse lines" : "Expand lines"}
 							onclick={() => setAllOpen(!allOpen)}
 							variant="ghost"
+							size="small"
 						>
 							<span class="hidden @min-[42rem]/toolbar:inline"
 								>{allOpen ? "Collapse" : "Expand"}</span
@@ -244,12 +247,13 @@
 							<Dropdown
 								variant="button"
 								buttonVariant="ghost"
+								size="small"
 								align="right"
 								label="Download commit"
 								title="Download commit"
 							>
 								{#snippet trigger()}
-									<FileDown />
+									<FileDown class="size-4" aria-hidden="true" />
 									<span class="hidden @min-[42rem]/toolbar:inline"
 										>Download commit</span
 									>
@@ -277,6 +281,7 @@
 									data-sveltekit-replacestate
 									data-sveltekit-noscroll
 									onclick={styleHref ? undefined : () => (localStyle = style)}
+									size="small"
 									{...segmentProps(diffStyle === style)}
 								>
 									<span class="hidden @min-[42rem]/toolbar:inline"
