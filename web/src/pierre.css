@@ -15,6 +15,9 @@
 	--diffs-bg-separator-override: var(--color-background-inset);
 	--diffs-fg-number-override: var(--color-foreground-placeholder);
 
+	--diffs-bg-gutter: var(--color-background-subtle);
+	--diffs-bg-gutter-wash: transparent;
+
 	--diffs-bg-addition-override: var(--color-background-success-subtle);
 	--diffs-bg-deletion-override: var(--color-background-danger-subtle);
 	--diffs-addition-color-override: var(--color-foreground-success);
@@ -69,6 +72,9 @@
 :root diffs-container {
 	@variant dark {
 		--diffs-fg-number-override: var(--color-foreground-subtle);
+
+		--diffs-bg-gutter: var(--color-background-default);
+		--diffs-bg-gutter-wash: var(--color-alpha-dark-5);
 
 		/* catppuccin mocha text (background stays on the app token) */
 		--diffs-foreground: #cdd6f4;
