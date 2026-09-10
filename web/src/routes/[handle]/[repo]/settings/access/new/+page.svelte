@@ -1,11 +1,13 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { createAction } from "$lib/action.svelte";
+	import { addCollaborator } from "$lib/api/repoSettings";
+	import type { ActorSuggestion } from "$lib/api/search";
+	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ActorInput from "$lib/components/ui/ActorInput.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -13,47 +15,50 @@
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
-	import type { ActorSuggestion } from "$lib/api/search";
 	let { data } = $props();
 
-	let actor = $state<ActorSuggestion>();
-	const valid = $derived(actor !== undefined);
+	const auth = getAuth();
+	const repo = $derived(data.repo);
+	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/access`);
 
-	// mocked — collaborator management is not wired up yet
-	const submit = () => {
-		void Promise.resolve(data.repo).then((repo) => {
-			void goto(resolve(`/${repo.ownerHandle}/${repo.name}/settings/access` as "/"));
-		});
-	};
+	let actor = $state<ActorSuggestion>();
+
+	const invite = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent || !actor) return;
+		if (!repo.repoDid) throw new Error("This repository has no DID on its knot yet.");
+		await addCollaborator(agent, repo.knot, repo.repoDid, actor.did);
+		await goto(resolve(back as "/"), { invalidateAll: true });
+	});
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{/snippet}
-	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
-	{@const repo = await data.repo}
-	{@const back = `/${repo.ownerHandle}/${repo.name}/settings/access`}
-	<DrillDown
-		backLabel="Access"
-		backHref={back}
-		title="Add collaborator"
-		description="Collaborators can push to this repository."
-	>
-		<SettingsList padding="small">
-			<FormRow label="User" for="collaborator">
-				<ActorInput
-					id="collaborator"
-					bobbinUrl={data.publicConfig.bobbinUrl}
-					bind:selected={actor}
-					placeholder="user.tngl.sh"
-				/>
-			</FormRow>
-		</SettingsList>
+<DrillDown
+	backLabel="Access"
+	backHref={back}
+	title="Add collaborator"
+	description="Collaborators can push to this repository once they accept the invite."
+>
+	<ErrorAlert label={invite.error} />
 
-		<FormActions>
-			<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
-			<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
-		</FormActions>
-	</DrillDown>
-</Pending>
+	<SettingsList padding="small">
+		<FormRow label="User" for="collaborator">
+			<ActorInput
+				id="collaborator"
+				bobbinUrl={data.publicConfig.bobbinUrl}
+				bind:selected={actor}
+				placeholder="user.tngl.sh"
+			/>
+		</FormRow>
+	</SettingsList>
+
+	<FormActions>
+		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button
+			variant="primary"
+			icon={Plus}
+			disabled={actor === undefined}
+			loading={invite.loading}
+			onclick={invite.run}>Add</Button
+		>
+	</FormActions>
+</DrillDown>

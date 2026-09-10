@@ -83,6 +83,11 @@ describe("knot procedures", () => {
 		expect(call.mock.calls.at(-1)?.[1]).toEqual({
 			input: { repo: "did:plc:repo", defaultBranch: "trunk" }
 		});
+
+		await api.addCollaborator(agent, "knot.test", "did:plc:repo", "did:plc:friend");
+		expect(call.mock.calls.at(-1)?.[1]).toEqual({
+			input: { repo: "did:plc:repo", subject: "did:plc:friend" }
+		});
 	});
 });
 

@@ -4,7 +4,9 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
+import { mainSchema as addCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/addCollaborator";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
+import { mainSchema as removeCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/removeCollaborator";
 import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh/tangled/repo/setDefaultBranch";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -57,6 +59,32 @@ export const setDefaultBranch = async (
 	await ok(
 		serviceClient(agent, knot).xrpc.call(setDefaultBranchSchema, {
 			input: { repo: repoDid as Did, defaultBranch }
+		})
+	);
+};
+
+export const addCollaborator = async (
+	agent: OAuthUserAgent,
+	knot: string,
+	repoDid: string,
+	subject: string
+): Promise<void> => {
+	await ok(
+		serviceClient(agent, knot).xrpc.call(addCollaboratorSchema, {
+			input: { repo: repoDid as Did, subject: subject as Did }
+		})
+	);
+};
+
+export const removeCollaborator = async (
+	agent: OAuthUserAgent,
+	knot: string,
+	repoDid: string,
+	subject: string
+): Promise<void> => {
+	await ok(
+		serviceClient(agent, knot).xrpc.call(removeCollaboratorSchema, {
+			input: { repo: repoDid as Did, subject: subject as Did }
 		})
 	);
 };
