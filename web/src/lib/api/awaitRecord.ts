@@ -1,6 +1,7 @@
 import { ok } from "@atcute/client";
 import type { Cid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { BobbinContext } from "$lib/api/client";
+import { orNull } from "$lib/api/load";
 import { mainSchema as awaitRecordSchema } from "$lib/api/lexicons/types/sh/tangled/bobbin/awaitRecord";
 
 export interface RecordRevision {
@@ -26,5 +27,23 @@ export const awaitIndexedRecord = async (
 	const result = await awaitRecord(ctx, revision);
 	if (result.status !== "indexed") {
 		throw new Error(result.detail || result.reason || "Bobbin rejected the record.");
+	}
+};
+
+const DELETION_BUDGET_MS = 5000;
+const DELETION_POLL_MS = 150;
+
+export const awaitDeletedRecord = async (
+	ctx: BobbinContext,
+	uri: ResourceUri,
+	{ budgetMs = DELETION_BUDGET_MS, pollMs = DELETION_POLL_MS } = {}
+): Promise<boolean> => {
+	const deadline = Date.now() + budgetMs;
+	for (;;) {
+		const result = await orNull(awaitRecord(ctx, { uri }));
+		if (result === null) return false;
+		if (result.status !== "indexed") return true;
+		if (Date.now() >= deadline) return false;
+		await new Promise((done) => setTimeout(done, pollMs));
 	}
 };

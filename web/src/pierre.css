@@ -23,6 +23,8 @@
 	--diffs-addition-color-override: var(--color-foreground-success);
 	--diffs-deletion-color-override: var(--color-foreground-danger);
 
+	--diffs-editor-selection-bg: color-mix(in srgb, Highlight 50%, transparent);
+
 	/* syntax palette — catppuccin latte */
 	--diffs-token-comment: #7c7f93; /* overlay2 */
 	--diffs-token-string: #40a02b; /* green */

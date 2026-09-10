@@ -1,11 +1,10 @@
 import { browser } from "$app/environment";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
-import { COMMENT_AUTHOR_DOCS, ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, miniDocOf, target } from "$lib/api/enrich";
 import { INVALID_HANDLE, type MiniDoc } from "$lib/api/identity";
 import { listIssueStates, type IssueRecord } from "$lib/api/issue";
-import type { CommentListPage } from "$lib/api/comment";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
 import type { RecordView } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
@@ -14,8 +13,9 @@ import { renderMarkup } from "$lib/markup";
 import type { MarkupContext } from "$lib/markup/paths";
 import {
 	buildCommentThreads,
-	type CommentThread,
-	type ThreadInput
+	listCommentItems,
+	toThreadInputs,
+	type CommentThread
 } from "$lib/components/comment/comments";
 import { buildReactions, type ReactionGroup } from "$lib/components/reaction/reactions";
 import type { IssueData } from "$lib/components/repo/issues/IssueThreadView.svelte";
@@ -73,20 +73,16 @@ const loadThread = async (
 		const record = issuePage.output;
 		const author = authorOf(issuePage.data, record.uri, ISSUE_AUTHOR_DOCS);
 
-		const [states, comments] = await Promise.all([
+		const [states, commentPage] = await Promise.all([
 			listIssueStates(ctx, record.uri, { limit: 1, order: "desc" }).catch(() => null),
-			enrich<CommentListPage>(ctx, {
-				xrpc: "sh.tangled.feed.listComments",
-				params: { subject: record.uri, order: "asc", limit: 100 },
-				enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
-			}).catch(() => null)
+			listCommentItems(ctx, record.uri)
 		]);
 
 		const latest = states?.items?.[0]?.value?.state;
 		const state = latest?.endsWith(".closed") ? ("closed" as const) : ("open" as const);
 		const body = record.value.body ?? "";
 		const bodyHtml = body ? await renderMarkup(body, markupOpts) : null;
-		const commentItems = comments?.output?.items ?? [];
+		const commentItems = commentPage.items;
 
 		const subjects = [record.uri, ...commentItems.map((item) => item.uri)];
 		const reactionPages = await Promise.all(
@@ -125,29 +121,11 @@ const loadThread = async (
 				(did) => reactorHandles.get(did) ?? INVALID_HANDLE
 			);
 
-		const threadInputs: ThreadInput[] = await Promise.all(
-			commentItems.map(async (item): Promise<ThreadInput> => {
-				const commentAuthor = authorOf(comments?.data ?? {}, item.uri, COMMENT_AUTHOR_DOCS);
-				const commentBody = item.value.body?.text ?? "";
-				const commentBodyHtml = commentBody
-					? await renderMarkup(commentBody, markupOpts)
-					: null;
-				return {
-					comment: {
-						uri: item.uri,
-						cid: item.cid,
-						rkey: rkeyFromUri(item.uri),
-						authorDid: commentAuthor.did,
-						authorHandle: commentAuthor.handle ?? INVALID_HANDLE,
-						createdAt: item.value.createdAt,
-						body: commentBody,
-						bodyHtml: commentBodyHtml,
-						reactions: reactionsFor(item.uri)
-					},
-					replyTo: item.value.replyTo?.uri ?? null,
-					replyToCid: item.value.replyTo?.cid
-				};
-			})
+		const threadInputs = await toThreadInputs(
+			commentItems,
+			commentPage.docs,
+			markupOpts,
+			(uri) => ({ reactions: reactionsFor(uri) })
 		);
 
 		return {

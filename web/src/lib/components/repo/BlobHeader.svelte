@@ -4,6 +4,7 @@
 	import ExternalLink from "$icon/external-link";
 	import Eye from "$icon/eye";
 	import History from "$icon/history";
+	import type { ResolvedPathname } from "$app/types";
 	import { hasRenderedView, hasTextView, type BlobKind, type BlobViewMode } from "$lib/api/blob";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
@@ -12,20 +13,22 @@
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import FilePathChip from "$lib/components/repo/FilePathChip.svelte";
 	import RefChip from "$lib/components/repo/RefChip.svelte";
 	import RepoCrumbs from "$lib/components/repo/RepoCrumbs.svelte";
-	import { baseName, fileHistoryHref, rawBlobHref } from "$lib/components/repo/urls";
+	import { baseName } from "$lib/components/repo/urls";
 
 	interface Props {
-		ownerHandle: string;
-		repoName: string;
-		ref: string;
 		path: string;
+		repo?: { ownerHandle: string; repoName: string; ref: string } | null;
+		rawHref: ResolvedPathname;
+		historyHref?: ResolvedPathname | null;
 		kind: BlobKind;
 		// enry language name. the blob xrpc does not expose one yet
 		language?: string | null;
 		sizeLabel?: string | null;
 		lines?: number | null;
+		timeLabel?: string | null;
 		view?: BlobViewMode;
 		wrap?: boolean;
 		showWrap?: boolean;
@@ -37,14 +40,15 @@
 	}
 
 	let {
-		ownerHandle,
-		repoName,
-		ref,
 		path,
+		repo = null,
+		rawHref,
+		historyHref = null,
 		kind,
 		language = null,
 		sizeLabel = null,
 		lines = null,
+		timeLabel = null,
 		view = $bindable("code"),
 		wrap = $bindable(false),
 		showWrap = false,
@@ -55,8 +59,6 @@
 		copyText = null
 	}: Props = $props();
 
-	const rawHref = $derived(rawBlobHref(ownerHandle, repoName, ref, path));
-	const historyHref = $derived(fileHistoryHref(ownerHandle, repoName, ref, path));
 	const fileName = $derived(baseName(path));
 
 	const showLines = $derived(lines !== null && view === "code");
@@ -71,7 +73,31 @@
 	class="mb-2 flex flex-col gap-3 typography-paragraph-regular md:mb-4 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4"
 >
 	<div class="flex min-w-0 items-center justify-between gap-3 md:justify-start">
-		<RepoCrumbs {ownerHandle} {repoName} {ref} {path} />
+		<div class="flex min-w-0 items-center gap-2">
+			{#if repo}
+				<RepoCrumbs
+					ownerHandle={repo.ownerHandle}
+					repoName={repo.repoName}
+					ref={repo.ref}
+					{path}
+				/>
+			{:else}
+				<FilePathChip>
+					<span class="truncate">{path}</span>
+				</FilePathChip>
+			{/if}
+			{#if timeLabel}
+				<span
+					class="flex shrink-0 items-center gap-2 typography-paragraph-small text-foreground-muted"
+				>
+					<Separator variant="dot" />
+					<span class="whitespace-nowrap">{timeLabel}</span>
+					{#if sizeLabel || showLines}
+						<Separator variant="dot" />
+					{/if}
+				</span>
+			{/if}
+		</div>
 
 		<div
 			class="flex shrink-0 items-center gap-2 typography-paragraph-small text-foreground-muted"
@@ -89,20 +115,26 @@
 	</div>
 
 	<div class="flex flex-col gap-4 whitespace-nowrap md:flex-row md:items-center md:gap-2">
-		<div class="flex items-center gap-4 max-md:justify-between md:flex-row-reverse md:px-2">
-			{#if language && languageColor}
-				<div class="flex w-fit items-center gap-2 px-1 typography-paragraph-small md:px-0">
-					<ColorBall color={languageColor} />
-					{language}
-				</div>
-			{/if}
-			<RefChip
-				{ownerHandle}
-				{repoName}
-				{ref}
-				class="typography-paragraph-small max-md:ms-auto"
-			/>
-		</div>
+		{#if repo || (language && languageColor)}
+			<div class="flex items-center gap-4 max-md:justify-between md:flex-row-reverse md:px-2">
+				{#if language && languageColor}
+					<div
+						class="flex w-fit items-center gap-2 px-1 typography-paragraph-small md:px-0"
+					>
+						<ColorBall color={languageColor} />
+						{language}
+					</div>
+				{/if}
+				{#if repo}
+					<RefChip
+						ownerHandle={repo.ownerHandle}
+						repoName={repo.repoName}
+						ref={repo.ref}
+						class="typography-paragraph-small max-md:ms-auto"
+					/>
+				{/if}
+			</div>
+		{/if}
 
 		{#if kind !== "submodule"}
 			<div class="flex items-center gap-2 max-md:justify-between">
@@ -167,16 +199,19 @@
 						href={rawHref}
 						target="_blank"
 						title="Open raw file"
+						aria-label="Open raw file"
 						icon={ExternalLink}
 						iconSide="right"
 					/>
-					<Button
-						size="small"
-						href={historyHref}
-						title="File history"
-						aria-label="File history"
-						icon={History}
-					/>
+					{#if historyHref}
+						<Button
+							size="small"
+							href={historyHref}
+							title="File history"
+							aria-label="File history"
+							icon={History}
+						/>
+					{/if}
 				</ButtonGroup>
 			</div>
 		{/if}

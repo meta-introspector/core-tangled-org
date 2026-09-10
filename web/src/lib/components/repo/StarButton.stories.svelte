@@ -26,9 +26,12 @@
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
 
 	const args = {
-		repoDid: "did:plc:repo",
-		repoOwnerHandle: "dawn",
-		repoName: "tangled",
+		subject: {
+			kind: "repo" as const,
+			did: "did:plc:repo",
+			ownerHandle: "dawn",
+			name: "tangled"
+		},
 		initialCount: 128
 	};
 

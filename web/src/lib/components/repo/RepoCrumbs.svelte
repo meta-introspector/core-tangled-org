@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import FilePathChip from "$lib/components/repo/FilePathChip.svelte";
 	import { encodePathSegments } from "$lib/components/repo/urls";
 
 	interface Props {
@@ -27,9 +28,7 @@
 	});
 </script>
 
-<div
-	class="flex w-fit items-center gap-1 overflow-x-auto rounded-sm border border-background-canvas bg-background-canvas px-3 py-1 whitespace-nowrap"
->
+<FilePathChip>
 	{#each crumbs as crumb (crumb.href)}
 		{#if crumb.last}
 			<span class="text-foreground-default" aria-current="page">{crumb.name}</span>
@@ -41,4 +40,4 @@
 			<span class="text-foreground-muted" aria-hidden="true">/</span>
 		{/if}
 	{/each}
-</div>
+</FilePathChip>

@@ -1,0 +1,106 @@
+<script lang="ts">
+	import { untrack } from "svelte";
+	import { browser } from "$app/environment";
+	import { File } from "@pierre/diffs";
+	import { Editor, type EditorChangeEvent } from "@pierre/diffs/edit";
+	import { clearPierreRender, pierreFileOptions } from "$lib/components/repo/pierre";
+
+	interface Props {
+		name?: string;
+		contents?: string;
+		wrap?: boolean;
+		disabled?: boolean;
+		onchange?: (contents: string) => void;
+		class?: string;
+	}
+
+	let {
+		name = "snippet.txt",
+		contents = $bindable(""),
+		wrap = false,
+		disabled = false,
+		onchange,
+		class: className = ""
+	}: Props = $props();
+
+	let element: HTMLElement | undefined = $state();
+	let instance: File<undefined, undefined> | undefined;
+	let editor: Editor<"file", undefined, undefined> | undefined;
+
+	$effect(() => {
+		if (!browser) return;
+		const host = element;
+		if (!host) return;
+
+		clearPierreRender(host);
+		const initialName = untrack(() => name);
+		const initialContents = untrack(() => contents);
+		const initialWrap = untrack(() => wrap);
+
+		const created = new File<undefined, undefined>(
+			pierreFileOptions(initialWrap),
+			undefined,
+			true
+		);
+
+		created.hydrate({
+			file: { name: initialName, contents: initialContents },
+			fileContainer: host
+		});
+		instance = created;
+
+		const ed = new Editor<"file", undefined, undefined>("file", {
+			onChange: (event: EditorChangeEvent<"file", undefined, undefined>) => {
+				const text = event.file.contents ?? "";
+				contents = text;
+				onchange?.(text);
+			}
+		});
+		const detach = ed.edit(created);
+		editor = ed;
+
+		return () => {
+			detach();
+			ed.cleanUp();
+			created.cleanUp();
+			editor = undefined;
+			instance = undefined;
+		};
+	});
+
+	let lastName: string | undefined;
+	$effect(() => {
+		const targetName = name;
+		if (lastName === undefined) {
+			lastName = targetName;
+			return;
+		}
+		if (targetName !== lastName) {
+			lastName = targetName;
+			const timer = setTimeout(() => {
+				if (instance && editor) {
+					const currentText = editor.getText();
+					instance.render({
+						file: { name: targetName, contents: currentText },
+						forceRender: true
+					});
+				}
+			}, 150);
+			return () => clearTimeout(timer);
+		}
+	});
+</script>
+
+<div
+	class={[
+		"relative w-full overflow-clip rounded-sm border border-border-default bg-background-default transition-colors",
+		"focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",
+		disabled && "pointer-events-none opacity-60",
+		className
+	]}
+>
+	<diffs-container
+		bind:this={element}
+		class="diffs-container block max-h-175 min-h-90 overflow-auto"
+	></diffs-container>
+</div>

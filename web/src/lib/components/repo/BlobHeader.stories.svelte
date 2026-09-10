@@ -49,10 +49,10 @@
 		component: BlobHeader,
 		tags: ["autodocs"],
 		args: {
-			ownerHandle: "dawn",
-			repoName: "tangled",
-			ref: "main",
+			repo: { ownerHandle: "dawn", repoName: "tangled", ref: "main" },
 			path: "web/src/lib/components/repo/BlobView.svelte",
+			rawHref: "/dawn/tangled/raw/main/web/src/lib/components/repo/BlobView.svelte",
+			historyHref: "/dawn/tangled/history/main/web/src/lib/components/repo/BlobView.svelte",
 			kind: "code",
 			sizeLabel: "4.2 kB",
 			lines: 87,
@@ -101,5 +101,27 @@
 		await expect(canvas.getByText("spindle")).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "Download" })).toBeNull();
 		await expect(canvas.queryByRole("link", { name: "Open raw file" })).toBeNull();
+	}}
+/>
+
+<Story
+	name="Standalone record"
+	args={{
+		repo: null,
+		path: "discord-compact-composer.css",
+		rawHref: "/strings/ptr.pet/3mrkjth7weu22/raw",
+		historyHref: null,
+		kind: "code",
+		language: "CSS",
+		sizeLabel: "1.8 kB",
+		lines: 68
+	}}
+	play={async ({ canvas }: PlayContext) => {
+		await expect(canvas.getByText("discord-compact-composer.css")).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: "File history" })).toBeNull();
+		await expect(canvas.getByRole("link", { name: "Download" })).toHaveAttribute(
+			"download",
+			"discord-compact-composer.css"
+		);
 	}}
 />

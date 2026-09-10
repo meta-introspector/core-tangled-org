@@ -1,8 +1,48 @@
+import { untrack } from "svelte";
+
 // optimistic overlays for eventually-consistent bobbin reads: mutations commit
 // locally (the pds write is authoritative) and reconcile on natural reloads.
 // `key` scopes an overlay to its subject so reused components drop it.
 // TODO(bobbin): read-your-writes (serve at-or-after a commit rev) would let
 // mutations invalidate loads immediately instead of waiting for navigation.
+
+export const seededValue = <S, T>(
+	seed: () => S | Promise<S>,
+	map: (value: S) => T,
+	failure: T
+): { readonly value: T | undefined } => {
+	const initial = untrack(() => {
+		const current = seed();
+		return current instanceof Promise ? undefined : map(current);
+	});
+	let value = $state<T | undefined>(initial);
+
+	$effect(() => {
+		const current = seed();
+		if (!(current instanceof Promise)) {
+			value = map(current);
+			return;
+		}
+		let active = true;
+		value = undefined;
+		void current
+			.then((resolved) => {
+				if (active) value = map(resolved);
+			})
+			.catch(() => {
+				if (active) value = failure;
+			});
+		return () => {
+			active = false;
+		};
+	});
+
+	return {
+		get value() {
+			return value;
+		}
+	};
+};
 
 interface OptimisticCountOptions {
 	key: () => string;

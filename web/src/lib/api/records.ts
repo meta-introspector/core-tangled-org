@@ -132,3 +132,6 @@ export const listStars = (
 	filter: { limit?: number; cursor?: string; offset?: number; order?: "asc" | "desc" } = {},
 	init?: XrpcRequestInit
 ) => jsonGet<StarListPage>(ctx, "sh.tangled.feed.listStars", { subject, ...filter }, init);
+
+export const getString = (ctx: BobbinContext, uri: string, init?: XrpcRequestInit) =>
+	jsonGet<RecordView<StringRecord>>(ctx, "sh.tangled.string.getString", { uri }, init);

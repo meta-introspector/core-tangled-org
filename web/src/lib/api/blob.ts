@@ -1,9 +1,10 @@
 import { error } from "@sveltejs/kit";
 import { ClientResponseError } from "$lib/api/client";
 import { blob as gitBlob, gitTarget } from "$lib/api/gitclient";
-import { toHttpError } from "$lib/api/load";
+import { orNull, toHttpError } from "$lib/api/load";
 import { toTreeCommitSummary, type CommitSummary } from "$lib/api/repo";
-import { isMarkdownFile } from "$lib/markup";
+import { isMarkdownFile, renderDocument, type MarkupContext } from "$lib/markup";
+import type { StringRecord } from "$lib/api/records";
 import { renderReadme, type RepoLoadEvent, type RepoParent } from "$lib/api/repoIndex";
 
 export type BlobKind = "code" | "markup" | "svg" | "image" | "video" | "submodule" | "other";
@@ -22,6 +23,7 @@ export interface RepoBlobView {
 	defaultView: BlobViewMode;
 	submodule: { name: string; url: string } | null;
 	lastCommit: CommitSummary | null;
+	prerenderedHTML?: string;
 }
 
 // same 1MiB inline cap as the appview's maxBlobSize
@@ -176,5 +178,50 @@ export const loadRepoBlob = async (
 			? { name: output.submodule.name, url: output.submodule.url }
 			: null,
 		lastCommit
+	};
+};
+
+const textEncoder = new TextEncoder();
+
+export const contentStats = (
+	contents: string
+): { lines: number; bytes: number; sizeLabel: string } => {
+	const bytes = textEncoder.encode(contents).length;
+	return { lines: countLines(contents), bytes, sizeLabel: formatBytes(bytes) };
+};
+
+export interface StringBlobSource {
+	rkey: string;
+	code: boolean;
+}
+
+export const loadStringBlob = async (
+	record: StringRecord,
+	{ rkey, code }: StringBlobSource,
+	markup: MarkupContext
+): Promise<RepoBlobView> => {
+	const { filename, contents } = record;
+	const stats = contentStats(contents);
+	const fileTooLarge = stats.bytes > MAX_INLINE_SIZE;
+	const text = fileTooLarge ? null : contents;
+	const isMarkdown = isMarkdownFile(filename);
+
+	const renderedHtml =
+		text !== null && isMarkdown ? await orNull(renderDocument(filename, text, markup)) : null;
+	const kind = isMarkdown && renderedHtml !== null ? "markup" : "code";
+	const defaultView = kind === "markup" && !code ? "rendered" : "code";
+
+	return {
+		ref: rkey,
+		path: filename,
+		kind,
+		sizeLabel: stats.sizeLabel,
+		lines: text === null ? null : stats.lines,
+		contents: text,
+		renderedHtml,
+		fileTooLarge,
+		defaultView,
+		submodule: null,
+		lastCommit: null
 	};
 };

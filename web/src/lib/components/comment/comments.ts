@@ -1,4 +1,11 @@
-import type { CommentRecord } from "$lib/api/comment";
+import type { BobbinContext } from "$lib/api/client";
+import type { CommentListPage, CommentRecord } from "$lib/api/comment";
+import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
+import { authorOf, enrich, target, type Sidecar } from "$lib/api/enrich";
+import { INVALID_HANDLE } from "$lib/api/identity";
+import { orNull } from "$lib/api/load";
+import { rkeyFromUri } from "$lib/api/uri";
+import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommitSummary } from "$lib/api/repo";
 import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
@@ -38,7 +45,7 @@ export function deletedComment(uri: string, createdAt: string, cid?: string): Co
 	return {
 		uri,
 		cid,
-		rkey: uri.split("/").pop() ?? "",
+		rkey: rkeyFromUri(uri),
 		authorDid: "",
 		authorHandle: "",
 		createdAt,
@@ -135,3 +142,99 @@ export function filterCommentsByCommit(
 		return !!commit && filter(commit);
 	});
 }
+
+export const toThreadInputs = async (
+	items: CommentListPage["items"],
+	docs: Sidecar,
+	markupCtx: MarkupContext,
+	extra?: (uri: string) => Partial<CommentView>
+): Promise<ThreadInput[]> =>
+	Promise.all(
+		items.map(async (item): Promise<ThreadInput> => {
+			const author = authorOf(docs, item.uri, COMMENT_AUTHOR_DOCS);
+			const body = item.value.body?.text ?? "";
+			return {
+				comment: {
+					uri: item.uri,
+					cid: item.cid,
+					rkey: rkeyFromUri(item.uri),
+					authorDid: author.did,
+					authorHandle: author.handle ?? INVALID_HANDLE,
+					createdAt: item.value.createdAt,
+					body,
+					bodyHtml: body ? await orNull(renderMarkup(body, markupCtx)) : null,
+					...extra?.(item.uri)
+				},
+				replyTo: item.value.replyTo?.uri ?? null,
+				replyToCid: item.value.replyTo?.cid
+			};
+		})
+	);
+
+export interface CommentItems {
+	items: CommentListPage["items"];
+	docs: Sidecar;
+}
+
+export const listCommentItems = async (
+	ctx: BobbinContext,
+	subjectUri: string
+): Promise<CommentItems> => {
+	const result = await orNull(
+		enrich<CommentListPage>(ctx, {
+			xrpc: "sh.tangled.feed.listComments",
+			params: { subject: subjectUri, order: "asc", limit: 100 },
+			enrich: [target(COMMENT_AUTHOR_DOCS, ["items[].uri"])]
+		})
+	);
+
+	return { items: result?.output?.items ?? [], docs: result?.data ?? {} };
+};
+
+export const loadCommentThreads = async (
+	ctx: BobbinContext,
+	subjectUri: string,
+	markupCtx: MarkupContext,
+	extra?: (uri: string) => Partial<CommentView>
+): Promise<CommentThread[]> => {
+	const { items, docs } = await listCommentItems(ctx, subjectUri);
+	return buildCommentThreads(await toThreadInputs(items, docs, markupCtx, extra));
+};
+
+export const insertComment = (
+	threads: CommentThread[],
+	{ comment, replyTo }: ThreadInput
+): CommentThread[] => {
+	if (replyTo === null) {
+		return [...threads, { self: comment, replies: [] }];
+	}
+	return threads.map((thread) =>
+		thread.self.uri === replyTo ? { ...thread, replies: [...thread.replies, comment] } : thread
+	);
+};
+
+export const updateComment = (
+	threads: CommentThread[],
+	{ comment }: ThreadInput
+): CommentThread[] => {
+	return threads.map((thread) => ({
+		self: thread.self.uri === comment.uri ? comment : thread.self,
+		replies: thread.replies.map((reply) => (reply.uri === comment.uri ? comment : reply))
+	}));
+};
+
+export const removeComment = (threads: CommentThread[], uri: string): CommentThread[] => {
+	return threads
+		.map((thread) => {
+			if (thread.self.uri === uri) {
+				return thread.replies.length
+					? {
+							...thread,
+							self: { ...thread.self, body: "", bodyHtml: null, deleted: true }
+						}
+					: null;
+			}
+			return { ...thread, replies: thread.replies.filter((r) => r.uri !== uri) };
+		})
+		.filter((t): t is CommentThread => t !== null);
+};

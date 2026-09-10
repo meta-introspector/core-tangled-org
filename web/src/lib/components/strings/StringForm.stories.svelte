@@ -14,6 +14,7 @@
 			filename: "hello.rs",
 			description: "a tiny snippet",
 			content: 'fn main() {\n\tprintln!("hello");\n}',
+			bobbinUrl: "https://bobbin.tangled.local",
 			onsaved: noop,
 			oncancel: noop
 		}

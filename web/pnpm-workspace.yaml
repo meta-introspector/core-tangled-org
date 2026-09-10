@@ -2,5 +2,5 @@ allowBuilds:
   esbuild: true
   workerd: true
 patchedDependencies:
-  "@pierre/diffs": patches/@pierre__diffs.patch
+  "@pierre/diffs@1.4.1": patches/@pierre__diffs@1.4.1.patch
   boneyard-js@1.9.0: patches/boneyard-js@1.9.0.patch

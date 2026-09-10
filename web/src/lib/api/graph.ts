@@ -1,4 +1,4 @@
-import type { Did, Nsid } from "@atcute/lexicons/syntax";
+import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
@@ -73,13 +73,24 @@ export const deleteFollow = async (agent: OAuthUserAgent, rkey: string): Promise
 	await deleteRecord(agent, FOLLOW_COLLECTION, rkey);
 };
 
-export const createStar = async (agent: OAuthUserAgent, repoDid: string): Promise<string> => {
+export type StarSubject =
+	| { kind: "repo"; did: string; ownerHandle: string; name: string }
+	| { kind: "string"; uri: string };
+
+export const createStar = async (agent: OAuthUserAgent, subject: StarSubject): Promise<string> => {
+	const record =
+		subject.kind === "repo"
+			? {
+					$type: "sh.tangled.feed.star#repo" as const,
+					did: subject.did as Did
+				}
+			: {
+					$type: "sh.tangled.feed.star#string" as const,
+					uri: subject.uri as ResourceUri
+				};
 	const { uri } = await createRecord(agent, STAR_COLLECTION, {
 		$type: "sh.tangled.feed.star",
-		subject: {
-			$type: "sh.tangled.feed.star#repo",
-			did: repoDid as Did
-		},
+		subject: record,
 		createdAt: new Date().toISOString()
 	});
 	return rkeyFromUri(uri);

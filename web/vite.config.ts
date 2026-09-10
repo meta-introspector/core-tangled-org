@@ -55,7 +55,13 @@ export default defineConfig({
 	// runtime discovery it triggers a re-optimize mid-page and in-flight dep
 	// requests 504 silently. dev-only, the production build ignores it
 	optimizeDeps: {
-		include: ["@pierre/diffs", "@pierre/diffs/worker", "@pierre/diffs/ssr"]
+		include: [
+			"@pierre/diffs",
+			"@pierre/diffs/worker",
+			"@pierre/diffs/ssr",
+			"@pierre/diffs/edit"
+		],
+		exclude: ["@pierre/diffs/react"]
 	},
 	test: {
 		expect: {

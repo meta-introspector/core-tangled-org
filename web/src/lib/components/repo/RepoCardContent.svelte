@@ -46,9 +46,12 @@
 		{#if starButton}
 			<div class="ml-4 shrink-0">
 				<StarButton
-					repoDid={repo.repoDid}
-					repoOwnerHandle={repo.ownerHandle}
-					repoName={repo.name}
+					subject={{
+						kind: "repo",
+						did: repo.repoDid,
+						ownerHandle: repo.ownerHandle,
+						name: repo.name
+					}}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
 					insetShadow={false}

@@ -48,6 +48,8 @@ export const stream = <T>(promise: Promise<T>): Promise<T> => {
 	return promise;
 };
 
+export const orNull = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
+
 // per-request promise de-dupe cache.
 export interface RequestCache {
 	run<T>(key: string, load: () => Promise<T>): Promise<T>;

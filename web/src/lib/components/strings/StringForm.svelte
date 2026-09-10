@@ -6,25 +6,30 @@
 	import Card from "$lib/components/ui/Card.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import ArrowUp from "$icon/arrow-up";
+	import Check from "$icon/check";
 	import X from "$icon/x";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
+	import { contentStats } from "$lib/api/blob";
+	import { createBobbinClient } from "$lib/api/client";
 	import { putString } from "$lib/api/strings";
 	import type { StringRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
+	import PierreEditor from "$lib/components/editor/PierreEditor.svelte";
 
 	interface Props {
 		mode?: "create" | "edit";
 		rkey?: string;
+		swapRecord?: string;
 		createdAt?: string;
 		filename?: string;
 		description?: string;
 		content?: string;
+		bobbinUrl: string;
 		onsaved: (rkey: string, handle: string) => void;
 		oncancel?: () => void;
 	}
@@ -32,10 +37,12 @@
 	let {
 		mode = "create",
 		rkey,
+		swapRecord,
 		createdAt,
 		filename: initialFilename = "",
 		description: initialDescription = "",
 		content: initialContent = "",
+		bobbinUrl,
 		onsaved,
 		oncancel
 	}: Props = $props();
@@ -54,30 +61,41 @@
 	let filename = $state(untrack(() => initialFilename));
 	let description = $state(untrack(() => initialDescription));
 	let content = $state(untrack(() => initialContent));
+	let lastCid = $state<string | undefined>(untrack(() => swapRecord));
+	let lastRkey = $state<string | undefined>(untrack(() => rkey));
 
-	const lineCount = $derived(content === "" ? 0 : content.split("\n").length);
-	const byteCount = $derived(new TextEncoder().encode(content).length);
+	const stats = $derived(contentStats(content));
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (!auth?.currentDid) return;
+		if (filename.trim() === "") throw new Error("Filename is required");
+		if (content.length === 0) throw new Error("Content is required");
 		const agent = await auth.agentFor(acting.did as Did);
-		const targetRkey = rkey ?? tidNow();
+		const targetRkey = lastRkey ?? tidNow();
 		const record: StringRecord = {
 			$type: "sh.tangled.string",
-			filename,
-			description,
+			filename: filename.trim(),
+			description: description.trim(),
 			contents: content,
 			createdAt: createdAt ?? new Date().toISOString()
 		};
-		await putString(agent, targetRkey, record);
+		const written = await putString(
+			agent,
+			createBobbinClient({ serviceUrl: bobbinUrl }),
+			targetRkey,
+			record,
+			lastCid
+		);
+		lastRkey = targetRkey;
+		lastCid = written.cid;
 		onsaved(targetRkey, acting.handle);
 	});
 </script>
 
 <Card>
 	<form onsubmit={publish.run} class="flex flex-col gap-4">
-		<div class="flex flex-col gap-2">
+		<div class="flex flex-col gap-3">
 			<div class="flex flex-col gap-2 md:flex-row">
 				<Field label="Filename" required={true}>
 					<Input
@@ -103,28 +121,18 @@
 			</div>
 
 			<Field label="Content" required={true}>
-				<Textarea
-					id="content"
-					name="content"
-					placeholder="Paste or write your content here"
-					required
-					rows={20}
-					spellcheck={false}
-					resizeable
-					bind:value={content}
-					disabled={publish.loading}
-				/>
+				<PierreEditor bind:contents={content} name={filename} disabled={publish.loading} />
 			</Field>
 		</div>
 
 		<div class="flex items-center justify-between">
 			<div class="px-2 text-foreground-muted">
 				<span class="typography-monospace-small"
-					>{lineCount} line{lineCount !== 1 ? "s" : ""}</span
+					>{stats.lines} line{stats.lines !== 1 ? "s" : ""}</span
 				>
 				<Separator variant="dot" class="px-1" />
 				<span class="typography-monospace-small"
-					>{byteCount} byte{byteCount !== 1 ? "s" : ""}</span
+					>{stats.bytes} byte{stats.bytes !== 1 ? "s" : ""}</span
 				>
 			</div>
 
@@ -153,11 +161,11 @@
 				<Button
 					type="submit"
 					variant="primary"
-					icon={publish.loading ? Spinner : ArrowUp}
+					icon={publish.loading ? Spinner : mode === "edit" ? Check : ArrowUp}
 					disabled={publish.loading}
 					insetShadow={true}
 				>
-					Publish
+					{mode === "edit" ? "Save changes" : "Publish"}
 				</Button>
 			</div>
 		</div>
