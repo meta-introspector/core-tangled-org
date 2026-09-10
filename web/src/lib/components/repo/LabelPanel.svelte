@@ -100,6 +100,7 @@
 				{#if canEdit}
 					<Combobox
 						multiple
+						align="right"
 						options={labelOptions}
 						values={pickedLabels}
 						onToggle={(name) =>
@@ -160,11 +161,12 @@
 		</section>
 
 		<div class="flex w-full flex-wrap items-start gap-4">
-			<section class="group flex min-w-0 flex-1 flex-col items-start gap-2">
+			<section class="group flex min-w-28 flex-1 flex-col items-start gap-2">
 				<div class="flex w-full items-center justify-between">
 					{@render sectionHeading(assigneeHeadingId, "Assignee")}
 					{#if canEdit}
 						<Combobox
+							align="right"
 							options={assigneeChoices}
 							value={assignee?.did ?? ""}
 							onSelect={(did) => onAssigneeChange?.(did)}
@@ -212,12 +214,12 @@
 				</ul>
 			</section>
 
-			<section class="flex min-w-0 flex-1 flex-col items-start gap-2">
+			<section class="flex min-w-28 flex-1 flex-col items-start gap-2">
 				{@render sectionHeading(participantsHeadingId, "Participants")}
 				<div
 					role="group"
 					aria-labelledby={participantsHeadingId}
-					class="flex w-full items-center"
+					class="flex w-full items-center border border-transparent py-1"
 				>
 					{#each participants as participant, i (participant.did ?? participant.handle ?? i)}
 						{@const spacing = i === participants.length - 1 ? "" : "-mr-1.5"}
@@ -226,18 +228,18 @@
 								<Avatar
 									did={participant.did}
 									handle={participant.handle}
-									size="regular"
+									size="large"
 									class="cursor-pointer"
 								/>
 							</ProfilePopover>
 						{:else}
-							<Avatar handle={participant.handle} size="regular" class={spacing} />
+							<Avatar handle={participant.handle} size="large" class={spacing} />
 						{/if}
 					{/each}
 				</div>
 			</section>
 
-			<section class="group flex min-w-0 flex-1 flex-col items-start gap-2">
+			<section class="group flex min-w-28 flex-1 flex-col items-start gap-2">
 				<div class="flex w-full items-center justify-between">
 					{@render sectionHeading(atUriHeadingId, "AT URI")}
 					<div
