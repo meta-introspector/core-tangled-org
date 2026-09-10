@@ -30,20 +30,33 @@
 	);
 </script>
 
+{#snippet path(name: string)}
+	{@const cut = name.lastIndexOf("/")}
+	<span class="flex min-w-0 flex-1 items-center overflow-hidden">
+		<span class="min-w-0 truncate">{cut === -1 ? name : name.slice(0, cut)}</span>
+		{#if cut !== -1}
+			<span class="shrink-0">{name.slice(cut)}</span>
+		{/if}
+	</span>
+{/snippet}
+
 <FileCardHeader {open} collapsible={!empty && onToggle != null} spacer={empty} {onToggle}>
 	{#snippet title()}
-		<DiffStatPill stat={file.stat} size="small" />
-		<div class="flex items-center gap-2 overflow-x-auto">
+		<DiffStatPill stat={file.stat} size="small" class="shrink-0" />
+		<div class="flex min-w-0 items-center gap-2">
 			{#if renamed}
-				{file.oldName}
-				<ArrowRight class="size-4" />
-				{file.name}
+				{@render path(file.oldName ?? "")}
+				<ArrowRight class="size-4 shrink-0" />
+				{@render path(file.name)}
 			{:else}
-				<span>{file.name}</span>
+				{@render path(file.name)}
 			{/if}
 		</div>
 		{#if liveNote}
-			<span class="typography-paragraph-small text-foreground-muted">{liveNote}</span>
+			<span
+				class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted"
+				>{liveNote}</span
+			>
 		{/if}
 	{/snippet}
 
