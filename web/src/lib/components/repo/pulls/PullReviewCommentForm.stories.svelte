@@ -70,7 +70,7 @@
 
 <Story name="OneCodeReference" args={{ references: oneReference }}>
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-85 bg-background-default p-4">
 			<PullReviewCommentForm {...args} onremovereference={() => {}} />
 		</div>
 	{/snippet}
@@ -86,7 +86,7 @@
 
 <Story name="ManyCodeReferences" args={{ value: referencingDraft }}>
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-85 bg-background-default p-4">
 			<PullReviewCommentForm
 				{...args}
 				{references}

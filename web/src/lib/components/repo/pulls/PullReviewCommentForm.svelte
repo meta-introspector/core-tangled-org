@@ -20,13 +20,12 @@
 	import X from "$icon/x";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 
 	interface Props {
-		currentCommit: string;
+		currentCommit?: string;
 		value?: string;
 		pinToCommit?: boolean;
 		allowPinToCommit?: boolean;
@@ -34,11 +33,11 @@
 		onremovereference?: (reference: CodeReference) => void;
 		placeholder?: string;
 		disabled?: boolean;
-		onsubmit: (body: string, commit?: string) => void | Promise<void>;
+		onsubmit?: (body: string, commit?: string) => void | Promise<void>;
 	}
 
 	let {
-		currentCommit,
+		currentCommit = "",
 		value = $bindable(""),
 		pinToCommit = $bindable(false),
 		allowPinToCommit = true,
@@ -53,13 +52,16 @@
 		event.preventDefault();
 		const body = value.trim();
 		if (!body) return;
-		await onsubmit(body, pinToCommit ? currentCommit : undefined);
+		await onsubmit?.(body, pinToCommit ? currentCommit : undefined);
 		// cleared only once the handler resolves, so a failed write doesn't eat what was typed
 		value = "";
 	});
 
 	const lines = $derived(value.split("\n").length);
 	const grown = $derived(lines > 1);
+
+	const pinnable = $derived(allowPinToCommit && references.length === 0);
+	const framed = $derived(references.length > 0 || pinnable);
 
 	let field = $state<HTMLTextAreaElement>();
 
@@ -84,89 +86,94 @@
 	};
 </script>
 
-<Card padding="small" class="drop-shadow-xs">
-	<form onsubmit={publish.run} class="flex flex-col gap-2">
-		{#if references.length > 0}
-			<ul class="flex flex-col gap-1">
-				{#each references as reference (reference.key)}
-					{@const range = referenceRange(reference.lines)}
-					<li class="flex items-center gap-2 px-1 typography-paragraph-small">
-						<Code class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
-						<span class="min-w-0 truncate text-foreground-default">
-							{reference.path}
-						</span>
-						{#if range}
-							<span class="shrink-0 text-foreground-muted">{range}</span>
-						{/if}
-						{#if onremovereference}
-							<Button
-								variant="ghost"
-								size="mini"
-								icon={X}
-								class="ml-auto text-foreground-muted"
-								aria-label="Remove {reference.path}"
-								{disabled}
-								onclick={() => onremovereference?.(reference)}
-							/>
-						{/if}
-					</li>
-				{/each}
-			</ul>
-		{:else if allowPinToCommit}
-			<Checkbox bind:checked={pinToCommit} {disabled} class="px-1">
-				<span class="typography-paragraph-small">
-					Comment on {short(currentCommit)}
-				</span>
-			</Checkbox>
-		{/if}
-
-		<div
-			class={[
-				"flex items-stretch overflow-hidden rounded-sm border transition-colors",
-				disabled
-					? "border-border-disabled bg-background-subtle"
-					: "border-border-default bg-background-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
-			]}
-		>
-			<Textarea
-				bind:value
-				bind:element={field}
-				{placeholder}
-				disabled={disabled || publish.loading}
-				size="unsized"
-				rows={1}
-				onkeydown={handleKeydown}
-				class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-within:ring-0"
-			/>
-			{#if !grown}
-				<Button
-					type="submit"
-					variant="ghost"
-					size="small"
-					icon={SendHorizontal}
-					aria-label="Send comment"
-					class="self-stretch rounded-none border-0 border-l border-border-default px-2.5"
-					loading={publish.loading}
-					disabled={inert}
-				/>
-			{/if}
-		</div>
-
+{#snippet composer()}
+	<div class={grown ? "flex flex-col" : "flex items-stretch"}>
+		<Textarea
+			bind:value
+			bind:element={field}
+			{placeholder}
+			disabled={disabled || publish.loading}
+			size="unsized"
+			rows={1}
+			onkeydown={handleKeydown}
+			class="min-w-0 flex-1 {grown ? 'rounded-b-none' : 'rounded-r-none'}"
+		/>
 		{#if grown}
 			<Button
 				type="submit"
-				variant="ghost"
-				size="small"
 				icon={SendHorizontal}
 				iconSide="right"
-				class="w-full"
+				size="small"
+				class="-mt-px h-9 w-full rounded-t-none disabled:border-border-default disabled:bg-background-default"
 				loading={publish.loading}
 				disabled={inert}
 			>
 				Send comment
 			</Button>
+		{:else}
+			<Button
+				type="submit"
+				icon={SendHorizontal}
+				size="small"
+				aria-label="Send comment"
+				class="-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:border-border-default disabled:bg-background-default"
+				loading={publish.loading}
+				disabled={inert}
+			/>
 		{/if}
+	</div>
+{/snippet}
 
-		<ErrorAlert label={publish.error} />
-	</form>
-</Card>
+<form onsubmit={publish.run} class="flex flex-col gap-2">
+	{#if framed}
+		<div
+			class={[
+				"rounded-sm border bg-background-subtle p-1",
+				disabled ? "border-border-disabled" : "border-border-default"
+			]}
+		>
+			{#if references.length > 0}
+				<ul>
+					{#each references as reference (reference.key)}
+						{@const range = referenceRange(reference.lines)}
+						<li class="flex h-10 items-center gap-2 px-1.5 typography-paragraph-small">
+							<Code
+								class="size-3.5 shrink-0 text-foreground-subtle"
+								aria-hidden="true"
+							/>
+							<span class="min-w-0 truncate text-foreground-default">
+								{reference.path}
+							</span>
+							{#if range}
+								<span class="shrink-0 text-foreground-muted">{range}</span>
+							{/if}
+							{#if onremovereference}
+								<Button
+									variant="ghost"
+									size="small"
+									icon={X}
+									class="ml-auto h-9 w-9.5 text-foreground-muted"
+									aria-label="Remove {reference.path}"
+									{disabled}
+									onclick={() => onremovereference?.(reference)}
+								/>
+							{/if}
+						</li>
+					{/each}
+				</ul>
+			{:else}
+				<Checkbox bind:checked={pinToCommit} {disabled} class="h-8 px-1.5">
+					<span class="typography-paragraph-small">
+						Comment on {short(currentCommit)}
+					</span>
+				</Checkbox>
+			{/if}
+
+			{@render composer()}
+		</div>
+	{:else}
+		{@render composer()}
+	{/if}
+
+	<ErrorAlert label={publish.error} />
+</form>
