@@ -548,7 +548,7 @@
 	);
 </script>
 
-<Meta title={pullPageTitle} description={pullDesc} type="article" image={pullCard(data.repo, pull, data.comments?.length)} />
+<Meta title={pullPageTitle} description={pullDesc} type="article" image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)} />
 
 <div class="flex items-stretch gap-0">
 	<div class="min-w-0 flex-1 space-y-2 py-4">

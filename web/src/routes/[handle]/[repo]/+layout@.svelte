@@ -150,7 +150,7 @@
 	description={repoDescription}
 	canonical={canonicalRepoUrl}
 	jsonLd={softwareSchema}
-	image={(resolvedRepo || repoMeta) ? repoCard((resolvedRepo || repoMeta)!) : undefined}
+	image={(resolvedRepo || repoMeta) ? repoCard((resolvedRepo || repoMeta)!, null, data.publicConfig?.ogreUrl) : undefined}
 />
 {/if}
 <svelte:head>

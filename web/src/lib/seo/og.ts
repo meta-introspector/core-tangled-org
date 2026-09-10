@@ -1,6 +1,14 @@
+import { page } from "$app/state";
 import { avatarUrl } from "$lib/avatar";
 
-const DEFAULT_OGRE_URL = "https://ogre.tangled.network";
+export function resolveOgreUrl(baseUrl?: string): string {
+	if (baseUrl) return baseUrl;
+	try {
+		return page.data.publicConfig?.ogreUrl ?? "";
+	} catch {
+		return "";
+	}
+}
 
 export interface OgRepoPayload {
 	type: "repository";
@@ -58,8 +66,8 @@ export function encodeOgPayload(payload: OgPayload): string {
 	return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
-export function ogCardUrl(payload: OgPayload, baseUrl = DEFAULT_OGRE_URL): string {
-	return `${baseUrl}/card?payload=${encodeOgPayload(payload)}`;
+export function ogCardUrl(payload: OgPayload, baseUrl?: string): string {
+	return `${resolveOgreUrl(baseUrl)}/card?payload=${encodeOgPayload(payload)}`;
 }
 
 export function repoCard(

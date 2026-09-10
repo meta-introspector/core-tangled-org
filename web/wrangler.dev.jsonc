@@ -49,6 +49,7 @@
 		"DELIBERI_URL": "https://notifs-dev.tangled.network",
 		"CAMO_URL": "https://camo-dev.tangled.org",
 		"AVATAR_URL": "https://avatar-dev.tangled.org",
+		"OGRE_URL": "https://ogre-dev.tangled.network",
 		"MODERATION_SERVICE_DID": "did:plc:3t4yxvxwjrl55odxe2rwwhfr"
 	}
 }

@@ -49,7 +49,7 @@
 	);
 </script>
 
-<Meta title={pageTitle} description={issueDesc} type="article" image={issueData && resolvedRepo ? issueCard(resolvedRepo, { ...issueData, commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0 }) : undefined} />
+<Meta title={pageTitle} description={issueDesc} type="article" image={issueData && resolvedRepo ? issueCard(resolvedRepo, { ...issueData, commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0 }, data.publicConfig?.ogreUrl) : undefined} />
 
 <Pending>
 	{#snippet skeleton()}
