@@ -1,7 +1,7 @@
 import { browser } from "$app/environment";
 import { error, redirect } from "@sveltejs/kit";
+import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
-import { resolvePushAccess } from "$lib/api/collaborator";
 import { count } from "$lib/api/count";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
@@ -151,8 +151,8 @@ export const load: LayoutLoad = async (event) => {
 
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
-	const viewerCanPushPromise = stream(
-		resolved.then(({ repo }) => resolvePushAccess(ctx, repo, viewerDid).catch(() => false))
+	const viewerAccessPromise = stream(
+		resolved.then(({ repo }) => resolveRepoAccess(ctx, repo, viewerDid).catch(() => NO_ACCESS))
 	);
 
 	if (!browser || identifier.startsWith("did:")) {
@@ -164,7 +164,7 @@ export const load: LayoutLoad = async (event) => {
 			repo,
 			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
-			viewerCanPush: viewerCanPushPromise,
+			viewerAccess: viewerAccessPromise,
 			source: sourcePromise
 		};
 	}
@@ -173,7 +173,7 @@ export const load: LayoutLoad = async (event) => {
 		repo: repoPromise,
 		counts: countsPromise,
 		viewerStarRkey: viewerStarPromise,
-		viewerCanPush: viewerCanPushPromise,
+		viewerAccess: viewerAccessPromise,
 		source: sourcePromise
 	};
 };

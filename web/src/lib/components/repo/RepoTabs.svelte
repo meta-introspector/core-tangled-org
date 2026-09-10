@@ -5,15 +5,19 @@
 	import Layers2 from "$icon/layers-2";
 	import Settings from "$icon/settings";
 	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
+	import type { RepoAccess } from "$lib/api/access";
 	import type { RepoCounts, RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;
 		counts: RepoCounts | Promise<RepoCounts>;
+		access: RepoAccess | Promise<RepoAccess>;
 		active: string;
 	}
 
-	let { repo, counts, active }: Props = $props();
+	let { repo, counts, access: accessField, active }: Props = $props();
+
+	const access = $derived(await accessField);
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 
@@ -41,9 +45,9 @@
 			href: `${base}/pulls`
 		},
 		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },
-		// todo: only show this to collaborators — needs the viewer's push access on
-		// RepoInfo, which the layout load doesn't resolve yet
-		{ id: "settings", label: "Settings", icon: Settings, href: `${base}/settings` }
+		...(access.canPush
+			? [{ id: "settings", label: "Settings", icon: Settings, href: `${base}/settings` }]
+			: [])
 	]);
 </script>
 

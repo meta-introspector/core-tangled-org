@@ -122,48 +122,6 @@
 	</SettingsPanel>
 </Story>
 
-<Story name="Skeleton fixture" asChild>
-	<SettingsPanel items={repoItems} active="access" label="Repository settings">
-		<SettingsHeader title="Access" />
-		<SettingsBlock
-			title="Collaborators"
-			description="Any user added as a collaborator will be able to push commits and tags to this repository."
-			separator
-		>
-			{#snippet action()}
-				<Button icon={UserRoundPlus}>Add collaborator</Button>
-			{/snippet}
-			<SettingsList>
-				<SettingsRow stack>
-					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-2">
-							<span class="typography-paragraph-regular text-foreground-default"
-								>user.tld</span
-							>
-							<span class="typography-paragraph-regular text-foreground-muted"
-								>Owner</span
-							>
-						</span>
-					{/snippet}
-				</SettingsRow>
-				<SettingsRow stack>
-					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-2">
-							<span class="typography-paragraph-regular text-foreground-default"
-								>user2.tld</span
-							>
-							<span class="typography-paragraph-regular text-foreground-muted"
-								>Collaborator</span
-							>
-						</span>
-					{/snippet}
-					<Button icon={UserRoundMinus}>Remove collaborator</Button>
-				</SettingsRow>
-			</SettingsList>
-		</SettingsBlock>
-	</SettingsPanel>
-</Story>
-
 <Story name="Content skeleton fixture" asChild>
 	<div class="flex w-full flex-col gap-10">
 		<SettingsHeader title="General" description="Configure repository behavior and defaults." />

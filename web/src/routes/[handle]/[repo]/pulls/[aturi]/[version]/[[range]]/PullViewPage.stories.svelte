@@ -22,6 +22,7 @@
 		type PullFetchOptions
 	} from "$fixtures/pull";
 	import PullViewRoute from "./+page.svelte";
+	import { accessFor } from "$lib/api/access";
 	import type { PullState } from "$lib/api/records";
 	import type { PullView } from "$lib/api/pullRoute";
 	import type { CommentView } from "$lib/components/comment/comments";
@@ -110,7 +111,7 @@ Depends on the hydrant filter change, so this is stacked on \`sv-fe\`.`;
 		const loaded = {
 			publicConfig: { bobbinUrl, knotMirrorUrl },
 			counts: { stars: 128, issues: 12, pulls: 7, forks: 19 },
-			viewerCanPush: Promise.resolve(viewerCanPush),
+			viewerAccess: Promise.resolve(accessFor(viewerCanPush ? "collaborator" : "none")),
 			repo,
 			uri: pullUri,
 			sourceRepoDid,

@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
+	import { accessFor, NO_ACCESS } from "$lib/api/access";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	const repo: RepoInfo = {
@@ -20,6 +21,7 @@
 		args: {
 			repo,
 			counts: { stars: 128, issues: 7, pulls: 3, forks: 12 },
+			access: NO_ACCESS,
 			active: "overview"
 		}
 	});
@@ -29,3 +31,4 @@
 <Story name="Issues" args={{ active: "issues" }} />
 <Story name="Pulls" args={{ active: "pulls" }} />
 <Story name="Pipelines" args={{ active: "pipelines" }} />
+<Story name="Settings" args={{ access: accessFor("owner"), active: "settings" }} />
