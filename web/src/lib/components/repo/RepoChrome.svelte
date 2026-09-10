@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { RepoAccess } from "$lib/api/access";
 	import type { RepoCounts, RepoInfo, RepoSource } from "$lib/components/repo/types";
 	import RepoHeader from "$lib/components/repo/RepoHeader.svelte";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
@@ -9,6 +10,7 @@
 		counts: Promise<RepoCounts> | RepoCounts;
 		viewerStarRkey: Promise<string | null> | string | null;
 		source: Promise<RepoSource | null> | RepoSource | null;
+		access: RepoAccess | Promise<RepoAccess>;
 		activeTab: string;
 		showTabs?: boolean;
 	}
@@ -18,6 +20,7 @@
 		counts,
 		viewerStarRkey,
 		source,
+		access,
 		activeTab,
 		showTabs = true
 	}: Props = $props();
@@ -27,5 +30,5 @@
 
 <RepoHeader {repo} {counts} {viewerStarRkey} {source} />
 {#if showTabs}
-	<RepoTabs {repo} {counts} active={activeTab} />
+	<RepoTabs {repo} {counts} {access} active={activeTab} />
 {/if}

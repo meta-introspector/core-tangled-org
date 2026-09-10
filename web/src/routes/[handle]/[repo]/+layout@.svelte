@@ -20,6 +20,7 @@
 	const counts = $derived(data.counts);
 	const viewerStarRkey = $derived(data.viewerStarRkey);
 	const source = $derived(data.source);
+	const access = $derived(data.viewerAccess);
 
 	const synchronousRepo = $derived(data.repo instanceof Promise ? null : data.repo);
 	let asyncRepo = $state<RepoInfo | null>(null);
@@ -191,6 +192,7 @@
 					{counts}
 					{viewerStarRkey}
 					{source}
+					{access}
 					{activeTab}
 					showTabs={!bare}
 				/>

@@ -94,10 +94,7 @@
 	const isAuthor = $derived(auth.currentDid === pull.author.did);
 	const isForkBased = $derived(data.sourceRepoDid !== data.repo.repoDid);
 
-	let canPush = $state(false);
-	$effect(() => {
-		void data.viewerCanPush.then((can) => (canPush = can));
-	});
+	const canPush = $derived((await data.viewerAccess).canPush);
 
 	const pullState = $derived(pull.state);
 	const head = $derived(pull.versions.at(-1)?.head);
@@ -585,7 +582,7 @@
 				{/if}
 			</div>
 		</div>
-		<RepoTabs repo={data.repo} counts={data.counts} active="pulls" />
+		<RepoTabs repo={data.repo} counts={data.counts} access={data.viewerAccess} active="pulls" />
 		<!-- PR Body -->
 		<TabPanel class="space-y-5">
 			<Ticket ticket={pull} markup={data.markup} onedit={updatePull} ondelete={removePull}>
