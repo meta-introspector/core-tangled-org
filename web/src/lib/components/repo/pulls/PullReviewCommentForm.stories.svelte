@@ -1,6 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import PullReviewCommentForm from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
+	import PullReviewCommentForm, {
+		type CodeReference
+	} from "$lib/components/repo/pulls/PullReviewCommentForm.svelte";
 
 	const { Story } = defineMeta({
 		title: "Repo/Pulls/PullReviewCommentForm",
@@ -11,13 +13,36 @@
 			onsubmit: () => {}
 		}
 	});
+
+	const oneReference: CodeReference[] = [
+		{ key: "caddyfile", path: "Caddyfile", lines: { start: 64, end: 66 } }
+	];
+
+	const manyReferences: CodeReference[] = [
+		{ key: "caddyfile", path: "Caddyfile", lines: { start: 64, end: 66 } },
+		{ key: "repo", path: "repo.rs", lines: { start: 515 } },
+		{ key: "lib", path: "lib.rs", lines: { start: 15 } }
+	];
+
+	const grownDraft = [
+		"looks good to me!",
+		"although i think one thing that should change is the workflow,",
+		"ask claude to clean it up or something"
+	].join("\n");
+
+	const referencingDraft = [
+		"Caddyfile[64:66] wrong port here",
+		"please pull the string from the localization function for repo.rs[515]",
+		"do not skip rustfmt in lib.rs[15]"
+	].join("\n");
 </script>
 
 <script lang="ts">
 	let submitted = $state<string[]>([]);
+	let references = $state<CodeReference[]>(manyReferences);
 </script>
 
-<Story name="ReviewCommentForm">
+<Story name="Resting" args={{ allowPinToCommit: false }}>
 	{#snippet template(args)}
 		<div class="w-75 space-y-2 bg-background-default p-4">
 			<PullReviewCommentForm
@@ -31,6 +56,44 @@
 					<p>{body}</p>
 				{/each}
 			</output>
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="CommitPinned" args={{ pinToCommit: true }}>
+	{#snippet template(args)}
+		<div class="w-75 bg-background-default p-4">
+			<PullReviewCommentForm {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="OneCodeReference" args={{ references: oneReference }}>
+	{#snippet template(args)}
+		<div class="w-75 bg-background-default p-4">
+			<PullReviewCommentForm {...args} onremovereference={() => {}} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="GrownDraft" args={{ allowPinToCommit: false, value: grownDraft }}>
+	{#snippet template(args)}
+		<div class="w-75 bg-background-default p-4">
+			<PullReviewCommentForm {...args} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="ManyCodeReferences" args={{ value: referencingDraft }}>
+	{#snippet template(args)}
+		<div class="w-75 bg-background-default p-4">
+			<PullReviewCommentForm
+				{...args}
+				{references}
+				onremovereference={(reference) => {
+					references = references.filter((r) => r.key !== reference.key);
+				}}
+			/>
 		</div>
 	{/snippet}
 </Story>
