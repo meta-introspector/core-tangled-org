@@ -1,6 +1,7 @@
 <script lang="ts">
 	import GitFork from "$icon/git-fork";
-	import { createRepo, knotServiceUrl } from "$lib/api/repoCreate";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { createRepo } from "$lib/api/repoCreate";
 	import Card from "$lib/components/ui/Card.svelte";
 	import RepoCreationForm, {
 		type RepoCreationSubmit
@@ -28,7 +29,7 @@
 			name: values.name.toLowerCase(),
 			source: {
 				record: repo.repoDid ?? repo.uri,
-				cloneUrl: `${knotServiceUrl(repo.knot)}/${sourceIdentifier}`
+				cloneUrl: `${serviceUrlFor(repo.knot)}/${sourceIdentifier}`
 			}
 		});
 	};
