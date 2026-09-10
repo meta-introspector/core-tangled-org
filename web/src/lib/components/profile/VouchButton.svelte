@@ -64,6 +64,7 @@
 		networkVouches?: NetworkVouch[];
 		bordered?: boolean;
 		insetShadow?: boolean;
+		hideLabelOnMobile?: boolean;
 	}
 
 	let {
@@ -72,7 +73,8 @@
 		initialVouch = null,
 		networkVouches = [],
 		bordered = true,
-		insetShadow = true
+		insetShadow = true,
+		hideLabelOnMobile = false
 	}: Props = $props();
 
 	const auth = getAuth();
@@ -178,7 +180,7 @@
 		href={signedIn ? undefined : loginHref}
 		onclick={signedIn ? start : undefined}
 	>
-		{trigger.text}
+		<span class={hideLabelOnMobile ? "max-sm:hidden" : undefined}>{trigger.text}</span>
 	</Button>
 
 	<Modal bind:open title="Vouch for {label}" titleIcon={trigger.icon}>

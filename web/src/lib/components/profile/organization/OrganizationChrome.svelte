@@ -40,7 +40,7 @@
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} organization />
 <TabPanel as="div" padded={false} class="overflow-hidden">
 	{#if activeTab === "overview"}
-		<section class="text-foreground-default">
+		<section class="relative text-foreground-default">
 			<div
 				class="relative h-38 border-b border-border-default bg-linear-to-b from-background-default to-background-muted dark:bg-background-default dark:bg-none"
 			>
@@ -53,36 +53,42 @@
 					{/each}
 				</div>
 
-				<div class="absolute top-2 right-2 flex items-center gap-2 sm:top-25 sm:right-4">
+				<Avatar
+					did={identity.did}
+					handle={identity.handle}
+					size="full"
+					class="absolute top-20.75 left-1/2 size-34 -translate-x-1/2 bg-background-default sm:top-15"
+				/>
+			</div>
+
+			<div
+				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:gap-6 max-sm:pt-20.75 max-sm:pb-0"
+			>
+				<div class="flex flex-col items-center gap-4">
+					<h1 class="flex items-center gap-2 typography-heading-4">
+						<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
+						{identity.handle}
+					</h1>
+
+					{#if profile.description}
+						<p class="max-w-137 typography-paragraph-regular">{profile.description}</p>
+					{/if}
+				</div>
+
+				<div
+					class="flex w-full items-center justify-between gap-2 sm:absolute sm:top-25 sm:right-4 sm:w-auto"
+				>
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
 					</div>
 					<ProfileMoreMenu {identity} />
 				</div>
 
-				<Avatar
-					did={identity.did}
-					handle={identity.handle}
-					size="full"
-					class="absolute top-19 left-1/2 size-26 -translate-x-1/2 bg-background-default sm:top-15 sm:size-34"
-				/>
-			</div>
-
-			<div class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center">
-				<h1 class="flex items-center gap-2 typography-heading-4">
-					<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
-					{identity.handle}
-				</h1>
-
-				{#if profile.description}
-					<p class="max-w-137 typography-paragraph-regular">{profile.description}</p>
-				{/if}
-
 				<div
-					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small"
+					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:w-full max-sm:flex-col max-sm:items-start"
 				>
 					<span
-						class="flex items-center gap-1 rounded-sm bg-background-subtle border border-border-subtle px-2.5 py-1"
+						class="flex items-center gap-1 rounded-sm border border-border-subtle bg-background-subtle px-2.5 py-1"
 					>
 						<UserRoundCog class="size-4" aria-hidden="true" />
 						<span>Managed by</span>
@@ -101,6 +107,7 @@
 						{profile}
 						followers={counts.followers}
 						{followersHref}
+						class="max-sm:flex-col max-sm:items-start max-sm:gap-3"
 					/>
 				</div>
 			</div>
