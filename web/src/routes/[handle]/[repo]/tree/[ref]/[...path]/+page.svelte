@@ -28,9 +28,7 @@
 	});
 
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(
-		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
-	);
+	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
 	const filePath = $derived(data.path);
 	const treeTitle = $derived(`${filePath} · ${repoName} · Tangled`);
 	const treeDesc = $derived(`Viewing ${filePath} in ${repoName} on Tangled.`);

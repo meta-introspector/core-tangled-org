@@ -385,10 +385,7 @@ export const formatPercent = (ratio: number): string => {
 <Story name="Mixed file kinds" />
 
 <!-- the widest the toolbar gets: the download dropdown only renders with urls -->
-<Story
-	name="With downloads"
-	args={{ downloadUrls: { patch: "/patch", diff: "/diff" } }}
-/>
+<Story name="With downloads" args={{ downloadUrls: { patch: "/patch", diff: "/diff" } }} />
 
 <Story
 	name="No change between two revisions"

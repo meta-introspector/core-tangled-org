@@ -4,8 +4,9 @@ import {
 	notifyProfileCreated,
 	notifyRepoCreated,
 	DEFAULT_INDEXNOW_KEY,
-	DEFAULT_INDEXNOW_HOST
-} from "./indexnow";
+	DEFAULT_INDEXNOW_HOST,
+	type IndexNowPayload
+} from "$lib/server/indexnow";
 
 describe("IndexNow integration", () => {
 	it("returns error for empty URLs", async () => {
@@ -25,7 +26,7 @@ describe("IndexNow integration", () => {
 		});
 
 		const urls = ["https://tangled.org/alice", "https://tangled.org/bob"];
-		const result = await submitToIndexNow(urls, { fetch: mockFetch as any });
+		const result = await submitToIndexNow(urls, { fetch: mockFetch });
 
 		expect(result.success).toBe(true);
 		expect(result.status).toBe(200);
@@ -35,7 +36,9 @@ describe("IndexNow integration", () => {
 		const body = JSON.parse(capturedInit?.body as string);
 		expect(body.host).toBe(DEFAULT_INDEXNOW_HOST);
 		expect(body.key).toBe(DEFAULT_INDEXNOW_KEY);
-		expect(body.keyLocation).toBe(`https://${DEFAULT_INDEXNOW_HOST}/${DEFAULT_INDEXNOW_KEY}.txt`);
+		expect(body.keyLocation).toBe(
+			`https://${DEFAULT_INDEXNOW_HOST}/${DEFAULT_INDEXNOW_KEY}.txt`
+		);
 		expect(body.urlList).toEqual(urls);
 	});
 
@@ -45,7 +48,7 @@ describe("IndexNow integration", () => {
 		});
 
 		const result = await submitToIndexNow("https://tangled.org/test", {
-			fetch: mockFetch as any
+			fetch: mockFetch
 		});
 
 		expect(result.success).toBe(false);
@@ -59,7 +62,7 @@ describe("IndexNow integration", () => {
 		});
 
 		const result = await submitToIndexNow("https://tangled.org/test", {
-			fetch: mockFetch as any
+			fetch: mockFetch
 		});
 
 		expect(result.success).toBe(false);
@@ -67,24 +70,28 @@ describe("IndexNow integration", () => {
 	});
 
 	it("formats notifyProfileCreated URL properly", async () => {
-		let capturedBody: any;
-		const mockFetch = vi.fn(async (_url: any, init: any) => {
-			capturedBody = JSON.parse(init.body);
+		let capturedBody!: IndexNowPayload;
+		const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+			const body = init?.body;
+			if (typeof body !== "string") throw new Error("expected JSON body");
+			capturedBody = JSON.parse(body) as IndexNowPayload;
 			return new Response("OK", { status: 200 });
 		});
 
-		await notifyProfileCreated("alice.tangled.sh", { fetch: mockFetch as any });
+		await notifyProfileCreated("alice.tangled.sh", { fetch: mockFetch });
 		expect(capturedBody.urlList).toEqual(["https://tangled.org/alice.tangled.sh"]);
 	});
 
 	it("formats notifyRepoCreated URL properly", async () => {
-		let capturedBody: any;
-		const mockFetch = vi.fn(async (_url: any, init: any) => {
-			capturedBody = JSON.parse(init.body);
+		let capturedBody!: IndexNowPayload;
+		const mockFetch = vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+			const body = init?.body;
+			if (typeof body !== "string") throw new Error("expected JSON body");
+			capturedBody = JSON.parse(body) as IndexNowPayload;
 			return new Response("OK", { status: 200 });
 		});
 
-		await notifyRepoCreated("alice.tangled.sh", "my-repo", { fetch: mockFetch as any });
+		await notifyRepoCreated("alice.tangled.sh", "my-repo", { fetch: mockFetch });
 		expect(capturedBody.urlList).toEqual(["https://tangled.org/alice.tangled.sh/my-repo"]);
 	});
 });

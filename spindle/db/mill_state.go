@@ -446,8 +446,8 @@ func ApplyEventBatchCtx[T any](ctx context.Context, d *DB, n *notifier.Notifier,
 		defer tx.Rollback()
 
 		batchTx := &EventBatchTx{
-		tx: tx,
-		db: d,
+			tx: tx,
+			db: d,
 		}
 		v, err := fn(batchTx)
 		if err != nil {

@@ -1,8 +1,8 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
-	import ProfileActivity from "./ProfileActivity.svelte";
-	import type { ProfileActivityData } from "./types";
+	import ProfileActivity from "$lib/components/profile/ProfileActivity.svelte";
+	import type { ProfileActivityData } from "$lib/components/profile/types";
 
 	const core = {
 		repoDid: "did:plc:core",

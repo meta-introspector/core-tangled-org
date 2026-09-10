@@ -16,7 +16,6 @@
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
-	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		// ticketView

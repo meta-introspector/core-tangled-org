@@ -11,7 +11,6 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import { issueCard } from "$lib/seo/og";
-	import { avatarUrl } from "$lib/avatar";
 
 	let { data }: { data: PageData } = $props();
 
@@ -33,13 +32,9 @@
 	});
 
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
-	const repoName = $derived(
-		resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? "")
-	);
-	const currentResult = $derived(asyncPageResult ?? (data as any).initialResult);
-	const issueData = $derived(
-		currentResult?.kind === "ok" ? currentResult.issue : null
-	);
+	const repoName = $derived(resolvedRepo?.name ?? decodeURIComponent(page.params.repo ?? ""));
+	const currentResult = $derived(asyncPageResult ?? data.initialResult);
+	const issueData = $derived(currentResult?.kind === "ok" ? currentResult.issue : null);
 	const issueTitle = $derived(issueData?.title || "Issue");
 	const pageTitle = $derived(`${issueTitle} · ${repoName} · Tangled`);
 	const issueDesc = $derived(
@@ -49,7 +44,21 @@
 	);
 </script>
 
-<Meta title={pageTitle} description={issueDesc} type="article" image={issueData && resolvedRepo ? issueCard(resolvedRepo, { ...issueData, commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0 }, data.publicConfig?.ogreUrl) : undefined} />
+<Meta
+	title={pageTitle}
+	description={issueDesc}
+	type="article"
+	image={issueData && resolvedRepo
+		? issueCard(
+				resolvedRepo,
+				{
+					...issueData,
+					commentCount: currentResult?.kind === "ok" ? currentResult.comments.length : 0
+				},
+				data.publicConfig?.ogreUrl
+			)
+		: undefined}
+/>
 
 <Pending>
 	{#snippet skeleton()}

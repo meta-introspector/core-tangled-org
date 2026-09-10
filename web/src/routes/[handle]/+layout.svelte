@@ -25,9 +25,7 @@
 	const viewerVouch = $derived(data.viewerVouch);
 	const notJoined = $derived(data.notJoined);
 
-	const synchronousProfile = $derived(
-		data.profile instanceof Promise ? null : data.profile
-	);
+	const synchronousProfile = $derived(data.profile instanceof Promise ? null : data.profile);
 	let asyncProfile = $state<ProfileRecord | null>(null);
 	$effect(() => {
 		let active = true;
@@ -42,9 +40,7 @@
 	});
 	const resolvedProfile = $derived(asyncProfile ?? synchronousProfile);
 
-	const synchronousIdentity = $derived(
-		data.identity instanceof Promise ? null : data.identity
-	);
+	const synchronousIdentity = $derived(data.identity instanceof Promise ? null : data.identity);
 	let asyncIdentity = $state<{ did: string; handle: string } | null>(null);
 	$effect(() => {
 		let active = true;
@@ -62,7 +58,7 @@
 	const rawHandle = $derived(decodeURIComponent(page.params.handle ?? ""));
 	const handle = $derived(resolvedIdentity?.handle ?? rawHandle);
 	const displayName = $derived(
-		(resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined ||
+		((resolvedProfile as Record<string, unknown> | null)?.displayName as string | undefined) ||
 			resolvedProfile?.preferredHandle ||
 			handle
 	);

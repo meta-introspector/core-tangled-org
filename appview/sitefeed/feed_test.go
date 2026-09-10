@@ -14,8 +14,8 @@ import (
 	"tangled.org/core/appview/db"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/knotfeed"
-	"tangled.org/core/tapc"
 	"tangled.org/core/log"
+	"tangled.org/core/tapc"
 
 	cbg "github.com/whyrusleeping/cbor-gen"
 )

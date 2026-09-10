@@ -86,6 +86,12 @@ export default defineConfig({
 						configDir: path.join(dirname, ".storybook")
 					})
 				],
+				// vite only crawls kit routes here, so undeclared story deps would
+				// optimize mid-run and wedge chromium; sanitize-html is cjs
+				optimizeDeps: {
+					noDiscovery: true,
+					include: ["storybook/test", "sanitize-html"]
+				},
 				test: {
 					name: "storybook",
 					browser: {

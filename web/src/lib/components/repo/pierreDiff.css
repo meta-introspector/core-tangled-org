@@ -17,10 +17,7 @@
 [data-column-number],
 [data-gutter-buffer] {
 	background-color: var(--diffs-bg-gutter);
-	background-image: linear-gradient(
-		var(--diffs-bg-gutter-wash),
-		var(--diffs-bg-gutter-wash)
-	);
+	background-image: linear-gradient(var(--diffs-bg-gutter-wash), var(--diffs-bg-gutter-wash));
 }
 
 [data-line-type="change-addition"][data-column-number]::before,

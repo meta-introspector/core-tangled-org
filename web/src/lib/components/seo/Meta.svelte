@@ -29,9 +29,7 @@
 			: undefined
 	);
 
-	const schemas = $derived(
-		jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []
-	);
+	const schemas = $derived(jsonLd ? (Array.isArray(jsonLd) ? jsonLd : [jsonLd]) : []);
 </script>
 
 <svelte:head>
@@ -62,7 +60,8 @@
 	{#if noindex}
 		<meta name="robots" content="noindex, nofollow" />
 	{/if}
-	{#each schemas as schema}
+	{#each schemas as schema (schema)}
+		<!-- eslint-disable-next-line svelte/no-at-html-tags -- json-ld must be emitted as a script tag -->
 		{@html `<script type="application/ld+json">${JSON.stringify(schema)}<` + `/script>`}
 	{/each}
 </svelte:head>

@@ -1,6 +1,10 @@
 allowBuilds:
   esbuild: true
   workerd: true
+overrides:
+  # @testing-library/dom pins 5.3.0, whose named exports the esm interop can't
+  # see; 5.3.2 assigns them where the cjs lexer finds them
+  aria-query: 5.3.2
 patchedDependencies:
   "@pierre/diffs@1.4.1": patches/@pierre__diffs@1.4.1.patch
   boneyard-js@1.9.0: patches/boneyard-js@1.9.0.patch
