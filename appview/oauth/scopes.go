@@ -38,7 +38,6 @@ var TangledScopes = []string{
 	"rpc:org.tangled.temp.webhook.deleteWebhook?aud=*",
 	"rpc:org.tangled.temp.webhook.toggleWebhook?aud=*",
 	"rpc:org.tangled.temp.webhook.listWebhooks?aud=*",
-	"rpc:org.tangled.temp.webhook.listDeliveries?aud=*",
 	"rpc:org.tangled.temp.webhook.retryDelivery?aud=*",
 	"rpc:sh.tangled.repo.addCollaborator?aud=*",
 	"rpc:sh.tangled.repo.addSecret?aud=*",
