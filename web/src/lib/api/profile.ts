@@ -7,7 +7,7 @@ import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
 import { enrich, target } from "$lib/api/enrich";
 import { jsonGet } from "$lib/api/_request";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
-import { putRecord } from "$lib/api/write";
+import { putRecord, type WrittenRecord } from "$lib/api/write";
 import type * as ShTangledActorGetTrending from "$lib/api/lexicons/types/sh/tangled/actor/getTrending";
 import type { ProfileRecord } from "$lib/api/records";
 
@@ -47,6 +47,9 @@ export const uploadProfileAvatar = async (
 };
 
 // the profile record lives at the fixed rkey `self`; put upserts it.
-export const putProfile = async (agent: OAuthUserAgent, record: ProfileRecord): Promise<void> => {
-	await putRecord(agent, PROFILE_COLLECTION, "self", record);
+export const putProfile = async (
+	agent: OAuthUserAgent,
+	record: ProfileRecord
+): Promise<WrittenRecord> => {
+	return putRecord(agent, PROFILE_COLLECTION, "self", record);
 };
