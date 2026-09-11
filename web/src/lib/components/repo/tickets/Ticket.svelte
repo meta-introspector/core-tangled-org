@@ -99,6 +99,22 @@
 					>
 				</h1>
 				<div class="ml-auto flex items-center gap-2 self-start">
+					{#if reporting.canReport(ticket.author.did)}
+						<MoreMenu
+							class="ml-auto"
+							label={isPull
+								? "More actions for this pull request"
+								: "More actions for this issue"}
+						>
+							<ReportItems
+								subjectUri={ticket.uri}
+								subjectCid={ticket.cid}
+								subjectNoun={isPull ? "pull request" : "issue"}
+								authorDid={ticket.author.did}
+								authorHandle={ticket.author.handle ?? ticket.author.did}
+							/>
+						</MoreMenu>
+					{/if}
 					{#if isAuthor && onedit}
 						<Button
 							variant="ghost"
@@ -138,34 +154,12 @@
 				{extraInfo}
 			/>
 		</header>
-		<div class="flex flex-col gap-4">
+		{#if ticket.body}
 			<TicketBody body={ticket.body} bodyHtml={ticket.bodyHtml} />
-			{#if showActionRow}
-				<div class="flex items-center gap-2">
-					<Reactions
-						{reactions}
-						subjectUri={ticket.uri}
-						alwaysShow={reactionsAlwaysShow}
-					/>
-					{#if reporting.canReport(ticket.author.did)}
-						<MoreMenu
-							class="ml-auto"
-							label={isPull
-								? "More actions for this pull request"
-								: "More actions for this issue"}
-						>
-							<ReportItems
-								subjectUri={ticket.uri}
-								subjectCid={ticket.cid}
-								subjectNoun={isPull ? "pull request" : "issue"}
-								authorDid={ticket.author.did}
-								authorHandle={ticket.author.handle ?? ticket.author.did}
-							/>
-						</MoreMenu>
-					{/if}
-				</div>
-			{/if}
-		</div>
+		{/if}
+		{#if showActionRow}
+			<Reactions {reactions} subjectUri={ticket.uri} alwaysShow={reactionsAlwaysShow} />
+		{/if}
 		<ErrorAlert label={remove.error} />
 	</div>
 {/if}
