@@ -1,10 +1,11 @@
 import { ok } from "@atcute/client";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
-import type { Nsid, RecordKey, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { deleteRecord, putRecord } from "$lib/api/write";
+import { recordKeyOf } from "$lib/api/syntax";
 import { buildUrl, toResponseError } from "$lib/api/_request";
 import type { PullRecord, PullState, PullStatusRecord, RecordView } from "$lib/api/records";
 
@@ -32,7 +33,7 @@ const updatePull = async (
 			params: {
 				repo: agent.sub,
 				collection: PULL_COLLECTION,
-				rkey: rkey as RecordKey
+				rkey: recordKeyOf(rkey)
 			}
 		})
 	);

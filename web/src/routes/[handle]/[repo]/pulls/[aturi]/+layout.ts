@@ -1,4 +1,5 @@
 import { browser } from "$app/environment";
+import { isResourceUri } from "@atcute/lexicons/syntax";
 import { error } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -14,7 +15,7 @@ import type { LayoutLoad } from "./$types";
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
 	const uri = event.params.aturi;
-	if (!uri.startsWith("at://")) error(404, "Pull request not found");
+	if (!isResourceUri(uri)) error(404, "Pull request not found");
 
 	const pullPage = (async () => {
 		const repo = await parent.repo;

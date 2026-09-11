@@ -1,4 +1,5 @@
 import { browser } from "$app/environment";
+import { isResourceUri } from "@atcute/lexicons/syntax";
 import { error, isHttpError } from "@sveltejs/kit";
 import { createBobbinClient, ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { ISSUE_AUTHOR_DOCS, REACTION_AUTHOR_DOCS } from "$lib/api/descriptors";
@@ -168,7 +169,7 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const uri = event.params.aturi;
 
-	if (!uri.startsWith("at://")) error(404, "Issue not found");
+	if (!isResourceUri(uri)) error(404, "Issue not found");
 
 	const ctx = createBobbinClient({
 		serviceUrl: parent.publicConfig.bobbinUrl,

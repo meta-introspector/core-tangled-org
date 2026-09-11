@@ -1,4 +1,5 @@
 import { browser } from "$app/environment";
+import { isDid, isHandle, isResourceUri } from "@atcute/lexicons/syntax";
 import { error, redirect } from "@sveltejs/kit";
 import { NO_ACCESS, resolveRepoAccess } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
@@ -22,7 +23,7 @@ const resolveSource = async (
 	ctx: BobbinContext,
 	uri: string | undefined
 ): Promise<RepoSource | null> => {
-	if (!uri?.startsWith("at://")) return null;
+	if (!uri || !isResourceUri(uri)) return null;
 	try {
 		const page = await enrich<RecordView<RepoRecord>>(ctx, {
 			xrpc: "sh.tangled.repo.getRepo",
@@ -48,7 +49,7 @@ export const load: LayoutLoad = async (event) => {
 	const name = decodeURIComponent(event.params.repo);
 
 	// rejects bare words so unrelated paths 404 instead of resolving as actors
-	if (!identifier.startsWith("did:") && !identifier.includes(".")) {
+	if (!isDid(identifier) && !isHandle(identifier)) {
 		error(404, "Not found");
 	}
 
@@ -61,7 +62,7 @@ export const load: LayoutLoad = async (event) => {
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {
 		const doc = await resolveMiniDoc(ctx, identifier).catch(async (cause) => {
-			if (identifier.startsWith("did:")) {
+			if (isDid(identifier)) {
 				const repo = await resolveRepoByRepoDid(ctx, identifier);
 				if (repo) {
 					const prefix = `/${event.params.handle}`;
@@ -155,7 +156,7 @@ export const load: LayoutLoad = async (event) => {
 		resolved.then(({ repo }) => resolveRepoAccess(ctx, repo, viewerDid).catch(() => NO_ACCESS))
 	);
 
-	if (!browser || identifier.startsWith("did:")) {
+	if (!browser || isDid(identifier)) {
 		const { repo, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);

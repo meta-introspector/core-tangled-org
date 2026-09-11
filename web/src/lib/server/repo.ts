@@ -1,4 +1,5 @@
 import { error } from "@sveltejs/kit";
+import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 import { gitTarget, type GitTarget } from "$lib/api/gitclient";
 import { resolveMiniDoc, type MiniDoc } from "$lib/api/identity";
@@ -24,7 +25,7 @@ export const resolveRepoFromParams = async (event: {
 	const name = event.params.repo ?? "";
 
 	// rejects bare words, unrelated paths must 404 instead of resolving as actors
-	if (!identifier.startsWith("did:") && !identifier.includes(".")) {
+	if (!isDid(identifier) && !isHandle(identifier)) {
 		error(404, "Not found");
 	}
 

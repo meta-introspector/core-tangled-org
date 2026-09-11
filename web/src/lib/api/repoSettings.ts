@@ -1,5 +1,5 @@
 import { ok } from "@atcute/client";
-import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
@@ -11,6 +11,7 @@ import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
 import { deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
+import { didOf, recordKeyOf } from "$lib/api/syntax";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
 
@@ -58,7 +59,7 @@ export const setDefaultBranch = async (
 ): Promise<void> => {
 	await ok(
 		serviceClient(agent, knot).xrpc.call(setDefaultBranchSchema, {
-			input: { repo: repoDid as Did, defaultBranch }
+			input: { repo: didOf(repoDid), defaultBranch }
 		})
 	);
 };
@@ -71,7 +72,7 @@ export const addCollaborator = async (
 ): Promise<void> => {
 	await ok(
 		serviceClient(agent, knot).xrpc.call(addCollaboratorSchema, {
-			input: { repo: repoDid as Did, subject: subject as Did }
+			input: { repo: didOf(repoDid), subject: didOf(subject) }
 		})
 	);
 };
@@ -84,7 +85,7 @@ export const removeCollaborator = async (
 ): Promise<void> => {
 	await ok(
 		serviceClient(agent, knot).xrpc.call(removeCollaboratorSchema, {
-			input: { repo: repoDid as Did, subject: subject as Did }
+			input: { repo: didOf(repoDid), subject: didOf(subject) }
 		})
 	);
 };
@@ -109,10 +110,10 @@ export const deleteRepo = async (
 	await ok(
 		serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
 			input: {
-				repo: repo.repoDid as Did,
-				did: repo.ownerDid as Did,
+				repo: didOf(repo.repoDid),
+				did: didOf(repo.ownerDid),
 				name: rkey,
-				rkey: rkey as never
+				rkey: recordKeyOf(rkey)
 			}
 		})
 	);

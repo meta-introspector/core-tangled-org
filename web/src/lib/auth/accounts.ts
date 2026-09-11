@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import type { Did } from "@atcute/lexicons/syntax";
+import { isDid, type Did } from "@atcute/lexicons/syntax";
 
 // atcute owns oauth sessions; this stores metadata/order and active-account cookies.
 
@@ -16,9 +16,6 @@ export interface AuthAccount {
 	// unix seconds; appview parity
 	addedAt: number;
 }
-
-const isDid = (value: unknown): value is Did =>
-	typeof value === "string" && value.startsWith("did:");
 
 const isAccount = (value: unknown): value is AuthAccount =>
 	!!value &&

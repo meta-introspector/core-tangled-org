@@ -1,4 +1,5 @@
 import { json } from "@sveltejs/kit";
+import { isDid } from "@atcute/lexicons/syntax";
 import type { RequestHandler } from "./$types";
 import { CURRENT_DID_KEY } from "$lib/auth/accounts";
 
@@ -10,7 +11,7 @@ const MAX_LOOKUPS = 250;
 
 export const GET: RequestHandler = async (event) => {
 	const did = event.cookies.get(CURRENT_DID_KEY);
-	if (!did || !did.startsWith("did:")) {
+	if (!did || !isDid(did)) {
 		return json({ error: "unauthorized" }, { status: 401 });
 	}
 

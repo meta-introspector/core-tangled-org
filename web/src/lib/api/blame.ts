@@ -1,5 +1,5 @@
 import type { ResourceUri } from "@atcute/lexicons";
-import type { Did } from "@atcute/lexicons/syntax";
+import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
 import { resolveEmailToDid } from "$lib/api/emailDid";
 import { getBlame } from "$lib/api/gitmirror";
@@ -120,7 +120,7 @@ export const hydrateBlameAuthors = async (blame: Blame, ctx: BobbinContext): Pro
 	].slice(0, MAX_AUTHOR_HYDRATIONS);
 	const emailDids = await resolveEmailToDid(ctx.fetch, emails);
 	const didFor = (email: string): string | undefined =>
-		email.startsWith("did:") ? email : emailDids.get(email);
+		isDid(email) ? email : emailDids.get(email);
 	const dids = [
 		...new Set(
 			blame.flatMap(({ commit }) => {

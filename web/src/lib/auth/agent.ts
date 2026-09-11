@@ -1,10 +1,15 @@
 import { Client, ok } from "@atcute/client";
 import { mainSchema as getServiceAuthSchema } from "@atcute/atproto/types/server/getServiceAuth";
-import type { AtprotoAudience, Nsid } from "@atcute/lexicons/syntax";
+import { isDid, isNsid, type AtprotoAudience, type Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 
 export const createClient = (agent: OAuthUserAgent, proxy?: AtprotoAudience): Client =>
 	new Client({ handler: agent, proxy: proxy ?? null });
+
+const nsidOf = (lxm: string): Nsid => {
+	if (!isNsid(lxm)) throw new Error(`invalid nsid: ${lxm}`);
+	return lxm;
+};
 
 export interface ServiceAuthOptions {
 	// service did for the jwt aud claim
@@ -19,14 +24,11 @@ export interface ServiceAuthOptions {
 export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, "%3A")}`;
 
 export const hostForServiceDid = (did: string): string | null => {
-	if (!did.startsWith("did:web:")) return null;
+	if (!isDid(did) || !did.startsWith("did:web:")) return null;
 	const encoded = did.slice("did:web:".length);
-	if (encoded === "") return null;
-	try {
-		return decodeURIComponent(encoded);
-	} catch {
-		return null;
-	}
+	if (/%(?![0-9A-Fa-f]{2})/.test(encoded)) return null;
+	const host = encoded.replace(/%3A/gi, ":").replace(/\.+$/, "").toLowerCase();
+	return host || null;
 };
 
 // mint a service-auth jwt for knot/spindle xrpc calls.
@@ -38,7 +40,7 @@ export const mintServiceAuth = async (
 	const exp = Math.floor(Date.now() / 1000) + Math.max(expiresInSeconds, 60);
 	const { token } = await ok(
 		client.call(getServiceAuthSchema, {
-			params: { aud, exp, lxm: lxm as Nsid },
+			params: { aud, exp, lxm: nsidOf(lxm) },
 			signal
 		})
 	);
