@@ -1,4 +1,4 @@
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { deleteRecord, putRecord } from "$lib/api/write";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
@@ -21,8 +21,13 @@ export const putIssue = async (
 	return { uri, cid, value: record };
 };
 
-export const deleteIssue = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteIssue = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${ISSUE_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, ISSUE_COLLECTION, rkey);
+	return { uri };
 };
 
 export const getIssue = (ctx: BobbinContext, issue: string, init?: XrpcRequestInit) =>

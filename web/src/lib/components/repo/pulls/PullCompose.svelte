@@ -24,6 +24,7 @@
 	import GitCommitVertical from "$icon/git-commit-vertical";
 	import GitPullRequestCreate from "$icon/git-pull-request-create";
 	import TriangleAlert from "$icon/triangle-alert";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { getBranch, getMergeBase } from "$lib/api/knotmirror";
 	import { keepCommit, putPull } from "$lib/api/pull";
@@ -259,13 +260,16 @@
 			versions: [{ base: mergeBase.commit, head: head.hash, createdAt }],
 			createdAt: createdAt as PullRecord["createdAt"]
 		};
-		await putPull(agent, rkey, record);
+		const saved = await putPull(agent, rkey, record);
+		if (bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		// auto-subscribe the creator to notifications on this PR
 		createEntitySubscription(agent, uri).catch((err) => {
 			console.error("Failed to auto-subscribe to pull:", err);
 		});
 
-		// TODO: indexnow send needs to happen after awaitRecord
 		if (typeof window !== "undefined") {
 			const pullPath = window.location.pathname.replace(/\/new\/?$/, `/${rkey}`);
 			pingIndexNow(`https://tangled.org${pullPath}`);

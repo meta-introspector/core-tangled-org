@@ -4,6 +4,8 @@
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
 	import { deleteComment } from "$lib/api/comment";
+	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
+	import { createBobbinClient } from "$lib/api/client";
 	import { getAuth } from "$lib/auth.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -87,7 +89,8 @@
 	const deleteSelected = createAction(async (comment: CommentView) => {
 		if (!auth) return;
 		const agent = await auth.agentFor(comment.authorDid as Did);
-		await deleteComment(agent, comment.rkey);
+		const { uri } = await deleteComment(agent, comment.rkey);
+		await awaitDeletedRecord(createBobbinClient({ serviceUrl: auth.bobbinUrl }), uri);
 		ondeleted?.(comment.uri);
 	});
 

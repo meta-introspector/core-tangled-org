@@ -29,6 +29,7 @@
 		getSubscriptionRkey
 	} from "$lib/api/graph";
 	import { deleteIssue, putIssue, type IssueRecord } from "$lib/api/issue";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
 	import { getNotifications } from "$lib/notifications.svelte";
 	import CommentSection from "$lib/components/comment/CommentSection.svelte";
@@ -140,14 +141,20 @@
 			body,
 			createdAt: issue.createdAt
 		};
-		await putIssue(agent, issue.rkey, record);
+		const written = await putIssue(agent, issue.rkey, record);
+		if (props.bobbinUrl) {
+			await awaitIndexedOrSaved(createBobbinClient({ serviceUrl: props.bobbinUrl }), written);
+		}
 		const bodyHtml = body ? await renderMarkup(body, props.markup).catch(() => null) : null;
 		issue = { ...issue, title, body, bodyHtml };
 	};
 
 	const removeIssue = async () => {
 		const agent = await auth.agentFor(issue.authorDid as Did);
-		await deleteIssue(agent, issue.rkey);
+		const { uri } = await deleteIssue(agent, issue.rkey);
+		if (props.bobbinUrl) {
+			await awaitDeletedRecord(createBobbinClient({ serviceUrl: props.bobbinUrl }), uri);
+		}
 		await goto(resolve(issuesBase as "/"));
 	};
 </script>

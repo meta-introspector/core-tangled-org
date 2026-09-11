@@ -1,6 +1,6 @@
 import { ok } from "@atcute/client";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
-import type { Nsid, RecordKey } from "@atcute/lexicons/syntax";
+import type { Nsid, RecordKey, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { now as tidNow } from "@atcute/tid";
 import { createClient, mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
@@ -58,8 +58,13 @@ export const resubmitPull = (
 		versions: [...(record.versions ?? []), version]
 	}));
 
-export const deletePull = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deletePull = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${PULL_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, PULL_COLLECTION, rkey);
+	return { uri };
 };
 
 /**
@@ -83,6 +88,7 @@ export const putPullStatus = async (
 	const { uri, cid } = await putRecord(agent, PULL_STATUS_COLLECTION, tidNow(), record);
 	return { uri, cid, value: record };
 };
+
 const KEEP_COMMIT_NSID = "sh.tangled.git.keepCommit";
 
 export interface KeepCommitInput {

@@ -201,7 +201,6 @@ export const createRepo = async (
 
 	const { repoDid } = await completeCreation(agent, bobbin, input, rkey, record, initial);
 
-	// TODO: indexnow send needs to happen after awaitRecord
 	pingIndexNow(`https://tangled.org/${input.ownerHandle}/${name}`);
 
 	return {
