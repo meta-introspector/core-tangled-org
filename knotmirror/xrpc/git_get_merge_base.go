@@ -46,7 +46,7 @@ func (x *Xrpc) GetMergeBase(w http.ResponseWriter, r *http.Request) {
 
 	setCacheControl(w, base, head)
 
-	cmd := exec.Command("git", "-C", repoPath, "merge-base", head, base)
+	cmd := exec.CommandContext(ctx, "git", "-C", repoPath, "merge-base", head, base)
 	out, err := cmd.Output()
 	if err != nil {
 		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalError", Message: "failed to compute merge-base"})
