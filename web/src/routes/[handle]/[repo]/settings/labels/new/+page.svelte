@@ -2,6 +2,8 @@
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction } from "$lib/action.svelte";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+	import { createBobbinClient } from "$lib/api/client";
 	import { createLabelDefinition, deleteLabelDefinition } from "$lib/api/labels";
 	import { saveRepoRecord } from "$lib/api/repoSettings";
 	import { getAuth } from "$lib/auth.svelte";
@@ -45,20 +47,24 @@
 	const create = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !valid) return;
-		const { uri } = await createLabelDefinition(agent, {
+		const written = await createLabelDefinition(agent, {
 			name: name.trim(),
 			color,
 			issues,
 			pulls,
 			keyValue: type === "key-value"
 		});
+		await awaitIndexedOrSaved(
+			createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl }),
+			written
+		);
 		try {
 			await saveRepoRecord(agent, data.publicConfig.bobbinUrl, data.record, {
-				labels: [...(data.record.value.labels ?? []), uri]
+				labels: [...(data.record.value.labels ?? []), written.uri]
 			});
 		} catch (cause) {
 			// roll back the orphaned definition; an unsubscribed label is invisible
-			await deleteLabelDefinition(agent, uri).catch(() => {});
+			await deleteLabelDefinition(agent, written.uri).catch(() => {});
 			throw cause;
 		}
 		await goto(resolve(back as "/"), { invalidateAll: true });
