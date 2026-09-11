@@ -1,4 +1,4 @@
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
@@ -19,8 +19,13 @@ export const putComment = async (
 	return { uri, cid, value: record };
 };
 
-export const deleteComment = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteComment = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${COMMENT_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, COMMENT_COLLECTION, rkey);
+	return { uri };
 };
 
 export interface CommentListPage {

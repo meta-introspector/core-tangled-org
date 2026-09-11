@@ -55,6 +55,7 @@
 		<IssueForm
 			{markup}
 			repoDid={repo.repoDid ?? ""}
+			bobbinUrl={data.publicConfig?.bobbinUrl}
 			onsaved={handleSaved}
 			oncancel={handleCancel}
 		/>

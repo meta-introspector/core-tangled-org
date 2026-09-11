@@ -13,6 +13,7 @@
 	import IterationCcw from "$icon/iteration-ccw";
 	import PanelRightClose from "$icon/panel-right-close";
 	import MessagesSquare from "$icon/messages-square";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import {
 		deleteSubscription,
@@ -350,6 +351,10 @@
 			embed,
 			createdAt
 		});
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		// ensure, not create: repeat commenting must not stack subscriptions
 		const subscribeCtx = data.publicConfig?.bobbinUrl
 			? createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl })
@@ -385,19 +390,27 @@
 		const agent = auth.agent;
 		const user = auth.currentUser;
 		if (!agent || !user) return;
-		await putComment(agent, edited.rkey, {
+		const saved = await putComment(agent, edited.rkey, {
 			$type: "sh.tangled.feed.comment",
 			subject: { uri: data.uri, cid: pull.cid } as CommentRecord["subject"],
 			body: { $type: "sh.tangled.markup.markdown", text: edited.body },
 			embed: edited.embed,
 			createdAt: edited.createdAt
 		});
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 	};
 
 	const updatePull = async ({ title, body }: { title: string; body: string }) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await editPull(agent, pull.rkey, { title, body });
+		const saved = await editPull(agent, pull.rkey, { title, body });
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		pull = {
 			...pull,
 			title,
@@ -409,14 +422,22 @@
 	const removePull = async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await deletePull(agent, pull.rkey);
+		const { uri } = await deletePull(agent, pull.rkey);
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitDeletedRecord(ctx, uri);
+		}
 		await goto(pullsBase);
 	};
 
 	const setStatus = createAction(async (state: PullState) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await putPullStatus(agent, data.uri, state);
+		const saved = await putPullStatus(agent, data.uri, state);
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		pull = { ...pull, state };
 	});
 
@@ -436,7 +457,11 @@
 			source: { repo: data.sourceRepoDid, commit: head },
 			style: "rebase"
 		});
-		await putPullStatus(agent, data.uri, "merged");
+		const saved = await putPullStatus(agent, data.uri, "merged");
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		pull = { ...pull, state: "merged" };
 	});
 
@@ -525,11 +550,15 @@
 			oid,
 			record: data.uri
 		});
-		await resubmitPull(agent, pull.rkey, {
+		const saved = await resubmitPull(agent, pull.rkey, {
 			base: mergeBase.commit,
 			head: oid,
 			createdAt: new Date().toISOString()
 		});
+		if (data.publicConfig?.bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		await goto(href("latest"), { invalidateAll: true });
 	});
 

@@ -5,7 +5,10 @@
 	import CirclePlus from "$icon/circle-plus";
 	import Pencil from "$icon/pencil";
 	import X from "$icon/x";
+	import { page } from "$app/state";
 	import { putIssue } from "$lib/api/issue";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+	import { createBobbinClient } from "$lib/api/client";
 	import { pingIndexNow } from "$lib/api/indexnow";
 	import { createEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
@@ -25,6 +28,7 @@
 		markup: MarkupContext;
 		mode?: "create" | "edit";
 		authorDid?: string;
+		bobbinUrl?: string;
 		rkey?: string;
 		createdAt?: string;
 		title?: string;
@@ -41,6 +45,7 @@
 		markup,
 		mode = "create",
 		authorDid,
+		bobbinUrl: propBobbinUrl,
 		rkey,
 		createdAt,
 		title: initialTitle = "",
@@ -53,6 +58,9 @@
 	}: Props = $props();
 
 	const auth = getAuth();
+	const bobbinUrl = $derived(
+		propBobbinUrl ?? (page.data.publicConfig?.bobbinUrl as string | undefined)
+	);
 	const accounts = $derived(auth?.accounts ?? []);
 
 	let picked = $state<string | null>(null);
@@ -85,6 +93,10 @@
 			createdAt: createdAt ?? new Date().toISOString()
 		};
 		const saved = await putIssue(agent, targetRkey, record);
+		if (bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		// auto-subscribe the creator to notifications on this issue (create only)
 		if (mode === "create") {
 			const entityUri = `at://${actingDid}/sh.tangled.repo.issue/${targetRkey}`;
@@ -92,7 +104,6 @@
 				console.error("Failed to auto-subscribe to issue:", err);
 			});
 
-			// TODO: indexnow send needs to happen after awaitRecord
 			if (typeof window !== "undefined") {
 				const issuePath = window.location.pathname.replace(/\/new\/?$/, `/${targetRkey}`);
 				pingIndexNow(`https://tangled.org${issuePath}`);

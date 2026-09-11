@@ -6,6 +6,7 @@
 	import X from "$icon/x";
 	import { page } from "$app/state";
 	import { putComment } from "$lib/api/comment";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { createBobbinClient } from "$lib/api/client";
 	import { ensureEntitySubscription } from "$lib/api/graph";
 	import { getAuth } from "$lib/auth.svelte";
@@ -99,6 +100,10 @@
 			record.replyTo = { uri: replyToUri, cid: replyToCid } as CommentRecord["replyTo"];
 		}
 		const saved = await putComment(agent, targetRkey, record);
+		if (bobbinUrl) {
+			const ctx = createBobbinClient({ serviceUrl: bobbinUrl });
+			await awaitIndexedOrSaved(ctx, { uri: saved.uri, cid: saved.cid });
+		}
 		// new comments subscribe the author to the entity; editing must not, the
 		// commenter may have unsubscribed since
 		if (rkey === undefined && bobbinUrl) {
