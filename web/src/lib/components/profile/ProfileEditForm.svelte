@@ -11,6 +11,8 @@
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import { putProfile } from "$lib/api/profile";
+	import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+	import { createBobbinClient } from "$lib/api/client";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { createAction } from "$lib/action.svelte";
 
@@ -35,27 +37,25 @@
 			value: (seed?.links?.[index] as string | undefined) ?? ""
 		}))
 	);
-	const save = createAction(
-		async (event: SubmitEvent) => {
-			event.preventDefault();
-			const agent = auth.agent;
-			if (!agent) return;
-			const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
-			// put replaces the whole record, so carry unedited fields (avatar, pins, stats).
-			const record: ProfileRecord = {
-				...profile,
-				$type: "sh.tangled.actor.profile",
-				bluesky,
-				description: description.trim() || undefined,
-				pronouns: pronouns.trim() || undefined,
-				location: location.trim() || undefined,
-				links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
-			};
-			await putProfile(agent, record);
-			onSaved(record);
-		},
-		() => "Could not save profile. Try again."
-	);
+	const save = createAction(async (event: SubmitEvent) => {
+		event.preventDefault();
+		const agent = auth.agent;
+		if (!agent) return;
+		const cleanLinks = links.map((link) => link.value.trim()).filter(Boolean);
+		const record: ProfileRecord = {
+			...profile,
+			$type: "sh.tangled.actor.profile",
+			bluesky,
+			description: description.trim() || undefined,
+			pronouns: pronouns.trim() || undefined,
+			location: location.trim() || undefined,
+			links: cleanLinks.length > 0 ? (cleanLinks as ProfileRecord["links"]) : undefined
+		};
+		const written = await putProfile(agent, record);
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		await awaitIndexedOrSaved(ctx, written);
+		onSaved(record);
+	});
 </script>
 
 <form class="my-2 flex max-w-full flex-col gap-4 typography-paragraph-small" onsubmit={save.run}>

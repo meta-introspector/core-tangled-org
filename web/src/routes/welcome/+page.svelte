@@ -5,6 +5,8 @@
 	import { resolve } from "$app/paths";
 	import { onDestroy, untrack } from "svelte";
 	import X from "$icon/x";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+	import { createBobbinClient } from "$lib/api/client";
 	import { uploadProfileAvatar, putProfile } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { createPubKey, deletePubKey, sshFingerprint } from "$lib/api/settings";
@@ -129,7 +131,9 @@
 				};
 			}
 
-			await putProfile(agent, record);
+			const written = await putProfile(agent, record);
+			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+			await awaitIndexedOrSaved(ctx, written);
 			savedDraft = snapshot;
 			if (browser) sessionStorage.setItem("tangled.onboarding.profile", agent.sub);
 			return true;
@@ -170,11 +174,13 @@
 	const addKey = async (name: string, key: string) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Your session is still loading. Try again.");
-		const rkey = await createPubKey(agent, name, key);
+		const written = await createPubKey(agent, name, key);
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		await awaitIndexedOrSaved(ctx, written);
 		keys = [
 			...keys,
 			{
-				rkey,
+				rkey: written.rkey,
 				name,
 				fingerprint: (await sshFingerprint(key)) ?? undefined,
 				createdAt: new Date().toISOString()
@@ -185,7 +191,9 @@
 	const removeKey = async (rkey: string) => {
 		const agent = auth.agent;
 		if (!agent) throw new Error("Your session is still loading. Try again.");
-		await deletePubKey(agent, rkey);
+		const { uri } = await deletePubKey(agent, rkey);
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		await awaitDeletedRecord(ctx, uri);
 		keys = keys.filter((key) => key.rkey !== rkey);
 	};
 

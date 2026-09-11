@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord } from "$lib/api/awaitRecord";
 	import {
 		listPubKeys,
 		deletePubKey,
@@ -49,7 +50,9 @@
 	const removeKey = createAction(async (key: ListedRecord<PublicKeyRecord>) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await deletePubKey(agent, key.rkey);
+		const { uri } = await deletePubKey(agent, key.rkey);
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		await awaitDeletedRecord(ctx, uri);
 		// drop just this key from local state instead of refetching everything.
 		loaded.update((data) => ({
 			...data,

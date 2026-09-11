@@ -1,5 +1,5 @@
 import { now as tidNow } from "@atcute/tid";
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { jsonGet } from "$lib/api/_request";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
@@ -52,14 +52,20 @@ const listRecords = async <V>(
 export const listPubKeys = (ctx: BobbinContext, did: string, init?: XrpcRequestInit) =>
 	listRecords<PublicKeyRecord>(ctx, "sh.tangled.publicKey.listKeys", did, init);
 
+export interface CreatedPubKey {
+	uri: ResourceUri;
+	cid: Cid;
+	rkey: string;
+}
+
 export const createPubKey = async (
 	agent: OAuthUserAgent,
 	name: string,
 	key: string
-): Promise<string> => {
+): Promise<CreatedPubKey> => {
 	// the rkey is a tid the client mints, rather than one the pds assigns
 	const rkey = tidNow();
-	await createRecord(
+	const { uri, cid } = await createRecord(
 		agent,
 		PUBLIC_KEY_COLLECTION,
 		{
@@ -70,9 +76,14 @@ export const createPubKey = async (
 		},
 		rkey
 	);
-	return rkey;
+	return { uri, cid, rkey };
 };
 
-export const deletePubKey = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deletePubKey = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${PUBLIC_KEY_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, PUBLIC_KEY_COLLECTION, rkey);
+	return { uri };
 };
