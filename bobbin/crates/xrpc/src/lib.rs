@@ -1021,6 +1021,19 @@ struct RecordView<V> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct CollaboratorListItem {
+    subject: Did<DefaultStr>,
+    added_by: Did<DefaultStr>,
+    created_at: Datetime,
+    effective_since: Datetime,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    uri: Option<AtUri<DefaultStr>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    cid: Option<Cid<DefaultStr>>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct StatefulItem<V> {
     #[serde(flatten)]
     view: RecordView<V>,
@@ -2105,6 +2118,44 @@ where
     ))
 }
 
+fn collaborator_list_item(
+    view: RecordView<Collaborator<DefaultStr>>,
+) -> Result<Option<CollaboratorListItem>, XrpcError> {
+    let RecordView { uri, cid, value } = view;
+    let Some(added_by) = source_authority_did(&uri) else {
+        return Ok(None);
+    };
+    Ok(Some(CollaboratorListItem {
+        subject: value.subject,
+        added_by,
+        created_at: value.created_at.clone(),
+        effective_since: value.created_at,
+        uri: Some(uri),
+        cid,
+    }))
+}
+
+fn collaborator_list_response(
+    state: &AppState,
+    page: EdgePage,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let permit = state.heavy_permit()?;
+    let views = hydrate_record_stream::<Collaborator<DefaultStr>>(
+        state,
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .try_filter_map(|view| async move { collaborator_list_item(view) });
+    Ok(json_stream::<CollaboratorListItem, _>(
+        "items",
+        views,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
+}
+
 async fn list_records<R, V, F>(
     state: &AppState,
     q: TypedListQuery<F>,
@@ -2380,7 +2431,8 @@ async fn list_collaborators(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_records::<CollaboratorRecord, Collaborator<DefaultStr>, _>(&state, q).await
+    let (page, nsid) = record_edge_page::<CollaboratorRecord, NoFilter>(&state, &q)?;
+    collaborator_list_response(&state, page, nsid)
 }
 
 async fn count_collaborators(
@@ -3047,7 +3099,8 @@ async fn list_collaborators_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
 ) -> Result<Response, XrpcError> {
-    list_mirror::<CollaboratorBy, Collaborator<DefaultStr>, _>(&state, q).await
+    let (page, nsid) = mirror_edge_page::<CollaboratorBy, NoFilter>(&state, &q)?;
+    collaborator_list_response(&state, page, nsid)
 }
 async fn count_collaborators_by(
     State(state): State<AppState>,
