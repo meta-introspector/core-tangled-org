@@ -15,25 +15,11 @@ import type { WorkerPoolManager } from "@pierre/diffs/worker";
 // FileDiff instances
 export type DiffStyle = NonNullable<FileDiffOptions<undefined, undefined>["diffStyle"]>;
 
-const PIERRE_THEME_NAME = "tangled";
+export const PIERRE_THEME_NAME = "tangled";
 
 registerCustomCSSVariableTheme(PIERRE_THEME_NAME, {
-	// pierre.css defines the real tokens on diffs-container, these are just
-	// fallbacks for the generated bindings
 	background: "#ffffff",
-	foreground: "#4c4f69",
-	"token-comment": "#7c7f93",
-	"token-string": "#40a02b",
-	"token-string-expression": "#40a02b",
-	"token-keyword": "#8839ef",
-	"token-function": "#1e66f5",
-	"token-constant": "#fe640b",
-	"token-parameter": "#e64553",
-	"token-punctuation": "#7c7f93",
-	"token-link": "#1e66f5",
-	"token-inserted": "#40a02b",
-	"token-deleted": "#d20f39",
-	"token-changed": "#df8e1d"
+	foreground: "#4c4f69"
 });
 
 // pierre skips highlighting lines past 1e3 chars by default.

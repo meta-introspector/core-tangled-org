@@ -8,6 +8,7 @@
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
+	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import { renderMarkdown } from "$lib/markup/markdown";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 
@@ -32,7 +33,7 @@
 	}: Props = $props();
 
 	async function submit(body: string) {
-		const bodyHtml = renderMarkdown(body, markup);
+		const bodyHtml = await renderMarkdown(body, markup);
 		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}
@@ -94,7 +95,10 @@
 			/>
 		{:else}
 			{#if comment.bodyHtml}
-				<article class="markup mt-1 {active ? '' : 'text-foreground-muted'}">
+				<article
+					class="markup mt-1 {active ? '' : 'text-foreground-muted'}"
+					use:enhanceCodeblocks={comment.bodyHtml}
+				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html comment.bodyHtml}
 				</article>

@@ -1,14 +1,30 @@
+:root {
+	/* the "tangled" theme (pierre.ts) binds --diffs-bg/--diffs-fg to these and
+	   forces color-scheme: dark. without them the bg chain goes
+	   guaranteed-invalid and light-dark() is stuck on the dark branch */
+	--diffs-background: var(--color-background-default);
+	--diffs-foreground: var(--color-syntax-foreground);
+
+	--diffs-token-comment: var(--color-syntax-comment);
+	--diffs-token-string: var(--color-syntax-string);
+	--diffs-token-string-expression: var(--color-syntax-string);
+	--diffs-token-keyword: var(--color-syntax-keyword);
+	--diffs-token-function: var(--color-syntax-function);
+	--diffs-token-constant: var(--color-syntax-constant);
+	--diffs-token-parameter: var(--color-syntax-parameter);
+	--diffs-token-punctuation: var(--color-syntax-punctuation);
+	--diffs-token-link: var(--color-syntax-link);
+	--diffs-token-inserted: var(--color-syntax-inserted);
+	--diffs-token-deleted: var(--color-syntax-deleted);
+	--diffs-token-changed: var(--color-syntax-changed);
+}
+
 /* Override Pierre's unlayered :host stylesheet using unlayered :root diffs-container. */
 
 :root diffs-container {
 	--diffs-font-family: var(--font-mono);
 	--diffs-font-size: 0.875rem;
 	--diffs-line-height: 1.5;
-	/* the "tangled" theme (pierre.ts) binds --diffs-bg/--diffs-fg to these and
-	   forces color-scheme: dark. without them the bg chain goes
-	   guaranteed-invalid and light-dark() is stuck on the dark branch */
-	--diffs-background: var(--color-background-default);
-	--diffs-foreground: #4c4f69;
 	color-scheme: light dark;
 	--diffs-light-bg: var(--color-background-default);
 	--diffs-dark-bg: var(--color-background-default);
@@ -24,20 +40,6 @@
 	--diffs-deletion-color-override: var(--color-foreground-danger);
 
 	--diffs-editor-selection-bg: color-mix(in srgb, Highlight 50%, transparent);
-
-	/* syntax palette — catppuccin latte */
-	--diffs-token-comment: #7c7f93; /* overlay2 */
-	--diffs-token-string: #40a02b; /* green */
-	--diffs-token-string-expression: #40a02b; /* green */
-	--diffs-token-keyword: #8839ef; /* mauve */
-	--diffs-token-function: #1e66f5; /* blue */
-	--diffs-token-constant: #fe640b; /* peach */
-	--diffs-token-parameter: #e64553; /* maroon */
-	--diffs-token-punctuation: #7c7f93; /* overlay2 */
-	--diffs-token-link: #1e66f5; /* blue */
-	--diffs-token-inserted: #40a02b; /* green */
-	--diffs-token-deleted: #d20f39; /* red */
-	--diffs-token-changed: #df8e1d; /* yellow */
 }
 
 /* a card whose hunks are still on the wire has pierre's reserved height and
@@ -77,22 +79,5 @@
 
 		--diffs-bg-gutter: var(--color-background-default);
 		--diffs-bg-gutter-wash: var(--color-alpha-dark-5);
-
-		/* catppuccin mocha text (background stays on the app token) */
-		--diffs-foreground: #cdd6f4;
-
-		/* syntax palette — catppuccin mocha */
-		--diffs-token-comment: #9399b2; /* overlay2 */
-		--diffs-token-string: #a6e3a1; /* green */
-		--diffs-token-string-expression: #a6e3a1; /* green */
-		--diffs-token-keyword: #cba6f7; /* mauve */
-		--diffs-token-function: #89b4fa; /* blue */
-		--diffs-token-constant: #fab387; /* peach */
-		--diffs-token-parameter: #eba0ac; /* maroon */
-		--diffs-token-punctuation: #9399b2; /* overlay2 */
-		--diffs-token-link: #89b4fa; /* blue */
-		--diffs-token-inserted: #a6e3a1; /* green */
-		--diffs-token-deleted: #f38ba8; /* red */
-		--diffs-token-changed: #f9e2af; /* yellow */
 	}
 }

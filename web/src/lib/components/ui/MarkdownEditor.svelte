@@ -8,6 +8,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Textarea, { textareaMinHeight } from "$lib/components/ui/Textarea.svelte";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
+	import { enhanceCodeblocks } from "$lib/markup/highlight";
 
 	interface Props {
 		value?: string;
@@ -121,7 +122,7 @@
 			{/snippet}
 			{@const html = await preview}
 			{#if html}
-				<div class={`markup ${pane} ${surface}`}>
+				<div class={`markup ${pane} ${surface}`} use:enhanceCodeblocks={html}>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html html}
 				</div>

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import FileText from "$icon/file-text";
 	import Card from "$lib/components/ui/Card.svelte";
+	import { enhanceCodeblocks } from "$lib/markup/highlight";
 
 	interface Props {
 		filename: string;
@@ -19,8 +20,10 @@
 		</span>
 	</div>
 	{#if html}
-		<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-		<div class="markup overflow-x-auto px-6 py-4">{@html html}</div>
+		<div class="markup overflow-x-auto px-6 py-4" use:enhanceCodeblocks={html}>
+			<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+			{@html html}
+		</div>
 	{:else}
 		<div class="overflow-x-auto px-6 py-4">
 			<pre

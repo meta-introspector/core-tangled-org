@@ -4,6 +4,7 @@ import { tasklist } from "@mdit/plugin-tasklist";
 import MarkdownIt from "markdown-it";
 import anchor from "markdown-it-anchor";
 import { full as emoji } from "markdown-it-emoji";
+import { highlightCodeblocks } from "$lib/markup/highlight";
 import { sanitizeMarkup } from "$lib/markup/sanitize";
 import type { MarkupContext } from "$lib/markup/paths";
 
@@ -86,8 +87,8 @@ const commitLinks =
 		});
 	};
 
-// todo: no syntax highlighting, mermaid or math yet. the first two want a client
-// side renderer, math wants mathjax loaded on demand the way the appview does it
+// todo: mermaid and math still want a client side renderer, math wants mathjax
+// loaded on demand the way the appview does it
 const build = (host: string): MarkdownIt => {
 	const md = new MarkdownIt({
 		html: true,
@@ -121,5 +122,8 @@ const rendererFor = (host: string): MarkdownIt => {
 	return md;
 };
 
-export const renderMarkdown = (source: string, ctx: MarkupContext): string =>
-	sanitizeMarkup(rendererFor(ctx.host ?? "").render(source), ctx);
+export const renderMarkdown = async (source: string, ctx: MarkupContext): Promise<string> => {
+	const raw = rendererFor(ctx.host ?? "").render(source);
+	// sanitize before highlighting so the allowlist doesn't have to allow spans
+	return highlightCodeblocks(sanitizeMarkup(raw, ctx));
+};
