@@ -79,7 +79,7 @@
 	{#snippet action()}
 		<div class="flex items-center gap-4">
 			{#if owner}
-				<SettingsSaveBar {dirty} onreset={reset} onsave={save.run} />
+				<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 			{/if}
 			<DocsButton href="https://docs.tangled.org/spindles" />
 		</div>
