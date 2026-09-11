@@ -2,6 +2,7 @@ package xrpc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,9 +41,17 @@ func (x *Xrpc) GetTree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var out *tangled.GitTempGetTree_Output
-	out, err = x.getTree(r.Context(), repo, ref, path)
+	flightKey := fmt.Sprintf("%s|%d:%s|%s", repo.String(), len(ref), ref, path)
+	val, err, _ := x.treeGroup.Do(flightKey, func() (any, error) {
+		return x.getTree(r.Context(), repo, ref, path)
+	})
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			if r.Context().Err() == nil {
+				writeJson(w, http.StatusBadGateway, atclient.ErrorBody{Name: "BadGateway", Message: "upstream tree read canceled"})
+			}
+			return
+		}
 		l.Warn("local mirror failed, trying proxy", "repo", repo, "err", err)
 		if x.proxyToKnot(w, r, repo) {
 			return
@@ -50,6 +59,7 @@ func (x *Xrpc) GetTree(w http.ResponseWriter, r *http.Request) {
 		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalServerError", Message: "failed to get tree"})
 		return
 	}
+	out := val.(*tangled.GitTempGetTree_Output)
 	setCacheControl(w, ref)
 	writeJson(w, http.StatusOK, out)
 }
