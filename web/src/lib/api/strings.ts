@@ -1,8 +1,8 @@
 import { error } from "@sveltejs/kit";
 import type { Did, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
-import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
-import { ClientResponseError, type BobbinContext } from "$lib/api/client";
+import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
+import type { BobbinContext } from "$lib/api/client";
 import { resolveMiniDoc } from "$lib/api/identity";
 import { orNull } from "$lib/api/load";
 import { getString, type RecordView, type StringRecord } from "$lib/api/records";
@@ -41,16 +41,7 @@ export const putString = async (
 	swapRecord?: string
 ): Promise<WrittenRecord> => {
 	const written = await putRecord(agent, STRING_COLLECTION, rkey, record, swapRecord);
-	try {
-		await awaitIndexedRecord(bobbin, written);
-	} catch (cause) {
-		if (cause instanceof ClientResponseError) {
-			throw new Error(`Saved, but the appview has not caught up yet (${cause.message}).`, {
-				cause
-			});
-		}
-		throw cause;
-	}
+	await awaitIndexedOrSaved(bobbin, written);
 	return written;
 };
 
