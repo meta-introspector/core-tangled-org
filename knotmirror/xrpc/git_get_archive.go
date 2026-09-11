@@ -65,6 +65,7 @@ func (x *Xrpc) GetArchive(w http.ResponseWriter, r *http.Request) {
 	hash := gitutil.RevFromHash(commit.Hash)
 	served := params.WithRev(params.Rev.Or(hash)).Serve(gitutil.RepoName(mirrored.Name)).WithRev(hash)
 
+	setCacheControl(w, params.Rev.String())
 	served.SetHeaders(w.Header())
 	w.Header().Set("Link", gitutil.ImmutableLink(fmt.Sprintf("%s/xrpc/%s?%s",
 		x.cfg.BaseUrl(), tangled.GitTempGetArchiveNSID, served.Query(repo.String()).Encode(),

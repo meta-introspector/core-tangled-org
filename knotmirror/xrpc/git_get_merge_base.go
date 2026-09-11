@@ -44,6 +44,8 @@ func (x *Xrpc) GetMergeBase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	setCacheControl(w, base, head)
+
 	cmd := exec.Command("git", "-C", repoPath, "merge-base", head, base)
 	out, err := cmd.Output()
 	if err != nil {

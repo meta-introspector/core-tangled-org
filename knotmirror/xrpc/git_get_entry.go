@@ -114,6 +114,8 @@ func (x *Xrpc) GetEntry(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	setCacheControl(w, r.URL.Query().Get("ref"))
+
 	writeJson(w, http.StatusOK, tangled.GitTempGetEntry_Output{
 		Name:       entry.Name,
 		Mode:       entry.Mode.String(),

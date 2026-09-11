@@ -15,8 +15,10 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/redis/go-redis/v9"
+	"github.com/samber/lo"
 	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/tangled"
+	"tangled.org/core/gitutil"
 	"tangled.org/core/idresolver"
 	"tangled.org/core/knotmirror/config"
 	"tangled.org/core/knotmirror/knotstream"
@@ -186,4 +188,11 @@ func writeErr(w http.ResponseWriter, err error) error {
 		return writeJson(w, apiErr.StatusCode, atclient.ErrorBody{Name: apiErr.Name, Message: apiErr.Message})
 	}
 	return writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalServerError", Message: "internal server error"})
+}
+func setCacheControl(w http.ResponseWriter, refs ...string) {
+	if len(refs) > 0 && lo.EveryBy(refs, func(ref string) bool { return gitutil.Rev(ref).IsObjectID() }) {
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+	} else {
+		w.Header().Set("Cache-Control", "public, no-cache")
+	}
 }

@@ -60,6 +60,8 @@ func (x *Xrpc) GetBlob(w http.ResponseWriter, r *http.Request) {
 	}
 	defer reader.Close()
 
+	setCacheControl(w, ref)
+
 	// default to octet-stream for large blobs
 	if size > 1024*1024 { // 1MiB
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
@@ -106,7 +108,6 @@ func (x *Xrpc) GetBlob(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", mimeType)
 
 	case strings.HasPrefix(mimeType, "text/") || isTextualMimeType(mimeType):
-		w.Header().Set("Cache-Control", "public, no-cache")
 		// serve all text content as text/plain
 		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 

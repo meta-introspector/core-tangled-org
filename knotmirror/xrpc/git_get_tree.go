@@ -50,6 +50,7 @@ func (x *Xrpc) GetTree(w http.ResponseWriter, r *http.Request) {
 		writeJson(w, http.StatusInternalServerError, atclient.ErrorBody{Name: "InternalServerError", Message: "failed to get tree"})
 		return
 	}
+	setCacheControl(w, ref)
 	writeJson(w, http.StatusOK, out)
 }
 

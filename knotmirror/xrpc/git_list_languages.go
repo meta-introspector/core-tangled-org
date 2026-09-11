@@ -65,5 +65,7 @@ func (x *Xrpc) ListLanguages(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 
+	setCacheControl(w, r.URL.Query().Get("ref"))
+
 	writeJson(w, http.StatusOK, &out)
 }
