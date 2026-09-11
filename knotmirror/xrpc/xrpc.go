@@ -44,6 +44,8 @@ type Xrpc struct {
 	v2WriteClient  *http.Client
 	committers     *expirable.LRU[string, []string]
 	committerGroup singleflight.Group
+	// treeGroup coalesces concurrent identical tree walks. Results are shared across goroutines and must be treated as immutable.
+	treeGroup      singleflight.Group
 	gitSem         *semaphore.Weighted
 	inflight       *inflightTracker
 	serviceSigner  *serviceauth.Signer
