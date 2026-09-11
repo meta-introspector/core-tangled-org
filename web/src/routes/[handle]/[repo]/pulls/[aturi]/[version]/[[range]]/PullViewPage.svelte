@@ -767,7 +767,7 @@
 			<div
 				bind:clientHeight={formHeight}
 				style={discussionWidth ? `width: ${discussionWidth}px` : ""}
-				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default p-2"
+				class="fixed right-0 bottom-0 w-[max(20vw,21rem)] space-y-2 border-l border-border-default bg-background-default px-2 pb-2"
 			>
 				{#if conflicts.length}
 					<details

@@ -173,7 +173,7 @@
 	class={standalone
 		? "contents"
 		: fullWidth
-			? "w-full pt-2 sm:p-2"
+			? "w-full pt-2 sm:pl-2"
 			: "mx-auto w-full max-w-5xl py-6"}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
