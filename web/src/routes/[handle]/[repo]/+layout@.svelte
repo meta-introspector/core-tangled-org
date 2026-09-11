@@ -170,7 +170,11 @@
 </svelte:head>
 
 <section
-	class={standalone ? "contents" : fullWidth ? "w-full pt-2" : "mx-auto w-full max-w-5xl py-6"}
+	class={standalone
+		? "contents"
+		: fullWidth
+			? "w-full pt-2 sm:p-2"
+			: "mx-auto w-full max-w-5xl py-6"}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
