@@ -132,7 +132,7 @@
 
 <SettingsHeader title="General">
 	{#snippet action()}
-		<SettingsSaveBar {dirty} onreset={reset} onsave={save.run} />
+		<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 	{/snippet}
 </SettingsHeader>
 
@@ -296,7 +296,7 @@
 </div>
 
 <div class="flex w-full justify-end">
-	<SettingsSaveBar {dirty} onreset={reset} onsave={save.run} />
+	<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 </div>
 
 <Modal

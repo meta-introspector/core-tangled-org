@@ -5,11 +5,12 @@
 
 	interface Props {
 		dirty: boolean;
+		saving?: boolean;
 		onreset?: () => void;
 		onsave?: () => void;
 	}
 
-	let { dirty, onreset, onsave }: Props = $props();
+	let { dirty, saving = false, onreset, onsave }: Props = $props();
 </script>
 
 <div class="flex shrink-0 items-center gap-4">
@@ -17,5 +18,11 @@
 		<Button icon={RotateCcw} onclick={onreset}>Reset</Button>
 		<span class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span>
 	{/if}
-	<Button variant="primary" icon={Save} disabled={!dirty} onclick={onsave}>Save</Button>
+	<Button
+		variant="primary"
+		icon={Save}
+		disabled={!dirty || saving}
+		loading={saving}
+		onclick={onsave}>Save</Button
+	>
 </div>
