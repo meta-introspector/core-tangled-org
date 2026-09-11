@@ -4,7 +4,7 @@ import { ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import { httpStatusFor } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { createRecord, deleteRecord, putRecord } from "$lib/api/write";
+import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 import type { VouchRecord } from "$lib/api/records";
 import type * as ShTangledFeedGetStar from "$lib/api/lexicons/types/sh/tangled/feed/getStar";
 import type * as ShTangledGraphFollow from "$lib/api/lexicons/types/sh/tangled/graph/follow";
@@ -17,6 +17,8 @@ export type { VouchRecord };
 const FOLLOW_COLLECTION = "sh.tangled.graph.follow" as Nsid;
 const STAR_COLLECTION = "sh.tangled.feed.star" as Nsid;
 const VOUCH_COLLECTION = "sh.tangled.graph.vouch" as Nsid;
+const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
+
 export const getFollowRkey = async (
 	ctx: BobbinContext,
 	actor: string,
@@ -38,7 +40,6 @@ export const getFollowRkey = async (
 	}
 };
 
-// 404 means no star exists, other errors propagate
 export const getStarRkey = async (
 	ctx: BobbinContext,
 	actor: string,
@@ -60,24 +61,35 @@ export const getStarRkey = async (
 	}
 };
 
-export const createFollow = async (agent: OAuthUserAgent, subject: string): Promise<string> => {
-	const { uri } = await createRecord(agent, FOLLOW_COLLECTION, {
+export const createFollow = async (
+	agent: OAuthUserAgent,
+	subject: string
+): Promise<WrittenRecord & { rkey: string }> => {
+	const written = await createRecord(agent, FOLLOW_COLLECTION, {
 		$type: "sh.tangled.graph.follow",
 		subject: subject as Did,
 		createdAt: new Date().toISOString()
 	});
-	return rkeyFromUri(uri);
+	return { ...written, rkey: rkeyFromUri(written.uri) };
 };
 
-export const deleteFollow = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteFollow = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${FOLLOW_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, FOLLOW_COLLECTION, rkey);
+	return { uri };
 };
 
 export type StarSubject =
 	| { kind: "repo"; did: string; ownerHandle: string; name: string }
 	| { kind: "string"; uri: string };
 
-export const createStar = async (agent: OAuthUserAgent, subject: StarSubject): Promise<string> => {
+export const createStar = async (
+	agent: OAuthUserAgent,
+	subject: StarSubject
+): Promise<WrittenRecord & { rkey: string }> => {
 	const record =
 		subject.kind === "repo"
 			? {
@@ -88,24 +100,28 @@ export const createStar = async (agent: OAuthUserAgent, subject: StarSubject): P
 					$type: "sh.tangled.feed.star#string" as const,
 					uri: subject.uri as ResourceUri
 				};
-	const { uri } = await createRecord(agent, STAR_COLLECTION, {
+	const written = await createRecord(agent, STAR_COLLECTION, {
 		$type: "sh.tangled.feed.star",
 		subject: record,
 		createdAt: new Date().toISOString()
 	});
-	return rkeyFromUri(uri);
+	return { ...written, rkey: rkeyFromUri(written.uri) };
 };
 
-export const deleteStar = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteStar = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${STAR_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, STAR_COLLECTION, rkey);
+	return { uri };
 };
-const SUBSCRIPTION_COLLECTION = "org.tangled.feed.subscription" as Nsid;
 
 export const createSubscription = async (
 	agent: OAuthUserAgent,
 	repoDid: string
-): Promise<string> => {
-	const { uri } = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
+): Promise<WrittenRecord & { rkey: string }> => {
+	const written = await createRecord(agent, SUBSCRIPTION_COLLECTION, {
 		$type: SUBSCRIPTION_COLLECTION,
 		subject: {
 			$type: "org.tangled.feed.subscription#repo",
@@ -113,11 +129,16 @@ export const createSubscription = async (
 		},
 		createdAt: new Date().toISOString()
 	});
-	return rkeyFromUri(uri);
+	return { ...written, rkey: rkeyFromUri(written.uri) };
 };
 
-export const deleteSubscription = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteSubscription = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${SUBSCRIPTION_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, SUBSCRIPTION_COLLECTION, rkey);
+	return { uri };
 };
 
 export const createEntitySubscription = async (
@@ -135,7 +156,6 @@ export const createEntitySubscription = async (
 	return rkeyFromUri(uri);
 };
 
-// 404 means no subscription exists, other errors propagate.
 export const getSubscriptionRkey = async (
 	ctx: BobbinContext,
 	actor: string,
@@ -154,8 +174,6 @@ export const getSubscriptionRkey = async (
 	}
 };
 
-// creating always mints a record and unsubscribe only deletes one, so
-// reuse an existing subscription instead of stacking
 export const ensureEntitySubscription = async (
 	agent: OAuthUserAgent,
 	ctx: BobbinContext,
@@ -178,19 +196,23 @@ export const putVouch = async (
 	agent: OAuthUserAgent,
 	subject: string,
 	input: VouchInput
-): Promise<string> => {
-	const { uri } = await putRecord(agent, VOUCH_COLLECTION, subject, {
+): Promise<WrittenRecord> => {
+	return putRecord(agent, VOUCH_COLLECTION, subject, {
 		$type: "sh.tangled.graph.vouch",
 		kind: input.kind,
 		...(input.reason ? { reason: input.reason } : {}),
 		...(input.evidences?.length ? { evidences: input.evidences } : {}),
 		createdAt: new Date().toISOString()
 	});
-	return rkeyFromUri(uri);
 };
 
-export const deleteVouch = async (agent: OAuthUserAgent, subject: string): Promise<void> => {
+export const deleteVouch = async (
+	agent: OAuthUserAgent,
+	subject: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${VOUCH_COLLECTION}/${subject}` as ResourceUri;
 	await deleteRecord(agent, VOUCH_COLLECTION, subject);
+	return { uri };
 };
 export const getViewerVouch = async (
 	ctx: BobbinContext,

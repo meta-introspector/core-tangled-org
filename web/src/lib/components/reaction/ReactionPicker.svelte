@@ -1,8 +1,11 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import { now as tidNow } from "@atcute/tid";
 	import SmilePlus from "$icon/smile-plus";
 	import { createAction } from "$lib/action.svelte";
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -11,7 +14,6 @@
 
 	interface Props {
 		subjectUri: string;
-		// kinds the viewer reacted with, mapped to their record's rkey so a repeat pick deletes it
 		reacted?: Map<ReactionKind, string>;
 		onreacted?: (kind: ReactionKind, rkey: string) => void;
 		onunreacted?: (kind: ReactionKind) => void;
@@ -27,10 +29,18 @@
 		const agent = auth?.agent;
 		if (!agent) return;
 
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
+
 		const existingRkey = reacted?.get(kind);
 		if (existingRkey) {
-			await deleteReaction(agent, existingRkey);
+			const { uri } = await deleteReaction(agent, existingRkey);
 			onunreacted?.(kind);
+			if (ctx) {
+				awaitDeletedRecord(ctx, uri).catch((cause) =>
+					console.error("failed to wait for unreaction index", cause)
+				);
+			}
 		} else {
 			const rkey = tidNow();
 			const record: ReactionRecord = {
@@ -39,8 +49,14 @@
 				reaction: kind,
 				createdAt: new Date().toISOString()
 			};
-			await putReaction(agent, rkey, record);
+			const written = await putReaction(agent, rkey, record);
 			onreacted?.(kind, rkey);
+			if (ctx) {
+				// todo: needs a design pass for surfacing index wait failures
+				awaitIndexedOrSaved(ctx, written).catch((cause) =>
+					console.error("failed to wait for reaction index", cause)
+				);
+			}
 		}
 		panel?.hidePopover();
 	});

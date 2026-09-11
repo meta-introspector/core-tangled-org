@@ -8,6 +8,7 @@
 	import { loginWithReturn } from "$lib/auth/guards";
 	import { createSubscription, deleteSubscription, getSubscriptionRkey } from "$lib/api/graph";
 	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
@@ -79,12 +80,27 @@
 		error = null;
 		toggling = true;
 		subscribed = !wasSubscribed;
+		const bobbinUrl = (page.data as { publicConfig?: { bobbinUrl?: string } })?.publicConfig
+			?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
 		try {
 			if (wasSubscribed && wasRkey) {
-				await deleteSubscription(agent, wasRkey);
+				const { uri } = await deleteSubscription(agent, wasRkey);
 				subRkey = null;
+				if (ctx) {
+					awaitDeletedRecord(ctx, uri).catch((cause) =>
+						console.error("failed to wait for unsubscribe index", cause)
+					);
+				}
 			} else {
-				subRkey = await createSubscription(agent, repoDid);
+				const written = await createSubscription(agent, repoDid);
+				subRkey = written.rkey;
+				if (ctx) {
+					// todo: needs a design pass for surfacing index wait failures
+					awaitIndexedOrSaved(ctx, written).catch((cause) =>
+						console.error("failed to wait for subscribe index", cause)
+					);
+				}
 			}
 		} catch {
 			subscribed = wasSubscribed;
