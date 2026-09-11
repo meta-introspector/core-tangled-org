@@ -3271,8 +3271,14 @@ async fn knot_owned_collaborator_is_synthesized_without_slingshot() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
     assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["value"]["repo"], json!("did:plc:scallop"));
-    assert_eq!(items[0]["value"]["subject"], json!("did:plc:olaren"));
+    assert_eq!(items[0]["subject"], json!("did:plc:olaren"));
+    assert_eq!(items[0]["addedBy"], json!("did:plc:scallop"));
+    assert_eq!(items[0]["createdAt"], items[0]["effectiveSince"]);
+    assert!(
+        items[0]["effectiveSince"]
+            .as_str()
+            .is_some_and(|at| at.starts_with("2026-06-03T12:00"))
+    );
 }
 
 #[tokio::test]
@@ -3304,8 +3310,14 @@ async fn knot_owned_collaborator_lists_by_subject_did() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["uri"], json!(source.as_ref()));
     assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["value"]["repo"], json!("did:plc:scallop"));
-    assert_eq!(items[0]["value"]["subject"], json!("did:plc:olaren"));
+    assert_eq!(items[0]["subject"], json!("did:plc:olaren"));
+    assert_eq!(items[0]["addedBy"], json!("did:plc:scallop"));
+    assert_eq!(items[0]["createdAt"], items[0]["effectiveSince"]);
+    assert!(
+        items[0]["effectiveSince"]
+            .as_str()
+            .is_some_and(|at| at.starts_with("2026-06-03T12:00"))
+    );
 }
 
 #[tokio::test]
