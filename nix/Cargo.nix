@@ -3074,7 +3074,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "serde";
@@ -3166,6 +3166,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "divan";
+            packageId = "divan";
+          }
           {
             name = "tokio";
             packageId = "tokio";
@@ -3362,7 +3366,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "serde";
@@ -3446,7 +3450,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "scc";
@@ -3644,7 +3648,16 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
+          }
+          {
+            name = "rustls";
+            packageId = "rustls";
+            features = [ "aws_lc_rs" "prefer-post-quantum" ];
+          }
+          {
+            name = "rustls-native-certs";
+            packageId = "rustls-native-certs";
           }
           {
             name = "thiserror";
@@ -3658,7 +3671,7 @@ rec {
           {
             name = "tokio-tungstenite";
             packageId = "tokio-tungstenite 0.29.0";
-            features = [ "rustls-tls-webpki-roots" ];
+            features = [ "rustls-tls-native-roots" ];
           }
           {
             name = "url";
@@ -3884,7 +3897,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "serde";
@@ -4050,7 +4063,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "scc";
@@ -9633,7 +9646,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "rustls";
@@ -9796,7 +9809,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "rustc-hash";
@@ -18244,7 +18257,7 @@ rec {
             name = "tower-http";
             packageId = "tower-http 0.7.0";
             usesDefaultFeatures = false;
-            features = [ "compression-zstd" "compression-br" "compression-gzip" "timeout" "map-request-body" ];
+            features = [ "compression-zstd" "compression-br" "compression-gzip" "timeout" "map-request-body" "cors" "set-header" ];
           }
           {
             name = "tower_governor";
@@ -19430,7 +19443,7 @@ rec {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
-            features = [ "rustls" "webpki-roots" "http2" "json" "gzip" "stream" ];
+            features = [ "rustls" "http2" "json" "gzip" "stream" ];
           }
           {
             name = "serde";
@@ -20341,7 +20354,7 @@ rec {
             name = "tower-http";
             packageId = "tower-http 0.7.0";
             usesDefaultFeatures = false;
-            features = [ "fs" "cors" ];
+            features = [ "fs" ];
           }
           {
             name = "tracing";
@@ -26244,12 +26257,6 @@ rec {
             target = { target, features }: ("wasm32" == target."arch" or null);
             features = [ "AbortController" "AbortSignal" "Headers" "Request" "RequestInit" "RequestMode" "Response" "Window" "FormData" "Blob" "BlobPropertyBag" "ServiceWorkerGlobalScope" "RequestCredentials" "File" "ReadableStream" "RequestCache" ];
           }
-          {
-            name = "webpki-roots";
-            packageId = "webpki-roots 1.0.8";
-            optional = true;
-            target = { target, features }: (!("wasm32" == target."arch" or null));
-          }
         ];
         devDependencies = [
           {
@@ -26331,7 +26338,7 @@ rec {
           "webpki-roots" = [ "dep:webpki-roots" ];
           "zstd" = [ "tower-http/decompression-zstd" ];
         };
-        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "gzip" "http2" "json" "rustls" "stream" "webpki-roots" ];
+        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "gzip" "http2" "json" "rustls" "stream" ];
       };
       "resolv-conf" = rec {
         crateName = "resolv-conf";
@@ -31630,6 +31637,11 @@ rec {
             usesDefaultFeatures = false;
           }
           {
+            name = "rustls-native-certs";
+            packageId = "rustls-native-certs";
+            optional = true;
+          }
+          {
             name = "rustls-pki-types";
             packageId = "rustls-pki-types";
             optional = true;
@@ -31650,11 +31662,6 @@ rec {
             name = "tungstenite";
             packageId = "tungstenite 0.29.0";
             usesDefaultFeatures = false;
-          }
-          {
-            name = "webpki-roots";
-            packageId = "webpki-roots 0.26.11";
-            optional = true;
           }
         ];
         devDependencies = [
@@ -31683,7 +31690,7 @@ rec {
           "url" = [ "tungstenite/url" ];
           "webpki-roots" = [ "dep:webpki-roots" ];
         };
-        resolvedDefaultFeatures = [ "__rustls-tls" "connect" "default" "handshake" "rustls" "rustls-pki-types" "rustls-tls-webpki-roots" "stream" "tokio-rustls" "webpki-roots" ];
+        resolvedDefaultFeatures = [ "__rustls-tls" "connect" "default" "handshake" "rustls" "rustls-native-certs" "rustls-pki-types" "rustls-tls-native-roots" "stream" "tokio-rustls" ];
       };
       "tokio-tungstenite-wasm" = rec {
         crateName = "tokio-tungstenite-wasm";
@@ -32431,7 +32438,7 @@ rec {
           "uuid" = [ "dep:uuid" ];
           "validate-request" = [ "mime" ];
         };
-        resolvedDefaultFeatures = [ "compression-br" "compression-gzip" "compression-zstd" "cors" "fs" "futures-core" "futures-util" "httpdate" "map-request-body" "mime" "mime_guess" "set-status" "timeout" "tokio-util" "trace" "tracing" ];
+        resolvedDefaultFeatures = [ "compression-br" "compression-gzip" "compression-zstd" "cors" "fs" "futures-core" "futures-util" "httpdate" "map-request-body" "mime" "mime_guess" "set-header" "set-status" "timeout" "tokio-util" "trace" "tracing" ];
       };
       "tower-layer" = rec {
         crateName = "tower-layer";
