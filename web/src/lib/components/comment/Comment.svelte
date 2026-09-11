@@ -5,6 +5,7 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
+	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
 
 	interface Props {
@@ -62,8 +63,10 @@
 			{#if editor}
 				<div class="mt-1">{@render editor()}</div>
 			{:else if bodyHtml}
-				<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-				<article class="markup mt-1">{@html bodyHtml}</article>
+				<article class="markup mt-1" use:enhanceCodeblocks={bodyHtml}>
+					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+					{@html bodyHtml}
+				</article>
 			{:else if body}
 				<article class="mt-1 whitespace-pre-wrap text-foreground-default">{body}</article>
 			{/if}

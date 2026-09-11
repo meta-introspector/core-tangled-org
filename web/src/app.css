@@ -178,6 +178,19 @@ html {
 	--color-ansi-bright-cyan: #04a5e5;
 	--color-ansi-bright-white: #bcc0cc;
 
+	--color-syntax-foreground: #4c4f69;
+	--color-syntax-comment: #7c7f93;
+	--color-syntax-string: #40a02b;
+	--color-syntax-keyword: #8839ef;
+	--color-syntax-function: #1e66f5;
+	--color-syntax-constant: #fe640b;
+	--color-syntax-parameter: #e64553;
+	--color-syntax-punctuation: #7c7f93;
+	--color-syntax-link: #1e66f5;
+	--color-syntax-inserted: #40a02b;
+	--color-syntax-deleted: #d20f39;
+	--color-syntax-changed: #df8e1d;
+
 	--animate-spin-step: spin-step 2.5s infinite;
 
 	@keyframes spin-step {
@@ -690,6 +703,19 @@ html {
 			--color-ansi-bright-magenta: #f4dbd6;
 			--color-ansi-bright-cyan: #91d7e3;
 			--color-ansi-bright-white: #f0c6c6;
+
+			--color-syntax-foreground: #cdd6f4;
+			--color-syntax-comment: #9399b2;
+			--color-syntax-string: #a6e3a1;
+			--color-syntax-keyword: #cba6f7;
+			--color-syntax-function: #89b4fa;
+			--color-syntax-constant: #fab387;
+			--color-syntax-parameter: #eba0ac;
+			--color-syntax-punctuation: #9399b2;
+			--color-syntax-link: #89b4fa;
+			--color-syntax-inserted: #a6e3a1;
+			--color-syntax-deleted: #f38ba8;
+			--color-syntax-changed: #f9e2af;
 		}
 	}
 
@@ -705,5 +731,5 @@ html {
 
 /* chromium doesn't break links so we have to set it explicitely */
 p > a {
-    line-break: anywhere;
+	line-break: anywhere;
 }
