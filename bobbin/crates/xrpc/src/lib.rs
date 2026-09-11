@@ -140,6 +140,7 @@ const ACTOR_TYPEAHEAD_MAX_LIMIT: u32 = 100;
 const ACTOR_TYPEAHEAD_MAX_QUERY_BYTES: usize = 253;
 const FETCH_CONCURRENCY: usize = 8;
 const TANGLED_NSID_PREFIX: &str = "sh.tangled.";
+const ORG_TANGLED_NSID_PREFIX: &str = "org.tangled.";
 const MAX_OUTSTANDING_OFFERS: usize = 128;
 
 pub type Directory = JacquardResolver<ReqwestHttp>;
@@ -3337,7 +3338,9 @@ async fn await_record(
             "uri must be at://<did>/<collection>/<rkey>".into(),
         ));
     };
-    if !collection.as_str().starts_with(TANGLED_NSID_PREFIX) {
+    if !collection.as_str().starts_with(TANGLED_NSID_PREFIX)
+        && !collection.as_str().starts_with(ORG_TANGLED_NSID_PREFIX)
+    {
         return Err(XrpcError::InvalidParams(format!(
             "bobbin never sees {collection} records"
         )));

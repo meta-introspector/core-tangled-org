@@ -21,6 +21,7 @@ use url::Url;
 use wiremock::MockServer;
 
 const STAR: &str = "at://did:plc:alice/sh.tangled.feed.star/3l";
+const SUBSCRIPTION: &str = "at://did:plc:alice/org.tangled.feed.subscription/3l";
 
 const CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 const CID2: &str = "bafkreigh2akiscaildc7gnvtklbsfhdgwz72eolmpckbqr5ej26byp3uli";
@@ -207,6 +208,16 @@ async fn another_revision_does_not_answer() {
         .settle(settlement(STAR, Some(CID), RecordOutcome::Indexed));
     let (status, _) = h.ask(STAR, Some(CID2)).await;
     assert_eq!(status, StatusCode::GATEWAY_TIMEOUT);
+}
+
+#[tokio::test(start_paused = true)]
+async fn reports_a_record_outside_the_sh_namespace() {
+    let h = Harness::new().await;
+    h.settlements
+        .settle(settlement(SUBSCRIPTION, Some(CID), RecordOutcome::Indexed));
+    let (status, body) = h.ask(SUBSCRIPTION, Some(CID)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, json!({ "status": "indexed", "cid": CID }));
 }
 
 #[tokio::test(start_paused = true)]
