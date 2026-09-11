@@ -9,6 +9,7 @@
 		"build": "vite build && node scripts/asset-headers.ts",
 		"preview": "vite preview --host 0.0.0.0",
 		"deploy:cloudflare-dev": "./scripts/deploy-cloudflare-dev.sh",
+		"deploy:cloudflare-preview": "./scripts/deploy-cloudflare-preview.sh",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"lint": "prettier --check . && eslint .",
 		"lint:cached": "prettier --check --cache . && eslint . --cache",

@@ -1,0 +1,19 @@
+when:
+  - event: pull_request
+    branch: sv-fe
+    types:
+      - closed
+      - merged
+
+engine: microvm
+image: alpine
+
+steps:
+  - name: install nodejs
+    command: apk add nodejs npm
+
+  - name: delete preview worker
+    command: |
+      name=$(sh web/scripts/preview-worker-name.sh)
+      CLOUDFLARE_API_TOKEN=$CLOUDFLARE_WORKER_DEPLOY_TOKEN \
+        npx --yes wrangler delete --name "svfe-preview-$name" --force

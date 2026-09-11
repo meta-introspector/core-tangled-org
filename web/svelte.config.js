@@ -3,6 +3,7 @@ import adapter from "@sveltejs/adapter-node";
 import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 
 const useCloudflareAdapter = process.env.SVELTE_ADAPTER === "cloudflare";
+const wranglerConfig = process.env.WRANGLER_CONFIG ?? "wrangler.dev.jsonc";
 
 const config = {
 	preprocess: vitePreprocess(),
@@ -15,11 +16,11 @@ const config = {
 	kit: {
 		adapter: useCloudflareAdapter
 			? cloudflareAdapter({
-					config: "wrangler.dev.jsonc",
+					config: wranglerConfig,
 					// dev-only: serve the worker bindings from the local .wrangler/state
 					// store. `wrangler kv key put --local --binding EMAIL_DID` seeds what
 					// platform.env.EMAIL_DID answers; remoteBindings would need tokens.
-					platformProxy: { configPath: "wrangler.dev.jsonc", persist: true, remoteBindings: false }
+					platformProxy: { configPath: wranglerConfig, persist: true, remoteBindings: false }
 				})
 			: adapter(),
 		// storybook input, not app code. eslint keeps the app from importing it
