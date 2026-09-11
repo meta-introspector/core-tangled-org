@@ -16,6 +16,8 @@ import (
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
+	"context"
+	"golang.org/x/sync/semaphore"
 	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/tangled"
 	"tangled.org/core/gitutil"
@@ -42,6 +44,7 @@ type Xrpc struct {
 	v2WriteClient  *http.Client
 	committers     *expirable.LRU[string, []string]
 	committerGroup singleflight.Group
+	gitSem         *semaphore.Weighted
 	inflight       *inflightTracker
 	serviceSigner  *serviceauth.Signer
 }
@@ -66,6 +69,7 @@ func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client,
 		v2Client:       &http.Client{Timeout: 10 * time.Second},
 		v2WriteClient:  &http.Client{Timeout: 5 * time.Minute},
 		committers:     expirable.NewLRU[string, []string](committerCacheCapacity, nil, committerCacheFreshness),
+		gitSem:         semaphore.NewWeighted(64),
 		inflight:       newInflightTracker(),
 	}
 }
@@ -82,6 +86,7 @@ func (x *Xrpc) Router() http.Handler {
 	r.Group(func(r chi.Router) {
 		r.Use(x.inflight.middleware)
 		r.Use(x.forwardSuspended)
+		r.Use(x.limitGitConcurrency)
 
 		r.Get("/"+tangled.GitTempGetArchiveNSID, x.GetArchive)
 		r.Get("/"+tangled.GitTempGetBlobNSID, x.GetBlob)
@@ -98,6 +103,12 @@ func (x *Xrpc) Router() http.Handler {
 		r.Get("/"+tangled.GitTempListCommitsNSID, x.ListCommits)
 		r.Get("/"+tangled.GitTempListLanguagesNSID, x.ListLanguages)
 		r.Get("/"+tangled.GitTempListTagsNSID, x.ListTags)
+	})
+
+	r.Group(func(r chi.Router) {
+		r.Use(x.inflight.middleware)
+		r.Use(x.forwardSuspended)
+
 		r.Post("/"+tangled.SyncRequestCrawlNSID, x.RequestCrawl)
 
 		r.Get("/sh.tangled.git.temp2.getBlame", x.proxyV2)
@@ -195,4 +206,24 @@ func setCacheControl(w http.ResponseWriter, refs ...string) {
 	} else {
 		w.Header().Set("Cache-Control", "public, no-cache")
 	}
+}
+
+func (x *Xrpc) limitGitConcurrency(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+
+		if err := x.gitSem.Acquire(ctx, 1); err != nil {
+			x.logger.Warn("git concurrency limit reached, shedding request", "path", r.URL.Path, "err", err)
+			w.Header().Set("Retry-After", "1")
+			writeJson(w, http.StatusTooManyRequests, atclient.ErrorBody{
+				Name:    "RateLimitExceeded",
+				Message: "server busy, please retry shortly",
+			})
+			return
+		}
+		defer x.gitSem.Release(1)
+
+		next.ServeHTTP(w, r)
+	})
 }

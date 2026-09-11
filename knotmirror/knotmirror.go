@@ -102,7 +102,13 @@ func Run(ctx context.Context, cfg *config.Config) error {
 		}
 		mux.Mount("/xrpc", xrpc.Router())
 
-		if err := http.ListenAndServe(cfg.Listen, mux); err != nil {
+		srv := &http.Server{
+			Addr:              cfg.Listen,
+			Handler:           mux,
+			ReadHeaderTimeout: 5 * time.Second,
+			IdleTimeout:       60 * time.Second,
+		}
+		if err := srv.ListenAndServe(); err != nil {
 			logger.Error("xrpc server failed", "error", err)
 		}
 	}()
