@@ -53,6 +53,8 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createAction } from "$lib/action.svelte";
 	import { putVouch, deleteVouch, type VouchKind } from "$lib/api/graph";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import type { DirectVouch, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
@@ -90,7 +92,6 @@
 
 	const label = $derived(profileLabel ?? "this user");
 
-	// vouch/denounce carries a color
 	const trigger = $derived.by(() => {
 		const look = {
 			vouch: {
@@ -142,12 +143,26 @@
 	const save = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
 		if (choice === "none") {
-			if (current) await deleteVouch(agent, profileDid);
+			if (current) {
+				const { uri } = await deleteVouch(agent, profileDid);
+				if (ctx) {
+					const ok = await awaitDeletedRecord(ctx, uri);
+					if (!ok) throw new Error("Bobbin did not confirm deletion.");
+				}
+			}
 			committed = { did: profileDid, vouch: null };
 		} else {
 			const trimmed = reason.trim();
-			await putVouch(agent, profileDid, { kind: choice, reason: trimmed || undefined });
+			const written = await putVouch(agent, profileDid, {
+				kind: choice,
+				reason: trimmed || undefined
+			});
+			if (ctx) {
+				await awaitIndexedOrSaved(ctx, written);
+			}
 			committed = { did: profileDid, vouch: { kind: choice, reason: trimmed || undefined } };
 		}
 		open = false;

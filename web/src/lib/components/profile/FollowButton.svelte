@@ -6,8 +6,11 @@
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
 	import TriangleAlert from "$icon/triangle-alert";
+	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createFollow, deleteFollow } from "$lib/api/graph";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getProfileCounts } from "$lib/components/profile/counts.svelte";
 	import type { FollowChange } from "$lib/components/profile/types";
 	import { createOptimisticRelation } from "$lib/optimistic.svelte";
@@ -49,10 +52,17 @@
 		const agent = auth.agent;
 		if (!agent || !relation.known || relation.loading) return;
 		relation.begin();
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
 		try {
 			if (relation.active && relation.rkey) {
-				await deleteFollow(agent, relation.rkey);
+				const { uri } = await deleteFollow(agent, relation.rkey);
 				relation.deleted();
+				if (ctx) {
+					awaitDeletedRecord(ctx, uri).catch((cause) =>
+						console.error("failed to wait for unfollow index", cause)
+					);
+				}
 				commit({
 					viewerDid: agent.sub,
 					subjectDid: profileDid,
@@ -61,13 +71,19 @@
 					delta: -1
 				});
 			} else {
-				const rkey = await createFollow(agent, profileDid);
-				relation.created(rkey);
+				const written = await createFollow(agent, profileDid);
+				relation.created(written.rkey);
+				if (ctx) {
+					// todo: needs a design pass for surfacing index wait failures
+					awaitIndexedOrSaved(ctx, written).catch((cause) =>
+						console.error("failed to wait for follow index", cause)
+					);
+				}
 				commit({
 					viewerDid: agent.sub,
 					subjectDid: profileDid,
 					following: true,
-					rkey,
+					rkey: written.rkey,
 					delta: 1
 				});
 			}

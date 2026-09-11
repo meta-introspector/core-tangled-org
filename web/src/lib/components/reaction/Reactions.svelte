@@ -1,7 +1,10 @@
 <script lang="ts">
+	import { page } from "$app/state";
 	import { SvelteSet } from "svelte/reactivity";
 	import { now as tidNow } from "@atcute/tid";
 	import { putReaction, deleteReaction } from "$lib/api/reaction";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import { getAuth } from "$lib/auth.svelte";
 	import type { ReactionRecord } from "$lib/api/reaction";
 	import Reaction from "$lib/components/reaction/Reaction.svelte";
@@ -18,10 +21,8 @@
 		reactions: ReactionGroup[];
 		subjectUri: string;
 		class?: string;
-		// controlled mode: report changes up instead of keeping them only in local state
 		onchange?: (next: ReactionGroup[]) => void;
 		showPicker?: boolean;
-		// keep the bar mounted even with no reactions yet
 		alwaysShow?: boolean;
 	}
 
@@ -36,9 +37,7 @@
 
 	const auth = getAuth();
 
-	// seeded from the prop, reassigned optimistically, reset by svelte on fresh reactions
 	let groups = $derived(reactions);
-	// kinds with an in-flight PDS write, disabled until it settles
 	const pending = new SvelteSet<ReactionKind>();
 
 	const commit = (next: ReactionGroup[]) => {
@@ -56,10 +55,20 @@
 		const viewer = auth.currentUser;
 		if (!agent || !viewer || pending.has(group.kind)) return;
 
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
+
 		setPending(group.kind, true);
 		try {
 			if (group.isReacted) {
-				if (group.viewerRkey) await deleteReaction(agent, group.viewerRkey);
+				if (group.viewerRkey) {
+					const { uri } = await deleteReaction(agent, group.viewerRkey);
+					if (ctx) {
+						awaitDeletedRecord(ctx, uri).catch((cause) =>
+							console.error("failed to wait for unreaction index", cause)
+						);
+					}
+				}
 				commit(
 					groups
 						.map((g) =>
@@ -75,7 +84,13 @@
 					reaction: group.kind,
 					createdAt: new Date().toISOString()
 				};
-				await putReaction(agent, rkey, record);
+				const written = await putReaction(agent, rkey, record);
+				if (ctx) {
+					// todo: needs a design pass for surfacing index wait failures
+					awaitIndexedOrSaved(ctx, written).catch((cause) =>
+						console.error("failed to wait for reaction index", cause)
+					);
+				}
 				commit(
 					groups.map((g) =>
 						g.kind === group.kind ? withViewerReaction(g, viewer.handle, rkey) : g

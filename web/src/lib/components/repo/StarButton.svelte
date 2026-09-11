@@ -6,6 +6,8 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { loginWithReturn } from "$lib/auth/guards";
 	import { createStar, deleteStar, type StarSubject } from "$lib/api/graph";
+	import { createBobbinClient } from "$lib/api/client";
+	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
@@ -82,7 +84,6 @@
 		}, 2000);
 		return () => clearTimeout(timer);
 	});
-	// if signed out, sends you to log in first, then back here
 	const loginHref = $derived(
 		resolve(loginWithReturn(page.url.pathname + page.url.search) as "/login")
 	);
@@ -107,10 +108,17 @@
 		if (subject.kind === "repo") {
 			profileCounts?.adjust(agent.sub, "stars", delta);
 		}
+		const bobbinUrl = page.data.publicConfig?.bobbinUrl;
+		const ctx = bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : null;
 		try {
 			if (wasStarred && existingRkey) {
-				await deleteStar(agent, existingRkey);
+				const { uri } = await deleteStar(agent, existingRkey);
 				relation.deleted();
+				if (ctx) {
+					awaitDeletedRecord(ctx, uri).catch((cause) =>
+						console.error("failed to wait for unstar index", cause)
+					);
+				}
 				if (subject.kind === "repo") {
 					onCommit?.({
 						viewerDid: agent.sub,
@@ -121,8 +129,15 @@
 					});
 				}
 			} else {
-				const rkey = await createStar(agent, subject);
+				const written = await createStar(agent, subject);
+				const rkey = written.rkey;
 				relation.created(rkey);
+				if (ctx) {
+					// todo: needs a design pass for surfacing index wait failures
+					awaitIndexedOrSaved(ctx, written).catch((cause) =>
+						console.error("failed to wait for star index", cause)
+					);
+				}
 				if (subject.kind === "repo") {
 					onCommit?.({
 						viewerDid: agent.sub,

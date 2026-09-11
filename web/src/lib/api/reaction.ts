@@ -1,4 +1,4 @@
-import type { Nsid } from "@atcute/lexicons/syntax";
+import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
@@ -8,7 +8,7 @@ import type * as ShTangledFeedReaction from "$lib/api/lexicons/types/sh/tangled/
 
 export type ReactionRecord = ShTangledFeedReaction.Main;
 
-const REACTION_COLLECTION = "sh.tangled.feed.reaction" as Nsid;
+export const REACTION_COLLECTION = "sh.tangled.feed.reaction" as Nsid;
 
 export const putReaction = async (
 	agent: OAuthUserAgent,
@@ -19,8 +19,13 @@ export const putReaction = async (
 	return { uri, cid, value: record };
 };
 
-export const deleteReaction = async (agent: OAuthUserAgent, rkey: string): Promise<void> => {
+export const deleteReaction = async (
+	agent: OAuthUserAgent,
+	rkey: string
+): Promise<{ uri: ResourceUri }> => {
+	const uri = `at://${agent.sub}/${REACTION_COLLECTION}/${rkey}` as ResourceUri;
 	await deleteRecord(agent, REACTION_COLLECTION, rkey);
+	return { uri };
 };
 
 export interface ReactionListPage {

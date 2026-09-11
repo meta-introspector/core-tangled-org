@@ -167,7 +167,7 @@ describe("strings api", () => {
 
 	it("creates a star on a string AT-URI", async () => {
 		const { graph, writes } = await load();
-		const rkey = await graph.createStar(agent, {
+		const { rkey } = await graph.createStar(agent, {
 			kind: "string",
 			uri: "at://did:plc:bob/sh.tangled.string/3l7xyz"
 		});
