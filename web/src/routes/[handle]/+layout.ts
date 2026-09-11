@@ -14,6 +14,7 @@ import {
 	VOUCH_COUNT
 } from "$lib/api/descriptors";
 import { toHttpError, httpStatusFor, stream } from "$lib/api/load";
+import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { ClientResponseError } from "$lib/api/client";
 import { getViewerVouch } from "$lib/api/graph";
 import { resolveRepoByRepoDid } from "$lib/api/repo";
@@ -34,7 +35,7 @@ export const load: LayoutLoad = async (event) => {
 	const identifier = decodeURIComponent(event.params.handle);
 
 	// rejects bare words so unrelated paths 404 instead of resolving as actors
-	if (!identifier.startsWith("did:") && !identifier.includes(".")) {
+	if (!isDid(identifier) && !isHandle(identifier)) {
 		error(404, "Not found");
 	}
 
@@ -52,7 +53,7 @@ export const load: LayoutLoad = async (event) => {
 			enrich: targetAll([...PROFILE_COUNTS, FOLLOW_VIEWER], ["did"]),
 			viewer: viewerDid
 		}).catch(async (cause) => {
-			if (identifier.startsWith("did:")) {
+			if (isDid(identifier)) {
 				const repo = await resolveRepoByRepoDid(ctx, identifier);
 				if (repo) {
 					redirect(307, `/${repo.owner}/${repo.name}${event.url.search}`);
@@ -115,7 +116,7 @@ export const load: LayoutLoad = async (event) => {
 		)
 	);
 
-	if (!browser || identifier.startsWith("did:")) {
+	if (!browser || isDid(identifier)) {
 		const { identity, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}${event.url.search}`);

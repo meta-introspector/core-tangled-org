@@ -1,5 +1,5 @@
 import type { BobbinContext } from "$lib/api/client";
-import type { Did } from "@atcute/lexicons/syntax";
+import { isDid, isResourceUri, type Did } from "@atcute/lexicons/syntax";
 import {
 	enrich,
 	authorOf,
@@ -445,8 +445,8 @@ export const fetchPinned = async (
 		const resolved = owner.did === did ? handle : owner.handle;
 		return resolved.endsWith(".invalid") ? owner.did : resolved;
 	};
-	const dids = keys.filter((key) => key.startsWith("did:"));
-	const uris = keys.filter((key) => key.startsWith("at://"));
+	const dids = keys.filter(isDid);
+	const uris = keys.filter(isResourceUri);
 	const [byDid, byUri] = await Promise.all([
 		dids.length > 0
 			? enrich<{ items: ListItem[] }>(ctx, {

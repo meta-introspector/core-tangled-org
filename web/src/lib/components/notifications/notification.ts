@@ -1,3 +1,4 @@
+import { isDid } from "@atcute/lexicons/syntax";
 import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import AtSign from "$icon/at-sign";
@@ -136,7 +137,7 @@ export const notificationHref = (notification: NotificationSummary): string => {
 	if (!repo) return `/${notification.actor.handle}`;
 	// did-addressed repos have no name to route on; the did is their address, and
 	// issues/pulls under them can't be addressed either
-	if (repo.name.startsWith("did:")) return `/${repo.name}`;
+	if (isDid(repo.name)) return `/${repo.name}`;
 	const base = `/${repo.ownerHandle}/${repo.name}`;
 	const subject = notification.subject;
 	if (!subject) return base;

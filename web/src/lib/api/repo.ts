@@ -1,3 +1,4 @@
+import { isDid } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
 import type { NiceCommit } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
@@ -205,7 +206,7 @@ export interface CommitSummary {
 }
 
 export const didFromSignature = (email: string): string | undefined =>
-	email.startsWith("did:") ? email : undefined;
+	isDid(email) ? email : undefined;
 
 export const splitMessage = (message: string): [string, string] => {
 	const separator = message.indexOf("\n\n");

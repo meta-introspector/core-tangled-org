@@ -1,5 +1,5 @@
 import { browser } from "$app/environment";
-import type { Did } from "@atcute/lexicons/syntax";
+import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { safeReturnTo } from "$lib/auth/returnTo";
 
 const PENDING_LOGIN_KEY = "tangled.pendingLogin";
@@ -21,8 +21,7 @@ export interface PendingCallback {
 const isPendingLogin = (value: unknown): value is PendingLogin =>
 	!!value &&
 	typeof value === "object" &&
-	typeof (value as PendingLogin).did === "string" &&
-	(value as PendingLogin).did.startsWith("did:") &&
+	isDid((value as PendingLogin).did) &&
 	typeof (value as PendingLogin).handle === "string" &&
 	typeof (value as PendingLogin).returnTo === "string" &&
 	typeof (value as PendingLogin).at === "number";

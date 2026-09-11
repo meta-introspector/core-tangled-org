@@ -1,5 +1,6 @@
 import { ok } from "@atcute/client";
-import type { Cid, Did, Nsid } from "@atcute/lexicons/syntax";
+import type { Cid, Datetime, Did, Nsid } from "@atcute/lexicons/syntax";
+import { recordKeyOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceUrlFor } from "$lib/api/_request";
@@ -96,7 +97,7 @@ const deleteKnotRepo = async (
 						repo: repoDid,
 						did: input.ownerDid,
 						name: rkey,
-						rkey: rkey as never
+						rkey: recordKeyOf(rkey)
 					}
 				})
 			);
@@ -126,7 +127,7 @@ const completeCreation = async (
 		const created = await ok(
 			knot.xrpc.call(createRepoSchema, {
 				input: {
-					rkey: rkey as never,
+					rkey: recordKeyOf(rkey),
 					name: rkey,
 					...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
 					...(input.source ? { source: input.source.cloneUrl } : {})
@@ -179,7 +180,7 @@ export const createRepo = async (
 	const record: RepoRecord = {
 		$type: "sh.tangled.repo",
 		knot: input.knot,
-		createdAt: new Date().toISOString() as never,
+		createdAt: new Date().toISOString() as Datetime,
 		labels: DEFAULT_LABELS,
 		...(name !== rkey ? { name } : {}),
 		...(description ? { description } : {}),

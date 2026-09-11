@@ -5,7 +5,8 @@ import { jsonGet } from "$lib/api/_request";
 import { mainSchema as listKnotsSchema } from "$lib/api/lexicons/types/sh/tangled/knot/listKnots";
 import { mainSchema as listSpindleMembersSchema } from "$lib/api/lexicons/types/sh/tangled/spindle/listMembers";
 import { mainSchema as listSpindlesSchema } from "$lib/api/lexicons/types/sh/tangled/spindle/listSpindles";
-import { isDid, parseResourceUri } from "@atcute/lexicons/syntax";
+import { parseResourceUri } from "@atcute/lexicons/syntax";
+import { hostForServiceDid } from "$lib/auth/agent";
 
 interface Page<T> {
 	items: T[];
@@ -51,20 +52,11 @@ const recordName = (uri: unknown): string | null => {
 	}
 };
 
-const knotHostFromDid = (did: unknown): string | null => {
-	if (!isDid(did) || !did.startsWith("did:web:")) return null;
-	const host = did
-		.slice("did:web:".length)
-		.replace(/%3A/gi, ":")
-		.replace(/\.+$/, "")
-		.toLowerCase();
-	return host || null;
-};
-
 const knotMembershipHost = (item: unknown): string | null => {
 	if (typeof item !== "object" || item === null) return null;
 	const record = item as { uri?: unknown; value?: unknown };
-	const host = knotHostFromDid(repoFromUri(record.uri));
+	const repo = repoFromUri(record.uri);
+	const host = repo ? hostForServiceDid(repo) : null;
 	if (host) return host;
 	if (record.value !== undefined) {
 		const domain = knotDomain(record.value);

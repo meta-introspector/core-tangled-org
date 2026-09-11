@@ -1,4 +1,5 @@
 import type * as BlueMicrocosmIdentityResolveMiniDoc from "@atcute/microcosm/types/blue/microcosm/identity/resolveMiniDoc";
+import { isDid } from "@atcute/lexicons/syntax";
 import { cached } from "$lib/api/cache";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
@@ -40,7 +41,7 @@ export class IdentityCache {
 	}
 
 	resolve(identifier: string, init?: XrpcRequestInit): Promise<MiniDoc> {
-		const hit = identifier.startsWith("did:")
+		const hit = isDid(identifier)
 			? this.#byDid.get(identifier)
 			: this.#byHandle.get(identifier);
 		if (hit) return Promise.resolve(hit);

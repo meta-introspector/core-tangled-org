@@ -1,10 +1,11 @@
-import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Datetime, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import { now as tidNow } from "@atcute/tid";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext, XrpcRequestInit } from "$lib/api/client";
 import type * as ShTangledLabelDefinition from "$lib/api/lexicons/types/sh/tangled/label/definition";
 import { collect } from "$lib/api/pagination";
 import { createRecord, deleteRecord, type WrittenRecord } from "$lib/api/write";
+import { rkeyFromUri } from "$lib/api/uri";
 
 export type LabelDefinition = ShTangledLabelDefinition.Main;
 
@@ -65,10 +66,10 @@ export const createLabelDefinition = (
 			valueType: input.keyValue
 				? { type: "string", format: "any" }
 				: { type: "null", format: "any" },
-			createdAt: new Date().toISOString() as never
+			createdAt: new Date().toISOString() as Datetime
 		},
 		tidNow()
 	);
 
 export const deleteLabelDefinition = (agent: OAuthUserAgent, uri: string): Promise<void> =>
-	deleteRecord(agent, LABEL_DEFINITION_COLLECTION, uri.slice(uri.lastIndexOf("/") + 1));
+	deleteRecord(agent, LABEL_DEFINITION_COLLECTION, rkeyFromUri(uri));

@@ -2,10 +2,11 @@ import { ok } from "@atcute/client";
 import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
-import type { Cid, Nsid, RecordKey, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { clear } from "$lib/api/cache";
+import { recordKeyOf } from "$lib/api/syntax";
 
 export interface WrittenRecord {
 	uri: ResourceUri;
@@ -25,7 +26,7 @@ export const createRecord = async <T extends { $type: string }>(
 			input: {
 				repo: agent.sub,
 				collection,
-				...(rkey ? { rkey: rkey as RecordKey } : {}),
+				...(rkey ? { rkey: recordKeyOf(rkey) } : {}),
 				record
 			}
 		})
@@ -47,7 +48,7 @@ export const putRecord = async <T extends { $type: string }>(
 			input: {
 				repo: agent.sub,
 				collection,
-				rkey: rkey as RecordKey,
+				rkey: recordKeyOf(rkey),
 				...(swapRecord ? { swapRecord } : {}),
 				record
 			}
@@ -68,7 +69,7 @@ export const deleteRecord = async (
 			input: {
 				repo: agent.sub,
 				collection,
-				rkey: rkey as RecordKey,
+				rkey: recordKeyOf(rkey),
 				...(swapRecord ? { swapRecord } : {})
 			}
 		})
