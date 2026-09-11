@@ -231,7 +231,6 @@ func TestProcessPull_PushAllowedCheck(t *testing.T) {
 		t.Fatalf("processPull returned error for non-pusher: %v", err)
 	}
 
-	// fetch fails because plc/pds are not real
 	err = s.processPull(context.Background(), &tapc.RecordEventData{
 		Live:       true,
 		Did:        pusherDid,
@@ -240,12 +239,61 @@ func TestProcessPull_PushAllowedCheck(t *testing.T) {
 		Action:     tapc.RecordCreateAction,
 		Record:     pullRecordJson,
 	})
-	if err == nil {
-		t.Fatal("expected error from fetchLatestSubmission for valid pusher, but got nil")
+	if err != nil {
+		t.Fatalf("processPull returned error for pusher: %v", err)
 	}
 
-	if !strings.Contains(err.Error(), "checking push access") && !strings.Contains(err.Error(), "resolve PR owner") && !strings.Contains(err.Error(), "invalid memory address") {
-		t.Fatalf("expected failed identity resolution or connection error, got: %v", err)
+	// legacy round-based records fall back to fetching the patch blob; the
+	// fetch fails here (plc/pds are not real) which proves we did not skip
+	legacyRecord := pullRecord
+	legacyRecord.Rounds = []*tangled.RepoPull_Round{{CreatedAt: time.Now().Format(time.RFC3339)}}
+	legacyRecordJson, _ := json.Marshal(legacyRecord)
+
+	err = s.processPull(context.Background(), &tapc.RecordEventData{
+		Live:       true,
+		Did:        pusherDid,
+		Rkey:       "pull-rkey-3",
+		Collection: syntax.NSID(tangled.RepoPullNSID),
+		Action:     tapc.RecordCreateAction,
+		Record:     legacyRecordJson,
+	})
+	if err == nil || !strings.Contains(err.Error(), "resolve PR owner") {
+		t.Fatalf("expected legacy round-based PR to fetch the patch blob, got: %v", err)
+	}
+
+	// versions take precedence over rounds
+	bothRecord := legacyRecord
+	bothRecord.Versions = []*tangled.RepoPull_Version{{Head: "deadbeef", Base: "cafe", CreatedAt: time.Now().Format(time.RFC3339)}}
+	bothRecordJson, _ := json.Marshal(bothRecord)
+
+	err = s.processPull(context.Background(), &tapc.RecordEventData{
+		Live:       true,
+		Did:        pusherDid,
+		Rkey:       "pull-rkey-4",
+		Collection: syntax.NSID(tangled.RepoPullNSID),
+		Action:     tapc.RecordCreateAction,
+		Record:     bothRecordJson,
+	})
+	if err != nil {
+		t.Fatalf("processPull returned error for versioned PR: %v", err)
+	}
+
+	// the pipeline itself swallows downstream failures, so assert the push
+	// access check directly
+	allowed, err := s.isPullTriggerAuthorized(nonPusherDid.String(), nonPusherDid.String(), repoDid.String())
+	if err != nil {
+		t.Fatalf("isPullTriggerAuthorized(non-pusher): %v", err)
+	}
+	if allowed {
+		t.Fatal("non-pusher was authorized to trigger a pull pipeline")
+	}
+
+	allowed, err = s.isPullTriggerAuthorized(pusherDid.String(), pusherDid.String(), repoDid.String())
+	if err != nil {
+		t.Fatalf("isPullTriggerAuthorized(pusher): %v", err)
+	}
+	if !allowed {
+		t.Fatal("pusher was not authorized to trigger a pull pipeline")
 	}
 }
 

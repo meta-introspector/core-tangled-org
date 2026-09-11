@@ -599,9 +599,9 @@ func (s *Spindle) isPullTriggerAuthorized(eventDid, pullDid, repoDid string) (bo
 // triggerPullRequestPipeline builds and runs a pull_request-triggered pipeline
 // for the given pull record. eventDid is the DID that authored the firehose
 // event (the actor); pullDid/pullRkey identify the sh.tangled.repo.pull record
-// (used to fetch the latest submission and as the pull author for the
-// authorization check); action is the pull_request lifecycle action carried
-// into the trigger metadata for `types` matching.
+// (used as the pull author for the authorization check, and to fetch the patch
+// blob of legacy round-based records); action is the pull_request lifecycle
+// action carried into the trigger metadata for `types` matching.
 func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger, eventDid, pullDid, pullRkey string, record *tangled.RepoPull, action string) error {
 	// ignore legacy records
 	if record.Target == nil {
@@ -640,11 +640,21 @@ func (s *Spindle) triggerPullRequestPipeline(ctx context.Context, l *slog.Logger
 		return nil
 	}
 
-	latestSubmission, err := s.fetchLatestSubmission(ctx, pullDid, pullRkey, record)
-	if err != nil {
-		return err
+	var sourceSha string
+	switch {
+	case len(record.Versions) > 0:
+		sourceSha = record.Versions[len(record.Versions)-1].Head
+	case len(record.Rounds) > 0:
+		// legacy patch-based record: the source rev only lives inside the patch blob
+		latestSubmission, err := s.fetchLatestSubmission(ctx, pullDid, pullRkey, record)
+		if err != nil {
+			return err
+		}
+		sourceSha = latestSubmission.SourceRev
+	default:
+		l.Warn("skipping PR without versions or rounds")
+		return nil
 	}
-	sourceSha := latestSubmission.SourceRev
 
 	scheme := "https"
 	if s.cfg.Server.Dev {
