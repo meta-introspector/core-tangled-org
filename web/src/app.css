@@ -702,3 +702,8 @@ html {
 		@apply text-foreground-default no-underline;
 	}
 }
+
+/* chromium doesn't break links so we have to set it explicitely */
+p > a {
+    line-break: anywhere;
+}
