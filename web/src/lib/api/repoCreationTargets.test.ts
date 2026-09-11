@@ -69,6 +69,14 @@ describe("availableKnots", () => {
 						value: { domain: "member.example" }
 					},
 					{
+						uri: "at://did:web:member.example/sh.tangled.bobbin.knotMember/did:plc:alice",
+						value: {
+							subject: "did:plc:alice",
+							addedBy: "did:plc:owner",
+							createdAt: "2026-06-01T00:00:00.000Z"
+						}
+					},
+					{
 						uri: "at://did:plc:owner/sh.tangled.knot.member/two",
 						value: { domain: "owned.example" }
 					},
