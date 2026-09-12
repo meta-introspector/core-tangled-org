@@ -1,19 +1,16 @@
 <script lang="ts">
 	import { browser } from "$app/environment";
 	import type { Snippet } from "svelte";
-	import Delayed from "$lib/components/ui/Delayed.svelte";
 
 	interface Props {
 		/** omit to fill in silently, the boundary still owns the suspension */
 		skeleton?: Snippet;
-		/** ms to wait before painting the skeleton, so a fast navigation paints nothing at all */
-		delay?: number;
 		/** without it the error propagates to the nearest +error.svelte */
 		failed?: Snippet<[error: unknown]>;
 		children: Snippet;
 	}
 
-	let { skeleton, delay = 200, failed: failedProp, children }: Props = $props();
+	let { skeleton, failed: failedProp, children }: Props = $props();
 </script>
 
 <!-- keep the browser check, svelte throws the real children away on ssr if pending is set -->
@@ -31,10 +28,9 @@
 	</svelte:boundary>
 {/if}
 
+<!-- no delay here: load.ts already held the navigation for the window -->
 {#snippet gated()}
 	{#if skeleton}
-		<Delayed ms={delay}>
-			{@render skeleton()}
-		</Delayed>
+		{@render skeleton()}
 	{/if}
 {/snippet}

@@ -16,13 +16,14 @@
 	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import type { Settled } from "$lib/api/load";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
 		repo: RepoInfo;
-		data: Awaited<ReturnType<typeof loadRepoIndex>>;
+		data: Settled<Awaited<ReturnType<typeof loadRepoIndex>>>;
 		bobbinUrl: string;
 		pipelineStatuses?: Promise<CommitStatuses | undefined>;
 	}

@@ -43,8 +43,8 @@
 
 	interface Props {
 		initial: Omit<RepoCreationValues, "knot" | "spindle">;
-		knots: Promise<readonly string[]>;
-		spindles: Promise<readonly string[]>;
+		knots: readonly string[] | Promise<readonly string[]>;
+		spindles: readonly string[] | Promise<readonly string[]>;
 		submitLabel: string;
 		pendingLabel: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
@@ -75,7 +75,7 @@
 	$effect(() => {
 		let current = true;
 		knotOptions = null;
-		void knots.then((options) => {
+		void Promise.resolve(knots).then((options) => {
 			if (!current) return;
 			knotOptions = options;
 			if (!options.includes(selectedKnot)) selectedKnot = options[0] ?? "";

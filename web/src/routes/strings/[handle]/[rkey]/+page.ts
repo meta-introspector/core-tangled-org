@@ -3,7 +3,7 @@ import { createBobbinClient } from "$lib/api/client";
 import { loadStringBlob, type RepoBlobView } from "$lib/api/blob";
 import { count } from "$lib/api/count";
 import { getStarRkey } from "$lib/api/graph";
-import { orNull, stream } from "$lib/api/load";
+import { orNull, settle, stream } from "$lib/api/load";
 import { type StringRecord } from "$lib/api/records";
 import { loadStringSubject } from "$lib/api/strings";
 import { prerenderFile } from "$lib/components/repo/pierre";
@@ -68,7 +68,7 @@ export const load: PageLoad = async (event) => {
 
 	const subjectUri = orNull(subject.then(({ uri }) => uri));
 
-	return {
+	return settle({
 		page: stream(page),
 		markup,
 		initEdit: event.url.searchParams.has("edit"),
@@ -86,5 +86,5 @@ export const load: PageLoad = async (event) => {
 				uri && viewerDid ? getStarRkey(ctx, viewerDid, uri).catch(() => null) : null
 			)
 		)
-	};
+	});
 };

@@ -12,7 +12,7 @@
 		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		/** fork repo did -> `owner/name`, streams in behind the list */
-		forkLabels?: Promise<Record<string, string>>;
+		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
 	}
 
 	let {

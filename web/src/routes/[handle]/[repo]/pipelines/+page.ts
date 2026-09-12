@@ -1,7 +1,7 @@
 import { createSpindleClient, queryPipelines, toPipelineSummary } from "$lib/api/spindle";
 import { createBobbinClient } from "$lib/api/client";
 import { resolveForkRepoLabels } from "$lib/api/repo";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { matchesQuery, type PipelineFilter } from "$lib/components/repo/pipelines/pipeline";
 import type { PipelineSummary } from "$lib/components/repo/types";
 import { pageCount, pageParam } from "$lib/pagination";
@@ -101,7 +101,7 @@ export const load: PageLoad = async (event) => {
 
 	const spindleError = queryResult.then(({ spindleError }) => spindleError);
 
-	return {
+	return settle({
 		filter,
 		query,
 		page,
@@ -111,5 +111,5 @@ export const load: PageLoad = async (event) => {
 		total: stream(total),
 		filtered: stream(filtered),
 		spindleError: stream(spindleError)
-	};
+	});
 };

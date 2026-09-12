@@ -13,7 +13,7 @@ import {
 	STRING_COUNT,
 	VOUCH_COUNT
 } from "$lib/api/descriptors";
-import { toHttpError, httpStatusFor, stream } from "$lib/api/load";
+import { httpStatusFor, settle, stream, toHttpError } from "$lib/api/load";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { ClientResponseError } from "$lib/api/client";
 import { getViewerVouch } from "$lib/api/graph";
@@ -121,22 +121,22 @@ export const load: LayoutLoad = async (event) => {
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}${event.url.search}`);
 		}
-		return {
+		return settle({
 			identity,
 			profile: profilePromise,
 			counts: countsPromise,
 			viewerFollowRkey: followPromise,
 			viewerVouch: vouchPromise,
 			notJoined: notJoinedPromise
-		};
+		});
 	}
 
-	return {
+	return settle({
 		identity: identityPromise,
 		profile: profilePromise,
 		counts: countsPromise,
 		viewerFollowRkey: followPromise,
 		viewerVouch: vouchPromise,
 		notJoined: notJoinedPromise
-	};
+	});
 };

@@ -4,7 +4,7 @@ import { count } from "$lib/api/count";
 import { PULL_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { PullListPage, PullState } from "$lib/api/records";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { PullSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
@@ -86,7 +86,7 @@ export const load: PageLoad = async (event) => {
 		return countPromise.then((c) => pageCount(c, PULL_LIMIT));
 	});
 
-	return {
+	return settle({
 		state,
 		page,
 		pageCount: stream(pages),
@@ -94,5 +94,5 @@ export const load: PageLoad = async (event) => {
 		openCount: stream(Promise.resolve(parent.counts).then((c) => c.pulls)),
 		closedCount: stream(closedCount),
 		mergedCount: stream(mergedCount)
-	};
+	});
 };

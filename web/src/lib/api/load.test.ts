@@ -1,6 +1,8 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "$lib/api/client";
 import { createRequestCache, httpStatusFor, parallel, toHttpError } from "$lib/api/load";
+
+vi.mock("$app/environment", () => ({ browser: true }));
 
 const cre = (status: number, error: string, message?: string): ClientResponseError =>
 	new ClientResponseError({ status, data: { error, message } });
@@ -118,5 +120,93 @@ describe("createRequestCache", () => {
 		await cache.run("b", () => load("b"));
 
 		expect(load).toHaveBeenCalledTimes(2);
+	});
+});
+
+describe("settle", () => {
+	// the instant window lives in module state, so every case starts from a fresh module
+	const fresh = async (): Promise<typeof import("$lib/api/load").settle> =>
+		(await import("$lib/api/load")).settle;
+	const freshEnd = async (): Promise<typeof import("$lib/api/load").endNavigation> =>
+		(await import("$lib/api/load")).endNavigation;
+
+	beforeEach(() => vi.useFakeTimers());
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.resetModules();
+	});
+
+	it("hands a promise that settled over as its value, so no boundary suspends on it", async () => {
+		const settle = await fresh();
+		const settled = await settle({ fast: Promise.resolve("v"), plain: 2 });
+
+		expect(settled).toEqual({ fast: "v", plain: 2 });
+	});
+
+	it("keeps a promise that outlasts the window, its boundary paints the skeleton", async () => {
+		const settle = await fresh();
+		const slow = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 400));
+		const page = settle({ slow, fast: Promise.resolve("v") });
+
+		await vi.advanceTimersByTimeAsync(200);
+
+		const data = await page;
+		expect(data.fast).toBe("v");
+		expect(data.slow).toBe(slow);
+
+		await vi.advanceTimersByTimeAsync(400);
+		expect(await data.slow).toBe("late");
+	});
+
+	it("leaves the rejection on the promise, whoever awaits it owns the failure", async () => {
+		const settle = await fresh();
+		const broken = Promise.reject(new Error("boom"));
+		const page = settle({ broken, fast: Promise.resolve("v") });
+
+		await vi.advanceTimersByTimeAsync(200);
+
+		const data = await page;
+		expect(data.fast).toBe("v");
+		await expect(data.broken).rejects.toThrow("boom");
+	});
+
+	it("opens a fresh window for the navigation after the last one committed", async () => {
+		const settle = await fresh();
+		const endNavigation = await freshEnd();
+		await settle({ fast: Promise.resolve("v") });
+		await vi.advanceTimersByTimeAsync(100);
+
+		endNavigation();
+
+		const late = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 400));
+		const page = settle({ late });
+
+		await vi.advanceTimersByTimeAsync(200);
+		expect((await page).late).toBe(late);
+	});
+
+	it("opens a fresh window for the navigation after an abandoned one", async () => {
+		const settle = await fresh();
+		await settle({ fast: Promise.resolve("v") });
+		await vi.advanceTimersByTimeAsync(500);
+
+		const late = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 400));
+		const page = settle({ late });
+
+		await vi.advanceTimersByTimeAsync(200);
+		expect((await page).late).toBe(late);
+	});
+
+	it("spends one window across the loads of a navigation", async () => {
+		const settle = await fresh();
+		await settle({ fast: Promise.resolve("v") });
+		await vi.advanceTimersByTimeAsync(150);
+
+		// 50ms of the first load's window is left
+		const late = new Promise<string>((resolve) => setTimeout(() => resolve("late"), 400));
+		const page = settle({ late });
+
+		await vi.advanceTimersByTimeAsync(60);
+		expect((await page).late).toBe(late);
 	});
 });

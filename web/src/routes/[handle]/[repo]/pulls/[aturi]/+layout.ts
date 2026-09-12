@@ -6,7 +6,7 @@ import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import { getPullView, type PullState } from "$lib/api/records";
 import { rkeyFromUri } from "$lib/api/uri";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { renderMarkup, type MarkupContext } from "$lib/markup";
 import type { CommentListPage } from "$lib/api/comment";
 import type { CommentView } from "$lib/components/comment/comments";
@@ -88,5 +88,5 @@ export const load: LayoutLoad = async (event) => {
 	// preserve SSR status handling while client navigation paints its skeleton
 	if (!browser) await pullPage;
 
-	return { pullPage: stream(pullPage) };
+	return settle({ pullPage: stream(pullPage) });
 };

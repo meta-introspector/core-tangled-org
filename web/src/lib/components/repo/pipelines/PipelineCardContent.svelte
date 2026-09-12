@@ -54,7 +54,7 @@
 		repoName: string;
 		pipeline: PipelineSummary;
 		/** fork repo did -> `owner/name`, streams in behind the list */
-		forkLabels?: Promise<Record<string, string>>;
+		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
 		link?: boolean;
 	}
 

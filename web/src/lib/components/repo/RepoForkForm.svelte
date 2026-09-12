@@ -16,8 +16,8 @@
 	}: {
 		repo: RepoInfo;
 		bobbinUrl: string;
-		knots: Promise<readonly string[]>;
-		spindles: Promise<readonly string[]>;
+		knots: readonly string[] | Promise<readonly string[]>;
+		spindles: readonly string[] | Promise<readonly string[]>;
 	} = $props();
 
 	const submit: RepoCreationSubmit = (values, { user, agent }) => {

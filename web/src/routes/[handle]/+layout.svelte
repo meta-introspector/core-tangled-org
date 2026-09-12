@@ -90,13 +90,11 @@
 		return "Couldn't load this profile";
 	};
 
-	// client navigations stream identity, so canonical redirects happen here once resolved
+	// client navigation settles identity, so the canonical redirect happens here once it lands
 	$effect(() => {
-		const pending = data.identity;
-		if (!(pending instanceof Promise)) return;
 		const identifier = decodeURIComponent(page.params.handle ?? "");
 		const search = page.url.search;
-		void pending
+		void Promise.resolve(data.identity)
 			.then((resolved) => {
 				const canonical = resolved.handle.endsWith(".invalid") ? null : resolved.handle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {

@@ -2,7 +2,7 @@ import { browser } from "$app/environment";
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { listLog } from "$lib/api/gitmirror";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { countCommentsByCommit } from "$lib/components/comment/comments";
@@ -12,7 +12,7 @@ import type { LayoutLoad } from "./$types";
 export const load: LayoutLoad = async (event) => {
 	const parent = await event.parent();
 
-	const versionPage = parent.pullPage.then(async (pullPage) => {
+	const versionPage = Promise.resolve(parent.pullPage).then(async (pullPage) => {
 		const { pull, sourceRepoDid } = pullPage;
 		const route = event.params.version.includes("..")
 			? parseInterdiffRoute(pull.versions, event.params.version)
@@ -51,5 +51,5 @@ export const load: LayoutLoad = async (event) => {
 
 	if (!browser) await versionPage;
 
-	return { versionPage: stream(versionPage) };
+	return settle({ versionPage: stream(versionPage) });
 };

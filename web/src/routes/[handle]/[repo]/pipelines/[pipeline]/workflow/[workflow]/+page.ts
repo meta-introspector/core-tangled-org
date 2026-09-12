@@ -1,5 +1,5 @@
 import { error } from "@sveltejs/kit";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
 import type { PageLoad } from "./$types";
 
@@ -26,9 +26,9 @@ export const load: PageLoad = async (event) => {
 		return { spindle, pipeline, workflow };
 	});
 
-	return {
+	return settle({
 		spindle: stream(loaded.then((l) => l.spindle)),
 		pipeline: stream(loaded.then((l) => l.pipeline)),
 		workflow: stream(loaded.then((l) => l.workflow))
-	};
+	});
 };

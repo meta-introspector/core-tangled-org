@@ -1,7 +1,7 @@
 import { error } from "@sveltejs/kit";
 import { gitTarget, log } from "$lib/api/gitclient";
 import { authorsOf, mockFileHistory } from "$lib/api/fileHistory";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { withAuthorHandles } from "$lib/api/repoIndex";
 import { toCommitSummary } from "$lib/api/repo";
 import { pageCount, pageParam } from "$lib/pagination";
@@ -41,11 +41,11 @@ export const load: PageLoad = async (event) => {
 		return history.slice((shown - 1) * COMMIT_LIMIT, shown * COMMIT_LIMIT);
 	});
 
-	return {
+	return settle({
 		ref,
 		path,
 		page,
 		commits: stream(commits),
 		pageCount: stream(pages)
-	};
+	});
 };

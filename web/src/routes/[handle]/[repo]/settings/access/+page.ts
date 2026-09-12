@@ -1,7 +1,7 @@
 import { requireRepoAdmin } from "$lib/api/access";
 import { createBobbinClient } from "$lib/api/client";
 import { listCollaborators } from "$lib/api/collaborators";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
@@ -11,5 +11,5 @@ export const load: PageLoad = async (event) => {
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
 	});
-	return { collaborators: stream(listCollaborators(ctx, parent.repo)) };
+	return settle({ collaborators: stream(listCollaborators(ctx, parent.repo)) });
 };

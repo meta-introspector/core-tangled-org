@@ -1,3 +1,4 @@
+import { browser } from "$app/environment";
 import { error, type NumericRange } from "@sveltejs/kit";
 import { ClientResponseError } from "$lib/api/client";
 
@@ -49,6 +50,61 @@ export const stream = <T>(promise: Promise<T>): Promise<T> => {
 };
 
 export const orNull = <T>(promise: Promise<T>): Promise<T | null> => promise.catch(() => null);
+
+// a skeleton that appears only to be replaced a frame later is worse than a slightly longer wait
+const PATIENCE_MS = 200;
+
+// all loads in one navigation share the window
+let windowEnds: number | null = null;
+
+export const endNavigation = (): void => {
+	windowEnds = null;
+};
+
+const patience = (): number => {
+	const now = performance.now();
+	if (windowEnds === null || now - windowEnds > PATIENCE_MS) windowEnds = now + PATIENCE_MS;
+	return Math.max(0, windowEnds - now);
+};
+
+type Held<T> = { value: T } | { promise: Promise<T> };
+
+const within = <T>(promise: Promise<T>, left: number): Promise<Held<T>> =>
+	new Promise((resolve) => {
+		const timer = setTimeout(() => resolve({ promise }), left);
+		promise.then(
+			(value) => {
+				clearTimeout(timer);
+				resolve({ value });
+			},
+			// the rejection stays on the promise, whoever awaits it in the page owns it
+			() => {
+				clearTimeout(timer);
+				resolve({ promise });
+			}
+		);
+	});
+
+export type Settled<T> = {
+	[K in keyof T]: Awaited<T[K]> | T[K];
+};
+
+// the navigation waits on these, so the page it is leaving stays until the next one can paint
+export const settle = async <T extends Record<string, unknown>>(data: T): Promise<Settled<T>> => {
+	if (!browser) return data as Settled<T>;
+
+	const left = patience();
+
+	const entries = await Promise.all(
+		Object.entries(data).map(async ([key, value]) => {
+			if (!(value instanceof Promise) || left <= 0) return [key, value] as const;
+			const held = await within(value, left);
+			return [key, "value" in held ? held.value : held.promise] as const;
+		})
+	);
+
+	return Object.fromEntries(entries) as Settled<T>;
+};
 
 // per-request promise de-dupe cache.
 export interface RequestCache {

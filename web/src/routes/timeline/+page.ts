@@ -1,4 +1,5 @@
 import { createBobbinClient } from "$lib/api/client";
+import { settle } from "$lib/api/load";
 import { loadFeed, loadTrendingRepos } from "$lib/components/timeline/load";
 import type { PageLoad } from "./$types";
 
@@ -11,8 +12,8 @@ export const load: PageLoad = async (event) => {
 
 	const followingOnly = event.url.searchParams.get("following") === "true";
 
-	return {
+	return settle({
 		feed: loadFeed({ ctx, followingOnly }),
 		trending: loadTrendingRepos(ctx)
-	};
+	});
 };

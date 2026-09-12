@@ -12,10 +12,10 @@
 
 	let { data }: { data: PageData } = $props();
 
-	const page = $derived(data.page.then((loaded) => ({ ...data, ...loaded })));
+	const page = $derived(Promise.resolve(data.page).then((loaded) => ({ ...data, ...loaded })));
 
 	$effect(() => {
-		void data.page.then((loaded) => {
+		void Promise.resolve(data.page).then((loaded) => {
 			if ("redirectTo" in loaded) {
 				void goto(resolve(loaded.redirectTo as "/"), { replaceState: true });
 			}

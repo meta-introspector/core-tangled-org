@@ -1,7 +1,7 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import { cached } from "$lib/api/cache";
 import { createBobbinClient } from "$lib/api/client";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import {
 	fetchReposPage,
 	fetchStringsPage,
@@ -52,7 +52,7 @@ export const load: PageLoad = async (event) => {
 					}).then((page) => page.items)
 				)
 			);
-			return { tab: "repos" as const, repos: stream(repos) };
+			return settle({ tab: "repos" as const, repos: stream(repos) });
 		}
 		case "strings": {
 			const strings = identity.then(({ did, handle }) =>
@@ -60,7 +60,7 @@ export const load: PageLoad = async (event) => {
 					fetchStringsPage(ctx, { did: did as Did, handle }).then((page) => page.items)
 				)
 			);
-			return { tab: "strings" as const, strings: stream(strings) };
+			return settle({ tab: "strings" as const, strings: stream(strings) });
 		}
 		case "followers":
 		case "following": {
@@ -71,14 +71,14 @@ export const load: PageLoad = async (event) => {
 					)
 				)
 			);
-			return { tab, people: stream(people) };
+			return settle({ tab, people: stream(people) });
 		}
 		case "vouches": {
 			// network vouches require viewer auth, fetched client-side in VouchTab
-			return {
+			return settle({
 				tab: "vouches" as const,
 				isSelf: stream(identity.then(({ did }) => viewerDid === did))
-			};
+			});
 		}
 		case "starred": {
 			const stars = identity.then(({ did }) =>
@@ -86,7 +86,7 @@ export const load: PageLoad = async (event) => {
 					fetchStarredPage(ctx, { did: did as Did, viewerDid }).then((page) => page.items)
 				)
 			);
-			return { tab: "starred" as const, stars: stream(stars) };
+			return settle({ tab: "starred" as const, stars: stream(stars) });
 		}
 		case "overview":
 		default: {
@@ -103,10 +103,10 @@ export const load: PageLoad = async (event) => {
 					fetchProfileActivity(ctx, { did, handle })
 				)
 			);
-			return {
+			return settle({
 				tab: "overview" as const,
-				overview: { pinned: stream(pinned), activity: stream(activity) }
-			};
+				overview: await settle({ pinned: stream(pinned), activity: stream(activity) })
+			});
 		}
 	}
 };

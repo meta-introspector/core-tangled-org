@@ -1,7 +1,7 @@
 import { branches, gitTarget } from "$lib/api/gitclient";
 import { REF_LIMIT } from "$lib/api/repoIndex";
 import { sortBranches, toBranchSummary } from "$lib/api/repo";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
@@ -23,9 +23,9 @@ export const load: PageLoad = async (event) => {
 			? pageCount(total, REF_LIMIT)
 			: discoveredPageCount(page, len === REF_LIMIT);
 	});
-	return {
+	return settle({
 		branches: stream(list),
 		page,
 		pageCount: stream(pages)
-	};
+	});
 };

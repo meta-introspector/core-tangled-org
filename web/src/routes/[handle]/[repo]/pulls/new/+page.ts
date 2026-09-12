@@ -1,4 +1,4 @@
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { loadCompose } from "$lib/api/pullCompose";
 import type { PageLoad } from "./$types";
 
@@ -6,7 +6,7 @@ export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
 
-	return {
+	return settle({
 		compose: stream(
 			loadCompose({
 				config: parent.publicConfig,
@@ -16,5 +16,5 @@ export const load: PageLoad = async (event) => {
 				fetch: event.fetch
 			})
 		)
-	};
+	});
 };

@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { loadRepoBlob, type RepoBlobView } from "$lib/api/blob";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { prerenderFile } from "$lib/components/repo/pierre";
 import { baseName } from "$lib/components/repo/urls";
 import type { PageLoad } from "./$types";
@@ -22,9 +22,9 @@ export const load: PageLoad = async (event) => {
 		}
 	);
 
-	return {
+	return settle({
 		ref: event.params.ref,
 		path: event.params.path,
 		blob: stream(blobPromise)
-	};
+	});
 };

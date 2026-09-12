@@ -1,6 +1,6 @@
 import { createBobbinClient } from "$lib/api/client";
 import { IdentityCache } from "$lib/api/identity";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { listStars } from "$lib/api/records";
 import { didFromUri } from "$lib/api/uri";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
@@ -46,9 +46,9 @@ export const load: PageLoad = async (event) => {
 		);
 	});
 
-	return {
+	return settle({
 		page,
 		pageCount: stream(pages),
 		starrers: stream(starrers)
-	};
+	});
 };

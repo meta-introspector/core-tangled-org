@@ -1,6 +1,6 @@
 import { error } from "@sveltejs/kit";
 import { gitTarget, tag, tags } from "$lib/api/gitclient";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { toTagSummary } from "$lib/api/repo";
 import type { PageLoad } from "./$types";
 
@@ -22,5 +22,5 @@ export const load: PageLoad = async (event) => {
 		if (!entry) error(404, `no tag named ${name}`);
 		return toTagSummary(entry);
 	});
-	return { tag: stream(tagPromise) };
+	return settle({ tag: stream(tagPromise) });
 };

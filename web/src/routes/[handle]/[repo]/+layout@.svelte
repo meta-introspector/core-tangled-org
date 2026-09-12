@@ -119,14 +119,12 @@
 		}
 	});
 
-	// client navigations stream repo data, so canonical redirects happen here once resolved
+	// client navigation settles repo data, so the canonical redirect happens here once it lands
 	$effect(() => {
-		const pending = data.repo;
-		if (!(pending instanceof Promise)) return;
 		const identifier = decodeURIComponent(page.params.handle ?? "");
 		const name = page.params.repo;
 		const search = page.url.search;
-		void pending
+		void Promise.resolve(data.repo)
 			.then((resolved) => {
 				const canonical = resolved.ownerHandle.endsWith(".invalid")
 					? null

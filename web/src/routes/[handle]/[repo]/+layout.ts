@@ -9,7 +9,7 @@ import { authorOf, enrich, target } from "$lib/api/enrich";
 import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { parallel, stream, toHttpError } from "$lib/api/load";
+import { parallel, settle, stream, toHttpError } from "$lib/api/load";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -161,20 +161,20 @@ export const load: LayoutLoad = async (event) => {
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
 		}
-		return {
+		return settle({
 			repo,
 			counts: countsPromise,
 			viewerStarRkey: viewerStarPromise,
 			viewerAccess: viewerAccessPromise,
 			source: sourcePromise
-		};
+		});
 	}
 
-	return {
+	return settle({
 		repo: repoPromise,
 		counts: countsPromise,
 		viewerStarRkey: viewerStarPromise,
 		viewerAccess: viewerAccessPromise,
 		source: sourcePromise
-	};
+	});
 };

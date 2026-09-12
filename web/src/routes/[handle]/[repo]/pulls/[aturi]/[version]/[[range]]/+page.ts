@@ -3,7 +3,7 @@ import { redirect } from "@sveltejs/kit";
 import { formatPatchUrl } from "$lib/api/knotmirror";
 import { getPatchStream } from "$lib/api/patchStream";
 import { isRedirect, parseDiffRoute, parseInterdiffRoute } from "$lib/api/pullRoute";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import type { Did } from "@atcute/lexicons/syntax";
 import type { PageLoad } from "./$types";
 
@@ -12,7 +12,7 @@ import type { PageLoad } from "./$types";
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 
-	const page = parent.versionPage.then((versionPage) => {
+	const page = Promise.resolve(parent.versionPage).then((versionPage) => {
 		if ("redirectTo" in versionPage) return versionPage;
 		const { pull, commits } = versionPage;
 		const route = event.params.version.includes("..")
@@ -75,5 +75,5 @@ export const load: PageLoad = async (event) => {
 
 	if (!browser) await page;
 
-	return { page: stream(page) };
+	return settle({ page: stream(page) });
 };

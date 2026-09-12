@@ -1,7 +1,7 @@
 import { branches, gitTarget, log, tags } from "$lib/api/gitclient";
 import { REF_LIMIT, withAuthorHandles } from "$lib/api/repoIndex";
 import { tagsByCommitHash, toBranchSummary, toCommitSummary, toTagSummary } from "$lib/api/repo";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { discoveredPageCount, offsetFor, pageCount, pageParam } from "$lib/pagination";
 import type { PageLoad } from "./$types";
 
@@ -61,12 +61,12 @@ export const load: PageLoad = async (event) => {
 		}
 	);
 
-	return {
+	return settle({
 		ref,
 		page,
 		pageCount: stream(pages),
 		commits: stream(commits),
 		totalCommits: stream(totalCommits),
 		tagsByCommit: stream(tagsByCommit)
-	};
+	});
 };

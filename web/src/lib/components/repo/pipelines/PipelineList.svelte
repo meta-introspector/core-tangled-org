@@ -19,7 +19,7 @@
 		pipelines: PipelineSummary[];
 		filtered?: boolean;
 		/** fork repo did -> `owner/name`, streams in behind the list */
-		forkLabels?: Promise<Record<string, string>>;
+		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
 	}
 
 	let {

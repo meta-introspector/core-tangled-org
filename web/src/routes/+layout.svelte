@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { page } from "$app/state";
-	import { goto, invalidateAll } from "$app/navigation";
+	import { afterNavigate, goto, invalidateAll } from "$app/navigation";
+	import { endNavigation } from "$lib/api/load";
 	import { resolve } from "$app/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import { AuthorizationError } from "@atcute/oauth-browser-client";
@@ -22,6 +23,9 @@
 	setContext(NOTIFICATIONS_KEY, notifications);
 
 	const resumed = untrack(() => resumeSignIn(auth, page.url.pathname));
+
+	// closing the window on commit gives the next navigation its own
+	afterNavigate(endNavigation);
 
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;

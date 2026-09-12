@@ -4,7 +4,7 @@ import { count } from "$lib/api/count";
 import { ISSUE_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import type { IssueListPage } from "$lib/api/issue";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { rkeyFromUri } from "$lib/api/uri";
 import type { IssueSummary } from "$lib/components/repo/types";
 import { offsetFor, pageCount, pageParam } from "$lib/pagination";
@@ -71,12 +71,12 @@ export const load: PageLoad = async (event) => {
 		return countPromise.then((c) => pageCount(c, ISSUE_LIMIT));
 	});
 
-	return {
+	return settle({
 		state: state as "open" | "closed",
 		page,
 		pageCount: stream(pages),
 		issues: stream(issues),
 		openCount: stream(Promise.resolve(parent.counts).then((c) => c.issues)),
 		closedCount: stream(closedCount)
-	};
+	});
 };

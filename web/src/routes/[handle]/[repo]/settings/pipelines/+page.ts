@@ -1,5 +1,5 @@
 import { createBobbinClient } from "$lib/api/client";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { availableSpindles } from "$lib/api/repoCreationTargets";
 import type { PageLoad } from "./$types";
 
@@ -12,5 +12,5 @@ export const load: PageLoad = async (event) => {
 		serviceUrl: parent.publicConfig.bobbinUrl,
 		fetch: event.fetch
 	});
-	return { spindles: stream(availableSpindles(ctx, viewerDid).catch(() => [])) };
+	return settle({ spindles: stream(availableSpindles(ctx, viewerDid).catch(() => [])) });
 };

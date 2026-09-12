@@ -1,7 +1,7 @@
 import { createBobbinClient } from "$lib/api/client";
 import { branches, gitTarget } from "$lib/api/gitclient";
 import { DEFAULT_LABEL_OWNER, listLabelDefinitions, type LabelView } from "$lib/api/labels";
-import { stream } from "$lib/api/load";
+import { settle, stream } from "$lib/api/load";
 import { sortBranches, toBranchSummary } from "$lib/api/repo";
 import { REF_LIMIT } from "$lib/api/repoIndex";
 import type { PageLoad } from "./$types";
@@ -32,5 +32,5 @@ export const load: PageLoad = async (event) => {
 		.then(([defaults, custom]): RepoLabels => ({ defaults, custom }))
 		.catch((): RepoLabels => ({ defaults: [], custom: [] }));
 
-	return { branches: stream(branchNames), labels: stream(labels) };
+	return settle({ branches: stream(branchNames), labels: stream(labels) });
 };

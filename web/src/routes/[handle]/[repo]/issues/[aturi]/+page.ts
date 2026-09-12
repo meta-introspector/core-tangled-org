@@ -9,7 +9,7 @@ import { listIssueStates, type IssueRecord } from "$lib/api/issue";
 import type { ReactionListPage, ReactionRecord } from "$lib/api/reaction";
 import type { RecordView } from "$lib/api/records";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { httpStatusFor, stream } from "$lib/api/load";
+import { httpStatusFor, settle, stream } from "$lib/api/load";
 import { renderMarkup } from "$lib/markup";
 import type { MarkupContext } from "$lib/markup/paths";
 import {
@@ -186,5 +186,5 @@ export const load: PageLoad = async (event) => {
 		initialResult = resolved;
 	}
 
-	return { page: stream(page), initialResult };
+	return settle({ page: stream(page), initialResult });
 };

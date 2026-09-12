@@ -5,7 +5,7 @@ import { knotMirrorTarget } from "$lib/api/gitclient";
 import { commitAtRef, mirrorChangeId, toMirrorCommitDetail } from "$lib/api/gitmirror";
 import { formatPatchUrl } from "$lib/api/knotmirror";
 import { getPatchStream } from "$lib/api/patchStream";
-import { stream, toHttpError } from "$lib/api/load";
+import { settle, stream, toHttpError } from "$lib/api/load";
 import {
 	cappedFetch,
 	isDiffTooLarge,
@@ -104,9 +104,9 @@ export const load: PageLoad = async (event) => {
 		return { did: author.authorDid, handle: author.authorHandle };
 	});
 
-	return {
+	return settle({
 		ref: event.params.ref,
 		commitPage: stream(commitPage),
 		author: stream(authorPromise)
-	};
+	});
 };
