@@ -329,6 +329,20 @@ impl IdentityResolver {
     }
 
     pub fn observe(&self, did: Did<DefaultStr>, handle: Handle<DefaultStr>) {
+        let (inactive, incomplete) = self
+            .by_did
+            .read_sync(&did, |_, state| match state {
+                IdentityState::Inactive => (true, false),
+                IdentityState::Cached(doc) => (false, doc.pds.is_none()),
+            })
+            .unwrap_or((false, false));
+        if inactive {
+            self.refresh(&did);
+            return;
+        }
+        if incomplete {
+            self.refresh(&did);
+        }
         self.observe_doc(MiniDoc {
             did,
             handle,
@@ -443,7 +457,10 @@ impl IdentityResolver {
         match identifier {
             AtIdentifier::Did(did) => match self.by_did.get_sync(did).as_deref() {
                 Some(IdentityState::Cached(doc)) => Ok(Some(doc.clone())),
-                Some(IdentityState::Inactive) => Err(IdentityResolveError::NotFound),
+                Some(IdentityState::Inactive) => {
+                    self.refresh(did);
+                    Ok(None)
+                }
                 None => Ok(None),
             },
             AtIdentifier::Handle(handle) => {
@@ -544,7 +561,10 @@ impl IdentityResolver {
             .expect("identity mutation mutex poisoned");
         let (did, handle) = match self.by_did.entry_sync(doc.did.clone()) {
             MapEntry::Occupied(occupied) => match occupied.get() {
-                IdentityState::Inactive => return Err(IdentityResolveError::NotFound),
+                IdentityState::Inactive => {
+                    self.refresh(&doc.did);
+                    return Err(IdentityResolveError::NotFound);
+                }
                 IdentityState::Cached(current) => return Ok(current.clone()),
             },
             MapEntry::Vacant(vacant) => {
@@ -1004,6 +1024,115 @@ mod tests {
             handle("ptr.pet")
         );
         assert_eq!(resolver.stats().warm_failed, 1);
+    }
+
+    #[tokio::test]
+    async fn a_deactivated_did_reverifies_on_read() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", "did:plc:dawn"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                "did": "did:plc:dawn",
+                "handle": "ptr.pet",
+                "pds": "https://pds.example.com"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:dawn");
+        resolver.deactivate(identity.clone());
+
+        assert_eq!(
+            resolver.get_by_did(&identity),
+            Err(IdentityResolveError::NotFound),
+            "the read queues a revalidation instead of waiting on it"
+        );
+        assert_eq!(resolver.stats().warm_queued, 1);
+
+        drain_warming(&resolver, &identity).await;
+
+        let doc = resolver.get_by_did(&identity).unwrap();
+        assert_eq!(doc.handle, handle("ptr.pet"));
+        assert_eq!(
+            doc.pds,
+            Some(Url::parse("https://pds.example.com").unwrap())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_deactivated_did_that_stays_dead_is_not_refetched_per_read() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .respond_with(ResponseTemplate::new(404))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:gone");
+        resolver.deactivate(identity.clone());
+
+        for _ in 0..3 {
+            assert_eq!(
+                resolver.get_by_did(&identity),
+                Err(IdentityResolveError::NotFound)
+            );
+        }
+        assert_eq!(resolver.stats().warm_queued, 1);
+        drain_warming(&resolver, &identity).await;
+
+        for _ in 0..3 {
+            assert_eq!(
+                resolver.get_by_did(&identity),
+                Err(IdentityResolveError::NotFound)
+            );
+        }
+        let stats = resolver.stats();
+        assert_eq!(stats.warm_queued, 1);
+        assert_eq!(stats.warm_failed, 1);
+    }
+
+    #[tokio::test]
+    async fn a_handle_lookup_for_a_deactivated_did_queues_a_revalidation() {
+        let server = MockServer::start().await;
+        for identifier in ["dawn.example.com", "did:plc:dawn"] {
+            Mock::given(method("GET"))
+                .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+                .and(query_param("identifier", identifier))
+                .respond_with(ResponseTemplate::new(200).set_body_json(serde_json::json!({
+                    "did": "did:plc:dawn",
+                    "handle": "dawn.example.com",
+                    "pds": "https://pds.example.com"
+                })))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+
+        let resolver = hydrant_backed(&server);
+        let identity = did("did:plc:dawn");
+        resolver.observe(identity.clone(), handle("dawn.example.com"));
+        resolver.deactivate(identity.clone());
+
+        assert_eq!(
+            resolver
+                .resolve_minidoc(&AtIdentifier::Handle(handle("dawn.example.com")))
+                .await,
+            Err(IdentityResolveError::NotFound)
+        );
+        assert_eq!(resolver.stats().warm_queued, 1);
+
+        drain_warming(&resolver, &identity).await;
+
+        let doc = resolver
+            .resolve_minidoc(&AtIdentifier::Handle(handle("dawn.example.com")))
+            .await
+            .unwrap();
+        assert_eq!(doc.handle, handle("dawn.example.com"));
     }
 
     #[tokio::test]

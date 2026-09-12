@@ -1800,12 +1800,15 @@ mod tests {
     use bobbin_edge_index::Coverage;
     use bobbin_record_lru::{CacheCapacity, LruRecordStore, NoopRecordStore, RecordStore};
     use bobbin_runtime::{OsEntropy, RuntimeHasher, SystemClock, WsConnectFuture, WsTransport};
+    use bobbin_slingshot_client::SlingshotClient;
     use bobbin_types::search::NoopSearchSink;
     use jacquard_common::types::datetime::Datetime;
     use jacquard_common::types::handle::Handle;
     use jacquard_common::types::nsid::Nsid;
     use jacquard_common::types::tid::Tid;
     use serde_json::json;
+    use wiremock::matchers::{method, path, query_param};
+    use wiremock::{Mock, MockServer, ResponseTemplate};
 
     const VALID_CID: &str = "bafyreieqygohnz2zqyvtvktbjpvhutphobcmbsnt4q5lc36ri7vpcmoz4i";
 
@@ -1906,6 +1909,21 @@ mod tests {
 
     fn detached_identity() -> IdentityResolver {
         IdentityResolver::detached(RuntimeHasher::default())
+    }
+
+    async fn drain_identity_warming(identity: &Arc<IdentityResolver>) {
+        let settled_before = identity.stats().warm_resolved + identity.stats().warm_failed;
+        let cancel = CancellationToken::new();
+        let warmer = tokio::spawn(identity.clone().run_warming(cancel.clone()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while identity.stats().warm_resolved + identity.stats().warm_failed == settled_before {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("identity warmer never settled");
+        cancel.cancel();
+        warmer.await.unwrap();
     }
 
     fn parse_frame(value: serde_json::Value) -> HydrantFrame {
@@ -2820,6 +2838,99 @@ mod tests {
         assert_eq!(store.key_count(), 0);
         assert_eq!(cov.snapshot().last_cursor(), HydrantCursor::new(5));
         assert!(!cov.snapshot().is_ready());
+    }
+
+    #[tokio::test]
+    async fn identity_frames_refresh_incomplete_docs_and_observe_complete_ones() {
+        let server = MockServer::start().await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", "did:plc:cached"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "did": "did:plc:cached",
+                "handle": "cached.example.com",
+                "pds": "https://cached-pds.example.com"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+        Mock::given(method("GET"))
+            .and(path("/xrpc/blue.microcosm.identity.resolveMiniDoc"))
+            .and(query_param("identifier", "did:plc:inactive"))
+            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+                "did": "did:plc:inactive",
+                "handle": "inactive.example.com",
+                "pds": "https://inactive-pds.example.com"
+            })))
+            .expect(1)
+            .mount(&server)
+            .await;
+
+        let (store, issue_states, pull_statuses, coverage, resolver) = fresh();
+        let identity = Arc::new(IdentityResolver::with_slingshot(
+            SlingshotClient::with_default_http(Url::parse(&server.uri()).unwrap()).unwrap(),
+            Arc::new(SystemClock::new()),
+            RuntimeHasher::default(),
+        ));
+        let records = NoopRecordStore;
+        let search = NoopSearchSink;
+        let ctx = PipelineCtx {
+            resolver: &resolver,
+            identity: &identity,
+            store: &store,
+            issue_states: &issue_states,
+            pull_statuses: &pull_statuses,
+            coverage: &coverage,
+            records: &records,
+            search: &search,
+            shadow: None,
+            buffer: None,
+            knot_registry: None,
+            knot_gate: None,
+            settlements: None,
+        };
+        let apply = async |frame: HydrantFrame| {
+            let pending = prepare_frame(frame, &ctx, now()).await;
+            let pending = resolve_pending(pending, &ctx).await;
+            commit_pending(pending, &ctx).await;
+        };
+
+        let cached = Did::new_static("did:plc:cached").unwrap();
+        identity
+            .resolve_minidoc(&AtIdentifier::Did(cached.clone()))
+            .await
+            .unwrap();
+        apply(parse_frame(json!({
+            "id": 1,
+            "type": "identity",
+            "identity": {"did": "did:plc:cached", "handle": "renamed.example.com"}
+        })))
+        .await;
+        let cached_doc = identity.get_by_did(&cached).unwrap();
+        assert_eq!(cached_doc.handle.as_ref(), "renamed.example.com");
+        assert_eq!(
+            cached_doc.pds,
+            Some(Url::parse("https://cached-pds.example.com").unwrap())
+        );
+        assert_eq!(identity.stats().warm_queued, 0);
+
+        let inactive = Did::new_static("did:plc:inactive").unwrap();
+        identity.deactivate(inactive.clone());
+        apply(parse_frame(json!({
+            "id": 2,
+            "type": "identity",
+            "identity": {"did": "did:plc:inactive", "handle": "frame.example.com"}
+        })))
+        .await;
+        assert_eq!(identity.stats().warm_queued, 1);
+        drain_identity_warming(&identity).await;
+
+        let rehydrated = identity.get_by_did(&inactive).unwrap();
+        assert_eq!(rehydrated.handle.as_ref(), "inactive.example.com");
+        assert_eq!(
+            rehydrated.pds,
+            Some(Url::parse("https://inactive-pds.example.com").unwrap())
+        );
     }
 
     #[tokio::test]
