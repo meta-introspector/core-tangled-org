@@ -2,32 +2,24 @@
 
 import {
 	getSharedHighlighter,
-	registerCustomCSSVariableTheme,
 	type FileDiffOptions,
 	type FileOptions,
 	type VirtualFileMetrics
 } from "@pierre/diffs";
 import { browser } from "$app/environment";
 import diffShadowCSS from "$lib/components/repo/pierreDiff.css?raw";
+import { SYNTAX_THEME_NAME } from "$lib/syntax";
 import type { WorkerPoolManager } from "@pierre/diffs/worker";
 
 // pierre's two diff layouts, threaded from the ?diff= url param down to the
 // FileDiff instances
 export type DiffStyle = NonNullable<FileDiffOptions<undefined, undefined>["diffStyle"]>;
 
-export const PIERRE_THEME_NAME = "tangled";
-
-registerCustomCSSVariableTheme(PIERRE_THEME_NAME, {
-	background: "#ffffff",
-	foreground: "#4c4f69"
-});
-
-// pierre skips highlighting lines past 1e3 chars by default.
-// lockfiles however do not care...
+// pierre stops highlighting after 1000 characters, lockfiles often run longer
 const PIERRE_TOKENIZE_MAX_LINE_LENGTH = 5000;
 
 const PIERRE_BASE_OPTIONS = {
-	theme: PIERRE_THEME_NAME,
+	theme: SYNTAX_THEME_NAME,
 	themeType: "system",
 	tokenizeMaxLineLength: PIERRE_TOKENIZE_MAX_LINE_LENGTH
 } as const;
@@ -92,7 +84,7 @@ const createWorkerPool = async (): Promise<WorkerPoolManager | undefined> => {
 				totalASTLRUCacheSize: 24
 			},
 			highlighterOptions: {
-				theme: PIERRE_THEME_NAME,
+				theme: SYNTAX_THEME_NAME,
 				useTokenTransformer: false,
 				lineDiffType: "word-alt",
 				maxLineDiffLength: 1000,
@@ -117,10 +109,8 @@ export const getPierreWorkerPool = (): Promise<WorkerPoolManager | undefined> =>
 	return (workerPoolPromise ??= createWorkerPool());
 };
 
-// a renderer with a missing language paints plain text first and swaps in
-// the highlight, but only once the shared highlighter is up. before that the
-// first render waits on the shiki import and paints nothing, so warm it here
-if (browser) void getSharedHighlighter({ themes: [PIERRE_THEME_NAME], langs: [] });
+// without this warmup pierre's first render of a missing language is blank
+if (browser) void getSharedHighlighter({ themes: [SYNTAX_THEME_NAME], langs: [] });
 
 export const PIERRE_VALIDATE_ITEM_HEIGHTS =
 	import.meta.env.DEV && browser && new URLSearchParams(location.search).has("diffmetrics");

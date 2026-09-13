@@ -1,5 +1,4 @@
 import type { Action } from "svelte/action";
-import { PIERRE_THEME_NAME } from "$lib/components/repo/pierre";
 
 const BLOCK = /<pre><code class="language-([^"]+)">([\s\S]*?)<\/code><\/pre>/g;
 
@@ -36,21 +35,25 @@ const INNER = /<code[^>]*>([\s\S]*)<\/code>\s*<\/pre>/;
 
 type Highlighter = Awaited<ReturnType<typeof import("@pierre/diffs").getSharedHighlighter>>;
 
-const loadHighlighter = async (langs: string[]): Promise<Highlighter | null> => {
+type Loaded = { highlighter: Highlighter; theme: string };
+
+// importing this lazily keeps shiki out of markdown pages with no code
+const loadHighlighter = async (langs: string[]): Promise<Loaded | null> => {
 	try {
-		const { getSharedHighlighter } = await import("@pierre/diffs");
-		return await getSharedHighlighter({ themes: [PIERRE_THEME_NAME], langs });
+		const { SYNTAX_THEME_NAME, getSharedHighlighter } = await import("$lib/syntax");
+		const highlighter = await getSharedHighlighter({ themes: [SYNTAX_THEME_NAME], langs });
+		return { highlighter, theme: SYNTAX_THEME_NAME };
 	} catch {
 		return null;
 	}
 };
 
-const highlightInner = (highlighter: Highlighter, code: string, lang: string): string | null => {
+const highlightInner = (loaded: Loaded, code: string, lang: string): string | null => {
 	let full: string;
 	try {
-		full = highlighter.codeToHtml(code, {
+		full = loaded.highlighter.codeToHtml(code, {
 			lang,
-			theme: PIERRE_THEME_NAME,
+			theme: loaded.theme,
 			defaultColor: false,
 			cssVariablePrefix: "--diffs-token-"
 		});
@@ -71,13 +74,13 @@ export const highlightCodeblocks = async (html: string): Promise<string> => {
 	});
 	if (blocks.length === 0) return html;
 
-	const highlighter = await loadHighlighter([...new Set(blocks.map((block) => block.lang))]);
-	if (!highlighter) return html;
+	const loaded = await loadHighlighter([...new Set(blocks.map((block) => block.lang))]);
+	if (!loaded) return html;
 
 	const swapped = new Map<string, string>();
 	for (const block of blocks) {
 		if (swapped.has(block.raw)) continue;
-		const inner = highlightInner(highlighter, block.code, block.lang);
+		const inner = highlightInner(loaded, block.code, block.lang);
 		if (inner !== null)
 			swapped.set(
 				block.raw,
@@ -121,16 +124,14 @@ export const enhanceCodeblocks: Action<HTMLElement, unknown> = (node) => {
 
 		await idle();
 		if (cancelled || !node.isConnected) return;
-		const highlighter = await loadHighlighter([
-			...new Set(targets.map((target) => target.lang))
-		]);
-		if (!highlighter || cancelled) return;
+		const loaded = await loadHighlighter([...new Set(targets.map((target) => target.lang))]);
+		if (!loaded || cancelled) return;
 
 		for (const target of targets) {
 			if (cancelled || !target.code.isConnected) continue;
 			// a re-render may have highlighted it since
 			if (target.code.querySelector("span") !== null) continue;
-			const inner = highlightInner(highlighter, target.text, target.lang);
+			const inner = highlightInner(loaded, target.text, target.lang);
 			if (inner !== null) target.code.innerHTML = inner;
 		}
 	};
