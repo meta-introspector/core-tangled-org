@@ -34,6 +34,7 @@
 		blobUrl?: (key: string) => string | undefined;
 		headerActions?: Snippet<[string]>;
 		diffStyle?: DiffStyle;
+		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;
 		onWant?: (key: string) => void;
@@ -48,6 +49,7 @@
 		blobUrl,
 		headerActions,
 		diffStyle = "unified",
+		wrap = false,
 		isOpen,
 		onSetOpen,
 		onWant,
@@ -103,8 +105,8 @@
 		headers.delete(id);
 	};
 
-	const codeViewOptions = (style: DiffStyle) => ({
-		...pierreCodeViewOptions(style),
+	const codeViewOptions = (style: DiffStyle, forWrap: boolean) => ({
+		...pierreCodeViewOptions(style, forWrap),
 		disableFileHeader: false,
 		// Presence of renderCustomHeader activates custom-header slot in Pierre's renderer.
 		renderCustomHeader: () => undefined,
@@ -183,7 +185,7 @@
 			const pool = await getPierreWorkerPool();
 			if (disposed || !root) return;
 
-			const instance = new CodeView(codeViewOptions(diffStyle), pool, true);
+			const instance = new CodeView(codeViewOptions(diffStyle, wrap), pool, true);
 
 			let filled = false;
 			instance.setSlotCoordinator({
@@ -213,6 +215,7 @@
 			scroller = element;
 			instance.setItems(files.map(itemOf));
 			appliedStyle = untrack(() => diffStyle);
+			appliedWrap = untrack(() => wrap);
 			appliedFiles = files;
 			instance.render(true);
 			view = instance;
@@ -330,14 +333,16 @@
 	});
 
 	let appliedStyle: DiffStyle | undefined;
+	let appliedWrap: boolean | undefined;
 	let appliedFiles: CodeViewFile[] | undefined;
 	$effect(() => {
 		const instance = view;
 		if (!instance) return;
-		if (appliedStyle !== diffStyle) {
+		if (appliedStyle !== diffStyle || appliedWrap !== wrap) {
 			appliedStyle = diffStyle;
+			appliedWrap = wrap;
 			appliedFiles = files;
-			instance.setOptions(codeViewOptions(diffStyle));
+			instance.setOptions(codeViewOptions(diffStyle, wrap));
 			instance.setItems(files.map(itemOf));
 		} else if (appliedFiles !== files) {
 			appliedFiles = files;

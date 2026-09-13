@@ -37,13 +37,13 @@ export const clearPierreRender = (host: HTMLElement): void => {
 };
 
 // Pierre's CodeView accepts only a strict subset of Diff options.
-export const pierreCodeViewOptions = (style: DiffStyle) => ({
+export const pierreCodeViewOptions = (style: DiffStyle, wrap: boolean = false) => ({
 	...PIERRE_BASE_OPTIONS,
 	diffStyle: style,
 	diffIndicators: "bars" as const,
 	lineDiffType: "word-alt" as const,
 	hunkSeparators: "line-info" as const,
-	overflow: "scroll" as const,
+	overflow: wrap ? ("wrap" as const) : ("scroll" as const),
 	unsafeCSS: diffShadowCSS
 });
 

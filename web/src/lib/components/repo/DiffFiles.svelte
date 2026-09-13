@@ -16,6 +16,7 @@
 		deps: RepoDiffDeps;
 		diff: RepoDiff;
 		diffStyle?: DiffStyle;
+		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
 		onSetOpen?: (key: string, open: boolean) => void;
 		/** the whole diff in one request, when the route knows where to get it */
@@ -30,6 +31,7 @@
 		deps,
 		diff,
 		diffStyle = "unified",
+		wrap = false,
 		isOpen = () => true,
 		onSetOpen,
 		patchUrl,
@@ -160,6 +162,7 @@
 		files={viewFiles}
 		entry={(key) => entries.get(key)}
 		{diffStyle}
+		{wrap}
 		{isOpen}
 		onSetOpen={(key, open) => onSetOpen?.(key, open)}
 		{dockTop}

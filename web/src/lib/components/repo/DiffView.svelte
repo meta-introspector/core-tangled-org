@@ -12,6 +12,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
+	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "$lib/components/repo/DiffFiles.svelte";
@@ -37,6 +38,7 @@
 		/** set when the route persists the style in its url: the buttons become
 		    links and this component stops keeping a second copy of the setting */
 		styleHref?: (style: DiffStyle) => string;
+		wrap?: boolean;
 		downloadUrls?: { patch: string; diff: string };
 		/** where the whole diff can be fetched in one go, preferred over the download url */
 		patchUrl?: string;
@@ -52,6 +54,7 @@
 		loading = false,
 		diffStyle: routeStyle = "unified",
 		styleHref,
+		wrap = $bindable(false),
 		downloadUrls,
 		patchUrl,
 		patch,
@@ -231,7 +234,7 @@
 							</span>
 						{/if}
 					</div>
-					<div class="flex gap-2">
+					<div class="flex items-center gap-2">
 						<Button
 							icon={allOpen ? FoldVertical : UnfoldVertical}
 							title={allOpen ? "Collapse lines" : "Expand lines"}
@@ -270,6 +273,9 @@
 								>
 							</Dropdown>
 						{/if}
+						<Checkbox bind:checked={wrap} class="px-2 text-foreground-muted">
+							Wrap
+						</Checkbox>
 						<ButtonGroup>
 							{#each ["unified", "split"] as const as style (style)}
 								<Button
@@ -306,6 +312,7 @@
 							{deps}
 							{diff}
 							{diffStyle}
+							{wrap}
 							{patch}
 							{dockTop}
 							onScrollExtent={(max) => (diffScroll = max)}
