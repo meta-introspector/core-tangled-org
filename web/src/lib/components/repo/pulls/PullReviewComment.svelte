@@ -9,7 +9,7 @@
 	import User from "$lib/components/ui/User.svelte";
 	import type { MarkupContext } from "$lib/markup";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
-	import { renderMarkdown } from "$lib/markup/markdown";
+	import { renderMarkup } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
 
 	interface Props {
@@ -33,7 +33,7 @@
 	}: Props = $props();
 
 	async function submit(body: string) {
-		const bodyHtml = await renderMarkdown(body, markup);
+		const bodyHtml = await renderMarkup(body, markup);
 		await onedit({ ...comment, body, bodyHtml });
 		editing = false;
 	}

@@ -5,11 +5,14 @@
 		@apply typography-paragraph-regular text-foreground-default;
 	}
 
-	.markup > :first-child {
+	.markup > :first-child,
+	/* the wrapper hides the render's first child from the rule above, so repeat it inside */
+	.markup > [data-markup-key] > :first-child {
 		@apply mt-0;
 	}
 
-	.markup > :last-child {
+	.markup > :last-child,
+	.markup > [data-markup-key] > :last-child {
 		@apply mb-0;
 	}
 
