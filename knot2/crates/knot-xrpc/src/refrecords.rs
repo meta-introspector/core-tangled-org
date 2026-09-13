@@ -3,6 +3,7 @@ use std::sync::Arc;
 use knot_git::{RefUpdate, Repo};
 use knot_record::chain;
 use knot_record::git_ref::{self, GIT_REF_COLLECTION};
+use knot_record::git_refs;
 use knot_runtime::{Clock, HttpTransport};
 use knot_types::{AccountDid, Oid, PushOptions, RefName, RepoDid};
 
@@ -38,15 +39,30 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
             return 0;
         }
     };
+    let refs_self = match git_refs::desired_record(git) {
+        Ok(record) => record,
+        Err(error) => {
+            tracing::error!(
+                repo = did.as_str(),
+                %error,
+                "the refs record wouldn't build, a restart resyncs it"
+            );
+            return 0;
+        }
+    };
     let mut emit = firehose::FirehoseEmit::new(&state.firehose, did, now);
     let chunks = match futures::executor::block_on(async {
-        match (chain::tip(git), records.is_empty()) {
+        match (chain::tip(git), records.is_empty() && refs_self.is_empty()) {
             (Ok(None), true) => Ok(Vec::new()),
             (Ok(None), false) => {
-                chain::materialize(git, did, &records, &signer, &mut emit, now).await
+                let seeded = records
+                    .into_iter()
+                    .chain(refs_self)
+                    .collect();
+                chain::materialize(git, did, &seeded, &signer, &mut emit, now).await
             }
             (Ok(Some(_)), _) => {
-                chain::sync(
+                let mut chunks = chain::sync(
                     git,
                     did,
                     std::slice::from_ref(
@@ -58,7 +74,20 @@ pub fn sync_refs<H: HttpTransport, C: Clock>(
                     &mut emit,
                     now,
                 )
-                .await
+                .await?;
+                chunks.extend(
+                    chain::sync(
+                        git,
+                        did,
+                        std::slice::from_ref(&git_refs::git_refs_collection()),
+                        &chain::in_tree(refs_self),
+                        &signer,
+                        &mut emit,
+                        now,
+                    )
+                    .await?,
+                );
+                Ok(chunks)
             }
             (Err(error), _) => Err(error),
         }
@@ -150,6 +179,24 @@ pub(crate) async fn sync_after<H: HttpTransport, C: Clock>(
     .await
     {
         tracing::warn!(repo = did.as_str(), %error, "the deleted branch's repository wouldn't open for its ref-record pass");
+    }
+}
+
+pub(crate) async fn sync_default_branch<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    did: &RepoDid,
+) {
+    let state = Arc::clone(state);
+    let layout = state.layout.clone();
+    let target = did.clone();
+    if let Err(error) = run_blocking(move || -> Result<(), XrpcError> {
+        let repo = layout.open(&target)?;
+        sync_refs(&state, &repo, &target, &[], None, &PushOptions::default());
+        Ok(())
+    })
+    .await
+    {
+        tracing::warn!(repo = did.as_str(), %error, "the repository wouldn't open for its default-branch record pass");
     }
 }
 

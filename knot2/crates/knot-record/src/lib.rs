@@ -2,6 +2,7 @@ pub mod blocks;
 pub mod chain;
 pub mod comment;
 pub mod git_ref;
+pub mod git_refs;
 pub mod issue;
 pub mod label;
 pub mod mst;

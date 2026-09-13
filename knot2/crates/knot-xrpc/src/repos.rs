@@ -383,6 +383,27 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
             }
             None => tail,
         };
+        let tail = match knot_record::git_refs::desired_record(&git) {
+            Ok(record) => match futures::executor::block_on(knot_record::chain::sync(
+                &git,
+                &did,
+                std::slice::from_ref(&knot_record::git_refs::git_refs_collection()),
+                &knot_record::chain::in_tree(record),
+                &knot_signer,
+                &mut emit,
+                now,
+            )) {
+                Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
+                Err(error) => {
+                    tracing::warn!(repo = %did, %error, "a new repo's refs record wouldn't project at birth; the boot pass or its first push resyncs it");
+                    tail
+                }
+            },
+            Err(error) => {
+                tracing::warn!(repo = %did, %error, "a new repo's refs record wouldn't build; the boot pass or its first push resyncs it");
+                tail
+            }
+        };
         emit.finish()?;
         crate::firehose::fulfill_identity(identity, &did, now);
         crate::firehose::fulfill_account(account, &did, true, None, now);

@@ -5476,6 +5476,7 @@ dependencies = [
  "knot-types",
  "proptest",
  "serde",
+ "serde_bytes",
  "serde_ipld_dagcbor",
  "serde_json",
  "tempfile",

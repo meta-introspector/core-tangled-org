@@ -63,7 +63,12 @@ fn json_of(ipld: &Ipld) -> Result<Value, String> {
             .ok_or_else(|| "a non-finite float in the record doesn't fit JSON".to_string()),
         Ipld::String(string) => Ok(Value::String(string.clone())),
         Ipld::Link(cid) => Ok(Value::String(cid.to_string())),
-        Ipld::Bytes(_) => Err("bytes in the record don't render as JSON".to_string()),
+        Ipld::Bytes(bytes) => {
+            use base64::Engine as _;
+            Ok(serde_json::json!({
+                "$bytes": base64::engine::general_purpose::STANDARD_NO_PAD.encode(bytes)
+            }))
+        }
         Ipld::List(items) => items
             .iter()
             .map(json_of)

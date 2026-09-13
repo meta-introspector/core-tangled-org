@@ -819,7 +819,7 @@ impl Repo {
             .map_err(|error: Arc<GitError>| GitError::Backend(error.to_string()))
     }
 
-    fn public_refs(&self) -> Result<Vec<RefRecord>, GitError> {
+    pub fn public_refs(&self) -> Result<Vec<RefRecord>, GitError> {
         self.references().map(|records| {
             records
                 .into_iter()

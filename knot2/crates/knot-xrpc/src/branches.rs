@@ -57,6 +57,8 @@ pub(crate) async fn set_default_branch<H: HttpTransport, C: Clock>(
     })
     .await?;
 
+    crate::refrecords::sync_default_branch(&state, &repo_did).await;
+
     Ok(ok_empty())
 }
 
