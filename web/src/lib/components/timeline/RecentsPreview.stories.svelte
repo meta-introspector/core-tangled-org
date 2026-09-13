@@ -38,6 +38,15 @@
 			title: "Runner leaks a tap device per cancelled job",
 			issueId: 9,
 			open: false
+		},
+		{
+			kind: "pull",
+			visited: "2025-05-31T14:30:00Z",
+			ownerHandle: "bob.tngl.sh",
+			repoName: "knot",
+			title: "Refuse a fetch when the owner signature is missing",
+			pullId: 31,
+			state: "open"
 		}
 	];
 
@@ -55,7 +64,7 @@
 
 <Story
 	name="Skeleton fixture"
-	args={{ items: items.slice(0, 3) }}
+	args={{ items: items.slice(0, 5) }}
 	parameters={{
 		bones: {
 			class: "w-full max-w-100"
@@ -65,7 +74,7 @@
 	{#snippet template()}
 		<div class="relative flex flex-col rounded-b bg-background-default">
 			<div class="absolute inset-y-0 w-px bg-border-default" style="left: 1.875rem"></div>
-			{#each items.slice(0, 3) as item (recentPath(item))}
+			{#each items.slice(0, 5) as item (recentPath(item))}
 				<RecentItem {item} />
 			{/each}
 		</div>

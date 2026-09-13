@@ -31,7 +31,7 @@
 
 <Story
 	name="Skeleton fixture"
-	args={{ signedIn: true, notifications: mockNotifications.slice(0, 3) }}
+	args={{ signedIn: true, notifications: mockNotifications.slice(0, 5) }}
 	parameters={{
 		bones: {
 			class: "w-full max-w-100 [&_a::after]:hidden"
@@ -40,7 +40,7 @@
 >
 	{#snippet template()}
 		<NotificationList
-			notifications={mockNotifications.slice(0, 3)}
+			notifications={mockNotifications.slice(0, 5)}
 			border={false}
 			grouped={false}
 		/>
