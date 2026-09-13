@@ -98,15 +98,35 @@
 		totalTags: 100,
 		refs: { ...content.refs, capped: true }
 	});
+	// the tree column has to reach the bottom of the commit column, or the grid
+	// stretches it and the skeleton shows a hole under the last row
 	const skeletonFiles: IndexContent["files"] = [
+		{ name: "api", kind: "directory", size: 0 },
 		{ name: "appview", kind: "directory", size: 0 },
 		{ name: "bobbin", kind: "directory", size: 0 },
 		{ name: "cmd", kind: "directory", size: 0 },
+		{ name: "crates", kind: "directory", size: 0 },
 		{ name: "docs", kind: "directory", size: 0 },
+		{ name: "knotserver", kind: "directory", size: 0 },
+		{ name: "lexicons", kind: "directory", size: 0 },
+		{ name: "nix", kind: "directory", size: 0 },
+		{ name: "ogre", kind: "directory", size: 0 },
+		{ name: "spindle", kind: "directory", size: 0 },
+		{ name: "sqlite", kind: "directory", size: 0 },
+		{ name: "types", kind: "directory", size: 0 },
 		{ name: "web", kind: "directory", size: 0 },
+		{ name: ".gitignore", kind: "file", size: 142 },
 		{ name: "AGENTS.md", kind: "file", size: 1842 },
+		{ name: "Cargo.lock", kind: "file", size: 96430 },
+		{ name: "Cargo.toml", kind: "file", size: 1204 },
 		{ name: "LICENSE", kind: "file", size: 1067 },
-		{ name: "README.md", kind: "file", size: 4280 }
+		{ name: "README.md", kind: "file", size: 4280 },
+		{ name: "buf.yaml", kind: "file", size: 331 },
+		{ name: "flake.lock", kind: "file", size: 12048 },
+		{ name: "flake.nix", kind: "file", size: 5327 },
+		{ name: "go.mod", kind: "file", size: 1860 },
+		{ name: "go.sum", kind: "file", size: 41122 },
+		{ name: "rust-toolchain.toml", kind: "file", size: 208 }
 	];
 	const skeletonCommits = Array.from({ length: 10 }, (_, index) => {
 		const commit = commits[index % commits.length]!;
