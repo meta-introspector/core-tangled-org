@@ -184,7 +184,7 @@
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
-					class="@container/toolbar flex min-h-12 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
+					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
 				>
 					<div class="{treeToggled === false ? '' : 'sm:pl-1'} flex items-center gap-3">
 						{#if treeToggled !== true}
