@@ -1,7 +1,6 @@
-import { createHmac } from "node:crypto";
 import { error } from "@sveltejs/kit";
+import { camoUrl } from "$lib/server/camo";
 import { signableTarget } from "$lib/server/camotarget";
-import { getConfig } from "$lib/server/config";
 import type { RequestHandler } from "./$types";
 
 // the signed url only changes when the secret does, so it can cache for a day
@@ -28,14 +27,13 @@ export const GET: RequestHandler = ({ params }) => {
 
 	// redirecting unsigned would make this an open redirect, so no secret means
 	// no images at all
-	const { camoUrl, camoSecret } = getConfig();
-	if (!camoSecret) error(404, "Camo is not configured");
+	const signed = camoUrl(target);
+	if (!signed) error(404, "Camo is not configured");
 
-	const signature = createHmac("sha256", camoSecret).update(target).digest("hex");
 	return new Response(null, {
 		status: 302,
 		headers: {
-			location: `${camoUrl}/${signature}/${hex}`,
+			location: signed,
 			"cache-control": `public, max-age=${MAX_AGE}`
 		}
 	});
