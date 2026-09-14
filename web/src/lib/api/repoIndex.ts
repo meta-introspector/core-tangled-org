@@ -66,7 +66,7 @@ export const classifyRepoAvailability = (
 	return attempts.every((result) => result.value === null) ? "unreachable" : "ok";
 };
 
-const toLanguageSlices = (languages: { name: string; size: number }[]): LanguageSlice[] => {
+export const toLanguageSlices = (languages: { name: string; size: number }[]): LanguageSlice[] => {
 	const sized = languages.filter((language) => language.size > 0);
 	const total = sized.reduce((sum, language) => sum + language.size, 0);
 	if (total === 0) return [];

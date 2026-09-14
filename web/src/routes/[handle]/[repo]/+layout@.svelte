@@ -37,6 +37,9 @@
 	});
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
 
+	const resolvedCounts = $derived(data.counts instanceof Promise ? null : data.counts);
+	const resolvedLanguages = $derived(data.languages instanceof Promise ? [] : data.languages);
+
 	// head tags render from params on client nav so streaming never blocks the commit
 	const paramFullName = $derived(
 		`${decodeURIComponent(page.params.handle ?? "")}/${decodeURIComponent(page.params.repo ?? "")}`
@@ -145,7 +148,12 @@
 		canonical={canonicalRepoUrl}
 		jsonLd={softwareSchema}
 		image={resolvedRepo || repoMeta
-			? repoCard((resolvedRepo || repoMeta)!, null, data.publicConfig?.ogreUrl)
+			? repoCard(
+					(resolvedRepo || repoMeta)!,
+					resolvedCounts,
+					data.publicConfig?.ogreUrl,
+					resolvedLanguages
+				)
 			: undefined}
 	/>
 {/if}

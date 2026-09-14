@@ -6,10 +6,12 @@ import { createBobbinClient } from "$lib/api/client";
 import { count } from "$lib/api/count";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
-import { gitTarget, resolveDefaultBranch } from "$lib/api/gitclient";
+import { gitTarget, languages as gitLanguages, resolveDefaultBranch } from "$lib/api/gitclient";
 import { getStarRkey } from "$lib/api/graph";
 import { resolveMiniDoc } from "$lib/api/identity";
-import { parallel, settle, stream, toHttpError } from "$lib/api/load";
+import { orNull, parallel, settle, stream, toHttpError } from "$lib/api/load";
+import { toLanguageSlices } from "$lib/api/repoIndex";
+import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
 import type { RecordView, RepoRecord } from "$lib/api/records";
 import { repoNameOf, resolveRepoByName, resolveRepoByRepoDid } from "$lib/api/repo";
 import { rkeyFromUri } from "$lib/api/uri";
@@ -150,6 +152,30 @@ export const load: LayoutLoad = async (event) => {
 		)
 	);
 
+	const isRepoRoot = event.route.id === "/[handle]/[repo]";
+
+	const toOgLanguages = (
+		languages: { name: string; size: number }[]
+	): { color: string; percentage: number }[] =>
+		toLanguageSlices(languages)
+			.slice(0, 5)
+			.map((s) => ({
+				color: LANGUAGE_COLORS[s.name] ?? LANGUAGE_COLOR_FALLBACK,
+				percentage: s.percentage
+			}));
+
+	const languagesPromise = isRepoRoot
+		? stream(
+				resolved.then(async ({ repo }) => {
+					if (!repo.repoDid) return [];
+					const branch = await repo.defaultBranch;
+					const git = gitTarget(parent.publicConfig, repo, event.fetch);
+					const result = await orNull(gitLanguages(git, branch));
+					return toOgLanguages(result?.languages ?? []);
+				})
+			)
+		: Promise.resolve([]);
+
 	const sourcePromise = stream(resolved.then(({ record }) => resolveSource(ctx, record.source)));
 
 	const viewerAccessPromise = stream(
@@ -161,9 +187,20 @@ export const load: LayoutLoad = async (event) => {
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
 			redirect(307, `/${canonical}/${event.params.repo}${event.url.search}`);
 		}
+		let counts: RepoCounts | null = null;
+		let languages: { color: string; percentage: number }[] = [];
+		if (isRepoRoot) {
+			// race initial stats for the crawler og card without blocking ssr on cold knots
+			const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));
+			[counts, languages] = await Promise.all([
+				Promise.race([orNull(countsPromise), timeout]),
+				Promise.race([orNull(languagesPromise), timeout]).then((res) => res ?? [])
+			]);
+		}
 		return settle({
 			repo,
-			counts: countsPromise,
+			counts: counts ?? countsPromise,
+			languages: languages.length > 0 ? languages : languagesPromise,
 			viewerStarRkey: viewerStarPromise,
 			viewerAccess: viewerAccessPromise,
 			source: sourcePromise
@@ -173,6 +210,7 @@ export const load: LayoutLoad = async (event) => {
 	return settle({
 		repo: repoPromise,
 		counts: countsPromise,
+		languages: languagesPromise,
 		viewerStarRkey: viewerStarPromise,
 		viewerAccess: viewerAccessPromise,
 		source: sourcePromise
