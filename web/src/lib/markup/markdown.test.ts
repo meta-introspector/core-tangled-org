@@ -83,6 +83,38 @@ describe("renderMarkdown", () => {
 		);
 	});
 
+	describe("pds blobs", () => {
+		const did = "did:plc:rhcxsdhvxax7ezkq6zbunls2";
+		const cid = "bafkreiae7chpercqitf5famazqcyvz2d6saohpksdcbbazu244v7q3af2u";
+
+		it("points a blob uri at the route that resolves the pds", async () => {
+			expect(await render(`![Image](blob+at://${did}/${cid})`)).toContain(
+				`src="/blob/${did}/${cid}"`
+			);
+		});
+
+		it("resolves blobs written as raw html and in a srcset", async () => {
+			expect(await render(`<img src="blob+at://${did}/${cid}">`)).toContain(
+				`src="/blob/${did}/${cid}"`
+			);
+			expect(await render(`<source srcset="blob+at://${did}/${cid} 2x">`)).toContain(
+				`srcset="/blob/${did}/${cid} 2x"`
+			);
+		});
+
+		it("keeps the route out of camo, the route signs for itself", async () => {
+			expect(await render(`![Image](blob+at://${did}/${cid})`, { camo: true })).toContain(
+				`src="/blob/${did}/${cid}"`
+			);
+		});
+
+		it("drops a blob uri that is not a did and a cid", async () => {
+			const html = await render("![Image](blob+at://nope/also-nope)");
+			expect(html).not.toContain("blob+at://");
+			expect(html).not.toContain("src=");
+		});
+	});
+
 	it("leaves off-site images alone when there is no camo", async () => {
 		expect(await render("![x](https://example.com/a.png)")).toContain(
 			'src="https://example.com/a.png"'
