@@ -56,6 +56,7 @@ const RECONNECT_INITIAL_DELAY: Duration = Duration::from_millis(500);
 const RECONNECT_MAX_DELAY: Duration = Duration::from_secs(30);
 const PING_INTERVAL: Duration = Duration::from_secs(20);
 const PONG_TIMEOUT: Duration = Duration::from_secs(15);
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
 const READY_SKEW: Duration = Duration::from_secs(60);
 const FRAME_CHANNEL_DEPTH: usize = 256;
 const CONTROL_CHANNEL_DEPTH: usize = 16;
@@ -127,6 +128,8 @@ pub enum IngestError {
     Extract(#[from] ExtractError),
     #[error("hydrant did not respond to ping within {0:?}")]
     PongTimeout(Duration),
+    #[error("hydrant did not finish the websocket handshake within {0:?}")]
+    ConnectTimeout(Duration),
     #[error("websocket send blocked for at least {0:?}, treating link as dead")]
     SendTimeout(Duration),
     #[error("hydrant disconnected because bobbin's stream consumer fell behind: {message}")]
@@ -143,6 +146,7 @@ pub enum DisconnectKind {
     Decode,
     InvalidAtUri,
     Extract,
+    ConnectTimeout,
     PongTimeout,
     SendTimeout,
     ConsumerTooSlow,
@@ -158,6 +162,7 @@ impl DisconnectKind {
             IngestError::Decode(_) => Self::Decode,
             IngestError::InvalidAtUri(_) => Self::InvalidAtUri,
             IngestError::Extract(_) => Self::Extract,
+            IngestError::ConnectTimeout(_) => Self::ConnectTimeout,
             IngestError::PongTimeout(_) => Self::PongTimeout,
             IngestError::SendTimeout(_) => Self::SendTimeout,
             IngestError::ConsumerTooSlow { .. } => Self::ConsumerTooSlow,
@@ -567,7 +572,10 @@ async fn run_session<S: SearchSink + 'static>(
         _ = runtime.cancel.cancelled() => {
             return SessionEnd { outcome: SessionOutcome::Empty, error: None };
         }
-        res = runtime.ws.connect(url) => res,
+        res = runtime.ws.connect(url) => res.map_err(IngestError::Network),
+        _ = runtime.clock.sleep(CONNECT_TIMEOUT) => {
+            Err(IngestError::ConnectTimeout(CONNECT_TIMEOUT))
+        }
     };
     let WsConn {
         sink: mut ws_sink,
@@ -577,7 +585,7 @@ async fn run_session<S: SearchSink + 'static>(
         Err(e) => {
             return SessionEnd {
                 outcome: SessionOutcome::Empty,
-                error: Some(IngestError::Network(e)),
+                error: Some(e),
             };
         }
     };
@@ -3207,6 +3215,61 @@ mod tests {
         let runtime = fresh_runtime(cancel.clone());
         let task = tokio::spawn(async move { run(cfg, runtime).await });
         tokio::time::advance(Duration::from_millis(10)).await;
+        cancel.cancel();
+        let outcome = tokio::time::timeout(Duration::from_secs(1), task)
+            .await
+            .expect("ingest must stop within timeout once cancel fires");
+        assert!(matches!(outcome, Ok(Ok(()))), "got {outcome:?}");
+    }
+
+    struct HangingWs;
+
+    impl WsTransport for HangingWs {
+        fn connect(&self, _url: Url) -> WsConnectFuture {
+            Box::pin(std::future::pending::<Result<WsConn, NetworkError>>())
+        }
+    }
+
+    /// one second at a time: a timer registered while the clock is jumping ahead
+    /// would otherwise be scheduled past the jump and never fire
+    async fn advance_secs(seconds: u64) {
+        for _ in 0..seconds {
+            tokio::time::advance(Duration::from_secs(1)).await;
+            for _ in 0..4 {
+                tokio::task::yield_now().await;
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_handshake_that_never_answers_is_retried_instead_of_wedging_the_stream() {
+        let cfg = IngestConfig::new(Url::parse("ws://127.0.0.1:1").expect("hydrant url"));
+        let cancel = CancellationToken::new();
+        let mut runtime = fresh_runtime(cancel.clone());
+        runtime.ws = Arc::new(HangingWs);
+        let disconnects = Arc::new(DisconnectSink::new());
+        runtime.disconnects = Some(disconnects.clone());
+        let task = tokio::spawn(async move { run(cfg, runtime).await });
+        tokio::task::yield_now().await;
+
+        advance_secs(CONNECT_TIMEOUT.as_secs() + 2).await;
+        assert_eq!(
+            disconnects.count(),
+            1,
+            "a connect that never answers must give up and report itself",
+        );
+
+        advance_secs(RECONNECT_MAX_DELAY.as_secs() + CONNECT_TIMEOUT.as_secs() + 2).await;
+        assert!(
+            disconnects.count() >= 2,
+            "a hung connect must not keep the ingest from trying again, got {} attempts",
+            disconnects.count(),
+        );
+        assert_eq!(
+            disconnects.snapshot().map(|s| s.kind),
+            Some(DisconnectKind::ConnectTimeout),
+        );
+
         cancel.cancel();
         let outcome = tokio::time::timeout(Duration::from_secs(1), task)
             .await
