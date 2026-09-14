@@ -26,7 +26,9 @@ export const GET: RequestHandler = async ({ params, fetch }) => {
 
 	// a pds the worker cannot be aimed at still serves the image itself, which
 	// is what dev runs on
-	const location = camoUrl(target.href) ?? target.href;
+	const signed = camoUrl(target.href);
+	if (!signed && config.camoSecret) error(404, "Not found");
+	const location = signed ?? target.href;
 	return new Response(null, {
 		status: 302,
 		headers: { location, "cache-control": `public, max-age=${MAX_AGE}` }

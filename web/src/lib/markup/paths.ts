@@ -58,7 +58,7 @@ const hostOf = (url: string): string | null => {
 };
 
 // camo wants the target hex encoded
-const toHex = (value: string): string =>
+export const toHex = (value: string): string =>
 	Array.from(new TextEncoder().encode(value), (byte) => byte.toString(16).padStart(2, "0")).join(
 		""
 	);
