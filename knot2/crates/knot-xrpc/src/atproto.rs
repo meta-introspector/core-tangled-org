@@ -9,6 +9,7 @@ use axum::response::{IntoResponse, Response};
 use bytes::Bytes;
 use cid::Cid;
 use futures::{StreamExt, TryStreamExt};
+use ipld_core::ipld::Ipld;
 
 use crate::query::ValidatedQuery;
 use jacquard_repo::RepoError;
@@ -42,6 +43,38 @@ fn repo_not_found(did: &str) -> XrpcError {
         XrpcError::REPO_NOT_FOUND,
         format!("couldn't find repo: {did}"),
     )
+}
+
+fn record_value(bytes: &[u8]) -> Result<Value, XrpcError> {
+    let decoded: Ipld = serde_ipld_dagcbor::from_slice(bytes)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    json_of(&decoded).map_err(XrpcError::internal)
+}
+
+fn json_of(ipld: &Ipld) -> Result<Value, String> {
+    match ipld {
+        Ipld::Null => Ok(Value::Null),
+        Ipld::Bool(boolean) => Ok(Value::Bool(*boolean)),
+        Ipld::Integer(integer) => serde_json::Number::from_i128(*integer)
+            .map(Value::Number)
+            .ok_or_else(|| "an integer in the record is out of range for JSON".to_string()),
+        Ipld::Float(float) => serde_json::Number::from_f64(*float)
+            .map(Value::Number)
+            .ok_or_else(|| "a non-finite float in the record doesn't fit JSON".to_string()),
+        Ipld::String(string) => Ok(Value::String(string.clone())),
+        Ipld::Link(cid) => Ok(Value::String(cid.to_string())),
+        Ipld::Bytes(_) => Err("bytes in the record don't render as JSON".to_string()),
+        Ipld::List(items) => items
+            .iter()
+            .map(json_of)
+            .collect::<Result<Vec<_>, _>>()
+            .map(Value::Array),
+        Ipld::Map(fields) => fields
+            .iter()
+            .map(|(key, value)| json_of(value).map(|value| (key.clone(), value)))
+            .collect::<Result<serde_json::Map<String, Value>, _>>()
+            .map(Value::Object),
+    }
 }
 
 fn record_not_found(uri: &str) -> XrpcError {
@@ -566,8 +599,7 @@ pub(crate) async fn repo_get_record<H: HttpTransport, C: Clock>(
                 );
                 record_not_found(&uri)
             })?;
-            let value: Value = serde_ipld_dagcbor::from_slice(&bytes)
-                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            let value = record_value(&bytes)?;
             Result::<(Cid, Value), XrpcError>::Ok((cid, value))
         })?;
         json(
@@ -653,8 +685,7 @@ pub(crate) async fn repo_list_records<H: HttpTransport, C: Clock>(
                             );
                             return Ok(None);
                         };
-                        let value: Value = serde_ipld_dagcbor::from_slice(&bytes)
-                            .map_err(|error| XrpcError::internal(error.to_string()))?;
+                        let value = record_value(&bytes)?;
                         Ok::<_, XrpcError>(Some((rkey, cid, value)))
                     }
                 })

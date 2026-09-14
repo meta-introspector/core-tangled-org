@@ -5,6 +5,7 @@ extern crate alloc;
 #[allow(
     clippy::absurd_extreme_comparisons,
     clippy::collapsible_if,
+    clippy::len_zero,
     clippy::manual_strip,
     clippy::needless_update,
     clippy::new_ret_no_self,

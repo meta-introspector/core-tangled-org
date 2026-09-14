@@ -15,10 +15,12 @@ use serde::{Deserialize, Serialize};
 
 mod common;
 use common::{
-    NoteCob, World, acc, at, grant, issue_at, issue_collection, issue_editing, issue_erasing,
-    issue_type_name, meta_home, named_registration, note_address, note_record, opening, own,
-    registration, repo_did, rkey, state_at, state_collection, state_type_name, tid,
+    NoteBody, NoteCob, World, acc, at, comment_at, comment_collection, contribution_of, erased,
+    grant, issue_at, issue_collection, issue_editing, issue_type_name, meta_home,
+    named_registration, note_address, note_record, own, reaction_collection, registration,
+    repo_did, rkey, state_at, state_collection, state_type_name, tid,
 };
+use knot_cobs::ReactionKind;
 
 #[derive(Serialize, Deserialize)]
 #[serde(tag = "op", content = "data", rename_all = "snake_case")]
@@ -608,7 +610,7 @@ fn recording_and_retaining_track_who_still_publishes_each_key() {
 }
 
 #[test]
-fn a_full_budget_reports_unheld_readings_and_then_refuses_to_grow_at_all() {
+fn full_budget_reports_unheld_readings_and_then_stops_growing_entirely() {
     let world = World::new();
     let index = world.index_within(KeyBudget::from_bytes(560));
     let fat = |seed: u8| OfferedKey::from_bytes(vec![seed; 48]);
@@ -780,7 +782,7 @@ fn an_unfolded_repo_keeps_the_pass_partial_and_an_unopenable_repo_never_grants()
     );
     assert!(
         !work.complete,
-        "a partial roll mustn't let the fill call the set complete, or the knot refuses a \
+        "a partial roll mustn't let the fill call the set complete, or the knot rejects a \
             pusher whose repo it never managed to read"
     );
 
@@ -1049,7 +1051,7 @@ fn an_account_the_knot_never_reads_stops_delaying_the_whole_set() {
     assert!(
         !pushers_complete(&index, at(0)),
         "an unread account mustn't count toward a complete set, or the knot refuses the keys \
-            it has yet to fetch"
+            the account publishes"
     );
     assert!(
         matches!(index.keys().work(at(299), sweep()), Resolved::Ready(work) if work.due.is_empty()),
@@ -1673,7 +1675,7 @@ fn assert_projections_agree(
     objects: &[CobId],
     addresses: &[RecordAddress],
 ) {
-    [issue_collection(), state_collection()]
+    [issue_collection(), state_collection(), comment_collection(), reaction_collection()]
         .into_iter()
         .for_each(|collection| {
             assert_eq!(
@@ -1714,16 +1716,21 @@ fn assert_projections_agree(
             cold.social_children_of(repo, at),
             "Incremental fold and cold fold disagree about children of {at}"
         );
-        [issue_collection(), state_collection()]
-            .into_iter()
-            .for_each(|collection| {
-                assert_eq!(
-                    incremental.social_latest_child(repo, at, &collection),
-                    cold.social_latest_child(repo, at, &collection),
-                    "Incremental replay and cold rebuild mustn't disagree about the latest \
+        [
+            issue_collection(),
+            state_collection(),
+            comment_collection(),
+            reaction_collection(),
+        ]
+        .into_iter()
+        .for_each(|collection| {
+            assert_eq!(
+                incremental.social_latest_child(repo, at, &collection),
+                cold.social_latest_child(repo, at, &collection),
+                "Incremental replay and cold rebuild mustn't disagree about the latest \
                         {collection} under {at}"
-                );
-            });
+            );
+        });
     });
 }
 
@@ -1819,6 +1826,140 @@ fn backdated_transition_still_ranks_latest_by_write_order() {
 }
 
 #[test]
+fn erased_subject_stops_answering_children_and_comment_keeps_serving() {
+    let (world, repo, issue_object) = kelp_issue();
+    let parent = issue_at("3lubrptx57d22");
+    let comment_object = world.comment(
+        &repo,
+        "3lubrptx57d33",
+        &acc("nel"),
+        1,
+        &parent,
+        "kelp reply",
+        20,
+    );
+    let index = world.index();
+    index.refresh_social(&repo).unwrap();
+    assert_eq!(
+        index.social_children_of(&repo, &parent),
+        Resolved::Ready(vec![comment_object]),
+        "while the issue exists, comments on it ought to be listed under it"
+    );
+    assert_eq!(
+        index.social_latest_child(&repo, &parent, &comment_collection()),
+        Resolved::Ready(Some(comment_at("3lubrptx57d33"))),
+        "the newest comment under the issue shoukd probably come back too"
+    );
+    let before =
+        state_of(&index, &repo, comment_object).expect("the index should contain the comment");
+
+    world.erase::<knot_cobs::Issue>(
+        &repo,
+        issue_object,
+        &acc("nel"),
+        version_of(&index, &repo, issue_object).expect("the issue should probably have a version"),
+        30,
+    );
+    index.refresh_social(&repo).unwrap();
+
+    assert_eq!(
+        index.social_children_of(&repo, &parent),
+        Resolved::Ready(Vec::new()),
+        "comments on a deleted issue mustn't be listed"
+    );
+    assert_eq!(
+        index.social_latest_child(&repo, &parent, &comment_collection()),
+        Resolved::Ready(None),
+        "nor should the newest comment be listed"
+    );
+    assert_eq!(
+        state_of(&index, &repo, comment_object),
+        Some(before),
+        "deleting the issue shouldn't change the comment's own record"
+    );
+    assert_eq!(
+        index.social_object_at(&repo, &comment_at("3lubrptx57d33")),
+        Resolved::Ready(Some(comment_object)),
+        "the comment should still be findable by address"
+    );
+}
+
+#[test]
+fn reaction_index_answers_live_reactions_only() {
+    let (world, repo, _issue) = kelp_issue();
+    let parent = issue_at("3lubrptx57d22");
+    let nels_like = world.reaction(
+        &repo,
+        "3lubrptx57d44",
+        &acc("nel"),
+        1,
+        &parent,
+        ReactionKind::Like,
+        20,
+    );
+    let olarens_like = world.reaction(
+        &repo,
+        "3lubrptx57d55",
+        &acc("olaren"),
+        2,
+        &parent,
+        ReactionKind::Like,
+        30,
+    );
+    let nels_heart = world.reaction(
+        &repo,
+        "3lubrptx57d66",
+        &acc("nel"),
+        3,
+        &parent,
+        ReactionKind::Heart,
+        40,
+    );
+    let index = world.index();
+    index.refresh_social(&repo).unwrap();
+    let cold = world.index();
+    cold.refresh_social(&repo).unwrap();
+
+    for (actor, kind, expected) in [
+        (&acc("nel"), ReactionKind::Like, Some(nels_like)),
+        (&acc("olaren"), ReactionKind::Like, Some(olarens_like)),
+        (&acc("nel"), ReactionKind::Heart, Some(nels_heart)),
+        (&acc("olaren"), ReactionKind::Heart, None),
+        (&acc("nel"), ReactionKind::Eyes, None),
+    ] {
+        assert_eq!(
+            index.social_live_reaction(&repo, &parent, actor, kind),
+            Resolved::Ready(expected),
+            "existing reactions have to be found by actor, subject, & kind"
+        );
+        assert_eq!(
+            index.social_live_reaction(&repo, &parent, actor, kind),
+            cold.social_live_reaction(&repo, &parent, actor, kind),
+            "an index rebuilt from scratch must match the incrementally updated index"
+        );
+    }
+
+    world.erase::<knot_cobs::Reaction>(
+        &repo,
+        nels_like,
+        &acc("nel"),
+        version_of(&index, &repo, nels_like).expect("the reaction should have a version"),
+        50,
+    );
+    index.refresh_social(&repo).unwrap();
+    assert_eq!(
+        index.social_live_reaction(&repo, &parent, &acc("nel"), ReactionKind::Like),
+        Resolved::Ready(None),
+        "a deleted reaction should probably stop being found"
+    );
+    assert_eq!(
+        index.social_live_reaction(&repo, &parent, &acc("olaren"), ReactionKind::Like),
+        Resolved::Ready(Some(olarens_like)),
+        "another actor's same-kind reaction should still be found"
+    );
+}
+
+#[test]
 fn untouched_repo_stays_warming_until_write_reaches_answer() {
     let (world, repo, object) = kelp_issue();
     let index = world.index();
@@ -1857,7 +1998,7 @@ fn untouched_repo_stays_warming_until_write_reaches_answer() {
     world.append_issue(
         &repo,
         object,
-        &issue_erasing(&acc("nel"), note_record("kelp forest").1, 30),
+        &erased(&acc("nel"), note_record("kelp forest").1, at(30)),
         Record::Tombstone,
         30,
     );
@@ -2033,7 +2174,7 @@ fn serving_bytes_answer_live_versions_and_erasure_frees_them() {
     world.append_issue(
         &repo,
         object,
-        &issue_erasing(&acc("nel"), note_record("kelp forest").1, 30),
+        &erased(&acc("nel"), note_record("kelp forest").1, at(30)),
         Record::Tombstone,
         30,
     );
@@ -2108,7 +2249,17 @@ fn unprojected_cob_skips_without_failing_repository() {
     let repo = repo_did("squid");
     world.seed_collaborator(&repo, "olaren");
     let object = world.issue(&repo, "3lubrptx57d22", &acc("nel"), 1, "kelp", 10);
-    let (note, note_body) = opening("3lubrptx57d33", &acc("nel"), 1, None, "foreign", 11);
+    let (note, note_body) = contribution_of::<NoteBody>(
+        "3lubrptx57d33",
+        &acc("nel"),
+        1,
+        None,
+        NoteBody {
+            text: "foreign".to_owned(),
+        },
+        "foreign",
+        at(11),
+    );
     let foreign = world.open_cob::<NoteCob>(&repo, &note, Record::version(note_body), 11);
     world.on_repo(&repo, foreign, &BadNote::Explode(0), 12);
 
@@ -2355,7 +2506,7 @@ fn a_change_that_opens_no_object_still_costs_the_repository_its_bytes() {
 
     world.open_issue(
         &repo,
-        &issue_erasing(&acc("nel"), note_record("kelp").1, 20),
+        &erased(&acc("nel"), note_record("kelp").1, at(20)),
         Record::Tombstone,
         20,
     );

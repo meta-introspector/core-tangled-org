@@ -5649,6 +5649,7 @@ dependencies = [
  "http",
  "http-body",
  "httpdate",
+ "ipld-core",
  "jacquard-axum",
  "jacquard-common",
  "jacquard-repo",

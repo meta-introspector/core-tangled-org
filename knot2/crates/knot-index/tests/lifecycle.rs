@@ -308,7 +308,7 @@ fn a_folded_repo_serves_while_unaccessed_repos_stay_warming() {
     assert_eq!(
         index.effective_collaborator(&repo_did("conch"), &acc("lyna")),
         Resolved::Warming,
-        "repo the index never folded cannot answer, so it fails closed"
+        "a repo the index never read can't be checked, so access must be denied"
     );
 }
 

@@ -12,16 +12,21 @@ use knot_cob::{
     Approved, ChangePayload, CobError, CobHome, CobStore, Materialized, Record, WriteContext,
 };
 use knot_cobs::{
-    Creation, Editing, Erasure, Issue, IssueChange, IssueCob, IssueStateChange, IssueStateCob,
-    SocialBody, SocialChange, SocialCob, Transition,
+    Comment, CommentChange, Creation, Editing, Erasure, Issue, IssueChange, IssueStateChange,
+    IssueStateCob, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject,
+    Transition,
 };
 use knot_git::Repo;
 use knot_index::{Resolved, SocialEntry};
 use knot_record::chain::{self, RecordOp};
+use knot_record::comment::{
+    CommentMarkup, CommentRecord, CommentRef, PullRoundIdx, comment_collection,
+};
 use knot_record::issue::{
     IssueProse, IssueRecord, IssueState, IssueStateRecord, IssueTitle, MarkdownBody,
     issue_collection, issue_state_collection,
 };
+use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_resource::StructureBytes;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
@@ -84,17 +89,14 @@ struct SwapInput {
 }
 
 impl SwapInput {
-    fn issue_edit_of(
+    fn edit_of(
         self,
-        on_state: &'static str,
+        editable: &RecordCollection,
     ) -> Result<(RepoDid, RecordRkey, RecordCid), XrpcError> {
         if self.swap_commit.is_some() {
             return Err(no_swap_commit());
         }
-        if self.collection == issue_state_collection() {
-            return Err(XrpcError::invalid_request(on_state));
-        }
-        if self.collection != issue_collection() {
+        if &self.collection != editable {
             return Err(rejected_collection(&self.collection));
         }
         let from = self
@@ -175,12 +177,7 @@ impl IssueDraft {
         collection: &RecordCollection,
     ) -> Result<IssueProse, XrpcError> {
         kind_matches(self.kind.as_ref(), collection)?;
-        if self.repo != *written_to {
-            return Err(XrpcError::invalid_request(format!(
-                "the record's repo is {}, and the write is for {}",
-                self.repo, written_to
-            )));
-        }
+        on_this_knot(&self.repo, written_to, "record")?;
         let unusable = |what: &'static str| {
             move |error| XrpcError::invalid_request(format!("{what} is unusable: {error}"))
         };
@@ -207,6 +204,151 @@ struct StateDraft {
     state: IssueState,
     #[serde(rename = "createdAt")]
     _created_at: serde::de::IgnoredAny,
+}
+
+#[derive(Deserialize)]
+struct StrongRefInput {
+    uri: AtUri<String>,
+    cid: crate::out::CidString,
+}
+
+impl StrongRefInput {
+    fn record(self, what: &'static str) -> Result<RecordCid, XrpcError> {
+        self.cid.record().ok_or_else(|| {
+            XrpcError::invalid_request(format!(
+                "a record CID is dag-cbor sha2-256, and {what}'s strongRef cid isn't"
+            ))
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct MarkupInput {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    text: String,
+    #[serde(default)]
+    original: Option<String>,
+    #[serde(default)]
+    blobs: Option<serde::de::IgnoredAny>,
+}
+
+impl MarkupInput {
+    fn parse(self) -> Result<CommentMarkup, XrpcError> {
+        kind_matches(
+            self.kind.as_ref(),
+            &knot_record::comment::markup_collection(),
+        )?;
+        if self.blobs.is_some() {
+            return Err(XrpcError::invalid_request(
+                "blobs are attachments, and this knot won't take them; please leave blobs out",
+            ));
+        }
+        let unusable = |what: &'static str| {
+            move |error| {
+                XrpcError::invalid_request(format!("comment body's {what} is unusable: {error}"))
+            }
+        };
+        let text = MarkdownBody::new(self.text).map_err(unusable("text"))?;
+        let original = self
+            .original
+            .map(MarkdownBody::new)
+            .transpose()
+            .map_err(unusable("original"))?;
+        Ok(CommentMarkup::new(text, original))
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CommentDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    subject: StrongRefInput,
+    #[serde(rename = "replyTo", default)]
+    reply_to: Option<StrongRefInput>,
+    body: MarkupInput,
+    #[serde(rename = "pullRoundIdx", default)]
+    pull_round_idx: Option<PullRoundIdx>,
+    #[serde(default)]
+    embed: Option<serde::de::IgnoredAny>,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
+}
+
+struct ParsedComment {
+    subject: CommentRef,
+    reply_to: Option<CommentRef>,
+    markup: CommentMarkup,
+}
+
+impl CommentDraft {
+    fn parse(self, written_to: &RepoDid) -> Result<ParsedComment, XrpcError> {
+        kind_matches(self.kind.as_ref(), &comment_collection())?;
+        if self.embed.is_some() {
+            return Err(XrpcError::invalid_request(
+                "embed is an attachment this knot won't store; please leave embed out",
+            ));
+        }
+        let subject = any_target(&self.subject.uri)?;
+        if subject.address.collection() != &issue_collection() {
+            return Err(XrpcError::invalid_request(format!(
+                "this knot only takes issues as comment subjects for now; the uri's collection \
+                 is {}",
+                subject.address.collection()
+            )));
+        }
+        on_this_knot(&subject.repo, written_to, "subject")?;
+        if self.pull_round_idx.is_some() {
+            return Err(XrpcError::invalid_request(
+                "pullRoundIdx belongs to a pull's submission round; this subject is an issue, \
+                 so please leave pullRoundIdx out",
+            ));
+        }
+        let reply_to = self
+            .reply_to
+            .map(|reply| -> Result<CommentRef, XrpcError> {
+                let target = target(&reply.uri, &comment_collection())?;
+                on_this_knot(&target.repo, written_to, "reply")?;
+                Ok(CommentRef::new(target.address, reply.record("the reply")?))
+            })
+            .transpose()?;
+        Ok(ParsedComment {
+            subject: CommentRef::new(subject.address, self.subject.record("the subject")?),
+            reply_to,
+            markup: self.body.parse()?,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ReactionDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    subject: AtUri<String>,
+    reaction: ReactionKind,
+    #[serde(rename = "createdAt")]
+    _created_at: serde::de::IgnoredAny,
+}
+
+impl ReactionDraft {
+    fn parse(self, written_to: &RepoDid) -> Result<(RecordAddress, ReactionKind), XrpcError> {
+        kind_matches(self.kind.as_ref(), &reaction_collection())?;
+        let subject = any_target(&self.subject)?;
+        on_this_knot(&subject.repo, written_to, "subject")?;
+        Ok((subject.address, self.reaction))
+    }
+}
+
+fn on_this_knot(repo: &RepoDid, written_to: &RepoDid, what: &'static str) -> Result<(), XrpcError> {
+    if repo == written_to {
+        return Ok(());
+    }
+    Err(XrpcError::invalid_request(format!(
+        "the write is for {written_to}, but the {what}'s repo is {repo}"
+    )))
 }
 
 #[derive(Serialize)]
@@ -250,27 +392,20 @@ struct Target {
 }
 
 fn target(uri: &AtUri<String>, collection: &RecordCollection) -> Result<Target, XrpcError> {
-    let repo = RepoDid::new(uri.authority().as_str())
-        .map_err(|_| XrpcError::invalid_request("uri authority must be a repository DID"))?;
-    let from_uri = uri
-        .collection()
-        .ok_or_else(|| XrpcError::invalid_request("the uri is missing a collection"))?;
-    if from_uri.as_str() != collection.as_str() {
+    let target = any_target(uri)?;
+    if target.address.collection() != collection {
         return Err(XrpcError::invalid_request(format!(
-            "the uri's collection is {from_uri}, and this procedure takes {collection}"
+            "this procedure takes {collection}; the uri's collection is {}",
+            target.address.collection()
         )));
     }
-    let rkey = uri
-        .rkey()
-        .ok_or_else(|| XrpcError::invalid_request("the uri is missing a record key"))
-        .and_then(|rkey| {
-            RecordRkey::new(rkey.as_ref())
-                .map_err(|_| XrpcError::invalid_request("record key isn't a TID this knot minted"))
-        })?;
-    Ok(Target {
-        repo,
-        address: RecordAddress::new(collection.clone(), rkey),
-    })
+    Ok(target)
+}
+
+fn any_target(uri: &AtUri<String>) -> Result<Target, XrpcError> {
+    let (repo, address) = RecordAddress::parse_at_uri(uri)
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+    Ok(Target { repo, address })
 }
 
 fn ready<T>(resolved: Resolved<T>, projection: &'static str) -> Result<T, XrpcError> {
@@ -484,10 +619,16 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
         change: SocialChange<B>,
         doing: Doing<'_>,
     ) -> Result<(CobId, ChangeId, CommitHead), XrpcError> {
-        let (record, op, amending, replaced) = match doing {
+        let (record, op, amending, replaced, verb) = match doing {
             Doing::Open { body } => {
                 let (record, placed) = Self::placed(body);
-                (record, RecordOp::Create { record: placed }, None, None)
+                (
+                    record,
+                    RecordOp::Create { record: placed },
+                    None,
+                    None,
+                    None,
+                )
             }
             Doing::Edit { object, from, body } => {
                 let (record, placed) = Self::placed(body);
@@ -499,6 +640,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                     },
                     Some(object),
                     Some(object),
+                    Some("edit"),
                 )
             }
             Doing::Erase { object, from } => (
@@ -506,6 +648,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 RecordOp::Delete { from },
                 Some(object),
                 None,
+                Some("erase"),
             ),
         };
         let adding = match &op {
@@ -531,13 +674,23 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 .map(|created| (created.object, created.tip))?,
             Some(object) => (
                 object,
-                store.append_approved::<SocialCob<B>>(
-                    &CobHome::from(self.repo),
-                    object,
-                    &approved,
-                    self.signer,
-                    self.now,
-                )?,
+                store
+                    .append_approved::<SocialCob<B>>(
+                        &CobHome::from(self.repo),
+                        object,
+                        &approved,
+                        self.signer,
+                        self.now,
+                    )
+                    .map_err(|error| match (verb, error) {
+                        (Some(verb), CobError::AppendRejected { .. }) => {
+                            XrpcError::forbidden(format!(
+                                "sorry, only its author or a moderator can {verb} this {}",
+                                noun_of(address.collection())
+                            ))
+                        }
+                        (_, other) => other.into(),
+                    })?,
             ),
         };
         let head = self.settled(object, &SocialChange::<B>::type_name(), || {
@@ -558,7 +711,7 @@ fn tree_body(
     version: RecordCid,
 ) -> Result<Option<RecordBody>, XrpcError> {
     let type_name = knot_types::TypeName::new(collection.as_str())
-        .map_err(|_| XrpcError::internal("a social collection is a type name"))?;
+        .expect("Record collection is a valid type name");
     let delta = store.changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?;
     Ok(delta
         .changes
@@ -757,16 +910,26 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         record,
     } = decode::<CreateRecordInput>(&body)?;
     if rkey.is_some()
-        && (collection == issue_state_collection() || collection == issue_collection())
+        && [
+            issue_state_collection(),
+            issue_collection(),
+            comment_collection(),
+            reaction_collection(),
+        ]
+        .contains(&collection)
     {
         return Err(XrpcError::invalid_request(format!(
-            "this knot mints the record key for {collection}; leave rkey out"
+            "this knot mints the record key for {collection}; please leave rkey out"
         )));
     }
     if collection == issue_state_collection() {
         state_open(&state, &headers, &method, repo, record).await
     } else if collection == issue_collection() {
         issue_open(&state, &headers, &method, repo, record).await
+    } else if collection == comment_collection() {
+        comment_open(&state, &headers, &method, repo, record).await
+    } else if collection == reaction_collection() {
+        reaction_open(&state, &headers, &method, repo, record).await
     } else {
         Err(rejected_collection(&collection))
     }
@@ -785,12 +948,16 @@ where
     B: SocialBody + Send + 'static,
     H: HttpTransport,
     C: Clock,
-    F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<(), XrpcError> + Send + 'static,
+    F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<Option<Written>, XrpcError>
+        + Send
+        + 'static,
 {
     let produces = record.cid();
     let address = RecordAddress::new(collection.clone(), state.rkeys.mint());
     on_repo(state, session, move |ledger, cx| {
-        admit(ledger, cx)?;
+        if let Some(answered) = admit(ledger, cx)? {
+            return Ok(answered);
+        }
         let change = SocialChange::Open {
             creation: Creation {
                 address: address.clone(),
@@ -826,28 +993,233 @@ async fn issue_open<H: HttpTransport, C: Clock>(
     )?
     .body()?;
     open(state, session, collection, None, record, Issue, |_, _| {
-        Ok(())
+        Ok(None)
     })
     .await
+}
+
+async fn comment_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = comment_collection();
+    let draft = typed::<CommentDraft>(record, &collection)?.parse(&repo)?;
+    let session = session(state, headers, method, repo).await?;
+    let subject = draft.subject.clone();
+    let reply = draft.reply_to.clone();
+    let record = CommentRecord::new(
+        session.repo.clone(),
+        draft.subject,
+        draft.markup,
+        draft.reply_to,
+        None,
+        session.now,
+        session.actor.clone(),
+    )?
+    .body()?;
+    let body = Comment {
+        subject: subject.cid(),
+        reply: reply.clone(),
+    };
+    open(
+        state,
+        session,
+        comment_collection(),
+        Some(subject.address().clone()),
+        record,
+        body,
+        move |ledger, _cx| {
+            standing_version(ledger, &subject, "subject")?;
+            reply
+                .as_ref()
+                .map(|reply| standing_version(ledger, reply, "reply"))
+                .transpose()?;
+            Ok(None)
+        },
+    )
+    .await
+}
+
+fn standing_version<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    reference: &CommentRef,
+    what: &'static str,
+) -> Result<(), XrpcError> {
+    let serving = live_record_at(ledger, reference.address())?
+        .version()
+        .ok_or_else(|| XrpcError::internal(format!("the current {what} is missing its version")))?;
+    if serving != reference.cid() {
+        return Err(XrpcError::invalid_request(format!(
+            "the {what}'s strongRef cid is {}, but the record at {} now has version {serving}",
+            reference.cid(),
+            reference.address().at_uri(ledger.repo),
+        )));
+    }
+    Ok(())
+}
+
+async fn reaction_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (subject, reaction) =
+        typed::<ReactionDraft>(record, &reaction_collection())?.parse(&repo)?;
+    let session = session(state, headers, method, repo).await?;
+    let record = ReactionRecord::new(
+        session.repo.clone(),
+        subject.clone(),
+        reaction,
+        session.now,
+        session.actor.clone(),
+    )?
+    .body()?;
+    open(
+        state,
+        session,
+        reaction_collection(),
+        Some(subject.clone()),
+        record,
+        Reaction { kind: reaction },
+        move |ledger, cx| {
+            live_record_at(ledger, &subject)?;
+            if !cx.permission().contributes().is_allowed() {
+                return Ok(None);
+            }
+            if let Some(object) = ready(
+                ledger.state.index.social_live_reaction(
+                    ledger.repo,
+                    &subject,
+                    cx.actor(),
+                    reaction,
+                ),
+                "social",
+            )? {
+                let address = ready(
+                    ledger.state.index.social_address_of(ledger.repo, object),
+                    "social",
+                )?
+                .ok_or_else(|| {
+                    XrpcError::internal("the matching reaction is missing its address")
+                })?;
+                let version = live_record_at(ledger, &address)?.version().ok_or_else(|| {
+                    XrpcError::internal("the matching reaction should have a version and doesn't")
+                })?;
+                return Ok(Some(wrote(ledger.repo, &address, version, &ledger.head()?)));
+            }
+            Ok(None)
+        },
+    )
+    .await
+}
+fn noun_of(collection: &RecordCollection) -> &'static str {
+    match collection.as_str() {
+        knot_record::issue::ISSUE_COLLECTION => "issue",
+        knot_record::comment::COMMENT_COLLECTION => "comment",
+        knot_record::reaction::REACTION_COLLECTION => "reaction",
+        _ => "record",
+    }
 }
 
 fn standing<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
-) -> Result<(CobId, knot_cobs::SocialObject), XrpcError> {
+) -> Result<(CobId, SocialObject), XrpcError> {
     let object = object_at(ledger.state, ledger.repo, address)?;
-    let (projected, _) = CobStore::new(ledger.git).materialize::<IssueCob>(object)?;
-    projected
+    let live = serving_object(ledger, address, object)?
+        .ok_or_else(|| deleted(ledger, address, XrpcError::not_found))?;
+    Ok((object, live))
+}
+
+fn describe(reply: Option<&CommentRef>, repo: &RepoDid) -> String {
+    reply.map_or_else(
+        || "without a reply".to_string(),
+        |reply| format!("{} at {}", reply.cid(), reply.address().at_uri(repo)),
+    )
+}
+
+fn live_record_at<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+) -> Result<SocialObject, XrpcError> {
+    let object = ready(
+        ledger.state.index.social_object_at(ledger.repo, address),
+        "social",
+    )?
+    .ok_or_else(|| {
+        XrpcError::invalid_request(format!(
+            "{} isn't a record on this knot",
+            address.at_uri(ledger.repo)
+        ))
+    })?;
+    serving_object(ledger, address, object)?
+        .ok_or_else(|| deleted(ledger, address, XrpcError::invalid_request))
+}
+
+fn deleted<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+    fail: fn(String) -> XrpcError,
+) -> XrpcError {
+    fail(format!(
+        "{} at {} was deleted",
+        noun_of(address.collection()),
+        address.at_uri(ledger.repo)
+    ))
+}
+
+fn serving_object<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+    object: CobId,
+) -> Result<Option<SocialObject>, XrpcError> {
+    Ok(materialized(ledger, address, object)?
+        .0
         .object()
         .filter(|live| !live.is_erased())
-        .cloned()
-        .map(|live| (object, live))
+        .cloned())
+}
+
+fn materialized<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    address: &RecordAddress,
+    object: CobId,
+) -> Result<(knot_cobs::SocialState, ChangeId), XrpcError> {
+    let type_name = TypeName::new(address.collection().as_str())
+        .expect("Record collection is a valid type name");
+    knot_cobs::social_state(&CobStore::new(ledger.git), &type_name, object)
+        .map_err(XrpcError::from)?
         .ok_or_else(|| {
-            XrpcError::not_found(format!(
-                "issue at {} was deleted",
-                address.at_uri(ledger.repo)
+            XrpcError::internal(format!(
+                "this knot didn't register a builder for {type_name}"
             ))
         })
+}
+
+fn opened_comment<H: HttpTransport, C: Clock>(
+    ledger: &Ledger<'_, H, C>,
+    object: CobId,
+) -> Result<Comment, XrpcError> {
+    let type_name = TypeName::new(knot_record::comment::COMMENT_COLLECTION)
+        .expect("Comment collection is a valid type name");
+    let root = CobStore::new(ledger.git)
+        .changes_of(&type_name, object, knot_cob::HistoryModel::Convergent, None)?
+        .changes
+        .into_iter()
+        .next()
+        .ok_or_else(|| XrpcError::internal("a comment object's root change went missing"))?;
+    match CommentChange::decode(root.payload()) {
+        Ok(SocialChange::Open { body, .. }) => Ok(body),
+        Ok(_) => Err(XrpcError::internal(
+            "a comment object's root change isn't the change that created it",
+        )),
+        Err(error) => Err(XrpcError::internal(error.to_string())),
+    }
 }
 pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
@@ -856,12 +1228,37 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let PutRecordInput { swap, record } = decode::<PutRecordInput>(&body)?;
-    let (repo, rkey, from) = swap.issue_edit_of("a state transition is created, never edited")?;
+    let SwapInput { collection, .. } = &swap;
+    match collection.as_str() {
+        knot_record::issue::ISSUE_STATE_COLLECTION => Err(XrpcError::invalid_request(
+            "a state transition is created, never edited",
+        )),
+        knot_record::reaction::REACTION_COLLECTION => Err(XrpcError::invalid_request(
+            "createRecord makes a reaction and deleteRecord renoves it; a reaction is never edited",
+        )),
+        knot_record::issue::ISSUE_COLLECTION => {
+            issue_put(&state, &headers, &method, swap, record).await
+        }
+        knot_record::comment::COMMENT_COLLECTION => {
+            comment_put(&state, &headers, &method, swap, record).await
+        }
+        _ => Err(rejected_collection(&swap.collection)),
+    }
+}
+
+async fn issue_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (repo, rkey, from) = swap.edit_of(&issue_collection())?;
     let collection = issue_collection();
     let prose = typed::<IssueDraft>(record, &collection)?.parse(&repo, &collection)?;
     let address = RecordAddress::new(collection, rkey);
-    let session = session(&state, &headers, &method, repo).await?;
-    on_repo(&state, session, move |ledger, cx| {
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
         let (object, live) = standing(ledger, &address)?;
         let record = IssueRecord::new(
             ledger.repo.clone(),
@@ -898,6 +1295,83 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     .await
 }
 
+async fn comment_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let (repo, rkey, from) = swap.edit_of(&comment_collection())?;
+    let collection = comment_collection();
+    let draft = typed::<CommentDraft>(record, &collection)?.parse(&repo)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
+        let (object, live) = standing(ledger, &address)?;
+        if live.parent() != Some(draft.subject.address()) {
+            let opened_on = live.parent().map_or_else(
+                || "wasn't created on a subject".to_string(),
+                |parent| format!("was created on {}", parent.at_uri(ledger.repo)),
+            );
+            return Err(XrpcError::invalid_request(format!(
+                "a comment's subject is set at creation: {} {}, and the edit's subject is {}",
+                address.at_uri(ledger.repo),
+                opened_on,
+                draft.subject.address().at_uri(ledger.repo),
+            )));
+        }
+        let opened = opened_comment(ledger, object)?;
+        if opened.subject != draft.subject.cid() {
+            return Err(XrpcError::invalid_request(format!(
+                "the edit's subject is {}, but this comment was created on {}; subject is set \
+                 at creation",
+                draft.subject.cid(),
+                opened.subject,
+            )));
+        }
+        if opened.reply != draft.reply_to {
+            return Err(XrpcError::invalid_request(format!(
+                "reply is set at creation: the comment was created {}, the edit's reply is {}",
+                describe(opened.reply.as_ref(), ledger.repo),
+                describe(draft.reply_to.as_ref(), ledger.repo),
+            )));
+        }
+        let record = CommentRecord::new(
+            ledger.repo.clone(),
+            draft.subject,
+            draft.markup,
+            draft.reply_to,
+            None,
+            live.created_at(),
+            cx.actor().clone(),
+        )?
+        .body()?;
+        let produces = record.cid();
+        let change: knot_cobs::CommentChange = SocialChange::Edit {
+            editing: Editing {
+                author: cx.actor().clone(),
+                from,
+                produces,
+                edited_at: ledger.now,
+            },
+            body: opened,
+        };
+        let (_, _, head) = ledger.write(
+            cx,
+            &address,
+            change,
+            Doing::Edit {
+                object,
+                from,
+                body: &record,
+            },
+        )?;
+        Ok(wrote(ledger.repo, &address, produces, &head))
+    })
+    .await
+}
+
 pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -905,14 +1379,42 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
     body: Bytes,
 ) -> Result<Response, XrpcError> {
     let swap = decode::<SwapInput>(&body)?;
-    let (repo, rkey, from) = swap.issue_edit_of(
-        "a state transition is created, never erased; erasing the issue erases the history",
-    )?;
-    let address = RecordAddress::new(issue_collection(), rkey);
-    let session = session(&state, &headers, &method, repo).await?;
-    on_repo(&state, session, move |ledger, cx| {
+    let SwapInput { collection, .. } = &swap;
+    match collection.as_str() {
+        knot_record::issue::ISSUE_STATE_COLLECTION => Err(XrpcError::invalid_request(
+            "a state transition is created, never erased; erasing the issue erases the history",
+        )),
+        knot_record::issue::ISSUE_COLLECTION => {
+            erase_of::<Issue, H, C>(&state, &headers, &method, swap).await
+        }
+        knot_record::comment::COMMENT_COLLECTION => {
+            erase_of::<Comment, H, C>(&state, &headers, &method, swap).await
+        }
+        knot_record::reaction::REACTION_COLLECTION => {
+            erase_of::<Reaction, H, C>(&state, &headers, &method, swap).await
+        }
+        _ => Err(rejected_collection(&swap.collection)),
+    }
+}
+
+async fn erase_of<B, H, C>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+) -> Result<Response, XrpcError>
+where
+    B: SocialBody + Send + 'static,
+    H: HttpTransport,
+    C: Clock,
+{
+    let collection = SocialCob::<B>::collection();
+    let (repo, rkey, from) = swap.edit_of(&collection)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
         let (object, _) = standing(ledger, &address)?;
-        let change: IssueChange = SocialChange::Erase {
+        let change: SocialChange<B> = SocialChange::Erase {
             erasure: Erasure {
                 author: cx.actor().clone(),
                 from,
@@ -1011,7 +1513,7 @@ async fn state_open<H: HttpTransport, C: Clock>(
                     "issue at {issue} is already {wanted}"
                 )));
             }
-            Ok(())
+            Ok(None)
         },
     )
     .await
@@ -1053,21 +1555,13 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     ValidatedQuery(query): ValidatedQuery<VersionsQuery>,
 ) -> Result<Response, XrpcError> {
-    let uri = query.uri;
-    let collection = uri
-        .collection()
-        .ok_or_else(|| XrpcError::invalid_request("the uri is missing a collection"))
-        .and_then(|collection| {
-            RecordCollection::new(collection.as_str()).map_err(|_| {
-                XrpcError::invalid_request("the uri's collection isn't a record collection")
-            })
-        })?;
+    let Target { repo, address } = any_target(&query.uri)?;
+    let collection = address.collection().clone();
     if !knot_cobs::social_collections().contains(&collection) {
         return Err(XrpcError::invalid_request(format!(
             "{collection} isn't a collection this knot keeps version chains for"
         )));
     }
-    let Target { repo, address } = target(&uri, &collection)?;
     ready(state.index.ownership_of(&repo), "registry")?
         .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
     warm_social(&state, &repo).await?;

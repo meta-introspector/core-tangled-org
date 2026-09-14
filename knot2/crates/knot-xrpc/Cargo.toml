@@ -21,6 +21,7 @@ jacquard-common = { workspace = true }
 jacquard-repo = { workspace = true }
 cid = { workspace = true }
 serde_ipld_dagcbor = { workspace = true }
+ipld-core = { workspace = true }
 serde_bytes = { workspace = true }
 knot-record = { workspace = true }
 knot-cob = { workspace = true }
