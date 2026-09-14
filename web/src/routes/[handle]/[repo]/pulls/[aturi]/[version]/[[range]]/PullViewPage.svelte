@@ -867,6 +867,7 @@
 									{#each shownConflicts as conflict (conflict.filename)}
 										{@const anchor = conflictAnchor(conflict.filename)}
 										{#if anchor}
+											<!-- eslint-disable svelte/no-navigation-without-resolve -->
 											<a
 												href={anchor}
 												onclick={(event) =>
@@ -880,6 +881,7 @@
 											>
 												{conflict.filename}
 											</a>
+											<!-- eslint-enable svelte/no-navigation-without-resolve -->
 										{:else}
 											<span
 												class="block w-max min-w-full px-2 typography-monospace-small whitespace-nowrap"
