@@ -1,11 +1,15 @@
 import type { Language } from "../../validation";
 
 interface LanguageCirclesProps {
-  languages: Language[];
+  languages?: Language[];
   width: number;
 }
 
 export function LanguageCircles({ languages, width }: LanguageCirclesProps) {
+  if (!languages || languages.length === 0) {
+    return null;
+  }
+
   const MAX_RADIUS = width || 100;
 
   const sortedLanguages = [...languages]
@@ -16,12 +20,10 @@ export function LanguageCircles({ languages, width }: LanguageCirclesProps) {
   const circles: { color: string; radius: number }[] = [];
 
   for (const lang of sortedLanguages) {
-    // Radius decreases as we go inward, but ring area is proportional to percentage
-    // Using sqrt to make area (πr²) proportional to remaining percentage
+    const remaining = Math.max(0, 1 - cumulativePercentage / 100);
     const radius = Math.max(
       1,
-      Math.round(MAX_RADIUS * Math.sqrt(1 - cumulativePercentage / 100) * 100) /
-        100,
+      Math.round(MAX_RADIUS * Math.sqrt(remaining) * 100) / 100,
     );
     circles.push({ color: lang.color, radius });
     cumulativePercentage += lang.percentage;

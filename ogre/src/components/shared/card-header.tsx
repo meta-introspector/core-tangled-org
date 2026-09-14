@@ -3,7 +3,7 @@ import { Avatar } from "./avatar";
 import { TYPOGRAPHY } from "./constants";
 
 interface CardHeaderProps {
-  avatarUrl: string;
+  avatarUrl?: string;
   ownerHandle: string;
   repoName: string;
 }

@@ -7,6 +7,16 @@ const languageSchema = z.object({
   percentage: z.number().min(0).max(100),
 });
 
+const imageUrl = z
+  .string()
+  .refine(
+    (u) =>
+      u.startsWith("https://") ||
+      u.startsWith("http://") ||
+      u.startsWith("data:image/"),
+    "Must be http, https or data URI",
+  );
+
 export const repositoryCardSchema = z.object({
   type: z.literal("repository"),
   repoName: z.string().min(1).max(100),
@@ -14,8 +24,8 @@ export const repositoryCardSchema = z.object({
   stars: z.number().int().min(0).max(1000000).default(0),
   pulls: z.number().int().min(0).max(100000).default(0),
   issues: z.number().int().min(0).max(100000).default(0),
-  createdAt: z.string().max(100),
-  avatarUrl: z.string().refine((u) => u.startsWith("https://") || u.startsWith("data:image/"), "Must be https or data URI"),
+  createdAt: z.string().max(100).optional().default(""),
+  avatarUrl: imageUrl.optional(),
   languages: z.array(languageSchema).max(5).default([]),
 });
 
@@ -24,8 +34,8 @@ export const issueCardSchema = z.object({
   repoName: z.string().min(1).max(100),
   ownerHandle: z.string().min(1).max(100),
   authorHandle: z.string().min(1).max(100),
-  avatarUrl: z.string().refine((u) => u.startsWith("https://") || u.startsWith("data:image/"), "Must be https or data URI"),
-  authorAvatarUrl: z.string().refine((u) => u.startsWith("https://") || u.startsWith("data:image/"), "Must be https or data URI"),
+  avatarUrl: imageUrl.optional(),
+  authorAvatarUrl: imageUrl.optional(),
   title: z.string().min(1).max(500),
   issueNumber: z.union([z.number().int().positive(), z.string().min(1).max(50)]),
   status: z.enum(["open", "closed"]),
@@ -40,7 +50,7 @@ export const issueCardSchema = z.object({
     .default([]),
   commentCount: z.number().int().min(0).default(0),
   reactionCount: z.number().int().min(0).default(0),
-  createdAt: z.string(),
+  createdAt: z.string().optional().default(""),
 });
 
 export const pullRequestCardSchema = z.object({
@@ -48,8 +58,8 @@ export const pullRequestCardSchema = z.object({
   repoName: z.string().min(1).max(100),
   ownerHandle: z.string().min(1).max(100),
   authorHandle: z.string().min(1).max(100),
-  avatarUrl: z.string().refine((u) => u.startsWith("https://") || u.startsWith("data:image/"), "Must be https or data URI"),
-  authorAvatarUrl: z.string().refine((u) => u.startsWith("https://") || u.startsWith("data:image/"), "Must be https or data URI"),
+  avatarUrl: imageUrl.optional(),
+  authorAvatarUrl: imageUrl.optional(),
   title: z.string().min(1).max(500),
   pullRequestNumber: z.union([z.number().int().positive(), z.string().min(1).max(50)]),
   status: z.enum(["open", "closed", "merged"]),
@@ -57,10 +67,9 @@ export const pullRequestCardSchema = z.object({
   additions: z.number().int().min(0).default(0),
   deletions: z.number().int().min(0).default(0),
   rounds: z.number().int().min(1).default(1),
-  // reviews: z.number().int().min(0), // TODO: implement review tracking
   commentCount: z.number().int().min(0).default(0),
   reactionCount: z.number().int().min(0).default(0),
-  createdAt: z.string(),
+  createdAt: z.string().optional().default(""),
 });
 
 export const cardPayloadSchema = z.discriminatedUnion("type", [
