@@ -31,7 +31,12 @@ export const load: PageLoad = async (event) => {
 	});
 	const { handle, rkey } = event.params;
 	const viewerDid = parent.auth?.did;
-	const markup: MarkupContext = { repo: `strings/${handle}`, ref: rkey };
+	const markup: MarkupContext = {
+		repo: `strings/${handle}`,
+		ref: rkey,
+		host: event.url.host,
+		camo: parent.publicConfig.camoEnabled
+	};
 
 	const subject = loadStringSubject(ctx, handle, rkey);
 
