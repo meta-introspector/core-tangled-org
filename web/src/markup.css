@@ -134,6 +134,14 @@
 		@apply inline-block max-w-full;
 	}
 
+	.markup img {
+		@apply cursor-zoom-in;
+	}
+
+	.markup a img {
+		@apply cursor-auto;
+	}
+
 	.markup table {
 		@apply block w-max max-w-full border-collapse overflow-x-auto;
 	}
