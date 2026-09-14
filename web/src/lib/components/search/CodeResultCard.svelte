@@ -7,10 +7,14 @@
 	import Card from "$lib/components/ui/Card.svelte";
 	import FileMatch from "$lib/components/search/FileMatch.svelte";
 
-	let { result }: { result: FileResult } = $props();
+	interface Props {
+		result: FileResult;
+	}
+
+	let { result }: Props = $props();
 
 	const repoHref = $derived(resolve(`/${result.repo.owner.handle}/${result.repo.slug}` as "/"));
-	const branches = $derived(result.branches ?? []);
+	const branches = $derived([...new Set(result.branches ?? [])]);
 </script>
 
 <Card padding="none" class="flex flex-col gap-2 p-3 text-foreground-default">
@@ -19,8 +23,8 @@
 			<BookMarked class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<!-- prettier-ignore -->
 			<a href={repoHref} class="min-w-0 truncate text-foreground-default no-underline hover:underline"
-				>{result.repo.owner.handle}/{result.repo.slug}</a
-			>
+			>{result.repo.owner.handle}/{result.repo.slug}</a
+		>
 		</div>
 		<div class="flex gap-1">
 			{#each branches as branch (branch)}

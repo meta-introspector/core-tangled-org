@@ -1,3 +1,4 @@
+import { SvelteSet } from "svelte/reactivity";
 import type { Did } from "@atcute/lexicons";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
@@ -6,6 +7,21 @@ import { searchCode } from "$lib/api/search";
 import { getAuth } from "$lib/auth.svelte";
 
 const PAGE_LIMIT = 50;
+
+const resultKey = (r: FileResult) => `${r.repo.did}/${r.commit}/${r.path}`;
+
+const dedupeResults = (existing: FileResult[], incoming: FileResult[]): FileResult[] => {
+	const seen = new SvelteSet(existing.map(resultKey));
+	const out = [...existing];
+	for (const item of incoming) {
+		const key = resultKey(item);
+		if (!seen.has(key)) {
+			seen.add(key);
+			out.push(item);
+		}
+	}
+	return out;
+};
 
 export interface CodeSearchOptions {
 	/** the committed query */
@@ -71,7 +87,7 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 		searchCode(scope.ctx, { q, repo, limit: PAGE_LIMIT }, { signal })
 			.then((found) => {
 				if (signal.aborted) return;
-				results = found.results;
+				results = dedupeResults([], found.results);
 				cursor = found.cursor;
 			})
 			.catch((cause: unknown) => {
@@ -100,7 +116,7 @@ export const createCodeSearch = (opts: CodeSearchOptions) => {
 				{ signal: scope.signal }
 			);
 			if (scope.signal.aborted) return;
-			results.push(...found.results);
+			results = dedupeResults(results, found.results);
 			cursor = found.cursor;
 		} catch (cause: unknown) {
 			if (scope.signal.aborted) return;

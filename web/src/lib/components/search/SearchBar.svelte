@@ -5,8 +5,7 @@
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 
 	interface Props {
-		// TODO(boltless): embed 'type' field into global search query
-		type: string;
+		type?: string;
 		query: string;
 		placeholder: string;
 		mono?: boolean;
@@ -16,7 +15,9 @@
 </script>
 
 <form method="GET" class="flex items-center gap-2">
-	<input type="hidden" name="type" value={type} />
+	{#if type}
+		<input type="hidden" name="type" value={type} />
+	{/if}
 	<ButtonGroup class="w-full">
 		<Input
 			name="q"

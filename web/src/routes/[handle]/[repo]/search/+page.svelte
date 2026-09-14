@@ -1,5 +1,5 @@
 <script lang="ts">
-	import RepoCodeSearch from "$lib/components/search/RepoCodeSearch.svelte";
+	import CodeSearchView from "$lib/components/search/CodeSearchView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
@@ -7,10 +7,12 @@
 
 <Pending>
 	{@const repo = await data.repo}
-	<RepoCodeSearch
-		ownerHandle={repo.ownerHandle}
-		repoName={repo.name}
-		repoDid={repo.repoDid}
+	<CodeSearchView
 		query={data.query}
+		repo={{
+			ownerHandle: repo.ownerHandle,
+			repoName: repo.name,
+			repoDid: repo.repoDid
+		}}
 	/>
 </Pending>

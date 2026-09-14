@@ -2,14 +2,20 @@
 	import { resolve } from "$app/paths";
 	import ChevronDown from "$icon/chevron-down";
 	import ChevronUp from "$icon/chevron-up";
-	import File from "$icon/file";
+	import Eye from "$icon/eye";
 	import type {
 		Chunk,
 		FileResult
 	} from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import {
+		LANGUAGE_COLORS,
+		LANGUAGE_COLOR_FALLBACK,
+		languageForPath
+	} from "$lib/components/repo/languageColors";
+	import Button from "$lib/components/ui/Button.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
-	import { chunkLines, matchCount, type Span } from "$lib/components/search/chunks";
+	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
+	import { chunkLines } from "$lib/components/search/chunks";
 
 	// rest of the chunks go behind a "show more" disclosure
 	const VISIBLE_CHUNKS = 3;
@@ -17,6 +23,11 @@
 	let { result }: { result: FileResult } = $props();
 
 	const chunks = $derived(result.chunks ?? []);
+	const hasChunks = $derived(chunks.length > 0);
+
+	let open = $state(true);
+	let showAll = $state(false);
+
 	const pathSpans = $derived(
 		chunkLines({ content: result.path, lineStart: 1, highlights: result.ranges ?? [] })[0].spans
 	);
@@ -29,85 +40,148 @@
 
 	const visible = $derived(chunks.slice(0, VISIBLE_CHUNKS));
 	const hidden = $derived(chunks.slice(VISIBLE_CHUNKS));
-	const hiddenMatches = $derived(matchCount(hidden));
+	const hiddenMatches = $derived(hidden.reduce((n, c) => n + (c.highlights?.length ?? 0), 0));
+
+	const languageColor = (lang?: string | null, path?: string) => {
+		if (lang && LANGUAGE_COLORS[lang]) return LANGUAGE_COLORS[lang];
+		if (lang) {
+			const lower = lang.toLowerCase();
+			const entry = Object.entries(LANGUAGE_COLORS).find(([k]) => k.toLowerCase() === lower);
+			if (entry) return entry[1];
+		}
+		const guessed = path ? languageForPath(path) : null;
+		if (guessed && LANGUAGE_COLORS[guessed]) return LANGUAGE_COLORS[guessed];
+		return LANGUAGE_COLOR_FALLBACK;
+	};
 </script>
 
-{#snippet gap()}
-	<div class="bg-background-subtle text-center">
-		<span class="text-sm text-foreground-subtle select-none">···</span>
-	</div>
+<div class="overflow-hidden rounded-sm">
+	<FileCardHeader
+		{open}
+		collapsible={hasChunks}
+		onToggle={hasChunks ? () => (open = !open) : undefined}
+	>
+		{#snippet title()}
+			<span class="truncate typography-monospace-small text-foreground-default">
+				{#each pathSpans as span, i (i)}
+					{#if span.match}
+						<mark
+							class="rounded-xs bg-background-highlight font-medium text-foreground-default"
+							>{span.text}</mark
+						>
+					{:else}
+						<span>{span.text}</span>
+					{/if}
+				{/each}
+			</span>
+		{/snippet}
+
+		{#snippet actions()}
+			{#if result.language}
+				<span class="flex items-center gap-1.5 text-xs text-foreground-subtle">
+					<ColorBall color={languageColor(result.language, result.path)} />
+					{result.language}
+				</span>
+			{/if}
+			<Button
+				href={fileHref as "/"}
+				variant="ghost"
+				size="small"
+				icon={Eye}
+				class="hidden md:inline-flex"
+				onclick={(e) => e.stopPropagation()}
+			>
+				View file
+			</Button>
+		{/snippet}
+	</FileCardHeader>
+
+	{#if hasChunks && open}
+		<div
+			class="overflow-x-auto rounded-b-sm border-x border-b border-border-default bg-background-default"
+		>
+			<table class="w-full border-collapse font-mono text-sm leading-relaxed">
+				<tbody>
+					{#each visible as chunk, i (chunk.lineStart)}
+						{#if i > 0}
+							{@render gapRow()}
+						{/if}
+						{@render chunkRows(chunk)}
+					{/each}
+
+					{#if showAll}
+						{#each hidden as chunk (chunk.lineStart)}
+							{@render gapRow()}
+							{@render chunkRows(chunk)}
+						{/each}
+					{/if}
+
+					{#if hidden.length > 0}
+						<tr class="border-t border-border-default bg-background-default">
+							<td colspan={2} class="p-0">
+								<button
+									type="button"
+									class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-foreground-subtle transition-colors hover:bg-background-subtle hover:text-foreground-default"
+									onclick={() => (showAll = !showAll)}
+								>
+									{#if showAll}
+										<ChevronUp class="size-3.5" aria-hidden="true" />
+										<span>Show less</span>
+									{:else}
+										<ChevronDown class="size-3.5" aria-hidden="true" />
+										<span
+											>Show {hiddenMatches} more {hiddenMatches === 1
+												? "match"
+												: "matches"}</span
+										>
+									{/if}
+								</button>
+							</td>
+						</tr>
+					{/if}
+				</tbody>
+			</table>
+		</div>
+	{/if}
+</div>
+
+{#snippet gapRow()}
+	<tr class="border-y border-border-default bg-background-inset select-none">
+		<td
+			class="w-1 border-r border-border-default bg-background-default px-2.5 py-0.5 text-center font-mono text-xs text-foreground-placeholder"
+		>
+			···
+		</td>
+		<td class="px-3 py-0.5 font-mono text-xs text-foreground-placeholder"> ··· </td>
+	</tr>
 {/snippet}
 
-<!-- prettier-ignore -->
-{#snippet spans(list: Span[])}{#each list as span, i (i)}{#if span.match}<span class="rounded-sm bg-background-highlight/70">{span.text}</span>{:else}{span.text}{/if}{:else}&ZeroWidthSpace;{/each}{/snippet}
-
-{#snippet body(chunk: Chunk)}
-	<div class="overflow-x-auto typography-monospace-small">
-		{#each chunkLines(chunk) as line (line.num)}
-			<div
-				class="flex w-max min-w-full gap-3 px-3 {line.highlight
-					? 'bg-background-highlight/30'
-					: ''}"
+{#snippet chunkRows(chunk: Chunk)}
+	{@const lines = chunkLines(chunk)}
+	{#each lines as line (line.num)}
+		<tr class="hover:bg-background-subtle">
+			<td
+				class="w-1 border-r border-border-default bg-background-default px-2.5 py-0.5 text-right font-mono text-sm text-foreground-placeholder select-none"
 			>
 				<a
 					href={lineHref(line.num)}
-					class="block min-w-10 shrink-0 text-right text-foreground-disabled no-underline select-none hover:text-foreground-subtle hover:underline"
-					>{line.num}</a
+					class="text-inherit no-underline hover:text-foreground-default"
 				>
-				<!-- prettier-ignore -->
-				<div class="whitespace-pre text-foreground-muted"
-					>{@render spans(line.spans)}</div
-				>
-			</div>
-		{/each}
-	</div>
-{/snippet}
-
-<div class="divide-y divide-border-default rounded-sm border border-border-default">
-	<div class="flex items-center justify-between gap-3 px-3.5 py-2 text-sm">
-		<div class="flex min-w-0 items-center gap-2">
-			<File class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
-			<!-- prettier-ignore -->
-			<a href={fileHref} class="min-w-0 truncate typography-monospace-regular no-underline hover:underline"
-				>{@render spans(pathSpans)}</a
-			>
-		</div>
-		{#if result.language}
-			<div class="flex shrink-0 items-center gap-2 text-foreground-muted">
-				<ColorBall
-					color={LANGUAGE_COLORS[result.language] ?? LANGUAGE_COLOR_FALLBACK}
-					class="size-2.5"
-				/>
-				<span>{result.language}</span>
-			</div>
-		{/if}
-	</div>
-
-	{#each visible as chunk, i (chunk.lineStart)}
-		{#if i > 0}{@render gap()}{/if}
-		{@render body(chunk)}
+					{line.num}
+				</a>
+			</td>
+			<td class="px-3 py-0.5 font-mono text-sm whitespace-pre text-foreground-default">
+				{#each line.spans as span, i (i)}
+					{#if span.match}
+						<mark
+							class="rounded-xs bg-background-highlight font-medium text-foreground-default"
+							>{span.text}</mark
+						>
+					{:else}
+						<span>{span.text}</span>
+					{/if}
+				{/each}
+			</td>
+		</tr>
 	{/each}
-
-	{#if hidden.length > 0}
-		<details class="group flex flex-col divide-y divide-border-default">
-			<summary
-				class="cursor-pointer list-none bg-background-subtle px-1 py-0.5 text-foreground-subtle group-open:order-last group-open:border-t group-open:border-border-default"
-			>
-				<div class="flex group-open:hidden">
-					<ChevronDown class="m-1 size-3" aria-hidden="true" />
-					<span class="text-sm select-none"
-						>Show {hiddenMatches} more {hiddenMatches === 1 ? "match" : "matches"}</span
-					>
-				</div>
-				<div class="hidden group-open:flex">
-					<ChevronUp class="m-1 size-3" aria-hidden="true" />
-					<span class="text-sm select-none">Show less</span>
-				</div>
-			</summary>
-			{#each hidden as chunk (chunk.lineStart)}
-				{@render gap()}
-				{@render body(chunk)}
-			{/each}
-		</details>
-	{/if}
-</div>
+{/snippet}
