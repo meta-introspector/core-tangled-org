@@ -5,7 +5,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex};
+use bobbin_edge_index::{
+    CoverageWatch, EdgeStore, HydrantCursor, Settlements, StateIndex, StreamHealth,
+};
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run as run_ingest};
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore, RecordStore};
@@ -97,6 +99,7 @@ async fn a_record_off_the_stream_answers_an_await() {
         identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
         clock: Arc::new(SystemClock::new()),
         entropy: Arc::new(OsEntropy),
+        stream_health: Arc::new(StreamHealth::new()),
         ws: MemWsTransport::shared(Arc::new(Hydrant {
             frames: vec![star_frame()],
         })),

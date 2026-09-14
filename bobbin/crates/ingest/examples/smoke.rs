@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex};
+use bobbin_edge_index::{CoverageWatch, EdgeStore, StateIndex, StreamHealth};
 use bobbin_ingest::{IngestConfig, IngestRuntime, RepoIdResolver, run};
 use bobbin_record_lru::{NoopRecordStore, RecordStore};
 use bobbin_resolver::IdentityResolver;
@@ -43,6 +43,7 @@ async fn main() {
         identity: Arc::new(IdentityResolver::detached(hasher)),
         clock: Arc::new(SystemClock::new()),
         entropy: Arc::new(OsEntropy),
+        stream_health: Arc::new(StreamHealth::new()),
         ws: TungsteniteWs::shared(
             WsTls::from_native_roots().expect("a system trust store for wss certificates"),
         ),

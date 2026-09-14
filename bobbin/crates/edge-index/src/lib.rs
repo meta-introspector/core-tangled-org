@@ -70,6 +70,7 @@ pub mod settle;
 mod sorted_blocks;
 pub mod state_index;
 mod state_view;
+pub mod stream;
 pub use coverage::{Coverage, CoverageWatch, HydrantCursor, PromotionSignal};
 pub use invites::{InviteIndex, InviteScope, Offer};
 pub use settle::{ParsedCid, RecordOutcome, Rejection, Settlement, Settlements, Watch};
@@ -78,6 +79,7 @@ pub use state_index::{
     ApplyOutcome, IssueStateKind, PullStatusKind, StateIndex, StateKind, apply_record_state,
 };
 use state_view::{ProjectedState, StateViewIndex};
+pub use stream::{StreamHealth, StreamHealthSnapshot, StreamState};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct SourceTag;

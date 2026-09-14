@@ -27,7 +27,7 @@ use bobbin_edge_index::{
     Coverage, CoverageWatch, CursorParseError, EdgeItem, EdgePage, EdgeStore, InviteIndex,
     InviteScope, IssueStateKind, Offer, PageCursor, PageLimit, PageOffset, PageStart, PageToken,
     ParsedCid, PullStatusKind, Rejection, Settlement, Settlements, SortDir, StateIndex, StateKind,
-    TotalCount, Watch,
+    StreamHealth, StreamHealthSnapshot, TotalCount, Watch,
 };
 use bobbin_knot_proxy::{
     KnotHost, KnotProxy, KnotProxyError, MirrorNsid, MirrorProxy, ProxyResponse, RepoSlug,
@@ -172,6 +172,8 @@ pub struct AppState {
     pub client_address: Arc<ClientAddress>,
     pub settlements: Arc<Settlements>,
     pub invites: Arc<InviteIndex>,
+    /// the ingest stream's liveness, absent when nothing publishes it
+    pub stream_health: Option<Arc<StreamHealth>>,
     service_auth_config: service_auth::ServiceAuthConfig<Arc<Directory>>,
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
@@ -218,6 +220,7 @@ impl AppState {
             client_address: Arc::new(ClientAddress::default()),
             settlements: Arc::new(Settlements::new()),
             invites: Arc::new(InviteIndex::new()),
+            stream_health: None,
             service_auth_config: ServiceAuthConfig::new(
                 Did::new_static("did:web:localhost").unwrap(),
                 directory,
@@ -274,6 +277,11 @@ impl AppState {
 
     pub fn with_invites(mut self, invites: Arc<InviteIndex>) -> Self {
         self.invites = invites;
+        self
+    }
+
+    pub fn with_stream_health(mut self, stream_health: Arc<StreamHealth>) -> Self {
+        self.stream_health = Some(stream_health);
         self
     }
 
@@ -985,6 +993,8 @@ struct CoverageEnvelope {
     ready: bool,
     events_processed: u64,
     last_cursor: u64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    stream: Option<StreamEnvelope>,
 }
 
 impl From<Coverage> for CoverageEnvelope {
@@ -993,8 +1003,36 @@ impl From<Coverage> for CoverageEnvelope {
             ready: c.is_ready(),
             events_processed: c.events_processed(),
             last_cursor: c.last_cursor().raw(),
+            stream: None,
         }
     }
+}
+
+/// a wedged ingest shows up as a state that never moved on
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct StreamEnvelope {
+    state: &'static str,
+    state_since: String,
+    last_error: Option<Box<str>>,
+}
+
+impl From<StreamHealthSnapshot> for StreamEnvelope {
+    fn from(snapshot: StreamHealthSnapshot) -> Self {
+        Self {
+            state: snapshot.state.as_str(),
+            state_since: rfc3339_millis(snapshot.state_since_unix_micros),
+            last_error: snapshot.last_error,
+        }
+    }
+}
+
+fn rfc3339_millis(stamp: UnixMicros) -> String {
+    i64::try_from(stamp.raw())
+        .ok()
+        .and_then(chrono::DateTime::<chrono::Utc>::from_timestamp_micros)
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+        .unwrap_or_default()
 }
 
 struct Deduped<T>(T);
@@ -3347,7 +3385,12 @@ async fn resolve_mini_doc(
 }
 
 async fn get_coverage(State(state): State<AppState>) -> Json<CoverageEnvelope> {
-    Json(state.coverage.snapshot().into())
+    let mut envelope = CoverageEnvelope::from(state.coverage.snapshot());
+    envelope.stream = state
+        .stream_health
+        .as_deref()
+        .map(|health| health.snapshot().into());
+    Json(envelope)
 }
 // enough for a write to travel pds -> relay -> indexer -> bobbin, plus slack
 // for a slow hop

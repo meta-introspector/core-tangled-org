@@ -7,7 +7,7 @@ use std::time::Duration;
 use bobbin_edge_index::{
     ApplyOutcome, Coverage, CoverageWatch, EdgeStore, HydrantCursor, IssueStateKind, ParsedCid,
     PromotionSignal, PullStatusKind, RecordOutcome, Rejection, Settlement, Settlements, StateIndex,
-    delete_record_indexes, upsert_record_indexes,
+    StreamHealth, delete_record_indexes, upsert_record_indexes,
 };
 use bobbin_knot_ingest::{CapabilityGate, KnotRegistry};
 use bobbin_record_lru::RecordStore;
@@ -231,6 +231,7 @@ pub struct IngestRuntime<S: SearchSink + 'static> {
     pub identity: Arc<IdentityResolver>,
     pub clock: Arc<dyn Clock>,
     pub entropy: Arc<dyn Entropy>,
+    pub stream_health: Arc<StreamHealth>,
     pub ws: Arc<dyn WsTransport>,
     pub cancel: CancellationToken,
     pub disconnects: Option<Arc<DisconnectSink>>,
@@ -254,6 +255,7 @@ impl<S: SearchSink + 'static> Clone for IngestRuntime<S> {
             identity: self.identity.clone(),
             clock: self.clock.clone(),
             entropy: self.entropy.clone(),
+            stream_health: self.stream_health.clone(),
             ws: self.ws.clone(),
             cancel: self.cancel.clone(),
             disconnects: self.disconnects.clone(),
@@ -330,6 +332,9 @@ async fn run_inner<S: SearchSink + 'static>(
     loop {
         let cursor = next_connect_cursor(runtime.coverage.snapshot(), config.start_cursor);
         let opened = runtime.clock.now_instant();
+        runtime
+            .stream_health
+            .connecting(runtime.clock.now_unix_micros());
         let SessionEnd { outcome, error } = run_session(&config, cursor, runtime, frames).await;
         let open_for = runtime.clock.now_instant().duration_since(opened);
         if runtime.cancel.is_cancelled() {
@@ -362,6 +367,10 @@ async fn run_inner<S: SearchSink + 'static>(
                 last_cursor: runtime.coverage.snapshot().last_cursor(),
             });
         }
+        runtime.stream_health.disconnected(
+            runtime.clock.now_unix_micros(),
+            error.as_ref().map(|err| err.to_string()).as_deref(),
+        );
         let made_progress = matches!(outcome, SessionOutcome::Progressed);
         if made_progress {
             backoff = RECONNECT_INITIAL_DELAY;
@@ -589,6 +598,9 @@ async fn run_session<S: SearchSink + 'static>(
             };
         }
     };
+    runtime
+        .stream_health
+        .connected(runtime.clock.now_unix_micros());
 
     let (frame_tx, frame_rx) = tokio::sync::mpsc::channel::<HydrantFrame>(FRAME_CHANNEL_DEPTH);
     let parallelism = config.parallelism.get();
@@ -3197,6 +3209,7 @@ mod tests {
             identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock: Arc::new(SystemClock::new()),
             entropy: Arc::new(OsEntropy),
+            stream_health: Arc::new(StreamHealth::new()),
             ws: ScriptedWs::undialed(),
             cancel,
             disconnects: None,
@@ -4364,6 +4377,7 @@ mod tests {
             identity: Arc::new(IdentityResolver::detached(RuntimeHasher::default())),
             clock,
             entropy: Arc::new(OsEntropy),
+            stream_health: Arc::new(StreamHealth::new()),
             ws: ScriptedWs::undialed(),
             cancel: CancellationToken::new(),
             disconnects: None,

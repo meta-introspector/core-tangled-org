@@ -3,7 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use bobbin_edge_index::{CoverageWatch, EdgeStore};
+use bobbin_edge_index::{CoverageWatch, EdgeStore, StreamHealth};
 use bobbin_ingest::{
     DEFAULT_IDLE_PROMOTE_MIN_EVENTS, DEFAULT_INGEST_PARALLELISM, DisconnectSink, IngestConfig,
     IngestRuntime, RepoIdResolver, WarmingBuffer, WarmingShadowBuffer, run as run_ingest,
@@ -119,6 +119,7 @@ impl Sim {
             identity: Arc::new(IdentityResolver::detached(hasher.clone())),
             clock: clock.clone(),
             entropy: entropy.clone(),
+            stream_health: Arc::new(StreamHealth::new()),
             ws: mem_ws,
             cancel: cancel.clone(),
             disconnects: Some(disconnects.clone()),

@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, anyhow};
 use bobbin_edge_index::{
-    CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StateIndex,
+    CoverageWatch, EdgeStore, HydrantCursor, InviteIndex, Settlements, StateIndex, StreamHealth,
 };
 use bobbin_ingest::{
     IngestConfig, IngestRuntime, RepoIdResolver, WarmingBuffer, run as run_ingest,
@@ -225,6 +225,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     let issue_states = Arc::new(StateIndex::new(hasher.clone()));
     let pull_statuses = Arc::new(StateIndex::new(hasher.clone()));
     let coverage = Arc::new(CoverageWatch::new());
+    let stream_health = Arc::new(StreamHealth::new());
     let settlements = Arc::new(Settlements::new());
     let warming_buffer = Arc::new(WarmingBuffer::new(hasher.clone()));
     let knot_registry = Arc::new(KnotRegistry::new());
@@ -360,6 +361,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         identity: identity.clone(),
         clock: clock.clone(),
         entropy,
+        stream_health: stream_health.clone(),
         ws: ws.clone(),
         cancel: cancel.clone(),
         disconnects: None,
@@ -442,7 +444,8 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
     .with_proxies(trusted_proxies)
     .with_service_did(cfg.service_auth.did.clone())
     .with_settlements(settlements)
-    .with_invites(invites);
+    .with_invites(invites)
+    .with_stream_health(stream_health);
     let app = router(state);
 
     let _debug_server = match (debug_bind, mem_probe) {

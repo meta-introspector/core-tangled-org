@@ -1,11 +1,13 @@
 use std::sync::Arc;
 
 use axum::body::{Body, to_bytes};
-use bobbin_edge_index::{Coverage, CoverageWatch, EdgeStore, HydrantCursor, StateIndex};
+use bobbin_edge_index::{
+    Coverage, CoverageWatch, EdgeStore, HydrantCursor, StateIndex, StreamHealth,
+};
 use bobbin_knot_proxy::{KnotHttpConfig, KnotProxy, KnotProxyConfig};
 use bobbin_record_lru::{CacheCapacity, LruRecordStore};
 use bobbin_resolver::RepoIdResolver;
-use bobbin_runtime::{RuntimeHasher, SystemClock};
+use bobbin_runtime::{RuntimeHasher, SystemClock, UnixMicros};
 use bobbin_search::{DEFAULT_WRITER_HEAP_BYTES, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_xrpc::{AppState, router};
@@ -103,6 +105,37 @@ async fn reflects_ready_state() {
     assert_eq!(body["ready"], json!(true));
     assert_eq!(body["eventsProcessed"], json!(99));
     assert_eq!(body["lastCursor"], json!(5000));
+}
+
+#[tokio::test]
+async fn stream_health_rides_alongside_coverage() {
+    let h = Harness::new().await;
+    let health = Arc::new(StreamHealth::new());
+    health.disconnected(
+        UnixMicros::new(1_700_000_000_000_000),
+        Some("hydrant did not finish the websocket handshake within 15s"),
+    );
+    let app = router(h.state.clone().with_stream_health(health));
+    let (status, body) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["stream"]["state"], json!("backoff"));
+    assert_eq!(
+        body["stream"]["stateSince"],
+        json!("2023-11-14T22:13:20.000Z")
+    );
+    assert_eq!(
+        body["stream"]["lastError"],
+        json!("hydrant did not finish the websocket handshake within 15s"),
+    );
+}
+
+#[tokio::test]
+async fn coverage_without_a_stream_health_leaves_the_field_out() {
+    let h = Harness::new().await;
+    let app = router(h.state.clone());
+    let (status, body) = json_response(app.oneshot(coverage_request()).await.unwrap()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(body.get("stream").is_none(), "got {body}");
 }
 
 #[tokio::test]
