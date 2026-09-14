@@ -1,8 +1,7 @@
 import { createHmac } from "node:crypto";
+import { toHex } from "$lib/markup/paths";
 import { signableTarget } from "$lib/server/camotarget";
 import { getConfig } from "$lib/server/config";
-
-export const toHex = (value: string): string => Buffer.from(value, "utf8").toString("hex");
 
 // null when camo cannot carry the target: no secret configured, or a host the
 // worker must not be aimed at

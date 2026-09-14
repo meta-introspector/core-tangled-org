@@ -110,6 +110,7 @@ describe("renderMarkdown", () => {
 
 		it("drops a blob uri that is not a did and a cid", async () => {
 			const html = await render("![Image](blob+at://nope/also-nope)");
+			expect(html).not.toContain("/blob/");
 			expect(html).not.toContain("blob+at://");
 			expect(html).not.toContain("src=");
 		});
