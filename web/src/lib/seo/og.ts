@@ -10,6 +10,18 @@ export function resolveOgreUrl(baseUrl?: string): string {
 	}
 }
 
+export function resolveAppUrl(appUrl?: string): string {
+	if (appUrl) return appUrl.replace(/\/+$/, "");
+	try {
+		return page.url.origin;
+	} catch {
+		return "https://tangled.org";
+	}
+}
+
+const ogAvatarUrl = (did: string | undefined, appUrl?: string): string | undefined =>
+	did ? `${resolveAppUrl(appUrl)}${avatarUrl(did, 256, "jpeg")}` : undefined;
+
 export interface OgRepoPayload {
 	type: "repository";
 	repoName: string;
@@ -73,7 +85,9 @@ export function ogCardUrl(payload: OgPayload, baseUrl?: string): string {
 export function repoCard(
 	repo: { name: string; ownerHandle: string; ownerDid?: string; createdAt?: string },
 	counts?: { stars?: number; pulls?: number; issues?: number } | null,
-	baseUrl?: string
+	baseUrl?: string,
+	languages?: { color: string; percentage: number }[] | null,
+	appUrl?: string
 ): string {
 	return ogCardUrl(
 		{
@@ -84,9 +98,8 @@ export function repoCard(
 			pulls: counts?.pulls,
 			issues: counts?.issues,
 			createdAt: repo.createdAt,
-			avatarUrl: repo.ownerDid
-				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
-				: undefined
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			languages: languages ?? undefined
 		},
 		baseUrl
 	);
@@ -105,7 +118,8 @@ export function issueCard(
 		authorDid?: string;
 		commentCount?: number;
 	},
-	baseUrl?: string
+	baseUrl?: string,
+	appUrl?: string
 ): string {
 	const authorHandle = issue.author?.handle || issue.authorHandle || "";
 	const authorDid = issue.author?.did || issue.authorDid;
@@ -119,12 +133,8 @@ export function issueCard(
 			issueNumber: issue.issueNumber ?? issue.rkey ?? "",
 			status: issue.state === "closed" ? "closed" : "open",
 			createdAt: issue.createdAt,
-			avatarUrl: repo.ownerDid
-				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
-				: undefined,
-			authorAvatarUrl:
-				issue.author?.avatar ||
-				(authorDid ? `https://tangled.org${avatarUrl(authorDid, 256)}` : undefined),
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			authorAvatarUrl: issue.author?.avatar || ogAvatarUrl(authorDid, appUrl),
 			commentCount: issue.commentCount
 		},
 		baseUrl
@@ -141,7 +151,8 @@ export function pullCard(
 		author?: { handle?: string; did?: string };
 	},
 	commentCount?: number,
-	baseUrl?: string
+	baseUrl?: string,
+	appUrl?: string
 ): string {
 	return ogCardUrl(
 		{
@@ -153,12 +164,8 @@ export function pullCard(
 			pullRequestNumber: pull.rkey,
 			status: pull.state ?? "open",
 			createdAt: pull.createdAt,
-			avatarUrl: repo.ownerDid
-				? `https://tangled.org${avatarUrl(repo.ownerDid, 256)}`
-				: undefined,
-			authorAvatarUrl: pull.author?.did
-				? `https://tangled.org${avatarUrl(pull.author.did, 256)}`
-				: undefined,
+			avatarUrl: ogAvatarUrl(repo.ownerDid, appUrl),
+			authorAvatarUrl: ogAvatarUrl(pull.author?.did, appUrl),
 			commentCount
 		},
 		baseUrl
