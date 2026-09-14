@@ -1,9 +1,11 @@
 pub mod blocks;
 pub mod chain;
+pub mod comment;
 pub mod git_ref;
 pub mod issue;
 pub mod mst;
 pub mod proof;
+pub mod reaction;
 
 use bytes::Bytes;
 use cid::Cid;

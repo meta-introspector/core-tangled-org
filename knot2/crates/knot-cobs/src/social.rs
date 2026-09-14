@@ -448,6 +448,20 @@ pub fn decode_social(payload: &[u8]) -> Result<AnySocialChange, knot_cob::Payloa
 }
 
 #[cfg(test)]
+pub(crate) fn seeded(address: RecordAddress, parent: Option<RecordAddress>) -> Creation {
+    Creation {
+        address,
+        author: AccountDid::new("did:plc:nel").unwrap(),
+        number: SubjectNumber::FIRST,
+        parent,
+        created_at: UnixSeconds::new(1),
+        produces: knot_types::RecordBody::new(vec![0x64, b'k', b'e', b'l', b'p'])
+            .unwrap()
+            .cid(),
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use knot_types::{Blocked, RecordBody, RecordRkey, RepoRole};

@@ -4,16 +4,16 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::{LazyLock, Mutex};
 
-use knot_cob::{CobId, CobStore, Delta, HistoryModel};
+use knot_cob::{Change, ChangePayload, CobId, CobStore, Delta, HistoryModel};
 use knot_resource::StructureBytes;
 use knot_types::{
-    ChangeId, RecordAddress, RecordCid, RecordCollection, RepoDid, SubjectNumber, TypeName,
-    UnixSeconds,
+    AccountDid, ChangeId, RecordAddress, RecordCid, RecordCollection, RepoDid, SubjectNumber,
+    TypeName, UnixSeconds,
 };
 
 use crate::coverage::Resolved;
 use crate::error::IndexError;
-use crate::intern::{CollectionKey, Interner, RecordKey, RepoKey};
+use crate::intern::{AccountKey, CollectionKey, Interner, RecordKey, RepoKey};
 
 const REPO_LOCK_STRIPES: usize = 256;
 
@@ -82,8 +82,15 @@ struct Objected {
     slot: Slot,
     number: SubjectNumber,
     parent: Option<Slot>,
+    reacted: Option<ReactionPlacement>,
     created_at: UnixSeconds,
     version: Option<RecordCid>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ReactionPlacement {
+    actor: AccountKey,
+    kind: knot_cobs::ReactionKind,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -108,6 +115,7 @@ struct RepoSocial {
     addressed: BTreeMap<Slot, CobId>,
     children: BTreeMap<Slot, BTreeMap<CollectionKey, BTreeSet<Ordered>>>,
     numbered: BTreeMap<CollectionKey, BTreeSet<Ordered>>,
+    reacted: BTreeMap<(Slot, AccountKey, knot_cobs::ReactionKind), BTreeSet<CobId>>,
     structure: StructureBytes,
 }
 
@@ -121,6 +129,7 @@ impl RepoSocial {
             addressed: BTreeMap::new(),
             children: BTreeMap::new(),
             numbered: BTreeMap::new(),
+            reacted: BTreeMap::new(),
             structure: StructureBytes::new(0),
         }
     }
@@ -163,6 +172,9 @@ impl RepoSocial {
                     .or_default()
                     .insert(ordered);
             });
+            Self::reaction_key(&objected).iter().for_each(|key| {
+                self.reacted.entry(*key).or_default().insert(object);
+            });
             self.objects.insert(object, objected);
             objected.slot
         });
@@ -182,6 +194,9 @@ impl RepoSocial {
             self.unlist(&objected, ordered);
             Self::without(&mut self.numbered, &objected.slot.collection, &ordered);
             Self::without(&mut self.claiming, &objected.slot, &ordered);
+            Self::reaction_key(&objected)
+                .iter()
+                .for_each(|key| Self::without(&mut self.reacted, key, &object));
             objected.slot
         })
     }
@@ -232,6 +247,14 @@ impl RepoSocial {
         }
     }
 
+    fn reaction_key(objected: &Objected) -> Option<(Slot, AccountKey, knot_cobs::ReactionKind)> {
+        Some((
+            objected.parent?,
+            objected.reacted?.actor,
+            objected.reacted?.kind,
+        ))
+    }
+
     fn contests(&self, object: &CobId, slot: &Slot) -> bool {
         self.addressed.get(slot) != Some(object)
     }
@@ -245,6 +268,31 @@ impl RepoSocial {
     fn serving(&self, object: CobId) -> Option<&Objected> {
         let objected = self.objects.get(&object)?;
         self.answers(&object).then_some(objected)
+    }
+
+    fn answers_live(&self, object: &CobId) -> bool {
+        self.objects.get(object).is_some_and(|objected| {
+            !self.contests(object, &objected.slot) && objected.version.is_some()
+        })
+    }
+
+    fn live_at(&self, slot: &Slot) -> bool {
+        self.addressed
+            .get(slot)
+            .is_some_and(|object| self.answers_live(object))
+    }
+
+    fn live_reaction(
+        &self,
+        subject: &Slot,
+        actor: AccountKey,
+        kind: knot_cobs::ReactionKind,
+    ) -> Option<CobId> {
+        self.reacted
+            .get(&(*subject, actor, kind))?
+            .iter()
+            .copied()
+            .find(|object| self.answers_live(object))
     }
 
     fn listed(&self, ordered: &BTreeSet<Ordered>) -> Vec<CobId> {
@@ -621,7 +669,15 @@ impl SocialProjection {
     ) -> Resolved<Vec<CobId>> {
         let slot = Slot::known(interner, parent);
         self.read(interner, repo, |social| {
-            slot.and_then(|slot| social.children.get(&slot))
+            let Some(slot) = slot else {
+                return Vec::new();
+            };
+            if !social.live_at(&slot) {
+                return Vec::new();
+            }
+            social
+                .children
+                .get(&slot)
                 .map(|kinds| social.listed(&kinds.values().flatten().copied().collect()))
                 .unwrap_or_default()
         })
@@ -640,6 +696,9 @@ impl SocialProjection {
             let (Some(slot), Some(kind)) = (slot, kind) else {
                 return None;
             };
+            if !social.live_at(&slot) {
+                return None;
+            }
             social
                 .children
                 .get(&slot)?
@@ -649,6 +708,24 @@ impl SocialProjection {
                 .filter_map(|ordered| social.serving(ordered.object()))
                 .find(|objected| objected.version.is_some())
                 .map(|objected| objected.slot.address(interner))
+        })
+    }
+
+    pub(crate) fn reaction_of(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        subject: &RecordAddress,
+        actor: &AccountDid,
+        kind: knot_cobs::ReactionKind,
+    ) -> Resolved<Option<CobId>> {
+        let slot = Slot::known(interner, subject);
+        let actor = interner.account(actor);
+        self.read(interner, repo, |social| {
+            let (Some(slot), Some(actor)) = (slot, actor) else {
+                return None;
+            };
+            social.live_reaction(&slot, actor, kind)
         })
     }
 
@@ -691,7 +768,7 @@ impl SocialProjection {
     }
 }
 
-static PROJECTED: LazyLock<[RecordCollection; 2]> = LazyLock::new(knot_cobs::social_collections);
+static PROJECTED: LazyLock<[RecordCollection; 4]> = LazyLock::new(knot_cobs::social_collections);
 
 fn is_social(type_name: &TypeName) -> bool {
     PROJECTED
@@ -736,7 +813,11 @@ fn replay_from(
             progress.serving,
         ),
         &delta,
-        objected(interner, &state),
+        objected(
+            interner,
+            &state,
+            reaction_placement(interner, store, type_name, object, None, &state).ok()?,
+        ),
     ))
 }
 
@@ -776,15 +857,71 @@ fn rebuild_whole(
         StructureBytes::new(0),
         served,
         &delta,
-        objected(interner, &state),
+        objected(
+            interner,
+            &state,
+            reaction_placement(
+                interner,
+                store,
+                type_name,
+                object,
+                delta.changes.first(),
+                &state,
+            )?,
+        ),
     ))
 }
 
-fn objected(interner: &Interner, state: &knot_cobs::SocialState) -> Option<Objected> {
+fn reaction_placement(
+    interner: &Interner,
+    store: &CobStore,
+    type_name: &TypeName,
+    object: CobId,
+    root: Option<&Change>,
+    state: &knot_cobs::SocialState,
+) -> Result<Option<ReactionPlacement>, IndexError> {
+    if type_name.as_str() != knot_cobs::ReactionCob::collection().as_str() {
+        return Ok(None);
+    }
+    let fetched = root
+        .is_none()
+        .then(|| store.changes_of(type_name, object, HistoryModel::Convergent, None))
+        .transpose()?;
+    let root = root.or_else(|| fetched.as_ref().and_then(|fetched| fetched.changes.first()));
+    let live = state.object();
+    root.zip(live)
+        .map(|(root, live)| {
+            let decoded = knot_cobs::ReactionChange::decode(root.payload()).map_err(|error| {
+                IndexError::Decode {
+                    change: root.id,
+                    type_name: type_name.clone(),
+                    reason: error.to_string(),
+                }
+            })?;
+            Ok(match decoded {
+                knot_cobs::SocialChange::Open { body, .. } => Some(ReactionPlacement {
+                    actor: interner.intern_account(live.author()),
+                    kind: body.kind,
+                }),
+                knot_cobs::SocialChange::Edit { .. } | knot_cobs::SocialChange::Erase { .. } => {
+                    None
+                }
+            })
+        })
+        .transpose()
+        .map(Option::flatten)
+}
+
+fn objected(
+    interner: &Interner,
+    state: &knot_cobs::SocialState,
+    reacted: Option<ReactionPlacement>,
+) -> Option<Objected> {
     state.object().map(|object| Objected {
         slot: Slot::of(interner, object.address()),
         number: object.number(),
         parent: object.parent().map(|parent| Slot::of(interner, parent)),
+        reacted,
         created_at: object.created_at(),
         version: object.version(),
     })

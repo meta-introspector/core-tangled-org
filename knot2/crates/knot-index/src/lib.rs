@@ -611,6 +611,17 @@ impl Index {
             .latest_child(&self.interner, repo, parent, collection)
     }
 
+    pub fn social_live_reaction(
+        &self,
+        repo: &RepoDid,
+        subject: &RecordAddress,
+        actor: &AccountDid,
+        kind: knot_cobs::ReactionKind,
+    ) -> Resolved<Option<CobId>> {
+        self.social
+            .reaction_of(&self.interner, repo, subject, actor, kind)
+    }
+
     pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {
         self.social.entries(&self.interner, repo)
     }

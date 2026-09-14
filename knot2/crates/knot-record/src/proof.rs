@@ -113,12 +113,15 @@ async fn toward<S: BlockStore + Sync + 'static>(
     }
 }
 
+type NearestKeys<'a> =
+    Pin<Box<dyn Future<Output = Result<(Option<MstKey>, Option<MstKey>)>> + Send + 'a>>;
+
 fn around<'a, S: BlockStore + Sync + 'static>(
     tree: Mst<S>,
     key: &'a MstKey,
     below: Option<MstKey>,
     above: Option<MstKey>,
-) -> Pin<Box<dyn Future<Output = Result<(Option<MstKey>, Option<MstKey>)>> + Send + 'a>> {
+) -> NearestKeys<'a> {
     Box::pin(async move {
         let entries = entries_of(&tree).await?;
         let at = entries

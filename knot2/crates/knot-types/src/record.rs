@@ -18,6 +18,15 @@ pub(crate) const RECORD_RKEY_BYTES: usize = 13;
 pub const MAX_RECORD_BYTES: usize = 1_000_000;
 
 const SHA2_256_BYTES: usize = 32;
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum AddressParseError {
+    #[error("uri authority has to be a repository DID")]
+    Authority,
+    #[error("collection is missing from the uri or isn't a record collection")]
+    Collection,
+    #[error("the uri's record key is missing, or it isn't a TID")]
+    RecordKey,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct RecordAddress {
@@ -49,6 +58,20 @@ impl RecordAddress {
     pub fn at_uri(&self, repo: &RepoDid) -> AtUri<String> {
         AtUri::from_parts_owned(repo.as_str(), self.collection.as_str(), self.rkey.as_str())
             .expect("Repo DID, collection nsid and TID compose at-uri")
+    }
+
+    pub fn parse_at_uri(uri: &AtUri<String>) -> Result<(RepoDid, Self), AddressParseError> {
+        let repo =
+            RepoDid::new(uri.authority().as_str()).map_err(|_| AddressParseError::Authority)?;
+        let collection = uri
+            .collection()
+            .and_then(|collection| RecordCollection::new(collection.as_str()).ok())
+            .ok_or(AddressParseError::Collection)?;
+        let rkey = uri
+            .rkey()
+            .and_then(|rkey| RecordRkey::new(rkey.as_ref()).ok())
+            .ok_or(AddressParseError::RecordKey)?;
+        Ok((repo, Self { collection, rkey }))
     }
 }
 
@@ -239,6 +262,21 @@ mod tests {
             RecordCollection::new("sh.tangled.repo.issue").unwrap(),
             RecordRkey::new("3lubrptx57d22").unwrap(),
         )
+    }
+
+    #[test]
+    fn address_round_trips_through_its_at_uri() {
+        let repo = RepoDid::new("did:plc:squid").unwrap();
+        assert_eq!(
+            RecordAddress::parse_at_uri(&address().at_uri(&repo)),
+            Ok((repo.clone(), address())),
+            "parse_at_uri ought to undo at_uri exactly"
+        );
+        assert_eq!(
+            RecordAddress::parse_at_uri(&crate::AtUri::new_owned("at://did:plc:squid").unwrap()),
+            Err(super::AddressParseError::Collection),
+            "an at-uri without a collection shouldn't parse as a record address"
+        );
     }
 
     #[test]

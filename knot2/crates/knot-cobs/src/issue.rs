@@ -27,10 +27,12 @@ crate::social_cob! {
     opening = Opening::Moderation,
 }
 
-pub fn social_collections() -> [knot_types::RecordCollection; 2] {
+pub fn social_collections() -> [knot_types::RecordCollection; 4] {
     [
         knot_record::issue::issue_collection(),
         knot_record::issue::issue_state_collection(),
+        knot_record::comment::comment_collection(),
+        knot_record::reaction::reaction_collection(),
     ]
 }
 
@@ -42,6 +44,12 @@ pub fn social_state(
     match type_name.as_str() {
         ISSUE_COLLECTION => store.materialize::<IssueCob>(object).map(Some),
         ISSUE_STATE_COLLECTION => store.materialize::<IssueStateCob>(object).map(Some),
+        knot_record::comment::COMMENT_COLLECTION => {
+            store.materialize::<crate::CommentCob>(object).map(Some)
+        }
+        knot_record::reaction::REACTION_COLLECTION => {
+            store.materialize::<crate::ReactionCob>(object).map(Some)
+        }
         _ => Ok(None),
     }
 }
