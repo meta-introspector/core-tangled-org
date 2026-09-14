@@ -45,6 +45,7 @@ const loadThread = async (
 	uri: string,
 	repoPromise: Promise<RepoInfo>,
 	host: string,
+	camo: boolean,
 	viewerDid: string | undefined
 ): Promise<IssueThreadResult> => {
 	try {
@@ -69,7 +70,8 @@ const loadThread = async (
 		const markupOpts: MarkupContext = {
 			repo: `${resolvedRepo.ownerHandle}/${resolvedRepo.name}`,
 			ref,
-			host
+			host,
+			camo
 		};
 		const record = issuePage.output;
 		const author = authorOf(issuePage.data, record.uri, ISSUE_AUTHOR_DOCS);
@@ -177,7 +179,14 @@ export const load: PageLoad = async (event) => {
 	});
 	const viewerDid = parent.auth?.did;
 
-	const page = loadThread(ctx, uri, Promise.resolve(parent.repo), event.url.host, viewerDid);
+	const page = loadThread(
+		ctx,
+		uri,
+		Promise.resolve(parent.repo),
+		event.url.host,
+		parent.publicConfig.camoEnabled,
+		viewerDid
+	);
 	let initialResult: IssueThreadResult | null = null;
 	if (!browser) {
 		const resolved = await page;

@@ -31,7 +31,8 @@ export const load: LayoutLoad = async (event) => {
 		const markup: MarkupContext = {
 			repo: `${repo.ownerHandle}/${repo.name}`,
 			ref: defaultBranch,
-			host: event.url.host
+			host: event.url.host,
+			camo: parent.publicConfig.camoEnabled
 		};
 
 		const [pullView, page] = await Promise.all([
