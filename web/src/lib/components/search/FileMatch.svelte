@@ -7,17 +7,13 @@
 		Chunk,
 		FileResult
 	} from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-	import {
-		LANGUAGE_COLORS,
-		LANGUAGE_COLOR_FALLBACK,
-		languageForPath
-	} from "$lib/components/repo/languageColors";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
 	import FileCardHeader from "$lib/components/repo/FileCardHeader.svelte";
-	import { chunkLines } from "$lib/components/search/chunks";
+	import { chunkLines, type ThemedToken } from "$lib/components/search/chunks";
+	import { highlightChunks, resolveLanguage } from "$lib/components/search/highlight";
 
-	// rest of the chunks go behind a "show more" disclosure
 	const VISIBLE_CHUNKS = 3;
 
 	let { result }: { result: FileResult } = $props();
@@ -27,6 +23,26 @@
 
 	let open = $state(true);
 	let showAll = $state(false);
+	let tokensByChunk = $state.raw<ThemedToken[][][] | undefined>(undefined);
+
+	$effect(() => {
+		tokensByChunk = undefined;
+		const currChunks = result.chunks ?? [];
+		if (currChunks.length === 0) return;
+		const lang = resolveLanguage(result.language, result.path);
+		if (!lang) return;
+
+		let cancelled = false;
+		highlightChunks(currChunks, lang).then((tokens) => {
+			if (!cancelled && tokens) {
+				tokensByChunk = tokens;
+			}
+		});
+
+		return () => {
+			cancelled = true;
+		};
+	});
 
 	const pathSpans = $derived(
 		chunkLines({ content: result.path, lineStart: 1, highlights: result.ranges ?? [] })[0].spans
@@ -42,16 +58,11 @@
 	const hidden = $derived(chunks.slice(VISIBLE_CHUNKS));
 	const hiddenMatches = $derived(hidden.reduce((n, c) => n + (c.highlights?.length ?? 0), 0));
 
-	const languageColor = (lang?: string | null, path?: string) => {
-		if (lang && LANGUAGE_COLORS[lang]) return LANGUAGE_COLORS[lang];
-		if (lang) {
-			const lower = lang.toLowerCase();
-			const entry = Object.entries(LANGUAGE_COLORS).find(([k]) => k.toLowerCase() === lower);
-			if (entry) return entry[1];
-		}
-		const guessed = path ? languageForPath(path) : null;
-		if (guessed && LANGUAGE_COLORS[guessed]) return LANGUAGE_COLORS[guessed];
-		return LANGUAGE_COLOR_FALLBACK;
+	const languageColor = (lang: string) => {
+		if (LANGUAGE_COLORS[lang]) return LANGUAGE_COLORS[lang];
+		const lower = lang.toLowerCase();
+		const entry = Object.entries(LANGUAGE_COLORS).find(([k]) => k.toLowerCase() === lower);
+		return entry ? entry[1] : LANGUAGE_COLOR_FALLBACK;
 	};
 </script>
 
@@ -79,7 +90,7 @@
 		{#snippet actions()}
 			{#if result.language}
 				<span class="flex items-center gap-1.5 text-xs text-foreground-subtle">
-					<ColorBall color={languageColor(result.language, result.path)} />
+					<ColorBall color={languageColor(result.language)} />
 					{result.language}
 				</span>
 			{/if}
@@ -89,7 +100,6 @@
 				size="small"
 				icon={Eye}
 				class="hidden md:inline-flex"
-				onclick={(e) => e.stopPropagation()}
 			>
 				View file
 			</Button>
@@ -100,19 +110,19 @@
 		<div
 			class="overflow-x-auto rounded-b-sm border-x border-b border-border-default bg-background-default"
 		>
-			<table class="w-full border-collapse font-mono text-sm leading-relaxed">
+			<table class="w-full border-collapse font-mono text-sm/relaxed">
 				<tbody>
-					{#each visible as chunk, i (chunk.lineStart)}
+					{#each visible as chunk, i (`${chunk.lineStart}-${i}`)}
 						{#if i > 0}
 							{@render gapRow()}
 						{/if}
-						{@render chunkRows(chunk)}
+						{@render chunkRows(chunk, i)}
 					{/each}
 
 					{#if showAll}
-						{#each hidden as chunk (chunk.lineStart)}
+						{#each hidden as chunk, i (`${chunk.lineStart}-${i}`)}
 							{@render gapRow()}
-							{@render chunkRows(chunk)}
+							{@render chunkRows(chunk, VISIBLE_CHUNKS + i)}
 						{/each}
 					{/if}
 
@@ -147,21 +157,18 @@
 
 {#snippet gapRow()}
 	<tr class="border-y border-border-default bg-background-inset select-none">
-		<td
-			class="w-1 border-r border-border-default bg-background-default px-2.5 py-0.5 text-center font-mono text-xs text-foreground-placeholder"
-		>
+		<td colspan={2} class="py-0.5 text-center font-mono text-xs text-foreground-placeholder">
 			···
 		</td>
-		<td class="px-3 py-0.5 font-mono text-xs text-foreground-placeholder"> ··· </td>
 	</tr>
 {/snippet}
 
-{#snippet chunkRows(chunk: Chunk)}
-	{@const lines = chunkLines(chunk)}
+{#snippet chunkRows(chunk: Chunk, chunkIndex: number)}
+	{@const lines = chunkLines(chunk, tokensByChunk?.[chunkIndex])}
 	{#each lines as line (line.num)}
 		<tr class="hover:bg-background-subtle">
 			<td
-				class="w-1 border-r border-border-default bg-background-default px-2.5 py-0.5 text-right font-mono text-sm text-foreground-placeholder select-none"
+				class="w-px border-r border-border-default bg-background-default px-3 py-0.5 text-right font-mono text-sm whitespace-nowrap text-foreground-placeholder tabular-nums select-none"
 			>
 				<a
 					href={lineHref(line.num)}
@@ -175,8 +182,10 @@
 					{#if span.match}
 						<mark
 							class="rounded-xs bg-background-highlight font-medium text-foreground-default"
-							>{span.text}</mark
+							style:color={span.color}>{span.text}</mark
 						>
+					{:else if span.color}
+						<span style:color={span.color}>{span.text}</span>
 					{:else}
 						<span>{span.text}</span>
 					{/if}

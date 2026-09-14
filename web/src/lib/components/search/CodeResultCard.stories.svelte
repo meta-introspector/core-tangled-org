@@ -1,42 +1,61 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import CodeResultCard from "$lib/components/search/CodeResultCard.svelte";
-	import type { FileResult } from "$lib/api/lexicons/types/org/tangled/temp/search/searchCode";
-
-	const sampleResult: FileResult = {
-		commit: "75fec242",
-		path: "src/lib/components/repo/FileCardHeader.svelte",
-		language: "Svelte",
-		branches: ["main", "feature/search"],
-		repo: {
-			createdAt: "2026-09-01T00:00:00.000Z",
-			did: "did:plc:dawnrepo123",
-			slug: "tangled",
-			owner: {
-				did: "did:plc:dawn123",
-				handle: "dawn.tangled.org"
-			},
-			starCount: 42
-		},
-		ranges: [{ start: 24, end: 38 }],
-		chunks: [
-			{
-				lineStart: 12,
-				content:
-					"interface Props {\n\topen?: boolean;\n\tcollapsible?: boolean;\n\ttitle: Snippet;\n}",
-				highlights: [{ start: 35, end: 46 }]
-			}
-		]
-	};
+	import {
+		searchResults,
+		highLineNumberResult,
+		jumpSeparatorsResult,
+		manyMatchesResult,
+		pathMatchOnlyResult,
+		markdownResult
+	} from "$fixtures/search";
 
 	const { Story } = defineMeta({
 		title: "Search/CodeResultCard",
 		component: CodeResultCard,
 		tags: ["autodocs"],
 		args: {
-			result: sampleResult
+			result: jumpSeparatorsResult
 		}
 	});
 </script>
 
-<Story name="Global Search (with repo header)" />
+<Story name="Jumps Between Matches" />
+
+<Story
+	name="High Line Number (1185)"
+	args={{
+		result: highLineNumberResult
+	}}
+/>
+
+<Story
+	name="Many Matches (Disclosure)"
+	args={{
+		result: manyMatchesResult
+	}}
+/>
+
+<Story
+	name="Path Match Only"
+	args={{
+		result: pathMatchOnlyResult
+	}}
+/>
+
+<Story
+	name="Markdown Result"
+	args={{
+		result: markdownResult
+	}}
+/>
+
+<Story name="Search Results Feed">
+	{#snippet template()}
+		<div class="flex flex-col gap-4">
+			{#each searchResults.slice(17, 26) as result (`${result.repo.did}/${result.commit}/${result.path}`)}
+				<CodeResultCard {result} />
+			{/each}
+		</div>
+	{/snippet}
+</Story>
