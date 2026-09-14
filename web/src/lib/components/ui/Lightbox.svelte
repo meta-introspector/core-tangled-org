@@ -25,7 +25,7 @@
 </script>
 
 <script lang="ts">
-	import { tick, untrack } from "svelte";
+	import { onDestroy, tick, untrack } from "svelte";
 	import type { Attachment } from "svelte/attachments";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ChevronLeft from "$icon/chevron-left";
@@ -74,6 +74,7 @@
 	let staged = $state(false);
 	let closing = $state(false);
 	let announced = $state(1);
+	let generation = 0;
 
 	const scale = new Motion(1);
 	const x = new Motion(0);
@@ -333,9 +334,11 @@
 	};
 
 	const enter = async (): Promise<void> => {
+		const mine = ++generation;
 		staged = true;
 		closing = false;
 		await tick();
+		if (mine !== generation) return;
 		if (!panel?.open) panel?.showModal();
 		frame?.focus({ preventScroll: true });
 
@@ -347,6 +350,7 @@
 		if (image && !image.complete)
 			await new Promise((resolve) => image.addEventListener("load", resolve, { once: true }));
 		await tick();
+		if (mine !== generation) return;
 
 		if (reduced()) {
 			settle();
@@ -371,6 +375,7 @@
 
 	const leave = (): void => {
 		if (!staged) return;
+		generation += 1;
 		closing = true;
 
 		const done = (): void => {
@@ -422,6 +427,23 @@
 		const reading = scale.current;
 		const timer = setTimeout(() => (announced = reading), ANNOUNCE);
 		return () => clearTimeout(timer);
+	});
+
+	const motions = [
+		scale,
+		x,
+		y,
+		flightX,
+		flightY,
+		flightScale,
+		flightOpacity,
+		flightRadius,
+		veil,
+		bar
+	];
+
+	onDestroy(() => {
+		for (const motion of motions) motion.stop();
 	});
 
 	$effect(() => {
