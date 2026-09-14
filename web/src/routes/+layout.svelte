@@ -9,6 +9,8 @@
 	import { createNotifications, NOTIFICATIONS_KEY } from "$lib/notifications.svelte";
 	import Footer from "$lib/components/shell/Footer.svelte";
 	import Topbar from "$lib/components/shell/Topbar.svelte";
+	import Lightbox from "$lib/components/ui/Lightbox.svelte";
+	import { lightbox, zoomMarkupImages } from "$lib/lightbox.svelte";
 	import { onMount, setContext, untrack } from "svelte";
 	import "../app.css";
 
@@ -26,6 +28,8 @@
 
 	// closing the window on commit gives the next navigation its own
 	afterNavigate(endNavigation);
+
+	onMount(zoomMarkupImages);
 
 	onMount(() => {
 		if (page.url.pathname === "/oauth/callback") return;
@@ -114,3 +118,10 @@
 		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
+
+<Lightbox
+	open={lightbox.open}
+	images={lightbox.images}
+	bind:index={lightbox.index}
+	onClose={() => lightbox.close()}
+/>
