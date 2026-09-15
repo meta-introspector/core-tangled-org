@@ -3,7 +3,7 @@ import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
 const _mainSchema = /*#__PURE__*/ v.procedure(
-  "org.tangled.temp.repo.retryWebhookDelivery",
+  "org.tangled.temp.webhook.retryDelivery",
   {
     params: null,
     input: {
@@ -38,6 +38,6 @@ export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCProcedures {
-    "org.tangled.temp.repo.retryWebhookDelivery": mainSchema;
+    "org.tangled.temp.webhook.retryDelivery": mainSchema;
   }
 }

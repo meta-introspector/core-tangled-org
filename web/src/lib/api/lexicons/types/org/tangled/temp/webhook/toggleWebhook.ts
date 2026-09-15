@@ -3,14 +3,14 @@ import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
 const _mainSchema = /*#__PURE__*/ v.procedure(
-  "org.tangled.temp.repo.deleteWebhook",
+  "org.tangled.temp.webhook.toggleWebhook",
   {
     params: null,
     input: {
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * Webhook ID to delete.
+         * Webhook ID to toggle.
          */
         id: /*#__PURE__*/ v.integer(),
         /**
@@ -19,7 +19,15 @@ const _mainSchema = /*#__PURE__*/ v.procedure(
         repoDid: /*#__PURE__*/ v.didString(),
       }),
     },
-    output: null,
+    output: {
+      type: "lex",
+      schema: /*#__PURE__*/ v.object({
+        /**
+         * New active state of the webhook.
+         */
+        active: /*#__PURE__*/ v.boolean(),
+      }),
+    },
   },
 );
 
@@ -31,9 +39,10 @@ export const mainSchema = _mainSchema as mainSchema;
 
 export interface $params {}
 export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}
+export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCProcedures {
-    "org.tangled.temp.repo.deleteWebhook": mainSchema;
+    "org.tangled.temp.webhook.toggleWebhook": mainSchema;
   }
 }

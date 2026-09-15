@@ -5,7 +5,7 @@ import type {} from "@atcute/lexicons/ambient";
 const _deliverySchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal(
-      "org.tangled.temp.repo.listWebhookDeliveries#delivery",
+      "org.tangled.temp.webhook.getDeliveriesForWebhooks#delivery",
     ),
   ),
   createdAt: /*#__PURE__*/ v.datetimeString(),
@@ -23,23 +23,30 @@ const _deliverySchema = /*#__PURE__*/ v.object({
   responseCode: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.integer()),
   success: /*#__PURE__*/ v.boolean(),
   url: /*#__PURE__*/ v.genericUriString(),
+  webhookId: /*#__PURE__*/ v.integer(),
 });
 const _mainSchema = /*#__PURE__*/ v.query(
-  "org.tangled.temp.repo.listWebhookDeliveries",
+  "org.tangled.temp.webhook.getDeliveriesForWebhooks",
   {
     params: /*#__PURE__*/ v.object({
       /**
-       * Webhook ID.
+       * @minLength 1
+       * @maxLength 50
        */
-      id: /*#__PURE__*/ v.integer(),
+      ids: /*#__PURE__*/ v.constrain(
+        /*#__PURE__*/ v.array(/*#__PURE__*/ v.integer()),
+        [/*#__PURE__*/ v.arrayLength(1, 50)],
+      ),
       /**
        * @minimum 1
        * @maximum 100
+       * @default 5
        */
       limit: /*#__PURE__*/ v.optional(
         /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.integer(), [
           /*#__PURE__*/ v.integerRange(1, 100),
         ]),
+        5,
       ),
       /**
        * DID of the repository as minted by the knot.
@@ -73,6 +80,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCQueries {
-    "org.tangled.temp.repo.listWebhookDeliveries": mainSchema;
+    "org.tangled.temp.webhook.getDeliveriesForWebhooks": mainSchema;
   }
 }

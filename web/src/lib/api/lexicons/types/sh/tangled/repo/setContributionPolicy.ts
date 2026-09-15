@@ -3,31 +3,27 @@ import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
 const _mainSchema = /*#__PURE__*/ v.procedure(
-  "org.tangled.temp.repo.toggleWebhook",
+  "sh.tangled.repo.setContributionPolicy",
   {
     params: null,
     input: {
       type: "lex",
       schema: /*#__PURE__*/ v.object({
         /**
-         * Webhook ID to toggle.
+         * anyone: any account with a DID can contribute. Members: accounts on this knot's member roll. Collaborators: the owner and the repository's collaborators.
          */
-        id: /*#__PURE__*/ v.integer(),
+        contributionPolicy: /*#__PURE__*/ v.literalEnum([
+          "anyone",
+          "collaborators",
+          "members",
+        ]),
         /**
-         * DID of the repository as minted by the knot.
+         * DID of the repository this policy change is for
          */
-        repoDid: /*#__PURE__*/ v.didString(),
+        repo: /*#__PURE__*/ v.didString(),
       }),
     },
-    output: {
-      type: "lex",
-      schema: /*#__PURE__*/ v.object({
-        /**
-         * New active state of the webhook.
-         */
-        active: /*#__PURE__*/ v.boolean(),
-      }),
-    },
+    output: null,
   },
 );
 
@@ -39,10 +35,9 @@ export const mainSchema = _mainSchema as mainSchema;
 
 export interface $params {}
 export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}
-export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCProcedures {
-    "org.tangled.temp.repo.toggleWebhook": mainSchema;
+    "sh.tangled.repo.setContributionPolicy": mainSchema;
   }
 }

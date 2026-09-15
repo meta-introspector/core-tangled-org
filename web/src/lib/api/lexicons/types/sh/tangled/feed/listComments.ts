@@ -1,6 +1,7 @@
 import type {} from "@atcute/lexicons";
 import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
+import * as ShTangledFeedDefs from "./defs.js";
 
 const _listItemSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
@@ -53,7 +54,7 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.feed.listComments", {
     schema: /*#__PURE__*/ v.object({
       cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       get items() {
-        return /*#__PURE__*/ v.array(listItemSchema);
+        return /*#__PURE__*/ v.array(ShTangledFeedDefs.commentViewSchema);
       },
       /**
        * Total items in the full list; omitted for filtered or merged views

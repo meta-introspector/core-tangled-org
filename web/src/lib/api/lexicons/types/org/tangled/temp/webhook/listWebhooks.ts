@@ -3,7 +3,7 @@ import * as v from "@atcute/lexicons/validations";
 import type {} from "@atcute/lexicons/ambient";
 
 const _mainSchema = /*#__PURE__*/ v.query(
-  "org.tangled.temp.repo.listWebhooks",
+  "org.tangled.temp.webhook.listWebhooks",
   {
     params: /*#__PURE__*/ v.object({
       /**
@@ -23,7 +23,7 @@ const _mainSchema = /*#__PURE__*/ v.query(
 );
 const _webhookSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
-    /*#__PURE__*/ v.literal("org.tangled.temp.repo.listWebhooks#webhook"),
+    /*#__PURE__*/ v.literal("org.tangled.temp.webhook.listWebhooks#webhook"),
   ),
   /**
    * Whether the webhook is currently enabled.
@@ -61,6 +61,6 @@ export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
 
 declare module "@atcute/lexicons/ambient" {
   interface XRPCQueries {
-    "org.tangled.temp.repo.listWebhooks": mainSchema;
+    "org.tangled.temp.webhook.listWebhooks": mainSchema;
   }
 }
