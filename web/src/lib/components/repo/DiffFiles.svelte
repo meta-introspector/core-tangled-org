@@ -15,6 +15,7 @@
 	interface Props {
 		deps: RepoDiffDeps;
 		diff: RepoDiff;
+		blobUrl?: (file: CodeViewFile) => string | undefined;
 		diffStyle?: DiffStyle;
 		wrap?: boolean;
 		isOpen?: (key: string) => boolean;
@@ -30,6 +31,7 @@
 	let {
 		deps,
 		diff,
+		blobUrl,
 		diffStyle = "unified",
 		wrap = false,
 		isOpen = () => true,
@@ -161,6 +163,7 @@
 		bind:this={view}
 		files={viewFiles}
 		entry={(key) => entries.get(key)}
+		{blobUrl}
 		{diffStyle}
 		{wrap}
 		{isOpen}

@@ -15,6 +15,8 @@
 	import { FULL_HASH_RE } from "$lib/api/repo";
 	import CommitHeader from "$lib/components/repo/CommitHeader.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
+	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
+	import { blobHref } from "$lib/components/repo/urls";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -57,6 +59,12 @@
 	}: Props = $props();
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
+
+	const blobUrl = $derived((file: CodeViewFile) =>
+		file.kind === "deleted"
+			? undefined
+			: blobHref(ownerHandle, repoName, commit.hash, file.name)
+	);
 
 	let deferred = $state<{ spec?: RepoDiffSpec; diff?: RepoDiff; error?: string }>({});
 	$effect(() => {
@@ -115,6 +123,7 @@
 		diff={mirrorDiff}
 		error={mirrorError}
 		loading={mirrorLoading}
+		{blobUrl}
 		{diffStyle}
 		styleHref={(style) => `?diff=${style}`}
 		{downloadUrls}

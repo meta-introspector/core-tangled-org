@@ -16,6 +16,7 @@
 	import DiffFileTree from "$lib/components/repo/DiffFileTree.svelte";
 	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import DiffFiles from "$lib/components/repo/DiffFiles.svelte";
+	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 	import type { PatchStream } from "$lib/api/patchStream";
 	import type { RepoDiff, RepoDiffDeps } from "$lib/api/repoDiff";
@@ -33,6 +34,7 @@
 		diff?: RepoDiff;
 		error?: string;
 		loading?: boolean;
+		blobUrl?: (file: CodeViewFile) => string | undefined;
 		/** the style to open with, and the live one when the route owns it */
 		diffStyle?: DiffStyle;
 		/** set when the route persists the style in its url: the buttons become
@@ -52,6 +54,7 @@
 		diff,
 		error,
 		loading = false,
+		blobUrl,
 		diffStyle: routeStyle = "unified",
 		styleHref,
 		wrap = $bindable(false),
@@ -283,6 +286,7 @@
 						<DiffFiles
 							{deps}
 							{diff}
+							{blobUrl}
 							{diffStyle}
 							{wrap}
 							{patch}

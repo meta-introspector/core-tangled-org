@@ -31,7 +31,7 @@
 	interface Props {
 		files: CodeViewFile[];
 		entry: (key: string) => DiffEntry | undefined;
-		blobUrl?: (key: string) => string | undefined;
+		blobUrl?: (file: CodeViewFile) => string | undefined;
 		headerActions?: Snippet<[string]>;
 		diffStyle?: DiffStyle;
 		wrap?: boolean;
@@ -88,7 +88,7 @@
 				openState,
 				noteState,
 				note: noteOf(file),
-				blobUrl: blobUrl?.(file.key),
+				blobUrl: blobUrl?.(file),
 				headerActions,
 				onToggle: () => onSetOpen?.(file.key, !(openState.get(file.key) ?? true))
 			}
