@@ -49,11 +49,15 @@
 
 {#if stat.insertions > 0 || stat.deletions > 0}
 	<div class={style.root({ class: className })}>
-		<span class={style.insertions()}>
-			+{stat.insertions}
-		</span>
-		<span class={style.deletions()}>
-			-{stat.deletions}
-		</span>
+		{#if stat.insertions > 0}
+			<span class={style.insertions()}>
+				+{stat.insertions}
+			</span>
+		{/if}
+		{#if stat.deletions > 0}
+			<span class={style.deletions()}>
+				-{stat.deletions}
+			</span>
+		{/if}
 	</div>
 {/if}

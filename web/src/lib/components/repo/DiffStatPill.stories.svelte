@@ -10,6 +10,16 @@
 		await expect(canvas.getByText("-4")).toBeVisible();
 	};
 
+	const showsInsertionsOnly = async ({ canvas, canvasElement }: PlayContext) => {
+		await expect(canvas.getByText("+12")).toBeVisible();
+		await expect(canvasElement.textContent).not.toContain("-0");
+	};
+
+	const showsDeletionsOnly = async ({ canvas, canvasElement }: PlayContext) => {
+		await expect(canvas.getByText("-4")).toBeVisible();
+		await expect(canvasElement.textContent).not.toContain("+0");
+	};
+
 	const rendersNothing = async ({ canvasElement }: PlayContext) => {
 		await expect(canvasElement.textContent?.trim()).toBe("");
 	};
@@ -26,9 +36,17 @@
 
 <Story name="Insertions and deletions" play={showsBoth} />
 
-<Story name="Insertions only" args={{ stat: { insertions: 12, deletions: 0, files_changed: 1 } }} />
+<Story
+	name="Insertions only"
+	args={{ stat: { insertions: 12, deletions: 0, files_changed: 1 } }}
+	play={showsInsertionsOnly}
+/>
 
-<Story name="Deletions only" args={{ stat: { insertions: 0, deletions: 4, files_changed: 1 } }} />
+<Story
+	name="Deletions only"
+	args={{ stat: { insertions: 0, deletions: 4, files_changed: 1 } }}
+	play={showsDeletionsOnly}
+/>
 
 <Story
 	name="Empty"
