@@ -98,7 +98,8 @@ describe("deleteRepo", () => {
 		uri: view.uri,
 		knot: "knot.test",
 		ownerDid: "did:plc:owner",
-		repoDid: "did:plc:repo"
+		repoDid: "did:plc:repo",
+		cid: view.cid
 	};
 
 	it("drops the record before the knot repository", async () => {
@@ -115,6 +116,7 @@ describe("deleteRepo", () => {
 		await api.deleteRepo(agent, bobbin, location);
 
 		expect(order).toEqual(["record", "knot"]);
+		expect(deleteRecord).toHaveBeenCalledWith(agent, "sh.tangled.repo", "core", "bafyold");
 		expect(call.mock.calls.at(-1)?.[1]).toEqual({
 			input: {
 				repo: "did:plc:repo",

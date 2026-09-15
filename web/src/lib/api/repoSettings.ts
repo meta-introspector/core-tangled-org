@@ -1,5 +1,5 @@
 import { ok } from "@atcute/client";
-import type { Nsid, ResourceUri } from "@atcute/lexicons/syntax";
+import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
@@ -95,6 +95,7 @@ export interface RepoLocation {
 	knot: string;
 	ownerDid: string;
 	repoDid?: string;
+	cid?: Cid;
 }
 
 export const deleteRepo = async (
@@ -106,7 +107,7 @@ export const deleteRepo = async (
 		throw new Error("This repository predates repo DIDs and cannot be deleted here.");
 	}
 	const rkey = rkeyFromUri(repo.uri);
-	await deleteRecord(agent, REPO_COLLECTION, rkey);
+	await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid);
 	try {
 		await ok(
 			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {

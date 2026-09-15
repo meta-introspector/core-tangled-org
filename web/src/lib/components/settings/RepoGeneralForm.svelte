@@ -124,7 +124,7 @@
 	const destroy = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await deleteRepo(agent, bobbinUrl, repo);
+		await deleteRepo(agent, bobbinUrl, { ...repo, cid: record.cid });
 		confirmDelete = false;
 		await goto(resolve(`/${repo.ownerHandle}` as "/"), { invalidateAll: true });
 	});
