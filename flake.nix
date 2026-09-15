@@ -111,24 +111,12 @@
             root = ./.;
             fileset = fs.difference (fs.intersection (fs.gitTracked ./.) (fs.fileFilter (file: !(file.hasExt "nix")) ./.)) (fs.maybeMissing ./.jj);
           };
-        rustSrc = let
-          fs = pkgs.lib.fileset;
-        in
-          fs.toSource {
-            root = ./.;
-            fileset =
-              fs.intersection
-              (fs.fromSource self.src)
-              (fs.unions [
-                ./Cargo.toml
-                ./Cargo.lock
-                ./lexicons
-                ./crates
-                ./shuttle
-                ./bobbin
-                ./knot2
-              ]);
-          };
+        mkRustSrc = import ./nix/rust-src.nix {
+          inherit pkgs;
+          inherit (pkgs) lib;
+          root = ./.;
+          src = self.src;
+        };
         buildGoApplication =
           (self.callPackage "${gomod2nix}/builder" {
             gomod2nix = gomod2nix.legacyPackages.${pkgs.stdenv.hostPlatform.system}.gomod2nix;
@@ -169,20 +157,20 @@
         };
         spindle = self.callPackage ./nix/pkgs/spindle.nix {};
         shuttle = self.callPackage ./nix/pkgs/shuttle.nix {
-          src = self.rustSrc;
+          src = self.mkRustSrc "shuttle";
         };
         shuttle-static = self.callPackage ./nix/pkgs/shuttle.nix {
-          src = self.rustSrc;
+          src = self.mkRustSrc "shuttle";
           rustPlatform = self.rustPlatformStatic;
         };
         knot-unwrapped = self.callPackage ./nix/pkgs/knot-unwrapped.nix {};
         knot = self.callPackage ./nix/pkgs/knot.nix {};
         knot-rs = self.callPackage ./nix/pkgs/knot-crate.nix {
-          src = self.rustSrc;
+          src = self.mkRustSrc "knot2/crates/knot-server";
           crate = "knot-server";
         };
         knot-migrate = self.callPackage ./nix/pkgs/knot-crate.nix {
-          src = self.rustSrc;
+          src = self.mkRustSrc "knot2/crates/knot-migrate";
           crate = "knot-migrate";
         };
         dolly = self.callPackage ./nix/pkgs/dolly.nix {};
@@ -192,7 +180,9 @@
         gitmirror = self.callPackage ./nix/pkgs/gitmirror.nix {
           inherit (fenix.packages.${pkgs.stdenv.hostPlatform.system}.stable) rustc cargo;
         };
-        bobbin = self.callPackage ./nix/pkgs/bobbin.nix {};
+        bobbin = self.callPackage ./nix/pkgs/bobbin.nix {
+          src = self.mkRustSrc "bobbin/crates/bobbin";
+        };
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {};
       });
