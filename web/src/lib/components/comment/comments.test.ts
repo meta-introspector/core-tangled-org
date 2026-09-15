@@ -76,11 +76,7 @@ describe("groupCommentsByVersion", () => {
 
 const pinned = (rkey: string, oid: string): CommentView => ({
 	...comment(rkey, "2026-01-02T00:00:00Z"),
-	embed: {
-		$type: "sh.tangled.embed.commit",
-		repo: "did:plc:alice",
-		commit: { $type: "sh.tangled.git.oid", oid }
-	}
+	embed: { repo: "did:plc:alice", commit: oid }
 });
 
 describe("countCommentsByCommit", () => {

@@ -76,8 +76,7 @@
 	</header>
 	<div>
 		{#if comment.embed}
-			<Tag class="py-1 typography-monospace-small">{comment.embed.commit.oid.slice(0, 8)}</Tag
-			>
+			<Tag class="py-1 typography-monospace-small">{comment.embed.commit.slice(0, 8)}</Tag>
 		{/if}
 		{#if editing}
 			<PullReviewCommentEditor

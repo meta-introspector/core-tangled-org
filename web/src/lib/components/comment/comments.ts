@@ -1,5 +1,6 @@
 import type { BobbinContext } from "$lib/api/client";
 import type { CommentListPage, CommentRecord } from "$lib/api/comment";
+import type * as ShTangledEmbedCommit from "$lib/api/lexicons/types/sh/tangled/embed/commit";
 import { COMMENT_AUTHOR_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target, type Sidecar } from "$lib/api/enrich";
 import { INVALID_HANDLE } from "$lib/api/identity";
@@ -21,7 +22,7 @@ export interface CommentView {
 	body: string;
 	bodyHtml: string | null;
 	// carried so an edit rewrites the record without dropping what it pinned
-	embed?: CommentRecord["embed"];
+	embed?: ShTangledEmbedCommit.View;
 	reactions?: ReactionGroup[];
 	deleted?: boolean;
 }
@@ -118,11 +119,19 @@ export function groupCommentsByVersion(
 	return groups.filter((group) => group.version !== undefined || group.comments.length);
 }
 
+// the view hands back a bare oid; a rewrite has to pin the record shape again
+export const commitEmbedRecord = (embed: CommentView["embed"]): CommentRecord["embed"] =>
+	embed && {
+		$type: "sh.tangled.embed.commit",
+		repo: embed.repo,
+		commit: { $type: "sh.tangled.git.oid", oid: embed.commit }
+	};
+
 export function countCommentsByCommit(comments: CommentView[]): Map<string, number> {
 	const counts = new Map<string, number>();
 	for (const { embed } of comments) {
 		if (!embed) continue;
-		const oid = embed.commit.oid;
+		const oid = embed.commit;
 		counts.set(oid, (counts.get(oid) ?? 0) + 1);
 	}
 	return counts;
@@ -136,7 +145,7 @@ export function filterCommentsByCommit(
 	if (!filter) return comments;
 	return comments.filter((comment) => {
 		// full oids on both sides, so equality is enough -- no prefix matching
-		const oid = comment.embed?.commit.oid;
+		const oid = comment.embed?.commit;
 		if (!oid) return true;
 		const commit = commits.find((c) => c.hash === oid);
 		return !!commit && filter(commit);
@@ -152,7 +161,7 @@ export const toThreadInputs = async (
 	Promise.all(
 		items.map(async (item): Promise<ThreadInput> => {
 			const author = authorOf(docs, item.uri, COMMENT_AUTHOR_DOCS);
-			const body = item.value.body?.text ?? "";
+			const body = item.body?.text ?? "";
 			return {
 				comment: {
 					uri: item.uri,
@@ -160,13 +169,13 @@ export const toThreadInputs = async (
 					rkey: rkeyFromUri(item.uri),
 					authorDid: author.did,
 					authorHandle: author.handle ?? INVALID_HANDLE,
-					createdAt: item.value.createdAt,
+					createdAt: item.createdAt,
 					body,
 					bodyHtml: body ? await orNull(renderMarkup(body, markupCtx)) : null,
 					...extra?.(item.uri)
 				},
-				replyTo: item.value.replyTo?.uri ?? null,
-				replyToCid: item.value.replyTo?.cid
+				replyTo: item.replyTo?.uri ?? null,
+				replyToCid: item.replyTo?.cid
 			};
 		})
 	);

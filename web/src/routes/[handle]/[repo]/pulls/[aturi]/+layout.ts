@@ -55,15 +55,15 @@ export const load: LayoutLoad = async (event) => {
 		const comments = await Promise.all(
 			(page?.output.items ?? []).map(async (item): Promise<CommentView> => {
 				const author = authorOf(page?.data ?? {}, item.uri, COMMENT_AUTHOR_DOCS);
-				const body = item.value.body?.text ?? "";
+				const body = item.body?.text ?? "";
 				return {
 					uri: item.uri,
 					cid: item.cid,
 					rkey: rkeyFromUri(item.uri),
 					authorDid: author.did,
 					authorHandle: author.handle,
-					createdAt: item.value.createdAt,
-					embed: item.value.embed,
+					createdAt: item.createdAt,
+					embed: item.embed,
 					body,
 					bodyHtml: body ? await renderMarkup(body, markup).catch(() => null) : null
 				};

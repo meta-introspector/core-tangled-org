@@ -65,12 +65,7 @@ export const pullHead = pullVersions[pullVersions.length - 1]!.head;
 
 const commentUri = (rkey: string, did: string) => `at://${did}/sh.tangled.feed.comment/${rkey}`;
 
-const pinned = (oid: string) =>
-	({
-		$type: "sh.tangled.embed.commit",
-		repo: sourceRepoDid,
-		commit: { $type: "sh.tangled.git.oid", oid }
-	}) as CommentView["embed"];
+const pinned = (oid: string) => ({ repo: sourceRepoDid, commit: oid }) as CommentView["embed"];
 
 // two loose comments and two pinned to a commit, spread across the versions so
 // the discussion shows its version headers and the range filter has something

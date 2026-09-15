@@ -50,7 +50,7 @@
 	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { PullState } from "$lib/api/records";
-	import type { CommentView } from "$lib/components/comment/comments";
+	import { commitEmbedRecord, type CommentView } from "$lib/components/comment/comments";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
@@ -385,18 +385,14 @@
 		if (!agent || !user) return;
 		const rkey = tidNow();
 		const createdAt = new Date().toISOString();
-		const embed: CommentRecord["embed"] = commit
-			? {
-					$type: "sh.tangled.embed.commit",
-					repo: data.sourceRepoDid as Did,
-					commit: { $type: "sh.tangled.git.oid", oid: commit }
-				}
+		const embed: CommentView["embed"] = commit
+			? { repo: data.sourceRepoDid as Did, commit }
 			: undefined;
 		const saved = await putComment(agent, rkey, {
 			$type: "sh.tangled.feed.comment",
 			subject: { uri: data.uri, cid: pull.cid } as CommentRecord["subject"],
 			body: { $type: "sh.tangled.markup.markdown", text: body },
-			embed,
+			embed: commitEmbedRecord(embed),
 			createdAt
 		});
 		if (data.publicConfig?.bobbinUrl) {
@@ -442,7 +438,7 @@
 			$type: "sh.tangled.feed.comment",
 			subject: { uri: data.uri, cid: pull.cid } as CommentRecord["subject"],
 			body: { $type: "sh.tangled.markup.markdown", text: edited.body },
-			embed: edited.embed,
+			embed: commitEmbedRecord(edited.embed),
 			createdAt: edited.createdAt
 		});
 		if (data.publicConfig?.bobbinUrl) {

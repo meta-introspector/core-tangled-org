@@ -4,7 +4,7 @@
 	import PullDiscussion from "$lib/components/repo/pulls/PullDiscussion.svelte";
 	import { sampleComments, sampleMarkup } from "$fixtures/comments";
 	import { pipelinesByCommitHash } from "$fixtures/pipelines";
-	import type { CommentRecord } from "$lib/api/comment";
+	import type { CommentView } from "$lib/components/comment/comments";
 	import type { CommitSummary } from "$lib/components/repo/types";
 
 	type Props = ComponentProps<typeof PullDiscussion>;
@@ -41,7 +41,7 @@
 		createdAt: "2024-10-04T11:00:00Z",
 		body: "This line needs a null check before the merge.",
 		bodyHtml: "<p>This line needs a null check before the merge.</p>",
-		embed: { commit: { oid: commits[0].hash } } as CommentRecord["embed"]
+		embed: { commit: commits[0].hash } as CommentView["embed"]
 	};
 
 	// two versions straddling the sample comments (2024-10-02 through 2024-11-10),

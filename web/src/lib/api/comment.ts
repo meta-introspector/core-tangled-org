@@ -5,6 +5,7 @@ import { jsonGet } from "$lib/api/_request";
 import type { RecordView } from "$lib/api/records";
 import { deleteRecord, putRecord } from "$lib/api/write";
 import type * as ShTangledFeedComment from "$lib/api/lexicons/types/sh/tangled/feed/comment";
+import type * as ShTangledFeedDefs from "$lib/api/lexicons/types/sh/tangled/feed/defs";
 
 export type CommentRecord = ShTangledFeedComment.Main;
 
@@ -30,7 +31,7 @@ export const deleteComment = async (
 
 export interface CommentListPage {
 	cursor?: string | null;
-	items: RecordView<CommentRecord>[];
+	items: ShTangledFeedDefs.CommentView[];
 }
 
 export const listComments = (
