@@ -44,7 +44,7 @@
           "properties": {
             "items": {
               "type": "array",
-              "items": { "type": "ref", "ref": "#listItem" }
+              "items": { "type": "ref", "ref": "sh.tangled.feed.defs#commentView" }
             },
             "cursor": { "type": "string" },
             "total": {
@@ -57,6 +57,7 @@
     },
     "listItem": {
       "type": "object",
+      "description": "DEPRECATED: only sh.tangled.feed.listCommentsBy still answers with this shape. Use #commentView.",
       "required": ["uri", "value"],
       "properties": {
         "uri": { "type": "string", "format": "at-uri" },

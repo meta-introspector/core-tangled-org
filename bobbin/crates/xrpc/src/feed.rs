@@ -1,6 +1,7 @@
 use axum::extract::State;
 use axum::response::Response;
 use futures::stream::{self, StreamExt};
+use lexicons::sh_tangled::feed::list_comments::ListComments;
 use serde::Deserialize;
 
 use bobbin_edge_index::{EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageToken, SortDir};
@@ -28,6 +29,13 @@ const STAR_BY_NSID: &str = "sh.tangled.feed.star.by";
 const FOLLOW_BY_NSID: &str = "sh.tangled.graph.follow.by";
 
 const HYDRATE_CONCURRENCY: usize = 8;
+
+pub(crate) async fn list_comments(
+    State(state): State<AppState>,
+    XrpcQuery(q): XrpcQuery<ListComments>,
+) -> Result<Response, XrpcError> {
+    todo!()
+}
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -12,6 +12,18 @@
         "repo": { "type": "string", "format": "did" },
         "commit": { "type": "union", "refs": ["sh.tangled.git.oid"] }
       }
+    },
+    "view": {
+      "type": "object",
+      "required": [
+        "repo",
+        "commit"
+      ],
+      "properties": {
+        "repo": { "type": "string", "format": "did" },
+        "commit": { "type": "string", "maxLength": 64 },
+        "change": { "type": "string", "maxLength": 32 }
+      }
     }
   }
 }

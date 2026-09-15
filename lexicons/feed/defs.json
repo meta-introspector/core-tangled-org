@@ -1,0 +1,32 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.feed.defs",
+  "needsCbor": true,
+  "needsType": true,
+  "defs": {
+    "commentView": {
+      "type": "object",
+      "required": [
+        "uri",
+        "cid",
+        "subject",
+        "body",
+        "createdAt"
+      ],
+      "properties": {
+        "uri": { "type": "string", "format": "at-uri" },
+        "cid": { "type": "string", "format": "cid" },
+        "subject": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+        "body": { "type": "union", "refs": ["sh.tangled.markup.markdown"] },
+        "createdAt": { "type": "string", "format": "datetime" },
+        "replyTo": { "type": "ref", "ref": "com.atproto.repo.strongRef" },
+        "embed": {
+          "type": "union",
+          "refs": [
+            "sh.tangled.embed.commit#view"
+          ]
+        }
+      }
+    }
+  }
+}
