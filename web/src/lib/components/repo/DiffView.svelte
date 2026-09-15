@@ -10,6 +10,7 @@
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
 	import Button from "$lib/components/ui/Button.svelte";
+	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
@@ -275,7 +276,7 @@
 				</div>
 				{#if error}
 					<div
-						class="flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
+						class="mb-2 flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
 					>
 						<span>{error}</span>
 					</div>
@@ -299,13 +300,11 @@
 						/>
 					{/key}
 				{:else if diff}
-					<div
-						class="flex min-h-32 items-center justify-center rounded-sm border border-border-default bg-background-info-subtle p-4 typography-paragraph-regular text-foreground-info"
-					>
-						<span>No change between two revisions.</span>
-					</div>
+					<EmptyState class="mb-2 min-h-32" message="No change between two revisions." />
 				{:else}
-					<div class="flex min-h-32 items-center justify-center text-foreground-subtle">
+					<div
+						class="mb-2 flex min-h-32 items-center justify-center text-foreground-subtle"
+					>
 						<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
 					</div>
 				{/if}
