@@ -4,6 +4,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
+import { pingIndexNow } from "$lib/api/indexnow";
 import { mainSchema as addCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/addCollaborator";
 import {
 	mainSchema as deleteRepoSchema,
@@ -101,6 +102,7 @@ export interface RepoLocation {
 	uri: string;
 	knot: string;
 	name: string;
+	ownerHandle: string;
 	ownerDid: string;
 	repoDid?: string;
 	cid?: Cid;
@@ -143,4 +145,5 @@ export const deleteRepo = async (
 	if (!confirmed) {
 		throw new Error("Deleted, but the appview has not caught up yet.");
 	}
+	pingIndexNow(`https://tangled.org/${repo.ownerHandle}/${repo.name}`);
 };

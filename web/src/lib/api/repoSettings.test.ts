@@ -15,9 +15,11 @@ const createRecord = vi.fn(async () => ({
 }));
 const awaitIndexedRecord = vi.fn(async () => undefined);
 const awaitDeletedRecord = vi.fn(async () => true);
+const pingIndexNow = vi.fn();
 
 vi.mock("./write", () => ({ createRecord, putRecord, deleteRecord }));
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
+vi.mock("$lib/api/indexnow", () => ({ pingIndexNow }));
 
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
 const post = vi.fn(
@@ -105,6 +107,7 @@ describe("deleteRepo", () => {
 		uri: view.uri,
 		knot: "knot.test",
 		name: "core",
+		ownerHandle: "dawn",
 		ownerDid: "did:plc:owner",
 		repoDid: "did:plc:repo",
 		cid: view.cid
@@ -179,6 +182,12 @@ describe("deleteRepo", () => {
 			/did not delete core/
 		);
 		expect(awaitDeletedRecord).not.toHaveBeenCalled();
+	});
+
+	it("tells indexnow the repo url went away", async () => {
+		await api.deleteRepo(agent, bobbin, location);
+
+		expect(pingIndexNow).toHaveBeenCalledWith("https://tangled.org/dawn/core");
 	});
 
 	it("reports a deletion the appview has not observed", async () => {
