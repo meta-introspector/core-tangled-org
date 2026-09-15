@@ -5,6 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         ca-certificates pkg-config perl make cmake clang mold git curl wget \
     && rm -rf /var/lib/apt/lists/*
 
+RUN rustup component add rustfmt clippy \
+    && rustup target add wasm32-unknown-unknown
+
 ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=mold"
 ENV CARGO_HOME=/cargo
 ENV CARGO_TARGET_DIR=/target

@@ -14,6 +14,15 @@ PROJECT="$(printf '%s' "$RAW_PROJECT" | tr '[:upper:]' '[:lower:]' | tr -cd 'a-z
   printf 'addressing volumes and images as %s, which is what compose normalizes %s to.\n' \
     "$PROJECT" "$RAW_PROJECT" >&2
 
+# podman-compose and docker-compose disagree on built-image names
+img() {
+  local n
+  for n in "${PROJECT}-$1:latest" "localhost/${PROJECT}_$1:latest"; do
+    if podman image exists "$n"; then printf '%s' "$n"; return; fi
+  done
+  printf '%s-%s:latest' "$PROJECT" "$1"
+}
+
 failed=()
 
 warm() {
@@ -25,14 +34,14 @@ warm() {
 warm appview podman run --rm -v "$REPO_ROOT:/src" -w /src \
   -v "${PROJECT}_go-cache:/go/cache" -v "${PROJECT}_go-mod-cache:/go/mod" \
   -e CGO_ENABLED=1 -e GOCACHE=/go/cache -e GOMODCACHE=/go/mod \
-  --entrypoint sh "localhost/${PROJECT}_appview:latest" \
-  -c 'go mod download && go build ./cmd/appview'
+  --entrypoint sh "$(img appview)" \
+  -c 'go mod download && go build -o /dev/null ./cmd/appview'
 
 while read -r svc dir vol; do
   warm "$svc" podman run --rm -v "$REPO_ROOT/$svc:/src" -w /src \
     -v "${PROJECT}_${svc}-node-modules:/src/node_modules" \
     -v "${PROJECT}_${vol}:/src/${dir}" \
-    --entrypoint sh "localhost/${PROJECT}_${svc}:latest" \
+    --entrypoint sh "$(img "$svc")" \
     -c 'corepack pnpm install --frozen-lockfile --store-dir /src/node_modules/.pnpm-store' </dev/null
 done <<'TARGETS'
 web    .svelte-kit web-svelte-kit
@@ -43,7 +52,7 @@ TARGETS
 warm bobbin podman run --rm -v "$REPO_ROOT:/src" -w /src \
   -v "${PROJECT}_bobbin-cargo:/cargo" -v "${PROJECT}_bobbin-target:/target" \
   -e CARGO_HOME=/cargo -e CARGO_TARGET_DIR=/target \
-  --entrypoint sh "localhost/${PROJECT}_bobbin:latest" \
+  --entrypoint sh "$(img bobbin)" \
   -c 'cargo fetch --locked && cargo build --release --bin bobbin --package bobbin'
 
 [ ${#failed[@]} -eq 0 ] || {

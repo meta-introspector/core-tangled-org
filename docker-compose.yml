@@ -39,7 +39,7 @@ services:
       start_period: 5s
     depends_on:
       plc:
-        condition: service_started
+        condition: service_healthy
     networks: [tngl]
 
   init-accounts:
@@ -96,6 +96,12 @@ services:
       PORT: "8080"
       DB_CREDS_JSON: &DB_CREDS_JSON '{"username":"tnglr","password":"tnglr","host":"postgres","port":5432}'
       DB_MIGRATE_CREDS_JSON: *DB_CREDS_JSON
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8080/_health"]
+      interval: 2s
+      timeout: 2s
+      retries: 60
+      start_period: 10s
     depends_on: [postgres]
     networks: [tngl]
 
