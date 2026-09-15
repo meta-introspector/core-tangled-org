@@ -43,7 +43,8 @@
           "properties": {
             "pipeline": {
               "type": "string",
-              "description": "Spindle-local id of the created pipeline"
+              "format": "at-uri",
+              "description": "AT-URI of the created pipeline"
             }
           }
         }

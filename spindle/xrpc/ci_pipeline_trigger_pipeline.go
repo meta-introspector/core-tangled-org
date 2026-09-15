@@ -111,7 +111,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	pipelineId, err := x.Trigger.TriggerManual(r.Context(), repoDid, sha, ref, input.Workflows, sourceRepo, pull, inputs)
+	pipelineAt, err := x.Trigger.TriggerManual(r.Context(), repoDid, sha, ref, input.Workflows, sourceRepo, pull, inputs)
 	if errors.Is(err, ErrNoMatchingWorkflows) {
 		fail(xrpcerr.GenericError(err))
 		return
@@ -122,7 +122,7 @@ func (x *Xrpc) TriggerPipeline(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if err := writeJson(w, http.StatusOK, tangled.CiTriggerPipeline_Output{
-		Pipeline: pipelineId.String(),
+		Pipeline: pipelineAt.String(),
 	}); err != nil {
 		l.ErrorContext(r.Context(), "failed to write response", "err", err)
 	}

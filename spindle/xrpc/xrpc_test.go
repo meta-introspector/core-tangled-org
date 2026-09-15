@@ -33,9 +33,9 @@ type mockTrigger struct {
 	workflowDefinitions []*models.WorkflowDefinition
 }
 
-func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (models.PipelineId, error) {
+func (m *mockTrigger) TriggerManual(ctx context.Context, repoDid syntax.DID, sha, ref string, workflows []string, sourceRepo syntax.DID, pull PullContext, inputs []*tangled.Pipeline_Pair) (syntax.ATURI, error) {
 	m.triggered = true
-	return models.PipelineId("testrkey"), nil
+	return "at://did:web:knot.test/sh.tangled.pipeline/testrkey", nil
 }
 
 func (m *mockTrigger) DescribeWorkflowDefinition(context.Context, syntax.DID, string, syntax.DID) (*tangled.CiDescribeWorkflowDefinition_Output, error) {
@@ -140,6 +140,13 @@ func TestTriggerPipeline_RBAC(t *testing.T) {
 	}
 	if !trigger.triggered {
 		t.Fatal("expected pipeline trigger to be called")
+	}
+	var out tangled.CiTriggerPipeline_Output
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("decode trigger response: %v", err)
+	}
+	if want := "at://did:web:knot.test/sh.tangled.pipeline/testrkey"; out.Pipeline != want {
+		t.Errorf("pipeline = %q, want %q", out.Pipeline, want)
 	}
 
 	trigger.triggered = false
