@@ -55,34 +55,41 @@
 				did={identity.did}
 				handle={identity.handle}
 				size="full"
-				class="absolute top-6 left-6 size-32 bg-background-default"
+				class="absolute top-6 left-1/2 size-32 -translate-x-1/2 bg-background-default sm:left-6 sm:translate-x-0"
 			/>
 
-			<div class="absolute top-26.25 right-4 flex items-center gap-2 sm:top-9.25">
-				{#if isSelf}
-					<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
-						>Edit</Button
-					>
-				{:else}
-					<div class="min-w-23">
-						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
-					</div>
-					<div class="sm:min-w-22.5">
-						<VouchButton
-							profileDid={identity.did}
-							profileLabel={identity.handle}
-							initialVouch={viewerVouch}
-							{networkVouches}
-							hideLabelOnMobile
-						/>
-					</div>
-				{/if}
+			<div
+				class="absolute inset-x-4 top-40 flex items-center justify-between gap-2 sm:top-9.25 sm:left-auto sm:justify-end"
+			>
+				<div class="flex items-center gap-2">
+					{#if isSelf}
+						<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
+							>Edit</Button
+						>
+					{:else}
+						<div class="min-w-23">
+							<FollowButton
+								profileDid={identity.did}
+								initialRkey={viewerFollowRkey}
+							/>
+						</div>
+						<div class="sm:min-w-22.5">
+							<VouchButton
+								profileDid={identity.did}
+								profileLabel={identity.handle}
+								initialVouch={viewerVouch}
+								{networkVouches}
+								hideLabelOnMobile
+							/>
+						</div>
+					{/if}
+				</div>
 				<ProfileMoreMenu {identity} />
 			</div>
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-6 pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
+				class="max-w-full truncate px-6 pt-30.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
