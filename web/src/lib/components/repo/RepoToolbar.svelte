@@ -6,6 +6,7 @@
 	import Tags from "$icon/tags";
 	import Input from "$lib/components/ui/Input.svelte";
 	import CloneDropdown from "$lib/components/repo/CloneDropdown.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import PanelHeader from "$lib/components/repo/PanelHeader.svelte";
 	import RefSelector from "$lib/components/repo/RefSelector.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
@@ -36,6 +37,8 @@
 		defaultBranch={repo.defaultBranch}
 	/>
 
+	<Separator class="order-last md:hidden" />
+
 	<form
 		class="order-last w-full md:order-0 md:w-64"
 		method="GET"
@@ -51,7 +54,7 @@
 		/>
 	</form>
 
-	<div class="flex items-center gap-3">
+	<div class="flex w-full items-center justify-between gap-3 md:w-auto">
 		<div class="flex items-center gap-3 md:hidden">
 			<PanelHeader
 				compact

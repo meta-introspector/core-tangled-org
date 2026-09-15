@@ -48,8 +48,8 @@
 	};
 </script>
 
-<div class="flex min-w-0 flex-1 items-stretch gap-2">
-	<div class="max-w-32 sm:max-w-64">
+<div class="flex w-full min-w-0 items-stretch gap-2 md:w-auto md:flex-1">
+	<div class="min-w-0 flex-1 sm:max-w-64">
 		<!-- the ref lives in the url so navigation updates it, no two way binding -->
 		<Select
 			rich
