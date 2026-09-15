@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "$lib/api/client";
 import type { RecordView, RepoRecord } from "$lib/api/records";
@@ -92,26 +92,53 @@ describe("knot procedures", () => {
 });
 
 describe("deleteRepo", () => {
-	it("drops the knot repository before the record", async () => {
+	beforeEach(() => vi.clearAllMocks());
+
+	const location = {
+		uri: view.uri,
+		knot: "knot.test",
+		ownerDid: "did:plc:owner",
+		repoDid: "did:plc:repo"
+	};
+
+	it("drops the record before the knot repository", async () => {
 		const order: string[] = [];
-		call.mockImplementationOnce(async () => {
-			order.push("knot");
-			return { ok: true, data: undefined };
-		});
 		deleteRecord.mockImplementationOnce(async () => {
 			order.push("record");
 			return undefined;
 		});
-
-		await api.deleteRepo(agent, bobbin, {
-			uri: view.uri,
-			knot: "knot.test",
-			ownerDid: "did:plc:owner",
-			repoDid: "did:plc:repo"
+		call.mockImplementationOnce(async () => {
+			order.push("knot");
+			return { ok: true, data: undefined };
 		});
 
-		expect(order).toEqual(["knot", "record"]);
+		await api.deleteRepo(agent, bobbin, location);
+
+		expect(order).toEqual(["record", "knot"]);
+		expect(call.mock.calls.at(-1)?.[1]).toEqual({
+			input: {
+				repo: "did:plc:repo",
+				did: "did:plc:owner",
+				name: "core",
+				rkey: "core"
+			}
+		});
 		expect(awaitDeletedRecord).toHaveBeenCalled();
+	});
+
+	it("reports a knot that refuses after the record is gone", async () => {
+		call.mockRejectedValueOnce(new Error("repo already exists: core"));
+
+		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(
+			/did not delete the repository/
+		);
+		expect(awaitDeletedRecord).not.toHaveBeenCalled();
+	});
+
+	it("reports a deletion the appview has not observed", async () => {
+		awaitDeletedRecord.mockResolvedValueOnce(false);
+
+		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/appview/);
 	});
 
 	it("refuses a repository that has no DID on its knot", async () => {

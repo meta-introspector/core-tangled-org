@@ -97,7 +97,6 @@ export interface RepoLocation {
 	repoDid?: string;
 }
 
-// drop knot git first, orphaned knot state is reapable but a broken record is not
 export const deleteRepo = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
@@ -107,19 +106,30 @@ export const deleteRepo = async (
 		throw new Error("This repository predates repo DIDs and cannot be deleted here.");
 	}
 	const rkey = rkeyFromUri(repo.uri);
-	await ok(
-		serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
-			input: {
-				repo: didOf(repo.repoDid),
-				did: didOf(repo.ownerDid),
-				name: rkey,
-				rkey: recordKeyOf(rkey)
-			}
-		})
-	);
 	await deleteRecord(agent, REPO_COLLECTION, rkey);
-	await awaitDeletedRecord(
+	try {
+		await ok(
+			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
+				input: {
+					repo: didOf(repo.repoDid),
+					did: didOf(repo.ownerDid),
+					name: rkey,
+					rkey: recordKeyOf(rkey)
+				}
+			})
+		);
+	} catch (cause) {
+		const detail = cause instanceof Error ? cause.message : String(cause);
+		throw new Error(
+			`The record is gone, but ${repo.knot} did not delete the repository: ${detail}`,
+			{ cause }
+		);
+	}
+	const confirmed = await awaitDeletedRecord(
 		createBobbinClient({ serviceUrl: bobbinUrl }),
 		repo.uri as ResourceUri
 	);
+	if (!confirmed) {
+		throw new Error("Deleted, but the appview has not caught up yet.");
+	}
 };
