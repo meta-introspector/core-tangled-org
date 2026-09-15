@@ -21,7 +21,9 @@
 		showChangeIds?: boolean;
 	}
 
-	let { commits, pipelineStatuses, selection, showChangeIds = true }: Props = $props();
+	let { commits, pipelineStatuses, selection, showChangeIds = $bindable(true) }: Props = $props();
+
+	const toggleIds = () => (showChangeIds = !showChangeIds);
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {
@@ -77,6 +79,7 @@
 			{pipelineStatuses}
 			showAvatar={showAvatars}
 			showChangeId={showChangeIds}
+			ontoggleIds={toggleIds}
 			{...actions}
 		/>
 	{/if}
@@ -150,6 +153,7 @@
 					{pipelineStatuses}
 					showAvatar={showAvatars}
 					showChangeId={showChangeIds}
+					ontoggleIds={toggleIds}
 					onclick={focus}
 				/>
 			</div>

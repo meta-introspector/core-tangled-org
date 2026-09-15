@@ -2,6 +2,7 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import type { ComponentProps } from "svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
+	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import IterationCcw from "$icon/iteration-ccw";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
@@ -71,6 +72,7 @@
 	// `oncommitVersions` asks, same as the real page's confirmVersions
 	let viewed = $state<Range>({ start: 1, end: 1 });
 	let commits_ = $state(0);
+	let showChangeIds = $state(true);
 </script>
 
 {#snippet frame(args: Props)}
@@ -111,6 +113,31 @@
 >
 	{#snippet template(args)}
 		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<!-- two commits carrying one change id, so "Changes 2" and "Commits 3" differ -->
+<Story
+	name="Fewer changes than commits"
+	args={{
+		commits: [commits[0], { ...commits[1], changeId: commits[0].changeId }, commits[2]]
+	}}
+>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
+<Story name="Shared id toggle">
+	{#snippet template(args)}
+		<Card padding="small" class="w-150 space-y-2">
+			<PullCommitListHeader {...args} bind:showChangeIds />
+			<PullCommitList
+				commits={args.commits}
+				selection={{ mode: "change", changeId: "", onselect: () => {} }}
+				bind:showChangeIds
+			/>
+		</Card>
 	{/snippet}
 </Story>
 

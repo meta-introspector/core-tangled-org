@@ -5,6 +5,7 @@
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
+	import TextSwap from "$lib/components/ui/TextSwap.svelte";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
 
@@ -13,6 +14,7 @@
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
 		showChangeId?: boolean;
+		ontoggleIds?: () => void;
 		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
@@ -23,22 +25,33 @@
 		pipelineStatuses,
 		showAvatar = true,
 		showChangeId = true,
+		ontoggleIds,
 		onclick,
 		onpointerenter,
 		onpointerleave
 	}: Props = $props();
 
 	let expanded = $state(false);
-	let flipped = $state(false);
 
-	$effect(() => {
-		void showChangeId;
-		flipped = false;
-	});
+	// selecting the id to copy it ends in a click, which must not flip every row
+	const flipIds = () => {
+		if (window.getSelection()?.toString()) return;
+		ontoggleIds?.();
+	};
+
+	// the browser only offers Copy when the click lands inside a selection, so take the id
+	// for the reader and let the native menu open over it
+	const selectId = (event: MouseEvent) => {
+		const selection = window.getSelection();
+		if (!selection || selection.toString()) return;
+		const range = document.createRange();
+		range.selectNodeContents(event.currentTarget as HTMLElement);
+		selection.removeAllRanges();
+		selection.addRange(range);
+	};
 
 	const changeId = $derived(commit.changeId?.slice(0, 8));
-	const showingChangeId = $derived(flipped ? !showChangeId : showChangeId);
-	const id = $derived(showingChangeId && changeId ? changeId : commit.shortHash);
+	const id = $derived(showChangeId && changeId ? changeId : commit.shortHash);
 </script>
 
 <div
@@ -56,17 +69,26 @@
 		></button>
 	{/if}
 	{#if changeId}
-		<button
-			type="button"
-			class="relative col-start-1 row-start-1 flex h-10 w-fit cursor-pointer items-center typography-monospace-regular text-foreground-muted"
+		<!-- a span, not a button: chromium refuses to select text inside a button, and the id
+		     has to be selectable to be copied -->
+		<span
+			role="button"
+			tabindex="0"
+			class="relative col-start-1 row-start-1 flex h-10 w-fit cursor-pointer items-center typography-monospace-regular text-foreground-muted select-text"
 			title={showChangeId ? "Show commit hashes" : "Show change IDs"}
-			onclick={() => (flipped = !flipped)}
+			onclick={flipIds}
+			oncontextmenu={selectId}
+			onkeydown={(event) => {
+				if (event.key !== "Enter" && event.key !== " ") return;
+				event.preventDefault();
+				ontoggleIds?.();
+			}}
 		>
-			{id}
-		</button>
+			<TextSwap value={id} />
+		</span>
 	{:else}
 		<span
-			class="col-start-1 row-start-1 flex h-10 items-center truncate typography-monospace-regular text-foreground-muted"
+			class="col-start-1 row-start-1 flex h-10 items-center truncate typography-monospace-regular text-foreground-muted select-text"
 		>
 			{id}
 		</span>

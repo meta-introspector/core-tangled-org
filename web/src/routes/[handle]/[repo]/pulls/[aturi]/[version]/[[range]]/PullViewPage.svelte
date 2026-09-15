@@ -738,7 +738,7 @@
 				<ErrorAlert label={resubmit.error} />
 				<PullCommitList
 					{commits}
-					{showChangeIds}
+					bind:showChangeIds
 					selection={isInterdiff
 						? {
 								mode: "change",
