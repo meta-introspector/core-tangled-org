@@ -6,6 +6,17 @@ license.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
+lexicons = { workspace = true }
+
+hydrant = { workspace = true }
+jacquard-common = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
 
 [lints]
 workspace = true

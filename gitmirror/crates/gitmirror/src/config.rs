@@ -24,6 +24,13 @@ pub struct MirrorConfig {
     pub knot: KnotConfig,
     #[config(nested)]
     pub log: LogConfig,
+
+    #[config(nested)]
+    pub database: DatabaseConfig,
+    #[config(nested)]
+    pub ingest: IngestConfig,
+    #[config(nested)]
+    pub sync: SyncConfig,
 }
 
 #[derive(Debug, Config)]
@@ -44,6 +51,10 @@ pub struct ServerConfig {
         default = ["127.0.0.1:9091"]
     )]
     pub metrics_binds: Vec<SocketAddr>,
+
+    /// Seconds to let the remaining task drain after the server or ingest stops before aborting it.
+    #[config(env = "GITMIRROR_SHUTDOWN_GRACE_SECS", default = 30)]
+    pub shutdown_grace_secs: u64,
 }
 
 // TODO: share codes with bobbin
@@ -130,6 +141,39 @@ pub struct LogConfig {
     /// `service.name` carried by exported logs
     #[config(env = "GITMIRROR_LOG_SERVICE_NAME", default = "gitmirror")]
     pub service_name: String,
+}
+
+#[derive(Debug, Config)]
+pub struct DatabaseConfig {
+    /// Postgres connection string, e.g. `postgres://user:pass@host/gitmirror`.
+    #[config(env = "GITMIRROR_DATABASE_URL")]
+    pub url: String,
+
+    #[config(env = "GITMIRROR_DATABASE_MAX_CONNECTIONS", default = 16)]
+    pub max_connections: u32,
+}
+
+#[derive(Debug, Config)]
+pub struct IngestConfig {
+    /// Seconds between cursor checkpoints for stretches of events that touched no row.
+    #[config(env = "GITMIRROR_CHECKPOINT_INTERVAL_SECS", default = 10)]
+    pub checkpoint_interval_secs: u64,
+}
+
+#[derive(Debug, Config)]
+pub struct SyncConfig {
+    /// How many repositories may be fetched at once.
+    #[config(env = "GITMIRROR_SYNC_CONCURRENCY", default = 8)]
+    pub concurrency: usize,
+
+    /// How many of those may target the same knot, so one slow host cannot take every slot.
+    #[config(env = "GITMIRROR_SYNC_PER_KNOT_CONCURRENCY", default = 4)]
+    pub per_knot_concurrency: usize,
+
+    /// Seconds the sync worker waits before rescanning the queue when it found nothing to do.
+    /// Also the resolution at which a repo's `retry_after` comes due.
+    #[config(env = "GITMIRROR_SYNC_POLL_INTERVAL_SECS", default = 5)]
+    pub poll_interval_secs: u64,
 }
 
 pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {

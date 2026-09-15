@@ -5,6 +5,8 @@ FROM rust:1.96-bookworm AS build
 WORKDIR /src
 COPY . .
 
+ENV SQLX_OFFLINE=true
+
 # Cache mounts on the cargo registry + target dir. The binary is copied out within the same
 # RUN because the target cache mount is unmounted afterwards (a later COPY --from could not
 # see it).

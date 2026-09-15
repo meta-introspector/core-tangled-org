@@ -1,0 +1,36 @@
+[package]
+name = "gitmirror-sync"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
+gitmirror-git = { workspace = true }
+gitmirror-types = { workspace = true }
+
+gix = { workspace = true }
+gix-hash = { workspace = true }
+gix-negotiate = { workspace = true }
+gix-object = { workspace = true }
+gix-pack = { workspace = true }
+gix-protocol = { workspace = true }
+gix-transport = { workspace = true, features = ["http-client-reqwest-rust-tls"] }
+jacquard-common = { workspace = true }
+jacquard-identity = { workspace = true }
+reqwest = { workspace = true }
+scc = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+tokio-util = { workspace = true }
+tracing = { workspace = true }
+url = { workspace = true }
+
+[dev-dependencies]
+sqlx = { workspace = true }
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

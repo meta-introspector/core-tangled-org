@@ -465,6 +465,7 @@
           ];
         shellHook = ''
           export CC=${pkgs.stdenv.cc}/bin/cc
+          export SQLX_OFFLINE=true
           export NODE_PATH=${tailwindcss-plugins}''${NODE_PATH:+:$NODE_PATH}
           (
             cd "$(git rev-parse --show-toplevel 2>/dev/null || pwd)"

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos set deleted_at = now(), updated_at = now()\n             where did = $1 and deleted_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bebe7c55b9010d9e1f1aa5daef9e291b13885004da7d0c98201c98e98e805649"
+}

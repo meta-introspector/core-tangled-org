@@ -1,0 +1,13 @@
+[package]
+name = "gitmirror-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+jacquard-common = { workspace = true }
+bobbin-knot-proxy = { workspace = true }
+
+[lints]
+workspace = true

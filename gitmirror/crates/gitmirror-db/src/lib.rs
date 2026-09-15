@@ -1,0 +1,269 @@
+use std::borrow::Cow;
+
+use jacquard_common::deps::bytes::Bytes;
+use jacquard_common::deps::smol_str::SmolStr;
+use jacquard_common::types::did::Did;
+use sqlx::postgres::PgPoolOptions;
+use std::time::Duration;
+use thiserror::Error;
+use tracing::{debug, warn};
+
+#[derive(Debug, Error)]
+pub enum DbError {
+    #[error("query failed: {0}")]
+    Query(String),
+    #[error("row not found")]
+    NotFound,
+    #[error("constraint violation: {0}")]
+    Constraint(String),
+    #[error("connection failed: {0}")]
+    Connection(String),
+    #[error("migration failed: {0}")]
+    Migrate(String),
+    #[error("{0}")]
+    Other(String),
+}
+
+impl From<sqlx::Error> for DbError {
+    fn from(e: sqlx::Error) -> Self {
+        match e {
+            sqlx::Error::RowNotFound => Self::NotFound,
+            sqlx::Error::Database(db_err) => {
+                let msg = db_err.message().to_owned();
+                if db_err.is_unique_violation() || db_err.is_foreign_key_violation() {
+                    Self::Constraint(msg)
+                } else {
+                    Self::Query(msg)
+                }
+            }
+            sqlx::Error::PoolTimedOut => Self::Connection("pool timed out".to_owned()),
+            sqlx::Error::Io(e) => Self::Connection(e.to_string()),
+            other => Self::Other(other.to_string()),
+        }
+    }
+}
+
+impl From<sqlx::migrate::MigrateError> for DbError {
+    fn from(e: sqlx::migrate::MigrateError) -> Self {
+        Self::Migrate(e.to_string())
+    }
+}
+
+#[derive(Clone)]
+pub struct Db(sqlx::PgPool);
+
+/// The body of one `org.tangled.git.refs` record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GitRefs {
+    pub default_branch: SmolStr,
+    /// Git refs in `git show-ref` format.
+    pub refs: Bytes,
+}
+
+#[derive(Debug)]
+pub struct RefsUpsert<'a> {
+    pub did: &'a Did,
+    pub refs_cid: &'a str,
+    pub refs: &'a GitRefs,
+}
+
+#[derive(Debug)]
+pub struct RepoRow {
+    pub did: Did,
+    pub refs_cid: String,
+    pub refs: GitRefs,
+    pub retry_count: i32,
+}
+
+impl Db {
+    pub async fn connect(url: &str, max_connections: u32) -> Result<Self, DbError> {
+        let pool = PgPoolOptions::new()
+            .max_connections(max_connections)
+            .acquire_timeout(Duration::from_secs(10))
+            .idle_timeout(Duration::from_secs(300))
+            .max_lifetime(Duration::from_secs(1800))
+            .connect(url)
+            .await?;
+        Ok(Self(pool))
+    }
+
+    pub fn from_pool(pool: sqlx::PgPool) -> Self {
+        Self(pool)
+    }
+
+    pub fn pool(&self) -> &sqlx::PgPool {
+        &self.0
+    }
+
+    pub async fn migrate(&self) -> Result<(), DbError> {
+        sqlx::migrate!("./migrations").run(&self.0).await?;
+        Ok(())
+    }
+
+    pub async fn cursor(&self) -> Result<Option<u64>, DbError> {
+        let row = sqlx::query!("select last_event_id from hydrant_cursor where id = 0")
+            .fetch_optional(&self.0)
+            .await?;
+        Ok(row.map(|r| r.last_event_id as u64))
+    }
+
+    /// Checkpoint on its own, for stretches of events that touched no row.
+    pub async fn set_cursor(&self, cursor: u64) -> Result<(), DbError> {
+        sqlx::query!(
+            "insert into hydrant_cursor (id, last_event_id)
+             values (0, $1)
+             on conflict (id) do update set last_event_id = excluded.last_event_id",
+            i64::try_from(cursor).unwrap_or(i64::MAX),
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    /// Stores the record, returning whether the row actually changed.
+    pub async fn upsert_refs(&self, r: RefsUpsert<'_>) -> Result<bool, DbError> {
+        let done = sqlx::query!(
+            "insert into repos (did, refs_cid, default_branch, refs, deleted_at)
+             values ($1, $2, $3, $4, null)
+             on conflict (did) do update set
+                 refs_cid       = excluded.refs_cid,
+                 default_branch = excluded.default_branch,
+                 refs           = excluded.refs,
+                 deleted_at     = null,
+                 state          = 'pending',
+                 error_msg      = null,
+                 retry_count    = 0,
+                 retry_after_us = null,
+                 updated_at     = now()
+             where repos.refs_cid is distinct from excluded.refs_cid
+                or repos.deleted_at is not null",
+            r.did.as_str(),
+            r.refs_cid,
+            r.refs.default_branch.as_str(),
+            &r.refs.refs[..],
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(done.rows_affected() > 0)
+    }
+
+    pub async fn mark_deleted(&self, did: &Did) -> Result<(), DbError> {
+        sqlx::query!(
+            "update repos set deleted_at = now(), updated_at = now()
+             where did = $1 and deleted_at is null",
+            did.as_str(),
+        )
+        .execute(&self.0)
+        .await?;
+        Ok(())
+    }
+
+    /// Repos due for a git resync, longest-waiting first.
+    pub async fn pending_repos(&self, now_us: i64, limit: i64) -> Result<Vec<RepoRow>, DbError> {
+        let rows = sqlx::query!(
+            "select did, refs_cid, default_branch, refs, retry_count
+             from repos
+             where deleted_at is null
+               and state <> 'active'
+               and (retry_after_us is null or retry_after_us <= $1)
+             order by retry_after_us nulls first, updated_at
+             limit $2",
+            now_us,
+            limit,
+        )
+        .fetch_all(&self.0)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .filter_map(|r| {
+                let did = Did::new_owned(&r.did)
+                    .inspect_err(|e| warn!(did = %r.did, error = %e, "unparseable did in repos"))
+                    .ok()?;
+                Some(RepoRow {
+                    did,
+                    refs_cid: r.refs_cid,
+                    refs: GitRefs {
+                        default_branch: r.default_branch.into(),
+                        refs: Bytes::from(r.refs),
+                    },
+                    retry_count: r.retry_count,
+                })
+            })
+            .collect())
+    }
+
+    pub async fn mark_synced(&self, did: &Did, refs_cid: &str) -> Result<(), DbError> {
+        let done = sqlx::query!(
+            "update repos
+             set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,
+                 updated_at = now()
+             where did = $1 and refs_cid = $2 and deleted_at is null",
+            did.as_str(),
+            refs_cid,
+        )
+        .execute(&self.0)
+        .await?;
+        if done.rows_affected() > 0 {
+            debug!(%did, refs_cid, "synced");
+        } else {
+            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale success");
+        }
+        Ok(())
+    }
+
+    pub async fn mark_deferred(
+        &self,
+        did: &Did,
+        refs_cid: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        let done = sqlx::query!(
+            "update repos set retry_after_us = $3, updated_at = now()
+             where did = $1 and refs_cid = $2 and deleted_at is null",
+            did.as_str(),
+            refs_cid,
+            retry_after_us,
+        )
+        .execute(&self.0)
+        .await?;
+        if done.rows_affected() > 0 {
+            debug!(%did, refs_cid, retry_after_us, "knot busy, deferred");
+        } else {
+            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale defer");
+        }
+        Ok(())
+    }
+
+    pub async fn mark_sync_failed(
+        &self,
+        did: &Did,
+        refs_cid: &str,
+        error: &str,
+        retry_after_us: i64,
+    ) -> Result<(), DbError> {
+        // postgres `text` rejects NUL
+        let error = if error.contains('\0') {
+            Cow::Owned(error.replace('\0', ""))
+        } else {
+            Cow::Borrowed(error)
+        };
+        let done = sqlx::query!(
+            "update repos
+             set state = 'error', error_msg = $3, retry_count = retry_count + 1,
+                 retry_after_us = $4, updated_at = now()
+             where did = $1 and refs_cid = $2 and deleted_at is null",
+            did.as_str(),
+            refs_cid,
+            &*error,
+            retry_after_us,
+        )
+        .execute(&self.0)
+        .await?;
+        if done.rows_affected() > 0 {
+            warn!(%did, refs_cid, retry_after_us, error = %error, "sync failed, backing off");
+        } else {
+            debug!(%did, refs_cid, "refs changed mid-sync, dropped the stale failure");
+        }
+        Ok(())
+    }
+}

@@ -11,6 +11,11 @@ path = "src/main.rs"
 
 [dependencies]
 bobbin-runtime = { workspace = true }
+gitmirror-db = { workspace = true }
+gitmirror-git = { workspace = true }
+gitmirror-ingest = { workspace = true }
+gitmirror-sync = { workspace = true }
+gitmirror-types = { workspace = true }
 gitmirror-xrpc = { workspace = true }
 
 anyhow = { workspace = true }
@@ -19,6 +24,7 @@ axum = { workspace = true }
 clap = { workspace = true }
 confique = { workspace = true }
 futures = { workspace = true }
+hydrant = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }

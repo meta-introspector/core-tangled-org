@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "update repos\n             set state = 'active', error_msg = null, retry_count = 0, retry_after_us = null,\n                 updated_at = now()\n             where did = $1 and refs_cid = $2 and deleted_at is null",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a11215321a6b36170dfaaa245329a37363881e690b4100d586b52787bf63c1ec"
+}

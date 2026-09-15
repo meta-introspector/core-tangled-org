@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "insert into hydrant_cursor (id, last_event_id)\n             values (0, $1)\n             on conflict (id) do update set last_event_id = excluded.last_event_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27286d65426e3f215744767b774bede293bb1e45b7a6a1aec0af40a729cf89d0"
+}

@@ -1,7 +1,7 @@
 use std::{net::SocketAddr, path::PathBuf, process::ExitCode, sync::Arc, time::Duration};
 
 use anyhow::{Context as _, anyhow};
-use bobbin_runtime::{ReqwestHttp, SystemClock};
+use bobbin_runtime::{Clock, ReqwestHttp, SystemClock};
 use clap::{Parser, Subcommand};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::deps::fluent_uri::Uri;
@@ -9,7 +9,10 @@ use jacquard_identity::{JacquardResolver, resolver::PlcSource};
 use opentelemetry_appender_tracing::layer::{OpenTelemetryTracingBridge, TracingSpanAttributes};
 use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig as _};
 use opentelemetry_sdk::{Resource, logs::SdkLoggerProvider};
-use tokio::signal::unix::{SignalKind, signal};
+use tokio::{
+    signal::unix::{SignalKind, signal},
+    task::JoinSet,
+};
 use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::{
@@ -19,6 +22,9 @@ use tracing_subscriber::{
 mod config;
 
 use config::MirrorConfig;
+use gitmirror_git::layout::Layout;
+use gitmirror_ingest::{IngestRuntime, run as run_ingest};
+use gitmirror_sync::{BackfillWorker, Directory, SyncRuntime};
 use gitmirror_xrpc::{AppState, KnotPolicy, router};
 
 #[derive(Parser)]
@@ -39,6 +45,12 @@ enum Command {
     /// Print a fully-commented TOML template to stdout. Use this to seed
     /// `config.toml` for a fresh deploy.
     ConfigTemplate,
+    #[command(flatten)]
+    Configured(ConfiguredCommand),
+}
+
+#[derive(Subcommand)]
+enum ConfiguredCommand {
     /// Load and validate the configuration without starting the server.
     Validate,
     /// Run the XRPC server.
@@ -51,10 +63,13 @@ async fn main() -> ExitCode {
 
     let cli = Cli::parse();
 
-    if let Command::ConfigTemplate = cli.command {
-        print!("{}", config::template());
-        return ExitCode::SUCCESS;
-    }
+    let command = match cli.command {
+        Command::ConfigTemplate => {
+            print!("{}", config::template());
+            return ExitCode::SUCCESS;
+        }
+        Command::Configured(command) => command,
+    };
 
     let cfg = match config::load(cli.config.as_ref()) {
         Ok(c) => c,
@@ -64,6 +79,7 @@ async fn main() -> ExitCode {
         }
     };
 
+    // TODO: embed inside serve().
     let logs = match init_tracing(&cfg) {
         Ok(logs) => logs,
         Err(e) => {
@@ -72,20 +88,18 @@ async fn main() -> ExitCode {
         }
     };
 
-    let code = match cli.command {
-        Command::Validate => {
+    let code = match command {
+        ConfiguredCommand::Validate => {
             println!("configuration is valid");
             ExitCode::SUCCESS
         }
-        Command::Serve => match serve(cfg).await {
+        ConfiguredCommand::Serve => match serve(cfg).await {
             Ok(()) => ExitCode::SUCCESS,
             Err(e) => {
                 tracing::error!(error = ?e, "fatal");
                 ExitCode::FAILURE
             }
         },
-        // Handled before the config is loaded.
-        Command::ConfigTemplate => ExitCode::SUCCESS,
     };
 
     if let Some(provider) = logs
@@ -150,17 +164,35 @@ fn init_tracing(cfg: &MirrorConfig) -> Result<Option<SdkLoggerProvider>, String>
     Ok(provider)
 }
 
-async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
-    let http = reqwest::Client::builder()
+fn http_client() -> reqwest::Result<reqwest::Client> {
+    reqwest::Client::builder()
         .connect_timeout(Duration::from_secs(10))
         .timeout(Duration::from_mins(5))
-        .build()?;
-    let directory = Arc::new(
+        .build()
+}
+
+fn directory(http: &reqwest::Client, plc_url: &str) -> anyhow::Result<Arc<Directory>> {
+    Ok(Arc::new(
         JacquardResolver::new(ReqwestHttp::new(http.clone()), Default::default())
-            .with_plc_source(plc_source(&cfg.identity.plc_url)?),
-    );
-    let service_auth =
-        ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory).disable_replay_protection();
+            .with_plc_source(plc_source(plc_url)?),
+    ))
+}
+
+async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
+    let db = gitmirror_db::Db::connect(&cfg.database.url, cfg.database.max_connections)
+        .await
+        .context("connect to postgres")?;
+    db.migrate().await.context("run migrations")?;
+    std::fs::create_dir_all(&cfg.repo.scan_path)
+        .with_context(|| format!("create {}", cfg.repo.scan_path.display()))?;
+
+    let hydrant_cfg = hydrant::config::Config::from_env()
+        .map_err(|e| anyhow!("load hydrant configuration: {e}"))?;
+
+    let http = http_client()?;
+    let directory = directory(&http, &cfg.identity.plc_url)?;
+    let service_auth = ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory.clone())
+        .disable_replay_protection();
     let redis = cfg
         .redis
         .url
@@ -172,6 +204,46 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
         })
         .transpose()?;
 
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock::new());
+    let cancel = CancellationToken::new();
+
+    let worker = BackfillWorker::new(
+        SyncRuntime {
+            db: db.clone(),
+            clock: clock.clone(),
+            cancel: cancel.clone(),
+            directory,
+            http: http.clone(),
+            layout: Layout::new(cfg.repo.scan_path.clone()),
+            knot_policy: gitmirror_types::KnotPolicy {
+                allow_private: cfg.knot.allow_private,
+                require_https: cfg.knot.require_https,
+            },
+        },
+        gitmirror_sync::SyncConfig {
+            concurrency: cfg.sync.concurrency,
+            per_knot_concurrency: cfg.sync.per_knot_concurrency,
+            poll_interval: Duration::from_secs(cfg.sync.poll_interval_secs),
+        },
+    );
+    let ingest_cfg = gitmirror_ingest::IngestConfig {
+        hydrant: hydrant_cfg,
+        checkpoint_interval: Duration::from_secs(cfg.ingest.checkpoint_interval_secs),
+    };
+    let ingest_runtime = IngestRuntime {
+        db,
+        clock: clock.clone(),
+        cancel: cancel.clone(),
+    };
+    let mut tasks = JoinSet::new();
+    tasks.spawn(async move {
+        let res = run_ingest(ingest_cfg, ingest_runtime).await;
+        ("ingest", res.map_err(anyhow::Error::from))
+    });
+    tasks.spawn(async move { ("sync", worker.run().await.map_err(anyhow::Error::from)) });
+
+    // TODO: run indexer
+
     let max_blob_bytes = cfg.repo.max_blob_bytes;
     let max_archive_bytes = cfg.repo.max_archive_bytes;
     let state = AppState::new(
@@ -182,7 +254,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             allow_private: cfg.knot.allow_private,
             require_https: cfg.knot.require_https,
         },
-        Arc::new(SystemClock::new()),
+        clock.clone(),
         redis,
         max_blob_bytes,
         max_archive_bytes,
@@ -209,7 +281,33 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             .map(|addr| (addr, gitmirror_xrpc::metrics::router())),
     );
 
-    serve_all(targets).await
+    let server_cancel = cancel.clone();
+    tasks.spawn(async move { ("server", serve_all(targets, server_cancel).await) });
+
+    let first = tasks.join_next().await.expect("tasks is not empty");
+    let was_cancelled = cancel.is_cancelled();
+    cancel.cancel();
+
+    let grace = Duration::from_secs(cfg.server.shutdown_grace_secs);
+    tracing::info!(grace_secs = grace.as_secs(), "draining tasks");
+    tokio::select! {
+        () = async { while tasks.join_next().await.is_some() {} } => {}
+        () = clock.sleep(grace) => {
+            tracing::warn!(
+                grace_secs = grace.as_secs(),
+                remaining = tasks.len(),
+                "tasks did not stop within grace, aborting"
+            );
+            tasks.abort_all();
+        }
+    }
+
+    match first {
+        Ok((_, Ok(()))) if was_cancelled => Ok(()),
+        Ok((name, Ok(()))) => Err(anyhow!("{name} exited unexpectedly")),
+        Ok((name, Err(e))) => Err(e.context(format!("{name} failed"))),
+        Err(join) => Err(anyhow!("task panicked: {join}")),
+    }
 }
 
 fn bind_display(binds: &[SocketAddr]) -> String {
@@ -220,7 +318,10 @@ fn bind_display(binds: &[SocketAddr]) -> String {
         .join(",")
 }
 
-async fn serve_all(targets: Vec<(SocketAddr, axum::Router)>) -> anyhow::Result<()> {
+async fn serve_all(
+    targets: Vec<(SocketAddr, axum::Router)>,
+    cancel: CancellationToken,
+) -> anyhow::Result<()> {
     let listeners = targets
         .into_iter()
         .map(|(addr, app)| {
@@ -230,7 +331,6 @@ async fn serve_all(targets: Vec<(SocketAddr, axum::Router)>) -> anyhow::Result<(
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
-    let cancel = CancellationToken::new();
     let trigger = cancel.clone();
     let signal_task = tokio::spawn(async move {
         wait_for_shutdown().await;

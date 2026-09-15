@@ -81,9 +81,15 @@ knot-maintenance = { path = "knot2/crates/knot-maintenance" }
 knot-sim = { path = "knot2/crates/knot-sim" }
 knot-edge = { path = "knot2/crates/knot-edge" }
 
+gitmirror-db = { path = "gitmirror/crates/gitmirror-db" }
 gitmirror-git = { path = "gitmirror/crates/gitmirror-git" }
 gitmirror-ingest = { path = "gitmirror/crates/gitmirror-ingest" }
+gitmirror-sync = { path = "gitmirror/crates/gitmirror-sync" }
+gitmirror-types = { path = "gitmirror/crates/gitmirror-types" }
 gitmirror-xrpc = { path = "gitmirror/crates/gitmirror-xrpc" }
+
+hydrant = { git = "https://tangled.org/ptr.pet/hydrant", rev = "ccc1b1a3", default-features = false, features = ["indexer_stream"] }
+sqlx = { version = "0.9", default-features = false, features = ["runtime-tokio", "tls-rustls-aws-lc-rs", "postgres", "chrono", "macros", "migrate"] }
 
 jacquard-api = "0.12.1"
 jacquard-axum = "0.12.1"
@@ -98,12 +104,14 @@ gix-pack = { version = "0.71", default-features = false, features = ["generate",
 gix-odb = "0.81"
 gix-packetline = { version = "0.21", features = ["blocking-io"] }
 gix-transport = { version = "0.57", default-features = false }
+gix-protocol = { version = "0.62", default-features = false, features = ["blocking-client"] }
 gix-archive = "0.33"
 gix-hash = { version = "0.25", features = ["sha1", "sha256"] }
 gix-actor = "0.41"
 gix-diff = "0.64"
 gix-features = "0.48"
 gix-merge = "0.17"
+gix-negotiate = "0.32"
 gix-object = "0.61"
 gix-ref = "0.64"
 # `AsyncWriteExt` for the raw writer `gix-transport` hands back from `RequestWriter::into_parts()`.
