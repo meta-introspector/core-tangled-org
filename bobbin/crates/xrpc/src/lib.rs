@@ -112,6 +112,7 @@ use tracing::{Level, Span};
 
 mod actor;
 mod backpressure;
+mod change_ids;
 mod client_address;
 mod codesearch;
 mod commit_stats;
@@ -178,6 +179,7 @@ pub struct AppState {
     enrich_router: Arc<std::sync::OnceLock<Router>>,
     trending_cache: Arc<tokio::sync::Mutex<Option<(Instant, actor::TrendingCandidates)>>>,
     commit_stats_cache: Arc<commit_stats::CommitStatsCache>,
+    change_ids: Arc<change_ids::ChangeIdCache>,
 }
 
 impl AppState {
@@ -228,6 +230,7 @@ impl AppState {
             enrich_router: Arc::new(std::sync::OnceLock::new()),
             trending_cache: Arc::new(tokio::sync::Mutex::new(None)),
             commit_stats_cache: Arc::new(commit_stats::CommitStatsCache::default()),
+            change_ids: Arc::new(change_ids::ChangeIdCache::default()),
         }
     }
 
@@ -364,7 +367,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.repo.countPulls", get(count_pulls))
         .route(
             "/xrpc/sh.tangled.feed.listComments",
-            get(list_feed_comments),
+            get(feed::list_comments),
         )
         .route(
             "/xrpc/sh.tangled.feed.countComments",
@@ -2437,6 +2440,7 @@ async fn count_pulls(
     count_typed_for::<PullRecord, _>(&state, q).map(Json)
 }
 
+#[allow(dead_code)]
 async fn list_feed_comments(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,

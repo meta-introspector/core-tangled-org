@@ -1037,6 +1037,7 @@ dependencies = [
  "jacquard-common",
  "jacquard-identity",
  "lexicons",
+ "quick_cache",
  "reqwest 0.13.1",
  "scc",
  "serde",

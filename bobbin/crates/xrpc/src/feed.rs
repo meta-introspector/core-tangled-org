@@ -1,12 +1,18 @@
 use axum::extract::State;
 use axum::response::Response;
-use futures::stream::{self, StreamExt};
+use futures::future::OptionFuture;
+use futures::stream::{self, StreamExt, TryStreamExt};
 use lexicons::sh_tangled::feed::list_comments::ListComments;
 use serde::Deserialize;
 
-use bobbin_edge_index::{EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageToken, SortDir};
+use bobbin_edge_index::{
+    EdgeItem, EdgePage, EdgeStore, PageCursor, PageLimit, PageOffset, PageToken, SortDir,
+};
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
 use bobbin_types::sh_tangled::actor::{ProfileViewBasic, ProfileViewDetailed, ViewerState};
+use bobbin_types::sh_tangled::embed::commit::View as CommitEmbedView;
+use bobbin_types::sh_tangled::feed::CommentView;
+use bobbin_types::sh_tangled::feed::comment::{Comment, CommentRecord};
 use bobbin_types::sh_tangled::feed::get_timeline::{
     FollowEvent, RepoEvent, StarEvent, TimelineItem, TimelineItemEvent,
 };
@@ -19,7 +25,9 @@ use jacquard_common::xrpc::XrpcResp;
 use jacquard_common::{DefaultStr, IntoStatic as _};
 
 use crate::{
-    AppState, XrpcError, XrpcQuery, fetch, json_stream, paged_tail, parse_cursor, parse_limit,
+    AppState, HasSubject, HitProvenance, RecordView, SubjectQuery, XrpcError, XrpcQuery, fetch,
+    hydrate_record_stream, json_stream, paged_tail, parse_cursor, parse_limit, parse_start,
+    parse_subject,
 };
 
 const REPO_NSID: &str = "sh.tangled.repo";
@@ -34,7 +42,89 @@ pub(crate) async fn list_comments(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<ListComments>,
 ) -> Result<Response, XrpcError> {
-    todo!()
+    let subject = parse_subject(&SubjectQuery::Uri(q.subject), CommentRecord::SHAPE)?;
+    let offset = q
+        .offset
+        .map(|offset| {
+            u64::try_from(offset)
+                .map(PageOffset::new)
+                .map_err(|_| XrpcError::InvalidParams("offset must not be negative".into()))
+        })
+        .transpose()?;
+    let start = parse_start(q.cursor.as_deref(), offset)?;
+    let limit = parse_limit(
+        q.limit
+            .map(|limit| {
+                u32::try_from(limit).map_err(|_| {
+                    XrpcError::InvalidParams("limit must be between 1 and 1000".into())
+                })
+            })
+            .transpose()?,
+    )?;
+    let dir = match q.order.as_deref() {
+        Some("asc") => SortDir::Asc,
+        _ => SortDir::Desc,
+    };
+
+    let nsid = nsid_static(CommentRecord::NSID);
+    let page = state
+        .edges
+        .list(&EdgeKey::new(nsid.clone(), subject), start, limit, dir);
+    let permit = state.heavy_permit()?;
+    let owned = state.clone();
+    let items = hydrate_record_stream::<Comment<DefaultStr>>(
+        &state,
+        nsid,
+        page.items,
+        HitProvenance::Indexed,
+    )
+    .map_ok(move |view| {
+        let state = owned.clone();
+        async move { Ok(comment_view(&state, view).await) }
+    })
+    .try_buffered(HYDRATE_CONCURRENCY)
+    .try_filter_map(|view| async move { Ok(view) });
+
+    Ok(json_stream::<CommentView<DefaultStr>, _>(
+        "items",
+        items,
+        paged_tail(page.next.map(PageToken::encode_token), page.total),
+        permit,
+    ))
+}
+
+async fn comment_view(
+    state: &AppState,
+    view: RecordView<Comment<DefaultStr>>,
+) -> Option<CommentView<DefaultStr>> {
+    let RecordView { uri, cid, value } = view;
+    let embed = OptionFuture::from(value.embed.map(|commit| async {
+        let change = state
+            .change_ids
+            .get(
+                state.mirror_v2.as_deref(),
+                &commit.repo,
+                commit.commit.oid.as_ref(),
+            )
+            .await;
+        CommitEmbedView {
+            change,
+            commit: commit.commit.oid,
+            repo: commit.repo,
+            extra_data: None,
+        }
+    }))
+    .await;
+    Some(CommentView {
+        body: value.body,
+        cid: cid?,
+        created_at: value.created_at,
+        embed,
+        reply_to: value.reply_to,
+        subject: value.subject,
+        uri,
+        extra_data: None,
+    })
 }
 
 #[derive(Debug, Deserialize)]

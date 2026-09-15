@@ -1609,11 +1609,10 @@ async fn list_feed_comments_hydrates_end_to_end() {
     assert_eq!(status, StatusCode::OK);
     let items = body["items"].as_array().unwrap();
     assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["body"]["text"], json!("thoughts"));
-    assert_eq!(
-        items[0]["value"]["subject"]["uri"],
-        json!(issue_uri.as_ref())
-    );
+    assert_eq!(items[0]["body"]["text"], json!("thoughts"));
+    assert_eq!(items[0]["subject"]["uri"], json!(issue_uri.as_ref()));
+    assert_eq!(items[0]["createdAt"], json!("2026-05-01T00:00:00Z"));
+    assert!(items[0]["cid"].is_string());
 }
 
 #[tokio::test]
@@ -1987,10 +1986,11 @@ async fn feed_comment_endpoints_reject_bare_did_or_wrong_collection() {
                 let (status, body) = json_response(resp).await;
                 assert_eq!(status, StatusCode::BAD_REQUEST, "{endpoint} input={input}");
                 let msg = body["message"].as_str().unwrap_or_default();
+                let names_collections = msg.contains("sh.tangled.repo.issue")
+                    && msg.contains("sh.tangled.repo.pull")
+                    && msg.contains("sh.tangled.string");
                 assert!(
-                    msg.contains("sh.tangled.repo.issue")
-                        && msg.contains("sh.tangled.repo.pull")
-                        && msg.contains("sh.tangled.string"),
+                    names_collections || msg.contains("at://<did>/<nsid>/<rkey>"),
                     "{endpoint} input={input}: {msg}",
                 );
             }
