@@ -5,7 +5,10 @@ import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
 import { serviceClient } from "$lib/api/_request";
 import { createBobbinClient } from "$lib/api/client";
 import { mainSchema as addCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/addCollaborator";
-import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
+import {
+	mainSchema as deleteRepoSchema,
+	type $input as DeleteRepoInput
+} from "$lib/api/lexicons/types/sh/tangled/repo/delete";
 import { mainSchema as removeCollaboratorSchema } from "$lib/api/lexicons/types/sh/tangled/repo/removeCollaborator";
 import { mainSchema as setDefaultBranchSchema } from "$lib/api/lexicons/types/sh/tangled/repo/setDefaultBranch";
 import type { RecordView, RepoRecord } from "$lib/api/records";
@@ -93,6 +96,7 @@ export const removeCollaborator = async (
 export interface RepoLocation {
 	uri: string;
 	knot: string;
+	name: string;
 	ownerDid: string;
 	repoDid?: string;
 	cid?: Cid;
@@ -103,26 +107,24 @@ export const deleteRepo = async (
 	bobbinUrl: string,
 	repo: RepoLocation
 ): Promise<void> => {
-	if (!repo.repoDid) {
-		throw new Error("This repository predates repo DIDs and cannot be deleted here.");
-	}
 	const rkey = rkeyFromUri(repo.uri);
 	await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid);
 	try {
 		await ok(
-			serviceClient(agent, repo.knot).xrpc.call(deleteRepoSchema, {
+			serviceClient(agent, repo.knot).xrpc.post(deleteRepoSchema.nsid, {
+				as: null,
 				input: {
-					repo: didOf(repo.repoDid),
 					did: didOf(repo.ownerDid),
-					name: rkey,
-					rkey: recordKeyOf(rkey)
-				}
+					name: repo.name,
+					rkey: recordKeyOf(rkey),
+					...(repo.repoDid ? { repo: didOf(repo.repoDid) } : {})
+				} as DeleteRepoInput
 			})
 		);
 	} catch (cause) {
 		const detail = cause instanceof Error ? cause.message : String(cause);
 		throw new Error(
-			`The record is gone, but ${repo.knot} did not delete the repository: ${detail}`,
+			`The record is gone, but ${repo.knot} did not delete ${repo.name}: ${detail}`,
 			{ cause }
 		);
 	}

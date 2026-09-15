@@ -19,13 +19,19 @@ vi.mock("./write", () => ({ createRecord, putRecord, deleteRecord }));
 vi.mock("./awaitRecord", () => ({ awaitIndexedRecord, awaitDeletedRecord }));
 
 const call = vi.fn(async (_schema: unknown, _options: unknown) => ({ ok: true, data: undefined }));
+const post = vi.fn(
+	async (_name: unknown, _options: { as: null; input: Record<string, unknown> }) => ({
+		ok: true,
+		data: undefined
+	})
+);
 vi.mock("./client", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./client")>()),
 	createBobbinClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
 }));
 vi.mock("./_request", async (importOriginal) => ({
 	...(await importOriginal<typeof import("./_request")>()),
-	serviceClient: () => ({ xrpc: { call } }) as unknown as BobbinContext
+	serviceClient: () => ({ xrpc: { call, post } }) as unknown as BobbinContext
 }));
 
 const api = await import("./repoSettings");
@@ -97,18 +103,18 @@ describe("deleteRepo", () => {
 	const location = {
 		uri: view.uri,
 		knot: "knot.test",
+		name: "core",
 		ownerDid: "did:plc:owner",
 		repoDid: "did:plc:repo",
 		cid: view.cid
 	};
-
 	it("drops the record before the knot repository", async () => {
 		const order: string[] = [];
 		deleteRecord.mockImplementationOnce(async () => {
 			order.push("record");
 			return undefined;
 		});
-		call.mockImplementationOnce(async () => {
+		post.mockImplementationOnce(async () => {
 			order.push("knot");
 			return { ok: true, data: undefined };
 		});
@@ -117,7 +123,9 @@ describe("deleteRepo", () => {
 
 		expect(order).toEqual(["record", "knot"]);
 		expect(deleteRecord).toHaveBeenCalledWith(agent, "sh.tangled.repo", "core", "bafyold");
-		expect(call.mock.calls.at(-1)?.[1]).toEqual({
+		expect(post.mock.calls.at(-1)?.[0]).toBe("sh.tangled.repo.delete");
+		expect(post.mock.calls.at(-1)?.[1]).toEqual({
+			as: null,
 			input: {
 				repo: "did:plc:repo",
 				did: "did:plc:owner",
@@ -128,11 +136,21 @@ describe("deleteRepo", () => {
 		expect(awaitDeletedRecord).toHaveBeenCalled();
 	});
 
+	it("names a repository whose record predates repo DIDs", async () => {
+		await api.deleteRepo(agent, bobbin, { ...location, repoDid: undefined });
+
+		expect(post.mock.calls.at(-1)?.[1]?.input).toEqual({
+			did: "did:plc:owner",
+			name: "core",
+			rkey: "core"
+		});
+	});
+
 	it("reports a knot that refuses after the record is gone", async () => {
-		call.mockRejectedValueOnce(new Error("repo already exists: core"));
+		post.mockRejectedValueOnce(new Error("repo already exists: core"));
 
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(
-			/did not delete the repository/
+			/did not delete core/
 		);
 		expect(awaitDeletedRecord).not.toHaveBeenCalled();
 	});
@@ -141,15 +159,5 @@ describe("deleteRepo", () => {
 		awaitDeletedRecord.mockResolvedValueOnce(false);
 
 		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/appview/);
-	});
-
-	it("refuses a repository that has no DID on its knot", async () => {
-		await expect(
-			api.deleteRepo(agent, bobbin, {
-				uri: view.uri,
-				knot: "knot.test",
-				ownerDid: "did:plc:owner"
-			})
-		).rejects.toThrow(/repo DIDs/);
 	});
 });
