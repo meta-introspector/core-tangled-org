@@ -102,6 +102,13 @@ tngl.boltless.dev {
     reverse_proxy appview:3000
 }
 
+# web (sveltekit dev server). vite's allowedHosts must list this host too, which
+# the web service does via VITE_ALLOWED_HOSTS.
+web.tngl.boltless.dev {
+    tls internal
+    reverse_proxy web:5174
+}
+
 # pdsls
 pdsls.tngl.boltless.dev {
     tls internal

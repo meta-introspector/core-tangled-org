@@ -19,6 +19,12 @@ const devPort = Number(process.env.VITE_DEV_PORT ?? 5173);
 // needs it
 const watch =
 	process.env.VITE_WATCH_POLL === "true" ? { usePolling: true, interval: 300 } : undefined;
+const allowedHosts = [
+	".ts.net",
+	...(process.env.VITE_ALLOWED_HOSTS?.split(",")
+		.map((h) => h.trim())
+		.filter(Boolean) ?? [])
+];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
 const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 export default defineConfig({
@@ -48,7 +54,7 @@ export default defineConfig({
 		host: devHost,
 		port: devPort,
 		strictPort: true,
-		allowedHosts: [".ts.net"],
+		allowedHosts,
 		watch
 	},
 	// pierre's worker entry pulls all of shiki (300+ lang/theme chunks). left to

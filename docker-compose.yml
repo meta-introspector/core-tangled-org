@@ -22,7 +22,9 @@ services:
     networks: [tngl]
 
   pds:
-    image: ghcr.io/bluesky-social/pds:0.4.219
+    build:
+      context: localinfra
+      dockerfile: pds.Dockerfile
     restart: unless-stopped
     env_file: localinfra/pds.env
     environment:
@@ -586,6 +588,9 @@ services:
       TURNSTILE_SITE_KEY: ${TANGLED_CLOUDFLARE_TURNSTILE_SITE_KEY}
       # host-side port; keeps the oauth loopback redirect consistent
       VITE_DEV_PORT: "5174"
+      VITE_ALLOWED_HOSTS: .tngl.boltless.dev
+      VITE_OAUTH_CLIENT_ID: https://web.tngl.boltless.dev/oauth-client-metadata.json
+      VITE_OAUTH_REDIRECT_URI: https://web.tngl.boltless.dev/oauth/callback
       # the bind mount below does not deliver inotify, see vite.config.ts
       VITE_WATCH_POLL: "true"
       NODE_EXTRA_CA_CERTS: /caddy-ca/root.crt
@@ -686,6 +691,7 @@ services:
           - camo.tngl.boltless.dev
           - avatar.tngl.boltless.dev
           - deliberi.tngl.boltless.dev
+          - web.tngl.boltless.dev
 
   prometheus:
     image: prom/prometheus:v2.54.1

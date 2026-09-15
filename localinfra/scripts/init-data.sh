@@ -76,6 +76,21 @@ VOUCH_BOB_DAVID=at://$BOB_DID/sh.tangled.graph.vouch/$DAVID_DID
       -d "$(jq -nc --arg subject "$did" '{subject:$subject}')" \
       "${KNOT_URL}/xrpc/sh.tangled.knot.addMember"
     printf '[knot2] member %s\n' "$did" >&2
+
+    # addMember only *offers* membership. until the subject accepts, the knot still
+    # answers 403 "only knot admin or member may create repositories" for them. the
+    # acceptance record is rkey'd by the knot did and has to be published in the
+    # invitee's own repo before acceptMembership will look at it.
+    acceptance=at://$did/sh.tangled.knot.memberAcceptance/$KNOT_DID
+    put_record "$acceptance" \
+      "$(jq -nc --arg createdAt "$CREATED_AT" '{createdAt:$createdAt}')" >/dev/null
+    token=$(service_token "$(login "$did")" sh.tangled.knot.acceptMembership "$KNOT_DID")
+    curl -fsS -o /dev/null -X POST \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer $token" \
+      -d "$(jq -nc --arg acceptance "$acceptance" '{acceptance:$acceptance}')" \
+      "${KNOT_URL}/xrpc/sh.tangled.knot.acceptMembership"
+    printf '[knot2] accepted %s\n' "$did" >&2
   done
 )
 
