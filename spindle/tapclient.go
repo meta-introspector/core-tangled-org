@@ -211,10 +211,6 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 			return fmt.Errorf("add repo policy: %w", err)
 		}
 
-		if t.spindle.feed != nil {
-			t.spindle.feed.Subscribe(t.spindle.rootCtx, record.Knot)
-		}
-
 		repo := db.Repo{
 			Knot:      record.Knot,
 			Owner:     ownerDid,
@@ -227,6 +223,9 @@ func (t *Tap) processRepo(ctx context.Context, evt *tapc.RecordEventData) error 
 		if err := t.spindle.db.AddRepo(repo); err != nil {
 			l.Error("failed to add repo row", "err", err)
 			return fmt.Errorf("add repo: %w", err)
+		}
+		if t.spindle.feed != nil {
+			t.spindle.feed.Subscribe(t.spindle.rootCtx, record.Knot)
 		}
 
 		repoCloneUri := t.spindle.newRepoCloneUrl(repo.Knot, repo.RepoDid)

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -248,37 +247,49 @@ func TestKnotFeedRefOps(t *testing.T) {
 	})
 }
 
-func TestKnotFeedSeedsRefStateOnce(t *testing.T) {
-	s := newTestFeedSpindle(t)
-	rkeyTag := syntax.RecordKey("refs~2ftags~2fv1")
-	fetched := 0
-	s.listRefRecords = func(ctx context.Context, knot string, repoDid syntax.DID) ([]refRecord, error) {
-		if fetched++; fetched == 1 {
-			return nil, errors.New("knot unreachable")
+func TestKnotFeedPriorState(t *testing.T) {
+	t.Run("a ref we have never seen has no prior and asks the knot nothing", func(t *testing.T) {
+		s := newTestFeedSpindle(t)
+		s.listRefRecords = func(context.Context, string, syntax.DID) ([]refRecord, error) {
+			t.Fatal("resolving a prior sha fetched the knot's refs")
+			return nil, nil
 		}
-		return []refRecord{{Rkey: testRkeyMain, Sha: testShaOld}, {Rkey: rkeyTag, Sha: testShaNew}}, nil
-	}
 
-	if err := s.ensureRefState(context.Background(), testKnot, testRepoDid); err == nil {
-		t.Fatal("expected the first bootstrap attempt to surface the fetch error")
-	}
-	if err := s.ensureRefState(context.Background(), testKnot, testRepoDid); err != nil {
-		t.Fatalf("ensureRefState: %v", err)
-	}
-	for _, want := range []struct {
-		rkey syntax.RecordKey
-		sha  knotfeed.ObjectID
-	}{
-		{testRkeyMain, testShaOld},
-		{rkeyTag, testShaNew},
-	} {
-		if sha, ok, err := s.db.FeedRefSha(testRepoDid, want.rkey); err != nil || !ok || sha != want.sha {
-			t.Errorf("ref state (%s, %s) = (%q, %v, err %v)", want.rkey, want.sha, sha, ok, err)
+		for _, action := range []tapc.RecordAction{tapc.RecordCreateAction, tapc.RecordUpdateAction} {
+			sha, err := s.priorSha(testRepoDid, knotfeed.RecordOp{Action: action, Rkey: testRkeyMain})
+			if err != nil || !sha.IsZero() {
+				t.Errorf("%s prior sha = (%q, %v), want zero and nil", action, sha, err)
+			}
 		}
-	}
-	if err := s.ensureRefState(context.Background(), testKnot, testRepoDid); err != nil || fetched != 2 {
-		t.Fatalf("re-bootstrap fetched %d times (err %v), want 2 fetches and no error", fetched, err)
-	}
+	})
+
+	t.Run("the recorded state answers an op that reports none", func(t *testing.T) {
+		s := newTestFeedSpindle(t)
+		if err := s.db.PutFeedRef(testRepoDid, testRkeyMain, testShaOld); err != nil {
+			t.Fatalf("record ref state: %v", err)
+		}
+
+		sha, err := s.priorSha(testRepoDid, knotfeed.RecordOp{Action: tapc.RecordUpdateAction, Rkey: testRkeyMain})
+		if err != nil || sha != testShaOld {
+			t.Errorf("prior sha = (%q, %v), want the recorded %q", sha, err, testShaOld)
+		}
+	})
+
+	t.Run("the reported prior wins over the recorded state", func(t *testing.T) {
+		s := newTestFeedSpindle(t)
+		if err := s.db.PutFeedRef(testRepoDid, testRkeyMain, testShaOld); err != nil {
+			t.Fatalf("record ref state: %v", err)
+		}
+
+		sha, err := s.priorSha(testRepoDid, knotfeed.RecordOp{
+			Action: tapc.RecordUpdateAction,
+			Rkey:   testRkeyMain,
+			Prior:  knotfeed.ParsePriorSha(testHexNew),
+		})
+		if err != nil || sha != testShaNew {
+			t.Errorf("prior sha = (%q, %v), want the reported %q", sha, err, testShaNew)
+		}
+	})
 }
 
 func TestAdmitChangedFilesUnderBudget(t *testing.T) {

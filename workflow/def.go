@@ -181,8 +181,11 @@ func (c *Constraint) Match(trigger tangled.Pipeline_TriggerMetadata, changedFile
 		}
 	}
 
-	// apply paths filter: if specified, at least one changed file must match
-	if len(c.Paths) > 0 {
+	// apply paths filter: if specified, at least one changed file must match. the
+	// push trigger is the only one we compute a diff for, so a nil list there means
+	// the diff could not be computed, and that must not skip the workflow quietly.
+	// every other trigger keeps the old behaviour of a list that does not match
+	if len(c.Paths) > 0 && (trigger.Push == nil || changedFiles != nil) {
 		matched, err := matchesAnyFile(changedFiles, c.Paths)
 		if err != nil {
 			return false, err

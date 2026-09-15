@@ -551,6 +551,32 @@ func TestConstraintMatchTypes(t *testing.T) {
 	}
 }
 
+func TestConstraintMatch_PathsFilterWithUnknownChangedFiles(t *testing.T) {
+	constraint := func(event string) *Constraint {
+		return &Constraint{Event: []string{event}, Branch: []string{"main"}, Paths: []string{"src/**"}}
+	}
+
+	t.Run("a push we could not diff runs", func(t *testing.T) {
+		trigger := tangled.Pipeline_TriggerMetadata{
+			Kind: string(TriggerKindPush),
+			Push: &tangled.Pipeline_PushTriggerData{Ref: "refs/heads/main"},
+		}
+		matched, err := constraint("push").Match(trigger, nil)
+		assert.NoError(t, err)
+		assert.True(t, matched)
+	})
+
+	t.Run("a pull request keeps skipping on a list that does not match", func(t *testing.T) {
+		trigger := tangled.Pipeline_TriggerMetadata{
+			Kind:        string(TriggerKindPullRequest),
+			PullRequest: &tangled.Pipeline_PullRequestTriggerData{TargetBranch: "main"},
+		}
+		matched, err := constraint("pull_request").Match(trigger, nil)
+		assert.NoError(t, err)
+		assert.False(t, matched)
+	})
+}
+
 func TestConstraintMatch_PullRequestTypes(t *testing.T) {
 	prTrigger := func(action string) tangled.Pipeline_TriggerMetadata {
 		return tangled.Pipeline_TriggerMetadata{

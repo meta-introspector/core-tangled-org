@@ -65,15 +65,6 @@ func (d *DB) PutFeedRef(repoDid syntax.DID, rkey syntax.RecordKey, sha knotfeed.
 	return err
 }
 
-func (d *DB) SeedFeedRef(repoDid syntax.DID, rkey syntax.RecordKey, sha knotfeed.ObjectID) error {
-	_, err := d.Exec(
-		`insert into feed_refs (repo_did, rkey, sha) values (?, ?, ?)
-		 on conflict(repo_did, rkey) do nothing`,
-		repoDid.String(), rkey.String(), sha.String(),
-	)
-	return err
-}
-
 func (d *DB) DeleteFeedRef(repoDid syntax.DID, rkey syntax.RecordKey) error {
 	_, err := d.Exec(
 		`delete from feed_refs where repo_did = ? and rkey = ?`,

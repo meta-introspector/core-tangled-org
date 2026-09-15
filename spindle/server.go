@@ -77,33 +77,32 @@ type executorClient interface {
 }
 
 type Spindle struct {
-	jc             *jetstream.JetstreamClient
-	tap            *Tap
-	embedTap       *embeddedTap
-	db             *db.DB
-	e              *rbac.Enforcer
-	l              *slog.Logger
-	n              *notifier.Notifier
-	wh             *webhook.Service
-	metrics        *observability.Metrics
-	engs           map[string]models.Engine
-	jobWake        chan struct{}
-	jobWorkers     sync.WaitGroup
-	cfg            *config.Config
-	feed           *feed.Feed
-	refStateSeeded sync.Map
-	res            *idresolver.Resolver
-	verify         repoverify.Verifier
-	vault          secrets.Manager
-	cache          storage.Storage
-	motd           []byte
-	motdMu         sync.RWMutex
-	rootCtx        context.Context
-	rootCancel     context.CancelFunc
-	store          artifactstore.Store
-	stores         *artifactstore.Stores
-	reader         artifactstore.Reader
-	qm             *quota.Manager
+	jc         *jetstream.JetstreamClient
+	tap        *Tap
+	embedTap   *embeddedTap
+	db         *db.DB
+	e          *rbac.Enforcer
+	l          *slog.Logger
+	n          *notifier.Notifier
+	wh         *webhook.Service
+	metrics    *observability.Metrics
+	engs       map[string]models.Engine
+	jobWake    chan struct{}
+	jobWorkers sync.WaitGroup
+	cfg        *config.Config
+	feed       *feed.Feed
+	res        *idresolver.Resolver
+	verify     repoverify.Verifier
+	vault      secrets.Manager
+	cache      storage.Storage
+	motd       []byte
+	motdMu     sync.RWMutex
+	rootCtx    context.Context
+	rootCancel context.CancelFunc
+	store      artifactstore.Store
+	stores     *artifactstore.Stores
+	reader     artifactstore.Reader
+	qm         *quota.Manager
 	// set only when this spindle hosts the mill or joins one as an executor
 	mill              *mill.Mill
 	exec              executorClient

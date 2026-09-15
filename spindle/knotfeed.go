@@ -125,7 +125,7 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 		return fmt.Errorf("decoding ref record: %w", err)
 	}
 
-	oldSha, err := s.priorSha(ctx, knot, repoDid, op)
+	oldSha, err := s.priorSha(repoDid, op)
 	if err != nil {
 		return err
 	}
@@ -150,10 +150,6 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 
 	changedFiles := changedFilesUnderBudget(l, repoPath, oldSha, record.Sha)
 
-	if err := s.db.PutFeedRef(repoDid, op.Rkey, record.Sha); err != nil {
-		return fmt.Errorf("recording ref state: %w", err)
-	}
-
 	triggerRepo, err := s.buildTriggerRepo(ctx, repo)
 	if err != nil {
 		return fmt.Errorf("building trigger repo: %w", err)
@@ -173,6 +169,9 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 	if err != nil {
 		return err
 	}
+	if err := s.db.PutFeedRef(repoDid, op.Rkey, record.Sha); err != nil {
+		return fmt.Errorf("recording ref state: %w", err)
+	}
 	if pipelineId == "" {
 		l.Info("no workflow matched 'push' trigger, skipping the event")
 		return nil
@@ -185,36 +184,21 @@ func isMaterializedRef(refname string) bool {
 	return strings.HasPrefix(refname, "refs/heads/") || strings.HasPrefix(refname, "refs/tags/")
 }
 
-func (s *Spindle) priorSha(ctx context.Context, knot string, repoDid syntax.DID, op knotfeed.RecordOp) (knotfeed.ObjectID, error) {
+// priorSha is where the ref pointed before this op: reported by the feed, recorded
+// from the previous op, or zero when we have never seen the ref, which is not an
+// error.
+func (s *Spindle) priorSha(repoDid syntax.DID, op knotfeed.RecordOp) (knotfeed.ObjectID, error) {
 	if sha, ok := op.Prior.Sha(); ok {
 		return sha, nil
 	}
-	if err := s.ensureRefState(ctx, knot, repoDid); err != nil {
-		return knotfeed.ObjectID{}, fmt.Errorf("bootstrapping ref state: %w", err)
-	}
-	sha, _, err := s.db.FeedRefSha(repoDid, op.Rkey)
+	sha, found, err := s.db.FeedRefSha(repoDid, op.Rkey)
 	if err != nil {
 		return knotfeed.ObjectID{}, fmt.Errorf("reading ref state: %w", err)
 	}
+	if !found {
+		return knotfeed.ObjectID{}, nil
+	}
 	return sha, nil
-}
-
-func (s *Spindle) ensureRefState(ctx context.Context, knot string, repoDid syntax.DID) error {
-	if _, seeded := s.refStateSeeded.LoadOrStore(repoDid.String(), struct{}{}); seeded {
-		return nil
-	}
-	refs, err := s.refRecords(ctx, knot, repoDid)
-	if err != nil {
-		s.refStateSeeded.Delete(repoDid.String())
-		return err
-	}
-	for _, ref := range refs {
-		if err := s.db.SeedFeedRef(repoDid, ref.Rkey, ref.Sha); err != nil {
-			s.refStateSeeded.Delete(repoDid.String())
-			return fmt.Errorf("seeding ref state: %w", err)
-		}
-	}
-	return nil
 }
 
 func changedFilesUnderBudget(l *slog.Logger, repoPath string, oldSha, newSha knotfeed.ObjectID) []string {
@@ -349,11 +333,10 @@ func (s *Spindle) feedOutdatedReplay(ctx context.Context, knot string, feed knot
 			s.l.Error("failed to reset ref state, old shas may be stale until the next push", "repo", repo.RepoDid, "err", err)
 			continue
 		}
-		s.refStateSeeded.Delete(repo.RepoDid.String())
 		reset++
 	}
 	if reset > 0 {
-		s.l.Warn("knot cannot replay from our cursor, ref state will be re-seeded live", "knot", knot, "repos", reset)
+		s.l.Warn("knot cannot replay from our cursor, ref state reset", "knot", knot, "repos", reset)
 	}
 	return live
 }
