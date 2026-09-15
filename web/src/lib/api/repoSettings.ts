@@ -1,4 +1,4 @@
-import { ok } from "@atcute/client";
+import { ClientResponseError, ok } from "@atcute/client";
 import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitDeletedRecord, awaitIndexedRecord } from "$lib/api/awaitRecord";
@@ -93,6 +93,10 @@ export const removeCollaborator = async (
 	);
 };
 
+const isRecordGone = (cause: unknown): boolean =>
+	cause instanceof ClientResponseError &&
+	(cause.status === 404 || cause.error === "RecordNotFound");
+
 export interface RepoLocation {
 	uri: string;
 	knot: string;
@@ -108,7 +112,11 @@ export const deleteRepo = async (
 	repo: RepoLocation
 ): Promise<void> => {
 	const rkey = rkeyFromUri(repo.uri);
-	await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid);
+	try {
+		await deleteRecord(agent, REPO_COLLECTION, rkey, repo.cid);
+	} catch (cause) {
+		if (!isRecordGone(cause)) throw cause;
+	}
 	try {
 		await ok(
 			serviceClient(agent, repo.knot).xrpc.post(deleteRepoSchema.nsid, {

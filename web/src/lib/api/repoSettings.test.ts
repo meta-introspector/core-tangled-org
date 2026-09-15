@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ClientResponseError } from "@atcute/client";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import type { BobbinContext } from "$lib/api/client";
 import type { RecordView, RepoRecord } from "$lib/api/records";
@@ -144,6 +145,31 @@ describe("deleteRepo", () => {
 			name: "core",
 			rkey: "core"
 		});
+	});
+
+	it("carries on when the record is already gone", async () => {
+		deleteRecord.mockRejectedValueOnce(
+			new ClientResponseError({
+				status: 400,
+				data: { error: "RecordNotFound", message: "could not locate record" }
+			})
+		);
+
+		await api.deleteRepo(agent, bobbin, location);
+
+		expect(post).toHaveBeenCalled();
+	});
+
+	it("stops when the record moved under a concurrent edit", async () => {
+		deleteRecord.mockRejectedValueOnce(
+			new ClientResponseError({
+				status: 400,
+				data: { error: "InvalidSwap", message: "record moved" }
+			})
+		);
+
+		await expect(api.deleteRepo(agent, bobbin, location)).rejects.toThrow(/InvalidSwap/);
+		expect(post).not.toHaveBeenCalled();
 	});
 
 	it("reports a knot that refuses after the record is gone", async () => {
