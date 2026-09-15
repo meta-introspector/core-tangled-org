@@ -285,8 +285,11 @@
 		return row !== undefined && row >= commitRange.start && row < commitRange.end;
 	};
 
+	// resolving a range against the commit list is arithmetic, so this never leaves the page
+	const inPage = { noScroll: true, keepFocus: true };
+
 	const confirmVersions = ({ start, end }: Range) => {
-		void goto(href(start === end ? `${start}` : `${start}..${end}`));
+		void goto(href(start === end ? `${start}` : `${start}..${end}`), inPage);
 	};
 
 	const confirmCommits = ({ start, end }: Range) => {
@@ -294,11 +297,14 @@
 		const head = commits[start]?.hash ?? commits[0]?.hash ?? "";
 		const base = commits[end]?.hash ?? "";
 		const whole = start === 0 && end >= commits.length;
-		void goto(href(view.version, whole ? undefined : `${short(base)}..${short(head)}`));
+		void goto(href(view.version, whole ? undefined : `${short(base)}..${short(head)}`), inPage);
 	};
 
 	const confirmChangeId = (changeId: string) => {
-		void goto(href(`${versionRange.start}..${versionRange.end}`, changeId || undefined));
+		void goto(
+			href(`${versionRange.start}..${versionRange.end}`, changeId || undefined),
+			inPage
+		);
 	};
 
 	const currentCommit = $derived(

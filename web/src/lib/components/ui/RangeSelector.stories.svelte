@@ -35,7 +35,6 @@
 
 <script lang="ts">
 	import type { Range, RowActions } from "$lib/components/ui/RangeSelector.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 
 	let plain = $state<Range>({ start: 1, end: 3 });
@@ -45,18 +44,15 @@
 </script>
 
 {#snippet row(index: number, item: unknown, actions: RowActions)}
-	<div role="none" class="flex w-50 items-stretch justify-between px-3" class:h-20={item === 5}>
-		<div class="flex flex-1 items-center">
-			<div
-				role="none"
-				onpointerenter={actions.onpointerenter}
-				onpointerleave={actions.onpointerleave}
-				class="flex h-10 items-center"
-			>
-				<Link onclick={actions.onclick}>row {item} (#{index})</Link>
-			</div>
-		</div>
-		<div class="flex items-center">
+	<div class="relative flex w-50 items-stretch justify-between px-3" class:h-20={item === 5}>
+		<button
+			type="button"
+			class="absolute inset-x-0 top-0 h-10 cursor-pointer"
+			aria-label="Select row {item}"
+			onclick={actions.onclick}
+		></button>
+		<div class="relative flex h-10 flex-1 items-center">row {item} (#{index})</div>
+		<div class="relative flex items-center">
 			<Tag size="regular">meta</Tag>
 		</div>
 	</div>

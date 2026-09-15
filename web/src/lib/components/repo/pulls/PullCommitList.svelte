@@ -12,7 +12,6 @@
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { CommitSummary } from "$lib/components/repo/types";
 	import PullCommitRow from "$lib/components/repo/pulls/PullCommitRow.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
@@ -34,6 +33,10 @@
 	}
 
 	const items = $derived<(CommitSummary | "base")[]>([...commits, "base"]);
+
+	const resetRange = () => {
+		if (selection.mode === "range") selection.oncommit({ start: 0, end: items.length - 1 });
+	};
 
 	const listRange = $derived({ start: 0, end: commits.length - 1 });
 
@@ -59,13 +62,14 @@
 
 {#snippet rangeRow(_i: number, item: CommitSummary | "base", actions: RowActions)}
 	{#if item === "base"}
-		<div
-			role="none"
-			onpointerenter={actions.onpointerenter}
-			onpointerleave={actions.onpointerleave}
-			class="flex h-10 flex-1 items-center px-3"
-		>
-			<Link onclick={actions.onclick} class="text-foreground-muted">Base</Link>
+		<div class="relative flex h-10 flex-1 items-center px-3">
+			<button
+				type="button"
+				class="absolute inset-0 cursor-pointer"
+				aria-label="Show all changes"
+				onclick={resetRange}
+			></button>
+			<span class="pointer-events-none relative text-foreground-muted">Base</span>
 		</div>
 	{:else}
 		<PullCommitRow
@@ -86,7 +90,7 @@
 		row={rangeRow}
 		minLength={2}
 		muteFullSelection
-		mode="resize-top"
+		mode="select-top"
 		bind:range={() => commitRange, (next) => oncommit(next)}
 	/>
 {:else}
@@ -113,7 +117,9 @@
 				/>
 			</button>
 			<div class="flex h-10 flex-1 items-center px-3">
-				<Link onclick={() => onselect("")}>All changes</Link>
+				<button type="button" class="cursor-pointer" onclick={() => onselect("")}>
+					All changes
+				</button>
 			</div>
 		</div>
 		<Separator class="my-2.5" />
@@ -128,14 +134,7 @@
 						? 'hover:bg-background-subtle'
 						: ''}"
 			>
-				<button
-					class="relative inset-y-0 w-10 {focusable
-						? 'cursor-pointer'
-						: 'cursor-default'}"
-					disabled={!focusable}
-					aria-label="Show changes in {commit.shortHash}"
-					onclick={focus}
-				>
+				<div class="relative inset-y-0 w-10">
 					<GraphCell band={band(i, listRange)} tail class="absolute inset-y-0" />
 					<GraphCell
 						band={isRowSelected || selected < 0 ? "only" : "none"}
@@ -145,7 +144,7 @@
 						style="--graph-line: var(--range-accent)"
 						class="absolute top-0 left-0 z-10 h-13"
 					/>
-				</button>
+				</div>
 				<PullCommitRow
 					{commit}
 					{pipelineStatuses}

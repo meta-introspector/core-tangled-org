@@ -4,7 +4,6 @@
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Link from "$lib/components/ui/Link.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
@@ -14,7 +13,7 @@
 		pipelineStatuses?: Promise<CommitStatuses>;
 		showAvatar?: boolean;
 		showChangeId?: boolean;
-		onclick?: () => void;
+		onclick?: (event: MouseEvent) => void;
 		onpointerenter?: () => void;
 		onpointerleave?: () => void;
 	}
@@ -46,12 +45,21 @@
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="grid min-h-10 flex-1 grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-2 px-3"
+	class="relative grid min-h-10 flex-1 grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-2 px-3"
 >
+	{#if onclick}
+		<button
+			type="button"
+			class="absolute inset-x-0 top-0 h-10 cursor-pointer"
+			aria-label="Show changes in {commit.shortHash}"
+			{onclick}
+		></button>
+	{/if}
 	{#if changeId}
 		<button
 			type="button"
-			class="col-start-1 row-start-1 flex h-10 cursor-pointer items-center truncate typography-monospace-regular text-foreground-muted"
+			class="relative col-start-1 row-start-1 flex h-10 w-fit cursor-pointer items-center typography-monospace-regular text-foreground-muted"
+			title={showChangeId ? "Show commit hashes" : "Show change IDs"}
 			onclick={() => (flipped = !flipped)}
 		>
 			{id}
@@ -63,7 +71,9 @@
 			{id}
 		</span>
 	{/if}
-	<div class="col-start-2 row-start-1 flex h-10 min-w-0 items-center gap-2">
+	<div
+		class="pointer-events-none relative col-start-2 row-start-1 flex h-10 min-w-0 items-center gap-2"
+	>
 		{#if showAvatar}
 			{#if commit.authorHandle && commit.authorDid}
 				<ProfilePopover did={commit.authorDid}>
@@ -71,29 +81,35 @@
 						did={commit.authorDid}
 						handle={commit.authorHandle}
 						size="large"
-						class="cursor-pointer"
+						class="pointer-events-auto cursor-pointer"
 					/>
 				</ProfilePopover>
 			{:else}
 				<Avatar handle={commit.authorName} size="large" />
 			{/if}
 		{/if}
-		<Link {onclick} class="truncate">{commit.subject}</Link>
+		<span class="truncate">{commit.subject}</span>
 		{#if commit.body}
-			<CommitBodyToggle {expanded} onclick={() => (expanded = !expanded)} />
+			<CommitBodyToggle
+				class="pointer-events-auto"
+				{expanded}
+				onclick={() => (expanded = !expanded)}
+			/>
 		{/if}
 	</div>
-	<div class="col-start-3 row-start-1 flex h-10 items-center gap-2">
+	<div class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center gap-2">
 		{#if pipelineStatuses}
 			{#await pipelineStatuses then statuses}
 				{#if statuses[commit.hash]}
-					<PipelineWorkflows
-						ownerHandle="tangled.org"
-						repoName="core"
-						size="mini"
-						variant="symbol"
-						pipeline={statuses[commit.hash]}
-					/>
+					<div class="pointer-events-auto">
+						<PipelineWorkflows
+							ownerHandle="tangled.org"
+							repoName="core"
+							size="mini"
+							variant="symbol"
+							pipeline={statuses[commit.hash]}
+						/>
+					</div>
 				{/if}
 			{/await}
 			<Separator variant="dot" class="text-foreground-muted" />

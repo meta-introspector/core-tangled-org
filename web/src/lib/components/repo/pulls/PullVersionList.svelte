@@ -28,7 +28,11 @@
 	const selected = $derived(pending ?? range);
 	const isInterdiff = $derived(selected.start !== selected.end);
 
-	const reset = () => (pending = null);
+	const reset = () => {
+		const latest = versions.length - 1;
+		pending = null;
+		oncommit?.({ start: latest, end: latest });
+	};
 
 	const compare = () => {
 		const next = selected;
@@ -68,14 +72,21 @@
 		<RangeSelector
 			items={versions}
 			row={versionRow}
-			mode="resize-bottom"
+			mode="select-bottom"
 			bind:range={() => selected, (next) => (pending = next)}
 		/>
 		<div class="flex h-4 items-center">
 			<Separator />
 		</div>
 		<div class="flex gap-2">
-			<Button icon={RotateCcw} onclick={reset}>Reset</Button>
+			<Button
+				icon={RotateCcw}
+				onclick={reset}
+				popovertarget={menuId}
+				popovertargetaction="hide"
+			>
+				Reset
+			</Button>
 			<Button
 				class="flex-1"
 				icon={GitCompareArrows}
