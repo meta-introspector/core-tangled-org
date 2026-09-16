@@ -145,6 +145,6 @@
 	</div>
 	{#if commit.body && expanded}
 		<pre
-			class="col-span-2 col-start-2 row-start-2 mb-2 rounded-sm bg-alpha-dark-5 px-2 py-1 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
+			class="col-span-2 col-start-2 row-start-2 mb-2 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 	{/if}
 </div>
