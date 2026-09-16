@@ -18,6 +18,13 @@ fn hex4(prefix: &[u8]) -> io::Result<u16> {
         .ok_or_else(|| io::Error::other("invalid pkt-line length prefix"))
 }
 
+pub(crate) fn frame_len(prefix: &[u8]) -> io::Result<usize> {
+    match hex4(prefix)? {
+        3 => Err(io::Error::other("invalid pkt-line length 3")),
+        n => Ok(usize::from(n)),
+    }
+}
+
 pub fn frames(
     input: &[u8],
     stop_after_flushes: Option<usize>,

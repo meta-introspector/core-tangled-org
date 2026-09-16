@@ -38,7 +38,10 @@ use tokio_stream::wrappers::ReceiverStream;
 
 pub use cache::{CacheConfig, MaxCacheBytes, MaxEntryBytes};
 pub use error::{PackError, PackLimit};
-pub use fetch::{FetchError, UpstreamRefs, local_pack, local_refs, remote_pack, remote_refs};
+pub use fetch::{
+    FetchError, PackDemux, UpstreamRefs, local_pack, local_pack_to, local_refs, remote_pack,
+    remote_pack_streamed, remote_refs,
+};
 pub use frame::{
     ReceiveFramer, UploadFramer, archive_request_complete, receive_request_complete, upload_v0_nak,
 };
@@ -253,6 +256,15 @@ pub fn ingest_pack(
     kind: gix::hash::Kind,
 ) -> Result<(), PackError> {
     objects::index_pack(objects_dir, pack, limits, kind)
+}
+
+pub fn ingest_pack_file(
+    objects_dir: &std::path::Path,
+    pack_path: &std::path::Path,
+    limits: &PackLimits,
+    kind: gix::hash::Kind,
+) -> Result<(), PackError> {
+    objects::ingest_pack_file(objects_dir, pack_path, limits, kind)
 }
 
 #[doc(hidden)]

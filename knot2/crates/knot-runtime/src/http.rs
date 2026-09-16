@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use futures::TryStreamExt;
+use futures::{StreamExt, TryStreamExt};
 use http::{HeaderMap, Method, StatusCode};
 use url::{Host, Url};
 
@@ -252,6 +252,7 @@ impl HttpTransport for ReqwestHttp {
     fn execute_streamed(&self, request: HttpRequest) -> StreamFuture {
         let client = self.client.clone();
         let guard = self.block_private_addresses;
+        let limit = self.max_response_bytes;
         Box::pin(async move {
             if let Some(host) = guard.then(|| blocked_literal(&request.url)).flatten() {
                 return Err(NetworkError::Blocked { host });
@@ -265,13 +266,43 @@ impl HttpTransport for ReqwestHttp {
             let response = builder.send().await.map_err(map_reqwest)?;
             let status = response.status();
             let headers = response.headers().clone();
-            let body: ByteStream = Box::pin(response.bytes_stream().map_err(|error| {
-                if error.is_timeout() {
-                    NetworkError::Timeout(error.to_string())
-                } else {
-                    NetworkError::Body(error.to_string())
-                }
-            }));
+            if response.content_length().is_some_and(|len| len > limit) {
+                return Err(NetworkError::TooLarge { limit });
+            }
+            let body: ByteStream = Box::pin(
+                response
+                    .bytes_stream()
+                    .map_err(|error| {
+                        if error.is_timeout() {
+                            NetworkError::Timeout(error.to_string())
+                        } else {
+                            NetworkError::Body(error.to_string())
+                        }
+                    })
+                    .scan((0u64, false), move |state, item| {
+                        let next = if state.1 {
+                            None
+                        } else {
+                            Some(match item {
+                                Ok(chunk)
+                                    if state.0.saturating_add(chunk.len() as u64) <= limit =>
+                                {
+                                    state.0 += chunk.len() as u64;
+                                    Ok(chunk)
+                                }
+                                Ok(_) => {
+                                    state.1 = true;
+                                    Err(NetworkError::TooLarge { limit })
+                                }
+                                Err(error) => {
+                                    state.1 = true;
+                                    Err(error)
+                                }
+                            })
+                        };
+                        std::future::ready(next)
+                    }),
+            );
             Ok(StreamedResponse {
                 status,
                 headers,
@@ -438,6 +469,20 @@ mod tests {
         transport.execute(HttpRequest::get(url)).await
     }
 
+    async fn fetch_streamed(addr: SocketAddr, limits: HttpLimits) -> Result<Vec<u8>, NetworkError> {
+        let transport = ReqwestHttp::new(limits).expect("client builds");
+        let url = Url::parse(&format!("http://{addr}/")).expect("url");
+        transport
+            .execute_streamed(HttpRequest::get(url))
+            .await?
+            .body
+            .try_fold(Vec::new(), |mut body, chunk| async move {
+                body.extend_from_slice(&chunk);
+                Ok(body)
+            })
+            .await
+    }
+
     #[tokio::test]
     async fn oversized_response_is_rejected_whether_declared_or_streamed() {
         futures::stream::iter([true, false])
@@ -447,6 +492,15 @@ mod tests {
                 assert!(matches!(result, Err(NetworkError::TooLarge { limit: 64 })));
             })
             .await;
+    }
+
+    #[tokio::test]
+    async fn streamed_response_keeps_the_same_total_byte_limit() {
+        for with_content_length in [true, false] {
+            let addr = serve_body(vec![0u8; 4096], with_content_length);
+            let result = fetch_streamed(addr, tiny_limits(64, Duration::from_secs(2))).await;
+            assert!(matches!(result, Err(NetworkError::TooLarge { limit: 64 })));
+        }
     }
 
     #[tokio::test]
