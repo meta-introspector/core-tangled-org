@@ -223,6 +223,6 @@
 	</div>
 
 	<div class="lg:col-span-2">
-		<LabelPanel uri={issue.uri} direction="vertical" />
+		<LabelPanel direction="vertical" />
 	</div>
 </div>

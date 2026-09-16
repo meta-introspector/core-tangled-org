@@ -257,6 +257,28 @@
 		participants.find((person) => person.did === mockAssigneeDid) ?? pull.author
 	);
 
+	const targetBranchLives = createLoad(async () => {
+		if (!browser || !data.repo.repoDid || !data.publicConfig.knotMirrorUrl) return false;
+		const mirror = createBobbinClient({
+			serviceUrl: data.publicConfig.knotMirrorUrl,
+			fetch: globalThis.fetch
+		});
+		try {
+			await getBranch(mirror, { repo: data.repo.repoDid, name: pull.targetBranch });
+			return true;
+		} catch {
+			return false;
+		}
+	});
+
+	const targetBranchHref = $derived(
+		targetBranchLives.data
+			? resolve(
+					`/${data.repo.ownerHandle}/${data.repo.name}/tree/${encodeURIComponent(pull.targetBranch)}` as "/"
+				)
+			: undefined
+	);
+
 	// the commit rows are `[...commits, "base"]`, newest first, so row 0 is the newest commit
 	// and row `commits.length` is the base marker -- the exclusive bottom of a range
 	const rowOf = (hash: string) => {
@@ -662,7 +684,17 @@
 		<RepoTabs repo={data.repo} counts={data.counts} access={data.viewerAccess} active="pulls" />
 		<!-- PR Body -->
 		<TabPanel class="space-y-5">
-			<Ticket ticket={pull} markup={data.markup} onedit={updatePull} ondelete={removePull}>
+			<Ticket
+				ticket={pull}
+				markup={data.markup}
+				{targetBranchHref}
+				assignee={mockAssignee}
+				assigneeOptions={participants}
+				canEditAssignee={canPush}
+				onAssigneeChange={(did) => (mockAssigneeDid = did)}
+				onedit={updatePull}
+				ondelete={removePull}
+			>
 				{#snippet extraActions()}
 					<Button
 						icon={subToggling ? Spinner : subscribed ? BellMinus : BellPlus}
@@ -688,15 +720,10 @@
 				{/snippet}
 			</Ticket>
 			<LabelPanel
-				uri={data.uri}
 				labels={mockLabels}
 				allLabels={allMockLabels}
-				assignee={mockAssignee}
-				assigneeOptions={participants}
-				{participants}
 				canEdit
 				onLabelsChange={(names) => (mockLabelNames = names)}
-				onAssigneeChange={(did) => (mockAssigneeDid = did)}
 			/>
 		</TabPanel>
 		{#if pull.versions.length}

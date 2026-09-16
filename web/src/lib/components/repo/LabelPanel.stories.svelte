@@ -15,43 +15,40 @@
 		{ name: "workflows", color: "#eebefa" }
 	];
 
-	const linked: Label[] = labels.map((label) => ({
+	const withLink = (label: Label): Label => ({
 		...label,
 		href: `${resolve("/[handle]/[repo]/pulls", {
 			handle: "eti.tangled.org",
 			repo: "core"
 		})}?label=${encodeURIComponent(label.name)}` as ResolvedPathname
-	}));
+	});
 
-	const assignee = { did: "did:plc:xasnlahkri4ewmbuzly2rlc5", handle: "eti.tangled.org" };
+	const linked: Label[] = labels.map(withLink);
 
-	const participants = [
-		{ did: "did:plc:xasnlahkri4ewmbuzly2rlc5", handle: "eti.tangled.org" },
-		{ did: "did:plc:3p7ejjxnufohsygt5vbyxb2i", handle: "joshka.net" },
-		{ handle: "icyphox.sh" }
-	];
-
-	const uri = "at://did:plc:xasnlahkri4ewmbuzly2rlc5/sh.tangled.repo.pull/3mssfypxhvk2g";
+	const many: Label[] = [
+		...labels,
+		{ name: "docs", color: "#c0eb75" },
+		{ name: "infra", color: "#ffd8a8" },
+		{ name: "knots", color: "#a5d8ff" },
+		{ name: "spindle", color: "#fcc2d7" },
+		{ name: "appview", color: "#bac8ff" }
+	].map(withLink);
 
 	const { Story } = defineMeta({
 		title: "Repo/LabelPanel",
 		component: LabelPanel,
-		tags: ["autodocs"],
-		args: {
-			uri
-		}
+		tags: ["autodocs"]
 	});
 </script>
 
 <script lang="ts">
 	let pickedNames = $state(linked.map((label) => label.name));
-	let pickedAssignee = $state(assignee.did);
 </script>
 
 <Story name="Full">
 	{#snippet template(args)}
 		<div class="w-150 bg-background-default p-4">
-			<LabelPanel {...args} labels={linked} {assignee} {participants} />
+			<LabelPanel {...args} labels={linked} />
 		</div>
 	{/snippet}
 </Story>
@@ -67,7 +64,15 @@
 <Story name="Without label links">
 	{#snippet template(args)}
 		<div class="w-150 bg-background-default p-4">
-			<LabelPanel {...args} {labels} {assignee} {participants} />
+			<LabelPanel {...args} {labels} />
+		</div>
+	{/snippet}
+</Story>
+
+<Story name="Overflowing">
+	{#snippet template(args)}
+		<div class="w-150 bg-background-default p-4">
+			<LabelPanel {...args} labels={many} />
 		</div>
 	{/snippet}
 </Story>
@@ -80,11 +85,7 @@
 				canEdit
 				labels={linked.filter((label) => pickedNames.includes(label.name))}
 				allLabels={linked}
-				assignee={participants.find((person) => person.did === pickedAssignee)}
-				assigneeOptions={participants}
-				{participants}
 				onLabelsChange={(names) => (pickedNames = names)}
-				onAssigneeChange={(did) => (pickedAssignee = did)}
 			/>
 		</div>
 	{/snippet}
@@ -93,7 +94,7 @@
 <Story name="Vertical">
 	{#snippet template(args)}
 		<div class="w-64 bg-background-default p-4">
-			<LabelPanel {...args} direction="vertical" labels={linked} {assignee} {participants} />
+			<LabelPanel {...args} direction="vertical" labels={linked} />
 		</div>
 	{/snippet}
 </Story>

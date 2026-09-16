@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { resolve } from "$app/paths";
 	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Bell from "$icon/bell";
 	import Button from "$lib/components/ui/Button.svelte";
@@ -42,6 +43,11 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 	let patch = $state<{ title: string; body: string } | undefined>();
 
 	const otherAuthor = { did: "did:plc:bob", handle: "bob.pds.tngl.boltless.dev" };
+	const people = [
+		{ did: "did:plc:alice", handle: "boltless.me" },
+		otherAuthor,
+		{ did: "did:plc:carol", handle: "icyphox.sh" }
+	];
 	const moderation = {
 		sveltekit_experimental: {
 			state: { page: { data: { publicConfig: { moderationServiceDid: "did:plc:labeler" } } } }
@@ -106,6 +112,38 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 				author: otherAuthor,
 				targetBranch: "master"
 			}}
+		/>
+	{/snippet}
+</Story>
+
+<Story name="Pull Request Assigned to Author" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignee={args.ticket.author}
+			assigneeOptions={people}
+			canEditAssignee
+			targetBranchHref={resolve("/[handle]/[repo]", {
+				handle: "tangled.org",
+				repo: "core"
+			})}
+		/>
+	{/snippet}
+</Story>
+
+<Story name="Pull Request Assigned to Someone Else" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignee={otherAuthor}
+			assigneeOptions={people}
+			canEditAssignee
+			targetBranchHref={resolve("/[handle]/[repo]", {
+				handle: "tangled.org",
+				repo: "core"
+			})}
 		/>
 	{/snippet}
 </Story>

@@ -16,6 +16,8 @@
 	import type { Snippet } from "svelte";
 	import Reactions from "$lib/components/reaction/Reactions.svelte";
 	import type { ReactionGroup } from "$lib/components/reaction/reactions";
+	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
+	import type { ResolvedPathname } from "$app/types";
 
 	interface Props {
 		// ticketView
@@ -38,6 +40,11 @@
 		markup: MarkupContext;
 		reactions?: ReactionGroup[];
 		reactionsAlwaysShow?: boolean;
+		targetBranchHref?: ResolvedPathname;
+		assignee?: Person;
+		assigneeOptions?: Person[];
+		canEditAssignee?: boolean;
+		onAssigneeChange?: (did: string) => void;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
@@ -49,6 +56,11 @@
 		markup,
 		reactions = [],
 		reactionsAlwaysShow = false,
+		targetBranchHref,
+		assignee,
+		assigneeOptions,
+		canEditAssignee = false,
+		onAssigneeChange,
 		onedit,
 		ondelete,
 		extraActions,
@@ -152,6 +164,11 @@
 				authorDid={ticket.author.did}
 				createdAt={ticket.createdAt}
 				targetBranch={ticket.targetBranch}
+				{targetBranchHref}
+				{assignee}
+				{assigneeOptions}
+				{canEditAssignee}
+				{onAssigneeChange}
 				openedBy
 				{extraInfo}
 			/>
