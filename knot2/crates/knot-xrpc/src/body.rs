@@ -1,17 +1,18 @@
-use serde::Deserialize;
 use serde::de::{self, Deserializer};
+use serde::ser::Serializer;
+use serde::{Deserialize, Serialize};
 
 use knot_types::RefName;
 use url::Url;
 
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) struct SourceUrl(Url);
 
 impl SourceUrl {
     pub(crate) fn from_url(url: Url) -> Result<Self, &'static str> {
-        match matches!(url.scheme(), "http" | "https") && url.has_host() {
+        match url.scheme() == "https" && url.has_host() {
             true => Ok(Self(url)),
-            false => Err("source must be an http or https url"),
+            false => Err("source must be an https url"),
         }
     }
 
@@ -31,20 +32,51 @@ impl<'de> Deserialize<'de> for SourceUrl {
     }
 }
 
+impl Serialize for SourceUrl {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.0.as_str())
+    }
+}
+
 fn parse_source_url(raw: &str) -> Result<SourceUrl, &'static str> {
     let url = Url::parse(raw).map_err(|_| "source must be a valid url")?;
     SourceUrl::from_url(url)
 }
 
+#[derive(Clone)]
+pub(crate) struct Source {
+    pub(crate) url: SourceUrl,
+    pub(crate) kind: crate::forks::SourceKind,
+}
+
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum RawSource {
+    Url(String),
+    Detailed {
+        url: String,
+        kind: crate::forks::SourceKind,
+    },
+}
+
 // A sourceless repo is a plain repo not a bad request necessarily,
 // so empty string / missing field both have to make `None`.
-pub(crate) fn optional_source_url<'de, D: Deserializer<'de>>(
+// bare url predates kinds and meant fork
+pub(crate) fn optional_source<'de, D: Deserializer<'de>>(
     deserializer: D,
-) -> Result<Option<SourceUrl>, D::Error> {
-    match Option::<String>::deserialize(deserializer)?.as_deref() {
-        None | Some("") => Ok(None),
-        Some(raw) => parse_source_url(raw).map(Some).map_err(de::Error::custom),
-    }
+) -> Result<Option<Source>, D::Error> {
+    Option::<RawSource>::deserialize(deserializer)?
+        .map(|raw| match raw {
+            RawSource::Url(url) => (url, crate::forks::SourceKind::Fork),
+            RawSource::Detailed { url, kind } => (url, kind),
+        })
+        .filter(|(url, _)| !url.is_empty())
+        .map(|(url, kind)| {
+            parse_source_url(&url)
+                .map(|url| Source { url, kind })
+                .map_err(de::Error::custom)
+        })
+        .transpose()
 }
 
 knot_types::text_newtype! {

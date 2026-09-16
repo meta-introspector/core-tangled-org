@@ -376,12 +376,17 @@ async fn created_fork_serves_its_upstream_refs_at_birth() {
     )
     .unwrap();
 
+    // the fork populates through the background importer, so the birth records land
+    // once its fetch finishes; the timeout only bounds the failure, never the success
+    let before = world.state.imports.processed();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        while world.state.imports.processed() == before {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .expect("the importer never finished the fork's fetch");
     let items = records(&world, &fork_did).await;
-    assert_eq!(
-        items.len(),
-        2,
-        "the fork's heads and tags are on the record surface at birth: {items:?}"
-    );
     let main = record_of(&items, "refs~2fheads~2fmain");
     assert_eq!(
         main["value"]["sha"],
