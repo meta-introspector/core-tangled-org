@@ -98,7 +98,7 @@
 							profile={shown}
 							followers={counts.followers}
 							following={counts.following}
-							class="max-sm:order-3 max-sm:-ml-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+							class="max-sm:order-3 max-sm:-ml-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
 						/>
 					{/if}
 				{/if}
