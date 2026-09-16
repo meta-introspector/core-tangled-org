@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import {
 	coAuthorsFrom,
+	importState,
 	logFor,
 	repoNameOf,
 	resolveForkRepoLabels,
@@ -183,6 +184,44 @@ describe("logFor", () => {
 		expect(url.searchParams.get("ref")).toBe("master");
 		expect(url.searchParams.get("limit")).toBe("20");
 		expect(url.searchParams.get("cursor")).toBe("40");
+	});
+});
+
+describe("importState", () => {
+	const repo = { uri: "at://did:plc:o/sh.tangled.repo/abc", repoDid: "did:plc:repo" };
+	const describeResponse = (body: Record<string, string>) =>
+		jsonResponse({ ownerDid: "did:plc:o", rkey: "abc", ...body });
+
+	it("sends the at-uri for bobbin's proxy and repoDid for the knot", async () => {
+		const fetchMock = vi.fn<typeof globalThis.fetch>().mockResolvedValue(describeResponse({}));
+		await importState(makeCtx(fetchMock), repo);
+		const url = new URL(String(fetchMock.mock.calls[0][0]));
+		expect(url.pathname).toBe("/xrpc/sh.tangled.repo.describeRepo");
+		expect(url.searchParams.get("repo")).toBe(repo.uri);
+		expect(url.searchParams.get("repoDid")).toBe(repo.repoDid);
+	});
+
+	it("keeps in-flight states and the failure reason", async () => {
+		const state = (content: string, reason?: string) => {
+			const fetchMock = vi
+				.fn<typeof globalThis.fetch>()
+				.mockResolvedValue(describeResponse({ content, reason: reason ?? "" }));
+			return importState(makeCtx(fetchMock), repo);
+		};
+		expect(await state("fetching")).toEqual({ content: "fetching" });
+		expect(await state("partial")).toEqual({ content: "partial" });
+		expect(await state("failed", "clone died")).toEqual({
+			content: "failed",
+			reason: "clone died"
+		});
+	});
+
+	it("reports nothing for present content or a record with no repoDid", async () => {
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(describeResponse({ content: "present" }));
+		expect(await importState(makeCtx(fetchMock), repo)).toBeNull();
+		expect(await importState(makeCtx(fetchMock), { uri: repo.uri })).toBeNull();
 	});
 });
 

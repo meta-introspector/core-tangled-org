@@ -5,7 +5,7 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	const index = await loadRepoIndex(event, parent);
+	const index = await loadRepoIndex(event, parent, undefined, { importStatus: true });
 	if (!browser) {
 		// race the language slices so crawler html gets them without blocking ssr
 		const timeout = new Promise<null>((resolve) => setTimeout(() => resolve(null), 300));

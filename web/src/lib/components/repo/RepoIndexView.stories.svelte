@@ -89,7 +89,8 @@
 				{ name: "TypeScript", percentage: 70, share: 70 },
 				{ name: "Svelte", percentage: 30, share: 30 }
 			]),
-		readmeHtml: streamed.readmeHtml ?? Promise.resolve("<h1>tangled</h1>")
+		readmeHtml: streamed.readmeHtml ?? Promise.resolve("<h1>tangled</h1>"),
+		importStatus: Promise.resolve(null)
 	});
 
 	const data = indexData();

@@ -24,9 +24,11 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.create", {
        */
       rkey: /*#__PURE__*/ v.recordKeyString(),
       /**
-       * A source URL to clone from, populate this when forking or importing a repository.
+       * A source to clone from, populate this when forking or importing a repository.
        */
-      source: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
+      get source() {
+        return /*#__PURE__*/ v.optional(sourceSchema);
+      },
     }),
   },
   output: {
@@ -40,12 +42,30 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.create", {
     }),
   },
 });
+const _sourceSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.repo.create#source"),
+  ),
+  /**
+   * fork tracks the source as upstream; import is a one-time copy.
+   */
+  kind: /*#__PURE__*/ v.string<"fork" | "import" | (string & {})>(),
+  /**
+   * Git URL to clone from
+   */
+  url: /*#__PURE__*/ v.genericUriString(),
+});
 
 type main$schematype = typeof _mainSchema;
+type source$schematype = typeof _sourceSchema;
 
 export interface mainSchema extends main$schematype {}
+export interface sourceSchema extends source$schematype {}
 
 export const mainSchema = _mainSchema as mainSchema;
+export const sourceSchema = _sourceSchema as sourceSchema;
+
+export interface Source extends v.InferInput<typeof sourceSchema> {}
 
 export interface $params {}
 export interface $input extends v.InferXRPCBodyInput<mainSchema["input"]> {}

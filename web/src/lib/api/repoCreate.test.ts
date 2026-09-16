@@ -9,10 +9,12 @@ const agent = {
 interface HarnessOptions {
 	createError?: Error;
 	putError?: Error;
+	readError?: Error;
+	existing?: { value: Record<string, unknown>; cid?: string | null } | null;
 }
 
 // mocks have to be installed before the module is loaded
-const load = async ({ createError, putError }: HarnessOptions = {}) => {
+const load = async ({ createError, putError, readError, existing = null }: HarnessOptions = {}) => {
 	vi.resetModules();
 	const events: string[] = [];
 	const records: unknown[] = [];
@@ -22,6 +24,7 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 		records.push(record);
 		return { uri: "at://did:plc:alice/sh.tangled.repo/demo", cid: "initial-cid" };
 	});
+	const runCalls: Record<string, unknown>[] = [];
 	const putRecord = vi.fn(async (_agent, _collection, _rkey, record, swapRecord) => {
 		events.push("record:put");
 		if (putError) throw putError;
@@ -36,7 +39,23 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 		events.push("record:delete");
 	});
 
-	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord }));
+	const readRecord = vi.fn(async () => {
+		if (readError) throw readError;
+		return existing === null
+			? null
+			: {
+					value: existing.value,
+					written:
+						existing.cid === null
+							? null
+							: {
+									uri: "at://did:plc:alice/sh.tangled.repo/demo",
+									cid: existing.cid ?? "existing-cid"
+								}
+				};
+	});
+
+	vi.doMock("./write", () => ({ createRecord, putRecord, deleteRecord, readRecord }));
 	vi.doMock("./client", () => ({
 		createBobbinClient: ({ serviceUrl }: { serviceUrl: string }) => ({
 			xrpc: {
@@ -45,7 +64,10 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 						events.push("bobbin:await");
 						return { ok: true, data: { status: "indexed" } };
 					}
-					if (options.input) knotInputs.push(options.input);
+					if (options.input) {
+						knotInputs.push(options.input);
+						runCalls.push(options.input);
+					}
 					if (options.input && "repo" in options.input) {
 						events.push("knot:delete");
 						return { ok: true, data: null };
@@ -62,10 +84,12 @@ const load = async ({ createError, putError }: HarnessOptions = {}) => {
 		api: await import("./repoCreate"),
 		events,
 		records,
+		runCalls,
 		knotInputs,
 		createRecord,
 		putRecord,
-		deleteRecord
+		deleteRecord,
+		readRecord
 	};
 };
 
@@ -131,20 +155,77 @@ describe("repository creation", () => {
 		expect(events).not.toContain("knot:delete");
 	});
 
+	it("refuses a name the account already has instead of failing inside the pds", async () => {
+		const { api, events, readRecord } = await load({
+			existing: {
+				value: { $type: "sh.tangled.repo", knot: "knot.test", repoDid: "did:plc:theirs" }
+			}
+		});
+
+		await expect(api.createRepo(agent, "https://bobbin.test", input)).rejects.toThrow(
+			'A repository named "Demo" already exists in your account. Choose another name.'
+		);
+
+		expect(readRecord).toHaveBeenCalledWith(agent, "sh.tangled.repo", "demo");
+		expect(events).toEqual([]);
+	});
+
+	it("resumes a creation that never reached the knot instead of stranding the name", async () => {
+		const { api, events, runCalls, createRecord, putRecord } = await load({
+			existing: { value: { $type: "sh.tangled.repo", knot: "knot.test" } }
+		});
+
+		const creation = await api.createRepo(agent, "https://bobbin.test", input);
+
+		expect(creation.repoDid).toBe("did:plc:repo");
+		expect(createRecord).not.toHaveBeenCalled();
+		expect(events).toEqual([
+			"record:put",
+			"bobbin:await",
+			"knot:create",
+			"record:put",
+			"bobbin:await"
+		]);
+		expect(putRecord.mock.calls.map((call) => call[4])).toEqual([
+			"existing-cid",
+			"committed-cid"
+		]);
+		expect(runCalls.at(-1)).toMatchObject({ rkey: "demo", defaultBranch: "main" });
+	});
+
+	it("refuses an interrupted record left on a different knot", async () => {
+		const { api, events } = await load({
+			existing: { value: { $type: "sh.tangled.repo", knot: "other.knot.test" } }
+		});
+
+		await expect(api.createRepo(agent, "https://bobbin.test", input)).rejects.toThrow(
+			'A repository named "Demo" already exists in your account. Choose another name.'
+		);
+		expect(events).toEqual([]);
+	});
+
+	it("fails immediately when readRecord throws rather than proceeding with blind create", async () => {
+		const { api } = await load({ readError: new Error("PDS connection dropped") });
+		await expect(api.createRepo(agent, "https://bobbin.test", input)).rejects.toThrow(
+			"PDS connection dropped"
+		);
+	});
+
 	it("passes fork identity and clone source to both halves", async () => {
 		const { api, records, knotInputs } = await load();
 		await api.createRepo(agent, "https://bobbin.test", {
 			...input,
 			name: "fork",
 			source: {
-				record: "did:plc:upstream",
-				cloneUrl: "https://knot.source/did:plc:upstream"
+				url: "https://knot.source/did:plc:upstream",
+				kind: "fork",
+				record: "did:plc:upstream"
 			}
 		});
 
 		expect(records[0]).toMatchObject({ source: "did:plc:upstream" });
 		expect(knotInputs[0]).toMatchObject({
-			source: "https://knot.source/did:plc:upstream"
+			source: { url: "https://knot.source/did:plc:upstream", kind: "fork" }
 		});
 	});
 });

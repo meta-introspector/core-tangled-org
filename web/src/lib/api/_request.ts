@@ -54,6 +54,10 @@ export const jsonGet = async <T>(
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
+	if (typeof response.text === "function") {
+		const text = await response.text();
+		return (text.length > 0 ? JSON.parse(text) : undefined) as T;
+	}
 	return (await response.json()) as T;
 };
 
@@ -66,14 +70,18 @@ export const jsonPost = async <T>(
 	const response = await ctx.fetch(buildUrl(ctx.serviceUrl, nsid), {
 		method: "POST",
 		headers: {
-			"content-type": "application/json",
+			...(body !== undefined ? { "content-type": "application/json" } : {}),
 			accept: "application/json",
 			...init?.headers
 		},
-		body: JSON.stringify(body),
+		body: body !== undefined ? JSON.stringify(body) : undefined,
 		signal: init?.signal
 	});
 	if (!response.ok) throw await toResponseError(response);
+	if (typeof response.text === "function") {
+		const text = await response.text();
+		return (text.length > 0 ? JSON.parse(text) : undefined) as T;
+	}
 	return (await response.json()) as T;
 };
 

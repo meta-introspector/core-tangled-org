@@ -21,6 +21,7 @@ import {
 	toTreeCommitSummary,
 	toTreeEntrySummary
 } from "$lib/api/repo";
+import { importState, type ImportState } from "$lib/api/repo";
 import { renderDocument } from "$lib/markup";
 import type { CommitSummary, LanguageSlice, RepoInfo } from "$lib/components/repo/types";
 // `/tree/{ref}` is this same page at another ref, so they share a load
@@ -119,6 +120,7 @@ const readmeOf = (tree: { readme?: { filename: string; contents: string } } | nu
 
 export interface RepoIndexOptions {
 	requireRef?: boolean;
+	importStatus?: boolean;
 }
 
 // for the handle and the row reads like the rest of the site. a plain git
@@ -166,7 +168,7 @@ export const loadRepoIndex = (
 	ref?: string,
 	// a ref from the url has to resolve or a typo looks like a repo with no
 	// files. the default branch renders whatever the knot managed to answer
-	{ requireRef = false }: RepoIndexOptions = {}
+	{ requireRef = false, importStatus: withImportStatus = false }: RepoIndexOptions = {}
 ) => {
 	const repoP = Promise.resolve(parent.repo);
 
@@ -232,11 +234,24 @@ export const loadRepoIndex = (
 		renderReadme(resolved.readme, repo, parent.publicConfig, event, resolved.ref)
 	);
 
+	const importStatusP = withImportStatus
+		? repoP.then(async (repo): Promise<ImportState | null> => {
+				if (!repo.importSource) return null;
+				const ctx = createBobbinClient({
+					serviceUrl: parent.publicConfig.bobbinUrl,
+					fetch: event.fetch
+				});
+				const state = await orNull(importState(ctx, repo));
+				return state ? { ...state, source: repo.importSource } : null;
+			})
+		: Promise.resolve(null);
+
 	return {
 		ref: ref ?? "",
 		content: stream(content),
 		languages: stream(languages),
-		readmeHtml: stream(readmeHtml)
+		readmeHtml: stream(readmeHtml),
+		importStatus: stream(importStatusP)
 	};
 };
 

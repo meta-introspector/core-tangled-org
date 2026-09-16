@@ -1,17 +1,3 @@
-<script module lang="ts">
-	import { tv } from "tailwind-variants";
-
-	export const composeTab = tv({
-		base: "group flex flex-1 flex-col gap-1 rounded-sm p-3 text-left transition-colors disabled:cursor-not-allowed",
-		variants: {
-			active: {
-				true: "cursor-default border border-border-default bg-background-default shadow-xs",
-				false: "border border-transparent hover:bg-background-default/60"
-			}
-		}
-	});
-</script>
-
 <script lang="ts">
 	import { untrack } from "svelte";
 	import { SvelteURLSearchParams } from "svelte/reactivity";
@@ -46,11 +32,9 @@
 	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import StepMarker from "$lib/components/ui/StepMarker.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
 	import PullCommitListHeader from "$lib/components/repo/pulls/PullCommitListHeader.svelte";
@@ -58,6 +42,7 @@
 	import type { BranchEntry } from "$lib/api/repo";
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 	import type { SelectOption } from "$lib/components/ui/selectField";
+	import SourceSelector from "$lib/components/repo/SourceSelector.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import type { MarkupContext } from "$lib/markup";
 
@@ -196,13 +181,6 @@
 		}))
 	);
 
-	// shared by every branch picker, so the copy cannot drift between them
-	const branchSearch = {
-		rich: true,
-		searchPlaceholder: "Find a branch…",
-		emptyLabel: "No branch matches"
-	};
-
 	const forkOptions = $derived(
 		view.forks.map((fork): SelectOption => ({
 			value: fork.repoDid,
@@ -323,12 +301,6 @@
 
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 
-	const PATCH_PLACEHOLDER = [
-		"diff --git a/file.txt b/file.txt",
-		"index 1234567..abcdefg 100644",
-		"--- a/file.txt",
-		"+++ b/file.txt"
-	].join("\n");
 </script>
 
 {#snippet notice(message: string, danger = false)}
@@ -339,19 +311,6 @@
 	>
 		{message}
 	</div>
-{/snippet}
-
-{#snippet tab(mode: PullSource, heading: string, description: string, disabled = false)}
-	<button
-		type="button"
-		{disabled}
-		class={composeTab({ active: view.source === mode })}
-		onclick={() => view.source !== mode && navigate({ source: mode })}
-	>
-		<span class="typography-paragraph-small font-medium text-foreground-default">{heading}</span
-		>
-		<span class="typography-paragraph-small text-foreground-muted">{description}</span>
-	</button>
 {/snippet}
 
 <div class="flex flex-col gap-4">
@@ -371,128 +330,22 @@
 				<h3 class="my-0 typography-paragraph-large font-medium text-foreground-default">
 					Source
 				</h3>
-				<div class="flex flex-col gap-3">
-					<div
-						class="flex items-center justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5"
-					>
-						{@render tab("branch", "Compare branches", "Select a source branch")}
-						{@render tab(
-							"fork",
-							"Compare forks",
-							"Select a fork and branch as the source"
-						)}
-						{@render tab(
-							"patch",
-							"Paste patch",
-							"Paste a git diff or git format-patch",
-							true
-						)}
-					</div>
-
-					{#if view.source === "patch"}
-						<Field label="Merge into" class="max-w-xs">
-							{#snippet children({ id })}
-								<Select
-									{id}
-									{...branchSearch}
-									label="Merge into"
-									options={targetOptions}
-									value={view.targetBranch}
-									placeholder={view.targetBranch ? undefined : "Target branch"}
-									onSelect={(value) => navigate({ targetBranch: value })}
-								/>
-							{/snippet}
-						</Field>
-						<div class="flex flex-col gap-2">
-							<p class="my-0 typography-paragraph-small text-foreground-muted">
-								You can paste a <code>git diff</code> or a
-								<code>git format-patch</code> patch series here.
-							</p>
-							<Textarea
-								rows={12}
-								bind:value={patch}
-								class="resize-y typography-monospace-regular"
-								placeholder={PATCH_PLACEHOLDER}
-							/>
-						</div>
-					{:else}
-						<div class="flex flex-col gap-3 md:flex-row md:flex-wrap">
-							<Field label="Merge into" class="min-w-48">
-								{#snippet children({ id })}
-									<Select
-										{id}
-										{...branchSearch}
-										label="Merge into"
-										options={targetOptions}
-										value={view.targetBranch}
-										placeholder={view.targetBranch
-											? undefined
-											: "Target branch"}
-										onSelect={(value) => navigate({ targetBranch: value })}
-									/>
-								{/snippet}
-							</Field>
-
-							{#if view.source === "fork"}
-								<Field label="Pull from" class="min-w-48">
-									{#snippet children({ id })}
-										<Select
-											{id}
-											rich
-											label="Pull from"
-											searchPlaceholder="Find a fork…"
-											emptyLabel="No fork matches"
-											options={forkOptions}
-											value={view.fork}
-											placeholder={view.fork ? undefined : "Select a fork"}
-											disabled={laneLoading}
-											onSelect={(value) => navigate({ fork: value })}
-										/>
-									{/snippet}
-								</Field>
-								{#if view.fork && view.forkBranches.length > 0}
-									<Field label="Branch" class="min-w-48">
-										{#snippet children({ id })}
-											<Select
-												{id}
-												{...branchSearch}
-												label="Branch"
-												options={forkBranchOptions}
-												value={view.sourceBranch}
-												placeholder={view.sourceBranch
-													? undefined
-													: "Source branch"}
-												onSelect={(value) =>
-													navigate({ sourceBranch: value })}
-											/>
-										{/snippet}
-									</Field>
-								{/if}
-							{:else}
-								<Field label="Pull from" class="min-w-48">
-									{#snippet children({ id })}
-										<Select
-											{id}
-											{...branchSearch}
-											label="Pull from"
-											options={branchOptions}
-											value={view.sourceBranch}
-											placeholder={view.sourceBranch
-												? undefined
-												: "Source branch"}
-											onSelect={(value) => navigate({ sourceBranch: value })}
-										/>
-									{/snippet}
-								</Field>
-							{/if}
-						</div>
-						{#if view.source === "fork" && !(view.fork && view.forkBranches.length > 0)}
-							<p class="typography-paragraph-small text-foreground-muted">
-								Select a fork first to view available branches
-							</p>
-						{/if}
-					{/if}
-				</div>
+				<SourceSelector
+					source={view.source}
+					sourceBranch={view.sourceBranch}
+					targetBranch={view.targetBranch}
+					fork={view.fork}
+					{targetOptions}
+					{branchOptions}
+					{forkBranchOptions}
+					{forkOptions}
+					forkDisabled={laneLoading}
+					bind:patch
+					onSource={(mode) => navigate({ source: mode })}
+					onTargetBranch={(branch) => navigate({ targetBranch: branch })}
+					onSourceBranch={(branch) => navigate({ sourceBranch: branch })}
+					onFork={(value) => navigate({ fork: value })}
+				/>
 			</section>
 
 			<section class="relative flex flex-col gap-3 border-l border-border-default pl-6">
