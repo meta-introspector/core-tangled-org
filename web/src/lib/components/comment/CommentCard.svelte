@@ -128,6 +128,7 @@
 		{#if auth?.hasAccount(comment.authorDid) || reporting.canReport(comment.authorDid)}
 			<MoreMenu
 				group="comment-actions"
+				size="small"
 				label={`More actions for ${comment.authorHandle}'s ${noun}`}
 			>
 				{#if auth?.hasAccount(comment.authorDid)}
