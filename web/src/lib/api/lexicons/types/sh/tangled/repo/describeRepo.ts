@@ -13,9 +13,21 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.repo.describeRepo", {
     type: "lex",
     schema: /*#__PURE__*/ v.object({
       /**
+       * Status of the clone from source. Omitted if not created from a source.
+       */
+      content: /*#__PURE__*/ v.optional(
+        /*#__PURE__*/ v.string<
+          "failed" | "fetching" | "partial" | "present" | (string & {})
+        >(),
+      ),
+      /**
        * DID of the current owner according to the knot.
        */
       ownerDid: /*#__PURE__*/ v.didString(),
+      /**
+       * Reason for partial or failed content.
+       */
+      reason: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       repoDid: /*#__PURE__*/ v.didString(),
       /**
        * Current rkey of the sh.tangled.repo record tracked by this knot

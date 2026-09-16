@@ -20,8 +20,13 @@ export interface ServiceAuthOptions {
 	signal?: AbortSignal;
 }
 
+// pds refuses did:web:https%3A//host as an invalid did
+const hostOf = (hostOrUrl: string): string =>
+	/^[a-z][a-z0-9+.-]*:\/\//i.test(hostOrUrl) ? new URL(hostOrUrl).host : hostOrUrl.replace(/\/+$/, "");
+
 // did:web service id, with ports percent-encoded like serviceauth didweb.
-export const serviceDidForHost = (host: string): string => `did:web:${host.replace(/:/g, "%3A")}`;
+export const serviceDidForHost = (hostOrUrl: string): string =>
+	`did:web:${hostOf(hostOrUrl).replace(/:/g, "%3A")}`;
 
 export const hostForServiceDid = (did: string): string | null => {
 	if (!isDid(did) || !did.startsWith("did:web:")) return null;

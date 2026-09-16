@@ -16,6 +16,8 @@ export interface RepoInfo {
 	topics?: string[];
 	createdAt?: string;
 	source?: RepoSource;
+	// plain clone url; repo.source is reserved for at-uri fork attribution
+	importSource?: string;
 	defaultBranch: Promise<string>;
 }
 

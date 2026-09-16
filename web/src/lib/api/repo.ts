@@ -6,10 +6,12 @@ import { authorOf, enrich, target } from "$lib/api/enrich";
 import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
 import {
 	branches as knotBranches,
+	describeRepo as knotDescribeRepo,
 	log as knotLog,
 	tag as knotTag,
 	tags as knotTags
 } from "$lib/api/knot";
+import type * as DescribeRepo from "$lib/api/lexicons/types/sh/tangled/repo/describeRepo";
 import { httpStatusFor } from "$lib/api/load";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
@@ -476,3 +478,36 @@ export const tagsFor = (
 
 export const tagFor = (ctx: BobbinContext, repo: string, tag: string, init?: XrpcRequestInit) =>
 	knotTag<RepoTagResponse>(ctx, { repo, tag }, init);
+
+type ImportContent = "fetching" | "partial" | "failed";
+
+export interface ImportState {
+	content: ImportContent;
+	reason?: string;
+	source?: string;
+}
+
+// bobbin proxy resolves knot from at-uri, knot keys on repoDid; both required
+const describeRepo = (
+	ctx: BobbinContext,
+	repo: { uri: string; repoDid?: string },
+	init?: XrpcRequestInit
+): Promise<DescribeRepo.$output> =>
+	knotDescribeRepo(
+		ctx,
+		{ repo: repo.uri, repoDid: repo.repoDid ?? "" } as DescribeRepo.$params,
+		init
+	);
+
+export const importState = async (
+	ctx: BobbinContext,
+	repo: { uri: string; repoDid?: string },
+	init?: XrpcRequestInit
+): Promise<ImportState | null> => {
+	if (!repo.repoDid) return null;
+	const out = await describeRepo(ctx, repo, init);
+	const { content, reason } = out;
+	if (!content || content === "present") return null;
+	if (content === "failed") return { content: "failed", reason };
+	return { content: content === "fetching" ? "fetching" : "partial" };
+};

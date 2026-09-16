@@ -1,5 +1,6 @@
 import { ok } from "@atcute/client";
 import { mainSchema as createRecordSchema } from "@atcute/atproto/types/repo/createRecord";
+import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import { mainSchema as deleteRecordSchema } from "@atcute/atproto/types/repo/deleteRecord";
 import { mainSchema as putRecordSchema } from "@atcute/atproto/types/repo/putRecord";
 import type { Cid, Nsid, ResourceUri } from "@atcute/lexicons/syntax";
@@ -12,6 +13,31 @@ export interface WrittenRecord {
 	uri: ResourceUri;
 	cid: Cid;
 }
+
+interface ReadRecord<T> {
+	value: T;
+	/** getRecord returns cid only when present, null can't be used as swapRecord */
+	written: WrittenRecord | null;
+}
+
+export const readRecord = async <T>(
+	agent: OAuthUserAgent,
+	collection: Nsid,
+	rkey: string
+): Promise<ReadRecord<T> | null> => {
+	const response = await createClient(agent).call(getRecordSchema, {
+		params: { repo: agent.sub, collection, rkey: recordKeyOf(rkey) }
+	});
+	if (response.ok)
+		return {
+			value: response.data.value as T,
+			written: response.data.cid ? { uri: response.data.uri, cid: response.data.cid } : null
+		};
+	const error = (response.data as { error?: string } | undefined)?.error;
+	if (error === "RecordNotFound" || error === "CouldNotFindRecord") return null;
+	await ok(response);
+	return null;
+};
 
 // every record write in the app goes through here, so the read cache is dropped
 // on any mutation instead of each write site remembering which keys it dirties

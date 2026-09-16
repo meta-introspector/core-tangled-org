@@ -9,10 +9,19 @@ import { DEFAULT_LABELS } from "$lib/api/labels";
 import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
 import { mainSchema as deleteRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/delete";
 import type { RepoRecord } from "$lib/api/records";
-import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
+import {
+	createRecord,
+	deleteRecord,
+	putRecord,
+	readRecord,
+	type WrittenRecord
+} from "$lib/api/write";
 import { pingIndexNow } from "$lib/api/indexnow";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
+
+export type RepoCreationSource =
+	{ kind: "fork"; url: string; record: string } | { kind: "import"; url: string };
 
 export interface RepoCreationInput {
 	ownerDid: Did;
@@ -22,10 +31,7 @@ export interface RepoCreationInput {
 	defaultBranch?: string;
 	knot: string;
 	spindle?: string;
-	source?: {
-		record: string;
-		cloneUrl: string;
-	};
+	source?: RepoCreationSource;
 }
 
 export interface CreatedRepo {
@@ -52,7 +58,7 @@ export const validateRepoName = (rawName: string): string => {
 	if (rawName.toLowerCase() === "self")
 		throw new Error(`Repository name ${JSON.stringify(rawName)} is reserved.`);
 
-	return rawName.endsWith(".git") ? rawName.slice(0, -4) : rawName;
+	return /\.git$/i.test(rawName) ? rawName.slice(0, -4) : rawName;
 };
 
 const messageOf = (cause: unknown): string =>
@@ -130,7 +136,9 @@ const completeCreation = async (
 					rkey: recordKeyOf(rkey),
 					name: rkey,
 					...(input.defaultBranch ? { defaultBranch: input.defaultBranch } : {}),
-					...(input.source ? { source: input.source.cloneUrl } : {})
+					...(input.source
+						? { source: { url: input.source.url as never, kind: input.source.kind } }
+						: {})
 				}
 			})
 		);
@@ -185,11 +193,24 @@ export const createRepo = async (
 		...(name !== rkey ? { name } : {}),
 		...(description ? { description } : {}),
 		...(spindle ? { spindle } : {}),
-		...(input.source ? { source: input.source.record as never } : {})
+		...(input.source?.kind === "fork" ? { source: input.source.record as never } : {})
 	};
 
+	// records without repoDid are interrupted optimistic creates on this knot, resume to avoid stranding rkey
+	const existing = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
+	const resuming =
+		existing !== null && !existing.value.repoDid && existing.value.knot === input.knot
+			? existing
+			: null;
+	if (existing && !resuming)
+		throw new Error(
+			`A repository named "${name}" already exists in your account. Choose another name.`
+		);
+
 	const bobbin = createBobbinClient({ serviceUrl: bobbinUrl });
-	const initial = await createRecord(agent, REPO_COLLECTION, record, rkey);
+	const initial = resuming
+		? await putRecord(agent, REPO_COLLECTION, rkey, record, resuming.written?.cid)
+		: await createRecord(agent, REPO_COLLECTION, record, rkey);
 	try {
 		await awaitIndexedRecord(bobbin, initial);
 	} catch (cause) {
