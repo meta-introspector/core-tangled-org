@@ -74,9 +74,9 @@
 			</div>
 
 			<div
-				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:gap-8 max-sm:pt-20.75 max-sm:pb-6"
+				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:items-start max-sm:gap-8 max-sm:pt-20.75 max-sm:pb-6 max-sm:text-left"
 			>
-				<div class="flex flex-col items-center gap-4">
+				<div class="flex flex-col items-center gap-4 max-sm:items-start">
 					<h1 class="flex items-center gap-2 typography-heading-4">
 						<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
 						{identity.handle}
@@ -97,7 +97,7 @@
 				</div>
 
 				<div
-					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:w-full max-sm:flex-col max-sm:items-start"
+					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:-ml-1.5 max-sm:w-full max-sm:flex-col max-sm:items-start"
 				>
 					<span class="flex items-center gap-1 px-2.5 py-1">
 						<UserRoundCog class="size-4" aria-hidden="true" />
