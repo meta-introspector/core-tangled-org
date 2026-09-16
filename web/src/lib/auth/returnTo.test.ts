@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { safeReturnTo } from "$lib/auth/returnTo";
+import { internalUrl, safeReturnTo } from "$lib/auth/returnTo";
 
 describe("safeReturnTo", () => {
 	it("keeps same-origin paths with query and hash", () => {
@@ -27,5 +27,17 @@ describe("safeReturnTo", () => {
 		expect(safeReturnTo("   ")).toBe("/");
 		expect(safeReturnTo(undefined)).toBe("/");
 		expect(safeReturnTo(42)).toBe("/");
+	});
+});
+
+describe("internalUrl", () => {
+	it("reports a rejected target instead of inventing one", () => {
+		expect(internalUrl("/repo/migrate?knot=at")?.href).toBe(
+			"https://return-to.invalid/repo/migrate?knot=at"
+		);
+		expect(internalUrl("//evil.example")).toBeNull();
+		expect(internalUrl("https://evil.example/")).toBeNull();
+		expect(internalUrl("")).toBeNull();
+		expect(internalUrl(undefined)).toBeNull();
 	});
 });

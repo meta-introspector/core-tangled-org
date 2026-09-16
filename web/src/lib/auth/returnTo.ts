@@ -4,16 +4,18 @@
 // parser turns into a foreign host
 const SAFE_BASE = "https://return-to.invalid";
 
-export const safeReturnTo = (value: unknown): string => {
-	if (typeof value !== "string" || value.trim() === "") return "/";
-
+export const internalUrl = (value: unknown): URL | null => {
+	if (typeof value !== "string" || value.trim() === "") return null;
 	let resolved: URL;
 	try {
 		resolved = new URL(value, SAFE_BASE);
 	} catch {
-		return "/";
+		return null;
 	}
-	if (resolved.origin !== SAFE_BASE) return "/";
+	return resolved.origin === SAFE_BASE ? resolved : null;
+};
 
-	return `${resolved.pathname}${resolved.search}${resolved.hash}`;
+export const safeReturnTo = (value: unknown): string => {
+	const resolved = internalUrl(value);
+	return resolved ? `${resolved.pathname}${resolved.search}${resolved.hash}` : "/";
 };

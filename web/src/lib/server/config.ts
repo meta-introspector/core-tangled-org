@@ -38,6 +38,7 @@ export type WebConfig = {
 	turnstileSiteKey: string;
 	/** see SSR_DIFF_MAX_BYTES */
 	ssrDiffMaxBytes: number;
+	migratorUrl: string;
 };
 
 export type PublicWebConfig = Pick<
@@ -54,6 +55,7 @@ export type PublicWebConfig = Pick<
 	| "turnstileSiteKey"
 	| "ssrDiffMaxBytes"
 	| "ogreUrl"
+	| "migratorUrl"
 > & {
 	/** camo has a secret, so markup can route images through it */
 	camoEnabled: boolean;
@@ -80,6 +82,7 @@ type WebConfigEnv = {
 	PRIMARY_KNOT?: string;
 	PRIMARY_SPINDLE?: string;
 	TURNSTILE_SITE_KEY?: string;
+	MIGRATOR_URL?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
 	SSR_DIFF_MAX_BYTES?: string;
@@ -95,6 +98,7 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	camoUrl: cleanUrl(values.CAMO_URL, "https://camo.tangled.sh"),
 	avatarUrl: cleanUrl(values.AVATAR_URL, "https://avatar.tangled.sh"),
 	ogreUrl: cleanUrl(values.OGRE_URL, "https://ogre.tangled.network"),
+	migratorUrl: cleanUrl(values.MIGRATOR_URL, "https://migrator.tangled.sh"),
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
 	emailDidUrl: cleanUrl(values.EMAIL_DID_URL, ""),
@@ -107,12 +111,17 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024)
 });
 
-export const getConfig = (): WebConfig => resolveConfig(env as WebConfigEnv);
+// process env takes precedence over platform bindings in dev
+export const getConfig = (platform?: App.Platform): WebConfig =>
+	resolveConfig({
+		...((platform?.env as WebConfigEnv | undefined) ?? {}),
+		...(env as WebConfigEnv)
+	});
 
 // listed one by one, so anything new in WebConfig stays private until it is
 // named here
-export const getPublicConfig = (): PublicWebConfig => {
-	const config = getConfig();
+export const getPublicConfig = (platform?: App.Platform): PublicWebConfig => {
+	const config = getConfig(platform);
 	return {
 		bobbinUrl: config.bobbinUrl,
 		apiUrl: config.apiUrl,
@@ -126,6 +135,7 @@ export const getPublicConfig = (): PublicWebConfig => {
 		turnstileSiteKey: config.turnstileSiteKey,
 		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
 		ogreUrl: config.ogreUrl,
+		migratorUrl: config.migratorUrl,
 		camoEnabled: config.camoSecret !== ""
 	};
 };
