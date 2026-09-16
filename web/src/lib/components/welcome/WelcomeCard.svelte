@@ -45,6 +45,7 @@
 		onBack: () => void;
 		onNext: () => void;
 		onSelect: (index: number) => void;
+		start?: Snippet;
 		children: Snippet<[number]>;
 	}
 
@@ -58,6 +59,7 @@
 		onBack,
 		onNext,
 		onSelect,
+		start,
 		children
 	}: Props = $props();
 
@@ -178,7 +180,10 @@
 	</div>
 
 	<div class={slot.footer()}>
-		<div class="flex items-center">
+		<div class="flex items-center gap-2">
+			{#if start && step === 0}
+				{@render start()}
+			{/if}
 			{#if step > 0}
 				<div in:fade={{ duration: backFadeInMs }} out:fade={{ duration: backFadeOutMs }}>
 					<Button variant="ghost" icon={ArrowLeft} onclick={handleBack}>Back</Button>

@@ -3,7 +3,7 @@ import type { Cid, Datetime, Did, Nsid } from "@atcute/lexicons/syntax";
 import { recordKeyOf } from "$lib/api/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedRecord } from "$lib/api/awaitRecord";
-import { serviceUrlFor } from "$lib/api/_request";
+import { hostForKnot, serviceUrlFor } from "$lib/api/_request";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 import { DEFAULT_LABELS } from "$lib/api/labels";
 import { mainSchema as createRepoSchema } from "$lib/api/lexicons/types/sh/tangled/repo/create";
@@ -20,7 +20,7 @@ import { pingIndexNow } from "$lib/api/indexnow";
 
 const REPO_COLLECTION = "sh.tangled.repo" as Nsid;
 
-export type RepoCreationSource =
+type RepoCreationSource =
 	{ kind: "fork"; url: string; record: string } | { kind: "import"; url: string };
 
 export interface RepoCreationInput {
@@ -89,8 +89,9 @@ const deleteKnotRepo = async (
 	rkey: string,
 	repoDid: Did
 ): Promise<string | null> => {
+	const knotHost = hostForKnot(input.knot);
 	const ctx = createBobbinClient({
-		serviceUrl: serviceUrlFor(input.knot),
+		serviceUrl: serviceUrlFor(knotHost),
 		agent
 	});
 	let lastError = "unknown error";
@@ -112,7 +113,7 @@ const deleteKnotRepo = async (
 			lastError = messageOf(cause);
 		}
 	}
-	return `the repository on ${input.knot} could not be reverted: ${lastError}`;
+	return `the repository on ${knotHost} could not be reverted: ${lastError}`;
 };
 
 const completeCreation = async (
@@ -127,7 +128,7 @@ const completeCreation = async (
 	let currentCid = initial.cid;
 	try {
 		const knot = createBobbinClient({
-			serviceUrl: serviceUrlFor(input.knot),
+			serviceUrl: serviceUrlFor(record.knot),
 			agent
 		});
 		const created = await ok(
@@ -169,12 +170,20 @@ const completeCreation = async (
 	}
 };
 
+interface OptimisticRepoRecord {
+	rkey: string;
+	name: string;
+	record: RepoRecord;
+	initial: WrittenRecord;
+	bobbin: BobbinContext;
+}
+
 // announce first so bobbin observes each side of the transaction in order
-export const createRepo = async (
+export const createOptimisticRepoRecord = async (
 	agent: OAuthUserAgent,
 	bobbinUrl: string,
 	input: RepoCreationInput
-): Promise<CreatedRepo> => {
+): Promise<OptimisticRepoRecord> => {
 	const name = validateRepoName(input.name);
 	const rkey = name.toLowerCase();
 	const description = input.description?.trim() || undefined;
@@ -185,9 +194,11 @@ export const createRepo = async (
 	if (!input.knot) throw new Error("Select a knot.");
 	if (agent.sub !== input.ownerDid) throw new Error("The active account changed. Try again.");
 
+	const knot = hostForKnot(input.knot);
+
 	const record: RepoRecord = {
 		$type: "sh.tangled.repo",
-		knot: input.knot,
+		knot,
 		createdAt: new Date().toISOString() as Datetime,
 		labels: DEFAULT_LABELS,
 		...(name !== rkey ? { name } : {}),
@@ -199,7 +210,7 @@ export const createRepo = async (
 	// records without repoDid are interrupted optimistic creates on this knot, resume to avoid stranding rkey
 	const existing = await readRecord<RepoRecord>(agent, REPO_COLLECTION, rkey);
 	const resuming =
-		existing !== null && !existing.value.repoDid && existing.value.knot === input.knot
+		existing !== null && !existing.value.repoDid && existing.value.knot === knot
 			? existing
 			: null;
 	if (existing && !resuming)
@@ -220,6 +231,20 @@ export const createRepo = async (
 			{ cause }
 		);
 	}
+
+	return { rkey, name, record, initial, bobbin };
+};
+
+export const createRepo = async (
+	agent: OAuthUserAgent,
+	bobbinUrl: string,
+	input: RepoCreationInput
+): Promise<CreatedRepo> => {
+	const { rkey, name, record, initial, bobbin } = await createOptimisticRepoRecord(
+		agent,
+		bobbinUrl,
+		input
+	);
 
 	const { repoDid } = await completeCreation(agent, bobbin, input, rkey, record, initial);
 

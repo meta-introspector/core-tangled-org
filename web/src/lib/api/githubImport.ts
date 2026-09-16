@@ -3,7 +3,7 @@ import { mainSchema as listRecordsSchema } from "@atcute/atproto/types/repo/list
 import { isDid, type Did, type Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient, serviceDidForHost } from "$lib/auth/agent";
-import { validateRepoName } from "$lib/api/repoCreate";
+import { createOptimisticRepoRecord, validateRepoName } from "$lib/api/repoCreate";
 import { createMigrationTask, type MigrationTask } from "$lib/api/migrator";
 import { uploadProfileAvatar } from "$lib/api/profile";
 import { createRecord, putRecord, readRecord } from "$lib/api/write";
@@ -109,7 +109,7 @@ export const validateGitHubRepoUrl = (
 export const canonicalRepoName = (rawName: string): string =>
 	validateRepoName(rawName).toLowerCase();
 
-export interface RepoCollision<T = string> {
+interface RepoCollision<T = string> {
 	canonical: string;
 	candidates: T[];
 	conflictsWithExisting: boolean;
@@ -158,7 +158,7 @@ export const findRepoCollisions = <T extends string | { name: string }>(
 	);
 };
 
-export interface ImportGitHubRepoInput {
+interface ImportGitHubRepoInput {
 	ownerDid: Did;
 	ownerHandle: string;
 	knot: string;
@@ -168,11 +168,14 @@ export interface ImportGitHubRepoInput {
 	description?: string;
 }
 
-export interface ImportUrlInput {
+interface ImportUrlInput {
 	sourceUrl: string;
 	name: string;
 	description?: string;
 	knot: string;
+	ownerDid?: Did;
+	ownerHandle?: string;
+	spindle?: string;
 }
 
 const knotDidOf = (knot: string): Did => {
@@ -210,11 +213,24 @@ export const importFromUrl = async (
 	agent: OAuthUserAgent,
 	migratorUrl: string,
 	input: ImportUrlInput,
-	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal }
+	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; bobbinUrl?: string }
 ): Promise<StartedMigration> => {
 	const sourceUrl = validateUrlSource(input.sourceUrl);
 	const name = validateRepoName(input.name);
 	const description = input.description?.trim() || undefined;
+
+	if (options?.bobbinUrl && input.ownerDid && input.ownerHandle) {
+		await createOptimisticRepoRecord(agent, options.bobbinUrl, {
+			ownerDid: input.ownerDid,
+			ownerHandle: input.ownerHandle,
+			name,
+			knot: input.knot,
+			spindle: input.spindle,
+			description,
+			source: { kind: "import", url: sourceUrl }
+		});
+	}
+
 	const task = await createMigrationTask(
 		agent,
 		migratorUrl,
@@ -238,10 +254,11 @@ export const importGitHubRepos = async (
 	migratorUrl: string,
 	origin: string,
 	inputs: ImportGitHubRepoInput[],
-	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal }
+	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal; bobbinUrl?: string }
 ): Promise<MigrationTask> => {
 	if (inputs.length === 0) throw new Error("Select at least one repository to import.");
-	const jobs = inputs.map((input) => {
+	const jobs = [];
+	for (const input of inputs) {
 		const cloneUrl = validateGitHubRepoUrl(
 			input.repo.cloneUrl,
 			input.repo.fullName,
@@ -250,31 +267,28 @@ export const importGitHubRepos = async (
 		);
 		const name = validateRepoName(input.name ?? input.repo.name);
 		const description = input.description?.trim() || undefined;
-		return {
+
+		if (options?.bobbinUrl) {
+			await createOptimisticRepoRecord(agent, options.bobbinUrl, {
+				ownerDid: input.ownerDid,
+				ownerHandle: input.ownerHandle,
+				name,
+				knot: input.knot,
+				spindle: input.spindle,
+				description,
+				source: { kind: "import", url: cloneUrl }
+			});
+		}
+
+		jobs.push({
 			name,
 			knotDid: knotDidOf(input.knot),
 			sourceUrl: validateUrlSource(cloneUrl),
 			...(input.repo.private === true ? { private: true } : {}),
 			...(description !== undefined ? { description } : {})
-		};
-	});
+		});
+	}
 	return createMigrationTask(agent, migratorUrl, crypto.randomUUID(), jobs, options);
-};
-
-export const importGitHubRepo = async (
-	agent: OAuthUserAgent,
-	migratorUrl: string,
-	origin: string,
-	input: ImportGitHubRepoInput,
-	options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal }
-): Promise<StartedMigration> => {
-	const task = await importGitHubRepos(agent, migratorUrl, origin, [input], options);
-	const first = task.jobs[0];
-	return {
-		taskId: task.id,
-		name: first?.name ?? input.name ?? input.repo.name,
-		jobId: first?.id
-	};
 };
 
 const normalizeSshKey = (rawKey: string): string | null => {
@@ -286,25 +300,25 @@ const normalizeSshKey = (rawKey: string): string | null => {
 	return `${algorithm} ${base64Blob}`;
 };
 
-export interface ImportGitHubProfileEndpoints {
+interface ImportGitHubProfileEndpoints {
 	bobbinUrl?: string;
 	deliberiUrl: string;
 	fetch?: typeof globalThis.fetch;
 }
 
-export interface ImportGitHubProfileOptions {
+interface ImportGitHubProfileOptions {
 	avatar: boolean;
 	keys: boolean;
 	email: boolean;
 }
 
-export interface ImportedGitHubKey {
+interface ImportedGitHubKey {
 	rkey: string;
 	name: string;
 	key: string;
 }
 
-export interface ImportGitHubProfileResult {
+interface ImportGitHubProfileResult {
 	imported: string[];
 	errors: string[];
 	keys: ImportedGitHubKey[];

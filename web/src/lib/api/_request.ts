@@ -6,12 +6,40 @@ import {
 	type QueryValue,
 	type XrpcRequestInit
 } from "$lib/api/client";
+import { hostForServiceDid } from "$lib/auth/agent";
 
 export const serviceUrlFor = (host: string): string =>
 	/^[a-z][a-z0-9+.-]*:\/\//i.test(host) ? host.replace(/\/+$/, "") : `https://${host}`;
 
 export const serviceClient = (agent: OAuthUserAgent, host: string): BobbinContext =>
 	createBobbinClient({ serviceUrl: serviceUrlFor(host), agent });
+
+const BARE_HOST_PATTERN =
+	/^(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)*[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?::[0-9]{1,5})?$/i;
+
+const isBareHost = (value: string): boolean => {
+	if (!value || !BARE_HOST_PATTERN.test(value)) return false;
+	const colon = value.indexOf(":");
+	if (colon !== -1) {
+		const port = Number(value.slice(colon + 1));
+		if (port < 1 || port > 65535) return false;
+	}
+	return true;
+};
+
+export const hostForKnot = (knot: string): string => {
+	if (knot.startsWith("did:web:")) {
+		if (knot.slice("did:web:".length).includes(":")) {
+			throw new Error(`invalid knot identifier: ${knot}`);
+		}
+		const host = hostForServiceDid(knot);
+		if (host && isBareHost(host)) return host;
+		throw new Error(`invalid knot identifier: ${knot}`);
+	}
+	if (isBareHost(knot)) return knot;
+	throw new Error(`invalid knot identifier: ${knot}`);
+};
+
 
 export const buildUrl = (
 	origin: string,

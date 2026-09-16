@@ -44,6 +44,7 @@
 	import BookMarked from "$icon/book-marked";
 	import BookPlus from "$icon/book-plus";
 	import Building2 from "$icon/building-2";
+	import Import from "$icon/import";
 	import Cog from "$icon/cog";
 	import LineSquiggle from "$icon/line-squiggle";
 	import LogOut from "$icon/log-out";
@@ -141,6 +142,9 @@
 							>
 							<DropdownItem href={resolve("/organizations/new")} icon={Building2}
 								>New organization</DropdownItem
+							>
+							<DropdownItem href={appPath("/repo/new?import=github")} icon={Import}
+								>Import repository</DropdownItem
 							>
 						</Dropdown>
 					</div>

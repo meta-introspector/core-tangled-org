@@ -208,6 +208,47 @@
 <Story name="Reference counts are lower bounds" args={{ data: cappedData }} />
 <Story name="Knot needs upgrade" args={{ data: indexData({ availability: "needs-upgrade" }) }} />
 <Story name="Knot is unreachable" args={{ data: indexData({ availability: "unreachable" }) }} />
+<Story
+	name="Importing repository"
+	args={{
+		repo: { ...repo, importSource: "GitHub" },
+		data: emptyData,
+		importStatus: { content: "fetching", source: "GitHub" }
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() =>
+			expect(
+				canvas.getByText(
+					"This repository is still importing from GitHub. Its content will appear here as it lands."
+				)
+			).toBeVisible()
+		);
+		expect(canvas.queryByText("This is an empty repository.")).toBeNull();
+	}}
+/>
+<Story
+	name="Import failed"
+	args={{
+		repo: { ...repo, importSource: "GitHub" },
+		data: emptyData,
+		importStatus: {
+			content: "failed",
+			reason: "clone timed out after 300s",
+			source: "GitHub"
+		}
+	}}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await waitFor(() =>
+			expect(canvas.getByText("The import from GitHub failed.")).toBeVisible()
+		);
+		await waitFor(() =>
+			expect(canvas.getByText("clone timed out after 300s")).toBeVisible()
+		);
+		expect(canvas.queryByText("This is an empty repository.")).toBeNull();
+	}}
+/>
 <Story name="Skeleton fixture" args={{ data: skeletonData }} />
 <Story name="Panel skeleton fixture" args={{ data: panelSkeletonData }} />
 <Story

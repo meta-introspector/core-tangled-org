@@ -10,11 +10,19 @@ import {
 	findRepoCollisions,
 	importGitHubProfile,
 	importFromUrl,
-	importGitHubRepo,
 	importGitHubRepos,
 	invalidateGitHubAccount,
 	validateGitHubRepoUrl
 } from "$lib/api/githubImport";
+
+const mockCreateOptimisticRepoRecord = vi.fn();
+vi.mock("$lib/api/repoCreate", async (importOriginal) => {
+	const actual = await importOriginal<typeof import("$lib/api/repoCreate")>();
+	return {
+		...actual,
+		createOptimisticRepoRecord: (...args: unknown[]) => mockCreateOptimisticRepoRecord(...args)
+	};
+});
 
 const mockCreateMigrationTask = vi.fn();
 vi.mock("$lib/api/migrator", async (importOriginal) => {
@@ -238,7 +246,7 @@ describe("findRepoCollisions", () => {
 	});
 });
 
-describe("importGitHubRepo", () => {
+describe("importGitHubRepos", () => {
 	beforeEach(() => {
 		vi.clearAllMocks();
 		mockCreateMigrationTask.mockImplementation(
@@ -265,19 +273,21 @@ describe("importGitHubRepo", () => {
 	});
 
 	it("hands the clone url to the migrator, with the knot to create the repository on", async () => {
-		const started = await importGitHubRepo(
+		const task = await importGitHubRepos(
 			testAgent,
 			"https://migrator.test",
 			"https://github.com",
-			{
-				ownerDid: "did:plc:alice" as Did,
-				ownerHandle: "alice.tangled.org",
-				knot: "knot.test",
-				repo: baseRepo
-			}
+			[
+				{
+					ownerDid: "did:plc:alice" as Did,
+					ownerHandle: "alice.tangled.org",
+					knot: "knot.test",
+					repo: baseRepo
+				}
+			]
 		);
 
-		expect(started).toEqual({ taskId: "task-1", name: "sample-repo", jobId: "1" });
+		expect(task.id).toBe("task-1");
 		expect(mockCreateMigrationTask).toHaveBeenCalledTimes(1);
 		const [, host, requestId, jobs] = mockCreateMigrationTask.mock.calls[0];
 		expect(host).toBe("https://migrator.test");
@@ -289,6 +299,37 @@ describe("importGitHubRepo", () => {
 				sourceUrl: "https://github.com/octocat/sample-repo.git"
 			}
 		]);
+	});
+
+	it("creates optimistic records ahead of migration task when bobbinUrl is supplied", async () => {
+		await importGitHubRepos(
+			testAgent,
+			"https://migrator.test",
+			"https://github.com",
+			[
+				{
+					ownerDid: "did:plc:alice" as Did,
+					ownerHandle: "alice.tangled.org",
+					knot: "knot.test",
+					repo: baseRepo
+				}
+			],
+			{ bobbinUrl: "https://bobbin.test" }
+		);
+
+		expect(mockCreateOptimisticRepoRecord).toHaveBeenCalledTimes(1);
+		expect(mockCreateOptimisticRepoRecord).toHaveBeenCalledWith(
+			testAgent,
+			"https://bobbin.test",
+			expect.objectContaining({
+				ownerDid: "did:plc:alice",
+				ownerHandle: "alice.tangled.org",
+				name: "sample-repo",
+				knot: "knot.test",
+				source: { kind: "import", url: "https://github.com/octocat/sample-repo.git" }
+			})
+		);
+		expect(mockCreateMigrationTask).toHaveBeenCalledTimes(1);
 	});
 
 	it("batches multiple repositories, marking private jobs, preserving knot DIDs, and normalising names", async () => {
@@ -342,12 +383,14 @@ describe("importGitHubRepo", () => {
 		};
 
 		await expect(
-			importGitHubRepo(testAgent, "https://migrator.test", "https://github.com", {
-				ownerDid: "did:plc:alice" as Did,
-				ownerHandle: "alice.tangled.org",
-				knot: "knot.test",
-				repo: mismatchedRepo
-			})
+			importGitHubRepos(testAgent, "https://migrator.test", "https://github.com", [
+				{
+					ownerDid: "did:plc:alice" as Did,
+					ownerHandle: "alice.tangled.org",
+					knot: "knot.test",
+					repo: mismatchedRepo
+				}
+			])
 		).rejects.toThrow(/pathname must match repository/);
 
 		expect(mockCreateMigrationTask).not.toHaveBeenCalled();
@@ -468,6 +511,7 @@ describe("importGitHubProfile", () => {
 			size: 3
 		});
 
+		// network failure must not be treated as a missing profile
 		mockReadRecord.mockRejectedValue(new Error("Connection reset by peer"));
 
 		const result = await importGitHubProfile(
@@ -742,6 +786,32 @@ describe("importFromUrl", () => {
 		});
 		const [, , , jobs] = mockCreateMigrationTask.mock.calls[0];
 		expect(jobs[0].sourceUrl).toBe("https://git.example.com/team/project.git");
+	});
+
+	it("creates an optimistic record ahead of migration task when bobbinUrl and owner are supplied", async () => {
+		await importFromUrl(
+			testAgent,
+			"https://migrator.test",
+			{
+				sourceUrl: "https://git.example.com/team/project.git",
+				name: "project",
+				description: "a small tool",
+				knot: "knot.test",
+				ownerDid: "did:plc:alice" as Did,
+				ownerHandle: "alice.tangled.org"
+			},
+			{ bobbinUrl: "https://bobbin.test" }
+		);
+		expect(mockCreateOptimisticRepoRecord).toHaveBeenCalledWith(
+			testAgent,
+			"https://bobbin.test",
+			expect.objectContaining({
+				name: "project",
+				knot: "knot.test",
+				source: { kind: "import", url: "https://git.example.com/team/project.git" }
+			})
+		);
+		expect(mockCreateMigrationTask).toHaveBeenCalledTimes(1);
 	});
 });
 
