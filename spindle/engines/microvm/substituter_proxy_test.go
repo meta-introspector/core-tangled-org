@@ -184,6 +184,40 @@ func TestCacheProxyRewritesHostHeader(t *testing.T) {
 	}
 }
 
+const (
+	readProxyNarHash   = "0af4767hy0qvmdblnqmwzrvq84paml3bh9v3y1k1wcfymqnyr572"
+	readProxyStoreHash = "a4pwv4icv48yjn31wp8drzxddzawvs14"
+)
+
+func TestCacheProxyForwardsNarHashQuery(t *testing.T) {
+	var gotPath, gotQuery string
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		gotPath, gotQuery = req.URL.Path, req.URL.RawQuery
+		_, _ = io.WriteString(w, "ok")
+	}))
+	defer upstream.Close()
+
+	upstreams, err := parseSubstituterUpstreams([]string{upstream.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "http://127.0.0.1:10500/nar/"+readProxyNarHash+".nar?hash="+readProxyStoreHash, nil)
+	req.Host = "127.0.0.1:10500"
+	rec := httptest.NewRecorder()
+	cacheProxyHandler(mergeSubstituterUpstreams(upstreams, nil), slog.Default()).ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200; body=%q", rec.Code, rec.Body.String())
+	}
+	if want := "/nar/" + readProxyNarHash + ".nar"; gotPath != want {
+		t.Fatalf("upstream path: got %q, want %q", gotPath, want)
+	}
+	if want := "hash=" + readProxyStoreHash; gotQuery != want {
+		t.Fatalf("upstream query: got %q, want %q", gotQuery, want)
+	}
+}
+
 func TestCacheProxyRejectsUnsafeRequestShapes(t *testing.T) {
 	var hits int
 	upstream := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits++ }))
@@ -202,6 +236,9 @@ func TestCacheProxyRejectsUnsafeRequestShapes(t *testing.T) {
 		{http.MethodGet, "http://guest/arbitrary", http.StatusNotFound},
 		{http.MethodGet, "http://guest/00000000000000000000000000000000.narinfo?delete=1", http.StatusNotFound},
 		{http.MethodGet, "http://guest/nar/not-a-hash.nar", http.StatusNotFound},
+		{http.MethodGet, "http://guest/nar/" + readProxyNarHash + ".nar?delete=1", http.StatusNotFound},
+		{http.MethodGet, "http://guest/nar/" + readProxyNarHash + ".nar?hash=not-a-store-hash", http.StatusNotFound},
+		{http.MethodGet, "http://guest/nar/" + readProxyNarHash + ".nar?hash=" + readProxyStoreHash + "&hash=" + readProxyStoreHash, http.StatusNotFound},
 	}
 	for _, test := range tests {
 		rec := httptest.NewRecorder()

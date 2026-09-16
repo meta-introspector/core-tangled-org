@@ -283,10 +283,16 @@ const nixCacheInfo = "StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 40\n"
 var (
 	readNarinfoPathRe = regexp.MustCompile(`^/[0-9abcdfghijklmnpqrsvwxyz]{32}\.narinfo$`)
 	readNarPathRe     = regexp.MustCompile(`^/nar/[0-9abcdfghijklmnpqrsvwxyz]{32,64}\.nar(?:\.(?:xz|zst|bz2|gz|lzip|br))?$`)
+	readNarQueryRe = regexp.MustCompile(`^$|^hash=[0-9abcdfghijklmnpqrsvwxyz]{32}$`)
 )
 
-func allowedReadCachePath(path string) bool {
-	return path == "/nix-cache-info" || readNarinfoPathRe.MatchString(path) || readNarPathRe.MatchString(path)
+func allowedReadCachePath(path, rawQuery string) bool {
+	switch {
+	case path == "/nix-cache-info", readNarinfoPathRe.MatchString(path):
+		return rawQuery == ""
+	default:
+		return readNarPathRe.MatchString(path) && readNarQueryRe.MatchString(rawQuery)
+	}
 }
 
 func cacheProxyHandler(upstreams []SubstituterUpstream, logger *slog.Logger) http.Handler {
@@ -309,7 +315,7 @@ func cacheProxyHandler(upstreams []SubstituterUpstream, logger *slog.Logger) htt
 			http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		if r.URL.RawQuery != "" || !allowedReadCachePath(r.URL.Path) {
+		if !allowedReadCachePath(r.URL.Path, r.URL.RawQuery) {
 			http.NotFound(w, r)
 			return
 		}
