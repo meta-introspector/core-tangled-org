@@ -56,7 +56,9 @@ hydrant.tngl.boltless.dev {
 # doesn't import cors: a browser rejects a response with two Access-Control-Allow-Origin
 # values, and web/ posts sh.tangled.knot.acceptMembership and sh.tangled.git.keepCommit
 # straight from the browser to the knot serving the repo.
-knot2.tngl.boltless.dev {
+# knot2-alt is the same knot under a second authority, so a local import exercises the
+# remote fetch path instead of the same-authority one
+knot2.tngl.boltless.dev, knot2-alt.tngl.boltless.dev {
     tls internal
     reverse_proxy knot2:5555
 }
@@ -138,6 +140,17 @@ pocket.tngl.boltless.dev {
     reverse_proxy pocket:3000
 }
 
+# migrator
+migrator.tngl.boltless.dev {
+    tls internal
+    reverse_proxy migrator:6767
+}
+
+# github stub
+github.tngl.boltless.dev, api.github.tngl.boltless.dev {
+    tls internal
+    reverse_proxy github-stub:8000
+}
 # bobbin (read appview / xrpc)
 bobbin.tngl.boltless.dev {
     tls internal

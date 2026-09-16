@@ -121,7 +121,7 @@ services:
       KNOT_MASTER_KEY: "9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4=" # dev only
       KNOT_PLC_DIRECTORY: https://plc.tngl.boltless.dev
       KNOT_APPVIEW_ENDPOINT: https://tngl.boltless.dev
-      KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
+      KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt  # cluster root
       KNOT_XRPC_TRUSTED_PROXY_HEADER: x-forwarded-for
       KNOT_XRPC_TRUSTED_PROXIES: 11.0.0.0/24
       KNOT_LISTEN_REQUEST_TIMEOUT_MS: "600000"
@@ -438,8 +438,8 @@ services:
       DELIBERI_PLC_URL: https://plc.tngl.boltless.dev
       DELIBERI_JETSTREAM_ENDPOINT: wss://hydrant.tngl.boltless.dev/subscribe
       DELIBERI_BOBBIN_API_URL: http://bobbin:8090
-      # browser-reachable frontend; the web service replaced the appview frontend
-      DELIBERI_BASE_URL: http://127.0.0.1:5174
+      # verification links in deliberi mail point here; must be browser-reachable
+      DELIBERI_BASE_URL: https://web.tngl.boltless.dev
       DELIBERI_PDS_HOST: https://pds.tngl.boltless.dev
       # PDS admin password for minting invite codes + creating accounts
       DELIBERI_PDS_ADMIN_SECRET: ${TANGLED_PDS_ADMIN_SECRET}
@@ -581,6 +581,7 @@ services:
       context: .
       dockerfile: localinfra/web.Dockerfile
     restart: unless-stopped
+    env_file: localinfra/certs/github.env
     environment:
       # cloudflare adapter → vite dev emulates the worker platform (env bindings)
       # from web/.wrangler/state, so local KV seeding works like the deployed worker
@@ -599,6 +600,10 @@ services:
       AVATAR_SHARED_SECRET: localinfra-avatar-secret
       VITE_HANDLE_RESOLVER_URL: https://pds.tngl.boltless.dev
       VITE_PLC_DIRECTORY_URL: https://plc.tngl.boltless.dev
+      MIGRATOR_URL: https://migrator.tngl.boltless.dev
+      GITHUB_PUBLIC_ORIGIN: https://github.tngl.boltless.dev
+      GITHUB_API_ORIGIN: https://github.tngl.boltless.dev
+      GITHUB_AVATARS_ORIGIN: https://github.tngl.boltless.dev
       # public turnstile site key rendered by the /signup page widget
       TURNSTILE_SITE_KEY: ${TANGLED_CLOUDFLARE_TURNSTILE_SITE_KEY}
       # host-side port; keeps the oauth loopback redirect consistent
@@ -628,6 +633,56 @@ services:
         condition: service_started
       caddy:
         condition: service_started
+    networks: [tngl]
+
+  github-stub:
+    build:
+      context: .
+      dockerfile: localinfra/github-stub.Dockerfile
+    restart: unless-stopped
+    environment:
+      PORT: "8000"
+      REPOS_DIR: /data/repos
+      GITHUB_PUBLIC_ORIGIN: https://github.tngl.boltless.dev
+      GITHUB_API_ORIGIN: https://github.tngl.boltless.dev
+      GITHUB_AVATARS_ORIGIN: https://github.tngl.boltless.dev
+      GITHUB_APP_SETUP_URL: ${GITHUB_APP_SETUP_URL:-https://web.tngl.boltless.dev/_internal/github/install/callback}
+    volumes:
+      - github-stub-data:/data
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/user', timeout=2).status == 200 else 1)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+    networks:
+      tngl:
+        aliases:
+          # deliberi validates committer email domains by DNS
+          - octostub.dev
+
+  migrator:
+    build:
+      context: .
+      dockerfile: localinfra/migrator.Dockerfile
+    restart: unless-stopped
+    env_file: ./localinfra/certs/migrator.env
+    environment:
+      MIGRATOR_HOSTNAME: migrator.tngl.boltless.dev
+      MIGRATOR_APP_URL: https://web.tngl.boltless.dev
+      MIGRATOR_PLC_URL: https://plc.tngl.boltless.dev
+      MIGRATOR_GITHUB_HOST: github.tngl.boltless.dev
+      MIGRATOR_DB_PATH: /var/lib/migrator/migrator.db
+      MIGRATOR_WORK_DIR: /var/lib/migrator/scratch
+    volumes:
+      - migrator-data:/var/lib/migrator
+      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:6767/.well-known/did.json"]
+      interval: 5s
+      timeout: 2s
+      retries: 12
+      start_period: 5s
     networks: [tngl]
 
   camo:
@@ -696,6 +751,8 @@ services:
           - david.pds.tngl.boltless.dev
           - hydrant.tngl.boltless.dev
           - knot2.tngl.boltless.dev
+          # exercises the remote fetch path instead of same-authority
+          - knot2-alt.tngl.boltless.dev
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
           - mirror.tngl.boltless.dev
@@ -707,6 +764,9 @@ services:
           - avatar.tngl.boltless.dev
           - deliberi.tngl.boltless.dev
           - web.tngl.boltless.dev
+          - migrator.tngl.boltless.dev
+          - github.tngl.boltless.dev
+          - api.github.tngl.boltless.dev
 
   prometheus:
     image: prom/prometheus:v2.54.1
@@ -766,6 +826,8 @@ services:
     networks: [tngl]
 
 volumes:
+  migrator-data:
+  github-stub-data:
   caddy-data:
   postgres-data:
   pds-data:

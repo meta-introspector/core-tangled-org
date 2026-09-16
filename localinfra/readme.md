@@ -37,24 +37,12 @@ To make that work:
 
 ## Setup
 
-1. Generate the dev CA from the repo root:
+1. Generate the dev CA and the local secrets from the repo root:
     ```bash
-    mkdir -p localinfra/certs &&
-    openssl req -x509 -newkey rsa:2048 \
-        -keyout localinfra/certs/root.key \
-        -out localinfra/certs/root.crt \
-        -days 3650 -nodes \
-        -subj "/CN=Tangled Dev CA" \
-        -addext "basicConstraints=critical,CA:TRUE,pathlen:1" \
-        -addext "keyUsage=critical,keyCertSign,cRLSign" \
-        -addext "nameConstraints=critical,permitted;DNS:tngl.boltless.dev"
-
-    test -f localinfra/certs/service-auth.env || (
-        umask 077
-        nix develop .#default -c go run ./cmd/knotmirror generate-service-auth-key \
-            > localinfra/certs/service-auth.env
-    )
+    ./localinfra/scripts/make-certs.sh
     ```
+    It writes root.crt plus the env files the services read (github.env, migrator.env,
+    service-auth.env) and skips whatever already exists.
 2. Trust generated `localinfra/certs/root.crt` in your system's trust store.
   - For example in MacOS, run
     ```bash
