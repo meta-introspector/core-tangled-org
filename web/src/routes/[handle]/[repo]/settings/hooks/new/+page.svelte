@@ -4,9 +4,6 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -15,6 +12,9 @@
 	import X from "$icon/x";
 
 	let { data } = $props();
+
+	const repo = $derived(data.repo);
+	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/hooks`);
 
 	let url = $state("");
 	let secret = $state("");
@@ -41,58 +41,48 @@
 
 	const valid = $derived(url.trim().length > 0 && Object.values(events).some(Boolean));
 	const submit = () => {
-		void Promise.resolve(data.repo).then((repo) => {
-			void goto(resolve(`/${repo.ownerHandle}/${repo.name}/settings/hooks` as "/"));
-		});
+		void goto(resolve(back as "/"));
 	};
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{/snippet}
-	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
-	{@const repo = await data.repo}
-	{@const back = `/${repo.ownerHandle}/${repo.name}/settings/hooks`}
-	<DrillDown backLabel="Hooks" backHref={back} title="New webhook">
-		<SettingsList padding="small">
-			<FormRow
-				label="Payload URL"
-				description="The URL that will receive the webhook POST requests."
-				for="hook-url"
-			>
-				<Input id="hook-url" bind:value={url} placeholder="https://example.com/webhook" />
-			</FormRow>
+<DrillDown backLabel="Hooks" backHref={back} title="New webhook">
+	<SettingsList padding="small">
+		<FormRow
+			label="Payload URL"
+			description="The URL that will receive the webhook POST requests."
+			for="hook-url"
+		>
+			<Input id="hook-url" bind:value={url} placeholder="https://example.com/webhook" />
+		</FormRow>
 
-			<FormRow
-				label="Secret"
-				optional
-				description="If provided, webhook payloads will be signed with HMAC-SHA256. Leave blank to send unsigned webhooks."
-				for="hook-secret"
-			>
-				<Input
-					id="hook-secret"
-					bind:value={secret}
-					placeholder="A secret for signed webhooks"
-				/>
-			</FormRow>
+		<FormRow
+			label="Secret"
+			optional
+			description="If provided, webhook payloads will be signed with HMAC-SHA256. Leave blank to send unsigned webhooks."
+			for="hook-secret"
+		>
+			<Input
+				id="hook-secret"
+				bind:value={secret}
+				placeholder="A secret for signed webhooks"
+			/>
+		</FormRow>
 
-			<FormRow
-				label="Events"
-				description="Additional event types (issues) will be available in future updates."
-				align="start"
-			>
-				<div class="flex flex-col gap-1">
-					{#each EVENTS as event (event.id)}
-						<Checkbox bind:checked={events[event.id]}>{event.label}</Checkbox>
-					{/each}
-				</div>
-			</FormRow>
-		</SettingsList>
+		<FormRow
+			label="Events"
+			description="Additional event types (issues) will be available in future updates."
+			align="start"
+		>
+			<div class="flex flex-col gap-1">
+				{#each EVENTS as event (event.id)}
+					<Checkbox bind:checked={events[event.id]}>{event.label}</Checkbox>
+				{/each}
+			</div>
+		</FormRow>
+	</SettingsList>
 
-		<FormActions>
-			<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
-			<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
-		</FormActions>
-	</DrillDown>
-</Pending>
+	<FormActions>
+		<Button href={resolve(back as "/")} icon={X}>Cancel</Button>
+		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
+	</FormActions>
+</DrillDown>

@@ -1,5 +1,8 @@
 <script lang="ts">
 	import { page } from "$app/state";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
 	import SlidersHorizontal from "$icon/sliders-horizontal";
@@ -31,5 +34,10 @@
 </script>
 
 <SettingsPanel {items} {active} label="Repository settings">
-	{@render children()}
+	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		{/snippet}
+		{@render children()}
+	</Pending>
 </SettingsPanel>

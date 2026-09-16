@@ -1,16 +1,10 @@
 <script lang="ts">
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
-	import Pending from "$lib/components/ui/Pending.svelte";
 	import RepoGeneralForm from "$lib/components/settings/RepoGeneralForm.svelte";
 
 	let { data } = $props();
 </script>
 
-<Pending>
-	{#snippet skeleton()}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{/snippet}
+{#if true}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const labels = await data.labels}
 	{@const branches = await data.branches}
@@ -26,4 +20,4 @@
 			bobbinUrl={data.publicConfig.bobbinUrl}
 		/>
 	{/key}
-</Pending>
+{/if}

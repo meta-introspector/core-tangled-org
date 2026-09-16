@@ -8,10 +8,7 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
@@ -41,28 +38,26 @@
 	});
 </script>
 
-<SettingsHeader title="Access" />
+{#if true}
+	{@const collaborators = await data.collaborators}
 
-<ErrorAlert label={remove.error} />
+	<SettingsHeader title="Access" />
 
-<SettingsBlock
-	title="Collaborators"
-	description={[
-		"Any user added as a collaborator will be able to push commits and tags to this repository,",
-		"upload releases, and workflows.",
-		"An invited user holds no access until they accept the offer."
-	]}
-	separator
->
-	{#snippet action()}
-		<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
-	{/snippet}
+	<ErrorAlert label={remove.error} />
 
-	<Pending>
-		{#snippet skeleton()}
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	<SettingsBlock
+		title="Collaborators"
+		description={[
+			"Any user added as a collaborator will be able to push commits and tags to this repository,",
+			"upload releases, and workflows.",
+			"An invited user holds no access until they accept the offer."
+		]}
+		separator
+	>
+		{#snippet action()}
+			<Button icon={UserRoundPlus} href={path(`${base}/access/new`)}>Add collaborator</Button>
 		{/snippet}
-		{@const collaborators = await data.collaborators}
+
 		<SettingsList>
 			{#each collaborators as person (person.did)}
 				<SettingsRow stack>
@@ -95,5 +90,5 @@
 				</SettingsRow>
 			{/each}
 		</SettingsList>
-	</Pending>
-</SettingsBlock>
+	</SettingsBlock>
+{/if}

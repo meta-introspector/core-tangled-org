@@ -8,11 +8,10 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
-	import Pending from "$lib/components/ui/Pending.svelte";
 	import Select from "$lib/components/ui/Select.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -64,35 +63,38 @@
 	});
 </script>
 
-<SettingsHeader title="Pipelines" />
+{#if true}
+	{@const spindles = await data.spindles}
 
-<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
+	<SettingsHeader title="Pipelines" />
 
-<SettingsBlock
-	title="Spindle"
-	description={[
-		"Choose a spindle to execute your workflows on. Only repository owners can configure spindles.",
-		"Spindles can be selfhosted."
-	]}
-	separator
->
-	{#snippet action()}
-		<div class="flex items-center gap-4">
-			{#if owner}
-				<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
-			{/if}
-			<DocsButton href="https://docs.tangled.org/spindles" />
-		</div>
-	{/snippet}
+	<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
 
-	<SettingsList>
-		<SettingsRow title="Spindle" stack>
-			{#if owner}
-				<Pending>
-					{#snippet skeleton()}
-						<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-					{/snippet}
-					{@const spindles = await data.spindles}
+	<SettingsBlock
+		title="Spindle"
+		description={[
+			"Choose a spindle to execute your workflows on. Only repository owners can configure spindles.",
+			"Spindles can be selfhosted."
+		]}
+		separator
+	>
+		{#snippet action()}
+			<div class="flex items-center gap-4">
+				{#if owner}
+					<SettingsSaveBar
+						{dirty}
+						saving={save.loading}
+						onreset={reset}
+						onsave={save.run}
+					/>
+				{/if}
+				<DocsButton href="https://docs.tangled.org/spindles" />
+			</div>
+		{/snippet}
+
+		<SettingsList>
+			<SettingsRow title="Spindle" stack>
+				{#if owner}
 					{@const options = [...new Set([repo.spindle, ...spindles])].filter(
 						(option) => option !== undefined
 					)}
@@ -105,65 +107,78 @@
 						label="Spindle"
 						class="w-full sm:w-80"
 					/>
-				</Pending>
-			{:else}
-				<span class="typography-monospace-regular text-foreground-default">
-					{repo.spindle ?? "No spindle"}
-				</span>
-			{/if}
-		</SettingsRow>
-	</SettingsList>
-</SettingsBlock>
-
-<SettingsBlock
-	title="Secrets"
-	description={[
-		"Secrets are accessible in workflow runs via environment variables.",
-		"Anyone with collaborator access to this repository can add and use secrets in workflow runs."
-	]}
-	separator
->
-	{#snippet action()}
-		<Button icon={Plus} disabled={!repo.spindle} href={path(`${base}/pipelines/secrets/new`)}
-			>Add secret</Button
-		>
-	{/snippet}
-
-	{#if !repo.spindle}
-		<SettingsEmpty message="Choose a spindle to store secrets on" />
-	{:else if secrets.loading}
-		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-	{:else if secrets.error}
-		<SettingsEmpty message="Couldn't reach {repo.spindle}" />
-	{:else if (secrets.data ?? []).length === 0}
-		<SettingsEmpty message="No secrets yet" />
-	{:else}
-		<SettingsList>
-			{#each secrets.data ?? [] as secret (secret.key)}
-				<SettingsRow stack>
-					{#snippet label()}
-						<span class="flex min-w-0 flex-col gap-1">
-							<span
-								class="typography-monospace-regular break-all text-foreground-default"
-							>
-								{secret.key}
-							</span>
-							<span
-								class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
-							>
-								Added <TimeAgo value={secret.createdAt} /> by
-								<Avatar did={secret.createdBy} size="small" />
-							</span>
-						</span>
-					{/snippet}
-					<Button
-						variant="danger"
-						icon={Trash}
-						loading={drop.loading && drop.args?.[0] === secret.key}
-						onclick={() => drop.run(secret.key)}>Delete</Button
-					>
-				</SettingsRow>
-			{/each}
+				{:else}
+					<span class="typography-monospace-regular text-foreground-default">
+						{repo.spindle ?? "No spindle"}
+					</span>
+				{/if}
+			</SettingsRow>
 		</SettingsList>
-	{/if}
-</SettingsBlock>
+	</SettingsBlock>
+
+	<SettingsBlock
+		title="Secrets"
+		description={[
+			"Secrets are accessible in workflow runs via environment variables.",
+			"Anyone with collaborator access to this repository can add and use secrets in workflow runs."
+		]}
+		separator
+	>
+		{#snippet action()}
+			<Button
+				icon={Plus}
+				disabled={!repo.spindle}
+				href={path(`${base}/pipelines/secrets/new`)}>Add secret</Button
+			>
+		{/snippet}
+
+		{#if !repo.spindle}
+			<SettingsEmpty message="Choose a spindle to store secrets on" />
+		{:else if secrets.loading}
+			<SettingsList>
+				{#each [0, 1] as _, i (i)}
+					<SettingsRow stack>
+						{#snippet label()}
+							<div class="flex min-w-0 flex-col gap-1.5">
+								<Bones capture={bonesLoadingprimitivesShortText} class="w-32" />
+								<Bones capture={bonesLoadingprimitivesShortText} class="w-48" />
+							</div>
+						{/snippet}
+					</SettingsRow>
+				{/each}
+			</SettingsList>
+		{:else if secrets.error}
+			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+		{:else if (secrets.data ?? []).length === 0}
+			<SettingsEmpty message="No secrets yet" />
+		{:else}
+			<SettingsList>
+				{#each secrets.data ?? [] as secret (secret.key)}
+					<SettingsRow stack>
+						{#snippet label()}
+							<span class="flex min-w-0 flex-col gap-1">
+								<span
+									class="typography-monospace-regular break-all text-foreground-default"
+								>
+									{secret.key}
+								</span>
+								<span
+									class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
+								>
+									Added <TimeAgo value={secret.createdAt} /> by
+									<Avatar did={secret.createdBy} size="small" />
+								</span>
+							</span>
+						{/snippet}
+						<Button
+							variant="danger"
+							icon={Trash}
+							loading={drop.loading && drop.args?.[0] === secret.key}
+							onclick={() => drop.run(secret.key)}>Delete</Button
+						>
+					</SettingsRow>
+				{/each}
+			</SettingsList>
+		{/if}
+	</SettingsBlock>
+{/if}
