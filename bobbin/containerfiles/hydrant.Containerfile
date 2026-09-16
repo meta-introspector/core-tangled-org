@@ -13,7 +13,7 @@ WORKDIR /src
 COPY --from=source /hydrant ./
 # remove hydrants wild linker config
 RUN rm -f .cargo/config.toml
-RUN cargo build --release --bin hydrant
+RUN cargo build --release --bin hydrant --features jetstream
 RUN strip target/release/hydrant
 
 FROM debian:trixie-slim

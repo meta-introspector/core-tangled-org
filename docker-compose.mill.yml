@@ -19,7 +19,7 @@ x-mill-executor: &mill-executor
     SPINDLE_SERVER_METRICS_LISTEN_ADDR: 0.0.0.0:9091
     SPINDLE_SERVER_DB_PATH: /var/lib/spindle/spindle.db
     SPINDLE_SERVER_PLC_URL: https://plc.tngl.boltless.dev
-    SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
+    SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://hydrant.tngl.boltless.dev/subscribe
     SPINDLE_SERVER_DEV: "true"
     SPINDLE_SERVER_DEV_EXTRA_HOSTS: knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
     SPINDLE_SERVER_TAP_DB_PATH: /var/lib/spindle/tap.db
@@ -69,8 +69,8 @@ x-mill-executor: &mill-executor
   depends_on: &mill-executor-deps
     plc:
       condition: service_started
-    jetstream:
-      condition: service_started
+    hydrant:
+      condition: service_healthy
     init-accounts:
       condition: service_completed_successfully
     ncps:

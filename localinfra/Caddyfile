@@ -46,10 +46,10 @@ plc.tngl.boltless.dev {
     reverse_proxy pds:3000
 }
 
-# jetstream
-jetstream.tngl.boltless.dev {
+# hydrant: /subscribe is its jetstream-compatible feed (appview, spindle, deliberi)
+hydrant.tngl.boltless.dev {
     tls internal
-    reverse_proxy jetstream:6008
+    reverse_proxy hydrant:3000
 }
 
 # knot2 answers preflight itself (knot2/crates/knot-edge/src/cors.rs), so this block

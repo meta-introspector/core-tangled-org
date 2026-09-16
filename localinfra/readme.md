@@ -18,7 +18,6 @@ To make that work:
 
 - [did-method-plc](https://github.com/did-method-plc/did-method-plc) (<https://plc.tngl.boltless.dev>)
 - atproto_pds (<https://pds.tngl.boltless.dev>)
-- jetstream (<https://jetstream.tngl.boltless.dev>)
 - knot (<https://knot2.tngl.boltless.dev>)
 - spindle (<https://spindle.tngl.boltless.dev>)
 - knotmirror (<https://mirror.tngl.boltless.dev>)
@@ -26,7 +25,7 @@ To make that work:
 - [ncps](https://github.com/kalbasit/ncps) nix binary cache (internal, `http://ncps:8501`)
 - pdsls (<https://pdsls.tngl.boltless.dev>)
 - bobbin (<https://bobbin.tngl.boltless.dev>, host `:8090`)
-- hydrant indexer + record/identity resolver feeding bobbin (internal)
+- hydrant indexer + record/identity resolver feeding bobbin; jetstream
 - camo (<https://camo.tngl.boltless.dev>) and avatar
   (<https://avatar.tngl.boltless.dev>), the workers from `camo/` and `avatar/`
   under wrangler. avatar resolves against the local plc, so it serves real

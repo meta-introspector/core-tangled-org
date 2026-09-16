@@ -107,23 +107,6 @@ services:
     depends_on: [postgres]
     networks: [tngl]
 
-  jetstream:
-    platform: linux/amd64
-    image: ghcr.io/bluesky-social/jetstream:sha-d5a3b62
-    restart: unless-stopped
-    environment:
-      JETSTREAM_DATA_DIR: /data
-      # the local pds idles, and the default ttl makes jetstream exit every ~10m.
-      JETSTREAM_LIVENESS_TTL: 8760h
-      JETSTREAM_WS_URL: wss://pds.tngl.boltless.dev/xrpc/com.atproto.sync.subscribeRepos
-    volumes:
-      - jetstream-data:/data
-      - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
-    depends_on:
-      pds:
-        condition: service_healthy
-    networks: [tngl]
-
   knot2:
     build:
       context: .
@@ -210,7 +193,7 @@ services:
       SPINDLE_SERVER_METRICS_LISTEN_ADDR: 0.0.0.0:9091
       SPINDLE_SERVER_DB_PATH: /var/lib/spindle/spindle.db
       SPINDLE_SERVER_PLC_URL: https://plc.tngl.boltless.dev
-      SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
+      SPINDLE_SERVER_JETSTREAM_ENDPOINT: wss://hydrant.tngl.boltless.dev/subscribe
       SPINDLE_SERVER_DEV: "true"
       SPINDLE_SERVER_DEV_EXTRA_HOSTS: knot2.tngl.boltless.dev,mirror.tngl.boltless.dev
       SPINDLE_SERVER_TAP_DB_PATH: /var/lib/spindle/tap.db
@@ -273,8 +256,8 @@ services:
     depends_on:
       plc:
         condition: service_started
-      jetstream:
-        condition: service_started
+      hydrant:
+        condition: service_healthy
       init-accounts:
         condition: service_completed_successfully
       ncps:
@@ -409,7 +392,7 @@ services:
       TANGLED_XRPC_ENABLED: "true"
       TANGLED_DB_PATH: /var/lib/appview/appview.db
       TANGLED_PLC_URL: https://plc.tngl.boltless.dev
-      TANGLED_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
+      TANGLED_JETSTREAM_ENDPOINT: wss://hydrant.tngl.boltless.dev/subscribe
       TANGLED_REDIS_ADDR: redis:6379
       TANGLED_KNOTMIRROR_URL: https://mirror.tngl.boltless.dev
       TANGLED_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
@@ -436,6 +419,8 @@ services:
         condition: service_started
       pds:
         condition: service_healthy
+      hydrant:
+        condition: service_healthy
       init-accounts:
         condition: service_completed_successfully
     networks: [tngl]
@@ -451,7 +436,7 @@ services:
       DELIBERI_LISTEN_ADDR: 0.0.0.0:6565
       DELIBERI_DB_PATH: /var/lib/deliberi/deliberi.db
       DELIBERI_PLC_URL: https://plc.tngl.boltless.dev
-      DELIBERI_JETSTREAM_ENDPOINT: wss://jetstream.tngl.boltless.dev/subscribe
+      DELIBERI_JETSTREAM_ENDPOINT: wss://hydrant.tngl.boltless.dev/subscribe
       DELIBERI_BOBBIN_API_URL: http://bobbin:8090
       # browser-reachable frontend; the web service replaced the appview frontend
       DELIBERI_BASE_URL: http://127.0.0.1:5174
@@ -473,6 +458,8 @@ services:
       - "6565:6565"
     depends_on:
       pds:
+        condition: service_healthy
+      hydrant:
         condition: service_healthy
       init-accounts:
         condition: service_completed_successfully
@@ -500,11 +487,11 @@ services:
     environment:
       HYDRANT_API_BIND: 0.0.0.0:3000
       HYDRANT_DATABASE_PATH: /data/hydrant.db
-      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev
+      HYDRANT_RELAY_HOSTS: pds::wss://pds.tngl.boltless.dev,pds::wss://knot2.tngl.boltless.dev
       HYDRANT_CRAWLER_URLS: list_repos::https://pds.tngl.boltless.dev
       HYDRANT_PLC_URL: https://plc.tngl.boltless.dev
       HYDRANT_FILTER_COLLECTIONS: sh.tangled.*,org.tangled.*
-      HYDRANT_FILTER_SIGNALS: sh.tangled.actor.profile,sh.tangled.feed.comment,sh.tangled.feed.reaction,sh.tangled.feed.star,sh.tangled.git.refUpdate,sh.tangled.graph.follow,sh.tangled.graph.vouch,sh.tangled.knot,sh.tangled.knot.member,sh.tangled.label.definition,sh.tangled.label.op,sh.tangled.pipeline,sh.tangled.pipeline.status,sh.tangled.publicKey,sh.tangled.repo,sh.tangled.repo.artifact,sh.tangled.repo.collaborator,sh.tangled.repo.issue,sh.tangled.repo.issue.comment,sh.tangled.repo.issue.state,sh.tangled.repo.pull,sh.tangled.repo.pull.comment,sh.tangled.repo.pull.status,sh.tangled.spindle,sh.tangled.spindle.member,sh.tangled.string,org.tangled.feed.subscription
+      HYDRANT_FILTER_SIGNALS: sh.tangled.actor.profile,sh.tangled.feed.comment,sh.tangled.feed.reaction,sh.tangled.feed.star,sh.tangled.git.refUpdate,sh.tangled.graph.follow,sh.tangled.graph.vouch,sh.tangled.knot,sh.tangled.knot.member,sh.tangled.knot.memberAcceptance,sh.tangled.knot.memberInvite,sh.tangled.label.definition,sh.tangled.label.op,sh.tangled.pipeline,sh.tangled.pipeline.status,sh.tangled.publicKey,sh.tangled.repo,sh.tangled.repo.artifact,sh.tangled.repo.collaborator,sh.tangled.repo.collaboratorAcceptance,sh.tangled.repo.collaboratorInvite,sh.tangled.repo.issue,sh.tangled.repo.issue.comment,sh.tangled.repo.issue.state,sh.tangled.repo.pull,sh.tangled.repo.pull.comment,sh.tangled.repo.pull.status,sh.tangled.spindle,sh.tangled.spindle.member,sh.tangled.string,org.tangled.feed.subscription
       HYDRANT_BACKFILL_STRATEGY: sparse-filter
       HYDRANT_VERIFY_SIGNATURES: none
       RUST_LOG: info
@@ -521,6 +508,8 @@ services:
       plc:
         condition: service_started
       pds:
+        condition: service_healthy
+      knot2:
         condition: service_healthy
       caddy:
         condition: service_started
@@ -679,7 +668,7 @@ services:
           - bob.pds.tngl.boltless.dev
           - charlie.pds.tngl.boltless.dev
           - david.pds.tngl.boltless.dev
-          - jetstream.tngl.boltless.dev
+          - hydrant.tngl.boltless.dev
           - knot2.tngl.boltless.dev
           - spindle.tngl.boltless.dev
           - tngl.boltless.dev
@@ -754,7 +743,6 @@ volumes:
   caddy-data:
   postgres-data:
   pds-data:
-  jetstream-data:
   knot2-data:
   knotmirror-data:
   zoekt-index:
