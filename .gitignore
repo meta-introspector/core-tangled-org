@@ -33,6 +33,8 @@ build/
 .wrangler/
 localinfra/certs/*
 localinfra/vendor/
+__pycache__/
+*.pyc
 id_rsa
 id_ecdsa
 id_dsa
