@@ -60,7 +60,7 @@
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-6 pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
+				class="max-w-full truncate px-4 pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
@@ -73,7 +73,7 @@
 			</h1>
 
 			<div
-				class="flex min-h-16 flex-col gap-4 px-6 pt-2 sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-4 sm:py-3"
+				class="flex min-h-16 flex-col gap-4 px-4 pt-2 sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:py-3"
 			>
 				{#if editing}
 					<div class="w-full">
@@ -134,7 +134,7 @@
 			</div>
 
 			{#if networkVouches.length > 0}
-				<div class="px-6 py-4 sm:ml-39 sm:px-4 sm:pt-0">
+				<div class="p-4 sm:ml-39 sm:pt-0">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
