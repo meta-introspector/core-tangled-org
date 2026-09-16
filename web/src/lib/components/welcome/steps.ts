@@ -1,8 +1,7 @@
-// mirrors appview/models/onboarding.go. the appview
-// persists the index in the `onboarding` table, so these values are storage
-// keys, not just display order — keep them aligned with the Go constants.
+// display order only; not shared with appview's onboarding schema
 export const WELCOME_STEPS = [
 	{ key: "profile", label: "Profile" },
+	{ key: "emails", label: "Emails" },
 	{ key: "social", label: "Discover" },
 	{ key: "keys", label: "SSH keys" },
 	{ key: "finish", label: "Finish" }

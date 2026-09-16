@@ -65,13 +65,15 @@
 	};
 
 	const signedIn = $derived(Boolean(auth.currentUser));
-	// bare frame routes prevent shell flash during redirects
 	const isBareShell = $derived(
 		page.url.pathname === "/login" ||
 			page.url.pathname === "/oauth/callback" ||
 			page.url.pathname.startsWith("/signup")
 	);
-	const isWelcomeShell = $derived(page.url.pathname === "/welcome");
+	// email verification lands mid-onboarding without app chrome
+	const isWelcomeShell = $derived(
+		page.url.pathname === "/welcome" || page.url.pathname === "/verify/email"
+	);
 	const isMarketingShell = $derived(
 		!signedIn && (page.url.pathname === "/about" || page.url.pathname === "/")
 	);

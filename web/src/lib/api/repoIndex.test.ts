@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
 import { ClientResponseError } from "$lib/api/client";
-import { classifyRepoAvailability, withAuthorHandles } from "$lib/api/repoIndex";
+import {
+	classifyRepoAvailability,
+	withAuthorHandles,
+	withImportAvailability,
+	type RepoAvailability
+} from "$lib/api/repoIndex";
+import type { ImportState } from "$lib/api/repo";
 import type { CommitSummary } from "$lib/components/repo/types";
 
 const unsupported = () =>
@@ -35,6 +41,30 @@ describe("classifyRepoAvailability", () => {
 		]);
 		expect(result).toBe("ok");
 	});
+});
+
+describe("withImportAvailability", () => {
+	it.each([
+		["ok", { content: "fetching" as const }, "ok"],
+		["ok", { content: "partial" as const }, "ok"],
+		["ok", { content: "failed" as const, reason: "err" }, "ok"],
+		["needs-upgrade", { content: "fetching" as const }, "needs-upgrade"],
+		["needs-upgrade", { content: "partial" as const }, "needs-upgrade"],
+		["needs-upgrade", { content: "failed" as const }, "needs-upgrade"],
+		["empty", null, "empty"],
+		["unreachable", null, "unreachable"],
+		["empty", { content: "failed" as const, reason: "clone error" }, "import-failed"],
+		["unreachable", { content: "failed" as const, reason: "timeout" }, "import-failed"],
+		["empty", { content: "fetching" as const }, "importing"],
+		["empty", { content: "partial" as const }, "importing"],
+		["unreachable", { content: "fetching" as const }, "importing"],
+		["unreachable", { content: "partial" as const }, "importing"]
+	] satisfies [RepoAvailability, ImportState | null, RepoAvailability][])(
+		"maps (%s, %j) -> %s",
+		(availability, status, expected) => {
+			expect(withImportAvailability(availability, status)).toBe(expected);
+		}
+	);
 });
 
 const commit = (c: Partial<CommitSummary>): CommitSummary => ({

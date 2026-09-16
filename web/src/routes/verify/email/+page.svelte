@@ -1,11 +1,10 @@
 <script lang="ts">
 	import { page } from "$app/state";
 	import { VerificationError, verifyEmailByToken } from "$lib/api/emails";
-	import Button from "$lib/components/ui/Button.svelte";
-	import Card from "$lib/components/ui/Card.svelte";
-	import MailCheck from "$icon/mail-check";
-	import TriangleAlert from "$icon/triangle-alert";
-	import Settings from "$icon/settings";
+	import Logo from "$lib/components/ui/Logo.svelte";
+	import VerifyEmailCard from "$lib/components/settings/VerifyEmailCard.svelte";
+	import { announceEmailVerified } from "$lib/components/settings/tabs/emailRecheck";
+
 
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 
@@ -26,6 +25,7 @@
 		verifyEmailByToken(url, token)
 			.then(({ email }) => {
 				state = { kind: "done", email };
+				announceEmailVerified(email);
 			})
 			.catch((cause: unknown) => {
 				const message =
@@ -37,31 +37,15 @@
 	});
 </script>
 
-<div class="flex min-h-[70svh] w-full items-center justify-center px-4 py-8">
-	<Card
-		shadow
-		padding="none"
-		class="flex w-full max-w-md flex-col items-center gap-4 p-8 text-center"
-	>
-		{#if state.kind === "verifying"}
-			<span class="typography-paragraph-regular text-foreground-muted"
-				>Verifying your email address…</span
-			>
-		{:else if state.kind === "done"}
-			<MailCheck class="size-8 text-foreground-success" aria-hidden="true" />
-			<h1 class="typography-heading-2 text-foreground-default">Email verified</h1>
-			<p class="typography-paragraph-regular text-foreground-muted">
-				<span class="font-medium text-foreground-default">{state.email}</span> is now verified
-				on your account.
-			</p>
-			<Button variant="primary" icon={Settings} href="/settings/emails"
-				>Go to email settings</Button
-			>
-		{:else}
-			<TriangleAlert class="size-8 text-foreground-danger" aria-hidden="true" />
-			<h1 class="typography-heading-2 text-foreground-default">Verification failed</h1>
-			<p class="typography-paragraph-regular text-foreground-muted">{state.message}</p>
-			<Button icon={Settings} href="/settings/emails">Go to email settings</Button>
-		{/if}
-	</Card>
+<div class="flex min-h-screen w-full items-start justify-center px-4 pt-16 pb-8">
+	<main class="w-full max-w-3xl">
+		<h1 class="mb-8 flex place-content-center">
+			<Logo wordmark class="h-10" />
+		</h1>
+
+		<div class="mx-auto w-full max-w-md">
+			<VerifyEmailCard {state} />
+		</div>
+	</main>
+
 </div>

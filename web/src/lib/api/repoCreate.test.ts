@@ -228,6 +228,46 @@ describe("repository creation", () => {
 			source: { url: "https://knot.source/did:plc:upstream", kind: "fork" }
 		});
 	});
+
+	it("creates optimistic record without repoDid and awaits bobbin indexing", async () => {
+		const { api, records, events } = await load();
+		const result = await api.createOptimisticRepoRecord(agent, "https://bobbin.test", input);
+
+		expect(result.rkey).toBe("demo");
+		expect(result.name).toBe("Demo");
+		expect(records[0]).toMatchObject({
+			$type: "sh.tangled.repo",
+			knot: "knot.test"
+		});
+		expect((records[0] as Record<string, unknown>).repoDid).toBeUndefined();
+		expect(events).toEqual(["record:create", "bobbin:await"]);
+	});
+
+	it("normalizes knot did:web to hostname in the created record", async () => {
+		const { api, records } = await load();
+		await api.createOptimisticRepoRecord(agent, "https://bobbin.test", {
+			...input,
+			knot: "did:web:knot2.tngl.boltless.dev"
+		});
+
+		expect(records[0]).toMatchObject({
+			$type: "sh.tangled.repo",
+			knot: "knot2.tngl.boltless.dev"
+		});
+	});
+
+	it("normalizes knot did:web with encoded port to hostname in the created repo", async () => {
+		const { api, records } = await load();
+		await api.createRepo(agent, "https://bobbin.test", {
+			...input,
+			knot: "did:web:knot.oyster.cafe%3A8443"
+		});
+
+		expect(records[0]).toMatchObject({
+			$type: "sh.tangled.repo",
+			knot: "knot.oyster.cafe:8443"
+		});
+	});
 });
 
 describe("repository names", () => {

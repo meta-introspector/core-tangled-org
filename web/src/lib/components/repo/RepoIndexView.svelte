@@ -14,10 +14,12 @@
 	import RepoReadmeSkeleton from "$lib/components/repo/RepoReadmeSkeleton.svelte";
 	import TagList from "$lib/components/repo/TagList.svelte";
 	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { Settled } from "$lib/api/load";
-	import type { loadRepoIndex } from "$lib/api/repoIndex";
+	import { withImportAvailability, type loadRepoIndex } from "$lib/api/repoIndex";
+	import type { ImportState } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
@@ -26,9 +28,10 @@
 		data: Settled<Awaited<ReturnType<typeof loadRepoIndex>>>;
 		bobbinUrl: string;
 		pipelineStatuses?: Promise<CommitStatuses | undefined>;
+		importStatus?: ImportState | null;
 	}
 
-	let { repo, data, bobbinUrl, pipelineStatuses }: Props = $props();
+	let { repo, data, bobbinUrl, pipelineStatuses, importStatus = null }: Props = $props();
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 </script>
@@ -39,8 +42,9 @@
 	{/snippet}
 
 	{@const content = await data.content}
+	{@const availability = withImportAvailability(content.availability, importStatus)}
 	<TabPanel class="relative mx-auto w-full">
-		{#if content.availability === "needs-upgrade"}
+		{#if availability === "needs-upgrade"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 				<div>
 					<span class="flex items-center justify-center gap-2">
@@ -57,14 +61,35 @@
 					</p>
 				</div>
 			</div>
-		{:else if content.availability === "unreachable"}
+		{:else if availability === "unreachable"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 				<span class="flex items-center gap-2">
 					<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
 					The knot hosting this repository is unreachable.
 				</span>
 			</div>
-		{:else if content.availability === "empty"}
+		{:else if availability === "importing"}
+			<div class="flex h-96 items-center justify-center text-center">
+				<span class="flex items-center gap-2">
+					<Spinner class="size-5 shrink-0" />
+					This repository is still importing from {repo.importSource ?? "its source"}. Its content will appear here as it lands.
+				</span>
+			</div>
+		{:else if availability === "import-failed"}
+			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
+				<div>
+					<span class="flex items-center justify-center gap-2">
+						<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
+						The import from {repo.importSource ?? "its source"} failed.
+					</span>
+					{#if importStatus?.reason}
+						<p class="mt-2 text-foreground-muted">
+							{importStatus.reason}
+						</p>
+					{/if}
+				</div>
+			</div>
+		{:else if availability === "empty"}
 			<EmptyRepo {repo} />
 		{:else}
 			<!-- fills in silently, it's a thin strip -->

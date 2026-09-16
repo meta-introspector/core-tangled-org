@@ -56,15 +56,34 @@ const attempt = <T>(promise: Promise<T>): Promise<Attempt<T>> =>
 const isUnsupported = (cause: unknown): boolean =>
 	cause instanceof ClientResponseError && cause.status === 404;
 
-export type RepoAvailability = "ok" | "empty" | "needs-upgrade" | "unreachable";
+export type RepoAvailability =
+	| "ok"
+	| "empty"
+	| "needs-upgrade"
+	| "unreachable"
+	| "importing"
+	| "import-failed";
 
 export const classifyRepoAvailability = (
 	attempts: readonly { value: unknown | null; error: unknown | null }[]
-): Exclude<RepoAvailability, "empty"> => {
+): Exclude<RepoAvailability, "empty" | "importing" | "import-failed"> => {
 	if (attempts.every((result) => result.value === null && isUnsupported(result.error))) {
 		return "needs-upgrade";
 	}
 	return attempts.every((result) => result.value === null) ? "unreachable" : "ok";
+};
+
+export const withImportAvailability = (
+	availability: RepoAvailability,
+	status: ImportState | null
+): RepoAvailability => {
+	if (availability === "ok" || availability === "needs-upgrade") {
+		return availability;
+	}
+	if (!status) {
+		return availability;
+	}
+	return status.content === "failed" ? "import-failed" : "importing";
 };
 
 export const toLanguageSlices = (languages: { name: string; size: number }[]): LanguageSlice[] => {

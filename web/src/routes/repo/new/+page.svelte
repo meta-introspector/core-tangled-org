@@ -6,9 +6,9 @@
 	import RepoCreationForm, {
 		type RepoCreationSubmit
 	} from "$lib/components/repo/RepoCreationForm.svelte";
+	import type { PageData } from "./$types";
 
-	let { data } = $props();
-
+	let { data }: { data: PageData } = $props();
 	const submit: RepoCreationSubmit = (values, { user, agent }) =>
 		createRepo(agent, data.publicConfig.bobbinUrl, {
 			ownerDid: user.did,
@@ -18,7 +18,6 @@
 </script>
 
 <Meta noindex title="New repository" />
-
 <div class="mx-auto w-full max-w-2xl px-4 py-12">
 	<div class="px-6 py-2">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">
@@ -28,10 +27,13 @@
 			Repositories contain a project's files and version history. All repositories are
 			publicly accessible.
 		</p>
+		<p class="typography-paragraph-small text-foreground-subtle">
+			You can also
+			<a class="underline" href="/repo/migrate">migrate an existing repository</a> instead.
+		</p>
 	</div>
-
-	<Card padding="none">
-		<RepoCreationForm
+	<Card padding="none"
+		><RepoCreationForm
 			class="p-6"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
 			knots={data.knots}
@@ -40,6 +42,6 @@
 			pendingLabel="Creating repository…"
 			icon={BookPlus}
 			{submit}
-		/>
-	</Card>
+		/></Card
+	>
 </div>

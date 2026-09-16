@@ -38,7 +38,6 @@ export const missingDescribeSourceScope = (
 	return wanted === null ? [] : missingPermissions(agent.session.token.scope, [wanted]);
 };
 
-export type MigrationJob = Migrator.Job;
 export type MigrationTask = Migrator.Task;
 export type NewMigrationJob = Migrator.NewJob;
 export type MigrationJobStatus =
@@ -52,9 +51,6 @@ export class MigrationGrantRequired extends Error {
 		this.startUrl = startUrl;
 	}
 }
-
-const messageOf = (cause: unknown): string =>
-	cause instanceof Error ? cause.message : String(cause);
 
 // migrator echoes return_to and appends oauth_error; round trips must not nest them
 const transportParams = ["return_to", "oauth_error", "migrator"];
@@ -101,7 +97,7 @@ const extractGrantError = (
 		? new MigrationGrantRequired(startUrlFrom(host, did))
 		: null;
 
-export interface CreateMigrationTaskOptions {
+interface CreateMigrationTaskOptions {
 	signal?: AbortSignal;
 	fetch?: typeof globalThis.fetch;
 }
@@ -214,7 +210,3 @@ export const migrationsUnfinished = (tasks: MigrationTask[]): boolean =>
 	migrationsInFlight(tasks) ||
 	(tasks[0]?.jobs.some((job) => job.status === "authorization_required") ?? false);
 
-export const migrationFailed = (job: MigrationJob): string | null =>
-	job.status === "failed" ? job.error?.trim() || "the migration failed" : null;
-
-export const migrationError = messageOf;

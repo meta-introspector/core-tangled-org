@@ -46,6 +46,7 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
+	import Download from "$icon/download";
 	import GitPullRequest from "$icon/git-pull-request";
 	import Layers2 from "$icon/layers-2";
 	import MessageCircle from "$icon/message-circle";
@@ -67,6 +68,7 @@
 
 	const coreHref = resolve("/tangled.org/core" as "/");
 	const newRepoHref = resolve("/repo/new");
+	const migrateHref = resolve("/repo/migrate");
 
 	const docs: {
 		icon: Component<SvelteHTMLElements["svg"]>;
@@ -119,7 +121,18 @@
 	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next:" />
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
-		<div class={tile({ span: "full" }).root()} in:fly={tileTransition(0)}>
+		<div class={slot.root()} in:fly={tileTransition(0)}>
+			{@render heading(Download, "Migrate your repositories")}
+			<p class={slot.body()}>
+				Point us at your GitHub account and move your repositories to a knot of your choice.
+			</p>
+			<a href={migrateHref} class={slot.action()}>
+				Migrate
+				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+			</a>
+		</div>
+
+		<div class={slot.root()} in:fly={tileTransition(1)}>
 			{@render heading(BookMarked, "Create a repository")}
 			<p class={slot.body()}>Kick things off by creating your first repository.</p>
 			<a href={newRepoHref} class={slot.action()}>

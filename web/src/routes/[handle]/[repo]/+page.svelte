@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { invalidateAll } from "$app/navigation";
+	import { createBobbinClient } from "$lib/api/client";
+	import { orNull } from "$lib/api/load";
+	import { importState, type ImportState } from "$lib/api/repo";
+	import { startImportPoll } from "$lib/components/repo/importPoll";
 	import { liveCommitStatuses } from "$lib/api/liveCommitStatuses.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoRepoindexviewSkeletonFixture from "$lib/bones/repo-repoindexview--skeleton-fixture.bones.json";
 	import RepoIndexView from "$lib/components/repo/RepoIndexView.svelte";
-	import ImportStatusBanner from "$lib/components/repo/ImportStatusBanner.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 
 	let { data } = $props();
@@ -14,6 +18,35 @@
 			shas: content.commits.map((commit) => commit.hash)
 		}))
 	);
+
+	let importStatus = $state<ImportState | null>(null);
+
+	$effect(() => {
+		let cancelled = false;
+		let stopPoll: (() => void) | undefined;
+
+		Promise.all([data.repo, Promise.resolve(data.importStatus)]).then(([repo, initialStatus]) => {
+			if (cancelled) return;
+			importStatus = initialStatus;
+			const inFlight =
+				initialStatus?.content === "fetching" || initialStatus?.content === "partial";
+			if (!inFlight || !repo.repoDid) return;
+
+			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
+			stopPoll = startImportPoll({
+				fetchState: () => orNull(importState(ctx, repo)),
+				onState: (next) => {
+					importStatus = next;
+				},
+				onSettled: () => void invalidateAll()
+			});
+		});
+
+		return () => {
+			cancelled = true;
+			stopPoll?.();
+		};
+	});
 </script>
 
 <Pending>
@@ -21,12 +54,11 @@
 		<Bones capture={repoRepoindexviewSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
-	{#await data.importStatus then status}
-		{#if status}
-			<div class="mb-4">
-				<ImportStatusBanner {repo} {status} bobbinUrl={data.publicConfig.bobbinUrl} />
-			</div>
-		{/if}
-	{/await}
-	<RepoIndexView {repo} {data} bobbinUrl={data.publicConfig.bobbinUrl} {pipelineStatuses} />
+	<RepoIndexView
+		{repo}
+		{data}
+		bobbinUrl={data.publicConfig.bobbinUrl}
+		{pipelineStatuses}
+		{importStatus}
+	/>
 </Pending>

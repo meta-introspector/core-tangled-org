@@ -28,8 +28,9 @@
 			...values,
 			name: values.name.toLowerCase(),
 			source: {
-				record: repo.repoDid ?? repo.uri,
-				cloneUrl: `${serviceUrlFor(repo.knot)}/${sourceIdentifier}`
+				url: `${serviceUrlFor(repo.knot)}/${sourceIdentifier}`,
+				kind: "fork",
+				record: repo.repoDid ?? repo.uri
 			}
 		});
 	};

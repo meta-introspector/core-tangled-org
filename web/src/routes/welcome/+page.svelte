@@ -1,41 +1,48 @@
 <script lang="ts">
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import { browser } from "$app/environment";
-	import { goto } from "$app/navigation";
+	import { goto, replaceState } from "$app/navigation";
 	import { resolve } from "$app/paths";
-	import { onDestroy, untrack } from "svelte";
+	import { onDestroy } from "svelte";
+	import { page } from "$app/state";
 	import X from "$icon/x";
+	import Github from "$icon/github";
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-	import { createBobbinClient } from "$lib/api/client";
+	import { ClientResponseError, createBobbinClient } from "$lib/api/client";
+	import { fetchGitHubAccount, importGitHubProfile } from "$lib/api/githubImport";
+	import { listMigrationTasks, migrationsUnfinished } from "$lib/api/migrator";
 	import { uploadProfileAvatar, putProfile } from "$lib/api/profile";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { createPubKey, deletePubKey, sshFingerprint } from "$lib/api/settings";
 	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Logo from "$lib/components/ui/Logo.svelte";
+	import EmailsStep from "$lib/components/welcome/EmailsStep.svelte";
 	import FinishStep from "$lib/components/welcome/FinishStep.svelte";
 	import KeysStep, { type WelcomeKey } from "$lib/components/welcome/KeysStep.svelte";
 	import ProfileStep, { type ProfileDraft } from "$lib/components/welcome/ProfileStep.svelte";
 	import SocialStep from "$lib/components/welcome/SocialStep.svelte";
 	import WelcomeCard from "$lib/components/welcome/WelcomeCard.svelte";
 	import { LAST_STEP, WELCOME_TOTAL } from "$lib/components/welcome/steps";
+	import { markOnboardingDone, markProfileImported, profileImported } from "$lib/auth/onboarding";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
 
 	const auth = getAuth();
-	const loadedProfile = untrack(() => data.profile?.value ?? null);
+	const loadedProfile = data.profile?.value ?? null;
 	const profileExists = loadedProfile !== null;
-	const people = untrack(() => data.people ?? []);
-	const repos = untrack(() => data.repos ?? []);
+	const people = data.people ?? [];
+	const repos = data.repos ?? [];
 	const draft = $state<ProfileDraft>({
 		description: loadedProfile?.description ?? "",
 		pronouns: loadedProfile?.pronouns ?? "",
 		website: loadedProfile?.links?.[0] ?? "",
 		avatarFile: null
 	});
-	let keys = $state<WelcomeKey[]>(untrack(() => data.keys ?? []));
+	let keys = $state<WelcomeKey[]>(data.keys ?? []);
 	let step = $state(0);
 	let furthest = $state(0);
 	let direction = $state(1);
@@ -44,12 +51,12 @@
 	// but advancing without changes stays a no-op
 	let savedDraft = $state<string>();
 	let profileError = $state<string>();
+	let githubImport = $state<"idle" | "connecting" | "importing" | "done">("idle");
+	let githubStage = $state<string>();
+	let githubError = $state<string>();
 	let socialTouched = $state(
-		untrack(
-			() =>
-				people.some((person) => person.viewerFollowRkey) ||
-				repos.some((repo) => repo.viewerStarRkey)
-		)
+		people.some((person) => person.viewerFollowRkey) ||
+			repos.some((repo) => repo.viewerStarRkey)
 	);
 
 	const profileComplete = $derived(
@@ -57,7 +64,7 @@
 			[draft.description, draft.pronouns, draft.website].every((value) => value.trim() !== "")
 	);
 	const nextReady = $derived(
-		[profileComplete, socialTouched, keys.length > 0, true][step] ?? false
+		[profileComplete, true, socialTouched, keys.length > 0, true][step] ?? false
 	);
 
 	const draftSnapshot = (value: ProfileDraft) =>
@@ -86,12 +93,16 @@
 	};
 
 	const persistProfile = async (saveDraft: boolean): Promise<boolean> => {
+		const agent = auth.agent;
+		const passed = () => {
+			if (agent) markOnboardingDone(agent.sub);
+			return true;
+		};
 		const snapshot = draftSnapshot(draft);
-		if (saveDraft && snapshot === savedDraft) return true;
+		if (saveDraft && snapshot === savedDraft) return passed();
 		// the placeholder record is only for accounts that never had a profile and
 		// never typed anything; it must never overwrite a saved draft
-		if (!saveDraft && (profileExists || savedDraft !== undefined)) return true;
-		const agent = auth.agent;
+		if (!saveDraft && (profileExists || savedDraft !== undefined)) return passed();
 		if (!agent) {
 			profileError = "Your session is still loading. Try again.";
 			return false;
@@ -115,6 +126,7 @@
 					}
 					firstLink = url.toString();
 				}
+				// only first link is editable here; preserve remainder
 				const remainingLinks = loadedProfile?.links?.slice(1) ?? [];
 				const links = firstLink ? [firstLink, ...remainingLinks] : remainingLinks;
 				const avatar = draft.avatarFile
@@ -135,9 +147,13 @@
 			const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 			await awaitIndexedOrSaved(ctx, written);
 			savedDraft = snapshot;
-			if (browser) sessionStorage.setItem("tangled.onboarding.profile", agent.sub);
-			return true;
+			return passed();
 		} catch (cause) {
+			// record was written to pds; appview indexing lag must not block onboarding
+			if (cause instanceof Error && cause.cause instanceof ClientResponseError) {
+				savedDraft = snapshot;
+				return passed();
+			}
 			profileError =
 				cause instanceof Error ? cause.message : "Could not save profile. Try again.";
 			return false;
@@ -164,11 +180,93 @@
 		await advance(to);
 	};
 
-	const leave = async () => {
-		// leaving from any step still owes the profile step its unsaved edits
+	const commitProfileDraft = async (): Promise<boolean> => {
 		const hasDraft = savedDraft !== undefined || draftSnapshot(draft) !== emptyDraft;
-		if (!(await persistProfile(hasDraft))) return;
-		await goto(resolve("/"));
+		return persistProfile(hasDraft);
+	};
+
+	const importFromGitHub = async () => {
+		const agent = auth.agent;
+		if (!agent || githubImport === "importing") return;
+		githubImport = "importing";
+		githubError = undefined;
+		try {
+			githubStage = "Fetching profile";
+			const account = await fetchGitHubAccount(fetch);
+			if (!account) {
+				githubError = "Connect your GitHub account first.";
+				githubImport = "idle";
+				return;
+			}
+			const picture = await fetch("/_internal/github/avatar").catch(() => null);
+			if (picture?.ok) {
+				const blob = await picture.blob();
+				draft.avatarFile = new File([blob], "github-avatar", { type: blob.type });
+				if (draft.avatarPreview) URL.revokeObjectURL(draft.avatarPreview);
+				draft.avatarPreview = URL.createObjectURL(blob);
+			}
+			if (account.bio?.trim()) draft.description = account.bio.trim();
+			if (account.blog?.trim()) draft.website = account.blog.trim();
+
+			const endpoints = { deliberiUrl: data.publicConfig?.deliberiUrl ?? "", fetch };
+			const failures: string[] = [];
+
+			githubStage = "Registering emails";
+			failures.push(
+				...(
+					await importGitHubProfile(agent, endpoints, account, {
+						avatar: false,
+						keys: false,
+						email: true
+					})
+				).errors
+			);
+
+			githubStage = "Importing keys";
+			const result = await importGitHubProfile(agent, endpoints, account, {
+				avatar: false,
+				keys: true,
+				email: false
+			});
+			failures.push(...result.errors);
+			githubError = failures[0];
+			// imported keys taken from write result to avoid lagging appview index race
+			const added = await Promise.all(
+				result.keys.map(async ({ rkey, name, key }) => ({
+					rkey,
+					name,
+					fingerprint: (await sshFingerprint(key)) ?? undefined,
+					createdAt: new Date().toISOString()
+				}))
+			);
+			keys = [...keys, ...added];
+			githubImport = result.errors.length === 0 ? "done" : "idle";
+			if (githubImport === "done") markProfileImported(agent.sub);
+		} catch (cause) {
+			githubError = cause instanceof Error ? cause.message : "Could not import from GitHub.";
+			githubImport = "idle";
+		} finally {
+			githubStage = undefined;
+		}
+	};
+
+	const connectWithGitHub = async () => {
+		if (githubImport !== "idle") return;
+		githubImport = "connecting";
+		const committed = await commitProfileDraft().catch(() => false);
+		if (!committed) {
+			githubImport = "idle";
+			return;
+		}
+		const returnTo = encodeURIComponent("/welcome?github=import");
+		await goto(`${resolve("/_internal/github/connect")}?return_to=${returnTo}`).catch(() => {
+			githubImport = "idle";
+		});
+	};
+
+	const leave = async (destination: "/" | "/repo/migrate" = "/") => {
+		if (!(await commitProfileDraft())) return;
+		await goto(resolve(destination));
 	};
 
 	const addKey = async (name: string, key: string) => {
@@ -200,6 +298,37 @@
 	onDestroy(() => {
 		if (draft.avatarPreview) URL.revokeObjectURL(draft.avatarPreview);
 	});
+
+	let importingFor = $state<string>();
+	$effect(() => {
+		const agent = auth.agent;
+		if (!browser || page.url.searchParams.get("github") !== "import" || !agent) return;
+		if (importingFor === agent.sub) return;
+		importingFor = agent.sub;
+		replaceState(`${resolve("/welcome")}`, {});
+		void importFromGitHub();
+	});
+
+	$effect(() => {
+		const agent = auth.agent;
+		if (agent && profileImported(agent.sub)) githubImport = "done";
+	});
+
+	let resumeChecked = false;
+	let unfinishedMigration = $state(false);
+	$effect(() => {
+		const agent = auth.agent;
+		const migratorUrl = data.publicConfig?.migratorUrl;
+		if (!browser || resumeChecked) return;
+		if (auth.agentPending || agent === null || migratorUrl === undefined) return;
+		resumeChecked = true;
+		void listMigrationTasks(agent, migratorUrl)
+			.then((tasks) => {
+				if (migrationsUnfinished(tasks)) unfinishedMigration = true;
+			})
+			// migrator failure must not block onboarding
+			.catch(() => undefined);
+	});
 </script>
 
 <Meta noindex title="Welcome" />
@@ -210,7 +339,21 @@
 			<Logo wordmark class="h-10" />
 		</h1>
 
-		<ErrorAlert label={profileError} />
+		{#if unfinishedMigration}
+			<div
+				class="mb-6 flex items-center justify-between gap-3 rounded-sm border border-border-default bg-background-inset p-4 typography-paragraph-small"
+			>
+				<p class="text-foreground-muted">
+					You have an unfinished repository migration from GitHub.
+				</p>
+				<a
+					href={`${resolve("/repo/migrate")}#migrations`}
+					class="shrink-0 font-medium text-foreground-default underline hover:text-foreground-strong"
+				>
+					View migration
+				</a>
+			</div>
+		{/if}
 
 		<WelcomeCard
 			{step}
@@ -222,18 +365,43 @@
 			onNext={() => void next()}
 			onSelect={(index) => void select(index)}
 		>
+			{#snippet start()}
+				<Button
+					variant={githubImport === "done" ? "default" : "primary"}
+					icon={githubImport === "connecting" || githubImport === "importing"
+						? Spinner
+						: Github}
+					disabled={githubImport !== "idle"}
+					onclick={() => void connectWithGitHub()}
+				>
+					{githubImport === "done"
+						? "Migrated from GitHub"
+						: githubStage
+							? `${githubStage}…`
+							: "Migrate from GitHub"}
+				</Button>
+			{/snippet}
 			{#snippet children(current)}
 				{#if current === 0}
 					<ProfileStep {draft} />
 				{:else if current === 1}
-					<SocialStep {people} {repos} onInteract={() => (socialTouched = true)} />
+					<EmailsStep />
 				{:else if current === 2}
+					<SocialStep {people} {repos} onInteract={() => (socialTouched = true)} />
+				{:else if current === 3}
 					<KeysStep {keys} onAdd={addKey} onDelete={removeKey} />
 				{:else}
 					<FinishStep />
 				{/if}
 			{/snippet}
 		</WelcomeCard>
+
+		{#if profileError || githubError}
+			<div class="mt-4 flex flex-col gap-3">
+				<ErrorAlert label={profileError} />
+				<ErrorAlert label={githubError} />
+			</div>
+		{/if}
 
 		{#if step < LAST_STEP}
 			<div class="mt-4 flex justify-center">

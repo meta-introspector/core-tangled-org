@@ -42,6 +42,7 @@
 	import ArrowRight from "$icon/arrow-right";
 	import BookMarked from "$icon/book-marked";
 	import BookPlus from "$icon/book-plus";
+	import Import from "$icon/import";
 	import Cog from "$icon/cog";
 	import LineSquiggle from "$icon/line-squiggle";
 	import LogOut from "$icon/log-out";
@@ -131,6 +132,9 @@
 							>
 							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
 								>New string</DropdownItem
+							>
+							<DropdownItem href={appPath("/repo/new?import=github")} icon={Import}
+								>Import repository</DropdownItem
 							>
 						</Dropdown>
 					</div>

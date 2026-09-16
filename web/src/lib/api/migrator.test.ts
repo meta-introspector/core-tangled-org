@@ -264,21 +264,21 @@ describe("grant return path", () => {
 		}) as unknown as MigrationTask;
 
 	it("drops the migrator's own transport params and keeps the rest", () => {
-		expect(returnPathFrom({ pathname: "/repo/import/github", search: "" })).toBe(
-			"/repo/import/github"
+		expect(returnPathFrom({ pathname: "/repo/migrate", search: "" })).toBe(
+			"/repo/migrate"
 		);
 		expect(
 			returnPathFrom({
-				pathname: "/repo/import/github",
+				pathname: "/repo/migrate",
 				search: "?return_to=%2Fwelcome&oauth_error=grant_failed&migrator=granted"
 			})
-		).toBe("/repo/import/github");
+		).toBe("/repo/migrate");
 		expect(
 			returnPathFrom({
-				pathname: "/repo/import/github",
+				pathname: "/repo/migrate",
 				search: "?oauth_error=grant_failed&page=2"
 			})
-		).toBe("/repo/import/github?page=2");
+		).toBe("/repo/migrate?page=2");
 	});
 
 	it("flowReturnPath keeps the params that reopen the flow and drops the error", () => {
@@ -289,8 +289,8 @@ describe("grant return path", () => {
 			flowReturnPath({ pathname: "/welcome", search: "?step=github&github_error=denied" })
 		).toBe("/welcome?step=github");
 		expect(
-			flowReturnPath({ pathname: "/repo/import/github", search: "?github_error=denied" })
-		).toBe("/repo/import/github");
+			flowReturnPath({ pathname: "/repo/migrate", search: "?github_error=denied" })
+		).toBe("/repo/migrate");
 		expect(flowReturnPath({ pathname: "/welcome", search: "" })).toBe("/welcome");
 	});
 
@@ -307,7 +307,7 @@ describe("grant return path", () => {
 	it("startUrl sends the grant back to the page that asked for it", async () => {
 		vi.stubGlobal("window", {
 			location: {
-				pathname: "/repo/import/github",
+				pathname: "/repo/migrate",
 				search: "?oauth_error=grant_failed&page=2"
 			}
 		});
@@ -330,7 +330,7 @@ describe("grant return path", () => {
 
 		expect(caught).toBeInstanceOf(MigrationGrantRequired);
 		expect((caught as MigrationGrantRequired).startUrl).toBe(
-			"https://migrator.test/oauth/start?did=did%3Aplc%3Aalice&return_to=%2Frepo%2Fimport%2Fgithub%3Fpage%3D2"
+			"https://migrator.test/oauth/start?did=did%3Aplc%3Aalice&return_to=%2Frepo%2Fmigrate%3Fpage%3D2"
 		);
 	});
 

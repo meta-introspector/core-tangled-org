@@ -1,0 +1,42 @@
+<script lang="ts">
+	import Button from "$lib/components/ui/Button.svelte";
+	import MailCheck from "$icon/mail-check";
+	import Settings from "$icon/settings";
+	import TriangleAlert from "$icon/triangle-alert";
+
+	type VerifyEmailState =
+		| { kind: "verifying" }
+		| { kind: "done"; email: string }
+		| { kind: "error"; message: string };
+
+	interface Props {
+		state: VerifyEmailState;
+	}
+
+	let { state }: Props = $props();
+</script>
+
+<div
+	class="flex w-full flex-col items-center gap-4 rounded-sm border border-border-default p-8 text-center"
+>
+	{#if state.kind === "verifying"}
+		<span class="typography-paragraph-regular text-foreground-muted"
+			>Verifying your email address…</span
+		>
+	{:else if state.kind === "done"}
+		<MailCheck class="size-8 text-foreground-success" aria-hidden="true" />
+		<h1 class="typography-heading-2 text-foreground-default">Email verified</h1>
+		<p class="typography-paragraph-regular text-foreground-muted">
+			<span class="font-medium text-foreground-default">{state.email}</span> is now verified on
+			your account.
+		</p>
+		<p class="typography-paragraph-small text-foreground-muted">
+			Return to the tab you started in to continue.
+		</p>
+	{:else}
+		<TriangleAlert class="size-8 text-foreground-danger" aria-hidden="true" />
+		<h1 class="typography-heading-2 text-foreground-default">Verification failed</h1>
+		<p class="typography-paragraph-regular text-foreground-muted">{state.message}</p>
+		<Button icon={Settings} href="/settings/emails">Go to email settings</Button>
+	{/if}
+</div>

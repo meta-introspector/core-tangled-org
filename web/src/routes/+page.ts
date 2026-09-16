@@ -1,4 +1,3 @@
-import { browser } from "$app/environment";
 import { redirect } from "@sveltejs/kit";
 import { createBobbinClient } from "$lib/api/client";
 import { httpStatusFor, settle, toHttpError } from "$lib/api/load";
@@ -16,15 +15,11 @@ export const load: PageLoad = async (event) => {
 		fetch: event.fetch
 	});
 
-	// onboarding already knows the profile exists; skip the round-trip
-	if (!(browser && sessionStorage.getItem("tangled.onboarding.profile") === viewer)) {
-		try {
-			await getProfile(ctx, viewer);
-			if (browser) sessionStorage.removeItem("tangled.onboarding.profile");
-		} catch (cause) {
-			if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
-			toHttpError(cause, "Could not load profile");
-		}
+	try {
+		await getProfile(ctx, viewer);
+	} catch (cause) {
+		if (httpStatusFor(cause) === 404) redirect(307, "/welcome");
+		toHttpError(cause, "Could not load profile");
 	}
 
 	const followingOnly = event.url.searchParams.get("following") === "true";

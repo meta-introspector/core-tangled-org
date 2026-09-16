@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { ResolvedPathname } from "$app/types";
 	import { page } from "$app/state";
 	import { getAuth } from "$lib/auth.svelte";
 	import { createDeliberiClient } from "$lib/api/deliberi";
@@ -15,6 +16,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import Button from "$lib/components/ui/Button.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -30,31 +32,91 @@
 	import Check from "$icon/check";
 	import RefreshCw from "$icon/refresh-cw";
 	import Hourglass from "$icon/hourglass";
+	import Send from "$icon/send";
+	import X from "$icon/x";
+	import { hasUnverifiedEmails, recheckUnverifiedEmails } from "./emailRecheck";
+
+	interface Props {
+		embedded?: boolean;
+		addHref?: ResolvedPathname | null;
+		inlineAdd?: boolean;
+		pollUnverified?: boolean;
+		initialEmails?: ListEmailItem[];
+		deliberiUrl?: string;
+		fetcher?: typeof fetch;
+	}
+
+	let {
+		embedded = false,
+		addHref = "/settings/emails/new" as ResolvedPathname,
+		inlineAdd = false,
+		pollUnverified = true,
+		initialEmails,
+		deliberiUrl: deliberiUrlProp,
+		fetcher
+	}: Props = $props();
 
 	const auth = getAuth();
-	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
+	const deliberiUrl = $derived(
+		deliberiUrlProp ?? (page.data.publicConfig?.deliberiUrl as string | undefined)
+	);
 
 	let resendNotice = $state("");
+	let addingEmail = $state(false);
+	let newEmail = $state("");
+	const validNewEmail = $derived(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(newEmail.trim()));
 
-	const load = createLoad(async (): Promise<ListEmailItem[] | null> => {
+	const fetchEmails = async (): Promise<ListEmailItem[] | null> => {
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return null;
-		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		return (await listEmails(ctx)).emails;
+	};
+
+	const load = createLoad(fetchEmails);
+	const emails = $derived(load.data ?? initialEmails ?? []);
+
+	$effect(() => {
+		if (!pollUnverified || !load.data || !hasUnverifiedEmails(load.data)) return;
+		return recheckUnverifiedEmails(
+			() => load.data ?? [],
+			async () => {
+				const rows = await fetchEmails();
+				return rows ?? [];
+			},
+			(updated) => {
+				load.update(() => updated);
+			}
+		);
 	});
-	const emails = $derived(load.data ?? []);
 
 	const clearNotice = () => {
 		resendNotice = "";
 	};
+
+	const addOne = createAction(async (address: string) => {
+		clearNotice();
+		const agent = auth.agent;
+		const url = deliberiUrl;
+		if (!agent || !url) throw new Error("You need to be signed in to add an email address.");
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
+		await addEmail(ctx, address);
+		newEmail = "";
+		addingEmail = false;
+		resendNotice = `A new verification link was sent to ${address}.`;
+		const next = await fetchEmails();
+		if (next) {
+			load.update(() => next);
+		}
+	});
 
 	const resendOne = createAction(async (address: string) => {
 		clearNotice();
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
-		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await addEmail(ctx, address);
 		resendNotice = `A new verification link was sent to ${address}.`;
 	});
@@ -64,7 +126,7 @@
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
-		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await setPrimaryEmail(ctx, address);
 		load.update((rows) => (rows ? markPrimary(rows, address) : rows));
 	});
@@ -74,27 +136,84 @@
 		const agent = auth.agent;
 		const url = deliberiUrl;
 		if (!agent || !url) return;
-		const ctx = createDeliberiClient({ deliberiUrl: url, agent });
+		const ctx = createDeliberiClient({ deliberiUrl: url, agent, fetch: fetcher });
 		await deleteEmail(ctx, address);
 		load.update((rows) => (rows ? removeEmailRow(rows, address) : rows));
 	});
 </script>
 
-<SettingsHeader
-	title="Emails"
-	description="Commits authored using emails listed here will be associated with your Tangled profile."
-/>
+{#if !embedded}
+	<SettingsHeader
+		title="Emails"
+		description="Commits authored using emails listed here will be associated with your Tangled profile."
+	/>
+{/if}
 
 <div class="flex w-full flex-col gap-4">
-	<SettingsToolbar>
-		{#snippet end()}
-			<Button href="/settings/emails/new" icon={Plus}>Add email</Button>
-		{/snippet}
-	</SettingsToolbar>
+	{#if addHref}
+		<SettingsToolbar>
+			{#snippet end()}
+				<Button href={addHref} icon={Plus}>Add email</Button>
+			{/snippet}
+		</SettingsToolbar>
+	{:else if inlineAdd}
+		<SettingsToolbar>
+			{#snippet end()}
+				{#if !addingEmail}
+					<Button icon={Plus} onclick={() => (addingEmail = true)}>Add email</Button>
+				{/if}
+			{/snippet}
+		</SettingsToolbar>
+
+		{#if addingEmail}
+			<form
+				class="flex flex-col gap-3 rounded-sm border border-border-default bg-background-inset p-3"
+				onsubmit={(e) => {
+					e.preventDefault();
+					if (validNewEmail && !addOne.loading) {
+						addOne.run(newEmail.trim());
+					}
+				}}
+			>
+				<div class="flex flex-col gap-2 sm:flex-row sm:items-center">
+					<Input
+						type="email"
+						placeholder="your@email.com"
+						bind:value={newEmail}
+						class="flex-1"
+						error={!!addOne.error}
+					/>
+					<div class="flex items-center gap-2">
+						<Button
+							variant="primary"
+							type="submit"
+							icon={Send}
+							disabled={!validNewEmail || addOne.loading}
+							loading={addOne.loading}
+						>
+							Send verification
+						</Button>
+						<Button
+							variant="ghost"
+							icon={X}
+							disabled={addOne.loading}
+							onclick={() => {
+								addingEmail = false;
+								newEmail = "";
+							}}
+						>
+							Cancel
+						</Button>
+					</div>
+				</div>
+				<ErrorAlert label={addOne.error} />
+			</form>
+		{/if}
+	{/if}
 
 	<ErrorAlert label={load.error} />
 
-	{#if load.loading}
+	{#if load.loading && !initialEmails}
 		<SettingsList>
 			{#each [0, 1, 2] as _, i (i)}
 				<div class="flex w-full items-center justify-between gap-4">
@@ -163,7 +282,7 @@
 		</SettingsList>
 	{/if}
 
-	<ErrorAlert label={resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
+	<ErrorAlert label={addOne.error ?? resendOne.error ?? setPrimaryOne.error ?? deleteOne.error} />
 	{#if resendNotice}
 		<p class="typography-paragraph-regular text-foreground-muted">{resendNotice}</p>
 	{/if}
