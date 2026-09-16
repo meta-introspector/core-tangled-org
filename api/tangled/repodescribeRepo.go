@@ -16,9 +16,13 @@ const (
 
 // RepoDescribeRepo_Output is the output of a sh.tangled.repo.describeRepo call.
 type RepoDescribeRepo_Output struct {
+	// content: Status of the clone from source. Omitted if not created from a source.
+	Content *string `json:"content,omitempty" cborgen:"content,omitempty"`
 	// ownerDid: DID of the current owner according to the knot.
 	OwnerDid string `json:"ownerDid" cborgen:"ownerDid"`
-	RepoDid  string `json:"repoDid" cborgen:"repoDid"`
+	// reason: Reason for partial or failed content.
+	Reason  *string `json:"reason,omitempty" cborgen:"reason,omitempty"`
+	RepoDid string  `json:"repoDid" cborgen:"repoDid"`
 	// rkey: Current rkey of the sh.tangled.repo record tracked by this knot
 	Rkey string `json:"rkey" cborgen:"rkey"`
 }

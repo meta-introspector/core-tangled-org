@@ -203,8 +203,8 @@ func (h *Xrpc) CreateRepo(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if data.Source != nil && *data.Source != "" {
-		err = git.ForkWithSandbox(repoPath, *data.Source, h.Config, h.Sandbox)
+	if data.Source != nil && data.Source.Url != "" {
+		err = git.ForkWithSandbox(repoPath, data.Source.Url, h.Config, h.Sandbox)
 		if err != nil {
 			l.Error("forking repo", "error", err.Error())
 			cleanupAll()
