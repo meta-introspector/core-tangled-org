@@ -144,10 +144,9 @@ export function filterCommentsByCommit(
 ): CommentView[] {
 	if (!filter) return comments;
 	return comments.filter((comment) => {
-		// full oids on both sides, so equality is enough -- no prefix matching
-		const oid = comment.embed?.commit;
-		if (!oid) return true;
-		const commit = commits.find((c) => c.hash === oid);
+		const embed = comment.embed;
+		if (!embed) return true;
+		const commit = commits.find((c) => c.hash === embed.commit || c.changeId === embed.change);
 		return !!commit && filter(commit);
 	});
 }
