@@ -34,9 +34,9 @@
 		EXIT_DURATION
 	} from "$lib/motion/spring";
 	import Steps from "$lib/components/welcome/Steps.svelte";
-	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "$lib/components/welcome/steps";
 
 	interface Props {
+		steps: readonly { key: string; label: string }[];
 		step: number;
 		furthest: number;
 		direction: number;
@@ -49,6 +49,7 @@
 	}
 
 	let {
+		steps,
 		step,
 		furthest,
 		direction,
@@ -61,7 +62,7 @@
 	}: Props = $props();
 
 	const slot = welcomeCard();
-	const isLast = $derived(step === LAST_STEP);
+	const isLast = $derived(step === steps.length - 1);
 
 	const DISTANCE = 22;
 	const enter = $derived(
@@ -76,7 +77,7 @@
 	);
 
 	const stepDescription = (index: number) =>
-		`Step ${index + 1} of ${WELCOME_TOTAL}: ${WELCOME_STEPS[index].label}`;
+		`Step ${index + 1} of ${steps.length}: ${steps[index].label}`;
 
 	const mobileLabelTransition = $derived(
 		prefersReducedMotion.current
@@ -141,7 +142,7 @@
 
 	<div class={slot.header()}>
 		<div class="relative grid sm:hidden" aria-hidden="true">
-			{#each WELCOME_STEPS as item, index (item.key)}
+			{#each steps as item, index (item.key)}
 				<span
 					class="col-start-1 row-start-1 typography-paragraph-small whitespace-nowrap text-foreground-default"
 					style="opacity: {index === step ? 1 : 0}; {mobileLabelTransition}"
@@ -151,7 +152,7 @@
 			{/each}
 		</div>
 
-		<Steps items={WELCOME_STEPS} current={step} {furthest} complete={isLast} {onSelect} />
+		<Steps items={steps} current={step} {furthest} complete={isLast} {onSelect} />
 	</div>
 
 	<div

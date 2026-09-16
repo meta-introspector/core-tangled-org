@@ -19,7 +19,7 @@
 	import ProfileStep, { type ProfileDraft } from "$lib/components/welcome/ProfileStep.svelte";
 	import SocialStep from "$lib/components/welcome/SocialStep.svelte";
 	import WelcomeCard from "$lib/components/welcome/WelcomeCard.svelte";
-	import { LAST_STEP, WELCOME_TOTAL } from "$lib/components/welcome/steps";
+	import { LAST_STEP, WELCOME_STEPS, WELCOME_TOTAL } from "$lib/components/welcome/steps";
 	import type { PageData } from "./$types";
 
 	let { data }: { data: PageData } = $props();
@@ -213,6 +213,7 @@
 		<ErrorAlert label={profileError} />
 
 		<WelcomeCard
+			steps={WELCOME_STEPS}
 			{step}
 			{furthest}
 			{direction}
