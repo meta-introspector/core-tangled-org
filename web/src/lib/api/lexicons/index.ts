@@ -16,6 +16,7 @@ export * as OrgTangledTempActorDefs from "./types/org/tangled/temp/actor/defs.js
 export * as OrgTangledTempFocusBeginSession from "./types/org/tangled/temp/focus/beginSession.js";
 export * as OrgTangledTempFocusEndSession from "./types/org/tangled/temp/focus/endSession.js";
 export * as OrgTangledTempFocusNextItem from "./types/org/tangled/temp/focus/nextItem.js";
++++++++ mskoqmlq 6031a4e1 "netutil, idresolver: absorb the safe connect proxy and guard did resolution, bump the indigo fork for its upstream ssrf fixes" (rebased revision)
 export * as OrgTangledTempGitDeleteBranch from "./types/org/tangled/temp/git/deleteBranch.js";
 export * as OrgTangledTempGitGetBlob from "./types/org/tangled/temp/git/getBlob.js";
 export * as OrgTangledTempGitGetBranch from "./types/org/tangled/temp/git/getBranch.js";
@@ -23,6 +24,12 @@ export * as OrgTangledTempGitGetEntry from "./types/org/tangled/temp/git/getEntr
 export * as OrgTangledTempGitGetMergeBase from "./types/org/tangled/temp/git/getMergeBase.js";
 export * as OrgTangledTempGitGetTree from "./types/org/tangled/temp/git/getTree.js";
 export * as OrgTangledTempGitMergeCommit from "./types/org/tangled/temp/git/mergeCommit.js";
+export * as OrgTangledTempMigratorCreateTask from "./types/org/tangled/temp/migrator/createTask.js";
+export * as OrgTangledTempMigratorDefs from "./types/org/tangled/temp/migrator/defs.js";
+export * as OrgTangledTempMigratorDescribeSource from "./types/org/tangled/temp/migrator/describeSource.js";
+export * as OrgTangledTempMigratorGetTask from "./types/org/tangled/temp/migrator/getTask.js";
+export * as OrgTangledTempMigratorListTasks from "./types/org/tangled/temp/migrator/listTasks.js";
+export * as OrgTangledTempMigratorRetryJob from "./types/org/tangled/temp/migrator/retryJob.js";
 export * as OrgTangledTempNotificationDeleteNotification from "./types/org/tangled/temp/notification/deleteNotification.js";
 export * as OrgTangledTempNotificationGetPreferences from "./types/org/tangled/temp/notification/getPreferences.js";
 export * as OrgTangledTempNotificationGetUnreadCount from "./types/org/tangled/temp/notification/getUnreadCount.js";

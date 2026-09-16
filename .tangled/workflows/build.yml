@@ -28,3 +28,7 @@ steps:
   - name: build spindle
     command: |
       go build -o spindle.out ./cmd/spindle
+
+  - name: build migrator
+    command: |
+      go build -o migrator.out ./cmd/migrator
