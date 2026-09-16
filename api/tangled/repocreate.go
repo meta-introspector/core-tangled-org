@@ -24,8 +24,8 @@ type RepoCreate_Input struct {
 	RepoDid *string `json:"repoDid,omitempty" cborgen:"repoDid,omitempty"`
 	// rkey: Rkey of the repository record
 	Rkey string `json:"rkey" cborgen:"rkey"`
-	// source: A source URL to clone from, populate this when forking or importing a repository.
-	Source *string `json:"source,omitempty" cborgen:"source,omitempty"`
+	// source: A source to clone from, populate this when forking or importing a repository.
+	Source *RepoCreate_Source `json:"source,omitempty" cborgen:"source,omitempty"`
 }
 
 // RepoCreate_Output is the output of a sh.tangled.repo.create call.
@@ -33,6 +33,14 @@ type RepoCreate_Output struct {
 	// key: Multibase-encoded public signing key the knot holds for this repository
 	Key     *string `json:"key,omitempty" cborgen:"key,omitempty"`
 	RepoDid *string `json:"repoDid,omitempty" cborgen:"repoDid,omitempty"`
+}
+
+// RepoCreate_Source is a "source" in the sh.tangled.repo.create schema.
+type RepoCreate_Source struct {
+	// kind: fork tracks the source as upstream; import is a one-time copy.
+	Kind string `json:"kind" cborgen:"kind"`
+	// url: Git URL to clone from
+	Url string `json:"url" cborgen:"url"`
 }
 
 // RepoCreate calls the XRPC method "sh.tangled.repo.create".

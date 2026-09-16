@@ -1521,9 +1521,12 @@ func (rp *Repo) ForkRepo(w http.ResponseWriter, r *http.Request) {
 		}
 
 		forkInput := &tangled.RepoCreate_Input{
-			Rkey:   rkey,
-			Name:   rkey,
-			Source: &forkSourceUrl,
+			Rkey: rkey,
+			Name: rkey,
+			Source: &tangled.RepoCreate_Source{
+				Url:  forkSourceUrl,
+				Kind: "fork",
+			},
 		}
 		createResp, err := tangled.RepoCreate(
 			r.Context(),
