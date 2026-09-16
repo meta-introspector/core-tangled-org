@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { compactRelativeTime, formatDate, relativeTime } from "$lib/format";
+	import { compactRelativeTime, formatDateTime, relativeTime } from "$lib/format";
 
 	interface Props {
 		value: string | Date;
@@ -14,5 +14,5 @@
 </script>
 
 {#if text}
-	<time datetime={iso} title={formatDate(value)} class={className}>{text}</time>
+	<time datetime={iso} title={formatDateTime(value)} class={className}>{text}</time>
 {/if}
