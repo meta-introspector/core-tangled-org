@@ -1,6 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, mpsc};
@@ -343,6 +343,29 @@ pub fn index_pack(
     tmp.write_all(pack)?;
     tmp.flush()?;
     let file = gix_pack::data::File::at(tmp.path(), kind)
+        .map_err(|error| PackError::Pack(error.to_string()))?;
+    index_pack_bounded(objects_dir, &file, limits, kind)
+}
+
+pub fn ingest_pack_file(
+    objects_dir: &Path,
+    pack_path: &Path,
+    limits: &PackLimits,
+    kind: gix::hash::Kind,
+) -> Result<(), PackError> {
+    let mut signature = [0u8; 4];
+    let signature_len = std::fs::File::open(pack_path)?
+        .read(&mut signature)
+        .unwrap_or(0);
+    if signature_len == 0 {
+        return Err(PackError::Pack("packfile is empty".to_string()));
+    }
+    if signature != *b"PACK" {
+        return Err(PackError::Pack(
+            "packfile is missing its PACK signature".to_string(),
+        ));
+    }
+    let file = gix_pack::data::File::at(pack_path, kind)
         .map_err(|error| PackError::Pack(error.to_string()))?;
     index_pack_bounded(objects_dir, &file, limits, kind)
 }
@@ -966,6 +989,20 @@ mod tests {
     use gix_pack::Find;
 
     use super::*;
+
+    #[test]
+    fn an_empty_pack_file_is_not_a_successful_ingest() {
+        let dir = tempfile::tempdir().unwrap();
+        let pack = tempfile::NamedTempFile::new().unwrap();
+        let error = ingest_pack_file(
+            dir.path(),
+            pack.path(),
+            &PackLimits::default(),
+            gix::hash::Kind::Sha1,
+        )
+        .unwrap_err();
+        assert!(matches!(error, PackError::Pack(message) if message == "packfile is empty"));
+    }
 
     #[test]
     fn interruptible_find_errors_once_the_flag_is_set() {

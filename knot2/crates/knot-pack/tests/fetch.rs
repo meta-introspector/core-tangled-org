@@ -100,6 +100,35 @@ fn knot_server(repo_path: PathBuf) -> Arc<dyn HttpTransport> {
     }))
 }
 
+struct ChunkedHttp {
+    inner: Arc<dyn HttpTransport>,
+    chunk_bytes: usize,
+}
+
+impl HttpTransport for ChunkedHttp {
+    fn execute(&self, request: HttpRequest) -> knot_runtime::HttpFuture {
+        self.inner.execute(request)
+    }
+
+    fn execute_streamed(&self, request: HttpRequest) -> knot_runtime::StreamFuture {
+        let inner = Arc::clone(&self.inner);
+        let chunk_bytes = self.chunk_bytes;
+        Box::pin(async move {
+            let response = inner.execute(request).await?;
+            let body = response.body;
+            let chunks: Vec<Result<axum::body::Bytes, knot_runtime::NetworkError>> = body
+                .chunks(chunk_bytes)
+                .map(|chunk| Ok(axum::body::Bytes::copy_from_slice(chunk)))
+                .collect();
+            Ok(knot_runtime::StreamedResponse {
+                status: response.status,
+                headers: response.headers,
+                body: Box::pin(tokio_stream::iter(chunks)),
+            })
+        })
+    }
+}
+
 fn base_url() -> Url {
     Url::parse("https://kelp.oyster.cafe/did:plc:squid/uni").unwrap()
 }
@@ -130,6 +159,7 @@ async fn clone_through(http: &dyn HttpTransport, source: &Repo, target: &Repo) {
         &base_url(),
         &WantOids::new(refs.tips()),
         &HaveOids::default(),
+        refs.object_format,
         CAP,
     )
     .await
@@ -225,6 +255,7 @@ async fn an_incremental_pull_completes_through_staging() {
         &base_url(),
         &WantOids::new(vec![new_tip]),
         &HaveOids::new(vec![old_tip]),
+        clone.object_format(),
         CAP,
     )
     .await
@@ -267,6 +298,7 @@ async fn a_tiny_pack_limit_refuses_both_remote_and_local_transfers() {
         &base_url(),
         &WantOids::new(tips.clone()),
         &HaveOids::default(),
+        source.object_format(),
         16,
     )
     .await;
@@ -331,4 +363,53 @@ fn local_refs_and_pack_mirror_a_same_knot_source() {
         )
         .unwrap();
     assert!(closure.iter().all(|oid| fork.contains(*oid)));
+}
+
+#[tokio::test]
+async fn a_streamed_fetch_lands_the_pack_on_disk_and_indexes_it_from_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let source_path = seed_source(dir.path());
+    let target = Repo::create(dir.path().join("fork.git")).unwrap();
+    let http = ChunkedHttp {
+        inner: stock_git_server(source_path.clone()),
+        chunk_bytes: 7,
+    };
+
+    let refs = knot_pack::remote_refs(&http, &base_url(), &["HEAD", "refs/heads/", "refs/tags/"])
+        .await
+        .unwrap();
+    let pack_path = dir.path().join("fetched.pack");
+    {
+        let mut file = std::fs::File::create(&pack_path).unwrap();
+        knot_pack::remote_pack_streamed(
+            &http,
+            &base_url(),
+            &WantOids::new(refs.tips()),
+            &HaveOids::default(),
+            refs.object_format,
+            CAP,
+            &mut file,
+        )
+        .await
+        .unwrap();
+    }
+    let on_disk = std::fs::read(&pack_path).unwrap();
+    assert!(!on_disk.is_empty(), "the streamed fetch wrote a pack");
+    assert!(on_disk.starts_with(b"PACK"));
+
+    knot_pack::ingest_pack_file(
+        &target.objects_dir(),
+        &pack_path,
+        &PackLimits::default(),
+        target.object_format().kind(),
+    )
+    .unwrap();
+    let closure = target
+        .select_pack_objects(
+            knot_git::Wants::new(&refs.tips()),
+            knot_git::Haves::new(&[]),
+        )
+        .unwrap();
+    assert!(!closure.is_empty());
+    assert!(closure.iter().all(|oid| target.contains(*oid)));
 }
