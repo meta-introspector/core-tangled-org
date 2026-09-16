@@ -136,7 +136,7 @@
 			{/await}
 			<Separator variant="dot" class="text-foreground-muted" />
 		{/if}
-		{#if commit.commentCount !== undefined}
+		{#if commit.commentCount}
 			<div class="flex items-center gap-2 px-1 text-foreground-muted">
 				<span>{commit.commentCount}</span>
 				<MessageSquare class="size-4" />

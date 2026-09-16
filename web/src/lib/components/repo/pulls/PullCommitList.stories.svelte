@@ -107,6 +107,18 @@
 	{/snippet}
 </Story>
 
+<!-- a count only shows when there is something to count -->
+<Story
+	name="Comment counts"
+	args={{
+		commits: commits.map((commit, i) => ({ ...commit, commentCount: [0, 3, 0, 12][i] }))
+	}}
+>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
 <Story name="Showing commit hashes" args={{ showChangeIds: false }}>
 	{#snippet template(args)}
 		{@render frame(args)}
