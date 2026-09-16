@@ -36,6 +36,7 @@ STATE_1=at://$OWNER_DID/sh.tangled.repo.issue.state/3lzg6kgvni222
 PULL_1=at://$OWNER_DID/sh.tangled.repo.pull/3lzg7tkxvq222
 PULL_2=at://$OWNER_DID/sh.tangled.repo.pull/3ms6rk5d6gk22
 PULL_3=at://$OWNER_DID/sh.tangled.repo.pull/3ms6rk5d6gk33
+PULL_4=at://$OWNER_DID/sh.tangled.repo.pull/3mszlqgjlzsdn
 
 STRING_CODE=at://$OWNER_DID/sh.tangled.string/3lzg6ma4pa222
 STRING_MARKDOWN=at://$OWNER_DID/sh.tangled.string/3lzg6nzdqy222
@@ -45,6 +46,10 @@ COMMENT_ISSUE=at://$BOB_DID/sh.tangled.feed.comment/3lzg6rlrui222
 COMMENT_ISSUE_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6teywa222
 COMMENT_STRING=at://$BOB_DID/sh.tangled.feed.comment/3lzg6v67xy222
 COMMENT_STRING_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3lzg6wxgzq222
+COMMENT_PULL_V0=at://$BOB_DID/sh.tangled.feed.comment/3mszlqk2a4c22
+COMMENT_PULL_V0_REPLY=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqm7b6d22
+COMMENT_PULL_V1=at://$OWNER_DID/sh.tangled.feed.comment/3mszlqp3c5e22
+COMMENT_PULL_V2=at://$BOB_DID/sh.tangled.feed.comment/3mszlqr5d2f22
 
 REACT_ISSUE_A=at://$BOB_DID/sh.tangled.feed.reaction/3lzg6yqo3i222
 REACT_ISSUE_B=at://$OWNER_DID/sh.tangled.feed.reaction/3lzg72jv5a222
@@ -329,6 +334,61 @@ MARKDOWN
     rounds:[],
     versions:[{head:$head, base:$base, createdAt:$createdAt}]}')" >/dev/null
 
+# a long-running PR: four versions, each rebased onto a target that kept moving
+PULL_4_BASE_1=912ecc1546e8a3698d7d68a9120ddc78fbf934d9
+PULL_4_HEAD_1=0e96abbc399191e105951f0fc3338b7936451ca5
+PULL_4_BASE_2=8aec7d7c0e1eedf7dbbbe89f6d4f6048e8eb4eef
+PULL_4_HEAD_2=778fe6786af294b13c74ee45973cf6a8791dd0bb
+PULL_4_BASE_3=928e8aca42bbbb8514cd666a780ac12f340fff96
+PULL_4_HEAD_3=a30623cbe5ea1e0e945cc94d8e9529320fe25577
+PULL_4_BASE_4=244eca1ec71c6c236118634ca3a6194a39f42246
+PULL_4_HEAD_4=5d79aca95ea16e4f5e46bb3e5e00e7775252ba8e
+
+keep_commit "$REPO_DID" "$PULL_4_BASE_1" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_HEAD_1" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_BASE_2" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_HEAD_2" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_BASE_3" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_HEAD_3" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_BASE_4" "$PULL_4"
+keep_commit "$REPO_DID" "$PULL_4_HEAD_4" "$PULL_4"
+
+PULL_4_CID=$(put_record "$PULL_4" "$(jq -nc \
+  --arg repo "$REPO_DID" \
+  --arg title 'lexicons: Tangled 1.0' \
+  --arg body "$(cat <<'MARKDOWN'
+I made few opinionated questionable choices here. See the commit message for each changes.
+It might be helpful for ask AI agent to summarize all changes.
+
+Included:
+- User-owned record lexicons
+- Repo-owned record lexicons
+- Spindle xrpc lexicons (ci, webhook, secret)
+
+Knot xrpc lexicons are not included. We can finalize them after playing with COBs.
+MARKDOWN
+)" \
+  --arg base1 "$PULL_4_BASE_1" \
+  --arg head1 "$PULL_4_HEAD_1" \
+  --arg base2 "$PULL_4_BASE_2" \
+  --arg head2 "$PULL_4_HEAD_2" \
+  --arg base3 "$PULL_4_BASE_3" \
+  --arg head3 "$PULL_4_HEAD_3" \
+  --arg base4 "$PULL_4_BASE_4" \
+  --arg head4 "$PULL_4_HEAD_4" \
+  --arg createdAt1 '2026-08-14T07:04:02.394Z' \
+  --arg createdAt2 '2026-08-19T13:00:41.843Z' \
+  --arg createdAt3 '2026-09-04T19:06:18.222Z' \
+  --arg createdAt4 '2026-09-14T07:09:10.682Z' \
+  '{title:$title, body:$body, createdAt:$createdAt1,
+    source:{repo:$repo, branch:"sl/org-tangled"},
+    target:{repo:$repo, branch:"sv-fe"},
+    rounds:[],
+    versions:[{head:$head1, base:$base1, createdAt:$createdAt1},
+              {head:$head2, base:$base2, createdAt:$createdAt2},
+              {head:$head3, base:$base3, createdAt:$createdAt3},
+              {head:$head4, base:$base4, createdAt:$createdAt4}]}')")
+
 # --- string fixtures ---
 
 STRING_CODE_CID=$(put_record "$STRING_CODE" "$(jq -nc \
@@ -442,6 +502,59 @@ put_record "$COMMENT_STRING_REPLY" "$(jq -nc \
   --arg createdAt '2025-09-22T10:24:35Z' \
   '{subject:{uri:$subjectUri, cid:$subjectCid},
     replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt,
+    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+
+# review comments pinned to heads that later versions superseded: the embed keeps
+# them on their own commit while createdAt files them under the version they landed in
+COMMENT_PULL_V0_CID=$(put_record "$COMMENT_PULL_V0" "$(jq -nc \
+  --arg subjectUri "$PULL_4" \
+  --arg subjectCid "$PULL_4_CID" \
+  --arg repo "$REPO_DID" \
+  --arg oid "$PULL_4_HEAD_1" \
+  --arg text 'Splitting the user-owned and repo-owned records this early feels right, but `repo.declaration` naming the repo by DID means the slug lives in the rkey. Deliberate?' \
+  --arg createdAt '2026-08-15T09:12:00.000Z' \
+  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:0,
+    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
+           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
+    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')")
+
+put_record "$COMMENT_PULL_V0_REPLY" "$(jq -nc \
+  --arg subjectUri "$PULL_4" \
+  --arg subjectCid "$PULL_4_CID" \
+  --arg replyUri "$COMMENT_PULL_V0" \
+  --arg replyCid "$COMMENT_PULL_V0_CID" \
+  --arg repo "$REPO_DID" \
+  --arg oid "$PULL_4_HEAD_1" \
+  --arg text 'Deliberate. The rkey is the slug so a rename is a record move, not a field edit.' \
+  --arg createdAt '2026-08-15T10:03:00.000Z' \
+  '{subject:{uri:$subjectUri, cid:$subjectCid},
+    replyTo:{uri:$replyUri, cid:$replyCid}, createdAt:$createdAt, pullRoundIdx:0,
+    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
+           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
+    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+
+put_record "$COMMENT_PULL_V1" "$(jq -nc \
+  --arg subjectUri "$PULL_4" \
+  --arg subjectCid "$PULL_4_CID" \
+  --arg repo "$REPO_DID" \
+  --arg oid "$PULL_4_HEAD_2" \
+  --arg text 'The spindle secret lexicons landed in this round — worth a line in the description saying they are xrpc-only and never hit a repo.' \
+  --arg createdAt '2026-08-20T08:45:00.000Z' \
+  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:1,
+    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
+           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
+    body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
+
+put_record "$COMMENT_PULL_V2" "$(jq -nc \
+  --arg subjectUri "$PULL_4" \
+  --arg subjectCid "$PULL_4_CID" \
+  --arg repo "$REPO_DID" \
+  --arg oid "$PULL_4_HEAD_3" \
+  --arg text 'Rebase looks clean. Only thing still open from my side is whether the knot xrpc lexicons block this or ride a follow-up.' \
+  --arg createdAt '2026-09-05T11:20:00.000Z' \
+  '{subject:{uri:$subjectUri, cid:$subjectCid}, createdAt:$createdAt, pullRoundIdx:2,
+    embed:{"$type":"sh.tangled.embed.commit", repo:$repo,
+           commit:{"$type":"sh.tangled.git.oid", oid:$oid}},
     body:{"$type":"sh.tangled.markup.markdown", text:$text, original:$text}}')" >/dev/null
 
 # --- reaction fixtures ---
