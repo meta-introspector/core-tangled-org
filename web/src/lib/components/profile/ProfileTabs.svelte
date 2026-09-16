@@ -9,7 +9,10 @@
 	import UsersRound from "$icon/users-round";
 	import Settings from "$icon/settings";
 	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import { organizationMemberCount } from "$lib/components/profile/organization/mock";
+	import {
+		organizationMemberCount,
+		viewerIsOrganizationOwner
+	} from "$lib/components/profile/organization/mock";
 	import type { ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
@@ -54,7 +57,16 @@
 						count: organizationMemberCount,
 						href: hrefFor("members")
 					},
-					{ id: "settings", label: "Settings", icon: Settings, href: hrefFor("settings") }
+					...(viewerIsOrganizationOwner
+						? [
+								{
+									id: "settings",
+									label: "Settings",
+									icon: Settings,
+									href: `/${handle}/settings`
+								}
+							]
+						: [])
 				]
 			: [
 					{

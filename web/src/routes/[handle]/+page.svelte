@@ -7,7 +7,6 @@
 	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
 	import OrganizationMembersTab from "$lib/components/profile/organization/OrganizationMembersTab.svelte";
 	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
-	import OrganizationSettingsTab from "$lib/components/profile/organization/OrganizationSettingsTab.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
@@ -124,9 +123,5 @@
 {:else if data.tab === "members"}
 	{#if (await data.profile)?.isOrganization}
 		<OrganizationMembersTab />
-	{/if}
-{:else if data.tab === "settings"}
-	{#if (await data.profile)?.isOrganization}
-		<OrganizationSettingsTab />
 	{/if}
 {/if}
