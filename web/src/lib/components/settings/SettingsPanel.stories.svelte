@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
+	import SimulatedRepoSettings from "$storybook/SimulatedRepoSettings.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
@@ -80,7 +81,7 @@
 	</SettingsPanel>
 </Story>
 
-<Story name="Repository settings">
+<Story name="Repository settings" asChild>
 	<SettingsPanel items={repoItems} active="access" label="Repository settings">
 		<SettingsHeader title="Access" />
 		<SettingsBlock
@@ -146,4 +147,8 @@
 			{/snippet}
 		</SettingsBlock>
 	</div>
+</Story>
+
+<Story name="Simulated repo settings" asChild>
+	<SimulatedRepoSettings />
 </Story>

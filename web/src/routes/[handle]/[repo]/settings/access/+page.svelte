@@ -9,6 +9,9 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
@@ -38,7 +41,10 @@
 	});
 </script>
 
-{#if true}
+<Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{/snippet}
 	{@const collaborators = await data.collaborators}
 
 	<SettingsHeader title="Access" />
@@ -91,4 +97,4 @@
 			{/each}
 		</SettingsList>
 	</SettingsBlock>
-{/if}
+</Pending>

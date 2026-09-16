@@ -34,10 +34,12 @@
 </script>
 
 <SettingsPanel {items} {active} label="Repository settings">
-	<Pending>
-		{#snippet skeleton()}
-			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
-		{/snippet}
-		{@render children()}
-	</Pending>
+	{#key page.url.pathname}
+		<Pending>
+			{#snippet skeleton()}
+				<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+			{/snippet}
+			{@render children()}
+		</Pending>
+	{/key}
 </SettingsPanel>

@@ -11,6 +11,8 @@
 	import Select from "$lib/components/ui/Select.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import bonesLoadingprimitivesShortText from "$lib/bones/bones-loadingprimitives--short-text.bones.json";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -63,7 +65,10 @@
 	});
 </script>
 
-{#if true}
+<Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{/snippet}
 	{@const spindles = await data.spindles}
 
 	<SettingsHeader title="Pipelines" />
@@ -181,4 +186,4 @@
 			</SettingsList>
 		{/if}
 	</SettingsBlock>
-{/if}
+</Pending>
