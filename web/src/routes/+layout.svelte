@@ -65,8 +65,11 @@
 	};
 
 	const signedIn = $derived(Boolean(auth.currentUser));
-	const isAuthShell = $derived(
-		page.url.pathname === "/login" || page.url.pathname.startsWith("/signup")
+	// bare frame routes prevent shell flash during redirects
+	const isBareShell = $derived(
+		page.url.pathname === "/login" ||
+			page.url.pathname === "/oauth/callback" ||
+			page.url.pathname.startsWith("/signup")
 	);
 	const isWelcomeShell = $derived(page.url.pathname === "/welcome");
 	const isMarketingShell = $derived(
@@ -82,13 +85,13 @@
 </svelte:head>
 
 <div
-	class={isAuthShell
+	class={isBareShell
 		? "flex min-h-screen flex-col bg-background-default text-foreground-default dark:bg-background-canvas"
 		: isMarketingShell
 			? "flex min-h-screen flex-col bg-linear-to-b from-background-canvas to-background-default text-foreground-default"
 			: "flex min-h-screen flex-col bg-background-canvas text-foreground-default"}
 >
-	{#if !isAuthShell && !isWelcomeShell}
+	{#if !isBareShell && !isWelcomeShell}
 		<header
 			class={isMarketingShell
 				? "z-20 w-full bg-transparent pt-[env(safe-area-inset-top)]"
@@ -106,11 +109,11 @@
 		</header>
 	{/if}
 
-	<main class={isAuthShell ? "flex grow items-center justify-center px-7" : "grow"}>
+	<main class={isBareShell ? "flex grow items-center justify-center px-7" : "grow"}>
 		{@render children()}
 	</main>
 
-	{#if !isAuthShell && !isWelcomeShell}
+	{#if !isBareShell && !isWelcomeShell}
 		<Footer variant={isMarketingShell ? "full" : "minimal"} />
 	{/if}
 </div>
