@@ -39,7 +39,7 @@ const insideTheLink = (html: string): string => {
 
 describe("a notification row", () => {
 	it("no control sits inside the link, since anchors can't wrap buttons", () => {
-		const html = markup(rowOf("knot_invited"), signedIn(oauthMetadata.scope));
+		const html = markup(rowOf("collaborator_invited"), signedIn(oauthMetadata.scope));
 
 		expect(insideTheLink(html)).not.toContain("<button");
 		expect(html.split("<a ")).toHaveLength(2);
@@ -49,15 +49,17 @@ describe("a notification row", () => {
 		expect(insideTheLink(markup(rowOf("user_mentioned")))).toContain("after:inset-0");
 	});
 
-	it("either invite kind gets an accept button", () => {
-		expect(markup(rowOf("knot_invited"), signedIn(oauthMetadata.scope))).toContain("Accept");
+	it("an invite gets an accept button", () => {
 		expect(markup(rowOf("collaborator_invited"), signedIn(oauthMetadata.scope))).toContain(
 			"Accept"
 		);
 	});
 
 	it("a session minted before the scopes goes back through authorization", () => {
-		const html = markup(rowOf("knot_invited"), signedIn("atproto repo:sh.tangled.knot"));
+		const html = markup(
+			rowOf("collaborator_invited"),
+			signedIn("atproto repo:sh.tangled.repo")
+		);
 
 		expect(html).toContain("Sign in again to accept");
 		expect(html).not.toContain(">Accept<");
@@ -65,13 +67,13 @@ describe("a notification row", () => {
 
 	it("no session, no auth context, no accept button", () => {
 		const signedOut = markup(
-			rowOf("knot_invited"),
+			rowOf("collaborator_invited"),
 			new Map([[AUTH_KEY, { agent: null, currentDid: null } as unknown as Auth]])
 		);
 
 		expect(signedOut).not.toContain("Accept");
 		expect(signedOut.split("<button")).toHaveLength(2);
-		expect(markup(rowOf("knot_invited"))).not.toContain("Accept");
+		expect(markup(rowOf("collaborator_invited"))).not.toContain("Accept");
 	});
 
 	it("a row with no offer keeps just its read toggle", () => {

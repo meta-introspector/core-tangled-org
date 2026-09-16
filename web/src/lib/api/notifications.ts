@@ -6,12 +6,10 @@ import { getIssues } from "$lib/api/issue";
 import { getPulls } from "$lib/api/records";
 import { repoNameOf } from "$lib/api/repo";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
-import { hostForServiceDid } from "$lib/auth/agent";
 import { isDid, type Did } from "@atcute/lexicons/syntax";
 import { parseDidRkey, type NotificationOffer } from "$lib/components/notifications/types";
 import type {
 	NotificationActor,
-	NotificationKnot,
 	NotificationRepo,
 	NotificationSubject,
 	NotificationSummary,
@@ -57,7 +55,6 @@ export interface NotificationItem {
 	read: boolean;
 	createdAt: string;
 	repoDid?: string;
-	knotDid?: string;
 	issueAt?: string;
 	pullAt?: string;
 }
@@ -123,11 +120,6 @@ const OFFERS: Partial<
 		(item: NotificationItem, knotOfRepo: ReadonlyMap<Did, URL>) => NotificationOffer | undefined
 	>
 > = {
-	knot_invited: (item) => {
-		const subject = parseDidRkey(item.knotDid);
-		const knot = subject ? asKnot(hostForServiceDid(subject)) : null;
-		return subject && knot ? { kind: "membership", knot, subject } : undefined;
-	},
 	collaborator_invited: (item, knotOfRepo) => {
 		const subject = parseDidRkey(item.repoDid);
 		const knot = subject ? knotOfRepo.get(subject) : undefined;
@@ -211,9 +203,6 @@ export const hydrateNotifications = async (
 			handle: item.actorDid
 		};
 		const repo = item.repoDid ? repoMap.get(item.repoDid) : undefined;
-		const knot: NotificationKnot | undefined = item.knotDid
-			? { did: item.knotDid, domain: hostForServiceDid(item.knotDid) ?? item.knotDid }
-			: undefined;
 		let subject: NotificationSubject | undefined;
 		if (item.issueAt) {
 			subject = subjectFromUri(item.issueAt, "issue", titleMap.get(item.issueAt));
@@ -228,7 +217,6 @@ export const hydrateNotifications = async (
 			createdAt: item.createdAt,
 			actor,
 			repo,
-			knot,
 			subject,
 			offer: OFFERS[item.type as NotificationType]?.(item, knotOfRepo)
 		};

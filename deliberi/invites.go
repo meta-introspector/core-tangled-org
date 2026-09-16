@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/samber/lo"
-	"golang.org/x/sync/errgroup"
 	deldb "tangled.org/core/deliberi/db"
 	"tangled.org/core/deliberi/models"
 	"tangled.org/core/orm"
@@ -20,7 +19,6 @@ const (
 )
 
 var inviteNotificationTypes = []models.NotificationType{
-	models.NotificationTypeKnotInvited,
 	models.NotificationTypeCollaboratorInvited,
 }
 
@@ -131,27 +129,7 @@ func (s *InviteSync) fetch(ctx context.Context, recipientDid string) (InviteAnsw
 	ctx, cancel := context.WithTimeout(ctx, inviteFetchTimeout)
 	defer cancel()
 
-	var members, collabs InviteAnswer
-	g, gctx := errgroup.WithContext(ctx)
-	g.Go(func() error {
-		var err error
-		members, err = s.invites.ListMemberInvitesBy(gctx, recipientDid)
-		return err
-	})
-	g.Go(func() error {
-		var err error
-		collabs, err = s.invites.ListCollaboratorInvitesBy(gctx, recipientDid)
-		return err
-	})
-	if err := g.Wait(); err != nil {
-		return InviteAnswer{}, err
-	}
-
-	return InviteAnswer{
-		Offers:    append(members.Offers, collabs.Offers...),
-		Pending:   lo.Union(members.Pending, collabs.Pending),
-		Truncated: members.Truncated || collabs.Truncated,
-	}, nil
+	return s.invites.ListCollaboratorInvitesBy(ctx, recipientDid)
 }
 
 func keySet[T any, K comparable](items []T, key func(T) K) map[K]struct{} {
@@ -170,17 +148,13 @@ func firstErr[T any](items []T, act func(T) error) error {
 }
 
 func inviteNotification(recipientDid string, o InviteOffer) *models.Notification {
-	kind, repo := models.NotificationTypeKnotInvited, ""
-	if o.RepoDid != "" {
-		kind, repo = models.NotificationTypeCollaboratorInvited, o.RepoDid
-	}
 	return &models.Notification{
 		RecipientDid: recipientDid,
 		AtUri:        o.Uri,
-		Type:         kind,
+		Type:         models.NotificationTypeCollaboratorInvited,
 		ActorDid:     o.AddedBy,
 		KnotDid:      o.KnotDid,
-		RepoDid:      repo,
+		RepoDid:      o.RepoDid,
 		Created:      o.CreatedAt,
 	}
 }

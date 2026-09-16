@@ -21,7 +21,6 @@ type recipientResolver interface {
 }
 
 type inviteLister interface {
-	ListMemberInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error)
 	ListCollaboratorInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error)
 }
 
@@ -91,33 +90,26 @@ func (c *bobbinClient) RepoOwner(ctx context.Context, repoDid string) (string, s
 	return owner, rec.Name, nil
 }
 
-const (
-	knotListMemberInvitesByNSID       = "sh.tangled.knot.listMemberInvitesBy"
-	repoListCollaboratorInvitesByNSID = "sh.tangled.repo.listCollaboratorInvitesBy"
-)
-
-func (c *bobbinClient) ListMemberInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
-	return c.listInvitesBy(ctx, knotListMemberInvitesByNSID, subjectDid)
-}
+const repoListCollaboratorInvitesByNSID = "sh.tangled.repo.listCollaboratorInvitesBy"
 
 func (c *bobbinClient) ListCollaboratorInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
-	return c.listInvitesBy(ctx, repoListCollaboratorInvitesByNSID, subjectDid)
-}
-
-func (c *bobbinClient) listInvitesBy(ctx context.Context, nsid, subjectDid string) (InviteAnswer, error) {
 	var out InviteAnswer
 	params := map[string]any{"subject": subjectDid}
-	if err := c.xc.Do(ctx, indigoxrpc.Query, "", nsid, params, nil, &out); err != nil {
-		return InviteAnswer{}, fmt.Errorf("calling %s: %w", nsid, err)
+	if err := c.xc.Do(ctx, indigoxrpc.Query, "", repoListCollaboratorInvitesByNSID, params, nil, &out); err != nil {
+		return InviteAnswer{}, fmt.Errorf("calling %s: %w", repoListCollaboratorInvitesByNSID, err)
 	}
 
 	if blank, found := lo.Find(out.Offers, func(offer InviteOffer) bool {
-		return offer.Uri == "" || offer.KnotDid == ""
+		return offer.Uri == "" || offer.KnotDid == "" || offer.RepoDid == ""
 	}); found {
+		missing := "record"
+		if blank.Uri != "" {
+			missing = lo.Ternary(blank.KnotDid == "", "knot", "repo")
+		}
 		return InviteAnswer{}, fmt.Errorf(
-			"%s served offer missing its %s, so later we couldn't tell whether it got withdrawn",
-			nsid,
-			lo.Ternary(blank.Uri == "", "record", "knot"),
+			"%s served offer missing its %s, so we couldn't tell it apart from a withdrawal",
+			repoListCollaboratorInvitesByNSID,
+			missing,
 		)
 	}
 

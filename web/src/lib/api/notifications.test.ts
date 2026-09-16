@@ -2,16 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import { hydrateNotifications, type NotificationItem } from "$lib/api/notifications";
 import { createBobbinClient, type BobbinContext } from "$lib/api/client";
 
-const knotOffer: NotificationItem = {
-	uri: "at://did:web:knot.oyster.cafe/sh.tangled.knot.memberInvite/did:plc:limpet",
-	type: "knot_invited",
-	category: "work",
-	actorDid: "did:plc:akshay",
-	read: false,
-	createdAt: "2026-06-01T00:00:00.000Z",
-	knotDid: "did:web:knot.oyster.cafe"
-};
-
 const collaborationOffer: NotificationItem = {
 	uri: "at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:limpet",
 	type: "collaborator_invited",
@@ -46,48 +36,17 @@ const ctxWithRepo = (value: Record<string, unknown>) =>
 
 const ctxWithoutBobbin = () => ({ xrpc: { call: vi.fn() } }) as unknown as BobbinContext;
 
-describe("hydrateNotifications", () => {
-	it.each([
-		["did:web:knot.oyster.cafe", "knot.oyster.cafe"],
-		["did:web:knot.oyster.cafe%3A8443", "knot.oyster.cafe:8443"],
-		["did:web:knot.oyster.cafe%zz", "did:web:knot.oyster.cafe%zz"]
-	])("builds knot summary from row's own %s", async (knotDid, domain) => {
-		const rows = await hydrateNotifications(ctxWithoutBobbin(), [{ ...knotOffer, knotDid }]);
-		expect(rows[0].knot).toEqual({ did: knotDid, domain });
-	});
-
-	it("leaves knot unset where row omits knotDid", async () => {
-		const { knotDid: _knotDid, ...withoutKnot } = knotOffer;
-		const rows = await hydrateNotifications(ctxWithoutBobbin(), [
-			{ ...withoutKnot, type: "followed" }
-		]);
-		expect(rows[0].knot).toBeUndefined();
-	});
-});
-
 describe("an offer the row can act on", () => {
-	it("membership offers take their key from the knot that made them", async () => {
-		const rows = await hydrateNotifications(ctxWithoutBobbin(), [knotOffer]);
+	it.each(["did:plc:scallop/path", "scallop", "..", ""])(
+		"offers nothing to accept where %s can't be an acceptance record key",
+		async (repoDid) => {
+			const rows = await hydrateNotifications(ctxWithRepo(repoRecord("knot.nel.pet")), [
+				{ ...collaborationOffer, repoDid }
+			]);
 
-		expect(rows[0].offer).toEqual({
-			kind: "membership",
-			knot: new URL("https://knot.oyster.cafe"),
-			subject: "did:web:knot.oyster.cafe"
-		});
-	});
-
-	it.each([
-		"did:web:knot.oyster.cafe%3A8443",
-		"did:web:knot.oyster.cafe%zz",
-		"did:web:knot.oyster.cafe/path",
-		"knot.oyster.cafe",
-		"..",
-		""
-	])("offers nothing to accept where %s can't be an acceptance record key", async (knotDid) => {
-		const rows = await hydrateNotifications(ctxWithoutBobbin(), [{ ...knotOffer, knotDid }]);
-
-		expect(rows[0].offer).toBeUndefined();
-	});
+			expect(rows[0].offer).toBeUndefined();
+		}
+	);
 
 	it("a collaboration offer takes its knot from the repo record, never from the row", async () => {
 		const rows = await hydrateNotifications(ctxWithRepo(repoRecord("knot.nel.pet")), [
@@ -117,8 +76,8 @@ describe("an offer the row can act on", () => {
 	});
 
 	it("leaves every other notification type alone", async () => {
-		const rows = await hydrateNotifications(ctxWithoutBobbin(), [
-			{ ...knotOffer, type: "followed" }
+		const rows = await hydrateNotifications(ctxWithRepo(repoRecord("knot.nel.pet")), [
+			{ ...collaborationOffer, type: "followed" }
 		]);
 
 		expect(rows[0].offer).toBeUndefined();

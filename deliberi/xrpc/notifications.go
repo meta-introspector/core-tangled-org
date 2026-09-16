@@ -69,9 +69,6 @@ func (x *Xrpc) NotificationList(w http.ResponseWriter, r *http.Request) {
 		if n.RepoDid != "" {
 			item.RepoDid = &n.RepoDid
 		}
-		if n.KnotDid != "" && n.Type == models.NotificationTypeKnotInvited {
-			item.KnotDid = &n.KnotDid
-		}
 		if n.EntityAt != "" {
 			switch syntax.ATURI(n.EntityAt).Collection().String() {
 			case "sh.tangled.repo.issue":

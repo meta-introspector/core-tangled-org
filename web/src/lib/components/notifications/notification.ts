@@ -8,7 +8,6 @@ import GitMerge from "$icon/git-merge";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
 import GitPullRequestCreate from "$icon/git-pull-request-create";
 import MessageSquare from "$icon/message-square";
-import Server from "$icon/server";
 import Star from "$icon/star";
 import UserPlus from "$icon/user-plus";
 import UserRoundMinus from "$icon/user-round-minus";
@@ -42,7 +41,6 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	pull_assigned: "work",
 	pull_unassigned: "work",
 	user_mentioned: "work",
-	knot_invited: "work",
 	collaborator_invited: "work"
 };
 
@@ -63,7 +61,6 @@ const ICONS: Record<NotificationType, IconComponent> = {
 	pull_assigned: UserRoundArrowForward,
 	pull_unassigned: UserRoundMinus,
 	user_mentioned: AtSign,
-	knot_invited: Server,
 	collaborator_invited: UsersRound
 };
 
@@ -86,7 +83,6 @@ const TONES: Record<NotificationType, string> = {
 	pull_assigned: "text-foreground-info",
 	pull_unassigned: "text-foreground-muted",
 	user_mentioned: "text-foreground-info",
-	knot_invited: "text-foreground-info",
 	collaborator_invited: "text-foreground-info"
 };
 
@@ -107,7 +103,6 @@ const PHRASES: Record<NotificationType, string> = {
 	pull_assigned: "assigned you to a PR on",
 	pull_unassigned: "unassigned you from a PR on",
 	user_mentioned: "mentioned you in",
-	knot_invited: "invited you to",
 	collaborator_invited: "invited you to collaborate on"
 };
 
@@ -128,8 +123,7 @@ export const notificationPhrase = (notification: NotificationSummary): string =>
 };
 
 export const notificationTarget = (notification: NotificationSummary): string =>
-	notification.knot?.domain ??
-	(notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "");
+	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
 
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;

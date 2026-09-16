@@ -20,15 +20,13 @@ const (
 	invitee   = "did:plc:invitee"
 	knotDid   = "did:web:knot.example"
 	repoDid   = "did:plc:repo"
-	memberUri = "at://" + knotDid + "/sh.tangled.knot.memberInvite/" + invitee
-	otherUri  = "at://" + knotDid + "/sh.tangled.knot.memberInvite/did:plc:olaren"
 	collabUri = "at://" + repoDid + "/sh.tangled.repo.collaboratorInvite/" + invitee
+	otherUri  = "at://" + repoDid + "/sh.tangled.repo.collaboratorInvite/did:plc:olaren"
 )
 
 var offerMade = time.Date(2026, 8, 30, 12, 0, 0, 0, time.UTC)
 
 type fakeLister struct {
-	members   []InviteOffer
 	collabs   []InviteOffer
 	pending   []string
 	truncated bool
@@ -36,31 +34,19 @@ type fakeLister struct {
 	calls     *atomic.Int64
 }
 
-func (f *fakeLister) answer(offers []InviteOffer) (InviteAnswer, error) {
+func (f *fakeLister) ListCollaboratorInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
 	if f.calls != nil {
 		f.calls.Add(1)
 	}
 	if f.err != nil {
 		return InviteAnswer{}, f.err
 	}
-	return InviteAnswer{Offers: offers, Pending: f.pending, Truncated: f.truncated}, nil
-}
-
-func (f *fakeLister) ListMemberInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
-	return f.answer(f.members)
-}
-
-func (f *fakeLister) ListCollaboratorInvitesBy(ctx context.Context, subjectDid string) (InviteAnswer, error) {
-	return f.answer(f.collabs)
+	return InviteAnswer{Offers: f.collabs, Pending: f.pending, Truncated: f.truncated}, nil
 }
 
 func offerAt(uri, admin string) InviteOffer {
-	return InviteOffer{Uri: uri, KnotDid: knotDid, AddedBy: admin, CreatedAt: offerMade}
-}
-
-func collabOffer(admin string) InviteOffer {
 	return InviteOffer{
-		Uri:       collabUri,
+		Uri:       uri,
 		KnotDid:   knotDid,
 		RepoDid:   repoDid,
 		AddedBy:   admin,
@@ -87,17 +73,6 @@ func inviteRows(t *testing.T, s *InviteSync, did string) []*models.Notification 
 	return rows
 }
 
-func rowAt(t *testing.T, rows []*models.Notification, uri string) *models.Notification {
-	t.Helper()
-	for _, row := range rows {
-		if row.AtUri == uri {
-			return row
-		}
-	}
-	t.Fatalf("no row at %q", uri)
-	return nil
-}
-
 func expire(s *InviteSync, did string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -106,44 +81,34 @@ func expire(s *InviteSync, did string) {
 
 func TestReconcileCreatesRowFromOffer(t *testing.T) {
 	s := newTestInviteSync(t, &fakeLister{
-		members: []InviteOffer{offerAt(memberUri, "did:plc:akshay")},
-		collabs: []InviteOffer{collabOffer("did:plc:boltless")},
+		collabs: []InviteOffer{offerAt(collabUri, "did:plc:boltless")},
 	})
 
 	s.Reconcile(context.Background(), invitee)
 
 	rows := inviteRows(t, s, invitee)
-	if len(rows) != 2 {
-		t.Fatalf("row count = %d, want 2 (one per offer)", len(rows))
+	if len(rows) != 1 {
+		t.Fatalf("row count = %d, want 1 (one per offer)", len(rows))
 	}
 
-	cases := []struct {
-		uri   string
-		kind  models.NotificationType
-		actor string
-		repo  string
-	}{
-		{memberUri, models.NotificationTypeKnotInvited, "did:plc:akshay", ""},
-		{collabUri, models.NotificationTypeCollaboratorInvited, "did:plc:boltless", repoDid},
+	row := rows[0]
+	if row.AtUri != collabUri {
+		t.Errorf("atUri = %q, want the offer's record %q", row.AtUri, collabUri)
 	}
-
-	for _, tc := range cases {
-		row := rowAt(t, rows, tc.uri)
-		if row.Type != tc.kind {
-			t.Errorf("%s: type = %q, want %q", tc.uri, row.Type, tc.kind)
-		}
-		if row.ActorDid != tc.actor {
-			t.Errorf("%s: actorDid = %q, want inviting admin %q", tc.uri, row.ActorDid, tc.actor)
-		}
-		if row.RepoDid != tc.repo {
-			t.Errorf("%s: repoDid = %q, want %q", tc.uri, row.RepoDid, tc.repo)
-		}
-		if row.KnotDid != knotDid {
-			t.Errorf("%s: knotDid = %q, want knot serving this offer", tc.uri, row.KnotDid)
-		}
-		if !row.Created.Equal(offerMade) {
-			t.Errorf("%s: created = %s, want offer's own %s", tc.uri, row.Created, offerMade)
-		}
+	if row.Type != models.NotificationTypeCollaboratorInvited {
+		t.Errorf("type = %q, want %q", row.Type, models.NotificationTypeCollaboratorInvited)
+	}
+	if row.ActorDid != "did:plc:boltless" {
+		t.Errorf("actorDid = %q, want inviting admin", row.ActorDid)
+	}
+	if row.RepoDid != repoDid {
+		t.Errorf("repoDid = %q, want %q", row.RepoDid, repoDid)
+	}
+	if row.KnotDid != knotDid {
+		t.Errorf("knotDid = %q, want knot serving this offer", row.KnotDid)
+	}
+	if !row.Created.Equal(offerMade) {
+		t.Errorf("created = %s, want offer's own %s", row.Created, offerMade)
 	}
 }
 
@@ -153,16 +118,16 @@ func TestReconcileDeletesOnlyWhatBobbinVouchesFor(t *testing.T) {
 		then func(l *fakeLister)
 		want int
 	}{
-		{"offer withdrawn", func(l *fakeLister) { l.members = nil }, 0},
+		{"offer withdrawn", func(l *fakeLister) { l.collabs = nil }, 0},
 		{
 			"offering knot pending",
-			func(l *fakeLister) { l.members, l.pending = nil, []string{knotDid} },
+			func(l *fakeLister) { l.collabs, l.pending = nil, []string{knotDid} },
 			1,
 		},
 		{
 			"answer truncated",
 			func(l *fakeLister) {
-				l.members, l.truncated = []InviteOffer{offerAt(otherUri, "did:plc:akshay")}, true
+				l.collabs, l.truncated = []InviteOffer{offerAt(otherUri, "did:plc:akshay")}, true
 			},
 			2,
 		},
@@ -171,7 +136,7 @@ func TestReconcileDeletesOnlyWhatBobbinVouchesFor(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			lister := &fakeLister{members: []InviteOffer{offerAt(memberUri, "did:plc:akshay")}}
+			lister := &fakeLister{collabs: []InviteOffer{offerAt(collabUri, "did:plc:akshay")}}
 			s := newTestInviteSync(t, lister)
 			s.Reconcile(context.Background(), invitee)
 			if got := len(inviteRows(t, s, invitee)); got != 1 {
@@ -191,13 +156,13 @@ func TestReconcileDeletesOnlyWhatBobbinVouchesFor(t *testing.T) {
 
 func TestReconcileDeletesOncePendingKnotIsRead(t *testing.T) {
 	lister := &fakeLister{
-		members: []InviteOffer{offerAt(memberUri, "did:plc:akshay")},
+		collabs: []InviteOffer{offerAt(collabUri, "did:plc:akshay")},
 		pending: []string{knotDid},
 	}
 	s := newTestInviteSync(t, lister)
 	s.Reconcile(context.Background(), invitee)
 
-	lister.members, lister.pending = nil, nil
+	lister.collabs, lister.pending = nil, nil
 	expire(s, invitee)
 	s.Reconcile(context.Background(), invitee)
 
@@ -207,17 +172,17 @@ func TestReconcileDeletesOncePendingKnotIsRead(t *testing.T) {
 }
 
 func TestReconcileReofferAfterWithdrawal(t *testing.T) {
-	lister := &fakeLister{members: []InviteOffer{offerAt(memberUri, "did:plc:akshay")}}
+	lister := &fakeLister{collabs: []InviteOffer{offerAt(collabUri, "did:plc:akshay")}}
 	s := newTestInviteSync(t, lister)
 	s.Reconcile(context.Background(), invitee)
 
-	lister.members = nil
+	lister.collabs = nil
 	expire(s, invitee)
 	s.Reconcile(context.Background(), invitee)
 
-	reoffer := offerAt(memberUri, "did:plc:akshay")
+	reoffer := offerAt(collabUri, "did:plc:akshay")
 	reoffer.CreatedAt = time.Date(2026, 8, 31, 9, 15, 0, 0, time.UTC)
-	lister.members = []InviteOffer{reoffer}
+	lister.collabs = []InviteOffer{reoffer}
 	expire(s, invitee)
 	s.Reconcile(context.Background(), invitee)
 
@@ -231,7 +196,7 @@ func TestReconcileReofferAfterWithdrawal(t *testing.T) {
 }
 
 func TestReconcileSkipsSelfInvite(t *testing.T) {
-	s := newTestInviteSync(t, &fakeLister{members: []InviteOffer{offerAt(memberUri, invitee)}})
+	s := newTestInviteSync(t, &fakeLister{collabs: []InviteOffer{offerAt(collabUri, invitee)}})
 
 	s.Reconcile(context.Background(), invitee)
 
@@ -253,14 +218,14 @@ func TestReconcileAsksBobbinOncePerWindow(t *testing.T) {
 		}()
 	}
 	racers.Wait()
-	if got := calls.Load(); got != 2 {
-		t.Fatalf("listings across 16 concurrent bells = %d, want 2 (one pass, knot and repo)", got)
+	if got := calls.Load(); got != 1 {
+		t.Fatalf("listings across 16 concurrent bells = %d, want 1 (one pass)", got)
 	}
 
 	expire(s, invitee)
 	s.Reconcile(context.Background(), invitee)
-	if got := calls.Load(); got != 4 {
-		t.Fatalf("listings once window passes = %d, want 4", got)
+	if got := calls.Load(); got != 2 {
+		t.Fatalf("listings once window passes = %d, want 2", got)
 	}
 }
 

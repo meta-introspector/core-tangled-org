@@ -7,29 +7,16 @@ import {
 	mainSchema as acceptCollaborationSchema,
 	type $input as CollaborationInput
 } from "$lib/api/lexicons/types/sh/tangled/repo/acceptCollaboration";
-import {
-	mainSchema as acceptMembershipSchema,
-	type $input as MembershipInput
-} from "$lib/api/lexicons/types/sh/tangled/knot/acceptMembership";
 import type * as CollaboratorAcceptance from "$lib/api/lexicons/types/sh/tangled/repo/collaboratorAcceptance";
-import type * as MemberAcceptance from "$lib/api/lexicons/types/sh/tangled/knot/memberAcceptance";
 import { toResponseError } from "$lib/api/_request";
 import { putRecord } from "$lib/api/write";
 
 const ACCEPTANCES: {
-	membership: {
-		collection: MemberAcceptance.Main["$type"];
-		procedure: typeof acceptMembershipSchema.nsid;
-	};
 	collaboration: {
 		collection: CollaboratorAcceptance.Main["$type"];
 		procedure: typeof acceptCollaborationSchema.nsid;
 	};
 } = {
-	membership: {
-		collection: "sh.tangled.knot.memberAcceptance",
-		procedure: acceptMembershipSchema.nsid
-	},
 	collaboration: {
 		collection: "sh.tangled.repo.collaboratorAcceptance",
 		procedure: acceptCollaborationSchema.nsid
@@ -116,7 +103,7 @@ export const acceptOffer = async (
 			signal: AbortSignal.timeout(MINT_DEADLINE_MS)
 		})
 	);
-	const body: MembershipInput & CollaborationInput = { acceptance: uri };
+	const body: CollaborationInput = { acceptance: uri };
 	const response = await refusing("call", () =>
 		fetch(new URL(`/xrpc/${procedure}`, offer.knot), {
 			method: "POST",

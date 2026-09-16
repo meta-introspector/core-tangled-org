@@ -75,14 +75,15 @@ func TestCreateNotificationDedupe(t *testing.T) {
 	}
 }
 
-const inviteUri = "at://did:web:knot.example/sh.tangled.knot.memberInvite/did:plc:alice"
+const inviteUri = "at://did:plc:scallop/sh.tangled.repo.collaboratorInvite/did:plc:alice"
 
 func inviteOffer(recipientDid string) *models.Notification {
 	return &models.Notification{
 		RecipientDid: recipientDid,
 		AtUri:        inviteUri,
-		Type:         models.NotificationTypeKnotInvited,
+		Type:         models.NotificationTypeCollaboratorInvited,
 		ActorDid:     "did:plc:admin",
+		RepoDid:      "did:plc:scallop",
 		KnotDid:      "did:web:knot.example",
 	}
 }

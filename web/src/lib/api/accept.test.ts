@@ -8,33 +8,18 @@ import type * as Accept from "$lib/api/accept";
 
 const agent = { sub: "did:plc:limpet" } as unknown as OAuthUserAgent;
 const KNOT = "knot.oyster.cafe";
-const KNOT_DID = "did:web:knot.oyster.cafe";
 const REPO_DID = "did:plc:scallop";
 
-const offers: Record<"membership" | "collaboration", NotificationOffer> = {
-	membership: {
-		kind: "membership",
-		knot: new URL(`https://${KNOT}`),
-		subject: KNOT_DID as DidRkey
-	},
-	collaboration: {
-		kind: "collaboration",
-		knot: new URL(`https://${KNOT}`),
-		subject: REPO_DID as DidRkey
-	}
+const offer: NotificationOffer = {
+	kind: "collaboration",
+	knot: new URL(`https://${KNOT}`),
+	subject: REPO_DID as DidRkey
 };
 
-const WRITES = {
-	membership: {
-		collection: "sh.tangled.knot.memberAcceptance",
-		procedure: "sh.tangled.knot.acceptMembership",
-		key: KNOT_DID
-	},
-	collaboration: {
-		collection: "sh.tangled.repo.collaboratorAcceptance",
-		procedure: "sh.tangled.repo.acceptCollaboration",
-		key: REPO_DID
-	}
+const WRITE = {
+	collection: "sh.tangled.repo.collaboratorAcceptance",
+	procedure: "sh.tangled.repo.acceptCollaboration",
+	key: REPO_DID
 };
 
 interface Write {
@@ -91,61 +76,58 @@ const load = async (faults: Faults = {}) => {
 const refusing = async (faults: Faults = {}, knot?: typeof globalThis.fetch) => {
 	const harness = await load(faults);
 	const thrown = await harness.accept
-		.acceptOffer(agent, offers.membership, knot ?? harness.knot)
+		.acceptOffer(agent, offer, knot ?? harness.knot)
 		.catch((cause: unknown) => cause);
 	expect(thrown).toBeInstanceOf(harness.accept.OfferRefused);
 	return { refused: thrown as Accept.OfferRefused, ...harness };
 };
 
 describe("accepting an offer", () => {
-	it.each(["membership", "collaboration"] as const)(
-		"a %s acceptance lands under its own subject, and the knot takes the uri under a fresh token",
-		async (kind) => {
-			const { accept, writes, minted, calls, steps, knot } = await load();
-			const { collection, procedure, key } = WRITES[kind];
+	it("the acceptance lands under its own subject, and the knot takes the uri under a fresh token", async () => {
+		const { accept, writes, minted, calls, steps, knot } = await load();
+		const { collection, procedure, key } = WRITE;
 
-			await accept.acceptOffer(agent, offers[kind], knot);
+		await accept.acceptOffer(agent, offer, knot);
 
-			expect(steps).toEqual(["record", "token", "call"]);
-			expect(writes[0]).toMatchObject({
-				repo: agent.sub,
-				collection,
-				rkey: key,
-				record: { $type: collection }
-			});
-			expect(Number.isFinite(Date.parse(writes[0].record.createdAt))).toBe(true);
-			expect(minted[0]).toMatchObject({ aud: key, lxm: procedure });
-			expect(minted[0].signal).toBeInstanceOf(AbortSignal);
-			expect(calls[0].url).toBe(`https://${KNOT}/xrpc/${procedure}`);
-			expect(JSON.parse(String(calls[0].init.body))).toEqual({
-				acceptance: `at://${agent.sub}/${collection}/${key}`
-			});
-			expect(new Headers(calls[0].init.headers).get("authorization")).toBe(
-				`Bearer token-for-${key}`
-			);
-			expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
-		}
-	);
+		expect(steps).toEqual(["record", "token", "call"]);
+		expect(writes[0]).toMatchObject({
+			repo: agent.sub,
+			collection,
+			rkey: key,
+			record: { $type: collection }
+		});
+		expect(Number.isFinite(Date.parse(writes[0].record.createdAt))).toBe(true);
+		expect(minted[0]).toMatchObject({ aud: key, lxm: procedure });
+		expect(minted[0].signal).toBeInstanceOf(AbortSignal);
+		expect(calls[0].url).toBe(`https://${KNOT}/xrpc/${procedure}`);
+		expect(JSON.parse(String(calls[0].init.body))).toEqual({
+			acceptance: `at://${agent.sub}/${collection}/${key}`
+		});
+		expect(new Headers(calls[0].init.headers).get("authorization")).toBe(
+			`Bearer token-for-${key}`
+		);
+		expect(calls[0].init.signal).toBeInstanceOf(AbortSignal);
+	});
 
 	it("xrpc url keeps the knot's port but drops its path", async () => {
 		const { accept, calls, knot } = await load();
 
 		await accept.acceptOffer(
 			agent,
-			{ ...offers.membership, knot: new URL(`https://${KNOT}:8443/ignored`) },
+			{ ...offer, knot: new URL(`https://${KNOT}:8443/ignored`) },
 			knot
 		);
 
-		expect(calls[0].url).toBe(`https://${KNOT}:8443/xrpc/sh.tangled.knot.acceptMembership`);
+		expect(calls[0].url).toBe(`https://${KNOT}:8443/xrpc/${WRITE.procedure}`);
 	});
 
 	it("a second accept rewrites the same record key", async () => {
 		const { accept, writes, knot } = await load();
 
-		await accept.acceptOffer(agent, offers.membership, knot);
-		await accept.acceptOffer(agent, offers.membership, knot);
+		await accept.acceptOffer(agent, offer, knot);
+		await accept.acceptOffer(agent, offer, knot);
 
-		expect(writes.map((write) => write.rkey)).toEqual([KNOT_DID, KNOT_DID]);
+		expect(writes.map((write) => write.rkey)).toEqual([REPO_DID, REPO_DID]);
 	});
 });
 
@@ -166,7 +148,7 @@ describe("OfferRefused owns the step that failed", () => {
 	});
 
 	it("the knot's 403 arrives as the cause when the call fails", async () => {
-		const message = "no membership offer for you on this knot";
+		const message = "no collaboration offer for you on this repo";
 		const knot = vi.fn<typeof globalThis.fetch>(
 			async () =>
 				new Response(JSON.stringify({ error: "Forbidden", message }), {
@@ -220,8 +202,8 @@ describe("OfferRefused's sentence, stage by stage", () => {
 		["call", null, `${KNOT} didn't answer. Your acceptance is stored, so try again.`],
 		[
 			"call",
-			"no membership offer for you on this knot",
-			"no membership offer for you on this knot"
+			"no collaboration offer for you on this repo",
+			"no collaboration offer for you on this repo"
 		]
 	] as const)("%s stage against %s", async (stage, description, expected) => {
 		const { accept } = await load();
@@ -233,33 +215,23 @@ describe("OfferRefused's sentence, stage by stage", () => {
 						data: { error: "Forbidden", message: description }
 					});
 
-		expect(new accept.OfferRefused(stage, cause).sentence(offers.membership.knot)).toBe(
-			expected
-		);
+		expect(new accept.OfferRefused(stage, cause).sentence(offer.knot)).toBe(expected);
 	});
 });
 describe("permissions an offer needs", () => {
-	it("all live in the client metadata, so fresh logins can accept either kind", async () => {
+	it("all live in the client metadata, so fresh logins can accept", async () => {
 		const { accept } = await load();
 
-		expect(
-			missingPermissions(oauthMetadata.scope, accept.permissionsFor(offers.membership))
-		).toEqual([]);
-		expect(
-			missingPermissions(oauthMetadata.scope, accept.permissionsFor(offers.collaboration))
-		).toEqual([]);
+		expect(missingPermissions(oauthMetadata.scope, accept.permissionsFor(offer))).toEqual([]);
 	});
 
-	it.each(["membership", "collaboration"] as const)(
-		"a %s writes one collection and calls one procedure",
-		async (kind) => {
-			const { accept } = await load();
-			const { collection, procedure, key } = WRITES[kind];
+	it("an offer writes one collection and calls one procedure", async () => {
+		const { accept } = await load();
+		const { collection, procedure, key } = WRITE;
 
-			expect(accept.permissionsFor(offers[kind])).toEqual([
-				{ resource: "repo", collection, actions: ["create", "update"] },
-				{ resource: "rpc", lxm: procedure, aud: key }
-			]);
-		}
-	);
+		expect(accept.permissionsFor(offer)).toEqual([
+			{ resource: "repo", collection, actions: ["create", "update"] },
+			{ resource: "rpc", lxm: procedure, aud: key }
+		]);
+	});
 });

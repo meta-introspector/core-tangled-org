@@ -18,13 +18,6 @@ const summary = (overrides: Partial<NotificationSummary> = {}): NotificationSumm
 	...overrides
 });
 
-const knotOffer = summary({
-	type: "knot_invited",
-	knot: { did: "did:web:knot.test", domain: "knot.test" },
-	repo: undefined,
-	subject: undefined
-});
-
 describe("notificationHref", () => {
 	it("links a named repo issue to its owner/repo path", () => {
 		expect(notificationHref(summary())).toBe(
@@ -48,10 +41,6 @@ describe("notificationHref", () => {
 		expect(notificationHref(summary({ repo: undefined }))).toBe("/alice.test");
 	});
 
-	it("links knot offer at admin who made it, because knot pages don't exist yet", () => {
-		expect(notificationHref(knotOffer)).toBe("/alice.test");
-	});
-
 	it("links collaboration offer to its repository", () => {
 		expect(
 			notificationHref(summary({ type: "collaborator_invited", subject: undefined }))
@@ -60,7 +49,11 @@ describe("notificationHref", () => {
 });
 
 describe("notificationTarget", () => {
-	it("titles knot offer with knot's domain", () => {
-		expect(notificationTarget(knotOffer)).toBe("knot.test");
+	it("titles a row with owner/repo", () => {
+		expect(notificationTarget(summary())).toBe("alice.test/core");
+	});
+
+	it("leaves a repo-less row untitled", () => {
+		expect(notificationTarget(summary({ repo: undefined }))).toBe("");
 	});
 });

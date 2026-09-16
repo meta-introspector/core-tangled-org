@@ -17,8 +17,7 @@ const dave = { did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn", handle: "dave.tngl.sh" }
 
 const core = { ownerHandle: "tangled.org", name: "core" };
 const knot = { ownerHandle: "tangled.org", name: "knot" };
-const knotHost = { did: "did:web:knot.tangled.sh", domain: "knot.tangled.sh" };
-const knotUrl = new URL(`https://${knotHost.domain}`);
+const knotUrl = new URL("https://knot.tangled.sh");
 
 const subjectUri = (kind: "issue" | "pull", number: string) =>
 	`at://did:plc:mock/sh.tangled.repo.${kind}/${number}`;
@@ -115,16 +114,6 @@ export const notifications: NotificationSummary[] = [
 			number: "208",
 			title: "appview: resolve handles inside the timeline feed"
 		}
-	},
-	{
-		uri: `at://mock/notif/${16}`,
-		id: 16,
-		type: "knot_invited",
-		read: false,
-		createdAt: ago(60 * 33),
-		actor: alice,
-		knot: knotHost,
-		offer: { kind: "membership", knot: knotUrl, subject: "did:web:knot.tangled.sh" as DidRkey }
 	},
 	{
 		uri: `at://mock/notif/${17}`,

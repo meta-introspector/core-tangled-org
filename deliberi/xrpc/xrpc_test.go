@@ -326,44 +326,6 @@ func onlyNotification(
 	return out.Notifications[0], out
 }
 
-func TestNotificationListEmitsKnotDid(t *testing.T) {
-	router, d, sign := newTestXrpc(t)
-
-	uri := "at://did:web:knot.example/sh.tangled.knot.memberInvite/" + testActor
-	if err := db.CreateNotification(d, &models.Notification{
-		RecipientDid: testActor,
-		AtUri:        uri,
-		Type:         models.NotificationTypeKnotInvited,
-		ActorDid:     "did:plc:akshay",
-		KnotDid:      "did:web:knot.example",
-	}); err != nil {
-		t.Fatalf("CreateNotification: %v", err)
-	}
-
-	n, out := onlyNotification(t, router, sign)
-	if n.Type != string(models.NotificationTypeKnotInvited) {
-		t.Fatalf("type = %q, want knot_invited", n.Type)
-	}
-	if n.Uri != uri {
-		t.Fatalf("uri = %q, want invite record %q", n.Uri, uri)
-	}
-	if n.ActorDid != "did:plc:akshay" {
-		t.Fatalf("actorDid = %q, want inviting admin", n.ActorDid)
-	}
-	if n.KnotDid == nil || *n.KnotDid != "did:web:knot.example" {
-		t.Fatalf("knotDid = %v, want did:web:knot.example", n.KnotDid)
-	}
-	if n.RepoDid != nil {
-		t.Fatalf("repoDid = %v on a knot offer, want absent", *n.RepoDid)
-	}
-	if n.Category != "work" {
-		t.Fatalf("category = %q, want work", n.Category)
-	}
-	if out.WorkUnreadCount != 1 {
-		t.Fatalf("workUnreadCount = %d, want 1", out.WorkUnreadCount)
-	}
-}
-
 func TestNotificationListHidesKnotOnCollaboratorOffer(t *testing.T) {
 	router, d, sign := newTestXrpc(t)
 

@@ -28,7 +28,6 @@ const (
 	NotificationTypeIssueUnassigned     NotificationType = "issue_unassigned"
 	NotificationTypePullAssigned        NotificationType = "pull_assigned"
 	NotificationTypePullUnassigned      NotificationType = "pull_unassigned"
-	NotificationTypeKnotInvited         NotificationType = "knot_invited"
 	NotificationTypeCollaboratorInvited NotificationType = "collaborator_invited"
 )
 
@@ -52,7 +51,6 @@ var WorkNotificationTypes = []NotificationType{
 	NotificationTypeIssueUnassigned,
 	NotificationTypePullAssigned,
 	NotificationTypePullUnassigned,
-	NotificationTypeKnotInvited,
 	NotificationTypeCollaboratorInvited,
 }
 
@@ -114,8 +112,6 @@ func (n *Notification) Icon() string {
 		return "user-round-arrow-forward"
 	case NotificationTypeIssueUnassigned, NotificationTypePullUnassigned:
 		return "user-round-minus"
-	case NotificationTypeKnotInvited:
-		return "server"
 	case NotificationTypeCollaboratorInvited:
 		return "users-round"
 	default:
@@ -132,7 +128,7 @@ func (n *Notification) URL(res *idresolver.Resolver) string {
 	}
 
 	switch n.Type {
-	case NotificationTypeFollowed, NotificationTypeKnotInvited:
+	case NotificationTypeFollowed:
 		return "/" + resolve(n.ActorDid)
 	}
 	if n.RepoDid == "" || n.RepoName == "" {

@@ -219,6 +219,12 @@ func runMigrations(conn *sql.Conn, logger *slog.Logger) error {
 	}); err != nil {
 		return err
 	}
+	if err := orm.RunMigration(conn, logger, "drop-knot-invited-notifications", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`delete from notifications where type = 'knot_invited'`)
+		return err
+	}); err != nil {
+		return err
+	}
 	return nil
 }
 

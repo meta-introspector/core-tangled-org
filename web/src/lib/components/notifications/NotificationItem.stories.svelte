@@ -9,8 +9,7 @@
 	const starred = notifications[2];
 	const merged = notifications[6];
 	const followed = notifications[4];
-	const knotInvite = notifications[7];
-	const collaboratorInvite = notifications[8];
+	const collaboratorInvite = notifications[7];
 
 	const { Story } = defineMeta({
 		title: "Notifications/NotificationItem",
@@ -24,7 +23,7 @@
 	const frame =
 		"grid grid-cols-[auto_1fr_auto] gap-x-4 divide-y divide-border-default overflow-hidden rounded-sm border border-border-default";
 
-	const withdrawn = "no membership offer for you on this knot";
+	const withdrawn = "no collaboration offer for you on this repo";
 
 	const acceptancePublished = (pathname: string, init: RequestInit): Response => {
 		if (pathname.includes("getServiceAuth")) {
@@ -94,12 +93,6 @@
 	{/snippet}
 </Story>
 
-<Story name="Knot invite" args={{ notification: knotInvite }} parameters={{ auth: true }}>
-	{#snippet template(args)}
-		<div class={frame}><NotificationItem {...args} /></div>
-	{/snippet}
-</Story>
-
 <Story
 	name="Collaboration invite"
 	args={{ notification: collaboratorInvite }}
@@ -112,7 +105,7 @@
 
 <Story
 	name="Invite on a session minted before the scopes"
-	args={{ notification: knotInvite }}
+	args={{ notification: collaboratorInvite }}
 	parameters={{ auth: { scope: "atproto repo:sh.tangled.knot" } }}
 >
 	{#snippet template(args)}
@@ -122,7 +115,7 @@
 
 <Story
 	name="Invite with no session behind it"
-	args={{ notification: knotInvite }}
+	args={{ notification: collaboratorInvite }}
 	parameters={{ auth: false }}
 >
 	{#snippet template(args)}
@@ -131,7 +124,7 @@
 </Story>
 <Story
 	name="Accepted"
-	args={{ notification: knotInvite }}
+	args={{ notification: collaboratorInvite }}
 	parameters={{ auth: { respond: acceptancePublished } }}
 	play={async ({ canvasElement }) =>
 		withKnot(new Response(null, { status: 200 }), async (calls) => {
@@ -139,7 +132,7 @@
 			await userEvent.click(canvas.getByRole("button", { name: "Accept" }));
 			await waitFor(() => expect(canvas.getByText("Accepted")).toBeVisible());
 			expect(calls).toEqual([
-				"https://knot.tangled.sh/xrpc/sh.tangled.knot.acceptMembership"
+				"https://knot.tangled.sh/xrpc/sh.tangled.repo.acceptCollaboration"
 			]);
 		})}
 >
@@ -150,7 +143,7 @@
 
 <Story
 	name="Offer withdrawn mid-flight"
-	args={{ notification: knotInvite }}
+	args={{ notification: collaboratorInvite }}
 	parameters={{ auth: { respond: acceptancePublished } }}
 	play={async ({ canvasElement }) =>
 		withKnot(

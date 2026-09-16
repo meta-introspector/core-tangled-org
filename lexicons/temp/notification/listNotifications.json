@@ -86,11 +86,6 @@
           "format": "did",
           "description": "DID of the related repository, if applicable."
         },
-        "knotDid": {
-          "type": "string",
-          "format": "did",
-          "description": "did:web of knot that offered membership. Only knot_invited has it for now! Though in future more notifs may use it."
-        },
         "issueAt": {
           "type": "string",
           "format": "at-uri",

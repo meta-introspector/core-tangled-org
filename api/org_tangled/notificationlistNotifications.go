@@ -23,8 +23,6 @@ type TempNotificationListNotifications_Notification struct {
 	CreatedAt string `json:"createdAt" cborgen:"createdAt"`
 	// issueAt: AT-URI of the related org.tangled.issue.issue record, if applicable.
 	IssueAt *string `json:"issueAt,omitempty" cborgen:"issueAt,omitempty"`
-	// knotDid: did:web of knot that offered membership. Only knot_invited has it for now! Though in future more notifs may use it.
-	KnotDid *string `json:"knotDid,omitempty" cborgen:"knotDid,omitempty"`
 	// pullAt: AT-URI of the related org.tangled.pulls.pull record, if applicable.
 	PullAt *string `json:"pullAt,omitempty" cborgen:"pullAt,omitempty"`
 	Read   bool    `json:"read" cborgen:"read"`
