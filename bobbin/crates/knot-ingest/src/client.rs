@@ -28,9 +28,7 @@ const LIST_PAGE_LIMIT: i64 = 1000;
 const MAX_LIST_PAGES: usize = 256;
 
 const VERSION_NSID: &str = "sh.tangled.knot.version";
-const LIST_MEMBERS_NSID: &str = "sh.tangled.knot.listMembers";
 const LIST_COLLABORATORS_NSID: &str = "sh.tangled.repo.listCollaborators";
-const LIST_MEMBER_INVITES_NSID: &str = "sh.tangled.knot.listMemberInvites";
 const LIST_COLLABORATOR_INVITES_NSID: &str = "sh.tangled.repo.listCollaboratorInvites";
 
 #[derive(Clone)]
@@ -179,28 +177,12 @@ impl KnotClient {
             .collect())
     }
 
-    pub async fn list_members(
-        &self,
-        host: &KnotHost,
-        knot: &Did<DefaultStr>,
-    ) -> Result<AclListing, KnotClientError> {
-        self.list(host, LIST_MEMBERS_NSID, knot).await
-    }
-
     pub async fn list_collaborators(
         &self,
         host: &KnotHost,
         repo: &Did<DefaultStr>,
     ) -> Result<AclListing, KnotClientError> {
         self.list(host, LIST_COLLABORATORS_NSID, repo).await
-    }
-
-    pub async fn list_member_invites(
-        &self,
-        host: &KnotHost,
-        knot: &Did<DefaultStr>,
-    ) -> Result<InviteListing, KnotClientError> {
-        self.list(host, LIST_MEMBER_INVITES_NSID, knot).await
     }
 
     pub async fn list_collaborator_invites(
@@ -404,12 +386,12 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_members_drains_single_page() {
+    async fn list_collaborators_drains_single_page() {
         let server = MockServer::start().await;
         let host = endpoint(&server);
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .and(query_param("subject", "did:web:knot.oyster.cafe"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
+            .and(query_param("subject", "did:plc:scallop"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [
                     {"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"},
@@ -419,8 +401,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let knot = did("did:web:knot.oyster.cafe");
-        let listing = client().list_members(&host, &knot).await.unwrap();
+        let repo = did("did:plc:scallop");
+        let listing = client().list_collaborators(&host, &repo).await.unwrap();
         assert_eq!(listing.completeness, Completeness::Complete);
         assert_eq!(
             listing.entries,
@@ -438,11 +420,11 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn list_members_drains_multiple_pages() {
+    async fn list_collaborators_drains_multiple_pages() {
         let server = MockServer::start().await;
         let host = endpoint(&server);
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
             .and(query_param("cursor", "p2"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [{"subject": "did:plc:akshay", "addedBy": "did:plc:akshay", "createdAt": "2026-06-02T00:00:00Z"}]
@@ -450,7 +432,7 @@ mod tests {
             .mount(&server)
             .await;
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [{"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"}],
                 "cursor": "p2"
@@ -458,8 +440,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let knot = did("did:web:knot.oyster.cafe");
-        let listing = client().list_members(&host, &knot).await.unwrap();
+        let repo = did("did:plc:scallop");
+        let listing = client().list_collaborators(&host, &repo).await.unwrap();
         assert_eq!(listing.completeness, Completeness::Complete);
         let subjects: Vec<_> = listing.entries.into_iter().map(|m| m.subject).collect();
         assert_eq!(
@@ -491,17 +473,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn an_invite_listing_decodes_both_facets_at_their_own_subject() {
+    async fn an_invite_listing_decodes_at_the_repo_subject() {
         let server = MockServer::start().await;
         let host = endpoint(&server);
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMemberInvites"))
-            .and(query_param("subject", "did:web:knot.oyster.cafe"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "items": [{"subject": "did:plc:limpet", "addedBy": "did:plc:akshay", "createdAt": "2026-06-04T00:00:00Z"}]
-            })))
-            .mount(&server)
-            .await;
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.repo.listCollaboratorInvites"))
             .and(query_param("subject", "did:plc:scallop"))
@@ -511,24 +485,11 @@ mod tests {
             .mount(&server)
             .await;
 
-        let members = client()
-            .list_member_invites(&host, &did("did:web:knot.oyster.cafe"))
-            .await
-            .unwrap();
-        assert_eq!(members.completeness, Completeness::Complete);
-        assert_eq!(
-            members.entries,
-            vec![InviteEntry {
-                subject: did("did:plc:limpet"),
-                added_by: did("did:plc:akshay"),
-                created_at: stamp("2026-06-04T00:00:00Z"),
-            }]
-        );
-
         let collaborators = client()
             .list_collaborator_invites(&host, &did("did:plc:scallop"))
             .await
             .unwrap();
+        assert_eq!(collaborators.completeness, Completeness::Complete);
         assert_eq!(
             collaborators.entries,
             vec![InviteEntry {
@@ -544,7 +505,7 @@ mod tests {
         let server = MockServer::start().await;
         let host = endpoint(&server);
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMemberInvites"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaboratorInvites"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [{"subject": "did:plc:limpet", "createdAt": "2026-06-04T00:00:00Z"}]
             })))
@@ -552,7 +513,7 @@ mod tests {
             .await;
 
         let rejected = client()
-            .list_member_invites(&host, &did("did:web:knot.oyster.cafe"))
+            .list_collaborator_invites(&host, &did("did:plc:scallop"))
             .await
             .is_err();
         assert!(
@@ -566,7 +527,7 @@ mod tests {
         let server = MockServer::start().await;
         let host = endpoint(&server);
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
+            .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
                 "items": [{"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"}],
                 "cursor": "more"
@@ -574,8 +535,8 @@ mod tests {
             .mount(&server)
             .await;
 
-        let knot = did("did:web:knot.oyster.cafe");
-        let listing = client().list_members(&host, &knot).await.unwrap();
+        let repo = did("did:plc:scallop");
+        let listing = client().list_collaborators(&host, &repo).await.unwrap();
         assert_eq!(
             listing.completeness,
             Completeness::Truncated,

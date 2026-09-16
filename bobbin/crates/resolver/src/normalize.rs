@@ -111,7 +111,6 @@ use bobbin_types::sh_tangled::feed::star::Star;
 use bobbin_types::sh_tangled::graph::follow::Follow;
 use bobbin_types::sh_tangled::graph::vouch::Vouch;
 use bobbin_types::sh_tangled::knot::Knot;
-use bobbin_types::sh_tangled::knot::member::Member as KnotMember;
 use bobbin_types::sh_tangled::label::definition::Definition as LabelDefinition;
 use bobbin_types::sh_tangled::label::op::Op as LabelOp;
 use bobbin_types::sh_tangled::pipeline::status::Status as PipelineStatus;
@@ -134,7 +133,6 @@ identity_normalize!(
     Follow<DefaultStr>,
     Vouch<DefaultStr>,
     Knot<DefaultStr>,
-    KnotMember<DefaultStr>,
     LabelDefinition<DefaultStr>,
     LabelOp<DefaultStr>,
     PipelineStatus<DefaultStr>,

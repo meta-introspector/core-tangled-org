@@ -57,36 +57,20 @@ describe("availableSpindles", () => {
 });
 
 describe("availableKnots", () => {
-	it("merges owned knots and memberships", async () => {
-		const pages: Record<string, unknown> = {
-			"/xrpc/sh.tangled.knot.listKnots": {
-				items: [{ uri: "at://did:plc:alice/sh.tangled.knot/owned.example", value: {} }]
-			},
-			"/xrpc/sh.tangled.knot.listMembers": {
-				items: [
-					{
-						uri: "at://did:plc:owner/sh.tangled.knot.member/one",
-						value: { domain: "member.example" }
-					},
-					{
-						uri: "at://did:web:member.example/sh.tangled.bobbin.knotMember/did:plc:alice",
-						value: {
-							subject: "did:plc:alice",
-							addedBy: "did:plc:owner",
-							createdAt: "2026-06-01T00:00:00.000Z"
-						}
-					},
-					{
-						uri: "at://did:plc:owner/sh.tangled.knot.member/two",
-						value: { domain: "owned.example" }
-					},
-					{ uri: "at://did:plc:owner/sh.tangled.knot.member/bad", value: {} }
-				]
-			}
-		};
+	it("offers the shared knot alongside the knots this account owns", async () => {
 		const fetch = vi.fn<typeof globalThis.fetch>(async (input) => {
 			const asked = new URL(String(input));
-			const page = pages[asked.pathname];
+			const page =
+				asked.pathname === "/xrpc/sh.tangled.knot.listKnots"
+					? {
+							items: [
+								{
+									uri: "at://did:plc:alice/sh.tangled.knot/owned.example",
+									value: {}
+								}
+							]
+						}
+					: null;
 			return new Response(JSON.stringify(page ?? { error: "MethodNotImplemented" }), {
 				status: page ? 200 : 501,
 				headers: { "content-type": "application/json" }
@@ -95,15 +79,24 @@ describe("availableKnots", () => {
 		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.oyster.cafe", fetch });
 
 		await expect(availableKnots(ctx, did)).resolves.toEqual([
-			"member.example",
+			"knot2.tngl.boltless.dev",
 			"owned.example"
 		]);
 		expect(fetch.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
-			"/xrpc/sh.tangled.knot.listKnots",
-			"/xrpc/sh.tangled.knot.listMembers"
+			"/xrpc/sh.tangled.knot.listKnots"
 		]);
-		expect(String(fetch.mock.calls[1][0])).toBe(
-			"https://bobbin.oyster.cafe/xrpc/sh.tangled.knot.listMembers?subject=did%3Aplc%3Aalice&limit=1000"
+	});
+
+	it("still offers the shared knot when this account owns none", async () => {
+		const fetch = vi.fn<typeof globalThis.fetch>(
+			async () =>
+				new Response(JSON.stringify({ items: [] }), {
+					status: 200,
+					headers: { "content-type": "application/json" }
+				})
 		);
+		const ctx = createBobbinClient({ serviceUrl: "https://bobbin.oyster.cafe", fetch });
+
+		await expect(availableKnots(ctx, did)).resolves.toEqual(["knot2.tngl.boltless.dev"]);
 	});
 });

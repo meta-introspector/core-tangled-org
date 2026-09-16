@@ -8,10 +8,8 @@ use jacquard_common::types::string::AtUri;
 use crate::edges::Edge;
 use crate::ids::{SubjectRef, nsid_static};
 
-pub const KNOT_MEMBER_COLLECTION: &str = "sh.tangled.bobbin.knotMember";
 pub const KNOT_COLLABORATOR_COLLECTION: &str = "sh.tangled.bobbin.knotCollaborator";
 
-const KNOT_MEMBER_KIND: &str = "sh.tangled.knot.member";
 const REPO_COLLABORATOR_KIND: &str = "sh.tangled.repo.collaborator";
 
 const DID_WEB_PREFIX: &str = "did:web:";
@@ -43,10 +41,6 @@ impl fmt::Display for KnotHostKey {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum KnotOwnedSource {
-    Member {
-        knot: Did<DefaultStr>,
-        subject: Did<DefaultStr>,
-    },
     Collaborator {
         repo: Did<DefaultStr>,
         subject: Did<DefaultStr>,
@@ -65,21 +59,6 @@ pub fn host_to_knot_did(host: &str) -> Option<Did<DefaultStr>> {
     Did::new_owned(format!("{DID_WEB_PREFIX}{}", host.replace(':', "%3A"))).ok()
 }
 
-pub fn knot_did_host(knot: &Did<DefaultStr>) -> Option<String> {
-    let encoded = knot.as_ref().strip_prefix(DID_WEB_PREFIX)?;
-    if encoded.is_empty() {
-        return None;
-    }
-    Some(encoded.replace("%3A", ":"))
-}
-
-pub fn member_source(
-    knot: &Did<DefaultStr>,
-    subject: &Did<DefaultStr>,
-) -> Option<AtUri<DefaultStr>> {
-    build_source(knot.as_ref(), KNOT_MEMBER_COLLECTION, subject.as_ref())
-}
-
 pub fn collaborator_source(
     repo: &Did<DefaultStr>,
     subject: &Did<DefaultStr>,
@@ -89,24 +68,6 @@ pub fn collaborator_source(
         KNOT_COLLABORATOR_COLLECTION,
         subject.as_ref(),
     )
-}
-
-pub fn member_upsert(
-    knot: &Did<DefaultStr>,
-    subject: &Did<DefaultStr>,
-    created_micros: u64,
-) -> Option<(AtUri<DefaultStr>, Vec<Edge>)> {
-    let source = member_source(knot, subject)?;
-    let edge = Edge {
-        kind: nsid_static(KNOT_MEMBER_KIND),
-        subject: SubjectRef::Did(subject.clone()),
-        source: source.clone(),
-        sort_micros: created_micros,
-    };
-    Some((
-        source,
-        crate::edges::subject_keyed_mirror(edge, SubjectRef::Did(knot.clone())),
-    ))
 }
 
 pub fn collaborator_upsert(
@@ -129,25 +90,17 @@ pub fn collaborator_upsert(
 
 pub fn decode_knot_owned_source(source: &AtUri<DefaultStr>) -> Option<KnotOwnedSource> {
     let collection = source.collection()?;
-    let collection = collection.as_ref();
-    if collection != KNOT_MEMBER_COLLECTION && collection != KNOT_COLLABORATOR_COLLECTION {
+    if collection.as_ref() != KNOT_COLLABORATOR_COLLECTION {
         return None;
     }
     let AtIdentifier::Did(authority) = source.authority() else {
         return None;
     };
     let subject = Did::new_owned(source.rkey()?.as_ref()).ok()?;
-    match collection {
-        KNOT_MEMBER_COLLECTION => Some(KnotOwnedSource::Member {
-            knot: Did::new_owned(authority.as_ref()).ok()?,
-            subject,
-        }),
-        KNOT_COLLABORATOR_COLLECTION => Some(KnotOwnedSource::Collaborator {
-            repo: Did::new_owned(authority.as_ref()).ok()?,
-            subject,
-        }),
-        _ => None,
-    }
+    Some(KnotOwnedSource::Collaborator {
+        repo: Did::new_owned(authority.as_ref()).ok()?,
+        subject,
+    })
 }
 
 fn build_source(authority: &str, collection: &str, rkey: &str) -> Option<AtUri<DefaultStr>> {
@@ -167,17 +120,15 @@ mod tests {
     }
 
     #[test]
-    fn host_did_round_trips() {
+    fn host_becomes_a_did_web() {
         let knot = host_to_knot_did("oyster.cafe").unwrap();
         assert_eq!(knot.as_ref(), "did:web:oyster.cafe");
-        assert_eq!(knot_did_host(&knot), Some("oyster.cafe".to_owned()));
     }
 
     #[test]
-    fn host_did_round_trips_with_port() {
+    fn host_with_a_port_becomes_a_did_web() {
         let knot = host_to_knot_did("oyster.cafe:3000").unwrap();
         assert_eq!(knot.as_ref(), "did:web:oyster.cafe%3A3000");
-        assert_eq!(knot_did_host(&knot), Some("oyster.cafe:3000".to_owned()));
     }
 
     #[test]
@@ -216,21 +167,6 @@ mod tests {
     }
 
     #[test]
-    fn member_source_round_trips() {
-        let knot = host_to_knot_did("oyster.cafe").unwrap();
-        let subject = did("did:plc:nel");
-        let source = member_source(&knot, &subject).expect("build member source");
-        assert_eq!(
-            source.as_ref(),
-            "at://did:web:oyster.cafe/sh.tangled.bobbin.knotMember/did:plc:nel"
-        );
-        assert_eq!(
-            decode_knot_owned_source(&source),
-            Some(KnotOwnedSource::Member { knot, subject })
-        );
-    }
-
-    #[test]
     fn collaborator_source_round_trips() {
         let repo = did("did:plc:scallop");
         let subject = did("did:plc:olaren");
@@ -246,41 +182,15 @@ mod tests {
     }
 
     #[test]
-    fn decode_ignores_legacy_pds_member_record() {
-        let source = at("at://did:plc:nel/sh.tangled.knot.member/abcabcabcabcz");
+    fn decode_ignores_pds_mirrored_record() {
+        let source = at("at://did:plc:nel/sh.tangled.repo.collaborator/abcabcabcabcz");
         assert_eq!(decode_knot_owned_source(&source), None);
     }
 
     #[test]
     fn decode_ignores_handle_authority() {
-        let source = at("at://oyster.cafe/sh.tangled.bobbin.knotMember/did:plc:nel");
+        let source = at("at://oyster.cafe/sh.tangled.bobbin.knotCollaborator/did:plc:nel");
         assert_eq!(decode_knot_owned_source(&source), None);
-    }
-
-    #[test]
-    fn member_upsert_builds_primary_and_knot_mirror_edges() {
-        let knot = host_to_knot_did("oyster.cafe").unwrap();
-        let subject = did("did:plc:nel");
-        let (source, edges) =
-            member_upsert(&knot, &subject, 1_700_000_000_000_000).expect("build member upsert");
-        assert_eq!(edges.len(), 2);
-
-        let primary = &edges[0];
-        assert_eq!(primary.kind.as_ref(), "sh.tangled.knot.member");
-        assert_eq!(primary.subject, SubjectRef::Did(subject.clone()));
-        assert_eq!(primary.source, source);
-        assert_eq!(primary.sort_micros, 1_700_000_000_000_000);
-
-        let mirror = &edges[1];
-        assert_eq!(mirror.kind.as_ref(), "sh.tangled.knot.member.by");
-        assert_eq!(mirror.subject, SubjectRef::Did(knot.clone()));
-        assert_eq!(mirror.source, source);
-        assert_eq!(mirror.sort_micros, 1_700_000_000_000_000);
-
-        assert_eq!(
-            decode_knot_owned_source(&source),
-            Some(KnotOwnedSource::Member { knot, subject })
-        );
     }
 
     #[test]

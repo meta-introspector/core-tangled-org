@@ -17,10 +17,10 @@ use tokio::sync::mpsc;
 use crate::client::{
     AclEntry, Completeness, InviteEntry, KnotClient, KnotClientError, Listing, knot_endpoint,
 };
-use crate::firehose::{InviteOp, InviteTarget};
+use crate::firehose::InviteOp;
 use crate::gate::CapabilityGate;
 use crate::registry::KnotRegistry;
-use crate::roster::{AclKind, Applied, Assertion, Roster, Scope, Source};
+use crate::roster::{AclKind, Applied, Assertion, Roster, Source};
 use crate::stream::{Feed, FeedHandler, StreamConfig, run_stream};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(30);
@@ -187,26 +187,22 @@ impl FeedHandler for KnotHandlers {
 
     fn invite_op(&self, op: InviteOp) {
         let InviteOp {
-            target,
+            repo,
             invitee,
             offer,
         } = op;
-        let scope = match &target {
-            InviteTarget::Knot => Scope::Knot,
-            InviteTarget::Repo(repo) => Scope::Repo(repo),
-        };
         let mut roster = self.roster.lock();
         match offer {
             Some(offer) => roster.apply(
                 Assertion::Invite {
-                    scope,
+                    repo: &repo,
                     invited_by: offer.invited_by,
                 },
                 invitee,
                 offer.offered_at,
                 Source::Firehose,
             ),
-            None => roster.retire(AclKind::invite(scope), invitee),
+            None => roster.retire(AclKind::invite(&repo), invitee),
         }
     }
 }
@@ -304,12 +300,6 @@ async fn apply_batch(ctx: &ReconcileCtx<'_>, batch: NudgeBatch) {
 async fn reconcile_once(ctx: &ReconcileCtx<'_>) {
     let horizon = ctx.roster.lock().applied();
 
-    let members = ctx.client.list_members(ctx.endpoint, ctx.knot).await;
-    reconcile_listing(ctx, Scope::Knot, members, horizon);
-
-    let invited = ctx.client.list_member_invites(ctx.endpoint, ctx.knot).await;
-    let offers = reconcile_listing(ctx, Scope::Knot, invited, horizon);
-
     let repo_offers = futures::stream::iter(ctx.registry.repos(ctx.host))
         .then(|repo| async move { reconcile_repo_once(ctx, &repo, horizon).await })
         .fold(
@@ -318,7 +308,7 @@ async fn reconcile_once(ctx: &ReconcileCtx<'_>) {
         )
         .await;
 
-    if offers.and(repo_offers) == Completeness::Complete {
+    if repo_offers == Completeness::Complete {
         ctx.invites.backfilled(ctx.knot);
     }
 
@@ -331,48 +321,48 @@ async fn reconcile_repo_once(
     horizon: Applied,
 ) -> Completeness {
     let collaborators = ctx.client.list_collaborators(ctx.endpoint, repo).await;
-    reconcile_listing(ctx, Scope::Repo(repo), collaborators, horizon);
+    reconcile_listing(ctx, repo, collaborators, horizon);
 
     let invited = ctx
         .client
         .list_collaborator_invites(ctx.endpoint, repo)
         .await;
-    reconcile_listing(ctx, Scope::Repo(repo), invited, horizon)
+    reconcile_listing(ctx, repo, invited, horizon)
 }
 
 trait Listed {
-    fn kind(scope: Scope<'_>) -> AclKind<'_>;
+    fn kind(repo: &Did<DefaultStr>) -> AclKind<'_>;
     fn subject(&self) -> &Did<DefaultStr>;
-    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source);
+    fn apply_to(self, roster: &mut Roster, repo: &Did<DefaultStr>, source: Source);
 }
 
 impl Listed for AclEntry {
-    fn kind(scope: Scope<'_>) -> AclKind<'_> {
-        AclKind::acl(scope)
+    fn kind(repo: &Did<DefaultStr>) -> AclKind<'_> {
+        AclKind::acl(repo)
     }
 
     fn subject(&self) -> &Did<DefaultStr> {
         &self.subject
     }
 
-    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source) {
-        roster.apply(Assertion::Acl(scope), self.subject, self.created_at, source);
+    fn apply_to(self, roster: &mut Roster, repo: &Did<DefaultStr>, source: Source) {
+        roster.apply(Assertion::Acl(repo), self.subject, self.created_at, source);
     }
 }
 
 impl Listed for InviteEntry {
-    fn kind(scope: Scope<'_>) -> AclKind<'_> {
-        AclKind::invite(scope)
+    fn kind(repo: &Did<DefaultStr>) -> AclKind<'_> {
+        AclKind::invite(repo)
     }
 
     fn subject(&self) -> &Did<DefaultStr> {
         &self.subject
     }
 
-    fn apply_to(self, roster: &mut Roster, scope: Scope<'_>, source: Source) {
+    fn apply_to(self, roster: &mut Roster, repo: &Did<DefaultStr>, source: Source) {
         roster.apply(
             Assertion::Invite {
-                scope,
+                repo,
                 invited_by: self.added_by,
             },
             self.subject,
@@ -384,11 +374,11 @@ impl Listed for InviteEntry {
 
 fn reconcile_listing<T: Listed>(
     ctx: &ReconcileCtx<'_>,
-    scope: Scope<'_>,
+    repo: &Did<DefaultStr>,
     listing: Result<Listing<T>, KnotClientError>,
     horizon: Applied,
 ) -> Completeness {
-    let kind = T::kind(scope);
+    let kind = T::kind(repo);
     let Listing {
         entries,
         completeness,
@@ -407,7 +397,7 @@ fn reconcile_listing<T: Listed>(
     let mut guard = ctx.roster.lock();
     entries
         .into_iter()
-        .for_each(|entry| entry.apply_to(&mut guard, scope, Source::Listing(horizon)));
+        .for_each(|entry| entry.apply_to(&mut guard, repo, Source::Listing(horizon)));
     if completeness == Completeness::Complete {
         guard.reap(kind, &present, horizon);
     }
@@ -417,7 +407,7 @@ fn reconcile_listing<T: Listed>(
 fn warn_unreadable(ctx: &ReconcileCtx<'_>, kind: AclKind<'_>, err: &KnotClientError) {
     tracing::warn!(
         host = %ctx.host,
-        repo = ?kind.scope.repo().map(|repo| repo.as_ref()),
+        repo = %kind.repo.as_ref(),
         listing = kind.listing(),
         error = %err,
         "knot reconcile failed"
@@ -439,13 +429,6 @@ mod tests {
 
     fn did(s: &str) -> Did<DefaultStr> {
         Did::new_owned(s).unwrap()
-    }
-
-    fn member_count(store: &EdgeStore, subject: &str) -> u64 {
-        store.count(&EdgeKey::new(
-            nsid_static("sh.tangled.knot.member"),
-            SubjectRef::Did(did(subject)),
-        ))
     }
 
     fn collaborator_count(store: &EdgeStore, repo: &str) -> u64 {
@@ -510,7 +493,8 @@ mod tests {
         }
     }
 
-    const MEMBER_INVITES: &str = "sh.tangled.knot.listMemberInvites";
+    const COLLABORATOR_INVITES: &str = "sh.tangled.repo.listCollaboratorInvites";
+    const COLLABORATORS: &str = "sh.tangled.repo.listCollaborators";
 
     async fn serve(h: &Harness, endpoint: &str, response: ResponseTemplate) {
         Mock::given(method("GET"))
@@ -534,19 +518,9 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reconcile_backfills_members_and_collaborators() {
+    async fn reconcile_backfills_collaborators() {
         let h = harness().await;
 
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "items": [
-                    {"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"},
-                    {"subject": "did:plc:akshay", "addedBy": "did:plc:akshay", "createdAt": "2026-06-02T00:00:00Z"}
-                ]
-            })))
-            .mount(&h.server)
-            .await;
         Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
             .and(query_param("subject", "did:plc:scallop"))
@@ -562,17 +536,16 @@ mod tests {
 
         reconcile_once(&h.ctx()).await;
 
-        assert_eq!(member_count(&h.store, "did:plc:boltless"), 1);
-        assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
         assert_eq!(collaborator_count(&h.store, "did:plc:scallop"), 1);
     }
 
     #[tokio::test]
-    async fn reconcile_backfills_outstanding_member_invites() {
+    async fn reconcile_backfills_outstanding_collaborator_invites() {
         let h = harness().await;
+        h.registry.observe_repo(&h.host, did("did:plc:scallop"));
         serve(
             &h,
-            MEMBER_INVITES,
+            COLLABORATOR_INVITES,
             ResponseTemplate::new(200).set_body_json(offers(&["did:plc:limpet", "did:plc:olaren"])),
         )
         .await;
@@ -588,13 +561,14 @@ mod tests {
     #[tokio::test]
     async fn completed_backfill_stops_knot_being_pending() {
         let h = harness().await;
+        h.registry.observe_repo(&h.host, did("did:plc:scallop"));
         h.invites.awaiting(h.knot.clone());
         h.invites.all_knots_discovered();
         assert_eq!(h.invites.pending(), vec![h.knot.clone()]);
 
         serve(
             &h,
-            MEMBER_INVITES,
+            COLLABORATOR_INVITES,
             ResponseTemplate::new(200).set_body_json(offers(&[])),
         )
         .await;
@@ -606,10 +580,11 @@ mod tests {
     #[tokio::test]
     async fn knot_without_invite_listings_stops_being_pending() {
         let h = harness().await;
+        h.registry.observe_repo(&h.host, did("did:plc:scallop"));
         h.invites.awaiting(h.knot.clone());
         h.invites.all_knots_discovered();
 
-        serve(&h, MEMBER_INVITES, ResponseTemplate::new(404)).await;
+        serve(&h, COLLABORATOR_INVITES, ResponseTemplate::new(404)).await;
         reconcile_once(&h.ctx()).await;
 
         assert!(
@@ -621,12 +596,13 @@ mod tests {
     #[tokio::test]
     async fn failed_backfill_leaves_only_its_own_knot_pending() {
         let h = harness().await;
+        h.registry.observe_repo(&h.host, did("did:plc:scallop"));
         h.invites.awaiting(h.knot.clone());
         h.invites.awaiting(did("did:web:knot.nel.pet"));
         h.invites.backfilled(&did("did:web:knot.nel.pet"));
         h.invites.all_knots_discovered();
 
-        serve(&h, MEMBER_INVITES, ResponseTemplate::new(500)).await;
+        serve(&h, COLLABORATOR_INVITES, ResponseTemplate::new(500)).await;
         reconcile_once(&h.ctx()).await;
 
         assert_eq!(
@@ -637,77 +613,80 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn reconcile_reaps_departed_member() {
+    async fn reconcile_reaps_departed_collaborator() {
         let h = harness().await;
+        let repo = did("did:plc:scallop");
+        h.registry.observe_repo(&h.host, repo.clone());
 
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        serve(
+            &h,
+            COLLABORATORS,
+            ResponseTemplate::new(200).set_body_json(json!({
                 "items": [
                     {"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"},
                     {"subject": "did:plc:akshay", "addedBy": "did:plc:akshay", "createdAt": "2026-06-02T00:00:00Z"}
                 ]
-            })))
-            .mount(&h.server)
-            .await;
+            })),
+        )
+        .await;
         reconcile_once(&h.ctx()).await;
-        assert_eq!(member_count(&h.store, "did:plc:boltless"), 1);
-        assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
+        assert_eq!(collaborator_count(&h.store, "did:plc:scallop"), 2);
 
         h.server.reset().await;
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        serve(
+            &h,
+            COLLABORATORS,
+            ResponseTemplate::new(200).set_body_json(json!({
                 "items": [
                     {"subject": "did:plc:akshay", "addedBy": "did:plc:akshay", "createdAt": "2026-06-02T00:00:00Z"}
                 ]
-            })))
-            .mount(&h.server)
-            .await;
+            })),
+        )
+        .await;
         reconcile_once(&h.ctx()).await;
 
         assert_eq!(
-            member_count(&h.store, "did:plc:boltless"),
-            0,
-            "a member dropped from the authoritative snapshot is reaped on reconcile"
+            collaborator_count(&h.store, "did:plc:scallop"),
+            1,
+            "a collaborator dropped from the authoritative snapshot is reaped on reconcile"
         );
-        assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
     }
 
     #[tokio::test]
-    async fn reconcile_skips_reap_when_member_list_truncated() {
+    async fn reconcile_skips_reap_when_collaborator_list_truncated() {
         let h = harness().await;
+        let repo = did("did:plc:scallop");
+        h.registry.observe_repo(&h.host, repo.clone());
 
-        Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
+        serve(
+            &h,
+            COLLABORATORS,
+            ResponseTemplate::new(200).set_body_json(json!({
                 "items": [{"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"}],
                 "cursor": "more"
-            })))
-            .mount(&h.server)
-            .await;
+            })),
+        )
+        .await;
 
-        let stayed = did("did:plc:akshay");
         {
             let mut roster = h.roster.lock();
             let taken = roster.applied();
             roster.apply(
-                Assertion::Acl(Scope::Knot),
-                stayed,
+                Assertion::Acl(&repo),
+                did("did:plc:akshay"),
                 UnixMicros::new(1_000_000),
                 Source::Listing(taken),
             );
         }
-        assert_eq!(member_count(&h.store, "did:plc:akshay"), 1);
+        assert_eq!(collaborator_count(&h.store, "did:plc:scallop"), 1);
 
         reconcile_once(&h.ctx()).await;
 
         assert_eq!(
-            member_count(&h.store, "did:plc:akshay"),
-            1,
-            "a truncated member snapshot must not reap members it could not enumerate"
+            collaborator_count(&h.store, "did:plc:scallop"),
+            2,
+            "a truncated snapshot must not reap collaborators it could not enumerate"
         );
-        assert_eq!(member_count(&h.store, "did:plc:boltless"), 1);
     }
 
     fn seed_legacy_edge(store: &EdgeStore, kind: &'static str, subject: &str, source: &str) {
@@ -728,15 +707,6 @@ mod tests {
         let h = harness().await;
 
         Mock::given(method("GET"))
-            .and(path("/xrpc/sh.tangled.knot.listMembers"))
-            .respond_with(ResponseTemplate::new(200).set_body_json(json!({
-                "items": [
-                    {"subject": "did:plc:boltless", "addedBy": "did:plc:akshay", "createdAt": "2026-06-01T00:00:00Z"}
-                ]
-            })))
-            .mount(&h.server)
-            .await;
-        Mock::given(method("GET"))
             .and(path("/xrpc/sh.tangled.repo.listCollaborators"))
             .and(query_param("subject", "did:plc:scallop"))
             .respond_with(ResponseTemplate::new(200).set_body_json(json!({
@@ -750,15 +720,6 @@ mod tests {
         let repo = did("did:plc:scallop");
         h.registry.observe_repo(&h.host, repo.clone());
 
-        let member_source = "at://did:plc:akshay/sh.tangled.knot.member/r1";
-        seed_legacy_edge(
-            &h.store,
-            "sh.tangled.knot.member",
-            "did:plc:boltless",
-            member_source,
-        );
-        h.registry
-            .note_legacy_member(AtUri::new_owned(member_source).unwrap(), &h.host);
         seed_legacy_edge(
             &h.store,
             "sh.tangled.repo.collaborator",
@@ -768,11 +729,6 @@ mod tests {
 
         reconcile_once(&h.ctx()).await;
 
-        assert_eq!(
-            member_count(&h.store, "did:plc:boltless"),
-            1,
-            "stale legacy member purged, knot-owned member kept"
-        );
         assert_eq!(
             collaborator_count(&h.store, "did:plc:scallop"),
             1,
@@ -812,12 +768,14 @@ mod tests {
     #[tokio::test]
     async fn handlers_apply_firehose_invite_straight_to_roster() {
         let h = harness().await;
+        let repo = did("did:plc:scallop");
+        h.registry.observe_repo(&h.host, repo.clone());
         let (tx, _rx) = mpsc::channel(4);
         let handlers = test_handlers(h.roster.clone(), tx);
         let invitee = did("did:plc:limpet");
 
         handlers.invite_op(InviteOp {
-            target: InviteTarget::Knot,
+            repo: repo.clone(),
             invitee: invitee.clone(),
             offer: Some(Offer {
                 invited_by: did("did:plc:akshay"),
@@ -827,7 +785,7 @@ mod tests {
         assert_eq!(h.invites.outstanding(&invitee).len(), 1);
 
         handlers.invite_op(InviteOp {
-            target: InviteTarget::Knot,
+            repo: repo.clone(),
             invitee: invitee.clone(),
             offer: None,
         });

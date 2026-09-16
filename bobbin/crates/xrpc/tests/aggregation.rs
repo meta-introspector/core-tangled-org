@@ -3168,81 +3168,6 @@ async fn list_issues_by_state_filter_narrows_results() {
 }
 
 #[tokio::test]
-async fn knot_owned_member_is_synthesized_without_slingshot() {
-    let harness = Harness::new().await;
-    let knot = bobbin_types::knot_acl::host_to_knot_did("kt.oyster.cafe").unwrap();
-    let subject = did("did:plc:boltless");
-    let created = chrono::DateTime::parse_from_rfc3339("2026-06-01T00:00:00Z").unwrap();
-    let micros = created.timestamp_micros() as u64;
-    let (source, edges) = bobbin_types::knot_acl::member_upsert(&knot, &subject, micros).unwrap();
-    harness.edges.upsert_source(&source, edges);
-    harness.promote_ready(1, 1);
-
-    let (status, body) = json_response(
-        router(harness.state.clone())
-            .oneshot(list_request(
-                "sh.tangled.knot.listMembers",
-                subject.as_ref(),
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(
-        items.len(),
-        1,
-        "synthesized member must hydrate with no slingshot mock mounted"
-    );
-    assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["value"]["domain"], json!("kt.oyster.cafe"));
-    assert_eq!(items[0]["value"]["subject"], json!("did:plc:boltless"));
-    let got = chrono::DateTime::parse_from_rfc3339(
-        items[0]["value"]["createdAt"]
-            .as_str()
-            .expect("createdAt string"),
-    )
-    .unwrap();
-    assert_eq!(got.timestamp_micros(), micros as i64);
-}
-
-#[tokio::test]
-async fn knot_owned_member_lists_by_knot_did() {
-    let harness = Harness::new().await;
-    let knot = bobbin_types::knot_acl::host_to_knot_did("kt.oyster.cafe").unwrap();
-    let subject = did("did:plc:boltless");
-    let created = chrono::DateTime::parse_from_rfc3339("2026-06-01T00:00:00Z").unwrap();
-    let micros = created.timestamp_micros() as u64;
-    let (source, edges) = bobbin_types::knot_acl::member_upsert(&knot, &subject, micros).unwrap();
-    harness.edges.upsert_source(&source, edges);
-    harness.promote_ready(1, 1);
-
-    let (status, body) = json_response(
-        router(harness.state.clone())
-            .oneshot(list_request(
-                "sh.tangled.knot.listMembersBy",
-                knot.as_ref(),
-                &[],
-            ))
-            .await
-            .unwrap(),
-    )
-    .await;
-
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().expect("items array");
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["uri"], json!(source.as_ref()));
-    assert!(items[0].get("cid").is_none());
-    assert_eq!(items[0]["value"]["domain"], json!("kt.oyster.cafe"));
-    assert_eq!(items[0]["value"]["subject"], json!("did:plc:boltless"));
-}
-
-#[tokio::test]
 async fn knot_owned_collaborator_is_synthesized_without_slingshot() {
     let harness = Harness::new().await;
     let repo = did("did:plc:scallop");
@@ -3392,20 +3317,16 @@ async fn list_recipients_empty_for_unknown_subject() {
 }
 
 const KNOT: &str = "did:web:knot.oyster.cafe";
-const MEMBER_INVITES_BY: &str = "sh.tangled.knot.listMemberInvitesBy";
 const COLLABORATOR_INVITES_BY: &str = "sh.tangled.repo.listCollaboratorInvitesBy";
 const JUNE_FIRST: u64 = 1_780_272_000_000_000;
 const JUNE_FOURTH: u64 = 1_780_531_200_000_000;
 
-fn offer(h: &Harness, repo: Option<&str>, invitee: &str, added_by: &str, micros: u64) {
+fn offer(h: &Harness, repo: &str, invitee: &str, added_by: &str, micros: u64) {
     h.invites.offer(
         did(invitee),
-        match repo {
-            None => InviteScope::Knot(did(KNOT)),
-            Some(repo) => InviteScope::Repo {
-                knot: did(KNOT),
-                repo: did(repo),
-            },
+        InviteScope {
+            knot: did(KNOT),
+            repo: did(repo),
         },
         Offer {
             invited_by: did(added_by),
@@ -3431,32 +3352,15 @@ async fn invites_body(h: &Harness, endpoint: &str, subject: &str) -> (StatusCode
 }
 
 #[tokio::test]
-async fn each_listing_serves_invitee_one_facet_of_their_offers() {
+async fn the_listing_serves_an_invitee_their_standing_offers() {
     let h = Harness::new().await;
     h.invites.all_knots_discovered();
-    offer(&h, None, "did:plc:limpet", "did:plc:akshay", JUNE_FIRST);
     offer(
         &h,
-        Some("did:plc:scallop"),
+        "did:plc:scallop",
         "did:plc:limpet",
         "did:plc:boltless",
         JUNE_FOURTH,
-    );
-
-    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
-    assert_eq!(status, StatusCode::OK);
-    assert_eq!(
-        body,
-        json!({
-            "items": [{
-                "uri": "at://did:web:knot.oyster.cafe/sh.tangled.knot.memberInvite/did:plc:limpet",
-                "knot": KNOT,
-                "addedBy": "did:plc:akshay",
-                "createdAt": "2026-06-01T00:00:00.000000Z",
-            }],
-            "pending": [],
-            "truncated": false,
-        })
     );
 
     let (status, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
@@ -3478,7 +3382,7 @@ async fn each_listing_serves_invitee_one_facet_of_their_offers() {
 async fn index_still_finding_its_knots_answers_warming() {
     let h = Harness::new().await;
 
-    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    let (status, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
 
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(
@@ -3492,9 +3396,15 @@ async fn unread_knot_goes_into_pending_and_answer_still_serves() {
     let h = Harness::new().await;
     h.invites.all_knots_discovered();
     h.invites.awaiting(did(KNOT));
-    offer(&h, None, "did:plc:limpet", "did:plc:akshay", JUNE_FIRST);
+    offer(
+        &h,
+        "did:plc:scallop",
+        "did:plc:limpet",
+        "did:plc:akshay",
+        JUNE_FIRST,
+    );
 
-    let (status, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    let (status, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(
         body["pending"],
@@ -3504,7 +3414,7 @@ async fn unread_knot_goes_into_pending_and_answer_still_serves() {
     assert_eq!(body["items"].as_array().unwrap().len(), 1);
 
     h.invites.backfilled(&did(KNOT));
-    let (_, body) = invites_body(&h, MEMBER_INVITES_BY, "did:plc:limpet").await;
+    let (_, body) = invites_body(&h, COLLABORATOR_INVITES_BY, "did:plc:limpet").await;
     assert_eq!(body["pending"], json!([]));
 }
 
@@ -3515,7 +3425,7 @@ async fn flood_of_offers_is_limited_and_says_so() {
     (0..200u64).for_each(|n| {
         offer(
             &h,
-            Some(&format!("did:plc:repo{n:0>3}")),
+            &format!("did:plc:repo{n:0>3}"),
             "did:plc:limpet",
             "did:plc:boltless",
             JUNE_FOURTH + n,

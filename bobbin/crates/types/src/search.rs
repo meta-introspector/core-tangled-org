@@ -69,7 +69,6 @@ impl SearchableRecord {
             | Record::Follow(_)
             | Record::Vouch(_)
             | Record::Knot(_)
-            | Record::KnotMember(_)
             | Record::LabelOp(_)
             | Record::Pipeline(_)
             | Record::PipelineStatus(_)

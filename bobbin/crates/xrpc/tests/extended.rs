@@ -253,14 +253,6 @@ fn artifact_body(repo_did: &Did<DefaultStr>, name: &str) -> Value {
     })
 }
 
-fn knot_member_body(subject_did: &Did<DefaultStr>) -> Value {
-    json!({
-        "$type": "sh.tangled.knot.member",
-        "createdAt": "2026-05-01T00:00:00Z",
-        "subject": subject_did.as_ref(),
-        "domain": "oyster.cafe"
-    })
-}
 
 fn spindle_member_body(subject_did: &Did<DefaultStr>) -> Value {
     json!({
@@ -694,48 +686,6 @@ async fn list_artifacts_keys_on_repo_did() {
     assert_eq!(items.len(), 1);
     assert_eq!(items[0]["value"]["name"], json!("out.bin"));
     assert_eq!(items[0]["value"]["repoDid"], json!(repo_did.as_ref()));
-}
-
-#[tokio::test]
-async fn list_knot_members_keys_on_subject_did() {
-    let h = Harness::new().await;
-    let subject_did = did("did:plc:nel");
-    let subject = at(&format!("at://{}", subject_did.as_ref()));
-    let admin = did("did:plc:teq");
-    let rk = rkey("m1");
-    h.add_edge(
-        &nsid("sh.tangled.knot.member"),
-        &subject,
-        &at(&format!(
-            "at://{}/sh.tangled.knot.member/{}",
-            admin.as_ref(),
-            rk.as_ref()
-        )),
-    );
-    h.mount(
-        &admin,
-        &nsid("sh.tangled.knot.member"),
-        &rk,
-        knot_member_body(&subject_did),
-    )
-    .await;
-
-    let app = router(h.state.clone());
-    let (status, body) = json_response(
-        app.oneshot(list_request(
-            "sh.tangled.knot.listMembers",
-            subject.as_ref(),
-            &[],
-        ))
-        .await
-        .unwrap(),
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    let items = body["items"].as_array().unwrap();
-    assert_eq!(items.len(), 1);
-    assert_eq!(items[0]["value"]["subject"], json!(subject_did.as_ref()));
-    assert_eq!(items[0]["value"]["domain"], json!("oyster.cafe"));
 }
 
 #[tokio::test]

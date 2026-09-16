@@ -3,12 +3,11 @@ use bobbin_types::com_atproto::repo::strong_ref::StrongRef;
 use bobbin_types::edges::{ExtractError, Record};
 use bobbin_types::legacy::{
     LEGACY_COMMENT_SENTINEL_CID, LegacyCollaborator, LegacyIssue, LegacyIssueComment,
-    LegacyKnotMember, LegacyPublicKey, LegacyPull, LegacyPullComment, LegacyRecord, LegacyRepo,
+    LegacyPublicKey, LegacyPull, LegacyPullComment, LegacyRecord, LegacyRepo,
     LegacySource, LegacyStar, LegacyTarget,
 };
 use bobbin_types::sh_tangled::feed::comment::Comment as FeedComment;
 use bobbin_types::sh_tangled::feed::star::{Repo as StarRepo, Star, StarString, StarSubject};
-use bobbin_types::sh_tangled::knot::member::Member as KnotMember;
 use bobbin_types::sh_tangled::markup::markdown::Markdown;
 use bobbin_types::sh_tangled::public_key::PublicKey;
 use bobbin_types::sh_tangled::repo::Repo;
@@ -217,9 +216,8 @@ fn serialize_canon_variant(record: &Record) -> Result<alloc::vec::Vec<u8>, serde
         Record::Star(r) => serde_json::to_vec(r),
         Record::PublicKey(r) => serde_json::to_vec(r),
         Record::Repo(r) => serde_json::to_vec(r),
-        Record::KnotMember(r) => serde_json::to_vec(r),
         _ => unreachable!(
-            "upgrade only produces FeedComment/Issue/Pull/Collaborator/Star/PublicKey/Repo/KnotMember"
+            "upgrade only produces FeedComment/Issue/Pull/Collaborator/Star/PublicKey/Repo"
         ),
     }
 }
@@ -236,7 +234,6 @@ pub async fn upgrade(legacy: LegacyRecord, resolver: &RepoIdResolver) -> Option<
         LegacyRecord::Star(l) => upgrade_star(l, resolver).await.map(Record::Star),
         LegacyRecord::PublicKey(l) => Some(Record::PublicKey(upgrade_public_key(l))),
         LegacyRecord::Repo(l) => Some(Record::Repo(upgrade_repo(l))),
-        LegacyRecord::KnotMember(l) => Some(Record::KnotMember(upgrade_knot_member(l))),
     }
 }
 
@@ -416,15 +413,6 @@ fn upgrade_repo(l: LegacyRepo<DefaultStr>) -> Repo<DefaultStr> {
         spindle: None,
         topics: None,
         website: None,
-        extra_data: l.extra_data,
-    }
-}
-
-fn upgrade_knot_member(l: LegacyKnotMember<DefaultStr>) -> KnotMember<DefaultStr> {
-    KnotMember {
-        created_at: l.added_at,
-        domain: l.domain,
-        subject: l.member,
         extra_data: l.extra_data,
     }
 }
@@ -925,23 +913,6 @@ mod tests {
                 assert!(r.repo_did.is_none(), "legacy repos have no repo_did");
             }
             other => panic!("expected canon repo, got {other:?}"),
-        }
-    }
-
-    #[tokio::test]
-    async fn upgrade_knot_member_renames_added_at_and_member() {
-        let resolver = RepoIdResolver::detached(RuntimeHasher::default());
-        let json = br#"{"$type":"sh.tangled.knot.member","addedAt":"2025-03-31T05:14:09Z","domain":"knot.example","member":"did:plc:nel"}"#;
-        let legacy =
-            LegacyRecord::from_json_bytes(&nsid("sh.tangled.knot.member"), json).expect("decode");
-        let canon = upgrade(legacy, &resolver).await.expect("upgrade");
-        match canon {
-            Record::KnotMember(m) => {
-                assert_eq!(m.created_at.as_str(), "2025-03-31T05:14:09Z");
-                assert_eq!(m.domain.as_str(), "knot.example");
-                assert_eq!(m.subject, did("did:plc:nel"));
-            }
-            other => panic!("expected canon knot.member, got {other:?}"),
         }
     }
 

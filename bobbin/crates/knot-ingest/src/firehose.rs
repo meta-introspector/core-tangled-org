@@ -74,38 +74,15 @@ impl OpAction {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum InviteEvent {
-    KnotMember,
-    RepoCollaborator,
-}
+pub const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
 
-impl InviteEvent {
-    const KINDS: [Self; 2] = [Self::KnotMember, Self::RepoCollaborator];
-
-    pub const fn collection(self) -> &'static str {
-        match self {
-            Self::KnotMember => "sh.tangled.knot.memberInvite",
-            Self::RepoCollaborator => "sh.tangled.repo.collaboratorInvite",
-        }
-    }
-
-    pub fn of(collection: &Nsid<DefaultStr>) -> Option<Self> {
-        Self::KINDS
-            .into_iter()
-            .find(|kind| kind.collection() == collection.as_str())
-    }
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub enum InviteTarget {
-    Knot,
-    Repo(Did<DefaultStr>),
+pub fn is_collaborator_invite(collection: &Nsid<DefaultStr>) -> bool {
+    collection.as_str() == COLLABORATOR_INVITE_COLLECTION
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct InviteOp {
-    pub target: InviteTarget,
+    pub repo: Did<DefaultStr>,
     pub invitee: Did<DefaultStr>,
     pub offer: Option<Offer>,
 }
@@ -118,11 +95,7 @@ struct InviteWire {
     editor: Did<DefaultStr>,
 }
 
-pub fn invite_op_of(op: &RecordOp, kind: InviteEvent, repo: &Did<DefaultStr>) -> Option<InviteOp> {
-    let target = match kind {
-        InviteEvent::KnotMember => InviteTarget::Knot,
-        InviteEvent::RepoCollaborator => InviteTarget::Repo(repo.clone()),
-    };
+pub fn invite_op_of(op: &RecordOp, repo: &Did<DefaultStr>) -> Option<InviteOp> {
     let invitee = Did::<DefaultStr>::new_owned(op.rkey.as_str()).ok()?;
     let offer = if op.action.is_delete() {
         None
@@ -134,7 +107,7 @@ pub fn invite_op_of(op: &RecordOp, kind: InviteEvent, repo: &Did<DefaultStr>) ->
         })
     };
     Some(InviteOp {
-        target,
+        repo: repo.clone(),
         invitee,
         offer,
     })
@@ -415,7 +388,7 @@ mod tests {
             ("collection that is not an nsid", "not an nsid", "3mug"),
             (
                 "record key with a slash in it",
-                InviteEvent::KnotMember.collection(),
+                COLLABORATOR_INVITE_COLLECTION,
                 "did:plc:limpet/extra",
             ),
         ];
@@ -487,9 +460,9 @@ mod tests {
 
     #[test]
     fn malformed_invite_never_decodes_to_offer() {
-        let collection = InviteEvent::KnotMember.collection();
+        let collection = COLLABORATOR_INVITE_COLLECTION;
         let full = invite_record(collection, "2026-06-01T00:00:00Z", "did:plc:akshay");
-        let knot = Did::<DefaultStr>::new_owned("did:web:knot.oyster.cafe").unwrap();
+        let repo = Did::<DefaultStr>::new_owned("did:plc:scallop").unwrap();
         let cases = [
             ("record key that isn't a did", "3lkm2xqbolt2s", full.clone()),
             (
@@ -507,7 +480,7 @@ mod tests {
                 record: Some(Bytes::from(body)),
             };
             assert!(
-                invite_op_of(&op, InviteEvent::KnotMember, &knot).is_none(),
+                invite_op_of(&op, &repo).is_none(),
                 "invite with {case} still decoded"
             );
         });

@@ -5,28 +5,7 @@ use serde::Deserialize;
 
 use crate::stream::{Cursor, FeedHandler, Outcome};
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum RosterUpdate {
-    KnotMember,
-    RepoCollaborator,
-}
-
-impl RosterUpdate {
-    const KINDS: [Self; 2] = [Self::KnotMember, Self::RepoCollaborator];
-
-    const fn nsid(self) -> &'static str {
-        match self {
-            Self::KnotMember => "sh.tangled.knot.memberUpdate",
-            Self::RepoCollaborator => "sh.tangled.repo.collaboratorUpdate",
-        }
-    }
-
-    fn of(nsid: &Nsid<DefaultStr>) -> Option<Self> {
-        Self::KINDS
-            .into_iter()
-            .find(|kind| kind.nsid() == nsid.as_str())
-    }
-}
+const COLLABORATOR_UPDATE_NSID: &str = "sh.tangled.repo.collaboratorUpdate";
 
 #[derive(Deserialize)]
 struct FrameWire {
@@ -48,10 +27,10 @@ pub(crate) fn dispatch(text: &str, handler: &dyn FeedHandler, cursor: &mut Curso
         return Outcome::Idle;
     }
     cursor.advance(frame.created);
-    match (RosterUpdate::of(&frame.nsid), frame.event.repo) {
-        (Some(RosterUpdate::KnotMember), _) => handler.roster_changed(),
-        (Some(RosterUpdate::RepoCollaborator), Some(repo)) => handler.repo_roster_changed(&repo),
-        _ => {}
+    if frame.nsid.as_str() == COLLABORATOR_UPDATE_NSID
+        && let Some(repo) = frame.event.repo
+    {
+        handler.repo_roster_changed(&repo);
     }
     Outcome::Progressed
 }
@@ -81,43 +60,50 @@ mod tests {
         }
     }
 
-    const MEMBER: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.knot.memberUpdate",
-        "event":{"op":"add","subject":"did:plc:limpet"},"created":6521339806120}"#;
-    const MEMBER_OLD: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.knot.memberUpdate",
-        "event":{"op":"add","subject":"did:plc:limpet"},"created":7}"#;
-    const MEMBER_UNDATED: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.knot.memberUpdate",
-        "event":{"op":"add","subject":"did:plc:limpet"},"created":0}"#;
     const COLLABORATOR: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.repo.collaboratorUpdate",
+        "event":{"op":"remove","subject":"did:plc:limpet","repo":"did:plc:scallop"},"created":6521339806120}"#;
+    const COLLABORATOR_OLD: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.repo.collaboratorUpdate",
         "event":{"op":"remove","subject":"did:plc:limpet","repo":"did:plc:scallop"},"created":7}"#;
+    const COLLABORATOR_UNDATED: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.repo.collaboratorUpdate",
+        "event":{"op":"remove","subject":"did:plc:limpet","repo":"did:plc:scallop"},"created":0}"#;
+    const COLLABORATOR_NO_REPO: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.repo.collaboratorUpdate",
+        "event":{"op":"remove","subject":"did:plc:limpet"},"created":7}"#;
     const REF: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.git.refUpdate",
         "event":{"ref":"refs/heads/main"},"created":9}"#;
-    const GARBLED: &str = r#"{"nsid":"sh.tangled.knot.memberUpdate"}"#;
+    const GARBLED: &str = r#"{"nsid":"sh.tangled.repo.collaboratorUpdate"}"#;
     const NOT_AN_NSID: &str = r#"{"rkey":"3mug","nsid":"not an nsid at all",
         "event":{"op":"add","subject":"did:plc:limpet"},"created":7}"#;
 
     #[test]
     fn each_legacy_frame_moves_cursor_and_calls_handler() {
         let cases: [(&str, &str, i64, bool, i64, &[&str]); 7] = [
-            ("member update", MEMBER, 0, true, 6521339806120, &["roster"]),
             (
                 "collaborator update",
                 COLLABORATOR,
                 0,
                 true,
-                7,
+                6521339806120,
                 &["did:plc:scallop"],
             ),
             ("unrelated ref update", REF, 4, true, 9, &[]),
             (
-                "older member update",
-                MEMBER_OLD,
+                "older collaborator update",
+                COLLABORATOR_OLD,
                 100,
                 true,
                 100,
-                &["roster"],
+                &["did:plc:scallop"],
+            ),
+            (
+                "collaborator update naming no repo",
+                COLLABORATOR_NO_REPO,
+                0,
+                true,
+                7,
+                &[],
             ),
             ("garbled frame", GARBLED, 3, false, 3, &[]),
-            ("undated frame", MEMBER_UNDATED, 5, false, 5, &[]),
+            ("undated frame", COLLABORATOR_UNDATED, 5, false, 5, &[]),
             ("frame with a junk nsid", NOT_AN_NSID, 3, false, 3, &[]),
         ];
 

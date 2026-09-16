@@ -1,3 +1,5 @@
+//! repository collaborator invite
+
 use std::collections::{HashMap, HashSet};
 
 use bobbin_runtime::UnixMicros;
@@ -7,27 +9,9 @@ use jacquard_common::types::did::Did;
 use parking_lot::RwLock;
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
-pub enum InviteScope {
-    Knot(Did<DefaultStr>),
-    Repo {
-        knot: Did<DefaultStr>,
-        repo: Did<DefaultStr>,
-    },
-}
-
-impl InviteScope {
-    pub fn knot(&self) -> &Did<DefaultStr> {
-        match self {
-            Self::Knot(knot) | Self::Repo { knot, .. } => knot,
-        }
-    }
-
-    pub fn subject(&self) -> &Did<DefaultStr> {
-        match self {
-            Self::Knot(knot) => knot,
-            Self::Repo { repo, .. } => repo,
-        }
-    }
+pub struct InviteScope {
+    pub knot: Did<DefaultStr>,
+    pub repo: Did<DefaultStr>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -107,10 +91,7 @@ impl InviteIndex {
             .map(|(scope, offer)| (scope.clone(), offer.clone()))
             .sorted_by(|(left_scope, left), (right_scope, right)| {
                 right.offered_at.cmp(&left.offered_at).then_with(|| {
-                    left_scope
-                        .subject()
-                        .as_ref()
-                        .cmp(right_scope.subject().as_ref())
+                    left_scope.repo.as_ref().cmp(right_scope.repo.as_ref())
                 })
             })
             .collect()
@@ -127,12 +108,8 @@ mod tests {
         Did::new_owned(s).unwrap()
     }
 
-    fn knot_scope() -> InviteScope {
-        InviteScope::Knot(did("did:web:knot.oyster.cafe"))
-    }
-
     fn repo_scope(repo: &str) -> InviteScope {
-        InviteScope::Repo {
+        InviteScope {
             knot: did("did:web:knot.oyster.cafe"),
             repo: did(repo),
         }
@@ -152,7 +129,7 @@ mod tests {
     #[test]
     fn an_invitee_reads_their_outstanding_offers_newest_first() {
         let index = InviteIndex::new();
-        offer(&index, knot_scope(), "did:plc:akshay", 10);
+        offer(&index, repo_scope("did:plc:whelk"), "did:plc:akshay", 10);
         offer(&index, repo_scope("did:plc:scallop"), "did:plc:akshay", 30);
         offer(&index, repo_scope("did:plc:limpet"), "did:plc:olaren", 20);
 
@@ -167,25 +144,25 @@ mod tests {
         assert_eq!(outstanding[0].0, repo_scope("did:plc:scallop"));
         assert_eq!(outstanding[0].1.invited_by, did("did:plc:akshay"));
         assert_eq!(
-            outstanding[0].0.knot(),
-            &did("did:web:knot.oyster.cafe"),
-            "repo-scoped offer still reports knot, since pending is keyed on knot"
+            outstanding[0].0.knot,
+            did("did:web:knot.oyster.cafe"),
+            "an offer still reports its knot, since pending is keyed on knot"
         );
-        assert_eq!(outstanding[0].0.subject(), &did("did:plc:scallop"));
+        assert_eq!(outstanding[0].0.repo, did("did:plc:scallop"));
     }
 
     #[test]
     fn re_offer_replaces_original_and_withdrawal_clears_it() {
         let index = InviteIndex::new();
-        offer(&index, knot_scope(), "did:plc:akshay", 10);
-        offer(&index, knot_scope(), "did:plc:olaren", 40);
+        offer(&index, repo_scope("did:plc:scallop"), "did:plc:akshay", 10);
+        offer(&index, repo_scope("did:plc:scallop"), "did:plc:olaren", 40);
 
         let outstanding = index.outstanding(&did(INVITEE));
         assert_eq!(outstanding.len(), 1);
         assert_eq!(outstanding[0].1.invited_by, did("did:plc:olaren"));
         assert_eq!(outstanding[0].1.offered_at, UnixMicros::new(40));
 
-        index.withdraw(&did(INVITEE), &knot_scope());
+        index.withdraw(&did(INVITEE), &repo_scope("did:plc:scallop"));
         assert!(index.outstanding(&did(INVITEE)).is_empty());
     }
 

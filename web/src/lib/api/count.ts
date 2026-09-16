@@ -14,8 +14,6 @@ export type CountName =
 	| "sh.tangled.graph.countVouches"
 	| "sh.tangled.graph.countVouchesBy"
 	| "sh.tangled.knot.countKnots"
-	| "sh.tangled.knot.countMembers"
-	| "sh.tangled.knot.countMembersBy"
 	| "sh.tangled.label.countDefinitions"
 	| "sh.tangled.label.countOps"
 	| "sh.tangled.label.countOpsBy"

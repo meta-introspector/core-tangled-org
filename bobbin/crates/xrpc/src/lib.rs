@@ -42,7 +42,7 @@ use bobbin_search::{
 use bobbin_slingshot_client::{SlingshotClient, SlingshotError};
 use bobbin_types::edges::REPO_SOURCE_EDGE_KIND;
 use bobbin_types::ids::{EdgeKey, SubjectRef, nsid_static, owner_did_from_aturi};
-use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source, knot_did_host};
+use bobbin_types::knot_acl::{KnotOwnedSource, decode_knot_owned_source};
 use bobbin_types::org_tangled::feed::subscription::SubscriptionRecord;
 use bobbin_types::record::RecordBody;
 use bobbin_types::search::SearchableRecord;
@@ -54,9 +54,6 @@ use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
 use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
-use bobbin_types::sh_tangled::knot::member::{
-    Member as KnotMember, MemberRecord as KnotMemberRecord,
-};
 use bobbin_types::sh_tangled::knot::{Knot, KnotRecord};
 use bobbin_types::sh_tangled::label::definition::{
     Definition as LabelDefinition, DefinitionRecord as LabelDefinitionRecord,
@@ -438,20 +435,8 @@ pub fn router(state: AppState) -> Router {
             get(count_follows_by),
         )
         .route(
-            "/xrpc/sh.tangled.knot.listMembersBy",
-            get(list_knot_members_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.knot.listMemberInvitesBy",
-            get(list_knot_member_invites_by),
-        )
-        .route(
             "/xrpc/sh.tangled.repo.listCollaboratorInvitesBy",
             get(list_collaborator_invites_by),
-        )
-        .route(
-            "/xrpc/sh.tangled.knot.countMembersBy",
-            get(count_knot_members_by),
         )
         .route("/xrpc/sh.tangled.label.listOpsBy", get(list_label_ops_by))
         .route("/xrpc/sh.tangled.label.countOpsBy", get(count_label_ops_by))
@@ -556,11 +541,6 @@ pub fn router(state: AppState) -> Router {
         )
         .route("/xrpc/sh.tangled.repo.listArtifacts", get(list_artifacts))
         .route("/xrpc/sh.tangled.repo.countArtifacts", get(count_artifacts))
-        .route("/xrpc/sh.tangled.knot.listMembers", get(list_knot_members))
-        .route(
-            "/xrpc/sh.tangled.knot.countMembers",
-            get(count_knot_members),
-        )
         .route(
             "/xrpc/sh.tangled.spindle.listMembers",
             get(list_spindle_members),
@@ -1289,7 +1269,6 @@ edge_kinds! {
     "sh.tangled.graph.follow" => FollowRecord, SubjectShape::BareDid, mirror FollowBy;
     "sh.tangled.graph.vouch" => VouchRecord, SubjectShape::BareDid, mirror VouchBy;
     "sh.tangled.knot" => KnotRecord, SubjectShape::BareDid;
-    "sh.tangled.knot.member" => KnotMemberRecord, SubjectShape::BareDid, mirror KnotMemberBy;
     "sh.tangled.label.definition" => LabelDefinitionRecord, SubjectShape::BareDid;
     "sh.tangled.label.op" => LabelOpRecord, SubjectShape::OneOfCollections(&["sh.tangled.repo.issue", "sh.tangled.repo.pull"]), mirror LabelOpBy;
     "sh.tangled.pipeline" => PipelineRecord, SubjectShape::BareDid, mirror PipelineBy;
@@ -1821,11 +1800,6 @@ where
 fn synth_knot_owned_value(source: KnotOwnedSource, sort_micros: u64) -> Option<serde_json::Value> {
     let created_at = datetime_of(UnixMicros::new(sort_micros))?;
     match source {
-        KnotOwnedSource::Member { knot, subject } => Some(serde_json::json!({
-            "domain": knot_did_host(&knot)?,
-            "subject": subject.as_ref(),
-            "createdAt": created_at,
-        })),
         KnotOwnedSource::Collaborator { repo, subject } => Some(serde_json::json!({
             "repo": repo.as_ref(),
             "subject": subject.as_ref(),
@@ -3317,18 +3291,6 @@ async fn count_follows_by(
     count_mirror::<FollowBy>(&state, q).map(Json)
 }
 
-async fn list_knot_members_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_mirror::<KnotMemberBy, KnotMember<DefaultStr>, _>(&state, q).await
-}
-async fn count_knot_members_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_mirror::<KnotMemberBy>(&state, q).map(Json)
-}
 
 #[derive(serde::Deserialize)]
 struct InvitesByQuery {
@@ -3340,8 +3302,7 @@ struct InvitesByQuery {
 struct InviteItem {
     uri: AtUri<DefaultStr>,
     knot: Did<DefaultStr>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    repo: Option<Did<DefaultStr>>,
+    repo: Did<DefaultStr>,
     added_by: Did<DefaultStr>,
     created_at: Datetime,
 }
@@ -3353,44 +3314,18 @@ struct InvitesByOutput {
     truncated: bool,
 }
 
-#[derive(Clone, Copy)]
-enum InviteFacet {
-    Knot,
-    Repo,
-}
-
-impl InviteFacet {
-    fn collection(self) -> &'static str {
-        match self {
-            Self::Knot => "sh.tangled.knot.memberInvite",
-            Self::Repo => "sh.tangled.repo.collaboratorInvite",
-        }
-    }
-
-    fn accepts(self, scope: &InviteScope) -> bool {
-        matches!(
-            (self, scope),
-            (Self::Knot, InviteScope::Knot(_)) | (Self::Repo, InviteScope::Repo { .. })
-        )
-    }
-}
+const COLLABORATOR_INVITE_COLLECTION: &str = "sh.tangled.repo.collaboratorInvite";
 
 fn list_invites_by(
     state: &AppState,
     q: InvitesByQuery,
-    facet: InviteFacet,
 ) -> Result<Json<InvitesByOutput>, XrpcError> {
     let subject = q.subject;
     if !state.invites.discovered() {
         return Err(XrpcError::Warming);
     }
 
-    let offered: Vec<(InviteScope, Offer)> = state
-        .invites
-        .outstanding(&subject)
-        .into_iter()
-        .filter(|(scope, _)| facet.accepts(scope))
-        .collect();
+    let offered: Vec<(InviteScope, Offer)> = state.invites.outstanding(&subject);
     let truncated = offered.len() > MAX_OUTSTANDING_OFFERS;
 
     let items = offered
@@ -3406,8 +3341,8 @@ fn list_invites_by(
             })?;
             let uri = AtUri::<DefaultStr>::new_owned(format!(
                 "at://{}/{}/{}",
-                scope.subject().as_ref(),
-                facet.collection(),
+                scope.repo.as_ref(),
+                COLLABORATOR_INVITE_COLLECTION,
                 subject.as_ref()
             ))
             .map_err(|e| {
@@ -3418,11 +3353,8 @@ fn list_invites_by(
             })?;
             Ok(InviteItem {
                 uri,
-                knot: scope.knot().clone(),
-                repo: match &scope {
-                    InviteScope::Knot(_) => None,
-                    InviteScope::Repo { repo, .. } => Some(repo.clone()),
-                },
+                knot: scope.knot,
+                repo: scope.repo,
                 added_by: offer.invited_by,
                 created_at,
             })
@@ -3436,18 +3368,11 @@ fn list_invites_by(
     }))
 }
 
-async fn list_knot_member_invites_by(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<InvitesByQuery>,
-) -> Result<Json<InvitesByOutput>, XrpcError> {
-    list_invites_by(&state, q, InviteFacet::Knot)
-}
-
 async fn list_collaborator_invites_by(
     State(state): State<AppState>,
     XrpcQuery(q): XrpcQuery<InvitesByQuery>,
 ) -> Result<Json<InvitesByOutput>, XrpcError> {
-    list_invites_by(&state, q, InviteFacet::Repo)
+    list_invites_by(&state, q)
 }
 
 async fn list_label_ops_by(
@@ -3688,20 +3613,6 @@ async fn count_artifacts(
     XrpcQuery(q): XrpcQuery<CountQuery>,
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_for::<ArtifactRecord>(&state, q).map(Json)
-}
-
-async fn list_knot_members(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<TypedListQuery<NoFilter>>,
-) -> Result<Response, XrpcError> {
-    list_records::<KnotMemberRecord, KnotMember<DefaultStr>, _>(&state, q).await
-}
-
-async fn count_knot_members(
-    State(state): State<AppState>,
-    XrpcQuery(q): XrpcQuery<CountQuery>,
-) -> Result<Json<CountResponse>, XrpcError> {
-    count_for::<KnotMemberRecord>(&state, q).map(Json)
 }
 
 async fn list_spindle_members(

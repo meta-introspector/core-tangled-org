@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 use url::Url;
 
 use crate::client::authority;
-use crate::firehose::{self, Frame, InviteEvent, InviteOp};
+use crate::firehose::{self, Frame, InviteOp};
 use crate::legacy;
 
 const SUBSCRIBE_REPOS_PATH: &str = "xrpc/com.atproto.sync.subscribeRepos";
@@ -302,13 +302,10 @@ fn dispatch_commit(commit: &firehose::Commit, handler: &dyn FeedHandler) {
     commit
         .records
         .iter()
-        .filter_map(|op| InviteEvent::of(&op.collection).map(|kind| (op, kind)))
-        .for_each(|(op, kind)| {
-            match kind {
-                InviteEvent::KnotMember => handler.roster_changed(),
-                InviteEvent::RepoCollaborator => handler.repo_roster_changed(&commit.repo),
-            }
-            match firehose::invite_op_of(op, kind, &commit.repo) {
+        .filter(|op| firehose::is_collaborator_invite(&op.collection))
+        .for_each(|op| {
+            handler.repo_roster_changed(&commit.repo);
+            match firehose::invite_op_of(op, &commit.repo) {
                 Some(invite) => handler.invite_op(invite),
                 None => tracing::warn!(
                     repo = %commit.repo.as_ref(),
@@ -351,7 +348,7 @@ mod tests {
 
     use super::*;
     use crate::firehose::testcbor::*;
-    use crate::firehose::{InviteTarget, OpAction};
+    use crate::firehose::OpAction;
 
     #[derive(Clone, Debug, PartialEq)]
     enum Entry {
@@ -496,8 +493,8 @@ mod tests {
 
     const FIREHOSE_PATH: &str = "xrpc/com.atproto.sync.subscribeRepos";
     const EVENTS_URL: &str = "ws://oyster.cafe/events";
-    const MEMBER_UPDATE: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.knot.memberUpdate",
-        "event":{"op":"add","subject":"did:plc:limpet"},"created":11}"#;
+    const COLLABORATOR_UPDATE: &str = r#"{"rkey":"3mug","nsid":"sh.tangled.repo.collaboratorUpdate",
+        "event":{"op":"add","subject":"did:plc:limpet","repo":"did:plc:scallop"},"created":11}"#;
     const STRAY_REF: &str = r#"{"nsid":"sh.tangled.git.refUpdate","created":9}"#;
 
     fn text(json: &str) -> WsMessage {
@@ -526,13 +523,13 @@ mod tests {
             invite_commit(
                 "did:plc:limpet",
                 100,
-                InviteEvent::KnotMember.collection(),
+                firehose::COLLABORATOR_INVITE_COLLECTION,
                 "did:plc:boltless",
             ),
             invite_commit(
                 repo,
                 200,
-                InviteEvent::RepoCollaborator.collection(),
+                firehose::COLLABORATOR_INVITE_COLLECTION,
                 "did:plc:olaren",
             ),
             WsMessage::Ping(Bytes::from_static(b"ka")),
@@ -574,7 +571,10 @@ mod tests {
 
         assert!(matches!(end, SessionEnd::Closed { progressed: true }));
         assert_eq!(cursor.seq(), 400);
-        assert_eq!(handler.entries(), vec![Entry::Full, Entry::Repo(did(repo))]);
+        assert_eq!(
+            handler.entries(),
+            vec![Entry::Repo(did("did:plc:limpet")), Entry::Repo(did(repo))]
+        );
         let sent = sent.lock();
         assert_eq!(sent.len(), 1);
         assert!(matches!(&sent[0], WsMessage::Pong(p) if p.as_ref() == b"ka"));
@@ -603,9 +603,9 @@ mod tests {
     #[test]
     fn invite_create_both_nudges_roster_and_delivers_offer() {
         let handler = RecordingHandler::default();
-        let collection = InviteEvent::KnotMember.collection();
+        let collection = firehose::COLLABORATOR_INVITE_COLLECTION;
         let commit = invite_record_commit(
-            "did:web:knot.oyster.cafe",
+            "did:plc:scallop",
             OpAction::Create,
             collection,
             "did:plc:limpet",
@@ -621,9 +621,9 @@ mod tests {
         assert_eq!(
             handler.entries(),
             vec![
-                Entry::Full,
+                Entry::Repo(did("did:plc:scallop")),
                 Entry::Offer(InviteOp {
-                    target: InviteTarget::Knot,
+                    repo: did("did:plc:scallop"),
                     invitee: did("did:plc:limpet"),
                     offer: Some(Offer {
                         invited_by: did("did:plc:akshay"),
@@ -641,7 +641,7 @@ mod tests {
         let commit = invite_record_commit(
             "did:plc:scallop",
             OpAction::Delete,
-            InviteEvent::RepoCollaborator.collection(),
+            firehose::COLLABORATOR_INVITE_COLLECTION,
             "did:plc:olaren",
             None,
         );
@@ -653,7 +653,7 @@ mod tests {
             vec![
                 Entry::Repo(did("did:plc:scallop")),
                 Entry::Offer(InviteOp {
-                    target: InviteTarget::Repo(did("did:plc:scallop")),
+                    repo: did("did:plc:scallop"),
                     invitee: did("did:plc:olaren"),
                     offer: None,
                 }),
@@ -719,7 +719,7 @@ mod tests {
             invite_commit(
                 "did:plc:limpet",
                 500,
-                InviteEvent::KnotMember.collection(),
+                firehose::COLLABORATOR_INVITE_COLLECTION,
                 "did:plc:boltless",
             ),
             WsMessage::Close {
@@ -735,7 +735,7 @@ mod tests {
 
         assert!(matches!(end, SessionEnd::Closed { progressed: true }));
         assert_eq!(cursor.seq(), 500);
-        assert_eq!(handler.entries(), vec![Entry::Full]);
+        assert_eq!(handler.entries(), vec![Entry::Repo(did("did:plc:limpet"))]);
     }
 
     #[tokio::test(start_paused = true)]
@@ -751,7 +751,7 @@ mod tests {
             session(vec![invite_commit(
                 "did:plc:limpet",
                 700,
-                InviteEvent::KnotMember.collection(),
+                firehose::COLLABORATOR_INVITE_COLLECTION,
                 "did:plc:boltless",
             )]),
             session(vec![]),
@@ -780,7 +780,7 @@ mod tests {
 
         assert_eq!(
             handler.entries(),
-            vec![Entry::Full, Entry::Full],
+            vec![Entry::Full, Entry::Repo(did("did:plc:limpet"))],
             "an outdated cursor resyncs to live and keeps delivering after the reconnect"
         );
         assert!(
@@ -791,13 +791,13 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn refused_firehose_falls_back_to_knot_event_stream() {
-        let sessions = vec![session(vec![text(MEMBER_UPDATE)]), session(vec![])];
+        let sessions = vec![session(vec![text(COLLABORATOR_UPDATE)]), session(vec![])];
 
         let (entries, urls) = drive(1, sessions).await;
 
         assert_eq!(
             entries,
-            vec![Entry::Full],
+            vec![Entry::Repo(did("did:plc:scallop"))],
             "legacy frame arrives after the refusal"
         );
         assert!(urls[0].ends_with(FIREHOSE_PATH), "firehose is tried first");
@@ -812,13 +812,13 @@ mod tests {
     #[tokio::test(start_paused = true)]
     async fn text_frame_on_firehose_switches_to_legacy_feed() {
         let stray = session(vec![text(STRAY_REF)]);
-        let member = session(vec![text(MEMBER_UPDATE)]);
+        let collaborator = session(vec![text(COLLABORATOR_UPDATE)]);
 
-        let (entries, urls) = drive(0, vec![stray, member]).await;
+        let (entries, urls) = drive(0, vec![stray, collaborator]).await;
 
         assert_eq!(
             entries,
-            vec![Entry::Full],
+            vec![Entry::Repo(did("did:plc:scallop"))],
             "legacy frame shows up once we switch"
         );
         assert!(

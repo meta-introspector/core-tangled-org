@@ -226,21 +226,6 @@ pub struct LegacyRepo<S: BosStr = DefaultStr> {
     pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(
-    rename_all = "camelCase",
-    rename = "sh.tangled.knot.member",
-    tag = "$type",
-    bound(deserialize = "S: Deserialize<'de> + BosStr")
-)]
-pub struct LegacyKnotMember<S: BosStr = DefaultStr> {
-    pub added_at: Datetime,
-    pub domain: S,
-    pub member: Did<S>,
-    #[serde(flatten, default, skip_serializing_if = "Option::is_none")]
-    pub extra_data: Option<BTreeMap<SmolStr, Data<S>>>,
-}
-
 #[derive(Debug)]
 pub enum LegacyRecord {
     Issue(LegacyIssue<DefaultStr>),
@@ -251,7 +236,6 @@ pub enum LegacyRecord {
     Star(LegacyStar<DefaultStr>),
     PublicKey(LegacyPublicKey<DefaultStr>),
     Repo(LegacyRepo<DefaultStr>),
-    KnotMember(LegacyKnotMember<DefaultStr>),
 }
 
 impl LegacyRecord {
@@ -272,7 +256,6 @@ impl LegacyRecord {
             "sh.tangled.feed.star" => Ok(Self::Star(serde_json::from_slice(bytes)?)),
             "sh.tangled.publicKey" => Ok(Self::PublicKey(serde_json::from_slice(bytes)?)),
             "sh.tangled.repo" => Ok(Self::Repo(serde_json::from_slice(bytes)?)),
-            "sh.tangled.knot.member" => Ok(Self::KnotMember(serde_json::from_slice(bytes)?)),
             other => Err(ExtractError::UnknownCollection(other.into())),
         }
     }

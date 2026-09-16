@@ -4,14 +4,12 @@ use std::sync::Mutex;
 use bobbin_types::knot_acl::KnotHostKey;
 use jacquard_common::DefaultStr;
 use jacquard_common::types::did::Did;
-use jacquard_common::types::string::AtUri;
 
 #[derive(Default)]
 struct Inner {
     hosts: HashSet<KnotHostKey>,
     repos: HashMap<KnotHostKey, HashSet<Did<DefaultStr>>>,
     repo_host: HashMap<Did<DefaultStr>, KnotHostKey>,
-    legacy_members: HashMap<AtUri<DefaultStr>, KnotHostKey>,
 }
 
 #[derive(Default)]
@@ -66,31 +64,6 @@ impl KnotRegistry {
         self.inner.lock().unwrap().repo_host.get(repo).cloned()
     }
 
-    pub fn note_legacy_member(&self, source: AtUri<DefaultStr>, host: &KnotHostKey) {
-        self.inner
-            .lock()
-            .unwrap()
-            .legacy_members
-            .insert(source, host.clone());
-    }
-
-    pub fn forget_legacy_member(&self, source: &AtUri<DefaultStr>) {
-        self.inner.lock().unwrap().legacy_members.remove(source);
-    }
-
-    pub fn drain_legacy_members(&self, host: &KnotHostKey) -> Vec<AtUri<DefaultStr>> {
-        let mut inner = self.inner.lock().unwrap();
-        let matched: Vec<AtUri<DefaultStr>> = inner
-            .legacy_members
-            .iter()
-            .filter(|(_, member_host)| member_host.as_str() == host.as_str())
-            .map(|(source, _)| source.clone())
-            .collect();
-        matched.iter().for_each(|source| {
-            inner.legacy_members.remove(source);
-        });
-        matched
-    }
 }
 
 #[cfg(test)]
@@ -99,10 +72,6 @@ mod tests {
 
     fn did(s: &str) -> Did<DefaultStr> {
         Did::new_owned(s).unwrap()
-    }
-
-    fn at(s: &str) -> AtUri<DefaultStr> {
-        AtUri::new_owned(s).unwrap()
     }
 
     fn host(s: &str) -> KnotHostKey {
@@ -159,39 +128,4 @@ mod tests {
         assert_eq!(registry.host_of_repo(&did("did:plc:limpet")), None);
     }
 
-    #[test]
-    fn drain_legacy_members_returns_only_matching_host() {
-        let registry = KnotRegistry::new();
-        let here = at("at://did:plc:akshay/sh.tangled.knot.member/r1");
-        let elsewhere = at("at://did:plc:akshay/sh.tangled.knot.member/r2");
-        registry.note_legacy_member(here.clone(), &host("oyster.cafe"));
-        registry.note_legacy_member(elsewhere.clone(), &host("nel.pet"));
-
-        assert_eq!(
-            registry.drain_legacy_members(&host("oyster.cafe")),
-            vec![here]
-        );
-        assert!(
-            registry
-                .drain_legacy_members(&host("oyster.cafe"))
-                .is_empty()
-        );
-        assert_eq!(
-            registry.drain_legacy_members(&host("nel.pet")),
-            vec![elsewhere]
-        );
-    }
-
-    #[test]
-    fn forget_legacy_member_drops_source() {
-        let registry = KnotRegistry::new();
-        let source = at("at://did:plc:akshay/sh.tangled.knot.member/r1");
-        registry.note_legacy_member(source.clone(), &host("oyster.cafe"));
-        registry.forget_legacy_member(&source);
-        assert!(
-            registry
-                .drain_legacy_members(&host("oyster.cafe"))
-                .is_empty()
-        );
-    }
 }

@@ -1219,21 +1219,12 @@ async fn prepare_record<S: SearchSink + 'static>(
             };
             match acl_disposition(&parsed, ctx.knot_gate, ctx.knot_registry) {
                 AclDisposition::NativeSkip => {
-                    if let Some(registry) = ctx.knot_registry {
-                        registry.forget_legacy_member(&source);
-                    }
                     return PendingOp::NotIndexed {
                         source,
                         nsid,
                         cid,
                         detail: KNOT_AUTHORITATIVE,
                     };
-                }
-                AclDisposition::LegacyMember { host } => {
-                    if let Some(registry) = ctx.knot_registry {
-                        registry.observe_host(&host);
-                        registry.note_legacy_member(source.clone(), &host);
-                    }
                 }
                 AclDisposition::Other => {}
             }
@@ -1255,14 +1246,7 @@ async fn prepare_record<S: SearchSink + 'static>(
                 supersedes: None,
             }))
         }
-        RecordAction::Delete => {
-            if nsid.as_ref() == "sh.tangled.knot.member"
-                && let Some(registry) = ctx.knot_registry
-            {
-                registry.forget_legacy_member(&source);
-            }
-            PendingOp::Delete { source, nsid }
-        }
+        RecordAction::Delete => PendingOp::Delete { source, nsid },
         RecordAction::Other => {
             debug!(collection = %nsid, "ignoring unknown record action");
             PendingOp::Noop
@@ -1286,7 +1270,6 @@ fn rejected(
 enum AclDisposition {
     Other,
     NativeSkip,
-    LegacyMember { host: KnotHostKey },
 }
 
 fn acl_disposition(
@@ -1298,14 +1281,6 @@ fn acl_disposition(
         return AclDisposition::Other;
     };
     match parsed {
-        Record::KnotMember(member) => {
-            let host = KnotHostKey::new(member.domain.as_ref());
-            if gate.is_native(&host) {
-                AclDisposition::NativeSkip
-            } else {
-                AclDisposition::LegacyMember { host }
-            }
-        }
         Record::Collaborator(collaborator) => {
             let native = registry
                 .and_then(|registry| registry.host_of_repo(&collaborator.repo))
@@ -1989,7 +1964,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn native_knot_member_skipped_legacy_indexed() {
+    async fn native_knot_collaborator_skipped_legacy_indexed() {
         use bobbin_knot_ingest::{CapabilityGate, KnotClient, KnotRegistry};
         use wiremock::matchers::{method, path};
         use wiremock::{Mock, MockServer, ResponseTemplate};
@@ -2033,7 +2008,7 @@ mod tests {
             settlements: None,
         };
 
-        let member_frame = |id: u64, rkey: &str, domain: &str| {
+        let collaborator_frame = |id: u64, rkey: &str, repo: &str| {
             parse_frame(json!({
                 "id": id,
                 "type": "record",
@@ -2041,42 +2016,45 @@ mod tests {
                     "live": false,
                     "did": "did:plc:akshay",
                     "rev": fresh_tid().as_str(),
-                    "collection": "sh.tangled.knot.member",
+                    "collection": "sh.tangled.repo.collaborator",
                     "rkey": rkey,
                     "action": "create",
                     "record": {
-                        "$type": "sh.tangled.knot.member",
+                        "$type": "sh.tangled.repo.collaborator",
                         "subject": "did:plc:boltless",
-                        "domain": domain,
+                        "repo": repo,
                         "createdAt": "2026-06-01T00:00:00Z"
                     }
                 }
             }))
         };
 
-        let native =
-            prepare_frame(member_frame(1, "aaaaaaaaaaaaz", &native_host), &ctx, now()).await;
-        assert!(
-            matches!(native.op, PendingOp::NotIndexed { .. }),
-            "member record for a native knot must be dropped"
+        registry.observe_repo(&KnotHostKey::new(&native_host), Did::new_owned("did:plc:scallop").unwrap());
+        registry.observe_repo(
+            &KnotHostKey::new("legacy.knot"),
+            Did::new_owned("did:plc:whelk").unwrap(),
         );
 
-        let legacy =
-            prepare_frame(member_frame(2, "bbbbbbbbbbbbz", "legacy.knot"), &ctx, now()).await;
+        let native = prepare_frame(
+            collaborator_frame(1, "aaaaaaaaaaaaz", "did:plc:scallop"),
+            &ctx,
+            now(),
+        )
+        .await;
+        assert!(
+            matches!(native.op, PendingOp::NotIndexed { .. }),
+            "collaborator record for a repo on a native knot must be dropped"
+        );
+
+        let legacy = prepare_frame(
+            collaborator_frame(2, "bbbbbbbbbbbbz", "did:plc:whelk"),
+            &ctx,
+            now(),
+        )
+        .await;
         assert!(
             matches!(legacy.op, PendingOp::Upsert(_)),
-            "member record for a legacy knot must be ingested"
-        );
-        assert!(
-            registry.hosts().contains(&KnotHostKey::new("legacy.knot")),
-            "a member record seeds host discovery even before any repo is seen"
-        );
-        assert_eq!(
-            registry
-                .drain_legacy_members(&KnotHostKey::new("legacy.knot"))
-                .len(),
-            1,
-            "legacy member edge is indexed for later purge once the knot upgrades"
+            "collaborator record for a repo on a legacy knot must be ingested"
         );
     }
 

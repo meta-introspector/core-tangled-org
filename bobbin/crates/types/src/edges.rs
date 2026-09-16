@@ -16,7 +16,6 @@ use crate::sh_tangled::feed::star::Star;
 use crate::sh_tangled::graph::follow::Follow;
 use crate::sh_tangled::graph::vouch::Vouch;
 use crate::sh_tangled::knot::Knot;
-use crate::sh_tangled::knot::member::Member as KnotMemberRecord;
 use crate::sh_tangled::label::definition::Definition as LabelDefinitionRecord;
 use crate::sh_tangled::label::op::Op as LabelOpRecord;
 use crate::sh_tangled::pipeline::Pipeline;
@@ -63,7 +62,6 @@ pub enum Record {
     Follow(Follow<DefaultStr>),
     Vouch(Vouch<DefaultStr>),
     Knot(Knot<DefaultStr>),
-    KnotMember(KnotMemberRecord<DefaultStr>),
     LabelDefinition(LabelDefinitionRecord<DefaultStr>),
     LabelOp(LabelOpRecord<DefaultStr>),
     Pipeline(Pipeline<DefaultStr>),
@@ -108,7 +106,6 @@ impl Record {
             "sh.tangled.graph.follow" => parse!(Follow),
             "sh.tangled.graph.vouch" => parse!(Vouch),
             "sh.tangled.knot" => parse!(Knot),
-            "sh.tangled.knot.member" => parse!(KnotMember),
             "sh.tangled.label.definition" => parse!(LabelDefinition),
             "sh.tangled.label.op" => parse!(LabelOp),
             "sh.tangled.pipeline" => parse!(Pipeline),
@@ -138,7 +135,6 @@ impl Record {
             Self::Follow(_) => "sh.tangled.graph.follow",
             Self::Vouch(_) => "sh.tangled.graph.vouch",
             Self::Knot(_) => "sh.tangled.knot",
-            Self::KnotMember(_) => "sh.tangled.knot.member",
             Self::LabelDefinition(_) => "sh.tangled.label.definition",
             Self::LabelOp(_) => "sh.tangled.label.op",
             Self::Pipeline(_) => "sh.tangled.pipeline",
@@ -193,7 +189,6 @@ impl Record {
             Self::Follow(r) => Some(&r.created_at),
             Self::Vouch(r) => Some(&r.created_at),
             Self::Knot(r) => Some(&r.created_at),
-            Self::KnotMember(r) => Some(&r.created_at),
             Self::LabelDefinition(r) => Some(&r.created_at),
             Self::LabelOp(r) => Some(&r.performed_at),
             Self::Pipeline(_) => None,
@@ -219,7 +214,6 @@ impl Record {
             Self::FeedComment(r) => feed_comment_edges(source, r),
             Self::Reaction(r) => reaction_edges(source, r),
             Self::Follow(r) => follow_edges(source, r),
-            Self::KnotMember(r) => knot_member_edges(source, r),
             Self::LabelOp(r) => label_op_edges(source, r),
             Self::PipelineStatus(r) => pipeline_status_edges(source, r),
             Self::Artifact(r) => artifact_edges(source, r),
@@ -317,7 +311,6 @@ const MIRROR_KINDS: &[(&str, &str)] = &[
     ("sh.tangled.feed.reaction", "sh.tangled.feed.reaction.by"),
     ("sh.tangled.graph.follow", "sh.tangled.graph.follow.by"),
     ("sh.tangled.graph.vouch", "sh.tangled.graph.vouch.by"),
-    ("sh.tangled.knot.member", "sh.tangled.knot.member.by"),
     ("sh.tangled.label.op", "sh.tangled.label.op.by"),
     ("sh.tangled.pipeline", "sh.tangled.pipeline.by"),
     (
@@ -439,17 +432,6 @@ fn follow_edges(
 ) -> Result<Vec<Edge>, ExtractError> {
     Ok(one_edge(
         "sh.tangled.graph.follow",
-        SubjectRef::Did(record.subject.clone()),
-        source,
-    ))
-}
-
-fn knot_member_edges(
-    source: &AtUri<DefaultStr>,
-    record: &KnotMemberRecord<DefaultStr>,
-) -> Result<Vec<Edge>, ExtractError> {
-    Ok(one_edge(
-        "sh.tangled.knot.member",
         SubjectRef::Did(record.subject.clone()),
         source,
     ))
@@ -1163,23 +1145,6 @@ mod tests {
         assert_eq!(edges.len(), 1);
         assert_eq!(edges[0].kind, nsid("sh.tangled.pipeline.status"));
         assert_eq!(edges[0].subject, uri_subj(pipeline_uri));
-    }
-
-    #[test]
-    fn knot_member_keys_on_subject_did() {
-        let edges = extract(
-            "sh.tangled.knot.member",
-            "at://did:plc:teq/sh.tangled.knot.member/abcabcabcabcz",
-            json!({
-                "$type": "sh.tangled.knot.member",
-                "createdAt": "2026-05-01T00:00:00Z",
-                "subject": "did:plc:nel",
-                "domain": "oyster.cafe"
-            }),
-        );
-        assert_eq!(edges.len(), 1);
-        assert_eq!(edges[0].kind, nsid("sh.tangled.knot.member"));
-        assert_eq!(edges[0].subject, did_subj("did:plc:nel"));
     }
 
     #[test]
