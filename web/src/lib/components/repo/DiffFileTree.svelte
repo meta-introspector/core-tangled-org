@@ -62,7 +62,7 @@
 	import File from "$icon/file";
 	import { fileAnchor } from "$lib/components/repo/fileAnchor.svelte";
 	import Folder from "$icon/folder";
-	import FolderOpen from "$icon/folder-open";
+	import FolderOpenDuo from "$lib/components/icons/FolderOpenDuo.svelte";
 
 	interface Props {
 		/** full slash-separated paths, linked as the diff's own file anchors */
@@ -88,7 +88,7 @@
 			<details {open} ontoggle={(e) => (closed[node.path] = !e.currentTarget.open)}>
 				<summary class={dir.row()}>
 					{#if open}
-						<FolderOpen class={dir.icon()} aria-hidden="true" />
+						<FolderOpenDuo class={dir.icon()} aria-hidden="true" />
 					{:else}
 						<Folder class={dir.icon()} aria-hidden="true" />
 					{/if}
