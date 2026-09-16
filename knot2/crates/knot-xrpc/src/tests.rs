@@ -59,6 +59,7 @@ const SET_DEFAULT: &str = "sh.tangled.repo.setDefaultBranch";
 const DELETE_BRANCH: &str = "sh.tangled.repo.deleteBranch";
 const MERGE: &str = "sh.tangled.repo.merge";
 const FORK_SYNC: &str = "sh.tangled.repo.forkSync";
+const DESCRIBE_REPO: &str = "sh.tangled.repo.describeRepo";
 const HIDDEN_REF: &str = "sh.tangled.repo.hiddenRef";
 
 type Responder = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkError> + Send + Sync>;
@@ -337,6 +338,7 @@ fn state_from(
     );
     secrets.ensure(&knot).unwrap();
     let state = Arc::new(XrpcState {
+        imports: crate::imports::ImportQueue::channel().0,
         layout,
         index,
         atproto,
@@ -3931,6 +3933,10 @@ mod fork_endpoints {
         RefName::new("refs/heads/main").unwrap()
     }
 
+    fn master_ref() -> RefName {
+        RefName::new("refs/heads/master").unwrap()
+    }
+
     fn member_did() -> OwnerDid {
         OwnerDid::new(format!("did:web:{MEMBER_HOST}")).unwrap()
     }
@@ -3939,13 +3945,23 @@ mod fork_endpoints {
         format!("https://{KNOT_HOST}/did:web:{MEMBER_HOST}/{rkey}")
     }
 
-    async fn fork_repo(world: &World, source: &str, rkey: &str, name: &str) -> RepoDid {
+    fn described_content(world: &World, did: &RepoDid) -> Option<String> {
+        crate::reads::import_content(&world.state, did).map(|(content, _)| content)
+    }
+
+    async fn create_repo_from(
+        world: &World,
+        source: &str,
+        kind: &str,
+        rkey: &str,
+        name: &str,
+    ) -> RepoDid {
         assert_eq!(
             as_member(
                 world,
                 crate::repos::create_repo,
                 CREATE,
-                json!({ "rkey": rkey, "name": name, "source": source })
+                json!({ "rkey": rkey, "name": name, "source": { "url": source, "kind": kind } })
             )
             .await
             .status(),
@@ -3957,8 +3973,418 @@ mod fork_endpoints {
             .resolve_repo(&member_did(), &RepoRkey::new(rkey).unwrap())
         {
             Resolved::Ready(Some(did)) => did,
-            other => panic!("fork {rkey} wasn't registered: {other:?}"),
+            other => panic!("{kind} {rkey} wasn't registered: {other:?}"),
         }
+    }
+
+    async fn fork_repo(world: &World, source: &str, rkey: &str, name: &str) -> RepoDid {
+        let did = create_repo_from(world, source, "fork", rkey, name).await;
+        crate::imports::run_one(&world.state, &did).await;
+        did
+    }
+
+    fn import_world() -> World {
+        let world = World::new();
+        world.grandfather(MEMBER_HOST);
+        world
+    }
+
+    // the kelp source repo every import test fetches from, with the commits on main
+    async fn kelp_source(world: &World, commits: &[(&str, &str)]) -> (RepoDid, Vec<Oid>) {
+        let did = create_repo_helper(world, "kelp").await;
+        let repo = world.layout.open(&did).unwrap();
+        let tips = commits
+            .iter()
+            .enumerate()
+            .map(|(i, (path, content))| {
+                advance(&repo, &main_ref(), path, content, 1_000 + i as i64)
+            })
+            .collect();
+        (did, tips)
+    }
+
+    async fn import_of(world: &World, source: &str) -> RepoDid {
+        create_repo_from(world, source, "import", "uni", "uni").await
+    }
+
+    fn read_job(world: &World, did: &RepoDid) -> crate::imports::ImportJob {
+        crate::imports::ImportJob::read(&world.state.layout.repo_path(did).unwrap())
+            .unwrap()
+            .unwrap()
+    }
+
+    fn rewrite_sidecar(world: &World, did: &RepoDid, edit: impl FnOnce(&mut serde_json::Value)) {
+        let sidecar = world
+            .state
+            .layout
+            .repo_path(did)
+            .unwrap()
+            .join(crate::imports::SIDECAR);
+        let mut job: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(&sidecar).unwrap()).unwrap();
+        edit(&mut job);
+        std::fs::write(&sidecar, serde_json::to_vec(&job).unwrap()).unwrap();
+    }
+
+    async fn recreate_import(world: &World, source: &str) -> StatusCode {
+        as_member(
+            world,
+            crate::repos::create_repo,
+            CREATE,
+            json!({
+                "rkey": "uni",
+                "name": "uni",
+                "source": { "url": source, "kind": "import" }
+            }),
+        )
+        .await
+        .status()
+    }
+
+    #[tokio::test]
+    async fn an_import_lands_after_create_answers_and_says_so() {
+        let world = import_world();
+        let (_, tips) = kelp_source(
+            &world,
+            &[("reef.txt", "kelp forest\n"), ("tide.txt", "rock pool\n")],
+        )
+        .await;
+        let tip = tips[1];
+
+        let did = import_of(&world, &source_url("kelp")).await;
+        let job = read_job(&world, &did);
+        assert_eq!(
+            job.state,
+            crate::imports::ImportState::Queued,
+            "create answers before the fetch"
+        );
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            None,
+            "nothing has arrived yet"
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("fetching"));
+
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            Some(tip)
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("present"));
+    }
+
+    #[tokio::test]
+    async fn an_import_without_an_advertised_symref_uses_the_upstream_head_target() {
+        let world = import_world();
+        let (source_did, _) = kelp_source(&world, &[]).await;
+        let source = world.layout.open(&source_did).unwrap();
+        source.set_head(&master_ref()).unwrap();
+        let tip = advance(&source, &master_ref(), "reef.txt", "kelp forest\n", 1_000);
+
+        let did = import_of(&world, &source_url("kelp")).await;
+        rewrite_sidecar(&world, &did, |job| {
+            job["refs"]["head_symref"] = serde_json::Value::Null;
+        });
+
+        crate::imports::run_one(&world.state, &did).await;
+        let imported = world.layout.open(&did).unwrap();
+        assert_eq!(imported.head().unwrap().name, master_ref());
+        assert_eq!(imported.find_ref(&master_ref()).unwrap(), Some(tip));
+    }
+
+    #[tokio::test]
+    async fn a_failed_import_can_be_recreated_and_updates_existing_refs() {
+        let world = import_world();
+        let (source_did, _) = kelp_source(&world, &[("reef.txt", "kelp forest\n")]).await;
+        let source = world.layout.open(&source_did).unwrap();
+        let source_url = source_url("kelp");
+        let did = import_of(&world, &source_url).await;
+        let old = world
+            .layout
+            .open(&did)
+            .unwrap()
+            .find_ref(&main_ref())
+            .unwrap();
+        let new = advance(&source, &main_ref(), "tide.txt", "rock pool\n", 1_001);
+        assert_ne!(old, Some(new.clone()));
+
+        rewrite_sidecar(&world, &did, |job| {
+            job["state"] = json!("failed");
+            job["error"] = json!("upstream disconnected");
+        });
+
+        assert_eq!(
+            as_member(
+                &world,
+                crate::repos::create_repo,
+                CREATE,
+                json!({
+                    "rkey": "uni",
+                    "name": "uni",
+                    "source": { "url": source_url, "kind": "import" }
+                })
+            )
+            .await
+            .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            read_job(&world, &did).state,
+            crate::imports::ImportState::Queued
+        );
+
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            Some(new)
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("present"));
+    }
+
+    async fn described_repo(world: &World, headers: HeaderMap, did: &RepoDid) -> serde_json::Value {
+        json_of(
+            crate::reads::repo_describe_repo(
+                State(Arc::clone(&world.state)),
+                headers,
+                crate::Method::from_nsid(DESCRIBE_REPO),
+                crate::query::ValidatedQuery(crate::reads::DescribeRepoParams {
+                    repo_did: did.clone(),
+                }),
+            )
+            .await
+            .unwrap(),
+        )
+        .await
+    }
+
+    #[tokio::test]
+    async fn a_partial_import_can_be_recreated_and_re_stages_the_fetch() {
+        let world = import_world();
+        let (_, tips) = kelp_source(
+            &world,
+            &[("reef.txt", "kelp forest\n"), ("tide.txt", "rock pool\n")],
+        )
+        .await;
+        let new = tips[1];
+        let source_url = source_url("kelp");
+        let did = import_of(&world, &source_url).await;
+
+        rewrite_sidecar(&world, &did, |job| {
+            job["state"] = json!("partial");
+            job["error"] = json!("3 lfs objects are still missing");
+        });
+
+        assert_eq!(
+            recreate_import(&world, &source_url).await,
+            StatusCode::OK,
+            "a partial import is retryable, not a conflict"
+        );
+        assert_eq!(
+            read_job(&world, &did).state,
+            crate::imports::ImportState::Queued
+        );
+
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            Some(new)
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("present"));
+    }
+
+    #[tokio::test]
+    async fn describe_repo_hides_the_import_reason_from_anonymous_callers() {
+        let world = import_world();
+        let _ = kelp_source(&world, &[]).await;
+        let did = import_of(&world, &source_url("kelp")).await;
+        // point the stored source at a host that never answers, so the fetch fails
+        rewrite_sidecar(&world, &did, |job| {
+            job["source"] = json!("https://barnacle.nel.pet/did:plc:nowhere/uni");
+            job["refs"] = serde_json::Value::Null;
+        });
+        crate::imports::run_one(&world.state, &did).await;
+        assert_eq!(described_content(&world, &did).as_deref(), Some("failed"));
+
+        let mut malformed = HeaderMap::new();
+        malformed.insert(AUTHORIZATION, HeaderValue::from_static("Basic nope"));
+        let error = crate::reads::repo_describe_repo(
+            State(Arc::clone(&world.state)),
+            malformed,
+            crate::Method::from_nsid(DESCRIBE_REPO),
+            crate::query::ValidatedQuery(crate::reads::DescribeRepoParams {
+                repo_did: did.clone(),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(error.into_response().status(), StatusCode::UNAUTHORIZED);
+
+        let anonymous = described_repo(&world, HeaderMap::new(), &did).await;
+        assert_eq!(anonymous["content"], json!("failed"));
+        assert_eq!(
+            anonymous["reason"],
+            json!(crate::reads::GENERIC_IMPORT_REASON),
+            "an anonymous caller gets the stable reason, never the raw import error"
+        );
+
+        let owner_token = mint(&world.member, DESCRIBE_REPO);
+        let owner = described_repo(&world, bearer(&owner_token), &did).await;
+        assert_eq!(owner["content"], json!("failed"));
+        let raw_reason = owner["reason"]
+            .as_str()
+            .expect("the owner reads the reason verbatim");
+        assert!(!raw_reason.is_empty());
+        assert_ne!(raw_reason, crate::reads::GENERIC_IMPORT_REASON);
+    }
+
+    #[tokio::test]
+    async fn an_import_refuses_a_plain_http_source() {
+        let world = import_world();
+        assert_eq!(
+            as_member(
+                &world,
+                crate::repos::create_repo,
+                CREATE,
+                json!({
+                    "rkey": "uni",
+                    "name": "uni",
+                    "source": { "url": "http://kelp.example/uni", "kind": "import" }
+                })
+            )
+            .await
+            .status(),
+            StatusCode::BAD_REQUEST
+        );
+    }
+
+    #[tokio::test]
+    async fn queued_imports_are_recovered_without_scanning_git_internals() {
+        let world = import_world();
+        let _ = kelp_source(&world, &[]).await;
+        let did = import_of(&world, &source_url("kelp")).await;
+        let repo_path = world.state.layout.repo_path(&did).unwrap();
+        let nested = repo_path.join("objects/aa");
+        std::fs::create_dir_all(&nested).unwrap();
+        let mut decoy = read_job(&world, &did);
+        decoy.state = crate::imports::ImportState::Fetching;
+        std::fs::write(
+            nested.join(crate::imports::SIDECAR),
+            serde_json::to_vec(&decoy).unwrap(),
+        )
+        .unwrap();
+
+        assert_eq!(crate::imports::recover_jobs(&world.state), vec![did]);
+        assert_eq!(
+            crate::imports::ImportJob::read(&nested)
+                .unwrap()
+                .unwrap()
+                .state,
+            crate::imports::ImportState::Fetching,
+            "fixed-depth recovery must not descend into bare git storage"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_failed_fetch_stays_on_the_record() {
+        let world = import_world();
+        let _ = kelp_source(&world, &[]).await;
+        let did = import_of(&world, &source_url("kelp")).await;
+        // point the stored source at a host that never answers, so the fetch fails
+        rewrite_sidecar(&world, &did, |job| {
+            job["source"] = json!("https://barnacle.nel.pet/did:plc:nowhere/uni");
+            job["refs"] = serde_json::Value::Null;
+        });
+
+        crate::imports::run_one(&world.state, &did).await;
+        let after = read_job(&world, &did);
+        assert_eq!(after.state, crate::imports::ImportState::Failed);
+        assert!(
+            after.error.is_some(),
+            "the reason has to survive the worker"
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("failed"));
+    }
+
+    #[tokio::test]
+    async fn a_fetch_interrupted_by_a_restart_is_reported_not_resumed() {
+        let world = import_world();
+        let _ = kelp_source(&world, &[]).await;
+        let did = import_of(&world, &source_url("kelp")).await;
+        rewrite_sidecar(&world, &did, |job| job["state"] = json!("fetching"));
+
+        crate::imports::recover(&world.state);
+
+        let after = read_job(&world, &did);
+        assert_eq!(
+            after.state,
+            crate::imports::ImportState::Failed,
+            "a fetch this process did not finish is not resumed later"
+        );
+        assert!(
+            after.error.is_some(),
+            "the reason has to say the knot restarted"
+        );
+        assert_eq!(described_content(&world, &did).as_deref(), Some("failed"));
+        assert_eq!(
+            world
+                .layout
+                .open(&did)
+                .unwrap()
+                .find_ref(&main_ref())
+                .unwrap(),
+            None,
+            "nothing may arrive from a run that never finished"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_import_takes_the_source_refs_but_keeps_no_origin() {
+        let world = import_world();
+        let (_, tips) = kelp_source(
+            &world,
+            &[("reef.txt", "kelp forest\n"), ("tide.txt", "rock pool\n")],
+        )
+        .await;
+        let tip = tips[1];
+
+        let imported_did = import_of(&world, &source_url("kelp")).await;
+        crate::imports::run_one(&world.state, &imported_did).await;
+        let imported = world.layout.open(&imported_did).unwrap();
+        assert_eq!(
+            imported.find_ref(&main_ref()).unwrap(),
+            Some(tip),
+            "an import takes the source's refs"
+        );
+        assert_eq!(
+            imported.origin_url(),
+            None,
+            "an import must keep no upstream, or it reads as a fork everywhere"
+        );
+        assert_eq!(
+            sync_fork(&world, &world.member, &imported_did, "main").await,
+            StatusCode::BAD_REQUEST,
+            "fork sync refuses a repo that isn't a fork"
+        );
     }
 
     struct ForkWorld {
@@ -4319,10 +4745,13 @@ mod fork_endpoints {
 
         let served = Arc::new(RwLock::new(upstream_path.clone()));
         let path = Arc::clone(&served);
+        let discoveries = Arc::new(AtomicUsize::new(0));
+        let counted = Arc::clone(&discoveries);
         let git_http: Arc<dyn HttpTransport> =
             Arc::new(FakeHttp::new(move |request: &HttpRequest| {
                 let repo = Repo::open(path.read().clone()).unwrap();
                 let body = if request.url.path().ends_with("/info/refs") {
+                    counted.fetch_add(1, Ordering::SeqCst);
                     knot_pack::advertise_upload(&repo).unwrap()
                 } else {
                     knot_pack::upload_pack(&repo, request.body.as_deref().unwrap_or_default())
@@ -4353,6 +4782,11 @@ mod fork_endpoints {
             "a fork of a sha1 upstream must be sha1 so the upstream's objects ingest"
         );
         assert_eq!(fork.find_ref(&main_ref()).unwrap(), Some(tip));
+        assert_eq!(
+            discoveries.load(Ordering::SeqCst),
+            1,
+            "create and its worker share one upstream ref discovery"
+        );
         assert_eq!(fork.origin_url(), Some(OriginUrl::new(remote)));
         assert_eq!(
             fork.read_blob(

@@ -804,6 +804,7 @@ fn assemble_router(parts: StateParts) -> Router {
         knot_atproto::PlcDirectory::new(plc).expect("plc directory"),
     ));
     let state = Arc::new(XrpcState {
+        imports: knot_xrpc::imports::ImportQueue::channel().0,
         layout: layout.clone(),
         index: Arc::clone(&index),
         atproto,

@@ -13,7 +13,7 @@ use knot_cob::{CobHome, CobId, CobStore};
 use knot_cobs::{
     Registration, RegistryChange, Rename, RepoRef, RepoRegistryCob, deregister_repo, register_repo,
 };
-use knot_git::{GitError, Layout, Repo};
+use knot_git::{GitError, Haves, Layout, Repo, Wants};
 use knot_index::Resolved;
 use knot_runtime::{Clock, HttpTransport, Signer};
 use knot_types::{
@@ -21,7 +21,6 @@ use knot_types::{
     RepoRkey, UnixSeconds,
 };
 
-use crate::body::SourceUrl;
 use crate::error::XrpcError;
 use crate::reservations::ReserveDecision;
 use crate::{XrpcState, decode, ok_empty, run_blocking};
@@ -38,8 +37,8 @@ struct CreateInput {
     name: RepoName,
     #[serde(rename = "defaultBranch")]
     default_branch: Option<BranchName>,
-    #[serde(default, deserialize_with = "crate::body::optional_source_url")]
-    source: Option<SourceUrl>,
+    #[serde(default, deserialize_with = "crate::body::optional_source")]
+    source: Option<crate::body::Source>,
     #[serde(rename = "repoDid")]
     repo_did: Option<RepoDid>,
 }
@@ -49,8 +48,6 @@ struct CreateOutput {
     #[serde(rename = "repoDid")]
     repo_did: RepoDid,
     key: ActorId,
-    #[serde(rename = "lfsMissing", skip_serializing_if = "Vec::is_empty")]
-    lfs_missing: Vec<knot_lfs::LfsOid>,
 }
 
 #[derive(Deserialize)]
@@ -175,6 +172,21 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     match state.index.resolve_repo(&owner, &input.rkey) {
         Resolved::Ready(Some(existing)) => match state.index.rkey_of(&existing) {
             Resolved::Ready(Some(canonical)) if canonical == input.rkey => {
+                if let Some(source) = &input.source
+                    && crate::imports::retry_failed(&state, &existing, &source.url, source.kind)
+                        .await?
+                {
+                    let public = state.secrets.public_key(&state.knot_did)?;
+                    let key = ActorId::from_secp256k1(public.as_bytes());
+                    return Ok((
+                        http::StatusCode::OK,
+                        Json(CreateOutput {
+                            repo_did: existing,
+                            key,
+                        }),
+                    )
+                        .into_response());
+                }
                 return Err(XrpcError::conflict(
                     "repository with that record key already exists for this owner",
                 ));
@@ -195,10 +207,14 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     }
 
     let fork = match &input.source {
-        Some(origin) => Some(crate::forks::ForkSource::resolve(&state, origin).await?),
+        Some(source) => Some((
+            crate::forks::ForkSource::resolve(&state, &source.url).await?,
+            source.kind,
+        )),
         None => None,
     };
-    let object_format = fork.as_ref().map(|fork| fork.refs.object_format);
+    let object_format = fork.as_ref().map(|(fork, _)| fork.refs.object_format);
+    let queued_import = fork.is_some();
 
     let (repo_did, provisioning) =
         provision_repo_did(&state, &actor, &input.rkey, input.repo_did).await?;
@@ -239,23 +255,19 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
     })
     .await?;
 
-    let lfs_missing = match &fork {
-        Some(fork) => match populate(&state, &repo_did, fork).await {
-            Ok(missing) => missing,
-            Err(error) => {
-                let layout = state.layout.clone();
-                let placed = repo_did.clone();
-                let lfs = lfs_store.clone();
-                let _ = run_blocking(move || {
-                    rollback_local(&layout, lfs.as_deref(), &placed);
-                    Ok(())
-                })
-                .await;
-                return Err(error);
-            }
-        },
-        None => Vec::new(),
-    };
+    if let (Some((fork, kind)), Some(source)) = (&fork, &input.source)
+        && let Err(error) = crate::imports::stage(&state, &repo_did, &source.url, *kind, &fork.refs)
+    {
+        let layout = state.layout.clone();
+        let placed = repo_did.clone();
+        let lfs = lfs_store.clone();
+        let _ = run_blocking(move || {
+            rollback_local(&layout, lfs.as_deref(), &placed);
+            Ok(())
+        })
+        .await;
+        return Err(error);
+    }
 
     let reserved = matches!(provisioning, Provisioned::Reserved);
     let genesis = match &provisioning {
@@ -322,116 +334,161 @@ pub(crate) async fn create_repo<H: HttpTransport, C: Clock>(
         state.reservations.release(&repo_did);
     }
 
-    let index = Arc::clone(&state.index);
-    let refreshed = repo_did.clone();
-    run_blocking(move || {
-        index.refresh_registry().map_err(|error| {
-            XrpcError::internal(format!(
-                "repo {refreshed} was created and registered but registry projection refresh failed: {error}"
-            ))
-        })
-    })
-    .await?;
-
-    let knot_signer = state.secrets.signer(&state.knot_did)?;
-    let layout = state.layout.clone();
-    let cob_locks = Arc::clone(&state.cob_locks);
-    let firehose = Arc::clone(&state.firehose);
-    let did = repo_did.clone();
-    let initialized = repo_did.clone();
-    let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
-        let identity = firehose.reserve();
-        let account = firehose.reserve();
-        let _guard = cob_locks.repo(&initialized);
-        let git = layout.open(&initialized)?;
-        let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
-        let tail = futures::executor::block_on(knot_record::chain::initialize(
-            &git,
-            &did,
-            &knot_signer,
-            &mut emit,
-            now,
-        ))?;
-        let drift = knot_record::git_ref::desired_records(&git, &[], None, &[])
-            .inspect_err(|error| {
-                tracing::warn!(repo = %did, %error, "a fork's seeded ref set wouldn't build; the boot pass or its first push resyncs it")
+    // the import sidecar is already queued on disk, so any error past this point
+    // must wake the import queue instead of stranding a Queued job until restart
+    let outcome: Result<(), XrpcError> = async {
+        let index = Arc::clone(&state.index);
+        let refreshed = repo_did.clone();
+        run_blocking(move || {
+            index.refresh_registry().map_err(|error| {
+                XrpcError::internal(format!(
+                    "repo {refreshed} was created and registered but registry projection refresh failed: {error}"
+                ))
             })
-            .ok()
-            .filter(|records| !records.is_empty());
-        let tail = match drift {
-            Some(drift) => {
-                match futures::executor::block_on(knot_record::chain::sync(
-                    &git,
-                    &did,
-                    std::slice::from_ref(
-                        &knot_types::RecordCollection::new(
-                            knot_record::git_ref::GIT_REF_COLLECTION,
-                        )
-                        .expect("Git ref collection is valid nsid"),
-                    ),
-                    &knot_record::chain::in_tree(drift),
-                    &knot_signer,
-                    &mut emit,
-                    now,
-                )) {
-                    Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
-                    Err(error) => {
-                        tracing::warn!(repo = %did, %error, "a fork's seeded refs wouldn't project at birth; the boot pass or its first push resyncs them");
-                        tail
+        })
+        .await?;
+
+        let knot_signer = state.secrets.signer(&state.knot_did)?;
+        let layout = state.layout.clone();
+        let cob_locks = Arc::clone(&state.cob_locks);
+        let firehose = Arc::clone(&state.firehose);
+        let did = repo_did.clone();
+        let initialized = repo_did.clone();
+        let chunk = run_blocking(move || -> Result<knot_record::chain::CommitChunk, XrpcError> {
+            let identity = firehose.reserve();
+            let account = firehose.reserve();
+            let _guard = cob_locks.repo(&initialized);
+            let git = layout.open(&initialized)?;
+            let mut emit = crate::FirehoseEmit::new(&firehose, &did, now);
+            let tail = futures::executor::block_on(knot_record::chain::initialize(
+                &git,
+                &did,
+                &knot_signer,
+                &mut emit,
+                now,
+            ))?;
+            let drift = knot_record::git_ref::desired_records(&git, &[], None, &[])
+                .inspect_err(|error| {
+                    tracing::warn!(repo = %did, %error, "a fork's seeded ref set wouldn't build; the boot pass or its first push resyncs it")
+                })
+                .ok()
+                .filter(|records| !records.is_empty());
+            let tail = match drift {
+                Some(drift) => {
+                    match futures::executor::block_on(knot_record::chain::sync(
+                        &git,
+                        &did,
+                        std::slice::from_ref(
+                            &knot_types::RecordCollection::new(
+                                knot_record::git_ref::GIT_REF_COLLECTION,
+                            )
+                            .expect("Git ref collection is valid nsid"),
+                        ),
+                        &knot_record::chain::in_tree(drift),
+                        &knot_signer,
+                        &mut emit,
+                        now,
+                    )) {
+                        Ok(chunks) => chunks.into_iter().last().unwrap_or(tail),
+                        Err(error) => {
+                            tracing::warn!(repo = %did, %error, "a fork's seeded refs wouldn't project at birth; the boot pass or its first push resyncs them");
+                            tail
+                        }
                     }
                 }
-            }
-            None => tail,
-        };
-        emit.finish()?;
-        crate::firehose::fulfill_identity(identity, &did, now);
-        crate::firehose::fulfill_account(account, &did, true, None, now);
-        Ok(tail)
-    })
-    .await?;
-    crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
+                None => tail,
+            };
+            emit.finish()?;
+            crate::firehose::fulfill_identity(identity, &did, now);
+            crate::firehose::fulfill_account(account, &did, true, None, now);
+            Ok(tail)
+        })
+        .await?;
+        crate::firehose::publish_sync(&state.firehose, &repo_did, &chunk.rev, &chunk.commit, now);
+        Ok(())
+    }
+    .await;
+    if queued_import {
+        state.imports.wake(repo_did.clone());
+    }
+    outcome?;
 
-    Ok((
-        http::StatusCode::OK,
-        Json(CreateOutput {
-            repo_did,
-            key,
-            lfs_missing,
-        }),
-    )
-        .into_response())
+    Ok((http::StatusCode::OK, Json(CreateOutput { repo_did, key })).into_response())
 }
 
-async fn populate<H: HttpTransport, C: Clock>(
+pub(crate) async fn populate<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     repo_did: &RepoDid,
     fork: &crate::forks::ForkSource,
+    kind: crate::forks::SourceKind,
 ) -> Result<Vec<knot_lfs::LfsOid>, XrpcError> {
     let tips = fork.refs.tips();
-    let pack = crate::forks::upstream_pack(
+    let scratch = state.layout.scratch_dir().to_path_buf();
+    std::fs::create_dir_all(&scratch).map_err(|error| XrpcError::internal(error.to_string()))?;
+    let staged_tips = tips.clone();
+    let pack = tempfile::Builder::new()
+        .prefix("import-pack.")
+        .tempfile_in(&scratch)
+        .map_err(|error| XrpcError::internal(error.to_string()))?;
+    crate::forks::fetch_pack_into(
         state,
         &fork.upstream,
         knot_pack::WantOids::new(tips.clone()),
         knot_pack::HaveOids::default(),
+        fork.refs.object_format,
+        state.byte_limits.import_pack.get(),
+        pack.path(),
     )
     .await?;
     let layout = state.layout.clone();
+    let index = Arc::clone(&state.index);
+    let cob_locks = Arc::clone(&state.cob_locks);
     let placed = repo_did.clone();
     let origin = fork.origin.clone();
     let refs = fork.refs.clone();
     run_blocking(move || {
+        let _guard = cob_locks.repo(&placed);
+        if !matches!(index.owner_of(&placed), Resolved::Ready(Some(_))) {
+            return Err(XrpcError::conflict("repository was deleted during import"));
+        }
         let repo = layout.open(&placed)?;
-        crate::forks::populate_fork(&repo, &refs, &pack, &origin)
+        let staging = knot_git::Staging::new(&repo)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        knot_pack::ingest_pack_file(
+            &staging.repo().objects_dir(),
+            pack.path(),
+            &knot_pack::PackLimits::default(),
+            repo.object_format().kind(),
+        )
+        .map_err(|error| {
+            XrpcError::bad_gateway(format!("fork source pack is unusable: {error}"))
+        })?;
+        if !crate::forks::connected(staging.repo(), Wants::new(&staged_tips), Haves::new(&[]))? {
+            return Err(XrpcError::bad_gateway(
+                "fork source sent an incomplete pack",
+            ));
+        }
+        staging
+            .migrate_into(&repo)
+            .map_err(|error| XrpcError::internal(error.to_string()))?;
+        crate::forks::apply_source_refs(&repo, &refs, &origin, kind)
     })
     .await?;
-    crate::lfs::mirror_fork_objects(
+    let missing = crate::lfs::mirror_fork_objects(
         Arc::clone(state),
         fork.upstream.clone(),
         repo_did.clone(),
         knot_pack::WantOids::new(tips),
         knot_pack::HaveOids::default(),
     )
-    .await
+    .await?;
+    if !crate::imports::hosted(state, repo_did) {
+        if let Some(lfs) = &state.lfs {
+            let _ = lfs.handle.store.remove_repo(repo_did);
+        }
+        return Err(XrpcError::conflict("repository was deleted during import"));
+    }
+    Ok(missing)
 }
 
 fn rollback_local(layout: &Layout, lfs: Option<&knot_lfs::DiskStore>, repo_did: &RepoDid) {

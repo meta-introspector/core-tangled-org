@@ -152,6 +152,8 @@ pub type Responder = Box<dyn Fn(&HttpRequest) -> Result<HttpResponse, NetworkErr
 
 pub struct World {
     _dir: tempfile::TempDir,
+    // keeps the import runner's shutdown sender alive for as long as the world is
+    _shutdown: tokio::sync::watch::Sender<bool>,
     pub layout: Layout,
     pub lfs_dir: std::path::PathBuf,
     pub router: Router,
@@ -292,7 +294,10 @@ impl World {
         )
         .unwrap();
 
+        let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
+        let shutdown = tokio::sync::watch::channel(false);
         let state = Arc::new(XrpcState {
+            imports,
             layout: layout.clone(),
             index,
             atproto,
@@ -353,9 +358,16 @@ impl World {
             )),
             rkeys: Default::default(),
         });
+        // the runner lives like it does in the server, so wakes from tests are processed
+        tokio::spawn(knot_xrpc::imports::run(
+            Arc::clone(&state),
+            import_jobs,
+            shutdown.1,
+        ));
         let router = knot_xrpc::router(Arc::clone(&state));
         Self {
             _dir: dir,
+            _shutdown: shutdown.0,
             layout,
             lfs_dir: lfs_store,
             router,

@@ -1,3 +1,4 @@
+use std::path::Path;
 use std::sync::Arc;
 
 use axum::Json;
@@ -120,9 +121,7 @@ impl ForkOrigin {
         let url = Url::parse(origin.as_str()).map_err(|_| "isn't a valid url")?;
         match url.scheme() {
             "file" => Ok(Self::File(url)),
-            "http" | "https" => SourceUrl::from_url(url)
-                .map(Self::Source)
-                .map_err(|_| "has no host"),
+            "http" | "https" => SourceUrl::from_url(url).map(Self::Source),
             _ => Err("scheme isn't http, https, or file"),
         }
     }
@@ -169,13 +168,19 @@ impl ForkSource {
 fn map_fetch(error: FetchError) -> XrpcError {
     match error {
         FetchError::PackTooLarge { limit } => XrpcError::request_too_large(format!(
-            "upstream pack exceeds this knot's fork limit of {limit} bytes"
+            "upstream exceeded this knot's limit of {limit} bytes"
         )),
         FetchError::Pack(inner) => {
             XrpcError::bad_gateway(format!("upstream sent an unusable pack: {inner}"))
         }
         other => XrpcError::bad_gateway(other.to_string()),
     }
+}
+
+fn pack_too_large(byte_limit: u64) -> XrpcError {
+    XrpcError::request_too_large(format!(
+        "upstream pack exceeds this knot's limit of {byte_limit} bytes"
+    ))
 }
 
 pub(crate) async fn upstream_refs<H: HttpTransport, C: Clock>(
@@ -208,8 +213,10 @@ pub(crate) async fn upstream_pack<H: HttpTransport, C: Clock>(
     upstream: &Upstream,
     wants: WantOids,
     haves: HaveOids,
+    // must be what the upstream advertised, or a sha256 source refuses the request
+    object_format: ObjectFormat,
+    byte_limit: u64,
 ) -> Result<Vec<u8>, XrpcError> {
-    let byte_limit = state.byte_limits.fork_pack.get();
     match upstream {
         Upstream::Local(did) => {
             let layout = state.layout.clone();
@@ -218,11 +225,48 @@ pub(crate) async fn upstream_pack<H: HttpTransport, C: Clock>(
                 let repo = layout.open(&did)?;
                 knot_pack::local_pack(&repo, &wants, &haves, byte_limit).map_err(
                     |error| match error {
-                        FetchError::PackTooLarge { limit } => {
-                            XrpcError::request_too_large(format!(
-                                "fork source pack exceeds this knot's fork limit of {limit} bytes"
-                            ))
-                        }
+                        FetchError::PackTooLarge { .. } => pack_too_large(byte_limit),
+                        other => XrpcError::internal(other.to_string()),
+                    },
+                )
+            })
+            .await
+        }
+        Upstream::Remote(url) => knot_pack::remote_pack(
+            state.git_http.as_ref(),
+            url,
+            &wants,
+            &haves,
+            object_format,
+            byte_limit,
+        )
+        .await
+        .map_err(map_fetch),
+    }
+}
+
+pub(crate) async fn fetch_pack_into<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    upstream: &Upstream,
+    wants: WantOids,
+    haves: HaveOids,
+    // must be what the upstream advertised, or a sha256 source refuses the request
+    object_format: ObjectFormat,
+    byte_limit: u64,
+    pack_path: &Path,
+) -> Result<(), XrpcError> {
+    match upstream {
+        Upstream::Local(did) => {
+            let layout = state.layout.clone();
+            let did = did.clone();
+            let pack_path = pack_path.to_path_buf();
+            run_blocking(move || {
+                let repo = layout.open(&did)?;
+                let mut out = std::fs::File::create(&pack_path)
+                    .map_err(|error| XrpcError::internal(error.to_string()))?;
+                knot_pack::local_pack_to(&repo, &wants, &haves, byte_limit, &mut out).map_err(
+                    |error| match error {
+                        FetchError::PackTooLarge { .. } => pack_too_large(byte_limit),
                         other => XrpcError::internal(other.to_string()),
                     },
                 )
@@ -230,57 +274,92 @@ pub(crate) async fn upstream_pack<H: HttpTransport, C: Clock>(
             .await
         }
         Upstream::Remote(url) => {
-            knot_pack::remote_pack(state.git_http.as_ref(), url, &wants, &haves, byte_limit)
-                .await
-                .map_err(map_fetch)
+            let mut out = std::fs::File::create(pack_path)
+                .map_err(|error| XrpcError::internal(error.to_string()))?;
+            knot_pack::remote_pack_streamed(
+                state.git_http.as_ref(),
+                url,
+                &wants,
+                &haves,
+                object_format,
+                byte_limit,
+                &mut out,
+            )
+            .await
+            .map_err(map_fetch)
         }
     }
 }
 
-fn connected(repo: &Repo, wants: Wants<'_>, haves: Haves<'_>) -> Result<bool, XrpcError> {
+pub(crate) fn connected(
+    repo: &Repo,
+    wants: Wants<'_>,
+    haves: Haves<'_>,
+) -> Result<bool, XrpcError> {
     repo.select_pack_objects_filtered(wants, haves, Filter::None, knot_pack::selection_budget())
         .map(|selection| selection.send.iter().all(|oid| repo.contains(*oid)))
         .map_err(XrpcError::from)
 }
 
-pub(crate) fn populate_fork(
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum SourceKind {
+    Fork,
+    Import,
+}
+
+pub(crate) fn apply_source_refs(
     repo: &Repo,
     refs: &UpstreamRefs,
-    pack: &[u8],
     origin: &SourceUrl,
+    kind: SourceKind,
 ) -> Result<(), XrpcError> {
-    knot_pack::ingest_pack(
-        &repo.objects_dir(),
-        pack,
-        &PackLimits::default(),
-        repo.object_format().kind(),
-    )
-    .map_err(|error| XrpcError::bad_gateway(format!("fork source pack is unusable: {error}")))?;
-    if !connected(repo, Wants::new(&refs.tips()), Haves::new(&[]))? {
-        return Err(XrpcError::bad_gateway(
-            "fork source sent an incomplete pack",
-        ));
-    }
-    let creates: Vec<RefUpdate> = refs
+    let placed = repo.references()?;
+    let placed: std::collections::HashMap<&RefName, Oid> = placed
+        .iter()
+        .map(|have| (&have.name, have.target))
+        .collect();
+    let updates: Vec<RefUpdate> = refs
         .refs
         .iter()
-        .map(|record| RefUpdate::Create {
-            name: record.name.clone(),
-            new: record.target,
+        .filter_map(|record| match placed.get(&record.name) {
+            None => Some(RefUpdate::Create {
+                name: record.name.clone(),
+                new: record.target,
+            }),
+            Some(&old) => (old != record.target).then(|| RefUpdate::Update {
+                name: record.name.clone(),
+                old,
+                new: record.target,
+            }),
         })
         .collect();
-    if !creates.is_empty() {
-        repo.update_refs(&creates)?;
+    if !updates.is_empty() {
+        repo.update_refs(&updates)?;
     }
-    if let Some(head) = refs
+    let head = refs
         .head_symref
         .as_ref()
         .filter(|head| head.as_str().starts_with("refs/heads/"))
-    {
+        .or_else(|| {
+            refs.head_target.and_then(|target| {
+                refs.refs
+                    .iter()
+                    .find(|record| {
+                        record.name.as_str().starts_with("refs/heads/") && record.target == target
+                    })
+                    .map(|record| &record.name)
+            })
+        });
+    if let Some(head) = head {
         repo.set_head(head)?;
     }
-    repo.set_origin_url(&OriginUrl::new(origin.as_str()))
-        .map_err(XrpcError::from)
+    // forksync, hidden refs and the appview's fork links all read the upstream, so an import must not set it
+    if kind == SourceKind::Fork {
+        repo.set_origin_url(&OriginUrl::new(origin.as_str()))
+            .map_err(XrpcError::from)?;
+    }
+    Ok(())
 }
 
 fn pull_into_live(live: &Repo, pack: &[u8], tip: Oid, haves: &[Oid]) -> Result<(), XrpcError> {
@@ -434,6 +513,8 @@ async fn pull_upstream_branch<H: HttpTransport, C: Clock>(
         &upstream,
         WantOids::new(vec![tip]),
         HaveOids::new(fork.haves.clone()),
+        refs.object_format,
+        state.byte_limits.fork_pack.get(),
     )
     .await?;
 

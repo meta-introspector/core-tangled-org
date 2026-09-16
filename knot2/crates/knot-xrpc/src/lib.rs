@@ -9,6 +9,7 @@ mod error;
 mod firehose;
 mod forks;
 mod git;
+pub mod imports;
 pub mod legacy_admin;
 mod lfs;
 mod lists;
@@ -110,6 +111,7 @@ knot_types::scalar_newtype! {
     pub struct PatchDecompressedLimit(u64);
     pub struct ResponseLimit(usize);
     pub struct ForkPackLimit(u64);
+    pub struct ImportPackLimit(u64);
     pub struct TreeReadBudget(ReadBudget);
     pub struct BlobReadBudget(ReadBudget);
     pub struct LanguagesReadBudget(ReadBudget);
@@ -123,6 +125,9 @@ pub struct ByteLimits {
     pub response: ResponseLimit,
     pub archive: ArchiveLimit,
     pub fork_pack: ForkPackLimit,
+    // imports run unattended from a background queue, so they cap packs clearly
+    // under the fork limit to keep several of them from exhausting memory at once
+    pub import_pack: ImportPackLimit,
     pub pack: MaxWireBytes,
 }
 
@@ -135,6 +140,7 @@ impl Default for ByteLimits {
             response: ResponseLimit::new(5 * 1024 * 1024),
             archive: ArchiveLimit::default(),
             fork_pack: ForkPackLimit::new(1024 * 1024 * 1024),
+            import_pack: ImportPackLimit::new(256 * 1024 * 1024),
             pack: MaxWireBytes::new(8 * 1024 * 1024 * 1024),
         }
     }
@@ -198,6 +204,7 @@ pub struct XrpcState<H, C> {
     pub maintenance: MaintenanceHandle,
     pub appview: AppviewEndpoint,
     pub slots: Slots,
+    pub imports: Arc<imports::ImportQueue>,
     pub lfs: Option<LfsWeb>,
     pub catalog: Arc<knot_messages::Catalog>,
     pub firehose: Arc<EventLog<C>>,
@@ -236,6 +243,19 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
             .verify_service_jwt_for_repo(&token, method.nsid(), repo)
             .await
             .map_err(map_verify_error)
+    }
+
+    // identifies the caller when one is presented, anonymous otherwise;
+    // invalid presented credentials still fail the request
+    pub(crate) async fn authenticate_optional(
+        &self,
+        headers: &HeaderMap,
+        method: &Method,
+    ) -> Result<Option<AccountDid>, XrpcError> {
+        match headers.contains_key(AUTHORIZATION) {
+            true => self.authenticate(headers, method).await.map(Some),
+            false => Ok(None),
+        }
     }
 
     pub(crate) async fn authenticate_write(

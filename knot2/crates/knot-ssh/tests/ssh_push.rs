@@ -389,6 +389,7 @@ async fn spawn_server_core(
         );
         secrets.ensure(&knot).unwrap();
         let state = Arc::new(knot_xrpc::XrpcState {
+            imports: knot_xrpc::imports::ImportQueue::channel().0,
             layout: layout.clone(),
             index: Arc::clone(&index),
             atproto: Arc::clone(&atproto),

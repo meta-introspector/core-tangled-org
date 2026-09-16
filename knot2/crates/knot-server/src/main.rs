@@ -441,6 +441,7 @@ async fn main() -> anyhow::Result<()> {
         response: knot_xrpc::ResponseLimit::new(config.xrpc.max_response_bytes as usize),
         archive: knot_xrpc::ArchiveLimit::new(config.xrpc.max_archive_bytes),
         fork_pack: knot_xrpc::ForkPackLimit::new(config.xrpc.fork_max_pack_bytes),
+        import_pack: knot_xrpc::ImportPackLimit::new(config.xrpc.import_max_pack_bytes),
         pack: knot_xrpc::MaxWireBytes::new(ssh_max_pack_bytes),
     };
     let budgets = knot_xrpc::Budgets {
@@ -565,6 +566,7 @@ async fn main() -> anyhow::Result<()> {
     };
 
     let slots = knot_resource::Slots::for_machine();
+    let (imports, import_jobs) = knot_xrpc::imports::ImportQueue::channel();
 
     let ssh_base = knot_ssh::SshState::new(knot_ssh::SshConfig {
         layout: layout.clone(),
@@ -614,6 +616,7 @@ async fn main() -> anyhow::Result<()> {
         maintenance: maintenance_handle,
         appview: appview_endpoint,
         slots: slots.clone(),
+        imports,
         firehose: Arc::new(
             knot_events::EventLog::new(SystemClock, replay_bounds).with_boot_floor(firehose_floor),
         ),
@@ -698,6 +701,21 @@ async fn main() -> anyhow::Result<()> {
     tracing::info!("listening on {scheme}://{http_addr} and ssh://{ssh_addr}");
 
     let shutdown = CancellationToken::new();
+    {
+        let (import_stop, import_stop_rx) = tokio::sync::watch::channel(false);
+        let import_shutdown = shutdown.clone();
+        tokio::spawn(async move {
+            import_shutdown.cancelled().await;
+            let _ = import_stop.send(true);
+        });
+        let import_state = Arc::clone(&xrpc_state);
+        tokio::spawn(knot_xrpc::imports::run(
+            import_state,
+            import_jobs,
+            import_stop_rx,
+        ));
+        tracing::info!("import worker running");
+    }
     tokio::spawn(allocator::govern_decay(shutdown.clone()));
     let keyfill_task = knot_keyfill::spawn(
         Arc::clone(&index),

@@ -329,6 +329,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
     );
 
     let xrpc_state = Arc::new(knot_xrpc::XrpcState {
+        imports: knot_xrpc::imports::ImportQueue::channel().0,
         ci_logs: None,
         layout: layout.clone(),
         index: Arc::clone(&index),

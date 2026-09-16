@@ -317,6 +317,9 @@ pub struct XrpcConfig {
     #[config(env = "KNOT_XRPC_FORK_MAX_PACK_BYTES", default = 1_073_741_824)]
     pub fork_max_pack_bytes: u64,
 
+    #[config(env = "KNOT_XRPC_IMPORT_MAX_PACK_BYTES", default = 268_435_456)]
+    pub import_max_pack_bytes: u64,
+
     #[config(env = "KNOT_XRPC_FORK_FETCH_TIMEOUT_MS", default = 600_000)]
     pub fork_fetch_timeout_ms: u64,
 

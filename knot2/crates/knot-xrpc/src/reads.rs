@@ -1703,7 +1703,7 @@ pub(crate) async fn repo_get_default_branch<H: HttpTransport, C: Clock>(
 #[derive(Deserialize)]
 pub(crate) struct DescribeRepoParams {
     #[serde(rename = "repoDid")]
-    repo_did: RepoDid,
+    pub(crate) repo_did: RepoDid,
 }
 
 #[derive(Serialize)]
@@ -1713,23 +1713,63 @@ struct DescribeRepoOut {
     #[serde(rename = "ownerDid")]
     owner_did: OwnerDid,
     rkey: RepoRkey,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    content: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<String>,
+}
+
+// what anyone who is not the owner or a knot admin gets instead of the import
+// error itself, which quotes upstream urls and knot internals. it still says
+// why a repo looks empty or incomplete
+pub(crate) const GENERIC_IMPORT_REASON: &str =
+    "the import from the source didn't finish; the repo owner can see details";
+
+pub(crate) fn import_content<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    did: &RepoDid,
+) -> Option<(String, Option<String>)> {
+    state
+        .layout
+        .repo_path(did)
+        .ok()
+        .and_then(|path| crate::imports::ImportJob::read(&path))
+        .and_then(Result::ok)
+        .map(|job| (job.content().to_string(), job.error))
 }
 
 pub(crate) async fn repo_describe_repo<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
+    headers: HeaderMap,
+    method: crate::Method,
     ValidatedQuery(params): ValidatedQuery<DescribeRepoParams>,
 ) -> Result<Response, XrpcError> {
     let did = params.repo_did;
+    let caller = state.authenticate_optional(&headers, &method).await?;
     let RepoRef { owner, rkey } = match state.index.ownership_of(&did) {
         Resolved::Ready(Some(found)) => found,
         Resolved::Ready(None) => return Err(repo_not_found()),
         Resolved::Warming => return Err(warming()),
     };
+    let (content, reason) = import_content(&state, &did)
+        .map(|(content, reason)| {
+            let trusted = caller
+                .as_ref()
+                .is_some_and(|did| did.as_str() == owner.as_str() || state.admins.contains(did));
+            let reason = reason.map(|reason| match trusted {
+                true => reason,
+                false => GENERIC_IMPORT_REASON.to_string(),
+            });
+            (Some(content), reason)
+        })
+        .unwrap_or_default();
     json(
         DescribeRepoOut {
             repo_did: did,
             owner_did: owner,
             rkey,
+            content,
+            reason,
         },
         state.byte_limits.response.get(),
     )
