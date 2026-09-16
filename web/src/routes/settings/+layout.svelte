@@ -10,11 +10,18 @@
 	import Volleyball from "$icon/volleyball";
 	import Spool from "$icon/spool";
 	import Globe from "$icon/globe";
+	import Warehouse from "$icon/warehouse";
 
 	let { children } = $props();
 
 	const items: SettingsNavItem[] = [
 		{ id: "profile", label: "Profile", href: "/settings", icon: User },
+		{
+			id: "organizations",
+			label: "Organizations",
+			href: "/settings/organizations",
+			icon: Warehouse
+		},
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
 		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail },
 		{
