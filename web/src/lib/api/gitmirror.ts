@@ -97,6 +97,12 @@ export type MirrorFileKind = "new" | "deleted" | "renamed" | "changed";
 export const diffSideExists = (src: ShTangledGitDefs.DiffSrc): boolean =>
 	src.path !== "" && !/^0+$/.test(src.oid);
 
+const EMPTY_TREE_SHA1 = "4b825dc642cb6eb9a060e54bf8d69288fbee4904";
+const EMPTY_TREE_SHA256 = "6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321";
+
+export const emptyTreeOid = (like: string): string =>
+	like.length === 64 ? EMPTY_TREE_SHA256 : EMPTY_TREE_SHA1;
+
 export const diffFileName = (file: MirrorFileDiff): string => file.rhsSrc.path || file.lhsSrc.path;
 
 export const diffFileKind = (file: MirrorFileDiff): MirrorFileKind => {

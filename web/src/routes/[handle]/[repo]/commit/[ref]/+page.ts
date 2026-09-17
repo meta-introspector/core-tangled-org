@@ -2,7 +2,12 @@ import { error } from "@sveltejs/kit";
 import { browser } from "$app/environment";
 import { createBobbinClient } from "$lib/api/client";
 import { knotMirrorTarget } from "$lib/api/gitclient";
-import { commitAtRef, mirrorChangeId, toMirrorCommitDetail } from "$lib/api/gitmirror";
+import {
+	commitAtRef,
+	emptyTreeOid,
+	mirrorChangeId,
+	toMirrorCommitDetail
+} from "$lib/api/gitmirror";
 import { formatPatchUrl } from "$lib/api/knotmirror";
 import { getPatchStream } from "$lib/api/patchStream";
 import { settle, stream, toHttpError } from "$lib/api/load";
@@ -48,9 +53,11 @@ export const load: PageLoad = async (event) => {
 				})
 			);
 		}
-		const spec: RepoDiffSpec | undefined = parentRef
-			? { kind: "diff", repo: repoDid, version: { base: parentRef, head: wire.oid } }
-			: undefined;
+		const spec: RepoDiffSpec = {
+			kind: "diff",
+			repo: repoDid,
+			version: { base: parentRef ?? emptyTreeOid(wire.oid), head: wire.oid }
+		};
 		const git = knotMirrorTarget(parent.publicConfig, { repoDid }, event.fetch);
 		// the ssr worker has a memory ceiling a multi-megabyte diff payload blows
 		// through, so above the configured byte cap the body is abandoned mid-read
@@ -66,7 +73,7 @@ export const load: PageLoad = async (event) => {
 		let diff;
 		let diffSpec: RepoDiffSpec | undefined;
 		try {
-			diff = spec ? await loadDiff(diffDeps, spec) : undefined;
+			diff = await loadDiff(diffDeps, spec);
 		} catch (cause) {
 			if (!isDiffTooLarge(cause)) {
 				toHttpError(cause, "Could not load commit diff from the mirror");
@@ -79,8 +86,7 @@ export const load: PageLoad = async (event) => {
 			parent: parentRef ?? "",
 			changeId: mirrorChangeId(wire) ?? "",
 			diff,
-			diffSpec,
-			diffError: parentRef ? undefined : "Root commit diffs are not supported by the mirror."
+			diffSpec
 		};
 	});
 

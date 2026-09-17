@@ -9,7 +9,7 @@ import {
 	loadDiff,
 	resolveChange
 } from "$lib/api/repoDiff";
-import type { MirrorFileDiff } from "$lib/api/gitmirror";
+import { emptyTreeOid, type MirrorFileDiff } from "$lib/api/gitmirror";
 
 const src = (path: string, extra: Partial<MirrorFileDiff["lhsSrc"]> = {}) => ({
 	path,
@@ -228,6 +228,37 @@ describe("fetchSides", () => {
 		expect(blobCalls(calls)).toHaveLength(3);
 	});
 
+	it("diffs a root commit against the empty tree and reads only the new side", async () => {
+		const head = "a".repeat(40);
+		const { deps, calls } = harness(
+			[
+				{
+					lhsSrc: absent("new.ts"),
+					rhsSrc: src("new.ts"),
+					hunks: [{ novelLhs: [], novelRhs: [0], lines: [{ rhs: 0 }] }],
+					hasSyntacticChanges: false
+				}
+			],
+			{ [`${head}:new.ts`]: "hello\n" }
+		);
+		const spec = {
+			kind: "diff",
+			repo: REPO,
+			version: { base: emptyTreeOid(head), head }
+		} as const;
+
+		const diff = await loadDiff(deps, spec);
+		const added = await fetchSides(deps, diff.contents, diff.files[0]);
+
+		expect(diff.contents).toEqual({ oldRef: emptyTreeOid(head), newRef: head });
+		expect(diff.files.map((file) => file.kind)).toEqual(["new"]);
+		expect(added).toEqual({
+			oldFile: { name: "new.ts", contents: "" },
+			newFile: { name: "new.ts", contents: "hello\n" }
+		});
+		expect(blobCalls(calls)).toHaveLength(1);
+	});
+
 	it("takes an interdiff's left side inline and fetches only the right", async () => {
 		const { deps, calls } = harness(
 			[
@@ -345,6 +376,15 @@ describe("resolveChange", () => {
 			oldVersion: { base: "v1base", head: "aaa" },
 			version: { base: "bbbparent", head: "bbb" }
 		});
+	});
+});
+
+describe("emptyTreeOid", () => {
+	it("picks the sentinel matching the repo's hash algorithm", () => {
+		expect(emptyTreeOid("a".repeat(40))).toBe("4b825dc642cb6eb9a060e54bf8d69288fbee4904");
+		expect(emptyTreeOid("a".repeat(64))).toBe(
+			"6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321"
+		);
 	});
 });
 

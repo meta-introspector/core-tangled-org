@@ -185,6 +185,18 @@ pub(crate) fn find_commit(repo: &gix::Repository, sha: &str) -> Result<gix::Obje
     Ok(oid)
 }
 
+pub(crate) fn find_diff_base(
+    repo: &gix::Repository,
+    sha: &str,
+) -> Result<Option<gix::ObjectId>, XrpcError> {
+    let oid = gix::ObjectId::from_hex(sha.as_bytes())
+        .map_err(|e| XrpcError::InvalidRequest(format!("bad commit sha {sha:?}: {e}")))?;
+    if oid == gix::ObjectId::empty_tree(repo.object_hash()) {
+        return Ok(None);
+    }
+    find_commit(repo, sha).map(Some)
+}
+
 // ── blame ──────────────────────────────────────────────────────────────
 
 #[derive(Debug, thiserror::Error)]
@@ -452,12 +464,17 @@ pub(crate) async fn get_blame(
 
 fn get_diff_inner(
     repo: &gix::Repository,
-    base: gix::ObjectId,
+    base: Option<gix::ObjectId>,
     head: gix::ObjectId,
 ) -> Result<Vec<sh_tangled::git::FileDiff>, XrpcError> {
     let compare = || -> anyhow::Result<Vec<sh_tangled::git::FileDiff>> {
-        let merge_base = repo.merge_base(base, head)?.detach();
-        let old = repo.find_tree(repo.find_commit(merge_base)?.tree_id()?)?;
+        let old = match base {
+            Some(base) => {
+                let merge_base = repo.merge_base(base, head)?.detach();
+                repo.find_tree(repo.find_commit(merge_base)?.tree_id()?)?
+            }
+            None => repo.empty_tree(),
+        };
         let new = repo.find_tree(repo.find_commit(head)?.tree_id()?)?;
         diff::diff(repo, &old, &new, false)?
             .map(|d| d.map(Into::into))
@@ -474,7 +491,7 @@ pub(crate) async fn get_diff(
     let scratch = state
         .layout
         .open_scratch(&[&args.head_repo, &args.base_repo])?;
-    let base = find_commit(&scratch, args.base_commit.as_ref())?;
+    let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
     let head = find_commit(&scratch, args.head_commit.as_ref())?;
 
     tokio::task::spawn_blocking(move || get_diff_inner(&scratch, base, head))
@@ -1148,9 +1165,47 @@ mod diff_tests {
         let repo_base = root.join("repos");
         let scratch = Layout::new(repo_base)
             .open_scratch(&[&Did::raw(HEAD_DID.into()), &Did::raw(BASE_DID.into())])?;
-        let base = find_commit(&scratch, base_commit)?;
+        let base = find_diff_base(&scratch, base_commit)?;
         let head = find_commit(&scratch, head_commit)?;
         get_diff_inner(&scratch, base, head)
+    }
+
+    fn empty_tree() -> String {
+        gix::ObjectId::empty_tree(gix::hash::Kind::Sha1).to_string()
+    }
+
+    fn paths(diffs: &[sh_tangled::git::FileDiff]) -> Vec<String> {
+        let mut paths: Vec<String> = diffs.iter().map(|d| d.rhs_src.path.to_string()).collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn a_root_commit_diffs_against_the_empty_tree() {
+        let (root, _base, _head) = fork_fixture();
+        let root_commit = rev_parse(&root.path().join("upstream"), "HEAD~1");
+
+        let diffs = diff_fixture(root.path(), &empty_tree(), &root_commit).unwrap();
+
+        assert_eq!(paths(&diffs), ["a.txt", "b.txt"]);
+        let null = gix::ObjectId::null(gix::hash::Kind::Sha1).to_string();
+        for diff in &diffs {
+            assert_eq!(diff.lhs_src.oid.to_string(), null);
+        }
+
+        let a = diffs.iter().find(|d| d.rhs_src.path == "a.txt").unwrap();
+        assert_eq!(a.hunks.len(), 1);
+        assert!(a.hunks[0].novel_lhs.is_empty());
+        assert_eq!(a.hunks[0].novel_rhs, [0, 1, 2]);
+    }
+
+    #[test]
+    fn the_empty_tree_base_skips_the_merge_base_and_reports_the_whole_head() {
+        let (root, base, _head) = fork_fixture();
+
+        let diffs = diff_fixture(root.path(), &empty_tree(), &base).unwrap();
+
+        assert_eq!(paths(&diffs), ["a.txt", "b.txt", "upstream.txt"]);
     }
 
     #[test]
