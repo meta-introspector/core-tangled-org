@@ -15,13 +15,13 @@
 	let sizeClass;
 	switch (size) {
 		case "regular":
-			sizeClass = "size-4"
+			sizeClass = "size-4";
 			break;
 		case "small":
-			sizeClass = "size-3.5 -mt-px"
+			sizeClass = "size-3.5 -mt-px";
 			break;
 		case "large":
-			sizeClass = "size-4.5"
+			sizeClass = "size-4.5";
 			break;
 	}
 </script>
@@ -34,7 +34,7 @@
 	closeDelay={300}
 >
 	<UserRoundCheck
-		class="{sizeClass} shrink-0 cursor-pointer text-foreground-muted hover:text-foreground-default transition-colors duration-150"
+		class="{sizeClass} shrink-0 cursor-pointer text-foreground-muted transition-colors duration-150 hover:text-foreground-default"
 		role="img"
 		aria-label={signOffs.length > 1 ? "Signed off by several people" : "Signed off"}
 	/>

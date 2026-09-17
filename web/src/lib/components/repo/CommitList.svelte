@@ -41,7 +41,11 @@
 					{commit.subject}
 				</a>
 				{#if signOffsByCommit[commit.hash].length > 0}
-					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} class="align-middle" size="small" />
+					<CommitSignOff
+						signOffs={signOffsByCommit[commit.hash]}
+						class="align-middle"
+						size="small"
+					/>
 				{/if}
 				{#if hasBodyBeyondSignOffs(commit.body)}
 					<CommitBodyToggle

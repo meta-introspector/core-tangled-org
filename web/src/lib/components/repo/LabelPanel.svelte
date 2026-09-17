@@ -137,7 +137,12 @@
 				{/each}
 				{#if hiddenCount > 0 && !expanded}
 					<li class="flex">
-						<Button variant="ghost" size="small" onclick={() => (expanded = true)} icon={Plus}>
+						<Button
+							variant="ghost"
+							size="small"
+							onclick={() => (expanded = true)}
+							icon={Plus}
+						>
 							Display all {labels.length} labels
 						</Button>
 					</li>
