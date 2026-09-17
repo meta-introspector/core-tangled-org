@@ -7,7 +7,6 @@
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 	import TextSwap from "$lib/components/ui/TextSwap.svelte";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
@@ -126,15 +125,10 @@
 				onclick={() => (expanded = !expanded)}
 			/>
 		{/if}
-	</div>
-	<div class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center gap-2">
-		{#if commit.stat}
-			<DiffStatPill stat={commit.stat} size="small" class="shrink-0" />
-		{/if}
 		{#if pipelineStatuses}
 			{#await pipelineStatuses then statuses}
 				{#if statuses[commit.hash]}
-					<div class="pointer-events-auto">
+					<div class="pointer-events-auto shrink-0">
 						<PipelineWorkflows
 							ownerHandle="tangled.org"
 							repoName="core"
@@ -145,13 +139,17 @@
 					</div>
 				{/if}
 			{/await}
-			<Separator variant="dot" class="text-foreground-muted" />
 		{/if}
+	</div>
+	<div class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center gap-2">
 		{#if commit.commentCount}
 			<div class="flex items-center gap-2 px-1 text-foreground-muted">
 				<span>{commit.commentCount}</span>
 				<MessageSquare class="size-4" />
 			</div>
+		{/if}
+		{#if commit.stat}
+			<DiffStatPill stat={commit.stat} size="small" class="shrink-0" />
 		{/if}
 	</div>
 	{#if hasBody && expanded}

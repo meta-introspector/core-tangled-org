@@ -33,7 +33,7 @@ export const load: LayoutLoad = async (event) => {
 		const version = pull.versions[route.version];
 		const commits = version
 			? await withAuthorHandles(
-					await listLog(ctx, sourceRepoDid as Did, version),
+					await listLog(ctx, sourceRepoDid as Did, version, route.mode !== "interdiff"),
 					parent.publicConfig.bobbinUrl,
 					event.fetch
 				)

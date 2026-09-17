@@ -58,11 +58,12 @@ export const listLog = async (
 	ctx: BobbinContext,
 	repo: Did,
 	range: Revspec,
+	includeStats = false,
 	init?: XrpcRequestInit
 ): Promise<CommitSummary[]> => {
 	const page = await listCommits(
 		ctx,
-		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats: true },
+		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats },
 		init
 	);
 	return page.commits.map(toMirrorCommitSummary);
