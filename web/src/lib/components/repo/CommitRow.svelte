@@ -101,6 +101,7 @@
 			class="{wrap
 				? 'wrap-break-word'
 				: 'truncate'} text-foreground-default no-underline hover:underline"
+			title={commit.subject}
 		>
 			{commit.subject}
 		</a>
