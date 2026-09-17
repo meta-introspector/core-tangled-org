@@ -56,6 +56,7 @@
     "BOBBIN_SLINGSHOT_URL": "https://bobbin-svfe-dev.anirudh-s-account.workers.dev",
     "BOBBIN_MIRROR_URL": "https://mirror-fsn.tangled.network",
     "BOBBIN_MIRROR_V2_URL": "https://mirror-fsn.tangled.network",
+    "BOBBIN_POCKET_URL": "https://pocket.tangled.network",
     "BOBBIN_SERVICE_DID": "did:web:next.tangled.org",
     "BOBBIN_LOG": "info",
   },

@@ -35,6 +35,7 @@ const KNOWN_KEYS: &[&str] = &[
     "knot.require_https",
     "mirror.url",
     "mirror_v2.url",
+    "pocket.url",
     "log.format",
     "log.filter",
 ];
@@ -63,6 +64,7 @@ const KNOWN_ENVS: &[&str] = &[
     "BOBBIN_KNOT_REQUIRE_HTTPS",
     "BOBBIN_MIRROR_URL",
     "BOBBIN_MIRROR_V2_URL",
+    "BOBBIN_POCKET_URL",
     "BOBBIN_LOG_FORMAT",
     "BOBBIN_LOG",
 ];
@@ -104,6 +106,9 @@ pub struct BobbinConfig {
 
     #[config(nested)]
     pub mirror_v2: MirrorV2Config,
+
+    #[config(nested)]
+    pub pocket: PocketConfig,
 
     #[config(nested)]
     pub log: LogConfig,
@@ -306,6 +311,14 @@ pub struct MirrorConfig {
 pub struct MirrorV2Config {
     /// Origin of a v2 mirror (gitmirror) XRPC server.
     #[config(env = "BOBBIN_MIRROR_V2_URL")]
+    pub url: Option<Url>,
+}
+
+#[derive(Debug, Config)]
+pub struct PocketConfig {
+    /// Origin of a pocket instance holding per-account preferences.
+    /// Unset disables `com.bad-example.pocket.{get,put}Preferences`.
+    #[config(env = "BOBBIN_POCKET_URL")]
     pub url: Option<Url>,
 }
 

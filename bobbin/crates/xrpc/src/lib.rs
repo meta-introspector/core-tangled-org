@@ -115,6 +115,7 @@ mod commit_stats;
 mod enrich;
 mod feed;
 mod filter;
+mod pocket;
 mod profile_activity;
 mod recordpath;
 mod repo;
@@ -129,6 +130,7 @@ pub use client_address::{ClientAddress, SocketPeer};
 use filter::{
     CountFilter, IssueFilter, ListFilter, NoFilter, PullFilter, StateViewQuery, VouchNetworkFilter,
 };
+pub use pocket::PocketProxy;
 use trusted_proxies::TrustedProxies;
 
 const DEFAULT_LIMIT: u32 = 50;
@@ -160,6 +162,9 @@ pub struct AppState {
     pub search: Arc<dyn SearchReader>,
     /// Zoekt-backed code search. `None` when unconfigured, and the endpoint answers 501.
     pub codesearch: Option<Arc<CodeSearch>>,
+    /// Pocket, holding per-account preferences. `None` when unconfigured, and the
+    /// two `com.bad-example.pocket.*` endpoints answer 501.
+    pub pocket: Option<Arc<PocketProxy>>,
     pub actors: Arc<ActorIndex>,
     pub resolver: Arc<RepoIdResolver>,
     pub identity: Arc<IdentityResolver>,
@@ -209,6 +214,7 @@ impl AppState {
             mirror_v2: None,
             search,
             codesearch: None,
+            pocket: None,
             actors: Arc::new(ActorIndex::new()),
             resolver,
             identity,
@@ -256,6 +262,11 @@ impl AppState {
 
     pub fn with_codesearch(mut self, codesearch: Option<Arc<CodeSearch>>) -> Self {
         self.codesearch = codesearch;
+        self
+    }
+
+    pub fn with_pocket(mut self, pocket: Option<Arc<PocketProxy>>) -> Self {
+        self.pocket = pocket;
         self
     }
 
@@ -578,6 +589,14 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/xrpc/blue.microcosm.identity.resolveMiniDoc",
             get(resolve_mini_doc),
+        )
+        .route(
+            &format!("/xrpc/{}", pocket::GET_PREFERENCES),
+            get(pocket::get_preferences),
+        )
+        .route(
+            &format!("/xrpc/{}", pocket::PUT_PREFERENCES),
+            axum::routing::post(pocket::put_preferences),
         )
         .merge(knot_proxied_routes())
         .layer(
@@ -3290,7 +3309,6 @@ async fn count_follows_by(
 ) -> Result<Json<CountResponse>, XrpcError> {
     count_mirror::<FollowBy>(&state, q).map(Json)
 }
-
 
 #[derive(serde::Deserialize)]
 struct InvitesByQuery {

@@ -10,6 +10,7 @@ export interface Env {
   BOBBIN_SLINGSHOT_URL: string;
   BOBBIN_MIRROR_URL: string;
   BOBBIN_MIRROR_V2_URL?: string;
+  BOBBIN_POCKET_URL?: string;
   BOBBIN_SERVICE_DID?: string;
   BOBBIN_LOG: string;
   BOBBIN_CODESEARCH_ZOEKT_URL?: string;
@@ -94,6 +95,7 @@ export class BobbinContainer extends Container<Env> {
         BOBBIN_SLINGSHOT_URL: env.BOBBIN_SLINGSHOT_URL,
         BOBBIN_MIRROR_URL: env.BOBBIN_MIRROR_URL,
         ...(env.BOBBIN_MIRROR_V2_URL ? { BOBBIN_MIRROR_V2_URL: env.BOBBIN_MIRROR_V2_URL } : {}),
+        ...(env.BOBBIN_POCKET_URL ? { BOBBIN_POCKET_URL: env.BOBBIN_POCKET_URL } : {}),
         ...(env.BOBBIN_SERVICE_DID ? { BOBBIN_SERVICE_DID: env.BOBBIN_SERVICE_DID } : {}),
         BOBBIN_LOG: env.BOBBIN_LOG,
         BOBBIN_LOG_FORMAT: "json",

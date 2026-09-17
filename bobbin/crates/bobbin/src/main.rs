@@ -24,7 +24,8 @@ use bobbin_search::{ActorIndex, SearchIndex, SearchReader};
 use bobbin_slingshot_client::SlingshotClient;
 use bobbin_slingshot_client::default_http_client;
 use bobbin_xrpc::{
-    AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, ReservedFloor, router,
+    AppState, CodeSearch, HeavyLimiter, MaxInFlight, PerRequestAnonBytes, PocketProxy,
+    ReservedFloor, router,
 };
 use clap::{Parser, Subcommand};
 use jacquard_common::deps::fluent_uri::Uri;
@@ -282,6 +283,17 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
             "org.tangled.temp.search.searchCode will fail, since codesearch.zoekt_url is unset",
         ),
     }
+    let pocket = cfg
+        .pocket
+        .url
+        .as_ref()
+        .map(|url| Arc::new(PocketProxy::new(url)));
+    match cfg.pocket.url.as_ref() {
+        Some(url) => tracing::info!(pocket = %url, "preferences proxied to pocket"),
+        None => tracing::info!(
+            "the com.bad-example.pocket preference methods will fail, since pocket.url is unset",
+        ),
+    }
     let search_heap = usize::try_from(search_heap_cap)
         .with_context(|| format!("search heap {search_heap_cap} exceeds usize"))?;
     let search = Arc::new(SearchIndex::new(search_heap, clock.clone())?);
@@ -436,6 +448,7 @@ async fn run(cfg: BobbinConfig) -> anyhow::Result<()> {
         directory,
     )
     .with_codesearch(codesearch)
+    .with_pocket(pocket)
     .with_identity(identity)
     .with_actors(actors)
     .with_limiter(limiter)

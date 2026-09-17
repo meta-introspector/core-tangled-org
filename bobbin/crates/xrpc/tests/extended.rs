@@ -253,7 +253,6 @@ fn artifact_body(repo_did: &Did<DefaultStr>, name: &str) -> Value {
     })
 }
 
-
 fn spindle_member_body(subject_did: &Did<DefaultStr>) -> Value {
     json!({
         "$type": "sh.tangled.spindle.member",

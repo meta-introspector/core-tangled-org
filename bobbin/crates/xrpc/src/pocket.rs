@@ -1,0 +1,106 @@
+use axum::body::{Body, Bytes};
+use axum::extract::State;
+use axum::http::{
+    HeaderMap, HeaderValue,
+    header::{AUTHORIZATION, CONTENT_TYPE},
+};
+use axum::response::Response;
+use url::Url;
+
+use crate::{AppState, XrpcError};
+
+pub(crate) const GET_PREFERENCES: &str = "com.bad-example.pocket.getPreferences";
+pub(crate) const PUT_PREFERENCES: &str = "com.bad-example.pocket.putPreferences";
+
+const JSON: HeaderValue = HeaderValue::from_static("application/json");
+
+#[derive(Debug)]
+pub struct PocketProxy {
+    client: reqwest::Client,
+    origin: String,
+}
+
+impl PocketProxy {
+    pub fn new(origin: &Url) -> Self {
+        Self {
+            client: reqwest::Client::new(),
+            origin: origin.as_str().trim_end_matches('/').to_owned(),
+        }
+    }
+
+    fn endpoint(&self, nsid: &str) -> String {
+        format!("{}/xrpc/{nsid}", self.origin)
+    }
+}
+
+pub(crate) async fn get_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Response, XrpcError> {
+    let pocket = configured(&state)?;
+    forward(
+        pocket.client.get(pocket.endpoint(GET_PREFERENCES)),
+        &headers,
+        None,
+    )
+    .await
+}
+
+pub(crate) async fn put_preferences(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, XrpcError> {
+    let pocket = configured(&state)?;
+    forward(
+        pocket.client.post(pocket.endpoint(PUT_PREFERENCES)),
+        &headers,
+        Some(body),
+    )
+    .await
+}
+
+fn configured(state: &AppState) -> Result<&PocketProxy, XrpcError> {
+    state
+        .pocket
+        .as_deref()
+        .ok_or(XrpcError::NotImplemented("pocket.url is unset"))
+}
+
+async fn forward(
+    request: reqwest::RequestBuilder,
+    headers: &HeaderMap,
+    body: Option<Bytes>,
+) -> Result<Response, XrpcError> {
+    // pocket answers 400 for a missing token; saying so here keeps the caller's
+    // own mistake from reading as an upstream failure
+    let token = headers
+        .get(AUTHORIZATION)
+        .ok_or_else(|| XrpcError::AuthRequired("pocket needs a service-auth token".into()))?;
+    let request = request.header(AUTHORIZATION, token);
+    let request = match body {
+        Some(body) => request
+            .header(
+                CONTENT_TYPE,
+                headers.get(CONTENT_TYPE).cloned().unwrap_or(JSON),
+            )
+            .body(body),
+        None => request,
+    };
+
+    let upstream = request
+        .send()
+        .await
+        .map_err(|e| XrpcError::UpstreamUnavailable(format!("pocket: {e}")))?;
+
+    let status = upstream.status();
+    let content_type = upstream.headers().get(CONTENT_TYPE).cloned();
+    let mut response = Response::builder()
+        .status(status)
+        .body(Body::from_stream(upstream.bytes_stream()))
+        .expect("response body construction must succeed");
+    if let Some(value) = content_type {
+        response.headers_mut().insert(CONTENT_TYPE, value);
+    }
+    Ok(response)
+}

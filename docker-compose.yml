@@ -528,6 +528,7 @@ services:
       BOBBIN_SERVICE_DID: did:web:bobbin.tngl.boltless.dev
       BOBBIN_KNOT_ALLOW_PRIVATE: "true"
       BOBBIN_MIRROR_V2_URL: http://knotmirror:7000
+      BOBBIN_POCKET_URL: http://pocket:3000
       BOBBIN_CODESEARCH_ZOEKT_URL: https://zoekt.tngl.boltless.dev
       BOBBIN_LOG: info
       BOBBIN_KNOT_REQUIRE_HTTPS: "true"
@@ -548,6 +549,8 @@ services:
         condition: service_started
       caddy:
         condition: service_started
+      pocket:
+        condition: service_healthy
     networks: [tngl]
 
   pocket:
