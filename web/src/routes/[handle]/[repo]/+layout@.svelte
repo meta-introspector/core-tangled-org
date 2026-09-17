@@ -2,6 +2,8 @@
 	// the @ resets out of the profile shell, repo pages want their own header and
 	// tabs instead of the profile card
 	import { goto } from "$app/navigation";
+	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
+	import type { LanguageSlice } from "$lib/components/repo/types";
 	import { resolve } from "$app/paths";
 	import { page } from "$app/state";
 	import RepoChrome from "$lib/components/repo/RepoChrome.svelte";
@@ -38,7 +40,19 @@
 	const resolvedRepo = $derived(asyncRepo ?? synchronousRepo);
 
 	const resolvedCounts = $derived(data.counts instanceof Promise ? null : data.counts);
-	const resolvedLanguages = $derived(data.languages instanceof Promise ? [] : data.languages);
+	// og languages live in the overview page load, other tabs have none
+	const ogLanguages = $derived(
+		(
+			(page.data.languages instanceof Promise
+				? []
+				: (page.data.languages ?? [])) as LanguageSlice[]
+		)
+			.slice(0, 5)
+			.map((language) => ({
+				color: LANGUAGE_COLORS[language.name] ?? LANGUAGE_COLOR_FALLBACK,
+				percentage: language.percentage
+			}))
+	);
 
 	// head tags render from params on client nav so streaming never blocks the commit
 	const paramFullName = $derived(
@@ -152,7 +166,7 @@
 					(resolvedRepo || repoMeta)!,
 					resolvedCounts,
 					data.publicConfig?.ogreUrl,
-					resolvedLanguages
+					ogLanguages
 				)
 			: undefined}
 	/>
