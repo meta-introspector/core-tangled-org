@@ -1,5 +1,5 @@
 <script module lang="ts">
-	import { tv } from "tailwind-variants";
+	import { tv, type VariantProps } from "tailwind-variants";
 	import {
 		popoverAnchorName,
 		popoverOrigin,
@@ -14,8 +14,21 @@
 			wrapper: "inline-flex",
 			// overflow-visible so the card's own content (e.g. a nested popover) isn't clipped
 			card: "hovercard-card fixed inset-auto z-50 m-0 h-fit popover-transition overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
+		},
+		variants: {
+			side: {
+				top: {},
+				right: {},
+				bottom: {},
+				left: {}
+			}
+		},
+		defaultVariants: {
+			side: "bottom"
 		}
 	});
+
+	export type HovercardVariants = VariantProps<typeof hovercard>;
 
 	// hovering a second trigger should swap cards, not stack them. native popover="hint"
 	// would do this for us but isn't widely supported yet, so keep a module-level
@@ -38,6 +51,8 @@
 		closeDelay?: number;
 		// skip the card entirely — handy where a hovercard would only be noise
 		disabled?: boolean;
+		// which edge of the trigger the card hangs off
+		side?: HovercardVariants["side"];
 		// wrapper (anchor) class
 		class?: string;
 		// extends the card's own classes, e.g. width and padding
@@ -53,13 +68,14 @@
 		openDelay = 500,
 		closeDelay = 150,
 		disabled = false,
+		side = "bottom",
 		class: className,
 		cardClass,
 		onOpen,
 		origin
 	}: Props = $props();
 
-	const classes = hovercard();
+	const classes = $derived(hovercard({ side }));
 
 	let wrapperEl = $state<HTMLElement>();
 	let cardEl = $state<HTMLElement>();
@@ -167,6 +183,7 @@
 		bind:this={cardEl}
 		id={cardId}
 		popover="manual"
+		data-side={side}
 		style="position-anchor: {anchorName}"
 		class={classes.card({ class: cardClass })}
 		ontoggle={onToggle}
@@ -181,14 +198,32 @@
 
 <style>
 	/* anchor positioning went Baseline in early 2026; without it the card falls back to
-	   the UA's centred position, the same trade-off Tooltip and Dropdown take. the card
-	   hangs below the trigger, left edges aligned, and flips up near the bottom. */
+	   the UA's centred position, the same trade-off Tooltip and Dropdown take. above and
+	   below the trigger the card aligns on its left edge; beside it, it centres. */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.hovercard-card {
 			position: absolute;
+			position-try: flip-block, flip-inline;
+		}
+
+		.hovercard-card[data-side="bottom"] {
 			margin-block: 0.375rem;
 			position-area: block-end span-inline-end;
-			position-try: flip-block, flip-inline;
+		}
+
+		.hovercard-card[data-side="top"] {
+			margin-block: 0.375rem;
+			position-area: block-start span-inline-end;
+		}
+
+		.hovercard-card[data-side="left"] {
+			margin-inline: 0.375rem;
+			position-area: inline-start;
+		}
+
+		.hovercard-card[data-side="right"] {
+			margin-inline: 0.375rem;
+			position-area: inline-end;
 		}
 	}
 </style>
