@@ -9,6 +9,7 @@ export default defineLexiconConfig({
 		imports: ["@atcute/atproto"],
 		files: [
 			"../lexicons/*.json",
+			"../lexicons/com/bad-example/pocket/*.json",
 			"../lexicons/bobbin/**/*.json",
 			"../lexicons/actor/**/*.json",
 			"../lexicons/ci/**/*.json",
@@ -21,6 +22,7 @@ export default defineLexiconConfig({
 			"../lexicons/knot/**/*.json",
 			"../lexicons/label/**/*.json",
 			"../lexicons/markup/**/*.json",
+			"../lexicons/org/tangled/temp/actor/*.json",
 			"../lexicons/pipeline/**/*.json",
 			"../lexicons/publicKey/**/*.json",
 			"../lexicons/pulls/**/*.json",

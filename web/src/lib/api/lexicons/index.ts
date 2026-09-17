@@ -1,3 +1,6 @@
+export * as ComBadExamplePocketDefs from "./types/com/bad-example/pocket/defs.js";
+export * as ComBadExamplePocketGetPreferences from "./types/com/bad-example/pocket/getPreferences.js";
+export * as ComBadExamplePocketPutPreferences from "./types/com/bad-example/pocket/putPreferences.js";
 export * as OrgTangledFeedSubscription from "./types/org/tangled/feed/subscription.js";
 export * as OrgTangledTempAccountAddEmail from "./types/org/tangled/temp/account/addEmail.js";
 export * as OrgTangledTempAccountBeginSignup from "./types/org/tangled/temp/account/beginSignup.js";
@@ -9,6 +12,7 @@ export * as OrgTangledTempAccountResendSignup from "./types/org/tangled/temp/acc
 export * as OrgTangledTempAccountSetPrimaryEmail from "./types/org/tangled/temp/account/setPrimaryEmail.js";
 export * as OrgTangledTempAccountSubscribeNewsletter from "./types/org/tangled/temp/account/subscribeNewsletter.js";
 export * as OrgTangledTempAccountVerifyEmail from "./types/org/tangled/temp/account/verifyEmail.js";
+export * as OrgTangledTempActorDefs from "./types/org/tangled/temp/actor/defs.js";
 export * as OrgTangledTempFocusBeginSession from "./types/org/tangled/temp/focus/beginSession.js";
 export * as OrgTangledTempFocusEndSession from "./types/org/tangled/temp/focus/endSession.js";
 export * as OrgTangledTempFocusNextItem from "./types/org/tangled/temp/focus/nextItem.js";
