@@ -1,6 +1,7 @@
 <script lang="ts">
 	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
 	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
+	import DiffStatPill from "$lib/components/repo/DiffStatPill.svelte";
 	import MessageSquare from "$icon/message-square";
 	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -127,6 +128,9 @@
 		{/if}
 	</div>
 	<div class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center gap-2">
+		{#if commit.stat}
+			<DiffStatPill stat={commit.stat} size="small" class="shrink-0" />
+		{/if}
 		{#if pipelineStatuses}
 			{#await pipelineStatuses then statuses}
 				{#if statuses[commit.hash]}

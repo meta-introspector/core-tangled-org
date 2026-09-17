@@ -17,7 +17,8 @@
 			authorName: "oppi",
 			authorEmail: "oppi@example.test",
 			when: "2026-08-20T15:00:00Z",
-			changeId: "zsuskuln"
+			changeId: "zsuskuln",
+			stat: { insertions: 4, deletions: 9 }
 		},
 		{
 			hash: "c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1d2",
@@ -27,7 +28,8 @@
 			authorName: "oppi",
 			authorEmail: "oppi@example.test",
 			when: "2026-08-20T14:30:00Z",
-			changeId: "rlvkpxrz"
+			changeId: "rlvkpxrz",
+			stat: { insertions: 12, deletions: 3 }
 		},
 		{
 			hash: "b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8a9b0c1",
@@ -37,7 +39,8 @@
 			authorName: "anirudh",
 			authorEmail: "anirudh@example.test",
 			when: "2026-08-19T11:00:00Z",
-			changeId: "kkmtprmw"
+			changeId: "kkmtprmw",
+			stat: { insertions: 148, deletions: 0 }
 		},
 		{
 			// a repo without jj change ids has no stable identity to narrow to

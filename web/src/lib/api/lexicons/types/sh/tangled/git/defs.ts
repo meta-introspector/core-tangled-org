@@ -50,6 +50,23 @@ const _diffSrcSchema = /*#__PURE__*/ v.object({
    */
   size: /*#__PURE__*/ v.integer(),
 });
+const _diffStatSchema = /*#__PURE__*/ v.object({
+  $type: /*#__PURE__*/ v.optional(
+    /*#__PURE__*/ v.literal("sh.tangled.git.defs#diffStat"),
+  ),
+  /**
+   * @minimum 0
+   */
+  deletions: /*#__PURE__*/ v.integer(),
+  /**
+   * @minimum 0
+   */
+  filesChanged: /*#__PURE__*/ v.integer(),
+  /**
+   * @minimum 0
+   */
+  insertions: /*#__PURE__*/ v.integer(),
+});
 const _fileDiffSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.git.defs#fileDiff"),
@@ -105,6 +122,7 @@ const _signatureSchema = /*#__PURE__*/ v.object({
 type byteChanges$schematype = typeof _byteChangesSchema;
 type diffHunk$schematype = typeof _diffHunkSchema;
 type diffSrc$schematype = typeof _diffSrcSchema;
+type diffStat$schematype = typeof _diffStatSchema;
 type fileDiff$schematype = typeof _fileDiffSchema;
 type linePair$schematype = typeof _linePairSchema;
 type signature$schematype = typeof _signatureSchema;
@@ -112,6 +130,7 @@ type signature$schematype = typeof _signatureSchema;
 export interface byteChangesSchema extends byteChanges$schematype {}
 export interface diffHunkSchema extends diffHunk$schematype {}
 export interface diffSrcSchema extends diffSrc$schematype {}
+export interface diffStatSchema extends diffStat$schematype {}
 export interface fileDiffSchema extends fileDiff$schematype {}
 export interface linePairSchema extends linePair$schematype {}
 export interface signatureSchema extends signature$schematype {}
@@ -119,6 +138,7 @@ export interface signatureSchema extends signature$schematype {}
 export const byteChangesSchema = _byteChangesSchema as byteChangesSchema;
 export const diffHunkSchema = _diffHunkSchema as diffHunkSchema;
 export const diffSrcSchema = _diffSrcSchema as diffSrcSchema;
+export const diffStatSchema = _diffStatSchema as diffStatSchema;
 export const fileDiffSchema = _fileDiffSchema as fileDiffSchema;
 export const linePairSchema = _linePairSchema as linePairSchema;
 export const signatureSchema = _signatureSchema as signatureSchema;
@@ -126,6 +146,7 @@ export const signatureSchema = _signatureSchema as signatureSchema;
 export interface ByteChanges extends v.InferInput<typeof byteChangesSchema> {}
 export interface DiffHunk extends v.InferInput<typeof diffHunkSchema> {}
 export interface DiffSrc extends v.InferInput<typeof diffSrcSchema> {}
+export interface DiffStat extends v.InferInput<typeof diffStatSchema> {}
 export interface FileDiff extends v.InferInput<typeof fileDiffSchema> {}
 export interface LinePair extends v.InferInput<typeof linePairSchema> {}
 export interface Signature extends v.InferInput<typeof signatureSchema> {}

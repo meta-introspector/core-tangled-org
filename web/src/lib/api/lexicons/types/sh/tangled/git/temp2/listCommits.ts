@@ -19,6 +19,9 @@ const _commitSchema = /*#__PURE__*/ v.object({
   message: /*#__PURE__*/ v.string(),
   oid: /*#__PURE__*/ v.string(),
   parents: /*#__PURE__*/ v.array(/*#__PURE__*/ v.string()),
+  get stat() {
+    return /*#__PURE__*/ v.optional(ShTangledGitDefs.diffStatSchema);
+  },
   tree: /*#__PURE__*/ v.string(),
 });
 const _headerSchema = /*#__PURE__*/ v.object({
@@ -36,6 +39,11 @@ const _mainSchema = /*#__PURE__*/ v.query("sh.tangled.git.temp2.listCommits", {
      */
     allRefs: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
     before: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.datetimeString()),
+    /**
+     * Diff each commit against its first parent and include a line stat
+     * @default false
+     */
+    includeStats: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.boolean(), false),
     /**
      * Maximum number of commits to return
      * @minimum 1

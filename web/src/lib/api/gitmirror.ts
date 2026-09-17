@@ -62,7 +62,7 @@ export const listLog = async (
 ): Promise<CommitSummary[]> => {
 	const page = await listCommits(
 		ctx,
-		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT },
+		{ repo, ranges: [`${range.base}..${range.head}`], limit: LOG_LIMIT, includeStats: true },
 		init
 	);
 	return page.commits.map(toMirrorCommitSummary);
@@ -140,7 +140,12 @@ export const toMirrorCommitSummary = (commit: MirrorCommit): CommitSummary => {
 		when: commit.committer.when ?? commit.author.when,
 		// the pull page links a commit row as `firstParent..commit`
 		parent: commit.parents[0],
-		changeId: mirrorChangeId(commit)
+		changeId: mirrorChangeId(commit),
+		stat: commit.stat && {
+			insertions: commit.stat.insertions,
+			deletions: commit.stat.deletions,
+			files_changed: commit.stat.filesChanged
+		}
 	};
 };
 

@@ -1,6 +1,6 @@
 import { isDid } from "@atcute/lexicons/syntax";
 import { ClientResponseError, type BobbinContext, type XrpcRequestInit } from "$lib/api/client";
-import type { NiceCommit } from "$lib/api/diff";
+import type { LineStat, NiceCommit } from "$lib/api/diff";
 import { REPO_OWNER_DOCS } from "$lib/api/descriptors";
 import { authorOf, enrich, target } from "$lib/api/enrich";
 import { getRepoByName, type RecordList, type RecordView, type RepoRecord } from "$lib/api/records";
@@ -203,6 +203,7 @@ export interface CommitSummary {
 	parent?: string;
 	// pinned comments referencing this commit
 	commentCount?: number;
+	stat?: LineStat;
 }
 
 export const didFromSignature = (email: string): string | undefined =>
