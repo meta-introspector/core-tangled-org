@@ -13,10 +13,5 @@
 		<Bones capture={repoRepoforkformSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
-	<RepoForkForm
-		{repo}
-		bobbinUrl={data.publicConfig.bobbinUrl}
-		knots={data.knots}
-		spindles={data.spindles}
-	/>
+	<RepoForkForm {repo} bobbinUrl={data.publicConfig.bobbinUrl} />
 </Pending>

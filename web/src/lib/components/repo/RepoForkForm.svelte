@@ -10,14 +10,10 @@
 
 	let {
 		repo,
-		bobbinUrl,
-		knots,
-		spindles
+		bobbinUrl
 	}: {
 		repo: RepoInfo;
 		bobbinUrl: string;
-		knots: readonly string[] | Promise<readonly string[]>;
-		spindles: readonly string[] | Promise<readonly string[]>;
 	} = $props();
 
 	const submit: RepoCreationSubmit = (values, { user, agent }) => {
@@ -55,8 +51,6 @@
 		<RepoCreationForm
 			class="p-6"
 			initial={{ name: repo.name, description: repo.description ?? "" }}
-			{knots}
-			{spindles}
 			submitLabel="Fork repository"
 			pendingLabel="Forking repository…"
 			icon={GitFork}

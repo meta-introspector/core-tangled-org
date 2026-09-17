@@ -34,8 +34,6 @@
 		<RepoCreationForm
 			class="p-6"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
-			knots={data.knots}
-			spindles={data.spindles}
 			submitLabel="Create repository"
 			pendingLabel="Creating repository…"
 			icon={BookPlus}

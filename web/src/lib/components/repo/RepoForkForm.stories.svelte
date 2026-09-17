@@ -20,9 +20,7 @@
 		component: RepoForkForm,
 		args: {
 			repo,
-			bobbinUrl: "https://bobbin.example.test",
-			knots: Promise.resolve(["knot1.tangled.sh", "knot2.tangled.sh"]),
-			spindles: Promise.resolve(["spindle.tangled.sh"])
+			bobbinUrl: "https://bobbin.example.test"
 		}
 	});
 </script>

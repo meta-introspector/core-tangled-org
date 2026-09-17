@@ -30,6 +30,8 @@
 	import type { SvelteHTMLElements } from "svelte/elements";
 	import Plus from "$icon/plus";
 	import { createAction } from "$lib/action.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { getPreferences, type Preferences } from "$lib/api/preferences";
 	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
 	import { getAuth } from "$lib/auth.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -44,8 +46,6 @@
 
 	interface Props {
 		initial: Omit<RepoCreationValues, "knot" | "spindle">;
-		knots: readonly string[] | Promise<readonly string[]>;
-		spindles: readonly string[] | Promise<readonly string[]>;
 		submitLabel: string;
 		pendingLabel: string;
 		icon: Component<SvelteHTMLElements["svg"]>;
@@ -53,16 +53,7 @@
 		class?: string;
 	}
 
-	let {
-		initial,
-		knots,
-		spindles,
-		submitLabel,
-		pendingLabel,
-		icon,
-		submit,
-		class: className
-	}: Props = $props();
+	let { initial, submitLabel, pendingLabel, icon, submit, class: className }: Props = $props();
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -70,16 +61,27 @@
 	let name = $state(untrack(() => initial.name));
 	let description = $state(untrack(() => initial.description));
 	let defaultBranch = $state(untrack(() => initial.defaultBranch ?? "main"));
-	let knotOptions = $state<readonly string[] | null>(null);
+
+	const NOTHING_SAVED: Preferences = { knots: [], spindles: [] };
+
+	let preferences = $state<Promise<Preferences>>(Promise.resolve(NOTHING_SAVED));
 	let selectedKnot = $state("");
 	let selectedSpindle = $state("");
 	$effect(() => {
+		const did = auth.currentDid;
 		let current = true;
-		knotOptions = null;
-		void Promise.resolve(knots).then((options) => {
+		const loading: Promise<Preferences> = did
+			? auth
+					.agentFor(did, { relogin: false })
+					.then((agent) =>
+						getPreferences(createBobbinClient({ serviceUrl: auth.bobbinUrl, agent }))
+					)
+					.catch(() => NOTHING_SAVED)
+			: Promise.resolve(NOTHING_SAVED);
+		preferences = loading;
+		void loading.then(({ knots }) => {
 			if (!current) return;
-			knotOptions = options;
-			if (!options.includes(selectedKnot)) selectedKnot = options[0] ?? "";
+			if (!knots.includes(selectedKnot)) selectedKnot = knots[0] ?? "";
 		});
 		return () => {
 			current = false;
@@ -206,10 +208,10 @@
 						Select a knot
 					</div>
 					<div class="space-y-2">
-						{#if knotOptions === null}
+						{#await preferences}
 							<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
-						{:else}
-							{#each knotOptions as knot (knot)}
+						{:then saved}
+							{#each saved.knots as knot (knot)}
 								<div>
 									<Radio value={knot} bind:group={selectedKnot} name="knot">
 										{knot}
@@ -221,7 +223,7 @@
 									message="No knots are available for repository creation."
 								/>
 							{/each}
-						{/if}
+						{/await}
 					</div>
 					<p class="mt-2 typography-paragraph-small text-foreground-muted">
 						A knot hosts repository data and handles Git operations. You can also
@@ -259,10 +261,10 @@
 							>No spindle</Radio
 						>
 					</div>
-					{#await spindles}
+					{#await preferences}
 						<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
-					{:then options}
-						{#each options as spindle (spindle)}
+					{:then saved}
+						{#each saved.spindles as spindle (spindle)}
 							<div>
 								<Radio value={spindle} bind:group={selectedSpindle} name="spindle">
 									{spindle}

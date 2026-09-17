@@ -2,6 +2,8 @@
 	import { invalidateAll } from "$app/navigation";
 	import { resolve } from "$app/paths";
 	import { createAction, createLoad } from "$lib/action.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { getPreferences } from "$lib/api/preferences";
 	import { saveRepoRecord } from "$lib/api/repoSettings";
 	import { listSecrets, removeSecret, type Secret } from "$lib/api/secrets";
 	import { getAuth } from "$lib/auth.svelte";
@@ -48,6 +50,13 @@
 		await invalidateAll();
 	});
 
+	const spindles = createLoad(async (): Promise<string[]> => {
+		const agent = auth.agent;
+		if (!agent) return [];
+		const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl, agent });
+		return (await getPreferences(ctx)).spindles;
+	});
+
 	// spindle service auth needs the browser agent, so this cannot load in +page.ts
 	const secrets = createLoad(async (): Promise<Secret[] | null> => {
 		const agent = auth.agent;
@@ -69,8 +78,6 @@
 	{#snippet skeleton()}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
-	{@const spindles = await data.spindles}
-
 	<SettingsHeader title="Pipelines" />
 
 	<ErrorAlert label={save.error ?? drop.error ?? secrets.error} />
@@ -100,7 +107,7 @@
 		<SettingsList>
 			<SettingsRow title="Spindle" stack>
 				{#if owner}
-					{@const options = [...new Set([repo.spindle, ...spindles])].filter(
+					{@const options = [...new Set([repo.spindle, ...(spindles.data ?? [])])].filter(
 						(option) => option !== undefined
 					)}
 					<Select
