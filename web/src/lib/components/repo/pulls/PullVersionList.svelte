@@ -4,7 +4,6 @@
 	import ChevronDown from "$icon/chevron-down";
 	import ArrowRight from "$icon/arrow-right";
 	import RotateCcw from "$icon/rotate-ccw";
-	import GitCompareArrows from "$icon/git-compare-arrows";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import RangeSelector, {
 		type Range,
@@ -13,7 +12,6 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import type { PullSubmission } from "$lib/api";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
-	import Separator from "$lib/components/ui/Separator.svelte";
 
 	interface Props {
 		versions: PullSubmission[];
@@ -23,24 +21,20 @@
 
 	let { versions, range, oncommit }: Props = $props();
 
-	let pending = $state<Range | null>(null);
+	const latest = $derived(versions.length - 1);
+	// nothing to go back to while the newest version is what's on screen
+	const canReset = $derived(range.start !== latest || range.end !== latest);
 
-	const selected = $derived(pending ?? range);
-	const isInterdiff = $derived(selected.start !== selected.end);
+	const menuId = $props.id();
 
-	const reset = () => {
-		const latest = versions.length - 1;
-		pending = null;
-		oncommit?.({ start: latest, end: latest });
-	};
-
-	const compare = () => {
-		const next = selected;
-		pending = null;
+	// picking a row, shift-clicking a span or dragging a dot all land straight on the page.
+	// the menu stays open so the reader can keep stepping through versions
+	const commit = (next: Range) => {
+		if (next.start === range.start && next.end === range.end) return;
 		oncommit?.(next);
 	};
 
-	const menuId = $props.id();
+	const reset = () => commit({ start: latest, end: latest });
 
 	const short = (id: string) => id.slice(0, 8);
 </script>
@@ -69,33 +63,26 @@
 		<ChevronDown class="size-4" />
 	{/snippet}
 	<div class="w-72 bg-background-default p-2">
+		<!-- the header keeps its height when the reset button is away, so the list never jumps -->
+		<div class="mb-2 flex min-h-8 items-center justify-between pl-3">
+			<h3 class="typography-paragraph-small font-medium text-foreground-default">Versions</h3>
+			{#if canReset}
+				<Button
+					variant="ghost"
+					size="small"
+					icon={RotateCcw}
+					title="Back to the latest version"
+					onclick={reset}
+				>
+					Reset
+				</Button>
+			{/if}
+		</div>
 		<RangeSelector
 			items={versions}
 			row={versionRow}
 			mode="select-bottom"
-			bind:range={() => selected, (next) => (pending = next)}
+			bind:range={() => range, commit}
 		/>
-		<div class="flex h-4 items-center">
-			<Separator />
-		</div>
-		<div class="flex gap-2">
-			<Button
-				icon={RotateCcw}
-				onclick={reset}
-				popovertarget={menuId}
-				popovertargetaction="hide"
-			>
-				Reset
-			</Button>
-			<Button
-				class="flex-1"
-				icon={GitCompareArrows}
-				onclick={compare}
-				popovertarget={menuId}
-				popovertargetaction="hide"
-			>
-				{isInterdiff ? "Compare versions" : "See version"}
-			</Button>
-		</div>
 	</div>
 </Dropdown>

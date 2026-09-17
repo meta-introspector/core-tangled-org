@@ -32,8 +32,8 @@
 <script lang="ts">
 	import type { Range } from "$lib/components/ui/RangeSelector.svelte";
 
-	// the story is the owner: it holds the viewed range and only moves it when `oncommit` asks.
-	// the trigger tracks the pending selection, so it changes before this does
+	// the story is the owner: it holds the viewed range and moves it when `oncommit` asks,
+	// which happens the moment a row, span or dot is picked
 	let viewed = $state<Range>({ start: 2, end: 2 });
 	let commits = $state(0);
 
@@ -59,8 +59,8 @@
 </Story>
 
 <!-- what a caller seeding from the URL looks like: opens already spanning every version.
-     no owner here, so Compare Versions snaps the label back -- that's the range being
-     declined, not a bug -->
+     no owner here, so a pick snaps the label back -- that's the range being declined, not
+     a bug -->
 <Story name="Seeded" args={{ range: { start: 0, end: 2 } }} />
 
 <!-- one version, so the label can only ever read v0 -->
