@@ -7,9 +7,23 @@
 	interface Props {
 		signOffs: SignOff[];
 		class?: string;
+		size?: string;
 	}
 
-	let { signOffs, class: className }: Props = $props();
+	let { signOffs, class: className, size = "regular" }: Props = $props();
+
+	let sizeClass;
+	switch (size) {
+		case "regular":
+			sizeClass = "size-4"
+			break;
+		case "small":
+			sizeClass = "size-3.5 -mt-px"
+			break;
+		case "large":
+			sizeClass = "size-4.5"
+			break;
+	}
 </script>
 
 <Hovercard
@@ -20,7 +34,7 @@
 	closeDelay={300}
 >
 	<UserRoundCheck
-		class="size-4 shrink-0 cursor-pointer text-foreground-muted hover:text-foreground-default"
+		class="{sizeClass} shrink-0 cursor-pointer text-foreground-muted hover:text-foreground-default transition-colors duration-150"
 		role="img"
 		aria-label={signOffs.length > 1 ? "Signed off by several people" : "Signed off"}
 	/>

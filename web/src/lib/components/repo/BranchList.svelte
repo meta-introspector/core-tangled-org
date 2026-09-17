@@ -21,7 +21,7 @@
 
 <div class="flex flex-col gap-1">
 	{#each branches as branch (branch.name)}
-		<div class="flex items-center justify-between overflow-hidden">
+		<div class="flex items-center justify-between overflow-hidden min-h-8">
 			<div class="flex min-w-0 flex-1 items-center gap-2">
 				<a
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}
@@ -30,7 +30,7 @@
 					{branch.name}
 				</a>
 				{#if branch.when}
-					<Separator variant="dot" class="shrink-0 text-foreground-subtle" />
+					<Separator variant="dot" class="shrink-0 text-foreground-subtle!" />
 					<TimeAgo
 						value={branch.when}
 						class="shrink-0 typography-paragraph-small whitespace-nowrap text-foreground-muted"

@@ -33,7 +33,7 @@
 <div class="flex flex-col gap-4">
 	{#each commits as commit (commit.hash)}
 		<div>
-			<span>
+			<span class="space-x-1.5">
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
 					class="no-underline hover:underline"
@@ -41,7 +41,7 @@
 					{commit.subject}
 				</a>
 				{#if signOffsByCommit[commit.hash].length > 0}
-					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} class="align-middle" />
+					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} class="align-middle" size="small" />
 				{/if}
 				{#if hasBodyBeyondSignOffs(commit.body)}
 					<CommitBodyToggle
