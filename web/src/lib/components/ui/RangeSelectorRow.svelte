@@ -35,7 +35,7 @@
 	<button
 		type="button"
 		class="relative z-20 flex {interactive
-			? 'cursor-pointer hover:[--graph-dot:var(--range-accent)]'
+			? 'cursor-ns-resize hover:[--graph-dot:var(--range-accent)]'
 			: 'cursor-default'}"
 		aria-label="Set range boundary {index + 1}"
 		{...dot}

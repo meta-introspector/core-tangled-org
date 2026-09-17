@@ -334,7 +334,7 @@
 	bind:this={list}
 	role="group"
 	aria-label="Range"
-	class:cursor-row-resize={activeHandle !== null}
+	class:cursor-ns-resize={activeHandle !== null}
 	class="grid grid-cols-1"
 	style={palette}
 	onpointermove={move}
