@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import { page } from "$app/state";
 	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -19,7 +19,7 @@
 	});
 </script>
 
-<Meta
+<PageHead
 	noindex
 	title="New pull · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
 		page.params.repo ?? ''

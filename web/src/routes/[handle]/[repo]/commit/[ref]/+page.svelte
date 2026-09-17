@@ -10,7 +10,7 @@
 	import repoCommitviewFullCommit from "$lib/bones/repo-commitview--full-commit.bones.json";
 	import CommitView from "$lib/components/repo/CommitView.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
 
 	let { data } = $props();
@@ -64,7 +64,7 @@
 	);
 </script>
 
-<Meta title={commitTitle} description={commitDesc} type="article" />
+<PageHead title={commitTitle} description={commitDesc} type="article" />
 
 <Pending>
 	{#snippet skeleton()}

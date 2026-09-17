@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -32,7 +32,7 @@
 	};
 </script>
 
-<Meta
+<PageHead
 	noindex
 	title="New issue · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
 		page.params.repo ?? ''

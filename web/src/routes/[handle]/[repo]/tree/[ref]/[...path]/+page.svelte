@@ -9,7 +9,7 @@
 	import bonesTreeviewSkeletonFixture from "$lib/bones/bones-treeview--skeleton-fixture.bones.json";
 	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import Meta from "$lib/components/seo/Meta.svelte";
+	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 
 	let { data } = $props();
@@ -34,7 +34,7 @@
 	const treeDesc = $derived(`Viewing ${filePath} in ${repoName} on Tangled.`);
 </script>
 
-<Meta title={treeTitle} description={treeDesc} />
+<PageHead title={treeTitle} description={treeDesc} />
 
 <!-- shared boundary avoids reserving a skeleton card for directories without a readme -->
 <Pending>
