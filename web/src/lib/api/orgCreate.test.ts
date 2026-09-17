@@ -10,6 +10,7 @@ import {
 	writeOrgProfile
 } from "$lib/api/orgCreate";
 import { putProfile } from "$lib/api/profile";
+import type { WrittenRecord } from "$lib/api/write";
 import { addController, getScopePresets } from "$lib/api/tranquil";
 import { provisionDelegate } from "$lib/api/delegation";
 
@@ -34,7 +35,12 @@ const controller = { sub: controllerDid } as OAuthUserAgent;
 const orgAgent = {} as OAuthUserAgent;
 const orgDid = "did:plc:org" as Did;
 const memberDid = "did:plc:member" as Did;
-const fullHandle = `acme${ORG_HANDLE_SUFFIX}`;
+const orgLabel = "acme";
+const fullHandle = `${orgLabel}${ORG_HANDLE_SUFFIX}`;
+const writtenProfile = {
+	uri: `at://${orgDid}/sh.tangled.actor.profile/self`,
+	cid: "bafyreianonexistentcid"
+} as unknown as WrittenRecord;
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -62,8 +68,15 @@ describe("createOrgAccount", () => {
 		expect(addController).not.toHaveBeenCalled();
 	});
 
-	it("rejects an invalid handle before provisioning", async () => {
-		await expect(createOrgAccount(controller, "bad.handle", service)).rejects.toThrow(/handle/);
+	it("rejects a name that is not a valid subdomain label", async () => {
+		await expect(createOrgAccount(controller, "-bad", service)).rejects.toThrow(/name/);
+		expect(provisionDelegate).not.toHaveBeenCalled();
+	});
+
+	it("rejects a name carrying its own domain", async () => {
+		await expect(createOrgAccount(controller, "acme.owner.example", service)).rejects.toThrow(
+			/name/
+		);
 		expect(provisionDelegate).not.toHaveBeenCalled();
 	});
 });
@@ -136,6 +149,7 @@ describe("createOrg", () => {
 		});
 		vi.mocked(putProfile).mockImplementation(async () => {
 			events.push("profile");
+			return writtenProfile;
 		});
 		vi.mocked(addController).mockImplementation(async () => {
 			events.push("member");
@@ -145,7 +159,7 @@ describe("createOrg", () => {
 		const org = await createOrg(
 			controller,
 			{
-				handle: "acme",
+				handle: orgLabel,
 				description: "A team",
 				members: [{ did: memberDid, handle: "member.example" }]
 			},
@@ -163,7 +177,7 @@ describe("createOrg", () => {
 		const org = await createOrg(
 			controller,
 			{
-				handle: "acme",
+				handle: orgLabel,
 				members: [{ did: memberDid, handle: "member.example" }]
 			},
 			service
@@ -179,7 +193,7 @@ describe("createOrg", () => {
 	it("reports authorization failure without attempting dependent setup", async () => {
 		vi.mocked(getOrCreateDelegatedSession).mockRejectedValue(new Error("grant unavailable"));
 
-		const org = await createOrg(controller, { handle: "acme", members: [] }, service);
+		const org = await createOrg(controller, { handle: orgLabel, members: [] }, service);
 
 		expect(org.warnings).toEqual([
 			"Unable to authorize the organization, so its profile and members were not saved. Try again later."
@@ -190,7 +204,7 @@ describe("createOrg", () => {
 });
 
 it("retries setup using the existing account without consuming another quota slot", async () => {
-	await createOrg(controller, { handle: "acme", members: [] }, service, {
+	await createOrg(controller, { handle: orgLabel, members: [] }, service, {
 		did: orgDid,
 		handle: fullHandle
 	});

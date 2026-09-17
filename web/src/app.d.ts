@@ -15,6 +15,8 @@ declare global {
 				knotMirrorUrl: string;
 				apiUrl: string;
 				deliberiUrl: string;
+				delegationUrl: string;
+				delegationDid: string;
 				sitesDomain: string;
 				moderationServiceDid: string;
 				primaryKnotHostname: string;

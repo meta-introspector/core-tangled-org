@@ -11,12 +11,12 @@
 			header: "row-start-1 flex min-w-0 items-center gap-1.5 overflow-hidden typography-paragraph-small",
 			phrase: "truncate text-foreground-muted no-underline after:absolute after:inset-0 after:z-1 hover:no-underline",
 			target: "text-foreground-default",
-			meta: "relative row-start-1 flex items-center justify-end",
+			meta: "row-start-1 flex items-center justify-end gap-2",
+			timing: "relative flex items-center",
 			time: "typography-paragraph-small whitespace-nowrap text-foreground-subtle",
 			toggle: "absolute inset-0 z-10 hidden items-center justify-end text-foreground-placeholder hover:cursor-pointer hover:text-foreground-muted md:group-hover/notification:flex",
 			number: "col-start-1 row-start-2 text-left typography-paragraph-small text-foreground-muted",
-			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted",
-			action: "col-start-2 row-start-2"
+			title: "col-start-2 row-start-2 truncate typography-paragraph-small text-foreground-muted"
 		},
 		variants: {
 			read: {
@@ -97,30 +97,33 @@
 	</div>
 
 	<div class={style.meta()}>
-		<TimeAgo
-			value={notification.createdAt}
-			class={style.time({ class: "md:group-hover/notification:invisible" })}
-		/>
-		{#if onToggleRead}
-			<button
-				type="button"
-				class={style.toggle()}
-				title={notification.read ? "Mark as unread" : "Mark as read"}
-				aria-label={notification.read ? "Mark as unread" : "Mark as read"}
-				onclick={toggle}
-			>
-				{#if notification.read}
-					<Mail class="size-4" aria-hidden="true" />
-				{:else}
-					<MailCheck class="size-4" aria-hidden="true" />
-				{/if}
-			</button>
+		{#if notification.offer}
+			<NotificationOfferAction offer={notification.offer} />
 		{/if}
+		<div class={style.timing()}>
+			<TimeAgo
+				value={notification.createdAt}
+				class={style.time({ class: "md:group-hover/notification:invisible" })}
+			/>
+			{#if onToggleRead}
+				<button
+					type="button"
+					class={style.toggle()}
+					title={notification.read ? "Mark as unread" : "Mark as read"}
+					aria-label={notification.read ? "Mark as unread" : "Mark as read"}
+					onclick={toggle}
+				>
+					{#if notification.read}
+						<Mail class="size-4" aria-hidden="true" />
+					{:else}
+						<MailCheck class="size-4" aria-hidden="true" />
+					{/if}
+				</button>
+			{/if}
+		</div>
 	</div>
 
-	{#if notification.offer}
-		<NotificationOfferAction offer={notification.offer} class={style.action()} />
-	{:else if notification.subject}
+	{#if notification.subject}
 		<span class={style.number()}>#{notification.subject.number}</span>
 		<div class={style.title()}>{notification.subject.title}</div>
 	{/if}

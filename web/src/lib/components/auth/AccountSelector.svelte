@@ -4,7 +4,8 @@
 	export const accountSelector = tv({
 		slots: {
 			chevron: "size-3 shrink-0",
-			header: "px-2 py-1.5 font-medium"
+			header: "px-2 py-1.5 font-medium",
+			prefixed: "min-w-0 truncate typography-paragraph-regular"
 		}
 	});
 </script>
@@ -12,7 +13,10 @@
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
 	import type { AuthAccount } from "$lib/auth.svelte";
-	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
+	import Dropdown, {
+		type DropdownProps,
+		type DropdownVariants
+	} from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import User from "$lib/components/ui/User.svelte";
 
@@ -24,6 +28,8 @@
 		group?: string;
 		class?: string;
 		align?: DropdownVariants["align"];
+		variant?: DropdownProps["variant"];
+		prefix?: string;
 	}
 
 	let {
@@ -33,7 +39,9 @@
 		disabled = false,
 		group,
 		class: className,
-		align
+		align,
+		variant = "button",
+		prefix
 	}: Props = $props();
 
 	const selected = $derived(accounts.find((account) => account.did === value));
@@ -48,11 +56,19 @@
 		{align}
 		label={`${label} ${selected.handle}`}
 		class={className}
-		variant="button"
+		{variant}
 		title="Select an account"
 	>
 		{#snippet trigger()}
-			<User did={selected.did} handle={selected.handle} class="min-w-0" />
+			<User
+				did={selected.did}
+				handle={selected.handle}
+				showText={prefix === undefined}
+				class="min-w-0"
+			/>
+			{#if prefix !== undefined}
+				<span class={classes.prefixed()}>{prefix}{selected.handle}</span>
+			{/if}
 			<ChevronDown class={classes.chevron()} aria-hidden="true" />
 		{/snippet}
 

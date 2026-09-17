@@ -16,10 +16,18 @@ const ACCEPTANCES: {
 		collection: CollaboratorAcceptance.Main["$type"];
 		procedure: typeof acceptCollaborationSchema.nsid;
 	};
+	organization: {
+		collection: "sh.tangled.org.memberAcceptance";
+		procedure: "sh.tangled.org.acceptMembership";
+	};
 } = {
 	collaboration: {
 		collection: "sh.tangled.repo.collaboratorAcceptance",
 		procedure: acceptCollaborationSchema.nsid
+	},
+	organization: {
+		collection: "sh.tangled.org.memberAcceptance",
+		procedure: "sh.tangled.org.acceptMembership"
 	}
 };
 

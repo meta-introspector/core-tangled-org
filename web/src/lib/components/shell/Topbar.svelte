@@ -133,7 +133,7 @@
 							<DropdownItem href={resolve("/strings/new")} icon={LineSquiggle}
 								>New string</DropdownItem
 							>
-							<DropdownItem href={resolve("/org/new")} icon={Building2}
+							<DropdownItem href={resolve("/organizations/new")} icon={Building2}
 								>New organization</DropdownItem
 							>
 						</Dropdown>

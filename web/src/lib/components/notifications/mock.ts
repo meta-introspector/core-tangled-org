@@ -18,6 +18,8 @@ const dave = { did: "did:plc:kx4mzvhqrjpwqmvlbdxdlbnn", handle: "dave.tngl.sh" }
 const core = { ownerHandle: "tangled.org", name: "core" };
 const knot = { ownerHandle: "tangled.org", name: "knot" };
 const knotUrl = new URL("https://knot.tangled.sh");
+const org = { did: "did:plc:5wqmdqhdlmjmyhdnkjgbvfqq", handle: "tangled.org" };
+const orgUrl = new URL(`https://${org.handle}`);
 
 const subjectUri = (kind: "issue" | "pull", number: string) =>
 	`at://did:plc:mock/sh.tangled.repo.${kind}/${number}`;
@@ -128,6 +130,16 @@ export const notifications: NotificationSummary[] = [
 			knot: knotUrl,
 			subject: "did:plc:2r7kkzr5xtnrxdi7fdcpbxem" as DidRkey
 		}
+	},
+	{
+		uri: `at://mock/notif/${18}`,
+		id: 18,
+		type: "org_invited",
+		read: false,
+		createdAt: ago(60 * 38),
+		actor: carol,
+		organization: org,
+		offer: { kind: "organization", knot: orgUrl, subject: org.did as DidRkey }
 	},
 	{
 		uri: `at://mock/notif/${8}`,

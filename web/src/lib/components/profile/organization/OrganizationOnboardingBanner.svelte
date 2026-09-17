@@ -17,7 +17,7 @@
 
 	let dismissed = $state(false);
 
-	const href = $derived(resolve(`/${handle}/welcome` as "/"));
+	const href = $derived(resolve(`/organizations/${handle}/welcome` as "/"));
 	const exit = $derived(prefersReducedMotion.current ? 0 : EXIT_DURATION);
 </script>
 

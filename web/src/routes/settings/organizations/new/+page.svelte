@@ -7,7 +7,7 @@
 	backLabel="Organizations"
 	backHref="/settings/organizations"
 	title="Create an organization"
-	description="Pick a handle you control. Members and repositories come after."
+	description="Pick a name. Your organization lives under the account you choose."
 >
 	<OrganizationCreationForm layout="row" cancelHref="/settings/organizations" />
 </DrillDown>

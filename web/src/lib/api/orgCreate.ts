@@ -1,13 +1,30 @@
 import type { Did } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { getOrCreateDelegatedSession } from "$lib/api/actAs";
-import { uploadProfileAvatar, putProfile, normalizeProfileLink } from "$lib/api/profile";
+import { uploadProfileAvatar, putProfile } from "$lib/api/profile";
 import type { ProfileRecord } from "$lib/api/records";
 import { isValidSubdomain, SUBDOMAIN_MAX_LENGTH, SUBDOMAIN_MIN_LENGTH } from "$lib/subdomain";
 import { addController, getScopePresets } from "$lib/api/tranquil";
 import { provisionDelegate, type DelegationService } from "$lib/api/delegation";
 
-// TODO: change this
+type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
+
+const normalizeProfileLink = (raw: string): ProfileLink | undefined => {
+	const trimmed = raw.trim();
+	if (!trimmed) return undefined;
+
+	let url: URL;
+	try {
+		url = new URL(/^[a-z][a-z\d+.-]*:/i.test(trimmed) ? trimmed : `https://${trimmed}`);
+	} catch {
+		throw new Error("Website must be a valid URL.");
+	}
+	if (url.protocol !== "http:" && url.protocol !== "https:") {
+		throw new Error("Website must use http or https.");
+	}
+	return url.toString() as ProfileLink;
+};
+
 export const ORG_HANDLE_SUFFIX = ".tranquil.tngl.boltless.dev";
 
 export interface OrgMember {
@@ -41,18 +58,18 @@ export interface CreatedOrg extends OrgAccount {
 }
 
 const validateOrgHandle = (raw: string): string => {
-	const handle = raw.trim().toLowerCase();
-	if (handle.length < SUBDOMAIN_MIN_LENGTH || handle.length > SUBDOMAIN_MAX_LENGTH) {
+	const label = raw.trim().toLowerCase();
+	if (label.length < SUBDOMAIN_MIN_LENGTH || label.length > SUBDOMAIN_MAX_LENGTH) {
 		throw new Error(
-			`Organization handle must be ${SUBDOMAIN_MIN_LENGTH}-${SUBDOMAIN_MAX_LENGTH} characters.`
+			`Organization name must be ${SUBDOMAIN_MIN_LENGTH}-${SUBDOMAIN_MAX_LENGTH} characters.`
 		);
 	}
-	if (!isValidSubdomain(handle)) {
+	if (!isValidSubdomain(label)) {
 		throw new Error(
-			"Organization handle can only contain lowercase letters, digits, and hyphens, and cannot start or end with a hyphen."
+			"Organization name can only contain lowercase letters, digits, and hyphens, and cannot start or end with a hyphen."
 		);
 	}
-	return handle;
+	return `${label}${ORG_HANDLE_SUFFIX}`;
 };
 
 export const createOrgAccount = async (
@@ -61,9 +78,8 @@ export const createOrgAccount = async (
 	service: DelegationService
 ): Promise<OrgAccount> => {
 	const handle = validateOrgHandle(rawHandle);
-	const fullHandle = `${handle}${ORG_HANDLE_SUFFIX}`;
 
-	const account = await provisionDelegate(agent, fullHandle, service);
+	const account = await provisionDelegate(agent, handle, service);
 	return { did: account.did, handle: account.handle };
 };
 

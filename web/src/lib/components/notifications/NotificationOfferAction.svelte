@@ -9,10 +9,9 @@
 
 	interface Props {
 		offer: NotificationOffer;
-		class?: string;
 	}
 
-	let { offer, class: className }: Props = $props();
+	let { offer }: Props = $props();
 
 	type Progress =
 		| { kind: "idle" }
@@ -61,7 +60,7 @@
 </script>
 
 {#if agent}
-	<div class={["relative z-10 flex w-fit max-w-full flex-wrap items-center gap-2", className]}>
+	<div class="relative z-10 flex w-fit max-w-full flex-wrap items-center gap-2">
 		{#if progress.kind === "accepted"}
 			<span
 				class="flex items-center gap-1.5 typography-paragraph-small text-foreground-success"

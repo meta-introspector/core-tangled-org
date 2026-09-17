@@ -1,12 +1,20 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
+	import ArrowRight from "$icon/arrow-right";
 	import Building from "$icon/building-2";
+	import TriangleAlert from "$icon/triangle-alert";
 	import X from "$icon/x";
+	import { createAction } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
+	import { createOrg, ORG_HANDLE_SUFFIX, type CreatedOrg } from "$lib/api/orgCreate";
+	import { isValidSubdomain } from "$lib/subdomain";
+	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
-	import Select from "$lib/components/ui/Select.svelte";
+	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import FormActions from "$lib/components/settings/FormActions.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
@@ -19,60 +27,143 @@
 
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
 
-	const HANDLE = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/i;
-
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
-	const accountOptions = $derived(
+	const accounts = $derived(
 		auth.accounts.length > 0
-			? auth.accounts.map((account) => ({ value: account.did, label: account.handle }))
+			? auth.accounts
 			: user
-				? [{ value: user.did, label: user.handle }]
+				? [{ did: user.did, handle: user.handle, addedAt: 0 }]
 				: []
 	);
 
 	let picked = $state("");
 	const accountDid = $derived(
-		accountOptions.some((option) => option.value === picked)
+		accounts.some((account) => account.did === picked)
 			? picked
-			: (accountOptions.find((option) => option.value === auth.currentDid)?.value ??
-					accountOptions[0]?.value ??
+			: (accounts.find((account) => account.did === auth.currentDid)?.did ??
+					accounts[0]?.did ??
 					"")
 	);
+	let label = $state("");
+	const valid = $derived(isValidSubdomain(label.trim()) && accountDid !== "");
+	const handle = $derived(label.trim());
 
-	let handle = $state("");
-	const valid = $derived(HANDLE.test(handle.trim()));
+	const delegation = $derived({
+		serviceUrl: (page.data.publicConfig?.delegationUrl as string | undefined) ?? "",
+		serviceDid: page.data.publicConfig?.delegationDid as string | undefined
+	});
 
-	const submit = () => goto(resolve(`/${handle.trim()}/welcome` as "/"));
+	let created = $state<CreatedOrg>();
+
+	const enter = (org: { handle: string }) =>
+		goto(resolve(`/organizations/${org.handle}/welcome` as "/"));
+
+	const action = createAction(async () => {
+		const owner = accounts.find((account) => account.did === accountDid);
+		if (!owner) throw new Error("Sign in to create an organization.");
+		const agent = await auth.agentFor(owner.did);
+		const org = await createOrg(agent, { handle, members: [] }, delegation, created);
+		if (org.warnings.length > 0) {
+			created = org;
+			return;
+		}
+		await enter(org);
+	});
+
+	const submit = () => {
+		if (!action.loading) void action.run();
+	};
+
+	const proceed = () => {
+		if (created) void enter(created);
+	};
 </script>
 
 {#snippet field()}
 	<div
 		class="flex w-full items-stretch rounded-sm border border-border-default bg-background-default transition-colors focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
 	>
-		<Select
-			options={accountOptions}
-			value={accountDid}
-			onSelect={(value) => (picked = value)}
-			label="Account"
-			class="shrink-0 border-r border-border-default [&_select]:w-auto [&_select]:rounded-none [&_select]:border-0 [&_select]:bg-transparent [&_select]:focus-visible:ring-0"
-		/>
 		<Input
 			id="organization-handle"
-			bind:value={handle}
-			placeholder="acme.tld"
+			bind:value={label}
+			placeholder="acme"
 			autocomplete="off"
 			spellcheck="false"
+			disabled={action.loading || created !== undefined}
 			class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-within:ring-0"
 		/>
+		<div
+			class="flex shrink-0 items-center border-l border-border-default px-2 text-foreground-muted"
+		>
+			<span class="truncate">{ORG_HANDLE_SUFFIX}</span>
+		</div>
 	</div>
+{/snippet}
+
+{#snippet owner()}
+	{#if accounts.length > 1}
+		<AccountSelector
+			{accounts}
+			bind:value={() => accountDid, (did) => (picked = did)}
+			label="Organization owner"
+			group="organization-creation"
+			disabled={action.loading || created !== undefined}
+			class="min-w-0"
+		/>
+	{/if}
+{/snippet}
+
+{#snippet feedback()}
+	{#if created}
+		<div
+			class="rounded-sm border border-border-default bg-background-warning-subtle px-3 py-2 typography-paragraph-small text-foreground-warning-strong"
+			role="status"
+		>
+			<div class="flex items-start gap-2">
+				<TriangleAlert
+					class="mt-0.5 size-4 shrink-0 text-foreground-warning"
+					aria-hidden="true"
+				/>
+				<div class="min-w-0">
+					<p>Organization {created.handle} was created, but some setup did not finish:</p>
+					<ul class="mt-1 list-disc pl-5">
+						{#each created.warnings as warning, index (index)}
+							<li>{warning}</li>
+						{/each}
+					</ul>
+				</div>
+			</div>
+		</div>
+	{/if}
+	<ErrorAlert label={action.error} />
+{/snippet}
+
+{#snippet primary()}
+	<Button
+		variant="primary"
+		type="submit"
+		icon={created ? ArrowRight : action.loading ? undefined : Building}
+		iconSide={created ? "right" : "left"}
+		aria-busy={action.loading}
+		disabled={action.loading || (!created && !valid)}
+	>
+		{#if action.loading}
+			<Spinner class="size-4" />
+			Creating organization…
+		{:else if created}
+			Retry setup
+		{:else}
+			Create organization
+		{/if}
+	</Button>
 {/snippet}
 
 <form
 	class={className}
 	onsubmit={(event) => {
 		event.preventDefault();
-		if (valid) void submit();
+		submit();
 	}}
 >
 	{#if layout === "row"}
@@ -81,14 +172,23 @@
 				<FormRow label="Organization name" for="organization-handle">
 					{@render field()}
 				</FormRow>
+				{#if accounts.length > 1}
+					<FormRow label="Owner">
+						{@render owner()}
+					</FormRow>
+				{/if}
 			</SettingsList>
+			{@render feedback()}
 			<FormActions>
 				{#if cancelHref}
 					<Button href={resolve(cancelHref as "/")} icon={X}>Cancel</Button>
 				{/if}
-				<Button variant="primary" type="submit" icon={Building} disabled={!valid}>
-					Create
-				</Button>
+				{#if created}
+					<Button type="button" onclick={proceed} disabled={action.loading}>
+						Continue to organization
+					</Button>
+				{/if}
+				{@render primary()}
 			</FormActions>
 		</div>
 	{:else}
@@ -101,13 +201,21 @@
 			</label>
 			{@render field()}
 			<p class="typography-paragraph-small text-foreground-subtle">
-				Pick a handle you control, such as acme.tld. You can add members and repositories
-				once it exists.
+				Pick a name. The account you choose will own the organization.
 			</p>
-			<div class="mt-4 flex justify-end">
-				<Button variant="primary" type="submit" icon={Building} disabled={!valid}>
-					Create organization
-				</Button>
+			{#if accounts.length > 1}
+				<div class="mt-2">{@render owner()}</div>
+			{/if}
+			<div class="mt-4 flex flex-col gap-4">
+				{@render feedback()}
+				<div class="flex justify-end gap-3">
+					{#if created}
+						<Button type="button" onclick={proceed} disabled={action.loading}>
+							Continue to organization
+						</Button>
+					{/if}
+					{@render primary()}
+				</div>
 			</div>
 		</div>
 	{/if}

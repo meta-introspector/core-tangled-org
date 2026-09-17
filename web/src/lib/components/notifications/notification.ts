@@ -3,6 +3,7 @@ import type { Component } from "svelte";
 import type { SvelteHTMLElements } from "svelte/elements";
 import AtSign from "$icon/at-sign";
 import Ban from "$icon/ban";
+import Building2 from "$icon/building-2";
 import CircleDot from "$icon/circle-dot";
 import GitMerge from "$icon/git-merge";
 import GitPullRequestClosed from "$icon/git-pull-request-closed";
@@ -41,7 +42,8 @@ const CATEGORIES: Record<NotificationType, NotificationCategory> = {
 	pull_assigned: "work",
 	pull_unassigned: "work",
 	user_mentioned: "work",
-	collaborator_invited: "work"
+	collaborator_invited: "work",
+	org_invited: "work"
 };
 
 const ICONS: Record<NotificationType, IconComponent> = {
@@ -61,7 +63,8 @@ const ICONS: Record<NotificationType, IconComponent> = {
 	pull_assigned: UserRoundArrowForward,
 	pull_unassigned: UserRoundMinus,
 	user_mentioned: AtSign,
-	collaborator_invited: UsersRound
+	collaborator_invited: UsersRound,
+	org_invited: Building2
 };
 
 // the design system has no purple, and a merged pull already reads as info on
@@ -83,7 +86,8 @@ const TONES: Record<NotificationType, string> = {
 	pull_assigned: "text-foreground-info",
 	pull_unassigned: "text-foreground-muted",
 	user_mentioned: "text-foreground-info",
-	collaborator_invited: "text-foreground-info"
+	collaborator_invited: "text-foreground-info",
+	org_invited: "text-foreground-info"
 };
 
 const PHRASES: Record<NotificationType, string> = {
@@ -103,7 +107,8 @@ const PHRASES: Record<NotificationType, string> = {
 	pull_assigned: "assigned you to a PR on",
 	pull_unassigned: "unassigned you from a PR on",
 	user_mentioned: "mentioned you in",
-	collaborator_invited: "invited you to collaborate on"
+	collaborator_invited: "invited you to collaborate on",
+	org_invited: "invited you to join"
 };
 
 export const notificationCategory = (type: NotificationType): NotificationCategory =>
@@ -123,10 +128,12 @@ export const notificationPhrase = (notification: NotificationSummary): string =>
 };
 
 export const notificationTarget = (notification: NotificationSummary): string =>
-	notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "";
+	notification.organization?.handle ??
+	(notification.repo ? `${notification.repo.ownerHandle}/${notification.repo.name}` : "");
 
 export const notificationHref = (notification: NotificationSummary): string => {
 	if (notification.type === "followed") return `/${notification.actor.handle}`;
+	if (notification.organization) return `/${notification.organization.handle}`;
 	const repo = notification.repo;
 	if (!repo) return `/${notification.actor.handle}`;
 	// did-addressed repos have no name to route on; the did is their address, and

@@ -10,6 +10,7 @@
 	const merged = notifications[6];
 	const followed = notifications[4];
 	const collaboratorInvite = notifications[7];
+	const orgInvite = notifications[8];
 
 	const { Story } = defineMeta({
 		title: "Notifications/NotificationItem",
@@ -98,6 +99,12 @@
 	args={{ notification: collaboratorInvite }}
 	parameters={{ auth: true }}
 >
+	{#snippet template(args)}
+		<div class={frame}><NotificationItem {...args} /></div>
+	{/snippet}
+</Story>
+
+<Story name="Organization invite" args={{ notification: orgInvite }} parameters={{ auth: true }}>
 	{#snippet template(args)}
 		<div class={frame}><NotificationItem {...args} /></div>
 	{/snippet}
