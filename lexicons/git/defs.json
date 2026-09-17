@@ -84,6 +84,15 @@
         "lhs": { "type": "integer", "minimum": 0 },
         "rhs": { "type": "integer", "minimum": 0 }
       }
+    },
+    "diffStat": {
+      "type": "object",
+      "required": ["insertions", "deletions", "filesChanged"],
+      "properties": {
+        "insertions": { "type": "integer", "minimum": 0 },
+        "deletions": { "type": "integer", "minimum": 0 },
+        "filesChanged": { "type": "integer", "minimum": 0 }
+      }
     }
   }
 }

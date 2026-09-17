@@ -29,6 +29,11 @@
             "description": "Number of matching commits to skip. A poor man's pagination.",
             "minimum": 0,
             "default": 0
+          },
+          "includeStats": {
+            "type": "boolean",
+            "description": "Diff each commit against its first parent and include a line stat",
+            "default": false
           }
         }
       },
@@ -84,7 +89,8 @@
         "extraHeaders": {
           "type": "array",
           "items": { "type": "ref", "ref": "#header" }
-        }
+        },
+        "stat": { "type": "ref", "ref": "sh.tangled.git.defs#diffStat" }
       }
     },
     "header": {

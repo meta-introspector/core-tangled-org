@@ -23,7 +23,7 @@ use lexicons::sh_tangled::git::{
 };
 use tangled_axum::atproto::{AtprotoService as _, ExtractAnyServiceAuth};
 use tokio::time::timeout;
-use tracing::info;
+use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
 use crate::{AppState, KnotPolicy, diff, error::XrpcError};
@@ -82,7 +82,7 @@ impl TryFrom<GixSignature<'_>> for sh_tangled::git::Signature {
     }
 }
 
-struct GixCommit<'a>(gix::Commit<'a>);
+struct GixCommit<'a>(&'a gix::Commit<'a>);
 
 impl TryFrom<GixCommit<'_>> for list_commits::Commit {
     type Error = anyhow::Error;
@@ -109,8 +109,20 @@ impl TryFrom<GixCommit<'_>> for list_commits::Commit {
                 })
                 .collect(),
             message: decoded.message.to_smolstr(),
+            stat: None,
             extra_data: Default::default(),
         })
+    }
+}
+
+impl From<diff::Stat> for sh_tangled::git::DiffStat {
+    fn from(stat: diff::Stat) -> Self {
+        Self {
+            insertions: stat.insertions as i64,
+            deletions: stat.deletions as i64,
+            files_changed: stat.files_changed as i64,
+            extra_data: Default::default(),
+        }
     }
 }
 
@@ -645,10 +657,16 @@ fn list_commits_inner(
         let commit = info
             .object()
             .map_err(|e| XrpcError::Internal(e.to_string()))?;
-        commits.push(
-            list_commits::Commit::try_from(GixCommit(commit))
-                .map_err(|e| XrpcError::Internal(e.to_string()))?,
-        );
+        let mut row = list_commits::Commit::try_from(GixCommit(&commit))
+            .map_err(|e| XrpcError::Internal(e.to_string()))?;
+        if args.include_stats.unwrap_or(false) {
+            let stat = diff::commit_stat(repo, &commit);
+            row.stat = stat
+                .inspect_err(|error| warn!(oid = %commit.id, %error, "commit stat failed"))
+                .ok()
+                .map(Into::into);
+        }
+        commits.push(row);
     }
 
     Ok(commits)
@@ -1260,6 +1278,99 @@ mod diff_tests {
             diff_fixture(root.path(), &base, &"0".repeat(head.len())),
             Err(XrpcError::RevisionNotFound { .. })
         ));
+    }
+}
+
+#[cfg(test)]
+mod stat_tests {
+    use super::*;
+    use std::io::Write as _;
+    use std::path::Path;
+    use std::process::{Command, Stdio};
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        git_stdin(dir, args, b"")
+    }
+
+    fn git_stdin(dir: &Path, args: &[&str], stdin: &[u8]) -> String {
+        let mut child = Command::new("git")
+            .args(args)
+            .current_dir(dir)
+            .env("GIT_AUTHOR_NAME", "t")
+            .env("GIT_AUTHOR_EMAIL", "t@t")
+            .env("GIT_COMMITTER_NAME", "t")
+            .env("GIT_COMMITTER_EMAIL", "t@t")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(stdin).unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success(), "git {args:?} failed");
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    fn fixture() -> (tempfile::TempDir, gix::Repository) {
+        let root = tempfile::tempdir().unwrap();
+        let work = root.path().join("work");
+        std::fs::create_dir_all(&work).unwrap();
+        git(&work, &["init", "-q", "-b", "main"]);
+        std::fs::write(work.join("a.txt"), "line1\nline2\nline3\n").unwrap();
+        std::fs::write(work.join("b.txt"), "keep\n").unwrap();
+        git(&work, &["add", "."]);
+        git(&work, &["commit", "-q", "-m", "root"]);
+        std::fs::write(work.join("a.txt"), "line1\nCHANGED\nline3\n").unwrap();
+        git(&work, &["commit", "-q", "-am", "edit"]);
+        git(&work, &["mv", "b.txt", "c.txt"]);
+        std::fs::write(work.join("c.txt"), "keep\nmore\n").unwrap();
+        git(&work, &["add", "-A"]);
+        git(&work, &["commit", "-q", "-m", "rename"]);
+        let repo = gix::open(&work).unwrap();
+        (root, repo)
+    }
+
+    fn list(repo: &gix::Repository, range: &str, include_stats: bool) -> Vec<list_commits::Commit> {
+        list_commits_inner(
+            repo,
+            list_commits::ListCommits {
+                repo: Did::raw("did:plc:log".into()),
+                ranges: Some(vec![range.into()]),
+                include_stats: Some(include_stats),
+                all_refs: None,
+                after: None,
+                before: None,
+                limit: None,
+                skip: None,
+            },
+        )
+        .unwrap()
+    }
+
+    fn counts(commits: &[list_commits::Commit]) -> Vec<Option<(i64, i64, i64)>> {
+        commits
+            .iter()
+            .map(|commit| {
+                commit
+                    .stat
+                    .as_ref()
+                    .map(|s| (s.insertions, s.deletions, s.files_changed))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn stats_are_absent_unless_asked_for() {
+        let (_root, repo) = fixture();
+        assert_eq!(counts(&list(&repo, "HEAD", false)), [None, None, None]);
+    }
+
+    #[test]
+    fn each_commit_is_measured_against_its_first_parent() {
+        let (_root, repo) = fixture();
+        assert_eq!(
+            counts(&list(&repo, "HEAD", true)),
+            [Some((1, 0, 1)), Some((1, 1, 1)), Some((4, 0, 2))]
+        );
     }
 }
 

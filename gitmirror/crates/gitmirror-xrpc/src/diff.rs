@@ -56,6 +56,42 @@ pub struct Diff {
     pub(crate) has_syntactic_changes: bool,
 }
 
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Stat {
+    pub insertions: u64,
+    pub deletions: u64,
+    pub files_changed: u64,
+}
+
+fn parent_tree<'repo>(
+    repo: &'repo gix::Repository,
+    commit: &gix::Commit<'_>,
+) -> anyhow::Result<gix::Tree<'repo>> {
+    Ok(match commit.parent_ids().next() {
+        Some(parent) => repo.find_commit(parent.detach())?.tree()?,
+        None => repo.empty_tree(),
+    })
+}
+
+pub fn commit_stat(repo: &gix::Repository, commit: &gix::Commit<'_>) -> anyhow::Result<Stat> {
+    stat(repo, &parent_tree(repo, commit)?, &commit.tree()?)
+}
+
+pub fn stat(
+    repo: &gix::Repository,
+    old_tree: &gix::Tree<'_>,
+    new_tree: &gix::Tree<'_>,
+) -> anyhow::Result<Stat> {
+    changes(repo, old_tree, new_tree, build_stat)?.try_fold(Stat::default(), |acc, s| {
+        let s = s?;
+        Ok(Stat {
+            insertions: acc.insertions + s.insertions,
+            deletions: acc.deletions + s.deletions,
+            files_changed: acc.files_changed + s.files_changed,
+        })
+    })
+}
+
 /// Diff two trees, yielding one [`Diff`] per changed file (line-level [`Hunk`]s included).
 ///
 /// Returns a lazy iterator of `anyhow::Result<Diff>`.
@@ -64,28 +100,68 @@ pub fn diff<'repo>(
     old_tree: &gix::Tree<'_>,
     new_tree: &gix::Tree<'_>,
     embed_content: bool,
-) -> anyhow::Result<DiffIter<'repo>> {
+) -> anyhow::Result<impl Iterator<Item = anyhow::Result<Diff>> + 'repo> {
+    changes(
+        repo,
+        old_tree,
+        new_tree,
+        move |repo, change, old, new, cache| {
+            // Submodules (gitlinks) can't go through the blob pipeline — their commit lives in
+            // another repo. Emit the commit oids directly for the caller to compare.
+            if old.is_kind(EntryKind::Commit) || new.is_kind(EntryKind::Commit) {
+                return Ok(submodule_diff(repo, change, old, new));
+            }
+            build_diff(repo, change, cache, embed_content)
+        },
+    )
+}
+
+/// Diff two trees and hand every changed file to `build`, yielding its results lazily.
+fn changes<'repo, T, F>(
+    repo: &'repo gix::Repository,
+    old_tree: &gix::Tree<'_>,
+    new_tree: &gix::Tree<'_>,
+    build: F,
+) -> anyhow::Result<ChangeIter<'repo, F>>
+where
+    F: FnMut(
+        &gix::Repository,
+        &gix::object::tree::diff::ChangeDetached,
+        Side,
+        Side,
+        &mut gix::diff::blob::Platform,
+    ) -> anyhow::Result<T>,
+{
     let changes = repo.diff_tree_to_tree(Some(old_tree), Some(new_tree), None)?;
     let mut cache = repo.diff_resource_cache_for_tree_diff()?;
     cache.filter.options.large_file_threshold_bytes = LARGE_FILE_THRESHOLD_BYTES;
-    Ok(DiffIter {
+    Ok(ChangeIter {
         repo,
         changes: changes.into_iter(),
         cache,
-        embed_content,
+        build,
     })
 }
 
-/// Lazy iterator over per-file [`Diff`]s.
-pub struct DiffIter<'repo> {
+/// Lazy iterator over per-file results produced by a builder callback.
+struct ChangeIter<'repo, F> {
     repo: &'repo gix::Repository,
     changes: std::vec::IntoIter<gix::object::tree::diff::ChangeDetached>,
     cache: gix::diff::blob::Platform,
-    embed_content: bool,
+    build: F,
 }
 
-impl Iterator for DiffIter<'_> {
-    type Item = anyhow::Result<Diff>;
+impl<T, F> Iterator for ChangeIter<'_, F>
+where
+    F: FnMut(
+        &gix::Repository,
+        &gix::object::tree::diff::ChangeDetached,
+        Side,
+        Side,
+        &mut gix::diff::blob::Platform,
+    ) -> anyhow::Result<T>,
+{
+    type Item = anyhow::Result<T>;
 
     fn next(&mut self) -> Option<Self::Item> {
         loop {
@@ -95,12 +171,7 @@ impl Iterator for DiffIter<'_> {
             if old.is_kind(EntryKind::Tree) || new.is_kind(EntryKind::Tree) {
                 continue;
             }
-            // Submodules (gitlinks) can't go through the blob pipeline — their commit lives in
-            // another repo. Emit the commit oids directly for the caller to compare.
-            if old.is_kind(EntryKind::Commit) || new.is_kind(EntryKind::Commit) {
-                return Some(Ok(submodule_diff(self.repo, &change, old, new)));
-            }
-            let result = build_diff(self.repo, &change, &mut self.cache, self.embed_content);
+            let result = (self.build)(self.repo, &change, old, new, &mut self.cache);
             self.cache.clear_resource_cache_keep_allocation();
             return Some(result);
         }
@@ -180,6 +251,37 @@ fn submodule_diff(
         has_byte_changes: None,
         has_syntactic_changes: false,
     }
+}
+
+/// Count the changed lines of a single file; submodules count as a changed file with no lines.
+fn build_stat(
+    repo: &gix::Repository,
+    change: &gix::object::tree::diff::ChangeDetached,
+    old: Side,
+    new: Side,
+    cache: &mut gix::diff::blob::Platform,
+) -> anyhow::Result<Stat> {
+    use gix::diff::blob::platform::prepare_diff::Operation;
+    use gix::diff::blob::{Diff as BlobDiff, InternedInput};
+    use gix::prelude::TreeDiffChangeExt as _;
+
+    let mut stat = Stat {
+        files_changed: 1,
+        ..Stat::default()
+    };
+    if old.is_kind(EntryKind::Commit) || new.is_kind(EntryKind::Commit) {
+        return Ok(stat);
+    }
+    let blob = change.attach(repo, repo).diff(cache)?;
+    let out = blob.resource_cache.prepare_diff()?;
+    if let Operation::InternalDiff { algorithm } = out.operation {
+        let input = InternedInput::new(out.old.intern_source(), out.new.intern_source());
+        for hunk in BlobDiff::compute(algorithm, &input).hunks() {
+            stat.deletions += hunk.before.len() as u64;
+            stat.insertions += hunk.after.len() as u64;
+        }
+    }
+    Ok(stat)
 }
 
 /// Build the [`Diff`] for a single changed file.
