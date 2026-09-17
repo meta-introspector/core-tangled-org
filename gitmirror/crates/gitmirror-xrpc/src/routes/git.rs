@@ -614,6 +614,7 @@ fn commit_log_walk<'repo>(
 
 fn list_commits_inner(
     repo: &gix::Repository,
+    stats: &diff::StatCache,
     args: list_commits::ListCommits,
 ) -> Result<Vec<list_commits::Commit>, XrpcError> {
     let ranges: Vec<Vec<u8>> = args
@@ -660,7 +661,7 @@ fn list_commits_inner(
         let mut row = list_commits::Commit::try_from(GixCommit(&commit))
             .map_err(|e| XrpcError::Internal(e.to_string()))?;
         if args.include_stats.unwrap_or(false) {
-            let stat = diff::commit_stat(repo, &commit);
+            let stat = stats.commit(repo, &commit);
             row.stat = stat
                 .inspect_err(|error| warn!(oid = %commit.id, %error, "commit stat failed"))
                 .ok()
@@ -682,7 +683,8 @@ pub(crate) async fn list_commits(
         detail: e.to_string(),
     })?;
 
-    tokio::task::spawn_blocking(move || list_commits_inner(&repo, args))
+    let stats = state.stats.clone();
+    tokio::task::spawn_blocking(move || list_commits_inner(&repo, &stats, args))
         .await
         .map_err(|e| XrpcError::Internal(e.to_string()))?
         .map(|commits| {
@@ -1329,9 +1331,15 @@ mod stat_tests {
         (root, repo)
     }
 
-    fn list(repo: &gix::Repository, range: &str, include_stats: bool) -> Vec<list_commits::Commit> {
+    fn list(
+        repo: &gix::Repository,
+        stats: &diff::StatCache,
+        range: &str,
+        include_stats: bool,
+    ) -> Vec<list_commits::Commit> {
         list_commits_inner(
             repo,
+            stats,
             list_commits::ListCommits {
                 repo: Did::raw("did:plc:log".into()),
                 ranges: Some(vec![range.into()]),
@@ -1361,15 +1369,39 @@ mod stat_tests {
     #[test]
     fn stats_are_absent_unless_asked_for() {
         let (_root, repo) = fixture();
-        assert_eq!(counts(&list(&repo, "HEAD", false)), [None, None, None]);
+        let stats = diff::StatCache::default();
+        assert_eq!(
+            counts(&list(&repo, &stats, "HEAD", false)),
+            [None, None, None]
+        );
     }
 
     #[test]
     fn each_commit_is_measured_against_its_first_parent() {
         let (_root, repo) = fixture();
+        let stats = diff::StatCache::default();
         assert_eq!(
-            counts(&list(&repo, "HEAD", true)),
+            counts(&list(&repo, &stats, "HEAD", true)),
             [Some((1, 0, 1)), Some((1, 1, 1)), Some((4, 0, 2))]
+        );
+    }
+
+    #[test]
+    fn a_measured_commit_is_served_from_the_cache() {
+        let (_root, repo) = fixture();
+        let stats = diff::StatCache::default();
+        let head = repo.head_commit().unwrap();
+        stats.commits.insert(
+            head.id,
+            diff::Stat {
+                insertions: 7,
+                deletions: 7,
+                files_changed: 7,
+            },
+        );
+        assert_eq!(
+            counts(&list(&repo, &stats, "HEAD", true))[0],
+            Some((7, 7, 7))
         );
     }
 }

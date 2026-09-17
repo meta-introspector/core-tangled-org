@@ -27,6 +27,7 @@ pub struct AppState {
     pub(crate) service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) stats: Arc<diff::StatCache>,
 }
 
 impl AppState {
@@ -45,6 +46,7 @@ impl AppState {
             service_auth,
             knot_policy,
             clock,
+            stats: Arc::default(),
         }
     }
 }

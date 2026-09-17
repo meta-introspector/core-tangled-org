@@ -7,6 +7,7 @@ use tracing::info;
 
 /// Blobs larger than this are treated as binary.
 const LARGE_FILE_THRESHOLD_BYTES: u64 = 1024 * 1024;
+const STAT_CACHE_CAPACITY: usize = 65_536;
 
 #[derive(Debug)]
 pub struct FileContent {
@@ -61,6 +62,25 @@ pub struct Stat {
     pub insertions: u64,
     pub deletions: u64,
     pub files_changed: u64,
+}
+
+pub struct StatCache {
+    pub(crate) commits: quick_cache::sync::Cache<ObjectId, Stat>,
+}
+
+impl Default for StatCache {
+    fn default() -> Self {
+        Self {
+            commits: quick_cache::sync::Cache::new(STAT_CACHE_CAPACITY),
+        }
+    }
+}
+
+impl StatCache {
+    pub fn commit(&self, repo: &gix::Repository, commit: &gix::Commit<'_>) -> anyhow::Result<Stat> {
+        self.commits
+            .get_or_insert_with(&commit.id, || commit_stat(repo, commit))
+    }
 }
 
 fn parent_tree<'repo>(

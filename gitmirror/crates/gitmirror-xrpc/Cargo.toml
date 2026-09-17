@@ -28,6 +28,7 @@ rustc-hash = "2.1.2"
 gix = { version = "0.84", features = ["parallel", "blob-diff", "blame", "merge", "sha1", "sha256", "revision", "tree-editor"] }
 gix-pack = { workspace = true }
 gix-transport = { workspace = true, features = ["async-client"] }
+quick_cache = { workspace = true }
 futures-lite = { workspace = true }
 reqwest = { workspace = true }
 

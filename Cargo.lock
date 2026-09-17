@@ -2803,6 +2803,7 @@ dependencies = [
  "jacquard-identity",
  "lexicons",
  "line-numbers",
+ "quick_cache",
  "reqwest 0.13.1",
  "rustc-hash",
  "serde_json",
