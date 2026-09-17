@@ -1,6 +1,15 @@
 declare global {
 	namespace App {
 		interface PageData {
+			// per-page og overrides; the repo layout merges these over its
+			// repo-level defaults and renders the one <Meta>
+			meta?: {
+				title?: string;
+				description?: string;
+				type?: "website" | "profile" | "article";
+				image?: string;
+				noindex?: boolean;
+			};
 			publicConfig?: {
 				bobbinUrl: string;
 				knotMirrorUrl: string;

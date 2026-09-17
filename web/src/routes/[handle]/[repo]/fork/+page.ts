@@ -4,5 +4,10 @@ import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
-	return settle(await repoCreationOptions(parent, event.fetch));
+	const handle = decodeURIComponent(event.params.handle ?? "");
+	const repo = decodeURIComponent(event.params.repo ?? "");
+	return settle({
+		...(await repoCreationOptions(parent, event.fetch)),
+		meta: { noindex: true, title: `Fork · ${handle}/${repo}` }
+	});
 };

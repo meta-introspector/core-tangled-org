@@ -113,6 +113,11 @@ export const load: PageLoad = async (event) => {
 	return settle({
 		ref: event.params.ref,
 		commitPage: stream(commitPage),
-		author: stream(authorPromise)
+		author: stream(authorPromise),
+		meta: {
+			title: `Commit ${event.params.ref.slice(0, 8)} · ${event.params.repo} · Tangled`,
+			description: `Commit ${event.params.ref.slice(0, 8)} in ${event.params.repo} on Tangled.`,
+			type: "article" as const
+		}
 	});
 };

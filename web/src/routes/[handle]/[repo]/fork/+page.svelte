@@ -1,5 +1,4 @@
 <script lang="ts">
-	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import { page } from "$app/state";
 	import repoRepoforkformSkeletonFixture from "$lib/bones/repo-repoforkform--skeleton-fixture.bones.json";
 	import RepoForkForm from "$lib/components/repo/RepoForkForm.svelte";
@@ -8,13 +7,6 @@
 
 	let { data } = $props();
 </script>
-
-<PageHead
-	noindex
-	title="Fork · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
-		page.params.repo ?? ''
-	)}"
-/>
 
 <Pending>
 	{#snippet skeleton()}

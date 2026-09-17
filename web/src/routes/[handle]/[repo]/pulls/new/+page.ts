@@ -5,6 +5,8 @@ import type { PageLoad } from "./$types";
 export const load: PageLoad = async (event) => {
 	const parent = await event.parent();
 	const repo = Promise.resolve(parent.repo);
+	const handle = decodeURIComponent(event.params.handle ?? "");
+	const name = decodeURIComponent(event.params.repo ?? "");
 
 	return settle({
 		compose: stream(
@@ -15,6 +17,7 @@ export const load: PageLoad = async (event) => {
 				params: event.url.searchParams,
 				fetch: event.fetch
 			})
-		)
+		),
+		meta: { noindex: true, title: `New pull · ${handle}/${name}` }
 	});
 };

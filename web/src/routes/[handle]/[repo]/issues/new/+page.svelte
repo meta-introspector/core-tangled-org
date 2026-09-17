@@ -1,5 +1,4 @@
 <script lang="ts">
-	import PageHead from "$lib/components/seo/PageHead.svelte";
 	import { goto } from "$app/navigation";
 	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
@@ -31,13 +30,6 @@
 		void goto(resolve(`/${repo.ownerHandle}/${repo.name}/issues` as "/"));
 	};
 </script>
-
-<PageHead
-	noindex
-	title="New issue · {decodeURIComponent(page.params.handle ?? '')}/{decodeURIComponent(
-		page.params.repo ?? ''
-	)}"
-/>
 
 <TabPanel class="py-6">
 	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>

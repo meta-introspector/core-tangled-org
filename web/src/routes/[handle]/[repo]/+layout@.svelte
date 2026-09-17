@@ -89,6 +89,23 @@
 		},
 		...(repoDesc ? { description: repoDesc } : {})
 	});
+	// the repo-level og defaults; pages override fields (title, card, ...) by
+	// returning meta from their load, which lands here through page data
+	const og = $derived({
+		title: repoTitle,
+		description: repoDescription,
+		image:
+			resolvedRepo || repoMeta
+				? repoCard(
+						(resolvedRepo || repoMeta)!,
+						resolvedCounts,
+						data.publicConfig?.ogreUrl,
+						ogLanguages
+					)
+				: undefined,
+		noindex: false,
+		...page.data.meta
+	});
 
 	const isCustomOgChildRoute = $derived(
 		(page.route.id ?? "").includes("/issues/[aturi]") ||
@@ -157,18 +174,13 @@
 
 {#if !isCustomOgChildRoute}
 	<Meta
-		title={repoTitle}
-		description={repoDescription}
+		title={og.title}
+		description={og.description}
+		type={og.type}
+		image={og.image}
+		noindex={og.noindex}
 		canonical={canonicalRepoUrl}
 		jsonLd={softwareSchema}
-		image={resolvedRepo || repoMeta
-			? repoCard(
-					(resolvedRepo || repoMeta)!,
-					resolvedCounts,
-					data.publicConfig?.ogreUrl,
-					ogLanguages
-				)
-			: undefined}
 	/>
 {/if}
 <svelte:head>
