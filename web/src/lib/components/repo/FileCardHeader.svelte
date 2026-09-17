@@ -25,7 +25,7 @@
 
 	const isInteractive = $derived(collapsible && onToggle != null);
 	const titleClass =
-		"flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 py-2 text-left select-none";
+		"flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 py-2 text-left text-foreground-default select-none";
 </script>
 
 <div
