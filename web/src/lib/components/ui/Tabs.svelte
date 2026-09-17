@@ -93,7 +93,10 @@
 	import { navigating } from "$app/state";
 	import type { ResolvedPathname } from "$app/types";
 	import { Spring, prefersReducedMotion } from "svelte/motion";
-	import TabCount from "$lib/components/ui/TabCount.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import { formatCount } from "$lib/format";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 
 	interface Props {
 		tabs: TabDef[];
@@ -218,7 +221,28 @@
 				{/if}
 			</span>
 			{#if tab.count !== undefined}
-				<TabCount count={tab.count} class={style.count({ selected: isSelected })} />
+				{#if typeof tab.count === "object" && tab.count !== null && "then" in tab.count}
+					<Pending>
+						{#snippet skeleton()}
+							<Bones
+								capture={bonesLoadingprimitivesCount}
+								class="inline-block h-5 w-8 overflow-hidden {style.count({
+									selected: isSelected
+								})}"
+							/>
+						{/snippet}
+						{@const count = await tab.count}
+						{#if count}
+							<span class={style.count({ selected: isSelected })}
+								>{formatCount(count)}</span
+							>
+						{/if}
+					</Pending>
+				{:else if tab.count}
+					<span class={style.count({ selected: isSelected })}
+						>{formatCount(tab.count)}</span
+					>
+				{/if}
 			{/if}
 		</a>
 	{/each}
