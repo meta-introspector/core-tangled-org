@@ -241,15 +241,16 @@ export interface SignOff {
 const signOffLine = /^Signed-off-by:\s*(.+?)\s*<([^>]+)>$/i;
 
 export const signOffsFrom = (body: string): SignOff[] => {
-	const signOffs: SignOff[] = [];
+	const signOffs = new Map<string, SignOff>();
 	for (const raw of body.split("\n")) {
 		const line = raw.trim();
 		const match = signOffLine.exec(line);
 		if (!match) continue;
+		if (signOffs.has(line)) continue;
 		const email = match[2].trim();
-		signOffs.push({ line, name: match[1].trim(), email, did: didFromSignature(email) });
+		signOffs.set(line, { line, name: match[1].trim(), email, did: didFromSignature(email) });
 	}
-	return signOffs;
+	return [...signOffs.values()];
 };
 
 export const hasBodyBeyondSignOffs = (body: string): boolean =>
