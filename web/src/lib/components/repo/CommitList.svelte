@@ -41,10 +41,11 @@
 					{commit.subject}
 				</a>
 				{#if signOffsByCommit[commit.hash].length > 0}
-					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} />
+					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} class="align-middle" />
 				{/if}
 				{#if hasBodyBeyondSignOffs(commit.body)}
 					<CommitBodyToggle
+						class="inline-flex align-middle"
 						expanded={expanded[commit.hash] === true}
 						onclick={() => (expanded[commit.hash] = !expanded[commit.hash])}
 					/>
