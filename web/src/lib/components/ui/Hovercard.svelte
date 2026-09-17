@@ -13,7 +13,9 @@
 			// lines up with it rather than with a full-width box
 			wrapper: "inline-flex",
 			// overflow-visible so the card's own content (e.g. a nested popover) isn't clipped
-			card: "hovercard-card fixed inset-auto z-50 m-0 h-fit popover-transition overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
+			// pointer-events-auto because the card is a child of whatever the trigger sits in,
+			// and a card the pointer falls through closes the moment it is reached for
+			card: "hovercard-card pointer-events-auto fixed inset-auto z-50 m-0 h-fit popover-transition overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
 		},
 		variants: {
 			side: {
@@ -39,6 +41,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
+	import { popoverExit } from "$lib/popoverExit";
 
 	interface Props {
 		// the trigger — an avatar, a name, anything
@@ -187,6 +190,7 @@
 		style="position-anchor: {anchorName}"
 		class={classes.card({ class: cardClass })}
 		ontoggle={onToggle}
+		{@attach popoverExit()}
 		{@attach popoverOrigin(
 			() => wrapperEl,
 			() => origin
