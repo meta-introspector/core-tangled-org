@@ -62,7 +62,7 @@
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="relative grid min-h-10 flex-1 grid-cols-[5rem_minmax(0,1fr)_auto] gap-x-2 px-3"
+	class="relative grid min-h-10 flex-1 grid-cols-[5rem_minmax(0,1fr)_2.5rem_7rem] gap-x-2 px-3"
 >
 	{#if onclick}
 		<button
@@ -141,19 +141,25 @@
 			{/await}
 		{/if}
 	</div>
-	<div class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center gap-2">
+	<div
+		class="pointer-events-none relative col-start-3 row-start-1 flex h-10 items-center justify-end"
+	>
 		{#if commit.commentCount}
-			<div class="flex items-center gap-2 px-1 text-foreground-muted">
+			<div class="flex items-center gap-1 text-foreground-muted">
 				<span>{commit.commentCount}</span>
 				<MessageSquare class="size-4" />
 			</div>
 		{/if}
+	</div>
+	<div
+		class="pointer-events-none relative col-start-4 row-start-1 flex h-10 items-center justify-end"
+	>
 		{#if commit.stat}
-			<DiffStatPill stat={commit.stat} size="small" class="shrink-0" />
+			<DiffStatPill stat={commit.stat} size="small" />
 		{/if}
 	</div>
 	{#if hasBody && expanded}
 		<pre
-			class="col-span-2 col-start-2 row-start-2 mb-2 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
+			class="col-span-3 col-start-2 row-start-2 mb-2 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 	{/if}
 </div>
