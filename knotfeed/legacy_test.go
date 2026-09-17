@@ -132,6 +132,19 @@ func TestLegacyFrameReadsAsCommit(t *testing.T) {
 			},
 		},
 		{
+			name: "push from a pre-1.14 knot, which names the repo repoDid",
+			frame: `{"nsid":"sh.tangled.git.refUpdate","created":11,"event":{` +
+				`"ref":"refs/heads/main","ownerDid":"did:plc:clam","repoDid":"did:plc:scallop",` +
+				`"repoName":"shell","committerDid":"did:plc:clam",` +
+				`"oldSha":"` + legacyOldSha + `","newSha":"` + legacyNewSha + `"}}`,
+			want: Commit{
+				Repo: "did:plc:scallop",
+				Seq:  11,
+				Records: []RecordOp{refOp(t, "refs/heads/main", legacyOldSha,
+					RefRecord{Sha: sha(t, legacyNewSha), Editor: "did:plc:clam"})},
+			},
+		},
+		{
 			name: "push with an empty committerDid",
 			frame: `{"nsid":"sh.tangled.git.refUpdate","created":11,` +
 				`"event":{"ref":"refs/heads/main","repo":"did:plc:scallop","committerDid":"",` +

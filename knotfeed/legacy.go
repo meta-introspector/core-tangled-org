@@ -1,6 +1,7 @@
 package knotfeed
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -39,6 +40,7 @@ type legacyFrame struct {
 
 type legacyRefUpdate struct {
 	Repo         syntax.DID `json:"repo"`
+	LegacyRepo   syntax.DID `json:"repoDid"` // knots older than 1.14 name the repo this way
 	Ref          string     `json:"ref"`
 	OldSha       string     `json:"oldSha"`
 	NewSha       string     `json:"newSha"`
@@ -82,7 +84,10 @@ func legacyRefOp(payload json.RawMessage, commit *Commit) error {
 	}
 	rkey, short := EscapeRefname(event.Ref)
 	newSha, isObject := ParseObjectID(event.NewSha)
-	if event.Ref == "" || event.Repo == "" || !short || !isObject {
+	// pre-1.13 knots put the owner's did in repoDid, so this can miss on lookup;
+	// the event still has to flow through so the host's cursor keeps moving
+	repo := cmp.Or(event.Repo, event.LegacyRepo)
+	if event.Ref == "" || repo == "" || !short || !isObject {
 		return nil
 	}
 	op := RecordOp{
@@ -95,7 +100,7 @@ func legacyRefOp(payload json.RawMessage, commit *Commit) error {
 		// old knots leave committerDid empty; attribute those pushes to the repo itself
 		editor, err := syntax.ParseDID(event.CommitterDid)
 		if err != nil {
-			editor = event.Repo
+			editor = repo
 		}
 		record, err := encodeRefRecord(RefRecord{
 			Sha:         newSha,
@@ -108,7 +113,7 @@ func legacyRefOp(payload json.RawMessage, commit *Commit) error {
 		op.Action, op.Bytes = tapc.RecordCreateAction, record
 	}
 
-	commit.Repo = event.Repo
+	commit.Repo = repo
 	commit.Records = []RecordOp{op}
 	return nil
 }
