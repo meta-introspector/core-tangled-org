@@ -1,42 +1,46 @@
 <script lang="ts">
+	import { getAuth } from "$lib/auth.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { editSavedServices, getPreferences } from "$lib/api/preferences";
+	import { createAction, createLoad } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Tag from "$lib/components/ui/Tag.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import DocsButton from "$lib/components/settings/DocsButton.svelte";
 	import Plus from "$icon/plus";
 	import Trash from "$icon/trash-2";
-	import DocsButton from "$lib/components/settings/DocsButton.svelte";
 	import Spool from "$icon/spool";
-	import Check from "$icon/check";
-	import X from "$icon/x";
-	import RotateCcw from "$icon/rotate-ccw";
 
-	interface MockSpindle {
-		id: string;
-		hostname: string;
-		verified: boolean;
-		added: string;
-	}
+	const auth = getAuth();
 
-	// mocked — spindle registration is not wired up yet
-	let spindles = $state<MockSpindle[]>([
-		{ id: "1", hostname: "spindle.user.tld", verified: true, added: "Added 5 hours ago" },
-		{ id: "2", hostname: "spindle2.user.tld", verified: false, added: "Added 6 months ago" }
-	]);
+	const loaded = createLoad(async (): Promise<string[]> => {
+		const agent = auth.agent;
+		if (!agent) return [];
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		return (await getPreferences(ctx)).spindles;
+	});
 
-	const remove = (id: string) => {
-		spindles = spindles.filter((s) => s.id !== id);
-	};
-
-	const retry = (id: string) => {
-		spindles = spindles.map((s) => (s.id === id ? { ...s, verified: true } : s));
-	};
+	const remove = createAction(async (host: string) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		const kept = await editSavedServices(ctx, "spindles", (hosts) =>
+			hosts.filter((candidate) => candidate !== host)
+		);
+		loaded.update(() => kept);
+	});
 </script>
 
-<SettingsHeader title="Spindles" description="Spindles are small CI runners." />
+<SettingsHeader
+	title="Spindles"
+	description="Spindles are small CI runners. The spindles you save here are the ones offered to you when creating a repository or configuring its pipelines."
+/>
 
 <div class="flex w-full flex-col gap-4">
 	<SettingsToolbar>
@@ -44,34 +48,29 @@
 			<DocsButton href="https://docs.tangled.org/spindles" />
 		{/snippet}
 		{#snippet end()}
-			<Button href="/settings/spindles/new" icon={Plus}>Register a spindle</Button>
+			<Button href="/settings/spindles/new" icon={Plus}>Add a spindle</Button>
 		{/snippet}
 	</SettingsToolbar>
 
-	{#if spindles.length === 0}
-		<SettingsEmpty message="No spindles registered yet" />
-	{:else}
+	<ErrorAlert label={loaded.error} />
+	<ErrorAlert label={remove.error} />
+
+	{#if loaded.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if loaded.data?.length === 0}
+		<SettingsEmpty message="No spindles saved yet" />
+	{:else if loaded.data}
 		<SettingsList>
-			{#each spindles as spindle (spindle.id)}
-				<SettingsRow icon={Spool} title={spindle.hostname} stack>
-					{#snippet tags()}
-						{#if spindle.verified}
-							<Tag color="success" size="small" icon={Check}>Verified</Tag>
-						{:else}
-							<Tag color="warning" size="small" icon={X}>Unverified</Tag>
-						{/if}
-					{/snippet}
-					{#snippet meta()}
-						<span class="typography-paragraph-regular text-foreground-muted"
-							>{spindle.added}</span
-						>
-					{/snippet}
-					{#if !spindle.verified}
-						<Button icon={RotateCcw} onclick={() => retry(spindle.id)}>Retry</Button>
-					{/if}
-					<Button variant="danger" icon={Trash} onclick={() => remove(spindle.id)}
-						>Delete</Button
+			{#each loaded.data as spindle (spindle)}
+				<SettingsRow icon={Spool} title={spindle} stack>
+					<Button
+						variant="danger"
+						icon={Trash}
+						loading={remove.loading && remove.args?.[0] === spindle}
+						onclick={() => remove.run(spindle)}
 					>
+						Remove
+					</Button>
 				</SettingsRow>
 			{/each}
 		</SettingsList>

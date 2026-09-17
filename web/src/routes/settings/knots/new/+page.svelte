@@ -1,8 +1,13 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { getAuth } from "$lib/auth.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { editSavedServices, hostOf } from "$lib/api/preferences";
+	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -10,19 +15,32 @@
 	import Plus from "$icon/plus";
 	import X from "$icon/x";
 
-	let address = $state("");
-	const valid = $derived(address.trim().length > 0);
+	const auth = getAuth();
 
-	// mocked — knot registration is not wired up yet
-	const submit = () => goto(resolve("/settings/knots"));
+	let address = $state("");
+	const host = $derived(hostOf(address));
+	const valid = $derived(host.length > 0);
+
+	const save = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent || !valid) return;
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
+		await editSavedServices(ctx, "knots", (hosts) =>
+			hosts.includes(host) ? hosts : [...hosts, host]
+		);
+		await goto(resolve("/settings/knots"));
+	});
+	const submit = save.run;
 </script>
 
 <DrillDown
 	backLabel="Knots"
 	backHref="/settings/knots"
-	title="Register a knot"
-	description="Enter the hostname of your knot to get started."
+	title="Add a knot"
+	description="Enter the hostname of a knot to keep it on hand when creating repositories."
 >
+	<ErrorAlert label={save.error} />
+
 	<SettingsList padding="small">
 		<FormRow label="Knot address" for="knot-address">
 			<Input id="knot-address" bind:value={address} placeholder="knot.example.com" />
@@ -31,6 +49,14 @@
 
 	<FormActions>
 		<Button href="/settings/knots" icon={X}>Cancel</Button>
-		<Button variant="primary" icon={Plus} disabled={!valid} onclick={submit}>Add</Button>
+		<Button
+			variant="primary"
+			icon={Plus}
+			disabled={!valid}
+			loading={save.loading}
+			onclick={submit}
+		>
+			Add
+		</Button>
 	</FormActions>
 </DrillDown>
