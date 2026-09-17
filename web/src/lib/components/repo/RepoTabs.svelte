@@ -21,12 +21,29 @@
 
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}`);
 
-	const countFor = (key: keyof RepoCounts) => {
-		if (typeof counts === "object" && counts !== null && "then" in counts) {
-			return (counts as Promise<RepoCounts>).then((c) => c[key]);
-		}
-		return (counts as RepoCounts)[key];
+	type TabCounts = {
+		issues: number | Promise<number | undefined>;
+		pulls: number | Promise<number | undefined>;
 	};
+
+	const splitCounts = new WeakMap<Promise<RepoCounts>, TabCounts>();
+
+	const resolvedCounts = $derived.by<TabCounts>(() => {
+		if (typeof counts === "object" && counts !== null && "then" in counts) {
+			const pending = counts as Promise<RepoCounts>;
+			let split = splitCounts.get(pending);
+			if (!split) {
+				split = {
+					issues: pending.then((c) => c.issues),
+					pulls: pending.then((c) => c.pulls)
+				};
+				splitCounts.set(pending, split);
+			}
+			return split;
+		}
+		const settled = counts as RepoCounts;
+		return { issues: settled.issues, pulls: settled.pulls };
+	});
 
 	const tabs = $derived<TabDef[]>([
 		{ id: "overview", label: "Overview", icon: SquareChartGantt, href: base },
@@ -34,14 +51,14 @@
 			id: "issues",
 			label: "Issues",
 			icon: CircleDot,
-			count: countFor("issues"),
+			count: resolvedCounts.issues,
 			href: `${base}/issues`
 		},
 		{
 			id: "pulls",
 			label: "Pulls",
 			icon: GitPullRequest,
-			count: countFor("pulls"),
+			count: resolvedCounts.pulls,
 			href: `${base}/pulls`
 		},
 		{ id: "pipelines", label: "Pipelines", icon: Layers2, href: `${base}/pipelines` },
