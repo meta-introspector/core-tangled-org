@@ -3,6 +3,7 @@
 	import Copy from "$icon/copy";
 	import FolderCode from "$icon/folder-code";
 	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
+	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
 	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
@@ -11,6 +12,7 @@
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import User from "$lib/components/ui/User.svelte";
+	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
@@ -38,6 +40,9 @@
 	const treeHref = $derived(resolve(`${base}/tree/${commit.hash}` as "/"));
 
 	let expanded = $state(false);
+
+	const signOffs = $derived(signOffsFrom(commit.body));
+	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
 </script>
 
 {#snippet author()}
@@ -99,7 +104,10 @@
 		>
 			{commit.subject}
 		</a>
-		{#if commit.body}
+		{#if signOffs.length > 0}
+			<CommitSignOff {signOffs} class={wrap ? "align-middle" : ""} />
+		{/if}
+		{#if hasBody}
 			<CommitBodyToggle
 				{expanded}
 				onclick={() => (expanded = !expanded)}
@@ -142,7 +150,7 @@
 {/snippet}
 
 {#snippet body(extra = "")}
-	{#if commit.body && expanded}
+	{#if hasBody && expanded}
 		<p
 			class="pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted {extra}"
 		>

@@ -119,6 +119,27 @@
 	{/snippet}
 </Story>
 
+<!-- a body that is only a sign-off trades the toggle for the indicator; a body with
+     prose keeps both -->
+<Story
+	name="Signed off"
+	args={{
+		commits: commits.map((commit, i) => ({
+			...commit,
+			body: [
+				"Signed-off-by: oppi <oppi@example.test>",
+				`${commit.body}\n\nSigned-off-by: oppi <oppi@example.test>`,
+				"Signed-off-by: anirudh <anirudh@example.test>\nSigned-off-by: oppi <oppi@example.test>",
+				""
+			][i]
+		}))
+	}}
+>
+	{#snippet template(args)}
+		{@render frame(args)}
+	{/snippet}
+</Story>
+
 <Story name="Showing commit hashes" args={{ showChangeIds: false }}>
 	{#snippet template(args)}
 		{@render frame(args)}

@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
+	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
@@ -8,6 +9,7 @@
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
+	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 
 	interface Props {
@@ -22,6 +24,10 @@
 
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 	let expanded = $state<Record<string, boolean>>({});
+
+	const signOffsByCommit = $derived(
+		Object.fromEntries(commits.map((commit) => [commit.hash, signOffsFrom(commit.body)]))
+	);
 </script>
 
 <div class="flex flex-col gap-4">
@@ -34,7 +40,10 @@
 				>
 					{commit.subject}
 				</a>
-				{#if commit.body}
+				{#if signOffsByCommit[commit.hash].length > 0}
+					<CommitSignOff signOffs={signOffsByCommit[commit.hash]} />
+				{/if}
+				{#if hasBodyBeyondSignOffs(commit.body)}
 					<CommitBodyToggle
 						expanded={expanded[commit.hash] === true}
 						onclick={() => (expanded[commit.hash] = !expanded[commit.hash])}
@@ -42,7 +51,7 @@
 				{/if}
 			</span>
 
-			{#if commit.body && expanded[commit.hash]}
+			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
 				<p
 					class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
 				>

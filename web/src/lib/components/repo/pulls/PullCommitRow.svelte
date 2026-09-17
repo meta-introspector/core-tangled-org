@@ -1,6 +1,8 @@
 <script lang="ts">
 	import CommitBodyToggle from "$lib/components/repo/CommitBodyToggle.svelte";
+	import CommitSignOff from "$lib/components/repo/CommitSignOff.svelte";
 	import MessageSquare from "$icon/message-square";
+	import { hasBodyBeyondSignOffs, signOffsFrom } from "$lib/api/repo";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
@@ -50,6 +52,8 @@
 		selection.addRange(range);
 	};
 
+	const signOffs = $derived(signOffsFrom(commit.body));
+	const hasBody = $derived(hasBodyBeyondSignOffs(commit.body));
 	const changeId = $derived(commit.changeId?.slice(0, 8));
 	const id = $derived(showChangeId && changeId ? changeId : commit.shortHash);
 </script>
@@ -111,7 +115,10 @@
 			{/if}
 		{/if}
 		<span class="truncate">{commit.subject}</span>
-		{#if commit.body}
+		{#if signOffs.length > 0}
+			<CommitSignOff {signOffs} class="pointer-events-auto" />
+		{/if}
+		{#if hasBody}
 			<CommitBodyToggle
 				class="pointer-events-auto"
 				{expanded}
@@ -143,7 +150,7 @@
 			</div>
 		{/if}
 	</div>
-	{#if commit.body && expanded}
+	{#if hasBody && expanded}
 		<pre
 			class="col-span-2 col-start-2 row-start-2 mb-2 typography-monospace-regular whitespace-pre-wrap">{commit.body}</pre>
 	{/if}
