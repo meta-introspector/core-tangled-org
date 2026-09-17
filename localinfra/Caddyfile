@@ -132,6 +132,12 @@ deliberi.tngl.boltless.dev {
 }
 
 
+# pocket - private data store
+pocket.tngl.boltless.dev {
+    tls internal
+    reverse_proxy pocket:3000
+}
+
 # bobbin (read appview / xrpc)
 bobbin.tngl.boltless.dev {
     tls internal

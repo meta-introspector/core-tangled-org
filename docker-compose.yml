@@ -550,6 +550,29 @@ services:
         condition: service_started
     networks: [tngl]
 
+  pocket:
+    build:
+      context: .
+      dockerfile: localinfra/pocket.Dockerfile
+    restart: unless-stopped
+    environment:
+      POCKET_DB: /var/lib/pocket/prefs.sqlite3
+      POCKET_DOMAIN: pocket.tngl.boltless.dev
+      POCKET_SLINGSHOT_URL: http://bobbin:8090
+      RUST_LOG: info
+    volumes:
+      - pocket-data:/var/lib/pocket
+      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:3000/.well-known/did.json"]
+      interval: 5s
+      timeout: 2s
+      retries: 15
+      start_period: 10s
+    ports:
+      - "3100:3000"
+    networks: [tngl]
+
   web:
     build:
       context: .
@@ -759,6 +782,7 @@ volumes:
   tempo-data:
   loki-data:
   hydrant-data:
+  pocket-data:
   bobbin-cargo:
   bobbin-target:
   web-node-modules:
