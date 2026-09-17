@@ -115,3 +115,51 @@ describe("rawGet", () => {
 		expect((err as ClientResponseError).status).toBe(502);
 	});
 });
+
+describe("service auth aud", () => {
+	const minted = async (nsid: string) => {
+		vi.resetModules();
+		const calls: { aud: string; lxm: string }[] = [];
+		vi.doMock("$lib/auth/agent", async (original) => ({
+			...(await original<typeof import("$lib/auth/agent")>()),
+			mintServiceAuth: async (_agent: unknown, options: { aud: string; lxm: string }) => {
+				calls.push(options);
+				return "jwt";
+			}
+		}));
+		const { createBobbinClient: create } = await import("$lib/api/client");
+		const fetchMock = vi
+			.fn<typeof globalThis.fetch>()
+			.mockResolvedValue(jsonResponse({ ok: 1 }));
+		const ctx = create({
+			serviceUrl: "https://bobbin.test",
+			fetch: fetchMock,
+			agent: { sub: "did:plc:limpet" } as never
+		});
+		await ctx.fetch(`https://bobbin.test/xrpc/${nsid}`);
+		return { calls, headers: new Headers(fetchMock.mock.calls[0][1]?.headers) };
+	};
+
+	it("pocket preferences are minted for the app, not for whoever serves them", async () => {
+		const { calls, headers } = await minted("com.bad-example.pocket.getPreferences");
+
+		expect(calls).toEqual([
+			{ aud: "did:web:tangled.org", lxm: "com.bad-example.pocket.getPreferences" }
+		]);
+		expect(headers.get("authorization")).toBe("Bearer jwt");
+	});
+
+	it("putting them lands on the same aud", async () => {
+		const { calls } = await minted("com.bad-example.pocket.putPreferences");
+
+		expect(calls[0].aud).toBe("did:web:tangled.org");
+	});
+
+	it("every other method is still minted for the service it is sent to", async () => {
+		const { calls } = await minted("org.tangled.temp.search.searchCode");
+
+		expect(calls).toEqual([
+			{ aud: "did:web:bobbin.test", lxm: "org.tangled.temp.search.searchCode" }
+		]);
+	});
+});

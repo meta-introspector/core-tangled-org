@@ -32,16 +32,25 @@ const nsidOf = (input: RequestInfo | URL): string | null => {
 	return prefix === "xrpc" && nsid && rest.length === 0 ? nsid : null;
 };
 
+// pocket keys stored preferences by the token's `aud`
+const PREFERENCES_AUD = "did:web:tangled.org";
+const PREFERENCES_LXMS: ReadonlySet<string> = new Set([
+	"com.bad-example.pocket.getPreferences",
+	"com.bad-example.pocket.putPreferences"
+]);
+
 const withServiceAuth = (
 	base: typeof globalThis.fetch,
 	agent: OAuthUserAgent,
 	origin: string
 ): typeof globalThis.fetch => {
-	const aud = serviceDidForHost(new URL(origin).host);
 	return async (input, init) => {
 		const lxm = nsidOf(input);
 		if (!lxm) return base(input, init);
 
+		const aud = PREFERENCES_LXMS.has(lxm)
+			? PREFERENCES_AUD
+			: serviceDidForHost(new URL(origin).host);
 		const token = await mintServiceAuth(agent, { aud, lxm });
 		const headers = new Headers(init?.headers);
 		headers.set("authorization", `Bearer ${token}`);
