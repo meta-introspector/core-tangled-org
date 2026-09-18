@@ -68,7 +68,7 @@ pub(crate) async fn offer_membership<H: HttpTransport, C: Clock>(
     .await
 }
 
-async fn commit_members<H: HttpTransport, C: Clock>(
+pub(crate) async fn commit_members<H: HttpTransport, C: Clock>(
     state: &Arc<XrpcState<H, C>>,
     change: Authorized<MembersChange>,
     now: UnixSeconds,

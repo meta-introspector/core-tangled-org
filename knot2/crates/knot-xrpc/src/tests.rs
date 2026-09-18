@@ -342,6 +342,7 @@ fn state_from(
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
+        invite_codes: Default::default(),
         ci_logs: None,
         admins: BTreeSet::from([account(ADMIN_HOST)]),
         admission,
@@ -2196,6 +2197,114 @@ async fn member_lifecycle() {
         .await
         .status(),
         StatusCode::OK
+    );
+}
+
+fn mint_invite(world: &World) -> String {
+    let state = world.state();
+    let (code, _) = state.invite_codes.mint(&*state.entropy, state.now());
+    code
+}
+
+async fn redeem(world: &World, actor: &Actor, code: &str) -> StatusCode {
+    call(
+        world,
+        crate::invite_links::redeem_invite_code,
+        actor,
+        // derived, never spelled twice: these tests call the handler directly, so
+        // a token minted for the wrong nsid would still agree with itself
+        crate::invite_links::REDEEM_ROUTE
+            .strip_prefix("/xrpc/")
+            .expect("xrpc route paths are prefixed"),
+        json!({ "code": code }),
+    )
+    .await
+    .status()
+}
+
+#[tokio::test]
+async fn redeeming_an_invite_link_admits_the_token_issuer_and_spends_the_code() {
+    let world = World::new();
+    let code = mint_invite(&world);
+    let stranger = account(STRANGER_HOST);
+
+    assert_eq!(
+        world.state.index.effective_member(&stranger),
+        Resolved::Ready(false),
+        "the stranger starts outside the knot"
+    );
+    assert_eq!(redeem(&world, &world.stranger, &code).await, StatusCode::OK);
+    assert_eq!(
+        world.state.index.effective_member(&stranger),
+        Resolved::Ready(true),
+        "redeeming admits the account that signed the token, with no acceptance round trip"
+    );
+
+    assert_eq!(
+        redeem(&world, &world.passerby, &code).await,
+        StatusCode::BAD_REQUEST,
+        "a spent code must not admit a second account"
+    );
+    assert_eq!(
+        world.state.index.effective_member(&account(PASSERBY_HOST)),
+        Resolved::Ready(false)
+    );
+}
+
+#[tokio::test]
+async fn an_unknown_code_admits_nobody() {
+    let world = World::new();
+    assert_eq!(
+        redeem(&world, &world.stranger, "not-a-code").await,
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        world.state.index.effective_member(&account(STRANGER_HOST)),
+        Resolved::Ready(false)
+    );
+}
+
+#[tokio::test]
+async fn a_link_closes_out_an_invite_the_admin_had_already_offered() {
+    let world = World::new();
+    let member = account(MEMBER_HOST);
+    assert_eq!(offer(&world, None, &member).await, StatusCode::OK);
+    assert_eq!(
+        world.state.index.member_state(&member),
+        Resolved::Ready(Some(EntryState::Invited)),
+        "addMember leaves the account standing Invited"
+    );
+
+    let code = mint_invite(&world);
+    assert_eq!(
+        redeem(&world, &world.member, &code).await,
+        StatusCode::OK,
+        "a bare grant over a pending invite would be a 409, which no one holding a \
+         valid link should ever see"
+    );
+    assert_eq!(
+        world.state.index.effective_member(&member),
+        Resolved::Ready(true)
+    );
+}
+
+#[tokio::test]
+async fn redeeming_twice_as_an_existing_member_is_a_no_op() {
+    let world = World::new();
+    let first = mint_invite(&world);
+    let second = mint_invite(&world);
+    assert_eq!(
+        redeem(&world, &world.stranger, &first).await,
+        StatusCode::OK
+    );
+    assert_eq!(
+        redeem(&world, &world.stranger, &second).await,
+        StatusCode::OK,
+        "an account already inside stays inside rather than conflicting"
+    );
+    assert_eq!(
+        world.state.index.effective_member(&account(STRANGER_HOST)),
+        Resolved::Ready(true)
     );
 }
 
@@ -5058,6 +5167,22 @@ mod rolls {
                 .unwrap()
                 .bytes(),
                 "stored bytes equal the frozen encoder's output, and reads never re-derive"
+            );
+        }
+
+        #[tokio::test]
+        async fn redeeming_an_invite_link_publishes_no_record_at_all() {
+            let world = World::new();
+            let state = world.state();
+            let (code, _) = state.invite_codes.mint(&*state.entropy, state.now());
+            assert_eq!(redeem(&world, &world.stranger, &code).await, StatusCode::OK);
+
+            assert!(
+                members_changes(&world)
+                    .iter()
+                    .all(|change| change.record.bytes().is_none()),
+                "a link admits by bare grant, so the knot holds the list and nothing \
+                 reaches atproto"
             );
         }
 

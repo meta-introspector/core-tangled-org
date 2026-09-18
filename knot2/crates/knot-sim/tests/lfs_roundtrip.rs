@@ -335,6 +335,7 @@ async fn spawn(published_line: String, with_h3: bool) -> World {
         atproto,
         secrets,
         entropy: Arc::new(OsEntropy),
+        invite_codes: Default::default(),
         admins: BTreeSet::from([AccountDid::new(OWNER_DID).unwrap()]),
         admission: AdmissionPolicy::Closed,
         contribution_policy: knot_types::ContributionPolicy::Anyone,

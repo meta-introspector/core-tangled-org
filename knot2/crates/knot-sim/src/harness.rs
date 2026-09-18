@@ -809,6 +809,7 @@ fn assemble_router(parts: StateParts) -> Router {
         atproto,
         secrets,
         entropy,
+        invite_codes: Default::default(),
         ci_logs: None,
         admins,
         admission,

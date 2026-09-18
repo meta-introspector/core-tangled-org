@@ -9,6 +9,7 @@ mod error;
 mod firehose;
 mod forks;
 mod git;
+pub mod invite_codes;
 pub mod legacy_admin;
 mod lfs;
 mod lists;
@@ -34,6 +35,7 @@ mod tests;
 
 pub use error::XrpcError;
 pub use firehose::{FirehoseEmit, persist_seq, replay_floor as firehose_floor};
+pub use invite_codes::InviteCodes;
 pub use knot_pack::MaxWireBytes;
 pub use knot_resource::{
     Burst, GlobalInflight, LimitConfig, PerPeerInflight, PreAuthLimiter, RateLimit, RefillMicros,
@@ -174,6 +176,7 @@ pub struct XrpcState<H, C> {
     pub atproto: Arc<Atproto<H, C>>,
     pub secrets: Arc<SealedStore>,
     pub entropy: Arc<dyn Entropy>,
+    pub invite_codes: Arc<InviteCodes>,
     pub admins: BTreeSet<AccountDid>,
     pub admission: AdmissionPolicy,
     pub contribution_policy: ContributionPolicy,
@@ -326,6 +329,10 @@ pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router
         .route(
             members::ACCEPT_ROUTE,
             post(members::accept_membership::<H, C>),
+        )
+        .route(
+            invite_codes::REDEEM_ROUTE,
+            post(invite_codes::redeem_invite_code::<H, C>),
         )
         .route(blocklist::BAN_ROUTE, post(blocklist::ban::<H, C>))
         .route(blocklist::UNBAN_ROUTE, post(blocklist::unban::<H, C>))

@@ -1,12 +1,13 @@
 use std::sync::Arc;
 
-use axum::Router;
 use axum::body::Bytes;
 use axum::extract::{DefaultBodyLimit, State};
 use axum::middleware::from_fn_with_state;
-use axum::response::Response;
+use axum::response::{IntoResponse, Response};
 use axum::routing::post;
+use axum::{Json, Router};
 use http::HeaderMap;
+use serde_json::json;
 use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
@@ -14,10 +15,12 @@ use knot_cobs::Grant;
 use knot_runtime::{Clock, HttpTransport};
 
 use crate::error::XrpcError;
+use crate::invite_codes::invite_url;
 use crate::members::{SubjectInput, offer_membership};
 use crate::{XrpcState, basic_credentials, decode, enforce_pre_auth_limit};
 
 pub const ADD_MEMBER_ROUTE: &str = "/admin/addMember";
+pub const CREATE_INVITE_CODE_ROUTE: &str = "/xrpc/org.tangled.temp.server.createInviteCode";
 
 const BASIC_USER: &str = "admin";
 
@@ -65,6 +68,7 @@ pub fn router<H: HttpTransport, C: Clock>(
     let limiter = Arc::clone(&state);
     Router::new()
         .route(ADD_MEMBER_ROUTE, post(add_member::<H, C>))
+        .route(CREATE_INVITE_CODE_ROUTE, post(create_invite_code::<H, C>))
         .layer(DefaultBodyLimit::max(limits))
         .layer(from_fn_with_state(limiter, enforce_pre_auth_limit::<H, C>))
         .with_state(Arc::new(LegacyAdmin { state, secret }))
@@ -91,6 +95,32 @@ async fn add_member<H: HttpTransport, C: Clock>(
         },
     )
     .await
+}
+
+fn rfc3339(at: knot_types::UnixSeconds) -> Result<String, XrpcError> {
+    chrono::DateTime::from_timestamp(at.get(), 0)
+        .map(|at| at.to_rfc3339_opts(chrono::SecondsFormat::Secs, true))
+        .ok_or_else(|| XrpcError::internal("invite expiry is outside the rfc3339 range"))
+}
+
+async fn create_invite_code<H: HttpTransport, C: Clock>(
+    State(admin): State<Arc<LegacyAdmin<H, C>>>,
+    headers: HeaderMap,
+) -> Result<Response, XrpcError> {
+    admin.secret.authorize(&headers)?;
+    let state = &admin.state;
+    let (code, expires_at) = state.invite_codes.mint(&*state.entropy, state.now());
+    tracing::info!(
+        route = CREATE_INVITE_CODE_ROUTE,
+        %expires_at,
+        "minted an invite code"
+    );
+    Ok(Json(json!({
+        "code": code,
+        "url": invite_url(&state.knot_hostname, &code),
+        "expiresAt": rfc3339(expires_at)?,
+    }))
+    .into_response())
 }
 
 #[cfg(test)]

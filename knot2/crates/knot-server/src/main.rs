@@ -590,6 +590,7 @@ async fn main() -> anyhow::Result<()> {
         atproto: Arc::clone(&atproto),
         secrets,
         entropy: Arc::new(OsEntropy),
+        invite_codes: Default::default(),
         ci_logs,
         admins,
         admission,

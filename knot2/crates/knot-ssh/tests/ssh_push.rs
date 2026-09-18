@@ -394,6 +394,7 @@ async fn spawn_server_core(
             atproto: Arc::clone(&atproto),
             secrets,
             entropy: Arc::new(knot_runtime::OsEntropy),
+            invite_codes: Default::default(),
             ci_logs: None,
             admins: std::collections::BTreeSet::new(),
             admission: knot_types::AdmissionPolicy::Closed,
