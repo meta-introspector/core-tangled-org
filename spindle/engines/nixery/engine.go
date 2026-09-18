@@ -34,6 +34,8 @@ const (
 	// how long a workflow's container gets to stop after the workflow ends,
 	// docker's own stop grace included
 	teardownTimeout = 30 * time.Second
+	// how long the reader gets to notice the stream was closed
+	closeGrace = 5 * time.Second
 )
 
 type cleanupFunc func(context.Context) error
@@ -406,9 +408,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 	defer execResp.Close()
 
-	// This is apparently best way to wait for the command to complete.
-	_, err = io.ReadAll(execResp.Reader)
-	if err != nil {
+	if err := awaitExec(ctx, execResp.Reader, execResp.Close); err != nil {
 		return err
 	}
 
@@ -428,6 +428,28 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	wf.Data = addl
 
 	return nil
+}
+
+// the exec stream outlives the workflow context, so a canceled or timed out
+// workflow has to close it or setup blocks forever holding its seat
+func awaitExec(ctx context.Context, stream io.Reader, closeStream func()) error {
+	done := make(chan error, 1)
+	go func() {
+		_, err := io.ReadAll(stream)
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		closeStream()
+		select {
+		case <-done:
+		case <-time.After(closeGrace):
+		}
+		return ctx.Err()
+	}
 }
 
 func (e *Engine) RunStep(ctx context.Context, wid models.WorkflowId, w *models.Workflow, idx int, secrets []secrets.UnlockedSecret, wfLogger models.WorkflowLogger) error {

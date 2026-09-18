@@ -2,6 +2,8 @@ package nixery
 
 import (
 	"context"
+	"errors"
+	"io"
 	"testing"
 	"time"
 
@@ -52,5 +54,69 @@ func TestDestroyWorkflowCleansUpAfterCancellation(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("cleanup did not run")
+	}
+}
+
+// only ends when closed, like a hijacked exec attach nothing will write to
+type hangingStream struct{ closed chan struct{} }
+
+func newHangingStream() *hangingStream { return &hangingStream{closed: make(chan struct{})} }
+
+func (s *hangingStream) Read([]byte) (int, error) {
+	<-s.closed
+	return 0, io.EOF
+}
+
+func (s *hangingStream) close() {
+	select {
+	case <-s.closed:
+	default:
+		close(s.closed)
+	}
+}
+
+type failingStream struct{ err error }
+
+func (s failingStream) Read([]byte) (int, error) { return 0, s.err }
+
+func TestAwaitExecUnblocksWhenTheWorkflowContextEnds(t *testing.T) {
+	stream := newHangingStream()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	done := make(chan error, 1)
+	go func() { done <- awaitExec(ctx, stream, stream.close) }()
+
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatalf("awaitExec() = %v, want context.Canceled", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("a cancelled workflow is still waiting on the exec stream")
+	}
+}
+
+func TestAwaitExecReturnsWhenTheStreamEnds(t *testing.T) {
+	stream := newHangingStream()
+
+	done := make(chan error, 1)
+	go func() { done <- awaitExec(context.Background(), stream, stream.close) }()
+	stream.close()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("awaitExec() = %v, want nil", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("awaitExec did not return after the stream ended")
+	}
+}
+
+func TestAwaitExecReturnsStreamErrors(t *testing.T) {
+	broken := errors.New("stream broke")
+	if err := awaitExec(context.Background(), failingStream{err: broken}, func() {}); !errors.Is(err, broken) {
+		t.Fatalf("awaitExec() = %v, want %v", err, broken)
 	}
 }
