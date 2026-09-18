@@ -33,8 +33,8 @@ const nsidOf = (input: RequestInfo | URL): string | null => {
 };
 
 // pocket keys stored preferences by the token's `aud`
-const PREFERENCES_AUD = "did:web:tangled.org";
-const PREFERENCES_LXMS: ReadonlySet<string> = new Set([
+export const PREFERENCES_AUD = "did:web:tangled.org";
+export const PREFERENCES_LXMS: ReadonlySet<string> = new Set([
 	"com.bad-example.pocket.getPreferences",
 	"com.bad-example.pocket.putPreferences"
 ]);

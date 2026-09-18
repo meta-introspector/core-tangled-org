@@ -37,6 +37,7 @@ const scopes = [
 	"rpc:org.tangled.temp.account.listEmails?aud=*",
 	"rpc:org.tangled.temp.account.setPrimaryEmail?aud=*",
 	"rpc:org.tangled.temp.account.verifyEmail?aud=*",
+	"rpc:org.tangled.temp.server.redeemInviteCode?aud=*",
 	"rpc:com.bad-example.pocket.getPreferences?aud=*",
 	"rpc:com.bad-example.pocket.putPreferences?aud=*",
 	"rpc:org.tangled.temp.notification.getPreferences?aud=*",
