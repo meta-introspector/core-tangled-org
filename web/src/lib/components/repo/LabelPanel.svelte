@@ -12,6 +12,7 @@
 
 <script lang="ts">
 	import Pencil from "$icon/pencil";
+	import TagPlus from "$icon/tag-plus";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ColorBall from "$lib/components/ui/ColorBall.svelte";
@@ -73,49 +74,13 @@
 {:else}
 	<div class="flex w-full flex-col items-start gap-4">
 		<section class="flex w-full flex-col items-start gap-2">
-			<div class="group flex w-full items-center justify-between">
+			<div class="flex w-full items-center justify-between">
 				{@render sectionHeading(labelsHeadingId, "Labels")}
-				{#if canEdit}
-					<Combobox
-						multiple
-						align="right"
-						options={labelOptions}
-						values={pickedLabels}
-						onToggle={(name) =>
-							onLabelsChange?.(
-								pickedLabels.includes(name)
-									? pickedLabels.filter((picked) => picked !== name)
-									: [...pickedLabels, name]
-							)}
-						label="Labels"
-						placeholder="Select labels"
-						searchPlaceholder="Filter labels…"
-						emptyLabel="No labels"
-						class="w-auto"
-					>
-						{#snippet trigger({ props })}
-							<div
-								class="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
-							>
-								<Button
-									{...props}
-									variant="ghost"
-									size="mini"
-									icon={Pencil}
-									aria-label="Edit labels"
-								/>
-							</div>
-						{/snippet}
-						{#snippet option(choice)}
-							<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
-							<span class="min-w-0 flex-1 truncate"
-								>{choice.label ?? choice.value}</span
-							>
-						{/snippet}
-					</Combobox>
-				{/if}
 			</div>
-			<ul aria-labelledby={labelsHeadingId} class="flex w-full flex-wrap items-center gap-2">
+			<ul
+				aria-labelledby={labelsHeadingId}
+				class="group flex w-full flex-wrap items-center gap-2"
+			>
 				{#each shownLabels as label (label.name)}
 					<li class="flex">
 						{#if label.href}
@@ -141,11 +106,52 @@
 							variant="ghost"
 							size="small"
 							onclick={() => (expanded = true)}
-							icon={Plus}
+							icon={TagPlus}
 						>
 							Display all {labels.length} labels
 						</Button>
 					</li>
+				{/if}
+				{#if canEdit}
+					<Combobox
+						multiple
+						freezePosition
+						align="right"
+						options={labelOptions}
+						values={pickedLabels}
+						onToggle={(name) =>
+							onLabelsChange?.(
+								pickedLabels.includes(name)
+									? pickedLabels.filter((picked) => picked !== name)
+									: [...pickedLabels, name]
+							)}
+						label="Labels"
+						placeholder="Select labels"
+						searchPlaceholder="Filter labels…"
+						emptyLabel="No labels"
+						class="w-auto"
+					>
+						{#snippet trigger({ props })}
+							<div
+								class="opacity-0 transition group-hover:opacity-100 has-focus-visible:opacity-100 has-aria-expanded:opacity-100"
+							>
+								<Button
+									{...props}
+									variant="ghost"
+									size="small"
+									icon={TagPlus}
+									aria-label="Edit labels"
+									class="aria-expanded:bg-background-inset"
+								/>
+							</div>
+						{/snippet}
+						{#snippet option(choice)}
+							<ColorBall color={labelColors.get(choice.value) ?? ""} size="small" />
+							<span class="min-w-0 flex-1 truncate"
+								>{choice.label ?? choice.value}</span
+							>
+						{/snippet}
+					</Combobox>
 				{/if}
 			</ul>
 		</section>

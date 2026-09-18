@@ -36,6 +36,7 @@
 	import { tick } from "svelte";
 	import { createAttachmentKey } from "svelte/attachments";
 	import Input from "$lib/components/ui/Input.svelte";
+	import { popoverExit } from "$lib/popoverExit";
 	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
 	import {
 		selectField,
@@ -69,6 +70,7 @@
 		option?: Snippet<[SelectOption]>;
 		filter?: boolean;
 		origin?: PopoverOrigin;
+		freezePosition?: boolean;
 	}
 
 	let {
@@ -96,7 +98,8 @@
 		trigger,
 		option,
 		filter = true,
-		origin
+		origin,
+		freezePosition = false
 	}: Props = $props();
 
 	const panelId = $props.id();
@@ -116,6 +119,9 @@
 	let panelEl = $state<HTMLElement>();
 	let searchEl = $state<HTMLInputElement>();
 	let listEl = $state<HTMLElement>();
+	let frozenPosition = $state<{ top: number; left: number }>();
+	let scrollOrigins: { element: Element; top: number; left: number }[] = [];
+	let scrollOffset = $state({ top: 0, left: 0 });
 
 	const query = $derived(search.trim().toLowerCase());
 	const visible = $derived(
@@ -201,13 +207,33 @@
 		open = newState === "open";
 		if (!open) return;
 
+		if (freezePosition && panelEl && triggerEl) {
+			const trigger = triggerEl.getBoundingClientRect();
+			const gap = Number.parseFloat(getComputedStyle(panelEl).marginTop) || 0;
+			const viewportInset =
+				Number.parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
+			const left = align === "right" ? trigger.right - panelEl.offsetWidth : trigger.left;
+			frozenPosition = {
+				top: trigger.bottom + gap,
+				left: Math.max(
+					viewportInset,
+					Math.min(
+						left,
+						document.documentElement.clientWidth - panelEl.offsetWidth - viewportInset
+					)
+				)
+			};
+			scrollOffset = { top: 0, left: 0 };
+			scrollOrigins = [];
+			for (let element = triggerEl?.parentElement; element; element = element.parentElement) {
+				scrollOrigins.push({ element, top: element.scrollTop, left: element.scrollLeft });
+			}
+		}
+
 		search = "";
 		onSearch?.("");
-		const selectedIndex = multiple
-			? visible.findIndex((option) => values.includes(option.value))
-			: options.findIndex((option) => option.value === value);
-		setActive(selectable.includes(selectedIndex) ? selectedIndex : (selectable[0] ?? -1), true);
-		void tick().then(() => searchEl?.focus());
+		setActive(-1, false);
+		void tick().then(() => searchEl?.focus({ preventScroll: true }));
 	};
 
 	const onTriggerKeydown = (event: KeyboardEvent) => {
@@ -276,6 +302,21 @@
 	};
 
 	$effect(() => {
+		if (!open || !freezePosition) return;
+		const onScroll = () => {
+			scrollOffset = scrollOrigins.reduce(
+				(offset, { element, top, left }) => ({
+					top: offset.top + element.scrollTop - top,
+					left: offset.left + element.scrollLeft - left
+				}),
+				{ top: 0, left: 0 }
+			);
+		};
+		window.addEventListener("scroll", onScroll, true);
+		return () => window.removeEventListener("scroll", onScroll, true);
+	});
+
+	$effect(() => {
 		if (!open || !scrollActiveIntoView || activeIndex < 0) return;
 		listEl?.querySelector(`#${CSS.escape(optionId(activeIndex))}`)?.scrollIntoView({
 			block: "nearest"
@@ -307,8 +348,13 @@
 		data-align={align}
 		popover="auto"
 		ontoggle={onPanelToggle}
-		style="position-anchor: {anchorName}"
+		style={frozenPosition
+			? `position-anchor: none; position-area: none; position-try: none; position: fixed; inset: auto; margin: 0; top: ${frozenPosition.top - scrollOffset.top}px; left: ${frozenPosition.left - scrollOffset.left}px`
+			: `position-anchor: ${anchorName}`}
 		class={classes.panel({ class: panelClass })}
+		{@attach popoverExit((exiting) => {
+			if (!exiting) frozenPosition = undefined;
+		})}
 		{@attach popoverOrigin(
 			() => triggerEl,
 			() => origin
