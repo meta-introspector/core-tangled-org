@@ -40,6 +40,7 @@
 	--diffs-deletion-color-override: var(--color-foreground-danger);
 
 	--diffs-editor-selection-bg: color-mix(in srgb, Highlight 50%, transparent);
+	--diffs-editor-line-highlight-border: transparent;
 }
 
 /* a card whose hunks are still on the wire has pierre's reserved height and
