@@ -32,9 +32,6 @@
 				"right-middle": {},
 				"right-bottom": {}
 			}
-		},
-		defaultVariants: {
-			align: "bottom-left"
 		}
 	});
 
@@ -79,7 +76,7 @@
 		openDelay = 500,
 		closeDelay = 150,
 		disabled = false,
-		align = "bottom-left",
+		align = "top-middle",
 		class: className,
 		cardClass,
 		onOpen,
@@ -214,10 +211,7 @@
 	   below the trigger the card aligns on its left edge; beside it, it centres. */
 	@supports (position-area: bottom) and (position-try: flip-block) {
 		.hovercard-card {
-			position: absolute;
 			position-try: flip-block, flip-inline;
-			align-self: normal;
-			justify-self: normal;
 		}
 
 		.hovercard-card[data-align="top-left"] {

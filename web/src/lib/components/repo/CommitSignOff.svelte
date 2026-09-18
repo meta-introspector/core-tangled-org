@@ -20,7 +20,6 @@
 <Hovercard
 	class={className}
 	cardClass="px-2.5 py-2 select-text"
-	align="top-middle"
 	openDelay={50}
 	closeDelay={300}
 >
