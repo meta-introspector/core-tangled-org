@@ -10,6 +10,10 @@ import (
 	"sync"
 	"time"
 
+	"os"
+
+	"tangled.org/core/netutil"
+
 	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/identity/redisdir"
 	"github.com/bluesky-social/indigo/atproto/syntax"
@@ -27,6 +31,9 @@ func BaseDirectory(plcUrl string) *identity.BaseDirectory {
 		HTTPClient: http.Client{
 			Timeout: time.Second * 10,
 			Transport: &http.Transport{
+				// did documents are fetched for caller-supplied dids, so the transport refuses
+				// non-public addresses; IDRESOLVER_DEV=1 lifts the guard for local plc instances
+				DialContext:     netutil.SSRFDialer(os.Getenv("IDRESOLVER_DEV") != "1").DialContext,
 				// would want this around 100ms for services doing lots of handle resolution. Impacts PLC connections as well, but not too bad.
 				IdleConnTimeout: time.Millisecond * 1000,
 				MaxIdleConns:    100,
