@@ -36,6 +36,8 @@
 		label?: string;
 		disabled?: boolean;
 		menuClass?: string;
+		triggerClass?: string;
+		matchTriggerWidth?: boolean;
 		class?: string;
 		trigger: Snippet;
 		children: Snippet;
@@ -86,6 +88,8 @@
 		label,
 		disabled = false,
 		menuClass,
+		triggerClass,
+		matchTriggerWidth = false,
 		class: className,
 		trigger,
 		children,
@@ -193,7 +197,7 @@
 		bind:ref={triggerElement}
 		variant={variant === "button" ? buttonVariant : "ghost"}
 		{size}
-		class={variant === "button" ? undefined : classes.plainTrigger()}
+		class={variant === "button" ? triggerClass : classes.plainTrigger({ class: triggerClass })}
 		popovertarget={menuId}
 		popovertargetaction="toggle"
 		style="anchor-name: {anchorName}"
@@ -212,6 +216,7 @@
 		bind:this={menuElement}
 		id={menuId}
 		data-align={align}
+		data-match-trigger={matchTriggerWidth ? "" : undefined}
 		popover="auto"
 		ontoggle={onToggle}
 		class={classes.menu({ class: menuClass })}
@@ -243,6 +248,10 @@
 
 		.dropdown-menu[data-align="right"] {
 			position-area: block-end span-inline-start;
+		}
+
+		.dropdown-menu[data-match-trigger] {
+			width: anchor-size(width);
 		}
 	}
 </style>

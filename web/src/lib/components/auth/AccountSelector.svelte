@@ -3,7 +3,7 @@
 
 	export const accountSelector = tv({
 		slots: {
-			chevron: "size-3 shrink-0",
+			chevron: "ml-auto size-3 shrink-0",
 			header: "px-2 py-1.5 font-medium",
 			prefixed: "min-w-0 truncate typography-paragraph-regular"
 		}
@@ -23,10 +23,12 @@
 	interface Props {
 		accounts: readonly AuthAccount[];
 		value: string;
-		label?: string;
+		label?: string | false;
 		disabled?: boolean;
 		group?: string;
 		class?: string;
+		triggerClass?: string;
+		matchTriggerWidth?: boolean;
 		align?: DropdownVariants["align"];
 		variant?: DropdownProps["variant"];
 		prefix?: string;
@@ -39,6 +41,8 @@
 		disabled = false,
 		group,
 		class: className,
+		triggerClass,
+		matchTriggerWidth = false,
 		align,
 		variant = "button",
 		prefix
@@ -54,8 +58,10 @@
 		{group}
 		{disabled}
 		{align}
-		label={`${label} ${selected.handle}`}
+		label={label === false ? undefined : `${label} ${selected.handle}`}
 		class={className}
+		{triggerClass}
+		{matchTriggerWidth}
 		{variant}
 		title="Select an account"
 	>
@@ -72,7 +78,9 @@
 			<ChevronDown class={classes.chevron()} aria-hidden="true" />
 		{/snippet}
 
-		<div class={classes.header()}>{label}</div>
+		{#if label !== false}
+			<div class={classes.header()}>{label}</div>
+		{/if}
 		{#each others as account (account.did)}
 			<DropdownItem onclick={() => (value = account.did)}>
 				<User did={account.did} handle={account.handle} class="min-w-0" />
