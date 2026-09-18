@@ -59,6 +59,7 @@
 	{pager}
 	{pages}
 	total={listed}
+	title="Repositories"
 	rowCapture={repoRepocardWithStarButton}
 	key={repoKey}
 	emptyMessage={searchQuery
@@ -66,34 +67,32 @@
 		: "No repositories found."}
 >
 	{#snippet header()}
-		<div class="mb-4">
-			<form class="relative flex" method="GET">
-				<input type="hidden" name="tab" value="repos" />
-				<div class="relative flex flex-1">
-					<Input
-						name="q"
-						bind:value={queryValue}
-						placeholder="Search repositories..."
-						class="flex-1 rounded-l rounded-r-none pr-10 pl-3"
-					/>
-					<a
-						href={resolve(`${page.url.pathname}?tab=repos` as "/")}
-						class={[
-							"absolute top-1/2 right-3 -translate-y-1/2 text-foreground-subtle hover:text-foreground-default",
-							hasQuery ? "block" : "hidden"
-						]}
-					>
-						<X class="size-4" />
-					</a>
-				</div>
-				<button
-					type="submit"
-					class="rounded-r border border-l-0 border-border-default bg-background-default p-2 text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
+		<form class="relative mb-4 flex" method="GET">
+			<input type="hidden" name="tab" value="repos" />
+			<div class="relative flex flex-1">
+				<Input
+					name="q"
+					bind:value={queryValue}
+					placeholder="Search repositories..."
+					class="flex-1 rounded-l rounded-r-none pr-10 pl-3"
+				/>
+				<a
+					href={resolve(`${page.url.pathname}?tab=repos` as "/")}
+					class={[
+						"absolute top-1/2 right-3 -translate-y-1/2 text-foreground-subtle hover:text-foreground-default",
+						hasQuery ? "block" : "hidden"
+					]}
 				>
-					<Search class="size-4" />
-				</button>
-			</form>
-		</div>
+					<X class="size-4" />
+				</a>
+			</div>
+			<button
+				type="submit"
+				class="rounded-r border border-l-0 border-border-default bg-background-default p-2 text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
+			>
+				<Search class="size-4" />
+			</button>
+		</form>
 	{/snippet}
 	{#snippet row(repo)}
 		<RepoCard {repo} showOwner={false} />

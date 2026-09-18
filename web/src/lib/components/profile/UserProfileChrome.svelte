@@ -88,7 +88,7 @@
 					</div>
 				{:else}
 					{#if shown?.description}
-						<p class="min-w-0 typography-paragraph-regular sm:pt-1">
+						<p class="min-w-0 typography-paragraph-regular sm:-mt-px">
 							{shown.description}
 						</p>
 					{/if}

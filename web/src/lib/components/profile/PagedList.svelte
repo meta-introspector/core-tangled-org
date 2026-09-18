@@ -28,7 +28,7 @@
 		total,
 		title,
 		emptyMessage,
-		listClass = "flex flex-col gap-4",
+		listClass = "flex flex-col gap-3",
 		key,
 		row,
 		header
