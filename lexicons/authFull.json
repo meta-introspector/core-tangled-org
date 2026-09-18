@@ -1,0 +1,79 @@
+{
+  "lexicon": 1,
+  "id": "sh.tangled.authFull",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "Tangled",
+      "detail": "Manage your repositories, issues, pull requests, and social activity on Tangled",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "repo",
+          "collection": [
+            "sh.tangled.actor.profile",
+            "sh.tangled.feed.comment",
+            "sh.tangled.feed.reaction",
+            "sh.tangled.feed.star",
+            "sh.tangled.graph.follow",
+            "sh.tangled.graph.vouch",
+            "sh.tangled.knot",
+            "sh.tangled.knot.member",
+            "sh.tangled.knot.memberAcceptance",
+            "sh.tangled.label.definition",
+            "sh.tangled.label.op",
+            "sh.tangled.publicKey",
+            "sh.tangled.repo",
+            "sh.tangled.repo.artifact",
+            "sh.tangled.repo.collaborator",
+            "sh.tangled.repo.collaboratorAcceptance",
+            "sh.tangled.repo.issue",
+            "sh.tangled.repo.issue.comment",
+            "sh.tangled.repo.issue.state",
+            "sh.tangled.repo.pull",
+            "sh.tangled.repo.pull.comment",
+            "sh.tangled.repo.pull.status",
+            "sh.tangled.spindle",
+            "sh.tangled.spindle.member",
+            "sh.tangled.string"
+          ]
+        },
+        {
+          "type": "permission",
+          "resource": "rpc",
+          "aud": "*",
+          "lxm": [
+            "sh.tangled.actor.getTrending",
+            "sh.tangled.ci.cancelPipeline",
+            "sh.tangled.ci.triggerPipeline",
+            "sh.tangled.feed.getTimeline",
+            "sh.tangled.git.keepCommit",
+            "sh.tangled.git.mergeCommit",
+            "sh.tangled.graph.listNetworkVouches",
+            "sh.tangled.knot.acceptMembership",
+            "sh.tangled.knot.addMember",
+            "sh.tangled.knot.removeMember",
+            "sh.tangled.repo.acceptCollaboration",
+            "sh.tangled.repo.addCollaborator",
+            "sh.tangled.repo.addSecret",
+            "sh.tangled.repo.create",
+            "sh.tangled.repo.delete",
+            "sh.tangled.repo.deleteBranch",
+            "sh.tangled.repo.forkStatus",
+            "sh.tangled.repo.forkSync",
+            "sh.tangled.repo.hiddenRef",
+            "sh.tangled.repo.listCobVersions",
+            "sh.tangled.repo.listSecrets",
+            "sh.tangled.repo.merge",
+            "sh.tangled.repo.mergeCheck",
+            "sh.tangled.repo.push",
+            "sh.tangled.repo.removeCollaborator",
+            "sh.tangled.repo.removeSecret",
+            "sh.tangled.repo.setContributionPolicy",
+            "sh.tangled.repo.setDefaultBranch"
+          ]
+        }
+      ]
+    }
+  }
+}

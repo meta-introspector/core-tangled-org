@@ -20,7 +20,7 @@ import {
 } from "@atcute/oauth-browser-client";
 import { getContext } from "svelte";
 import { SvelteMap, SvelteURL, SvelteURLSearchParams } from "svelte/reactivity";
-import oauthMetadata, { scopes } from "$lib/oauth-client-metadata";
+import oauthMetadata from "$lib/oauth-client-metadata";
 import {
 	type AuthAccount,
 	clearActive,
@@ -36,19 +36,8 @@ import { consumePendingCallback, writePendingLogin } from "$lib/auth/pending";
 import { safeReturnTo } from "$lib/auth/returnTo";
 
 export const AUTH_KEY = Symbol("auth");
-const LOOPBACK_HOSTNAMES = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
-const compactScope = (requested: readonly string[]) => {
-	const lxm: string[] = [];
-	const rest: string[] = [];
-	for (const scope of requested) {
-		const wildcardAud = /^rpc:(.+)\?aud=\*$/.exec(scope);
-		if (wildcardAud) lxm.push(wildcardAud[1]);
-		else rest.push(scope);
-	}
-	if (lxm.length > 0) rest.push(`rpc?${lxm.map((nsid) => `lxm=${nsid}`).join("&")}&aud=*`);
-	return rest.join(" ");
-};
+const DEV_REDIRECT_URI = "http://127.0.0.1:5173/oauth/callback";
+const DEV_CLIENT_ID = `http://localhost?redirect_uri=${encodeURIComponent(DEV_REDIRECT_URI)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 
 // local dev (localinfra) points these at the local pds/plc; defaults are the public network.
 const HANDLE_RESOLVER_URL =
@@ -135,41 +124,24 @@ type MiniDoc = {
 
 type OAuthSession = ConstructorParameters<typeof OAuthUserAgent>[0];
 
-let client: { client_id: string; redirect_uri: string; scope: string } | null = null;
-
-const oauthClient = () => {
-	if (client) return client;
-
-	const here = new URL(location.href);
-	if (LOOPBACK_HOSTNAMES.has(here.hostname)) {
-		const scope = compactScope(scopes);
-		const redirect_uri = `http://127.0.0.1${here.port ? `:${here.port}` : ""}/oauth/callback`;
-		client = {
-			client_id: `http://localhost?redirect_uri=${encodeURIComponent(redirect_uri)}&scope=${encodeURIComponent(scope)}`,
-			redirect_uri,
-			scope
-		};
-	} else {
-		client = {
-			client_id:
-				(import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ??
-				`${here.origin}/oauth-client-metadata.json`,
-			redirect_uri:
-				(import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined) ??
-				`${here.origin}/oauth/callback`,
-			scope: (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope
-		};
-	}
-
-	return client;
-};
+const ENV_OAUTH_REDIRECT_URI = import.meta.env.VITE_OAUTH_REDIRECT_URI as string | undefined;
+const HAS_LOCALHOST_REDIRECT = ENV_OAUTH_REDIRECT_URI?.includes("://localhost") ?? false;
+const OAUTH_CLIENT_ID = HAS_LOCALHOST_REDIRECT
+	? DEV_CLIENT_ID
+	: ((import.meta.env.VITE_OAUTH_CLIENT_ID as string | undefined) ?? DEV_CLIENT_ID);
+const OAUTH_REDIRECT_URI = HAS_LOCALHOST_REDIRECT
+	? DEV_REDIRECT_URI
+	: (ENV_OAUTH_REDIRECT_URI ?? DEV_REDIRECT_URI);
+const OAUTH_SCOPE = (import.meta.env.VITE_OAUTH_SCOPE as string | undefined) ?? oauthMetadata.scope;
 
 const configure = () => {
 	if (!browser || configured) return;
 
-	const { client_id, redirect_uri } = oauthClient();
 	configureOAuth({
-		metadata: { client_id, redirect_uri },
+		metadata: {
+			client_id: OAUTH_CLIENT_ID,
+			redirect_uri: OAUTH_REDIRECT_URI
+		},
 		identityResolver
 	});
 
@@ -422,7 +394,7 @@ export const createAuth = (
 						type: "account",
 						identifier: trimmed as ActorIdentifier
 					},
-					scope: oauthClient().scope,
+					scope: OAUTH_SCOPE,
 					state: { returnTo }
 				}),
 				resolveProfile(trimmed, bobbinUrlValue)

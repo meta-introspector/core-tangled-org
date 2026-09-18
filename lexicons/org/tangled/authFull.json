@@ -1,0 +1,43 @@
+{
+  "lexicon": 1,
+  "id": "org.tangled.authFull",
+  "defs": {
+    "main": {
+      "type": "permission-set",
+      "title": "Tangled account",
+      "detail": "Manage your Tangled notifications, emails, domains, and subscriptions",
+      "permissions": [
+        {
+          "type": "permission",
+          "resource": "repo",
+          "collection": [
+            "org.tangled.feed.subscription"
+          ]
+        },
+        {
+          "type": "permission",
+          "resource": "rpc",
+          "aud": "*",
+          "lxm": [
+            "org.tangled.temp.account.addEmail",
+            "org.tangled.temp.account.deleteEmail",
+            "org.tangled.temp.account.listEmails",
+            "org.tangled.temp.account.setPrimaryEmail",
+            "org.tangled.temp.account.verifyEmail",
+            "org.tangled.temp.notification.getPreferences",
+            "org.tangled.temp.notification.getUnreadCount",
+            "org.tangled.temp.notification.listNotifications",
+            "org.tangled.temp.notification.markAllRead",
+            "org.tangled.temp.notification.markEntityRead",
+            "org.tangled.temp.notification.updatePreferences",
+            "org.tangled.temp.notification.updateSeen",
+            "org.tangled.temp.search.searchCode",
+            "org.tangled.temp.site.claimDomain",
+            "org.tangled.temp.site.getDomainClaim",
+            "org.tangled.temp.site.releaseDomain"
+          ]
+        }
+      ]
+    }
+  }
+}
