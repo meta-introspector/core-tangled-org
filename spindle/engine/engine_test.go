@@ -821,3 +821,77 @@ func TestStartWorkflowsPassesPlannedCacheBindingsToEngine(t *testing.T) {
 		t.Fatalf("cache bindings passed to engine = %#v, want %#v", got, expected)
 	}
 }
+
+func TestStartWorkflowsDestroysWorkflowWhenSetupIsCancelled(t *testing.T) {
+	t.Parallel()
+
+	testDB := newTestDB(t)
+	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+	setupStarted := make(chan struct{})
+	destroyed := make(chan struct{}, 1)
+	eng := &mockEngine{
+		setupFunc: func(ctx context.Context, wid models.WorkflowId) error {
+			close(setupStarted)
+			<-ctx.Done()
+			return ctx.Err()
+		},
+		destroyFunc: func(_ context.Context, wid models.WorkflowId) error {
+			destroyed <- struct{}{}
+			return nil
+		},
+	}
+
+	pipelineId := models.PipelineId("test-rkey")
+
+	wid := models.WorkflowId{
+		PipelineId: pipelineId,
+		Name:       "cancel_setup_job",
+	}
+
+	pipeline := &models.Pipeline{
+		Workflows: map[models.Engine][]models.Workflow{
+			eng: {
+				{
+					Name:  "cancel_setup_job",
+					Steps: []models.Step{mockStep{name: "step1"}},
+				},
+			},
+		},
+	}
+
+	cfg := &config.Config{Server: config.Server{LogDir: t.TempDir()}}
+	doneChan := make(chan struct{})
+	go func() {
+		StartWorkflows(logger, nil, cfg, nil, nil, testDB, nil, nil, nil, context.Background(), pipeline, pipelineId)
+		close(doneChan)
+	}()
+
+	select {
+	case <-setupStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for workflow setup to start")
+	}
+
+	CancelWorkflow(wid)
+
+	select {
+	case <-doneChan:
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for StartWorkflows to complete")
+	}
+
+	select {
+	case <-destroyed:
+	case <-time.After(5 * time.Second):
+		t.Fatal("cancelled setup did not destroy the workflow")
+	}
+
+	st, err := testDB.GetStatus(wid)
+	if err != nil {
+		t.Fatalf("GetStatus error = %v", err)
+	}
+	if st != models.StatusKindCancelled {
+		t.Fatalf("expected status to be cancelled, got %s", st)
+	}
+}

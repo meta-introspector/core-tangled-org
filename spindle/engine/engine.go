@@ -555,7 +555,8 @@ func StartWorkflows(l *slog.Logger, vault secrets.Manager, cfg *config.Config, q
 				err = eng.SetupWorkflow(wfCtx, wid, &w, wfLogger)
 				if err != nil {
 					err = ClassifiedFailure(FailureClassInfrastructure, FailureReasonSetupFailed, err)
-					destroyWorkflow = !isCanceled(wfCtx)
+					// a canceled setup may still have created resources
+					destroyWorkflow = true
 					if !remoteStatus {
 						setTerminalError("setting up workflow", err)
 					}
