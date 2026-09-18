@@ -25,17 +25,14 @@ const allowedHosts = [
 		.map((h) => h.trim())
 		.filter(Boolean) ?? [])
 ];
-const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
-const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
 export default defineConfig({
 	plugins: [
 		{
 			name: "oauth-env",
 			config(_config, { command }) {
-				process.env.VITE_OAUTH_CLIENT_ID ??=
-					command === "serve" ? devClientId : oauthMetadata.client_id;
-				process.env.VITE_OAUTH_REDIRECT_URI ??=
-					command === "serve" ? devRedirectUri : oauthMetadata.redirect_uris[0];
+				if (command !== "build") return;
+				process.env.VITE_OAUTH_CLIENT_ID ??= oauthMetadata.client_id;
+				process.env.VITE_OAUTH_REDIRECT_URI ??= oauthMetadata.redirect_uris[0];
 				process.env.VITE_OAUTH_SCOPE ??= oauthMetadata.scope;
 			}
 		},

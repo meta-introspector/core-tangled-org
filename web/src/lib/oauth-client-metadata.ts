@@ -1,4 +1,4 @@
-const scopes = [
+export const scopes = [
 	"atproto",
 	"blob:*/*",
 	"repo:org.tangled.feed.subscription",
