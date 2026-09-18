@@ -22,6 +22,9 @@ import (
 const (
 	scheduleRunPruneInterval = 6 * time.Hour
 	scheduleDispatchBacklog  = 60
+	// sized so only a genuinely stalled fetch can hit it; a hung dispatch
+	// would otherwise wedge the single-minute dispatch loop
+	scheduleDispatchTimeout = 10 * time.Minute
 )
 
 type scheduledWorkflow struct {
@@ -71,6 +74,7 @@ type pipelineScheduler struct {
 
 	minimumInterval time.Duration
 	concurrency     int
+	dispatchTimeout time.Duration
 
 	mu     sync.Mutex
 	byRepo map[string][]*scheduledWorkflow
@@ -95,6 +99,7 @@ func newPipelineScheduler(s *Spindle) *pipelineScheduler {
 		now:             time.Now,
 		minimumInterval: minimumInterval,
 		concurrency:     concurrency,
+		dispatchTimeout: scheduleDispatchTimeout,
 		byRepo:          make(map[string][]*scheduledWorkflow),
 	}
 }
@@ -138,6 +143,13 @@ func (s *pipelineScheduler) run(ctx context.Context) {
 			}
 		}
 	}
+}
+
+func (s *pipelineScheduler) effectiveDispatchTimeout() time.Duration {
+	if s.dispatchTimeout > 0 {
+		return s.dispatchTimeout
+	}
+	return scheduleDispatchTimeout
 }
 
 func (s *pipelineScheduler) schedulePruneBefore(now time.Time) time.Time {
@@ -538,7 +550,9 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 		return
 	}
 
-	pipelineID, err := s.dispatch(ctx, group.repo, group.scheduledRepo, claimed, at)
+	dispatchCtx, cancel := context.WithTimeout(ctx, s.effectiveDispatchTimeout())
+	defer cancel()
+	pipelineID, err := s.dispatch(dispatchCtx, group.repo, group.scheduledRepo, claimed, at)
 	if err != nil {
 		s.l.Error("scheduled pipeline dispatch failed", "repo", repoDid, "scheduledAt", at, "err", err)
 		if pipelineID.Rkey == "" {
