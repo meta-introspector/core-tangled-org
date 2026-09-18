@@ -8,6 +8,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow = "1"
 base64 = "0.22"
+libc = "0.2"
 nix = { version = "0.31", features = ["fs", "process", "reboot", "signal", "term", "user"] }
 prost = "0.14"
 prost-reflect = "0.16"

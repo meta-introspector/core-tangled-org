@@ -210,6 +210,18 @@ pub fn spawn_streaming(mut spec: Spec) -> Result<StreamingCommand> {
     })
 }
 
+// deps that leak fds without FD_CLOEXEC (tokio-vsock sets O_CLOEXEC via F_SETFL,
+// a no-op) leave orphaned grandchildren holding the exec stdio vsock conn open,
+// and the host waits for EOF forever. 436 = SYS_close_range, unlisted on x86_64.
+fn close_inherited_fds() -> io::Result<()> {
+    let rc = unsafe { libc::syscall(436, 3u32, u32::MAX, libc::CLOSE_RANGE_CLOEXEC) };
+    if rc == 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
+}
+
 fn spawn(spec: &mut Spec) -> Result<Child> {
     let mut cmd = Command::new(&spec.program);
     cmd.args(&spec.args)
@@ -222,6 +234,11 @@ fn spawn(spec: &mut Spec) -> Result<Child> {
 
     if let Some(cwd) = &spec.cwd {
         cmd.current_dir(cwd);
+    }
+
+    // SAFETY: close_inherited_fds only makes an async-signal-safe syscall
+    unsafe {
+        cmd.pre_exec(close_inherited_fds);
     }
 
     // don't use rust's .uid() / .gid() methods here because they clear
@@ -289,6 +306,7 @@ pub fn spawn_pty(spec: Spec, rows: u16, cols: u16) -> Result<(OwnedReadPty, Owne
         // below is async-signal-safe and touches no shared state.
         cmd = unsafe {
             cmd.pre_exec(move || {
+                close_inherited_fds()?;
                 setgroups(&groups).map_err(io::Error::from)?;
                 setgid(Gid::from_raw(gid)).map_err(io::Error::from)?;
                 setuid(Uid::from_raw(uid)).map_err(io::Error::from)?;
