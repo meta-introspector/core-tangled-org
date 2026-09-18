@@ -1,0 +1,14 @@
+tngl.boltless.dev:53 {
+    errors
+    template IN A tngl.boltless.dev {
+        answer "{{ .Name }} 60 IN A 11.0.0.4"
+    }
+    template ANY ANY tngl.boltless.dev {
+        rcode NOERROR
+    }
+}
+
+.:53 {
+    errors
+    forward . /etc/resolv.conf
+}

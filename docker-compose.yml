@@ -1,4 +1,15 @@
 services:
+  dns:
+    image: coredns/coredns:1.14.7
+    restart: unless-stopped
+    command: ["-conf", "/etc/coredns/Corefile"]
+    volumes:
+      - ./localinfra/Corefile:/etc/coredns/Corefile:ro
+    networks:
+      tngl:
+        ipv4_address: 11.0.0.254
+      upstream-cache:
+
   redis:
     image: redis:7-alpine
     restart: unless-stopped
@@ -22,6 +33,7 @@ services:
     networks: [tngl]
 
   pds:
+    dns: [11.0.0.254]
     build:
       context: localinfra
       dockerfile: pds.Dockerfile
@@ -40,11 +52,14 @@ services:
       retries: 30
       start_period: 5s
     depends_on:
+      dns:
+        condition: service_started
       plc:
         condition: service_healthy
     networks: [tngl]
 
   tranquil:
+    dns: [11.0.0.254]
     build:
       context: ../tranquil-pds
       dockerfile: ../tangled/localinfra/tranquil.Dockerfile
@@ -75,6 +90,8 @@ services:
       retries: 30
       start_period: 5s
     depends_on:
+      dns:
+        condition: service_started
       plc:
         condition: service_started
       postgres:
@@ -82,6 +99,7 @@ services:
     networks: [tngl]
 
   tranquil-gate:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/tranquil-gate.Dockerfile
@@ -105,6 +123,8 @@ services:
       timeout: 2s
       retries: 30
     depends_on:
+      dns:
+        condition: service_started
       tranquil:
         condition: service_healthy
       deliberi:
@@ -116,6 +136,7 @@ services:
     networks: [tngl]
 
   init-accounts:
+    dns: [11.0.0.254]
     build:
       context: localinfra
       dockerfile: seed.Dockerfile
@@ -133,6 +154,8 @@ services:
       - init-state:/shared
     command: sh /scripts/init-accounts.sh
     depends_on:
+      dns:
+        condition: service_started
       pds:
         condition: service_healthy
       tranquil:
@@ -140,6 +163,7 @@ services:
     networks: [tngl]
 
   init-data:
+    dns: [11.0.0.254]
     build:
       context: localinfra
       dockerfile: seed.Dockerfile
@@ -154,6 +178,8 @@ services:
       - init-state:/shared:ro
     command: sh /scripts/init-data.sh
     depends_on:
+      dns:
+        condition: service_started
       init-accounts:
         condition: service_completed_successfully
       knot2:
@@ -183,6 +209,7 @@ services:
     networks: [tngl]
 
   knot2:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/knot2.Dockerfile
@@ -218,6 +245,8 @@ services:
       retries: 60
       start_period: 30s
     depends_on:
+      dns:
+        condition: service_started
       plc:
         condition: service_started
       pds:
@@ -259,6 +288,7 @@ services:
     networks: [tngl, upstream-cache]
 
   spindle:
+    dns: [11.0.0.254]
     profiles: ["linux"]
     build:
       context: .
@@ -331,6 +361,8 @@ services:
       retries: 30
       start_period: 5s
     depends_on:
+      dns:
+        condition: service_started
       plc:
         condition: service_started
       hydrant:
@@ -342,6 +374,7 @@ services:
     networks: [tngl, upstream-cache]
 
   knotmirror-tap:
+    dns: [11.0.0.254]
     image: ghcr.io/bluesky-social/indigo/tap:sha-4f47add43060c27e8a37d9d76482ecddf001fcd8 # 0.1.10
     restart: unless-stopped
     environment:
@@ -356,6 +389,8 @@ services:
     volumes:
       - ./localinfra/certs/root.crt:/etc/ssl/certs/tngl-dev-root.crt:ro
     depends_on:
+      dns:
+        condition: service_started
       postgres:
         condition: service_started
       pds:
@@ -363,6 +398,7 @@ services:
     networks: [tngl]
 
   knotmirror:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/knotmirror.Dockerfile
@@ -398,6 +434,8 @@ services:
     ports:
       - "7201:7200"
     depends_on:
+      dns:
+        condition: service_started
       postgres:
         condition: service_started
       knotmirror-tap:
@@ -405,6 +443,8 @@ services:
     networks: [tngl]
 
   gitmirror:
+    dns: [11.0.0.254]
+    depends_on: [dns]
     build:
       context: .
       dockerfile: localinfra/gitmirror.Dockerfile
@@ -431,6 +471,8 @@ services:
     networks: [tngl]
 
   zoekt-tngl-indexserver:
+    dns: [11.0.0.254]
+    depends_on: [dns]
     build:
       context: .
       dockerfile: localinfra/zoekt-tngl-indexserver.Dockerfile
@@ -460,6 +502,7 @@ services:
     network_mode: none
 
   appview:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/appview.Dockerfile
@@ -493,6 +536,8 @@ services:
       - init-state:/shared:ro
       - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
     depends_on:
+      dns:
+        condition: service_started
       redis:
         condition: service_started
       pds:
@@ -504,6 +549,7 @@ services:
     networks: [tngl]
 
   deliberi:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/deliberi.Dockerfile
@@ -535,6 +581,8 @@ services:
     ports:
       - "6565:6565"
     depends_on:
+      dns:
+        condition: service_started
       pds:
         condition: service_healthy
       hydrant:
@@ -556,6 +604,7 @@ services:
     networks: [tngl]
 
   hydrant:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: bobbin/containerfiles/hydrant.Containerfile
@@ -583,6 +632,8 @@ services:
       retries: 15
       start_period: 10s
     depends_on:
+      dns:
+        condition: service_started
       plc:
         condition: service_started
       pds:
@@ -595,6 +646,7 @@ services:
         condition: service_completed_successfully
     networks: [tngl]
   bobbin:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/bobbin.Dockerfile
@@ -623,6 +675,8 @@ services:
       retries: 15
       start_period: 10s
     depends_on:
+      dns:
+        condition: service_started
       hydrant:
         condition: service_started
       caddy:
@@ -655,6 +709,7 @@ services:
     networks: [tngl]
 
   web:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/web.Dockerfile
@@ -706,13 +761,17 @@ services:
       retries: 30
       start_period: 20s
     depends_on:
+      dns:
+        condition: service_started
       bobbin:
         condition: service_started
       caddy:
         condition: service_started
-    networks: [tngl]
+    networks: [tngl, upstream-cache]
 
   camo:
+    dns: [11.0.0.254]
+    depends_on: [dns]
     build:
       context: .
       dockerfile: localinfra/camo.Dockerfile
@@ -735,6 +794,8 @@ services:
     networks: [tngl]
 
   avatar:
+    dns: [11.0.0.254]
+    depends_on: [dns]
     build:
       context: .
       dockerfile: localinfra/avatar.Dockerfile
@@ -759,6 +820,9 @@ services:
   caddy:
     image: caddy:2-alpine
     restart: unless-stopped
+    depends_on:
+      dns:
+        condition: service_started
     ports:
       - "8080:80"
       - "8443:443"
@@ -769,6 +833,7 @@ services:
       - caddy-data:/data
     networks:
       tngl:
+        ipv4_address: 11.0.0.4
         aliases:
           - plc.tngl.boltless.dev
           - pds.tngl.boltless.dev

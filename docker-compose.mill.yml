@@ -8,6 +8,7 @@
 #   executor-c  linux, gpu      alpine only    image/alpine
 
 x-mill-executor: &mill-executor
+  dns: [11.0.0.254]
   profiles: ["linux"]
   build:
     context: .
@@ -67,6 +68,8 @@ x-mill-executor: &mill-executor
     retries: 30
     start_period: 5s
   depends_on: &mill-executor-deps
+    dns:
+      condition: service_started
     plc:
       condition: service_started
     hydrant:
