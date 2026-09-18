@@ -31,6 +31,9 @@ import (
 const (
 	workspaceDir = "/tangled/workspace"
 	homeDir      = "/tangled/home"
+	// how long a workflow's container gets to stop after the workflow ends,
+	// docker's own stop grace included
+	teardownTimeout = 30 * time.Second
 )
 
 type cleanupFunc func(context.Context) error
@@ -564,6 +567,10 @@ func (e *Engine) tailStep(ctx context.Context, wfLogger models.WorkflowLogger, e
 
 func (e *Engine) DestroyWorkflow(ctx context.Context, wid models.WorkflowId) error {
 	fns := e.drainCleanups(wid)
+
+	// a canceled or timed out workflow still owns a container
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), teardownTimeout)
+	defer cancel()
 
 	for _, fn := range fns {
 		if err := fn(ctx); err != nil {
