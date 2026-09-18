@@ -126,6 +126,7 @@
 		SvelteHTMLElements
 	} from "svelte/elements";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Check from "$icon/check";
 
 	interface Props extends Omit<
 		HTMLAnchorAttributes & HTMLButtonAttributes,
@@ -141,6 +142,8 @@
 		iconSide?: string;
 		class?: string;
 		loading?: boolean;
+		holdToConfirm?: boolean;
+		onconfirm?: () => void;
 		spinnerClass?: string;
 		ref?: HTMLAnchorElement | HTMLButtonElement;
 		children?: Snippet;
@@ -157,6 +160,8 @@
 		iconSide = "left",
 		class: className,
 		loading = false,
+		holdToConfirm = false,
+		onconfirm,
 		spinnerClass,
 		ref = $bindable(),
 		children,
@@ -167,6 +172,173 @@
 	const spinnerClasses = $derived(buttonIcon({ size, class: spinnerClass }));
 	const iconClasses = $derived(buttonIcon({ size }));
 	const Icon = $derived(icon);
+	const holdEnabled = $derived(holdToConfirm && !href && type === "button");
+	const hintId = $props.id();
+	let progress = $state(0);
+	let holding = $state(false);
+	let confirmed = $state(false);
+
+	function hold(node: HTMLButtonElement) {
+		const unavailable = disabled || loading;
+		const controller = new AbortController();
+		const options = { signal: controller.signal, capture: true };
+		let owner: number | string | null = null;
+		let origin = { x: 0, y: 0 };
+		let frame = 0;
+		let resetTimer: ReturnType<typeof setTimeout> | undefined;
+		let last = 0;
+		let elapsed = 0;
+
+		function release() {
+			const pointer = typeof owner === "number" ? owner : null;
+			owner = null;
+			holding = false;
+			if (pointer !== null && node.hasPointerCapture(pointer)) {
+				node.releasePointerCapture(pointer);
+			}
+		}
+
+		function tick(now: number) {
+			frame = 0;
+			if (disabled || loading || document.hidden || !holdEnabled) release();
+			const delta = Math.max(0, now - last);
+			last = now;
+			elapsed = Math.max(0, Math.min(1800, elapsed + delta * (holding ? 1 : -2.5)));
+			progress = elapsed / 1800;
+			if (holding && elapsed === 1800) {
+				holding = false;
+				confirmed = true;
+				resetTimer = setTimeout(reset, 1600);
+				onconfirm?.();
+				return;
+			}
+			if (elapsed > 0 || holding) frame = requestAnimationFrame(tick);
+		}
+
+		function begin(input: number | string) {
+			if (
+				unavailable ||
+				disabled ||
+				loading ||
+				document.hidden ||
+				owner !== null ||
+				confirmed
+			)
+				return;
+			owner = input;
+			holding = true;
+			if (!frame) {
+				last = performance.now();
+				frame = requestAnimationFrame(tick);
+			}
+		}
+
+		function reset() {
+			clearTimeout(resetTimer);
+			resetTimer = undefined;
+			cancelAnimationFrame(frame);
+			frame = 0;
+			release();
+			elapsed = 0;
+			progress = 0;
+			confirmed = false;
+		}
+
+		node.addEventListener(
+			"pointerdown",
+			(event) => {
+				if (!event.isPrimary || event.button !== 0 || owner !== null || unavailable) return;
+				node.focus();
+				begin(event.pointerId);
+				if (owner !== event.pointerId) return;
+				origin = { x: event.clientX, y: event.clientY };
+				node.setPointerCapture(event.pointerId);
+			},
+			options
+		);
+		node.addEventListener(
+			"pointermove",
+			(event) => {
+				if (owner !== event.pointerId) return;
+				const bounds = node.getBoundingClientRect();
+				if (
+					Math.hypot(event.clientX - origin.x, event.clientY - origin.y) > 10 ||
+					event.clientX < bounds.left ||
+					event.clientX > bounds.right ||
+					event.clientY < bounds.top ||
+					event.clientY > bounds.bottom
+				)
+					release();
+			},
+			options
+		);
+		for (const name of [
+			"pointerup",
+			"pointercancel",
+			"lostpointercapture",
+			"pointerleave"
+		] as const) {
+			node.addEventListener(
+				name,
+				(event) => {
+					if (owner === event.pointerId) release();
+				},
+				options
+			);
+		}
+		node.addEventListener(
+			"keydown",
+			(event) => {
+				if (event.key !== " " && event.key !== "Enter") return;
+				event.preventDefault();
+				if (!event.repeat) begin(event.key);
+			},
+			options
+		);
+		window.addEventListener(
+			"keyup",
+			(event) => {
+				if (owner === event.key) {
+					event.preventDefault();
+					release();
+				}
+			},
+			options
+		);
+		window.addEventListener(
+			"keydown",
+			(event) => {
+				if (event.key === "Escape" && (holding || progress > 0)) {
+					event.preventDefault();
+					reset();
+				}
+			},
+			options
+		);
+		node.addEventListener("blur", release, options);
+		window.addEventListener("blur", release, options);
+		document.addEventListener(
+			"visibilitychange",
+			() => {
+				if (document.hidden) release();
+			},
+			options
+		);
+		node.addEventListener(
+			"click",
+			(event) => {
+				event.preventDefault();
+				event.stopImmediatePropagation();
+			},
+			options
+		);
+		node.addEventListener("contextmenu", (event) => event.preventDefault(), options);
+
+		return () => {
+			controller.abort();
+			reset();
+		};
+	}
 
 	setButtonIconSize(() => size);
 </script>
@@ -192,6 +364,16 @@
 	</span>
 {/snippet}
 
+{#snippet faces()}
+	<span class="hold-faces">
+		<span class="hold-label">{@render content()}</span>
+		<span class="hold-confirmed" aria-hidden="true">
+			<Check class={iconClasses} />
+			Confirmed
+		</span>
+	</span>
+{/snippet}
+
 {#if href}
 	<a
 		bind:this={ref}
@@ -204,6 +386,34 @@
 	>
 		{@render content()}
 	</a>
+{:else if holdEnabled}
+	<button
+		bind:this={ref}
+		{type}
+		disabled={disabled || loading}
+		class={[classes, "hold-button"]}
+		data-variant={variant}
+		data-holding={holding || confirmed}
+		data-confirmed={confirmed}
+		aria-busy={loading}
+		{...rest}
+		aria-describedby={[rest["aria-describedby"], hintId].filter(Boolean).join(" ")}
+		{@attach hold}
+	>
+		{@render faces()}
+		<span
+			class="hold-fill"
+			aria-hidden="true"
+			style:clip-path={`inset(0 ${(1 - progress) * 100}% 0 0)`}
+		>
+			{@render faces()}
+		</span>
+	</button>
+	<span id={hintId} class="sr-only">
+		Press and hold the pointer, Space, or Enter for 1.8 seconds to confirm. Release early or
+		press Escape to cancel.
+	</span>
+	<span role="status" class="sr-only">{confirmed ? "Confirmed" : ""}</span>
 {:else}
 	<button
 		bind:this={ref}
@@ -217,3 +427,81 @@
 		{@render content()}
 	</button>
 {/if}
+
+<style>
+	.hold-button {
+		position: relative;
+		isolation: isolate;
+		touch-action: manipulation;
+		-webkit-touch-callout: none;
+	}
+
+	.hold-fill {
+		position: absolute;
+		inset: 0;
+		display: flex;
+		align-items: center;
+		justify-content: inherit;
+		gap: inherit;
+		padding: inherit;
+		pointer-events: none;
+		translate: none;
+		background: var(--color-foreground-default);
+		color: var(--color-background-default);
+	}
+
+	.hold-button[data-variant="danger"] .hold-fill {
+		background: var(--color-background-danger-emphasis);
+		color: var(--color-foreground-on-emphasis);
+	}
+
+	.hold-button[data-variant="primary"] .hold-fill {
+		background: var(--color-background-success-emphasis-hover);
+		color: var(--color-foreground-on-emphasis);
+	}
+
+	.hold-faces {
+		display: grid;
+		gap: inherit;
+	}
+
+	.hold-label,
+	.hold-confirmed {
+		grid-area: 1 / 1;
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		gap: inherit;
+		transition: opacity 150ms ease;
+	}
+
+	.hold-confirmed,
+	.hold-button[data-confirmed="true"] .hold-label {
+		opacity: 0;
+	}
+
+	.hold-button[data-confirmed="true"] .hold-confirmed {
+		opacity: 1;
+	}
+
+	@media (prefers-reduced-motion: reduce) {
+		.hold-button > span {
+			transition: none;
+			translate: none;
+		}
+
+		.hold-fill {
+			clip-path: none !important;
+			opacity: 0;
+		}
+
+		.hold-button[data-holding="true"] .hold-fill {
+			opacity: 1;
+		}
+
+		.hold-label,
+		.hold-confirmed {
+			transition: none;
+		}
+	}
+</style>
