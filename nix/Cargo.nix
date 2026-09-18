@@ -4060,6 +4060,10 @@ rec {
             features = [ "org_tangled" ];
           }
           {
+            name = "quick_cache";
+            packageId = "quick_cache";
+          }
+          {
             name = "reqwest";
             packageId = "reqwest 0.13.1";
             usesDefaultFeatures = false;
@@ -9804,6 +9808,10 @@ rec {
           {
             name = "line-numbers";
             packageId = "line-numbers";
+          }
+          {
+            name = "quick_cache";
+            packageId = "quick_cache";
           }
           {
             name = "reqwest";
@@ -15648,7 +15656,7 @@ rec {
           "serde" = [ "dep:serde" "dep:serde_bytes" "cid/serde" ];
           "std" = [ "cid/std" "serde?/std" "serde_bytes?/std" ];
         };
-        resolvedDefaultFeatures = [ "codec" "serde" "std" ];
+        resolvedDefaultFeatures = [ "codec" "default" "serde" "std" ];
       };
       "ipnet" = rec {
         crateName = "ipnet";
@@ -17860,6 +17868,10 @@ rec {
             packageId = "knot-pack";
           }
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-runtime";
             packageId = "knot-runtime";
           }
@@ -17996,6 +18008,10 @@ rec {
             packageId = "knot-cob";
           }
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-runtime";
             packageId = "knot-runtime";
           }
@@ -18007,6 +18023,10 @@ rec {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
           }
           {
             name = "thiserror";
@@ -18439,6 +18459,10 @@ rec {
             packageId = "knot-git";
           }
           {
+            name = "knot-resource";
+            packageId = "knot-resource";
+          }
+          {
             name = "knot-types";
             packageId = "knot-types";
           }
@@ -18467,6 +18491,10 @@ rec {
         ];
         devDependencies = [
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-runtime";
             packageId = "knot-runtime";
           }
@@ -18478,6 +18506,10 @@ rec {
             name = "serde";
             packageId = "serde";
             features = [ "derive" ];
+          }
+          {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
           }
           {
             name = "tempfile";
@@ -18670,7 +18702,7 @@ rec {
           "default" = [ "sh_tangled" ];
           "sh_tangled" = [ "com_atproto" ];
         };
-        resolvedDefaultFeatures = [ "com_atproto" "default" "sh_tangled" "streaming" ];
+        resolvedDefaultFeatures = [ "com_atproto" "default" "org_tangled" "sh_tangled" "streaming" ];
       };
       "knot-lfs" = rec {
         crateName = "knot-lfs";
@@ -19347,6 +19379,10 @@ rec {
           }
         ];
         devDependencies = [
+          {
+            name = "proptest";
+            packageId = "proptest";
+          }
           {
             name = "serde_json";
             packageId = "serde_json";
@@ -20070,6 +20106,10 @@ rec {
         libName = "knot_types";
         dependencies = [
           {
+            name = "cid";
+            packageId = "cid";
+          }
+          {
             name = "gix-hash";
             packageId = "gix-hash";
             features = [ "sha1" "sha256" ];
@@ -20077,6 +20117,11 @@ rec {
           {
             name = "http";
             packageId = "http";
+          }
+          {
+            name = "ipld-core";
+            packageId = "ipld-core";
+            features = [ "serde" ];
           }
           {
             name = "jacquard-common";
@@ -20088,9 +20133,17 @@ rec {
             features = [ "derive" ];
           }
           {
+            name = "serde_ipld_dagcbor";
+            packageId = "serde_ipld_dagcbor";
+          }
+          {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
           }
           {
             name = "thiserror";
@@ -20192,6 +20245,11 @@ rec {
           {
             name = "httpdate";
             packageId = "httpdate";
+          }
+          {
+            name = "ipld-core";
+            packageId = "ipld-core";
+            features = [ "serde" ];
           }
           {
             name = "jacquard-axum";
@@ -29146,6 +29204,10 @@ rec {
           {
             name = "base64";
             packageId = "base64";
+          }
+          {
+            name = "libc";
+            packageId = "libc";
           }
           {
             name = "nix";
