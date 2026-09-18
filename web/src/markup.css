@@ -113,7 +113,7 @@
 	}
 
 	.markup pre {
-		@apply overflow-x-auto rounded border border-border-default bg-background-inset p-3;
+		@apply overflow-x-auto rounded border border-border-default bg-background-canvas p-3;
 	}
 
 	/* pre above already has the padding and background, inline code would double it */
