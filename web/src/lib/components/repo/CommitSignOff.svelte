@@ -7,23 +7,14 @@
 	interface Props {
 		signOffs: SignOff[];
 		class?: string;
-		size?: string;
+		size?: "small" | "regular" | "large";
 	}
 
 	let { signOffs, class: className, size = "regular" }: Props = $props();
 
-	let sizeClass;
-	switch (size) {
-		case "regular":
-			sizeClass = "size-4";
-			break;
-		case "small":
-			sizeClass = "size-3.5 -mt-px";
-			break;
-		case "large":
-			sizeClass = "size-4.5";
-			break;
-	}
+	const sizeClass = $derived(
+		{ small: "size-3.5 -mt-px", regular: "size-4", large: "size-4.5" }[size]
+	);
 </script>
 
 <Hovercard

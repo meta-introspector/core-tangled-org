@@ -216,6 +216,8 @@
 		.hovercard-card {
 			position: absolute;
 			position-try: flip-block, flip-inline;
+			align-self: normal;
+			justify-self: normal;
 		}
 
 		.hovercard-card[data-align="top-left"] {
