@@ -62,7 +62,7 @@ func (h *scheduleHeap) Pop() any {
 	return entry
 }
 
-type scheduleLoader func(context.Context, db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error)
+type scheduleLoader func(context.Context, db.Repo, time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error)
 type scheduleDispatcher func(context.Context, db.Repo, db.ScheduledRepo, []string, time.Time) (models.PipelineId, error)
 
 type pipelineScheduler struct {
@@ -354,7 +354,7 @@ func (s *pipelineScheduler) RefreshRepo(ctx context.Context, repo db.Repo) error
 		return fmt.Errorf("checking repository registration: %w", err)
 	}
 	repo = *current
-	entries, scheduledRepo, err := s.load(ctx, repo)
+	entries, scheduledRepo, err := s.load(ctx, repo, s.now())
 	if err != nil {
 		s.removeCachedSchedules(repo.RepoDid.String())
 		return err
@@ -584,7 +584,7 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 	}
 }
 
-func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
 	branch, err := s.getRepoDefaultBranch(ctx, repo)
 	if err != nil {
 		return nil, db.ScheduledRepo{}, err
@@ -606,7 +606,6 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo) ([]schedu
 	}
 
 	minimumInterval := s.cfg.Schedule.MinimumInterval
-	after := time.Now()
 	var entries []scheduledWorkflow
 	seen := make(map[struct{ name, expression, timezone string }]struct{})
 	for _, wf := range parsed {

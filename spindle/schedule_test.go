@@ -528,7 +528,7 @@ func TestPipelineSchedulerSerializesRepositoryRefreshes(t *testing.T) {
 		concurrency:     1,
 		now:             time.Now,
 		byRepo:          make(map[string][]*scheduledWorkflow),
-		load: func(context.Context, db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
 			callMu.Lock()
 			calls++
 			call := calls
@@ -596,7 +596,7 @@ func TestPipelineSchedulerRemovalWaitsForInflightRefresh(t *testing.T) {
 		concurrency:     1,
 		now:             time.Now,
 		byRepo:          make(map[string][]*scheduledWorkflow),
-		load: func(context.Context, db.Repo) ([]scheduledWorkflow, db.ScheduledRepo, error) {
+		load: func(_ context.Context, _ db.Repo, _ time.Time) ([]scheduledWorkflow, db.ScheduledRepo, error) {
 			close(loadStarted)
 			<-releaseLoad
 			return []scheduledWorkflow{entry}, scheduleTestSnapshot(), nil
