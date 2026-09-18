@@ -16,7 +16,6 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
-	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 	"gopkg.in/yaml.v3"
@@ -43,6 +42,7 @@ type Engine struct {
 	cfg      *config.Config
 
 	slotter engine.WorkflowSlotter
+	seats   *seatNetworks
 
 	cleanupMu sync.Mutex
 	cleanup   map[string][]cleanupFunc
@@ -206,6 +206,11 @@ func New(ctx context.Context, cfg *config.Config) (*Engine, error) {
 		slotter: engine.NewSemaphoreSlotter(cfg.NixeryPipelines.MaxConcurrentWorkflows),
 	}
 
+	namespace := networkNamespace(cfg)
+	e.seats = newSeatNetworks(namespace, func(ctx context.Context, name string) error {
+		return e.ensureSeatNetwork(ctx, name, namespace)
+	})
+
 	e.cleanup = make(map[string][]cleanupFunc)
 
 	return e, nil
@@ -264,18 +269,14 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		return err
 	}
 
-	/// -------------------------NETWORK CREATION---------------------------------------
-	_, err = e.docker.NetworkCreate(ctx, networkName(wid), network.CreateOptions{
-		Driver: "bridge",
-	})
+	/// -------------------------WORKFLOW NETWORK---------------------------------------
+	seat, releaseSeat, err := e.seats.take(ctx)
 	if err != nil {
-		return err
+		return fmt.Errorf("claiming workflow network: %w", err)
 	}
 
-	e.registerCleanup(wid, func(ctx context.Context) error {
-		if err := e.docker.NetworkRemove(ctx, networkName(wid)); err != nil {
-			return fmt.Errorf("removing network: %w", err)
-		}
+	e.registerCleanup(wid, func(context.Context) error {
+		releaseSeat()
 		return nil
 	})
 
@@ -304,7 +305,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 	}
 
 	/// -------------------------CONTAINER CREATION-------------------------------------
-	l.Info("creating container")
+	l.Info("creating container", "network", seat)
 	wfLogger.DataWriter(setupStepIdx, "stdout").Write([]byte("Creating container..."))
 
 	extraHosts := []string{"host.docker.internal:host-gateway"}
@@ -331,6 +332,7 @@ func (e *Engine) SetupWorkflow(ctx context.Context, wid models.WorkflowId, wf *m
 		// TODO(winter): investigate whether environment variables passed here
 		// get propagated to ContainerExec processes
 	}, &container.HostConfig{
+		NetworkMode: container.NetworkMode(seat),
 		Mounts: append([]mount.Mount{
 			{
 				Type:     mount.TypeTmpfs,
@@ -590,9 +592,6 @@ func (e *Engine) drainCleanups(wid models.WorkflowId) []cleanupFunc {
 	return fns
 }
 
-func networkName(wid models.WorkflowId) string {
-	return fmt.Sprintf("workflow-network-%s", wid)
-}
 func (e *Engine) QuotaResources(wf *models.Workflow) quota.Resources {
 	return quota.Resources{
 		quota.ResourceWorkflows: 1,
