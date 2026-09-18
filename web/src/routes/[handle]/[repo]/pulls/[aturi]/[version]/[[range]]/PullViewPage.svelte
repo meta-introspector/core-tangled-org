@@ -195,7 +195,12 @@
 	let allConflictsShown = $state(false);
 	let conflictsPreviewHeight = $state<number | undefined>(undefined);
 
-	const conflicts = $derived(check.data?.conflicts ?? []);
+	// gitmirror lists one entry per conflict class, so a filename can repeat
+	const conflicts = $derived(
+		(check.data?.conflicts ?? []).filter(
+			({ filename }, i, all) => all.findIndex((c) => c.filename === filename) === i
+		)
+	);
 	const shownConflicts = $derived(
 		allConflictsShown ? conflicts : conflicts.slice(0, CONFLICT_PREVIEW_COUNT)
 	);
