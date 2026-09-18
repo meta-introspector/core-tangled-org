@@ -6,22 +6,14 @@ import (
 	"net/http"
 	"net/url"
 	"syscall"
+
+	"github.com/bluesky-social/indigo/util/ssrf"
 	"time"
 )
 
-// isBlockedIP reports whether ip is loopback, private, link-local (incl. the
-// 169.254.169.254 metadata endpoint), multicast, or unspecified.
-func isBlockedIP(ip net.IP) bool {
-	return ip.IsLoopback() ||
-		ip.IsPrivate() ||
-		ip.IsLinkLocalUnicast() ||
-		ip.IsLinkLocalMulticast() ||
-		ip.IsMulticast() ||
-		ip.IsUnspecified()
-}
-
-// safeDialer rejects dials to non-public addresses. the Control hook runs after
-// dns resolution, so it also covers rebinding and redirects. disabled in dev.
+// safeDialer rejects dials to non-public addresses. the Control hook runs before
+// connect, so it also covers rebinding and redirects, and inherits indigo's
+// maintained blocklist (6to4, nat64 and the rest). disabled in dev.
 func safeDialer(dev bool) *net.Dialer {
 	d := &net.Dialer{
 		Timeout:   10 * time.Second,
@@ -39,7 +31,7 @@ func safeDialer(dev bool) *net.Dialer {
 		if ip == nil {
 			return fmt.Errorf("dial address %q did not resolve to an IP", address)
 		}
-		if isBlockedIP(ip) {
+		if !ssrf.IsPublicIPAddress(ip) {
 			return fmt.Errorf("refusing to dial %s: reserved or private address", ip)
 		}
 		return nil
@@ -63,7 +55,7 @@ func ValidateExternalURL(raw string, dev bool) error {
 	if dev {
 		return nil
 	}
-	if ip := net.ParseIP(u.Hostname()); ip != nil && isBlockedIP(ip) {
+	if ip := net.ParseIP(u.Hostname()); ip != nil && !ssrf.IsPublicIPAddress(ip) {
 		return fmt.Errorf("URL host is a reserved or private address")
 	}
 	return nil
