@@ -129,6 +129,41 @@ func TestPipelineSchedulerDispatchDueClaimsOccurrenceOnce(t *testing.T) {
 		t.Fatalf("dispatch calls = %d, want 1", calls)
 	}
 }
+func TestPipelineSchedulerDispatchTimeoutReleasesClaim(t *testing.T) {
+	d := newScheduleTestDB(t)
+	entry := mustCron(t, "0 9 * * *")
+	entry.name = "build.yml"
+	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
+
+	scheduler := &pipelineScheduler{
+		db:              d,
+		l:               slog.New(slog.NewTextHandler(io.Discard, nil)),
+		byRepo:          make(map[string][]*scheduledWorkflow),
+		minimumInterval: 5 * time.Minute,
+		concurrency:     1,
+		dispatchTimeout: 25 * time.Millisecond,
+		dispatch: func(ctx context.Context, _ db.Repo, _ db.ScheduledRepo, _ []string, _ time.Time) (models.PipelineId, error) {
+			<-ctx.Done()
+			return models.PipelineId{}, ctx.Err()
+		},
+	}
+	scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
+
+	start := time.Now()
+	scheduler.dispatchDue(context.Background(), at)
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("dispatchDue returned after %s; want the dispatch timeout to unblock it", elapsed)
+	}
+
+	reclaimed, err := d.ClaimScheduleRun(context.Background(), entry.repo.RepoDid.String(), entry.name, at, scheduler.minimumInterval)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reclaimed {
+		t.Fatal("timed-out dispatch left its schedule claim behind")
+	}
+}
+
 func TestPipelineSchedulerBoundsConcurrentRepositoryDispatches(t *testing.T) {
 	at := time.Date(2026, time.August, 10, 9, 0, 0, 0, time.UTC)
 	repoA := scheduleTestRepo()
