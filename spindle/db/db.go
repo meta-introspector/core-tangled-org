@@ -943,6 +943,13 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
+	if err := orm.RunMigration(conn, logger, "schedule-runs-prune-index", func(tx *sql.Tx) error {
+		_, err := tx.Exec(`create index if not exists idx_schedule_runs_prune on schedule_runs(scheduled_at)`)
+		return err
+	}); err != nil {
+		return err
+	}
+
 	if err := orm.RunMigration(conn, logger, "workflow-schedules-timezone", func(tx *sql.Tx) error {
 		var hasTimezone int
 		if err := tx.QueryRow(
