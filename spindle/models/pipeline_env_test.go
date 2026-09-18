@@ -290,6 +290,7 @@ func TestPipelineEnvVars_NilPushData(t *testing.T) {
 }
 
 func TestPipelineEnvVars_Schedule(t *testing.T) {
+	id := PipelineId("pipeline")
 	tr := &tangled.Pipeline_TriggerMetadata{
 		Kind: string(workflow.TriggerKindSchedule),
 		Schedule: &tangled.Pipeline_ScheduleTriggerData{
@@ -304,7 +305,7 @@ func TestPipelineEnvVars_Schedule(t *testing.T) {
 		},
 	}
 
-	env := PipelineEnvVars(tr, PipelineId{Knot: "example.com", Rkey: "pipeline"})
+	env := PipelineEnvVars(tr, id)
 	expected := map[string]string{
 		"TANGLED_PIPELINE_KIND": "schedule",
 		"TANGLED_REF":           "refs/heads/main",

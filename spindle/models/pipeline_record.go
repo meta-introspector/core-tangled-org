@@ -15,6 +15,13 @@ type PipelineTrigger struct {
 	Push        *PipelinePushTrigger        `json:"push,omitempty"`
 	PullRequest *PipelinePullRequestTrigger `json:"pullRequest,omitempty"`
 	Manual      *PipelineManualTrigger      `json:"manual,omitempty"`
+	Schedule    *PipelineScheduleTrigger    `json:"schedule,omitempty"`
+}
+
+type PipelineScheduleTrigger struct {
+	Ref         string `json:"ref"`
+	ScheduledAt string `json:"scheduledAt"`
+	Sha         string `json:"sha"`
 }
 
 type PipelinePushTrigger struct {

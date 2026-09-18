@@ -154,6 +154,11 @@ func (s *Spindle) handleRefOp(ctx context.Context, knot string, repoDid syntax.D
 	if err != nil {
 		return fmt.Errorf("building trigger repo: %w", err)
 	}
+	if s.scheduler != nil && refname == "refs/heads/"+triggerRepo.DefaultBranch {
+		if err := s.scheduler.RefreshRepo(ctx, *repo); err != nil {
+			l.Warn("failed to refresh schedules after default-branch push", "err", err)
+		}
+	}
 
 	trigger := tangled.Pipeline_TriggerMetadata{
 		Kind: string(workflow.TriggerKindPush),

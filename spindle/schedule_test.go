@@ -110,7 +110,7 @@ func TestPipelineSchedulerDispatchDueClaimsOccurrenceOnce(t *testing.T) {
 		if repo.RepoDid != entry.repo.RepoDid || !slices.Equal(workflows, []string{"build.yml"}) || !scheduledAt.Equal(at) {
 			t.Fatalf("unexpected dispatch: repo=%s workflows=%v scheduledAt=%s", repo.RepoDid, workflows, scheduledAt)
 		}
-		return models.PipelineId{Knot: repo.Knot, Rkey: "pipeline"}, nil
+		return models.PipelineId("pipeline"), nil
 	}
 	for range 2 {
 		scheduler := &pipelineScheduler{
@@ -144,7 +144,7 @@ func TestPipelineSchedulerDispatchTimeoutReleasesClaim(t *testing.T) {
 		dispatchTimeout: 25 * time.Millisecond,
 		dispatch: func(ctx context.Context, _ db.Repo, _ db.ScheduledRepo, _ []string, _ time.Time) (models.PipelineId, error) {
 			<-ctx.Done()
-			return models.PipelineId{}, ctx.Err()
+			return models.PipelineId(""), ctx.Err()
 		},
 	}
 	scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
@@ -202,7 +202,7 @@ func TestPipelineSchedulerBoundsConcurrentRepositoryDispatches(t *testing.T) {
 			mu.Lock()
 			active--
 			mu.Unlock()
-			return models.PipelineId{Knot: repo.Knot, Rkey: "pipeline"}, nil
+			return models.PipelineId("pipeline"), nil
 		},
 	}
 	scheduler.replaceCachedSchedules(repoA.RepoDid.String(), []scheduledWorkflow{entryA}, at.Add(-time.Minute))
@@ -251,7 +251,7 @@ func TestPipelineSchedulerReleasesClaimWhenDispatchIsCanceled(t *testing.T) {
 		dispatch: func(ctx context.Context, _ db.Repo, _ db.ScheduledRepo, _ []string, _ time.Time) (models.PipelineId, error) {
 			close(started)
 			<-ctx.Done()
-			return models.PipelineId{}, ctx.Err()
+			return models.PipelineId(""), ctx.Err()
 		},
 	}
 	scheduler.replaceCachedSchedules(entry.repo.RepoDid.String(), []scheduledWorkflow{entry}, at.Add(-time.Minute))
@@ -295,7 +295,7 @@ func TestPipelineSchedulerEnforcesMinimumRunIntervalAcrossSchedules(t *testing.T
 		byRepo:          make(map[string][]*scheduledWorkflow),
 		dispatch: func(_ context.Context, repo db.Repo, _ db.ScheduledRepo, _ []string, scheduledAt time.Time) (models.PipelineId, error) {
 			dispatched = append(dispatched, scheduledAt)
-			return models.PipelineId{Knot: repo.Knot, Rkey: "pipeline"}, nil
+			return models.PipelineId("pipeline"), nil
 		},
 	}
 	scheduler.replaceCachedSchedules(scheduleTestRepo().RepoDid.String(), entries, at.Add(-time.Minute))
@@ -318,7 +318,7 @@ func TestPipelineSchedulerDispatchFailureClaimLifecycle(t *testing.T) {
 		{name: "before pipeline creation", wantReleased: true},
 		{
 			name:         "after pipeline creation",
-			pipelineID:   models.PipelineId{Knot: "knot.test", Rkey: "pipeline"},
+			pipelineID:   models.PipelineId("pipeline"),
 			wantReleased: false,
 		},
 	}
@@ -356,7 +356,7 @@ func TestPipelineSchedulerDispatchFailureClaimLifecycle(t *testing.T) {
 			var completed int
 			if err := d.QueryRow(
 				`select count(*) from schedule_runs where repo_did = ? and workflow = ? and scheduled_at = ? and pipeline_id = ?`,
-				entry.repo.RepoDid.String(), entry.name, at.Unix(), test.pipelineID.AtUri().String(),
+				entry.repo.RepoDid.String(), entry.name, at.Unix(), test.pipelineID.String(),
 			).Scan(&completed); err != nil {
 				t.Fatal(err)
 			}

@@ -555,7 +555,7 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 	pipelineID, err := s.dispatch(dispatchCtx, group.repo, group.scheduledRepo, claimed, at)
 	if err != nil {
 		s.l.Error("scheduled pipeline dispatch failed", "repo", repoDid, "scheduledAt", at, "err", err)
-		if pipelineID.Rkey == "" {
+		if pipelineID == "" {
 			cleanupCtx := ctx
 			if ctx.Err() != nil {
 				cleanupCtx = context.WithoutCancel(ctx)
@@ -570,8 +570,8 @@ func (s *pipelineScheduler) dispatchRepository(ctx context.Context, group dueRep
 	}
 
 	pipelineAt := ""
-	if pipelineID.Rkey != "" {
-		pipelineAt = pipelineID.AtUri().String()
+	if pipelineID != "" {
+		pipelineAt = pipelineID.String()
 	}
 	cleanupCtx := ctx
 	if ctx.Err() != nil {
@@ -594,7 +594,7 @@ func (s *Spindle) loadRepoSchedules(ctx context.Context, repo db.Repo, after tim
 		Branch:  branch.Name,
 		SHA:     branch.Hash,
 	}
-	raw, err := s.loadPipeline(ctx, s.newRepoCloneUrl(repo.Knot, repo.RepoDid), s.newRepoPath(repo.RepoDid), branch.Hash)
+	raw, _, err := s.loadPipeline(ctx, s.newRepoCloneUrl(repo.Knot, repo.RepoDid), s.newRepoPath(repo.RepoDid), branch.Hash)
 	if err != nil {
 		return nil, scheduledRepo, err
 	}

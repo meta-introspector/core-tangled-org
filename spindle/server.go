@@ -19,7 +19,6 @@ import (
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	indigoxrpc "github.com/bluesky-social/indigo/xrpc"
 	"github.com/go-chi/chi/v5"
-	"github.com/go-git/go-git/v5/plumbing"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	"github.com/hashicorp/go-version"
 	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
@@ -829,7 +828,7 @@ func (s *Spindle) buildTriggerRepo(ctx context.Context, repo *db.Repo) (*tangled
 
 func (s *Spindle) buildTriggerRepoFrom(ctx context.Context, knot, did, rkey, repoDid string) *tangled.Pipeline_TriggerRepo {
 	scheme := "https"
-	if s.cfg.Server.Dev {
+	if s.cfg != nil && s.cfg.Server.Dev {
 		scheme = "http"
 	}
 	client := &indigoxrpc.Client{Host: fmt.Sprintf("%s://%s", scheme, knot)}
@@ -1154,7 +1153,7 @@ func (s *Spindle) newRepoPath(repo syntax.DID) string {
 
 func (s *Spindle) newRepoCloneUrl(knot string, did syntax.DID) string {
 	scheme := "https://"
-	if s.cfg.Server.Dev {
+	if s.cfg != nil && s.cfg.Server.Dev {
 		scheme = "http://"
 	}
 	return fmt.Sprintf("%s%s/%s", scheme, knot, did)

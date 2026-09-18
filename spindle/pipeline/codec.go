@@ -75,6 +75,16 @@ func FromTangled(id models.PipelineId, createdAt time.Time, raw tangled.Pipeline
 			SourceRepo: metadata.SourceRepo,
 			Inputs:     inputPairs(metadata.Manual.Inputs),
 		}
+	case workflow.TriggerKindSchedule:
+		if metadata.Schedule == nil {
+			return nil, fmt.Errorf("pipeline %s has no schedule trigger", id)
+		}
+		record.Commit = metadata.Schedule.Sha
+		record.Trigger.Schedule = &models.PipelineScheduleTrigger{
+			Ref:         metadata.Schedule.Ref,
+			ScheduledAt: metadata.Schedule.ScheduledAt,
+			Sha:         metadata.Schedule.Sha,
+		}
 	default:
 		return nil, fmt.Errorf("pipeline %s has unknown trigger kind %q", id, metadata.Kind)
 	}
@@ -169,6 +179,11 @@ func ToTangled(record *models.PipelineRecord) *tangled.CiPipeline {
 		trigger.CiTrigger_Manual = &tangled.CiTrigger_Manual{
 			Ref: manual.Ref, Sha: record.Commit, SourceRepo: manual.SourceRepo,
 			Inputs: tangledInputPairs(manual.Inputs),
+		}
+	case record.Trigger.Schedule != nil:
+		schedule := record.Trigger.Schedule
+		trigger.CiTrigger_Schedule = &tangled.CiTrigger_Schedule{
+			Ref: schedule.Ref, ScheduledAt: schedule.ScheduledAt, Sha: schedule.Sha,
 		}
 	}
 

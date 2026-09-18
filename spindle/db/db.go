@@ -1068,65 +1068,6 @@ func runMigrations(_ context.Context, conn *sql.Conn, logger *slog.Logger) error
 		return err
 	}
 
-	return nil
-}
-
-func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
-	var count int
-	if err := tx.QueryRow(
-		`select count(*) from pragma_table_info(?) where name = ?`,
-		table, column,
-	).Scan(&count); err != nil {
-		return false, err
-	}
-	return count != 0, nil
-}
-
-func migratePipelineIdentityColumns(tx *sql.Tx) error {
-	hasRkey, err := tableHasColumn(tx, "pipelines", "rkey")
-	if err != nil {
-		return err
-	}
-	if hasRkey {
-		if _, err := tx.Exec(`
-			alter table pipelines drop column knot;
-			alter table pipelines rename column rkey to pipeline_id;
-		`); err != nil {
-			return err
-		}
-	}
-
-	hasStatusRkey, err := tableHasColumn(tx, "workflow_statuses", "rkey")
-	if err != nil {
-		return err
-	}
-	if hasStatusRkey {
-		if _, err := tx.Exec(`
-			drop index if exists idx_workflow_statuses_lookup;
-			alter table workflow_statuses rename column rkey to pipeline_id;
-			create index idx_workflow_statuses_lookup
-				on workflow_statuses (pipeline_id, workflow, id);
-		`); err != nil {
-			return err
-		}
-	}
-	if err := orm.RunMigration(conn, logger, "events-pipeline-schedule-index", func(tx *sql.Tx) error {
-		_, err := tx.Exec(`
-			drop index if exists idx_events_pipeline_lookup;
-			create index idx_events_pipeline_lookup on events(
-				coalesce(json_extract(event, '$.triggerMetadata.repo.repoDid'),
-				         json_extract(event, '$.triggerMetadata.repo.did')),
-				coalesce(json_extract(event, '$.triggerMetadata.push.newSha'),
-				         json_extract(event, '$.triggerMetadata.pullRequest.sourceSha'),
-				         json_extract(event, '$.triggerMetadata.manual.sha'),
-				         json_extract(event, '$.triggerMetadata.schedule.sha'))
-			) where nsid = 'sh.tangled.pipeline';
-		`)
-		return err
-	}); err != nil {
-		return err
-	}
-
 	if err := orm.RunMigration(conn, logger, "schedule-runs-prune-index", func(tx *sql.Tx) error {
 		_, err := tx.Exec(`create index if not exists idx_schedule_runs_prune on schedule_runs(scheduled_at)`)
 		return err
@@ -1184,6 +1125,48 @@ func migratePipelineIdentityColumns(tx *sql.Tx) error {
 		return nil
 	}); err != nil {
 		return err
+	}
+	return nil
+}
+
+func tableHasColumn(tx *sql.Tx, table, column string) (bool, error) {
+	var count int
+	if err := tx.QueryRow(
+		`select count(*) from pragma_table_info(?) where name = ?`,
+		table, column,
+	).Scan(&count); err != nil {
+		return false, err
+	}
+	return count != 0, nil
+}
+
+func migratePipelineIdentityColumns(tx *sql.Tx) error {
+	hasRkey, err := tableHasColumn(tx, "pipelines", "rkey")
+	if err != nil {
+		return err
+	}
+	if hasRkey {
+		if _, err := tx.Exec(`
+			alter table pipelines drop column knot;
+			alter table pipelines rename column rkey to pipeline_id;
+		`); err != nil {
+			return err
+		}
+	}
+
+	hasStatusRkey, err := tableHasColumn(tx, "workflow_statuses", "rkey")
+	if err != nil {
+		return err
+	}
+	if hasStatusRkey {
+		if _, err := tx.Exec(`
+			drop index if exists idx_workflow_statuses_lookup;
+			alter table workflow_statuses rename column rkey to pipeline_id;
+			create index idx_workflow_statuses_lookup
+				on workflow_statuses (pipeline_id, workflow, id);
+		`); err != nil {
+			return err
+		}
 	}
 	return nil
 }

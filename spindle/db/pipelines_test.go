@@ -219,6 +219,17 @@ func TestToCiPipeline_TriggerKinds(t *testing.T) {
 			},
 			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Manual != nil },
 		},
+		{
+			kind: workflow.TriggerKindSchedule,
+			meta: func(m *tangled.Pipeline_TriggerMetadata) {
+				m.Schedule = &tangled.Pipeline_ScheduleTriggerData{
+					Sha:         sha,
+					Ref:         "refs/heads/main",
+					ScheduledAt: "2026-08-10T09:00:00Z",
+				}
+			},
+			wantUnion: func(tr *tangled.CiPipeline_Trigger) bool { return tr.CiTrigger_Schedule != nil },
+		},
 	}
 
 	for _, tt := range tests {
