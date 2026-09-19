@@ -18,6 +18,7 @@
 	import SendHorizontal from "$icon/send-horizontal";
 	import Code from "$icon/code";
 	import X from "$icon/x";
+	import { tv } from "tailwind-variants";
 	import { createAction } from "$lib/action.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
@@ -60,6 +61,35 @@
 	const lines = $derived(value.split("\n").length);
 	const grown = $derived(lines > 1);
 
+	const composerLayout = tv({
+		slots: {
+			container: "flex",
+			textarea: "min-w-0 flex-1",
+			button: "",
+			frame: "rounded-sm border bg-background-subtle p-2xs"
+		},
+		variants: {
+			grown: {
+				true: {
+					container: "flex-col",
+					textarea: "rounded-b-none",
+					button: "-mt-px h-9 w-full rounded-t-none disabled:border-border-default disabled:bg-background-default"
+				},
+				false: {
+					container: "items-stretch",
+					textarea: "rounded-r-none",
+					button: "-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:border-border-default disabled:bg-background-default"
+				}
+			},
+			disabled: {
+				true: { frame: "border-border-disabled" },
+				false: { frame: "border-border-default" }
+			}
+		}
+	});
+
+	const composerClasses = $derived(composerLayout({ grown, disabled }));
+
 	const pinnable = $derived(allowPinToCommit && references.length === 0);
 	const framed = $derived(references.length > 0 || pinnable);
 
@@ -87,7 +117,7 @@
 </script>
 
 {#snippet composer()}
-	<div class={grown ? "flex flex-col" : "flex items-stretch"}>
+	<div class={composerClasses.container()}>
 		<Textarea
 			bind:value
 			bind:element={field}
@@ -96,7 +126,7 @@
 			size="unsized"
 			rows={1}
 			onkeydown={handleKeydown}
-			class="min-w-0 flex-1 {grown ? 'rounded-b-none' : 'rounded-r-none'}"
+			class={composerClasses.textarea()}
 		/>
 		{#if grown}
 			<Button
@@ -104,7 +134,7 @@
 				icon={SendHorizontal}
 				iconSide="right"
 				size="small"
-				class="-mt-px h-9 w-full rounded-t-none disabled:border-border-default disabled:bg-background-default"
+				class={composerClasses.button()}
 				loading={publish.loading}
 				disabled={inert}
 			>
@@ -116,7 +146,7 @@
 				icon={SendHorizontal}
 				size="small"
 				aria-label="Send comment"
-				class="-ml-px w-9.5 self-stretch [--btn-radius-l:0px] disabled:border-border-default disabled:bg-background-default"
+				class={composerClasses.button()}
 				loading={publish.loading}
 				disabled={inert}
 			/>
@@ -124,19 +154,14 @@
 	</div>
 {/snippet}
 
-<form onsubmit={publish.run} class="flex flex-col gap-2">
+<form onsubmit={publish.run} class="flex flex-col gap-xs">
 	{#if framed}
-		<div
-			class={[
-				"rounded-sm border bg-background-subtle p-1",
-				disabled ? "border-border-disabled" : "border-border-default"
-			]}
-		>
+		<div class={composerClasses.frame()}>
 			{#if references.length > 0}
 				<ul>
 					{#each references as reference (reference.key)}
 						{@const range = referenceRange(reference.lines)}
-						<li class="flex h-10 items-center gap-2 px-1.5 typography-paragraph-small">
+						<li class="flex h-10 items-center gap-xs px-1.5 typography-paragraph-small">
 							<Code
 								class="size-3.5 shrink-0 text-foreground-subtle"
 								aria-hidden="true"
@@ -162,9 +187,11 @@
 					{/each}
 				</ul>
 			{:else}
-				<Checkbox bind:checked={pinToCommit} {disabled} class="h-8 px-1.5">
+				<Checkbox bind:checked={pinToCommit} {disabled} class="h-xl px-3xs pb-2xs">
 					<span class="typography-paragraph-small">
-						Comment on {short(currentCommit)}
+						Comment on <span class="typography-monospace-small"
+							>{short(currentCommit)}</span
+						>
 					</span>
 				</Checkbox>
 			{/if}

@@ -41,8 +41,8 @@
 </script>
 
 <div class="flex justify-between">
-	<div class="flex items-center gap-2 px-3 py-1">
-		<Layers class="size-4" />
+	<div class="flex items-center gap-xs px-sm py-2xs">
+		<Layers class="size-3.5" />
 		{#if hasChangeIds}
 			<button
 				type="button"
@@ -55,14 +55,13 @@
 		{:else}
 			<span>Commits</span>
 		{/if}
-		<Tag color="gray" size="regular">{count}</Tag>
+		<Tag color="gray">{count}</Tag>
 		{#if isInterdiff}
-			<Tag icon={Circle} color="highlight" size="regular">Interdiff</Tag>
+			<Tag icon={Circle} color="highlight">Interdiff</Tag>
 		{/if}
 	</div>
-	<div class="flex gap-2">
+	<div class="flex gap-xs">
 		{@render actions?.()}
-		<Separator orientation="vertical" class="first:hidden" />
 		<PullVersionList {versions} range={versionRange} oncommit={oncommitVersions} />
 	</div>
 </div>

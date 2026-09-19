@@ -26,7 +26,7 @@
 
 <Story name="Open, can close">
 	{#snippet template(args)}
-		<div class="w-100 bg-background-default p-4">
+		<div class="w-100 bg-background-default p-md">
 			<PullActions {...args} canMerge={false} />
 		</div>
 	{/snippet}
@@ -64,7 +64,7 @@
 
 <Story name="Interactive">
 	{#snippet template(args)}
-		<div class="w-100 space-y-2 bg-background-default p-4">
+		<div class="w-100 space-y-xs bg-background-default p-md">
 			<PullActions
 				{...args}
 				{pullState}
@@ -77,7 +77,7 @@
 					calls.push(`merge (${style})`);
 				}}
 			/>
-			<output class="block space-y-1 typography-monospace-small">
+			<output class="block space-y-2xs typography-monospace-small">
 				{#each calls as call, i (i)}
 					<p>{call}</p>
 				{/each}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import FileDiff from "$icon/file-diff";
 	import ChevronDown from "$icon/chevron-down";
 	import ArrowRight from "$icon/arrow-right";
@@ -37,16 +37,18 @@
 	const reset = () => commit({ start: latest, end: latest });
 
 	const short = (id: string) => id.slice(0, 8);
+
+	const triggerIcon = buttonIcon();
 </script>
 
 {#snippet versionRow(index: number, version: PullSubmission, actions: RowActions)}
 	<button
-		class="flex h-10 w-full items-center justify-between pr-2 pl-3 hover:cursor-pointer"
+		class="flex h-10 w-full items-center justify-between pr-xs pl-sm hover:cursor-pointer"
 		{...actions}
 	>
-		<div class="flex items-center gap-1">
+		<div class="flex items-center gap-2xs">
 			<span class="typography-monospace-regular">v{index}</span>
-			<Tag class="py-1 typography-monospace-small">{short(version.head)}</Tag>
+			<Tag class="py-2xs typography-monospace-small font-normal">{short(version.head)}</Tag>
 		</div>
 		<TimeAgo value={version.createdAt} class="text-foreground-muted" />
 	</button>
@@ -54,17 +56,17 @@
 
 <Dropdown id={menuId} variant="button" buttonVariant="default" align="right" menuClass="w-fit">
 	{#snippet trigger()}
-		<FileDiff class="size-4" />
+		<FileDiff class={triggerIcon} />
 		{#if range.end !== range.start}
 			<span>v{range.start}</span>
-			<ArrowRight class="size-3" aria-hidden="true" />
+			<ArrowRight class={triggerIcon} aria-hidden="true" />
 		{/if}
 		<span>v{range.end}</span>
-		<ChevronDown class="size-4" />
+		<ChevronDown class={triggerIcon} />
 	{/snippet}
-	<div class="w-72 bg-background-default p-2">
+	<div class="w-72 bg-background-default p-xs">
 		<!-- the header keeps its height when the reset button is away, so the list never jumps -->
-		<div class="mb-2 flex min-h-8 items-center justify-between pl-3">
+		<div class="mb-xs flex min-h-8 items-center justify-between pl-sm">
 			<h3 class="typography-paragraph-small font-medium text-foreground-default">Versions</h3>
 			{#if canReset}
 				<Button

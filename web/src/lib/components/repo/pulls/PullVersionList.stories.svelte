@@ -42,7 +42,7 @@
 
 <Story name="VersionSelector">
 	{#snippet template(args)}
-		<div class="flex items-start gap-4 bg-background-default p-4">
+		<div class="flex items-start gap-md bg-background-default p-md">
 			<PullVersionList
 				{...args}
 				range={viewed}

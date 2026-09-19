@@ -44,14 +44,14 @@
 
 <Story name="Resting" args={{ allowPinToCommit: false }}>
 	{#snippet template(args)}
-		<div class="w-75 space-y-2 bg-background-default p-4">
+		<div class="w-75 space-y-xs bg-background-default p-md">
 			<PullReviewCommentForm
 				{...args}
 				onsubmit={(body, commit) => {
 					submitted.push(commit ? `${body} @${commit.slice(0, 8)}` : body);
 				}}
 			/>
-			<output class="block space-y-1">
+			<output class="block space-y-2xs">
 				{#each submitted as body, i (i)}
 					<p>{body}</p>
 				{/each}
@@ -62,7 +62,7 @@
 
 <Story name="CommitPinned" args={{ pinToCommit: true }}>
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm {...args} />
 		</div>
 	{/snippet}
@@ -70,7 +70,7 @@
 
 <Story name="OneCodeReference" args={{ references: oneReference }}>
 	{#snippet template(args)}
-		<div class="w-85 bg-background-default p-4">
+		<div class="w-85 bg-background-default p-md">
 			<PullReviewCommentForm {...args} onremovereference={() => {}} />
 		</div>
 	{/snippet}
@@ -78,7 +78,7 @@
 
 <Story name="GrownDraft" args={{ allowPinToCommit: false, value: grownDraft }}>
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm {...args} />
 		</div>
 	{/snippet}
@@ -86,7 +86,7 @@
 
 <Story name="ManyCodeReferences" args={{ value: referencingDraft }}>
 	{#snippet template(args)}
-		<div class="w-85 bg-background-default p-4">
+		<div class="w-85 bg-background-default p-md">
 			<PullReviewCommentForm
 				{...args}
 				{references}
@@ -100,7 +100,7 @@
 
 <Story name="Failing">
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-75 bg-background-default p-md">
 			<PullReviewCommentForm
 				{...args}
 				onsubmit={() => {

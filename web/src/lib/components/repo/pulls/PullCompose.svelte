@@ -2,10 +2,10 @@
 	import { tv } from "tailwind-variants";
 
 	export const composeTab = tv({
-		base: "group flex flex-1 flex-col gap-1 rounded-sm p-3 text-left transition-colors disabled:cursor-not-allowed",
+		base: "group flex flex-1 flex-col gap-2xs rounded-sm p-sm text-left transition-colors disabled:cursor-not-allowed",
 		variants: {
 			active: {
-				true: "cursor-default border border-border-default bg-background-default shadow-xs",
+				true: "cursor-default border border-border-default bg-background-default",
 				false: "border border-transparent hover:bg-background-default/60"
 			}
 		}
@@ -39,7 +39,7 @@
 	import { createAction } from "$lib/action.svelte";
 	import { getAuth } from "$lib/auth.svelte";
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Field from "$lib/components/ui/Field.svelte";
@@ -299,7 +299,7 @@
 
 {#snippet notice(message: string, danger = false)}
 	<div
-		class="rounded-sm border px-4 py-3 typography-paragraph-small {danger
+		class="rounded-sm border px-md py-sm typography-paragraph-small {danger
 			? 'border-border-danger bg-background-danger-subtle text-foreground-danger'
 			: 'border-border-default bg-background-subtle text-foreground-muted'}"
 	>
@@ -323,20 +323,20 @@
 <div class="flex flex-col">
 	{#if view.prefillError}
 		<div
-			class="mb-4 flex items-center gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 typography-paragraph-small text-foreground-danger"
+			class="mb-md flex items-center gap-xs rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs typography-paragraph-small text-foreground-danger"
 		>
-			<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+			<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
 			<span>{view.prefillError}</span>
 		</div>
 	{/if}
 
-	<form onsubmit={save.run} class="flex flex-col gap-6">
-		<section class="relative flex flex-col gap-3">
+	<form onsubmit={save.run} class="flex flex-col gap-xl">
+		<section class="relative flex flex-col gap-sm">
 			<div class={connector}></div>
-			<div class="relative flex items-center gap-4">
+			<div class="relative flex items-center gap-md">
 				<div class="relative z-10 shrink-0">{@render stepNumber(1)}</div>
 				<h3
-					class="my-0 typography-paragraph-small font-bold tracking-wide text-foreground-default"
+					class="my-none typography-paragraph-small font-bold tracking-wide text-foreground-default"
 				>
 					Source
 				</h3>
@@ -349,9 +349,9 @@
 					class="ml-auto"
 				/>
 			</div>
-			<div class="ml-10 flex flex-col gap-3">
+			<div class="ml-3xl flex flex-col gap-sm">
 				<div
-					class="flex items-center justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5"
+					class="flex items-center justify-stretch gap-2xs rounded-md border border-border-default bg-background-subtle p-1.5"
 				>
 					{@render tab("branch", "Compare branches", "Select a source branch")}
 					{@render tab("fork", "Compare forks", "Select a fork and branch as the source")}
@@ -364,7 +364,7 @@
 				</div>
 
 				{#if view.source === "patch"}
-					<Field label="Merge into" class="max-w-xs">
+					<Field label="Merge into" class="max-w-80">
 						{#snippet children({ id })}
 							<Select
 								{id}
@@ -377,8 +377,8 @@
 							/>
 						{/snippet}
 					</Field>
-					<div class="flex flex-col gap-2">
-						<p class="my-0 typography-paragraph-small text-foreground-muted">
+					<div class="flex flex-col gap-xs">
+						<p class="my-none typography-paragraph-small text-foreground-muted">
 							You can paste a <code>git diff</code> or a <code>git format-patch</code> patch
 							series here.
 						</p>
@@ -390,7 +390,7 @@
 						/>
 					</div>
 				{:else}
-					<div class="flex flex-col gap-3 md:flex-row md:flex-wrap">
+					<div class="flex flex-col gap-sm md:flex-row md:flex-wrap">
 						<Field label="Merge into" class="min-w-48">
 							{#snippet children({ id })}
 								<Select
@@ -463,17 +463,17 @@
 			</div>
 		</section>
 
-		<section class="relative flex flex-col gap-3">
+		<section class="relative flex flex-col gap-sm">
 			<div class="{connector} -top-6"></div>
-			<div class="relative flex items-center gap-4">
+			<div class="relative flex items-center gap-md">
 				<div class="relative z-10 shrink-0">{@render stepNumber(2)}</div>
 				<h3
-					class="my-0 typography-paragraph-small font-bold tracking-wide text-foreground-default"
+					class="my-none typography-paragraph-small font-bold tracking-wide text-foreground-default"
 				>
 					Review
 				</h3>
 			</div>
-			<div class="ml-10 flex flex-col gap-3">
+			<div class="ml-3xl flex flex-col gap-sm">
 				{#if !view.showDetails}
 					{@render notice(
 						view.source === "patch"
@@ -492,44 +492,44 @@
 					)}
 				{:else}
 					<div
-						class="flex min-w-0 items-center justify-between gap-3 typography-paragraph-small text-foreground-muted"
+						class="flex min-w-0 items-center justify-between gap-sm typography-paragraph-small text-foreground-muted"
 					>
 						<span class="shrink-0">
 							{formatCount(view.commits.length)}
 							{view.commits.length === 1 ? "commit" : "commits"}
 						</span>
 						<span
-							class="inline-flex items-center gap-2 truncate typography-monospace-small text-foreground-subtle"
+							class="inline-flex items-center gap-xs truncate typography-monospace-small text-foreground-subtle"
 						>
 							<span>{view.targetBranch}</span>
-							<ArrowLeftRight class="size-4 shrink-0" aria-hidden="true" />
+							<ArrowLeftRight class="size-3.5 shrink-0" aria-hidden="true" />
 							<span>{view.sourceBranch}</span>
 						</span>
 					</div>
-					<ul class="m-0 flex list-none flex-col gap-2 p-0">
+					<ul class="m-none flex list-none flex-col gap-xs p-none">
 						{#each view.commits as commit (commit.hash)}
 							<li
-								class="flex items-center gap-3 rounded-sm border border-border-default bg-background-default px-3 py-2"
+								class="flex items-center gap-sm rounded-sm border border-border-default bg-background-default px-sm py-xs"
 							>
 								<GitCommitVertical
-									class="size-4 shrink-0 text-foreground-subtle"
+									class="size-3.5 shrink-0 text-foreground-subtle"
 									aria-hidden="true"
 								/>
 								<span class="min-w-0 flex-1 truncate typography-paragraph-small">
 									{commit.subject}
 								</span>
 								<span
-									class="flex shrink-0 items-center gap-2 typography-paragraph-small text-foreground-muted"
+									class="flex shrink-0 items-center gap-xs typography-paragraph-small text-foreground-muted"
 								>
 									{#if commit.when}<TimeAgo value={commit.when} />{/if}
 									<code
-										class="rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small"
+										class="rounded-sm bg-background-inset px-xs py-3xs typography-monospace-small"
 									>
 										{commit.shortHash}
 									</code>
 								</span>
-								<Separator orientation="vertical" class="-my-2" />
-								<span class="flex shrink-0 items-center gap-1">
+								<Separator orientation="vertical" class="-my-xs" />
+								<span class="flex shrink-0 items-center gap-2xs">
 									<CopyButton
 										value={commit.hash}
 										size="mini"
@@ -541,17 +541,20 @@
 										href={resolve(
 											`/${view.sourceRepoPath}/tree/${commit.hash}` as "/"
 										)}
-										class="rounded-sm p-1 text-foreground-subtle hover:bg-background-muted"
+										class="rounded-sm p-2xs text-foreground-subtle hover:bg-background-muted"
 										title="Browse repository at this commit"
 									>
-										<FolderCode class="size-4" aria-hidden="true" />
+										<FolderCode
+											class={buttonIcon({ size: "mini" })}
+											aria-hidden="true"
+										/>
 									</a>
 								</span>
 							</li>
 						{/each}
 					</ul>
 					<div
-						class="rounded-sm border border-border-default bg-background-subtle px-4 py-6 text-center typography-paragraph-small text-foreground-muted"
+						class="rounded-sm border border-border-default bg-background-subtle px-md py-xl text-center typography-paragraph-small text-foreground-muted"
 					>
 						Diff preview (TODO)
 					</div>
@@ -560,19 +563,19 @@
 		</section>
 
 		{#if view.showDetails}
-			<section class="relative flex flex-col gap-3">
+			<section class="relative flex flex-col gap-sm">
 				<div
 					class="{connector} -top-6 -bottom-12 mask-[linear-gradient(to_bottom,black_calc(100%-1.5rem),transparent)]"
 				></div>
-				<div class="relative flex items-center gap-4">
+				<div class="relative flex items-center gap-md">
 					<div class="relative z-10 shrink-0">{@render stepNumber(3)}</div>
 					<h3
-						class="my-0 typography-paragraph-small font-bold tracking-wide text-foreground-default"
+						class="my-none typography-paragraph-small font-bold tracking-wide text-foreground-default"
 					>
 						Details
 					</h3>
 				</div>
-				<div class="ml-10 flex flex-col gap-4">
+				<div class="ml-3xl flex flex-col gap-md">
 					<Field label="Title" required>
 						{#snippet children({ id })}
 							<Input

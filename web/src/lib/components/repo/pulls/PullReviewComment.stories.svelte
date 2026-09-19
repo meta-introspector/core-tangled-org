@@ -20,7 +20,7 @@
 
 <Story name="Comment">
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-75 bg-background-default p-md">
 			<ReviewComment {...args} />
 		</div>
 	{/snippet}
@@ -28,7 +28,7 @@
 
 <Story name="Active Comment" args={{ comment: samuel, active: true }}>
 	{#snippet template(args)}
-		<div class="w-75 bg-background-default p-4">
+		<div class="w-75 bg-background-default p-md">
 			<ReviewComment {...args} />
 		</div>
 	{/snippet}

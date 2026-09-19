@@ -76,7 +76,7 @@
 </script>
 
 {#snippet frame(args: Props)}
-	<Card padding="small" class="w-150 space-y-2">
+	<Card padding="small" class="w-150 space-y-xs">
 		<PullCommitListHeader {...args} />
 	</Card>
 {/snippet}
@@ -97,7 +97,7 @@
 <!-- the appview slots resubmit/approve buttons in here, next to the version list -->
 <Story name="With actions slot">
 	{#snippet template(args)}
-		<Card padding="small" class="w-150 space-y-2">
+		<Card padding="small" class="w-150 space-y-xs">
 			<PullCommitListHeader {...args}>
 				{#snippet actions()}
 					<Button icon={IterationCcw} title="Resubmit pull request">Resubmit</Button>
@@ -130,7 +130,7 @@
 
 <Story name="Shared id toggle">
 	{#snippet template(args)}
-		<Card padding="small" class="w-150 space-y-2">
+		<Card padding="small" class="w-150 space-y-xs">
 			<PullCommitListHeader {...args} bind:showChangeIds />
 			<PullCommitList
 				commits={args.commits}
@@ -143,7 +143,7 @@
 
 <Story name="Interactive">
 	{#snippet template(args)}
-		<Card padding="small" class="w-150 space-y-2">
+		<Card padding="small" class="w-150 space-y-xs">
 			<PullCommitListHeader
 				{...args}
 				versionRange={viewed}
