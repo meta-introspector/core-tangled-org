@@ -30,7 +30,6 @@
 		person={toPerson(event.subject)}
 		followButton={signedIn}
 		border={false}
-		shadow={false}
 		background={false}
 	/>
 </TimelineCard>

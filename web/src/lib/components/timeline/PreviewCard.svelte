@@ -21,7 +21,7 @@
 </script>
 
 {#snippet heading()}
-	<h3 class="flex items-center gap-2 text-black dark:text-white">
+	<h3 class="flex items-center gap-xs text-black dark:text-white">
 		<Icon class="size-4 shrink-0" aria-hidden="true" />
 		{title}
 	</h3>
@@ -29,18 +29,22 @@
 
 <Card border padding="none" class="divide-y divide-border-default">
 	<div
-		class="flex items-center justify-between rounded-t bg-background-subtle dark:bg-background-canvas"
+		class="flex items-center justify-between rounded-t bg-background-subtle min-h-3xl px-2xs dark:bg-background-canvas"
 	>
-		{#if href}
+		<span class="px-xs">
+			{#if href}
+				<!-- 
 			<a
 				href={resolve(href as "/")}
-				class="flex flex-1 items-center px-4 py-2 no-underline hover:no-underline"
+				class="flex flex-1 items-center px-sm py-xs no-underline hover:no-underline"
 			>
+			</a> 
+			-->
 				{@render heading()}
-			</a>
-		{:else}
-			<div class="px-4 py-2">{@render heading()}</div>
-		{/if}
+			{:else}
+				{@render heading()}
+			{/if}
+		</span>
 		{@render action?.()}
 	</div>
 	{@render children()}

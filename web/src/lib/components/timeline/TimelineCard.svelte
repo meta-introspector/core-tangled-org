@@ -5,13 +5,13 @@
 	let { header, children }: { header: Snippet; children: Snippet } = $props();
 </script>
 
-<Card border shadow background padding="none">
+<Card border background padding="none">
 	<div
-		class="flex flex-wrap items-center gap-2 border-b border-border-default px-6 py-3 text-foreground-muted"
+		class="flex flex-wrap items-center gap-1.25 border-b border-border-default px-sm py-xs text-foreground-muted"
 	>
 		{@render header()}
 	</div>
-	<div class="p-4">
+	<div class="p-md pt-sm">
 		{@render children()}
 	</div>
 </Card>

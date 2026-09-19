@@ -30,7 +30,6 @@
 		repo={toRepoCard(event.repo)}
 		starButton={signedIn}
 		border={false}
-		shadow={false}
 		background={false}
 		padding="none"
 	/>

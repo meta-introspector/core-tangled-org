@@ -6,7 +6,7 @@
 </script>
 
 <PreviewCard title="Trending" icon={TrendingUp}>
-	<div class="rounded-b bg-background-default py-1">
+	<div class="rounded-b bg-background-default py-2xs">
 		<Bones capture={timelineTrendingreposlistSkeletonFixture} />
 	</div>
 </PreviewCard>

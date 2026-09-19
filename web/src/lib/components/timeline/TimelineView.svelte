@@ -1,6 +1,8 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import GalleryVertical from "$icon/gallery-vertical";
+	import Globe from "$icon/globe";
+	import UserRoundGroup from "$icon/user-round-group";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Announcements from "$lib/components/timeline/Announcements.svelte";
@@ -46,17 +48,17 @@
 >
 	<!-- left rail: desktop only, scrolls independently of the feed -->
 	<div
-		class="hidden md:sticky md:top-0 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-4 md:overflow-y-auto md:p-4"
+		class="hidden md:sticky md:top-0 md:flex md:h-screen md:w-full md:max-w-100 md:flex-col md:gap-md md:overflow-y-auto md:p-md"
 	>
 		<NotificationsPreview {signedIn} {notifications} />
 		<RecentsPreview items={recents} />
 	</div>
 
 	<div class="order-2 md:order-0 md:col-start-2 md:row-start-1 md:mx-auto md:w-full md:max-w-150">
-		<div class="flex flex-col gap-4 px-2 py-8 md:px-0">
+		<div class="flex flex-col gap-md px-xs py-2xl md:px-none">
 			<div class="flex items-center justify-between">
-				<h1 class="flex items-center gap-2 pl-2 text-2xl font-semibold">
-					<GalleryVertical class="size-5 text-foreground-subtle" aria-hidden="true" />
+				<h1 class="flex items-center gap-xs pl-xs typography-heading-4">
+					<GalleryVertical class="size-lg" aria-hidden="true" />
 					Timeline
 				</h1>
 				{#if signedIn}
@@ -64,12 +66,16 @@
 						<Button
 							href={toggleHref(false)}
 							variant={followingOnly ? "ghost" : "default"}
+							insetShadow={true}
+							icon={Globe}
 						>
 							Global
 						</Button>
 						<Button
 							href={toggleHref(true)}
 							variant={followingOnly ? "default" : "ghost"}
+							insetShadow={true}
+							icon={UserRoundGroup}
 						>
 							Following
 						</Button>
@@ -105,7 +111,7 @@
 
 	<!-- right rail: leads on mobile, where only trending shows -->
 	<div
-		class="order-1 flex flex-col gap-4 px-2 pt-4 md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-4"
+		class="order-1 flex flex-col gap-md px-xs pt-md md:sticky md:top-0 md:order-0 md:col-start-3 md:row-start-1 md:ml-auto md:h-screen md:w-full md:max-w-100 md:overflow-y-auto md:p-md"
 	>
 		<TrendingRepos repos={trending} />
 

@@ -21,10 +21,37 @@
 	import GitMerge from "$icon/git-merge";
 	import GitPullRequest from "$icon/git-pull-request";
 	import GitPullRequestClosed from "$icon/git-pull-request-closed";
+	import { tv } from "tailwind-variants";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
 
 	let { item }: { item: RecentItemData } = $props();
+
+	const badgeColor = tv({
+		base: "text-foreground-subtle",
+		variants: {
+			kind: {
+				repo: "",
+				issue: "",
+				pull: ""
+			},
+			open: {
+				true: "",
+				false: ""
+			},
+			state: {
+				open: "",
+				merged: "",
+				closed: ""
+			}
+		},
+		compoundVariants: [
+			{ kind: "issue", open: true, class: "text-foreground-success" },
+			{ kind: "pull", state: "open", class: "text-foreground-success" },
+			{ kind: "pull", state: "merged", class: "text-foreground-info" },
+			{ kind: "pull", state: "closed", class: "text-foreground-muted" }
+		]
+	});
 
 	// issue and pull rows put a circled glyph where a repo row puts an avatar.
 	// merged uses the info colour the pull pills already use, not the appview's
@@ -32,24 +59,29 @@
 	const badge = $derived.by(() => {
 		switch (item.kind) {
 			case "issue":
-				return item.open
-					? { Icon: CircleDot, color: "text-foreground-success" }
-					: { Icon: Ban, color: "text-foreground-subtle" };
+				return {
+					Icon: item.open ? CircleDot : Ban,
+					color: badgeColor({ kind: "issue", open: item.open })
+				};
 			case "pull":
-				if (item.state === "open")
-					return { Icon: GitPullRequest, color: "text-foreground-success" };
-				if (item.state === "merged")
-					return { Icon: GitMerge, color: "text-foreground-info" };
-				return { Icon: GitPullRequestClosed, color: "text-foreground-muted" };
+				return {
+					Icon:
+						item.state === "open"
+							? GitPullRequest
+							: item.state === "merged"
+								? GitMerge
+								: GitPullRequestClosed,
+					color: badgeColor({ kind: "pull", state: item.state })
+				};
 			default:
-				return { Icon: CircleDot, color: "text-foreground-subtle" };
+				return { Icon: CircleDot, color: badgeColor({ kind: "repo" }) };
 		}
 	});
 </script>
 
 <a
 	href={resolve(recentPath(item) as "/")}
-	class="relative grid grid-cols-[1.75rem_1fr_auto] grid-rows-2 gap-x-3 overflow-hidden px-4 py-3 typography-paragraph-small no-underline hover:bg-background-subtle/50 hover:no-underline"
+	class="relative grid grid-cols-[1.75rem_1fr_auto] grid-rows-2 gap-x-sm overflow-hidden px-md py-sm typography-paragraph-small no-underline hover:bg-background-subtle/50 hover:no-underline"
 >
 	{#if item.kind === "repo"}
 		<span class="relative z-10 col-start-1 row-span-2 row-start-1 self-center">
