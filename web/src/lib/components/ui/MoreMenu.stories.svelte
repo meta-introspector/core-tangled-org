@@ -27,7 +27,7 @@
 
 <!-- `buttonVariant` matches the trigger to the buttons it sits next to. -->
 <Story name="Trigger variants" asChild>
-	<div class="flex justify-end gap-3">
+	<div class="flex justify-end gap-sm">
 		<MoreMenu label="More actions, ghost trigger" buttonVariant="ghost">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
 		</MoreMenu>

@@ -49,7 +49,6 @@
 	import Select from "$lib/components/ui/Select.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import StepMarker from "$lib/components/ui/StepMarker.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import DiffView from "$lib/components/repo/DiffView.svelte";
 	import PullCommitList from "$lib/components/repo/pulls/PullCommitList.svelte";
@@ -351,7 +350,7 @@
 {/snippet}
 
 <div class="flex flex-col gap-4">
-	<TabPanel class="py-6">
+	<Card class="py-6">
 		{#if view.prefillError}
 			<div
 				class="mb-4 flex items-center gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 typography-paragraph-small text-foreground-danger"
@@ -555,7 +554,7 @@
 				{/if}
 			</section>
 		</form>
-	</TabPanel>
+	</Card>
 
 	{#if view.showDetails && view.source !== "patch"}
 		<Card padding="small" class="space-y-2">

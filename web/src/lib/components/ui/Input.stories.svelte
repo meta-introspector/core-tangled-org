@@ -71,7 +71,7 @@
 
 <!-- 32/36/40, the same heights Button's sm/md/lg draw, so the two align in a row. -->
 <Story name="Sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Input size="small" placeholder="Small" />
 		<Input size="regular" placeholder="Medium" />
 		<Input size="large" placeholder="Large" />
@@ -80,7 +80,7 @@
 
 <!-- the icon rides the size variant's gap, as in Button. -->
 <Story name="Icon sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Input size="small" iconLeft={Search} placeholder="Small" />
 		<Input size="regular" iconLeft={Search} placeholder="Medium" />
 		<Input size="large" iconLeft={Search} placeholder="Large" />
@@ -88,9 +88,9 @@
 </Story>
 
 <Story name="With Button" asChild>
-	<div class="flex flex-col items-start gap-3">
+	<div class="flex flex-col items-start gap-sm">
 		{#each ["small", "regular", "large"] as const as s (s)}
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-xs">
 				<Input size={s} placeholder="Repository name" />
 				<Button size={s}>Create</Button>
 			</div>
@@ -101,7 +101,7 @@
 <!-- rich mode: Enter commits the draft, Backspace highlights the last chip and a second Backspace
      takes it. -->
 <Story name="Rich" asChild>
-	<div class="max-w-md">
+	<div class="max-w-compact">
 		<Input
 			rich
 			bind:tags={topics}
@@ -115,7 +115,7 @@
 <!-- a `field` on a tag renders as a dim prefix, which is all it takes for the same array to read
      as a filter bar. -->
 <Story name="Rich filters" asChild>
-	<div class="max-w-lg">
+	<div class="max-w-narrow">
 		<Input
 			rich
 			bind:tags={filters}
@@ -131,7 +131,7 @@
      that can hold spaces, and the same characters split a paste — so pasting "a, b" into the comma
      field lands two chips while the space field takes it as one. -->
 <Story name="Rich commit keys" asChild>
-	<div class="flex max-w-md flex-col gap-4">
+	<div class="flex max-w-compact flex-col gap-md">
 		<Input
 			rich
 			bind:tags={entered}
@@ -161,7 +161,7 @@
 <!-- the point of the `tag` snippet: chips are whatever you render, here a typeahead over
      User.svelte. Anything already picked drops out of the suggestions. -->
 <Story name="Rich user typeahead" asChild>
-	<div class="max-w-md">
+	<div class="max-w-compact">
 		<Input
 			rich
 			bind:tags={reviewers}
@@ -184,7 +184,7 @@
 <!-- max shows a counter and turns further drafts away; validate vets the rest. Both cross-fade
      their reason over the hint and put it back after a moment. -->
 <Story name="Rich limits" asChild>
-	<div class="max-w-md">
+	<div class="max-w-compact">
 		<Input
 			rich
 			bind:tags={capped}
@@ -198,7 +198,7 @@
 
 <!-- the box is the same recipe either way, so the size ladder and the states carry over. -->
 <Story name="Rich sizes" asChild>
-	<div class="flex max-w-md flex-col gap-3">
+	<div class="flex max-w-compact flex-col gap-sm">
 		{#each ["small", "regular", "large"] as const as s (s)}
 			<Input
 				rich
@@ -212,7 +212,7 @@
 </Story>
 
 <Story name="Rich states" asChild>
-	<div class="flex max-w-md flex-col gap-3">
+	<div class="flex max-w-compact flex-col gap-sm">
 		<Input rich error tags={[{ value: "bad-input" }]} placeholder="Add a tag" />
 		<Input
 			rich

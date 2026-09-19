@@ -23,7 +23,7 @@
 {/snippet}
 
 <Story name="Default" asChild>
-	<div class="flex justify-center p-16">
+	<div class="flex justify-center p-5xl">
 		<Tooltip content="Add to library">
 			<Button>Hover me</Button>
 		</Tooltip>
@@ -33,7 +33,7 @@
 <!-- `side` picks the preferred edge; the bubble still flips to the opposite one when the
 	preferred side would overflow the viewport. -->
 <Story name="Sides" asChild>
-	<div class="flex justify-center gap-2 p-16">
+	<div class="flex justify-center gap-xs p-5xl">
 		{#each ["left", "top", "bottom", "right"] as const as side (side)}
 			<Tooltip {side} content={side}>
 				<Button>{side}</Button>
@@ -43,15 +43,15 @@
 </Story>
 
 <Story name="Icon button" asChild>
-	<div class="flex justify-center p-16">
+	<div class="flex justify-center p-5xl">
 		<Tooltip content="New issue">
-			<Button icon={Plus} aria-label="New issue" class="px-2" />
+			<Button icon={Plus} aria-label="New issue" class="px-xs" />
 		</Tooltip>
 	</div>
 </Story>
 
 <Story name="Rich content" asChild>
-	<div class="flex justify-center p-16">
+	<div class="flex justify-center p-5xl">
 		<Tooltip content={richContent}>
 			<Button>Signed commits</Button>
 		</Tooltip>
@@ -61,7 +61,7 @@
 <!-- Note that once any tooltip has been shown,
 	moving to a neighbouring trigger opens instantly regardless of delay. -->
 <Story name="No delay" asChild>
-	<div class="flex justify-center gap-2 p-16">
+	<div class="flex justify-center gap-xs p-5xl">
 		<Tooltip content="Opens immediately" delay={0}>
 			<Button>No delay</Button>
 		</Tooltip>
@@ -74,7 +74,7 @@
 <!-- the arrow points at whichever edge the bubble actually landed on, so it stays correct
 	even when the preferred side had to flip. -->
 <Story name="No arrow" asChild>
-	<div class="flex justify-center p-16">
+	<div class="flex justify-center p-5xl">
 		<Tooltip content="No pointer" arrow={false}>
 			<Button>No arrow</Button>
 		</Tooltip>
@@ -83,7 +83,7 @@
 
 <!-- `disabled` skips the tooltip without changing the markup around the trigger -->
 <Story name="Disabled" asChild>
-	<div class="flex justify-center p-16">
+	<div class="flex justify-center p-5xl">
 		<Tooltip content="You will not see this" disabled>
 			<Button>No tooltip</Button>
 		</Tooltip>

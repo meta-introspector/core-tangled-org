@@ -8,9 +8,9 @@
 
 	export const textareaField = tv({
 		slots: {
-			root: "relative flex items-start gap-1 rounded-sm border bg-background-default transition-colors",
+			root: "relative flex items-start gap-2xs rounded-sm border bg-background-default transition-colors",
 			textarea:
-				"flex-1 self-stretch bg-transparent py-2 outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
+				"flex-1 self-stretch bg-transparent py-xs outline-none placeholder:text-foreground-placeholder read-only:resize-none disabled:cursor-not-allowed disabled:resize-none"
 		},
 		variants: {
 			// `regular` keeps textareaMinHeight above in sync — it's 2px shorter because the
@@ -106,7 +106,7 @@
 	{#if iconLeft}
 		{@const IconLeft = iconLeft}
 		<IconLeft
-			class="mt-2.5 mr-1 ml-2.5 size-4 shrink-0 text-foreground-subtle"
+			class="mt-2.5 mr-2xs ml-2.5 size-3.5 shrink-0 text-foreground-subtle"
 			aria-hidden="true"
 		/>
 	{/if}
@@ -120,11 +120,11 @@
 		class={textarea({ class: textareaPadding })}
 		{...rest}></textarea>
 	{#if loading}
-		<Spinner class="absolute top-2 right-2.5 size-4" />
+		<Spinner class="absolute top-2 right-2.5 size-3.5" />
 	{:else if iconRight}
 		{@const IconRight = iconRight}
 		<IconRight
-			class="mt-2.5 mr-2.5 ml-1 size-4 shrink-0 text-foreground-subtle"
+			class="mt-2.5 mr-2.5 ml-2xs size-3.5 shrink-0 text-foreground-subtle"
 			aria-hidden="true"
 		/>
 	{/if}

@@ -27,9 +27,10 @@ export const inputField = tv({
 	base: "flex items-center rounded-sm border bg-background-default transition-colors",
 	variants: {
 		size: {
-			small: "min-h-8 gap-1.5 px-1.5 py-1 typography-paragraph-small",
-			regular: "min-h-9 gap-2 px-2 py-1 typography-paragraph-regular",
-			large: "min-h-10 gap-2.5 px-3 py-1 typography-paragraph-large"
+			mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini",
+			small: "min-h-7 gap-1.5 px-1.5 py-2xs typography-paragraph-small",
+			regular: "min-h-8 gap-xs px-xs py-2xs typography-paragraph-regular",
+			large: "min-h-9 gap-2.5 px-sm py-2xs typography-paragraph-large"
 		},
 		error: {
 			false: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong",

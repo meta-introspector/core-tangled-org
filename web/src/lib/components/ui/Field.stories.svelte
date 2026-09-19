@@ -27,7 +27,7 @@
 		{id}
 		type="text"
 		placeholder="Placeholder"
-		class="w-full rounded-sm border border-border-default bg-background-default px-3 py-2 typography-paragraph-small outline-none placeholder:text-foreground-placeholder focus:border-border-strong focus:ring-1 focus:ring-border-strong"
+		class="w-full rounded-sm border border-border-default bg-background-default px-sm py-xs typography-paragraph-small outline-none placeholder:text-foreground-placeholder focus:border-border-strong focus:ring-1 focus:ring-border-strong"
 	/>
 {/snippet}
 

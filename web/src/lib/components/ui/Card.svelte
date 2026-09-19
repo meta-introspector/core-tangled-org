@@ -12,24 +12,19 @@
 				true: "border border-border-default",
 				false: ""
 			},
-			shadow: {
-				true: "shadow-xs",
-				false: ""
-			},
 			background: {
 				true: "bg-background-default",
 				false: ""
 			},
 			padding: {
-				regular: "p-4",
-				small: "p-2",
+				regular: "p-sm",
+				small: "p-xs",
 				none: ""
 			}
 		},
 		defaultVariants: {
 			rounded: true,
 			border: true,
-			shadow: false,
 			background: true,
 			padding: "regular"
 		}
@@ -45,7 +40,6 @@
 	interface Props extends Omit<HTMLAttributes<HTMLDivElement>, "class" | "children"> {
 		rounded?: CardVariants["rounded"];
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
 		class?: string;
@@ -55,7 +49,6 @@
 	let {
 		rounded = true,
 		border = true,
-		shadow = false,
 		background = true,
 		padding = "regular",
 		class: className,
@@ -63,9 +56,7 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(
-		card({ rounded, border, shadow, background, padding, class: className })
-	);
+	const classes = $derived(card({ rounded, border, background, padding, class: className }));
 </script>
 
 <div class={classes} {...rest}>

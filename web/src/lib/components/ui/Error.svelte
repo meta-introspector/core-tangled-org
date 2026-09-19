@@ -4,28 +4,28 @@
 	export const error = tv({
 		slots: {
 			root: "overflow-hidden rounded-sm border border-border-danger bg-background-danger-subtle text-foreground-danger dark:border-border-danger/60 dark:bg-background-danger-subtle/20",
-			header: "flex items-center gap-2",
+			header: "flex items-center gap-xs",
 			icon: "shrink-0",
 			label: "min-w-0",
-			toggle: "flex w-full items-center gap-2 border-t border-border-danger text-foreground-danger transition-colors hover:text-foreground-danger-strong dark:border-border-danger/60",
+			toggle: "flex w-full items-center gap-xs border-t border-border-danger text-foreground-danger transition-colors hover:text-foreground-danger-strong dark:border-border-danger/60",
 			chevron: "shrink-0 transition-transform",
 			body: "border-t border-border-danger typography-monospace-regular text-foreground-danger-strong dark:border-border-danger/60"
 		},
 		variants: {
 			size: {
 				small: {
-					header: "px-3 py-2 typography-paragraph-small",
-					icon: "size-4",
-					toggle: "px-3 py-2 typography-paragraph-small",
-					chevron: "size-4",
-					body: "px-3 py-2 typography-paragraph-small"
+					header: "px-sm py-xs typography-paragraph-small",
+					icon: "size-3.5",
+					toggle: "px-sm py-xs typography-paragraph-small",
+					chevron: "size-3.5",
+					body: "px-sm py-xs typography-paragraph-small"
 				},
 				large: {
-					header: "px-4 py-3 typography-paragraph-large",
-					icon: "size-5",
-					toggle: "px-4 py-3 typography-paragraph-small",
-					chevron: "size-4",
-					body: "px-4 py-3 typography-paragraph-small"
+					header: "px-md py-sm typography-paragraph-large",
+					icon: "size-4",
+					toggle: "px-md py-sm typography-paragraph-small",
+					chevron: "size-3.5",
+					body: "px-md py-sm typography-paragraph-small"
 				}
 			}
 		},

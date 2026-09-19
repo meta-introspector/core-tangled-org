@@ -3,17 +3,17 @@
 
 	export const modal = tv({
 		slots: {
-			panel: "modal-panel m-auto w-[95%] flex-col gap-4 overscroll-none rounded-lg border border-border-default bg-background-default p-4 text-foreground-default shadow-lg",
-			title: "flex flex-row items-center gap-2 px-0.5 typography-paragraph-large font-medium",
-			titleIcon: "size-4.5 text-foreground-muted",
+			panel: "modal-panel m-auto w-[95%] flex-col gap-md overscroll-none rounded-lg border border-border-default bg-background-default p-md text-foreground-default shadow-lg",
+			title: "flex flex-row items-center gap-xs px-3xs typography-paragraph-large font-medium",
+			titleIcon: "size-4 text-foreground-muted",
 			description: "text-foreground-muted",
-			header: "flex flex-col gap-2",
-			footer: "flex gap-2"
+			header: "flex flex-col gap-xs",
+			footer: "flex gap-xs"
 		},
 		variants: {
 			size: {
 				regular: { panel: "md:w-96" },
-				wide: { panel: "md:w-lg" }
+				wide: { panel: "md:w-narrow" }
 			}
 		},
 		defaultVariants: {

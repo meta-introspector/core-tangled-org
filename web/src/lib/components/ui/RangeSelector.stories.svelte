@@ -44,7 +44,7 @@
 </script>
 
 {#snippet row(index: number, item: unknown, actions: RowActions)}
-	<div class="relative flex w-50 items-stretch justify-between px-3" class:h-20={item === 5}>
+	<div class="relative flex w-50 items-stretch justify-between px-sm" class:h-20={item === 5}>
 		<button
 			type="button"
 			class="absolute inset-x-0 top-0 h-10 cursor-pointer"
@@ -60,7 +60,7 @@
 
 <Story name="RangeSelector" args={{ items: [1, 2, 3, 4, 5] }}>
 	{#snippet template(args)}
-		<div class="flex gap-4 bg-background-default p-4">
+		<div class="flex gap-md bg-background-default p-md">
 			<RangeSelector {...args} {row} bind:range={plain} />
 			<output>{plain.start}..{plain.end}</output>
 		</div>
@@ -69,7 +69,7 @@
 
 <Story name="MinLength" args={{ minLength: 3 }}>
 	{#snippet template(args)}
-		<div class="flex gap-4 bg-background-default p-4">
+		<div class="flex gap-md bg-background-default p-md">
 			<RangeSelector {...args} {row} bind:range={long} />
 			<output>{long.start}..{long.end}</output>
 		</div>
@@ -78,7 +78,7 @@
 
 <Story name="MuteFullSelection" args={{ items: [1, 2, 3, 4, 5, 6], muteFullSelection: true }}>
 	{#snippet template(args)}
-		<div class="flex gap-4 bg-background-default p-4">
+		<div class="flex gap-md bg-background-default p-md">
 			<RangeSelector {...args} {row} bind:range={full} />
 			<output>{full.start}..{full.end}</output>
 		</div>
@@ -87,7 +87,7 @@
 
 <Story name="Select-top Mode" args={{ minLength: 3, mode: "select-top" }}>
 	{#snippet template(args)}
-		<div class="flex gap-4 bg-background-default p-4">
+		<div class="flex gap-md bg-background-default p-md">
 			<RangeSelector {...args} {row} bind:range={byMode} />
 			<output>{byMode.start}..{byMode.end}</output>
 		</div>

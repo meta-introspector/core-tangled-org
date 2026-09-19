@@ -35,7 +35,7 @@
 <Story name="Inset shadow" args={{ insetShadow: true, icon: Settings }} />
 
 <Story name="Variants">
-	<div class="grid grid-cols-2 gap-3">
+	<div class="grid grid-cols-2 gap-sm">
 		<ButtonCard variant="default" icon={Settings} title="Default" description="Bordered card" />
 		<ButtonCard variant="ghost" icon={Settings} title="Ghost" description="Transparent card" />
 	</div>

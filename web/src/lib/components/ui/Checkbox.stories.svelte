@@ -26,7 +26,7 @@
 <Story name="Disabled checked" args={{ disabled: true, checked: true }}>Item</Story>
 
 <Story name="States">
-	<div class="flex flex-col gap-3">
+	<div class="flex flex-col gap-sm">
 		<Checkbox>Unchecked</Checkbox>
 		<Checkbox checked>Checked</Checkbox>
 		<Checkbox indeterminate>Indeterminate</Checkbox>

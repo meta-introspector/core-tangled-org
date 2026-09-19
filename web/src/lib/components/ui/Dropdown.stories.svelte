@@ -55,7 +55,7 @@
 <!-- `size` goes straight to the trigger Button, so it drives the trigger's height,
 	padding and label size the same way it does on a standalone Button. -->
 <Story name="Button trigger sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Dropdown variant="button" size="small" trigger={actionsTrigger} label="Actions">
 			<DropdownItem icon={Pencil}>Edit</DropdownItem>
 			<DropdownItem icon={Settings}>Settings</DropdownItem>
@@ -93,7 +93,7 @@
 
 <!-- Dropdowns sharing a `group` close their siblings when one opens. -->
 <Story name="Grouped" asChild>
-	<div class="flex gap-3">
+	<div class="flex gap-sm">
 		<Dropdown group="story-group" trigger={firstTrigger} label="First">
 			<DropdownItem>One</DropdownItem>
 			<DropdownItem>Two</DropdownItem>

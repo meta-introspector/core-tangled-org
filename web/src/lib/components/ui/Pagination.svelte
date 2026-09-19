@@ -3,13 +3,13 @@
 
 	export const pagination = tv({
 		slots: {
-			nav: "inline-flex items-center gap-1",
+			nav: "inline-flex items-center gap-2xs",
 			track: "relative typography-paragraph-regular tabular-nums [--gap:0.25rem]",
 			plate: "pointer-events-none absolute inset-y-0 left-0 w-(--slot) rounded-sm border border-border-default bg-background-default",
 			list: "relative flex gap-(--gap)",
 			slot: "w-(--slot)",
-			page: "w-full px-0",
-			ellipsis: "flex h-9 items-center justify-center text-foreground-subtle select-none",
+			page: "w-full px-none",
+			ellipsis: "flex h-8 items-center justify-center text-foreground-subtle select-none",
 			label: "hidden sm:inline"
 		},
 		variants: {

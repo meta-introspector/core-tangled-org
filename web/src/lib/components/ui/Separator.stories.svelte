@@ -34,7 +34,7 @@
 
 <Story name="Vertical" args={{ orientation: "vertical" }}>
 	{#snippet template(args)}
-		<div class="flex h-8 items-stretch gap-3">
+		<div class="flex h-8 items-stretch gap-sm">
 			<span>Before</span>
 			<Separator {...args} />
 			<span>After</span>
@@ -44,7 +44,7 @@
 
 <Story name="Dot" args={{ variant: "dot" }}>
 	{#snippet template(args)}
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-xs">
 			<span>Before</span>
 			<Separator {...args} />
 			<span>After</span>
@@ -53,16 +53,16 @@
 </Story>
 
 <Story name="Variants">
-	<div class="flex flex-col gap-4">
+	<div class="flex flex-col gap-md">
 		<div class="w-64">
 			<Separator variant="line" />
 		</div>
-		<div class="flex h-8 items-stretch gap-3">
+		<div class="flex h-8 items-stretch gap-sm">
 			<span>Before</span>
 			<Separator variant="line" orientation="vertical" />
 			<span>After</span>
 		</div>
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-xs">
 			<span>Before</span>
 			<Separator variant="dot" />
 			<span>After</span>
@@ -71,8 +71,9 @@
 </Story>
 
 <Story name="In a metadata row">
-	<div class="flex items-center gap-2 text-foreground-muted">
-		<span class="typography-monospace-regular text-foreground-default">a1b2c3d</span>
+	<div class="flex items-center gap-xs text-foreground-muted">
+		<span class="typography-monospace-regular font-normal text-foreground-default">a1b2c3d</span
+		>
 		<Separator variant="dot" />
 		<span>eti</span>
 		<Separator variant="dot" />

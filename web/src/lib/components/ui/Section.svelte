@@ -16,7 +16,7 @@
 		title,
 		empty,
 		emptyMessage,
-		listClass = "flex flex-col gap-4",
+		listClass = "flex flex-col gap-md",
 		header,
 		footer,
 		children
@@ -25,7 +25,7 @@
 
 <section>
 	{#if title}
-		<h2 class="px-2 pb-4 typography-paragraph-large font-medium">{title}</h2>
+		<h2 class="px-xs pb-md typography-paragraph-large font-medium">{title}</h2>
 	{/if}
 	{@render header?.()}
 	{#if empty}

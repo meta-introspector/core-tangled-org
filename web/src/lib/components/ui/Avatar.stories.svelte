@@ -27,9 +27,9 @@
 <Story name="Broken image" args={{ src: "https://example.invalid/broken.png" }} />
 
 <Story name="Sizes" asChild>
-	<div class="flex items-end gap-3">
+	<div class="flex items-end gap-sm">
 		{#each scale as size (size)}
-			<div class="flex flex-col items-center gap-1">
+			<div class="flex flex-col items-center gap-2xs">
 				<Avatar handle="user.tld" {size} />
 				<span class="typography-paragraph-mini text-foreground-muted">{size}</span>
 			</div>

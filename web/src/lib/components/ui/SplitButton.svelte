@@ -15,7 +15,7 @@
 
 <script lang="ts">
 	import ChevronDown from "$icon/chevron-down";
-	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon, type ButtonVariants } from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
 	import Dropdown, { type DropdownVariants } from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
@@ -67,7 +67,7 @@
 		     can gate one option (a conflicting merge, say) without trapping the user -->
 		<Dropdown variant="button" buttonVariant={variant} {size} {align} label={menuLabel}>
 			{#snippet trigger()}
-				<ChevronDown class="size-4" />
+				<ChevronDown class={buttonIcon({ size })} />
 			{/snippet}
 			{#each options as option, index (option.label)}
 				<DropdownItem

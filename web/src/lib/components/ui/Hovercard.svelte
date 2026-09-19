@@ -15,7 +15,7 @@
 			// overflow-visible so the card's own content (e.g. a nested popover) isn't clipped
 			// pointer-events-auto because the card is a child of whatever the trigger sits in,
 			// and a card the pointer falls through closes the moment it is reached for
-			card: "hovercard-card pointer-events-auto fixed inset-auto z-50 m-0 h-fit popover-transition overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
+			card: "hovercard-card pointer-events-auto fixed inset-auto z-50 m-none h-fit popover-transition overflow-visible rounded-sm border border-border-default bg-background-default text-foreground-default shadow-regular"
 		},
 		variants: {
 			align: {

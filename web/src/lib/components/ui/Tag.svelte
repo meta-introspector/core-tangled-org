@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const tag = tv({
-		base: "inline-flex items-center gap-1 rounded-sm leading-none font-medium select-none",
+		base: "inline-flex items-center gap-2xs rounded-sm leading-none select-none",
 		variants: {
 			color: {
 				default:
@@ -18,14 +18,15 @@
 				info: "border border-transparent bg-background-info-subtle text-foreground-info-strong"
 			},
 			size: {
-				small: "px-1 typography-paragraph-mini",
-				regular: "px-1.5 py-0.5 typography-paragraph-small",
-				large: "gap-2 px-2 py-1.5 typography-paragraph-regular font-normal"
+				mini: "px-2xs py-xs typography-paragraph-mini font-medium",
+				small: "px-2xs py-xs typography-paragraph-small font-medium",
+				regular: "px-xs py-sm typography-paragraph-regular",
+				large: "gap-xs px-xs py-sm typography-paragraph-large"
 			}
 		},
 		defaultVariants: {
 			color: "default",
-			size: "regular"
+			size: "small"
 		}
 	});
 
@@ -47,8 +48,8 @@
 	}
 
 	let {
-		color = "default",
-		size = "regular",
+		color = tag.defaultVariants.color,
+		size = tag.defaultVariants.size,
 		icon,
 		class: className,
 		iconClass,
@@ -58,11 +59,12 @@
 
 	const classes = $derived(tag({ color, size, class: className }));
 	const Icon = $derived(icon);
+	const iconSize = $derived(size === "small" ? "size-3" : "size-3.5");
 </script>
 
 <span class={classes} {...rest}>
 	{#if Icon}
-		<Icon class="mt-px size-3 {iconClass}" aria-hidden="true" />
+		<Icon class="mt-px {iconSize} {iconClass}" aria-hidden="true" />
 	{/if}
 	{#if children}
 		{@render children()}

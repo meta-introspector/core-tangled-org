@@ -15,7 +15,7 @@
 <Story name="Default" />
 
 <Story name="Sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Spinner class="size-3" />
 		<Spinner class="size-4" />
 		<Spinner class="size-6" />
