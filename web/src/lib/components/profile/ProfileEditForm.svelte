@@ -58,7 +58,7 @@
 	});
 </script>
 
-<form class="my-2 flex max-w-full flex-col gap-4 typography-paragraph-small" onsubmit={save.run}>
+<form class="my-xs flex max-w-full flex-col gap-md typography-paragraph-small" onsubmit={save.run}>
 	<Field label="Bio" labelCase="normal">
 		{#snippet children({ id })}
 			<Textarea {id} rows={3} resizeable placeholder="Write a bio" bind:value={description} />
@@ -77,9 +77,9 @@
 		{/snippet}
 	</Field>
 
-	<div class="flex flex-col gap-1">
+	<div class="flex flex-col gap-2xs">
 		<span>Social links</span>
-		<Checkbox class="py-1" bind:checked={bluesky}>Link to Bluesky account</Checkbox>
+		<Checkbox class="py-2xs" bind:checked={bluesky}>Link to Bluesky account</Checkbox>
 		{#each links as link, index (index)}
 			<Input
 				iconLeft={Link}
@@ -93,25 +93,25 @@
 		<p class="typography-paragraph-small text-foreground-danger">{save.error}</p>
 	{/if}
 
-	<div class="flex items-center justify-between gap-2">
+	<div class="flex items-center justify-between gap-xs">
 		<Button
 			insetShadow={true}
 			variant="default"
-			class="w-full gap-2"
+			class="w-full gap-xs"
 			disabled={save.loading}
 			onclick={onCancel}
+			icon={X}
 		>
-			<X class="size-4" aria-hidden="true" />
 			Cancel
 		</Button>
 		<Button
 			insetShadow={true}
 			type="submit"
 			variant="default"
-			class="w-full gap-2"
+			class="w-full gap-xs"
 			loading={save.loading}
+			icon={Check}
 		>
-			<Check class="size-4" aria-hidden="true" />
 			Save
 		</Button>
 	</div>

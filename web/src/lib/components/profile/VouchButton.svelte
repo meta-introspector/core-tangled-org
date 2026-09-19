@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const choiceButton = tv({
-		base: "flex flex-col items-center gap-1 rounded-sm border p-2 transition-colors disabled:cursor-not-allowed disabled:opacity-60",
+		base: "flex flex-col items-center gap-2xs rounded-sm border p-xs transition-colors disabled:cursor-not-allowed disabled:opacity-60",
 		variants: {
 			active: {
 				true: "",
@@ -174,7 +174,7 @@
 {#if !isSelf}
 	<Button
 		variant={trigger.variant}
-		class="w-full gap-2 {trigger.colorClass}"
+		class="w-full gap-xs {trigger.colorClass}"
 		icon={trigger.icon}
 		{insetShadow}
 		href={signedIn ? undefined : loginHref}
@@ -195,21 +195,21 @@
 					href="https://blog.tangled.org/vouching"
 					target="_blank"
 					rel="external noopener noreferrer"
-					class="inline-flex items-center gap-1 hover:underline"
+					class="inline-flex items-center gap-2xs hover:underline"
 				>
-					Read more <ArrowRight class="size-3" aria-hidden="true" />
+					Read more <ArrowRight class="size-3.5" aria-hidden="true" />
 				</a>
 			{/if}
 		</p>
 
 		{#if networkVouches.length > 0}
-			<div class="space-y-1">
+			<div class="space-y-2xs">
 				<p class="typography-paragraph-small font-semibold">From your network</p>
 				<NetworkVouches subjectHandle={label} vouches={networkVouches} popover={false} />
 			</div>
 		{/if}
 
-		<div class="grid grid-cols-3 gap-2">
+		<div class="grid grid-cols-3 gap-xs">
 			{#each choices as option (option.value)}
 				{@const Icon = option.icon}
 				{@const active = choice === option.value}
@@ -243,7 +243,7 @@
 		{#snippet footer()}
 			<Button
 				variant="default"
-				class="flex-1 gap-2"
+				class="flex-1 gap-xs"
 				icon={X}
 				disabled={save.loading}
 				onclick={() => (open = false)}
@@ -252,7 +252,7 @@
 			</Button>
 			<Button
 				variant="primary"
-				class="flex-1 gap-2"
+				class="flex-1 gap-xs"
 				icon={Check}
 				loading={save.loading}
 				onclick={() => save.run()}

@@ -24,13 +24,11 @@
 		},
 		argTypes: {
 			border: { control: "boolean" },
-			shadow: { control: "boolean" },
 			background: { control: "boolean" }
 		},
 		args: {
 			person,
 			border: false,
-			shadow: false,
 			background: false
 		}
 	});

@@ -15,9 +15,9 @@
 </script>
 
 <div
-	class="my-2 flex max-w-full items-center gap-2 truncate typography-paragraph-small {className}"
+	class="my-xs flex max-w-full items-center gap-xs truncate typography-paragraph-small {className}"
 >
-	<span class="shrink-0"><Users class="size-4" aria-hidden="true" /></span>
+	<span class="shrink-0"><Users class="size-3.5" aria-hidden="true" /></span>
 	<span>
 		<a href={resolve(`/${handle}?tab=followers` as "/")} class="no-underline hover:underline"
 			>{formatCount(followers)} followers</a

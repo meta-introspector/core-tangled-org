@@ -13,7 +13,7 @@
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -45,7 +45,7 @@
 </script>
 
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} />
-<TabPanel as="div" padded={false} class="overflow-hidden">
+<Card padding="none" class="overflow-hidden">
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">
 			<div
@@ -60,12 +60,12 @@
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-4 pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
+				class="max-w-full truncate px-md pt-19.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-none sm:pt-none"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
 					<span
-						class="ml-2 typography-paragraph-regular font-normal text-foreground-muted"
+						class="ml-xs typography-paragraph-regular font-normal text-foreground-muted"
 					>
 						{shown.pronouns}
 					</span>
@@ -73,7 +73,7 @@
 			</h1>
 
 			<div
-				class="flex min-h-16 flex-col gap-4 px-4 pt-2 sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:py-3"
+				class="flex min-h-16 flex-col gap-md px-md pt-xs sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-xl sm:py-sm"
 			>
 				{#if editing}
 					<div class="w-full">
@@ -98,15 +98,15 @@
 							profile={shown}
 							followers={counts.followers}
 							following={counts.following}
-							class="max-sm:order-3 max-sm:-ml-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+							class="max-sm:order-3 max-sm:-ml-1.5 max-sm:flex-col max-sm:items-start max-sm:gap-xs"
 						/>
 					{/if}
 				{/if}
 
 				<div
-					class="flex items-center justify-between gap-2 max-sm:order-2 sm:absolute sm:top-9.25 sm:right-4 sm:justify-end"
+					class="flex items-center justify-between gap-xs max-sm:order-2 sm:absolute sm:top-9.25 sm:right-4 sm:justify-end"
 				>
-					<div class="flex items-center gap-2">
+					<div class="flex items-center gap-xs">
 						{#if isSelf}
 							<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
 								>Edit</Button
@@ -134,13 +134,13 @@
 			</div>
 
 			{#if networkVouches.length > 0}
-				<div class="p-4 sm:ml-39 sm:pt-0">
+				<div class="p-md sm:ml-39 sm:pt-none">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
 		</section>
-		<div class="p-4">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{:else}
-		<div class="p-6">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{/if}
-</TabPanel>
+</Card>

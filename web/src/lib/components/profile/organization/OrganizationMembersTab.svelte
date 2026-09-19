@@ -3,9 +3,9 @@
 	import { organizationMembers } from "$lib/components/profile/organization/mock";
 </script>
 
-<section class="space-y-4">
-	<h2 class="px-2 typography-heading-4 font-medium">Members</h2>
-	<div class="grid gap-4 md:grid-cols-2">
+<section class="space-y-md">
+	<h2 class="px-xs typography-heading-4 font-medium">Members</h2>
+	<div class="grid gap-md md:grid-cols-2">
 		{#each organizationMembers as person (person.did)}
 			<FollowCard {person} border background followButton={false} />
 		{/each}

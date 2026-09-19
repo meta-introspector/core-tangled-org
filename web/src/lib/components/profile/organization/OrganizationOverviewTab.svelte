@@ -37,10 +37,10 @@
 	);
 </script>
 
-<div class="grid gap-x-4 gap-y-6 p-4 md:grid-cols-2">
-	<section class="space-y-2">
-		<h2 class="px-2 typography-paragraph-regular font-medium">Languages</h2>
-		<div class="flex flex-wrap gap-2">
+<div class="grid gap-x-md gap-y-xl p-md md:grid-cols-2">
+	<section class="space-y-xs">
+		<h2 class="px-xs typography-paragraph-regular font-medium">Languages</h2>
+		<div class="flex flex-wrap gap-xs">
 			{#each organizationLanguages as language (language)}
 				<Tag size="large">
 					<ColorBall
@@ -53,9 +53,9 @@
 		</div>
 	</section>
 
-	<section class="space-y-2">
-		<h2 class="px-2 typography-paragraph-regular font-medium">Topics</h2>
-		<div class="flex flex-wrap gap-2">
+	<section class="space-y-xs">
+		<h2 class="px-xs typography-paragraph-regular font-medium">Topics</h2>
+		<div class="flex flex-wrap gap-xs">
 			{#each organizationTopics as topic (topic)}
 				<Tag size="large">{topic}</Tag>
 			{/each}

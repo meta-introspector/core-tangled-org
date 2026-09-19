@@ -6,16 +6,14 @@
 	let {
 		entry,
 		border = true,
-		shadow = false,
 		background = true
 	}: {
 		entry: StringCardData;
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 	} = $props();
 </script>
 
-<Card {border} {shadow} {background}>
+<Card {border} {background}>
 	<StringCardContent {entry} />
 </Card>

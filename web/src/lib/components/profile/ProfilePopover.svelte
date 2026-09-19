@@ -96,12 +96,12 @@
 	};
 </script>
 
-<Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-3" onOpen={load}>
+<Hovercard {disabled} {openDelay} class={className} cardClass="w-80 p-sm" onOpen={load}>
 	{#snippet content()}
 		{#if status === "loaded" && card}
 			{@const cardHandle = card.handle}
-			<div class="flex flex-col gap-2">
-				<div class="flex items-center gap-2">
+			<div class="flex flex-col gap-xs">
+				<div class="flex items-center gap-xs">
 					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
 						<VouchAvatar did={card.did} handle={cardHandle} size="full" />
 					</a>
@@ -123,7 +123,7 @@
 
 				{#if card.description}
 					<p
-						class="mt-0.5 line-clamp-3 px-0.5 typography-paragraph-small wrap-break-word"
+						class="mt-3xs line-clamp-3 px-3xs typography-paragraph-small wrap-break-word"
 					>
 						{card.description}
 					</p>
@@ -133,11 +133,11 @@
 					handle={cardHandle}
 					followers={card.followers}
 					following={card.following}
-					class="my-1! px-1"
+					class="my-2xs! px-2xs"
 				/>
 
 				{#if !card.isSelf}
-					<div class="flex items-start gap-2">
+					<div class="flex items-start gap-xs">
 						<div class="flex-1">
 							<FollowButton
 								profileDid={card.did}
@@ -168,12 +168,12 @@
 				{/if}
 			</div>
 		{:else if status === "error"}
-			<p class="py-4 text-center typography-paragraph-small text-foreground-muted">
+			<p class="py-md text-center typography-paragraph-small text-foreground-muted">
 				Couldn't load profile.
 			</p>
 		{:else}
-			<div class="flex animate-pulse flex-col gap-3" aria-label="Loading profile">
-				<div class="flex items-center gap-2">
+			<div class="flex animate-pulse flex-col gap-sm" aria-label="Loading profile">
+				<div class="flex items-center gap-xs">
 					<div class="size-12 rounded-full bg-background-subtle"></div>
 					<div class="h-4 w-32 rounded-sm bg-background-subtle"></div>
 				</div>

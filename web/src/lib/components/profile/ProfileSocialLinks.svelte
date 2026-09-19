@@ -37,9 +37,11 @@
 	};
 </script>
 
-<div class={["flex max-w-full flex-wrap items-center gap-4 typography-paragraph-small", className]}>
-	<div class="flex items-center gap-2 px-2.5 py-1">
-		<UsersRound class="size-4 shrink-0" aria-hidden="true" />
+<div
+	class={["flex max-w-full flex-wrap items-center gap-2xs typography-paragraph-small", className]}
+>
+	<div class="flex items-center gap-xs px-xs py-2xs">
+		<UsersRound class="size-3.5 shrink-0" aria-hidden="true" />
 		<Link
 			href={resolve((followersHref ?? `/${identity.handle}?tab=followers`) as "/")}
 			variant="inherit"
@@ -62,11 +64,11 @@
 	{#if profile.bluesky}
 		<a
 			href={`https://bsky.app/profile/${identity.did}`}
-			class={link({ variant: "inherit", size: "small", class: "px-2.5 py-1" })}
+			class={link({ variant: "inherit", size: "small", class: "px-xs py-2xs" })}
 			target="_blank"
 			rel="external noopener noreferrer"
 		>
-			<Bluesky class="size-4" aria-hidden="true" />
+			<Bluesky class="size-3.5" aria-hidden="true" />
 			{identity.handle}
 		</a>
 	{/if}
@@ -74,11 +76,11 @@
 	{#each links as profileLink (profileLink)}
 		<a
 			href={profileLink}
-			class={link({ variant: "inherit", size: "small", class: "px-2.5 py-1" })}
+			class={link({ variant: "inherit", size: "small", class: "px-xs py-2xs" })}
 			target="_blank"
 			rel="external nofollow me noopener noreferrer"
 		>
-			<LinkIcon class="size-4 shrink-0" aria-hidden="true" />
+			<LinkIcon class="size-3.5 shrink-0" aria-hidden="true" />
 			<span class="max-w-48 truncate">{linkLabel(profileLink)}</span>
 		</a>
 	{/each}

@@ -29,17 +29,17 @@
 	};
 </script>
 
-<div class="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
-	<div class="flex min-w-0 flex-1 items-center gap-4">
+<div class="flex flex-col gap-md md:flex-row md:items-start md:justify-between">
+	<div class="flex min-w-0 flex-1 items-center gap-md">
 		<div class="flex size-24 shrink-0 items-center justify-center">
 			<Avatar did={person.did} handle={person.handle} size="full" />
 		</div>
 
 		<div class="flex min-w-0 flex-1 flex-col justify-around">
-			<div class="flex max-w-full items-center gap-2">
+			<div class="flex max-w-full items-center gap-xs">
 				<a
 					href={resolve(`/${person.handle}` as "/")}
-					class="min-w-0 truncate font-bold text-foreground-default hover:underline"
+					class="min-w-0 truncate font-semibold text-foreground-default hover:underline"
 				>
 					{person.handle}
 				</a>
@@ -50,12 +50,12 @@
 				{/if}
 			</div>
 			{#if person.description}
-				<p class="pb-2 wrap-break-word md:pb-2">
+				<p class="pb-xs wrap-break-word md:pb-xs">
 					{person.description}
 				</p>
 			{/if}
-			<div class="my-2 flex max-w-full items-center gap-2 truncate text-foreground-subtle">
-				<Users class="size-4 shrink-0" />
+			<div class="my-xs flex max-w-full items-center gap-xs truncate text-foreground-subtle">
+				<Users class="size-3.5 shrink-0" />
 				<span
 					><a
 						href={resolve(`/${person.handle}?tab=followers` as "/")}

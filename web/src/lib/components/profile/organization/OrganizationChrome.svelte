@@ -13,7 +13,7 @@
 	import type { ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import User from "$lib/components/ui/User.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 
@@ -41,7 +41,7 @@
 </script>
 
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} organization />
-<TabPanel as="div" padded={false} class="overflow-hidden">
+<Card padding="none" class="overflow-hidden">
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">
 			<div
@@ -74,10 +74,10 @@
 			</div>
 
 			<div
-				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:items-start max-sm:gap-8 max-sm:pt-20.75 max-sm:pb-6 max-sm:text-left"
+				class="flex flex-col items-center gap-md px-md pt-14 pb-2xl text-center max-sm:items-start max-sm:gap-2xl max-sm:pt-20.75 max-sm:pb-xl max-sm:text-left"
 			>
-				<div class="flex flex-col items-center gap-4 max-sm:items-start">
-					<h1 class="flex items-center gap-2 typography-heading-4">
+				<div class="flex flex-col items-center gap-md max-sm:items-start">
+					<h1 class="flex items-center gap-xs typography-heading-4">
 						<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
 						{identity.handle}
 					</h1>
@@ -88,7 +88,7 @@
 				</div>
 
 				<div
-					class="flex w-full items-center justify-between gap-2 sm:absolute sm:top-25 sm:right-4 sm:w-auto"
+					class="flex w-full items-center justify-between gap-xs sm:absolute sm:top-25 sm:right-4 sm:w-auto"
 				>
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
@@ -97,17 +97,17 @@
 				</div>
 
 				<div
-					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:-ml-1.5 max-sm:w-full max-sm:flex-col max-sm:items-start"
+					class="flex max-w-full flex-wrap items-center justify-center gap-sm typography-paragraph-small max-sm:-ml-1.5 max-sm:w-full max-sm:flex-col max-sm:items-start"
 				>
-					<span class="flex items-center gap-1 px-2.5 py-1">
-						<UserRoundCog class="size-4" aria-hidden="true" />
+					<span class="flex items-center gap-2xs px-2.5 py-2xs">
+						<UserRoundCog class="size-3.5" aria-hidden="true" />
 						<span>Managed by</span>
 						<ProfilePopover did={organizationManager.did}>
 							<User
 								did={organizationManager.did}
 								handle={organizationManager.handle}
 								size="small"
-								class="gap-1"
+								class="gap-2xs"
 								link={true}
 							/>
 						</ProfilePopover>
@@ -117,7 +117,7 @@
 						{profile}
 						followers={counts.followers}
 						{followersHref}
-						class="max-sm:flex-col max-sm:items-start max-sm:gap-3"
+						class="max-sm:flex-col max-sm:items-start max-sm:gap-sm"
 					/>
 				</div>
 			</div>
@@ -126,6 +126,6 @@
 		</section>
 		{@render content()}
 	{:else}
-		<div class="p-6">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{/if}
-</TabPanel>
+</Card>
