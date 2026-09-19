@@ -46,20 +46,20 @@
 	const groups = $derived(groupCommentsByVersion(visible, versions));
 </script>
 
-<div class="space-y-4 px-2 pt-2 pb-48">
+<div class="space-y-md px-xs pt-xs pb-48">
 	{#if !visible.length}
-		<EmptyState size="inline" message="No comments yet." class="p-2" />
+		<EmptyState size="inline" message="No comments yet." class="p-xs" />
 	{:else}
 		{#each groups as group (group.version ?? "pre")}
 			{#if group.version && group.version > 0}
 				<Separator variant="line" />
 			{/if}
-			<div class="space-y-2">
+			<div class="space-y-xs">
 				{#if group.version !== undefined}
 					{@const isActive = group.version === currentVersion}
 					{@const version = versions[group.version]}
-					<div class="flex h-6 items-center justify-between px-2">
-						<div class="flex items-center gap-2">
+					<div class="flex h-6 items-center justify-between px-xs">
+						<div class="flex items-center gap-xs">
 							<span class:text-foreground-muted={!isActive}>v{group.version}</span>
 							<TimeAgo class="text-foreground-subtle" value={version.createdAt} />
 						</div>

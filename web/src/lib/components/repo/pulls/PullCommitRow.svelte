@@ -62,7 +62,7 @@
 	role="none"
 	{onpointerenter}
 	{onpointerleave}
-	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-2 px-3 sm:grid-cols-[5rem_minmax(0,1fr)_2.5rem_7rem]"
+	class="relative grid min-h-10 flex-1 grid-cols-[minmax(0,1fr)] gap-x-xs px-sm sm:grid-cols-[5rem_minmax(0,1fr)_10rem]"
 >
 	{#if onclick}
 		<button
@@ -98,7 +98,7 @@
 		</span>
 	{/if}
 	<div
-		class="pointer-events-none relative col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-2 sm:col-start-2"
+		class="pointer-events-none relative col-start-1 row-start-1 flex h-10 min-w-0 items-center gap-xs sm:col-start-2"
 	>
 		{#if showAvatar}
 			{#if commit.authorHandle && commit.authorDid}
@@ -142,24 +142,20 @@
 		{/if}
 	</div>
 	<div
-		class="pointer-events-none relative col-start-3 row-start-1 hidden h-10 items-center justify-end sm:flex"
+		class="pointer-events-none relative col-start-3 row-start-1 hidden h-10 items-center justify-end gap-sm sm:flex"
 	>
 		{#if commit.commentCount}
-			<div class="flex items-center gap-1 text-foreground-muted">
+			<div class="flex items-center gap-2xs text-foreground-muted">
 				<span>{commit.commentCount}</span>
-				<MessageSquare class="size-4" />
+				<MessageSquare class="size-3.5" />
 			</div>
 		{/if}
-	</div>
-	<div
-		class="pointer-events-none relative col-start-4 row-start-1 hidden h-10 items-center justify-end sm:flex"
-	>
 		{#if commit.stat}
 			<DiffStatPill stat={commit.stat} size="small" />
 		{/if}
 	</div>
 	{#if hasBody && expanded}
 		<pre
-			class="col-span-3 col-start-2 row-start-2 mb-2 hidden typography-monospace-regular whitespace-pre-wrap sm:block">{commit.body}</pre>
+			class="col-span-2 col-start-2 row-start-2 mb-xs hidden typography-monospace-regular whitespace-pre-wrap sm:block">{commit.body}</pre>
 	{/if}
 </div>

@@ -43,7 +43,7 @@
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
 </script>
 
-<form onsubmit={publish.run} class="flex flex-col gap-2">
+<form onsubmit={publish.run} class="flex flex-col gap-xs">
 	<MarkdownEditor
 		name="body"
 		{rows}
@@ -56,7 +56,7 @@
 	/>
 
 	<ErrorAlert label={publish.error} />
-	<div class="flex items-center gap-2">
+	<div class="flex items-center gap-xs">
 		<Button
 			type="submit"
 			variant="primary"

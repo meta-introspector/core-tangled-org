@@ -2,10 +2,10 @@
 	import { tv } from "tailwind-variants";
 
 	export const composeTab = tv({
-		base: "group flex flex-1 flex-col gap-1 rounded-sm p-3 text-left transition-colors disabled:cursor-not-allowed",
+		base: "group flex flex-1 flex-col gap-2xs rounded-sm p-sm text-left transition-colors disabled:cursor-not-allowed",
 		variants: {
 			active: {
-				true: "cursor-default border border-border-default bg-background-default shadow-xs",
+				true: "cursor-default border border-border-default bg-background-default",
 				false: "border border-transparent hover:bg-background-default/60"
 			}
 		}
@@ -328,7 +328,7 @@
 
 {#snippet notice(message: string, danger = false)}
 	<div
-		class="rounded-sm border px-4 py-3 typography-paragraph-small {danger
+		class="rounded-sm border px-md py-sm typography-paragraph-small {danger
 			? 'border-border-danger bg-background-danger-subtle text-foreground-danger'
 			: 'border-border-default bg-background-subtle text-foreground-muted'}"
 	>
@@ -349,26 +349,26 @@
 	</button>
 {/snippet}
 
-<div class="flex flex-col gap-4">
-	<Card class="py-6">
+<div class="flex flex-col gap-md">
+	<Card class="py-xl">
 		{#if view.prefillError}
 			<div
-				class="mb-4 flex items-center gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 typography-paragraph-small text-foreground-danger"
+				class="mb-md flex items-center gap-xs rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs typography-paragraph-small text-foreground-danger"
 			>
-				<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
+				<TriangleAlert class="size-3.5 shrink-0" aria-hidden="true" />
 				<span>{view.prefillError}</span>
 			</div>
 		{/if}
 
-		<form onsubmit={save.run} class="flex flex-col pl-3">
-			<section class="relative flex flex-col gap-3 border-l border-border-default pb-10 pl-6">
+		<form onsubmit={save.run} class="flex flex-col pl-sm">
+			<section class="relative flex flex-col gap-sm border-l border-border-default pb-3xl pl-xl">
 				<StepMarker class="absolute top-0 -left-3">1</StepMarker>
-				<h3 class="my-0 typography-paragraph-large font-medium text-foreground-default">
+				<h3 class="my-none typography-paragraph-large font-medium text-foreground-default">
 					Source
 				</h3>
-				<div class="flex flex-col gap-3">
+				<div class="flex flex-col gap-sm">
 					<div
-						class="flex items-center justify-stretch gap-1 rounded-md border border-border-default bg-background-subtle p-1.5"
+						class="flex items-center justify-stretch gap-2xs rounded-md border border-border-default bg-background-subtle p-1.5"
 					>
 						{@render tab("branch", "Compare branches", "Select a source branch")}
 						{@render tab(
@@ -398,8 +398,8 @@
 								/>
 							{/snippet}
 						</Field>
-						<div class="flex flex-col gap-2">
-							<p class="my-0 typography-paragraph-small text-foreground-muted">
+						<div class="flex flex-col gap-xs">
+							<p class="my-none typography-paragraph-small text-foreground-muted">
 								You can paste a <code>git diff</code> or a
 								<code>git format-patch</code> patch series here.
 							</p>
@@ -411,7 +411,7 @@
 							/>
 						</div>
 					{:else}
-						<div class="flex flex-col gap-3 md:flex-row md:flex-wrap">
+						<div class="flex flex-col gap-sm md:flex-row md:flex-wrap">
 							<Field label="Merge into" class="min-w-48">
 								{#snippet children({ id })}
 									<Select
@@ -490,9 +490,9 @@
 				</div>
 			</section>
 
-			<section class="relative flex flex-col gap-3 border-l border-border-default pl-6">
+			<section class="relative flex flex-col gap-sm border-l border-border-default pl-xl">
 				<StepMarker class="absolute top-0 -left-3">2</StepMarker>
-				<h3 class="my-0 typography-paragraph-large font-medium text-foreground-default">
+				<h3 class="my-none typography-paragraph-large font-medium text-foreground-default">
 					Details
 				</h3>
 				{#if !view.showDetails}
@@ -502,7 +502,7 @@
 							: "Pick a source and target above to describe your change."
 					)}
 				{:else}
-					<div class="flex flex-col gap-4">
+					<div class="flex flex-col gap-md">
 						<Field label="Title" required>
 							{#snippet children({ id })}
 								<Input
@@ -532,7 +532,7 @@
 
 						<ErrorAlert label={save.error} />
 
-						<div class="flex items-center justify-end gap-2">
+						<div class="flex items-center justify-end gap-xs">
 							<AccountSelector
 								{accounts}
 								bind:value={() => acting?.did ?? "", (did) => (picked = did)}
@@ -557,7 +557,7 @@
 	</Card>
 
 	{#if view.showDetails && view.source !== "patch"}
-		<Card padding="small" class="space-y-2">
+		<Card padding="small" class="space-y-xs">
 			{#if view.commitsError}
 				{@render notice(view.commitsError, true)}
 			{:else if commits.length === 0}

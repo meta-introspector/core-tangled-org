@@ -261,7 +261,7 @@
 
 <Story name="Interactive range">
 	{#snippet template(args)}
-		<Card padding="small" class="w-full space-y-2">
+		<Card padding="small" class="w-full space-y-xs">
 			<PullCommitList
 				{...args}
 				selection={{
@@ -278,7 +278,7 @@
 
 <Story name="Interactive change">
 	{#snippet template(args)}
-		<Card padding="small" class="w-full space-y-2">
+		<Card padding="small" class="w-full space-y-xs">
 			<PullCommitList
 				{...args}
 				selection={{

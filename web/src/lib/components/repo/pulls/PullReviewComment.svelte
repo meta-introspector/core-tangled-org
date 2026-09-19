@@ -40,7 +40,9 @@
 	}
 </script>
 
-<div class="flex flex-col gap-2 p-2 {active ? 'text-foreground-default' : 'text-foreground-muted'}">
+<div
+	class="flex flex-col gap-xs p-xs {active ? 'text-foreground-default' : 'text-foreground-muted'}"
+>
 	<header class="flex h-8 items-center justify-between">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
 		<ProfilePopover did={comment.authorDid}>
@@ -52,7 +54,7 @@
 				class={active ? undefined : "text-foreground-muted"}
 			/>
 		</ProfilePopover>
-		<div class="flex items-center gap-2">
+		<div class="flex items-center gap-xs">
 			<a
 				id="comment-{comment.rkey}"
 				href="#comment-{comment.rkey}"
@@ -80,7 +82,9 @@
 	</header>
 	<div>
 		{#if comment.embed}
-			<Tag class="py-1 typography-monospace-small">{comment.embed.commit.slice(0, 8)}</Tag>
+			<Tag class="py-2xs typography-monospace-small font-normal"
+				>{comment.embed.commit.slice(0, 8)}</Tag
+			>
 		{/if}
 		{#if editing}
 			<PullReviewCommentEditor
@@ -95,14 +99,14 @@
 		{:else}
 			{#if comment.bodyHtml}
 				<article
-					class="markup mt-1 {active ? '' : 'text-foreground-muted'}"
+					class="markup mt-2xs {active ? '' : 'text-foreground-muted'}"
 					use:enhanceCodeblocks={comment.bodyHtml}
 				>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html comment.bodyHtml}
 				</article>
 			{:else if comment.body}
-				<article class="mt-1 whitespace-pre-wrap">
+				<article class="mt-2xs whitespace-pre-wrap">
 					{comment.body}
 				</article>
 			{/if}

@@ -65,7 +65,7 @@
 
 {#snippet rangeRow(_i: number, item: CommitSummary | "base", actions: RowActions)}
 	{#if item === "base"}
-		<div class="relative flex h-10 flex-1 items-center px-3">
+		<div class="relative flex h-10 flex-1 items-center px-sm">
 			<button
 				type="button"
 				class="absolute inset-0 cursor-pointer"
@@ -120,7 +120,7 @@
 					class="absolute top-0 left-0 z-10"
 				/>
 			</button>
-			<div class="flex h-10 flex-1 items-center px-3">
+			<div class="flex h-10 flex-1 items-center px-sm">
 				<button type="button" class="cursor-pointer" onclick={() => onselect("")}>
 					All changes
 				</button>

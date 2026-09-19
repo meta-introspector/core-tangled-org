@@ -56,17 +56,17 @@
 			: "This fork-based pull request needs approval to run CI."}
 >
 	{#if !approved}
-		<p class="flex items-center gap-2 text-foreground-warning">
-			<TriangleAlert class="size-4 shrink-0" />
+		<p class="flex items-center gap-xs text-foreground-warning">
+			<TriangleAlert class="size-3.5 shrink-0" />
 			<span class="font-medium">
 				{changed ? "Workflow files changed" : "Workflow needs approval"}
 			</span>
 		</p>
 		{#if changed}
-			<ul class="space-y-1 overflow-x-auto">
+			<ul class="space-y-2xs overflow-x-auto">
 				{#each changedWorkflows as path (path)}
 					<li class="flex items-center gap-1.5 whitespace-nowrap">
-						<FileWarning class="size-4 shrink-0 text-foreground-warning" />
+						<FileWarning class="size-3.5 shrink-0 text-foreground-warning" />
 						<span class="typography-monospace-small">{path}</span>
 					</li>
 				{/each}
