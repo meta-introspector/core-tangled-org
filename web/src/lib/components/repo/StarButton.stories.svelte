@@ -137,6 +137,10 @@
 	<StarButton {...args} initialRkey={null} />
 </Story>
 
+<Story name="Count hidden" asChild play={notStarred} parameters={{ auth: true }}>
+	<StarButton {...args} initialRkey={null} hideCount={true} />
+</Story>
+
 <Story name="Signed out" asChild play={signedOutStars} parameters={{ auth: false }}>
 	<StarButton {...args} initialRkey={null} />
 </Story>

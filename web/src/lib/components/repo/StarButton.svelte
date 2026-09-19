@@ -19,8 +19,7 @@
 	} from "$lib/optimistic.svelte";
 	import { formatCount } from "$lib/format";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
-	import { prefersReducedMotion } from "svelte/motion";
+	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
 	import bonesLoadingprimitivesCount from "$lib/bones/bones-loadingprimitives--count.bones.json";
 	import type { StarChange } from "$lib/components/profile/types";
 	import type { RepoCounts } from "$lib/components/repo/types";
@@ -29,7 +28,8 @@
 		subject: StarSubject;
 		initialCount?: number | RepoCounts | Promise<number> | Promise<RepoCounts>;
 		initialRkey?: string | null | Promise<string | null>;
-		insetShadow?: boolean;
+		hideCount?: boolean;
+		onAdjust?: (delta: number) => void;
 		onCommit?: (change: StarChange) => void;
 		class?: string;
 	}
@@ -37,7 +37,8 @@
 		subject,
 		initialCount,
 		initialRkey,
-		insetShadow = true,
+		hideCount = false,
+		onAdjust,
 		onCommit,
 		class: className = ""
 	}: Props = $props();
@@ -92,8 +93,6 @@
 			? resolve(`/${subject.ownerHandle}/${subject.name}/stars` as "/")
 			: undefined
 	);
-	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
-	const face = $derived(failed ? "err" : starred ? "on" : "off");
 
 	const toggle = async () => {
 		const agent = auth.agent;
@@ -105,6 +104,7 @@
 		relation.begin(!wasStarred);
 		starCount.resetFailure();
 		starCount.adjust(delta);
+		onAdjust?.(delta);
 		if (subject.kind === "repo") {
 			profileCounts?.adjust(agent.sub, "stars", delta);
 		}
@@ -151,6 +151,7 @@
 		} catch {
 			relation.fail();
 			starCount.adjust(undo);
+			onAdjust?.(undo);
 			starCount.fail();
 			if (subject.kind === "repo") {
 				profileCounts?.adjust(agent.sub, "stars", undo);
@@ -159,103 +160,50 @@
 	};
 </script>
 
-<div class={["flex flex-col items-start", className]}>
+<div class={["flex flex-col items-start font-normal", className]}>
 	<Tooltip content="Something went wrong. Try again." disabled={!failed}>
 		<ButtonGroup class="w-full">
 			<Button
 				variant={failed ? "danger" : "default"}
-				size="small"
-				{insetShadow}
+				insetShadow={true}
 				href={signedIn ? undefined : loginHref}
 				disabled={signedIn && (!relation.known || !subjectKey)}
 				aria-busy={relation.loading}
 				onclick={signedIn ? toggle : undefined}
 				class="min-w-22 flex-1"
-				style="--swap: {fade}ms; --swap-ease: {CROSSFADE_EASING}"
 			>
-				<span class="faces grid size-4 shrink-0" data-face={face} aria-hidden="true">
-					<Star class="face off size-4" />
-					<Star class="face on size-4 [&_path]:fill-current" />
-					<TriangleAlert class="face err size-4" />
-				</span>
-				<span class="labels" data-on={starred} aria-hidden="true">
-					<span class="label off">Star</span>
-					<span class="label on">Starred</span>
-				</span>
-				<span class="sr-only">{starred ? "Starred" : "Star"}</span>
+				<ToggleFaces on={starred} {failed} size="small" offLabel="Star" onLabel="Starred">
+					{#snippet off(cls)}
+						<Star class={cls} />
+					{/snippet}
+					{#snippet onIcon(cls)}
+						<Star class={[cls, "[&_path]:fill-current"]} />
+					{/snippet}
+					{#snippet err(cls)}
+						<TriangleAlert class={cls} />
+					{/snippet}
+				</ToggleFaces>
 			</Button>
-			<Button
-				href={starsHref}
-				variant="ghost"
-				size="small"
-				title="Starred by"
-				class={starsHref ? undefined : "pointer-events-none"}
-				tabindex={starsHref ? undefined : -1}
-			>
-				{#if loadedCount === undefined}
-					<Bones
-						capture={bonesLoadingprimitivesCount}
-						class="inline-block w-8 align-middle"
-					/>
-				{:else}
-					{formatCount(starCount.value)}
-				{/if}
-			</Button>
+			{#if !hideCount}
+				<Button
+					href={starsHref}
+					variant="ghost"
+					size="small"
+					title="Starred by"
+					class={starsHref ? undefined : "pointer-events-none"}
+					tabindex={starsHref ? undefined : -1}
+					insetShadow={true}
+				>
+					{#if loadedCount === undefined}
+						<Bones
+							capture={bonesLoadingprimitivesCount}
+							class="inline-block w-8 align-middle"
+						/>
+					{:else}
+						{formatCount(starCount.value)}
+					{/if}
+				</Button>
+			{/if}
 		</ButtonGroup>
 	</Tooltip>
 </div>
-
-<style>
-	.faces :global(.face) {
-		grid-column: 1;
-		grid-row: 1;
-		opacity: 0;
-		scale: 0.92;
-		filter: blur(1px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			scale var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.faces[data-face="off"] :global(.off),
-	.faces[data-face="on"] :global(.on),
-	.faces[data-face="err"] :global(.err) {
-		opacity: 1;
-		scale: 1;
-		filter: blur(0);
-	}
-
-	/* only the visible word is in flow, so the box hugs it and the gap next to the icon
-	   stays honest; the button's min-width holds the widest arrangement so nothing beside
-	   it moves. keep that min-width in step if the labels ever change. */
-	.labels {
-		position: relative;
-	}
-
-	.label {
-		display: block;
-		white-space: nowrap;
-		opacity: 0;
-		translate: 0 3px;
-		filter: blur(1px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			translate var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.labels[data-on="false"] .on,
-	.labels[data-on="true"] .off {
-		position: absolute;
-		top: 0;
-		left: 0;
-	}
-
-	.labels[data-on="false"] .off,
-	.labels[data-on="true"] .on {
-		opacity: 1;
-		translate: 0 0;
-		filter: blur(0);
-	}
-</style>

@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 	import UserRoundPlus from "$icon/user-round-plus";
 	import UserRoundMinus from "$icon/user-round-minus";
@@ -95,29 +95,42 @@
 
 {#if !isSelf}
 	{#if !signedIn}
-		<Button href={resolve("/login")} variant="default" class="w-full gap-2" insetShadow={true}>
-			<UserRoundPlus class="size-4" aria-hidden="true" /><span>Follow</span>
+		<Button
+			href={resolve("/login")}
+			variant="default"
+			class="w-full gap-xs"
+			insetShadow={true}
+			icon={UserRoundPlus}
+		>
+			Follow
 		</Button>
 	{:else}
 		<Tooltip content="Something went wrong. Try again." disabled={!failed}>
 			<Button
 				variant={failed ? "danger" : "default"}
-				class="w-full gap-2"
+				class="w-full min-w-28 gap-xs"
 				insetShadow={true}
 				disabled={!relation.known || relation.loading}
 				aria-busy={relation.loading}
 				onclick={toggle}
 			>
-				{#if relation.loading}
-					<Spinner class="size-4 shrink-0" />
-				{:else if failed}
-					<TriangleAlert class="size-4 shrink-0" aria-hidden="true" />
-				{:else if following}
-					<UserRoundMinus class="size-4" aria-hidden="true" />
-				{:else}
-					<UserRoundPlus class="size-4" aria-hidden="true" />
-				{/if}
-				<span>{following ? "Unfollow" : "Follow"}</span>
+				<ToggleFaces
+					on={following}
+					{failed}
+					size="regular"
+					offLabel="Follow"
+					onLabel="Unfollow"
+				>
+					{#snippet off(cls)}
+						<UserRoundPlus class={cls} />
+					{/snippet}
+					{#snippet onIcon(cls)}
+						<UserRoundMinus class={cls} />
+					{/snippet}
+					{#snippet err(cls)}
+						<TriangleAlert class={cls} />
+					{/snippet}
+				</ToggleFaces>
 			</Button>
 		</Tooltip>
 	{/if}

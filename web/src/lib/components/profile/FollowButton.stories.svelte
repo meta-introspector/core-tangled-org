@@ -19,7 +19,7 @@
 	};
 
 	// a never-settling respond keeps the toggle in its loading state so the
-	// spinner swap can be asserted
+	// busy state can be asserted
 	const hang = () => new Promise<Response>(() => {});
 
 	type PlayContext = Pick<StoryContext<Record<string, unknown>>, "canvas">;
@@ -36,15 +36,15 @@
 		await waitFor(() => expect(button).toBeEnabled());
 	};
 
-	// clicking follow: the icon swaps to a spinner while the write is in flight,
-	// then settles on "Unfollow" with the minus icon
+	// clicking follow: the button goes busy while the write is in flight, then
+	// settles on "Unfollow" with the minus icon
 	const followingNow = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Follow" });
 		await userEvent.click(button);
 		await waitFor(() => expect(canvas.getByRole("button", { name: "Unfollow" })).toBeVisible());
 	};
 
-	// a hung write: the button stays on "Follow" with the icon replaced by a spinner
+	// a hung write: the button stays on "Follow", disabled and marked busy
 	const followingLoading = async ({ canvas }: PlayContext) => {
 		const button = await canvas.findByRole("button", { name: "Follow" });
 		await userEvent.click(button);
