@@ -52,14 +52,14 @@
 	const STATS = ["Repositories", "Followers", "Stars", "Pull requests", "Issues"];
 </script>
 
-<div class="flex min-h-9 w-full items-center justify-between gap-4">
+<div class="flex min-h-9 w-full items-center justify-between gap-md">
 	<h1 class="typography-heading-2 text-foreground-default">Profile</h1>
 	<SettingsSaveBar {dirty} onreset={reset} />
 </div>
 
-<div class="flex w-full flex-col gap-10">
+<div class="flex w-full flex-col gap-3xl">
 	<SettingsSection>
-		<div class="flex w-full flex-col items-center gap-2 pb-4">
+		<div class="flex w-full flex-col items-center gap-xs pb-md">
 			<Avatar did={user?.did} handle={user?.handle} size="full" class="size-39.5" />
 			<Button icon={Pencil} href="/settings/profile/avatar">Edit</Button>
 		</div>
@@ -76,14 +76,14 @@
 			<Toggle bind:checked={form.bluesky} aria-label="Link to Bluesky account" />
 		</SettingsRow>
 		<SettingsRow title="Social links" align="start" stack>
-			<div class="flex w-full flex-col gap-2 sm:w-80">
+			<div class="flex w-full flex-col gap-xs sm:w-80">
 				{#each form.links.keys() as i (i)}
 					<Input bind:value={form.links[i]} placeholder="Social link" />
 				{/each}
 			</div>
 		</SettingsRow>
 		<SettingsRow title="Vanity stats" align="start" stack>
-			<div class="flex w-full flex-col gap-2 sm:w-80">
+			<div class="flex w-full flex-col gap-xs sm:w-80">
 				{#each form.stats.keys() as i (i)}
 					<Select
 						bind:value={form.stats[i]}

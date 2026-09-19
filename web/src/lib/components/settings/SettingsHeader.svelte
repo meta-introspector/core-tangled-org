@@ -10,8 +10,8 @@
 	let { title, description, action }: Props = $props();
 </script>
 
-<div class="flex w-full flex-col justify-center gap-4">
-	<div class="flex items-start justify-between gap-4">
+<div class="flex w-full flex-col justify-center gap-md">
+	<div class="flex items-start justify-between gap-md">
 		<h1 class="typography-heading-2 text-foreground-default">{title}</h1>
 		{#if action}
 			{@render action()}

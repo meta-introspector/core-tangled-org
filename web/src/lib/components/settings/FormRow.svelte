@@ -24,7 +24,7 @@
 </script>
 
 <div
-	class="flex min-h-8 w-full flex-col gap-2 sm:flex-row sm:justify-between {align === 'start'
+	class="flex min-h-8 w-full flex-col gap-xs sm:flex-row sm:justify-between {align === 'start'
 		? 'sm:items-start'
 		: 'sm:items-center'}"
 >

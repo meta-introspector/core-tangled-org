@@ -82,7 +82,7 @@
 	description="SSH public keys added here will be broadcasted to knots that you are a member of, allowing you to push to repositories there and verify commit signatures."
 />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet end()}
 			<Button href="/settings/keys/new" icon={Plus}>Add key</Button>

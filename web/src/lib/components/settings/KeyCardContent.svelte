@@ -16,10 +16,10 @@
 	let { name, fingerprint, createdAt, deleting = false, onDelete }: Props = $props();
 </script>
 
-<div class="flex items-center justify-between gap-2">
-	<div class="flex min-w-0 flex-col gap-1">
-		<div class="flex items-center gap-2">
-			<KeyIcon class="size-4 shrink-0 text-foreground-muted" aria-hidden="true" />
+<div class="flex items-center justify-between gap-xs">
+	<div class="flex min-w-0 flex-col gap-2xs">
+		<div class="flex items-center gap-xs">
+			<KeyIcon class="size-3.5 shrink-0 text-foreground-muted" aria-hidden="true" />
 			<span class="font-bold text-foreground-default">{name}</span>
 		</div>
 		{#if fingerprint}

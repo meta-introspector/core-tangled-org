@@ -9,7 +9,6 @@
 		argTypes: {
 			deleting: { control: "boolean" },
 			border: { control: "boolean" },
-			shadow: { control: "boolean" },
 			background: { control: "boolean" }
 		},
 		args: {
@@ -18,7 +17,6 @@
 			createdAt: "2025-06-01T10:30:00Z",
 			deleting: false,
 			border: true,
-			shadow: false,
 			background: true,
 			onDelete: () => {}
 		}

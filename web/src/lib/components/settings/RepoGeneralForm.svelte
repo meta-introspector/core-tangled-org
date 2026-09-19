@@ -138,8 +138,8 @@
 
 <ErrorAlert label={save.error} />
 
-<div class="flex w-full flex-col gap-10">
-	<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-3xl">
+	<div class="flex w-full flex-col gap-md">
 		{#if owner}
 			<SettingsList>
 				<SettingsRow title="Description" stack>
@@ -188,7 +188,7 @@
 
 	{#if owner}
 		<SettingsSection title="Labels" framed={false} headingGap="4">
-			<div class="flex w-full flex-col gap-4">
+			<div class="flex w-full flex-col gap-md">
 				<SettingsBlock
 					title="Default labels"
 					titleSize="large"
@@ -214,8 +214,8 @@
 							{#each labels.defaults as item (item.uri)}
 								<SettingsRow>
 									{#snippet label()}
-										<span class="flex min-w-0 flex-col gap-1">
-											<span class="flex items-center gap-2">
+										<span class="flex min-w-0 flex-col gap-2xs">
+											<span class="flex items-center gap-xs">
 												<span
 													class="size-2 shrink-0 rounded-full"
 													style="background-color: {item.value.color ??

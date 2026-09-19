@@ -165,10 +165,10 @@
 <SettingsList>
 	{#each prefs as pref (pref.key)}
 		{@const Glyph = pref.icon}
-		<div class="flex w-full items-center justify-between gap-4">
-			<div class="flex min-w-0 flex-col gap-1">
-				<span class="flex items-center gap-2">
-					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
+		<div class="flex w-full items-center justify-between gap-md">
+			<div class="flex min-w-0 flex-col gap-2xs">
+				<span class="flex items-center gap-xs">
+					<Glyph class="size-3.5 ml-3xs shrink-0 text-foreground-default" aria-hidden="true" />
 					<span class="typography-paragraph-regular text-foreground-default"
 						>{pref.label}</span
 					>

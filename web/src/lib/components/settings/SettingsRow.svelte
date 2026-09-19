@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
+	import { tv } from "tailwind-variants";
 	import { toLines } from "$lib/components/settings/descriptionLines";
 
 	interface Props {
@@ -27,30 +28,47 @@
 		stack = false
 	}: Props = $props();
 
-	const alignClass = $derived(
-		align === "start"
-			? stack
-				? "sm:items-start"
-				: "items-start"
-			: stack
-				? "sm:items-center"
-				: "items-center"
-	);
+	const row = tv({
+		slots: {
+			base: "flex min-h-8 w-full justify-between",
+			actions: "flex items-center gap-xs"
+		},
+		variants: {
+			stack: {
+				true: {
+					base: "flex-col gap-xs sm:flex-row sm:gap-md",
+					actions: "w-full justify-end sm:w-auto sm:shrink-0"
+				},
+				false: {
+					base: "gap-md",
+					actions: "shrink-0"
+				}
+			},
+			align: {
+				start: {},
+				center: {}
+			}
+		},
+		compoundVariants: [
+			{ align: "start", stack: false, class: { base: "items-start" } },
+			{ align: "start", stack: true, class: { base: "sm:items-start" } },
+			{ align: "center", stack: false, class: { base: "items-center" } },
+			{ align: "center", stack: true, class: { base: "sm:items-center" } }
+		]
+	});
+
+	const classes = $derived(row({ stack, align }));
 
 	const Glyph = $derived(icon);
 	const lines = $derived(toLines(description));
 </script>
 
-<div
-	class="flex min-h-8 w-full justify-between {stack
-		? 'flex-col gap-2 sm:flex-row sm:gap-4'
-		: 'gap-4'} {alignClass}"
->
+<div class={classes.base()}>
 	{#if label}
 		{@render label()}
 	{:else}
-		<span class="flex min-w-0 flex-col gap-1">
-			<span class="flex items-center gap-2">
+		<span class="flex min-w-0 flex-col gap-2xs">
+			<span class="flex items-center gap-xs">
 				{#if Glyph}
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
 				{/if}
@@ -69,11 +87,7 @@
 		</span>
 	{/if}
 	{#if children}
-		<div
-			class="flex items-center gap-2 {stack
-				? 'w-full justify-end sm:w-auto sm:shrink-0'
-				: 'shrink-0'}"
-		>
+		<div class={classes.actions()}>
 			{@render children()}
 		</div>
 	{/if}

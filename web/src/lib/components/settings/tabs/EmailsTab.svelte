@@ -85,7 +85,7 @@
 	description="Commits authored using emails listed here will be associated with your Tangled profile."
 />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet end()}
 			<Button href="/settings/emails/new" icon={Plus}>Add email</Button>
@@ -97,12 +97,12 @@
 	{#if load.loading}
 		<SettingsList>
 			{#each [0, 1, 2] as _, i (i)}
-				<div class="flex w-full items-center justify-between gap-4">
+				<div class="flex w-full items-center justify-between gap-md">
 					<div class="flex min-w-0 flex-col gap-1.5">
 						<Bones capture={bonesLoadingprimitivesShortText} class="w-48" />
 						<Bones capture={bonesLoadingprimitivesShortText} class="w-24" />
 					</div>
-					<div class="flex shrink-0 items-center gap-2">
+					<div class="flex shrink-0 items-center gap-xs">
 						<Bones capture={bonesLoadingprimitivesShortText} class="w-20" />
 						<Bones capture={bonesLoadingprimitivesShortText} class="w-8" />
 					</div>

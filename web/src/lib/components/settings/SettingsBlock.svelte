@@ -24,10 +24,10 @@
 	const lines = $derived(toLines(description));
 </script>
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	{#if title || lines.length > 0 || action}
 		<div
-			class="flex w-full flex-col gap-2 sm:flex-row sm:items-end sm:justify-between sm:gap-16"
+			class="flex w-full flex-col gap-xs sm:flex-row sm:items-end sm:justify-between sm:gap-5xl"
 		>
 			<div class="flex min-w-0 flex-col">
 				{#if title}
@@ -44,7 +44,7 @@
 				{/each}
 			</div>
 			{#if action}
-				<div class="flex shrink-0 items-center gap-2 self-end sm:self-auto">
+				<div class="flex shrink-0 items-center gap-xs self-end sm:self-auto">
 					{@render action()}
 				</div>
 			{/if}

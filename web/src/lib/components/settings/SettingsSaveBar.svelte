@@ -13,7 +13,7 @@
 	let { dirty, saving = false, onreset, onsave }: Props = $props();
 </script>
 
-<div class="flex shrink-0 items-center gap-4">
+<div class="flex shrink-0 items-center gap-md">
 	{#if dirty}
 		<Button icon={RotateCcw} onclick={onreset}>Reset</Button>
 		<span class="typography-paragraph-regular text-foreground-muted">Unsaved changes</span>

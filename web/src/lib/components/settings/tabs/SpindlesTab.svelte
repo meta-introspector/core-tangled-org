@@ -38,7 +38,7 @@
 
 <SettingsHeader title="Spindles" description="Spindles are small CI runners." />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet start()}
 			<DocsButton href="https://docs.tangled.org/spindles" />
