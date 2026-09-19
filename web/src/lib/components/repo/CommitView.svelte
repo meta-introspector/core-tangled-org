@@ -18,7 +18,7 @@
 	import type { CodeViewFile } from "$lib/components/repo/DiffCodeView.svelte";
 	import { blobHref } from "$lib/components/repo/urls";
 	import type { DiffStyle } from "$lib/components/repo/pierre";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 
 	interface Props {
@@ -114,10 +114,10 @@
 	const patch = $derived(browser && patchUrl ? getPatchStream(patchUrl) : undefined);
 </script>
 
-<div class="flex flex-col gap-4 pb-4">
-	<TabPanel class="rounded-tl-none">
+<div class="flex flex-col gap-md pb-md">
+	<Card class="rounded-tl-none">
 		<CommitHeader {ownerHandle} {repoName} {commit} {parent} {changeId} {pipelineStatuses} />
-	</TabPanel>
+	</Card>
 	<DiffView
 		deps={mirror.deps}
 		diff={mirrorDiff}

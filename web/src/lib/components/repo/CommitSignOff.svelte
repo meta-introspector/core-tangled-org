@@ -22,13 +22,13 @@
 	);
 
 	const sizeClass = $derived(
-		{ small: "size-3.5 -mt-px", regular: "size-4", large: "size-4.5" }[size]
+		{ small: "size-3.5 -mt-px", regular: "size-3.5", large: "size-4" }[size]
 	);
 </script>
 
 <Hovercard
 	class={className}
-	cardClass="px-2.5 py-2 select-text"
+	cardClass="px-2.5 py-xs select-text"
 	openDelay={50}
 	closeDelay={300}
 	onOpen={() => (opened = true)}
@@ -48,9 +48,9 @@
 </Hovercard>
 
 {#snippet signers(dids?: Map<string, string>)}
-	<div class="flex flex-col gap-2">
+	<div class="flex flex-col gap-xs">
 		{#each signOffs as signOff (signOff.line)}
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-xs">
 				<Avatar did={signOff.did ?? dids?.get(signOff.email)} handle={signOff.name} />
 				<span class="typography-monospace-regular whitespace-nowrap">
 					{signOff.line}

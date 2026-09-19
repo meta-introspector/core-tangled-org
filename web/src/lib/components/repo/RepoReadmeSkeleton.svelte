@@ -3,4 +3,4 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 </script>
 
-<Bones class="mt-4" capture={repoReadmeRenderedSanitizedHtml} />
+<Bones class="mt-md" capture={repoReadmeRenderedSanitizedHtml} />

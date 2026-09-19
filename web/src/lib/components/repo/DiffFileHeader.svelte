@@ -43,10 +43,10 @@
 <FileCardHeader {open} collapsible={!empty && onToggle != null} spacer={empty} {onToggle}>
 	{#snippet title()}
 		<DiffStatPill stat={file.stat} size="small" class="shrink-0" />
-		<div class="flex min-w-0 items-center gap-2">
+		<div class="flex min-w-0 items-center gap-xs">
 			{#if renamed}
 				{@render path(file.oldName ?? "")}
-				<ArrowRight class="size-4 shrink-0" />
+				<ArrowRight class="size-3.5 shrink-0" />
 				{@render path(file.name)}
 			{:else}
 				{@render path(file.name)}

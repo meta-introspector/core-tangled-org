@@ -10,7 +10,6 @@
 		starButton = true,
 		showOwner = true,
 		border = true,
-		shadow = false,
 		background = true,
 		padding = "regular",
 		onStar,
@@ -21,7 +20,6 @@
 		starButton?: boolean;
 		showOwner?: boolean;
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
 		action?: Snippet;
@@ -34,15 +32,9 @@
 	<RepoCardContent {repo} {starButton} {showOwner} {onStar} />
 {/snippet}
 
-<Card
-	{border}
-	{shadow}
-	{background}
-	{padding}
-	class={navigatingTo(href) ? "row-breathe" : undefined}
->
+<Card {border} {background} {padding} class={navigatingTo(href) ? "row-breathe" : undefined}>
 	{#if action}
-		<div class="flex items-center gap-3">
+		<div class="flex items-center gap-sm">
 			<div class="min-w-0 flex-1">
 				{@render body()}
 			</div>

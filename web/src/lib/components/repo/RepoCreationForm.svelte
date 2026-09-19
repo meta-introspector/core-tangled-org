@@ -40,7 +40,7 @@
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import FormStep from "$lib/components/ui/FormStep.svelte";
@@ -189,15 +189,15 @@
 	}}
 >
 	<FormStep step={1} title="Details" description="Basic repository information.">
-		<div class="space-y-4">
+		<div class="space-y-md">
 			<div>
 				<label
 					for="repo_name"
-					class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+					class="mb-2xs block typography-paragraph-small font-bold text-foreground-default"
 				>
 					Repository name
 				</label>
-				<div class="flex w-full flex-col gap-2 md:flex-row md:items-center md:gap-0">
+				<div class="flex w-full flex-col gap-xs md:flex-row md:items-center md:gap-none">
 					{#if owners.length > 1}
 						<AccountSelector
 							accounts={owners}
@@ -205,11 +205,11 @@
 							label="Repository owner"
 							disabled={!user || action.loading}
 							group="repo-creation"
-							class="min-w-0 md:mr-2 md:max-w-[55%]"
+							class="min-w-0 md:mr-xs md:max-w-[55%]"
 						/>
 					{:else}
 						<div
-							class="hidden shrink-0 items-center gap-1 p-2 typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
+							class="hidden shrink-0 items-center gap-2xs p-xs typography-paragraph-small text-foreground-muted md:flex md:rounded-l md:border md:border-r-0 md:border-border-default md:bg-background-inset"
 						>
 							<Avatar did={user?.did} handle={user?.handle} size="regular" />
 							<span>{user?.handle ?? "…"}</span>
@@ -227,11 +227,11 @@
 							: "flex-1 md:rounded-l-none md:rounded-r"}
 					/>
 				</div>
-				{#if ownersLoading}<p class="mt-1 typography-paragraph-small text-foreground-muted">
+				{#if ownersLoading}<p class="mt-2xs typography-paragraph-small text-foreground-muted">
 						Loading organizations…
 					</p>{/if}
-				<ErrorAlert label={ownersError ?? undefined} class="mt-2" />
-				<p class="mt-1 typography-paragraph-small text-foreground-muted">
+				<ErrorAlert label={ownersError ?? undefined} class="mt-xs" />
+				<p class="mt-2xs typography-paragraph-small text-foreground-muted">
 					Choose a unique, descriptive name. Use letters, numbers, periods, underscores,
 					and hyphens.
 				</p>
@@ -240,7 +240,7 @@
 			<div>
 				<label
 					for="repo_description"
-					class="mb-1 block typography-paragraph-small font-bold text-foreground-default"
+					class="mb-2xs block typography-paragraph-small font-bold text-foreground-default"
 				>
 					Description
 				</label>
@@ -277,10 +277,10 @@
 			{/if}
 
 			<div>
-				<div class="mb-1 typography-paragraph-small font-bold text-foreground-default">
+				<div class="mb-2xs typography-paragraph-small font-bold text-foreground-default">
 					Select a knot
 				</div>
-				<div class="space-y-2">
+				<div class="space-y-xs">
 					{#await preferences}
 						<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 					{:then saved}
@@ -298,7 +298,7 @@
 						{/each}
 					{/await}
 				</div>
-				<p class="mt-2 typography-paragraph-small text-foreground-muted">
+				<p class="mt-xs typography-paragraph-small text-foreground-muted">
 					A knot hosts repository data and handles Git operations. You can also
 					<a href={resolve("/settings/knots")} class="underline">register your own knot</a
 					>.
@@ -333,8 +333,8 @@
 		</p>
 	</FormStepDisclosure>
 
-	<ErrorAlert label={action.error} class="mt-6" />
-	<div class="mt-8 flex justify-end">
+	<ErrorAlert label={action.error} class="mt-xl" />
+	<div class="mt-2xl flex justify-end">
 		<Button
 			variant="primary"
 			type="submit"
@@ -343,7 +343,7 @@
 			disabled={!user || !selectedKnot || action.loading}
 		>
 			{#if action.loading}
-				<Spinner class="size-4" />
+				<Spinner class={buttonIcon()} />
 				{pendingLabel}
 			{:else}
 				{submitLabel}

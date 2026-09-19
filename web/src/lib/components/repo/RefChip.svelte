@@ -2,7 +2,7 @@
 	import { tv } from "tailwind-variants";
 
 	export const refChip = tv({
-		base: "flex w-fit items-center justify-center gap-1 whitespace-nowrap"
+		base: "flex w-fit items-center justify-center gap-2xs whitespace-nowrap"
 	});
 </script>
 

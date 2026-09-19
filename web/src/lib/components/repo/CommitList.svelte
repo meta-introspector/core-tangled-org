@@ -30,7 +30,7 @@
 	);
 </script>
 
-<div class="flex flex-col gap-4">
+<div class="flex flex-col gap-md">
 	{#each commits as commit (commit.hash)}
 		<div>
 			<span class="space-x-1.5">
@@ -58,19 +58,19 @@
 
 			{#if hasBodyBeyondSignOffs(commit.body) && expanded[commit.hash]}
 				<p
-					class="mt-1 pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
+					class="mt-2xs pb-xs typography-paragraph-small whitespace-pre-wrap text-foreground-muted"
 				>
 					{commit.body}
 				</p>
 			{/if}
 
 			<div
-				class="mt-1.25 flex flex-wrap items-center gap-2 typography-paragraph-small text-foreground-muted"
+				class="mt-1.25 flex flex-wrap items-center gap-xs typography-paragraph-small text-foreground-muted"
 			>
 				<a
 					href={resolve(`${base}/commit/${commit.hash}` as "/")}
 					title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
-					class="rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline"
+					class="rounded-sm bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline"
 				>
 					{commit.shortHash}
 				</a>

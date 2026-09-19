@@ -2,7 +2,7 @@
 	import History from "$icon/history";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Pagination from "$lib/components/ui/Pagination.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import CommitRows from "$lib/components/repo/CommitRows.svelte";
 	import CommitRow from "$lib/components/repo/CommitRow.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
@@ -45,17 +45,17 @@
 	const parentPath = $derived(path.slice(0, path.length - fileName.length));
 </script>
 
-<TabPanel padded={false} class="pb-6">
+<Card padding="none" class="pb-xl">
 	<h2
-		class="flex flex-wrap items-center gap-2 p-4 pb-8 typography-paragraph-regular font-medium md:pb-4"
+		class="flex flex-wrap items-center gap-xs p-md pb-2xl typography-paragraph-regular font-medium md:pb-md"
 	>
-		<History class="size-4 shrink-0" aria-hidden="true" />
+		<History class="size-3.5 shrink-0" aria-hidden="true" />
 		Version history of
 		<a
 			href={blobHref(ownerHandle, repoName, ref, path)}
 			title={path}
 			aria-label={path}
-			class="flex min-w-0 rounded-sm bg-background-inset px-1 typography-monospace-regular text-foreground-default no-underline hover:underline"
+			class="flex min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default no-underline hover:underline"
 			>{#if parentPath}<span class="truncate">{parentPath}</span>{/if}<span class="shrink-0"
 				>{fileName}</span
 			></a
@@ -66,17 +66,17 @@
 		<EmptyState
 			size="inline"
 			message="No commits touch this file at {ref}."
-			class="justify-center px-4 pb-8"
+			class="justify-center px-md pb-2xl"
 		/>
 	{:else}
-		<div class="flex flex-col gap-8 md:gap-6">
+		<div class="flex flex-col gap-2xl md:gap-xl">
 			{#each groups as group (group.commits[0].hash)}
 				<div class="flex flex-col">
-					<h3 class="px-4 pb-1 typography-paragraph-regular text-foreground-muted">
+					<h3 class="px-md pb-2xs typography-paragraph-regular text-foreground-muted">
 						{group.label}
 					</h3>
 					<CommitRows
-						class="mt-2 divide-y divide-border-default border-y border-border-default"
+						class="mt-xs divide-y divide-border-default border-y border-border-default"
 					>
 						{#each group.commits as commit (commit.hash)}
 							<CommitRow {ownerHandle} {repoName} {commit} />
@@ -86,10 +86,10 @@
 			{/each}
 		</div>
 	{/if}
-</TabPanel>
+</Card>
 
 {#if pageCount > 1}
-	<div class="mt-4 flex justify-center">
-		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-5" />
+	<div class="mt-md flex justify-center">
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-lg" />
 	</div>
 {/if}

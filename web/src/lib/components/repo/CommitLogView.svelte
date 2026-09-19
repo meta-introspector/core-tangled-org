@@ -5,7 +5,7 @@
 	import CommitRows from "$lib/components/repo/CommitRows.svelte";
 	import CommitRow from "$lib/components/repo/CommitRow.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import GitCommitVertical from "$icon/git-commit-vertical";
 
 	interface Props {
@@ -33,15 +33,17 @@
 	}: Props = $props();
 </script>
 
-<TabPanel padded={false}>
+<Card padding="none">
 	{#if commits.length === 0}
-		<EmptyState size="inline" message="No commits at {ref}." class="justify-center py-6" />
+		<EmptyState size="inline" message="No commits at {ref}." class="justify-center py-xl" />
 	{:else}
-		<h2 class="flex flex-wrap items-center gap-2 p-4 typography-paragraph-regular font-medium">
-			<GitCommitVertical class="size-4 shrink-0" aria-hidden="true" />
+		<h2
+			class="flex flex-wrap items-center gap-xs p-md typography-paragraph-regular font-medium"
+		>
+			<GitCommitVertical class="size-3.5 shrink-0" aria-hidden="true" />
 			Commits on
 			<span
-				class="flex min-w-0 rounded-sm bg-background-inset px-1 typography-monospace-regular text-foreground-default"
+				class="flex min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
 				>{ref}</span
 			>
 		</h2>
@@ -52,10 +54,10 @@
 			{/each}
 		</CommitRows>
 	{/if}
-</TabPanel>
+</Card>
 
 {#if pageCount > 1}
-	<div class="mt-4 flex justify-center">
-		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-5" />
+	<div class="mt-md flex justify-center">
+		<Pagination {page} total={pageCount} labels onchange={onPageChange} class="gap-lg" />
 	</div>
 {/if}

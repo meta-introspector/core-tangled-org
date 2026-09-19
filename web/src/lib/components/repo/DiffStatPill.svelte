@@ -10,12 +10,12 @@
 		variants: {
 			variant: {
 				flat: {
-					insertions: "p-0.5",
-					deletions: "p-0.5"
+					insertions: "p-3xs",
+					deletions: "p-3xs"
 				},
 				background: {
-					insertions: "bg-background-success-subtle px-1 py-0.5",
-					deletions: "bg-background-danger-subtle px-1 py-0.5"
+					insertions: "bg-background-success-subtle px-2xs py-3xs",
+					deletions: "bg-background-danger-subtle px-2xs py-3xs"
 				}
 			},
 			size: {

@@ -17,9 +17,9 @@
 </script>
 
 <div
-	class="mb-3 hidden flex-wrap items-center justify-between gap-2 typography-paragraph-small md:flex"
+	class="mb-sm hidden flex-wrap items-center justify-between gap-xs typography-paragraph-small md:flex"
 >
-	<div class="flex min-w-0 flex-wrap items-center gap-2">
+	<div class="flex min-w-0 flex-wrap items-center gap-xs">
 		{#if commit.authorName}
 			<!-- no email→did mapping yet, always the placeholder -->
 			<Avatar size="regular" />
@@ -38,4 +38,4 @@
 		{commit.shortHash}
 	</a>
 </div>
-<Separator class="my-4" />
+<Separator class="my-md" />

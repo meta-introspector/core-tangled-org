@@ -3,7 +3,7 @@
 	import FileTree from "$lib/components/repo/FileTree.svelte";
 	import LastCommitPanel from "$lib/components/repo/LastCommitPanel.svelte";
 	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	const entries = Array.from({ length: 24 }, (_, index) => ({
 		name:
@@ -33,7 +33,7 @@
 </script>
 
 <Story name="Skeleton fixture" asChild>
-	<TabPanel padded={false} class="relative mx-auto w-full p-4">
+	<Card padding="none" class="relative mx-auto w-full p-md">
 		<TreeHeader ownerHandle="dawn" repoName="tangled" ref="main" path="src/lib" {entries} />
 		<LastCommitPanel ownerHandle="dawn" repoName="tangled" {commit} />
 		<FileTree
@@ -44,5 +44,5 @@
 			path="src/lib"
 			withMessage
 		/>
-	</TabPanel>
+	</Card>
 </Story>

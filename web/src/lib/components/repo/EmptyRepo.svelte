@@ -62,24 +62,24 @@
 </script>
 
 {#snippet bullet(n: number)}
-	<StepMarker class="mr-2 inline-flex align-middle">{n}</StepMarker>
+	<StepMarker class="mr-xs inline-flex align-middle">{n}</StepMarker>
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}
 	<pre
-		class="overflow-x-auto rounded-sm bg-background-inset p-3 typography-monospace-small">{lines.join(
+		class="overflow-x-auto rounded-sm bg-background-inset p-sm typography-monospace-small">{lines.join(
 			"\n"
 		)}</pre>
 {/snippet}
 
 {#if isOwner}
 	{#if loadingKey}
-		<div class="py-6" aria-hidden="true"></div>
+		<div class="py-xl" aria-hidden="true"></div>
 	{:else if ownerHasKey}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-5 py-6 typography-paragraph-small">
+			<div class="flex w-fit flex-col gap-lg py-xl typography-paragraph-small">
 				<p>This is an empty repository.</p>
-				<div class="flex flex-col gap-2">
+				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
 						…create a new repository on the command line
 					</p>
@@ -93,7 +93,7 @@
 						`git push -u origin ${resolvedBranch}`
 					])}
 				</div>
-				<div class="flex flex-col gap-2">
+				<div class="flex flex-col gap-xs">
 					<p class="text-foreground-subtle">
 						…or push an existing repository from the command line
 					</p>
@@ -107,7 +107,7 @@
 		</div>
 	{:else}
 		<div class="flex w-full place-content-center">
-			<div class="flex w-fit flex-col gap-4 py-6 typography-paragraph-small">
+			<div class="flex w-fit flex-col gap-md py-xl typography-paragraph-small">
 				<p>This is an empty repository. To get started:</p>
 				<p>
 					{@render bullet(1)}First, generate a new
@@ -123,7 +123,7 @@
 				</p>
 				<p>
 					{@render bullet(3)}Configure your remote to
-					<code class="rounded-sm bg-background-inset px-1 typography-monospace-regular"
+					<code class="rounded-sm bg-background-inset px-2xs typography-monospace-regular"
 						>{remote}</code
 					>
 				</p>
@@ -132,5 +132,5 @@
 		</div>
 	{/if}
 {:else}
-	<p class="py-6 text-center text-foreground-subtle">This is an empty repository.</p>
+	<p class="py-xl text-center text-foreground-subtle">This is an empty repository.</p>
 {/if}

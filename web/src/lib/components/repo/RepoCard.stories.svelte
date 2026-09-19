@@ -1,5 +1,6 @@
 <script module lang="ts">
-	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, waitFor } from "storybook/test";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import type { RepoCardData } from "$lib/components/profile/types";
 
@@ -17,6 +18,19 @@
 		viewerStarRkey: null
 	};
 
+	// the write never settles, so the count shown is the optimistic one
+	const hang = () => new Promise<Response>(() => {});
+
+	const optimisticStar = async ({
+		canvas
+	}: Pick<StoryContext<Record<string, unknown>>, "canvas">) => {
+		const button = await canvas.findByRole("button", { name: "Star" });
+		await waitFor(() => expect(button).toBeEnabled());
+		await expect(canvas.getByText("42")).toBeVisible();
+		await userEvent.click(button);
+		await waitFor(() => expect(canvas.getByText("43")).toBeVisible());
+	};
+
 	const { Story } = defineMeta({
 		title: "Repo/RepoCard",
 		component: RepoCard,
@@ -25,7 +39,6 @@
 			starButton: { control: "boolean" },
 			showOwner: { control: "boolean" },
 			border: { control: "boolean" },
-			shadow: { control: "boolean" },
 			background: { control: "boolean" }
 		},
 		args: {
@@ -33,7 +46,6 @@
 			starButton: false,
 			showOwner: true,
 			border: true,
-			shadow: false,
 			background: true
 		}
 	});
@@ -41,10 +53,15 @@
 
 <Story name="Default" />
 <Story name="No owner" args={{ showOwner: false }} />
-<Story name="Elevated" args={{ shadow: true }} />
-<Story name="Plain (timeline)" args={{ border: false, shadow: false, background: false }} />
+<Story name="Plain (timeline)" args={{ border: false, background: false }} />
 
 <Story name="With star button" parameters={{ auth: true }}>
+	{#snippet template(args)}
+		<RepoCard {...args} starButton />
+	{/snippet}
+</Story>
+
+<Story name="Optimistic star count" play={optimisticStar} parameters={{ auth: { respond: hang } }}>
 	{#snippet template(args)}
 		<RepoCard {...args} starButton />
 	{/snippet}

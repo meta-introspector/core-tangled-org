@@ -25,7 +25,7 @@
 
 	const isInteractive = $derived(collapsible && onToggle != null);
 	const titleClass =
-		"flex min-w-0 flex-1 items-center gap-2 overflow-hidden px-2.5 py-2 text-left text-foreground-default select-none";
+		"flex min-w-0 flex-1 items-center gap-xs overflow-hidden px-2.5 py-xs text-left text-foreground-default select-none";
 </script>
 
 <div
@@ -60,7 +60,7 @@
 	{/if}
 
 	{#if actions}
-		<div class="flex shrink-0 items-center gap-2 pr-1.5">
+		<div class="flex shrink-0 items-center gap-xs pr-1.5">
 			{@render actions()}
 		</div>
 	{/if}

@@ -20,6 +20,6 @@
 	list instead of the one cell in its own row. a page where nothing ran ci
 	collapses that column down to the timestamp alone.
 -->
-<div class="{className} md:grid md:gap-x-6 {columns}">
+<div class="{className} md:grid md:gap-x-xl {columns}">
 	{@render children()}
 </div>

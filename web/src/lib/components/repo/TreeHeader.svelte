@@ -21,11 +21,11 @@
 	const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
 </script>
 
-<div class="mb-2 flex items-center justify-between gap-2 typography-paragraph-regular md:mb-4">
-	<div class="flex min-w-0 items-center gap-3">
+<div class="mb-xs flex items-center justify-between gap-xs typography-paragraph-regular md:mb-md">
+	<div class="flex min-w-0 items-center gap-sm">
 		<RepoCrumbs {ownerHandle} {repoName} {ref} {path} />
 
-		<div class="flex items-center gap-2 typography-paragraph-small text-foreground-muted">
+		<div class="flex items-center gap-xs typography-paragraph-small text-foreground-muted">
 			{#if folders > 0}
 				<span>{plural(folders, "folder")}</span>
 			{/if}

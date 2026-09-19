@@ -27,7 +27,7 @@
 	const encodedRef = $derived(encodeURIComponent(ref));
 </script>
 
-<div class="flex flex-wrap items-center justify-between gap-3 pb-5">
+<div class="flex flex-wrap items-center justify-between gap-sm pb-lg">
 	<RefSelector
 		ownerHandle={repo.ownerHandle}
 		repoName={repo.name}
@@ -54,8 +54,8 @@
 		/>
 	</form>
 
-	<div class="flex w-full items-center justify-between gap-3 md:w-auto">
-		<div class="flex items-center gap-3 md:hidden">
+	<div class="flex w-full items-center justify-between gap-sm md:w-auto">
+		<div class="flex items-center gap-sm md:hidden">
 			<PanelHeader
 				compact
 				title="Commits"
