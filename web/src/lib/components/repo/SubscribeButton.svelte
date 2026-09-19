@@ -11,9 +11,8 @@
 	import { awaitDeletedRecord, awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup from "$lib/components/ui/ButtonGroup.svelte";
+	import ToggleFaces from "$lib/components/ui/ToggleFaces.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
-	import { CROSSFADE_DURATION, CROSSFADE_EASING } from "$lib/motion/spring";
-	import { prefersReducedMotion } from "svelte/motion";
 
 	interface Props {
 		repoDid: string;
@@ -110,88 +109,34 @@
 			toggling = false;
 		}
 	};
-
-	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
-	const face = $derived(error ? "err" : subscribed ? "on" : "off");
 </script>
 
 <Tooltip content={error ?? ""} disabled={!error}>
 	<ButtonGroup>
 		<Button
 			variant={error ? "danger" : "default"}
-			size="small"
 			insetShadow={true}
 			href={signedIn ? undefined : loginHref}
 			class="min-w-24"
 			onclick={signedIn ? toggle : undefined}
-			style="--swap: {fade}ms; --swap-ease: {CROSSFADE_EASING}"
 		>
-			<span class="faces grid size-4 shrink-0" data-face={face} aria-hidden="true">
-				<Eye class="face off size-4" />
-				<EyeFilled class="face on size-4" />
-				<TriangleAlert class="face err size-4" />
-			</span>
-			<span class="labels" data-on={subscribed} aria-hidden="true">
-				<span class="label off">Watch</span>
-				<span class="label on">Watching</span>
-			</span>
-			<span class="sr-only">{subscribed ? "Watching" : "Watch"}</span>
+			<ToggleFaces
+				on={subscribed}
+				failed={Boolean(error)}
+				offLabel="Watch"
+				onLabel="Watching"
+			>
+				{#snippet off(cls)}
+					<Eye class={cls} />
+				{/snippet}
+				{#snippet onIcon(cls)}
+					<EyeFilled class={cls} />
+				{/snippet}
+				{#snippet err(cls)}
+					<TriangleAlert class={cls} />
+				{/snippet}
+			</ToggleFaces>
 		</Button>
 	</ButtonGroup>
 </Tooltip>
 <span role="status" aria-live="polite" class="sr-only">{error ?? ""}</span>
-
-<style>
-	.faces :global(.face) {
-		grid-column: 1;
-		grid-row: 1;
-		opacity: 0;
-		scale: 0.92;
-		filter: blur(1px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			scale var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.faces[data-face="off"] :global(.off),
-	.faces[data-face="on"] :global(.on),
-	.faces[data-face="err"] :global(.err) {
-		opacity: 1;
-		scale: 1;
-		filter: blur(0);
-	}
-
-	/* only the visible word is in flow, so the box hugs it and the gap next to the icon
-	   stays honest; the button's min-width holds the widest arrangement so nothing beside
-	   it moves. keep that min-width in step if the labels ever change. */
-	.labels {
-		position: relative;
-	}
-
-	.label {
-		display: block;
-		white-space: nowrap;
-		opacity: 0;
-		translate: 0 3px;
-		filter: blur(1px);
-		transition:
-			opacity var(--swap) var(--swap-ease),
-			translate var(--swap) var(--swap-ease),
-			filter var(--swap) var(--swap-ease);
-	}
-
-	.labels[data-on="false"] .on,
-	.labels[data-on="true"] .off {
-		position: absolute;
-		top: 0;
-		left: 0;
-	}
-
-	.labels[data-on="false"] .off,
-	.labels[data-on="true"] .on {
-		opacity: 1;
-		translate: 0 0;
-		filter: blur(0);
-	}
-</style>
