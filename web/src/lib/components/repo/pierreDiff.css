@@ -164,8 +164,8 @@
 
 [data-expand-button] {
 	& > svg[data-icon] {
-		width: 14px;
-		height: 14px;
+		width: var(--diffs-font-size);
+		height: var(--diffs-font-size);
 	}
 }
 

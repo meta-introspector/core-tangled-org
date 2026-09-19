@@ -8,12 +8,12 @@
 	.markup > :first-child,
 	/* the wrapper hides the render's first child from the rule above, so repeat it inside */
 	.markup > [data-markup-key] > :first-child {
-		@apply mt-0;
+		@apply mt-none;
 	}
 
 	.markup > :last-child,
 	.markup > [data-markup-key] > :last-child {
-		@apply mb-0;
+		@apply mb-none;
 	}
 
 	.markup h1,
@@ -22,15 +22,15 @@
 	.markup h4,
 	.markup h5,
 	.markup h6 {
-		@apply mt-6 mb-3 font-medium text-foreground-default;
+		@apply mt-xl mb-sm font-medium text-foreground-default;
 	}
 
 	.markup h1 {
-		@apply border-b border-border-default pb-2 typography-heading-3;
+		@apply border-b border-border-default pb-xs typography-heading-3;
 	}
 
 	.markup h2 {
-		@apply border-b border-border-default pb-2 typography-heading-4;
+		@apply border-b border-border-default pb-xs typography-heading-4;
 	}
 
 	.markup h3 {
@@ -44,7 +44,7 @@
 	}
 
 	.markup a.anchor {
-		@apply ml-2 text-foreground-placeholder no-underline opacity-0 transition-opacity;
+		@apply ml-xs text-foreground-placeholder no-underline opacity-0 transition-opacity;
 	}
 
 	.markup :hover > a.anchor,
@@ -59,7 +59,7 @@
 	.markup pre,
 	.markup table,
 	.markup details {
-		@apply my-3;
+		@apply my-sm;
 	}
 
 	.markup a {
@@ -76,7 +76,7 @@
 
 	.markup ul,
 	.markup ol {
-		@apply pl-6;
+		@apply pl-xl;
 	}
 
 	.markup ul {
@@ -88,45 +88,45 @@
 	}
 
 	.markup li + li {
-		@apply mt-1;
+		@apply mt-2xs;
 	}
 
 	.markup li > ul,
 	.markup li > ol {
-		@apply my-1;
+		@apply my-2xs;
 	}
 
 	.markup dt {
-		@apply mt-3 font-semibold;
+		@apply mt-sm font-semibold;
 	}
 
 	.markup dd {
-		@apply pl-6;
+		@apply pl-xl;
 	}
 
 	.markup blockquote {
-		@apply border-l-2 border-border-strong pl-4 text-foreground-muted;
+		@apply border-l-2 border-border-strong pl-md text-foreground-muted;
 	}
 
 	.markup code {
-		@apply rounded bg-background-inset px-1 py-0.5 typography-monospace-small font-mono;
+		@apply rounded bg-background-inset px-2xs py-3xs typography-monospace-small font-mono;
 	}
 
 	.markup pre {
-		@apply overflow-x-auto rounded border border-border-default bg-background-inset p-3;
+		@apply overflow-x-auto rounded border border-border-default bg-background-inset p-sm;
 	}
 
 	/* pre above already has the padding and background, inline code would double it */
 	.markup pre code {
-		@apply bg-transparent p-0 typography-monospace-small font-mono;
+		@apply bg-transparent p-none typography-monospace-small font-mono;
 	}
 
 	.markup kbd {
-		@apply rounded border border-border-default bg-background-subtle px-1.5 py-0.5 typography-monospace-small font-mono;
+		@apply rounded border border-border-default bg-background-subtle px-1.5 py-3xs typography-monospace-small font-mono;
 	}
 
 	.markup hr {
-		@apply my-6 border-t border-border-default;
+		@apply my-xl border-t border-border-default;
 	}
 
 	.markup img,
@@ -140,7 +140,7 @@
 
 	.markup th,
 	.markup td {
-		@apply border border-border-default px-3 py-1.5 text-left;
+		@apply border border-border-default px-sm py-1.5 text-left;
 	}
 
 	.markup th {
@@ -152,18 +152,18 @@
 	}
 
 	.markup ul.task-list-container {
-		@apply list-none pl-0;
+		@apply list-none pl-none;
 	}
 
 	/* only the outermost list gives up its indent, a nested one still steps in */
 	.markup li > ul.task-list-container {
-		@apply pl-6;
+		@apply pl-xl;
 	}
 
 	/* the checkbox and its label stay in the inline flow, so a nested list still
 	   drops to its own line */
 	.markup input[type="checkbox"] {
-		@apply mr-1 translate-y-0.5;
+		@apply mr-2xs translate-y-0.5;
 	}
 
 	/* a footnote you jump to lands mid screen rather than up against the top */
@@ -176,7 +176,7 @@
 	}
 
 	.markup hr.footnotes-sep {
-		@apply mt-8;
+		@apply mt-2xl;
 	}
 
 	.markup section.footnotes {
@@ -185,7 +185,7 @@
 
 	/* github style alerts, `> [!NOTE]` and friends */
 	.markup .markdown-alert {
-		@apply my-3 border-l-2 border-border-default pl-4;
+		@apply my-sm border-l-2 border-border-default pl-md;
 	}
 
 	.markup .markdown-alert-title {
@@ -193,7 +193,7 @@
 	}
 
 	.markup .markdown-alert > :last-child {
-		@apply mb-0;
+		@apply mb-none;
 	}
 
 	.markup .markdown-alert-note {

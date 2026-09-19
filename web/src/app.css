@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@plugin "tw-easing-gradients";
 @import "./markup.css";
 @import "./pierre.css";
 @import "./logs.css";
@@ -32,6 +33,30 @@ html {
 		"Courier New", monospace;
 
 	--font-sans--font-feature-settings: "kern" 1, "liga" 1, "cv05" 1, "tnum" 1;
+
+	--font-weight-medium: 510;
+	--font-weight-semibold: 590;
+
+	--spacing-none: 0px;
+	--spacing-3xs: 0.125rem;
+	--spacing-2xs: 0.25rem;
+	--spacing-xs: 0.5rem;
+	--spacing-sm: 0.75rem;
+	--spacing-md: 1rem;
+	--spacing-lg: 1.25rem;
+	--spacing-xl: 1.5rem;
+	--spacing-2xl: 2rem;
+	--spacing-3xl: 2.5rem;
+	--spacing-4xl: 3rem;
+	--spacing-5xl: 4rem;
+
+	--container-*: initial;
+	--container-compact: 28rem;
+	--container-narrow: 32rem;
+	--container-medium: 42rem;
+	--container-wide: 48rem;
+	--container-page: 64rem;
+	--container-hero: 80rem;
 
 	--color-background-default: #ffffff;
 	--color-background-subtle: #f9fafb;
@@ -241,17 +266,17 @@ html {
 
 @utility typography-paragraph-large {
 	font-size: 1rem;
-	line-height: 1.6875rem;
+	line-height: 1.5rem;
 }
 
 @utility typography-paragraph-regular {
-	font-size: 0.875rem;
-	line-height: 1.5rem;
+	font-size: 0.8125rem;
+	line-height: 1.25rem;
 }
 
 @utility typography-paragraph-small {
 	font-size: 0.75rem;
-	line-height: 1.25rem;
+	line-height: 1rem;
 }
 
 @utility typography-paragraph-mini {
@@ -267,14 +292,14 @@ html {
 
 @utility typography-monospace-regular {
 	@apply font-mono;
-	font-size: 0.875rem;
-	line-height: 1.375rem;
+	font-size: 0.8125rem;
+	line-height: 1.25rem;
 }
 
 @utility typography-monospace-small {
 	@apply font-mono;
 	font-size: 0.75rem;
-	line-height: 1.25rem;
+	line-height: 1rem;
 }
 
 @utility popover-transition {
@@ -609,7 +634,7 @@ html {
 	@font-face {
 		font-family: "InterVariable";
 		src: url("/fonts/InterVariable.woff2") format("woff2-variations");
-		font-weight: 100 600;
+		font-weight: 100 900;
 		font-style: normal;
 		font-display: swap;
 	}
@@ -617,23 +642,7 @@ html {
 	@font-face {
 		font-family: "InterVariable";
 		src: url("/fonts/InterVariable-Italic.woff2") format("woff2-variations");
-		font-weight: 100 600;
-		font-style: italic;
-		font-display: swap;
-	}
-
-	@font-face {
-		font-family: "InterVariable";
-		src: url("/fonts/InterDisplay-Bold.woff2") format("woff2");
-		font-weight: bold;
-		font-style: normal;
-		font-display: swap;
-	}
-
-	@font-face {
-		font-family: "InterVariable";
-		src: url("/fonts/InterDisplay-BoldItalic.woff2") format("woff2");
-		font-weight: bold;
+		font-weight: 100 900;
 		font-style: italic;
 		font-display: swap;
 	}
@@ -786,8 +795,7 @@ html {
 	}
 
 	body {
-		@apply flex min-h-screen flex-col bg-background-canvas text-foreground-default transition-colors duration-150;
-		font-size: 14px;
+		@apply flex min-h-screen flex-col bg-background-canvas typography-paragraph-regular text-foreground-default transition-colors duration-150;
 	}
 
 	a {
