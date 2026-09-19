@@ -34,7 +34,7 @@ import {
 	type RepoRecord,
 	type ProfileRecord
 } from "$lib/api/records";
-import { getViewerVouch } from "$lib/api/graph";
+import { getViewerVouch, listNetworkVouches } from "$lib/api/graph";
 import type { SearchPage } from "$lib/api/search";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { VouchRecord } from "$lib/api/graph";
@@ -358,18 +358,13 @@ export interface VouchesPageOptions {
 	limit?: number;
 }
 
-// listNetworkVouches returns incoming and outgoing vouches interleaved in one
-// list; pagination is disabled for now, so fetch a single page
 export const fetchVouchesPage = async (
 	ctx: BobbinContext,
 	{ did, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
 ): Promise<VouchesPage> => {
 	const identity = cache ?? new IdentityCache(ctx);
-	const page = await fetchPage(ctx, "sh.tangled.graph.listNetworkVouches", {
-		actor: did as Did,
-		limit
-	});
-	const items = await resolveVouches(page.items, did, identity);
+	const page = await listNetworkVouches(ctx, [did], { limit });
+	const items = await resolveVouches(page.items[did] ?? [], did, identity);
 	return { items };
 };
 

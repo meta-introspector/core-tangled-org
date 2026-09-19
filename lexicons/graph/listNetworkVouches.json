@@ -4,25 +4,31 @@
   "defs": {
     "main": {
       "type": "query",
-      "description": "List vouches involving an actor as seen through a viewer's vouch network. Requires authentication.",
+      "description": "List vouches involving one or more actors as seen through a viewer's vouch network: vouches the viewer's network placed on an actor, and vouches an actor placed on the viewer's network. Requires authentication.",
       "parameters": {
         "type": "params",
-        "required": ["actor"],
+        "required": ["actors"],
         "properties": {
-          "actor": {
-            "type": "string",
-            "format": "did",
-            "description": "The DID of the profile whose network vouches to list."
+          "actors": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "did"
+            },
+            "minLength": 1,
+            "maxLength": 50,
+            "description": "DIDs of the profiles whose network vouches to list. At most 50 per request."
           },
           "cursor": {
             "type": "string",
-            "description": "Pagination cursor"
+            "description": "Pagination cursor. Only accepted when a single actor is requested."
           },
           "limit": {
             "type": "integer",
             "minimum": 1,
             "maximum": 100,
-            "default": 50
+            "default": 50,
+            "description": "Maximum number of vouches per actor."
           }
         }
       },
@@ -43,8 +49,13 @@
     },
     "listItem": {
       "type": "object",
-      "required": ["uri", "value"],
+      "required": ["actor", "uri", "value"],
       "properties": {
+        "actor": {
+          "type": "string",
+          "format": "did",
+          "description": "The requested actor this vouch involves."
+        },
         "uri": { "type": "string", "format": "at-uri" },
         "cid": { "type": "string", "format": "cid" },
         "value": {

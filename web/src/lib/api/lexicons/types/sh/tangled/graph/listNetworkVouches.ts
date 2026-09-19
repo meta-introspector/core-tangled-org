@@ -6,6 +6,10 @@ const _listItemSchema = /*#__PURE__*/ v.object({
   $type: /*#__PURE__*/ v.optional(
     /*#__PURE__*/ v.literal("sh.tangled.graph.listNetworkVouches#listItem"),
   ),
+  /**
+   * The requested actor this vouch involves.
+   */
+  actor: /*#__PURE__*/ v.didString(),
   cid: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.cidString()),
   uri: /*#__PURE__*/ v.resourceUriString(),
   /**
@@ -18,14 +22,20 @@ const _mainSchema = /*#__PURE__*/ v.query(
   {
     params: /*#__PURE__*/ v.object({
       /**
-       * The DID of the profile whose network vouches to list.
+       * DIDs of the profiles whose network vouches to list. At most 50 per request.
+       * @minLength 1
+       * @maxLength 50
        */
-      actor: /*#__PURE__*/ v.didString(),
+      actors: /*#__PURE__*/ v.constrain(
+        /*#__PURE__*/ v.array(/*#__PURE__*/ v.didString()),
+        [/*#__PURE__*/ v.arrayLength(1, 50)],
+      ),
       /**
-       * Pagination cursor
+       * Pagination cursor. Only accepted when a single actor is requested.
        */
       cursor: /*#__PURE__*/ v.optional(/*#__PURE__*/ v.string()),
       /**
+       * Maximum number of vouches per actor.
        * @minimum 1
        * @maximum 100
        * @default 50

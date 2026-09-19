@@ -53,7 +53,6 @@ use bobbin_types::sh_tangled::feed::comment::{
 use bobbin_types::sh_tangled::feed::reaction::{Reaction, ReactionRecord};
 use bobbin_types::sh_tangled::feed::star::{Star, StarRecord};
 use bobbin_types::sh_tangled::graph::follow::{Follow, FollowRecord};
-use bobbin_types::sh_tangled::graph::list_network_vouches::ListNetworkVouches;
 use bobbin_types::sh_tangled::graph::vouch::{Vouch, VouchRecord};
 use bobbin_types::sh_tangled::knot::member::{
     Member as KnotMember, MemberRecord as KnotMemberRecord,
@@ -1062,6 +1061,14 @@ struct RecordView<V> {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
+struct NetworkVouchItem<V> {
+    actor: Did<DefaultStr>,
+    #[serde(flatten)]
+    view: RecordView<V>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct CollaboratorListItem {
     subject: Did<DefaultStr>,
     added_by: Did<DefaultStr>,
@@ -1919,17 +1926,18 @@ where
         .try_filter_map(|view| async move { Ok(view) })
 }
 
-fn hydrate_record_stream<V>(
+fn hydrate_keyed_record_stream<K, V>(
     state: &AppState,
     nsid: Nsid<DefaultStr>,
-    items: Vec<EdgeItem>,
+    items: Vec<(K, EdgeItem)>,
     provenance: HitProvenance,
-) -> impl Stream<Item = Result<RecordView<V>, XrpcError>> + Send + 'static
+) -> impl Stream<Item = Result<(K, RecordView<V>), XrpcError>> + Send + 'static
 where
+    K: Send + 'static,
     V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
 {
     let owned = state.clone();
-    hydrate_stream(items, move |item| {
+    hydrate_stream(items, move |(key, item)| {
         let owned = owned.clone();
         let nsid = nsid.clone();
         async move {
@@ -1944,8 +1952,27 @@ where
                 owned.edges.remove_source(&uri);
             }
             drop_unhydratable(provenance, &nsid, &uri, result)
+                .map(|view| view.map(|view| (key, view)))
         }
     })
+}
+
+fn hydrate_record_stream<V>(
+    state: &AppState,
+    nsid: Nsid<DefaultStr>,
+    items: Vec<EdgeItem>,
+    provenance: HitProvenance,
+) -> impl Stream<Item = Result<RecordView<V>, XrpcError>> + Send + 'static
+where
+    V: serde::de::DeserializeOwned + Serialize + NormalizeRepoRefs + Send + 'static,
+{
+    hydrate_keyed_record_stream(
+        state,
+        nsid,
+        items.into_iter().map(|item| ((), item)).collect(),
+        provenance,
+    )
+    .map_ok(|(_, view)| view)
 }
 
 enum PagePhase {
@@ -2582,14 +2609,77 @@ async fn count_public_keys(
     count_for::<PublicKeyRecord>(&state, q).map(Json)
 }
 
-fn vouch_network(state: &AppState, actor: &SubjectRef) -> std::collections::HashSet<String> {
-    let vouch_by = nsid_static("sh.tangled.graph.vouch.by");
-    state
-        .edges
-        .sources_for(&EdgeKey::new(vouch_by, actor.clone()))
+struct NetworkVouchQuery {
+    actors: Vec<Did<DefaultStr>>,
+    start: PageCursor,
+    limit: PageLimit,
+}
+
+fn one_query_value(query: Option<&str>, key: &str) -> Result<Option<String>, XrpcError> {
+    let values = collect_repeated(query, key);
+    match values.as_slice() {
+        [] => Ok(None),
+        [value] => Ok(Some(value.clone())),
+        _ => Err(XrpcError::InvalidParams(format!(
+            "{key} may only be specified once"
+        ))),
+    }
+}
+
+fn parse_network_vouch_query(query: Option<&str>) -> Result<NetworkVouchQuery, XrpcError> {
+    let actors = collect_repeated(query, "actors");
+    if actors.is_empty() {
+        return Err(XrpcError::InvalidParams(
+            "at least one actor required".into(),
+        ));
+    }
+    if actors.len() > BULK_LIMIT {
+        return Err(XrpcError::InvalidParams(format!(
+            "at most {BULK_LIMIT} actors per request"
+        )));
+    }
+    let actors = actors
+        .iter()
+        .map(|actor| {
+            Did::<DefaultStr>::new_owned(actor)
+                .map_err(|_| XrpcError::InvalidParams(format!("invalid did: {actor}")))
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut seen = std::collections::HashSet::new();
+    let actors = actors
+        .into_iter()
+        .filter(|actor| seen.insert(actor.as_ref().to_owned()))
+        .collect::<Vec<_>>();
+    let cursor = one_query_value(query, "cursor")?;
+    if actors.len() > 1 && cursor.is_some() {
+        return Err(XrpcError::InvalidParams(
+            "cursor requires exactly one actor".into(),
+        ));
+    }
+    let limit = one_query_value(query, "limit")?
+        .map(|limit| {
+            limit
+                .parse::<u32>()
+                .map_err(|_| XrpcError::InvalidParams(format!("invalid limit: {limit}")))
+        })
+        .transpose()?;
+    Ok(NetworkVouchQuery {
+        actors,
+        start: parse_vouch_cursor(cursor.as_deref())?,
+        limit: parse_limit(limit)?,
+    })
+}
+
+fn vouch_network(edges: &EdgeStore, actor: &Did<DefaultStr>) -> std::collections::HashSet<String> {
+    edges
+        .sources_for(&EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch.by"),
+            SubjectRef::Did(actor.clone()),
+        ))
         .iter()
         .filter_map(|uri| Did::<DefaultStr>::new_owned(uri.rkey()?.as_ref()).ok())
-        .map(|did| did.as_ref().to_string())
+        .map(|did| did.as_ref().to_owned())
+        .chain(std::iter::once(actor.as_ref().to_owned()))
         .collect()
 }
 
@@ -2684,6 +2774,56 @@ fn paginate_vouches(
     items.truncate(limit);
     let next = has_more.then(|| items.last().unwrap().sort_token().encode_token());
     (items, next)
+}
+
+fn network_vouch_page(
+    edges: &EdgeStore,
+    actor: &Did<DefaultStr>,
+    network: &VouchNetworkFilter,
+    start: PageCursor,
+    limit: PageLimit,
+) -> (Vec<EdgeItem>, Option<String>) {
+    let received = vouch_items(
+        edges,
+        EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch"),
+            SubjectRef::Did(actor.clone()),
+        ),
+        VouchList::Received,
+        start,
+    )
+    .filter(|item| network.matches_author(item));
+    let sent = vouch_items(
+        edges,
+        EdgeKey::new(
+            nsid_static("sh.tangled.graph.vouch.by"),
+            SubjectRef::Did(actor.clone()),
+        ),
+        VouchList::Sent,
+        start,
+    )
+    .filter(|item| network.matches_subject(item));
+    paginate_vouches(merge_vouches(received, sent), limit)
+}
+
+fn network_vouch_pages(
+    edges: &EdgeStore,
+    actors: &[Did<DefaultStr>],
+    network: &VouchNetworkFilter,
+    start: PageCursor,
+    limit: PageLimit,
+) -> (Vec<(Did<DefaultStr>, EdgeItem)>, Option<String>) {
+    let single = actors.len() == 1;
+    let mut next_cursor = None;
+    let mut tagged = Vec::new();
+    for actor in actors {
+        let (items, cursor) = network_vouch_page(edges, actor, network, start, limit);
+        tagged.extend(items.into_iter().map(|item| (actor.clone(), item)));
+        if single {
+            next_cursor = cursor;
+        }
+    }
+    (tagged, next_cursor)
 }
 
 #[cfg(test)]
@@ -2852,60 +2992,176 @@ mod vouch_pagination_tests {
             PageCursor::After(PageToken::new(42, 0)),
         );
     }
+
+    fn vouch_edge(
+        kind: &'static str,
+        index_subject: &Did<DefaultStr>,
+        author: &Did<DefaultStr>,
+        record_subject: &Did<DefaultStr>,
+        micros: u64,
+    ) -> Edge {
+        Edge {
+            kind: nsid_static(kind),
+            subject: SubjectRef::Did(index_subject.clone()),
+            source: uri(format!(
+                "at://{author}/sh.tangled.graph.vouch/{record_subject}"
+            )),
+            sort_micros: micros,
+        }
+    }
+
+    #[test]
+    fn viewer_authored_direct_vouch_is_returned() {
+        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let viewer = did("did:plc:viewer");
+        let actor = did("did:plc:actor");
+        store.add(vouch_edge(
+            "sh.tangled.graph.vouch",
+            &actor,
+            &viewer,
+            &actor,
+            42,
+        ));
+        let network = VouchNetworkFilter::new(vouch_network(&store, &viewer));
+        let (items, _) = network_vouch_page(
+            &store,
+            &actor,
+            &network,
+            PageCursor::Start,
+            PageLimit::new(10).unwrap(),
+        );
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(source_authority_did(&items[0].uri), Some(viewer));
+    }
+
+    #[test]
+    fn sent_vouches_match_their_record_subject_against_the_network() {
+        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let actor = did("did:plc:actor");
+        let member = did("did:plc:member");
+        let outsider = did("did:plc:outsider");
+        store.add(vouch_edge(
+            "sh.tangled.graph.vouch.by",
+            &actor,
+            &actor,
+            &member,
+            42,
+        ));
+        store.add(vouch_edge(
+            "sh.tangled.graph.vouch.by",
+            &actor,
+            &actor,
+            &outsider,
+            41,
+        ));
+        let network = VouchNetworkFilter::new(HashSet::from([member.as_ref().to_owned()]));
+        let (items, _) = network_vouch_page(
+            &store,
+            &actor,
+            &network,
+            PageCursor::Start,
+            PageLimit::new(10).unwrap(),
+        );
+
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].uri.rkey().unwrap().as_ref(), member.as_ref());
+    }
+
+    #[test]
+    fn batch_tags_each_actor_and_applies_the_limit_per_actor() {
+        let store = EdgeStore::new(RuntimeHasher::from_seeds(1, 2, 3, 4));
+        let first = did("did:plc:first");
+        let second = did("did:plc:second");
+        let authors = [
+            did("did:plc:author1"),
+            did("did:plc:author2"),
+            did("did:plc:author3"),
+            did("did:plc:author4"),
+        ];
+        for (index, actor) in [first.clone(), second.clone()].iter().enumerate() {
+            for offset in 0..2 {
+                let author = &authors[index * 2 + offset];
+                store.add(vouch_edge(
+                    "sh.tangled.graph.vouch",
+                    actor,
+                    author,
+                    actor,
+                    10 - offset as u64,
+                ));
+            }
+        }
+        let query = parse_network_vouch_query(Some(
+            "actors=did%3Aplc%3Afirst&actors=did%3Aplc%3Asecond&limit=1",
+        ))
+        .unwrap();
+        let network = VouchNetworkFilter::new(
+            authors
+                .iter()
+                .map(|author| author.as_ref().to_owned())
+                .collect(),
+        );
+        let (items, cursor) =
+            network_vouch_pages(&store, &query.actors, &network, query.start, query.limit);
+
+        assert_eq!(
+            items
+                .iter()
+                .map(|(actor, _)| actor.clone())
+                .collect::<Vec<_>>(),
+            vec![first, second]
+        );
+        assert!(cursor.is_none());
+    }
+
+    #[test]
+    fn repeated_actors_collapse_into_one_group() {
+        let query = parse_network_vouch_query(Some(
+            "actors=did%3Aplc%3Afirst&actors=did%3Aplc%3Afirst&actors=did%3Aplc%3Asecond",
+        ))
+        .unwrap();
+
+        assert_eq!(
+            query.actors,
+            vec![did("did:plc:first"), did("did:plc:second")]
+        );
+    }
+
+    #[test]
+    fn cursor_is_rejected_for_multiple_actors() {
+        assert!(matches!(
+            parse_network_vouch_query(Some(
+                "actors=did%3Aplc%3Afirst&actors=did%3Aplc%3Asecond&cursor=42"
+            )),
+            Err(XrpcError::InvalidParams(_))
+        ));
+    }
 }
 
 async fn list_network_vouches(
     State(state): State<AppState>,
     ExtractOptionalServiceAuth(auth): ExtractOptionalServiceAuth,
-    XrpcQuery(q): XrpcQuery<ListNetworkVouches>,
+    RawQuery(query): RawQuery,
 ) -> Result<Response, XrpcError> {
-    let actor = SubjectRef::Did(q.actor.clone());
-    let limit = parse_limit(q.limit.and_then(|n| u32::try_from(n).ok()))?;
-    let start = parse_vouch_cursor(q.cursor.as_deref())?;
+    let q = parse_network_vouch_query(query.as_deref())?;
     let permit = state.heavy_permit()?;
     let vouch_nsid = nsid_static("sh.tangled.graph.vouch");
-
-    let viewer = auth
-        .as_ref()
-        .map(|auth| SubjectRef::Did(auth.did().into_static()));
-    let network = VouchNetworkFilter::new(
-        viewer
-            .as_ref()
-            .map(|viewer| vouch_network(&state, viewer))
-            .unwrap_or_default(),
-    );
-    let (page_items, next_cursor) = if network.is_empty() {
-        (Vec::new(), None)
-    } else {
-        let received = vouch_items(
-            &state.edges,
-            EdgeKey::new(vouch_nsid.clone(), actor.clone()),
-            VouchList::Received,
-            start,
-        )
-        .filter(|item| network.matches(item));
-        let sent = network
-            .contains(q.actor.as_ref())
-            .then(|| {
-                vouch_items(
-                    &state.edges,
-                    EdgeKey::new(nsid_static("sh.tangled.graph.vouch.by"), actor),
-                    VouchList::Sent,
-                    start,
-                )
-            })
-            .into_iter()
-            .flatten();
-        paginate_vouches(merge_vouches(received, sent), limit)
+    let (page_items, next_cursor) = match auth.as_ref() {
+        Some(auth) => {
+            let viewer = auth.did().into_static();
+            let network = VouchNetworkFilter::new(vouch_network(&state.edges, &viewer));
+            network_vouch_pages(&state.edges, &q.actors, &network, q.start, q.limit)
+        }
+        None => (Vec::new(), None),
     };
-
-    let views = hydrate_record_stream::<Vouch<DefaultStr>>(
+    let views = hydrate_keyed_record_stream::<_, Vouch<DefaultStr>>(
         &state,
         vouch_nsid,
         page_items,
         HitProvenance::Indexed,
-    );
-    Ok(json_stream::<RecordView<Vouch<DefaultStr>>, _>(
+    )
+    .map_ok(|(actor, view)| NetworkVouchItem { actor, view });
+    Ok(json_stream::<NetworkVouchItem<Vouch<DefaultStr>>, _>(
         "items",
         views,
         paged_tail(next_cursor, None),

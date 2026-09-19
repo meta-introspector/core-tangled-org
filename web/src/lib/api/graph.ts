@@ -214,20 +214,56 @@ export const deleteVouch = async (
 	await deleteRecord(agent, VOUCH_COLLECTION, subject);
 	return { uri };
 };
+export type NetworkVouchItem = Omit<ShTangledGraphListNetworkVouches.ListItem, "value"> & {
+	value: VouchRecord;
+};
+
+export interface NetworkVouchesByActor {
+	items: Record<string, NetworkVouchItem[]>;
+	cursor?: string;
+}
+
+export const listNetworkVouches = async (
+	ctx: BobbinContext,
+	actors: readonly string[],
+	options: { limit?: number; cursor?: string } = {}
+): Promise<NetworkVouchesByActor> => {
+	const unique = [...new Set(actors)];
+	if (options.cursor && unique.length !== 1) {
+		throw new Error("A vouch cursor requires exactly one actor");
+	}
+	const groups = Object.fromEntries(unique.map((actor) => [actor, [] as NetworkVouchItem[]]));
+	const pages = await Promise.all(
+		Array.from({ length: Math.ceil(unique.length / 50) }, (_, index) =>
+			jsonGet<ShTangledGraphListNetworkVouches.$output>(
+				ctx,
+				"sh.tangled.graph.listNetworkVouches",
+				{
+					actors: unique.slice(index * 50, (index + 1) * 50) as Did[],
+					limit: options.limit,
+					cursor: options.cursor
+				} satisfies ShTangledGraphListNetworkVouches.$params
+			)
+		)
+	);
+	for (const page of pages) {
+		for (const item of page.items) groups[item.actor]?.push(item as NetworkVouchItem);
+	}
+	return { items: groups, cursor: pages[0]?.cursor };
+};
+
 export const getViewerVouch = async (
 	ctx: BobbinContext,
 	viewer: string,
 	subject: string
 ): Promise<VouchInput | null> => {
-	const { items } = await jsonGet<ShTangledGraphListNetworkVouches.$output>(
-		ctx,
-		"sh.tangled.graph.listNetworkVouches",
-		{ actor: viewer as Did, limit: 100 } satisfies ShTangledGraphListNetworkVouches.$params
-	);
-	const match = items.find(
+	const { items } = await listNetworkVouches(ctx, [subject], { limit: 100 });
+	const match = items[subject]?.find(
 		(item) => didFromUri(item.uri) === viewer && rkeyFromUri(item.uri) === subject
 	);
 	if (!match) return null;
-	const value = match.value as VouchRecord;
-	return { kind: value.kind === "denounce" ? "denounce" : "vouch", reason: value.reason };
+	return {
+		kind: match.value.kind === "denounce" ? "denounce" : "vouch",
+		reason: match.value.reason
+	};
 };

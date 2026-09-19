@@ -16,8 +16,10 @@ const (
 
 // GraphListNetworkVouches_ListItem is a "listItem" in the sh.tangled.graph.listNetworkVouches schema.
 type GraphListNetworkVouches_ListItem struct {
-	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
-	Uri string  `json:"uri" cborgen:"uri"`
+	// actor: The requested actor this vouch involves.
+	Actor string  `json:"actor" cborgen:"actor"`
+	Cid   *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
+	Uri   string  `json:"uri" cborgen:"uri"`
 	// value: Embedded sh.tangled.graph.vouch record
 	Value *util.LexiconTypeDecoder `json:"value" cborgen:"value"`
 }
@@ -30,13 +32,14 @@ type GraphListNetworkVouches_Output struct {
 
 // GraphListNetworkVouches calls the XRPC method "sh.tangled.graph.listNetworkVouches".
 //
-// actor: The DID of the profile whose network vouches to list.
-// cursor: Pagination cursor
-func GraphListNetworkVouches(ctx context.Context, c util.LexClient, actor string, cursor string, limit int64) (*GraphListNetworkVouches_Output, error) {
+// actors: DIDs of the profiles whose network vouches to list. At most 50 per request.
+// cursor: Pagination cursor. Only accepted when a single actor is requested.
+// limit: Maximum number of vouches per actor.
+func GraphListNetworkVouches(ctx context.Context, c util.LexClient, actors []string, cursor string, limit int64) (*GraphListNetworkVouches_Output, error) {
 	var out GraphListNetworkVouches_Output
 
 	params := map[string]interface{}{}
-	params["actor"] = actor
+	params["actors"] = actors
 	if cursor != "" {
 		params["cursor"] = cursor
 	}
