@@ -67,7 +67,7 @@
 
 <Story name="CodeFile">
 	{#snippet template(args)}
-		<div class="mx-auto w-full max-w-5xl py-6">
+		<div class="mx-auto w-full max-w-page py-xl">
 			<StringView {...args} />
 		</div>
 	{/snippet}

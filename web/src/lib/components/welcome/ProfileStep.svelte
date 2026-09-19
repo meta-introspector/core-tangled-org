@@ -3,9 +3,9 @@
 
 	export const avatarPicker = tv({
 		slots: {
-			label: "flex size-40 cursor-pointer flex-col items-center justify-center gap-1 overflow-hidden rounded-full border border-border-default text-foreground-subtle transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-border-focus hover:bg-background-subtle",
+			label: "flex size-40 cursor-pointer flex-col items-center justify-center gap-2xs overflow-hidden rounded-full border border-border-default text-foreground-subtle transition-colors focus-within:outline-2 focus-within:outline-offset-2 focus-within:outline-border-focus hover:bg-background-subtle",
 			image: "size-full rounded-full object-cover",
-			placeholder: "flex flex-col items-center justify-center gap-1"
+			placeholder: "flex flex-col items-center justify-center gap-2xs"
 		}
 	});
 
@@ -53,10 +53,10 @@
 	};
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-xl">
 	<StepHeader title="Welcome!" subtitle="Let's set up your profile. All fields are optional." />
 
-	<div class="flex flex-col gap-6 md:flex-row">
+	<div class="flex flex-col gap-xl md:flex-row">
 		<div class="flex shrink-0 justify-center md:block">
 			<label class={slot.label()}>
 				{#if draft.avatarPreview}
@@ -84,13 +84,13 @@
 			<p
 				id={pictureErrorId}
 				role="status"
-				class="mt-2 typography-paragraph-small text-foreground-danger"
+				class="mt-xs typography-paragraph-small text-foreground-danger"
 			>
 				{pictureError ?? ""}
 			</p>
 		</div>
 
-		<div class="flex min-w-0 flex-1 flex-col gap-4">
+		<div class="flex min-w-0 flex-1 flex-col gap-md">
 			<Field label="Bio" labelCase="normal">
 				{#snippet children({ id })}
 					<Input

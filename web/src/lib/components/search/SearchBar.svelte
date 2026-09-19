@@ -14,7 +14,7 @@
 	let { type, query = $bindable(), placeholder, mono = false }: Props = $props();
 </script>
 
-<form method="GET" class="flex items-center gap-2">
+<form method="GET" class="flex items-center gap-xs">
 	{#if type}
 		<input type="hidden" name="type" value={type} />
 	{/if}

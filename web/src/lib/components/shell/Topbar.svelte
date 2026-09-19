@@ -3,20 +3,21 @@
 
 	export const topbar = tv({
 		slots: {
-			nav: "h-11.5 w-full px-5",
-			row: "flex h-full items-center justify-between gap-4",
-			brand: "flex shrink-0 items-center gap-2",
-			logo: "flex shrink-0 items-center gap-2 no-underline hover:no-underline",
+			nav: "h-10 w-full px-lg",
+			row: "flex h-full items-center justify-between gap-md",
+			brand: "flex shrink-0 items-center gap-xs",
+			logo: "flex shrink-0 items-center gap-xs no-underline hover:no-underline",
 			wordmark: "hidden sm:inline-flex",
 			mark: "inline-flex sm:hidden",
 			actions: "flex items-center",
 			action: "flex items-center",
-			divider: "mx-2 hidden h-6 w-px self-center rounded-md bg-background-inset md:block",
+			divider: "hidden h-6 w-px self-center rounded-md bg-background-inset md:block",
 			link: "flex items-center text-foreground-default transition-colors hover:text-foreground-muted",
-			identity: "flex items-center gap-1",
+			identity: "flex items-center gap-2xs",
 			ball: "flex size-8 items-center justify-center rounded-full border border-border-default bg-background-inset text-foreground-placeholder md:size-5",
 			bar: "hidden h-4 w-24 rounded-sm bg-background-inset md:block",
-			switchHeader: "border-b-0 px-2 py-1.5 typography-paragraph-small text-foreground-muted",
+			switchHeader:
+				"border-b-0 px-xs py-1.5 typography-paragraph-small text-foreground-muted",
 			addBall:
 				"flex size-5.25 shrink-0 items-center justify-center rounded-full bg-background-muted text-foreground-default"
 		},
@@ -25,7 +26,7 @@
 				marketing: { actions: "gap-3.5" },
 				app: {
 					nav: "border-b border-border-default bg-background-default",
-					actions: "gap-2"
+					actions: "gap-xs"
 				}
 			}
 		}
@@ -88,7 +89,7 @@
 		<div class={style.brand()}>
 			<a href={resolve("/")} class={style.logo()}>
 				<span class={style.wordmark()}>
-					<Logo wordmark alpha class="h-6.5" />
+					<Logo wordmark alpha class="h-6" />
 				</span>
 				<span class={style.mark()}>
 					<img src="/logos/dolly.svg" alt="tangled" class="size-8" />
@@ -102,9 +103,14 @@
 
 				<span class="typography-paragraph-small text-foreground-muted">or</span>
 
-				<Button variant="primary" href={resolve("/signup")} insetShadow={true}>
-					<span>Join now</span>
-					<ArrowRight class="size-3" aria-hidden="true" />
+				<Button
+					variant="primary"
+					href={resolve("/signup")}
+					insetShadow={true}
+					icon={ArrowRight}
+					iconSide="right"
+				>
+					Join now
 				</Button>
 			{:else}
 				{#if user || loading}
@@ -215,7 +221,7 @@
 							>
 						</Dropdown>
 					{:else}
-						<div class={style.identity({ class: "gap-2" })}>
+						<div class={style.identity({ class: "gap-xs" })}>
 							<Button variant="ghost" size="small" href={appPath(loginHref)}
 								>Login</Button
 							>

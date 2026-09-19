@@ -40,8 +40,8 @@
 	const timeLabel = $derived(`Created ${compactRelativeTime(string.createdAt)}`);
 </script>
 
-<div class="flex flex-col gap-6">
-	<div class="px-4">
+<div class="flex flex-col gap-xl">
+	<div class="px-md">
 		<StringHeader
 			{ownerHandle}
 			{ownerDid}

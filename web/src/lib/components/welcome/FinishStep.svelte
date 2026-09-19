@@ -3,10 +3,11 @@
 
 	export const tile = tv({
 		slots: {
-			root: "flex flex-col gap-2 rounded-sm border border-border-default p-4",
-			heading: "flex items-center gap-2 typography-paragraph-regular text-foreground-default",
+			root: "flex flex-col gap-xs rounded-sm border border-border-default p-md",
+			heading:
+				"flex items-center gap-xs typography-paragraph-regular text-foreground-default",
 			body: "flex-1 typography-paragraph-small text-foreground-muted",
-			action: "ml-auto flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
+			action: "ml-auto flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
 		},
 		variants: {
 			span: {
@@ -16,7 +17,7 @@
 			},
 			link: {
 				true: {
-					root: "flex-1 gap-1 no-underline transition-colors hover:bg-background-subtle hover:no-underline"
+					root: "flex-1 gap-2xs no-underline transition-colors hover:bg-background-subtle hover:no-underline"
 				},
 				false: { root: "" }
 			}
@@ -115,16 +116,16 @@
 	];
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-xl">
 	<StepHeader title="You're all set!" subtitle="Here are a few things to explore next:" />
 
-	<div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+	<div class="grid grid-cols-1 gap-sm sm:grid-cols-2">
 		<div class={tile({ span: "full" }).root()} in:fly={tileTransition(0)}>
 			{@render heading(BookMarked, "Create a repository")}
 			<p class={slot.body()}>Kick things off by creating your first repository.</p>
 			<a href={newRepoHref} class={slot.action()}>
 				Create
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+				<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 			</a>
 		</div>
 
@@ -137,7 +138,7 @@
 			</p>
 			<a href={coreHref} class={slot.action()}>
 				Contribute
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+				<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 			</a>
 		</div>
 
@@ -152,13 +153,13 @@
 					class={slot.action()}
 				>
 					Read the docs
-					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+					<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 				</a>
 			</div>
 		{/each}
 	</div>
 
-	<ul class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+	<ul class="grid grid-cols-1 gap-sm sm:grid-cols-3">
 		{#each community as link, i (link.title)}
 			<li class="flex" in:fly={tileTransition(4 + i)}>
 				<a
@@ -178,7 +179,7 @@
 {#snippet heading(icon: Component<SvelteHTMLElements["svg"]>, title: string)}
 	{@const Icon = icon}
 	<span class={slot.heading()}>
-		<Icon class="size-4 shrink-0" aria-hidden="true" />
+		<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 		{title}
 	</span>
 {/snippet}

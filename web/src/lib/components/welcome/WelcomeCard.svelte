@@ -3,14 +3,14 @@
 
 	export const welcomeCard = tv({
 		slots: {
-			root: "overflow-hidden rounded-sm border border-border-default bg-background-default shadow-xs",
-			header: "border-b border-border-default px-6 py-5",
+			root: "overflow-hidden rounded-sm border border-border-default bg-background-default",
+			header: "border-b border-border-default px-xl py-lg",
 			body: "grid overflow-hidden",
 			// self-start keeps the pane at its content height: once the body carries a
 			// measured height the grid row would otherwise stretch the pane to match it,
 			// and measuring that back is a loop that never moves
-			pane: "col-start-1 row-start-1 min-w-0 self-start p-6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
-			footer: "flex items-center justify-between gap-4 border-t border-border-default px-6 py-4"
+			pane: "col-start-1 row-start-1 min-w-0 self-start p-xl focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+			footer: "flex items-center justify-between gap-md border-t border-border-default px-xl py-md"
 		}
 	});
 

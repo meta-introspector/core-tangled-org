@@ -3,8 +3,8 @@
 
 	export const accountSelector = tv({
 		slots: {
-			chevron: "size-3 shrink-0",
-			header: "px-2 py-1.5 font-medium"
+			chevron: "size-3.5 shrink-0",
+			header: "px-xs py-1.5 font-medium"
 		}
 	});
 </script>
