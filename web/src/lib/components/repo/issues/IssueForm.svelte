@@ -15,6 +15,7 @@
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
@@ -114,17 +115,19 @@
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
 
-<form onsubmit={save.run} class="flex flex-col gap-4">
-	<div class="flex flex-col gap-1.5">
-		<label for="issue-title" class="typography-paragraph-small text-foreground-default"
-			>Title</label
-		>
-		<Input id="issue-title" name="title" required bind:value={title} disabled={save.loading} />
-	</div>
+<form onsubmit={save.run} class="flex flex-col gap-md">
+	<Field label="Title" for="issue-title" required>
+		<Input
+			id="issue-title"
+			name="title"
+			required
+			placeholder="One-line summary of your issue."
+			bind:value={title}
+			disabled={save.loading}
+		/>
+	</Field>
 
-	<div class="flex flex-col gap-1.5">
-		<span class="typography-paragraph-small text-foreground-default">Body</span>
-
+	<Field label="Body" for="issue-body">
 		<MarkdownEditor
 			id="issue-body"
 			name="body"
@@ -134,11 +137,11 @@
 			bind:value={body}
 			disabled={save.loading}
 		/>
-	</div>
+	</Field>
 
 	<ErrorAlert label={save.error} />
 
-	<div class="flex items-center justify-end gap-2">
+	<div class="flex items-center justify-end gap-xs">
 		{#if mode === "create"}
 			<AccountSelector
 				{accounts}

@@ -105,18 +105,18 @@
 		oncancel={() => (editing = false)}
 	/>
 {:else}
-	<div class="flex flex-col gap-6">
-		<header class="flex flex-col gap-3">
-			<div class="flex flex-wrap items-center gap-2">
+	<div class="flex flex-col gap-xl">
+		<header class="flex flex-col gap-sm">
+			<div class="flex flex-wrap items-center gap-xs">
 				<h1 class="flex-1 typography-paragraph-large">
 					<span class="font-medium">{ticket.title}</span>
 					<span class="typography-monospace-large text-foreground-muted"
 						>#{ticket.rkey}</span
 					>
 				</h1>
-				<div class="ml-auto flex items-center gap-2 self-start">
+				<div class="ml-auto flex items-center gap-xs self-start">
 					{#if extraActions}
-						<div class="flex items-center gap-2">
+						<div class="flex items-center gap-xs">
 							{@render extraActions()}
 						</div>
 					{/if}

@@ -8,8 +8,8 @@
 		repoName: string;
 		ticket: IssueSummary | PullSummary;
 		isPull?: boolean;
+		rounded?: CardVariants["rounded"];
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 	}
 
@@ -18,12 +18,12 @@
 		repoName,
 		ticket,
 		isPull = false,
+		rounded = true,
 		border = true,
-		shadow = false,
 		background = true
 	}: Props = $props();
 </script>
 
-<Card {border} {shadow} {background}>
+<Card {rounded} {border} {background}>
 	<TicketCardContent {ownerHandle} {repoName} {ticket} {isPull} />
 </Card>

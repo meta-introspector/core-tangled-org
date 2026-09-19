@@ -87,9 +87,7 @@
 		class="w-auto"
 	>
 		{#snippet trigger({ props })}
-			<div
-				class="opacity-0 transition group-hover/assignee:opacity-100 focus-within:opacity-100"
-			>
+			<div class="transition focus-within:opacity-100">
 				<Button
 					{...props}
 					variant="ghost"
@@ -102,10 +100,10 @@
 	</Combobox>
 {/snippet}
 
-<div class="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-foreground-muted">
+<div class="flex flex-wrap items-center gap-x-xs gap-y-1.5 text-foreground-muted">
 	<TicketStatePill {isPull} {state} />
 
-	<span class="group/assignee ml-1 flex items-center gap-1.5">
+	<span class="ml-2xs flex items-center gap-1.5">
 		{#if openedBy}
 			{assignee && assignedToAuthor ? "opened by and assigned to" : "opened by"}
 		{/if}
@@ -117,7 +115,7 @@
 
 	{#if assignee && !assignedToAuthor}
 		<Separator variant="dot" />
-		<span class="group/assignee flex items-center gap-1.5">
+		<span class="flex items-center gap-1.5">
 			assigned to
 			{@render person(assignee)}
 			{#if canEditAssignee}
@@ -131,7 +129,7 @@
 
 	{#if targetBranch}
 		<Separator variant="dot" />
-		<span class="ml-1">
+		<span class="ml-2xs">
 			targeting
 			{#if targetBranchHref}
 				<Link href={targetBranchHref} variant="inherit"><Tag>{targetBranch}</Tag></Link>

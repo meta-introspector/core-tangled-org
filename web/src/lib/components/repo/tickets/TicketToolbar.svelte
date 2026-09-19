@@ -8,6 +8,7 @@
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import ListToolbar from "$lib/components/ui/ListToolbar.svelte";
 	import TicketSearch from "$lib/components/repo/tickets/TicketSearch.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
@@ -37,59 +38,60 @@
 	const base = $derived(`/${ownerHandle}/${repoName}/${isPull ? "pulls" : "issues"}`);
 </script>
 
-<div class="grid grid-cols-[auto_1fr_auto] gap-2">
-	<div class="col-span-3 sm:col-span-1 sm:col-start-2">
+<ListToolbar>
+	{#snippet search()}
 		<TicketSearch {isPull} />
-	</div>
+	{/snippet}
 
-	<ButtonGroup class="sm:row-start-1">
-		<Button
-			href={resolve(`${base}?state=open` as "/")}
-			{...segmentProps(state === "open")}
-			size="small"
-			icon={isPull ? GitPullRequest : CircleDot}
-		>
-			<span>
-				<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
-				Open
-			</span>
-		</Button>
-		{#if isPull}
+	{#snippet filters()}
+		<ButtonGroup>
 			<Button
-				href={resolve(`${base}?state=merged` as "/")}
-				{...segmentProps(state === "merged")}
-				size="small"
-				icon={GitMerge}
+				href={resolve(`${base}?state=open` as "/")}
+				{...segmentProps(state === "open")}
+				icon={isPull ? GitPullRequest : CircleDot}
 			>
 				<span>
-					<span class="hidden sm:inline">{@render pendingCount(mergedCount ?? 0)}</span>
-					Merged
+					<span class="hidden sm:inline">{@render pendingCount(openCount)}</span>
+					Open
 				</span>
 			</Button>
-		{/if}
-		<Button
-			href={resolve(`${base}?state=closed` as "/")}
-			{...segmentProps(state === "closed")}
-			size="small"
-			icon={isPull ? GitPullRequestClosed : Ban}
-		>
-			<span>
-				<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
-				Closed
-			</span>
-		</Button>
-	</ButtonGroup>
+			{#if isPull}
+				<Button
+					href={resolve(`${base}?state=merged` as "/")}
+					{...segmentProps(state === "merged")}
+					icon={GitMerge}
+				>
+					<span>
+						<span class="hidden sm:inline"
+							>{@render pendingCount(mergedCount ?? 0)}</span
+						>
+						Merged
+					</span>
+				</Button>
+			{/if}
+			<Button
+				href={resolve(`${base}?state=closed` as "/")}
+				{...segmentProps(state === "closed")}
+				icon={isPull ? GitPullRequestClosed : Ban}
+			>
+				<span>
+					<span class="hidden sm:inline">{@render pendingCount(closedCount)}</span>
+					Closed
+				</span>
+			</Button>
+		</ButtonGroup>
+	{/snippet}
 
-	<Button
-		href={resolve(`${base}/new` as "/")}
-		variant="primary"
-		size="small"
-		icon={Plus}
-		class="col-start-3 row-start-2 sm:row-start-1"
-	>
-		New
-	</Button>
-</div>
+	{#snippet trailing()}
+		<Button
+			href={resolve(`${base}/new` as "/")}
+			variant="primary"
+			insetShadow
+			icon={Plus}
+			class="h-full">New</Button
+		>
+	{/snippet}
+</ListToolbar>
 
 {#snippet pendingCount(value: number | Promise<number>)}
 	<Pending>
