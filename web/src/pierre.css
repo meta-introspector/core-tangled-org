@@ -23,8 +23,8 @@
 
 :root diffs-container {
 	--diffs-font-family: var(--font-mono);
-	--diffs-font-size: 0.875rem;
-	--diffs-line-height: 1.5;
+	--diffs-font-size: 0.8125rem;
+	--diffs-line-height: calc(20 / 13);
 	color-scheme: light dark;
 	--diffs-light-bg: var(--color-background-default);
 	--diffs-dark-bg: var(--color-background-default);
