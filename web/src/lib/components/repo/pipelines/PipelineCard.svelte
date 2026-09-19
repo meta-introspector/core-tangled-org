@@ -9,7 +9,6 @@
 		pipeline: PipelineSummary;
 		rounded?: CardVariants["rounded"];
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		/** fork repo did -> `owner/name`, streams in behind the list */
 		forkLabels?: Record<string, string> | Promise<Record<string, string>>;
@@ -21,7 +20,6 @@
 		pipeline,
 		rounded = true,
 		border = true,
-		shadow = false,
 		background = true,
 		forkLabels
 	}: Props = $props();
@@ -30,10 +28,9 @@
 <Card
 	{rounded}
 	{border}
-	{shadow}
 	{background}
 	padding="small"
-	class="px-4 md:flex md:flex-row md:items-center md:justify-between"
+	class="px-md md:flex md:flex-row md:items-center md:justify-between"
 >
 	<PipelineCardContent {ownerHandle} {repoName} {pipeline} {forkLabels} />
 </Card>

@@ -4,10 +4,10 @@
 	export const workflowSteps = tv({
 		slots: {
 			list: "flex flex-col",
-			row: "flex h-9 items-center gap-2.5 rounded-sm px-2 text-left",
+			row: "flex h-9 items-center gap-2.5 rounded-sm px-xs text-left",
 			name: "min-w-0 flex-1 truncate",
 			duration:
-				"shrink-0 typography-monospace-regular text-foreground-muted tabular-nums transition-opacity duration-150 motion-reduce:transition-none"
+				"shrink-0 typography-monospace-regular font-normal text-foreground-muted tabular-nums transition-opacity duration-150 motion-reduce:transition-none"
 		},
 		variants: {
 			interactive: {

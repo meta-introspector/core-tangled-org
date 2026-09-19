@@ -4,7 +4,7 @@
 	import WorkflowView from "$lib/components/repo/pipelines/WorkflowView.svelte";
 	import { isLive } from "$lib/components/repo/pipelines/pipeline";
 	import { LogStream } from "$lib/components/repo/pipelines/logStream.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import { createSpindleClient, getPipeline, toPipelineSummary } from "$lib/api/spindle";
 	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
@@ -56,11 +56,11 @@
 	});
 </script>
 
-<TabPanel padded={false} class="flex flex-col gap-2 p-4">
+<Card padding="none" class="flex flex-col gap-xs p-md">
 	<PipelineCardContent {ownerHandle} {repoName} pipeline={currentPipeline} link={true} />
-</TabPanel>
+</Card>
 
-<div class="mt-2">
+<div class="mt-xs">
 	<!-- the log view carries per-run state — what the reader folded, which steps it has
 	     already seen settle, whether the run was live when it opened — and step ids
 	     repeat across workflows, so switching workflow has to hand it a clean slate -->

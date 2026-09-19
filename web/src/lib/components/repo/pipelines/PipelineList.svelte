@@ -8,6 +8,7 @@
 	import { pollPipelineCollection } from "$lib/components/repo/pipelines/livePipelines";
 	import { untrack } from "svelte";
 	import type { Did } from "@atcute/lexicons";
+	import { listRows } from "$lib/components/ui/ListPanel.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -71,7 +72,7 @@
 </script>
 
 {#if current.length > 0}
-	<div class="flex flex-col divide-y divide-border-default">
+	<div class={listRows}>
 		{#each current as pipeline (pipeline.id)}
 			<PipelineCard
 				{ownerHandle}

@@ -7,15 +7,15 @@
 			viewport: "overflow-y-auto rounded-sm typography-monospace-regular",
 			sizer: "relative w-full",
 			row: "absolute top-0 left-0 flex w-full",
-			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-2 rounded-t border-x border-t border-border-default bg-background-default px-3 text-left font-sans typography-paragraph-regular",
-			chevron: "size-4 shrink-0 text-foreground-muted",
+			header: "sticky top-0 z-10 flex w-full cursor-pointer items-center gap-xs rounded-t border-x border-t border-border-default bg-background-default px-sm text-left font-sans typography-paragraph-regular",
+			chevron: "size-3.5 shrink-0 text-foreground-muted",
 			name: "truncate text-foreground-default",
 			elapsed: "ml-auto shrink-0 text-foreground-subtle tabular-nums",
-			body: "w-full min-w-0 border-x border-border-default bg-background-default px-3",
+			body: "w-full min-w-0 border-x border-border-default bg-background-default px-sm",
 			command: "break-all whitespace-pre-wrap text-foreground-info",
 			line: "break-all whitespace-pre-wrap text-foreground-default",
-			empty: "flex items-center justify-center gap-2 rounded-sm border border-border-default bg-background-default p-12 text-base text-foreground-muted italic",
-			status: "flex items-center gap-2 px-1 py-2 text-foreground-muted"
+			empty: "flex items-center justify-center gap-xs rounded-sm border border-border-default bg-background-default p-4xl typography-paragraph-large text-foreground-muted italic",
+			status: "flex items-center gap-xs px-2xs py-xs text-foreground-muted"
 		},
 		variants: {
 			// closed step rounds both ends
@@ -519,7 +519,7 @@
 {/if}
 
 {#if error}
-	<Error label={error} class="mt-2" />
+	<Error label={error} class="mt-xs" />
 {:else if status === "connecting" && steps.length > 0}
-	<div class={classes().status()}><Spinner class="size-4" /> Reconnecting to the spindle</div>
+	<div class={classes().status()}><Spinner class="size-3.5" /> Reconnecting to the spindle</div>
 {/if}

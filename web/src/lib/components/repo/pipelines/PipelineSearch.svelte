@@ -5,7 +5,7 @@
 		slots: {
 			form: "flex w-full",
 			field: "relative flex w-full items-center",
-			input: "w-full",
+			input: "h-full w-full",
 			clear: "absolute right-0.5"
 		},
 		variants: {
@@ -64,7 +64,6 @@
 			<Button
 				type="button"
 				variant="ghost"
-				size="small"
 				icon={X}
 				onclick={clear}
 				aria-label="Clear search"

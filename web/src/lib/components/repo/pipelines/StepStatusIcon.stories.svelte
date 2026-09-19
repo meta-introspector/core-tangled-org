@@ -30,7 +30,7 @@
 <Story name="Error" args={{ status: "error" }} />
 <Story name="Cycling">
 	{#snippet template()}
-		<div class="flex items-center gap-2 font-sans typography-paragraph-regular">
+		<div class="flex items-center gap-xs font-sans typography-paragraph-regular">
 			<StepStatusIcon status={cycling} />
 			<span class="text-foreground-muted">{cycling}</span>
 		</div>

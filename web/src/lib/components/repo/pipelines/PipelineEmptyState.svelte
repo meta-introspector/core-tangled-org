@@ -3,13 +3,13 @@
 
 	export const pipelineEmptyState = tv({
 		slots: {
-			root: "flex flex-col items-center gap-6 px-6 py-12 text-center",
+			root: "flex flex-col items-center gap-xl px-xl py-4xl text-center",
 			icon: "size-16 text-foreground-disabled",
-			intro: "flex flex-col gap-2",
+			intro: "flex flex-col gap-xs",
 			heading: "typography-paragraph-large text-foreground-subtle",
-			body: "max-w-md typography-paragraph-small text-foreground-muted",
-			steps: "flex max-w-md flex-col gap-3 text-left",
-			step: "flex items-start gap-3",
+			body: "max-w-compact typography-paragraph-small text-foreground-muted",
+			steps: "flex max-w-compact flex-col gap-sm text-left",
+			step: "flex items-start gap-sm",
 			badge: "flex size-6 shrink-0 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-semibold text-foreground-default",
 			stepBody: "typography-paragraph-small text-foreground-muted",
 			link: "text-foreground-default underline hover:no-underline"

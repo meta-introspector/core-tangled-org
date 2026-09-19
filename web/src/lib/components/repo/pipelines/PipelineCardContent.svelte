@@ -3,19 +3,19 @@
 
 	export const pipelineCardContent = tv({
 		slots: {
-			header: "flex items-start justify-between gap-3 pb-2 md:pb-0",
-			trigger: "flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1",
-			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-1 text-foreground-default",
-			triggerIcon: "size-4 shrink-0 text-foreground-muted",
+			header: "flex items-start justify-between gap-sm pb-xs md:pb-none",
+			trigger: "flex min-w-0 flex-wrap items-center gap-x-xs gap-y-2xs",
+			triggerRow: "flex flex-wrap items-center gap-x-1.5 gap-y-2xs text-foreground-default",
+			triggerIcon: "size-3.5 shrink-0 text-foreground-muted",
 			triggerVerb: "text-foreground-muted",
 			triggerRef: "font-semibold",
-			triggerArrow: "size-3 shrink-0 text-foreground-muted",
-			sha: "shrink-0 self-center rounded-sm bg-background-inset px-2 py-0.5 typography-monospace-small text-foreground-default no-underline hover:underline",
+			triggerArrow: "size-3.5 shrink-0 text-foreground-muted",
+			sha: "shrink-0 self-center rounded-sm bg-background-inset px-xs py-3xs typography-monospace-small text-foreground-default no-underline hover:underline",
 			meta: "flex flex-wrap items-center justify-between text-foreground-muted",
-			metaSub: "mr-2 flex flex-wrap items-center gap-2",
+			metaSub: "mr-xs flex flex-wrap items-center gap-xs",
 			workflows: "",
-			duration: "inline-flex items-center gap-1",
-			durationIcon: "size-3 shrink-0"
+			duration: "inline-flex items-center gap-2xs",
+			durationIcon: "size-3.5 shrink-0"
 		},
 		variants: {
 			linked: {
