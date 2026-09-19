@@ -37,11 +37,10 @@
 	});
 </script>
 
-<div class="flex min-h-[70svh] w-full items-center justify-center px-4 py-8">
+<div class="flex min-h-[70svh] w-full items-center justify-center px-md py-2xl">
 	<Card
-		shadow
 		padding="none"
-		class="flex w-full max-w-md flex-col items-center gap-4 p-8 text-center"
+		class="flex w-full max-w-compact flex-col items-center gap-md p-2xl text-center"
 	>
 		{#if state.kind === "verifying"}
 			<span class="typography-paragraph-regular text-foreground-muted"

@@ -60,7 +60,7 @@
 	{/snippet}
 </SettingsHeader>
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<p class="typography-paragraph-regular text-foreground-muted">
 		Serve a static site directly from this repository. Choose a branch and the directory
 		containing your <code class="typography-monospace-regular">index.html</code>.<br />
@@ -68,7 +68,7 @@
 	</p>
 
 	{#if deployed}
-		<div class="flex gap-2">
+		<div class="flex gap-xs">
 			<Tag color="success" icon={Check}>Live at {domain}</Tag>
 			<Button icon={ExternalLink}>Open</Button>
 		</div>
@@ -108,12 +108,12 @@
 		align="start"
 		stack
 	>
-		<div class="flex w-full flex-col gap-2 sm:w-80">
-			<div class="flex flex-col gap-1">
+		<div class="flex w-full flex-col gap-xs sm:w-80">
+			<div class="flex flex-col gap-2xs">
 				<Radio value="index" bind:group={form.type} name="site-type">Index site</Radio>
 				<CodeChip class="w-fit">{domain}</CodeChip>
 			</div>
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-col gap-2xs">
 				<Radio value="subpath" bind:group={form.type} name="site-type">Sub-path site</Radio>
 				<CodeChip class="w-fit">{subPath}</CodeChip>
 			</div>
@@ -139,8 +139,10 @@
 		{#each deploys as deploy (deploy.branch)}
 			<SettingsRow>
 				{#snippet label()}
-					<span class="flex min-w-0 items-center gap-2">
-						<span class="typography-monospace-regular text-foreground-default">
+					<span class="flex min-w-0 items-center gap-xs">
+						<span
+							class="typography-monospace-regular font-normal text-foreground-default"
+						>
 							{deploy.branch}
 						</span>
 						<Tag color="success" size="small" icon={Check}>{deploy.status}</Tag>

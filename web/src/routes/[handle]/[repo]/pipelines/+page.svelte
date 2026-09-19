@@ -6,7 +6,7 @@
 	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
 	import repoPipelinesPipelinelistDefault from "$lib/bones/repo-pipelines-pipelinelist--default.bones.json";
 	import repoPipelinesPipelinetoolbarAll from "$lib/bones/repo-pipelines-pipelinetoolbar--all.bones.json";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import ListPanel, { listRows } from "$lib/components/ui/ListPanel.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
 
 	let { data } = $props();
@@ -14,38 +14,32 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<TabPanel padded={false}>
-			<Bones capture={repoPipelinesPipelinetoolbarAll} class="p-4" />
-			<Bones
-				capture={repoPipelinesPipelinelistDefault}
-				repeat={5}
-				class="flex flex-col divide-y divide-border-default"
-			/>
-		</TabPanel>
+		<ListPanel>
+			{#snippet toolbar()}
+				<Bones capture={repoPipelinesPipelinetoolbarAll} />
+			{/snippet}
+			<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
+		</ListPanel>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
-	<TabPanel padded={false}>
-		<div class="border-b border-border-default p-4">
+	<ListPanel>
+		{#snippet toolbar()}
 			<PipelineToolbar
 				ownerHandle={repo.ownerHandle}
 				repoName={repo.name}
 				filter={data.filter}
 				total={data.total}
 			/>
-		</div>
+		{/snippet}
 
 		<Pending>
 			{#snippet skeleton()}
-				<Bones
-					capture={repoPipelinesPipelinelistDefault}
-					repeat={5}
-					class="flex flex-col divide-y divide-border-default"
-				/>
+				<Bones capture={repoPipelinesPipelinelistDefault} repeat={5} class={listRows} />
 			{/snippet}
 			{@const spindleError = await data.spindleError}
 			{#if spindleError}
-				<div class="p-4">
+				<div class="p-md">
 					<Error label={spindleError} />
 				</div>
 			{:else}
@@ -63,5 +57,5 @@
 				<RoutePagination page={data.page} pageCount={data.pageCount} />
 			{/if}
 		</Pending>
-	</TabPanel>
+	</ListPanel>
 </Pending>

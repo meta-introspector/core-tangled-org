@@ -6,7 +6,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoIssuesIssueformCreate from "$lib/bones/repo-issues-issueform--create.bones.json";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	let { data } = $props();
 
@@ -31,8 +31,8 @@
 	};
 </script>
 
-<TabPanel class="py-6">
-	<h1 class="mb-4 typography-heading-4 text-foreground-default">Create a new issue</h1>
+<Card class="flex flex-col gap-sm">
+	<h1 class="typography-paragraph-large font-medium">Create a new issue</h1>
 	<Pending>
 		{#snippet skeleton()}
 			<Bones capture={repoIssuesIssueformCreate} />
@@ -52,4 +52,4 @@
 			oncancel={handleCancel}
 		/>
 	</Pending>
-</TabPanel>
+</Card>

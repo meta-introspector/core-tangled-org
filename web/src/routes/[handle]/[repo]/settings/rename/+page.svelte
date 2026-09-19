@@ -52,9 +52,9 @@
 >
 	<ErrorAlert label={rename.error} />
 
-	<div class="flex w-full flex-col gap-1">
+	<div class="flex w-full flex-col gap-2xs">
 		{#each stableUrls as url (url)}
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-xs">
 				<code class="typography-monospace-regular break-all text-foreground-default">
 					{url}
 				</code>

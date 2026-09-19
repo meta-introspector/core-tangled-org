@@ -38,8 +38,8 @@
 					bind:value={handle}
 					placeholder="handle"
 					suffix={SUFFIX}
-					suffixClass="self-stretch border-l border-border-default bg-background-muted px-2 py-1 text-foreground-muted"
-					class="gap-0 overflow-hidden py-0 pr-0"
+					suffixClass="self-stretch border-l border-border-default bg-background-muted px-xs py-2xs text-foreground-muted"
+					class="gap-none overflow-hidden py-none pr-none"
 				/>
 			{/if}
 		</FormRow>

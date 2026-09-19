@@ -42,10 +42,10 @@
 </svelte:head>
 
 <section class="flex min-h-[60vh] flex-col items-center justify-center text-center">
-	<div class="mx-auto max-w-lg rounded-lg bg-background-default p-8 shadow-xs">
-		<div class="mb-6">
+	<div class="mx-auto max-w-narrow rounded-lg bg-background-default p-2xl">
+		<div class="mb-xl">
 			<div
-				class={`mx-auto mb-4 flex size-16 items-center justify-center rounded-full ${copy.tone}`}
+				class={`mx-auto mb-md flex size-16 items-center justify-center rounded-full ${copy.tone}`}
 			>
 				<span class="font-mono typography-heading-4 font-bold" aria-hidden="true"
 					>{copy.mark}</span
@@ -53,14 +53,14 @@
 			</div>
 		</div>
 
-		<div class="space-y-4">
+		<div class="space-y-md">
 			<h1
 				class="typography-heading-3 font-bold text-foreground-default sm:typography-heading-2"
 			>
 				{copy.status} &mdash; {copy.title}
 			</h1>
 			<p class="text-foreground-muted">{copy.message}</p>
-			<div class="mt-6 flex flex-col items-center justify-center gap-3 sm:flex-row">
+			<div class="mt-xl flex flex-col items-center justify-center gap-sm sm:flex-row">
 				<Button href={resolve("/")} variant="default">Back to home</Button>
 			</div>
 		</div>

@@ -68,7 +68,7 @@
 			{#each collaborators as person (person.did)}
 				<SettingsRow stack>
 					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-2">
+						<span class="flex min-w-0 items-center gap-xs">
 							<Avatar did={person.did} handle={person.handle} size="regular" />
 							<span class="typography-paragraph-regular text-foreground-default">
 								{person.handle}

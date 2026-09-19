@@ -83,7 +83,7 @@
 				"You may define additional constraints on label values."
 			]}
 		>
-			<div class="flex items-center gap-6">
+			<div class="flex items-center gap-xl">
 				<Radio value="basic" bind:group={type} name="label-type">Basic</Radio>
 				<Radio value="key-value" bind:group={type} name="label-type">Key-value</Radio>
 			</div>
@@ -94,14 +94,14 @@
 		</FormRow>
 
 		<FormRow label="Scope" align="start">
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-col gap-2xs">
 				<Checkbox bind:checked={issues}>Issues</Checkbox>
 				<Checkbox bind:checked={pulls}>Pull requests</Checkbox>
 			</div>
 		</FormRow>
 
 		<FormRow label="Color">
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-xs">
 				{#each COLORS as swatch (swatch)}
 					<button
 						type="button"

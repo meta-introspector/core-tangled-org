@@ -47,8 +47,8 @@
 
 <Meta noindex title="Notifications" />
 
-<section class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-2 py-8 md:px-4">
-	<h1 class="flex items-center gap-2 typography-heading-3">Notifications</h1>
+<section class="mx-auto flex w-full max-w-page flex-col gap-md px-xs py-2xl md:px-md">
+	<h1 class="flex items-center gap-xs typography-heading-3">Notifications</h1>
 
 	<NotificationToolbar
 		readFilter={data.readFilter}
@@ -67,7 +67,7 @@
 		/>
 	</div>
 
-	<div class="hidden md:grid md:gap-6 {showSocial ? 'md:grid-cols-2' : 'md:grid-cols-1'}">
+	<div class="hidden md:grid md:gap-xl {showSocial ? 'md:grid-cols-2' : 'md:grid-cols-1'}">
 		<NotificationList
 			{loading}
 			notifications={work}
