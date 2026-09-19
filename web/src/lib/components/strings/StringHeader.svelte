@@ -41,10 +41,10 @@
 	const profileHref = $derived(resolve(`/${ownerHandle}` as "/"));
 </script>
 
-<div class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-	<div class="flex flex-col gap-2">
-		<div class="flex flex-wrap items-center gap-2 typography-paragraph-regular">
-			<a href={profileHref} class="flex items-center gap-2 no-underline hover:underline">
+<div class="flex flex-col gap-md sm:flex-row sm:items-start sm:justify-between">
+	<div class="flex flex-col gap-xs">
+		<div class="flex flex-wrap items-center gap-xs typography-paragraph-regular">
+			<a href={profileHref} class="flex items-center gap-xs no-underline hover:underline">
 				<Avatar did={ownerDid} handle={ownerHandle} size="regular" />
 				<span class="font-medium text-foreground-default">{ownerHandle}</span>
 			</a>
@@ -68,7 +68,7 @@
 		{/if}
 	</div>
 
-	<div class="flex shrink-0 items-center gap-2">
+	<div class="flex shrink-0 items-center gap-xs">
 		{#if isOwner}
 			<Button
 				variant="default"

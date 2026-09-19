@@ -3,7 +3,7 @@
 
 	export const stepHeader = tv({
 		slots: {
-			root: "flex flex-col gap-2",
+			root: "flex flex-col gap-xs",
 			title: "typography-heading-3 font-semibold text-foreground-default",
 			subtitle: "typography-paragraph-regular text-foreground-muted"
 		}

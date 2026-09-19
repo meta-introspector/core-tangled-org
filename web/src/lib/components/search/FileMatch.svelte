@@ -89,7 +89,9 @@
 
 		{#snippet actions()}
 			{#if result.language}
-				<span class="flex items-center gap-1.5 text-xs text-foreground-subtle">
+				<span
+					class="flex items-center gap-1.5 typography-paragraph-small text-foreground-subtle"
+				>
 					<ColorBall color={languageColor(result.language)} />
 					{result.language}
 				</span>
@@ -110,7 +112,7 @@
 		<div
 			class="overflow-x-auto rounded-b-sm border-x border-b border-border-default bg-background-default"
 		>
-			<table class="w-full border-collapse font-mono text-sm/relaxed">
+			<table class="w-full border-collapse typography-monospace-regular">
 				<tbody>
 					{#each visible as chunk, i (`${chunk.lineStart}-${i}`)}
 						{#if i > 0}
@@ -128,10 +130,10 @@
 
 					{#if hidden.length > 0}
 						<tr class="border-t border-border-default bg-background-default">
-							<td colspan={2} class="p-0">
+							<td colspan={2} class="p-none">
 								<button
 									type="button"
-									class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-3 py-1.5 text-xs text-foreground-subtle transition-colors hover:bg-background-subtle hover:text-foreground-default"
+									class="flex w-full cursor-pointer items-center justify-center gap-1.5 px-sm py-1.5 typography-paragraph-small text-foreground-subtle transition-colors hover:bg-background-subtle hover:text-foreground-default"
 									onclick={() => (showAll = !showAll)}
 								>
 									{#if showAll}
@@ -157,7 +159,10 @@
 
 {#snippet gapRow()}
 	<tr class="border-y border-border-default bg-background-inset select-none">
-		<td colspan={2} class="py-0.5 text-center font-mono text-xs text-foreground-placeholder">
+		<td
+			colspan={2}
+			class="py-3xs text-center typography-monospace-small text-foreground-placeholder"
+		>
 			···
 		</td>
 	</tr>
@@ -168,7 +173,7 @@
 	{#each lines as line (line.num)}
 		<tr class="hover:bg-background-subtle">
 			<td
-				class="w-px border-r border-border-default bg-background-default px-3 py-0.5 text-right font-mono text-sm whitespace-nowrap text-foreground-placeholder tabular-nums select-none"
+				class="w-px border-r border-border-default bg-background-default px-sm py-3xs text-right typography-monospace-regular whitespace-nowrap text-foreground-placeholder tabular-nums select-none"
 			>
 				<a
 					href={lineHref(line.num)}
@@ -177,7 +182,9 @@
 					{line.num}
 				</a>
 			</td>
-			<td class="px-3 py-0.5 font-mono text-sm whitespace-pre text-foreground-default">
+			<td
+				class="px-sm py-3xs typography-monospace-regular whitespace-pre text-foreground-default"
+			>
 				{#each line.spans as span, i (i)}
 					{#if span.match}
 						<mark

@@ -17,26 +17,28 @@
 	const branches = $derived([...new Set(result.branches ?? [])]);
 </script>
 
-<Card padding="none" class="flex flex-col gap-2 p-3 text-foreground-default">
-	<div class="flex items-center gap-1 px-1">
+<Card padding="none" class="flex flex-col gap-xs p-sm text-foreground-default">
+	<div class="flex items-center gap-2xs px-2xs">
 		<div class="flex min-w-0 items-center gap-1.5 font-medium">
-			<BookMarked class="size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
+			<BookMarked class="size-3.5 shrink-0 text-foreground-subtle" aria-hidden="true" />
 			<!-- prettier-ignore -->
 			<a href={repoHref} class="min-w-0 truncate text-foreground-default no-underline hover:underline"
 			>{result.repo.owner.handle}/{result.repo.slug}</a
 		>
 		</div>
-		<div class="flex gap-1">
+		<div class="flex gap-2xs">
 			{#each branches as branch (branch)}
 				<span
-					class="shrink-0 rounded-sm bg-background-canvas px-2 py-1 text-xs text-foreground-muted"
+					class="shrink-0 rounded-sm bg-background-canvas px-xs py-2xs typography-paragraph-small text-foreground-muted"
 					>{branch}</span
 				>
 			{/each}
 		</div>
 		{#if result.repo.starCount !== undefined}
-			<div class="order-last ml-auto flex shrink-0 items-center gap-1 text-foreground-muted">
-				<Star class="size-4" aria-hidden="true" />
+			<div
+				class="order-last ml-auto flex shrink-0 items-center gap-2xs text-foreground-muted"
+			>
+				<Star class="size-3.5" aria-hidden="true" />
 				<span>{formatCount(result.repo.starCount)}</span>
 			</div>
 		{/if}

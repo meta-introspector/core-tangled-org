@@ -82,7 +82,7 @@
 	};
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-xl">
 	<StepHeader
 		title="Add SSH keys"
 		subtitle="Add a public SSH key to push to your repositories over SSH."
@@ -91,7 +91,7 @@
 	<ErrorAlert label={error} />
 
 	{#if keys.length > 0}
-		<ul class="flex flex-col gap-3">
+		<ul class="flex flex-col gap-sm">
 			{#each keys as pubkey (pubkey.rkey)}
 				<li
 					in:fly={{
@@ -117,7 +117,7 @@
 		</ul>
 	{/if}
 
-	<form class="flex flex-col gap-4" onsubmit={add}>
+	<form class="flex flex-col gap-md" onsubmit={add}>
 		<Field label="Key name" labelCase="normal">
 			{#snippet children({ id })}
 				<Input {id} placeholder="my-laptop" required bind:value={name} />

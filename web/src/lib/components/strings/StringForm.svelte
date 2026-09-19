@@ -94,9 +94,9 @@
 </script>
 
 <Card>
-	<form onsubmit={publish.run} class="flex flex-col gap-4">
-		<div class="flex flex-col gap-3">
-			<div class="flex flex-col gap-2 md:flex-row">
+	<form onsubmit={publish.run} class="flex flex-col gap-md">
+		<div class="flex flex-col gap-sm">
+			<div class="flex flex-col gap-xs md:flex-row">
 				<Field label="Filename" required={true}>
 					<Input
 						id="filename"
@@ -126,17 +126,17 @@
 		</div>
 
 		<div class="flex items-center justify-between">
-			<div class="px-2 text-foreground-muted">
+			<div class="px-xs text-foreground-muted">
 				<span class="typography-monospace-small"
 					>{stats.lines} line{stats.lines !== 1 ? "s" : ""}</span
 				>
-				<Separator variant="dot" class="px-1" />
+				<Separator variant="dot" class="px-2xs" />
 				<span class="typography-monospace-small"
 					>{stats.bytes} byte{stats.bytes !== 1 ? "s" : ""}</span
 				>
 			</div>
 
-			<div class="flex items-center gap-2">
+			<div class="flex items-center gap-xs">
 				{#if mode === "edit"}
 					<Button
 						type="button"

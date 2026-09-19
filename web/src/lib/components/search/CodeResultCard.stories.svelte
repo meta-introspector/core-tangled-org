@@ -52,7 +52,7 @@
 
 <Story name="Search Results Feed">
 	{#snippet template()}
-		<div class="flex flex-col gap-4">
+		<div class="flex flex-col gap-md">
 			{#each searchResults.slice(17, 26) as result (`${result.repo.did}/${result.commit}/${result.path}`)}
 				<CodeResultCard {result} />
 			{/each}

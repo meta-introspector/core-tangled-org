@@ -46,11 +46,11 @@
 
 	const appPath = (path: string) => resolve(path as "/");
 	const headerStyle =
-		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
+		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-2xs";
 	const mobileHeaderStyle =
-		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-1";
+		"text-foreground-default font-bold typography-paragraph-small tracking-wide mb-2xs";
 	const linkStyle =
-		"inline-flex items-center gap-1 text-foreground-subtle hover:text-foreground-default hover:underline";
+		"inline-flex items-center gap-2xs text-foreground-subtle hover:text-foreground-default hover:underline";
 	const minimalLinkStyle = "text-foreground-muted hover:text-foreground-default hover:underline";
 	const externalLinkAttributes = { target: "_blank" } as const;
 
@@ -169,7 +169,7 @@
 {#snippet footerIcon(icon: FooterIcon)}
 	{#if icon === "terms"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -185,7 +185,7 @@
 		</svg>
 	{:else if icon === "privacy"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -199,7 +199,7 @@
 		</svg>
 	{:else if icon === "blog"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -212,7 +212,7 @@
 		</svg>
 	{:else if icon === "docs"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -226,7 +226,7 @@
 		</svg>
 	{:else if icon === "source"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -239,7 +239,7 @@
 		</svg>
 	{:else if icon === "brand"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -261,7 +261,7 @@
 		</svg>
 	{:else if icon === "discord"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -273,7 +273,7 @@
 		</svg>
 	{:else if icon === "irc"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -287,16 +287,16 @@
 			<line x1="16" y1="3" x2="14" y2="21" />
 		</svg>
 	{:else if icon === "bluesky"}
-		<Bluesky class="size-4 shrink-0" />
+		<Bluesky class="size-3.5 shrink-0" />
 	{:else if icon === "twitter"}
-		<svg class="size-4 shrink-0" viewBox="0 0 24 24" fill="currentColor">
+		<svg class="size-3.5 shrink-0" viewBox="0 0 24 24" fill="currentColor">
 			<path
 				d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"
 			/>
 		</svg>
 	{:else if icon === "email"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -309,7 +309,7 @@
 		</svg>
 	{:else if icon === "security"}
 		<svg
-			class="size-4 shrink-0"
+			class="size-3.5 shrink-0"
 			viewBox="0 0 24 24"
 			fill="none"
 			stroke="currentColor"
@@ -327,13 +327,13 @@
 
 {#if variant === "minimal"}
 	<footer
-		class="mt-8 w-full border-t border-border-default bg-background-default px-6 py-4 pb-[calc(env(safe-area-inset-bottom)+1rem)]"
+		class="mt-2xl w-full border-t border-border-default bg-background-default px-xl py-md pb-[calc(env(safe-area-inset-bottom)+1rem)]"
 	>
 		<div
-			class="mx-auto flex max-w-5xl flex-wrap items-center justify-center gap-x-4 gap-y-2 typography-paragraph-small text-foreground-muted"
+			class="mx-auto flex max-w-page flex-wrap items-center justify-center gap-x-md gap-y-xs typography-paragraph-small text-foreground-muted"
 		>
 			<div
-				class="order-last flex w-full items-center justify-center gap-x-2 sm:order-first sm:w-auto"
+				class="order-last flex w-full items-center justify-center gap-x-xs sm:order-first sm:w-auto"
 			>
 				<a href={resolve("/")} class="flex items-center no-underline hover:no-underline">
 					<img src="/logos/dolly.svg" alt="tangled" class="size-5 opacity-70" />
@@ -358,24 +358,24 @@
 	</footer>
 {:else}
 	<footer class="z-10 pb-[env(safe-area-inset-bottom)] select-none">
-		<div class="w-full p-6">
+		<div class="w-full p-xl">
 			<div class="mx-auto">
-				<div class="flex flex-col gap-8 text-foreground-subtle">
+				<div class="flex flex-col gap-2xl text-foreground-subtle">
 					<div
-						class="hidden lg:grid lg:grid-cols-[1fr_minmax(0,1024px)_1fr] lg:items-start lg:gap-8"
+						class="hidden lg:grid lg:grid-cols-[1fr_minmax(0,1024px)_1fr] lg:items-start lg:gap-2xl"
 					>
 						<div>
 							<a
 								href={resolve("/")}
-								class="flex gap-2 no-underline hover:no-underline"
+								class="flex gap-xs no-underline hover:no-underline"
 							>
 								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
 
-						<div class="grid grid-cols-4 gap-2">
+						<div class="grid grid-cols-4 gap-xs">
 							{#each footerSections as section (section.title)}
-								<div class="flex flex-col gap-1">
+								<div class="flex flex-col gap-2xs">
 									<div class={headerStyle}>{section.title}</div>
 									{#each section.links as link (link.href)}
 										{#if link.internal}
@@ -406,19 +406,21 @@
 						</div>
 					</div>
 
-					<div class="flex flex-col gap-8 lg:hidden">
-						<div class="mb-4 md:mb-0">
+					<div class="flex flex-col gap-2xl lg:hidden">
+						<div class="mb-md md:mb-none">
 							<a
 								href={resolve("/")}
-								class="flex gap-2 no-underline hover:no-underline"
+								class="flex gap-xs no-underline hover:no-underline"
 							>
 								<Logo wordmark alpha class="h-6.5" />
 							</a>
 						</div>
 
-						<div class="grid grid-cols-1 gap-6 sm:grid-cols-2 md:grid-cols-4 md:gap-2">
+						<div
+							class="grid grid-cols-1 gap-xl sm:grid-cols-2 md:grid-cols-4 md:gap-xs"
+						>
 							{#each footerSections as section (section.title)}
-								<div class="flex flex-col gap-1">
+								<div class="flex flex-col gap-2xs">
 									<div class={mobileHeaderStyle}>{section.title}</div>
 									{#each section.links as link (link.href)}
 										{#if link.internal}

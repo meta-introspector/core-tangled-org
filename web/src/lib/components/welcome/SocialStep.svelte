@@ -25,12 +25,12 @@
 	};
 </script>
 
-<div class="flex flex-col gap-6">
+<div class="flex flex-col gap-xl">
 	<StepHeader title="Discover" subtitle="Find users to follow and repositories to star." />
 
 	{#if people.length > 0 || repos.length > 0}
 		{#if people.length > 0}
-			<div class="flex flex-col gap-3">
+			<div class="flex flex-col gap-sm">
 				{#each people as person (person.did)}
 					<FollowCard
 						{person}
@@ -42,7 +42,7 @@
 		{/if}
 
 		{#if repos.length > 0}
-			<div class="flex flex-col gap-3">
+			<div class="flex flex-col gap-sm">
 				{#each repos as repo (repoKey(repo))}
 					<RepoCard {repo} border onStar={(change) => interacted(change.starred)} />
 				{/each}
@@ -52,10 +52,10 @@
 		<EmptyState icon={Compass} message="No suggestions yet.">
 			<a
 				href={timelineHref}
-				class="ml-2 flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
+				class="ml-xs flex w-fit items-center gap-2xs typography-paragraph-small text-foreground-default no-underline hover:underline"
 			>
 				Browse the timeline
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+				<ArrowRight class="size-3.5 shrink-0" aria-hidden="true" />
 			</a>
 		</EmptyState>
 	{/if}

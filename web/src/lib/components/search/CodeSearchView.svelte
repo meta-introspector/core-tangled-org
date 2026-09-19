@@ -7,7 +7,7 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ErrorBox from "$lib/components/ui/Error.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import SearchBar from "$lib/components/search/SearchBar.svelte";
 	import SearchSidebar from "$lib/components/search/SearchSidebar.svelte";
 	import CodeResultCard from "$lib/components/search/CodeResultCard.svelte";
@@ -16,7 +16,7 @@
 	import { matchCount } from "$lib/components/search/chunks";
 	import { createCodeSearch } from "$lib/components/search/codeSearch.svelte";
 
-	const HINT = "rounded-sm bg-background-subtle px-1 py-0.5 typography-monospace-small";
+	const HINT = "rounded-sm bg-background-subtle px-2xs py-3xs typography-monospace-small";
 
 	export interface RepoScope {
 		ownerHandle: string;
@@ -89,13 +89,13 @@
 			<EmptyState message="Enter a query to search code." />
 		{/if}
 	{:else if search.loading}
-		<div class="flex justify-center p-12 text-foreground-subtle">
+		<div class="flex justify-center p-4xl text-foreground-subtle">
 			<Spinner class="size-6" />
 		</div>
 	{:else if search.error}
 		<ErrorBox label={search.error} />
 	{:else}
-		<div class="grid grid-cols-1 gap-4">
+		<div class="grid grid-cols-1 gap-md">
 			{#each search.results as result (`${result.repo.did}/${result.commit}/${result.path}`)}
 				{#if repo}
 					<FileMatch {result} />
@@ -126,7 +126,9 @@
 
 {#snippet matchSummary()}
 	{#if matches > 0}
-		<div class="border-t border-border-default py-2 text-xs text-foreground-muted">
+		<div
+			class="border-t border-border-default py-xs typography-paragraph-small text-foreground-muted"
+		>
 			Found {matches}
 			{matches === 1 ? "match" : "matches"} in {search.results.length}
 			{search.results.length === 1 ? "file" : "files"}
@@ -135,15 +137,15 @@
 {/snippet}
 
 {#if repo}
-	<TabPanel class="flex flex-col gap-4">
+	<Card class="flex flex-col gap-md">
 		<SearchBar type="code" bind:query={draft} placeholder="Find files or code..." mono />
 		{@render resultsList()}
-	</TabPanel>
+	</Card>
 {:else}
-	<div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-8">
-		<h1 class="mb-4 px-2 text-2xl font-semibold">Code Search</h1>
-		<div class="grid grid-cols-1 gap-4 px-2 md:grid-cols-4">
-			<div class="col-span-1 space-y-4 md:col-span-3">
+	<div class="mx-auto flex w-full max-w-page flex-col gap-md px-md py-2xl">
+		<h1 class="mb-md px-xs typography-heading-3 font-semibold">Code Search</h1>
+		<div class="grid grid-cols-1 gap-md px-xs md:grid-cols-4">
+			<div class="col-span-1 space-y-md md:col-span-3">
 				<SearchBar type="code" bind:query={draft} placeholder="Search code..." mono />
 				{@render resultsList()}
 			</div>

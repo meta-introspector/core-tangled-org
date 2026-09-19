@@ -13,10 +13,10 @@
 	<title>Search &middot; Tangled</title>
 </svelte:head>
 
-<div class="mx-auto flex w-full max-w-5xl flex-col gap-4 px-4 py-8">
-	<h1 class="mb-4 px-2 text-2xl font-semibold">Search</h1>
-	<div class="grid grid-cols-1 gap-4 px-2 md:grid-cols-4">
-		<div class="col-span-1 space-y-4 md:col-span-3">
+<div class="mx-auto flex w-full max-w-page flex-col gap-md px-md py-2xl">
+	<h1 class="mb-md px-xs typography-heading-3 font-semibold">Search</h1>
+	<div class="grid grid-cols-1 gap-md px-xs md:grid-cols-4">
+		<div class="col-span-1 space-y-md md:col-span-3">
 			<SearchBar type="repo" bind:query={draft} placeholder="Search repositories..." />
 
 			<EmptyState message="Repository search is coming soon.">
