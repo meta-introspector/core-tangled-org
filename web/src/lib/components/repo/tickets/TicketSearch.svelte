@@ -31,13 +31,12 @@
 			placeholder="{label}..."
 			aria-label={label}
 			iconLeft={Search}
-			class={value ? "w-full pr-9" : "w-full"}
+			class={value ? "h-full w-full pr-9" : "h-full w-full"}
 		/>
 		{#if value}
 			<Button
 				type="button"
 				variant="ghost"
-				size="small"
 				icon={X}
 				onclick={clear}
 				aria-label="Clear search"

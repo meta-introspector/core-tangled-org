@@ -40,7 +40,7 @@
 	import type { RepoInfo } from "$lib/components/repo/types";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import { renderMarkup } from "$lib/markup";
 	import type { MarkupContext } from "$lib/markup/paths";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -192,7 +192,7 @@
 </svelte:head>
 
 <div>
-	<TabPanel class="space-y-5">
+	<Card class="space-y-lg">
 		<Ticket
 			ticket={{
 				uri: issue.uri,
@@ -241,13 +241,13 @@
 			canEdit
 			onLabelsChange={(names) => (mockLabelNames = names)}
 		/>
-	</TabPanel>
+	</Card>
 
 	<CommentSection
 		bind:threads={comments}
 		subjectUri={issue.uri}
 		subjectCid={issue.cid}
 		markup={props.markup}
-		class="mt-4"
+		class="mt-md"
 	/>
 </div>

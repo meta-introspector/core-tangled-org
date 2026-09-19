@@ -49,7 +49,7 @@
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
 
-<form onsubmit={save.run} class="flex flex-col gap-4">
+<form onsubmit={save.run} class="flex flex-col gap-md">
 	<div class="flex flex-col gap-1.5">
 		<label>
 			<span class="typograph-paragraph-small text-foreground-default">Title</span>
@@ -64,7 +64,7 @@
 	</div>
 
 	{#if targetBranch}
-		<div class="p-2 debug-border">todo: target branch selector</div>
+		<div class="p-xs debug-border">todo: target branch selector</div>
 	{/if}
 
 	<div class="flex flex-col gap-1.5">
@@ -83,7 +83,7 @@
 
 	<ErrorAlert label={save.error} />
 
-	<div class="flex items-center justify-end gap-2">
+	<div class="flex items-center justify-end gap-xs">
 		<Button type="button" variant="default" icon={X} disabled={save.loading} onclick={oncancel}>
 			Cancel
 		</Button>

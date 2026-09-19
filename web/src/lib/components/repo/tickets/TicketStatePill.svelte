@@ -9,7 +9,7 @@
 
 	export const statePill = tv({
 		slots: {
-			base: "inline-flex items-center gap-1 rounded-sm py-0.5 text-foreground-on-emphasis select-none",
+			base: "inline-flex items-center gap-2xs rounded-sm py-3xs text-foreground-on-emphasis select-none",
 			icon: "shrink-0"
 		},
 		variants: {
@@ -21,9 +21,9 @@
 			size: {
 				small: {
 					base: "px-1.5 typography-paragraph-small",
-					icon: "size-3"
+					icon: "size-3.5"
 				},
-				regular: { base: "px-2 typography-paragraph-regular", icon: "size-3.5" }
+				regular: { base: "px-xs typography-paragraph-regular", icon: "size-3.5" }
 			}
 		},
 		defaultVariants: {

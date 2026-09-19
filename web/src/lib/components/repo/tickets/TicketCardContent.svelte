@@ -22,7 +22,7 @@
 	);
 </script>
 
-<div class="pb-2">
+<div class="pb-xs">
 	<a {href} class="text-foreground-default hover:underline">
 		<span>{ticket.title}</span>
 		<span class="text-foreground-muted">#{ticket.rkey}</span>
@@ -38,9 +38,9 @@
 >
 	{#snippet extraInfo()}
 		<Separator variant="dot" />
-		<a {href} class="text-foreground-muted no-underline hover:underline">
+		<span class="text-foreground-muted">
 			{formatCount(ticket.commentCount)}
 			{ticket.commentCount === 1 ? "comment" : "comments"}
-		</a>
+		</span>
 	{/snippet}
 </TicketInfoBar>

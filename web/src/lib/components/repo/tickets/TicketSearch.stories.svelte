@@ -13,13 +13,13 @@
 </script>
 
 <Story name="Issues">
-	<div class="max-w-sm">
+	<div class="max-w-96">
 		<TicketSearch />
 	</div>
 </Story>
 
 <Story name="Pulls">
-	<div class="max-w-sm">
+	<div class="max-w-96">
 		<TicketSearch isPull />
 	</div>
 </Story>
