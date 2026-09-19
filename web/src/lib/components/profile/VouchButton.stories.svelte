@@ -106,9 +106,9 @@
 	 vouch states. tweak the `bordered`/`insetShadow` controls to compare. -->
 <Story name="Appearance variants" parameters={{ auth: true }}>
 	{#snippet template(args)}
-		<div class="grid grid-cols-2 gap-4">
+		<div class="grid grid-cols-2 gap-md">
 			{#each [{ label: "Bordered", bordered: true, insetShadow: true }, { label: "Borderless", bordered: false, insetShadow: true }] as look (look.label)}
-				<div class="space-y-3">
+				<div class="space-y-sm">
 					<p class="typography-paragraph-small text-foreground-subtle">{look.label}</p>
 					<VouchButton
 						{...args}

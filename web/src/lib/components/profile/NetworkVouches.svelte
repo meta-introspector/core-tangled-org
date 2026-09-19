@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import Shield from "$icon/shield";
 	import AvatarList from "$lib/components/profile/AvatarList.svelte";
 	import type { NetworkVouch } from "$lib/components/profile/types";
+	import Link from "$lib/components/ui/Link.svelte";
 
 	interface Props {
 		// handle of the profile these vouches are about
@@ -36,21 +38,29 @@
 	<div>
 		{#if vouchers.length > 0}
 			<div
-				class="flex items-center justify-between gap-3 bg-green-100 p-2 text-green-800 dark:bg-green-900 dark:text-green-200 {vouchBorder}"
+				class="flex items-center justify-between gap-sm bg-green-100 p-xs text-green-800 dark:bg-green-900 dark:text-green-200 {vouchBorder}"
 			>
-				<a {href} class="text-sm text-green-800 hover:no-underline dark:text-green-200">
-					Vouched for by {vouchers.length}
-					{plural(vouchers.length)}
-				</a>
+				<span
+					class="inline-flex gap-2xs typography-paragraph-small text-green-800 dark:text-green-200"
+				>
+					<Shield />
+					<Link class="text-green-800 dark:text-green-200" {href}>
+						Vouched for by {vouchers.length}
+						{plural(vouchers.length)}
+					</Link></span
+				>
 				<AvatarList people={vouchers} {popover} />
 			</div>
 		{/if}
 
 		{#if denouncers.length > 0}
 			<div
-				class="flex items-center justify-between gap-3 bg-red-100 p-2 text-red-800 dark:bg-red-900 dark:text-red-200 {denounceBorder}"
+				class="flex items-center justify-between gap-sm bg-red-100 p-xs text-red-800 dark:bg-red-900 dark:text-red-200 {denounceBorder}"
 			>
-				<a {href} class="text-sm text-red-800 hover:no-underline dark:text-red-200">
+				<a
+					{href}
+					class="typography-paragraph-regular text-red-800 hover:no-underline dark:text-red-200"
+				>
 					Denounced by {denouncers.length}
 					{plural(denouncers.length)}
 				</a>

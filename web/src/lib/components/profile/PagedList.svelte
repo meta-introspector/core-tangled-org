@@ -28,7 +28,7 @@
 		total,
 		title,
 		emptyMessage,
-		listClass = "flex flex-col gap-3",
+		listClass = "flex flex-col gap-sm",
 		key,
 		row,
 		header
@@ -51,19 +51,19 @@
 	{/if}
 	{#snippet footer()}
 		{#if pages > 1}
-			<div class="mt-4 flex justify-center">
+			<div class="mt-md flex justify-center">
 				<Pagination
 					page={pager.state.page}
 					total={pages}
 					labels
 					disabled={loading}
 					onchange={pager.select}
-					class="gap-5"
+					class="gap-lg"
 				/>
 			</div>
 		{/if}
 		{#if pager.state.kind === "failed"}
-			<Error label="couldn't load that page. try again." class="mt-2" />
+			<Error label="couldn't load that page. try again." class="mt-xs" />
 		{/if}
 	{/snippet}
 </Section>

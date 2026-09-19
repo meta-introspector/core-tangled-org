@@ -16,15 +16,15 @@
 	let { repositories, handle, href, showOwner = false }: Props = $props();
 </script>
 
-<section class="space-y-2">
-	<h2 class="px-2 typography-paragraph-regular font-medium">Pinned repositories</h2>
+<section class="space-y-xs">
+	<h2 class="px-xs typography-paragraph-regular font-medium">Pinned repositories</h2>
 	{#if repositories.length > 0}
-		<div class="grid gap-2 md:grid-cols-2">
+		<div class="grid gap-xs md:grid-cols-2">
 			{#each repositories.slice(0, 4) as repo (repoKey(repo))}
 				<RepoCard {repo} starButton={false} {showOwner} />
 			{/each}
 		</div>
-		<div class="flex justify-end pt-2">
+		<div class="flex justify-end pt-xs">
 			<Button
 				variant="ghost"
 				href={resolve((href ?? `/${handle}?tab=repos`) as "/")}

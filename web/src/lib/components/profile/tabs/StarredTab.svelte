@@ -49,7 +49,7 @@
 		{#if star.kind === "repo"}
 			<RepoCard repo={star.repo} />
 		{:else}
-			<Card shadow={false} class="flex items-center gap-2">
+			<Card class="flex items-center gap-xs">
 				<a
 					href={stringHref(star.ownerHandle, star.rkey)}
 					class="truncate font-bold text-foreground-default no-underline hover:underline"

@@ -54,7 +54,7 @@
 		title="Vouches"
 		empty={vouches.length === 0}
 		emptyMessage="No vouches in your network yet."
-		listClass="relative ml-5 flex flex-col gap-6 border border-transparent px-4"
+		listClass="relative ml-xs mb-xs flex flex-col gap-xl border border-transparent px-md"
 	>
 		<div class="absolute inset-y-8 z-0 w-0.5 bg-border-default"></div>
 		{#each vouches as vouch (vouch.uri)}

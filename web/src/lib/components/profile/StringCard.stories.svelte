@@ -18,18 +18,15 @@
 		tags: ["autodocs"],
 		argTypes: {
 			border: { control: "boolean" },
-			shadow: { control: "boolean" },
 			background: { control: "boolean" }
 		},
 		args: {
 			entry,
 			border: true,
-			shadow: false,
 			background: true
 		}
 	});
 </script>
 
 <Story name="Default" />
-<Story name="Elevated" args={{ shadow: true }} />
 <Story name="Plain" args={{ border: false, background: false }} />

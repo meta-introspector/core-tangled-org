@@ -34,7 +34,7 @@
 	</a>
 {/snippet}
 
-<div class="inline-flex items-center -space-x-3 {className ?? ''}">
+<div class="inline-flex items-center -space-x-sm {className ?? ''}">
 	{#each shown as person, i (person.did)}
 		<!-- the z-index lives on the flex child so earlier avatars stack on top -->
 		<div class="relative inline-block {Z[i]}">
@@ -49,6 +49,6 @@
 	{/each}
 
 	{#if overflow > 0}
-		<span class="pl-4 text-sm">+{overflow}</span>
+		<span class="pl-md typography-paragraph-regular">+{overflow}</span>
 	{/if}
 </div>

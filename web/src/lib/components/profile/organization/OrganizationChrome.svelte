@@ -14,7 +14,7 @@
 	import type { ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -62,7 +62,7 @@
 	organization
 	settings={controls.data === true}
 />
-<TabPanel as="div" padded={false} class="overflow-hidden">
+<Card padding="none" class="overflow-hidden">
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">
 			<div
@@ -95,10 +95,10 @@
 			</div>
 
 			<div
-				class="flex flex-col items-center gap-4 px-4 pt-14 pb-8 text-center max-sm:gap-8 max-sm:pt-20.75 max-sm:pb-6"
+				class="flex flex-col items-center gap-md px-md pt-14 pb-2xl text-center max-sm:gap-2xl max-sm:pt-20.75 max-sm:pb-xl"
 			>
-				<div class="flex flex-col items-center gap-4">
-					<h1 class="flex items-center gap-2 typography-heading-4">
+				<div class="flex flex-col items-center gap-md">
+					<h1 class="flex items-center gap-xs typography-heading-4">
 						<Building2 class="size-5 text-foreground-subtle" aria-hidden="true" />
 						{identity.handle}
 					</h1>
@@ -109,7 +109,7 @@
 				</div>
 
 				<div
-					class="flex w-full items-center justify-between gap-2 sm:absolute sm:top-25 sm:right-4 sm:w-auto"
+					class="flex w-full items-center justify-between gap-xs sm:absolute sm:top-25 sm:right-4 sm:w-auto"
 				>
 					<div class="min-w-23">
 						<FollowButton profileDid={identity.did} initialRkey={viewerFollowRkey} />
@@ -122,7 +122,7 @@
 					{profile}
 					followers={counts.followers}
 					{followersHref}
-					class="justify-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-start"
+					class="justify-center gap-xs max-sm:w-full max-sm:flex-col max-sm:items-start"
 				/>
 			</div>
 
@@ -132,6 +132,6 @@
 	{:else if activeTab === "settings"}
 		{@render content()}
 	{:else}
-		<div class="p-6">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{/if}
-</TabPanel>
+</Card>

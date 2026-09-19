@@ -11,7 +11,7 @@
 	let { pinned, activity, handle }: Props = $props();
 </script>
 
-<div class="space-y-6">
+<div class="space-y-xl">
 	<ProfileActivityChart {activity} />
 	<PinnedRepositories
 		repositories={pinned}

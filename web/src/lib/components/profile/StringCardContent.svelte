@@ -7,10 +7,10 @@
 	let { entry }: { entry: StringCardData } = $props();
 </script>
 
-<div class="flex min-h-24 flex-col justify-between gap-1">
-	<div class="flex flex-1 flex-col gap-2">
+<div class="flex min-h-24 flex-col justify-between gap-2xs">
+	<div class="flex flex-1 flex-col gap-xs">
 		<div
-			class="flex min-w-0 items-center justify-between pr-2 font-medium text-foreground-default"
+			class="flex min-w-0 items-center justify-between pr-xs font-medium text-foreground-default"
 		>
 			<a
 				href={stringHref(entry.ownerHandle, entry.rkey)}
@@ -27,7 +27,9 @@
 		{/if}
 	</div>
 
-	<div class="flex flex-wrap items-center gap-1 typography-monospace-small text-foreground-muted">
+	<div
+		class="flex flex-wrap items-center gap-2xs typography-monospace-small text-foreground-muted"
+	>
 		<span class="shrink-0">{entry.lines} line{entry.lines === 1 ? "" : "s"}</span>
 		<Separator variant="dot" />
 		<span>{compactRelativeTime(entry.createdAt)}</span>

@@ -13,7 +13,7 @@
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -45,7 +45,7 @@
 </script>
 
 <ProfileTabs handle={identity.handle} active={activeTab} {counts} />
-<TabPanel as="div" padded={false} class="overflow-hidden">
+<Card padding="none" class="overflow-hidden">
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">
 			<div
@@ -59,9 +59,9 @@
 			/>
 
 			<div
-				class="absolute inset-x-4 top-40 flex items-center justify-between gap-2 sm:top-9.25 sm:left-auto sm:justify-end"
+				class="absolute inset-x-4 top-40 flex items-center justify-between gap-xs sm:top-9.25 sm:left-auto sm:justify-end"
 			>
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-xs">
 					{#if isSelf}
 						<Button variant="default" icon={Pencil} onclick={() => (editing = true)}
 							>Edit</Button
@@ -89,12 +89,12 @@
 
 			<h1
 				title={identity.handle}
-				class="max-w-full truncate px-6 pt-30.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-0 sm:pt-0"
+				class="max-w-full truncate px-xl pt-30.75 typography-heading-4 sm:absolute sm:top-10 sm:right-4 sm:left-43 sm:w-fit sm:px-none sm:pt-none"
 			>
 				{identity.handle}
 				{#if shown?.pronouns}
 					<span
-						class="ml-2 typography-paragraph-regular font-normal text-foreground-muted"
+						class="ml-xs typography-paragraph-regular font-normal text-foreground-muted"
 					>
 						{shown.pronouns}
 					</span>
@@ -102,7 +102,7 @@
 			</h1>
 
 			<div
-				class="flex min-h-16 flex-col gap-4 px-6 pt-2 sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:px-4 sm:py-3"
+				class="flex min-h-16 flex-col gap-md px-xl pt-xs sm:ml-39 sm:flex-row sm:items-center sm:justify-between sm:gap-xl sm:px-md sm:py-sm"
 			>
 				{#if editing}
 					<div class="w-full">
@@ -127,20 +127,20 @@
 							profile={shown}
 							followers={counts.followers}
 							following={counts.following}
-							class="max-sm:-ml-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-2"
+							class="max-sm:-ml-2.5 max-sm:flex-col max-sm:items-start max-sm:gap-xs"
 						/>
 					{/if}
 				{/if}
 			</div>
 
 			{#if networkVouches.length > 0}
-				<div class="px-6 py-4 sm:ml-39 sm:px-4 sm:pt-0">
+				<div class="px-xl py-md sm:ml-39 sm:px-md sm:pt-none">
 					<NetworkVouches subjectHandle={identity.handle} vouches={networkVouches} />
 				</div>
 			{/if}
 		</section>
-		<div class="p-4">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{:else}
-		<div class="p-6">{@render content()}</div>
+		<div class="p-md">{@render content()}</div>
 	{/if}
-</TabPanel>
+</Card>

@@ -17,6 +17,7 @@
 	import { repoKey, type RepoCardData } from "$lib/components/profile/types";
 	import Search from "$icon/search";
 	import X from "$icon/x";
+	import { buttonIcon } from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		initial: RepoCardData[];
@@ -67,14 +68,14 @@
 		: "No repositories found."}
 >
 	{#snippet header()}
-		<form class="relative mb-4 flex" method="GET">
+		<form class="relative mb-sm flex" method="GET">
 			<input type="hidden" name="tab" value="repos" />
 			<div class="relative flex flex-1">
 				<Input
 					name="q"
 					bind:value={queryValue}
 					placeholder="Search repositories..."
-					class="flex-1 rounded-l rounded-r-none pr-10 pl-3"
+					class="flex-1 rounded-l rounded-r-none pr-3xl pl-sm"
 				/>
 				<a
 					href={resolve(`${page.url.pathname}?tab=repos` as "/")}
@@ -83,14 +84,14 @@
 						hasQuery ? "block" : "hidden"
 					]}
 				>
-					<X class="size-4" />
+					<X class={buttonIcon({ size: "regular" })} />
 				</a>
 			</div>
 			<button
 				type="submit"
-				class="rounded-r border border-l-0 border-border-default bg-background-default p-2 text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
+				class="rounded-r border border-l-0 border-border-default bg-background-default p-xs text-foreground-subtle hover:bg-background-subtle hover:text-foreground-default"
 			>
-				<Search class="size-4" />
+				<Search class={buttonIcon({ size: "regular" })} />
 			</button>
 		</form>
 	{/snippet}

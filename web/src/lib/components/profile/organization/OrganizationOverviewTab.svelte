@@ -21,7 +21,7 @@
 	);
 </script>
 
-<div class="grid gap-x-4 gap-y-6 p-4 md:grid-cols-2">
+<div class="grid gap-x-md gap-y-xl p-md md:grid-cols-2">
 	<!-- TODO: language logic -->
 
 	<div class="md:col-span-2">

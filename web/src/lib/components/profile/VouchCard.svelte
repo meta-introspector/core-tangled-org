@@ -16,7 +16,7 @@
 	);
 </script>
 
-<div class="relative z-10 -ml-4 flex items-start gap-3">
+<div class="relative z-10 -ml-md flex items-start gap-sm">
 	<div
 		class={`flex size-8 shrink-0 items-center justify-center rounded-full border border-border-default ${tone.bg}`}
 	>
@@ -27,8 +27,8 @@
 		{/if}
 	</div>
 
-	<div class="mt-1 flex flex-col gap-1">
-		<div class="flex flex-wrap items-center gap-1 text-foreground-default">
+	<div class="mt-2xs flex flex-col gap-2xs">
+		<div class="flex flex-wrap items-center gap-2xs text-foreground-default">
 			{#if outgoing}
 				<span class="font-medium">{profileLabel}</span>
 			{:else}
