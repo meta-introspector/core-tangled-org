@@ -262,7 +262,7 @@ let { notifications = [], loading = false, title }: Props = $props();
 {:else}
 <div class="rounded-sm border border-border-default divide-y">
 	{#if title}
-		<div class="bg-background-default p-2">{title}</div>
+		<div class="bg-background-default p-xs">{title}</div>
 	{/if}
 	{#each notifications as n (n.uri)}
 		<NotificationItem notification={n} />
