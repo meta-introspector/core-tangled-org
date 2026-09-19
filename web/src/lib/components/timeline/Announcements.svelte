@@ -16,7 +16,7 @@
 				{#each posts as post (post.slug)}
 					<a
 						href="https://blog.tangled.org/{post.slug}"
-						class="flex flex-col gap-0.5 overflow-hidden p-4 typography-paragraph-small no-underline hover:bg-background-subtle hover:no-underline"
+						class="flex flex-col gap-3xs overflow-hidden p-md typography-paragraph-small no-underline hover:bg-background-subtle hover:no-underline"
 					>
 						<span class="truncate text-foreground-subtle">{formatDate(post.date)}</span>
 						<span class="truncate text-foreground-default">{post.title}</span>

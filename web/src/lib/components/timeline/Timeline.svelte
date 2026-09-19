@@ -17,14 +17,14 @@
 </script>
 
 {#if feed.length > 0}
-	<div class="flex flex-col gap-4">
+	<div class="flex flex-col gap-md">
 		{#each feed as item, i (item.event.uri)}
 			{@const event = item.event}
 			<div class="relative">
 				<!-- connector bridging the gap up to the previous card -->
 				{#if i !== 0}
 					<div
-						class="absolute -top-4 left-8 h-4 w-0.5 bg-border-default"
+						class="absolute -top-4 left-5.75 h-4 w-px bg-border-default"
 						aria-hidden="true"
 					></div>
 				{/if}

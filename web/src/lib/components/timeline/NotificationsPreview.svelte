@@ -13,6 +13,7 @@
 	import PreviewEmpty from "$lib/components/timeline/PreviewEmpty.svelte";
 	import timelineNotificationspreviewSkeletonFixture from "$lib/bones/timeline-notificationspreview--skeleton-fixture.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 
 	const PREVIEW_LIMIT = 5;
 
@@ -35,8 +36,12 @@
 
 	const previewLoad = createLoad(async (): Promise<NotificationSummary[] | null> => {
 		if (!browser || !signedIn || !context) return null;
-		return context.overlay(await context.list({ limit: PREVIEW_LIMIT }));
+		return context.list({ limit: PREVIEW_LIMIT });
 	});
+
+	const live = $derived(
+		previewLoad.data ? (context?.overlay(previewLoad.data) ?? previewLoad.data) : null
+	);
 
 	const loading = $derived(
 		signedIn &&
@@ -47,7 +52,12 @@
 
 {#snippet content(items: NotificationSummary[], totalUnread: number | null)}
 	{#if items.length > 0}
-		<NotificationList notifications={items} border={false} grouped={false} />
+		<NotificationList
+			notifications={items}
+			border={false}
+			grouped={false}
+			onToggleRead={context?.setRead}
+		/>
 	{:else if totalUnread === 0}
 		<PreviewEmpty icon={Inbox}>
 			<p>All caught up!</p>
@@ -61,13 +71,10 @@
 
 <PreviewCard title="Notifications" icon={Bell} href={path}>
 	{#snippet action()}
-		<a
-			href={resolve(path as "/")}
-			class="flex items-center gap-1 pr-4 typography-paragraph-small text-foreground-subtle no-underline hover:no-underline"
-		>
+		<Button href={resolve(path as "/")} variant="ghost" size="small">
 			View all
 			<ArrowRight class="size-3.5" aria-hidden="true" />
-		</a>
+		</Button>
 	{/snippet}
 
 	{#if !signedIn}
@@ -86,8 +93,8 @@
 		{:else}
 			{@render content(fixturePreview.notifications, fixturePreview.totalUnread)}
 		{/if}
-	{:else if previewLoad.data}
-		{@render content(previewLoad.data, context?.unread ?? null)}
+	{:else if live}
+		{@render content(live, context?.unread ?? null)}
 	{:else}
 		<PreviewEmpty icon={Bell}>
 			<a href={resolve(path as "/")}>Open your inbox</a>

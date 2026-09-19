@@ -9,8 +9,8 @@
 </script>
 
 <div
-	class="rounded-b bg-background-canvas px-4 py-8 text-center typography-paragraph-small text-foreground-placeholder"
+	class="rounded-b bg-background-default px-md py-2xl text-center typography-paragraph-small text-foreground-placeholder"
 >
-	<Icon class="mx-auto mb-3 size-10 text-foreground-disabled" aria-hidden="true" />
+	<Icon class="mx-auto mb-sm size-10 text-foreground-disabled" aria-hidden="true" />
 	{@render children()}
 </div>
