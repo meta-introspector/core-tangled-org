@@ -26,7 +26,7 @@ const allowedHosts = [
 		.filter(Boolean) ?? [])
 ];
 const devRedirectUri = `http://127.0.0.1:${devPort}/oauth/callback`;
-const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(oauthMetadata.scope)}`;
+const devClientId = `http://localhost?redirect_uri=${encodeURIComponent(devRedirectUri)}&scope=${encodeURIComponent(process.env.VITE_OAUTH_SCOPE ?? oauthMetadata.scope)}`;
 export default defineConfig({
 	plugins: [
 		{
