@@ -16,7 +16,7 @@
 <Pending>
 	{@const count = await pageCount}
 	{#if count > 1}
-		<div class="mt-4 flex justify-center">
+		<div class="mt-md flex justify-center">
 			<Pagination
 				page={currentPage}
 				total={count}

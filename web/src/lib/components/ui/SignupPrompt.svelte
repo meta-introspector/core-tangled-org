@@ -11,7 +11,7 @@
 </script>
 
 <div
-	class="flex flex-wrap items-center gap-2 rounded-sm border border-background-info-subtle-hover bg-background-info-subtle p-4"
+	class="flex flex-wrap items-center gap-xs rounded-sm border border-background-info-subtle-hover bg-background-info-subtle p-md"
 >
 	<Button variant="primary" insetShadow={true} href={resolve("/signup")}>Sign up</Button>
 	<span>

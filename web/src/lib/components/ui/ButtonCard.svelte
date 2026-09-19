@@ -3,7 +3,7 @@
 
 	export const buttonCard = tv({
 		base: [
-			"flex h-40 w-48 cursor-pointer gap-3 rounded-(--btn-radius) px-4 py-3 no-underline select-none [--btn-radius:var(--radius-sm)]",
+			"flex h-40 w-48 cursor-pointer gap-sm rounded-(--btn-radius) px-md py-sm no-underline select-none [--btn-radius:var(--radius-sm)]",
 			"transition-colors duration-150 ease-in-out",
 			"hover:no-underline",
 			"focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
@@ -89,9 +89,9 @@
 {#snippet content()}
 	<div class="flex flex-col items-start gap-1.5">
 		{#if title}
-			<div class="flex flex-row items-center gap-2">
+			<div class="flex flex-row items-center gap-xs">
 				{#if Icon}
-					<Icon class="size-4 shrink-0" aria-hidden="true" />
+					<Icon class="size-3.5 shrink-0" aria-hidden="true" />
 				{/if}
 				<span class="typography-paragraph-small font-medium text-foreground-default"
 					>{title}</span

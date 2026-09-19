@@ -55,7 +55,7 @@
 	aria-valuemax={max}
 	aria-label={ariaLabel}
 	data-resizing={resizing || undefined}
-	class="group hit-area-x-1 z-10 -mx-1 flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 {className}"
+	class="group hit-area-x-1 z-10 -mx-2xs flex w-2 shrink-0 cursor-ew-resize touch-none justify-center transition-colors duration-150 {className}"
 	onpointerdown={startResize}
 	ondblclick={() => {
 		if (resetTo !== undefined) width = resetTo;

@@ -7,7 +7,6 @@
 		message: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		size?: "default" | "inline";
 		class?: string;
@@ -18,7 +17,6 @@
 		message,
 		icon,
 		border = true,
-		shadow = false,
 		background = false,
 		size = "default",
 		class: className,
@@ -31,7 +29,7 @@
 {#if size === "inline"}
 	<p
 		class={[
-			"flex items-center gap-2 typography-paragraph-regular text-foreground-muted",
+			"flex items-center gap-xs typography-paragraph-regular text-foreground-muted",
 			className
 		]}
 	>
@@ -40,14 +38,14 @@
 {:else}
 	<Card
 		{border}
-		{shadow}
 		{background}
 		padding="none"
-		class="flex flex-col items-center justify-center gap-6 p-12 typography-paragraph-large text-foreground-subtle"
+		rounded={false}
+		class="flex flex-col items-center justify-center gap-xl p-4xl typography-paragraph-large text-foreground-subtle"
 	>
 		{#if Icon}
 			<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />
 		{/if}
-		<span class="flex items-center gap-2">{message}{@render children?.()}</span>
+		<span class="flex items-center gap-xs">{message}{@render children?.()}</span>
 	</Card>
 {/if}

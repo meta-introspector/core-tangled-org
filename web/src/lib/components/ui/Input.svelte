@@ -74,7 +74,9 @@
 	}: Props = $props();
 
 	const classes = $derived(inputField({ size, error, disabled, class: className }));
-	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
+	const iconSize = $derived(
+		size === "large" ? "size-4" : size === "mini" ? "size-3" : "size-3.5"
+	);
 </script>
 
 {#if rich}

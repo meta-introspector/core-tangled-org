@@ -21,7 +21,7 @@
 <Story name="Wordmark" args={{ wordmark: true }} />
 
 <Story name="Colors" asChild>
-	<div class="flex flex-col items-start gap-4">
+	<div class="flex flex-col items-start gap-md">
 		<Logo class="text-foreground-muted" />
 		<Logo class="text-foreground-success" />
 		<Logo class="text-foreground-danger" />
@@ -31,7 +31,7 @@
 </Story>
 
 <Story name="Wordmark Colors" asChild>
-	<div class="flex flex-col items-start gap-4">
+	<div class="flex flex-col items-start gap-md">
 		<Logo wordmark class="text-foreground-muted" />
 		<Logo wordmark class="text-foreground-success" />
 		<Logo wordmark class="text-foreground-info" />
@@ -39,7 +39,7 @@
 </Story>
 
 <Story name="On Emphasis" asChild>
-	<div class="flex flex-col items-start gap-4 rounded-sm bg-background-success-emphasis p-4">
+	<div class="flex flex-col items-start gap-md rounded-sm bg-background-success-emphasis p-md">
 		<Logo class="text-foreground-on-emphasis" />
 		<Logo wordmark class="text-foreground-on-emphasis" />
 	</div>

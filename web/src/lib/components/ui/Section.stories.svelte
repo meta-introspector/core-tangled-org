@@ -10,9 +10,9 @@
 </script>
 
 {#snippet items()}
-	<div class="rounded-sm border border-border-default p-4">First item</div>
-	<div class="rounded-sm border border-border-default p-4">Second item</div>
-	<div class="rounded-sm border border-border-default p-4">Third item</div>
+	<div class="rounded-sm border border-border-default p-md">First item</div>
+	<div class="rounded-sm border border-border-default p-md">Second item</div>
+	<div class="rounded-sm border border-border-default p-md">Third item</div>
 {/snippet}
 
 <Story name="Default" asChild>
@@ -40,10 +40,10 @@
 		title="Pinned"
 		empty={false}
 		emptyMessage="Nothing pinned."
-		listClass="grid grid-cols-2 gap-4"
+		listClass="grid grid-cols-2 gap-md"
 	>
 		{#snippet header()}
-			<p class="px-2 pb-2 typography-paragraph-small text-foreground-subtle">
+			<p class="px-xs pb-xs typography-paragraph-small text-foreground-subtle">
 				Up to four pinned repositories.
 			</p>
 		{/snippet}
@@ -55,7 +55,9 @@
 	<Section title="Repositories" empty={false} emptyMessage="Nothing here.">
 		{@render items()}
 		{#snippet footer()}
-			<div class="mt-4 flex justify-center typography-paragraph-small text-foreground-subtle">
+			<div
+				class="mt-md flex justify-center typography-paragraph-small text-foreground-subtle"
+			>
 				footer
 			</div>
 		{/snippet}

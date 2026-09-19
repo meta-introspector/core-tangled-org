@@ -52,10 +52,15 @@
 				]
 			},
 			size: {
-				mini: "min-h-6 gap-1 px-1 py-0.5 typography-paragraph-mini",
-				small: "min-h-8 gap-1.5 px-2 py-1 typography-paragraph-small",
-				regular: "min-h-9 gap-2 px-3 py-1 typography-paragraph-regular",
-				large: "min-h-10 gap-2.5 px-4 py-1 typography-paragraph-large"
+				mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini",
+				small: "min-h-7 gap-2xs px-2 py-3xs typography-paragraph-small",
+				regular: "min-h-8 gap-1.5 px-sm py-3xs typography-paragraph-regular",
+				large: "min-h-9 gap-xs px-sm py-3xs typography-paragraph-large"
+			},
+			iconSide: {
+				left: "",
+				right: "",
+				none: ""
 			},
 			insetShadow: {
 				true: "",
@@ -63,6 +68,14 @@
 			}
 		},
 		compoundVariants: [
+			{ size: "mini", iconSide: "left", class: "pl-1" },
+			{ size: "mini", iconSide: "right", class: "pr-1" },
+			{ size: "small", iconSide: "left", class: "pl-1.75" },
+			{ size: "small", iconSide: "right", class: "pr-1.75" },
+			{ size: "regular", iconSide: "left", class: "pl-2.25" },
+			{ size: "regular", iconSide: "right", class: "pr-2.25" },
+			{ size: "large", iconSide: "left", class: "pl-2.75" },
+			{ size: "large", iconSide: "right", class: "pr-2.75" },
 			{
 				variant: ["default", "danger", "success", "warning"],
 				insetShadow: true,
@@ -86,6 +99,7 @@
 		defaultVariants: {
 			variant: "default",
 			size: "regular",
+			iconSide: "none",
 			insetShadow: false
 		}
 	});
@@ -94,10 +108,10 @@
 		base: "shrink-0",
 		variants: {
 			size: {
-				mini: "size-3.5",
-				small: "size-4",
-				regular: "size-4",
-				large: "size-5"
+				mini: "size-3",
+				small: "size-3.5",
+				regular: "size-3.5",
+				large: "size-4"
 			}
 		},
 		defaultVariants: {
@@ -138,7 +152,7 @@
 		type?: "button" | "submit" | "reset";
 		disabled?: boolean;
 		icon?: Component<SvelteHTMLElements["svg"]>;
-		iconSide?: string;
+		iconSide?: "left" | "right";
 		class?: string;
 		loading?: boolean;
 		spinnerClass?: string;
@@ -163,7 +177,15 @@
 		...rest
 	}: Props = $props();
 
-	const classes = $derived(button({ variant, size, insetShadow, class: className }));
+	const classes = $derived(
+		button({
+			variant,
+			size,
+			insetShadow,
+			iconSide: icon && children ? iconSide : "none",
+			class: className
+		})
+	);
 	const spinnerClasses = $derived(buttonIcon({ size, class: spinnerClass }));
 	const iconClasses = $derived(buttonIcon({ size }));
 	const Icon = $derived(icon);

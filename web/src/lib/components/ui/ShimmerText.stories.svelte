@@ -38,7 +38,7 @@
 
 <Story name="Staggered">
 	{#snippet template()}
-		<div class="flex flex-col gap-1 typography-paragraph-large">
+		<div class="flex flex-col gap-2xs typography-paragraph-large">
 			<ShimmerText color="muted" delay={0}>Resolving knots</ShimmerText>
 			<ShimmerText color="muted" delay={0.3}>Fetching objects</ShimmerText>
 			<ShimmerText color="muted" delay={0.6}>Building index</ShimmerText>

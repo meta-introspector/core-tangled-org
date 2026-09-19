@@ -16,28 +16,28 @@
 			nav: "",
 			plate: "pointer-events-none absolute top-0 left-0",
 			item: "group/item relative flex items-center no-underline hover:no-underline",
-			icon: "size-4",
+			icon: "size-3.5",
 			label: "",
 			ghost: "invisible h-0 overflow-hidden font-medium select-none",
-			count: "rounded-sm px-1 typography-paragraph-small"
+			count: "rounded-sm px-2xs typography-paragraph-small"
 		},
 		variants: {
 			vertical: {
 				true: {
-					nav: "relative flex w-full flex-col gap-1 bg-background-navigation-frame p-2",
+					nav: "relative flex w-full flex-col gap-2xs bg-background-navigation-frame p-xs",
 					plate: "rounded-sm border border-border-navigation-item-active bg-background-navigation-item",
-					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-3 py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
+					item: "min-h-8 w-full gap-1.5 overflow-hidden rounded-sm border border-transparent px-sm py-1.5 typography-paragraph-regular text-foreground-default transition-colors duration-150 ease-in-out focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-border-focus",
 					icon: "size-3.5 shrink-0",
 					label: "min-w-0 truncate",
 					count: "ml-auto"
 				},
 				false: {
-					nav: "relative z-10 flex w-full overflow-x-auto overflow-y-hidden pl-4",
+					nav: "relative z-10 flex w-full overflow-x-auto overflow-y-hidden pl-md",
 					plate: "rounded-t border border-b-0 border-border-default bg-background-default",
-					item: "mr-1 rounded-t border border-b-0 border-transparent px-4 pt-1 pb-1.25 whitespace-nowrap text-foreground-default",
-					icon: "mr-2",
+					item: "mr-2xs rounded-t border border-b-0 border-transparent px-md pt-2xs pb-1.25 whitespace-nowrap text-foreground-default",
+					icon: "mr-xs",
 					label: "flex flex-col",
-					count: "ml-1"
+					count: "ml-2xs"
 				}
 			},
 			selected: {

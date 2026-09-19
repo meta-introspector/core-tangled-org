@@ -13,9 +13,9 @@
 </script>
 
 {#snippet card()}
-	<div class="w-64 p-3">
+	<div class="w-64 p-sm">
 		<p class="font-semibold">Rich content</p>
-		<p class="text-sm text-foreground-subtle">
+		<p class="typography-paragraph-regular text-foreground-subtle">
 			Any markup can live in the card — it stays open while you move the pointer into it.
 		</p>
 	</div>

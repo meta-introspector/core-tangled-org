@@ -34,7 +34,7 @@
 <Story name="Not a link" args={{ link: false }} />
 
 <Story name="Sizes">
-	<div class="flex flex-col items-start gap-3">
+	<div class="flex flex-col items-start gap-sm">
 		<User size="header" />
 		<User size="large" />
 		<User size="regular" />

@@ -39,7 +39,7 @@
 <Story name="With right icon" args={{ iconRight: Sun, placeholder: "Write something" }} />
 
 <Story name="States">
-	<div class="flex w-64 flex-col gap-3">
+	<div class="flex w-64 flex-col gap-sm">
 		<Textarea placeholder="Default" />
 		<Textarea placeholder="Filled" value="Some notes go here" />
 		<Textarea placeholder="Error" error value="Invalid value" />

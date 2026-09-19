@@ -6,11 +6,11 @@
 		base: "inline-flex items-center",
 		variants: {
 			spaced: {
-				true: "gap-2",
+				true: "gap-xs",
 				false: [
-					"items-stretch gap-0 overflow-hidden rounded-sm border border-border-default bg-background-subtle dark:bg-background-canvas",
+					"relative items-stretch gap-none overflow-hidden rounded-sm bg-background-subtle dark:bg-background-canvas",
+					"after:pointer-events-none after:absolute after:inset-0 after:z-20 after:rounded-sm after:border after:border-border-default after:content-['']",
 					"*:relative *:border-y-0",
-					"[&>*:first-child]:-ml-px [&>*:last-child]:-mr-px",
 					"[&>*:not(:first-child)]:-ml-px [&>*:not(:first-child)]:[--btn-radius-l:0px]",
 					"[&>*:not(:last-child)]:[--btn-radius-r:0px]",
 					// a Dropdown keeps its trigger one level down, and the radius vars only

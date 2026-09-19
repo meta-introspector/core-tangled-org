@@ -43,7 +43,7 @@
 
 <Story name="GraphCell">
 	{#snippet template(args)}
-		<div class="flex bg-background-default p-4" style={palette}>
+		<div class="flex bg-background-default p-md" style={palette}>
 			<GraphCell {...args} />
 		</div>
 	{/snippet}
@@ -52,7 +52,7 @@
 <!-- every band: a run of four, then the two loners. band comes from the run, the rest from controls -->
 <Story name="Bands">
 	{#snippet template(args)}
-		<div class="flex gap-8 bg-background-default p-4" style={palette}>
+		<div class="flex gap-2xl bg-background-default p-md" style={palette}>
 			<div class="flex flex-col">
 				{#each run as band, i (i)}
 					<GraphCell {...args} {band} />
@@ -69,7 +69,7 @@
 <!-- how RangeSelectorRow uses it: a neutral rail with an accent run painted over it -->
 <Story name="Stacked">
 	{#snippet template()}
-		<div class="flex flex-col bg-background-default p-4" style={palette}>
+		<div class="flex flex-col bg-background-default p-md" style={palette}>
 			{#each run as band, i (i)}
 				<div class="relative flex">
 					<GraphCell {band} />
@@ -89,7 +89,7 @@
 <Story name="Inherited">
 	{#snippet template()}
 		<div
-			class="flex flex-col bg-background-default p-4"
+			class="flex flex-col bg-background-default p-md"
 			style="--graph-line: tomato; --graph-fill: papayawhip"
 		>
 			{#each run as band, i (i)}
@@ -102,7 +102,7 @@
 <!-- the run carries on below the last visible row, so its lower line trails off -->
 <Story name="Tail">
 	{#snippet template()}
-		<div class="flex flex-col bg-background-default p-4">
+		<div class="flex flex-col bg-background-default p-md">
 			<GraphCell band="first" />
 			<GraphCell band="middle" />
 			<GraphCell band="last" tail />
@@ -114,7 +114,7 @@
 <Story name="DotVsLine">
 	{#snippet template()}
 		<div
-			class="flex flex-col bg-background-default p-4"
+			class="flex flex-col bg-background-default p-md"
 			style="--graph-line: var(--color-border-strong); --graph-dot: tomato; --graph-fill: papayawhip"
 		>
 			{#each run as band, i (i)}

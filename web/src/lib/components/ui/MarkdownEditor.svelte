@@ -38,7 +38,7 @@
 	}: Props = $props();
 
 	const surface = $derived(transparent ? "bg-transparent" : "bg-background-default");
-	const pane = `rounded border border-border-default px-2.5 py-2 ${textareaMinHeight}`;
+	const pane = `rounded border border-border-default px-2.5 py-xs ${textareaMinHeight}`;
 
 	let preview = $state<Promise<string> | null>(null);
 	let textareaEl = $state<HTMLTextAreaElement>();
@@ -72,8 +72,6 @@
 <div class="flex flex-col gap-1.5">
 	<ButtonGroup class="self-start">
 		<Button
-			type="button"
-			size="small"
 			icon={Pencil}
 			{...segmentProps(tab === "write")}
 			onclick={() => (tab = "write")}
@@ -81,8 +79,6 @@
 			Write
 		</Button>
 		<Button
-			type="button"
-			size="small"
 			icon={Eye}
 			{...segmentProps(tab === "preview")}
 			onclick={() => (tab = "preview")}

@@ -12,7 +12,7 @@
 			wrapper: "inline-flex",
 			// overflow-visible undoes the UA stylesheet's `overflow: auto` on [popover], which
 			// would otherwise clip the arrow off at the bubble's padding box
-			bubble: "tooltip-bubble fixed inset-auto z-50 m-0 h-fit w-max max-w-64 popover-transition overflow-visible rounded-sm bg-background-emphasis px-2 pt-1.5 pb-1 typography-paragraph-small text-foreground-inverted shadow-regular"
+			bubble: "tooltip-bubble fixed inset-auto z-50 m-none h-fit w-max max-w-64 popover-transition overflow-visible rounded-sm bg-background-emphasis px-xs pt-1.5 pb-2xs typography-paragraph-small text-foreground-inverted shadow-regular"
 		},
 		variants: {
 			side: {
@@ -41,6 +41,7 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
 	import { onMount } from "svelte";
+	import { popoverExit } from "$lib/popoverExit";
 
 	interface Props {
 		content: string | Snippet;
@@ -247,6 +248,7 @@
 	style="position-anchor: {anchorName}; --tooltip-arrow: {arrowOffset}px"
 	class={classes.bubble({ class: bubbleClass })}
 	ontoggle={onToggle}
+	{@attach popoverExit()}
 	{@attach popoverOrigin(
 		() => wrapperEl,
 		() => origin

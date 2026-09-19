@@ -70,10 +70,10 @@
 {/snippet}
 
 {#if alpha}
-	<span class="inline-flex items-center gap-2 select-none">
+	<span class="inline-flex items-center gap-xs select-none">
 		{@render mark()}
 		<span
-			class="rounded-sm bg-background-subtle px-1 typography-paragraph-mini font-normal text-foreground-default not-italic"
+			class="rounded-sm bg-background-subtle px-2xs typography-paragraph-mini font-normal text-foreground-default not-italic"
 		>
 			alpha
 		</span>

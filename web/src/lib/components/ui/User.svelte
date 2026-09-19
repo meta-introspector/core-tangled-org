@@ -10,7 +10,7 @@
 		variants: {
 			size: {
 				header: {
-					root: "gap-2",
+					root: "gap-xs",
 					handle: "typography-heading-4"
 				},
 				large: {
@@ -26,7 +26,7 @@
 					handle: "typography-paragraph-small"
 				},
 				mini: {
-					root: "gap-1",
+					root: "gap-2xs",
 					handle: "typography-paragraph-mini"
 				}
 			},

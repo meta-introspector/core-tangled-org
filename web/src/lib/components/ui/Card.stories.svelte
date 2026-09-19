@@ -8,13 +8,11 @@
 		tags: ["autodocs"],
 		argTypes: {
 			border: { control: "boolean" },
-			shadow: { control: "boolean" },
 			background: { control: "boolean" },
 			padding: { control: { type: "select" }, options: ["regular", "small", "none"] }
 		},
 		args: {
 			border: true,
-			shadow: false,
 			background: true,
 			padding: "regular"
 		}
@@ -23,16 +21,13 @@
 
 <!-- Card content comes through its `children` snippet, provided here as Story slot content. -->
 <Story name="Default">Card content</Story>
-<Story name="Elevated" args={{ shadow: true }}>Bordered card with shadow</Story>
-<Story name="Plain" args={{ border: false, background: false, shadow: false, padding: "none" }}>
-	Borderless, shadowless, background-less
+<Story name="Plain" args={{ border: false, background: false, padding: "none" }}>
+	Borderless, background-less
 </Story>
 
 <Story name="Variants">
-	<div class="flex flex-col gap-4">
-		<Card border shadow={false} background>Bordered, no shadow (profile / settings)</Card>
-		<Card border shadow background>Bordered + shadow (elevated)</Card>
-		<Card border={false} shadow={false} background={false} padding="none">Plain (timeline)</Card
-		>
+	<div class="flex flex-col gap-md">
+		<Card border background>Bordered (profile / settings)</Card>
+		<Card border={false} background={false} padding="none">Plain (timeline)</Card>
 	</div>
 </Story>

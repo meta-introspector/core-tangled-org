@@ -35,7 +35,7 @@
 </Story>
 
 <Story name="Comparison">
-	<div class="flex flex-col gap-4">
+	<div class="flex flex-col gap-md">
 		<ButtonGroup spaced>
 			<Button>Button</Button>
 			<Button>Button</Button>
@@ -55,7 +55,7 @@
 	`ghost`. Never plain `default` for unselected — that reads as the hovered state.
 -->
 <Story name="Tab Switcher">
-	<div class="flex flex-col items-start gap-4">
+	<div class="flex flex-col items-start gap-md">
 		<ButtonGroup>
 			<Button {...segmentProps(true)}>Open</Button>
 			<Button {...segmentProps(false)}>Closed</Button>

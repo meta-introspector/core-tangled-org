@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const dropdownItem = tv({
-		base: "w-full justify-start rounded-none p-2 text-left focus-visible:-outline-offset-2",
+		base: "w-full justify-start rounded-none p-xs text-left focus-visible:-outline-offset-2",
 		variants: {
 			danger: {
 				false: "",

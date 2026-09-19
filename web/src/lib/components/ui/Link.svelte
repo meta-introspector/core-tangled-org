@@ -2,7 +2,7 @@
 	import { tv, type VariantProps } from "tailwind-variants";
 
 	export const link = tv({
-		base: "inline-flex cursor-pointer items-center gap-1 no-underline transition-colors duration-150 ease-in-out select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2",
+		base: "inline-flex cursor-pointer items-center gap-2xs no-underline transition-colors duration-150 ease-in-out select-none hover:underline focus-visible:outline-2 focus-visible:outline-offset-2",
 		variants: {
 			variant: {
 				default:
@@ -71,7 +71,7 @@
 	}: Props = $props();
 
 	const classes = $derived(link({ variant, size, disabled, class: className }));
-	const iconSize = $derived(size === "small" ? "size-3" : "size-4");
+	const iconSize = "size-3.5";
 </script>
 
 {#if href}

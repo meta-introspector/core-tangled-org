@@ -65,7 +65,7 @@
 <Story name="Disabled" args={{ showLabel: true, variant: "default", disabled: true }} />
 
 <Story name="Sizes">
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<CopyButton value={SHA} size="mini" showLabel variant="default" />
 		<CopyButton value={SHA} size="small" showLabel variant="default" />
 		<CopyButton value={SHA} size="regular" showLabel variant="default" />
@@ -74,7 +74,7 @@
 </Story>
 
 <Story name="Variants">
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<CopyButton value={SHA} showLabel variant="default" />
 		<CopyButton value={SHA} showLabel variant="primary" />
 		<CopyButton value={SHA} showLabel variant="ghost" />
@@ -83,7 +83,7 @@
 </Story>
 
 <Story name="In a row">
-	<div class="flex w-96 items-center gap-2 rounded-sm border border-border-default p-1 pl-3">
+	<div class="flex w-96 items-center gap-xs rounded-sm border border-border-default p-2xs pl-sm">
 		<code class="min-w-0 flex-1 truncate typography-monospace-small text-foreground-muted">
 			{SHA}
 		</code>

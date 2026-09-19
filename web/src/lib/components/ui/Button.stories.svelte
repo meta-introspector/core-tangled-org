@@ -49,16 +49,17 @@
 <Story name="Link" args={{ href: "/" }}>Go home</Story>
 
 <Story name="Inset shadow" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Button insetShadow>Button</Button>
 		<Button variant="primary" insetShadow>Save</Button>
 	</div>
 </Story>
 
 <Story name="Sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
+		<Button size="mini">Mini</Button>
 		<Button size="small">Small</Button>
-		<Button size="regular">Medium</Button>
+		<Button size="regular">Regular</Button>
 		<Button size="large">Large</Button>
 	</div>
 </Story>
@@ -69,16 +70,17 @@
 
 <!-- the icon rides the same gap and scales with the size variant. -->
 <Story name="Icon sizes" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
+		<Button size="mini" icon={Star}>Mini</Button>
 		<Button size="small" icon={Star}>Small</Button>
-		<Button size="regular" icon={Star}>Medium</Button>
+		<Button size="regular" icon={Star}>Regular</Button>
 		<Button size="large" icon={Star}>Large</Button>
 	</div>
 </Story>
 
 <!-- press these: the icon and label sink together while the button box stays put. -->
 <Story name="Icons with inset shadow" asChild>
-	<div class="flex items-center gap-3">
+	<div class="flex items-center gap-sm">
 		<Button insetShadow icon={Star}>Star</Button>
 		<Button variant="primary" insetShadow icon={GitFork}>Fork</Button>
 		<Button insetShadow icon={ChevronRight} iconSide="right">Next</Button>

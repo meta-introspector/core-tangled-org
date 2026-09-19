@@ -11,15 +11,15 @@
 			icon: "text-foreground-subtle",
 			field: "shrink-0 opacity-70",
 			label: "truncate",
-			remove: "text-foreground-inherit -mr-0.5 flex min-h-0 shrink-0 rounded-xs p-0 transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
+			remove: "text-foreground-inherit -mr-3xs flex min-h-0 shrink-0 rounded-xs p-none transition-colors focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-border-focus",
 			draft: "w-full min-w-0 bg-transparent outline-none placeholder:text-foreground-placeholder placeholder:transition-opacity placeholder:duration-200 disabled:cursor-not-allowed motion-reduce:placeholder:transition-none",
-			panel: "tag-panel fixed inset-auto z-50 m-0 hidden h-fit max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-0 text-foreground-default open:flex",
+			panel: "tag-panel fixed inset-auto z-50 m-none hidden h-fit max-h-[min(18rem,calc(100dvh-1rem))] w-72 max-w-[calc(100vw-1rem)] popover-transition flex-col overflow-hidden rounded-sm border border-border-default bg-background-default p-none text-foreground-default open:flex",
 			options:
-				"min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-1 [-webkit-overflow-scrolling:touch]",
-			option: "flex w-full cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2 py-1.5 text-left data-active:bg-background-subtle",
+				"min-h-0 flex-auto touch-pan-y overflow-y-auto overscroll-contain p-2xs [-webkit-overflow-scrolling:touch]",
+			option: "flex w-full cursor-pointer items-center gap-xs rounded-sm bg-transparent px-xs py-1.5 text-left data-active:bg-background-subtle",
 			optionLabel: "min-w-0 flex-1 truncate",
-			empty: "px-2 py-6 text-center text-foreground-muted",
-			footer: "mt-1.5 flex items-start gap-2",
+			empty: "px-xs py-xl text-center text-foreground-muted",
+			footer: "mt-1.5 flex items-start gap-xs",
 			message: "grid min-w-0 flex-1",
 			hint: "col-start-1 row-start-1 text-foreground-muted transition-opacity duration-200",
 			rejection:
@@ -28,8 +28,14 @@
 		},
 		variants: {
 			size: {
+				mini: {
+					list: "gap-2xs",
+					draftItem: "basis-16",
+					footer: "typography-paragraph-mini",
+					panel: "typography-paragraph-mini"
+				},
 				small: {
-					list: "gap-1",
+					list: "gap-2xs",
 					// basis, not min-width: a wrapping flex line only pushes an item to the next
 					// row when its basis won't fit, and flex-1 then lets it fill that row
 					draftItem: "basis-16",
@@ -87,7 +93,7 @@
 	import { popoverOrigin, type PopoverOrigin } from "$lib/components/ui/popover.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 
 	interface Props extends Omit<HTMLInputAttributes, "class" | "value" | "size" | "list"> {
 		tags?: InputTag[];
@@ -196,8 +202,10 @@
 
 	const box = $derived(inputField({ size, error, disabled, rich: true, class: className }));
 	const slots = $derived(tagInput({ size, hasTags: tags.length > 0 }));
-	const iconSize = $derived(size === "large" ? "size-5" : "size-4");
-	const glyphSize = $derived(size === "large" ? "size-3.5" : "size-3");
+	const iconSize = $derived(
+		size === "large" ? "size-4" : size === "mini" ? "size-3" : "size-3.5"
+	);
+	const glyphSize = buttonIcon({ size: "mini" });
 
 	const commitsOnEnter = $derived(commitOn.includes("enter"));
 	const separators = $derived(commitOn.map((key) => TAG_COMMIT_CHARS[key]));
@@ -535,7 +543,7 @@
 		</ul>
 
 		{#if loading}
-			<Spinner class="{iconSize} mt-0.5 shrink-0 self-start" />
+			<Spinner class="{iconSize} mt-3xs shrink-0 self-start" />
 		{/if}
 	</div>
 
@@ -580,7 +588,7 @@
 							{#if option.icon}
 								{@const OptionIcon = option.icon}
 								<OptionIcon
-									class="size-4 shrink-0 text-foreground-subtle"
+									class="size-3.5 shrink-0 text-foreground-subtle"
 									aria-hidden="true"
 								/>
 							{/if}

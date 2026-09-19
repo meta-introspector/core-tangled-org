@@ -12,7 +12,7 @@
 		DRAW_EASING
 	} from "$lib/motion/spring";
 	import { prefersReducedMotion } from "svelte/motion";
-	import Button, { type ButtonVariants } from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon, type ButtonVariants } from "$lib/components/ui/Button.svelte";
 
 	interface Props {
 		value: string;
@@ -66,9 +66,7 @@
 		timer = setTimeout(() => (status = "idle"), timeout);
 	};
 
-	const iconSize = $derived(
-		size === "large" ? "size-5" : size === "mini" ? "size-3.5" : "size-4"
-	);
+	const iconSize = $derived(buttonIcon({ size }));
 	const fade = $derived(prefersReducedMotion.current ? 0 : CROSSFADE_DURATION);
 	const draw = $derived(prefersReducedMotion.current ? 0 : DRAW_DURATION);
 	const labels = $derived<[CopyStatus, string][]>([

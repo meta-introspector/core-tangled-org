@@ -63,10 +63,10 @@
 
 	const field = $derived(selectField({ error, disabled }));
 
-	// `pl-7` has to be able to beat this `px-2`, so it is merged after rather than interpolated
+	// `pl-7` has to be able to beat this `px-xs`, so it is merged after rather than interpolated
 	// into the same string — prettier's class sorter would hoist an inline conditional to the
 	// front, where tailwind-merge resolves it the other way and the label lands under the icon
-	const nativeBox = "min-h-9 appearance-none px-2 py-1 pr-8";
+	const nativeBox = "min-h-8 appearance-none px-xs py-2xs pr-2xl";
 
 	const onchange = (event: Event) => {
 		onSelect?.((event.currentTarget as HTMLSelectElement).value);
@@ -105,7 +105,7 @@
 	<div class="relative {className ?? ''}">
 		{#if Icon}
 			<Icon
-				class="pointer-events-none absolute top-1/2 left-2 size-4 -translate-y-1/2 text-foreground-default"
+				class="pointer-events-none absolute top-1/2 left-2 size-3.5 -translate-y-1/2 text-foreground-default"
 				aria-hidden="true"
 			/>
 		{/if}
