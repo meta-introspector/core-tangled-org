@@ -34,4 +34,4 @@
 <Story name="Timed out" args={{ pipeline: timedOut }} />
 <Story name="Cancelled" args={{ pipeline: cancelled }} />
 <Story name="Waiting" args={{ pipeline: waiting }} />
-<Story name="Plain" args={{ border: false, shadow: false, background: false }} />
+<Story name="Plain" args={{ border: false, background: false }} />

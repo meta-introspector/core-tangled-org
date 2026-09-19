@@ -5,23 +5,23 @@
 
 	export const workflowSidebar = tv({
 		slots: {
-			list: "flex flex-col gap-2",
+			list: "flex flex-col gap-xs",
 			// the whole card is the link to the workflow
-			card: "flex flex-col gap-1.5 rounded-sm border px-3 py-2.5 no-underline transition-colors hover:no-underline",
+			card: "flex flex-col gap-1.5 rounded-sm border px-sm py-2.5 no-underline transition-colors hover:no-underline",
 			// the step rows are buttons, and a button can't nest inside the card element
 			// itself, so the active card's chrome moves to this wrapper and the header
 			// shrinks down to just its own area
 			wrapper: `overflow-hidden rounded-sm border ${ACTIVE_CHROME}`,
-			header: "flex w-full cursor-pointer flex-col gap-1.5 px-3 py-2.5 text-left no-underline transition-colors hover:no-underline",
+			header: "flex w-full cursor-pointer flex-col gap-1.5 px-sm py-2.5 text-left no-underline transition-colors hover:no-underline",
 			divider: "border-t border-border-default dark:border-border-disabled",
-			top: "flex items-center justify-between gap-3",
+			top: "flex items-center justify-between gap-sm",
 			name: "truncate font-medium text-foreground-default",
 			age: "shrink-0 text-foreground-muted",
-			bottom: "flex items-center justify-between gap-2",
+			bottom: "flex items-center justify-between gap-xs",
 			status: "flex min-w-0 items-center gap-1.5",
 			label: "truncate font-semibold text-foreground-default",
 			duration: "shrink-0 text-foreground-muted tabular-nums",
-			extra: "min-w-0 bg-background-subtle p-1 dark:bg-background-default"
+			extra: "min-w-0 bg-background-subtle p-2xs dark:bg-background-default"
 		},
 		variants: {
 			active: {
