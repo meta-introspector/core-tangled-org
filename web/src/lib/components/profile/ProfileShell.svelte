@@ -2,7 +2,7 @@
 	import type { Snippet } from "svelte";
 	import type { ProfileRecord } from "$lib/api/records";
 	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
-	import type { DirectVouch, ProfileCounts } from "$lib/components/profile/types";
+	import type { ProfileCounts } from "$lib/components/profile/types";
 
 	interface Identity {
 		did: string;
@@ -14,7 +14,6 @@
 		profile: ProfileRecord | null | Promise<ProfileRecord | null>;
 		counts: ProfileCounts | Promise<ProfileCounts>;
 		viewerFollowRkey?: string | null | Promise<string | null | undefined>;
-		viewerVouch: DirectVouch | null | Promise<DirectVouch | null>;
 		notJoined: boolean | Promise<boolean>;
 		bobbinUrl: string;
 		activeTab: string;
@@ -26,7 +25,6 @@
 		profile: profileProp,
 		counts: countsProp,
 		viewerFollowRkey: viewerFollowRkeyProp,
-		viewerVouch: viewerVouchProp,
 		notJoined: notJoinedProp,
 		bobbinUrl,
 		activeTab,
@@ -38,7 +36,6 @@
 	const profile = $derived(await profileProp);
 	const loadedCounts = $derived(await countsProp);
 	const viewerFollowRkey = $derived(await viewerFollowRkeyProp);
-	const viewerVouch = $derived(await viewerVouchProp);
 	const notJoined = $derived(await notJoinedProp);
 </script>
 
@@ -47,7 +44,6 @@
 	{profile}
 	{loadedCounts}
 	{viewerFollowRkey}
-	{viewerVouch}
 	{notJoined}
 	{bobbinUrl}
 	{activeTab}

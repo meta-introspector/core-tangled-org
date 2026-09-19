@@ -1,6 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import User from "$lib/components/ui/User.svelte";
@@ -52,7 +52,7 @@
 	>
 		<div class="self-center">
 			<ProfilePopover did={authorDid}>
-				<Avatar did={authorDid} handle={authorHandle} size="large" />
+				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
 		<div class="flex flex-wrap items-center gap-2 text-foreground-muted">

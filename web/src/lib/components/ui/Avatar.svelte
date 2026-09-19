@@ -1,19 +1,18 @@
 <script module lang="ts">
 	import { tv, type VariantProps } from "tailwind-variants";
 
+	export const avatarSizeClass = {
+		mini: "size-3.25",
+		small: "size-4.25",
+		regular: "size-5.25",
+		large: "size-6.5",
+		full: "size-full"
+	};
+
 	export const avatar = tv({
 		base: "relative flex shrink-0 items-center justify-center overflow-hidden rounded-full border border-border-default bg-background-canvas text-foreground-subtle",
 		variants: {
-			size: {
-				mini: "size-3.25",
-				small: "size-4.25",
-				regular: "size-5.25",
-				large: "size-6.5",
-				// for a size off the scale: `full` fills the parent, and a size class
-				// passed by the caller replaces it, since tv() merges the two rather
-				// than leaving both to fight in the class string
-				full: "size-full"
-			}
+			size: avatarSizeClass
 		},
 		defaultVariants: {
 			size: "regular"

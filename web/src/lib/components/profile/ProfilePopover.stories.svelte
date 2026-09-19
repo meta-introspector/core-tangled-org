@@ -20,8 +20,7 @@
 		followers: 1284,
 		following: 312,
 		viewerFollowRkey: null,
-		isSelf: false,
-		viewerVouch: null
+		isSelf: false
 	};
 
 	const networkVouches: NetworkVouch[] = [
@@ -37,11 +36,9 @@
 		followers: 3,
 		following: 27,
 		viewerFollowRkey: null,
-		isSelf: false,
-		viewerVouch: null
+		isSelf: false
 	};
 
-	// counts big enough to abbreviate in the card's follower row
 	const popularCard: ProfileCardData = {
 		...fullCard,
 		handle: "popular.tngl.sh",

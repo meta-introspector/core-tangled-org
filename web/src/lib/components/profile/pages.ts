@@ -34,7 +34,6 @@ import {
 	type RepoRecord,
 	type ProfileRecord
 } from "$lib/api/records";
-import { getViewerVouch, listNetworkVouches } from "$lib/api/graph";
 import type { SearchPage } from "$lib/api/search";
 import { didFromUri, rkeyFromUri } from "$lib/api/uri";
 import type { VouchRecord } from "$lib/api/graph";
@@ -48,7 +47,6 @@ import type {
 	VouchData,
 	StarData,
 	ProfileCardData,
-	DirectVouch,
 	ActivityPull,
 	ActivityRepoRef,
 	ProfileActivityData,
@@ -131,7 +129,7 @@ const resolvePeople = (
 		};
 	});
 
-const resolveVouches = async (
+export const resolveVouches = async (
 	items: ListItem[],
 	profileDid: string,
 	cache: IdentityCache
@@ -348,37 +346,13 @@ export const fetchPeoplePage = async (
 	};
 };
 
-export interface VouchesPage {
-	items: VouchData[];
-}
-
-export interface VouchesPageOptions {
-	did: string;
-	cache?: IdentityCache;
-	limit?: number;
-}
-
-export const fetchVouchesPage = async (
-	ctx: BobbinContext,
-	{ did, cache, limit = PROFILE_PAGE_LIMIT }: VouchesPageOptions
-): Promise<VouchesPage> => {
-	const identity = cache ?? new IdentityCache(ctx);
-	const page = await listNetworkVouches(ctx, [did], { limit });
-	const items = await resolveVouches(page.items[did] ?? [], did, identity);
-	return { items };
-};
-
 export interface ProfileCardOptions {
 	// a did or handle; resolveMiniDoc accepts either
 	identifier: string;
 	viewerDid?: string;
 }
 
-// the data behind the profile hovercard, fetched on demand when a card first
-// opens. mirrors the profile route load but folded into one resolveMiniDoc call
-// (handle, follower/following counts and the viewer's follow, in one round trip)
-// plus the profile record for bio/pronouns. network vouches are viewer-scoped and
-// need the authed agent, so they're fetched separately by the caller.
+// mirrors the profile route load, minus network vouches, which need the authed agent
 export const fetchProfileCard = async (
 	ctx: BobbinContext,
 	{ identifier, viewerDid }: ProfileCardOptions
@@ -393,18 +367,9 @@ export const fetchProfileCard = async (
 	const did = doc.did;
 	const isSelf = viewerDid === did;
 
-	const [profile, viewerVouch] = await Promise.all([
-		getProfile(ctx, did)
-			.then((view) => view.value)
-			.catch(() => null),
-		viewerDid && !isSelf
-			? getViewerVouch(ctx, viewerDid, did)
-					.then((v): DirectVouch | null =>
-						v ? { kind: v.kind, reason: v.reason } : null
-					)
-					.catch(() => null)
-			: Promise.resolve<DirectVouch | null>(null)
-	]);
+	const profile = await getProfile(ctx, did)
+		.then((view) => view.value)
+		.catch(() => null);
 
 	const viewerFollowRkey = isSelf ? null : viewerRkeyOf(enriched.data, did, FOLLOW_VIEWER);
 
@@ -416,8 +381,7 @@ export const fetchProfileCard = async (
 		followers: countOf(enriched.data, did, FOLLOWER_COUNT),
 		following: countOf(enriched.data, did, FOLLOWING_COUNT),
 		viewerFollowRkey,
-		isSelf,
-		viewerVouch
+		isSelf
 	};
 };
 

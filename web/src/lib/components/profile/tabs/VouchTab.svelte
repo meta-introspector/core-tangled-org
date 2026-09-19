@@ -6,7 +6,8 @@
 	import Section from "$lib/components/ui/Section.svelte";
 	import Error from "$lib/components/ui/Error.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
-	import { fetchVouchesPage } from "$lib/components/profile/pages";
+	import { resolveVouches } from "$lib/components/profile/pages";
+	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
 	import type { VouchData } from "$lib/components/profile/types";
 
 	interface Props {
@@ -29,11 +30,11 @@
 		if (!agent) return;
 
 		let cancelled = false;
-		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl, agent });
 		const cache = new IdentityCache(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
-		fetchVouchesPage(ctx, { did, cache })
-			.then((first) => {
-				if (!cancelled) vouches = first.items;
+		networkVouchesFor(auth, did)
+			.then(async (items) => {
+				const resolved = await resolveVouches([...items], did, cache);
+				if (!cancelled) vouches = resolved;
 			})
 			.catch(() => {
 				if (!cancelled) failed = true;

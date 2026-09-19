@@ -56,6 +56,7 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
 	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 
 	interface Props {
 		handle?: string;
@@ -68,6 +69,7 @@
 		handleClass?: string;
 		link?: boolean;
 		email?: string;
+		vouchBadge?: boolean;
 	}
 
 	let {
@@ -80,7 +82,8 @@
 		avatarClass,
 		handleClass,
 		link = false,
-		email
+		email,
+		vouchBadge = false
 	}: Props = $props();
 
 	const actor = $derived(handle ?? did);
@@ -90,7 +93,11 @@
 
 {#snippet body()}
 	{#if showImage}
-		<Avatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
+		{#if vouchBadge && did}
+			<VouchAvatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
+		{:else}
+			<Avatar {did} {handle} size={avatarSize[size]} class={avatarClass} />
+		{/if}
 	{/if}
 	{#if showText && handle}
 		<span class={slots.handle({ class: handleClass })}>{handle}</span>

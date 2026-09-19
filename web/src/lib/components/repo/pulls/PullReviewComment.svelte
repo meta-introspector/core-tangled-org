@@ -11,6 +11,7 @@
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
 	import { renderMarkup } from "$lib/markup";
 	import PullReviewCommentEditor from "$lib/components/repo/pulls/PullReviewCommentEditor.svelte";
+	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 
 	interface Props {
 		comment: CommentView;
@@ -42,12 +43,15 @@
 <div class="flex flex-col gap-2 p-2 {active ? 'text-foreground-default' : 'text-foreground-muted'}">
 	<header class="flex h-8 items-center justify-between">
 		<!-- User pins its own `text-foreground-default`, so the dimmed state has to say so -->
-		<User
-			did={comment.authorDid}
-			handle={comment.authorHandle}
-			link
-			class={active ? undefined : "text-foreground-muted"}
-		/>
+		<ProfilePopover did={comment.authorDid}>
+			<User
+				did={comment.authorDid}
+				handle={comment.authorHandle}
+				link
+				vouchBadge
+				class={active ? undefined : "text-foreground-muted"}
+			/>
+		</ProfilePopover>
 		<div class="flex items-center gap-2">
 			<a
 				id="comment-{comment.rkey}"

@@ -2,8 +2,7 @@
 	import type { Snippet } from "svelte";
 	import { resolve } from "$app/paths";
 	import Hovercard from "$lib/components/ui/Hovercard.svelte";
-	import Spinner from "$lib/components/ui/Spinner.svelte";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import VouchAvatar from "$lib/components/profile/VouchAvatar.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import VouchButton from "$lib/components/profile/VouchButton.svelte";
 	import NetworkVouches from "$lib/components/profile/NetworkVouches.svelte";
@@ -11,8 +10,10 @@
 	import { getAuth } from "$lib/auth.svelte";
 	import { createBobbinClient } from "$lib/api/client";
 	import { IdentityCache } from "$lib/api/identity";
-	import { fetchProfileCard, fetchVouchesPage } from "$lib/components/profile/pages";
-	import type { ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
+	import { fetchProfileCard, resolveVouches } from "$lib/components/profile/pages";
+	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
+	import { directVouch } from "$lib/components/profile/vouchRelationship";
+	import type { DirectVouch, ProfileCardData, NetworkVouch } from "$lib/components/profile/types";
 
 	interface Props {
 		did: string;
@@ -41,6 +42,8 @@
 	let status = $state<Status>("idle");
 	let card = $state<ProfileCardData | null>(null);
 	let networkVouches = $state<NetworkVouch[]>([]);
+	let viewerVouch = $state<DirectVouch | null>(null);
+	let vouchesLoading = $state(false);
 	let requested = false;
 
 	const load = async () => {
@@ -50,6 +53,7 @@
 			requested = true;
 			card = preview.card;
 			networkVouches = preview.networkVouches ?? [];
+			vouchesLoading = false;
 			status = "loaded";
 			return;
 		}
@@ -72,18 +76,22 @@
 		}
 
 		const agent = auth.agent;
-		if (!agent || card.isSelf) return;
-		const authedCtx = createBobbinClient({ serviceUrl: bobbinUrl, agent });
+		if (!agent || card.isSelf || !viewerDid) return;
 		const cache = new IdentityCache(createBobbinClient({ serviceUrl: bobbinUrl }));
 		const subjectDid = card.did;
-		fetchVouchesPage(authedCtx, { did: subjectDid, cache })
-			.then((page) => {
-				networkVouches = page.items
+		vouchesLoading = true;
+		networkVouchesFor(auth, subjectDid)
+			.then(async (items) => {
+				viewerVouch = directVouch({ viewer: viewerDid, actor: subjectDid, vouches: items });
+				networkVouches = (await resolveVouches([...items], subjectDid, cache))
 					.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
 					.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
 			})
 			.catch(() => {
 				networkVouches = [];
+			})
+			.finally(() => {
+				vouchesLoading = false;
 			});
 	};
 </script>
@@ -95,7 +103,7 @@
 			<div class="flex flex-col gap-2">
 				<div class="flex items-center gap-2">
 					<a href={resolve(`/${cardHandle}` as "/")} class="block size-12 shrink-0">
-						<Avatar did={card.did} handle={cardHandle} size="full" />
+						<VouchAvatar did={card.did} handle={cardHandle} size="full" />
 					</a>
 					<div class="min-w-0">
 						<a
@@ -141,7 +149,7 @@
 								<VouchButton
 									profileDid={card.did}
 									profileLabel={cardHandle}
-									initialVouch={card.viewerVouch}
+									initialVouch={viewerVouch}
 									{networkVouches}
 								/>
 							</div>
@@ -149,7 +157,9 @@
 					</div>
 				{/if}
 
-				{#if networkVouches.length > 0}
+				{#if vouchesLoading}
+					<div class="h-9 animate-pulse rounded-sm bg-background-subtle"></div>
+				{:else if networkVouches.length > 0}
 					<NetworkVouches
 						subjectHandle={cardHandle}
 						vouches={networkVouches}
@@ -162,8 +172,14 @@
 				Couldn't load profile.
 			</p>
 		{:else}
-			<div class="flex items-center justify-center py-6 text-foreground-muted">
-				<Spinner class="size-5" />
+			<div class="flex animate-pulse flex-col gap-3" aria-label="Loading profile">
+				<div class="flex items-center gap-2">
+					<div class="size-12 rounded-full bg-background-subtle"></div>
+					<div class="h-4 w-32 rounded-sm bg-background-subtle"></div>
+				</div>
+				<div class="h-3 w-full rounded-sm bg-background-subtle"></div>
+				<div class="h-3 w-2/3 rounded-sm bg-background-subtle"></div>
+				<div class="h-9 rounded-sm bg-background-subtle"></div>
 			</div>
 		{/if}
 	{/snippet}

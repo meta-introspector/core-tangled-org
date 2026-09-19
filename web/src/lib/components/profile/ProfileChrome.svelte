@@ -7,7 +7,9 @@
 	import type { ProfileRecord } from "$lib/api/records";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import { createProfileCounts, PROFILE_COUNTS_KEY } from "$lib/components/profile/counts.svelte";
-	import { fetchVouchesPage } from "$lib/components/profile/pages";
+	import { resolveVouches } from "$lib/components/profile/pages";
+	import { networkVouchesFor } from "$lib/components/profile/vouchBadge.svelte";
+	import { directVouch } from "$lib/components/profile/vouchRelationship";
 	import OrganizationChrome from "$lib/components/profile/organization/OrganizationChrome.svelte";
 	import UserProfileChrome from "$lib/components/profile/UserProfileChrome.svelte";
 	import type { DirectVouch, NetworkVouch, ProfileCounts } from "$lib/components/profile/types";
@@ -17,7 +19,6 @@
 		profile: ProfileRecord | null;
 		loadedCounts: ProfileCounts;
 		viewerFollowRkey?: string | null;
-		viewerVouch: DirectVouch | null;
 		notJoined: boolean;
 		bobbinUrl: string;
 		activeTab: string;
@@ -29,7 +30,6 @@
 		profile,
 		loadedCounts,
 		viewerFollowRkey,
-		viewerVouch,
 		notJoined,
 		bobbinUrl,
 		activeTab,
@@ -47,6 +47,7 @@
 	// network vouches need the viewer's oauth agent, which only lives in the browser
 	const auth = getAuth();
 	let networkVouches = $state<NetworkVouch[]>([]);
+	let viewerVouch = $state<DirectVouch | null>(null);
 
 	$effect(() => {
 		if (profile?.isOrganization) return;
@@ -54,15 +55,17 @@
 		const did = identity.did;
 		const viewerDid = auth.currentDid;
 		networkVouches = [];
-		if (!agent) return;
+		viewerVouch = null;
+		if (!agent || !viewerDid) return;
 
 		let cancelled = false;
-		const ctx = createBobbinClient({ serviceUrl: bobbinUrl, agent });
 		const cache = new IdentityCache(createBobbinClient({ serviceUrl: bobbinUrl }));
-		fetchVouchesPage(ctx, { did, cache })
-			.then((page) => {
+		networkVouchesFor(auth, did)
+			.then(async (items) => {
+				const resolved = await resolveVouches([...items], did, cache);
 				if (cancelled) return;
-				networkVouches = page.items
+				viewerVouch = directVouch({ viewer: viewerDid, actor: did, vouches: items });
+				networkVouches = resolved
 					.filter((v) => v.direction === "incoming" && v.did !== viewerDid)
 					.map((v) => ({ did: v.did, handle: v.handle, kind: v.kind }));
 			})

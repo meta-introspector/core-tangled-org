@@ -16,9 +16,8 @@ import {
 import { httpStatusFor, settle, stream, toHttpError } from "$lib/api/load";
 import { isDid, isHandle } from "@atcute/lexicons/syntax";
 import { ClientResponseError } from "$lib/api/client";
-import { getViewerVouch } from "$lib/api/graph";
 import { resolveRepoByRepoDid } from "$lib/api/repo";
-import type { ProfileCounts, DirectVouch } from "$lib/components/profile/types";
+import type { ProfileCounts } from "$lib/components/profile/types";
 import type { LayoutLoad } from "./$types";
 
 const PROFILE_COUNTS = [
@@ -107,15 +106,6 @@ export const load: LayoutLoad = async (event) => {
 		})
 	);
 
-	// direct vouch is public so it loads here, network vouches require viewer auth client-side
-	const vouchPromise = stream(
-		resolved.then(({ identity }): Promise<DirectVouch | null> | null =>
-			viewerDid && identity.did !== viewerDid
-				? getViewerVouch(ctx, viewerDid, identity.did).catch(() => null)
-				: null
-		)
-	);
-
 	const notJoinedPromise = stream(
 		Promise.all([profilePromise, countsPromise]).then(
 			([profile, counts]) => !profile && Object.values(counts).every((n) => n === 0)
@@ -132,7 +122,6 @@ export const load: LayoutLoad = async (event) => {
 			profile: profilePromise,
 			counts: countsPromise,
 			viewerFollowRkey: followPromise,
-			viewerVouch: vouchPromise,
 			notJoined: notJoinedPromise
 		});
 	}
@@ -142,7 +131,6 @@ export const load: LayoutLoad = async (event) => {
 		profile: profilePromise,
 		counts: countsPromise,
 		viewerFollowRkey: followPromise,
-		viewerVouch: vouchPromise,
 		notJoined: notJoinedPromise
 	});
 };

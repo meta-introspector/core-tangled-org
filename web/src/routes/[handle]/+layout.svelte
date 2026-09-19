@@ -33,7 +33,6 @@
 	const profile = $derived(data.profile);
 	const counts = $derived(data.counts);
 	const viewerFollowRkey = $derived(data.viewerFollowRkey);
-	const viewerVouch = $derived(data.viewerVouch);
 	const notJoined = $derived(data.notJoined);
 
 	const synchronousProfile = $derived(data.profile instanceof Promise ? null : data.profile);
@@ -142,7 +141,6 @@
 				{profile}
 				{counts}
 				{viewerFollowRkey}
-				{viewerVouch}
 				{notJoined}
 				bobbinUrl={data.publicConfig.bobbinUrl}
 				{activeTab}

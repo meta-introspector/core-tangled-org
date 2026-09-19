@@ -3,7 +3,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { ClientResponseError, type BobbinContext } from "$lib/api/client";
 import { jsonGet } from "$lib/api/_request";
 import { httpStatusFor } from "$lib/api/load";
-import { didFromUri, rkeyFromUri } from "$lib/api/uri";
+import { rkeyFromUri } from "$lib/api/uri";
 import { createRecord, deleteRecord, putRecord, type WrittenRecord } from "$lib/api/write";
 import type { VouchRecord } from "$lib/api/records";
 import type * as ShTangledFeedGetStar from "$lib/api/lexicons/types/sh/tangled/feed/getStar";
@@ -250,20 +250,4 @@ export const listNetworkVouches = async (
 		for (const item of page.items) groups[item.actor]?.push(item as NetworkVouchItem);
 	}
 	return { items: groups, cursor: pages[0]?.cursor };
-};
-
-export const getViewerVouch = async (
-	ctx: BobbinContext,
-	viewer: string,
-	subject: string
-): Promise<VouchInput | null> => {
-	const { items } = await listNetworkVouches(ctx, [subject], { limit: 100 });
-	const match = items[subject]?.find(
-		(item) => didFromUri(item.uri) === viewer && rkeyFromUri(item.uri) === subject
-	);
-	if (!match) return null;
-	return {
-		kind: match.value.kind === "denounce" ? "denounce" : "vouch",
-		reason: match.value.reason
-	};
 };

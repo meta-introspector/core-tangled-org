@@ -112,7 +112,6 @@
 		{identity}
 		{profile}
 		loadedCounts={counts}
-		viewerVouch={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
 		activeTab="overview"
@@ -126,7 +125,6 @@
 		profile={organizationProfile}
 		loadedCounts={counts}
 		viewerFollowRkey={null}
-		viewerVouch={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
 		activeTab="overview"

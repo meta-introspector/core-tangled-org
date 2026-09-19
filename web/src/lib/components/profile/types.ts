@@ -1,5 +1,3 @@
-// view models produced by the profile route loads and consumed by the cards.
-
 export interface ProfileCounts {
 	repos: number;
 	stars: number;
@@ -98,7 +96,6 @@ export interface ProfileCardData {
 	following: number;
 	viewerFollowRkey?: string | null;
 	isSelf: boolean;
-	viewerVouch: DirectVouch | null;
 }
 
 export type StarData =
