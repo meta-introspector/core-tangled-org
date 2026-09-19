@@ -45,13 +45,13 @@
 	});
 </script>
 
-<div class="flex flex-col gap-3 font-sans typography-paragraph-regular">
+<div class="flex flex-col gap-sm font-sans typography-paragraph-regular">
 	{@render children({ steps, status })}
-	<div class="flex items-center gap-2 text-foreground-muted">
+	<div class="flex items-center gap-xs text-foreground-muted">
 		<span>{status}</span>
 		<button
 			type="button"
-			class="cursor-pointer rounded-sm border border-border-default px-2 py-1 text-foreground-default"
+			class="cursor-pointer rounded-sm border border-border-default px-xs py-2xs text-foreground-default"
 			onclick={() => (attempt += 1)}
 		>
 			Replay

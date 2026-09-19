@@ -70,14 +70,14 @@
 	}
 </script>
 
-<div class="flex w-full flex-col gap-4 p-4">
+<div class="flex w-full flex-col gap-md p-md">
 	<div
-		class="flex items-center gap-4 rounded border border-border-default bg-background-subtle p-3"
+		class="flex items-center gap-md rounded border border-border-default bg-background-subtle p-sm"
 	>
 		<span class="text-sm font-medium">Request Delay:</span>
 		<button
 			id="delay-100"
-			class="rounded border px-2 py-1 text-xs {loadDelay === 100
+			class="rounded border px-xs py-2xs text-xs {loadDelay === 100
 				? 'bg-black text-white'
 				: 'bg-white'}"
 			onclick={() => (loadDelay = 100)}
@@ -86,7 +86,7 @@
 		</button>
 		<button
 			id="delay-600"
-			class="rounded border px-2 py-1 text-xs {loadDelay === 600
+			class="rounded border px-xs py-2xs text-xs {loadDelay === 600
 				? 'bg-black text-white'
 				: 'bg-white'}"
 			onclick={() => (loadDelay = 600)}
@@ -98,7 +98,7 @@
 	<!-- Log display -->
 	<div
 		id="status-log"
-		class="h-20 overflow-auto rounded bg-black p-2 font-mono text-xs text-green-400"
+		class="h-20 overflow-auto rounded bg-black p-xs font-mono text-xs text-green-400"
 	>
 		{#each statusLog as entry}
 			<div>{entry}</div>
@@ -106,11 +106,11 @@
 	</div>
 
 	<!-- Custom nav buttons -->
-	<div class="flex gap-2">
+	<div class="flex gap-xs">
 		{#each items as item}
 			<button
 				id="btn-nav-{item.id}"
-				class="rounded border px-3 py-1.5 text-sm font-medium {activeTab === item.id
+				class="rounded border px-sm py-1.5 text-sm font-medium {activeTab === item.id
 					? 'bg-black text-white'
 					: 'bg-background-default'}"
 				onclick={() => navigateTab(item.id)}
@@ -126,7 +126,7 @@
 			{#if activeTab === "general"}
 				<Pending>
 					{#snippet skeleton()}
-						<div id="general-skeleton" class="border border-blue-500 p-2">
+						<div id="general-skeleton" class="border border-blue-500 p-xs">
 							<span class="text-xs font-bold text-blue-500">[GENERAL SKELETON]</span>
 							<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 						</div>
@@ -149,7 +149,7 @@
 			{:else if activeTab === "access"}
 				<Pending>
 					{#snippet skeleton()}
-						<div id="access-skeleton" class="border border-green-500 p-2">
+						<div id="access-skeleton" class="border border-green-500 p-xs">
 							<span class="text-xs font-bold text-green-500">[ACCESS SKELETON]</span>
 							<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 						</div>
@@ -176,7 +176,7 @@
 			{:else if activeTab === "pipelines"}
 				<Pending>
 					{#snippet skeleton()}
-						<div id="pipelines-skeleton" class="border border-purple-500 p-2">
+						<div id="pipelines-skeleton" class="border border-purple-500 p-xs">
 							<span class="text-xs font-bold text-purple-500"
 								>[PIPELINES SKELETON]</span
 							>
