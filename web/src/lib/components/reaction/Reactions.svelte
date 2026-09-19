@@ -135,7 +135,7 @@
 </script>
 
 {#if groups.length || pickerAlways}
-	<div class={`flex flex-wrap items-center gap-1 ${className}`}>
+	<div class={`flex flex-wrap items-center gap-2xs ${className}`}>
 		{#each groups as reaction (reaction.kind)}
 			<Reaction
 				{reaction}

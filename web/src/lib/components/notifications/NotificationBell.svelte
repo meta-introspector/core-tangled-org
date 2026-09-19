@@ -3,7 +3,7 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import Bell from "$icon/bell";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import { createLoad } from "$lib/action.svelte";
 	import {
@@ -72,7 +72,7 @@
 {#snippet count()}
 	{#if shared.unread > 0}
 		<span
-			class="pointer-events-none absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-background-info-emphasis px-1 typography-paragraph-mini text-foreground-on-emphasis"
+			class="pointer-events-none absolute top-0.5 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-mini text-foreground-on-emphasis"
 			aria-hidden="true"
 		>
 			{badge}
@@ -103,10 +103,10 @@
 		menuClass="w-[36rem]"
 	>
 		{#snippet trigger()}
-			<Bell class="size-4" aria-hidden="true" />
+			<Bell class={buttonIcon({ size: "regular" })} aria-hidden="true" />
 		{/snippet}
 
-		<div class="p-2">
+		<div class="p-xs">
 			<NotificationToolbar
 				{readFilter}
 				{categoryFilter}
@@ -130,10 +130,10 @@
 		<a
 			href={viewAll}
 			onclick={dismiss}
-			class="flex items-center justify-end gap-1 p-2 typography-paragraph-small text-foreground-muted no-underline transition-colors hover:bg-background-subtle hover:text-foreground-default hover:no-underline md:px-4"
+			class="flex items-center justify-end gap-2xs p-xs typography-paragraph-small text-foreground-muted no-underline transition-colors hover:bg-background-subtle hover:text-foreground-default hover:no-underline md:px-md"
 		>
 			View all
-			<ArrowRight class="size-4" aria-hidden="true" />
+			<ArrowRight class="size-3.5" aria-hidden="true" />
 		</a>
 	</Dropdown>
 

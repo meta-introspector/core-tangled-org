@@ -22,7 +22,7 @@
 	const read = (n: NotificationSummary): NotificationSummary => ({ ...n, read: true });
 
 	const frame =
-		"grid grid-cols-[auto_1fr_auto] gap-x-4 divide-y divide-border-default overflow-hidden rounded-sm border border-border-default";
+		"grid grid-cols-[auto_1fr_auto] gap-x-md divide-y divide-border-default overflow-hidden rounded-sm border border-border-default";
 
 	const withdrawn = "no membership offer for you on this knot";
 

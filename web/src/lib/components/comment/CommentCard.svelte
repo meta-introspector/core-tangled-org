@@ -115,7 +115,7 @@
 
 {#snippet commentActions(comment: CommentView, noun: "comment" | "reply")}
 	<div
-		class="flex items-center gap-0 opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
+		class="flex items-center gap-none opacity-0 transition group-hover:opacity-100 focus-within:opacity-100"
 	>
 		<ReactionPicker
 			subjectUri={comment.uri}
@@ -215,7 +215,7 @@
 	</div>
 
 	{#if thread.replies.length}
-		<div class="ml-8">
+		<div class="ml-2xl">
 			{#each thread.replies as reply, i (reply.uri)}
 				{#snippet replyEditor()}
 					{@render commentEditor(reply, thread.self.uri, thread.self.cid)}
@@ -223,7 +223,7 @@
 				{#snippet replyActions()}
 					{@render commentActions(reply, "reply")}
 				{/snippet}
-				<div class="group relative isolate -ml-4">
+				<div class="group relative isolate -ml-md">
 					<!-- thread connector; on the last reply it stops at the avatar's centre (h-8) -->
 					<div
 						class={`pointer-events-none absolute top-0 left-4 -z-10 w-px -translate-x-1 bg-border-default ${i === thread.replies.length - 1 ? "h-8" : "bottom-0"}`}
@@ -247,7 +247,7 @@
 	{/if}
 
 	{#if deleteSelected.error}
-		<div class="border-t border-border-default px-6 py-2">
+		<div class="border-t border-border-default px-xl py-xs">
 			<ErrorAlert label={deleteSelected.error} />
 		</div>
 	{/if}
@@ -275,7 +275,7 @@
 		</div>
 	{:else}
 		<div
-			class={`flex items-center gap-2 bg-background-default/50 px-6 py-2 ${thread.replies.length ? "border-t border-border-default" : ""}`}
+			class={`flex items-center gap-xs bg-background-default/50 px-xl py-xs ${thread.replies.length ? "border-t border-border-default" : ""}`}
 		>
 			{#if currentUser}
 				<button

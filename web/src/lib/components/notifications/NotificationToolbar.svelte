@@ -46,7 +46,6 @@
 )}
 	<Button
 		{...segmentProps(readFilter === filter)}
-		size="small"
 		{icon}
 		href={onReadFilter ? undefined : pageHref(filter, categoryFilter)}
 		onclick={onReadFilter ? () => onReadFilter(filter) : undefined}
@@ -55,8 +54,8 @@
 	</Button>
 {/snippet}
 
-<div class="flex flex-wrap items-center justify-between gap-2">
-	<div class="flex flex-wrap items-center gap-2">
+<div class="flex flex-wrap items-center justify-between gap-xs">
+	<div class="flex flex-wrap items-center gap-xs">
 		<ButtonGroup>
 			{@render readSegment("inbox", "Inbox", Inbox)}
 			{@render readSegment("unread", "Unread", Glasses)}
@@ -65,7 +64,6 @@
 		{#if hasNotifications}
 			<Button
 				variant="ghost"
-				size="small"
 				icon={CheckCheck}
 				onclick={() => onMarkAllRead?.()}
 				aria-label="Mark all read"
@@ -81,7 +79,6 @@
 				{@const segment = segmentProps(categoryFilter === category)}
 				<Button
 					{...segment}
-					size="small"
 					class={[segment.class, "capitalize"].filter(Boolean).join(" ")}
 					onclick={() => onCategoryFilter(category)}
 				>
@@ -94,7 +91,6 @@
 	{#if preferences}
 		<Button
 			variant="ghost"
-			size="small"
 			icon={Cog}
 			href={resolve("/settings/notifications" as "/")}
 			aria-label="Preferences"

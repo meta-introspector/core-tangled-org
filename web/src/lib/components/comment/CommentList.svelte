@@ -18,7 +18,7 @@
 </script>
 
 {#if threads.length}
-	<div class="flex flex-col gap-4">
+	<div class="flex flex-col gap-md">
 		{#each threads as thread (thread.self.uri)}
 			<CommentCard
 				{thread}

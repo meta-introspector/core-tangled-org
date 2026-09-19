@@ -66,7 +66,7 @@
 
 <Story name="Loading two-column">
 	{#snippet template()}
-		<div class="mx-auto hidden max-w-5xl p-4 md:grid md:grid-cols-2 md:gap-6">
+		<div class="mx-auto hidden max-w-page p-md md:grid md:grid-cols-2 md:gap-xl">
 			<NotificationList loading={true} title="work" />
 			<NotificationList loading={true} title="social" />
 		</div>

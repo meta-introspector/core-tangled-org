@@ -4,7 +4,7 @@
 	import { errorMessage } from "$lib/api/load";
 	import { getAuth } from "$lib/auth.svelte";
 	import { missingPermissions } from "$lib/auth/scopes";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import type { NotificationOffer } from "$lib/components/notifications/types";
 
 	interface Props {
@@ -61,12 +61,12 @@
 </script>
 
 {#if agent}
-	<div class={["relative z-10 flex w-fit max-w-full flex-wrap items-center gap-2", className]}>
+	<div class={["relative z-10 flex w-fit max-w-full flex-wrap items-center gap-xs", className]}>
 		{#if progress.kind === "accepted"}
 			<span
 				class="flex items-center gap-1.5 typography-paragraph-small text-foreground-success"
 			>
-				<Check class="size-4 shrink-0" aria-hidden="true" />Accepted
+				<Check class={buttonIcon({ size: "small" })} aria-hidden="true" />Accepted
 			</span>
 		{:else}
 			{#if ungranted.length > 0}

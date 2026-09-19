@@ -41,7 +41,7 @@
 	};
 </script>
 
-<div class={["flex flex-col gap-4", className]}>
+<div class={["flex flex-col gap-md", className]}>
 	<CommentList
 		{threads}
 		{subjectUri}

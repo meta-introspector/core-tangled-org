@@ -136,7 +136,7 @@
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
 </script>
 
-<form onsubmit={publish.run} class="flex flex-col gap-2">
+<form onsubmit={publish.run} class="flex flex-col gap-xs">
 	<MarkdownEditor
 		name="body"
 		{rows}
@@ -161,7 +161,7 @@
 				group="comment-editor"
 			/>
 		{/if}
-		<div class="ml-auto flex flex-row gap-2">
+		<div class="ml-auto flex flex-row gap-xs">
 			{#if oncancel}
 				<Button
 					type="button"

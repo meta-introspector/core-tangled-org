@@ -63,13 +63,13 @@
 		recolor that line, and data-notification is what tells a row from a date heading.
 	-->
 	<div
-		class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-4 divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+[data-notification]:hover)]:border-border-disabled {border
+		class="grid h-fit grid-cols-[auto_1fr_auto] content-start gap-x-md divide-y divide-border-default overflow-hidden pointer-fine:[&>*:has(+[data-notification]:hover)]:border-border-disabled {border
 			? 'rounded-sm border border-border-default'
 			: ''}"
 	>
 		{#if title || unreadCount > 0}
 			<div
-				class="col-span-full flex items-center justify-between bg-background-default p-2 md:px-4"
+				class="col-span-full flex items-center justify-between bg-background-default p-xs md:px-md"
 			>
 				<h2
 					class="typography-paragraph-small font-medium text-foreground-default capitalize"
@@ -78,7 +78,7 @@
 				</h2>
 				{#if unreadCount > 0}
 					<span
-						class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-1 typography-paragraph-small text-foreground-on-emphasis"
+						class="flex h-5 min-w-5 items-center justify-center rounded-full bg-background-info-emphasis px-2xs typography-paragraph-small text-foreground-on-emphasis"
 					>
 						{formatCount(unreadCount)}
 					</span>
@@ -100,7 +100,7 @@
 				{#if section.items.length > 0}
 					{#if section.label}
 						<div
-							class="col-span-full bg-background-subtle p-2 typography-paragraph-small text-foreground-muted md:px-4"
+							class="col-span-full bg-background-subtle p-xs typography-paragraph-small text-foreground-muted md:px-md"
 						>
 							{section.label}
 						</div>

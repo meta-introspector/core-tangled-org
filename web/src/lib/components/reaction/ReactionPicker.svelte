@@ -84,7 +84,7 @@
 		<SmilePlus class="size-3.5" />
 	{/snippet}
 
-	<div class="grid grid-cols-4 p-1">
+	<div class="grid grid-cols-4 p-2xs">
 		{#each ORDERED_REACTION_KINDS as kind (kind)}
 			<Button
 				variant="ghost"
