@@ -60,11 +60,11 @@
 {/snippet}
 
 {#if isThread}
-	<div class="bg-background-default/50 p-4">
+	<div class="bg-background-default/50 p-md">
 		{@render editor()}
 	</div>
 {:else}
-	<Card padding="small" class="drop-shadow-xs">
+	<Card padding="small">
 		{@render editor()}
 	</Card>
 {/if}

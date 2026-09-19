@@ -42,20 +42,20 @@
 
 {#if deleted}
 	<div
-		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default p-4 pb-5" : "pt-3 pr-4 pb-4"}`}
+		class={`text-foreground-muted italic ${variant === "top" ? "border-b border-border-default bg-background-default p-md pb-lg" : "pt-sm pr-md pb-md"}`}
 	>
 		This comment was deleted.
 	</div>
 {:else}
 	<div
-		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default p-4 pb-5" : "pt-3 pr-4 pb-4"}`}
+		class={`grid grid-cols-[auto_minmax(0,1fr)] gap-x-1.5 ${variant === "top" ? "border-b border-border-default bg-background-default p-md pb-lg" : "pt-sm pr-md pb-md"}`}
 	>
 		<div class="self-center">
 			<ProfilePopover did={authorDid}>
 				<VouchAvatar did={authorDid} handle={authorHandle} size="large" />
 			</ProfilePopover>
 		</div>
-		<div class="flex flex-wrap items-center gap-2 text-foreground-muted">
+		<div class="flex flex-wrap items-center gap-xs text-foreground-muted">
 			<ProfilePopover did={authorDid}>
 				<User handle={authorHandle} did={authorDid} showImage={false} link />
 			</ProfilePopover>
@@ -67,17 +67,17 @@
 		</div>
 		<div class="col-start-2">
 			{#if editor}
-				<div class="mt-1">{@render editor()}</div>
+				<div class="mt-2xs">{@render editor()}</div>
 			{:else if bodyHtml}
-				<article class="markup mt-1" use:enhanceCodeblocks={bodyHtml}>
+				<article class="markup mt-2xs" use:enhanceCodeblocks={bodyHtml}>
 					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
 					{@html bodyHtml}
 				</article>
 			{:else if body}
-				<article class="mt-1 whitespace-pre-wrap text-foreground-default">{body}</article>
+				<article class="mt-2xs whitespace-pre-wrap text-foreground-default">{body}</article>
 			{/if}
 			{#if !editor}
-				<Reactions {reactions} {subjectUri} onchange={onreactionschange} class="mt-2" />
+				<Reactions {reactions} {subjectUri} onchange={onreactionschange} class="mt-xs" />
 			{/if}
 		</div>
 	</div>
