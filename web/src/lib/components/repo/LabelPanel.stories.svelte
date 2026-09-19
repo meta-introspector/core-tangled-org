@@ -47,7 +47,7 @@
 
 <Story name="Full">
 	{#snippet template(args)}
-		<div class="w-150 bg-background-default p-4">
+		<div class="w-150 bg-background-default p-md">
 			<LabelPanel {...args} labels={linked} />
 		</div>
 	{/snippet}
@@ -55,7 +55,7 @@
 
 <Story name="Empty">
 	{#snippet template(args)}
-		<div class="w-150 bg-background-default p-4">
+		<div class="w-150 bg-background-default p-md">
 			<LabelPanel {...args} />
 		</div>
 	{/snippet}
@@ -63,7 +63,7 @@
 
 <Story name="Without label links">
 	{#snippet template(args)}
-		<div class="w-150 bg-background-default p-4">
+		<div class="w-150 bg-background-default p-md">
 			<LabelPanel {...args} {labels} />
 		</div>
 	{/snippet}
@@ -71,7 +71,7 @@
 
 <Story name="Overflowing">
 	{#snippet template(args)}
-		<div class="w-150 bg-background-default p-4">
+		<div class="w-150 bg-background-default p-md">
 			<LabelPanel {...args} labels={many} />
 		</div>
 	{/snippet}
@@ -79,7 +79,7 @@
 
 <Story name="Editable">
 	{#snippet template(args)}
-		<div class="w-150 bg-background-default p-4">
+		<div class="w-150 bg-background-default p-md">
 			<LabelPanel
 				{...args}
 				canEdit
@@ -93,7 +93,7 @@
 
 <Story name="Vertical">
 	{#snippet template(args)}
-		<div class="w-64 bg-background-default p-4">
+		<div class="w-64 bg-background-default p-md">
 			<LabelPanel {...args} direction="vertical" labels={linked} />
 		</div>
 	{/snippet}

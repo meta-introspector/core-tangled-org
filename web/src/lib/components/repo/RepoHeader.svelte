@@ -44,7 +44,6 @@
 			<Button
 				href={resolve(`${base}/fork` as "/")}
 				variant="default"
-				size="small"
 				insetShadow={true}
 				icon={GitFork}
 				class="flex-1"
@@ -54,7 +53,6 @@
 			<Button
 				href={resolve(`${base}/forks` as "/")}
 				variant="ghost"
-				size="small"
 				title="Forked by"
 			>
 				{#if typeof counts === "object" && counts !== null && "then" in counts}
@@ -76,13 +74,13 @@
 	</div>
 {/snippet}
 
-<section class="mb-2 px-4 py-2">
-	<div class="mb-2 flex flex-col items-start justify-between gap-4 sm:flex-row">
-		<div class="flex min-w-0 flex-col gap-2">
-			<div class="flex flex-wrap items-center gap-2 typography-paragraph-large font-normal">
+<section class="mb-xs px-md py-xs">
+	<div class="mb-xs flex flex-col items-start justify-between gap-md sm:flex-row">
+		<div class="flex min-w-0 flex-col gap-xs">
+			<div class="flex flex-wrap items-center gap-xs typography-paragraph-large font-normal">
 				<a
 					href={resolve(`/${repo.ownerHandle}` as "/")}
-					class="flex items-center gap-2 text-foreground-default no-underline hover:underline"
+					class="flex items-center gap-xs text-foreground-default no-underline hover:underline"
 				>
 					<Avatar did={repo.ownerDid} handle={repo.ownerHandle} size="large" />
 					{repo.ownerHandle}
@@ -97,12 +95,12 @@
 			</div>
 		</div>
 
-		{@render repoActions("hidden shrink-0 items-start gap-2 sm:flex")}
+		{@render repoActions("hidden shrink-0 items-start gap-xs sm:flex")}
 	</div>
 
-	<div class="flex flex-col gap-1">
+	<div class="flex flex-col gap-2xs">
 		<div
-			class="flex flex-wrap items-center gap-x-4 gap-y-1 typography-paragraph-small text-foreground-muted"
+			class="flex flex-wrap items-center gap-x-md gap-y-2xs typography-paragraph-small text-foreground-muted"
 		>
 			{#if repo.description}
 				<span>{repo.description}</span>
@@ -111,8 +109,8 @@
 			<Pending>
 				{@const resolvedSource = await (source ?? repo.source)}
 				{#if resolvedSource}
-					<span class="flex items-center gap-1">
-						<GitFork class="size-3 shrink-0" aria-hidden="true" />
+					<span class="flex items-center gap-2xs">
+						<GitFork class="size-3.5 shrink-0" aria-hidden="true" />
 						<span>forked from</span>
 						<a
 							href={resolve(
@@ -129,8 +127,8 @@
 			</Pending>
 
 			{#if repo.website}
-				<span class="flex items-center gap-1">
-					<Globe class="size-4 shrink-0" aria-hidden="true" />
+				<span class="flex items-center gap-2xs">
+					<Globe class="size-3.5 shrink-0" aria-hidden="true" />
 					<a href={repo.website} rel="external ugc nofollow noopener noreferrer"
 						>{trimScheme(repo.website)}</a
 					>
@@ -141,5 +139,5 @@
 		<TopicList {topics} />
 	</div>
 
-	{@render repoActions("mt-2 flex flex-wrap items-start justify-end gap-2 sm:hidden")}
+	{@render repoActions("mt-xs flex flex-wrap items-start justify-end gap-xs sm:hidden")}
 </section>

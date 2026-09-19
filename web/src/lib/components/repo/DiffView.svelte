@@ -9,7 +9,7 @@
 	import SquareSplitVertical from "$icon/square-split-vertical";
 	import FoldVertical from "$icon/fold-vertical";
 	import UnfoldVertical from "$icon/unfold-vertical";
-	import Button from "$lib/components/ui/Button.svelte";
+	import Button, { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
@@ -28,6 +28,42 @@
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { browser } from "$app/environment";
 	import { tick } from "svelte";
+	import { tv } from "tailwind-variants";
+
+	const diffLayout = tv({
+		slots: {
+			aside: "min-h-0 w-full shrink-0 flex-col sm:w-(--tree-width)",
+			resizeHandle: "",
+			column: "min-h-0 min-w-0 flex-1 flex-col",
+			toolbar: "flex items-center gap-sm",
+			expandButton: ""
+		},
+		variants: {
+			tree: {
+				both: {
+					aside: "hidden sm:flex",
+					resizeHandle: "hidden sm:flex",
+					column: "flex",
+					toolbar: "sm:pl-2xs",
+					expandButton: "sm:hidden"
+				},
+				tree: {
+					aside: "flex",
+					resizeHandle: "flex",
+					column: "hidden sm:flex",
+					toolbar: "sm:pl-2xs",
+					expandButton: "sm:hidden"
+				},
+				diff: {
+					aside: "",
+					resizeHandle: "",
+					column: "flex",
+					toolbar: "",
+					expandButton: ""
+				}
+			}
+		}
+	});
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -67,6 +103,8 @@
 
 	const SM = 640;
 	let treeToggled = $state<boolean | null>(null);
+	const treeState = $derived(treeToggled === null ? "both" : treeToggled ? "tree" : "diff");
+	const layout = $derived(diffLayout({ tree: treeState }));
 	const TREE_WIDTH = 250;
 	const TREE_MIN_WIDTH = 200;
 	const TREE_MAX_WIDTH = 560;
@@ -139,18 +177,13 @@
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
 			padding="none"
-			class="sticky flex gap-2 px-2"
+			class="sticky flex gap-xs px-xs"
 			style="top: {stickyTop}px; max-height: {maxHeight}"
 		>
 			<!-- file tree -->
 			{#if treeToggled !== false}
-				<aside
-					class="{treeToggled === null
-						? 'hidden sm:flex'
-						: 'flex'} min-h-0 w-full shrink-0 flex-col sm:w-(--tree-width)"
-					style:--tree-width="{treeWidth}px"
-				>
-					<div class="flex min-h-12 items-center bg-background-default py-2">
+				<aside class={layout.aside()} style:--tree-width="{treeWidth}px">
+					<div class="flex min-h-12 items-center bg-background-default py-xs">
 						<Button
 							icon={PanelLeftClose}
 							title="Collapse file tree"
@@ -168,7 +201,7 @@
 					</div>
 				</aside>
 				<ResizeHandle
-					class={treeToggled === null ? "hidden sm:flex" : "flex"}
+					class={layout.resizeHandle()}
 					bind:width={treeWidth}
 					bind:resizing
 					min={TREE_MIN_WIDTH}
@@ -179,18 +212,14 @@
 			{/if}
 			<!-- diffs: a sized flex column, so the scroller takes exactly the room the
 		     toolbar leaves -->
-			<div
-				class="{treeToggled === true
-					? 'hidden sm:flex'
-					: 'flex'} min-h-0 min-w-0 flex-1 flex-col"
-			>
+			<div class={layout.column()}>
 				<!-- nowrap: a wrapped toolbar grows past the space the file
 			     headers dock under. the button labels drop out below the width
 			     where the full toolbar still fits on that one line -->
 				<div
-					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-2 bg-background-default py-2"
+					class="@container/toolbar relative z-10 flex min-h-12 flex-nowrap items-center justify-between gap-xs bg-background-default py-xs"
 				>
-					<div class="{treeToggled === false ? '' : 'sm:pl-1'} flex items-center gap-3">
+					<div class={layout.toolbar()}>
 						{#if treeToggled !== true}
 							<Button
 								title="Expand file tree"
@@ -198,7 +227,7 @@
 								onclick={() => (treeToggled = true)}
 								variant="ghost"
 								size="small"
-								class={treeToggled === false ? undefined : "sm:hidden"}
+								class={layout.expandButton()}
 							/>
 						{/if}
 						{#if diff}
@@ -210,7 +239,7 @@
 							</span>
 						{/if}
 					</div>
-					<div class="flex items-center gap-2">
+					<div class="flex items-center gap-xs">
 						<Button
 							icon={allOpen ? FoldVertical : UnfoldVertical}
 							title={allOpen ? "Collapse lines" : "Expand lines"}
@@ -232,7 +261,10 @@
 								title="Download commit"
 							>
 								{#snippet trigger()}
-									<FileDown class="size-4" aria-hidden="true" />
+									<FileDown
+										class={buttonIcon({ size: "small" })}
+										aria-hidden="true"
+									/>
 									<span class="hidden @min-[42rem]/toolbar:inline"
 										>Download commit</span
 									>
@@ -249,7 +281,7 @@
 								>
 							</Dropdown>
 						{/if}
-						<Checkbox bind:checked={wrap} class="px-2 text-foreground-muted">
+						<Checkbox bind:checked={wrap} class="px-xs text-foreground-muted">
 							Wrap
 						</Checkbox>
 						<ButtonGroup>
@@ -276,7 +308,7 @@
 				</div>
 				{#if error}
 					<div
-						class="mb-2 flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-4 typography-paragraph-regular text-foreground-danger"
+						class="mb-xs flex min-h-32 items-center justify-center rounded-sm border border-border-danger bg-background-danger-subtle p-md typography-paragraph-regular text-foreground-danger"
 					>
 						<span>{error}</span>
 					</div>
@@ -300,10 +332,10 @@
 						/>
 					{/key}
 				{:else if diff}
-					<EmptyState class="mb-2 min-h-32" message="No change between two revisions." />
+					<EmptyState class="mb-xs min-h-32" message="No change between two revisions." />
 				{:else}
 					<div
-						class="mb-2 flex min-h-32 items-center justify-center text-foreground-subtle"
+						class="mb-xs flex min-h-32 items-center justify-center text-foreground-subtle"
 					>
 						<LoaderCircle class="inline-flex size-4 animate-spin" aria-hidden="true" />
 					</div>

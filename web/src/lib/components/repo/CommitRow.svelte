@@ -16,6 +16,36 @@
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
 	import PipelineWorkflows from "$lib/components/repo/pipelines/PipelineWorkflows.svelte";
 	import type { CommitSummary } from "$lib/components/repo/types";
+	import { tv } from "tailwind-variants";
+
+	const subjectLayout = tv({
+		slots: {
+			wrapper: "min-w-0",
+			link: "text-foreground-default no-underline hover:underline",
+			signOff: "",
+			bodyToggle: ""
+		},
+		variants: {
+			wrap: {
+				true: {
+					wrapper: "space-x-xs",
+					link: "wrap-break-word",
+					signOff: "align-middle",
+					bodyToggle: "inline-flex align-middle"
+				},
+				false: {
+					wrapper: "flex items-center gap-xs",
+					link: "truncate",
+					signOff: "",
+					bodyToggle: ""
+				}
+			}
+		}
+	});
+
+	const row = tv({
+		base: "px-md md:col-span-full md:grid md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:items-center"
+	});
 
 	interface Props {
 		ownerHandle: string;
@@ -46,7 +76,7 @@
 </script>
 
 {#snippet author()}
-	<span class="flex min-w-0 items-center gap-1">
+	<span class="flex min-w-0 items-center gap-2xs">
 		{#if commit.authorHandle}
 			<User did={commit.authorDid} handle={commit.authorHandle} class="min-w-0" link />
 		{:else if commit.authorName && commit.authorEmail && !commit.authorDid}
@@ -66,15 +96,15 @@
 	<a
 		href={commitHref}
 		title={commit.changeId ? `jj change id: ${commit.changeId}` : undefined}
-		class="rounded-sm bg-background-inset px-1 typography-monospace-small text-foreground-default no-underline hover:underline"
+		class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default no-underline hover:underline"
 	>
 		{commit.shortHash}
 	</a>
 {/snippet}
 
 {#snippet actions()}
-	<span class="flex items-center gap-2">
-		<div class="flex flex-row gap-0">
+	<span class="flex items-center gap-xs">
+		<div class="flex flex-row gap-none">
 			<CopyButton
 				value={commit.hash}
 				label="Copy SHA"
@@ -95,30 +125,27 @@
 {/snippet}
 
 {#snippet subject(wrap = false)}
-	<span class={wrap ? "min-w-0 space-x-2" : "flex min-w-0 items-center gap-2"}>
-		<a
-			href={commitHref}
-			class="{wrap
-				? 'wrap-break-word'
-				: 'truncate'} text-foreground-default no-underline hover:underline"
-			title={commit.subject}
-		>
+	{@const s = subjectLayout({ wrap })}
+	<span class={s.wrapper()}>
+		<a href={commitHref} class={s.link()} title={commit.subject}>
 			{commit.subject}
 		</a>
 		{#if signOffs.length > 0}
-			<CommitSignOff {signOffs} class={wrap ? "align-middle" : ""} />
+			<CommitSignOff {signOffs} class={s.signOff()} />
 		{/if}
 		{#if hasBody}
 			<CommitBodyToggle
 				{expanded}
 				onclick={() => (expanded = !expanded)}
-				class={wrap ? "inline-flex align-middle" : ""}
+				class={s.bodyToggle()}
 			/>
 		{/if}
 		{#if tagsByCommit}
 			<Pending>
 				{#each (await tagsByCommit)[commit.hash] ?? [] as name (name)}
-					<Tag color="gray" class="shrink-0 typography-monospace-regular">{name}</Tag>
+					<Tag color="gray" class="shrink-0 typography-monospace-regular font-normal"
+						>{name}</Tag
+					>
 				{/each}
 			</Pending>
 		{/if}
@@ -153,7 +180,7 @@
 {#snippet body(extra = "")}
 	{#if hasBody && expanded}
 		<p
-			class="pb-2 typography-paragraph-small whitespace-pre-wrap text-foreground-muted {extra}"
+			class="pb-xs typography-paragraph-small whitespace-pre-wrap text-foreground-muted {extra}"
 		>
 			{commit.body}
 		</p>
@@ -168,29 +195,27 @@
 	only the columns come from CommitRows; the rows are the row's own, so the cells
 	keep a comfortable height and an expanded body drops underneath them.
 -->
-<div
-	class="{className} px-4 md:col-span-full md:grid md:grid-cols-subgrid md:grid-rows-[minmax(3rem,auto)] md:items-center"
->
+<div class={row({ class: className })}>
 	<div class="hidden md:contents">
 		{@render author()}
-		<span class="flex flex-row items-center gap-2">
+		<span class="flex flex-row items-center gap-xs">
 			{@render actions()}
 			{@render sha()}
 		</span>
 		{@render subject()}
-		<span class="flex flex-row items-center gap-2 justify-self-end">
+		<span class="flex flex-row items-center gap-xs justify-self-end">
 			{@render pipeline()}
 			{@render when()}
 		</span>
 	</div>
 
-	<div class="flex flex-col gap-1 py-4 text-foreground-muted md:hidden">
+	<div class="flex flex-col gap-2xs py-md text-foreground-muted md:hidden">
 		<div class="flex min-w-0 items-start">
 			{@render subject(true)}
 			<span class="ml-auto shrink-0">{@render mobileMenu()}</span>
 		</div>
 		{@render body()}
-		<div class="flex min-w-0 items-center gap-1">
+		<div class="flex min-w-0 items-center gap-2xs">
 			{@render author()}
 			<span class="shrink-0">committed</span>
 			{@render when()}

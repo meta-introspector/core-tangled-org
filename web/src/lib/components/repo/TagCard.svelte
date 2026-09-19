@@ -26,15 +26,17 @@
 	<div
 		class="w-full border-b border-border-default md:col-span-2 md:h-full md:border-r md:border-b-0"
 	>
-		<div class="flex flex-col p-2 text-xl md:hidden">
+		<div class="flex flex-col p-xs typography-heading-4 md:hidden">
 			<a
 				href={tagHref}
-				class="flex items-center gap-2 font-bold text-foreground-default no-underline hover:underline"
+				class="flex items-center gap-xs font-bold text-foreground-default no-underline hover:underline"
 			>
 				<TagIcon class="size-4" aria-hidden="true" />
 				{tag.name}
 			</a>
-			<div class="flex items-center gap-1 typography-paragraph-regular text-foreground-muted">
+			<div
+				class="flex items-center gap-2xs typography-paragraph-regular text-foreground-muted"
+			>
 				<a
 					href={commitHref}
 					class="typography-monospace-regular no-underline hover:underline">{shortHash}</a
@@ -50,10 +52,10 @@
 			</div>
 		</div>
 
-		<div class="hidden px-2 pb-6 text-left md:block">
+		<div class="hidden px-xs pb-xl text-left md:block">
 			<a
 				href={tagHref}
-				class="flex items-center gap-2 font-bold text-foreground-default no-underline hover:underline"
+				class="flex items-center gap-xs font-bold text-foreground-default no-underline hover:underline"
 			>
 				<TagIcon class="size-4" aria-hidden="true" />
 				{tag.name}
@@ -61,9 +63,9 @@
 			<div class="flex flex-col typography-paragraph-regular text-foreground-muted">
 				<a
 					href={commitHref}
-					class="flex items-center gap-2 typography-monospace-regular no-underline hover:underline"
+					class="flex items-center gap-xs typography-monospace-regular no-underline hover:underline"
 				>
-					<GitCommitHorizontal class="size-4" aria-hidden="true" />
+					<GitCommitHorizontal class="size-3.5" aria-hidden="true" />
 					{shortHash}
 				</a>
 				{#if tag.taggerName}
@@ -76,11 +78,11 @@
 		</div>
 	</div>
 
-	<div class="px-2 py-3 md:col-span-10 md:py-0 md:pb-6">
+	<div class="px-xs py-sm md:col-span-10 md:py-none md:pb-xl">
 		{#if messageParts.length > 0}
 			<p class="typography-paragraph-large font-bold">{messageParts[0]}</p>
 			{#if messageParts.length > 1}
-				<p class="cursor-text py-2 whitespace-pre-wrap">{messageParts[1]}</p>
+				<p class="cursor-text py-xs whitespace-pre-wrap">{messageParts[1]}</p>
 			{/if}
 		{:else}
 			<EmptyState size="inline" message="No message" class="italic" />

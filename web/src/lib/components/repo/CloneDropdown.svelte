@@ -4,6 +4,7 @@
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import CopyButton from "$lib/components/ui/CopyButton.svelte";
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import { buttonIcon } from "$lib/components/ui/Button.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
@@ -50,12 +51,13 @@
 <Dropdown
 	variant="button"
 	buttonVariant="primary"
+	insetShadow
 	align="right"
 	label="Clone this repository"
-	menuClass="w-96 divide-y-0 p-4"
+	menuClass="w-96 divide-y-0 p-md"
 >
 	{#snippet trigger()}
-		<Download class="size-4" aria-hidden="true" />
+		<Download class={buttonIcon()} aria-hidden="true" />
 		<span class="hidden md:inline">Code</span>
 	{/snippet}
 
@@ -75,40 +77,40 @@
 
 	{#each urls as entry (entry.label)}
 		{@const value = permalink && entry.perma ? entry.perma : entry.handle}
-		<div class="mt-4">
-			<span class="mb-1 block typography-paragraph-small font-medium text-foreground-muted"
+		<div class="mt-md">
+			<span class="mb-2xs block typography-paragraph-small font-medium text-foreground-muted"
 				>{entry.label}</span
 			>
 			<div
 				class="flex items-stretch divide-x divide-border-default rounded-sm border border-border-default"
 			>
 				<span
-					class="flex-1 overflow-x-auto bg-background-inset px-3 py-2 typography-monospace-small whitespace-nowrap text-foreground-default select-all"
+					class="flex-1 overflow-x-auto bg-background-inset px-sm py-xs typography-monospace-small whitespace-nowrap text-foreground-default select-all"
 					>{value}</span
 				>
 				<CopyButton
 					{value}
 					label={`Copy ${entry.label} clone url`}
 					title="Copy to clipboard"
-					class="rounded-none px-3 py-2 text-foreground-subtle hover:text-foreground-default"
+					class="rounded-none px-sm py-xs text-foreground-subtle hover:text-foreground-default"
 				/>
 			</div>
 		</div>
 	{/each}
 
-	<p class="mt-2 typography-paragraph-small text-foreground-subtle">
+	<p class="mt-xs typography-paragraph-small text-foreground-subtle">
 		For self-hosted knots, clone URLs may differ based on your setup.
 	</p>
 
 	<!-- archives come from bobbin, so these are external links -->
-	<div class="mt-4 flex gap-2">
+	<div class="mt-md flex gap-xs">
 		{#each [{ format: "tar.gz" }, { format: "zip" }] as const as archive (archive.format)}
 			<a
 				href={archiveUrl(archive.format)}
 				rel="external noopener noreferrer"
-				class="flex flex-1 items-center justify-center gap-2 rounded-sm border border-border-default px-2 py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
+				class="flex flex-1 items-center justify-center gap-xs rounded-sm border border-border-default px-xs py-1.5 typography-paragraph-small text-foreground-default no-underline hover:bg-background-subtle hover:no-underline"
 			>
-				<Download class="size-4" aria-hidden="true" />
+				<Download class="size-3.5" aria-hidden="true" />
 				{archive.format === "zip" ? ".zip" : archive.format}
 			</a>
 		{/each}

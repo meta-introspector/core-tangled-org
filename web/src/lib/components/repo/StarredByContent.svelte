@@ -12,7 +12,7 @@
 	let { did, handle, createdAt }: Props = $props();
 </script>
 
-<div class="flex items-center gap-3">
+<div class="flex items-center gap-sm">
 	<div class="flex size-10 shrink-0 items-center justify-center">
 		<Avatar {did} {handle} size="full" />
 	</div>
@@ -23,7 +23,7 @@
 		>
 			{handle}
 		</a>
-		<p class="text-sm text-foreground-muted">
+		<p class="typography-paragraph-regular text-foreground-muted">
 			Starred <TimeAgo value={createdAt} variant="full" />
 		</p>
 	</div>

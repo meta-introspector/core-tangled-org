@@ -10,7 +10,7 @@
 	import { baseName, fileHistoryHref } from "$lib/components/repo/urls";
 	import { createBlame, type BlameSource } from "$lib/components/repo/blame/request.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	interface Props {
 		ownerHandle: string;
@@ -121,7 +121,7 @@
 	const showWrap = $derived(textViewActive && (overflows || wrap));
 </script>
 
-<TabPanel padded={false} class="relative mx-auto w-full p-4">
+<Card padding="none" class="relative mx-auto w-full p-md">
 	<BlobHeader
 		path={blob.path}
 		repo={repoName ? { ownerHandle, repoName, ref: blob.ref } : null}
@@ -143,13 +143,13 @@
 	/>
 
 	{#if blameRequest.error}
-		<p role="alert" class="px-4 py-2 text-foreground-danger">{blameRequest.error}</p>
+		<p role="alert" class="px-md py-xs text-foreground-danger">{blameRequest.error}</p>
 	{/if}
 
 	{#if blob.lastCommit && repoName}
 		<LastCommitPanel {ownerHandle} {repoName} commit={blob.lastCommit} />
 	{:else}
-		<Separator class="my-4" />
+		<Separator class="my-md" />
 	{/if}
 
 	{#if blob.kind === "submodule" && blob.submodule}
@@ -162,7 +162,7 @@
 			>.
 		</p>
 	{:else if blob.fileTooLarge}
-		<p class="py-8 text-center text-foreground-muted">
+		<p class="py-2xl text-center text-foreground-muted">
 			This file is too large to render.
 			<a href={rawHref} class="text-foreground-default no-underline hover:underline"
 				>View raw.</a
@@ -202,8 +202,8 @@
 			/>
 		</div>
 	{:else}
-		<p class="py-8 text-center text-foreground-muted">
+		<p class="py-2xl text-center text-foreground-muted">
 			Previews are not supported for this file type.
 		</p>
 	{/if}
-</TabPanel>
+</Card>

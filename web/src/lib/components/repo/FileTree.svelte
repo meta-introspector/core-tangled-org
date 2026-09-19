@@ -3,8 +3,8 @@
 
 	export const fileRow = tv({
 		slots: {
-			root: "grid items-center gap-4 py-1",
-			link: "flex min-w-0 items-center gap-2 text-foreground-default no-underline hover:underline",
+			root: "grid items-center gap-md py-2xs",
+			link: "flex min-w-0 items-center gap-xs text-foreground-default no-underline hover:underline",
 			message: "hidden min-w-0 md:col-span-6 md:block",
 			time: "text-right text-foreground-subtle"
 		},
@@ -64,7 +64,9 @@
 	// lucide puts fill="none" on the path itself, which beats anything inherited
 	// from the svg, so the class has to reach the path
 	const iconClassFor = (entry: TreeEntrySummary) =>
-		entry.kind === "directory" ? "size-4 shrink-0 [&_path]:fill-current" : "size-4 shrink-0";
+		entry.kind === "directory"
+			? "size-3.5 shrink-0 [&_path]:fill-current"
+			: "size-3.5 shrink-0";
 
 	const iconFor = (entry: TreeEntrySummary) => {
 		switch (entry.kind) {

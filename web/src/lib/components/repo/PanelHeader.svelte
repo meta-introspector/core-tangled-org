@@ -28,20 +28,20 @@
 	<a
 		href={resolve(href as "/")}
 		aria-label={title}
-		class="inline-flex items-center gap-1 typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
+		class="inline-flex items-center gap-2xs typography-paragraph-small font-bold text-foreground-default no-underline hover:underline"
 	>
-		<Glyph class="size-4 shrink-0" aria-hidden="true" />
+		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{formattedCount}
 	</a>
 {:else}
 	<a
 		href={resolve(href as "/")}
-		class="flex items-center gap-2 pb-2 font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
+		class="flex items-center gap-xs pb-xs font-medium text-foreground-default no-underline hover:text-foreground-muted hover:no-underline"
 	>
-		<Glyph class="size-4 shrink-0" aria-hidden="true" />
+		<Glyph class="size-3.5 shrink-0" aria-hidden="true" />
 		{title}
 		{#if count !== undefined}
-			<span class="mt-px rounded-sm bg-background-inset px-1 typography-paragraph-small">
+			<span class="mt-px rounded-sm bg-background-inset px-2xs typography-paragraph-small">
 				{formattedCount}
 			</span>
 		{/if}

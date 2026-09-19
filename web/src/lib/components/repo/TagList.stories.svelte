@@ -56,7 +56,7 @@
 <Story name="Tag without timestamp" args={{ tags: [tags[1]] }} />
 <Story name="No tags" args={{ tags: [] }} />
 <Story name="Skeleton fixture" asChild>
-	<div class="flex flex-col gap-12 py-2 md:gap-0">
+	<div class="flex flex-col gap-4xl py-xs md:gap-none">
 		{#each captureTags as tag (tag.name)}
 			<TagCard ownerHandle="dawn" repoName="tangled" {tag} />
 		{/each}

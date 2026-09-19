@@ -46,7 +46,7 @@
 {#if topics.length}
 	<div class="relative min-w-0" bind:clientWidth={containerWidth}>
 		<div
-			class="pointer-events-none invisible absolute inset-x-0 top-0 flex items-center gap-1"
+			class="pointer-events-none invisible absolute inset-x-0 top-0 flex items-center gap-2xs"
 			aria-hidden="true"
 		>
 			{#each topics as topic, i (topic)}
@@ -59,7 +59,7 @@
 			>
 		</div>
 
-		<div class="flex flex-wrap items-center gap-1">
+		<div class="flex flex-wrap items-center gap-2xs">
 			{#each topics.slice(0, visibleCount) as topic (topic)}
 				<Tag color="gray">{topic}</Tag>
 			{/each}
@@ -68,7 +68,7 @@
 					<summary class="cursor-pointer text-foreground-default underline"
 						>+{hiddenCount} more</summary
 					>
-					<div class="flex basis-full flex-wrap items-center gap-1">
+					<div class="flex basis-full flex-wrap items-center gap-2xs">
 						{#each topics.slice(visibleCount) as topic (topic)}
 							<Tag color="gray">{topic}</Tag>
 						{/each}

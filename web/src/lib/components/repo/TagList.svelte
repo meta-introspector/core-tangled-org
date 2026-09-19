@@ -15,7 +15,7 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-3 py-1">
+<div class="flex flex-col gap-sm py-2xs">
 	{#each tags as tag, index (tag.name)}
 		<div>
 			<div class="flex items-center">
@@ -27,7 +27,7 @@
 				</a>
 			</div>
 			{#if tag.when || index === 0}
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-xs">
 					{#if tag.when}
 						<TimeAgo
 							value={tag.when}

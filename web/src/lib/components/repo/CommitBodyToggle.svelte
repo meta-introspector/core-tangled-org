@@ -12,10 +12,10 @@
 
 <button
 	type="button"
-	class="{className} shrink-0 cursor-pointer rounded-sm bg-background-inset px-1 text-foreground-default hover:bg-background-muted"
+	class="{className} shrink-0 cursor-pointer rounded-sm bg-background-inset px-2xs text-foreground-default hover:bg-background-muted"
 	aria-expanded={expanded}
 	aria-label="Toggle commit body"
 	{onclick}
 >
-	<Ellipsis class="size-3" aria-hidden="true" />
+	<Ellipsis class="size-3.5" aria-hidden="true" />
 </button>

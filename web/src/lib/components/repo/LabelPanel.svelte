@@ -57,7 +57,7 @@
 </script>
 
 {#snippet sectionHeading(id: string, title: string)}
-	<h3 {id} class="pr-2 typography-paragraph-small font-medium text-foreground-muted">
+	<h3 {id} class="pr-xs typography-paragraph-small font-medium text-foreground-muted">
 		{title}
 	</h3>
 {/snippet}
@@ -68,18 +68,18 @@
 {/snippet}
 
 {#if direction === "vertical"}
-	<aside class="flex flex-col gap-6 typography-paragraph-small text-foreground-subtle">
+	<aside class="flex flex-col gap-xl typography-paragraph-small text-foreground-subtle">
 		<div>TODO: label panel</div>
 	</aside>
 {:else}
-	<div class="flex w-full flex-col items-start gap-4">
-		<section class="flex w-full flex-col items-start gap-2">
+	<div class="flex w-full flex-col items-start gap-md">
+		<section class="flex w-full flex-col items-start gap-xs">
 			<div class="flex w-full items-center justify-between">
 				{@render sectionHeading(labelsHeadingId, "Labels")}
 			</div>
 			<ul
 				aria-labelledby={labelsHeadingId}
-				class="group flex w-full flex-wrap items-center gap-2"
+				class="group flex w-full flex-wrap items-center gap-xs"
 			>
 				{#each shownLabels as label (label.name)}
 					<li class="flex">
@@ -87,13 +87,13 @@
 							<Link
 								href={label.href}
 								variant="inherit"
-								class="flex items-center gap-2 rounded-sm border border-border-default bg-background-default px-2.5 py-0.75 hover:bg-background-subtle hover:no-underline"
+								class="flex items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px] hover:bg-background-subtle hover:no-underline"
 							>
 								{@render labelBall(label)}
 							</Link>
 						{:else}
 							<span
-								class="flex items-center gap-2 rounded-sm border border-border-default bg-background-default px-2.5 py-0.75"
+								class="flex items-center gap-xs rounded-sm border border-border-default bg-background-default px-xs py-[3px]"
 							>
 								{@render labelBall(label)}
 							</span>

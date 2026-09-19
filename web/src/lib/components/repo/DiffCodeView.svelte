@@ -363,7 +363,7 @@
 </script>
 
 {#if initError}
-	<div class="flex min-h-32 items-center justify-center p-4">
+	<div class="flex min-h-32 items-center justify-center p-md">
 		<span class="typography-paragraph-small text-foreground-danger">{initError}</span>
 	</div>
 {:else}

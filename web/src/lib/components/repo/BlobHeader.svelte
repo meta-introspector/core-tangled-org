@@ -70,10 +70,10 @@
 </script>
 
 <div
-	class="mb-2 flex flex-col gap-3 typography-paragraph-regular md:mb-4 md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-4"
+	class="mb-xs flex flex-col gap-sm typography-paragraph-regular md:mb-md md:grid md:grid-cols-[minmax(0,1fr)_auto] md:items-center md:gap-md"
 >
-	<div class="flex min-w-0 items-center justify-between gap-3 md:justify-start">
-		<div class="flex min-w-0 items-center gap-2">
+	<div class="flex min-w-0 items-center justify-between gap-sm md:justify-start">
+		<div class="flex min-w-0 items-center gap-xs">
 			{#if repo}
 				<RepoCrumbs
 					ownerHandle={repo.ownerHandle}
@@ -88,7 +88,7 @@
 			{/if}
 			{#if timeLabel}
 				<span
-					class="flex shrink-0 items-center gap-2 typography-paragraph-small text-foreground-muted"
+					class="flex shrink-0 items-center gap-xs typography-paragraph-small text-foreground-muted"
 				>
 					<Separator variant="dot" />
 					<span class="whitespace-nowrap">{timeLabel}</span>
@@ -100,7 +100,7 @@
 		</div>
 
 		<div
-			class="flex shrink-0 items-center gap-2 typography-paragraph-small text-foreground-muted"
+			class="flex shrink-0 items-center gap-xs typography-paragraph-small text-foreground-muted"
 		>
 			{#if sizeLabel}
 				<span>{sizeLabel}</span>
@@ -114,12 +114,14 @@
 		</div>
 	</div>
 
-	<div class="flex flex-col gap-4 whitespace-nowrap md:flex-row md:items-center md:gap-2">
+	<div class="flex flex-col gap-md whitespace-nowrap md:flex-row md:items-center md:gap-xs">
 		{#if repo || (language && languageColor)}
-			<div class="flex items-center gap-4 max-md:justify-between md:flex-row-reverse md:px-2">
+			<div
+				class="flex items-center gap-md max-md:justify-between md:flex-row-reverse md:px-xs"
+			>
 				{#if language && languageColor}
 					<div
-						class="flex w-fit items-center gap-2 px-1 typography-paragraph-small md:px-0"
+						class="flex w-fit items-center gap-xs px-2xs typography-paragraph-small md:px-none"
 					>
 						<ColorBall color={languageColor} />
 						{language}
@@ -137,21 +139,21 @@
 		{/if}
 
 		{#if kind !== "submodule"}
-			<div class="flex items-center gap-2 max-md:justify-between">
+			<div class="flex items-center gap-xs max-md:justify-between">
 				{#if showWrapToggle || showBlameToggle || hasRenderedView(kind)}
-					<div class="flex items-center gap-2">
+					<div class="flex items-center gap-xs">
 						{#if showBlameToggle}
 							<Checkbox
 								bind:checked={blame}
 								aria-busy={blameLoading}
 								title={blameError ?? undefined}
-								class="px-2 text-foreground-muted"
+								class="px-xs text-foreground-muted"
 							>
 								{blameLoading ? "Blame…" : "Blame"}
 							</Checkbox>
 						{/if}
 						{#if showWrapToggle}
-							<Checkbox bind:checked={wrap} class="px-2 text-foreground-muted">
+							<Checkbox bind:checked={wrap} class="px-xs text-foreground-muted">
 								Wrap
 							</Checkbox>
 						{/if}

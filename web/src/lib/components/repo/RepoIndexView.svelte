@@ -15,7 +15,7 @@
 	import TagList from "$lib/components/repo/TagList.svelte";
 	import RepoToolbar from "$lib/components/repo/RepoToolbar.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import type { Settled } from "$lib/api/load";
 	import type { loadRepoIndex } from "$lib/api/repoIndex";
 	import type { CommitStatuses } from "$lib/api/commitStatuses";
@@ -39,15 +39,15 @@
 	{/snippet}
 
 	{@const content = await data.content}
-	<TabPanel class="relative mx-auto w-full">
+	<Card class="relative mx-auto w-full">
 		{#if content.availability === "needs-upgrade"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
 				<div>
-					<span class="flex items-center justify-center gap-2">
+					<span class="flex items-center justify-center gap-xs">
 						<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
 						The knot hosting this repository needs an upgrade.
 					</span>
-					<p class="mt-2">
+					<p class="mt-xs">
 						This repository is currently unavailable.
 						<a
 							href="https://docs.tangled.org/migrating-knots-and-spindles.html"
@@ -59,7 +59,7 @@
 			</div>
 		{:else if content.availability === "unreachable"}
 			<div class="flex h-96 items-center justify-center text-center text-foreground-danger">
-				<span class="flex items-center gap-2">
+				<span class="flex items-center gap-xs">
 					<TriangleAlert class="size-5 shrink-0" aria-hidden="true" />
 					The knot hosting this repository is unreachable.
 				</span>
@@ -84,8 +84,8 @@
 				totalTags={content.totalTags}
 				{bobbinUrl}
 			/>
-			<div class="grid grid-cols-1 gap-2 md:grid-cols-2">
-				<div class="min-w-0 pr-2 md:border-r md:border-border-default">
+			<div class="grid grid-cols-1 gap-xs md:grid-cols-2">
+				<div class="min-w-0 pr-xs md:border-r md:border-border-default">
 					<FileTree
 						ownerHandle={repo.ownerHandle}
 						repoName={repo.name}
@@ -96,7 +96,7 @@
 
 				<div class="hidden md:block">
 					{#if content.commits.length > 0}
-						<div class="border-border-default pr-2 pb-4 md:px-2">
+						<div class="border-border-default pr-xs pb-md md:px-xs">
 							<PanelHeader
 								title="Commits"
 								icon={Logs}
@@ -114,7 +114,7 @@
 					{/if}
 
 					{#if content.branches.length > 0}
-						<div class="border-t border-border-default py-4 pr-2 md:px-2">
+						<div class="border-t border-border-default py-md pr-xs md:px-xs">
 							<PanelHeader
 								title="Branches"
 								icon={GitBranch}
@@ -132,7 +132,7 @@
 					{/if}
 
 					{#if content.tags.length > 0}
-						<div class="border-t border-border-default py-4 pr-2 md:px-2">
+						<div class="border-t border-border-default py-md pr-xs md:px-xs">
 							<PanelHeader
 								title="Tags"
 								icon={Tags}
@@ -150,7 +150,7 @@
 				</div>
 			</div>
 		{/if}
-	</TabPanel>
+	</Card>
 </Pending>
 
 <Pending>

@@ -48,7 +48,7 @@
 	};
 </script>
 
-<div class="flex w-full min-w-0 items-stretch gap-2 md:w-auto md:flex-1">
+<div class="flex w-full min-w-0 items-stretch gap-xs md:w-auto md:flex-1">
 	<div class="min-w-0 flex-1 sm:max-w-64">
 		<!-- the ref lives in the url so navigation updates it, no two way binding -->
 		<Select
@@ -62,7 +62,7 @@
 			class="md:min-w-48"
 		>
 			{#snippet footer()}
-				<div class="flex items-center gap-4 px-2 py-1.5">
+				<div class="flex items-center gap-md px-xs py-1.5">
 					<a href={resolve(`${base}/branches` as "/")}> View all branches </a>
 					<a href={resolve(`${base}/tags` as "/")}>View all tags</a>
 				</div>
@@ -71,10 +71,10 @@
 	</div>
 	<a
 		href={resolve(`${base}/compare?base=${encodeURIComponent(current)}` as "/")}
-		class="flex items-center rounded-sm border border-border-default px-2 text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
+		class="flex items-center rounded-sm border border-border-default px-xs text-foreground-muted no-underline hover:bg-background-subtle hover:no-underline"
 		title="Compare branches or tags"
 		aria-label="Compare branches or tags"
 	>
-		<GitCompare class="size-4" aria-hidden="true" />
+		<GitCompare class="size-3.5" aria-hidden="true" />
 	</a>
 </div>

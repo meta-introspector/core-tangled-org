@@ -10,6 +10,7 @@
 	import { LANGUAGE_COLORS, LANGUAGE_COLOR_FALLBACK } from "$lib/components/repo/languageColors";
 	import type { RepoCardData, StarChange } from "$lib/components/profile/types";
 	import { formatCount } from "$lib/format";
+	import { createOptimisticCount } from "$lib/optimistic.svelte";
 	let {
 		repo,
 		starButton = true,
@@ -22,9 +23,14 @@
 		onStar?: (change: StarChange) => void;
 	} = $props();
 
+	const starCount = createOptimisticCount({
+		key: () => repo.repoDid,
+		loaded: () => repo.stars
+	});
+
 	const stats = $derived(
 		[
-			{ value: repo.stars, Icon: Star },
+			{ value: repo.stars === undefined ? undefined : starCount.value, Icon: Star },
 			{ value: repo.forks, Icon: GitFork },
 			{ value: repo.issues, Icon: CircleDot },
 			{ value: repo.pulls, Icon: GitPullRequest }
@@ -32,10 +38,13 @@
 	);
 </script>
 
-<div class="flex min-h-24 flex-col gap-1">
+<div class="flex min-h-24 flex-col gap-2xs">
 	<div class="flex items-start justify-between font-medium text-foreground-default">
-		<div class="mt-1 mr-2 flex min-w-0 flex-1 items-center">
-			<BookMarked class="mr-1.5 size-4 shrink-0 text-foreground-subtle" aria-hidden="true" />
+		<div class="mt-2xs mr-xs flex min-w-0 flex-1 items-center">
+			<BookMarked
+				class="mr-1.5 size-3.5 shrink-0 text-foreground-subtle"
+				aria-hidden="true"
+			/>
 			<a
 				href={resolve(`/${repo.ownerHandle}/${repo.name}` as "/")}
 				class="min-w-0 truncate text-foreground-default no-underline hover:underline"
@@ -44,7 +53,7 @@
 			</a>
 		</div>
 		{#if starButton}
-			<div class="ml-4 shrink-0">
+			<div class="ml-md shrink-0">
 				<StarButton
 					subject={{
 						kind: "repo",
@@ -54,7 +63,8 @@
 					}}
 					initialCount={repo.stars}
 					initialRkey={repo.viewerStarRkey}
-					insetShadow={false}
+					hideCount={true}
+					onAdjust={(delta) => starCount.adjust(delta)}
 					onCommit={onStar}
 				/>
 			</div>
@@ -69,10 +79,10 @@
 
 	{#if repo.language !== undefined || stats.length > 0}
 		<div
-			class="mt-auto flex flex-wrap items-center gap-4 pt-2 typography-monospace-small text-foreground-muted"
+			class="mt-auto flex flex-wrap items-center gap-md pt-xs typography-monospace-small text-foreground-muted"
 		>
 			{#if repo.language}
-				<span class="flex items-center gap-2">
+				<span class="flex items-center gap-xs">
 					<ColorBall
 						color={LANGUAGE_COLORS[repo.language] ?? LANGUAGE_COLOR_FALLBACK}
 						class="size-2.5"
@@ -81,7 +91,7 @@
 				</span>
 			{/if}
 			{#each stats as stat (stat.Icon)}
-				<span class="flex items-center gap-1">
+				<span class="flex items-center gap-2xs">
 					<stat.Icon class="size-3.5 shrink-0" aria-hidden="true" />
 					<span>{formatCount(stat.value)}</span>
 				</span>

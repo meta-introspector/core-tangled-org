@@ -19,10 +19,10 @@
 	const base = $derived(`/${ownerHandle}/${repoName}`);
 </script>
 
-<div class="flex flex-col gap-1">
+<div class="flex flex-col gap-2xs">
 	{#each branches as branch (branch.name)}
 		<div class="flex min-h-8 items-center justify-between overflow-hidden">
-			<div class="flex min-w-0 flex-1 items-center gap-2">
+			<div class="flex min-w-0 flex-1 items-center gap-xs">
 				<a
 					href={resolve(`${base}/tree/${encodeURIComponent(branch.name)}` as "/")}
 					class="truncate text-foreground-default no-underline hover:underline"
@@ -37,7 +37,9 @@
 					/>
 				{/if}
 				{#if branch.isDefault}
-					<Tag color="gray" class="shrink-0 typography-monospace-regular">Default</Tag>
+					<Tag color="gray" class="shrink-0 typography-monospace-regular font-normal"
+						>Default</Tag
+					>
 				{/if}
 			</div>
 			{#if branch.name !== currentRef}
@@ -48,7 +50,7 @@
 					href={resolve(
 						`${base}/compare/${encodeURIComponent(currentRef)}...${encodeURIComponent(branch.name)}` as "/"
 					)}
-					class="ml-2 shrink-0"
+					class="ml-xs shrink-0"
 					title="Compare branches or tags"
 				>
 					Compare

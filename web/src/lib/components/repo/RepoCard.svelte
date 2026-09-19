@@ -9,7 +9,6 @@
 		starButton = true,
 		showOwner = true,
 		border = true,
-		shadow = false,
 		background = true,
 		padding = "regular",
 		onStar
@@ -19,7 +18,6 @@
 		starButton?: boolean;
 		showOwner?: boolean;
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 		padding?: CardVariants["padding"];
 	} = $props();
@@ -27,12 +25,6 @@
 	const href = $derived(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
 </script>
 
-<Card
-	{border}
-	{shadow}
-	{background}
-	{padding}
-	class={navigatingTo(href) ? "row-breathe" : undefined}
->
+<Card {border} {background} {padding} class={navigatingTo(href) ? "row-breathe" : undefined}>
 	<RepoCardContent {repo} {starButton} {showOwner} {onStar} />
 </Card>

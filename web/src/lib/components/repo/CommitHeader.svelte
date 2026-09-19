@@ -3,11 +3,11 @@
 
 	export const commitHeader = tv({
 		slots: {
-			root: "flex flex-col gap-4 text-foreground-default",
-			header: "flex flex-col gap-2",
+			root: "flex flex-col gap-md text-foreground-default",
+			header: "flex flex-col gap-xs",
 			headerSubject: "typography-paragraph-large",
 			headerBody: "typography-monospace-regular whitespace-pre-wrap",
-			commitDetails: "flex flex-col gap-2 typography-paragraph-regular",
+			commitDetails: "flex flex-col gap-xs typography-paragraph-regular",
 			commitDetailsRow: "inline-flex flex-wrap items-center",
 			commitDetailsTitle: "w-32 text-foreground-muted select-none"
 		}
@@ -66,7 +66,7 @@
 			<p class={styles.headerSubject()}>
 				{commit.subject}
 				<span
-					class="ml-1 min-w-0 rounded-sm bg-background-inset px-1 typography-monospace-regular text-foreground-default"
+					class="ml-2xs min-w-0 rounded-sm bg-background-inset px-2xs typography-monospace-regular font-normal text-foreground-default"
 				>
 					<!-- todo: print actual branch/bookmark name -->
 					master
@@ -133,7 +133,7 @@
 		{#if commit.committerWhen}
 			<span class={styles.commitDetailsRow()}>
 				<span class={styles.commitDetailsTitle()}>Date</span>
-				<span class="flex flex-row gap-1">
+				<span class="flex flex-row gap-2xs">
 					<TimeAgo value={commit.committerWhen} variant="full" />
 					{#if absoluteTime}
 						<span class="hidden text-foreground-muted sm:inline">({absoluteTime})</span>

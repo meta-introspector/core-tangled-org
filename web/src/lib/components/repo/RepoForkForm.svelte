@@ -35,9 +35,9 @@
 	};
 </script>
 
-<div class="mx-auto w-full max-w-2xl px-4 py-12">
-	<div class="px-6 py-2">
-		<h1 class="flex flex-wrap items-center gap-2 typography-heading-4 text-foreground-default">
+<div class="mx-auto w-full max-w-medium px-md py-4xl">
+	<div class="px-xl py-xs">
+		<h1 class="flex flex-wrap items-center gap-xs typography-heading-4 text-foreground-default">
 			<GitFork class="size-5 shrink-0" aria-hidden="true" />
 			Fork
 			<span class="font-normal">{repo.ownerHandle}/{repo.name}</span>
@@ -45,7 +45,7 @@
 	</div>
 
 	<Card padding="none" class="overflow-hidden">
-		<div class="border-b border-border-default px-6 py-4 typography-paragraph-small">
+		<div class="border-b border-border-default px-xl py-md typography-paragraph-small">
 			<p class="font-medium text-foreground-default">A fork is a copy of a repository.</p>
 			<p class="text-foreground-subtle">
 				Forking gives you your own copy to work on independently.
@@ -53,7 +53,7 @@
 		</div>
 
 		<RepoCreationForm
-			class="p-6"
+			class="p-xl"
 			initial={{ name: repo.name, description: repo.description ?? "" }}
 			{knots}
 			{spindles}
