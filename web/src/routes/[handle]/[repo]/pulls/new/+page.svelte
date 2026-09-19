@@ -4,7 +4,7 @@
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import repoPullsPullcomposeDefault from "$lib/bones/repo-pulls-pullcompose--default.bones.json";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	let { data } = $props();
 
@@ -18,7 +18,7 @@
 	});
 </script>
 
-<TabPanel class="py-6">
+<Card class="py-xl">
 	<Pending>
 		{#snippet skeleton()}
 			<Bones capture={repoPullsPullcomposeDefault} />
@@ -42,4 +42,4 @@
 			{compose}
 		/>
 	</Pending>
-</TabPanel>
+</Card>

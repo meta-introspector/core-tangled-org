@@ -46,7 +46,6 @@
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
 	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
 	import type { PullState } from "$lib/api/records";
@@ -651,17 +650,17 @@
 	image={pullCard(data.repo, pull, data.comments?.length, data.publicConfig?.ogreUrl)}
 />
 
-<div class="flex items-stretch gap-0">
-	<div class="min-w-0 flex-1 space-y-2 py-4">
+<div class="flex items-stretch gap-none">
+	<div class="min-w-0 flex-1 space-y-xs py-md">
 		<!-- TODO: extract as a component -->
-		<div class="sticky top-0 z-30 mb-0 h-0">
+		<div class="sticky top-0 z-30 mb-none h-0">
 			<div
 				bind:offsetHeight={stickyHeaderHeight}
-				class="absolute inset-x-0 top-0 flex h-11 items-center justify-between border-x border-b border-border-default bg-background-default px-2 {showHeader
+				class="absolute inset-x-0 top-0 flex h-11 items-center justify-between border-x border-b border-border-default bg-background-default px-xs {showHeader
 					? 'opacity-100'
 					: 'pointer-events-none opacity-0'}"
 			>
-				<div class="flex min-w-0 flex-1 items-center gap-2">
+				<div class="flex min-w-0 flex-1 items-center gap-xs">
 					<h1 class="min-w-0 truncate typography-paragraph-large">
 						<span class="font-medium">{pull.title}</span>
 						<span class="text-foreground-muted">#{pull.rkey}</span>
@@ -688,7 +687,7 @@
 		</div>
 		<RepoTabs repo={data.repo} counts={data.counts} access={data.viewerAccess} active="pulls" />
 		<!-- PR Body -->
-		<TabPanel class="space-y-5">
+		<Card class="space-y-lg">
 			<Ticket
 				ticket={pull}
 				markup={data.markup}
@@ -713,7 +712,11 @@
 						{/if}
 					</Button>
 					{#if subError}
-						<span role="status" class="text-sm text-foreground-danger">{subError}</span>
+						<span
+							role="status"
+							class="typography-paragraph-regular text-foreground-danger"
+							>{subError}</span
+						>
 					{/if}
 					{#if !discussionOpen}
 						<Button
@@ -730,10 +733,10 @@
 				canEdit
 				onLabelsChange={(names) => (mockLabelNames = names)}
 			/>
-		</TabPanel>
+		</Card>
 		{#if pull.versions.length}
 			<!-- PR Commits -->
-			<Card padding="small" class="space-y-2">
+			<Card padding="small" class="space-y-xs">
 				<PullCommitListHeader
 					versions={pull.versions}
 					{commits}
@@ -742,7 +745,7 @@
 					oncommitVersions={confirmVersions}
 				>
 					{#snippet actions()}
-						{#if isAuthor && pullState === "open" && sourceBranch}
+						{#if isAuthor && pullState === "open" && sourceBranch && canResubmit}
 							<Button
 								icon={IterationCcw}
 								title={canResubmit
@@ -777,7 +780,7 @@
 				/>
 			</Card>
 		{:else}
-			<Card padding="small" class="space-y-2">
+			<Card padding="small" class="space-y-xs">
 				<p class="text-foreground-subtle">
 					This pull request has no versions submitted yet.
 				</p>
@@ -816,7 +819,7 @@
 		{/if}
 	</div>
 	{#if discussionOpen}
-		<div class="flex shrink-0 px-1 pt-11.5">
+		<div class="flex shrink-0 px-2xs pt-[45px]">
 			<div class="sticky top-0 flex h-screen">
 				<ResizeHandle
 					bind:width={discussionWidth}
@@ -830,15 +833,15 @@
 			</div>
 		</div>
 		<!-- discussion sidebar -->
-		<div class="relative shrink-0 pt-11.5" style:width="{discussionWidth}px">
+		<div class="relative shrink-0 pt-[45px]" style:width="{discussionWidth}px">
 			<aside
 				class="flex h-full min-h-screen flex-col items-stretch rounded-tl-sm border-t border-l border-border-default bg-background-default text-foreground-default"
 			>
 				<div class="sticky top-0 flex h-screen flex-col">
 					<header class="h-11 border-b border-border-default">
-						<div class="flex h-full items-center justify-between px-2">
-							<h2 class="flex items-center gap-2 px-3 typography-paragraph-regular">
-								<MessagesSquare class="size-4 shrink-0" aria-hidden="true" />
+						<div class="flex h-full items-center justify-between px-xs">
+							<h2 class="flex items-center gap-xs px-sm typography-paragraph-regular">
+								<MessagesSquare class="size-3.5 shrink-0" aria-hidden="true" />
 								Comments
 							</h2>
 							<Button
@@ -867,7 +870,7 @@
 			<div
 				bind:clientHeight={formHeight}
 				style:width="{discussionWidth}px"
-				class="fixed right-0 bottom-0 space-y-2 border-l border-border-default bg-background-default px-2 pb-2"
+				class="fixed right-0 bottom-0 space-y-xs border-l border-border-default bg-background-default px-xs pb-xs"
 			>
 				{#if conflicts.length}
 					<details
@@ -876,11 +879,11 @@
 						style:--rail-easing={CROSSFADE_EASING}
 					>
 						<summary
-							class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-2 font-medium text-foreground-warning transition-colors duration-150 select-none hover:bg-background-warning-subtle-hover"
+							class="order-1 flex cursor-pointer flex-row items-center justify-between bg-background-warning-subtle p-xs font-medium text-foreground-warning transition-colors duration-150 select-none hover:bg-background-warning-subtle-hover"
 						>
-							<span class="flex flex-row items-center gap-2 px-0.5">
+							<span class="flex flex-row items-center gap-xs px-3xs">
 								<ChevronUp
-									class="size-4 transition-transform duration-150 group-open:rotate-180"
+									class="size-3.5 transition-transform duration-150 group-open:rotate-180"
 								/>
 								Conflicts
 							</span>
@@ -897,7 +900,7 @@
 									? `max-height: ${conflictsPreviewHeight}px`
 									: ""}
 							>
-								<div class="flex flex-col gap-2 py-2">
+								<div class="flex flex-col gap-xs py-xs">
 									{#each shownConflicts as conflict (conflict.filename)}
 										{@const anchor = conflictAnchor(conflict.filename)}
 										{#if anchor}
@@ -910,7 +913,7 @@
 														conflict.filename,
 														anchor
 													)}
-												class="block w-max min-w-full cursor-pointer px-2 typography-monospace-small whitespace-nowrap hover:underline"
+												class="block w-max min-w-full cursor-pointer px-xs typography-monospace-small whitespace-nowrap hover:underline"
 												title={conflict.filename}
 											>
 												{conflict.filename}
@@ -918,7 +921,7 @@
 											<!-- eslint-enable svelte/no-navigation-without-resolve -->
 										{:else}
 											<span
-												class="block w-max min-w-full px-2 typography-monospace-small whitespace-nowrap"
+												class="block w-max min-w-full px-xs typography-monospace-small whitespace-nowrap"
 												title={conflict.filename}
 											>
 												{conflict.filename}
@@ -926,7 +929,7 @@
 										{/if}
 									{/each}
 									{#if hiddenConflictCount > 0}
-										<div class="w-full flex-1 px-2">
+										<div class="w-full flex-1 px-xs">
 											<Button
 												variant="ghost"
 												size="small"

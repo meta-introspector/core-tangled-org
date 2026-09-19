@@ -204,9 +204,9 @@
 
 <Meta noindex title="Welcome" />
 
-<div class="flex min-h-screen w-full items-start justify-center px-4 pt-16 pb-8">
-	<main class="w-full max-w-3xl">
-		<h1 class="mb-8 flex place-content-center">
+<div class="flex min-h-screen w-full items-start justify-center px-md pt-5xl pb-2xl">
+	<main class="w-full max-w-wide">
+		<h1 class="mb-2xl flex place-content-center">
 			<Logo wordmark class="h-10" />
 		</h1>
 
@@ -236,7 +236,7 @@
 		</WelcomeCard>
 
 		{#if step < LAST_STEP}
-			<div class="mt-4 flex justify-center">
+			<div class="mt-md flex justify-center">
 				<Button
 					variant="ghost"
 					icon={X}

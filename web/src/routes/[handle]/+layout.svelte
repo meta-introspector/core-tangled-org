@@ -124,7 +124,7 @@
 	jsonLd={personSchema}
 />
 
-<section class="mx-auto w-full max-w-5xl py-6">
+<section class="mx-auto w-full max-w-page py-xl">
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key page.params.handle}
 		<Pending>
@@ -132,7 +132,7 @@
 				<Bones capture={profileProfilechromeSkeletonFixture} />
 			{/snippet}
 			{#snippet failed(cause: unknown)}
-				<div class="px-4 py-8">
+				<div class="px-md py-2xl">
 					<Error size="large" label={failureLabel(cause)} />
 				</div>
 			{/snippet}

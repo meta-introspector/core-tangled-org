@@ -40,7 +40,7 @@
 >
 	{#if sentTo}
 		<SettingsList padding="small">
-			<div class="flex flex-col gap-2">
+			<div class="flex flex-col gap-xs">
 				<p class="typography-paragraph-regular text-foreground-default">
 					A verification email was sent to <span class="font-medium">{sentTo}</span>.
 				</p>

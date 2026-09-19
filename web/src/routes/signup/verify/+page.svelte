@@ -58,9 +58,9 @@
 
 <Meta noindex title="Complete signup" />
 
-<section class="w-full max-w-md">
-	<div class="mb-4 flex flex-col items-center">
-		<a href={appPath("/")} class="flex items-center gap-2 no-underline hover:no-underline">
+<section class="w-full max-w-compact">
+	<div class="mb-md flex flex-col items-center">
+		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
 		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
@@ -69,7 +69,7 @@
 	</div>
 
 	{#if done}
-		<div class="mt-4 flex flex-col gap-2" role="status">
+		<div class="mt-md flex flex-col gap-xs" role="status">
 			<h1 class="typography-heading-2 text-foreground-default">Account created</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				Your handle is <span class="font-medium text-foreground-default">{done.handle}</span
@@ -78,30 +78,30 @@
 			<p class="typography-paragraph-regular text-foreground-muted">
 				Sign in to get started — you'll just need to enter your password once more.
 			</p>
-			<Button href={appPath("/login")} class="my-2 mt-6 w-full typography-paragraph-large">
+			<Button href={appPath("/login")} class="my-xs mt-xl w-full typography-paragraph-large">
 				Sign in
 			</Button>
 		</div>
 	{:else if missingToken}
-		<div class="mt-4 flex flex-col gap-2">
+		<div class="mt-md flex flex-col gap-xs">
 			<h1 class="typography-heading-2 text-foreground-default">Invalid link</h1>
 			<p class="typography-paragraph-regular text-foreground-muted">
 				This signup link is missing its verification token.
 			</p>
-			<Button href={appPath("/signup")} class="my-2 mt-6 w-full typography-paragraph-large">
+			<Button href={appPath("/signup")} class="my-xs mt-xl w-full typography-paragraph-large">
 				Get a new link
 			</Button>
 		</div>
 	{:else}
-		<form class="mt-4" onsubmit={submit.run}>
+		<form class="mt-md" onsubmit={submit.run}>
 			<div class="flex flex-col">
 				<label
 					for="signup-username"
-					class="py-2 typography-paragraph-small text-foreground-default"
+					class="py-xs typography-paragraph-small text-foreground-default"
 				>
 					Username
 				</label>
-				<!-- flush chip: the negative margins cancel the field's gap-2.5 / px-3 / py-1
+				<!-- flush chip: the negative margins cancel the field's gap-2.5 / px-sm / py-2xs
 				     (size large), so the suffix reads as the box's right segment -->
 				<Input
 					id="signup-username"
@@ -118,17 +118,17 @@
 					error={!!submit.error}
 					class="w-full"
 					suffix=".tngl.sh"
-					suffixClass="flex items-center self-stretch -my-1 -mr-3 -ml-2.5 rounded-r-sm bg-background-inset px-2 typography-monospace-small text-foreground-subtle"
+					suffixClass="flex items-center self-stretch -my-2xs -mr-sm -ml-2.5 rounded-r-sm bg-background-inset px-xs typography-monospace-small text-foreground-subtle"
 				/>
-				<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+				<p class="mt-2xs typography-paragraph-small text-foreground-subtle">
 					Lowercase letters, digits, and hyphens; 4-63 characters.
 				</p>
 			</div>
 
-			<div class="mt-4 flex flex-col">
+			<div class="mt-md flex flex-col">
 				<label
 					for="signup-password"
-					class="py-2 typography-paragraph-small text-foreground-default"
+					class="py-xs typography-paragraph-small text-foreground-default"
 				>
 					Password
 				</label>
@@ -149,10 +149,10 @@
 			<input type="hidden" name="token" value={page.url.searchParams.get("token") ?? ""} />
 
 			{#if submit.error}
-				<ErrorAlert label={submit.error} class="mt-4" />
+				<ErrorAlert label={submit.error} class="mt-md" />
 				<a
 					href={appPath("/signup")}
-					class="mt-2 self-start text-foreground-default underline">Get a new link</a
+					class="mt-xs self-start text-foreground-default underline">Get a new link</a
 				>
 			{/if}
 
@@ -162,7 +162,7 @@
 				disabled={!valid}
 				spinnerClass="size-4"
 				aria-label={submit.loading ? "Creating account" : undefined}
-				class="my-2 mt-6 w-full typography-paragraph-large disabled:opacity-100"
+				class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
 			>
 				Create account
 			</Button>

@@ -4,7 +4,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import ListPanel, { listRows } from "$lib/components/ui/ListPanel.svelte";
 	import repoTicketsTicketlistPulls from "$lib/bones/repo-tickets-ticketlist--pulls.bones.json";
 	import repoTicketsTickettoolbarPullsOpen from "$lib/bones/repo-tickets-tickettoolbar--pulls-open.bones.json";
 
@@ -13,30 +13,31 @@
 
 <Pending>
 	{#snippet skeleton()}
-		<div class="border-b border-border-default p-4">
-			<Bones capture={repoTicketsTickettoolbarPullsOpen} />
-		</div>
-		<div class="flex flex-col gap-2 p-4">
-			<Bones capture={repoTicketsTicketlistPulls} />
-		</div>
+		<ListPanel>
+			{#snippet toolbar()}
+				<Bones capture={repoTicketsTickettoolbarPullsOpen} />
+			{/snippet}
+			<Bones capture={repoTicketsTicketlistPulls} class={listRows} />
+		</ListPanel>
 	{/snippet}
 	<!-- an await here suspends the whole navigation, so the awaits live below the boundary -->
 	{@const repo = await data.repo}
-	<TabPanel padded={false} class="p-4">
-		<TicketToolbar
-			isPull={true}
-			repoName={repo.name}
-			ownerHandle={repo.ownerHandle}
-			state={data.state}
-			openCount={data.openCount}
-			closedCount={data.closedCount}
-			mergedCount={data.mergedCount}
-		/>
-	</TabPanel>
-	<div class="mt-2">
+	<ListPanel>
+		{#snippet toolbar()}
+			<TicketToolbar
+				isPull={true}
+				repoName={repo.name}
+				ownerHandle={repo.ownerHandle}
+				state={data.state}
+				openCount={data.openCount}
+				closedCount={data.closedCount}
+				mergedCount={data.mergedCount}
+			/>
+		{/snippet}
+
 		<Pending>
 			{#snippet skeleton()}
-				<Bones capture={repoTicketsTicketlistPulls} />
+				<Bones capture={repoTicketsTicketlistPulls} class={listRows} />
 			{/snippet}
 			<TicketList
 				isPull={true}
@@ -44,8 +45,7 @@
 				repoName={repo.name}
 				tickets={await data.pulls}
 			/>
+			<RoutePagination page={data.page} pageCount={data.pageCount} />
 		</Pending>
-	</div>
-
-	<RoutePagination page={data.page} pageCount={data.pageCount} />
+	</ListPanel>
 </Pending>

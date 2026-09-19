@@ -205,8 +205,8 @@
 	class={standalone
 		? "contents"
 		: fullWidth
-			? "w-full pt-2 sm:pl-2"
-			: "mx-auto w-full max-w-5xl py-6"}
+			? "w-full pt-xs sm:pl-xs"
+			: "mx-auto w-full max-w-page py-xl"}
 >
 	<!-- remount on navigation, svelte only paints a pending snippet when the boundary is new -->
 	{#key `${page.params.handle}/${page.params.repo}`}
@@ -239,7 +239,7 @@
 			{@render children()}
 			{#snippet failed(cause: unknown, reset: () => void)}
 				{noteFailure(reset)}
-				<div class="px-4 py-8">
+				<div class="px-md py-2xl">
 					<Error size="large" label={failureLabel(cause)} />
 				</div>
 			{/snippet}

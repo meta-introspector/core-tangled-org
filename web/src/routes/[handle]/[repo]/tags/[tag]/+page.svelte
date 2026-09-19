@@ -7,13 +7,13 @@
 	let { data } = $props();
 </script>
 
-<section class="rounded-sm bg-background-default px-6 py-4">
+<section class="rounded-sm bg-background-default px-xl py-md">
 	<Pending>
 		{#snippet skeleton()}
 			<Bones capture={tagCard} />
 		{/snippet}
 		{@const repo = await data.repo}
-		<div class="flex flex-col py-2">
+		<div class="flex flex-col py-xs">
 			<TagCard ownerHandle={repo.ownerHandle} repoName={repo.name} tag={await data.tag} />
 		</div>
 	</Pending>

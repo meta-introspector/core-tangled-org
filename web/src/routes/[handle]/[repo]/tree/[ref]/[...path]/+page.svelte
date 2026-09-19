@@ -9,7 +9,7 @@
 	import bonesTreeviewSkeletonFixture from "$lib/bones/bones-treeview--skeleton-fixture.bones.json";
 	import TreeHeader from "$lib/components/repo/TreeHeader.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 
 	let { data } = $props();
 
@@ -38,7 +38,7 @@
 
 	{@const repo = await data.repo}
 	{@const tree = await data.tree}
-	<TabPanel padded={false} class="relative mx-auto w-full p-4">
+	<Card padding="none" class="relative mx-auto w-full p-md">
 		<TreeHeader
 			ownerHandle={repo.ownerHandle}
 			repoName={repo.name}
@@ -63,7 +63,7 @@
 			path={data.path}
 			withMessage
 		/>
-	</TabPanel>
+	</Card>
 
 	{#if tree.readme}
 		<Pending>

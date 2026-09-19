@@ -110,7 +110,7 @@
 			description="Additional event types (issues) will be available in future updates."
 			align="start"
 		>
-			<div class="flex flex-col gap-1">
+			<div class="flex flex-col gap-2xs">
 				{#each WEBHOOK_EVENTS as event (event.id)}
 					<Checkbox bind:checked={draft.events[event.id]}>{event.label}</Checkbox>
 				{/each}

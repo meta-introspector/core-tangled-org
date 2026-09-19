@@ -23,7 +23,7 @@
 
 {#snippet peopleSkeleton(title: string)}
 	<Section {title} empty={false} emptyMessage="">
-		<Bones capture={profileFollowcardBordered} repeat={30} class="flex flex-col gap-4" />
+		<Bones capture={profileFollowcardBordered} repeat={30} class="flex flex-col gap-md" />
 	</Section>
 {/snippet}
 
@@ -61,7 +61,7 @@
 {:else if data.tab === "starred"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={repoRepocardWithStarButton} repeat={30} class="flex flex-col gap-4" />
+			<Bones capture={repoRepocardWithStarButton} repeat={30} class="flex flex-col gap-md" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}
@@ -70,7 +70,7 @@
 {:else if data.tab === "strings"}
 	<Pending>
 		{#snippet skeleton()}
-			<Bones capture={profileStringcardDefault} repeat={30} class="flex flex-col gap-4" />
+			<Bones capture={profileStringcardDefault} repeat={30} class="flex flex-col gap-md" />
 		{/snippet}
 		{@const identity = await data.identity}
 		{@const counts = await data.counts}

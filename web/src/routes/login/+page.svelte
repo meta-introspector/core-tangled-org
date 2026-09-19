@@ -41,9 +41,9 @@
 
 <Meta noindex title="Login" />
 
-<section class="w-full max-w-md">
-	<div class="mb-4 flex flex-col items-center">
-		<a href={appPath("/")} class="flex items-center gap-2 no-underline hover:no-underline">
+<section class="w-full max-w-compact">
+	<div class="mb-md flex flex-col items-center">
+		<a href={appPath("/")} class="flex items-center gap-xs no-underline hover:no-underline">
 			<img src="/logos/logotype.svg" alt="tangled" class="h-24 w-48 dark:invert" />
 		</a>
 		<p class="text-center typography-heading-4 font-normal text-foreground-default italic">
@@ -51,9 +51,9 @@
 		</p>
 	</div>
 
-	<form class="mt-4" onsubmit={login.run}>
+	<form class="mt-md" onsubmit={login.run}>
 		<div class="flex flex-col">
-			<label for="identifier" class="py-2 typography-paragraph-small text-foreground-default"
+			<label for="identifier" class="py-xs typography-paragraph-small text-foreground-default"
 				>Handle</label
 			>
 			<ActorInput
@@ -71,16 +71,16 @@
 				size="large"
 				class="w-full"
 			/>
-			<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+			<p class="mt-2xs typography-paragraph-small text-foreground-subtle">
 				Use your <span class="text-foreground-default">AT Protocol</span> handle to log in.
 				If you're unsure, this is likely your Tangled
 				<code
-					class="rounded-sm bg-background-inset px-1 typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default"
 					>(.tngl.sh)</code
 				>
 				or Bluesky
 				<code
-					class="rounded-sm bg-background-inset px-1 typography-monospace-small text-foreground-default"
+					class="rounded-sm bg-background-inset px-2xs typography-monospace-small text-foreground-default"
 					>(.bsky.social)</code
 				>
 				account.
@@ -92,7 +92,7 @@
 			loading={login.loading}
 			spinnerClass="size-4"
 			aria-label={login.loading ? "Logging in" : undefined}
-			class="my-2 mt-6 w-full typography-paragraph-large disabled:opacity-100"
+			class="my-xs mt-xl w-full typography-paragraph-large disabled:opacity-100"
 		>
 			Login
 		</Button>
@@ -108,9 +108,9 @@
 
 	{#if banner}
 		<div
-			class="my-2 flex gap-2 rounded-sm border border-border-danger bg-background-danger-subtle px-3 py-2 text-foreground-danger shadow-xs"
+			class="my-xs flex gap-xs rounded-sm border border-border-danger bg-background-danger-subtle px-sm py-xs text-foreground-danger"
 		>
-			<span class="py-1" aria-hidden="true"><CircleAlert class="size-4" /></span>
+			<span class="py-2xs" aria-hidden="true"><CircleAlert class="size-3.5" /></span>
 			<div>
 				<h5 class="font-medium">Login error</h5>
 				<p class="typography-paragraph-small">{banner}</p>

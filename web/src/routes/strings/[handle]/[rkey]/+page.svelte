@@ -11,7 +11,7 @@
 {#key `${page.params.handle}/${page.params.rkey}`}
 	<Pending>
 		{#snippet skeleton()}
-			<div class="mx-auto w-full max-w-5xl py-6">
+			<div class="mx-auto w-full max-w-page py-xl">
 				<Bones capture={stringViewCode} />
 			</div>
 		{/snippet}

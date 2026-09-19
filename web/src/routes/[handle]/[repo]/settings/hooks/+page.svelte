@@ -93,9 +93,9 @@
 			<SettingsList>
 				{#each hooks.data ?? [] as hook (hook.id)}
 					<div
-						class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+						class="flex w-full flex-col gap-md sm:flex-row sm:items-start sm:justify-between"
 					>
-						<div class="flex min-w-0 flex-col gap-1">
+						<div class="flex min-w-0 flex-col gap-2xs">
 							<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
 							<span
 								class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
@@ -107,7 +107,7 @@
 								Created <TimeAgo value={hook.createdAt} variant="full" />
 							</span>
 						</div>
-						<div class="flex flex-col items-end gap-4 sm:shrink-0">
+						<div class="flex flex-col items-end gap-md sm:shrink-0">
 							<Toggle
 								checked={hook.active}
 								disabled={toggle.loading && toggle.args?.[0] === hook.id}
@@ -118,7 +118,7 @@
 								}}
 							/>
 							<div
-								class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end"
+								class="flex w-full items-center justify-between gap-xs sm:w-auto sm:justify-end"
 							>
 								<Button
 									icon={Inbox}

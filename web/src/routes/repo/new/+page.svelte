@@ -19,12 +19,12 @@
 
 <Meta noindex title="New repository" />
 
-<div class="mx-auto w-full max-w-2xl px-4 py-12">
-	<div class="px-6 py-2">
+<div class="mx-auto w-full max-w-medium px-md py-4xl">
+	<div class="px-xl py-xs">
 		<h1 class="typography-heading-4 font-bold text-foreground-default">
 			Create a new repository
 		</h1>
-		<p class="mb-1 typography-paragraph-small text-foreground-subtle">
+		<p class="mb-2xs typography-paragraph-small text-foreground-subtle">
 			Repositories contain a project's files and version history. All repositories are
 			publicly accessible.
 		</p>
@@ -32,7 +32,7 @@
 
 	<Card padding="none">
 		<RepoCreationForm
-			class="p-6"
+			class="p-xl"
 			initial={{ name: "", description: "", defaultBranch: "main" }}
 			knots={data.knots}
 			spindles={data.spindles}

@@ -38,7 +38,9 @@
 <Meta noindex title="Signing in" />
 
 {#if auth.state.kind === "failed"}
-	<section class="mx-auto flex max-w-md flex-col items-center gap-4 px-7 py-16 text-center">
+	<section
+		class="mx-auto flex max-w-compact flex-col items-center gap-md px-7 py-5xl text-center"
+	>
 		<p class="typography-paragraph-large text-foreground-danger">{auth.state.message}</p>
 		<a href={appPath("/login")} class="inline-flex underline">Try again</a>
 	</section>

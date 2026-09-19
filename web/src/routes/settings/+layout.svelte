@@ -34,7 +34,7 @@
 
 <Meta noindex title="Settings" />
 
-<div class="flex w-full flex-col items-center md:px-4 md:pt-16 md:pb-32">
+<div class="flex w-full flex-col items-center md:px-md md:pt-5xl md:pb-32">
 	<div class="flex w-full max-w-300 flex-col">
 		<SettingsPanel {items} {active}>
 			{@render children()}

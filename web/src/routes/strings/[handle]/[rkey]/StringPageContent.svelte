@@ -73,9 +73,11 @@
 />
 
 {#if isEditing}
-	<div class="mx-auto w-full max-w-5xl py-6">
-		<div class="mb-4 flex flex-col gap-2 px-4">
-			<h1 class="inline-flex items-center gap-2 typography-heading-4 text-foreground-default">
+	<div class="mx-auto w-full max-w-page py-xl">
+		<div class="mb-md flex flex-col gap-xs px-md">
+			<h1
+				class="inline-flex items-center gap-xs typography-heading-4 text-foreground-default"
+			>
 				<LineSquiggle />
 				Edit string
 			</h1>
@@ -95,7 +97,7 @@
 		/>
 	</div>
 {:else}
-	<div class="mx-auto flex w-full max-w-5xl flex-col gap-6 py-6">
+	<div class="mx-auto flex w-full max-w-page flex-col gap-xl py-xl">
 		{#if removeAction.error}
 			<ErrorAlert label={removeAction.error} />
 		{/if}
@@ -120,7 +122,7 @@
 			subjectUri={loaded.uri}
 			subjectCid={loaded.cid}
 			{markup}
-			class="mt-2"
+			class="mt-xs"
 		/>
 	</div>
 {/if}

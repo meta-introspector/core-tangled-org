@@ -4,16 +4,16 @@
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import RoutePagination from "$lib/components/ui/RoutePagination.svelte";
-	import TabPanel from "$lib/components/ui/TabPanel.svelte";
+	import Card from "$lib/components/ui/Card.svelte";
 	import bonesStarredBySkeletonFixture from "$lib/bones/bones-starredby--skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
 
-<TabPanel class="flex flex-col gap-4">
+<Card class="flex flex-col gap-md">
 	<Pending>
 		{#snippet skeleton()}
-			<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+			<div class="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3">
 				<Bones capture={bonesStarredBySkeletonFixture} repeat={6} />
 			</div>
 		{/snippet}
@@ -21,7 +21,7 @@
 		{#if starrers.length === 0}
 			<EmptyState message="No stars yet." />
 		{:else}
-			<div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-3">
+			<div class="grid grid-cols-1 gap-md md:grid-cols-2 lg:grid-cols-3">
 				{#each starrers as starrer (starrer.did)}
 					<StarredBy {...starrer} />
 				{/each}
@@ -30,4 +30,4 @@
 	</Pending>
 
 	<RoutePagination page={data.page} pageCount={data.pageCount} />
-</TabPanel>
+</Card>

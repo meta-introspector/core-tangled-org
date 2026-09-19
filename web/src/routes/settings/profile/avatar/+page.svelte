@@ -26,7 +26,7 @@
 >
 	<SettingsList padding="small">
 		<FormRow label="Avatar">
-			<div class="flex items-center justify-end gap-4">
+			<div class="flex items-center justify-end gap-md">
 				<span class="typography-paragraph-regular text-foreground-muted">
 					{file ? file.name : "No file selected."}
 				</span>

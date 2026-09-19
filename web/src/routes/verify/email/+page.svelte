@@ -38,7 +38,7 @@
 
 <div class="flex min-h-64 w-full items-center justify-center">
 	<div
-		class="flex w-full max-w-md flex-col items-center gap-4 rounded-sm border border-border-default p-8 text-center"
+		class="flex w-full max-w-compact flex-col items-center gap-md rounded-sm border border-border-default p-2xl text-center"
 	>
 		{#if state.kind === "verifying"}
 			<span class="typography-paragraph-regular text-foreground-muted"

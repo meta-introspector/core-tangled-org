@@ -84,7 +84,7 @@
 		separator
 	>
 		{#snippet action()}
-			<div class="flex items-center gap-4">
+			<div class="flex items-center gap-md">
 				{#if owner}
 					<SettingsSaveBar
 						{dirty}
@@ -113,7 +113,7 @@
 						class="w-full sm:w-80"
 					/>
 				{:else}
-					<span class="typography-monospace-regular text-foreground-default">
+					<span class="typography-monospace-regular font-normal text-foreground-default">
 						{repo.spindle ?? "No spindle"}
 					</span>
 				{/if}
@@ -161,7 +161,7 @@
 				{#each secrets.data ?? [] as secret (secret.key)}
 					<SettingsRow stack>
 						{#snippet label()}
-							<span class="flex min-w-0 flex-col gap-1">
+							<span class="flex min-w-0 flex-col gap-2xs">
 								<span
 									class="typography-monospace-regular break-all text-foreground-default"
 								>
