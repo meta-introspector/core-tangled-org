@@ -9,7 +9,6 @@
 		deleting?: boolean;
 		onDelete: () => void;
 		border?: CardVariants["border"];
-		shadow?: CardVariants["shadow"];
 		background?: CardVariants["background"];
 	}
 
@@ -20,11 +19,10 @@
 		deleting = false,
 		onDelete,
 		border = true,
-		shadow = false,
 		background = true
 	}: Props = $props();
 </script>
 
-<Card {border} {shadow} {background}>
+<Card {border} {background}>
 	<KeyCardContent {name} {fingerprint} {createdAt} {deleting} {onDelete} />
 </Card>

@@ -93,7 +93,7 @@
 	description="Claim a subdomain to serve static sites built from your repositories."
 />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet start()}
 			<DocsButton href="https://docs.tangled.org/sites" />
@@ -128,12 +128,12 @@
 			onconfirm={releaseDomainClaim}
 		/>
 	{:else if loaded.data !== undefined}
-		<form class="flex w-full flex-col gap-4" onsubmit={claim.run}>
+		<form class="flex w-full flex-col gap-md" onsubmit={claim.run}>
 			<FormRow
 				label="Subdomain"
 				description="Lowercase letters, digits, and hyphens; 4–63 characters."
 			>
-				<div class="flex items-center gap-2">
+				<div class="flex items-center gap-xs">
 					<Input
 						bind:value={subdomain}
 						placeholder="floo"

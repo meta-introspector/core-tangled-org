@@ -28,7 +28,7 @@
 	};
 </script>
 
-<div class="flex w-full flex-col gap-4 md:hidden">
+<div class="flex w-full flex-col gap-md md:hidden">
 	<Select {options} value={active} onSelect={jump} {label} icon={ActiveGlyph} />
 	<Separator />
 </div>

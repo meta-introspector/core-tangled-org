@@ -48,7 +48,7 @@
 			title="Keys"
 			description="SSH public keys added here will be broadcasted to knots that you are a member of."
 		/>
-		<div class="flex w-full flex-col gap-4">
+		<div class="flex w-full flex-col gap-md">
 			<SettingsToolbar>
 				{#snippet end()}
 					<Button icon={Plus}>Add key</Button>
@@ -95,7 +95,7 @@
 			<SettingsList>
 				<SettingsRow stack>
 					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-2">
+						<span class="flex min-w-0 items-center gap-xs">
 							<span class="typography-paragraph-regular text-foreground-default"
 								>user.tld</span
 							>
@@ -107,7 +107,7 @@
 				</SettingsRow>
 				<SettingsRow stack>
 					{#snippet label()}
-						<span class="flex min-w-0 items-center gap-2">
+						<span class="flex min-w-0 items-center gap-xs">
 							<span class="typography-paragraph-regular text-foreground-default"
 								>user2.tld</span
 							>
@@ -124,7 +124,7 @@
 </Story>
 
 <Story name="Content skeleton fixture" asChild>
-	<div class="flex w-full flex-col gap-10">
+	<div class="flex w-full flex-col gap-3xl">
 		<SettingsHeader title="General" description="Configure repository behavior and defaults." />
 		<SettingsSection title="Repository">
 			<SettingsRow title="Default branch" stack>

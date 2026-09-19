@@ -7,7 +7,7 @@
 </script>
 
 <div
-	class="flex w-full items-center justify-center rounded-sm border border-border-default px-4 py-3 typography-paragraph-regular text-foreground-muted"
+	class="flex w-full items-center justify-center rounded-sm border border-border-default px-md py-sm typography-paragraph-regular text-foreground-muted"
 >
 	{message}
 </div>

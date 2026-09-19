@@ -17,7 +17,7 @@
 	const lines = $derived(toLines(description));
 </script>
 
-<div class="flex items-center gap-2">
+<div class="flex items-center gap-xs">
 	<a
 		href={resolve(backHref as "/")}
 		class="inline-flex items-center gap-1.5 typography-paragraph-regular text-foreground-link-default no-underline hover:text-foreground-link-hover hover:no-underline"
@@ -27,8 +27,8 @@
 	</a>
 </div>
 
-<div class="flex w-full flex-col gap-4">
-	<div class="flex flex-col gap-1">
+<div class="flex w-full flex-col gap-md">
+	<div class="flex flex-col gap-2xs">
 		<h1 class="typography-paragraph-large text-foreground-default">{title}</h1>
 		{#each lines as line (line)}
 			<p class="typography-paragraph-regular text-foreground-muted">{line}</p>

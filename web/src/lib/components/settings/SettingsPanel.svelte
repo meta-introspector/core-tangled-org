@@ -16,13 +16,13 @@
 
 <div
 	class={twMerge(
-		"flex w-full flex-col items-stretch gap-4 border-y border-border-default bg-background-default px-3 pt-3 pb-6 md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-sm md:border md:p-0",
+		"flex w-full flex-col items-stretch gap-md border-y border-border-default bg-background-default px-sm pt-sm pb-xl md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-sm md:border md:p-none",
 		className
 	)}
 >
 	<SettingsNav {items} {active} {label} />
 
-	<div class="flex min-w-0 flex-1 flex-col gap-6 md:gap-8 md:px-4 md:py-6">
+	<div class="flex min-w-0 flex-1 flex-col gap-xl md:gap-2xl md:px-md md:py-xl">
 		{@render children()}
 	</div>
 </div>

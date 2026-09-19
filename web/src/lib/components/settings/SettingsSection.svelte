@@ -11,7 +11,7 @@
 
 	let { title, headingGap = "3", framed = true, children }: Props = $props();
 
-	const gapClass = $derived(headingGap === "4" ? "gap-4" : "gap-3");
+	const gapClass = $derived(headingGap === "4" ? "gap-md" : "gap-sm");
 </script>
 
 <section class="flex w-full flex-col {gapClass}">

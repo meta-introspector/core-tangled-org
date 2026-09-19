@@ -12,8 +12,8 @@
 	const name = $props.id();
 </script>
 
-<div class="flex w-full flex-wrap gap-4 sm:w-auto">
-	<label class="flex w-33.75 cursor-pointer flex-col gap-2">
+<div class="flex w-full flex-wrap gap-md sm:w-auto">
+	<label class="flex w-33.75 cursor-pointer flex-col gap-xs">
 		<span
 			class="flex aspect-135/84 w-full items-center justify-center rounded-sm border border-border-default bg-background-default"
 			aria-hidden="true"
@@ -23,12 +23,12 @@
 		<Radio value="auto" bind:group={value} {name}>Auto</Radio>
 	</label>
 
-	<label class="flex w-33.75 cursor-pointer flex-col gap-2">
+	<label class="flex w-33.75 cursor-pointer flex-col gap-xs">
 		<ThemePreview palette="light" />
 		<Radio value="light" bind:group={value} {name}>Light</Radio>
 	</label>
 
-	<label class="flex w-33.75 cursor-pointer flex-col gap-2">
+	<label class="flex w-33.75 cursor-pointer flex-col gap-xs">
 		<ThemePreview palette="dark" />
 		<Radio value="dark" bind:group={value} {name}>Dark</Radio>
 	</label>

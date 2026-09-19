@@ -42,7 +42,7 @@
 	description="Spindles are small CI runners. The spindles you save here are the ones offered to you when creating a repository or configuring its pipelines."
 />
 
-<div class="flex w-full flex-col gap-4">
+<div class="flex w-full flex-col gap-md">
 	<SettingsToolbar>
 		{#snippet start()}
 			<DocsButton href="https://docs.tangled.org/spindles" />
