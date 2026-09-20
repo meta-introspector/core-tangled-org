@@ -63,12 +63,12 @@ knot2.tngl.boltless.dev {
 
 # spindle
 http://spindle.tngl.boltless.dev {
-    reverse_proxy spindle:6555
+    import cors spindle:6555
 }
 
 spindle.tngl.boltless.dev {
     tls internal
-    reverse_proxy spindle:6555
+    import cors spindle:6555
 }
 
 # knotmirror

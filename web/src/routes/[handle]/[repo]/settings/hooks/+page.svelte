@@ -1,8 +1,17 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import { createAction, createLoad } from "$lib/action.svelte";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { didOf } from "$lib/api/syntax";
+	import { deleteWebhook, listWebhooks, toggleWebhook, type Webhook } from "$lib/api/webhooks";
+	import { getAuth } from "$lib/auth.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Toggle from "$lib/components/ui/Toggle.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Pending from "$lib/components/ui/Pending.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
@@ -16,91 +25,120 @@
 
 	let { data } = $props();
 
+	const auth = getAuth();
 	const repo = $derived(data.repo);
 	const base = $derived(`/${repo.ownerHandle}/${repo.name}/settings`);
-	const path = (p: string) => resolve(p as "/");
+	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
+	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+	const path = (value: string) => resolve(value as "/");
 
-	// mocked — webhooks are not wired up yet
-	let hooks = $state([
-		{
-			id: "1",
-			url: "https://hooks.user.tld/tg/repository-cs-hk",
-			events: "push, pull_request:created, pull_request:closed",
-			added: "Added 2 mins ago by",
-			by: "",
-			enabled: true
-		},
-		{
-			id: "2",
-			url: "https://hooks.user.tld/tg/repository",
-			events: "push, pull_request:created, pull_request:closed",
-			added: "Added 5 hours ago by",
-			by: "",
-			enabled: false
-		}
-	]);
-
-	$effect(() => {
-		for (const h of hooks) {
-			h.by = repo.ownerHandle;
-		}
+	const hooks = createLoad(async (): Promise<Webhook[] | null> => {
+		const agent = auth.agent;
+		if (!agent || !spindle) return null;
+		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		return listWebhooks(agent, spindle, repoDid);
 	});
 
-	const remove = (id: string) => {
-		hooks = hooks.filter((h) => h.id !== id);
+	const toggle = createAction(async (id: number) => {
+		const agent = auth.agent;
+		if (!agent || !spindle || !repoDid) return;
+		const active = await toggleWebhook(agent, spindle, repoDid, id);
+		hooks.update(
+			(rows) => rows?.map((hook) => (hook.id === id ? { ...hook, active } : hook)) ?? null
+		);
+	});
+
+	const remove = createAction(async (id: number) => {
+		const agent = auth.agent;
+		if (!agent || !spindle || !repoDid) return;
+		await deleteWebhook(agent, spindle, repoDid, id);
+		hooks.update((rows) => rows?.filter((hook) => hook.id !== id) ?? null);
+	});
+
+	const confirmDelete = (hook: Webhook) => {
+		if (confirm(`Delete the webhook for ${hook.url}?`)) void remove.run(hook.id);
 	};
 </script>
 
-<SettingsHeader title="Hooks" />
-
-<SettingsBlock
-	description={[
-		"Webhooks allow external services to be notified when certain events happen.",
-		"When the specified events happen, we'll send a POST request to each of the URLs you provide."
-	]}
->
-	{#snippet action()}
-		<Button icon={Plus} href={path(`${base}/hooks/new`)}>New webhook</Button>
+<Pending>
+	{#snippet skeleton()}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
 
-	{#if hooks.length === 0}
-		<SettingsEmpty message="No webhooks yet" />
-	{:else}
-		<SettingsList>
-			{#each hooks as hook (hook.id)}
-				<div
-					class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
-				>
-					<div class="flex min-w-0 flex-col gap-1">
-						<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
-						<span
-							class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
-						>
-							<Eye class="size-3.5 shrink-0" aria-hidden="true" />
-							{hook.events}
-						</span>
-						<span
-							class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
-						>
-							{hook.added}
-							<Avatar handle={hook.by} size="small" />
-							{hook.by}
-						</span>
-					</div>
-					<div class="flex flex-col items-end gap-4 sm:shrink-0">
-						<Toggle bind:checked={hook.enabled} aria-label="Enable {hook.url}" />
-						<div
-							class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end"
-						>
-							<Button icon={Inbox}>Deliveries</Button>
-							<Button icon={Pencil}>Edit</Button>
-							<Button variant="danger" icon={Trash} onclick={() => remove(hook.id)}
-								>Delete</Button
+	<SettingsHeader title="Hooks" />
+
+	<ErrorAlert label={hooks.error ?? toggle.error ?? remove.error} />
+
+	<SettingsBlock
+		description={[
+			"Webhooks allow external services to be notified when certain events happen.",
+			"When the specified events happen, we'll send a POST request to each of the URLs you provide."
+		]}
+	>
+		{#snippet action()}
+			<Button icon={Plus} disabled={!spindle || !repoDid} href={path(`${base}/hooks/new`)}
+				>New webhook</Button
+			>
+		{/snippet}
+
+		{#if !spindle}
+			<SettingsEmpty message="Choose a spindle to configure webhooks" />
+		{:else if hooks.loading}
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		{:else if hooks.error}
+			<SettingsEmpty message="Couldn't reach {repo.spindle}" />
+		{:else if (hooks.data ?? []).length === 0}
+			<SettingsEmpty message="No webhooks yet" />
+		{:else}
+			<SettingsList>
+				{#each hooks.data ?? [] as hook (hook.id)}
+					<div
+						class="flex w-full flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+					>
+						<div class="flex min-w-0 flex-col gap-1">
+							<CodeChip class="w-fit break-all">{hook.url}</CodeChip>
+							<span
+								class="flex items-center gap-1.5 typography-paragraph-regular text-foreground-muted"
 							>
+								<Eye class="size-3.5 shrink-0" aria-hidden="true" />
+								{hook.events.join(", ")}
+							</span>
+							<span class="typography-paragraph-regular text-foreground-muted">
+								Created <TimeAgo value={hook.createdAt} variant="full" />
+							</span>
+						</div>
+						<div class="flex flex-col items-end gap-4 sm:shrink-0">
+							<Toggle
+								checked={hook.active}
+								disabled={toggle.loading && toggle.args?.[0] === hook.id}
+								aria-label="Enable {hook.url}"
+								onclick={(event) => {
+									event.preventDefault();
+									void toggle.run(hook.id);
+								}}
+							/>
+							<div
+								class="flex w-full items-center justify-between gap-2 sm:w-auto sm:justify-end"
+							>
+								<Button
+									icon={Inbox}
+									href={path(`${base}/hooks/${hook.id}/deliveries`)}
+									>Deliveries</Button
+								>
+								<Button icon={Pencil} href={path(`${base}/hooks/${hook.id}`)}
+									>Edit</Button
+								>
+								<Button
+									variant="danger"
+									icon={Trash}
+									loading={remove.loading && remove.args?.[0] === hook.id}
+									onclick={() => confirmDelete(hook)}>Delete</Button
+								>
+							</div>
 						</div>
 					</div>
-				</div>
-			{/each}
-		</SettingsList>
-	{/if}
-</SettingsBlock>
+				{/each}
+			</SettingsList>
+		{/if}
+	</SettingsBlock>
+</Pending>

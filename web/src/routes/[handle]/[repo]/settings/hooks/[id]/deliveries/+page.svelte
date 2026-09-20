@@ -1,0 +1,147 @@
+<script lang="ts">
+	import { createAction, createLoad } from "$lib/action.svelte";
+	import { serviceUrlFor } from "$lib/api/_request";
+	import { didOf } from "$lib/api/syntax";
+	import { listWebhookDeliveries, retryWebhookDelivery, type Delivery } from "$lib/api/webhooks";
+	import { getAuth } from "$lib/auth.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Tag from "$lib/components/ui/Tag.svelte";
+	import TimeAgo from "$lib/components/ui/TimeAgo.svelte";
+	import Bones from "$lib/components/ui/Bones.svelte";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
+	import DrillDown from "$lib/components/settings/DrillDown.svelte";
+	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
+	import SettingsList from "$lib/components/settings/SettingsList.svelte";
+
+	let { data } = $props();
+
+	const auth = getAuth();
+	const repo = $derived(data.repo);
+	const back = $derived(`/${repo.ownerHandle}/${repo.name}/settings/hooks`);
+	const spindle = $derived(repo.spindle ? new URL(serviceUrlFor(repo.spindle)) : null);
+	const repoDid = $derived(repo.repoDid ? didOf(repo.repoDid) : null);
+
+	const deliveries = createLoad(async (): Promise<Delivery[]> => {
+		const agent = auth.agent;
+		if (!agent) throw new Error("Sign in to inspect webhook deliveries.");
+		if (!spindle) throw new Error("This repository has no spindle configured.");
+		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		return listWebhookDeliveries(agent, spindle, repoDid, [data.id]);
+	});
+
+	type RetryState = "retrying" | "queued";
+	let retries = $state<Record<string, RetryState>>({});
+	const retry = createAction(async (deliveryId: string) => {
+		const agent = auth.agent;
+		if (!agent) throw new Error("Sign in to retry this delivery.");
+		if (!spindle) throw new Error("This repository has no spindle configured.");
+		if (!repoDid) throw new Error("This repository has no DID on its spindle yet.");
+		if (retries[deliveryId]) return;
+		retries[deliveryId] = "retrying";
+		try {
+			await retryWebhookDelivery(agent, spindle, repoDid, data.id, deliveryId);
+			retries[deliveryId] = "queued";
+		} catch (cause) {
+			delete retries[deliveryId];
+			throw cause;
+		}
+	});
+
+	const body = (value?: string) => {
+		if (!value) return "";
+		try {
+			return JSON.stringify(JSON.parse(value), null, 2);
+		} catch {
+			return value;
+		}
+	};
+</script>
+
+<DrillDown
+	backLabel="Hooks"
+	backHref={back}
+	title="Webhook deliveries"
+	description="Delivery attempts are retained by the repository's spindle."
+>
+	<ErrorAlert label={deliveries.error ?? retry.error} />
+
+	{#if deliveries.loading}
+		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+	{:else if deliveries.error}
+		<SettingsEmpty message="Couldn't load webhook deliveries" />
+	{:else if (deliveries.data ?? []).length === 0}
+		<SettingsEmpty message="No deliveries yet" />
+	{:else}
+		<div class="flex justify-end">
+			<Button loading={deliveries.loading} onclick={deliveries.run}>Refresh deliveries</Button
+			>
+		</div>
+		<SettingsList padding="small">
+			{#each deliveries.data ?? [] as delivery (delivery.id)}
+				<details class="group w-full">
+					<summary
+						class="flex cursor-pointer list-none flex-wrap items-center gap-2 text-foreground-default"
+					>
+						<Tag color={delivery.success ? "success" : "danger"}>
+							{delivery.responseCode ?? (delivery.success ? "Success" : "Failed")}
+						</Tag>
+						<span class="typography-monospace-regular">{delivery.event}</span>
+						<span
+							class="min-w-0 flex-1 truncate typography-monospace-regular text-foreground-muted"
+						>
+							{delivery.deliveryId}
+						</span>
+						<TimeAgo value={delivery.createdAt} variant="full" />
+					</summary>
+
+					<div class="mt-4 flex flex-col gap-4">
+						<div class="flex flex-col gap-1">
+							<span class="typography-paragraph-small text-foreground-muted"
+								>Payload URL</span
+							>
+							<code
+								class="typography-monospace-regular break-all text-foreground-default"
+							>
+								{delivery.url}
+							</code>
+						</div>
+						{#if delivery.requestBody}
+							<div class="flex flex-col gap-1">
+								<span class="typography-paragraph-small text-foreground-muted"
+									>Request body</span
+								>
+								<pre
+									class="max-h-80 overflow-auto rounded-sm bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+										delivery.requestBody
+									)}</pre>
+							</div>
+						{/if}
+						{#if delivery.responseBody}
+							<div class="flex flex-col gap-1">
+								<span class="typography-paragraph-small text-foreground-muted"
+									>Response body</span
+								>
+								<pre
+									class="max-h-80 overflow-auto rounded-sm bg-background-inset p-3 typography-monospace-regular whitespace-pre-wrap text-foreground-default">{body(
+										delivery.responseBody
+									)}</pre>
+							</div>
+						{/if}
+						<div>
+							<Button
+								disabled={retries[delivery.deliveryId] !== undefined}
+								loading={retries[delivery.deliveryId] === "retrying"}
+								onclick={() => retry.run(delivery.deliveryId)}
+							>
+								{retries[delivery.deliveryId] === "queued"
+									? "Retry queued"
+									: "Retry"}
+							</Button>
+						</div>
+					</div>
+				</details>
+			{/each}
+		</SettingsList>
+	{/if}
+</DrillDown>
