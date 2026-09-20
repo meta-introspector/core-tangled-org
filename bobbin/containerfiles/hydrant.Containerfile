@@ -13,14 +13,17 @@ WORKDIR /src
 COPY --from=source /hydrant ./
 # remove hydrants wild linker config
 RUN rm -f .cargo/config.toml
-RUN cargo build --release --bin hydrant --features jetstream
-RUN strip target/release/hydrant
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --bin hydrant --features jetstream && \
+    strip target/release/hydrant && \
+    cp target/release/hydrant /usr/local/bin/hydrant
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /src/target/release/hydrant /usr/local/bin/hydrant
+COPY --from=builder /usr/local/bin/hydrant /usr/local/bin/hydrant
 ENV HYDRANT_DATABASE_PATH=/var/lib/hydrant
 EXPOSE 3000
 ENTRYPOINT ["/usr/local/bin/hydrant"]

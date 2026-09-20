@@ -16,14 +16,17 @@ COPY gitmirror ./gitmirror
 COPY lexicons ./lexicons
 COPY knot2/crates ./knot2/crates
 COPY knot2/third_party ./knot2/third_party
-RUN cargo build --release --package knot-server
-RUN strip target/release/knot-server
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/src/target \
+    cargo build --release --package knot-server && \
+    cp target/release/knot-server /usr/local/bin/knot-server
+RUN strip /usr/local/bin/knot-server
 
 FROM debian:trixie-slim
 RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /src/target/release/knot-server /usr/local/bin/knot-server
+COPY --from=builder /usr/local/bin/knot-server /usr/local/bin/knot-server
 
 COPY <<'EOF' /usr/local/bin/knot-entrypoint.sh
 #!/bin/sh
