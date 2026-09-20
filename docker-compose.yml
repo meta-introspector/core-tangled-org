@@ -119,6 +119,8 @@ services:
       KNOT_SEALED_KEY_FILE: /home/git/keys/sealed.bin
       KNOT_MASTER_KEY_ENV: KNOT_MASTER_KEY
       KNOT_MASTER_KEY: "9MfYcpOFaJYNzYJziRP3rrkM7DJdxQH/Hjey3LuwPF4=" # dev only
+      KNOT_LEGACY_ADMIN_SECRET_ENV: KNOT_LEGACY_ADMIN_SECRET
+      KNOT_LEGACY_ADMIN_SECRET: super-strong-devonly-key
       KNOT_PLC_DIRECTORY: https://plc.tngl.boltless.dev
       KNOT_APPVIEW_ENDPOINT: https://tngl.boltless.dev
       KNOT_EXTRA_CA_FILE: /etc/ssl/certs/tngl.crt
