@@ -27,7 +27,7 @@
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { browser } from "$app/environment";
-	import { tick } from "svelte";
+	import { tick, untrack } from "svelte";
 
 	interface Props {
 		deps: RepoDiffDeps;
@@ -48,6 +48,7 @@
 		/** a patch already streaming in parallel with the file list */
 		patch?: PatchStream;
 		stickyOffset?: number;
+		treeCollapsed?: boolean;
 	}
 
 	let {
@@ -62,11 +63,12 @@
 		downloadUrls,
 		patchUrl,
 		patch,
-		stickyOffset = 0
+		stickyOffset = 0,
+		treeCollapsed = false
 	}: Props = $props();
 
 	const SM = 640;
-	let treeToggled = $state<boolean | null>(null);
+	let treeToggled = $state<boolean | null>(untrack(() => (treeCollapsed ? false : null)));
 	const TREE_WIDTH = 250;
 	const TREE_MIN_WIDTH = 200;
 	const TREE_MAX_WIDTH = 560;

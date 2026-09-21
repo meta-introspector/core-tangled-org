@@ -4,6 +4,7 @@ import type { RepoInfo } from "$lib/components/repo/types";
 import { createBobbinClient } from "$lib/api/client";
 import { branches as listBranches, gitTarget, type GitServiceConfig } from "$lib/api/gitclient";
 import { listCommits, toMirrorCommitSummary } from "$lib/api/gitmirror";
+import { getMergeBase } from "$lib/api/knotmirror";
 import { listRepos } from "$lib/api/records";
 import {
 	repoNameOf,
@@ -96,6 +97,7 @@ export interface ForkOption {
 export interface ComposeData {
 	commits: CommitSummary[];
 	commitsError: string;
+	mergeBase: string;
 	// `owner/repo` of the source repo, for the browse-at-commit links
 	sourceRepoPath: string;
 	branches: BranchSummary[];
@@ -187,14 +189,25 @@ export const loadCompose = async (args: {
 
 	let commits: CommitSummary[] = [];
 	let commitsError = "";
+	let mergeBase = "";
 	if (hasComparison && source !== "patch") {
+		const mirror = createBobbinClient({ serviceUrl: config.knotMirrorUrl, fetch: fetchFn });
 		try {
-			const page = await listCommits(ctx, {
-				repo: sourceRepoDid as Did,
-				ranges: [`${targetBranch}..${sourceBranch}`],
-				limit: COMMIT_LIMIT
-			});
+			const [page, base] = await Promise.all([
+				listCommits(ctx, {
+					repo: sourceRepoDid as Did,
+					ranges: [`${targetBranch}..${sourceBranch}`],
+					limit: COMMIT_LIMIT,
+					includeStats: true
+				}),
+				getMergeBase(mirror, {
+					repo: sourceRepoDid,
+					base: targetBranch,
+					head: sourceBranch
+				})
+			]);
 			commits = page.commits.map(toMirrorCommitSummary);
+			mergeBase = base.commit;
 		} catch (cause) {
 			commitsError = cause instanceof Error ? cause.message : String(cause);
 		}
@@ -203,6 +216,7 @@ export const loadCompose = async (args: {
 	return {
 		commits,
 		commitsError,
+		mergeBase,
 		sourceRepoPath: forkRepo
 			? `${viewer?.handle ?? repo.ownerHandle}/${forkRepo.name}`
 			: `${repo.ownerHandle}/${repo.name}`,

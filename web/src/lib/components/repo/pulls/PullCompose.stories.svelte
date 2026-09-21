@@ -25,6 +25,7 @@
 			}
 		],
 		commitsError: "",
+		mergeBase: "abc123abc123abc123abc123abc123abc123abc1",
 		sourceRepoPath: "alice.pds.tngl.boltless.dev/core",
 		branches: [{ name: "main", hash: "abc123", isDefault: true }],
 		sourceBranches: [branch("feature/compose-selector")],
