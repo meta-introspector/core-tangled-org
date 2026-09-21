@@ -4,12 +4,17 @@ mod comment;
 mod grant;
 mod import;
 mod issue;
+mod label;
 mod members;
 mod reaction;
 mod registry;
 mod social;
-
 pub use blocklist::{Blocklist, BlocklistChange, BlocklistCob};
+pub use label::{
+    DefRef, LabelDef, LabelDefChange, LabelDefCob, LabelOp,
+    LabelOpChange, LabelOpCob, LabelVerb, OpOperand, OperandValue,
+};
+
 pub use collaborators::{Collaborators, CollaboratorsChange, CollaboratorsCob};
 pub use comment::{Comment, CommentChange, CommentCob};
 pub use grant::{
@@ -47,6 +52,8 @@ pub mod fuzz {
         let _ = crate::decode_social(data);
         let _ = crate::CommentChange::decode(data);
         let _ = crate::ReactionChange::decode(data);
+        let _ = crate::LabelDefChange::decode(data);
+        let _ = crate::LabelOpChange::decode(data);
     }
 
     pub fn ref_parse(data: &[u8]) {

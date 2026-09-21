@@ -27,12 +27,14 @@ crate::social_cob! {
     opening = Opening::Moderation,
 }
 
-pub fn social_collections() -> [knot_types::RecordCollection; 4] {
+pub fn social_collections() -> [knot_types::RecordCollection; 6] {
     [
         knot_record::issue::issue_collection(),
         knot_record::issue::issue_state_collection(),
         knot_record::comment::comment_collection(),
         knot_record::reaction::reaction_collection(),
+        knot_record::label::label_def_collection(),
+        knot_record::label::label_op_collection(),
     ]
 }
 
@@ -49,6 +51,12 @@ pub fn social_state(
         }
         knot_record::reaction::REACTION_COLLECTION => {
             store.materialize::<crate::ReactionCob>(object).map(Some)
+        }
+        knot_record::label::LABEL_DEF_COLLECTION => store
+            .materialize::<crate::LabelDefCob>(object)
+            .map(Some),
+        knot_record::label::LABEL_OP_COLLECTION => {
+            store.materialize::<crate::LabelOpCob>(object).map(Some)
         }
         _ => Ok(None),
     }
@@ -113,7 +121,7 @@ mod tests {
         );
         assert!(
             IssueStateChange::decode(&issue_bytes).is_err(),
-            "an issue's null body mustn't be a transition"
+            "An issue's null body mustn't be a transition"
         );
     }
 }

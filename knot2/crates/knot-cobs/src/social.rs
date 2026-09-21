@@ -7,7 +7,7 @@ use knot_cob::{
 };
 use knot_types::{
     AccountDid, ActorId, Blocked, ContributionPermission, Decision, RecordAddress, RecordCid,
-    RecordCollection, SubjectNumber, UnixSeconds,
+    RecordCollection, RepoRole, SubjectNumber, UnixSeconds,
 };
 use serde::de::{DeserializeOwned, DeserializeSeed, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Serialize};
@@ -41,6 +41,8 @@ pub struct Erasure {
 pub enum Opening {
     Contribution,
     Moderation,
+    Ownership,
+    Triage,
 }
 
 impl Opening {
@@ -50,6 +52,33 @@ impl Opening {
             Self::Moderation => Decision::allow_if(
                 permission.contributes().is_allowed() || permission.moderates().is_allowed(),
             ),
+            Self::Ownership => Decision::allow_if(
+                permission.blocked() == Blocked::No && matches!(permission.role(), RepoRole::Owner),
+            ),
+            Self::Triage => Decision::allow_if(
+                permission.blocked() == Blocked::No
+                    && matches!(permission.role(), RepoRole::Owner | RepoRole::Collaborator),
+            ),
+        }
+    }
+
+    fn admits_edit(self, permission: ContributionPermission, own: bool) -> bool {
+        match self {
+            Self::Contribution | Self::Moderation => {
+                (own && permission.contributes().is_allowed())
+                    || permission.moderates().is_allowed()
+            }
+            Self::Ownership => self.decide(permission).is_allowed(),
+            Self::Triage => false,
+        }
+    }
+
+    fn admits_erase(self, permission: ContributionPermission, own: bool) -> bool {
+        match self {
+            Self::Contribution | Self::Moderation | Self::Triage => {
+                own || permission.moderates().is_allowed()
+            }
+            Self::Ownership => self.decide(permission).is_allowed(),
         }
     }
 }
@@ -123,7 +152,7 @@ impl<B: SocialBody> SocialCob<B> {
 }
 
 fn collection_of<B: SocialBody>() -> RecordCollection {
-    RecordCollection::new(B::COLLECTION).expect("Social collection is valid nsid")
+    RecordCollection::new(B::COLLECTION).expect("Social collection is valid NSID")
 }
 
 impl<B: SocialBody> Evaluate for SocialCob<B> {
@@ -155,7 +184,7 @@ impl<B: SocialBody> Authorize for SocialCob<B> {
     }
 
     fn may_append(cx: &WriteContext<'_>, state: &Self::State, change: &Self::Change) -> Append {
-        state.decide(cx, change)
+        state.decide(B::OPENING, cx, change)
     }
 }
 
@@ -273,19 +302,19 @@ impl SocialObject {
 pub enum SocialState {
     #[default]
     Unopened,
-    Live(SocialObject),
+    Live(Box<SocialObject>),
 }
 impl SocialState {
-    pub const fn object(&self) -> Option<&SocialObject> {
+    pub fn object(&self) -> Option<&SocialObject> {
         match self {
             Self::Unopened => None,
-            Self::Live(object) => Some(object),
+            Self::Live(object) => Some(object.as_ref()),
         }
     }
 
     pub fn fold(self, change: &impl Social) -> Self {
         match (self, change.emission()) {
-            (Self::Unopened, Emission::Open(creation)) => Self::Live(SocialObject {
+            (Self::Unopened, Emission::Open(creation)) => Self::Live(Box::new(SocialObject {
                 address: creation.address.clone(),
                 author: creation.author.clone(),
                 number: creation.number,
@@ -294,22 +323,22 @@ impl SocialState {
                 editor: creation.author.clone(),
                 updated_at: creation.created_at,
                 version: Some(creation.produces),
-            }),
+            })),
             (Self::Unopened, Emission::Edit(_) | Emission::Erase(_)) => Self::Unopened,
             (Self::Live(object), Emission::Open(_)) => Self::Live(object),
             (Self::Live(object), emission) if emission.from() != object.version => {
                 Self::Live(object)
             }
-            (Self::Live(object), emission) => Self::Live(SocialObject {
+            (Self::Live(object), emission) => Self::Live(Box::new(SocialObject {
                 editor: emission.author().clone(),
                 updated_at: emission.at(),
                 version: emission.produces(),
-                ..object
-            }),
+                ..*object
+            })),
         }
     }
 
-    pub fn decide(&self, cx: &WriteContext<'_>, change: &impl Social) -> Append {
+    pub fn decide(&self, opening: Opening, cx: &WriteContext<'_>, change: &impl Social) -> Append {
         let Self::Live(object) = self else {
             return Append::Deny;
         };
@@ -318,11 +347,8 @@ impl SocialState {
         let own = object.author == *cx.actor() && matches!(permission.blocked(), Blocked::No);
         let permitted = match emission {
             Emission::Open(_) => false,
-            Emission::Edit(_) => {
-                (own && permission.contributes().is_allowed())
-                    || permission.moderates().is_allowed()
-            }
-            Emission::Erase(_) => own || permission.moderates().is_allowed(),
+            Emission::Edit(_) => opening.admits_edit(permission, own),
+            Emission::Erase(_) => opening.admits_erase(permission, own),
         };
         match (permitted, object.version) {
             (false, _) | (true, None) => Append::Deny,
@@ -559,7 +585,7 @@ mod tests {
         let twice = folded(&[opened(1, 1), opened(2, 9)]);
         assert_eq!(
             once, twice,
-            "the address the root fixed, and the author that mr root named, both outlive any later root"
+            "The address the root fixed, and the author that mr root named, both outlive any later root"
         );
     }
 
@@ -595,7 +621,7 @@ mod tests {
                 .object()
                 .and_then(SocialObject::version),
             Some(version(3)),
-            "erasure chasing version that already moved is stale"
+            "Erasure chasing version that already moved is stale"
         );
     }
 
@@ -648,6 +674,7 @@ mod tests {
     }
 
     fn decide(
+        opening: Opening,
         state: &SocialState,
         actor: u8,
         permission: knot_types::ContributionPermission,
@@ -655,21 +682,32 @@ mod tests {
     ) -> Append {
         let actor = who(actor);
         let repo = knot_types::RepoDid::new("did:plc:squid").unwrap();
-        state.decide(&WriteContext::new(&actor, &repo, permission), change)
+        state.decide(
+            opening,
+            &WriteContext::new(&actor, &repo, permission),
+            change,
+        )
     }
 
     #[test]
-    fn the_blocklist_fronts_an_edit_of_an_account_s_own_object() {
+    fn the_blocklist_outranks_an_edit_of_an_account_s_own_object() {
         let live = folded(&[opened(1, 1)]);
         let edit = edited(1, 1, 2, 2);
         let erase = erased(1, 1, 2);
         assert_eq!(
-            decide(&live, 1, permission(RepoRole::Stranger, Blocked::No), &edit),
+            decide(
+                Opening::Contribution,
+                &live,
+                1,
+                permission(RepoRole::Stranger, Blocked::No),
+                &edit
+            ),
             Append::Allow,
             "Author who isn't blocked edits the text said author wrote"
         );
         assert_eq!(
             decide(
+                Opening::Contribution,
                 &live,
                 1,
                 permission(RepoRole::Stranger, Blocked::Yes),
@@ -680,18 +718,25 @@ mod tests {
         );
         assert_eq!(
             decide(
+                Opening::Contribution,
                 &live,
                 1,
                 permission(RepoRole::Stranger, Blocked::Yes),
                 &erase
             ),
             Append::Deny,
-            "and doesn't erase text either, which is moderator's verb"
+            "Banned account doesn't erase text either; erasure is moderation action"
         );
         assert_eq!(
-            decide(&live, 1, permission(RepoRole::Owner, Blocked::Yes), &erase),
+            decide(
+                Opening::Contribution,
+                &live,
+                1,
+                permission(RepoRole::Owner, Blocked::Yes),
+                &erase
+            ),
             Append::Deny,
-            "Blocklist fronts moderation carve-out the same way"
+            "Blocklist denies owner's retraction too"
         );
     }
 
@@ -704,14 +749,14 @@ mod tests {
             knot_types::ContributionPolicy::Collaborators,
         );
         assert_eq!(
-            decide(&live, 1, closed, &edited(1, 1, 2, 2)),
+            decide(Opening::Contribution, &live, 1, closed, &edited(1, 1, 2, 2)),
             Append::Deny,
             "Stranger who lost their grant doesn't write a new version"
         );
         assert_eq!(
-            decide(&live, 1, closed, &erased(1, 1, 2)),
+            decide(Opening::Contribution, &live, 1, closed, &erased(1, 1, 2)),
             Append::Allow,
-            "but words are still the author's to take back under any policy"
+            "But words are still the author's to take back under any policy"
         );
         let banned = knot_types::ContributionPermission::new(
             Blocked::Yes,
@@ -719,9 +764,9 @@ mod tests {
             knot_types::ContributionPolicy::Anyone,
         );
         assert_eq!(
-            decide(&live, 1, banned, &erased(1, 1, 2)),
+            decide(Opening::Contribution, &live, 1, banned, &erased(1, 1, 2)),
             Append::Deny,
-            "a blocked account mustn't write anything, retraction included"
+            "A blocked account mustn't write anything, retraction included"
         );
     }
 
@@ -743,7 +788,7 @@ mod tests {
                 ContributionPolicy::Collaborators,
                 Blocked::No,
                 Decision::Allow,
-                "but closes one",
+                "But closes one",
             ),
             (
                 Opening::Moderation,
@@ -751,7 +796,7 @@ mod tests {
                 ContributionPolicy::Collaborators,
                 Blocked::No,
                 Decision::Deny,
-                "the policy that shut the author out of editing shuts them out of transitions too",
+                "Policy that shut the author out of editing shuts them out of transitions too",
             ),
             (
                 Opening::Moderation,
@@ -759,7 +804,7 @@ mod tests {
                 ContributionPolicy::Anyone,
                 Blocked::No,
                 Decision::Allow,
-                "and a contributor opens one",
+                "And a contributor opens one",
             ),
             (
                 Opening::Moderation,
@@ -767,7 +812,63 @@ mod tests {
                 ContributionPolicy::Anyone,
                 Blocked::Yes,
                 Decision::Deny,
-                "the blocklist fronts both roles",
+                "Blocklist outranks both roles",
+            ),
+            (
+                Opening::Ownership,
+                RepoRole::Owner,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Allow,
+                "Owner defines repository labels",
+            ),
+            (
+                Opening::Ownership,
+                RepoRole::Owner,
+                ContributionPolicy::Anyone,
+                Blocked::Yes,
+                Decision::Deny,
+                "Blocklist outranks the owner's label defs too",
+            ),
+            (
+                Opening::Ownership,
+                RepoRole::KnotAdmin(Membership::Outsider),
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Deny,
+                "an admin moderates labels and leaves authoring to the owner",
+            ),
+            (
+                Opening::Ownership,
+                RepoRole::Collaborator,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Deny,
+                "a collaborator writes code and issues, and the owner writes the label set",
+            ),
+            (
+                Opening::Triage,
+                RepoRole::Collaborator,
+                ContributionPolicy::Collaborators,
+                Blocked::No,
+                Decision::Allow,
+                "a collaborator applies labels, the appview's repo:push rule",
+            ),
+            (
+                Opening::Triage,
+                RepoRole::Stranger,
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Deny,
+                "an open contribution policy accepts issues and rejects label ops",
+            ),
+            (
+                Opening::Triage,
+                RepoRole::KnotAdmin(Membership::Outsider),
+                ContributionPolicy::Anyone,
+                Blocked::No,
+                Decision::Deny,
+                "repo:push is owner or collaborator, and a knot admin is neither",
             ),
         ]
         .into_iter()
@@ -788,41 +889,136 @@ mod tests {
                 good,
                 edited(2, 1, 2, 2),
                 Append::Deny,
-                "stranger doesn't edit somebody else's text",
+                "Stranger doesn't edit somebody else's text",
             ),
             (
                 good,
                 erased(2, 1, 2),
                 Append::Deny,
-                "doesn't erase text without a moderation carve-out either",
+                "Stranger doesn't erase text either; erasure needs moderator",
             ),
             (
                 collaborator,
                 erased(2, 1, 2),
                 Append::Allow,
-                "collaborator takes down the text the repository publishes",
+                "Collaborator takes down the text the repository publishes",
             ),
             (
                 collaborator,
                 edited(2, 1, 2, 2),
                 Append::Allow,
-                "and rewrites it, with the collaborator as the new version's editor",
+                "And rewrites it, with the collaborator as the new version's editor",
             ),
         ]
         .into_iter()
         .for_each(|(permission, change, expected, why)| {
-            assert_eq!(decide(&live, 2, permission, &change), expected, "{why}");
+            assert_eq!(
+                decide(Opening::Contribution, &live, 2, permission, &change),
+                expected,
+                "{why}"
+            );
         });
         assert_eq!(
-            decide(&live, 1, good, &open),
+            decide(Opening::Contribution, &live, 1, good, &open),
             Append::Deny,
             "Root, and only root, opens object"
         );
         assert_eq!(
-            decide(&SocialState::Unopened, 1, good, &edited(1, 1, 2, 2)),
+            decide(
+                Opening::Contribution,
+                &SocialState::Unopened,
+                1,
+                good,
+                &edited(1, 1, 2, 2)
+            ),
             Append::Deny,
             "An object no one opened doesn't take appends"
         );
+    }
+
+    #[test]
+    fn label_openings_decide_who_edits_and_erases() {
+        use knot_types::Membership;
+        let live = folded(&[opened(1, 1)]);
+        let owner = permission(RepoRole::Owner, Blocked::No);
+        let admin = permission(RepoRole::KnotAdmin(Membership::Outsider), Blocked::No);
+        let collaborator = permission(RepoRole::Collaborator, Blocked::No);
+        let stranger = permission(RepoRole::Stranger, Blocked::No);
+        [
+            (
+                Opening::Ownership,
+                1,
+                owner,
+                edited(1, 1, 2, 2),
+                Append::Allow,
+                "Owner rewrites repository label defs",
+            ),
+            (
+                Opening::Ownership,
+                1,
+                admin,
+                edited(1, 1, 2, 2),
+                Append::Deny,
+                "an admin moderates labels and leaves authoring to the owner",
+            ),
+            (
+                Opening::Ownership,
+                1,
+                owner,
+                erased(1, 1, 2),
+                Append::Allow,
+                "Owner deletes a def and accompanying slug",
+            ),
+            (
+                Opening::Ownership,
+                2,
+                owner,
+                edited(1, 1, 2, 2),
+                Append::Allow,
+                "Whoever owns the repository edits, and a former owner who authored the \
+                 def doesn't",
+            ),
+            (
+                Opening::Triage,
+                1,
+                collaborator,
+                edited(1, 1, 2, 2),
+                Append::Deny,
+                "A label op stays as written, author included",
+            ),
+            (
+                Opening::Triage,
+                1,
+                collaborator,
+                erased(1, 1, 2),
+                Append::Allow,
+                "Author retracts the label op",
+            ),
+            (
+                Opening::Triage,
+                1,
+                admin,
+                erased(1, 1, 2),
+                Append::Allow,
+                "An admin retracts a label op too, moderating the label set",
+            ),
+            (
+                Opening::Triage,
+                2,
+                stranger,
+                erased(1, 1, 2),
+                Append::Deny,
+                "A stranger doesn't retract a label op",
+            ),
+        ]
+        .into_iter()
+        .for_each(|(opening, actor, permission, change, expected, why)| {
+            assert_eq!(
+                decide(opening, &live, actor, permission, &change),
+                expected,
+                "{why}"
+            );
+        });
     }
 
     #[test]
@@ -830,16 +1026,25 @@ mod tests {
         let live = folded(&[opened(1, 1), edited(1, 1, 2, 2)]);
         let good = permission(RepoRole::Stranger, Blocked::No);
         assert_eq!(
-            decide(&live, 1, good, &edited(1, 1, 3, 3)),
+            decide(Opening::Contribution, &live, 1, good, &edited(1, 1, 3, 3)),
             Append::Stale {
                 current: version(2)
             },
             "Loser of the race reads the version it has to rebase onto"
         );
-        assert_eq!(decide(&live, 1, good, &edited(1, 2, 3, 3)), Append::Allow);
+        assert_eq!(
+            decide(Opening::Contribution, &live, 1, good, &edited(1, 2, 3, 3)),
+            Append::Allow
+        );
         let erased_state = folded(&[opened(1, 1), erased(1, 1, 2)]);
         assert_eq!(
-            decide(&erased_state, 1, good, &edited(1, 1, 3, 3)),
+            decide(
+                Opening::Contribution,
+                &erased_state,
+                1,
+                good,
+                &edited(1, 1, 3, 3)
+            ),
             Append::Deny,
             "Erased object doesn't leave any version to edit from"
         );
