@@ -29,7 +29,10 @@
 				>{event.repo.slug}</a
 			>
 		{:else}
-			<span>created {event.repo.slug}</span>
+			<span>created</span>
+			<a href={repoHref(event.repo)} class="text-foreground-default hover:underline"
+				>{event.repo.slug}</a
+			>
 		{/if}
 		<TimeAgo value={eventAt} class="text-foreground-subtle" />
 	{/snippet}

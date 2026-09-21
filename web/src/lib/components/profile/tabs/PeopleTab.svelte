@@ -45,7 +45,6 @@
 	{title}
 	{emptyMessage}
 	rowCapture={profileFollowcardBordered}
-	listClass="flex flex-col gap-8"
 	key={(person) => person.did}
 >
 	{#snippet row(person)}

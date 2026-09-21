@@ -37,6 +37,7 @@
 			{
 				uri: "at://did:plc:alice/sh.tangled.repo/3m2k1",
 				repoDid: sourceRepoDid,
+				owner: "alice.pds.tngl.boltless.dev",
 				name: "core",
 				knot: "knot.example.test"
 			}

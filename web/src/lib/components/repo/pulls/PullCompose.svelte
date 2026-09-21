@@ -206,7 +206,7 @@
 	const forkOptions = $derived(
 		view.forks.map((fork): SelectOption => ({
 			value: fork.repoDid,
-			label: `${ownerHandle}/${fork.name}`
+			label: `${fork.owner}/${fork.name}`
 		}))
 	);
 
@@ -438,6 +438,10 @@
 									{#snippet children({ id })}
 										<Select
 											{id}
+											rich
+											label="Pull from"
+											searchPlaceholder="Find a fork…"
+											emptyLabel="No fork matches"
 											options={forkOptions}
 											value={view.fork}
 											placeholder={view.fork ? undefined : "Select a fork"}

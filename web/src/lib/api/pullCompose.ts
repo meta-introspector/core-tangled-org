@@ -90,6 +90,7 @@ const COMMIT_LIMIT = 100;
 export interface ForkOption {
 	uri: string;
 	repoDid: string;
+	owner: string;
 	name: string;
 	knot: string;
 }
@@ -140,15 +141,16 @@ export const loadCompose = async (args: {
 			? listRepos(ctx, viewer.did, { limit: 100 })
 					.then((page) =>
 						page.items
-							// `source` is any uri: an at-uri means a fork, anything else is
-							// an import, same test the repo layout's resolveSource makes
 							.filter(
 								(item) =>
-									item.value.source?.startsWith("at://") && item.value.repoDid
+									(item.value.source === repoDid ||
+										item.value.source === repo.uri) &&
+									item.value.repoDid
 							)
 							.map((item): ForkOption => ({
 								uri: item.uri,
 								repoDid: item.value.repoDid as string,
+								owner: viewer.handle,
 								name: repoNameOf(item),
 								knot: item.value.knot
 							}))
@@ -218,7 +220,7 @@ export const loadCompose = async (args: {
 		commitsError,
 		mergeBase,
 		sourceRepoPath: forkRepo
-			? `${viewer?.handle ?? repo.ownerHandle}/${forkRepo.name}`
+			? `${forkRepo.owner}/${forkRepo.name}`
 			: `${repo.ownerHandle}/${repo.name}`,
 		branches: sortBranches(branchList.map(toBranchSummary)),
 		sourceBranches,
