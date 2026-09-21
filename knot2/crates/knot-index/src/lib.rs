@@ -404,7 +404,7 @@ impl Index {
                     tracing::warn!(
                         repo = repo.as_str(),
                         %error,
-                        "collaborators unread, the knot can't open the repo"
+                        "Collaborators unread, the knot can't open the repo"
                     );
                     true
                 }
@@ -620,6 +620,15 @@ impl Index {
     ) -> Resolved<Option<CobId>> {
         self.social
             .reaction_of(&self.interner, repo, subject, actor, kind)
+    }
+
+    pub fn social_labels_of(
+        &self,
+        repo: &RepoDid,
+        subject: &RecordAddress,
+    ) -> Resolved<std::collections::BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>>>
+    {
+        self.social.labels_of(&self.interner, repo, subject)
     }
 
     pub fn social_entries(&self, repo: &RepoDid) -> Resolved<Vec<SocialEntry>> {

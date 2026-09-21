@@ -38,7 +38,7 @@ macro_rules! interned {
             impl Interner {
                 pub(crate) fn $resolve(&self, key: $key) -> $value {
                     <$value>::new(self.0.resolve(&key.0))
-                        .expect(concat!("interned ", $label, " is valid ", $label))
+                        .expect(concat!("Interned ", $label, " is valid ", $label))
                 }
             }
         )?
@@ -57,18 +57,38 @@ interned! {
 const TID_BYTES: usize = 13;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub(crate) struct RecordKey([u8; TID_BYTES]);
+pub(crate) enum RecordKey {
+    Tid([u8; TID_BYTES]),
+    Slug(Spur),
+}
 
-impl RecordKey {
-    pub(crate) fn of(value: &RecordRkey) -> Self {
-        Self(
-            <[u8; TID_BYTES]>::try_from(value.as_str().as_bytes())
-                .expect("a record key is a TID of thirteen bytes"),
-        )
+impl Interner {
+    pub(crate) fn key_of(&self, value: &RecordRkey) -> RecordKey {
+        match value {
+            RecordRkey::Minted(tid) => RecordKey::Tid(
+                <[u8; TID_BYTES]>::try_from(tid.as_str().as_bytes())
+                    .expect("A minted record key is a TID of thirteen bytes"),
+            ),
+            RecordRkey::Composed(key) => RecordKey::Slug(self.0.get_or_intern(key.as_str())),
+        }
     }
 
-    pub(crate) fn rkey(self) -> RecordRkey {
-        RecordRkey::new(std::str::from_utf8(&self.0).expect("record key bytes are TID ASCII"))
-            .expect("record key bytes spell a TID")
+    pub(crate) fn known_key(&self, value: &RecordRkey) -> Option<RecordKey> {
+        match value {
+            RecordRkey::Minted(tid) => Some(RecordKey::Tid(
+                <[u8; TID_BYTES]>::try_from(tid.as_str().as_bytes())
+                    .expect("A minted record key is a TID of thirteen bytes"),
+            )),
+            RecordRkey::Composed(key) => self.0.get(key.as_str()).map(RecordKey::Slug),
+        }
+    }
+
+    pub(crate) fn key_str(&self, key: RecordKey) -> String {
+        match key {
+            RecordKey::Tid(bytes) => std::str::from_utf8(&bytes)
+                .expect("Record key bytes are TID ASCII")
+                .to_owned(),
+            RecordKey::Slug(spur) => self.0.resolve(&spur).to_owned(),
+        }
     }
 }

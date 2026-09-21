@@ -7,8 +7,8 @@ use std::sync::{LazyLock, Mutex};
 use knot_cob::{Change, ChangePayload, CobId, CobStore, Delta, HistoryModel};
 use knot_resource::StructureBytes;
 use knot_types::{
-    AccountDid, ChangeId, RecordAddress, RecordCid, RecordCollection, RepoDid, SubjectNumber,
-    TypeName, UnixSeconds,
+    AccountDid, ChangeId, RecordAddress, RecordCid, RecordCollection, RecordRkey, RepoDid,
+    SubjectNumber, TypeName, UnixSeconds,
 };
 
 use crate::coverage::Resolved;
@@ -35,25 +35,25 @@ impl Slot {
     fn of(interner: &Interner, address: &RecordAddress) -> Self {
         Self {
             collection: interner.intern_collection(address.collection()),
-            rkey: RecordKey::of(address.rkey()),
+            rkey: interner.key_of(address.rkey()),
         }
     }
 
     fn known(interner: &Interner, address: &RecordAddress) -> Option<Self> {
         Some(Self {
             collection: interner.collection(address.collection())?,
-            rkey: RecordKey::of(address.rkey()),
+            rkey: interner.known_key(address.rkey())?,
         })
     }
 
     fn address(self, interner: &Interner) -> RecordAddress {
         RecordAddress::new(
             interner.resolve_collection(self.collection),
-            self.rkey.rkey(),
+            RecordRkey::new(interner.key_str(self.rkey))
+                .expect("An interned record key spells a valid rkey"),
         )
     }
 }
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SocialEntryState {
     Serving(RecordCid),
@@ -77,12 +77,15 @@ pub struct SocialEntry {
     pub state: SocialEntryState,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+type Labelings = Box<[knot_cobs::OpOperand]>;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 struct Objected {
     slot: Slot,
     number: SubjectNumber,
     parent: Option<Slot>,
     reacted: Option<ReactionPlacement>,
+    labeled: Option<Labelings>,
     created_at: UnixSeconds,
     version: Option<RecordCid>,
 }
@@ -175,8 +178,9 @@ impl RepoSocial {
             Self::reaction_key(&objected).iter().for_each(|key| {
                 self.reacted.entry(*key).or_default().insert(object);
             });
+            let slot = objected.slot;
             self.objects.insert(object, objected);
-            objected.slot
+            slot
         });
         left.into_iter()
             .chain(arrived.filter(|slot| Some(*slot) != left))
@@ -219,10 +223,54 @@ impl RepoSocial {
                 if *claimant != winner {
                     tracing::warn!(
                         object = %claimant,
-                        "second object under one record address never answers lookups"
+                        "Second object under one record address never answers lookups"
                     );
                 }
             });
+    }
+
+    fn labels_of(
+        &self,
+        interner: &Interner,
+        subject: &Slot,
+    ) -> BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>> {
+        let mut labels: BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>> =
+            BTreeMap::new();
+        interner
+            .collection(&knot_cobs::LabelOpCob::collection())
+            .and_then(|ops| self.children.get(subject)?.get(&ops))
+            .into_iter()
+            .flatten()
+            .map(|ordered| ordered.object())
+            .filter(|object| self.is_serving(object))
+            .filter_map(|object| self.objects.get(&object)?.labeled.as_ref())
+            .flatten()
+            .for_each(|operand| {
+                let set = labels.entry(operand.key.clone()).or_default();
+                match (operand.verb, operand.multiple) {
+                    (knot_cobs::LabelVerb::Add, true) if !set.contains(&operand.value) => {
+                        set.push(operand.value.clone());
+                    }
+                    (knot_cobs::LabelVerb::Add, true) => {}
+                    (knot_cobs::LabelVerb::Add, false) => {
+                        set.clear();
+                        set.push(operand.value.clone());
+                    }
+                    (knot_cobs::LabelVerb::Delete, true) => {
+                        set.retain(|standing| *standing != operand.value);
+                    }
+                    (knot_cobs::LabelVerb::Delete, false)
+                        if set
+                            .first()
+                            .is_some_and(|standing| *standing == operand.value) =>
+                    {
+                        set.clear();
+                    }
+                    (knot_cobs::LabelVerb::Delete, false) => {}
+                }
+            });
+        labels.retain(|_, values| !values.is_empty());
+        labels
     }
 
     fn unlist(&mut self, objected: &Objected, ordered: Ordered) {
@@ -270,7 +318,7 @@ impl RepoSocial {
         self.answers(&object).then_some(objected)
     }
 
-    fn answers_live(&self, object: &CobId) -> bool {
+    fn is_serving(&self, object: &CobId) -> bool {
         self.objects.get(object).is_some_and(|objected| {
             !self.contests(object, &objected.slot) && objected.version.is_some()
         })
@@ -279,7 +327,7 @@ impl RepoSocial {
     fn live_at(&self, slot: &Slot) -> bool {
         self.addressed
             .get(slot)
-            .is_some_and(|object| self.answers_live(object))
+            .is_some_and(|object| self.is_serving(object))
     }
 
     fn live_reaction(
@@ -292,7 +340,7 @@ impl RepoSocial {
             .get(&(*subject, actor, kind))?
             .iter()
             .copied()
-            .find(|object| self.answers_live(object))
+            .find(|object| self.is_serving(object))
     }
 
     fn listed(&self, ordered: &BTreeSet<Ordered>) -> Vec<CobId> {
@@ -616,6 +664,19 @@ impl SocialProjection {
         })
     }
 
+    pub(crate) fn labels_of(
+        &self,
+        interner: &Interner,
+        repo: &RepoDid,
+        subject: &RecordAddress,
+    ) -> Resolved<BTreeMap<knot_cobs::DefRef, Vec<knot_cobs::OperandValue>>> {
+        let slot = Slot::known(interner, subject);
+        self.read(interner, repo, |social| {
+            slot.filter(|slot| social.live_at(slot))
+                .map_or_else(BTreeMap::new, |slot| social.labels_of(interner, &slot))
+        })
+    }
+
     pub(crate) fn address_of(
         &self,
         interner: &Interner,
@@ -768,12 +829,59 @@ impl SocialProjection {
     }
 }
 
-static PROJECTED: LazyLock<[RecordCollection; 4]> = LazyLock::new(knot_cobs::social_collections);
+static PROJECTED: LazyLock<[RecordCollection; 6]> = LazyLock::new(knot_cobs::social_collections);
 
 fn is_social(type_name: &TypeName) -> bool {
     PROJECTED
         .iter()
         .any(|collection| collection.as_str() == type_name.as_str())
+}
+
+fn with_opened_root<T>(
+    store: &CobStore,
+    type_name: &TypeName,
+    object: CobId,
+    root: Option<&Change>,
+    state: &knot_cobs::SocialState,
+    place: impl FnOnce(&Change) -> Result<T, IndexError>,
+) -> Result<Option<T>, IndexError> {
+    if state.object().is_none() {
+        return Ok(None);
+    }
+    let fetched = root
+        .is_none()
+        .then(|| store.changes_of(type_name, object, HistoryModel::Convergent, None))
+        .transpose()?;
+    root.or_else(|| fetched.as_ref().and_then(|fetched| fetched.changes.first()))
+        .map(place)
+        .transpose()
+}
+
+fn label_placement(
+    store: &CobStore,
+    type_name: &TypeName,
+    object: CobId,
+    root: Option<&Change>,
+    state: &knot_cobs::SocialState,
+) -> Result<Option<Labelings>, IndexError> {
+    if type_name.as_str() != knot_cobs::LabelOpCob::collection().as_str() {
+        return Ok(None);
+    }
+    with_opened_root(store, type_name, object, root, state, |root| {
+        let decoded = knot_cobs::LabelOpChange::decode(root.payload()).map_err(|error| {
+            IndexError::Decode {
+                change: root.id,
+                type_name: type_name.clone(),
+                reason: error.to_string(),
+            }
+        })?;
+        Ok(match decoded {
+            knot_cobs::SocialChange::Open { body, .. } => body.operands.into(),
+            knot_cobs::SocialChange::Edit { .. } | knot_cobs::SocialChange::Erase { .. } => {
+                Box::default()
+            }
+        })
+    })
 }
 
 fn project_object(
@@ -817,6 +925,7 @@ fn replay_from(
             interner,
             &state,
             reaction_placement(interner, store, type_name, object, None, &state).ok()?,
+            label_placement(store, type_name, object, None, &state).ok()?,
         ),
     ))
 }
@@ -868,6 +977,7 @@ fn rebuild_whole(
                 delta.changes.first(),
                 &state,
             )?,
+            label_placement(store, type_name, object, delta.changes.first(), &state)?,
         ),
     ))
 }
@@ -883,45 +993,39 @@ fn reaction_placement(
     if type_name.as_str() != knot_cobs::ReactionCob::collection().as_str() {
         return Ok(None);
     }
-    let fetched = root
-        .is_none()
-        .then(|| store.changes_of(type_name, object, HistoryModel::Convergent, None))
-        .transpose()?;
-    let root = root.or_else(|| fetched.as_ref().and_then(|fetched| fetched.changes.first()));
-    let live = state.object();
-    root.zip(live)
-        .map(|(root, live)| {
-            let decoded = knot_cobs::ReactionChange::decode(root.payload()).map_err(|error| {
-                IndexError::Decode {
-                    change: root.id,
-                    type_name: type_name.clone(),
-                    reason: error.to_string(),
-                }
-            })?;
-            Ok(match decoded {
-                knot_cobs::SocialChange::Open { body, .. } => Some(ReactionPlacement {
+    with_opened_root(store, type_name, object, root, state, |root| {
+        let decoded = knot_cobs::ReactionChange::decode(root.payload()).map_err(|error| {
+            IndexError::Decode {
+                change: root.id,
+                type_name: type_name.clone(),
+                reason: error.to_string(),
+            }
+        })?;
+        Ok(match decoded {
+            knot_cobs::SocialChange::Open { body, .. } => {
+                state.object().map(|live| ReactionPlacement {
                     actor: interner.intern_account(live.author()),
                     kind: body.kind,
-                }),
-                knot_cobs::SocialChange::Edit { .. } | knot_cobs::SocialChange::Erase { .. } => {
-                    None
-                }
-            })
+                })
+            }
+            knot_cobs::SocialChange::Edit { .. } | knot_cobs::SocialChange::Erase { .. } => None,
         })
-        .transpose()
-        .map(Option::flatten)
+    })
+    .map(Option::flatten)
 }
 
 fn objected(
     interner: &Interner,
     state: &knot_cobs::SocialState,
     reacted: Option<ReactionPlacement>,
+    labeled: Option<Labelings>,
 ) -> Option<Objected> {
     state.object().map(|object| Objected {
         slot: Slot::of(interner, object.address()),
         number: object.number(),
         parent: object.parent().map(|parent| Slot::of(interner, parent)),
         reacted,
+        labeled,
         created_at: object.created_at(),
         version: object.version(),
     })

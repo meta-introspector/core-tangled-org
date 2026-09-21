@@ -386,6 +386,72 @@ impl World {
     }
 
     #[allow(clippy::too_many_arguments)]
+    pub fn opened_as<B: knot_cobs::SocialBody>(
+        &self,
+        repo: &RepoDid,
+        key: &str,
+        author: &AccountDid,
+        number: u32,
+        parent: Option<&RecordAddress>,
+        body: B,
+        prose: &str,
+        seconds: i64,
+        role: RepoRole,
+    ) -> CobId {
+        let (change, record) =
+            contribution_of(key, author, number, parent, body, prose, at(seconds));
+        let git = self
+            .layout
+            .open(repo)
+            .unwrap_or_else(|_| self.layout.create(repo).unwrap());
+        let cx = WriteContext::new(
+            author,
+            repo,
+            ContributionPermission::new(Blocked::No, role, ContributionPolicy::Anyone),
+        );
+        CobStore::new(&git)
+            .create_approved::<knot_cobs::SocialCob<B>>(
+                &CobHome::from(repo),
+                &Approved::signed_by(
+                    &cx,
+                    Materialized {
+                        change: change.clone(),
+                        record: Record::version(record),
+                    },
+                )
+                .unwrap(),
+                &self.signer,
+                at(seconds),
+            )
+            .unwrap()
+            .object
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn label_op(
+        &self,
+        repo: &RepoDid,
+        key: &str,
+        author: &AccountDid,
+        number: u32,
+        parent: &RecordAddress,
+        body: knot_cobs::LabelOp,
+        seconds: i64,
+    ) -> CobId {
+        self.opened_as(
+            repo,
+            key,
+            author,
+            number,
+            Some(parent),
+            body,
+            key,
+            seconds,
+            RepoRole::Collaborator,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub fn opened<B: knot_cobs::SocialBody>(
         &self,
         repo: &RepoDid,
@@ -401,6 +467,7 @@ impl World {
             contribution_of(key, author, number, parent, body, prose, at(seconds));
         self.open_cob::<knot_cobs::SocialCob<B>>(repo, &change, Record::version(record), seconds)
     }
+
     pub fn erase<B: knot_cobs::SocialBody>(
         &self,
         repo: &RepoDid,
@@ -531,6 +598,10 @@ addressed! {
         comment_type_name of knot_cobs::CommentChange
     reaction_collection of knot_record::reaction::reaction_collection(), reaction_address,
         reaction_type_name of knot_cobs::ReactionChange
+    label_def_collection of knot_record::label::label_def_collection(),
+        label_def_address
+    label_op_collection of knot_record::label::label_op_collection(), label_op_address,
+        label_op_type_name of knot_cobs::LabelOpChange
 }
 
 pub fn note_record(text: &str) -> (RecordBody, RecordCid) {
