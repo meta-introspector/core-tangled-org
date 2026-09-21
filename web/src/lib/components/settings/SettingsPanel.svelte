@@ -1,19 +1,24 @@
 <script lang="ts">
 	import type { Snippet } from "svelte";
+	import { twMerge } from "tailwind-merge";
 	import SettingsNav, { type SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 
 	interface Props {
 		items: SettingsNavItem[];
 		active: string;
 		label?: string;
+		class?: string;
 		children: Snippet;
 	}
 
-	let { items, active, label, children }: Props = $props();
+	let { items, active, label, class: className, children }: Props = $props();
 </script>
 
 <div
-	class="flex w-full flex-col items-stretch gap-4 border-y border-border-default bg-background-default px-3 pt-3 pb-6 md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-sm md:border md:p-0"
+	class={twMerge(
+		"flex w-full flex-col items-stretch gap-4 border-y border-border-default bg-background-default px-3 pt-3 pb-6 md:min-h-150 md:flex-row md:items-start md:overflow-hidden md:rounded-sm md:border md:p-0",
+		className
+	)}
 >
 	<SettingsNav {items} {active} {label} />
 
