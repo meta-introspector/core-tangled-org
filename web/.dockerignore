@@ -1,0 +1,8 @@
+node_modules
+build
+.svelte-kit
+.wrangler
+test-results
+storybook-static
+.env
+.env.*
