@@ -30,49 +30,6 @@ export const viewerIsOrganizationOwner = true;
 
 export const organizationOnboardingComplete = false;
 
-export interface OrganizationSummary {
-	did: string;
-	handle: string;
-	description?: string;
-	members: number;
-	repos: number;
-	role: "owner" | "member";
-}
-
-export const userOrganizations: OrganizationSummary[] = [
-	{
-		did: "did:plc:organization-tangled",
-		handle: "tangled.org",
-		description: "Building a social coding platform on atproto.",
-		members: 86,
-		repos: 24,
-		role: "owner"
-	},
-	{
-		did: "did:plc:organization-microcosm",
-		handle: "microcosm.blue",
-		description: "Infrastructure and tooling for the atmosphere.",
-		members: 12,
-		repos: 9,
-		role: "owner"
-	},
-	{
-		did: "did:plc:organization-oceanography",
-		handle: "oceanography.tld",
-		description: "Open datasets and models for ocean research.",
-		members: 41,
-		repos: 17,
-		role: "member"
-	},
-	{
-		did: "did:plc:organization-fieldnotes",
-		handle: "fieldnotes.tld",
-		members: 4,
-		repos: 2,
-		role: "member"
-	}
-];
-
 export interface MemberCandidate {
 	did: string;
 	handle: string;
