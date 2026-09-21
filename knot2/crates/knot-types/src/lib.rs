@@ -7,11 +7,11 @@ pub use changes::{ChangedFiles, ChangedFilesBudget, Listing};
 mod ids;
 pub use ids::{
     AccountDid, ActorId, AppviewEndpoint, AuthorName, BranchName, ChangeId, CiLogsAddr, ClonePath,
-    CobId, DidRkey, Email, HttpStatus, KnotHostname, KnotId, KnotServiceUrl, LanguageBytes,
-    LanguageName, LogsHost, LogsPort, ObjectCount, ObjectFormat, OfferedKey, Oid, OriginUrl,
-    OwnerDid, OwnerRef, ParseError, PushOption, PushOptions, RecordCollection, RecordRkey, RefName,
-    RefTransition, RepoDid, RepoName, RepoPath, RepoRkey, ServiceDid, TagName, TypeName,
-    UnixMicros, UnixSeconds, UriRkey,
+    CobId, DidRkey, Email, HttpStatus, KnotHostname, KnotId, KnotServiceUrl, LabelKey,
+    LanguageBytes, LanguageName, LogsHost, LogsPort, ObjectCount, ObjectFormat, OfferedKey, Oid,
+    OriginUrl, OwnerDid, OwnerRef, ParseError, PushOption, PushOptions, RecordCollection,
+    RecordRkey, RefName, RefTransition, RepoDid, RepoName, RepoPath, RepoRkey, ServiceDid, TagName,
+    TypeName, UnixMicros, UnixSeconds, UriRkey,
 };
 
 mod record;

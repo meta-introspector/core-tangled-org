@@ -17,7 +17,9 @@ pub fn decode_hex(text: impl AsRef<[u8]>) -> Option<Vec<u8>> {
     let text = text.as_ref();
     match text.len() % 2 {
         0 => text
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|pair| {
                 let hi = (pair[0] as char).to_digit(16)?;
                 let lo = (pair[1] as char).to_digit(16)?;
@@ -51,13 +53,13 @@ mod tests {
         assert_eq!(
             decode_hex("abc"),
             None,
-            "an odd digit count can't form whole bytes"
+            "An odd digit count can't form whole bytes"
         );
-        assert_eq!(decode_hex("zz"), None, "a non-hex digit decodes to nothing");
+        assert_eq!(decode_hex("zz"), None, "A non-hex digit decodes to nothing");
         assert_eq!(
             decode_hex("AB").unwrap(),
             [0xab],
-            "uppercase input still decodes even though the encoder emits lowercase"
+            "Uppercase input still decodes even though the encoder emits lowercase"
         );
     }
 }

@@ -20,11 +20,11 @@ pub const MAX_RECORD_BYTES: usize = 1_000_000;
 const SHA2_256_BYTES: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum AddressParseError {
-    #[error("uri authority has to be a repository DID")]
+    #[error("URI authority has to be a repository DID")]
     Authority,
-    #[error("collection is missing from the uri or isn't a record collection")]
+    #[error("Collection is missing from the URI or isn't a record collection")]
     Collection,
-    #[error("the uri's record key is missing, or it isn't a TID")]
+    #[error("The URI's record key is missing, or rkey isn't a TID or label key")]
     RecordKey,
 }
 
@@ -57,7 +57,7 @@ impl RecordAddress {
 
     pub fn at_uri(&self, repo: &RepoDid) -> AtUri<String> {
         AtUri::from_parts_owned(repo.as_str(), self.collection.as_str(), self.rkey.as_str())
-            .expect("Repo DID, collection nsid and TID compose at-uri")
+            .expect("Repo DID, collection NSID and record key compose at-uri")
     }
 
     pub fn parse_at_uri(uri: &AtUri<String>) -> Result<(RepoDid, Self), AddressParseError> {
@@ -82,7 +82,7 @@ impl fmt::Display for RecordAddress {
 }
 
 #[derive(Debug, thiserror::Error)]
-#[error("Mst key of {0} bytes is over {MST_KEY_MAX_BYTES} byte limit")]
+#[error("MST key of {0} bytes is over {MST_KEY_MAX_BYTES} byte limit")]
 pub struct MstKeyTooLong(pub usize);
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -196,7 +196,7 @@ pub enum RecordBodyError {
     #[error("Record body is dag-cbor and these bytes aren't: {0}")]
     NotDagCbor(String),
     #[error(
-        "record body is canonical dag-cbor, and these {0} bytes aren't canonical encoding of their value"
+        "Record body is canonical dag-cbor, and these {0} bytes aren't canonical encoding of their value"
     )]
     NotCanonical(usize),
     #[error("Record body of {0} bytes is over {MAX_RECORD_BYTES} byte limit")]
@@ -275,7 +275,7 @@ mod tests {
         assert_eq!(
             RecordAddress::parse_at_uri(&crate::AtUri::new_owned("at://did:plc:squid").unwrap()),
             Err(super::AddressParseError::Collection),
-            "an at-uri without a collection shouldn't parse as a record address"
+            "An at-uri without a collection shouldn't parse as a record address"
         );
     }
 
@@ -294,13 +294,33 @@ mod tests {
     }
 
     #[test]
-    fn a_record_key_parses_only_a_tid() {
+    fn record_key_parses_as_a_tid_or_a_composed_slug() {
         assert!(
-            RecordRkey::new("self").is_err(),
-            "Knot-minted record key is TID, and `self` is the shape DidRkey takes"
+            RecordRkey::new("3lubrptx57d22").is_ok_and(|rkey| rkey.as_label_key().is_none()),
+            "a knot-minted record key is a TID"
+        );
+        assert!(
+            RecordRkey::new("wont-fix.2").is_ok_and(|rkey| rkey.as_label_key().is_some()),
+            "A label def's record key is the slug the owner composed"
+        );
+        assert!(
+            RecordRkey::new("self").is_ok_and(|rkey| rkey.as_label_key().is_some()),
+            "`self` is a slug here, and a DID can't spell a slug: the colon isn't in the slug \
+             charset"
         );
         assert!(RecordRkey::new("did:plc:squid").is_err());
-        assert!(RecordRkey::new("3lubrptx57d2").is_err());
+        assert!(RecordRkey::new("").is_err());
+        assert!(
+            crate::LabelKey::new("3lubrptx57d22").is_err(),
+            "a key that spells a TID parses as a TID, so a TID-shaped slug never reaches the \
+             composed arm"
+        );
+        let composed = RecordRkey::composed(crate::LabelKey::new("wont-fix.2").unwrap());
+        assert!(
+            RecordRkey::new(composed.as_str())
+                .is_ok_and(|reparsed| reparsed.as_label_key().is_some()),
+            "A composed key re-parses as composed, whatever string boundary the round trip crossed"
+        );
     }
 
     #[test]
@@ -316,7 +336,7 @@ mod tests {
         );
         assert!(
             serde_json::from_str::<SubjectNumber>("0").is_err(),
-            "number off wire goes through the same door, as one built in process"
+            "Number off wire goes through the same door, as one built in process"
         );
         assert_eq!(
             serde_json::from_str::<SubjectNumber>("7").unwrap(),
@@ -371,7 +391,7 @@ mod tests {
         );
         assert!(
             RecordBody::new([body.as_bytes(), b"trailing"].concat()).is_err(),
-            "trailing bytes don't decode, dag-cbor is one complete value"
+            "Trailing bytes don't decode; dag-cbor is one complete value"
         );
     }
 
@@ -415,7 +435,7 @@ mod tests {
         assert_eq!(
             door_out_of(&[0x05]),
             "accepted",
-            "canonical spelling, of the same integer, is the one that stands"
+            "Canonical spelling of the same integer is the one that stands"
         );
     }
 

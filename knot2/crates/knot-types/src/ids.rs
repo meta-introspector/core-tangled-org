@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ParseError {
-    #[error("invalid {kind}: {value:?}")]
+    #[error("Invalid {kind}: {value:?}")]
     Invalid { kind: &'static str, value: String },
 }
 
@@ -29,8 +29,12 @@ impl Did {
     }
 }
 
+#[macro_export]
 macro_rules! string_id {
     (@traits $name:ident) => {
+        $crate::string_id!(@traits_for $name, ParseError);
+    };
+    (@traits_for $name:ident, $err:ty) => {
         impl PartialEq for $name {
             fn eq(&self, other: &Self) -> bool {
                 self.as_str() == other.as_str()
@@ -78,7 +82,7 @@ macro_rules! string_id {
         }
 
         impl FromStr for $name {
-            type Err = ParseError;
+            type Err = $err;
 
             fn from_str(s: &str) -> Result<Self, Self::Err> {
                 Self::new(s)
@@ -122,7 +126,7 @@ macro_rules! string_id {
             }
         }
 
-        string_id!(@traits $name);
+        $crate::string_id!(@traits $name);
     };
     ($name:ident, $label:literal, $parse:path) => {
         #[derive(Clone)]
@@ -139,7 +143,23 @@ macro_rules! string_id {
             }
         }
 
-        string_id!(@traits $name);
+        $crate::string_id!(@traits $name);
+    };
+    ($name:ident, try $new:path, err $err:ty) => {
+        #[derive(Clone)]
+        pub struct $name(String);
+
+        impl $name {
+            pub fn new(value: impl Into<String>) -> Result<Self, $err> {
+                $new(value)
+            }
+
+            pub fn as_str(&self) -> &str {
+                &self.0
+            }
+        }
+
+        $crate::string_id!(@traits_for $name, $err);
     };
 }
 
@@ -243,6 +263,17 @@ fn parse_rkey(value: &str) -> Option<Rkey<String>> {
 fn parse_tid(value: &str) -> Option<Tid> {
     Tid::new(value).ok()
 }
+
+fn parse_label_key(value: &str) -> Option<LabelKey> {
+    let slug = !value.is_empty()
+        && value.len() <= MAX_LABEL_KEY_BYTES
+        && parse_tid(value).is_none()
+        && value.bytes().all(|byte| {
+            matches!(byte, b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'_' | b'~')
+        });
+    slug.then(|| LabelKey(value.to_string()))
+}
+const MAX_LABEL_KEY_BYTES: usize = 64;
 
 fn parse_record_collection(value: &str) -> Option<Nsid<String>> {
     let nsid = parse_nsid(value)?;
@@ -385,7 +416,7 @@ string_id!(UriRkey, "at-uri record key", via parse_rkey => Rkey<String>);
 string_id!(RefName, "ref name", parse_ref_name);
 string_id!(TypeName, "COB type name", via parse_nsid => Nsid<String>);
 string_id!(RecordCollection, "record collection", via parse_record_collection => Nsid<String>);
-string_id!(RecordRkey, "record key", via parse_tid => Tid);
+string_id!(LabelKey, "label def key", parse_label_key);
 string_id!(ActorId, "actor public key", parse_multikey);
 string_id!(KnotHostname, "knot hostname", parse_knot_hostname);
 string_id!(BranchName, "branch name", parse_branch_name);
@@ -404,9 +435,45 @@ impl From<&DidRkey> for RepoDid {
 
 impl RecordRkey {
     pub fn minted(tid: Tid) -> Self {
-        Self(tid)
+        Self::Minted(tid)
+    }
+
+    pub fn composed(key: LabelKey) -> Self {
+        Self::Composed(key)
+    }
+
+    pub fn as_label_key(&self) -> Option<&LabelKey> {
+        match self {
+            Self::Composed(key) => Some(key),
+            Self::Minted(_) => None,
+        }
     }
 }
+
+#[derive(Clone)]
+pub enum RecordRkey {
+    Minted(Tid),
+    Composed(LabelKey),
+}
+
+impl RecordRkey {
+    pub fn new(value: impl Into<String>) -> Result<Self, ParseError> {
+        let value = value.into();
+        match parse_tid(&value) {
+            Some(tid) => Ok(Self::Minted(tid)),
+            None => LabelKey::new(value).map(Self::Composed),
+        }
+    }
+
+    pub fn as_str(&self) -> &str {
+        match self {
+            Self::Minted(tid) => tid.as_str(),
+            Self::Composed(key) => key.as_str(),
+        }
+    }
+}
+
+string_id!(@traits RecordRkey);
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
 #[serde(transparent)]
 pub struct PushOptions(Vec<PushOption>);
@@ -504,21 +571,21 @@ impl KnotServiceUrl {
 
 impl KnotHostname {
     pub fn knot_did(&self) -> KnotId {
-        KnotId::new(format!("did:web:{}", self.0)).expect("validated knot hostname forms did:web")
+        KnotId::new(format!("did:web:{}", self.0)).expect("Validated knot hostname forms did:web")
     }
 }
 
 impl BranchName {
     pub fn head_ref(&self) -> RefName {
         RefName::new(format!("refs/heads/{}", self.0))
-            .expect("validated branch name forms refs/heads ref")
+            .expect("Validated branch name forms refs/heads ref")
     }
 }
 
 impl TagName {
     pub fn tag_ref(&self) -> RefName {
         RefName::new(format!("refs/tags/{}", self.0))
-            .expect("validated tag name forms refs/tags ref")
+            .expect("Validated tag name forms refs/tags ref")
     }
 }
 
@@ -1046,7 +1113,7 @@ mod tests {
     fn uri_rkeys_accept_record_key_alphabet_and_reject_dot_and_dotdot() {
         assert!(
             UriRkey::new("refs~1").is_ok(),
-            "an escaped git ref should be a rkey"
+            "An escaped git ref should be an rkey"
         );
         assert!(UriRkey::new("3lubrptx57d22").is_ok());
         assert!(UriRkey::new(".").is_err());
@@ -1146,7 +1213,7 @@ mod tests {
         assert_eq!(
             plus.names().cloned().collect::<Vec<_>>(),
             vec![RepoName::new("c++").unwrap()],
-            "a repo name accepts the wider charset, so the segment resolves by name"
+            "A repo name accepts the wider charset, so the segment resolves by name"
         );
 
         let long = "x".repeat(200);
@@ -1230,7 +1297,7 @@ mod tests {
     #[test]
     fn oid_roundtrips_through_hex() {
         let hex = "0123456789abcdef0123456789abcdef01234567";
-        let oid = Oid::from_hex(hex).expect("valid sha1 hex");
+        let oid = Oid::from_hex(hex).expect("Valid SHA-1 hex");
         assert_eq!(oid.to_hex(), hex);
         assert_eq!(oid, Oid::from(oid.object_id()));
         assert!(Oid::from_hex("zz").is_err());
@@ -1487,7 +1554,7 @@ mod prop_tests {
                     if let Ok(value) = <$ty>::new(raw.clone()) {
                         prop_assert_eq!(value.as_str(), raw.as_str());
                         let reparsed = <$ty>::new(value.to_string())
-                            .expect("display output reparses");
+                            .expect("Display output reparses");
                         prop_assert_eq!(reparsed, value);
                     }
                 }
@@ -1528,9 +1595,9 @@ mod prop_tests {
     proptest! {
         #[test]
         fn oid_hex_identity(hex in "[0-9a-f]{40}") {
-            let oid = Oid::from_hex(&hex).expect("forty lowercase hex chars are valid sha1");
+            let oid = Oid::from_hex(&hex).expect("Forty lowercase hex chars are valid SHA-1");
             prop_assert_eq!(oid.to_hex(), hex.clone());
-            prop_assert_eq!(Oid::from_hex(&oid.to_hex()).expect("reparse"), oid);
+            prop_assert_eq!(Oid::from_hex(&oid.to_hex()).expect("Reparse"), oid);
         }
 
         #[test]
@@ -1538,7 +1605,7 @@ mod prop_tests {
             let sec1: Vec<u8> = std::iter::once(tag).chain(body).collect();
             let actor = ActorId::from_secp256k1(&sec1);
             let encoded = actor.as_str().to_string();
-            let reparsed = ActorId::new(encoded.clone()).expect("multikey output reparses");
+            let reparsed = ActorId::new(encoded.clone()).expect("Multikey output reparses");
             prop_assert_eq!(reparsed.as_str(), encoded.as_str());
             prop_assert_eq!(reparsed, actor);
         }
