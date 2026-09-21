@@ -17,7 +17,16 @@ const digest = (value: string): string => {
 
 const keyOf = (filename: string, contents: string, ctx: MarkupContext): string =>
 	[
-		digest([ctx.host ?? "", ctx.repo, ctx.ref, ctx.dir ?? "", filename].join("\n")),
+		digest(
+			[
+				ctx.host ?? "",
+				ctx.repo,
+				ctx.ref,
+				ctx.dir ?? "",
+				String(!!ctx.sourceLines),
+				filename
+			].join("\n")
+		),
 		contents.length.toString(36),
 		digest(contents)
 	].join(".");

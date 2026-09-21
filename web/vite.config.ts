@@ -96,7 +96,7 @@ export default defineConfig({
 				// optimize mid-run and wedge chromium; sanitize-html is cjs
 				optimizeDeps: {
 					noDiscovery: true,
-					include: ["storybook/test", "sanitize-html"]
+					include: ["storybook/test", "sanitize-html", "textarea-caret"]
 				},
 				test: {
 					name: "storybook",

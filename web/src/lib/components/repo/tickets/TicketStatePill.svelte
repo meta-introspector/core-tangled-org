@@ -35,7 +35,7 @@
 	export type StatePillVariants = VariantProps<typeof statePill>;
 	export type TicketState = NonNullable<StatePillVariants["state"]>;
 
-	const ICONS = {
+	export const TICKET_STATE_ICONS = {
 		issue: {
 			open: CircleDot,
 			closed: CircleX,
@@ -66,7 +66,7 @@
 	let { isPull = false, state = "open", class: className, size }: Props = $props();
 
 	const kind = $derived(isPull ? "pull" : "issue");
-	const Icon = $derived(ICONS[kind][state]);
+	const Icon = $derived(TICKET_STATE_ICONS[kind][state]);
 	const label = $derived(LABELS[state]);
 	const style = $derived(statePill({ state, size }));
 </script>

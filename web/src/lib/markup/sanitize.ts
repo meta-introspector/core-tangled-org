@@ -118,7 +118,9 @@ const externalRel = (href: string): string | undefined =>
 
 const optionsFor = (ctx: MarkupContext): sanitizeHtml.IOptions => ({
 	allowedTags: ALLOWED_TAGS,
-	allowedAttributes: ALLOWED_ATTRIBUTES,
+	allowedAttributes: ctx.sourceLines
+		? { ...ALLOWED_ATTRIBUTES, "*": [...GLOBAL_ATTRIBUTES, "data-line"] }
+		: ALLOWED_ATTRIBUTES,
 	allowedClasses: ALLOWED_CLASSES,
 	allowedSchemes: ["http", "https", "mailto"],
 	allowedSchemesAppliedToAttributes: ["href", "src", "srcset", "poster"],

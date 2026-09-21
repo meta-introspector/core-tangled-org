@@ -236,4 +236,18 @@ describe("renderMarkdown", () => {
 		expect(html).toContain('<div align="center">');
 		expect(html).toContain("<details><summary>more</summary>");
 	});
+
+	it("tags blocks with their source line only when asked", async () => {
+		const source = "# Title\n\ntext\n\n- one\n- two\n\n```\ncode\n```";
+		const lines = await render(source, { sourceLines: true });
+		expect(lines).toContain('<h1 id="title" data-line="0">');
+		expect(lines).toContain('<p data-line="2">');
+		expect(lines).toContain('<li data-line="5">');
+		expect(lines).toContain('data-line="7"');
+		expect(await render(source)).not.toContain("data-line");
+	});
+
+	it("drops source lines written as raw html", async () => {
+		expect(await render('<p data-line="9">x</p>')).not.toContain("data-line");
+	});
 });

@@ -12,7 +12,7 @@
 					message:
 						"The page you're looking for doesn't exist. It may have been moved, deleted, or you have the wrong URL.",
 					mark: "?",
-					tone: "bg-background-inset text-foreground-subtle"
+					tone: "bg-background-inset text-foreground-muted"
 				};
 			case 503:
 				return {

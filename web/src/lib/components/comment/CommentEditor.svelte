@@ -80,7 +80,7 @@
 	);
 
 	let body = $state(untrack(() => initialBody));
-	let tab = $state<"write" | "preview">("write");
+	let preview = $state(false);
 
 	const publish = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
@@ -130,7 +130,7 @@
 		// keep the prefilled body when editing; reset when composing a fresh comment
 		if (!rkey) {
 			body = "";
-			tab = "write";
+			preview = false;
 		}
 	});
 	const canSubmit = $derived(body.trim() !== "" && !publish.loading);
@@ -145,7 +145,7 @@
 		{autofocus}
 		transparent
 		bind:value={body}
-		bind:tab
+		bind:preview
 		disabled={publish.loading}
 	/>
 
