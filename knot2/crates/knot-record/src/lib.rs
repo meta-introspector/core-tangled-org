@@ -3,6 +3,7 @@ pub mod chain;
 pub mod comment;
 pub mod git_ref;
 pub mod issue;
+pub mod label;
 pub mod mst;
 pub mod proof;
 pub mod reaction;
@@ -19,7 +20,7 @@ pub enum RecordError {
     ColdInversion,
     #[error("malformed atproto record: {0}")]
     Malformed(String),
-    #[error("createdAt {0} is outside the rfc3339 range")]
+    #[error("createdAt {0} is outside the RFC 3339 range")]
     CreatedAtUnrenderable(i64),
 }
 
@@ -48,7 +49,7 @@ impl InviteCollection {
     }
 
     pub fn collection(self) -> knot_types::RecordCollection {
-        knot_types::RecordCollection::new(self.as_str()).expect("invite collection is a valid nsid")
+        knot_types::RecordCollection::new(self.as_str()).expect("Invite collection is a valid NSID")
     }
 }
 
@@ -115,7 +116,7 @@ impl CreatedAt {
 }
 
 pub(crate) fn dag_cbor<T: Serialize>(value: &T) -> Vec<u8> {
-    serde_ipld_dagcbor::to_vec(value).expect("record text fields and lists encode as dag-cbor")
+    serde_ipld_dagcbor::to_vec(value).expect("Record text fields and lists encode as dag-cbor")
 }
 
 pub(crate) fn encoded<T: Serialize>(value: &T) -> Result<RecordBody, RecordBodyError> {
@@ -125,7 +126,9 @@ pub(crate) fn encoded<T: Serialize>(value: &T) -> Result<RecordBody, RecordBodyE
 #[cfg(test)]
 pub(crate) fn frozen(hex: &str) -> Vec<u8> {
     hex.as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| u8::from_str_radix(std::str::from_utf8(pair).unwrap(), 16).unwrap())
         .collect()
 }
@@ -136,7 +139,7 @@ pub fn cid_of(block: &[u8]) -> Cid {
 
 pub fn car_bytes(root: Cid, blocks: &std::collections::BTreeMap<Cid, Bytes>) -> Vec<u8> {
     let header = iroh_car::CarHeader::new_v1(vec![root]);
-    let header_bytes = header.encode().expect("a car header encodes");
+    let header_bytes = header.encode().expect("A CAR header encodes");
     let mut out = Vec::new();
     varint(&mut out, header_bytes.len());
     out.extend_from_slice(&header_bytes);
@@ -156,13 +159,13 @@ fn varint(out: &mut Vec<u8>, value: usize) {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CarError {
-    #[error("car is cut short at byte {0}")]
+    #[error("CAR is cut short at byte {0}")]
     Truncated(usize),
-    #[error("car varint at byte {0} doesn't fit a length")]
+    #[error("CAR varint at byte {0} doesn't fit a length")]
     Varint(usize),
-    #[error("car header doesn't decode: {0}")]
+    #[error("CAR header doesn't decode: {0}")]
     Header(String),
-    #[error("car section at byte {at} is missing its cid: {reason}")]
+    #[error("CAR section at byte {at} is missing its CID: {reason}")]
     Cid { at: usize, reason: String },
 }
 
@@ -275,7 +278,7 @@ mod car_tests {
         assert_eq!(
             car_bytes(root, &car_blocks(&written).unwrap().blocks),
             written,
-            "a read then written car is the same bytes"
+            "A read then written CAR is the same bytes"
         );
         assert!(matches!(
             car_blocks(&written[..written.len() - 3]),
