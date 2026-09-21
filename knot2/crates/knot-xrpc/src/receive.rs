@@ -61,7 +61,7 @@ async fn serve_advertisement<H: HttpTransport, C: Clock>(
     headers: &HeaderMap,
 ) -> Response {
     if let Err(response) = authorized_pusher(state, peer, headers, &repo).await {
-        return response;
+        return *response;
     }
     let layout = state.layout.clone();
     let target = repo.clone();
@@ -116,7 +116,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
 ) -> Response {
     let pusher = match authorized_pusher(state, peer, headers, &repo_did).await {
         Ok(pusher) => pusher,
-        Err(response) => return response,
+        Err(response) => return *response,
     };
 
     let knot_actor = match state.secrets.public_key(&state.knot_did) {
@@ -192,7 +192,7 @@ async fn serve_receive<H: HttpTransport, C: Clock>(
     match landed {
         Ok(framed) => git_response(RESULT, framed),
         Err(error) => {
-            tracing::warn!(repo = repo_did.as_str(), %error, "http receive-pack failed");
+            tracing::warn!(repo = repo_did.as_str(), %error, "HTTP receive-pack failed");
             error.into_response()
         }
     }
@@ -207,12 +207,12 @@ fn drain_pack<R: Read>(
     messages: &HttpMessages,
 ) -> Result<ReceivedPack, XrpcError> {
     let mut receiver = PackReceiver::new(scratch, limit, limits, format.kind())
-        .map_err(|error| XrpcError::internal(format!("receive staging failed: {error}")))?;
+        .map_err(|error| XrpcError::internal(format!("Receive staging failed: {error}")))?;
     let mut buffer = [0u8; READ_CHUNK];
     loop {
         let read = reader
             .read(&mut buffer)
-            .map_err(|error| XrpcError::invalid_request(format!("receive read error: {error}")))?;
+            .map_err(|error| XrpcError::invalid_request(format!("Receive read error: {error}")))?;
         if read == 0 {
             break;
         }
@@ -233,11 +233,11 @@ async fn authorized_pusher<H: HttpTransport, C: Clock>(
     peer: SocketPeer,
     headers: &HeaderMap,
     repo: &RepoDid,
-) -> Result<AccountDid, Response> {
+) -> Result<AccountDid, Box<Response>> {
     let denied = state.catalog.http.push_denied.text();
     authenticate_and_authorize_push(state, peer, headers, repo, &denied)
         .await
-        .map_err(challenge)
+        .map_err(|error| Box::new(challenge(error)))
 }
 
 fn challenge(error: XrpcError) -> Response {
@@ -286,7 +286,7 @@ fn map_receive_read(error: knot_pack::ReceiveReadError, messages: &HttpMessages)
                 .line(|ErrorKey::Error| error.to_string()),
         ),
         knot_pack::ReceiveReadError::Io(error) => {
-            XrpcError::internal(format!("receive io error: {error}"))
+            XrpcError::internal(format!("Receive I/O error: {error}"))
         }
     }
 }

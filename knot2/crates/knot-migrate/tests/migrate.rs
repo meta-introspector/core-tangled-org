@@ -1606,7 +1606,7 @@ fn a_rehearsal_report_names_what_the_key_at_the_target_costs() {
     })));
     assert!(
         unwritable.contains(
-            "host key: the migration will write the host key over \
+            "host key: The migration will write the host key over \
                              /srv/knot/ssh_host_key, which this process can't write"
         ),
         "{unwritable}"
@@ -1654,7 +1654,7 @@ fn a_rehearsal_states_the_inputs_that_the_real_run_still_needs() {
         "{rendered}"
     );
     assert!(
-        rendered.contains("master key env var KNOT_MASTER_KEY_THAT_NOBODY_SETS isn't set"),
+        rendered.contains("Master key env var KNOT_MASTER_KEY_THAT_NOBODY_SETS isn't set"),
         "{rendered}"
     );
 }

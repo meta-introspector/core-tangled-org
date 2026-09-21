@@ -4,29 +4,39 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
-use http::{HeaderMap, StatusCode};
+#[cfg(test)]
+use http::HeaderMap;
+use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
 use knot_git::{
-    ApplyError, ApplyOutcome, Conflict, Identity, NewCommit, ParsedFile, PatchApplier,
-    PatchParseError, RefUpdate, Repo, StagedChange, Staging, is_format_patch,
-    parse_mailbox_bounded, parse_patch_bounded,
+    ApplyError, ApplyOutcome, Conflict, ParsedFile, PatchApplier, PatchParseError, Repo,
+    StagedChange, is_format_patch, parse_mailbox_bounded, parse_patch_bounded,
 };
+#[cfg(test)]
+use knot_git::{Identity, NewCommit, RefUpdate, Staging};
 use knot_runtime::{Clock, HttpTransport};
+#[cfg(test)]
+use knot_types::UnixSeconds;
 use knot_types::{
-    AuthorName, BranchName, Email, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey, UnixSeconds,
+    AuthorName, BranchName, Email, Oid, OwnerDid, RefName, RepoDid, RepoName, RepoRkey,
 };
 
-use crate::body::{CommitBody, CommitMessage, Patch};
+use crate::body::Patch;
+#[cfg(test)]
+use crate::body::{CommitBody, CommitMessage};
 use crate::error::XrpcError;
+#[cfg(test)]
+use crate::ok_empty;
 use crate::query::RepoArg;
 use crate::reads::{HostedRepo, open, repo_not_found, require_hosted, resolve_repo};
-use crate::{XrpcState, decode, ok_empty, run_blocking};
+use crate::{XrpcState, decode, run_blocking};
 
-pub(crate) const MERGE_ROUTE: &str = "/xrpc/sh.tangled.repo.merge";
 pub(crate) const MERGE_CHECK_ROUTE: &str = "/xrpc/sh.tangled.repo.mergeCheck";
+const CONFLICT_MESSAGE: &str = "patch can't be applied cleanly";
+
+#[cfg(test)]
 const MERGE_RETRIES: u32 = 3;
-const CONFLICT_MESSAGE: &str = "patch cannot be applied cleanly";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Committer {
@@ -34,6 +44,7 @@ pub struct Committer {
     pub email: Email,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct MergeInput {
@@ -107,6 +118,7 @@ impl MergeCheckOutput {
     }
 }
 
+#[cfg(test)]
 struct CommitSpec {
     files: Vec<ParsedFile>,
     author: Option<MailAuthor>,
@@ -114,12 +126,25 @@ struct CommitSpec {
     change_id: Option<knot_git::CommitChangeId>,
 }
 
+#[cfg(test)]
 struct MailAuthor {
     name: AuthorName,
     email: Email,
     date: String,
 }
 
+fn parse_patches(patch: &str, max_bytes: u64) -> Result<Vec<Vec<ParsedFile>>, PatchParseError> {
+    if is_format_patch(patch) {
+        Ok(parse_mailbox_bounded(patch, max_bytes)?
+            .into_iter()
+            .map(|mail| mail.files)
+            .collect())
+    } else {
+        Ok(vec![parse_patch_bounded(patch, max_bytes)?])
+    }
+}
+
+#[cfg(test)]
 fn parse_specs(
     patch: &str,
     message: String,
@@ -161,9 +186,10 @@ pub(crate) fn resolve_by_name<H: HttpTransport, C: Clock>(
 
 fn branch_tip(repo: &Repo, refname: &RefName) -> Result<Oid, XrpcError> {
     repo.find_ref(refname)?
-        .ok_or_else(|| XrpcError::invalid_request("no such branch to merge into"))
+        .ok_or_else(|| XrpcError::invalid_request("No such branch to merge into"))
 }
 
+#[cfg(test)]
 fn mail_time(date: &str, now: UnixSeconds) -> (UnixSeconds, i32) {
     let trimmed = date.trim();
     chrono::DateTime::parse_from_rfc2822(trimmed)
@@ -177,6 +203,7 @@ fn mail_time(date: &str, now: UnixSeconds) -> (UnixSeconds, i32) {
         .unwrap_or((now, 0))
 }
 
+#[cfg(test)]
 fn spec_identities(
     spec: &CommitSpec,
     fallback: &Identity,
@@ -215,19 +242,19 @@ enum StageStop {
 fn stage_all(
     repo: &Repo,
     tip: Oid,
-    specs: &[CommitSpec],
+    files: &[Vec<ParsedFile>],
 ) -> Result<Result<Vec<Vec<StagedChange>>, Vec<Conflict>>, ApplyError> {
     let mut applier = PatchApplier::new(repo, tip);
-    let staged = specs.iter().try_fold(Vec::new(), |mut clean, spec| {
-        match applier.step(&spec.files) {
+    let staged = files
+        .iter()
+        .try_fold(Vec::new(), |mut clean, files| match applier.step(files) {
             Ok(ApplyOutcome::Clean(staged)) => {
                 clean.push(staged);
                 Ok(clean)
             }
             Ok(ApplyOutcome::Conflicted(conflicts)) => Err(StageStop::Conflict(conflicts)),
             Err(error) => Err(StageStop::Apply(error)),
-        }
-    });
+        });
     match staged {
         Ok(clean) => Ok(Ok(clean)),
         Err(StageStop::Conflict(conflicts)) => Ok(Err(conflicts)),
@@ -235,17 +262,20 @@ fn stage_all(
     }
 }
 
+#[cfg(test)]
 enum MergeAttempt {
     Done { old: Oid, new: Oid },
     Conflicted(Vec<Conflict>),
     Raced,
 }
 
+#[cfg(test)]
 enum Merged {
     Done { old: Oid, new: Oid },
     Conflicted(Vec<Conflict>),
 }
 
+#[cfg(test)]
 fn attempt_merge(
     repo: &Repo,
     refname: &RefName,
@@ -254,10 +284,11 @@ fn attempt_merge(
     now: UnixSeconds,
 ) -> Result<MergeAttempt, XrpcError> {
     if specs.iter().any(|spec| spec.message.trim().is_empty()) {
-        return Err(XrpcError::invalid_request("commit message is required"));
+        return Err(XrpcError::invalid_request("Commit message is required"));
     }
     let tip = branch_tip(repo, refname)?;
-    let staged = match stage_all(repo, tip, specs).map_err(XrpcError::from)? {
+    let files: Vec<Vec<ParsedFile>> = specs.iter().map(|spec| spec.files.clone()).collect();
+    let staged = match stage_all(repo, tip, &files).map_err(XrpcError::from)? {
         Ok(staged) => staged,
         Err(conflicts) => return Ok(MergeAttempt::Conflicted(conflicts)),
     };
@@ -311,6 +342,7 @@ fn attempt_merge(
     }
 }
 
+#[cfg(test)]
 fn merge_with_retry(
     repo: &Repo,
     refname: &RefName,
@@ -329,6 +361,7 @@ fn merge_with_retry(
     }
 }
 
+#[cfg(test)]
 fn merge_conflict(conflicts: &[Conflict]) -> XrpcError {
     let detail = conflicts
         .first()
@@ -347,6 +380,7 @@ fn merge_conflict(conflicts: &[Conflict]) -> XrpcError {
     )
 }
 
+#[cfg(test)]
 pub(crate) async fn merge<H: HttpTransport, C: Clock>(
     State(state): State<Arc<XrpcState<H, C>>>,
     headers: HeaderMap,
@@ -360,7 +394,7 @@ pub(crate) async fn merge<H: HttpTransport, C: Clock>(
         &state,
         &actor,
         &repo_did,
-        "only repository owner or a collaborator may merge",
+        "Only repository owner or a collaborator may merge",
     )
     .await?;
     let refname = input.branch.head_ref();
@@ -398,13 +432,14 @@ pub(crate) async fn merge<H: HttpTransport, C: Clock>(
             )
             .await
             {
-                tracing::warn!(repo = %repo_label, %error, "post-receive after merge failed");
+                tracing::warn!(repo = %repo_label, %error, "Post-receive after merge failed");
             }
             Ok(ok_empty())
         }
     }
 }
 
+#[cfg(test)]
 fn unified_message(input: &MergeInput) -> String {
     let message = input
         .commit_message
@@ -422,6 +457,7 @@ fn unified_message(input: &MergeInput) -> String {
     }
 }
 
+#[cfg(test)]
 fn unified_author(input: &MergeInput) -> Option<MailAuthor> {
     match (input.author_name.as_ref(), input.author_email.as_ref()) {
         (Some(name), Some(email)) if !name.as_str().is_empty() && !email.as_str().is_empty() => {
@@ -446,13 +482,13 @@ pub(crate) async fn merge_check<H: HttpTransport, C: Clock>(
     let max_patch_bytes = state.byte_limits.patch_decompressed.get();
 
     let output = run_blocking(move || {
-        let specs = match parse_specs(input.patch.as_str(), String::new(), None, max_patch_bytes) {
-            Ok(specs) => specs,
+        let files = match parse_patches(input.patch.as_str(), max_patch_bytes) {
+            Ok(files) => files,
             Err(error) => return Ok(MergeCheckOutput::broken(error.to_string())),
         };
         let repo = open(&layout, &repo_did)?;
         let tip = branch_tip(&repo, &refname)?;
-        match stage_all(&repo, tip, &specs) {
+        match stage_all(&repo, tip, &files) {
             Ok(Ok(_)) => Ok(MergeCheckOutput::clean()),
             Ok(Err(conflicts)) => Ok(MergeCheckOutput::conflicted(conflicts)),
             Err(ApplyError::TooLarge) => {

@@ -18,44 +18,47 @@ use crate::mapping::{AdoptRepo, MappedGrant, Mapping};
 
 #[derive(Debug, thiserror::Error)]
 pub enum EmitError {
-    #[error("meta-repo bootstrap: {0}")]
+    #[error("Meta-repo bootstrap: {0}")]
     Meta(#[from] GitError),
-    #[error("open adopted repo {repo}: {source}")]
+    #[error("Open adopted repo {repo}: {source}")]
     OpenRepo { repo: RepoDid, source: GitError },
-    #[error("registry record for {repo} has name {existing:?} and the mapping has {name:?}")]
+    #[error("Registry record for {repo} has name {existing:?} and the mapping has {name:?}")]
     RegistryNameChanged {
         repo: RepoDid,
         existing: RepoName,
         name: RepoName,
     },
     #[error("{cob} write failed: {source}")]
-    Cob { cob: &'static str, source: CobError },
-    #[error("registry write failed: {0}")]
-    Registry(#[from] RegistryError),
+    Cob {
+        cob: &'static str,
+        source: Box<CobError>,
+    },
+    #[error("Registry write failed: {0}")]
+    Registry(Box<RegistryError>),
     #[error("{cob} is split across {count} objects")]
     SplitObject { cob: &'static str, count: usize },
-    #[error("write {path}: {source}")]
+    #[error("Write {path}: {source}")]
     Io {
         path: PathBuf,
         source: std::io::Error,
     },
-    #[error("read host key {path}: {source}")]
+    #[error("Read host key {path}: {source}")]
     ReadHostKey {
         path: PathBuf,
         source: std::io::Error,
     },
     #[error(
-        "host key {path} is the public half of a key pair. Point --host-key at the private key, usually the same path without the .pub."
+        "Host key {path} is the public half of a key pair. Point --host-key at the private key, usually the same path without the .pub."
     )]
     PublicHostKey { path: PathBuf },
-    #[error("host key {path} doesn't parse as an OpenSSH private key: {source}")]
+    #[error("Host key {path} doesn't parse as an OpenSSH private key: {source}")]
     HostKey {
         path: PathBuf,
         source: ssh_key::Error,
     },
-    #[error("knot cannot load the passphrase-protected host key {path} unattended")]
+    #[error("Knot can't load the passphrase-protected host key {path} unattended")]
     EncryptedHostKey { path: PathBuf },
-    #[error("config template has no line for {section}.{key}")]
+    #[error("Config template has no line for {section}.{key}")]
     TemplateDrift {
         section: &'static str,
         key: &'static str,
@@ -191,22 +194,22 @@ fn write_registry(
                     registry.record_of(&repo.did),
                     registry.resolve(&repo.owner, &repo.rkey),
                 ) {
-                    (Some(record), _) if record.owner != repo.owner => {
-                        Err(EmitError::Registry(RegistryError::AlreadyRegistered {
+                    (Some(record), _) if record.owner != repo.owner => Err(EmitError::Registry(
+                        Box::new(RegistryError::AlreadyRegistered {
                             repo: repo.did.clone(),
                             owner: record.owner.clone(),
                             rkey: record.rkey.clone(),
                             field: RegistrationField::Owner,
-                        }))
-                    }
-                    (Some(record), _) if record.rkey != repo.rkey => {
-                        Err(EmitError::Registry(RegistryError::AlreadyRegistered {
+                        }),
+                    )),
+                    (Some(record), _) if record.rkey != repo.rkey => Err(EmitError::Registry(
+                        Box::new(RegistryError::AlreadyRegistered {
                             repo: repo.did.clone(),
                             owner: record.owner.clone(),
                             rkey: record.rkey.clone(),
                             field: RegistrationField::Rkey,
-                        }))
-                    }
+                        }),
+                    )),
                     (Some(record), _) if record.name != repo.name => {
                         Err(EmitError::RegistryNameChanged {
                             repo: repo.did.clone(),
@@ -215,11 +218,11 @@ fn write_registry(
                         })
                     }
                     (None, Some(holder)) if holder != &repo.did => {
-                        Err(EmitError::Registry(RegistryError::RkeyTaken {
+                        Err(EmitError::Registry(Box::new(RegistryError::RkeyTaken {
                             owner: repo.owner.clone(),
                             rkey: repo.rkey.clone(),
                             existing: holder.clone(),
-                        }))
+                        })))
                     }
                     _ => Ok(()),
                 }
@@ -245,7 +248,10 @@ where
     E::State: Serialize + DeserializeOwned,
     E::Change: KnotAuthored + Clone,
 {
-    let fail = |source: CobError| EmitError::Cob { cob, source };
+    let fail = |source: CobError| EmitError::Cob {
+        cob,
+        source: Box::new(source),
+    };
     let objects = store.list::<E>().map_err(fail)?;
     let (object, state, created) = match (objects.as_slice(), items) {
         (_, []) => return Ok(GrantSetOutcome::default()),
@@ -352,7 +358,7 @@ pub fn write_key_archive(path: &Path, repos: &[AdoptRepo]) -> Result<(), EmitErr
         })
         .collect();
     let body = zeroize::Zeroizing::new(
-        serde_json::to_string_pretty(&keys).expect("key archive serializes"),
+        serde_json::to_string_pretty(&keys).expect("Key archive serializes"),
     );
     write_private(path, body.as_bytes())
 }
@@ -391,7 +397,7 @@ pub struct Fingerprints {
 #[derive(Debug, thiserror::Error)]
 pub enum HostKeyConflict {
     #[error(
-        "the migration will replace the different host key at {path}, whose fingerprint {} your users already trust, with {}",
+        "The migration will replace the different host key at {path}, whose fingerprint {} your users already trust, with {}",
         .fingerprints.found,
         .fingerprints.importing
     )]
@@ -399,10 +405,10 @@ pub enum HostKeyConflict {
         path: PathBuf,
         fingerprints: Box<Fingerprints>,
     },
-    #[error("the migration won't write over the key already at the target: {source}")]
+    #[error("The migration won't write over the key already at the target: {source}")]
     Unparsable { source: EmitError },
     #[error(
-        "read {path}, which this process can't examine and the old knot might still be serving: {source}"
+        "Read {path}, which this process can't examine and the old knot might still be serving: {source}"
     )]
     Unreadable {
         path: PathBuf,
@@ -410,13 +416,13 @@ pub enum HostKeyConflict {
     },
     #[error("{path} isn't a regular file, so the migration won't write the host key over it")]
     NotAFile { path: PathBuf },
-    #[error("examine {path}: {source}")]
+    #[error("Examine {path}: {source}")]
     Unexaminable {
         path: PathBuf,
         source: std::io::Error,
     },
     #[error(
-        "the migration will write the host key over {path}, which this process can't write: {source}"
+        "The migration will write the host key over {path}, which this process can't write: {source}"
     )]
     Unwritable {
         path: PathBuf,
@@ -630,11 +636,11 @@ impl MasterKeyEnv {
 
 #[derive(Debug, thiserror::Error)]
 pub enum MasterKeyError {
-    #[error("master key env var {0} isn't set")]
+    #[error("Master key env var {0} isn't set")]
     Unset(MasterKeyEnv),
-    #[error("master key env var {0} is set to bytes that aren't text")]
+    #[error("Master key env var {0} is set to bytes that aren't text")]
     NotText(MasterKeyEnv),
-    #[error("master key env var {0} isn't base64")]
+    #[error("Master key env var {0} isn't base64")]
     NotBase64(MasterKeyEnv),
     #[error("{source}, decoded from master key env var {env}")]
     Weak {

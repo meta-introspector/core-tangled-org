@@ -390,6 +390,7 @@ fn world_responder(
     pubkeys: HashMap<String, Vec<u8>>,
     repo_docs: Arc<Mutex<HashMap<String, String>>>,
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
+    pds_bodies: Arc<Mutex<HashMap<String, Bytes>>>,
     reads: Arc<AtomicUsize>,
 ) -> Responder {
     let doc_url = format!("https://{KNOT_HOST}");
@@ -409,6 +410,13 @@ fn world_responder(
                 .find(|(key, _)| key == "rkey")
                 .map(|(_, value)| value.into_owned())
                 .unwrap_or_default();
+            if let Some(body) = pds_bodies.lock().get(&rkey).cloned() {
+                return Ok(HttpResponse {
+                    status: StatusCode::OK,
+                    headers: http::HeaderMap::new(),
+                    body,
+                });
+            }
             let answer = pds_records.lock().get(&rkey).copied();
             return Ok(HttpResponse {
                 status: answer.unwrap_or(StatusCode::BAD_REQUEST),
@@ -456,6 +464,7 @@ struct World {
     passerby: Actor,
     repo_docs: Arc<Mutex<HashMap<String, String>>>,
     pds_records: Arc<Mutex<HashMap<String, StatusCode>>>,
+    pds_bodies: Arc<Mutex<HashMap<String, Bytes>>>,
     clock: Arc<ManualClock>,
     reads: Arc<AtomicUsize>,
 }
@@ -596,11 +605,13 @@ impl World {
             )
         })
         .collect();
+        let pds_bodies: Arc<Mutex<HashMap<String, Bytes>>> = Arc::new(Mutex::new(HashMap::new()));
         let reads = Arc::new(AtomicUsize::new(0));
         let responder = world_responder(
             pubkeys,
             Arc::clone(&repo_docs),
             Arc::clone(&pds_records),
+            Arc::clone(&pds_bodies),
             Arc::clone(&reads),
         );
         let (state, clock) = state_from(
@@ -629,6 +640,7 @@ impl World {
             passerby,
             repo_docs,
             pds_records,
+            pds_bodies,
             clock,
             reads,
         }
@@ -638,18 +650,31 @@ impl World {
         State(Arc::clone(&self.state))
     }
 
+    fn publish_pds_record(&self, rkey: &str) {
+        self.respond_pds_record(rkey, StatusCode::OK);
+    }
+
+    fn respond_pds_record(&self, rkey: &str, status: StatusCode) {
+        self.pds_records.lock().insert(rkey.to_string(), status);
+    }
     fn publish_repo_doc(&self, host: &str, multikey: &str) {
         self.repo_docs
             .lock()
             .insert(host.to_string(), multikey.to_string());
     }
 
-    fn publish_pds_record(&self, rkey: &str) {
-        self.answer_pds_record(rkey, StatusCode::OK);
-    }
-
-    fn answer_pds_record(&self, rkey: &str, status: StatusCode) {
-        self.pds_records.lock().insert(rkey.to_string(), status);
+    fn publish_remote_def(&self, rkey: &str, value: serde_json::Value) {
+        self.pds_bodies.lock().insert(
+            rkey.to_string(),
+            Bytes::from(
+                serde_json::to_vec(&json!({
+                    "uri": format!("at://did/sh.tangled.label.definition/{rkey}"),
+                    "cid": "bafyreihdwdhef9h1o6xtmxpgpkwp0shftvtjhu2suxcbhelperphpriljku",
+                    "value": value
+                }))
+                .unwrap(),
+            ),
+        );
     }
 
     fn advance(&self, secs: u64) {
@@ -825,7 +850,7 @@ fn plc_stage(fake: Arc<Mutex<PlcFake>>, sec1: Vec<u8>) -> Responder {
             }
             let did = request.url.path().trim_start_matches('/').to_owned();
             let operation =
-                serde_json::from_slice(request.body.as_ref().expect("post body")).unwrap();
+                serde_json::from_slice(request.body.as_ref().expect("Post body")).unwrap();
             fake.ops.push((did, operation));
             return Ok(reply(StatusCode::OK, Bytes::new()));
         }
@@ -900,7 +925,7 @@ async fn minted_repo(fake: PlcFake) -> SweptRepo {
         .resolve_repo(&owner, &RepoRkey::new("anemone").unwrap())
     {
         Resolved::Ready(Some(did)) => did,
-        other => panic!("repo wasn't registered despite the queue: {other:?}"),
+        other => panic!("Repo wasn't registered despite the queue: {other:?}"),
     };
     SweptRepo {
         _dir,
@@ -978,7 +1003,7 @@ async fn create_repo_helper(world: &World, name: &str) -> RepoDid {
     );
     match resolve(world, name) {
         Resolved::Ready(Some(did)) => did,
-        other => panic!("repo {name} wasn't registered: {other:?}"),
+        other => panic!("Repo {name} wasn't registered: {other:?}"),
     }
 }
 
@@ -1101,7 +1126,7 @@ async fn a_repository_takes_the_knots_default_policy_and_its_owner_or_the_operat
     assert_eq!(
         set_policy_as(&world, &world.admin, &repo, ContributionPolicy::Anyone).await,
         StatusCode::OK,
-        "operator answers for text this knot serves, policy is the operator's to move"
+        "Operator answers for text this knot serves; policy is the operator's to move"
     );
     assert_eq!(
         policy_now(),
@@ -1145,7 +1170,7 @@ async fn a_second_write_inside_one_account_s_burst_answers_429_named_by_bucket()
         )
         .await,
         StatusCode::OK,
-        "the limit is the writer's, leaving another account's token untouched"
+        "The limit is the writer's, leaving another account's token untouched"
     );
 }
 
@@ -1359,7 +1384,7 @@ async fn delete_issue(
 
 fn rkey_of(uri: &AtUri<String>) -> String {
     uri.rkey()
-        .expect("an at-uri of a record has its record key")
+        .expect("An at-uri of a record has its record key")
         .as_ref()
         .to_owned()
 }
@@ -1373,7 +1398,7 @@ fn record_of(
         repo: crate::atproto::RepoSubject::Did(repo.clone()),
         collection: knot_types::RecordCollection::new(
             uri.collection()
-                .expect("an at-uri of a record has its collection")
+                .expect("An at-uri of a record has its collection")
                 .as_str(),
         )
         .unwrap(),
@@ -1492,7 +1517,7 @@ fn message_contains(body: &serde_json::Value, fragments: &[&str]) {
     let message = body["message"].as_str().unwrap_or_default();
     assert!(
         fragments.iter().all(|fragment| message.contains(fragment)),
-        "the answer oughtn't miss any of {fragments:?}: {body}"
+        "The answer oughtn't miss any of {fragments:?}: {body}"
     );
 }
 
@@ -1537,7 +1562,7 @@ async fn stranger_opens_issues_until_policy_closes_and_reads_collaborators_remed
             .as_str()
             .unwrap()
             .starts_with("bafyrei"),
-        "the answer oughtta include the signed commit stock clients expect"
+        "The answer oughtta include the signed commit stock clients expect"
     );
     assert!(!written["commit"]["rev"].as_str().unwrap().is_empty());
     assert_eq!(written["validationStatus"], "valid");
@@ -1601,24 +1626,26 @@ async fn stock_routes_dispatch_on_collection_and_reject_foreign_collections() {
     );
     message_contains(&minted, &["mints the record key"]);
 
-    futures::stream::iter([Some("3lubrptx57d22".to_owned()), None]).for_each(|rkey| {
-        let (world, repo) = (&world, &repo);
-        async move {
-            let rejected = failed(
-                create_as(
-                    world,
-                    &world.stranger,
-                    repo,
-                    "com.example.gripe",
-                    rkey,
-                    retype(issue_record(repo, "no", ""), "com.example.gripe"),
-                )
-                .await,
-                StatusCode::BAD_REQUEST,
-            );
-            message_contains(&rejected, &["isn't a collection this knot takes"]);
-        }
-    });
+    futures::stream::iter([Some("3lubrptx57d22".to_owned()), None])
+        .for_each(|rkey| {
+            let (world, repo) = (&world, &repo);
+            async move {
+                let rejected = failed(
+                    create_as(
+                        world,
+                        &world.stranger,
+                        repo,
+                        "com.example.gripe",
+                        rkey,
+                        retype(issue_record(repo, "no", ""), "com.example.gripe"),
+                    )
+                    .await,
+                    StatusCode::BAD_REQUEST,
+                );
+                message_contains(&rejected, &["isn't a collection this knot takes"]);
+            }
+        })
+        .await;
 
     let wrong_type = failed(
         create_as(
@@ -1695,7 +1722,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     );
     assert!(
         replayed_blocks(&world).contains(&v1.cid()),
-        "before the delete, replay off the ring oughtta serve the leaf"
+        "Before the delete, replay off the ring oughtta serve the leaf"
     );
 
     let second = ok(edit_issue(&world, &world.stranger, &repo, &uri, &v1, "kelp, again").await);
@@ -1731,7 +1758,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert_eq!(
         same["cid"],
         v2.to_string(),
-        "without writing, an edit that doesn't change anything oughtta answer the standing version"
+        "Without writing, an edit that doesn't change anything oughtta answer the standing version"
     );
     assert_eq!(same["commit"], second["commit"]);
 
@@ -1751,13 +1778,13 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert_eq!(
         record["value"]["x-tngl-editor"],
         world.member.did.as_str(),
-        "the version ought to answer with the maintainer who wrote it"
+        "The version ought to answer with the maintainer who wrote it"
     );
     let requested = ok(record_at(&world, &repo, &uri, Some(&v3)).await);
     assert_eq!(
         requested["cid"],
         v3.to_string(),
-        "a cid matching the standing version should serve it"
+        "A CID matching the standing version should serve it"
     );
     let superseded = failed(
         record_at(&world, &repo, &uri, Some(&v2)).await,
@@ -1765,7 +1792,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     );
     assert_eq!(
         superseded["error"], "RecordNotFound",
-        "a cid from a superseded version must answer as a record that left"
+        "A CID from a superseded version must answer as a record that left"
     );
 
     failed(
@@ -1783,7 +1810,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     let deleted = ok(delete_issue(&world, &world.member, &repo, &uri, &v3).await);
     assert!(
         deleted.get("uri").is_none() && deleted.get("cid").is_none(),
-        "the tombstone answer oughtta be the stock commit alone"
+        "Tombstone answer oughtta be the stock commit alone"
     );
     assert!(
         deleted["commit"]["cid"]
@@ -1798,7 +1825,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert!(records_in(&world, &repo, ISSUE).await.is_empty());
     assert!(
         block_served(&world, &repo, &v1).await,
-        "the block tree still keeps the prose git can't delete"
+        "The block tree still keeps the prose git can't delete"
     );
     let versions = versions_page(&world, &uri, None).await;
     let chain = versions["versions"].as_array().unwrap();
@@ -1811,7 +1838,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert_eq!(
         chain[0]["editor"],
         world.stranger.did.as_str(),
-        "the chain lists the opener first"
+        "Chain lists the opener first"
     );
     assert_eq!(chain[1]["cid"], v2.to_string());
     assert_eq!(chain[1]["editor"], world.stranger.did.as_str());
@@ -1841,7 +1868,7 @@ async fn rewrites_chain_editors_and_erasure_tombstones_record_and_bytes() {
     assert_eq!(again["message"], format!("issue at {uri} was deleted"));
     assert!(
         replayed_blocks(&world).contains(&v1.cid()),
-        "replay serves the stored frame, whose create commit still includes the leaf"
+        "Replay serves the stored frame, whose create commit still includes the leaf"
     );
 }
 
@@ -1908,7 +1935,7 @@ async fn state_transition_belongs_to_author_or_maintainer_and_repeat_answers_409
     );
     assert_eq!(
         rejected["message"],
-        "state changes belong to the issue's author or a maintainer"
+        "State changes belong to the issue's author or a maintainer"
     );
 }
 
@@ -1998,14 +2025,14 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
     assert_eq!(rejected["error"], "RateLimitExceeded");
     assert_eq!(
         rejected["bucket"], "repo-social",
-        "the edited version still occupies the budget until it is freed"
+        "The edited version still occupies the budget until it is freed"
     );
     let message = rejected["message"].as_str().unwrap();
     assert!(
         message.contains("serving record text")
             && message.contains("frees the bytes of the version it replaces")
             && !message.contains("pool"),
-        "the 429 oughtta explain how to free the bytes: {rejected}"
+        "The 429 oughtta explain how to free the bytes: {rejected}"
     );
 
     ok(delete_issue(&world, &world.member, &repo, &uri, &v2).await);
@@ -2015,7 +2042,7 @@ async fn social_budget_429s_over_serving_bytes_and_edits_or_deletes_free_them() 
             .as_str()
             .unwrap()
             .contains("/sh.tangled.repo.issue/"),
-        "erasure frees the bytes of the version it retracts"
+        "Erasure frees the bytes of the version it retracts"
     );
 }
 #[tokio::test]
@@ -2025,7 +2052,7 @@ async fn admission_screens_repo_creation() {
     assert_eq!(
         create_status(&closed, &closed.stranger, make()).await,
         StatusCode::FORBIDDEN,
-        "a closed knot denies a stranger"
+        "A closed knot denies a stranger"
     );
 
     let open = World::open();
@@ -2041,7 +2068,7 @@ async fn admission_screens_repo_creation() {
             ),
             Resolved::Ready(Some(_))
         ),
-        "an open knot registers the stranger's repo without membership"
+        "An open knot registers the stranger's repo without membership"
     );
 }
 
@@ -3779,7 +3806,7 @@ mod merge_endpoints {
         assert_eq!(conflicted["is_conflicted"], true);
         assert_eq!(conflicted["conflicts"][0]["filename"], "reef.txt");
         assert_eq!(conflicted["conflicts"][0]["reason"], "patch doesn't apply");
-        assert_eq!(conflicted["message"], "patch cannot be applied cleanly");
+        assert_eq!(conflicted["message"], "patch can't be applied cleanly");
 
         let broken = json_of(
             crate::merge::merge_check(world.state(), input("hello world\n"))
@@ -3815,7 +3842,7 @@ mod merge_endpoints {
         );
         let repo_did = match resolve(&world, "3mjmslfzgwb22") {
             Resolved::Ready(Some(did)) => did,
-            other => panic!("repo wasn't registered: {other:?}"),
+            other => panic!("Repo wasn't registered: {other:?}"),
         };
         let base = seed_main(&world, &repo_did, &[("reef.txt", "old line\n")]);
 
@@ -3957,7 +3984,7 @@ mod fork_endpoints {
             .resolve_repo(&member_did(), &RepoRkey::new(rkey).unwrap())
         {
             Resolved::Ready(Some(did)) => did,
-            other => panic!("fork {rkey} wasn't registered: {other:?}"),
+            other => panic!("Fork {rkey} wasn't registered: {other:?}"),
         }
     }
 
@@ -4249,7 +4276,7 @@ mod fork_endpoints {
         assert_eq!(
             track_hidden(&setup.world, &setup.fork_did, "feature", "main").await,
             StatusCode::NOT_FOUND,
-            "the knot reports not found for a file origin with an unknown repo did"
+            "The knot reports not found for a file origin with an unknown repo DID"
         );
 
         fork.set_origin_url(&OriginUrl::new("ssh://knot.nel.pet/did:plc:whelk/ghost"))
@@ -4634,7 +4661,7 @@ mod rolls {
         }
 
         fn answered(&self, status: StatusCode) {
-            self.world.answer_pds_record(&self.named(), status);
+            self.world.respond_pds_record(&self.named(), status);
         }
 
         fn written_by(&self, author: &AccountDid) -> serde_json::Value {
@@ -4976,7 +5003,7 @@ mod rolls {
             members_changes(world)
                 .into_iter()
                 .find(|change| change.record.bytes().is_some())
-                .expect("a change carries its materialized record")
+                .expect("A change includes its materialized record")
         }
 
         fn roll_history(
@@ -5019,7 +5046,7 @@ mod rolls {
             let MembersChange::Invite(invite) =
                 MembersChange::decode(with_bytes.payload()).unwrap()
             else {
-                panic!("invite is change that stores record");
+                panic!("Invite is change that stores record");
             };
             assert_eq!(
                 with_bytes.record.bytes().unwrap(),
@@ -5055,7 +5082,7 @@ mod rolls {
             let MembersChange::Accept(accept) =
                 MembersChange::decode(with_bytes.payload()).unwrap()
             else {
-                panic!("acceptance is change that stores record");
+                panic!("Acceptance is change that stores record");
             };
             assert_eq!(accept.subject, world.member.did);
         }
@@ -5160,7 +5187,7 @@ mod rolls {
                 knot_index::Resolved::Ready(entries) => {
                     entries.iter().any(|(did, _)| did.as_str() == subject)
                 }
-                knot_index::Resolved::Warming => panic!("the members projection is warming"),
+                knot_index::Resolved::Warming => panic!("The members projection is warming"),
             };
             let response = post(ADD_MEMBER, "did:plc:limpet").await.unwrap();
             assert_eq!(
@@ -5173,7 +5200,7 @@ mod rolls {
             let meta = Repo::open(world.state.meta_path.clone()).unwrap();
             let old = knot_record::chain::tip(&meta)
                 .unwrap()
-                .expect("the healthy invite materialized the chain")
+                .expect("The healthy invite materialized the chain")
                 .git;
             let junk = meta.git().write_blob(b"not a commit").unwrap().detach();
             meta.update_ref(&knot_git::RefUpdate::Update {
@@ -5229,7 +5256,7 @@ mod rolls {
             let meta = Repo::open(world.state.meta_path.clone()).unwrap();
             let store = CobStore::new(&meta);
             let [object] = store.list::<MembersCob>().unwrap()[..] else {
-                panic!("one roll object exists");
+                panic!("One roll object exists");
             };
             enable_at(&world, object).await.unwrap();
             let tip = knot_record::chain::tip(&meta).unwrap().unwrap();
@@ -5240,7 +5267,7 @@ mod rolls {
             crate::materialize::enable_surfaces(&world.state);
             let frames = framed_events(&world);
             let [event] = &frames[..] else {
-                panic!("a single sync frame covers the frameless tip");
+                panic!("A single sync frame covers the frameless tip");
             };
             let mut read = &event.frame[..];
             let header: serde_json::Value =
@@ -5679,7 +5706,7 @@ async fn comment_rejects_subjects_this_knot_doesnt_serve() {
             .await,
         StatusCode::BAD_REQUEST,
     );
-    message_contains(&stale_subject, &["strongRef cid is", "now has version"]);
+    message_contains(&stale_subject, &["strongRef CID is", "now has version"]);
     assert!(
         stale_subject["message"]
             .as_str()
@@ -6095,7 +6122,7 @@ async fn comment_subject_and_reply_are_fixed_at_open() {
             .await,
         StatusCode::BAD_REQUEST,
     );
-    message_contains(&stale, &["reply's strongRef cid is", "now has version"]);
+    message_contains(&stale, &["reply's strongRef CID is", "now has version"]);
     assert!(
         stale["message"]
             .as_str()
@@ -6247,5 +6274,943 @@ async fn reaction_dedup_wont_answer_when_policy_rejects() {
         records_in(&world, &repo, REACTION).await.len(),
         1,
         "the rejected second react shouldn't create a duplicate"
+    );
+}
+
+const LABEL_DEF: &str = "sh.tangled.label.definition";
+const LABEL_OP: &str = "sh.tangled.label.op";
+
+fn def_body(name: &str, scope: &[&str], value_type: serde_json::Value) -> serde_json::Value {
+    json!({
+        "$type": LABEL_DEF,
+        "name": name,
+        "scope": scope,
+        "multiple": false,
+        "createdAt": "2026-09-01T00:00:00Z",
+        "valueType": value_type,
+    })
+}
+
+fn null_type() -> serde_json::Value {
+    json!({"type": "null", "format": "any"})
+}
+
+fn assignee_type() -> serde_json::Value {
+    json!({"type": "string", "format": "did"})
+}
+
+fn op_body(
+    subject: &AtUri<String>,
+    add: serde_json::Value,
+    delete: serde_json::Value,
+) -> serde_json::Value {
+    json!({
+        "$type": LABEL_OP,
+        "subject": subject.as_str(),
+        "add": add,
+        "delete": delete,
+        "performedAt": "2026-09-01T00:00:00Z",
+    })
+}
+
+fn operand(key: &str, value: &str) -> serde_json::Value {
+    json!({ "key": key, "value": value })
+}
+
+async fn define_label(
+    world: &World,
+    repo: &RepoDid,
+    slug: &str,
+    name: &str,
+    scope: &[&str],
+    value_type: serde_json::Value,
+    multiple: bool,
+) -> (AtUri<String>, crate::out::CidString) {
+    let mut body = def_body(name, scope, value_type);
+    body["multiple"] = json!(multiple);
+    let written = ok(create_as(
+        world,
+        &world.member,
+        repo,
+        LABEL_DEF,
+        Some(slug.to_owned()),
+        body,
+    )
+    .await);
+    (uri_of(&written), cid_of(&written))
+}
+
+async fn wontfix(world: &World, repo: &RepoDid) -> (AtUri<String>, crate::out::CidString) {
+    define_label(
+        world,
+        repo,
+        "wontfix",
+        "wontfix",
+        &["sh.tangled.repo.issue"],
+        null_type(),
+        false,
+    )
+    .await
+}
+
+fn remote_triage(world: &World, rkey: &str) -> String {
+    world.publish_remote_def(
+        rkey,
+        json!({
+            "name": rkey,
+            "scope": ["sh.tangled.repo.issue"],
+            "multiple": true,
+            "createdAt": "2026-09-01T00:00:00Z",
+            "valueType": {"type": "string", "format": "any"}
+        }),
+    );
+    format!(
+        "at://{}/{LABEL_DEF}/{rkey}",
+        world.stranger.did.as_str()
+    )
+}
+
+#[tokio::test]
+async fn label_defs_belong_to_the_owner_and_go_by_their_slug() {
+    let (world, repo) = issue_world().await;
+
+    let refused = failed(
+        create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            LABEL_DEF,
+            Some("wontfix".to_owned()),
+            def_body("wontfix", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &refused,
+        &["label defs belong to the repository's owner"],
+    );
+
+    let refused_policy = failed(
+        create_as(
+            &world,
+            &world.admin,
+            &repo,
+            LABEL_DEF,
+            Some("wontfix".to_owned()),
+            def_body("wontfix", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &refused_policy,
+        &["label defs belong to the repository's owner"],
+    );
+
+    let no_slug = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_DEF,
+            None,
+            def_body("wontfix", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&no_slug, &["slug"]);
+
+    let (uri, cid) = wontfix(&world, &repo).await;
+    assert_eq!(
+        uri.as_str(),
+        format!("at://{repo}/{LABEL_DEF}/wontfix"),
+        "the def's record key is the slug the owner sent"
+    );
+    assert_eq!(
+        records_in(&world, &repo, LABEL_DEF).await,
+        vec![uri.as_str().to_owned()]
+    );
+    let served = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(served["value"]["name"], "wontfix");
+    assert_eq!(served["value"]["x-tngl-editor"], world.member.did.as_str());
+
+    let duplicate = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_DEF,
+            Some("wontfix".to_owned()),
+            def_body("wontfix2", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::CONFLICT,
+    );
+    message_contains(&duplicate, &["already stands"]);
+
+    let edited = ok(put_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_DEF,
+        "wontfix".to_owned(),
+        json!({ "swapRecord": cid }),
+        def_body("never_happening", &["sh.tangled.repo.issue"], null_type()),
+    )
+    .await);
+    assert_eq!(uri_of(&edited).as_str(), uri.as_str());
+    let renamed = ok(record_at(&world, &repo, &uri, None).await);
+    assert_eq!(renamed["value"]["name"], "never_happening");
+
+    let outsider = failed(
+        put_as(
+            &world,
+            &world.stranger,
+            &repo,
+            LABEL_DEF,
+            "wontfix".to_owned(),
+            json!({ "swapRecord": cid_of(&edited) }),
+            def_body("taken_over", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &outsider,
+        &["label defs belong to the repository's owner alone"],
+    );
+
+    ok(delete_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_DEF,
+        "wontfix".to_owned(),
+        json!({ "swapRecord": cid_of(&edited) }),
+    )
+    .await);
+    assert_eq!(
+        records_in(&world, &repo, LABEL_DEF).await,
+        Vec::<String>::new(),
+        "the erased def stops serving, the way every social record does"
+    );
+}
+
+#[tokio::test]
+async fn label_ops_require_triage_and_vet_their_operands() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+    let (assignee, _) = define_label(
+        &world,
+        &repo,
+        "assignee",
+        "assignee",
+        &["sh.tangled.repo.issue", "sh.tangled.repo.pull"],
+        assignee_type(),
+        true,
+    )
+    .await;
+    let (wontfix, _) = wontfix(&world, &repo).await;
+
+    let refused = failed(
+        create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &issue,
+                json!([operand(wontfix.as_str(), "null")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &refused,
+        &[
+            "labels belong to the repository's owner and collaborators",
+            "add you as a collaborator",
+        ],
+    );
+
+    let wrong_value = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &issue,
+                json!([operand(assignee.as_str(), "squid")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&wrong_value, &["did-typed label's value is a DID"]);
+
+    let missing_subject = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &AtUri::new_owned(format!("at://{repo}/{ISSUE}/3lubrptx5zzzz")).unwrap(),
+                json!([operand(wontfix.as_str(), "null")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&missing_subject, &["isn't a record on this knot"]);
+
+    let gone_def = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &issue,
+                json!([operand(
+                    &format!("at://{repo}/{LABEL_DEF}/absent"),
+                    "null"
+                )]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&gone_def, &["doesn't have a label def at"]);
+
+    let first = ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([
+                operand(assignee.as_str(), "did:plc:abalone"),
+                operand(wontfix.as_str(), "null"),
+            ]),
+            json!([]),
+        ),
+    )
+    .await);
+    let op_uri = uri_of(&first);
+    assert_eq!(
+        op_uri.as_str(),
+        format!("at://{repo}/{LABEL_OP}/{}", rkey_of(&op_uri)),
+        "the op's record key is the minted TID, like every social record but the def"
+    );
+
+    let second = ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([operand(assignee.as_str(), "did:plc:conch")]),
+            json!([]),
+        ),
+    )
+    .await);
+    let third = ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([]),
+            json!([operand(assignee.as_str(), "did:plc:abalone")]),
+        ),
+    )
+    .await);
+    assert_ne!(cid_of(&second), cid_of(&third));
+
+    let labels = labels_on(&world, &repo, &issue);
+    assert_eq!(
+        labels,
+        std::collections::BTreeMap::from([
+            (
+                format!("at://{repo}/{LABEL_DEF}/assignee"),
+                vec!["did:plc:conch".to_owned()]
+            ),
+            (
+                format!("at://{repo}/{LABEL_DEF}/wontfix"),
+                vec!["null".to_owned()]
+            ),
+        ]),
+        "multiple accumulates then a delete removes one value, and single keeps one standing value"
+    );
+
+    let not_edited = failed(
+        put_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            rkey_of(&op_uri),
+            json!({ "swapRecord": cid_of(&first) }),
+            op_body(
+                &issue,
+                json!([operand(wontfix.as_str(), "null")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&not_edited, &["putRecord can't edit"]);
+
+    ok(delete_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        rkey_of(&op_uri),
+        json!({ "swapRecord": cid_of(&first) }),
+    )
+    .await);
+    let after_erase = labels_on(&world, &repo, &issue);
+    assert_eq!(
+        after_erase,
+        std::collections::BTreeMap::from([(
+            format!("at://{repo}/{LABEL_DEF}/assignee"),
+            vec!["did:plc:conch".to_owned()]
+        ),]),
+        "erasing the first op removes the two applications, and the standing set is what the \
+         surviving ops fold to"
+    );
+
+    let mut echoed = op_body(
+        &issue,
+        json!([operand(wontfix.as_str(), "null")]),
+        json!([]),
+    );
+    echoed["x-tngl-editor"] = json!("did:plc:system");
+    let response = create_as(&world, &world.member, &repo, LABEL_OP, None, echoed).await;
+    assert_eq!(
+        response.0,
+        StatusCode::OK,
+        "the server stamps the editor, and a client echoing the field back is heard and \
+         overwritten: {response:?}"
+    );
+}
+
+#[tokio::test]
+async fn remote_def_reads_through_getrecord_and_an_unreadable_def_rejects_the_op() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let remote = remote_triage(&world, "triage");
+
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([
+                operand(&remote, "needs-a-look"),
+                operand(&remote, "next-up")
+            ]),
+            json!([]),
+        ),
+    )
+    .await);
+    let reads_after_first = world.record_reads();
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(&issue, json!([]), json!([operand(&remote, "needs-a-look")])),
+    )
+    .await);
+    assert!(
+        world.record_reads() <= reads_after_first + 1,
+        "the def caches the way public keys do, so a second op costs at most one more \
+         getRecord"
+    );
+
+    let labels = labels_on(&world, &repo, &issue);
+    assert_eq!(
+        labels,
+        std::collections::BTreeMap::from([(remote.clone(), vec!["next-up".to_owned()])])
+    );
+
+    let unreadable = format!(
+        "at://{}/{LABEL_DEF}/gone",
+        world.stranger.did.as_str()
+    );
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(&issue, json!([operand(&unreadable, "null")]), json!([])),
+        )
+        .await,
+        StatusCode::BAD_GATEWAY,
+    );
+    message_contains(&refused, &["didn't serve", "won't store"]);
+    assert_eq!(
+        records_in(&world, &repo, LABEL_OP).await.len(),
+        2,
+        "the refused op doesn't leave a record behind"
+    );
+}
+
+#[tokio::test]
+async fn refused_label_ops_leave_the_defs_unread() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let remote = remote_triage(&world, "triage");
+    let before = world.record_reads();
+    let refused = failed(
+        create_as(
+            &world,
+            &world.stranger,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(&issue, json!([operand(&remote, "needs-a-look")]), json!([])),
+        )
+        .await,
+        StatusCode::FORBIDDEN,
+    );
+    message_contains(
+        &refused,
+        &["labels belong to the repository's owner and collaborators"],
+    );
+    assert_eq!(
+        world.record_reads(),
+        before,
+        "the triage rule rejects the write before any def is read, so a stranger's write \
+         costs zero getRecord calls"
+    );
+
+    let bogus = AtUri::new_owned(format!("at://{repo}/{ISSUE}/3lubrptx5zzzz")).unwrap();
+    let before = world.record_reads();
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(&bogus, json!([operand(&remote, "needs-a-look")]), json!([])),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&refused, &["isn't a record on this knot"]);
+    assert_eq!(
+        world.record_reads(),
+        before,
+        "the knot rejects an unknown subject before fetching any def"
+    );
+}
+
+#[tokio::test]
+async fn an_op_citing_an_erased_def_is_refused() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+    let (wontfix, cid) = wontfix(&world, &repo).await;
+    ok(delete_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_DEF,
+        "wontfix".to_owned(),
+        json!({ "swapRecord": cid }),
+    )
+    .await);
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &issue,
+                json!([operand(wontfix.as_str(), "null")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&refused, &["was deleted from this repository"]);
+    assert_eq!(
+        records_in(&world, &repo, LABEL_OP).await,
+        Vec::<String>::new(),
+        "an op citing a deleted def is rejected without a record"
+    );
+}
+
+#[tokio::test]
+async fn remote_def_with_unknown_fields_still_validates() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let triage = format!(
+        "at://{}/{LABEL_DEF}/triage",
+        world.stranger.did.as_str()
+    );
+    let blocker = format!(
+        "at://{}/{LABEL_DEF}/blocker",
+        world.stranger.did.as_str()
+    );
+    world.publish_remote_def(
+        "triage",
+        json!({
+            "name": "triage",
+            "scope": ["sh.tangled.repo.issue"],
+            "multiple": false,
+            "createdAt": "2026-09-01T00:00:00Z",
+            "futureField": {"note": "a lexicon revision this knot doesn't know"},
+            "valueType": {"type": "string", "format": "any", "anotherFutureField": true}
+        }),
+    );
+    world.publish_remote_def(
+        "blocker",
+        json!({
+            "name": "blocker",
+            "scope": ["sh.tangled.repo.issue"],
+            "multiple": false,
+            "createdAt": "2026-09-01T00:00:00Z",
+            "valueType": {"type": "null", "format": "any"}
+        }),
+    );
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([operand(&triage, "needs-a-look"), operand(&blocker, "null")]),
+            json!([]),
+        ),
+    )
+    .await);
+    let labels = labels_on(&world, &repo, &issue);
+    assert_eq!(
+        labels,
+        std::collections::BTreeMap::from([
+            (triage, vec!["needs-a-look".to_owned()]),
+            (blocker, vec!["null".to_owned()]),
+        ]),
+        "a PDS def with fields this knot doesn't know still validates the op, the way \
+         every atproto consumer tolerates a lexicon revision that the consumer hasn't met"
+    );
+}
+
+fn labels_on(
+    world: &World,
+    repo: &RepoDid,
+    subject: &AtUri<String>,
+) -> std::collections::BTreeMap<String, Vec<String>> {
+    match world.state.index.social_labels_of(
+        repo,
+        &match knot_types::RecordAddress::parse_at_uri(subject) {
+            Ok((_, address)) => address,
+            Err(_) => panic!("The subject URI parses"),
+        },
+    ) {
+        knot_index::Resolved::Ready(labels) => labels
+            .into_iter()
+            .map(|(def, values)| {
+                (
+                    def.to_string(),
+                    values
+                        .into_iter()
+                        .map(|value| value.as_str().to_owned())
+                        .collect(),
+                )
+            })
+            .collect(),
+        knot_index::Resolved::Warming => panic!("The projection was warmed by the writes"),
+    }
+}
+
+#[tokio::test]
+async fn null_def_with_a_declared_format_is_refused_locally_and_remotely() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_DEF,
+            Some("bent".to_owned()),
+            def_body(
+                "bent",
+                &["sh.tangled.repo.issue"],
+                json!({"type": "null", "format": "did"}),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&refused, &["format"]);
+
+    let remote = format!(
+        "at://{}/{LABEL_DEF}/bent",
+        world.stranger.did.as_str()
+    );
+    world.publish_remote_def(
+        "bent",
+        json!({
+            "name": "bent",
+            "scope": ["sh.tangled.repo.issue"],
+            "multiple": false,
+            "createdAt": "2026-09-01T00:00:00Z",
+            "valueType": {"type": "null", "format": "did"}
+        }),
+    );
+    let refused_remote = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(&issue, json!([operand(&remote, "null")]), json!([])),
+        )
+        .await,
+        StatusCode::BAD_GATEWAY,
+    );
+    message_contains(&refused_remote, &["doesn't parse"]);
+    assert_eq!(
+        records_in(&world, &repo, LABEL_OP).await,
+        Vec::<String>::new(),
+        "the knot doesn't store an op citing a malformed def"
+    );
+}
+
+#[tokio::test]
+async fn erased_def_slug_stays_retired() {
+    let (world, repo) = issue_world().await;
+    let (_, cid) = wontfix(&world, &repo).await;
+    ok(delete_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_DEF,
+        "wontfix".to_owned(),
+        json!({ "swapRecord": cid }),
+    )
+    .await);
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_DEF,
+            Some("wontfix".to_owned()),
+            def_body("wontfix", &["sh.tangled.repo.issue"], null_type()),
+        )
+        .await,
+        StatusCode::CONFLICT,
+    );
+    message_contains(&refused, &["was erased at", "slug stays retired"]);
+    assert_eq!(
+        records_in(&world, &repo, LABEL_DEF).await,
+        Vec::<String>::new(),
+        "the erased def doesn't serve, and the slug stays retired: one record address is \
+         one object for life"
+    );
+}
+
+#[tokio::test]
+async fn an_out_of_scope_operand_rejects_the_op() {
+    let (world, repo) = issue_world().await;
+    let (issue, cid) = opened(&world, &world.stranger, &repo, "kelp").await;
+    let comment = ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        COMMENT,
+        None,
+        comment_record(&issue, &cid, "kelp"),
+    )
+    .await);
+    let (issue_only, _) = wontfix(&world, &repo).await;
+    let refused = failed(
+        create_as(
+            &world,
+            &world.member,
+            &repo,
+            LABEL_OP,
+            None,
+            op_body(
+                &uri_of(&comment),
+                json!([operand(issue_only.as_str(), "null")]),
+                json!([]),
+            ),
+        )
+        .await,
+        StatusCode::BAD_REQUEST,
+    );
+    message_contains(&refused, &["outside this def's scope"]);
+}
+
+#[tokio::test]
+async fn a_def_flip_leaves_each_op_under_the_flag_in_force_at_write_time() {
+    let (world, repo) = issue_world().await;
+    let (second, _) = opened(&world, &world.stranger, &repo, "urchin").await;
+    let text_type = json!({"type": "string", "format": "any"});
+    let (reviewer, cid) = define_label(
+        &world,
+        &repo,
+        "reviewer",
+        "reviewer",
+        &["sh.tangled.repo.issue"],
+        text_type.clone(),
+        true,
+    )
+    .await;
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &second,
+            json!([
+                operand(reviewer.as_str(), "conch"),
+                operand(reviewer.as_str(), "limpet")
+            ]),
+            json!([]),
+        ),
+    )
+    .await);
+    assert_eq!(
+        labels_on(&world, &repo, &second),
+        std::collections::BTreeMap::from([(
+            reviewer.as_str().to_owned(),
+            vec!["conch".to_owned(), "limpet".to_owned()]
+        )]),
+        "under multiple the two adds accumulate"
+    );
+
+    ok(put_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_DEF,
+        "reviewer".to_owned(),
+        json!({ "swapRecord": cid }),
+        def_body("reviewer", &["sh.tangled.repo.issue"], text_type),
+    )
+    .await);
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &second,
+            json!([]),
+            json!([operand(reviewer.as_str(), "conch")]),
+        ),
+    )
+    .await);
+    assert_eq!(
+        labels_on(&world, &repo, &second),
+        std::collections::BTreeMap::new(),
+        "a single delete written after the flip spells the standing first value and clears \
+         limpet too, which was added under the multiple the def doesn't declare anymore"
+    );
+}
+
+#[tokio::test]
+async fn a_def_on_another_repo_reads_from_that_repo_s_store() {
+    let (world, repo) = issue_world().await;
+    let (issue, _) = opened(&world, &world.stranger, &repo, "kelp").await;
+    let other = create_repo_helper(&world, "barnacle").await;
+    let (reviewer, _) = define_label(
+        &world,
+        &other,
+        "reviewer",
+        "reviewer",
+        &["sh.tangled.repo.issue"],
+        json!({"type": "string", "format": "any"}),
+        false,
+    )
+    .await;
+
+    let before = world.record_reads();
+    ok(create_as(
+        &world,
+        &world.member,
+        &repo,
+        LABEL_OP,
+        None,
+        op_body(
+            &issue,
+            json!([operand(reviewer.as_str(), "nel")]),
+            json!([]),
+        ),
+    )
+    .await);
+    assert_eq!(
+        world.record_reads(),
+        before,
+        "a def this knot hosts is read from that repo's store, without a getRecord \
+         against the knot's public endpoint"
+    );
+}
+
+#[tokio::test]
+async fn a_stranger_probing_a_taken_slug_hears_ownership_first() {
+    let (world, repo) = issue_world().await;
+    wontfix(&world, &repo).await;
+    let response = create_as(
+        &world,
+        &world.stranger,
+        &repo,
+        LABEL_DEF,
+        Some("wontfix".to_owned()),
+        def_body("wontfix", &["sh.tangled.repo.issue"], null_type()),
+    )
+    .await;
+    assert_eq!(response.0, StatusCode::FORBIDDEN);
+    message_contains(
+        &response.1,
+        &["label defs belong to the repository's owner alone"],
     );
 }

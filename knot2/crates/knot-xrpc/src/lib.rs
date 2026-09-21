@@ -264,7 +264,7 @@ impl<H: HttpTransport, C: Clock> XrpcState<H, C> {
         headers: &HeaderMap,
     ) -> Result<AccountDid, XrpcError> {
         let token = push_credential(headers)?;
-        let method = Nsid::new_owned(PUSH_NSID).expect("push nsid is always a valid nsid");
+        let method = Nsid::new_owned(PUSH_NSID).expect("Push NSID is always a valid NSID");
         self.atproto
             .verify_service_jwt_guarded(
                 &token,
@@ -293,7 +293,7 @@ impl Method {
 
     #[cfg(test)]
     pub(crate) fn from_nsid(nsid: &str) -> Self {
-        Self(Nsid::new_owned(nsid).expect("test route nsid parses"))
+        Self(Nsid::new_owned(nsid).expect("Test route NSID parses"))
     }
 }
 
@@ -303,14 +303,14 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
     async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
         let matched = MatchedPath::from_request_parts(parts, state)
             .await
-            .map_err(|_| XrpcError::internal("xrpc handler reached without a matched route"))?;
+            .map_err(|_| XrpcError::internal("XRPC handler reached without a matched route"))?;
         let nsid = matched
             .as_str()
             .strip_prefix("/xrpc/")
-            .ok_or_else(|| XrpcError::internal("xrpc route paths are prefixed with /xrpc/"))?;
+            .ok_or_else(|| XrpcError::internal("XRPC route paths are prefixed with /xrpc/"))?;
         Nsid::new_owned(nsid)
             .map(Self)
-            .map_err(|_| XrpcError::internal("route nsid is always a valid nsid"))
+            .map_err(|_| XrpcError::internal("Route NSID is always a valid NSID"))
     }
 }
 
@@ -498,10 +498,10 @@ pub(crate) fn admit_pre_auth<H: HttpTransport, C: Clock>(
         .map_err(|rejection| match rejection {
             Rejection::RateLimited => XrpcError::rate_limited(
                 knot_resource::Bucket::Peer,
-                "too many pre-authentication requests, please retry shortly",
+                "Too many pre-authentication requests, please retry shortly",
             ),
             Rejection::Saturated => {
-                XrpcError::overloaded("knot is shedding pre-authentication load, retry shortly")
+                XrpcError::overloaded("Knot is shedding pre-authentication load, retry shortly")
             }
         })
 }
@@ -516,10 +516,10 @@ pub(crate) fn admit_write<H: HttpTransport, C: Clock>(
         .map_err(|rejection| match rejection {
             Rejection::RateLimited => XrpcError::rate_limited(
                 knot_resource::Bucket::ActorWrites,
-                "this account is writing faster than knot takes writes, please retry shortly",
+                "This account is writing faster than knot takes writes, please retry shortly",
             ),
             Rejection::Saturated => {
-                XrpcError::overloaded("knot already tracks as many writers as it can take, please retry shortly, thank you for your patience")
+                XrpcError::overloaded("Knot already tracks as many writers as it can take, please retry shortly, thank you for your patience")
             }
         })
 }
@@ -553,7 +553,7 @@ fn bearer(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
         .and_then(strip_bearer)
         .map(str::trim)
         .and_then(|token| ServiceJwt::new(token).ok())
-        .ok_or_else(|| XrpcError::auth_required("missing or malformed Bearer authorization header"))
+        .ok_or_else(|| XrpcError::auth_required("Missing or malformed Bearer authorization header"))
 }
 
 pub(crate) struct BasicUser(String);
@@ -603,20 +603,20 @@ fn push_credential(headers: &HeaderMap) -> Result<ServiceJwt, XrpcError> {
     let value = headers
         .get(AUTHORIZATION)
         .and_then(|value| value.to_str().ok())
-        .ok_or_else(|| XrpcError::auth_required("missing authorization header"))?;
+        .ok_or_else(|| XrpcError::auth_required("Missing authorization header"))?;
     strip_bearer(value)
         .map(str::trim)
         .map(str::to_string)
         .or_else(|| strip_basic(value))
         .and_then(|token| ServiceJwt::new(token).ok())
         .ok_or_else(|| {
-            XrpcError::auth_required("authorization isn't a bearer token or basic credential")
+            XrpcError::auth_required("Authorization isn't a bearer token or basic credential")
         })
 }
 
 pub(crate) fn decode<T: DeserializeOwned>(body: &Bytes) -> Result<T, XrpcError> {
     serde_json::from_slice(body)
-        .map_err(|error| XrpcError::invalid_request(format!("invalid request body: {error}")))
+        .map_err(|error| XrpcError::invalid_request(format!("Invalid request body: {error}")))
 }
 
 pub(crate) fn ok_empty() -> Response {
@@ -712,7 +712,7 @@ where
 {
     match tokio::task::spawn_blocking(task).await {
         Ok(result) => result,
-        Err(_) => Err(XrpcError::internal("blocking task failed to complete")),
+        Err(_) => Err(XrpcError::internal("Blocking task failed to complete")),
     }
 }
 
@@ -758,12 +758,12 @@ pub(crate) fn resolve_repo_did<H: HttpTransport, C: Clock>(
 ) -> Result<RepoDid, XrpcError> {
     let raw = segment.as_str();
     let trimmed = raw.strip_suffix(".git").unwrap_or(raw);
-    let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("repository not found"))?;
+    let did = RepoDid::new(trimmed).map_err(|_| XrpcError::not_found("Repository not found"))?;
     match state.index.owner_of(&did) {
         Resolved::Ready(Some(_)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("repository not found")),
+        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
         Resolved::Warming => Err(XrpcError::warming(
-            "registry projection is still warming, retry shortly",
+            "Registry projection is still warming, retry shortly",
         )),
     }
 }
@@ -775,12 +775,12 @@ pub(crate) async fn resolve_repo_named<H: HttpTransport, C: Clock>(
 ) -> Result<RepoDid, XrpcError> {
     let owner = resolve_owner_segment(state, owner).await?;
     let path = ClonePath::parse(name.as_str())
-        .ok_or_else(|| XrpcError::not_found("repository not found"))?;
+        .ok_or_else(|| XrpcError::not_found("Repository not found"))?;
     match state.index.resolve_clone_path(&owner, &path) {
         Resolved::Ready(Some(did)) => Ok(did),
-        Resolved::Ready(None) => Err(XrpcError::not_found("repository not found")),
+        Resolved::Ready(None) => Err(XrpcError::not_found("Repository not found")),
         Resolved::Warming => Err(XrpcError::warming(
-            "registry projection is still warming, retry shortly",
+            "Registry projection is still warming, retry shortly",
         )),
     }
 }
@@ -789,7 +789,7 @@ async fn resolve_owner_segment<H: HttpTransport, C: Clock>(
     state: &XrpcState<H, C>,
     owner: &OwnerSegment,
 ) -> Result<OwnerDid, XrpcError> {
-    let not_found = || XrpcError::not_found("repository not found");
+    let not_found = || XrpcError::not_found("Repository not found");
     match OwnerRef::parse(owner.as_str()).ok_or_else(not_found)? {
         OwnerRef::Did(did) => Ok(did),
         OwnerRef::Handle(handle) => state

@@ -24,7 +24,7 @@ fn display_opt<S: Serializer>(
 
 fn zoned(seconds: i64, offset_seconds: i32) -> chrono::DateTime<chrono::FixedOffset> {
     let offset = chrono::FixedOffset::east_opt(offset_seconds)
-        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("zero offset is valid"));
+        .unwrap_or_else(|| chrono::FixedOffset::east_opt(0).expect("Zero offset is valid"));
     chrono::DateTime::from_timestamp(seconds, 0)
         .unwrap_or_default()
         .with_timezone(&offset)
@@ -50,6 +50,7 @@ pub(crate) fn datetime_of(at: UnixSeconds) -> Datetime {
 pub(crate) struct CidString(cid::Cid);
 
 impl CidString {
+    #[cfg(test)]
     pub(crate) fn cid(&self) -> cid::Cid {
         self.0
     }
