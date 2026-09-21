@@ -6,6 +6,9 @@ use reqwest::StatusCode;
 use serde_json::json;
 use tracing::error;
 
+#[derive(Clone, Copy)]
+pub(crate) struct ErrorKind(pub(crate) &'static str);
+
 #[derive(Debug)]
 pub(crate) enum XrpcError {
     InvalidRequest(String),
@@ -96,7 +99,10 @@ impl IntoResponse for XrpcError {
                 )
             }
         };
-        (status, Json(json!({ "error": error, "message": message }))).into_response()
+        let mut response =
+            (status, Json(json!({ "error": error, "message": message }))).into_response();
+        response.extensions_mut().insert(ErrorKind(error));
+        response
     }
 }
 

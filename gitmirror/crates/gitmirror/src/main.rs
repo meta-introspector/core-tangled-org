@@ -117,23 +117,41 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     // TODO: add debug routes
 
     let binds = cfg.server.binds.clone();
-    let bind_display = binds
+    tracing::info!(binds = %bind_display(&binds), "gitmirror listening");
+    let metrics_binds = cfg.server.metrics_binds.clone();
+    if metrics_binds.is_empty() {
+        tracing::info!("metrics endpoint disabled");
+    } else {
+        gitmirror_xrpc::metrics::init_metrics();
+        tracing::info!(binds = %bind_display(&metrics_binds), "gitmirror metrics listening");
+    }
+
+    let mut targets: Vec<(SocketAddr, axum::Router)> =
+        binds.into_iter().map(|addr| (addr, app.clone())).collect();
+    targets.extend(
+        metrics_binds
+            .into_iter()
+            .map(|addr| (addr, gitmirror_xrpc::metrics::router())),
+    );
+
+    serve_all(targets).await
+}
+
+fn bind_display(binds: &[SocketAddr]) -> String {
+    binds
         .iter()
         .map(|bind| bind.to_string())
         .collect::<Vec<_>>()
-        .join(",");
-    tracing::info!(binds = %bind_display, "gitmirror listening");
-
-    serve_all(binds, app).await
+        .join(",")
 }
 
-async fn serve_all(binds: Vec<SocketAddr>, app: axum::Router) -> anyhow::Result<()> {
-    let listeners = binds
+async fn serve_all(targets: Vec<(SocketAddr, axum::Router)>) -> anyhow::Result<()> {
+    let listeners = targets
         .into_iter()
-        .map(|addr| {
+        .map(|(addr, app)| {
             let listener = bind_listener(addr).with_context(|| format!("bind {addr}"))?;
             tracing::info!(%addr, "gitmirror listener bound");
-            anyhow::Ok(listener)
+            anyhow::Ok((listener, app))
         })
         .collect::<anyhow::Result<Vec<_>>>()?;
 
@@ -145,8 +163,7 @@ async fn serve_all(binds: Vec<SocketAddr>, app: axum::Router) -> anyhow::Result<
         trigger.cancel();
     });
 
-    let result = futures::future::try_join_all(listeners.into_iter().map(|listener| {
-        let app = app.clone();
+    let result = futures::future::try_join_all(listeners.into_iter().map(|(listener, app)| {
         let cancel = cancel.clone();
         async move {
             axum::serve(listener, app)

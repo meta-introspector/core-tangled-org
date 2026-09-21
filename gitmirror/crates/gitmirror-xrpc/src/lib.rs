@@ -3,6 +3,7 @@ mod diff;
 mod error;
 mod git_transport;
 mod merge;
+pub mod metrics;
 mod routes;
 
 use std::{path::PathBuf, sync::Arc};
@@ -80,6 +81,7 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
         .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
+        .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }
 

@@ -19,6 +19,8 @@ chrono = { workspace = true }
 jacquard-axum = { workspace = true }
 jacquard-common = { workspace = true }
 jacquard-identity = { workspace = true }
+metrics = { workspace = true }
+metrics-exporter-prometheus = { workspace = true }
 serde_json = { workspace = true }
 tokio = { workspace = true, features = ["net", "rt-multi-thread", "sync", "time"] }
 thiserror = { workspace = true }

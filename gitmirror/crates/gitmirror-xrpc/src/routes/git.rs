@@ -457,6 +457,7 @@ pub(crate) async fn get_blame(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<get_blame::GetBlameRequest>,
 ) -> Result<XrpcResponse<get_blame::GetBlameRequest>, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo_path = state.layout.repo_path(&args.repo);
     let deadline = Instant::now() + BLAME_TIMEOUT;
     let task = tokio::task::spawn_blocking(move || {
@@ -500,6 +501,9 @@ pub(crate) async fn get_diff(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<get_diff::GetDiffRequest>,
 ) -> Result<XrpcResponse<get_diff::GetDiffRequest>, XrpcError> {
+    let span = tracing::Span::current();
+    span.record("repo", args.head_repo.as_str());
+    span.record("base_repo", args.base_repo.as_str());
     let scratch = state
         .layout
         .open_scratch(&[&args.head_repo, &args.base_repo])?;
@@ -543,6 +547,9 @@ pub(crate) async fn get_interdiff(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<get_interdiff::GetInterdiffRequest>,
 ) -> Result<XrpcResponse<get_interdiff::GetInterdiffRequest>, XrpcError> {
+    let span = tracing::Span::current();
+    span.record("repo", args.head_repo.as_str());
+    span.record("base_repo", args.base_repo.as_str());
     let from_base_id = ObjectId::from_hex(args.base_commit1.as_bytes())
         .map_err(|e| XrpcError::InvalidRequest(e.to_string()))?;
     let from_head_id = ObjectId::from_hex(args.base_commit2.as_bytes())
@@ -678,6 +685,7 @@ pub(crate) async fn list_commits(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<list_commits::ListCommitsRequest>,
 ) -> Result<XrpcResponse<list_commits::ListCommitsRequest>, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let path = state.layout.repo_path(&args.repo);
     let repo = gix::open(path).map_err(|e| XrpcError::RepoNotFound {
         detail: e.to_string(),
@@ -700,6 +708,9 @@ pub(crate) async fn merge_check(
     State(state): State<AppState>,
     ExtractXrpc(params): ExtractXrpc<merge_check::MergeCheckRequest>,
 ) -> Result<XrpcResponse<merge_check::MergeCheckRequest>, XrpcError> {
+    let span = tracing::Span::current();
+    span.record("repo", params.target_repo.as_str());
+    span.record("base_repo", params.source_repo.as_str());
     let scratch = state
         .layout
         .open_scratch(&[&params.target_repo, &params.source_repo])?;
@@ -719,6 +730,9 @@ pub(crate) async fn merge_commit(
     ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<merge_commit::MergeCommitRequest>,
 ) -> Result<XrpcResponse<merge_commit::MergeCommitRequest>, XrpcError> {
+    let span = tracing::Span::current();
+    span.record("repo", input.target.repo.as_str());
+    span.record("base_repo", input.source.repo.as_str());
     require_push_token(&auth)?;
 
     // 1. validate inputs
@@ -820,6 +834,7 @@ pub(crate) async fn delete_branch(
     ExtractAnyServiceAuth(auth, token): ExtractAnyServiceAuth,
     ExtractXrpc(input): ExtractXrpc<delete_branch::DeleteBranchRequest>,
 ) -> Result<XrpcResponse<delete_branch::DeleteBranchRequest>, XrpcError> {
+    tracing::Span::current().record("repo", input.repo.as_str());
     require_push_token(&auth)?;
     let refname = head_ref(input.branch.as_str())?;
 

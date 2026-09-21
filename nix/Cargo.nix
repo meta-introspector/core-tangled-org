@@ -8251,6 +8251,38 @@ rec {
         };
         resolvedDefaultFeatures = [ "std" ];
       };
+      "evmap" = rec {
+        crateName = "evmap";
+        version = "11.0.0";
+        edition = "2018";
+        sha256 = "1y2603sq7jgdbzs5p96g617476fgfh8lr5j24b3hjq83bya7920v";
+        authors = [
+          "Jon Gjengset <jon@thesquareplanet.com>"
+        ];
+        dependencies = [
+          {
+            name = "hashbag";
+            packageId = "hashbag";
+          }
+          {
+            name = "left-right";
+            packageId = "left-right";
+          }
+          {
+            name = "smallvec";
+            packageId = "smallvec";
+          }
+        ];
+        features = {
+          "amortize" = [ "indexmap-amortized" "hashbag/amortize" ];
+          "eviction" = [ "indexed" "rand" ];
+          "indexed" = [ "indexmap" ];
+          "indexmap" = [ "dep:indexmap" ];
+          "indexmap-amortized" = [ "dep:indexmap-amortized" ];
+          "rand" = [ "dep:rand" ];
+        };
+        resolvedDefaultFeatures = [ "default" ];
+      };
       "fallible-iterator" = rec {
         crateName = "fallible-iterator";
         version = "0.3.0";
@@ -9808,6 +9840,15 @@ rec {
           {
             name = "line-numbers";
             packageId = "line-numbers";
+          }
+          {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
+            name = "metrics-exporter-prometheus";
+            packageId = "metrics-exporter-prometheus";
+            usesDefaultFeatures = false;
           }
           {
             name = "quick_cache";
@@ -13740,6 +13781,20 @@ rec {
           }
         ];
 
+      };
+      "hashbag" = rec {
+        crateName = "hashbag";
+        version = "0.1.13";
+        edition = "2018";
+        sha256 = "0r60z8cnyk7y65cl12kh8f0a5n5921fy29lrn3fr796ba87s2h3h";
+        authors = [
+          "Jon Gjengset <jon@thesquareplanet.com>"
+        ];
+        features = {
+          "amortize" = [ "griddle" ];
+          "griddle" = [ "dep:griddle" ];
+          "serde" = [ "dep:serde" ];
+        };
       };
       "hashbrown 0.14.5" = rec {
         crateName = "hashbrown";
@@ -17783,6 +17838,10 @@ rec {
             packageId = "knot-cache";
           }
           {
+            name = "knot-record";
+            packageId = "knot-record";
+          }
+          {
             name = "knot-runtime";
             packageId = "knot-runtime";
           }
@@ -19370,6 +19429,11 @@ rec {
             packageId = "serde_ipld_dagcbor";
           }
           {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
             name = "thiserror";
             packageId = "thiserror 2.0.18";
           }
@@ -19382,11 +19446,6 @@ rec {
           {
             name = "proptest";
             packageId = "proptest";
-          }
-          {
-            name = "serde_json";
-            packageId = "serde_json";
-            features = [ "raw_value" ];
           }
           {
             name = "tempfile";
@@ -20541,6 +20600,33 @@ rec {
         };
         resolvedDefaultFeatures = [ "spin" "spin_no_std" ];
       };
+      "left-right" = rec {
+        crateName = "left-right";
+        version = "0.11.8";
+        edition = "2018";
+        sha256 = "1vj85w74j5siw88yj6ggri927r3fvln36qyvpd6hbcyrspg1bh4b";
+        libName = "left_right";
+        authors = [
+          "Jon Gjengset <jon@thesquareplanet.com>"
+        ];
+        dependencies = [
+          {
+            name = "crossbeam-utils";
+            packageId = "crossbeam-utils";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "loom";
+            packageId = "loom";
+            target = { target, features }: (target."loom" or false);
+          }
+          {
+            name = "slab";
+            packageId = "slab";
+          }
+        ];
+
+      };
       "levenshtein_automata" = rec {
         crateName = "levenshtein_automata";
         version = "0.2.1";
@@ -21235,6 +21321,203 @@ rec {
         features = {
         };
         resolvedDefaultFeatures = [ "default" ];
+      };
+      "metrics" = rec {
+        crateName = "metrics";
+        version = "0.24.6";
+        edition = "2018";
+        sha256 = "1qlz0f9w9f2g2qi57mr1djrava3k95ln7qlx27rzx24yyzlhwmc9";
+        authors = [
+          "Toby Lawrence <toby@nuclearfurnace.com>"
+        ];
+        dependencies = [
+          {
+            name = "portable-atomic";
+            packageId = "portable-atomic";
+            usesDefaultFeatures = false;
+            target = { target, features }: ("32" == target."pointer_width" or null);
+            features = [ "fallback" ];
+          }
+          {
+            name = "rapidhash";
+            packageId = "rapidhash";
+            usesDefaultFeatures = false;
+          }
+        ];
+
+      };
+      "metrics-exporter-prometheus" = rec {
+        crateName = "metrics-exporter-prometheus";
+        version = "0.18.3";
+        edition = "2018";
+        sha256 = "024igw9s0ihb93q6h58pdhcb08jqxkm137iis3mwlqlyzkqxic0x";
+        libName = "metrics_exporter_prometheus";
+        authors = [
+          "Toby Lawrence <toby@nuclearfurnace.com>"
+        ];
+        dependencies = [
+          {
+            name = "base64";
+            packageId = "base64";
+            usesDefaultFeatures = false;
+            features = [ "std" ];
+          }
+          {
+            name = "evmap";
+            packageId = "evmap";
+          }
+          {
+            name = "indexmap";
+            packageId = "indexmap";
+            usesDefaultFeatures = false;
+            features = [ "std" ];
+          }
+          {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
+            name = "metrics-util";
+            packageId = "metrics-util";
+            usesDefaultFeatures = false;
+            features = [ "recency" "registry" "storage" ];
+          }
+          {
+            name = "quanta";
+            packageId = "quanta";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "thiserror";
+            packageId = "thiserror 2.0.18";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "_hyper-client" = [ "http-body-util" "hyper/client" "hyper-util/client" "hyper-util/http1" "hyper-util/client-legacy" "hyper-rustls" ];
+          "_hyper-server" = [ "http-body-util" "hyper/server" "hyper-util/server-auto" ];
+          "_push-gateway-common" = [ "async-runtime" "rustls" "tracing" "_hyper-client" ];
+          "async-runtime" = [ "tokio" "hyper-util/tokio" ];
+          "default" = [ "http-listener" "push-gateway" ];
+          "http-body-util" = [ "dep:http-body-util" ];
+          "http-listener" = [ "async-runtime" "ipnet" "tracing" "_hyper-server" ];
+          "hyper" = [ "dep:hyper" ];
+          "hyper-rustls" = [ "dep:hyper-rustls" ];
+          "hyper-util" = [ "dep:hyper-util" ];
+          "ipnet" = [ "dep:ipnet" ];
+          "mime" = [ "dep:mime" ];
+          "prost" = [ "dep:prost" ];
+          "prost-build" = [ "dep:prost-build" ];
+          "prost-types" = [ "dep:prost-types" ];
+          "protobuf" = [ "mime" "prost" "prost-types" "prost-build" ];
+          "push-gateway" = [ "_push-gateway-common" "hyper-rustls/aws-lc-rs" ];
+          "push-gateway-no-tls-provider" = [ "_push-gateway-common" ];
+          "rustls" = [ "dep:rustls" ];
+          "tokio" = [ "dep:tokio" ];
+          "tracing" = [ "dep:tracing" ];
+          "uds-listener" = [ "http-listener" ];
+        };
+      };
+      "metrics-util" = rec {
+        crateName = "metrics-util";
+        version = "0.20.4";
+        edition = "2018";
+        sha256 = "04syfklxgh10gih04lixn1p2cch5vwk2z6gdz295yqv2hlpp5y4n";
+        libName = "metrics_util";
+        authors = [
+          "Toby Lawrence <toby@nuclearfurnace.com>"
+        ];
+        dependencies = [
+          {
+            name = "crossbeam-epoch";
+            packageId = "crossbeam-epoch";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "alloc" "std" ];
+          }
+          {
+            name = "crossbeam-utils";
+            packageId = "crossbeam-utils";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "hashbrown";
+            packageId = "hashbrown 0.16.1";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "default-hasher" "raw-entry" ];
+          }
+          {
+            name = "metrics";
+            packageId = "metrics";
+          }
+          {
+            name = "quanta";
+            packageId = "quanta";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "rand";
+            packageId = "rand 0.9.4";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "thread_rng" ];
+          }
+          {
+            name = "rand_xoshiro";
+            packageId = "rand_xoshiro";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "rapidhash";
+            packageId = "rapidhash";
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "sketches-ddsketch";
+            packageId = "sketches-ddsketch 0.3.1";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+        ];
+        devDependencies = [
+          {
+            name = "rand";
+            packageId = "rand 0.9.4";
+            usesDefaultFeatures = false;
+            features = [ "thread_rng" ];
+          }
+          {
+            name = "sketches-ddsketch";
+            packageId = "sketches-ddsketch 0.3.1";
+            usesDefaultFeatures = false;
+          }
+        ];
+        features = {
+          "aho-corasick" = [ "dep:aho-corasick" ];
+          "crossbeam-epoch" = [ "dep:crossbeam-epoch" ];
+          "crossbeam-utils" = [ "dep:crossbeam-utils" ];
+          "debugging" = [ "indexmap" "ordered-float" "registry" ];
+          "default" = [ "debugging" "layers" "recency" "registry" "storage" ];
+          "hashbrown" = [ "dep:hashbrown" ];
+          "indexmap" = [ "dep:indexmap" ];
+          "layer-filter" = [ "aho-corasick" ];
+          "layer-router" = [ "radix_trie" ];
+          "layers" = [ "layer-filter" "layer-router" ];
+          "ordered-float" = [ "dep:ordered-float" ];
+          "quanta" = [ "dep:quanta" ];
+          "radix_trie" = [ "dep:radix_trie" ];
+          "rand" = [ "dep:rand" ];
+          "rand_xoshiro" = [ "dep:rand_xoshiro" ];
+          "recency" = [ "registry" "quanta" ];
+          "registry" = [ "hashbrown" "storage" ];
+          "sketches-ddsketch" = [ "dep:sketches-ddsketch" ];
+          "storage" = [ "crossbeam-epoch" "crossbeam-utils" "rand" "rand_xoshiro" "sketches-ddsketch" ];
+        };
+        resolvedDefaultFeatures = [ "crossbeam-epoch" "crossbeam-utils" "hashbrown" "quanta" "rand" "rand_xoshiro" "recency" "registry" "sketches-ddsketch" "storage" ];
       };
       "miette" = rec {
         crateName = "miette";
@@ -25416,6 +25699,47 @@ rec {
           "serde" = [ "dep:serde" ];
         };
       };
+      "rand_xoshiro" = rec {
+        crateName = "rand_xoshiro";
+        version = "0.7.0";
+        edition = "2021";
+        sha256 = "0h9dv9mn703zb2z5dys7vc4rzy3az8xg99fc5m8zbnh0axkg80zp";
+        authors = [
+          "The Rand Project Developers"
+        ];
+        dependencies = [
+          {
+            name = "rand_core";
+            packageId = "rand_core 0.9.5";
+          }
+        ];
+        features = {
+          "serde" = [ "dep:serde" ];
+        };
+      };
+      "rapidhash" = rec {
+        crateName = "rapidhash";
+        version = "4.5.1";
+        edition = "2021";
+        crateBin = [];
+        sha256 = "17jqb1mrdg8vb79ma8gxa21vg21spb47szjvspl5is3c0f5fg9sx";
+        authors = [
+          "Liam Gray <gmail@liamg.me>"
+        ];
+        dependencies = [
+          {
+            name = "rustversion";
+            packageId = "rustversion";
+          }
+        ];
+        features = {
+          "default" = [ "std" ];
+          "getrandom_03" = [ "dep:getrandom_03" ];
+          "getrandom_04" = [ "dep:getrandom_04" ];
+          "rand" = [ "std" "getrandom_03" ];
+          "rng" = [ "dep:rand_core" ];
+        };
+      };
       "raw-cpuid" = rec {
         crateName = "raw-cpuid";
         version = "11.6.0";
@@ -29407,7 +29731,21 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "std" ];
       };
-      "sketches-ddsketch" = rec {
+      "sketches-ddsketch 0.3.1" = rec {
+        crateName = "sketches-ddsketch";
+        version = "0.3.1";
+        edition = "2018";
+        sha256 = "0asak4kg6hz7kv4infbmqf3n7srdkgjng8fwqh61wrrdp6p76vqc";
+        libName = "sketches_ddsketch";
+        authors = [
+          "Mike Heffner <mikeh@fesnel.com>"
+        ];
+        features = {
+          "serde" = [ "dep:serde" ];
+          "use_serde" = [ "serde" "serde/derive" ];
+        };
+      };
+      "sketches-ddsketch 0.4.0" = rec {
         crateName = "sketches-ddsketch";
         version = "0.4.0";
         edition = "2018";
@@ -30476,7 +30814,7 @@ rec {
           }
           {
             name = "sketches-ddsketch";
-            packageId = "sketches-ddsketch";
+            packageId = "sketches-ddsketch 0.4.0";
             features = [ "use_serde" ];
           }
           {

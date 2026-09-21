@@ -335,6 +335,7 @@ services:
     environment:
       RUST_LOG: gitmirror=debug
       GITMIRROR_BIND: 0.0.0.0:9001
+      GITMIRROR_METRICS_BIND: 0.0.0.0:9091
       GITMIRROR_SCAN_PATH: /data/repos
       GITMIRROR_PLC_URL: https://plc.tngl.boltless.dev
       GITMIRROR_SERVICE_DID: did:web:mirror.tngl.boltless.dev

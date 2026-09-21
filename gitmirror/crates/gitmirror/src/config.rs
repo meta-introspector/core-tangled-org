@@ -33,6 +33,15 @@ pub struct ServerConfig {
         default = ["127.0.0.1:9001", "[::1]:9001"]
     )]
     pub binds: Vec<SocketAddr>,
+
+    /// Addresses the Prometheus metrics endpoint listens on. When using as an env var,
+    /// comma-separated; set it empty to disable the endpoint entirely.
+    #[config(
+        env = "GITMIRROR_METRICS_BIND",
+        parse_env = parse_optional_binds,
+        default = ["127.0.0.1:9091"]
+    )]
+    pub metrics_binds: Vec<SocketAddr>,
 }
 
 // TODO: share codes with bobbin
@@ -45,13 +54,16 @@ pub enum BindParseError {
     Invalid(String, std::net::AddrParseError),
 }
 
-fn parse_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
-    let addrs: Vec<SocketAddr> = raw
-        .split(',')
+fn parse_optional_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
+    raw.split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
         .map(|s| SocketAddr::from_str(s).map_err(|e| BindParseError::Invalid(s.to_owned(), e)))
-        .collect::<Result<_, _>>()?;
+        .collect()
+}
+
+fn parse_binds(raw: &str) -> Result<Vec<SocketAddr>, BindParseError> {
+    let addrs = parse_optional_binds(raw)?;
     if addrs.is_empty() {
         return Err(BindParseError::Empty);
     }
