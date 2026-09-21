@@ -15,6 +15,10 @@ pub(crate) enum XrpcError {
     RepoNotFound { detail: String },
     RefNotFound { rev: String, detail: String },
     RevisionNotFound { rev: String },
+    BranchNotFound { name: String },
+    EntryNotFound { path: String },
+    PathNotFound { path: String },
+    NoMergeBase { base: String, head: String },
     CompareError(String),
     FileNotFound { path: String },
     BlameTooLarge,
@@ -49,6 +53,26 @@ impl IntoResponse for XrpcError {
                 StatusCode::NOT_FOUND,
                 "RevisionNotFound",
                 format!("commit not found: {rev}"),
+            ),
+            Self::BranchNotFound { name } => (
+                StatusCode::NOT_FOUND,
+                "BranchNotFound",
+                format!("branch not found: {name}"),
+            ),
+            Self::EntryNotFound { path } => (
+                StatusCode::NOT_FOUND,
+                "EntryNotFound",
+                format!("entry not found: {path}"),
+            ),
+            Self::PathNotFound { path } => (
+                StatusCode::NOT_FOUND,
+                "PathNotFound",
+                format!("path not found: {path}"),
+            ),
+            Self::NoMergeBase { base, head } => (
+                StatusCode::NOT_FOUND,
+                "NoMergeBase",
+                format!("no common ancestor between {base} and {head}"),
             ),
             Self::CompareError(m) => {
                 error!(error = %m, "compare failed");

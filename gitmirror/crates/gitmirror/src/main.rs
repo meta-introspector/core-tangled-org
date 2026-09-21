@@ -102,6 +102,17 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
     );
     let service_auth =
         ServiceAuthConfig::new(cfg.service_auth.did.clone(), directory).disable_replay_protection();
+    let redis = cfg
+        .redis
+        .url
+        .as_deref()
+        .map(|url| {
+            deadpool_redis::Config::from_url(url)
+                .create_pool(Some(deadpool_redis::Runtime::Tokio1))
+                .with_context(|| format!("build redis pool for {url}"))
+        })
+        .transpose()?;
+
     let state = AppState::new(
         Arc::new(cfg.repo.scan_path),
         http,
@@ -111,6 +122,7 @@ async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
             require_https: cfg.knot.require_https,
         },
         Arc::new(SystemClock::new()),
+        redis,
     );
     let app = router(state);
 

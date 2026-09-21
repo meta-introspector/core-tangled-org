@@ -60,7 +60,7 @@ impl MergeStyle {
     }
 }
 
-struct GixSignature<'a>(gix::actor::SignatureRef<'a>);
+pub(crate) struct GixSignature<'a>(pub(crate) gix::actor::SignatureRef<'a>);
 
 impl TryFrom<GixSignature<'_>> for sh_tangled::git::Signature {
     type Error = anyhow::Error;
@@ -77,6 +77,22 @@ impl TryFrom<GixSignature<'_>> for sh_tangled::git::Signature {
             name: sig.name.to_smolstr(),
             email: sig.email.to_smolstr(),
             when: Datetime::new(when),
+            extra_data: Default::default(),
+        })
+    }
+}
+
+impl TryFrom<GixSignature<'_>> for sh_tangled::git::temp::Signature {
+    type Error = anyhow::Error;
+
+    fn try_from(sig: GixSignature) -> Result<Self, Self::Error> {
+        let sh_tangled::git::Signature {
+            name, email, when, ..
+        } = sig.try_into()?;
+        Ok(Self {
+            name,
+            email,
+            when,
             extra_data: Default::default(),
         })
     }

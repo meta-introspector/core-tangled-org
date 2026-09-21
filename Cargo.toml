@@ -183,6 +183,8 @@ bs58 = "0.5"
 zeroize = { version = "1", features = ["derive"] }
 subtle = "2.6"
 
+deadpool-redis = "0.23"
+
 wiremock = "0.6"
 tempfile = "3"
 proptest = "1"

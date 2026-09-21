@@ -613,6 +613,16 @@ rec {
       # File a bug if you depend on any for non-debug work!
       debug = internal.debugCrate { inherit packageId; };
     };
+    "tranquil-gate" = rec {
+      packageId = "tranquil-gate";
+      build = internal.buildRustCrateWithFeatures {
+        packageId = "tranquil-gate";
+      };
+
+      # Debug support which might change between releases.
+      # File a bug if you depend on any for non-debug work!
+      debug = internal.debugCrate { inherit packageId; };
+    };
     "trusted-proxies" = rec {
       packageId = "trusted-proxies";
       build = internal.buildRustCrateWithFeatures {
@@ -1299,6 +1309,21 @@ rec {
         features = {
           "serde" = [ "dep:serde" ];
         };
+      };
+      "arcstr" = rec {
+        crateName = "arcstr";
+        version = "1.2.0";
+        edition = "2021";
+        sha256 = "0vbyslhqr5fh84w5dd2hqck5y5r154p771wqddfah0bpplyqr483";
+        authors = [
+          "Thom Chiovoloni <chiovolonit@gmail.com>"
+        ];
+        features = {
+          "default" = [ "substr" ];
+          "serde" = [ "dep:serde" ];
+          "substr-usize-indices" = [ "substr" ];
+        };
+        resolvedDefaultFeatures = [ "default" "substr" ];
       };
       "argon2" = rec {
         crateName = "argon2";
@@ -5222,9 +5247,9 @@ rec {
       };
       "combine" = rec {
         crateName = "combine";
-        version = "4.6.7";
+        version = "4.6.8";
         edition = "2018";
-        sha256 = "1z8rh8wp59gf8k23ar010phgs0wgf5i8cx4fg01gwcnzfn5k0nms";
+        sha256 = "0ppwzwdmszpan9ybx1myc6ldg5zih2sazf9idckdxrh9gn9j1hyg";
         authors = [
           "Markus Westerlind <marwes91@gmail.com>"
         ];
@@ -5235,15 +5260,47 @@ rec {
             optional = true;
           }
           {
+            name = "futures-core";
+            packageId = "futures-core";
+            rename = "futures-core-03";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
             name = "memchr";
             packageId = "memchr";
             usesDefaultFeatures = false;
+          }
+          {
+            name = "pin-project-lite";
+            packageId = "pin-project-lite";
+            optional = true;
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            rename = "tokio-dep";
+            optional = true;
+            usesDefaultFeatures = false;
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "codec" ];
           }
         ];
         devDependencies = [
           {
             name = "bytes";
             packageId = "bytes";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            rename = "tokio-dep";
+            features = [ "fs" "macros" "rt" "rt-multi-thread" "io-util" ];
           }
         ];
         features = {
@@ -5265,7 +5322,7 @@ rec {
           "tokio-dep" = [ "dep:tokio-dep" ];
           "tokio-util" = [ "dep:tokio-util" ];
         };
-        resolvedDefaultFeatures = [ "alloc" "bytes" "default" "std" ];
+        resolvedDefaultFeatures = [ "alloc" "bytes" "default" "futures-core-03" "pin-project-lite" "std" "tokio" "tokio-dep" "tokio-util" ];
       };
       "compression-codecs" = rec {
         crateName = "compression-codecs";
@@ -6652,7 +6709,7 @@ rec {
         sha256 = "0icp1n694mxxbskqyf51a1pmc341hc7lwxadqapr09gah57dx1n2";
 
       };
-      "deadpool" = rec {
+      "deadpool 0.12.3" = rec {
         crateName = "deadpool";
         version = "0.12.3";
         edition = "2021";
@@ -6663,7 +6720,7 @@ rec {
         dependencies = [
           {
             name = "deadpool-runtime";
-            packageId = "deadpool-runtime";
+            packageId = "deadpool-runtime 0.1.4";
           }
           {
             name = "lazy_static";
@@ -6694,7 +6751,112 @@ rec {
         };
         resolvedDefaultFeatures = [ "default" "managed" "unmanaged" ];
       };
-      "deadpool-runtime" = rec {
+      "deadpool 0.13.1" = rec {
+        crateName = "deadpool";
+        version = "0.13.1";
+        edition = "2024";
+        sha256 = "07ng99xibs08fxa91dyqw81y4a8hhccrn5g10517yd6d37hsg61y";
+        authors = [
+          "Michael P. Jung <michael.jung@terreon.de>"
+        ];
+        dependencies = [
+          {
+            name = "deadpool-runtime";
+            packageId = "deadpool-runtime 0.3.1";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "sync" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt" "rt-multi-thread" "time" ];
+          }
+        ];
+        features = {
+          "default" = [ "managed" "unmanaged" ];
+          "rt_async-std_1" = [ "deadpool-runtime/async-std_1" ];
+          "rt_smol_2" = [ "deadpool-runtime/smol_2" ];
+          "rt_tokio_1" = [ "deadpool-runtime/tokio_1" ];
+          "serde" = [ "dep:serde" ];
+        };
+        resolvedDefaultFeatures = [ "managed" "rt_tokio_1" ];
+      };
+      "deadpool-redis" = rec {
+        crateName = "deadpool-redis";
+        version = "0.23.1";
+        edition = "2024";
+        sha256 = "1lib8m9cwr3a4p3bwgrc21dr2dvigxccganfqsmcbn26ypzm4f14";
+        libName = "deadpool_redis";
+        authors = [
+          "Michael P. Jung <michael.jung@terreon.de>"
+          "Subeom Choi <subumm1@gmail.com>"
+        ];
+        dependencies = [
+          {
+            name = "deadpool";
+            packageId = "deadpool 0.13.1";
+            usesDefaultFeatures = false;
+            features = [ "managed" ];
+          }
+          {
+            name = "redis";
+            packageId = "redis";
+            usesDefaultFeatures = false;
+            features = [ "aio" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "redis";
+            packageId = "redis";
+            usesDefaultFeatures = false;
+            features = [ "tokio-comp" ];
+          }
+        ];
+        features = {
+          "acl" = [ "redis/acl" ];
+          "ahash" = [ "redis/ahash" ];
+          "bigdecimal" = [ "redis/bigdecimal" ];
+          "bloom" = [ "redis/bloom" ];
+          "cache-aio" = [ "redis/cache-aio" ];
+          "cluster" = [ "redis/cluster-async" ];
+          "cluster-async" = [ "cluster" ];
+          "connection-manager" = [ "redis/connection-manager" ];
+          "default" = [ "rt_tokio_1" ];
+          "entra-id" = [ "redis/entra-id" ];
+          "geospatial" = [ "redis/geospatial" ];
+          "json" = [ "redis/json" ];
+          "num-bigint" = [ "redis/num-bigint" ];
+          "rt_smol_2" = [ "deadpool/rt_smol_2" "smol-comp" ];
+          "rt_tokio_1" = [ "deadpool/rt_tokio_1" "tokio-comp" ];
+          "rust_decimal" = [ "redis/rust_decimal" ];
+          "script" = [ "redis/script" ];
+          "search_unfinished" = [ "redis/search_unfinished" ];
+          "sentinel" = [ "redis/sentinel" "dep:tokio" "tokio/sync" ];
+          "serde" = [ "deadpool/serde" "dep:serde" ];
+          "smol-comp" = [ "redis/smol-comp" ];
+          "smol-native-tls-comp" = [ "redis/smol-native-tls-comp" ];
+          "smol-rustls-comp" = [ "redis/smol-rustls-comp" ];
+          "streams" = [ "redis/streams" ];
+          "tls-native-tls" = [ "redis/tls-native-tls" ];
+          "tls-rustls" = [ "redis/tls-rustls" ];
+          "tls-rustls-insecure" = [ "redis/tls-rustls-insecure" ];
+          "tls-rustls-webpki-roots" = [ "redis/tls-rustls-webpki-roots" ];
+          "token-based-authentication" = [ "redis/token-based-authentication" ];
+          "tokio-comp" = [ "redis/tokio-comp" ];
+          "tokio-native-tls-comp" = [ "redis/tokio-native-tls-comp" ];
+          "tokio-rustls-comp" = [ "redis/tokio-rustls-comp" ];
+          "uuid" = [ "redis/uuid" ];
+          "vector-sets" = [ "redis/vector-sets" ];
+        };
+        resolvedDefaultFeatures = [ "default" "rt_tokio_1" "tokio-comp" ];
+      };
+      "deadpool-runtime 0.1.4" = rec {
         crateName = "deadpool-runtime";
         version = "0.1.4";
         edition = "2021";
@@ -6707,6 +6869,39 @@ rec {
           "async-std_1" = [ "dep:async-std_1" ];
           "tokio_1" = [ "dep:tokio_1" ];
         };
+      };
+      "deadpool-runtime 0.3.1" = rec {
+        crateName = "deadpool-runtime";
+        version = "0.3.1";
+        edition = "2024";
+        sha256 = "1bibxhdq77r8kgs56xrgn8jp3rz4rv3kq2aiimxg72yxn4gzcmr6";
+        libName = "deadpool_runtime";
+        authors = [
+          "Michael P. Jung <michael.jung@terreon.de>"
+        ];
+        dependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            rename = "tokio_1";
+            optional = true;
+            features = [ "time" "rt" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            rename = "tokio_1";
+            features = [ "rt" "macros" ];
+          }
+        ];
+        features = {
+          "async-std_1" = [ "dep:async-std_1" ];
+          "smol_2" = [ "dep:smol_2_async-io" "dep:smol_2_blocking" "dep:smol_2_futures-lite" ];
+          "tokio_1" = [ "dep:tokio_1" ];
+        };
+        resolvedDefaultFeatures = [ "tokio_1" ];
       };
       "defmt" = rec {
         crateName = "defmt";
@@ -9658,6 +9853,10 @@ rec {
             features = [ "toml" ];
           }
           {
+            name = "deadpool-redis";
+            packageId = "deadpool-redis";
+          }
+          {
             name = "futures";
             packageId = "futures";
           }
@@ -9792,6 +9991,10 @@ rec {
             features = [ "serde" ];
           }
           {
+            name = "deadpool-redis";
+            packageId = "deadpool-redis";
+          }
+          {
             name = "futures-lite";
             packageId = "futures-lite";
           }
@@ -9868,6 +10071,10 @@ rec {
             name = "serde_json";
             packageId = "serde_json";
             features = [ "raw_value" ];
+          }
+          {
+            name = "sha2";
+            packageId = "sha2 0.11.0";
           }
           {
             name = "tangled-axum";
@@ -25919,6 +26126,137 @@ rec {
         };
         resolvedDefaultFeatures = [ "aws_lc_rs" "crypto" "pem" ];
       };
+      "redis" = rec {
+        crateName = "redis";
+        version = "1.7.0";
+        edition = "2024";
+        sha256 = "1vahmc2q8q3zy2157qrafkyjqq7zqj6dkpyrvnr54xkgk4dc9jra";
+        dependencies = [
+          {
+            name = "arcstr";
+            packageId = "arcstr";
+          }
+          {
+            name = "async-lock";
+            packageId = "async-lock";
+            optional = true;
+          }
+          {
+            name = "bytes";
+            packageId = "bytes";
+            optional = true;
+          }
+          {
+            name = "cfg-if";
+            packageId = "cfg-if";
+            optional = true;
+          }
+          {
+            name = "combine";
+            packageId = "combine";
+            usesDefaultFeatures = false;
+            features = [ "std" ];
+          }
+          {
+            name = "futures-util";
+            packageId = "futures-util";
+            optional = true;
+            usesDefaultFeatures = false;
+            features = [ "std" "sink" ];
+          }
+          {
+            name = "itoa";
+            packageId = "itoa";
+          }
+          {
+            name = "percent-encoding";
+            packageId = "percent-encoding";
+          }
+          {
+            name = "pin-project-lite";
+            packageId = "pin-project-lite";
+            optional = true;
+          }
+          {
+            name = "ryu";
+            packageId = "ryu";
+          }
+          {
+            name = "socket2";
+            packageId = "socket2";
+            target = { target, features }: (!(builtins.elem "wasm" target."family"));
+            features = [ "all" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            optional = true;
+            features = [ "sync" ];
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            optional = true;
+            target = { target, features }: (("wasi" == target."os" or null) && ("p2" == target."env" or null));
+            features = [ "sync" ];
+          }
+          {
+            name = "tokio-util";
+            packageId = "tokio-util";
+            optional = true;
+          }
+          {
+            name = "url";
+            packageId = "url";
+          }
+          {
+            name = "xxhash-rust";
+            packageId = "xxhash-rust";
+            features = [ "xxh3" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "rt" "macros" "rt-multi-thread" "test-util" "time" "macros" "io-util" ];
+          }
+        ];
+        features = {
+          "ahash" = [ "dep:ahash" ];
+          "aio" = [ "bytes" "dep:pin-project-lite" "dep:futures-util" "dep:tokio" "dep:tokio-util" "dep:async-lock" "tokio-util/codec" "combine/tokio" "dep:cfg-if" ];
+          "bb8" = [ "dep:bb8" ];
+          "bigdecimal" = [ "dep:bigdecimal" ];
+          "bytes" = [ "dep:bytes" ];
+          "cache-aio" = [ "aio" "dep:lru" ];
+          "cluster" = [ "dep:crc16" "dep:rand" ];
+          "cluster-async" = [ "aio" "cluster" "dep:log" "dep:futures-channel" ];
+          "connection-manager" = [ "dep:arc-swap" "dep:futures-channel" "aio" "dep:backon" ];
+          "default" = [ "acl" "streams" "geospatial" "script" "num-bigint" ];
+          "entra-id" = [ "dep:azure_identity" "dep:azure_core" "dep:base64" "token-based-authentication" "tokio-comp" ];
+          "hashbrown" = [ "dep:hashbrown" ];
+          "json" = [ "dep:serde" "serde/derive" "dep:serde_json" ];
+          "num-bigint" = [ "dep:num-bigint" ];
+          "r2d2" = [ "dep:r2d2" ];
+          "rust_decimal" = [ "dep:rust_decimal" ];
+          "script" = [ "dep:sha1_smol" ];
+          "sentinel" = [ "dep:log" "dep:rand" ];
+          "smol-comp" = [ "aio" "dep:smol" "dep:smol-timeout" "dep:async-io" ];
+          "smol-native-tls-comp" = [ "smol-comp" "dep:async-native-tls" "tls-native-tls" ];
+          "smol-rustls-comp" = [ "smol-comp" "dep:futures-rustls" "tls-rustls" ];
+          "tls-native-tls" = [ "dep:native-tls" ];
+          "tls-rustls" = [ "dep:rustls" "rustls/std" "dep:rustls-native-certs" ];
+          "tls-rustls-insecure" = [ "tls-rustls" ];
+          "tls-rustls-webpki-roots" = [ "tls-rustls" "dep:webpki-roots" ];
+          "token-based-authentication" = [ "dep:futures-util" "dep:log" "dep:backon" ];
+          "tokio-comp" = [ "aio" "tokio/net" "tokio/rt" "tokio/time" ];
+          "tokio-native-tls-comp" = [ "tokio-comp" "tls-native-tls" "dep:tokio-native-tls" ];
+          "tokio-rustls-comp" = [ "tokio-comp" "tls-rustls" "dep:tokio-rustls" ];
+          "uuid" = [ "dep:uuid" ];
+          "vector-sets" = [ "dep:serde" "serde/derive" "dep:serde_json" ];
+        };
+        resolvedDefaultFeatures = [ "aio" "bytes" "tokio-comp" ];
+      };
       "redox_syscall" = rec {
         crateName = "redox_syscall";
         version = "0.5.18";
@@ -26567,6 +26905,11 @@ rec {
             optional = true;
           }
           {
+            name = "serde_urlencoded";
+            packageId = "serde_urlencoded";
+            optional = true;
+          }
+          {
             name = "sync_wrapper";
             packageId = "sync_wrapper";
             features = [ "futures" ];
@@ -26720,7 +27063,7 @@ rec {
           "webpki-roots" = [ "dep:webpki-roots" ];
           "zstd" = [ "tower-http/decompression-zstd" ];
         };
-        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "gzip" "http2" "json" "rustls" "stream" ];
+        resolvedDefaultFeatures = [ "__rustls" "__rustls-aws-lc-rs" "__tls" "gzip" "http2" "json" "query" "rustls" "stream" ];
       };
       "resolv-conf" = rec {
         crateName = "resolv-conf";
@@ -33232,6 +33575,122 @@ rec {
         ];
 
       };
+      "tranquil-gate" = rec {
+        crateName = "tranquil-gate";
+        version = "0.0.1";
+        edition = "2024";
+        crateBin = [
+          {
+            name = "tranquil-gate";
+            path = "src/main.rs";
+            requiredFeatures = [ ];
+          }
+        ];
+        src = lib.cleanSourceWith { filter = sourceFilter;  src = ../crates/tranquil-gate; };
+        libName = "tranquil_gate";
+        dependencies = [
+          {
+            name = "anyhow";
+            packageId = "anyhow";
+          }
+          {
+            name = "axum";
+            packageId = "axum";
+            features = [ "macros" ];
+          }
+          {
+            name = "base64";
+            packageId = "base64";
+          }
+          {
+            name = "bobbin-runtime";
+            packageId = "bobbin-runtime";
+          }
+          {
+            name = "bs58";
+            packageId = "bs58";
+          }
+          {
+            name = "clap";
+            packageId = "clap";
+            features = [ "derive" "env" ];
+          }
+          {
+            name = "confique";
+            packageId = "confique";
+            usesDefaultFeatures = false;
+            features = [ "toml" ];
+          }
+          {
+            name = "jacquard-axum";
+            packageId = "jacquard-axum";
+          }
+          {
+            name = "jacquard-common";
+            packageId = "jacquard-common";
+          }
+          {
+            name = "jacquard-identity";
+            packageId = "jacquard-identity";
+            features = [ "cache" ];
+          }
+          {
+            name = "k256";
+            packageId = "k256";
+            features = [ "ecdsa" ];
+          }
+          {
+            name = "reqwest";
+            packageId = "reqwest 0.13.1";
+            usesDefaultFeatures = false;
+            features = [ "rustls" "http2" "json" "gzip" "stream" "query" ];
+          }
+          {
+            name = "serde";
+            packageId = "serde";
+            features = [ "derive" ];
+          }
+          {
+            name = "serde_json";
+            packageId = "serde_json";
+            features = [ "raw_value" ];
+          }
+          {
+            name = "tangled-axum";
+            packageId = "tangled-axum";
+          }
+          {
+            name = "tokio";
+            packageId = "tokio";
+            features = [ "macros" "rt-multi-thread" "time" "signal" "io-util" "net" "sync" ];
+          }
+          {
+            name = "tracing";
+            packageId = "tracing";
+          }
+          {
+            name = "tracing-subscriber";
+            packageId = "tracing-subscriber";
+            features = [ "env-filter" "fmt" "json" ];
+          }
+        ];
+        devDependencies = [
+          {
+            name = "tempfile";
+            packageId = "tempfile";
+          }
+          {
+            name = "tower";
+            packageId = "tower";
+            features = [ "util" "limit" "load-shed" ];
+          }
+          {
+            name = "wiremock";
+            packageId = "wiremock";
+          }
+        ];
+
+      };
       "triomphe" = rec {
         crateName = "triomphe";
         version = "0.1.16";
@@ -37730,7 +38189,7 @@ rec {
           }
           {
             name = "deadpool";
-            packageId = "deadpool";
+            packageId = "deadpool 0.12.3";
           }
           {
             name = "futures";
@@ -38003,6 +38462,19 @@ rec {
         ];
         features = {
         };
+      };
+      "xxhash-rust" = rec {
+        crateName = "xxhash-rust";
+        version = "0.8.18";
+        edition = "2018";
+        sha256 = "1xlaih71ys27aiqw79mz0gz0pscdw75sklw0mc103in74ybb3qdf";
+        libName = "xxhash_rust";
+        authors = [
+          "Douman <douman@gmx.se>"
+        ];
+        features = {
+        };
+        resolvedDefaultFeatures = [ "xxh3" ];
       };
       "yasna 0.5.2" = rec {
         crateName = "yasna";

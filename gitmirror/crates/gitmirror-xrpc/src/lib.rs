@@ -2,9 +2,11 @@ mod did_ext;
 mod diff;
 mod error;
 mod git_transport;
+mod last_commit;
 mod merge;
 pub mod metrics;
 mod routes;
+mod sniff;
 
 use std::{path::PathBuf, sync::Arc};
 
@@ -29,6 +31,7 @@ pub struct AppState {
     pub(crate) knot_policy: KnotPolicy,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) stats: Arc<diff::StatCache>,
+    pub(crate) redis: Option<deadpool_redis::Pool>,
 }
 
 impl AppState {
@@ -39,6 +42,7 @@ impl AppState {
         service_auth: service_auth::ServiceAuthConfig<Arc<Directory>>,
         knot_policy: KnotPolicy,
         clock: Arc<dyn Clock>,
+        redis: Option<deadpool_redis::Pool>,
     ) -> Self {
         let layout = Arc::new(Layout::new((*repo_base).clone()));
         Self {
@@ -48,6 +52,7 @@ impl AppState {
             knot_policy,
             clock,
             stats: Arc::default(),
+            redis,
         }
     }
 }
@@ -81,6 +86,11 @@ pub fn router(state: AppState) -> Router {
         .route("/xrpc/sh.tangled.git.temp2.mergeCheck", get(git::merge_check))
         .route("/xrpc/sh.tangled.git.mergeCommit", post(git::merge_commit))
         .route("/xrpc/org.tangled.temp.git.deleteBranch", post(git::delete_branch))
+        .route("/xrpc/org.tangled.temp.git.getBlob", get(reads::get_blob))
+        .route("/xrpc/org.tangled.temp.git.getBranch", get(reads::get_branch))
+        .route("/xrpc/org.tangled.temp.git.getEntry", get(reads::get_entry))
+        .route("/xrpc/org.tangled.temp.git.getMergeBase", get(reads::get_merge_base))
+        .route("/xrpc/org.tangled.temp.git.getTree", get(reads::get_tree))
         .layer(axum::middleware::from_fn(metrics::metrics_middleware))
         .with_state(state)
 }

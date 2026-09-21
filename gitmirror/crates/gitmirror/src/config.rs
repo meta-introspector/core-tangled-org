@@ -19,6 +19,8 @@ pub struct MirrorConfig {
     pub identity: IdentityConfig,
 
     #[config(nested)]
+    pub redis: RedisConfig,
+    #[config(nested)]
     pub knot: KnotConfig,
     #[config(nested)]
     pub log: LogConfig,
@@ -87,6 +89,12 @@ pub struct ServiceAuthConfig {
 pub struct IdentityConfig {
     #[config(env = "GITMIRROR_PLC_URL", default = "https://plc.directory")]
     pub plc_url: String,
+}
+
+#[derive(Debug, Config)]
+pub struct RedisConfig {
+    #[config(env = "GITMIRROR_REDIS_URL")]
+    pub url: Option<String>,
 }
 
 #[derive(Debug, Config)]
