@@ -13,8 +13,10 @@
 	import AccountSelector from "$lib/components/auth/AccountSelector.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Field from "$lib/components/ui/Field.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import Tooltip from "$lib/components/ui/Tooltip.svelte";
 	import FormActions from "$lib/components/settings/FormActions.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
@@ -26,6 +28,9 @@
 	}
 
 	let { layout = "stacked", cancelHref, class: className }: Props = $props();
+
+	const SUFFIX_EXPLANATION =
+		"Tangled hosts organization accounts on this domain, so every handle ends with it. You choose the part before it, and the ending stays fixed.";
 
 	const auth = getAuth();
 	const user = $derived(auth.currentUser);
@@ -93,11 +98,14 @@
 			disabled={action.loading || created !== undefined}
 			class="min-w-0 flex-1 rounded-none border-0 bg-transparent focus-within:ring-0"
 		/>
-		<div
-			class="flex shrink-0 items-center border-l border-border-default px-2 text-foreground-muted"
-		>
-			<span class="truncate">{ORG_HANDLE_SUFFIX}</span>
-		</div>
+		<Tooltip content={SUFFIX_EXPLANATION} class="shrink-0">
+			<button
+				type="button"
+				class="flex items-center border-l border-border-default px-2 text-foreground-muted"
+			>
+				<span class="truncate">{ORG_HANDLE_SUFFIX}</span>
+			</button>
+		</Tooltip>
 	</div>
 {/snippet}
 
@@ -106,10 +114,12 @@
 		<AccountSelector
 			{accounts}
 			bind:value={() => accountDid, (did) => (picked = did)}
-			label="Organization owner"
+			label={false}
 			group="organization-creation"
 			disabled={action.loading || created !== undefined}
-			class="min-w-0"
+			class="w-full min-w-0"
+			triggerClass="w-full [&>span]:w-full"
+			matchTriggerWidth
 		/>
 	{/if}
 {/snippet}
@@ -193,18 +203,25 @@
 		</div>
 	{:else}
 		<div class="flex w-full flex-col gap-2">
-			<label
+			<Field
+				label="Organization name"
+				subtitle="Pick a name for your organization."
 				for="organization-handle"
-				class="typography-paragraph-small font-bold text-foreground-default"
 			>
-				Organization name
-			</label>
-			{@render field()}
-			<p class="typography-paragraph-small text-foreground-subtle">
-				Pick a name. The account you choose will own the organization.
-			</p>
+				{#snippet children()}
+					{@render field()}
+				{/snippet}
+			</Field>
 			{#if accounts.length > 1}
-				<div class="mt-2">{@render owner()}</div>
+				<Field
+					label="Owner"
+					subtitle="The account that will own this organization."
+					class="mt-2"
+				>
+					{#snippet children()}
+						{@render owner()}
+					{/snippet}
+				</Field>
 			{/if}
 			<div class="mt-4 flex flex-col gap-4">
 				{@render feedback()}
