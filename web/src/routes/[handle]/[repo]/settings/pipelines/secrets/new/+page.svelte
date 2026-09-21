@@ -7,6 +7,7 @@
 	import Button from "$lib/components/ui/Button.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -46,7 +47,14 @@
 			<Input id="secret-name" bind:value={name} placeholder="SECRET_NAME" />
 		</FormRow>
 		<FormRow label="Value" for="secret-value">
-			<Input id="secret-value" bind:value placeholder="very important secret" />
+			<Textarea
+				id="secret-value"
+				bind:value
+				size="small"
+				resizeable
+				maxlength={4096}
+				placeholder="very important secret"
+			/>
 		</FormRow>
 	</SettingsList>
 

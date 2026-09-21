@@ -22,8 +22,8 @@ func (x *Xrpc) handleOrgTangledSecretAddSecret(w http.ResponseWriter, r *http.Re
 		writeError(w, invalidRequest(err), http.StatusBadRequest)
 		return
 	}
-	if len(input.Value) < 1 || len(input.Value) > 200 {
-		writeError(w, invalidRequest(fmt.Errorf("secret value length must be between 1 and 200")), http.StatusBadRequest)
+	if len(input.Value) < 1 || len(input.Value) > maxSecretValueLen {
+		writeError(w, invalidRequest(fmt.Errorf("secret value length must be between 1 and %d", maxSecretValueLen)), http.StatusBadRequest)
 		return
 	}
 	actor, repo, ok := x.authorizeOrgSecretRepo(w, r, input.Repo)

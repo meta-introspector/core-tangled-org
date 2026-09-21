@@ -106,7 +106,7 @@ func TestOrgSecretInputValidation(t *testing.T) {
 		"empty key":      mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Value: "value"}),
 		"long key":       mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: strings.Repeat("k", 51), Value: "value"}),
 		"empty value":    mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: valid.Key}),
-		"long value":     mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: valid.Key, Value: strings.Repeat("v", 201)}),
+		"long value":     mustJSON(t, org_tangled.SecretAddSecret_Input{Repo: repo.String(), Key: valid.Key, Value: strings.Repeat("v", 4097)}),
 	}
 	for name, body := range cases {
 		t.Run(name, func(t *testing.T) {
