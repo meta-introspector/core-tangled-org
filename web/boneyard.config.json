@@ -142,6 +142,9 @@
 		"repo-diffview--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-diffview--skeleton-fixture&viewMode=story"
 		},
+		"repo-diffview--skeleton-fixture-collapsed": {
+			"route": "/iframe.html?id=repo-diffview--skeleton-fixture-collapsed&viewMode=story"
+		},
 		"repo-difffilecard--skeleton-fixture": {
 			"route": "/iframe.html?id=repo-difffilecard--skeleton-fixture&viewMode=story"
 		},

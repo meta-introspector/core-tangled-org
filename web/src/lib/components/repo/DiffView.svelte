@@ -24,6 +24,7 @@
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import repoDiffviewSkeletonFixture from "$lib/bones/repo-diffview--skeleton-fixture.bones.json";
+	import repoDiffviewSkeletonFixtureCollapsed from "$lib/bones/repo-diffview--skeleton-fixture-collapsed.bones.json";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import ResizeHandle from "$lib/components/ui/ResizeHandle.svelte";
 	import { browser } from "$app/environment";
@@ -136,7 +137,9 @@
 </script>
 
 {#if loading && !diff}
-	<Bones capture={repoDiffviewSkeletonFixture} />
+	<Bones
+		capture={treeCollapsed ? repoDiffviewSkeletonFixtureCollapsed : repoDiffviewSkeletonFixture}
+	/>
 {:else}
 	<div bind:this={shell} class:select-none={resizing}>
 		<Card
