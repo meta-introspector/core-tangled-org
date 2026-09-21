@@ -60,7 +60,7 @@
 </script>
 
 {#if agent}
-	<div class="relative z-10 flex w-fit max-w-full flex-wrap items-center gap-2">
+	<div class="relative z-10 flex min-h-8 w-fit max-w-full flex-wrap items-center gap-2">
 		{#if progress.kind === "accepted"}
 			<span
 				class="flex items-center gap-1.5 typography-paragraph-small text-foreground-success"

@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { fn } from "storybook/test";
 	import NotificationList from "$lib/components/notifications/NotificationList.svelte";
 	import { notificationCategory } from "$lib/components/notifications/notification";
 	import { notifications } from "$lib/components/notifications/mock";
@@ -11,7 +12,7 @@
 		title: "Notifications/NotificationList",
 		component: NotificationList,
 		tags: ["autodocs"],
-		args: { notifications },
+		args: { notifications, onToggleRead: fn() },
 		parameters: { auth: true }
 	});
 </script>

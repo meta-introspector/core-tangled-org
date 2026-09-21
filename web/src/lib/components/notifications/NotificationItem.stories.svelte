@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, userEvent, waitFor, within } from "storybook/test";
+	import { expect, fn, userEvent, waitFor, within } from "storybook/test";
 	import NotificationItem from "$lib/components/notifications/NotificationItem.svelte";
 	import { notifications } from "$lib/components/notifications/mock";
 	import type { NotificationSummary } from "$lib/components/notifications/types";
@@ -16,7 +16,7 @@
 		title: "Notifications/NotificationItem",
 		component: NotificationItem,
 		tags: ["autodocs"],
-		args: { notification: mention }
+		args: { notification: mention, onToggleRead: fn() }
 	});
 
 	const read = (n: NotificationSummary): NotificationSummary => ({ ...n, read: true });
@@ -172,10 +172,10 @@
 </Story>
 
 <Story name="Every type" parameters={{ auth: true }}>
-	{#snippet template()}
+	{#snippet template(args)}
 		<div class={frame}>
 			{#each notifications as notification (notification.uri)}
-				<NotificationItem {notification} onToggleRead={() => {}} />
+				<NotificationItem {notification} onToggleRead={args.onToggleRead} />
 			{/each}
 		</div>
 	{/snippet}
