@@ -22,6 +22,7 @@ virtualisation:
 
 dependencies:
   - google-cloud-sdk
+  - docker-buildx
 
 environment:
   GCP_PROJECT: exemplary-proxy-507408-d6
@@ -30,6 +31,8 @@ environment:
   CI_SERVICE_ACCOUNT: ci-deployer-next@exemplary-proxy-507408-d6.iam.gserviceaccount.com
   IM_SERVICE_ACCOUNT: im-deployer-next@exemplary-proxy-507408-d6.iam.gserviceaccount.com
   DEPLOYMENT: tangled-dev
+  BOBBIN_CACHE: europe-north1-docker.pkg.dev/exemplary-proxy-507408-d6/tangled/bobbin-cache:buildcache
+  SVFE_CACHE: europe-north1-docker.pkg.dev/exemplary-proxy-507408-d6/tangled/svfe-cache:buildcache
   TF_VERSION: "=1.5.7"
   VITE_OAUTH_CLIENT_ID: https://svfe-next-264757501569.europe-north1.run.app/oauth-client-metadata.json
   VITE_OAUTH_REDIRECT_URI: https://svfe-next-264757501569.europe-north1.run.app/oauth/callback
@@ -53,11 +56,14 @@ steps:
     command: |
       set -eu
       tag="dev-${TANGLED_COMMIT_SHA:0:8}"
-      docker build \
+      docker-buildx build \
         --file=bobbin/containerfiles/bobbin.Containerfile \
         --tag="$REGISTRY/bobbin-next:$tag" \
-        .
-      docker push "$REGISTRY/bobbin-next:$tag"
+        --tag="$REGISTRY/bobbin-next:dev" \
+        --provenance=false \
+        --cache-from "type=registry,ref=$BOBBIN_CACHE" \
+        --cache-to "type=registry,ref=$BOBBIN_CACHE,mode=max" \
+        --push .
       echo "bobbin-next:$tag"
 
   - name: build and push svfe
@@ -70,13 +76,16 @@ steps:
       rm -rf web/static/fonts web/static/logos
       cp -fr "$out"/* web/static
 
-      docker build \
+      docker-buildx build \
         --file=web/Containerfile \
         --build-arg VITE_OAUTH_CLIENT_ID="$VITE_OAUTH_CLIENT_ID" \
         --build-arg VITE_OAUTH_REDIRECT_URI="$VITE_OAUTH_REDIRECT_URI" \
         --tag="$REGISTRY/svfe-next:$tag" \
-        web/
-      docker push "$REGISTRY/svfe-next:$tag"
+        --tag="$REGISTRY/svfe-next:dev" \
+        --provenance=false \
+        --cache-from "type=registry,ref=$SVFE_CACHE" \
+        --cache-to "type=registry,ref=$SVFE_CACHE,mode=max" \
+        --push web/
       echo "svfe-next:$tag"
 
   # reuse the last deployed blueprint here.
