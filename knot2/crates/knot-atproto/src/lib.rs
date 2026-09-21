@@ -26,11 +26,11 @@ pub mod fuzz {
     }
 
     pub fn did_document(data: &[u8]) {
-        let did = knot_types::AccountDid::new("did:plc:nel").expect("constant test did is valid");
+        let did = knot_types::AccountDid::new("did:plc:nel").expect("Constant test DID is valid");
         let _ = crate::resolve::identity_from_document(&did, data);
-        let repo_did = knot_types::RepoDid::new("did:plc:nel").expect("constant test did is valid");
+        let repo_did = knot_types::RepoDid::new("did:plc:nel").expect("Constant test DID is valid");
         let pds = knot_types::KnotServiceUrl::new("https://knot.oyster.cafe")
-            .expect("constant test url is valid");
+            .expect("Constant test URL is valid");
         let _ = crate::resolve::document_publishes_account_shape(
             &repo_did,
             data,
@@ -66,8 +66,8 @@ use knot_runtime::{
     UnixMicros,
 };
 use knot_types::{
-    AccountDid, Collection, DidRkey, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RepoDid,
-    RepoRkey, Rkey, UnixSeconds,
+    AccountDid, Collection, DidRkey, Handle, HttpStatus, KnotId, Nsid, OfferedKey, RecordRkey,
+    RepoDid, RepoRkey, Rkey, UnixSeconds,
 };
 use pubkeys::Cursor;
 use serde::{Deserialize, Serialize};
@@ -78,11 +78,15 @@ const NEGATIVE_TTL: Duration = Duration::from_secs(30);
 const STALE_TTL: Duration = Duration::from_secs(30);
 const PUBKEY_PAGE_LIMIT: u16 = 100;
 fn repo_collection() -> Nsid {
-    Nsid::new_static("sh.tangled.repo").expect("literal nsid parses")
+    Nsid::new_static("sh.tangled.repo").expect("Literal NSID parses")
 }
 const PUBKEY_MAX_PAGES: usize = 8;
 const PUBKEY_TTL: Duration = Duration::from_secs(30);
 const MAX_PUBKEY_CACHE_BYTES: u64 = 1 << 20;
+const DEF_TTL: Duration = Duration::from_secs(30);
+const MAX_DEF_CACHE_BYTES: u64 = 1 << 20;
+const MAX_REMOTE_DEF_BYTES: usize = 64 * 1024;
+const DEF_CACHE_ENTRY_OVERHEAD: u64 = 128;
 const PUBKEY_CACHE_ENTRY_OVERHEAD: u64 = 128;
 const PUBKEY_CACHE_KEY_OVERHEAD: u64 = 192;
 const MAX_IDENTITY_CACHE: usize = 4096;
@@ -96,7 +100,7 @@ pub enum AtprotoError {
     Resolve(#[from] ResolveError),
     #[error(transparent)]
     Jwt(#[from] JwtError),
-    #[error("network failure: {0}")]
+    #[error("Network failure: {0}")]
     Network(#[from] NetworkError),
     #[error("listRecords for {did} returned HTTP {status}")]
     ListRecords { did: AccountDid, status: HttpStatus },
@@ -104,17 +108,17 @@ pub enum AtprotoError {
     MalformedRecords(String),
     #[error("PDS endpoint {pds:?} isn't a usable base URL")]
     BadPdsEndpoint { pds: String },
-    #[error("service token {jti:?} has already been presented")]
+    #[error("Service token {jti:?} has already been presented")]
     Replay { jti: JwtNonce },
-    #[error("replay-protection store is full and cannot accept another nonce")]
+    #[error("Replay-protection store is full and can't accept another nonce")]
     ReplayStoreSaturated,
-    #[error("issuer {issuer} has too many live replay nonces")]
+    #[error("Issuer {issuer} has too many live replay nonces")]
     ReplayShareExhausted { issuer: AccountDid },
     #[error(transparent)]
     Identity(#[from] IdentityError),
-    #[error("plc submission for {did} returned HTTP {status}")]
+    #[error("PLC submission for {did} returned HTTP {status}")]
     PlcSubmit { did: RepoDid, status: HttpStatus },
-    #[error("plc log fetch for {did} returned HTTP {status}")]
+    #[error("PLC log fetch for {did} returned HTTP {status}")]
     PlcFetch { did: RepoDid, status: HttpStatus },
     #[error("putRecord for {subject} returned HTTP {status}")]
     PutRecord {
@@ -126,7 +130,16 @@ pub enum AtprotoError {
         owner: AccountDid,
         status: HttpStatus,
     },
-    #[error("pointer record couldn't be encoded: {0}")]
+    #[error(
+        "getRecord for label def {rkey} of {owner} returned a body that doesn't parse as a def: \
+         {reason}"
+    )]
+    MalformedDef {
+        owner: AccountDid,
+        rkey: RecordRkey,
+        reason: String,
+    },
+    #[error("Pointer record couldn't be encoded: {0}")]
     PointerEncode(String),
     #[error("putRecord response isn't a valid receipt: {0}")]
     MalformedReceipt(String),
@@ -164,6 +177,7 @@ impl AtprotoError {
             | AtprotoError::PlcFetch { .. }
             | AtprotoError::PutRecord { .. }
             | AtprotoError::GetRecord { .. }
+            | AtprotoError::MalformedDef { .. }
             | AtprotoError::PointerEncode(_)
             | AtprotoError::MalformedReceipt(_) => false,
         }
@@ -196,6 +210,15 @@ pub enum ClaimedKeys {
     Unread(Arc<AtprotoError>),
 }
 
+#[derive(Clone)]
+pub enum RemoteDef {
+    Read {
+        def: knot_record::label::Def,
+        bytes: usize,
+    },
+    Unread(Arc<AtprotoError>),
+}
+
 fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
     Weight::new(match &cached.resolution {
         ClaimedKeys::Published(keys) => keys
@@ -204,6 +227,12 @@ fn claimed_weight(cached: &Cached<ClaimedKeys>) -> Weight {
             .sum::<u64>()
             .saturating_add(PUBKEY_CACHE_ENTRY_OVERHEAD),
         ClaimedKeys::Unread(_) => PUBKEY_CACHE_ENTRY_OVERHEAD,
+    })
+}
+fn def_weight(cached: &Cached<RemoteDef>) -> Weight {
+    Weight::new(match &cached.resolution {
+        RemoteDef::Read { bytes, .. } => *bytes as u64 + DEF_CACHE_ENTRY_OVERHEAD,
+        RemoteDef::Unread(_) => DEF_CACHE_ENTRY_OVERHEAD,
     })
 }
 
@@ -216,6 +245,7 @@ pub struct Atproto<H, C> {
     identities: MokaFuture<AccountDid, Cached<Resolution>>,
     handles: MokaFuture<Handle, Cached<HandleResolution>>,
     claimed: MokaFuture<AccountDid, Cached<ClaimedKeys>>,
+    defs: MokaFuture<knot_record::label::DefRef, Cached<RemoteDef>>,
     seen_jti: Expiring<(AccountDid, JwtNonce), AccountDid, ()>,
 }
 
@@ -230,6 +260,10 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
             identities: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             handles: MokaFuture::by_count(EntryCount::new(MAX_IDENTITY_CACHE as u64)),
             claimed: MokaFuture::by_weight(Weight::new(MAX_PUBKEY_CACHE_BYTES), claimed_weight),
+            defs: MokaFuture::by_weight(
+                Weight::new(MAX_DEF_CACHE_BYTES),
+                def_weight,
+            ),
             seen_jti: Expiring::new(Quotas {
                 per_group: GroupQuota::new(MAX_JTI_PER_ISSUER),
                 total: TotalQuota::new(MAX_SEEN_JTI),
@@ -568,6 +602,104 @@ impl<H: HttpTransport, C: Clock> Atproto<H, C> {
         }
     }
 
+    pub async fn remote_def(
+        &self,
+        wanted: &knot_record::label::DefRef,
+    ) -> RemoteDef {
+        let now = self.clock.now_unix_micros();
+        let filled = self
+            .defs
+            .get_or_fill_if(
+                wanted.clone(),
+                |cached: &Cached<RemoteDef>| cached.expires_at <= now,
+                self.fill_def(wanted, now),
+            )
+            .await;
+        filled.value.resolution
+    }
+
+    async fn fill_def(
+        &self,
+        wanted: &knot_record::label::DefRef,
+        now: UnixMicros,
+    ) -> Cached<RemoteDef> {
+        match self.fetch_def(wanted).await {
+            Ok((value, bytes)) => match knot_record::label::Def::parse(value) {
+                Ok(def) => Cached {
+                    resolution: RemoteDef::Read { def, bytes },
+                    expires_at: expires(now, DEF_TTL),
+                },
+                Err(reason) => Cached {
+                    resolution: RemoteDef::Unread(Arc::new(
+                        AtprotoError::MalformedDef {
+                            owner: AccountDid::from(wanted.repo().clone()),
+                            rkey: wanted.rkey().clone(),
+                            reason: reason.to_string(),
+                        },
+                    )),
+                    expires_at: expires(now, NEGATIVE_TTL),
+                },
+            },
+            Err(error) => Cached {
+                expires_at: if error.is_transient() {
+                    now
+                } else {
+                    expires(now, NEGATIVE_TTL)
+                },
+                resolution: RemoteDef::Unread(Arc::new(error)),
+            },
+        }
+    }
+
+    async fn fetch_def(
+        &self,
+        wanted: &knot_record::label::DefRef,
+    ) -> Result<(serde_json::Value, usize), AtprotoError> {
+        let owner = AccountDid::from(wanted.repo().clone());
+        let rkey = wanted.rkey().clone();
+        let cached = self.identity(&owner).await?;
+        let collection: Nsid = Nsid::new_static(knot_record::label::LABEL_DEF_COLLECTION)
+            .expect("Literal NSID parses");
+        let url = get_record_url(&cached.value.pds, &owner, &collection, rkey.as_str())?;
+        resolve::guard_fetch_url(&url)?;
+        let response = self.http.execute(HttpRequest::get(url)).await?;
+        if !response.status.is_success() {
+            return Err(AtprotoError::GetRecord {
+                owner: owner.clone(),
+                status: HttpStatus::from(response.status),
+            });
+        }
+        if response.body.len() > MAX_REMOTE_DEF_BYTES {
+            return Err(AtprotoError::MalformedDef {
+                owner: owner.clone(),
+                rkey: rkey.clone(),
+                reason: format!(
+                    "the body is {} bytes, over the {MAX_REMOTE_DEF_BYTES} byte limit for \
+                     a label def",
+                    response.body.len()
+                ),
+            });
+        }
+        let bytes = response.body.len();
+        let decoded: serde_json::Value =
+            serde_json::from_slice(response.body.as_ref()).map_err(|error| {
+                AtprotoError::MalformedDef {
+                    owner: owner.clone(),
+                    rkey: rkey.clone(),
+                    reason: error.to_string(),
+                }
+            })?;
+        decoded
+            .get("value")
+            .cloned()
+            .map(|value| (value, bytes))
+            .ok_or_else(|| AtprotoError::MalformedDef {
+                owner: owner.clone(),
+                rkey: rkey.clone(),
+                reason: "the response is missing a value field".to_owned(),
+            })
+    }
+
     async fn read_record(
         &self,
         identity: &Identity,
@@ -826,8 +958,8 @@ fn list_records_url(
     cursor: Option<&Cursor>,
 ) -> Result<Url, AtprotoError> {
     let method: Nsid =
-        Nsid::new_static("com.atproto.repo.listRecords").expect("literal nsid parses");
-    let collection: Nsid = Nsid::new_static("sh.tangled.publicKey").expect("literal nsid parses");
+        Nsid::new_static("com.atproto.repo.listRecords").expect("Literal NSID parses");
+    let collection: Nsid = Nsid::new_static("sh.tangled.publicKey").expect("Literal NSID parses");
     let mut url = xrpc_url(pds, &method)?;
     url.query_pairs_mut()
         .append_pair("repo", did.as_str())
@@ -855,7 +987,7 @@ fn get_record_url(
     collection: &Nsid,
     rkey: &str,
 ) -> Result<Url, AtprotoError> {
-    let method: Nsid = Nsid::new_static("com.atproto.repo.getRecord").expect("literal nsid parses");
+    let method: Nsid = Nsid::new_static("com.atproto.repo.getRecord").expect("Literal NSID parses");
     let mut url = xrpc_url(pds, &method)?;
     url.query_pairs_mut()
         .append_pair("repo", owner.as_str())
@@ -976,7 +1108,7 @@ mod tests {
         assert_eq!(
             dns_hits.load(Ordering::SeqCst),
             1,
-            "a resolved handle is served from cache"
+            "A resolved handle is served from cache"
         );
     }
 
@@ -989,7 +1121,7 @@ mod tests {
                     Ok(ok(Bytes::from_static(b"did:plc:squid\n")))
                 }
                 "https://plc.directory/did:plc:squid" => Ok(ok(squid_doc(&signing))),
-                other => panic!("unexpected url {other}"),
+                other => panic!("Unexpected URL {other}"),
             })
         };
         let empty = resolver(FakeDns::new(|_| Ok(Vec::new())), well_known());
@@ -1018,7 +1150,7 @@ mod tests {
                     "did=did:plc:limpet".to_string(),
                 ])
             }),
-            FakeHttp::new(|_| panic!("resolution must stop before any fetch")),
+            FakeHttp::new(|_| panic!("Resolution must stop before any fetch")),
         );
         assert!(matches!(
             ambiguous
@@ -1072,7 +1204,7 @@ mod tests {
         assert_eq!(
             hits.load(Ordering::SeqCst),
             1,
-            "an unresolvable handle is resolved once then served from the negative cache"
+            "An unresolvable handle is resolved once, then served from the negative cache"
         );
 
         let hits = Arc::new(AtomicUsize::new(0));
@@ -1089,7 +1221,7 @@ mod tests {
         assert_eq!(
             hits.load(Ordering::SeqCst),
             2,
-            "a transient well-known status mustn't be negatively cached"
+            "A transient well-known status mustn't be negatively cached"
         );
     }
 
@@ -1450,7 +1582,128 @@ mod tests {
         assert_eq!(
             listings.load(Ordering::SeqCst),
             2,
-            "a key published after the last read will be read once the cache turn is over"
+            "A key published after the last read will be read once the cache turn is over"
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_def_costs_one_getrecord_per_ttl() {
+        let signing = signer(11);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counter = reads.clone();
+        let def = serde_json::json!({
+            "uri": "at://did:plc:squid/sh.tangled.label.definition/wontfix",
+            "cid": "bafyreihdwdhef9h1o6xtmxpgpkwp0shftvtjhu2suxcbhelperphpriljku",
+            "value": {
+                "$type": "sh.tangled.label.definition",
+                "name": "wontfix",
+                "scope": ["sh.tangled.repo.issue"],
+                "multiple": false,
+                "createdAt": "2026-09-01T00:00:00Z",
+                "valueType": {"type": "null", "format": "any"}
+            }
+        });
+        let http = FakeHttp::new(move |request| {
+            if request.url.host_str() == Some("plc.directory") {
+                return Ok(ok(squid_doc(&signing)));
+            }
+            assert!(request.url.path().ends_with("com.atproto.repo.getRecord"));
+            assert!(request.url.query().unwrap().contains("rkey=wontfix"));
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(ok(Bytes::from(serde_json::to_vec(&def).unwrap())))
+        });
+        let atproto = Atproto::new(http, clock(), knot_did(KNOT), plc());
+
+        let wontfix = wanted_def("wontfix");
+        let first = atproto.remote_def(&wontfix).await;
+        assert!(
+            matches!(&first, RemoteDef::Read { def, .. } if def.name().as_str() == "wontfix"),
+            "Def comes back read"
+        );
+        let second = atproto.remote_def(&wontfix).await;
+        assert!(matches!(&second, RemoteDef::Read { .. }));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            1,
+            "several operands on one def share a single getRecord"
+        );
+
+        atproto
+            .clock
+            .advance(DEF_TTL + Duration::from_micros(1));
+        let refreshed = atproto.remote_def(&wontfix).await;
+        assert!(matches!(&refreshed, RemoteDef::Read { .. }));
+        assert_eq!(reads.load(Ordering::SeqCst), 2);
+    }
+
+    #[tokio::test]
+    async fn unreadable_def_caches_unread_for_the_negative_ttl() {
+        let signing = signer(12);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counter = reads.clone();
+        let absent = FakeHttp::new(move |request| {
+            if request.url.host_str() == Some("plc.directory") {
+                return Ok(ok(squid_doc(&signing)));
+            }
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(status(StatusCode::NOT_FOUND, Bytes::new()))
+        });
+        let atproto = Atproto::new(absent, clock(), knot_did(KNOT), plc());
+        let gone = wanted_def("gone");
+        let first = atproto.remote_def(&gone).await;
+        assert!(matches!(&first, RemoteDef::Unread(_)));
+        let second = atproto.remote_def(&gone).await;
+        assert!(matches!(&second, RemoteDef::Unread(_)));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            1,
+            "an absent def caches unread for the negative TTL"
+        );
+
+        let bloat = serde_json::json!({
+            "uri": "at://did:plc:squid/sh.tangled.label.definition/bloat",
+            "cid": "bafyreihdwdhef9h1o6xtmxpgpkwp0shftvtjhu2suxcbhelperphpriljku",
+            "value": {
+                "$type": "sh.tangled.label.definition",
+                "name": "bloat",
+                "scope": ["sh.tangled.repo.issue"],
+                "multiple": false,
+                "createdAt": "2026-09-01T00:00:00Z",
+                "valueType": {
+                    "type": "string",
+                    "format": "any",
+                    "enum": (0..8192)
+                        .map(|index| format!("wontfix-{index}"))
+                        .collect::<Vec<_>>()
+                }
+            }
+        });
+        let signing = signer(13);
+        let reads = Arc::new(AtomicUsize::new(0));
+        let counter = reads.clone();
+        let serving = FakeHttp::new(move |request| {
+            if request.url.host_str() == Some("plc.directory") {
+                return Ok(ok(squid_doc(&signing)));
+            }
+            counter.fetch_add(1, Ordering::SeqCst);
+            Ok(ok(Bytes::from(serde_json::to_vec(&bloat).unwrap())))
+        });
+        let atproto = Atproto::new(serving, clock(), knot_did(KNOT), plc());
+        let bloat = wanted_def("bloat");
+        let first = atproto.remote_def(&bloat).await;
+        let RemoteDef::Unread(error) = &first else {
+            panic!("An oversized def comes back unread");
+        };
+        assert!(
+            matches!(&**error, AtprotoError::MalformedDef { .. }),
+            "the unread error for an oversized body is MalformedDef"
+        );
+        let second = atproto.remote_def(&bloat).await;
+        assert!(matches!(&second, RemoteDef::Unread(_)));
+        assert_eq!(
+            reads.load(Ordering::SeqCst),
+            1,
+            "the unread error caches for the negative TTL"
         );
     }
 
@@ -1970,7 +2223,7 @@ mod tests {
         atproto
             .verify_service_jwt(&mint(&signing, &bystander), &method)
             .await
-            .expect("unrelated issuer is unaffected by the hog");
+            .expect("Unrelated issuer is unaffected by the hog");
 
         atproto.clock.advance(Duration::from_secs(62));
         let after_expiry = serde_json::json!({
@@ -1980,7 +2233,7 @@ mod tests {
         atproto
             .verify_service_jwt(&mint(&signing, &after_expiry), &method)
             .await
-            .expect("hog recovers once its nonces expire from the store");
+            .expect("Hog recovers once its nonces expire from the store");
     }
 
     #[tokio::test]
@@ -2042,7 +2295,7 @@ mod tests {
         assert_eq!(
             hot_hits.load(Ordering::SeqCst),
             before,
-            "frequently resolved identity is retained through the flood"
+            "Frequently resolved identity is retained through the flood"
         );
         let novel = did("did:web:sentinel.oyster.cafe");
         atproto.resolve_identity(&novel).await.unwrap();
@@ -2050,12 +2303,12 @@ mod tests {
         assert_eq!(
             sentinel_hits.load(Ordering::SeqCst),
             1,
-            "saturated cache still admits a new entry and reuses it without a re-fetch"
+            "Saturated cache still accepts a new entry and reuses it without a re-fetch"
         );
         atproto.identities.run_pending_tasks().await;
         assert!(
             atproto.identities.entry_count().get() <= MAX_IDENTITY_CACHE as u64,
-            "cache stays bounded after eviction"
+            "Cache stays bounded after eviction"
         );
     }
 
@@ -2120,7 +2373,7 @@ mod tests {
     #[tokio::test]
     async fn a_concurrent_429_wave_gets_the_real_error_and_never_poisons_the_cache() {
         let (results, calls) = gated_wave(StatusCode::TOO_MANY_REQUESTS, Bytes::new()).await;
-        assert_eq!(calls, 1, "failing wave coalesces into one outbound fetch");
+        assert_eq!(calls, 1, "Failing wave coalesces into one outbound fetch");
         assert!(
             results.iter().all(|outcome| matches!(
                 outcome,
@@ -2145,8 +2398,8 @@ mod tests {
             .count();
         assert_eq!(
             gone, 2000,
-            "coalescing mustn't decide which callers learn the account is missing, since the \
-             callers served from the cache act on the answer the same way"
+            "Coalescing mustn't decide which callers learn the account is missing; \
+             every caller sees the same answer"
         );
     }
 
@@ -2298,7 +2551,7 @@ mod tests {
                 .get(http::header::AUTHORIZATION)
                 .and_then(|value| value.to_str().ok())
                 .and_then(|value| value.strip_prefix("Bearer "))
-                .expect("request includes a bearer service token");
+                .expect("Request includes a bearer service token");
             let parsed = knot_types::service_auth::parse_jwt(bearer).unwrap();
             assert_eq!(parsed.claims().iss.as_str(), KNOT);
             assert_eq!(parsed.claims().aud.as_str(), "did:web:pds.oyster.cafe");
@@ -2310,7 +2563,7 @@ mod tests {
             let key = knot_types::service_auth::PublicKey::from_k256_bytes(knot_public.as_bytes())
                 .unwrap();
             knot_types::service_auth::verify_signature(&parsed, &key)
-                .expect("token is signed by the knot key");
+                .expect("Token is signed by the knot key");
             let body: serde_json::Value =
                 serde_json::from_slice(request.body.as_ref().unwrap()).unwrap();
             assert_eq!(body["repo"], SQUID);

@@ -4994,6 +4994,7 @@ dependencies = [
  "k256",
  "knot-cache",
  "knot-lexicons",
+ "knot-record",
  "knot-runtime",
  "knot-types",
  "proptest",

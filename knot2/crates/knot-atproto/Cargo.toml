@@ -7,6 +7,7 @@ license.workspace = true
 
 [dependencies]
 knot-types = { workspace = true }
+knot-record = { workspace = true }
 knot-runtime = { workspace = true }
 knot-cache = { workspace = true }
 cid = { workspace = true }

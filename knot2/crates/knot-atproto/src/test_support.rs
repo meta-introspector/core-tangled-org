@@ -27,6 +27,14 @@ pub(crate) fn repo_did(value: &str) -> RepoDid {
     RepoDid::new(value).unwrap()
 }
 
+pub(crate) fn wanted_def(rkey: &str) -> knot_record::label::DefRef {
+    knot_record::label::DefRef::parse(
+        &knot_types::AtUri::new_owned(format!("at://{SQUID}/sh.tangled.label.definition/{rkey}"))
+            .unwrap(),
+    )
+    .unwrap()
+}
+
 pub(crate) fn owner_did(value: &str) -> OwnerDid {
     OwnerDid::new(value).unwrap()
 }
@@ -163,7 +171,7 @@ pub(crate) fn mint_with_header(signing: &SigningKey, header: &[u8], claims: &Val
         "{signing_input}.{}",
         URL_SAFE_NO_PAD.encode(signature.to_bytes())
     ))
-    .expect("minted token is structurally a JWT")
+    .expect("Minted token is structurally a JWT")
 }
 
 pub(crate) fn runtime_signer(seed: u64) -> K256Signer {

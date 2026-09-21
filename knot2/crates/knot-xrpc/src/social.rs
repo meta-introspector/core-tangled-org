@@ -5,6 +5,8 @@ use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::{IntoResponse, Response};
+use futures::StreamExt;
+use futures::TryStreamExt;
 use http::HeaderMap;
 use jacquard_common::types::tid::Ticker;
 use knot_acl::{KnotAcl, RepoAccess};
@@ -13,8 +15,8 @@ use knot_cob::{
 };
 use knot_cobs::{
     Comment, CommentChange, Creation, Editing, Erasure, Issue, IssueChange, IssueStateChange,
-    IssueStateCob, Reaction, ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject,
-    Transition,
+    IssueStateCob, LabelDef, LabelDefChange, LabelOp, Opening, Reaction,
+    ReactionKind, SocialBody, SocialChange, SocialCob, SocialObject, Transition,
 };
 use knot_git::Repo;
 use knot_index::{Resolved, SocialEntry};
@@ -25,6 +27,10 @@ use knot_record::comment::{
 use knot_record::issue::{
     IssueProse, IssueRecord, IssueState, IssueStateRecord, IssueTitle, MarkdownBody,
     issue_collection, issue_state_collection,
+};
+use knot_record::label::{
+    Def, DefRef, LabelDefRecord, LabelOpRecord, LabelOperand,
+    label_def_collection, label_op_collection,
 };
 use knot_record::reaction::{ReactionRecord, reaction_collection};
 use knot_resource::StructureBytes;
@@ -45,9 +51,9 @@ pub(crate) const PUT_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.putRecord";
 pub(crate) const DELETE_RECORD_ROUTE: &str = "/xrpc/com.atproto.repo.deleteRecord";
 pub(crate) const LIST_COB_VERSIONS_ROUTE: &str = "/xrpc/sh.tangled.repo.listCobVersions";
 
-const NOT_STATE_AUTHORITY: &str = "state changes belong to the issue's author or a maintainer";
+const NOT_STATE_AUTHORITY: &str = "State changes belong to the issue's author or a maintainer";
 
-const COLLABORATE_REMEDY: &str = "ask the repository owner to add you as a collaborator, or to open the contribution policy to members or anyone";
+const COLLABORATE_REMEDY: &str = "Ask the repository owner to add you as a collaborator, or to open the contribution policy to members or anyone";
 
 pub struct RecordKeys(Mutex<Ticker>);
 
@@ -135,7 +141,7 @@ fn typed<T: DeserializeOwned>(
     collection: &RecordCollection,
 ) -> Result<T, XrpcError> {
     serde_json::from_value(record).map_err(|error| {
-        XrpcError::invalid_request(format!("record for {collection} is unusable: {error}"))
+        XrpcError::invalid_request(format!("Record for {collection} is unusable: {error}"))
     })
 }
 
@@ -247,7 +253,7 @@ impl MarkupInput {
         }
         let unusable = |what: &'static str| {
             move |error| {
-                XrpcError::invalid_request(format!("comment body's {what} is unusable: {error}"))
+                XrpcError::invalid_request(format!("Comment body's {what} is unusable: {error}"))
             }
         };
         let text = MarkdownBody::new(self.text).map_err(unusable("text"))?;
@@ -342,6 +348,39 @@ impl ReactionDraft {
     }
 }
 
+fn parsed_def(record: serde_json::Value) -> Result<Def, XrpcError> {
+    Def::parse_written(record).map_err(|error| XrpcError::invalid_request(error.to_string()))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LabelOpDraft {
+    #[serde(rename = "$type", default)]
+    kind: Option<TypeName>,
+    subject: AtUri<String>,
+    #[serde(default)]
+    add: Vec<LabelOperand>,
+    #[serde(default)]
+    delete: Vec<LabelOperand>,
+    #[serde(rename = "performedAt")]
+    _performed_at: serde::de::IgnoredAny,
+    #[serde(rename = "x-tngl-editor", default)]
+    _editor: serde::de::IgnoredAny,
+}
+
+impl LabelOpDraft {
+    fn parse(
+        self,
+        written_to: &RepoDid,
+        collection: &RecordCollection,
+    ) -> Result<(RecordAddress, Vec<LabelOperand>, Vec<LabelOperand>), XrpcError> {
+        kind_matches(self.kind.as_ref(), collection)?;
+        let subject = any_target(&self.subject)?;
+        on_this_knot(&subject.repo, written_to, "subject")?;
+        Ok((subject.address, self.add, self.delete))
+    }
+}
+
 fn on_this_knot(repo: &RepoDid, written_to: &RepoDid, what: &'static str) -> Result<(), XrpcError> {
     if repo == written_to {
         return Ok(());
@@ -423,7 +462,7 @@ async fn permission<H: HttpTransport, C: Clock>(
     repo: &RepoDid,
 ) -> Result<ContributionPermission, XrpcError> {
     let policy = ready(state.index.contribution_policy(repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
+        .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     project_collaborators(state, repo).await?;
     let pds = crate::pds(state);
     let consents = state.index.consents();
@@ -432,7 +471,7 @@ async fn permission<H: HttpTransport, C: Clock>(
         .await;
     let membership = consents.of_membership(&pds, actor, state.now()).await;
     let access = RepoAccess::of(&collaboration, &membership, &policy)
-        .ok_or_else(|| XrpcError::internal("consents answered with mismatched subjects"))?;
+        .ok_or_else(|| XrpcError::internal("Consents answered with mismatched subjects"))?;
     let acl = KnotAcl::new(&state.admins, state.admission, &state.index);
     ready(knot_acl::permission_of(&acl, &access), "roll")
 }
@@ -452,7 +491,7 @@ fn next_number<H: HttpTransport, C: Clock>(
     collection: &RecordCollection,
 ) -> Result<SubjectNumber, XrpcError> {
     ready(state.index.next_subject_number(repo, collection), "social")?
-        .ok_or_else(|| XrpcError::internal("this repository has numbered past what fits"))
+        .ok_or_else(|| XrpcError::internal("This repository has numbered past what fits"))
 }
 
 fn object_at<H: HttpTransport, C: Clock>(
@@ -544,7 +583,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                     repo = %self.repo,
                     uri = %address.at_uri(self.repo),
                     %drift,
-                    "the chain stood where the projection didn't expect it, so the write reconciled the chain to the projection before answering"
+                    "Chain stood where the projection didn't expect it, so the write reconciled the chain to the projection before answering"
                 );
                 reconcile(self.state, self.git, self.repo, self.signer, self.now)
                     .and_then(|_| self.head())
@@ -565,7 +604,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
 
     fn head(&self) -> Result<CommitHead, XrpcError> {
         let tip = chain::tip(self.git)?.ok_or_else(|| {
-            XrpcError::internal("a repository that took a social write has a chain tip")
+            XrpcError::internal("A repository that took a social write has a chain tip")
         })?;
         Ok(CommitHead {
             cid: chain::commit_cid(&chain::commit_bytes(self.git, &tip)?)?.into(),
@@ -600,14 +639,14 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                 repo = %self.repo,
                 %cause,
                 commits = reconciled.commits,
-                "a social write failed after its change was committed, so the chain was \
+                "A social write failed after its change was committed, so the chain was \
                     reconciled to the projection"
             ),
             Err(error) => tracing::error!(
                 repo = %self.repo,
                 %cause,
                 %error,
-                "a social write failed after its change was committed and the reconciler failed too; the next restart reconciles"
+                "A social write failed after its change was committed and the reconciler failed too; the next restart reconciles"
             ),
         }
     }
@@ -684,10 +723,7 @@ impl<H: HttpTransport, C: Clock> Ledger<'_, H, C> {
                     )
                     .map_err(|error| match (verb, error) {
                         (Some(verb), CobError::AppendRejected { .. }) => {
-                            XrpcError::forbidden(format!(
-                                "sorry, only its author or a moderator can {verb} this {}",
-                                noun_of(address.collection())
-                            ))
+                            append_denial(B::OPENING, verb, address.collection())
                         }
                         (_, other) => other.into(),
                     })?,
@@ -784,7 +820,7 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
                         repo = %repo,
                         uri = %entry.address.at_uri(repo),
                         %version,
-                        "a live social record is missing its body in the change tree; the chain keeps its served leaf and leaves the body out"
+                        "A live social record is missing its body in the change tree; the chain keeps its served leaf and leaves the body out"
                     );
                     (leaf.and_then(RecordCid::new), None)
                 }
@@ -799,7 +835,7 @@ pub(crate) fn reconcile<H: HttpTransport, C: Clock>(
             tracing::error!(
                 repo = %repo,
                 records = serving.len(),
-                "social records exist on a repository whose chain was never enabled, so they stay off the atproto surface"
+                "Social records exist on a repository whose chain was never enabled, so they stay off the atproto surface"
             );
         }
         return Ok(Reconciled { commits: 0 });
@@ -915,6 +951,7 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
             issue_collection(),
             comment_collection(),
             reaction_collection(),
+            label_op_collection(),
         ]
         .contains(&collection)
     {
@@ -930,6 +967,10 @@ pub(crate) async fn create_record<H: HttpTransport, C: Clock>(
         comment_open(&state, &headers, &method, repo, record).await
     } else if collection == reaction_collection() {
         reaction_open(&state, &headers, &method, repo, record).await
+    } else if collection == label_def_collection() {
+        label_def_open(&state, &headers, &method, repo, rkey, record).await
+    } else if collection == label_op_collection() {
+        label_op_open(&state, &headers, &method, repo, record).await
     } else {
         Err(rejected_collection(&collection))
     }
@@ -952,12 +993,42 @@ where
         + Send
         + 'static,
 {
+    open_at(
+        state,
+        session,
+        RecordAddress::new(collection.clone(), state.rkeys.mint()),
+        parent,
+        record,
+        body,
+        admit,
+    )
+    .await
+}
+
+async fn open_at<B, H, C, F>(
+    state: &Arc<XrpcState<H, C>>,
+    session: Session,
+    address: RecordAddress,
+    parent: Option<RecordAddress>,
+    record: RecordBody,
+    body: B,
+    admit: F,
+) -> Result<Response, XrpcError>
+where
+    B: SocialBody + Send + 'static,
+    H: HttpTransport,
+    C: Clock,
+    F: FnOnce(&Ledger<'_, H, C>, &WriteContext<'_>) -> Result<Option<Written>, XrpcError>
+        + Send
+        + 'static,
+{
     let produces = record.cid();
-    let address = RecordAddress::new(collection.clone(), state.rkeys.mint());
+    let collection = address.collection().clone();
     on_repo(state, session, move |ledger, cx| {
         if let Some(answered) = admit(ledger, cx)? {
             return Ok(answered);
         }
+
         let change = SocialChange::Open {
             creation: Creation {
                 address: address.clone(),
@@ -1050,10 +1121,10 @@ fn standing_version<H: HttpTransport, C: Clock>(
 ) -> Result<(), XrpcError> {
     let serving = live_record_at(ledger, reference.address())?
         .version()
-        .ok_or_else(|| XrpcError::internal(format!("the current {what} is missing its version")))?;
+        .ok_or_else(|| XrpcError::internal(format!("The current {what} is missing its version")))?;
     if serving != reference.cid() {
         return Err(XrpcError::invalid_request(format!(
-            "the {what}'s strongRef cid is {}, but the record at {} now has version {serving}",
+            "The {what}'s strongRef CID is {}, but the record at {} now has version {serving}",
             reference.cid(),
             reference.address().at_uri(ledger.repo),
         )));
@@ -1105,10 +1176,10 @@ async fn reaction_open<H: HttpTransport, C: Clock>(
                     "social",
                 )?
                 .ok_or_else(|| {
-                    XrpcError::internal("the matching reaction is missing its address")
+                    XrpcError::internal("The matching reaction is missing its address")
                 })?;
                 let version = live_record_at(ledger, &address)?.version().ok_or_else(|| {
-                    XrpcError::internal("the matching reaction should have a version and doesn't")
+                    XrpcError::internal("The matching reaction should have a version and doesn't")
                 })?;
                 return Ok(Some(wrote(ledger.repo, &address, version, &ledger.head()?)));
             }
@@ -1122,10 +1193,11 @@ fn noun_of(collection: &RecordCollection) -> &'static str {
         knot_record::issue::ISSUE_COLLECTION => "issue",
         knot_record::comment::COMMENT_COLLECTION => "comment",
         knot_record::reaction::REACTION_COLLECTION => "reaction",
+        knot_record::label::LABEL_DEF_COLLECTION => "label def",
+        knot_record::label::LABEL_OP_COLLECTION => "label op",
         _ => "record",
     }
 }
-
 fn standing<H: HttpTransport, C: Clock>(
     ledger: &Ledger<'_, H, C>,
     address: &RecordAddress,
@@ -1190,9 +1262,17 @@ fn materialized<H: HttpTransport, C: Clock>(
     address: &RecordAddress,
     object: CobId,
 ) -> Result<(knot_cobs::SocialState, ChangeId), XrpcError> {
+    folded_at(ledger.git, address, object)
+}
+
+fn folded_at(
+    git: &Repo,
+    address: &RecordAddress,
+    object: CobId,
+) -> Result<(knot_cobs::SocialState, ChangeId), XrpcError> {
     let type_name = TypeName::new(address.collection().as_str())
         .expect("Record collection is a valid type name");
-    knot_cobs::social_state(&CobStore::new(ledger.git), &type_name, object)
+    knot_cobs::social_state(&CobStore::new(git), &type_name, object)
         .map_err(XrpcError::from)?
         .ok_or_else(|| {
             XrpcError::internal(format!(
@@ -1212,11 +1292,11 @@ fn opened_comment<H: HttpTransport, C: Clock>(
         .changes
         .into_iter()
         .next()
-        .ok_or_else(|| XrpcError::internal("a comment object's root change went missing"))?;
+        .ok_or_else(|| XrpcError::internal("A comment object's root change went missing"))?;
     match CommentChange::decode(root.payload()) {
         Ok(SocialChange::Open { body, .. }) => Ok(body),
         Ok(_) => Err(XrpcError::internal(
-            "a comment object's root change isn't the change that created it",
+            "A comment object's root change isn't the change that created it",
         )),
         Err(error) => Err(XrpcError::internal(error.to_string())),
     }
@@ -1231,16 +1311,23 @@ pub(crate) async fn put_record<H: HttpTransport, C: Clock>(
     let SwapInput { collection, .. } = &swap;
     match collection.as_str() {
         knot_record::issue::ISSUE_STATE_COLLECTION => Err(XrpcError::invalid_request(
-            "a state transition is created, never edited",
+            "A state transition is created, never edited",
         )),
         knot_record::reaction::REACTION_COLLECTION => Err(XrpcError::invalid_request(
-            "createRecord makes a reaction and deleteRecord renoves it; a reaction is never edited",
+            "createRecord makes a reaction and deleteRecord removes it; a reaction is never edited",
+        )),
+        knot_record::label::LABEL_OP_COLLECTION => Err(XrpcError::invalid_request(
+            "createRecord writes a label op and deleteRecord retracts the label op; putRecord \
+             can't edit label ops, and the current label set is the fold of the ops that stand",
         )),
         knot_record::issue::ISSUE_COLLECTION => {
             issue_put(&state, &headers, &method, swap, record).await
         }
         knot_record::comment::COMMENT_COLLECTION => {
             comment_put(&state, &headers, &method, swap, record).await
+        }
+        knot_record::label::LABEL_DEF_COLLECTION => {
+            label_def_put(&state, &headers, &method, swap, record).await
         }
         _ => Err(rejected_collection(&swap.collection)),
     }
@@ -1393,6 +1480,12 @@ pub(crate) async fn delete_record<H: HttpTransport, C: Clock>(
         knot_record::reaction::REACTION_COLLECTION => {
             erase_of::<Reaction, H, C>(&state, &headers, &method, swap).await
         }
+        knot_record::label::LABEL_DEF_COLLECTION => {
+            erase_of::<LabelDef, H, C>(&state, &headers, &method, swap).await
+        }
+        knot_record::label::LABEL_OP_COLLECTION => {
+            erase_of::<LabelOp, H, C>(&state, &headers, &method, swap).await
+        }
         _ => Err(rejected_collection(&swap.collection)),
     }
 }
@@ -1432,11 +1525,11 @@ fn current_state(store: &CobStore, object: CobId) -> Result<IssueState, XrpcErro
     let root = delta
         .changes
         .first()
-        .ok_or_else(|| XrpcError::internal("a state object has its root change"))?;
+        .ok_or_else(|| XrpcError::internal("A state object has its root change"))?;
     match IssueStateChange::decode(root.payload()).map_err(CobError::from)? {
         SocialChange::Open { body, .. } => Ok(body.state),
         SocialChange::Edit { .. } | SocialChange::Erase { .. } => Err(XrpcError::internal(
-            "a state object opens with a transition",
+            "A state object opens with a transition",
         )),
     }
 }
@@ -1459,7 +1552,7 @@ fn state_of<H: HttpTransport, C: Clock>(
                 ledger.state.index.social_object_at(ledger.repo, at),
                 "social",
             )?
-            .ok_or_else(|| XrpcError::internal("the latest transition has its object"))
+            .ok_or_else(|| XrpcError::internal("The latest transition has its object"))
             .and_then(|object| current_state(&CobStore::new(ledger.git), object))
         })
         .transpose()
@@ -1519,6 +1612,280 @@ async fn state_open<H: HttpTransport, C: Clock>(
     .await
 }
 
+const NOT_LABEL_AUTHORITY: &str = "label defs belong to the repository's owner alone";
+
+const NOT_TRIAGE_AUTHORITY: &str = "labels belong to the repository's owner and collaborators";
+
+const TRIAGE_REMEDY: &str = "ask the repository owner to add you as a collaborator";
+
+fn label_denial(opening: Opening, permission: ContributionPermission) -> XrpcError {
+    match (opening, permission.moderates().is_allowed()) {
+        (Opening::Ownership, _) => XrpcError::forbidden(NOT_LABEL_AUTHORITY),
+        (Opening::Triage, true) => XrpcError::forbidden(NOT_TRIAGE_AUTHORITY),
+        (Opening::Triage, false) => {
+            XrpcError::forbidden(format!("{NOT_TRIAGE_AUTHORITY}. {TRIAGE_REMEDY}"))
+        }
+        (Opening::Contribution | Opening::Moderation, _) => {
+            XrpcError::internal("A label denial arrived under an opening without label rules")
+        }
+    }
+}
+
+fn require_label_permission(
+    opening: Opening,
+    permission: ContributionPermission,
+) -> Result<(), XrpcError> {
+    if opening.decide(permission).is_allowed() {
+        Ok(())
+    } else {
+        Err(label_denial(opening, permission))
+    }
+}
+
+fn append_denial(opening: Opening, verb: &str, collection: &RecordCollection) -> XrpcError {
+    match opening {
+        Opening::Ownership => XrpcError::forbidden(NOT_LABEL_AUTHORITY),
+        _ => XrpcError::forbidden(format!(
+            "Sorry, only the author or a moderator can {verb} this {}",
+            noun_of(collection)
+        )),
+    }
+}
+
+async fn label_def_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    rkey: Option<RecordRkey>,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = label_def_collection();
+    let slug = rkey
+        .and_then(|rkey| rkey.as_label_key().cloned())
+        .ok_or_else(|| {
+            XrpcError::invalid_request(
+                "a label def's record key is the slug the owner chooses; send that slug \
+                 as the rkey, and a minted TID is refused",
+            )
+        })?;
+    let def = parsed_def(record)?;
+    let session = session(state, headers, method, repo).await?;
+    require_label_permission(Opening::Ownership, session.permission)?;
+    let record =
+        LabelDefRecord::new(def, session.now, session.actor.clone())?.body()?;
+    let address = RecordAddress::new(collection, RecordRkey::composed(slug));
+    open_at(
+        state,
+        session,
+        address.clone(),
+        None,
+        record,
+        LabelDef,
+        move |ledger, _| match object_at(ledger.state, ledger.repo, &address) {
+            Ok(object) => match serving_object(ledger, &address, object) {
+                Ok(Some(_)) => Err(XrpcError::conflict(format!(
+                    "a label def already stands at {}",
+                    address.at_uri(ledger.repo)
+                ))),
+                Ok(None) => Err(XrpcError::conflict(format!(
+                    "a label def was erased at {}, and an erased def's slug stays \
+                     retired while the versions stay in the change graph",
+                    address.at_uri(ledger.repo)
+                ))),
+                Err(interrupted) => Err(interrupted),
+            },
+            Err(missing) if missing.status() == http::StatusCode::NOT_FOUND => Ok(None),
+            Err(other) => Err(other),
+        },
+    )
+    .await
+}
+
+async fn label_def_put<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    swap: SwapInput,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = label_def_collection();
+    let (repo, rkey, from) = swap.edit_of(&collection)?;
+    let def = parsed_def(record)?;
+    let address = RecordAddress::new(collection, rkey);
+    let session = session(state, headers, method, repo).await?;
+    on_repo(state, session, move |ledger, cx| {
+        let (object, live) = standing(ledger, &address)?;
+        let record = LabelDefRecord::new(def, live.created_at(), cx.actor().clone())?
+            .body()?;
+        let produces = record.cid();
+        if live.version() == Some(produces) && from == produces {
+            return Ok(wrote(ledger.repo, &address, produces, &ledger.head()?));
+        }
+        let change: LabelDefChange = SocialChange::Edit {
+            editing: Editing {
+                author: cx.actor().clone(),
+                from,
+                produces,
+                edited_at: ledger.now,
+            },
+            body: LabelDef,
+        };
+        let (_, _, head) = ledger.write(
+            cx,
+            &address,
+            change,
+            Doing::Edit {
+                object,
+                from,
+                body: &record,
+            },
+        )?;
+        Ok(wrote(ledger.repo, &address, produces, &head))
+    })
+    .await
+}
+
+const DEF_FETCH_WIDTH: usize = 8;
+
+async fn remote_defs<H: HttpTransport, C: Clock>(
+    state: &XrpcState<H, C>,
+    wanted: &[DefRef],
+) -> Result<BTreeMap<DefRef, Def>, XrpcError> {
+    futures::stream::iter(wanted.to_vec())
+        .map(|wanted| async move {
+            let def = match state.atproto.remote_def(&wanted).await {
+                knot_atproto::RemoteDef::Read { def, .. } => def.clone(),
+                knot_atproto::RemoteDef::Unread(error) => {
+                    return Err(XrpcError::bad_gateway(match &*error {
+                        knot_atproto::AtprotoError::MalformedDef { .. } => format!(
+                            "the def at {wanted} doesn't parse, so the knot won't store \
+                             the citing op: {error}"
+                        ),
+                        _ => format!(
+                            "the PDS didn't serve the label def at {wanted}, so the knot \
+                             won't store the citing op: {error}"
+                        ),
+                    }));
+                }
+            };
+            Ok((wanted, def))
+        })
+        .buffered(DEF_FETCH_WIDTH)
+        .try_collect::<BTreeMap<_, _>>()
+        .await
+}
+
+fn local_def(
+    index: &Arc<knot_index::Index>,
+    layout: &knot_git::Layout,
+    wanted: &DefRef,
+) -> Result<Def, XrpcError> {
+    let repo = wanted.repo();
+    let address = RecordAddress::new(label_def_collection(), wanted.rkey().clone());
+    index.ensure_social(repo).map_err(XrpcError::from)?;
+    let object = ready(index.social_object_at(repo, &address), "social")?.ok_or_else(|| {
+        XrpcError::invalid_request(format!(
+            "this repository doesn't have a label def at {wanted}"
+        ))
+    })?;
+    let git = layout.open(repo)?;
+    let store = CobStore::new(&git);
+    let live = folded_at(&git, &address, object)?
+        .0
+        .object()
+        .filter(|live| !live.is_erased())
+        .cloned()
+        .ok_or_else(|| {
+            XrpcError::invalid_request(format!(
+                "the label def at {wanted} was deleted from this repository"
+            ))
+        })?;
+    let version = live
+        .version()
+        .ok_or_else(|| XrpcError::internal("A live def is missing a version"))?;
+    let body = tree_body(&store, address.collection(), object, version)?.ok_or_else(|| {
+        XrpcError::internal("A live def is missing the record bytes in the change tree")
+    })?;
+    let def = Def::decode(body.as_bytes()).map_err(|error| {
+        XrpcError::invalid_request(format!("The def at {wanted} doesn't parse: {error}"))
+    })?;
+    Ok(def)
+}
+
+async fn label_op_open<H: HttpTransport, C: Clock>(
+    state: &Arc<XrpcState<H, C>>,
+    headers: &HeaderMap,
+    method: &crate::Method,
+    repo: RepoDid,
+    record: serde_json::Value,
+) -> Result<Response, XrpcError> {
+    let collection = label_op_collection();
+    let (subject, adds, deletes) =
+        typed::<LabelOpDraft>(record, &collection)?.parse(&repo, &collection)?;
+    let session = session(state, headers, method, repo).await?;
+    require_label_permission(Opening::Triage, session.permission)?;
+    warm_social(state, &session.repo).await?;
+    ready(
+        state.index.social_object_at(&session.repo, &subject),
+        "social",
+    )?
+    .ok_or_else(|| {
+        XrpcError::invalid_request(format!(
+            "{} isn't a record on this knot",
+            subject.at_uri(&session.repo)
+        ))
+    })?;
+    let mut wanted: Vec<DefRef> = adds
+        .iter()
+        .chain(deletes.iter())
+        .map(|operand| operand.key().clone())
+        .collect();
+    wanted.sort_unstable();
+    wanted.dedup();
+    let index = state.index.clone();
+    let layout = state.layout.clone();
+    let (mut defs, remote) = run_blocking(move || {
+        let (local, remote): (Vec<DefRef>, Vec<DefRef>) = wanted
+            .into_iter()
+            .partition(|wanted| layout.open(wanted.repo()).is_ok());
+        let mut defs = BTreeMap::new();
+        local.iter().try_for_each(|wanted| {
+            let def = local_def(&index, &layout, wanted)?;
+            defs.insert(wanted.clone(), def);
+            Ok::<(), XrpcError>(())
+        })?;
+        Ok((defs, remote))
+    })
+    .await?;
+    defs.extend(remote_defs(state, &remote).await?);
+    let op = LabelOpRecord::new(
+        session.repo.clone(),
+        subject.clone(),
+        adds,
+        deletes,
+        session.now,
+        session.actor.clone(),
+    )
+    .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+    let record = op.body()?;
+    let body = LabelOp::applications(&op, &defs)
+        .map_err(|error| XrpcError::invalid_request(error.to_string()))?;
+    open(
+        state,
+        session,
+        collection,
+        Some(subject.clone()),
+        record,
+        body,
+        move |ledger, _| {
+            live_record_at(ledger, &subject)?;
+            Ok(None)
+        },
+    )
+    .await
+}
+
 const COB_VERSIONS_DEFAULT: usize = 100;
 
 const COB_VERSIONS_MAX: usize = 500;
@@ -1563,7 +1930,7 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
         )));
     }
     ready(state.index.ownership_of(&repo), "registry")?
-        .ok_or_else(|| XrpcError::not_found("no such repository on this knot"))?;
+        .ok_or_else(|| XrpcError::not_found("No such repository on this knot"))?;
     warm_social(&state, &repo).await?;
     let object = object_at(&state, &repo, &address)?;
     let index_state = Arc::clone(&state);
@@ -1571,7 +1938,7 @@ pub(crate) async fn list_cob_versions<H: HttpTransport, C: Clock>(
     let response_limit = state.byte_limits.response.get();
     let (limit, cursor) = (query.limit, query.cursor);
     let type_name = knot_types::TypeName::new(collection.as_str())
-        .map_err(|_| XrpcError::invalid_request("the uri's collection isn't a type name"))?;
+        .map_err(|_| XrpcError::invalid_request("The URI's collection isn't a type name"))?;
     let (versions, total) = run_blocking(move || {
         let git = index_state.layout.open(&repo)?;
         let store = CobStore::new(&git);
