@@ -177,6 +177,7 @@
 							group="topbar"
 							align="right"
 							buttonVariant="ghost"
+							triggerClass="pl-2xs"
 							variant="button"
 							size="small"
 						>
