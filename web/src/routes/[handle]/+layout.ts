@@ -43,7 +43,6 @@ export const load: LayoutLoad = async (event) => {
 		fetch: event.fetch
 	});
 	const viewerDid = parent.auth?.did;
-	const previewOrganization = event.url.searchParams.get("preview") === "organization";
 
 	// server awaits for 404s and redirects, client navigation streams for instant commit
 	const resolved = (async () => {

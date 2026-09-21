@@ -125,6 +125,8 @@
 			<Separator class="sm:hidden" />
 		</section>
 		{@render content()}
+	{:else if activeTab === "settings"}
+		{@render content()}
 	{:else}
 		<div class="p-6">{@render content()}</div>
 	{/if}

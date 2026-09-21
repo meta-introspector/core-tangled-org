@@ -1,5 +1,4 @@
 <script lang="ts">
-	import Meta from "$lib/components/seo/Meta.svelte";
 	import { page } from "$app/state";
 	import type { SettingsNavItem } from "$lib/components/settings/SettingsNav.svelte";
 	import SettingsPanel from "$lib/components/settings/SettingsPanel.svelte";
@@ -29,16 +28,15 @@
 	const active = $derived(items.some((i) => i.id === segment) ? segment : "profile");
 </script>
 
-<Meta noindex title="Organization settings" />
-
-<div class="flex w-full flex-col items-center md:px-4 md:pt-16 md:pb-32">
-	<div class="flex w-full max-w-300 flex-col">
-		{#if viewerIsOrganizationOwner}
-			<SettingsPanel {items} {active} label="Organization">
-				{@render children()}
-			</SettingsPanel>
-		{:else}
-			<EmptyState icon={Lock} message="You do not have access to these settings." />
-		{/if}
-	</div>
-</div>
+{#if viewerIsOrganizationOwner}
+	<SettingsPanel
+		{items}
+		{active}
+		label="Organization"
+		class="border-0 md:rounded-none md:border-0"
+	>
+		{@render children()}
+	</SettingsPanel>
+{:else}
+	<EmptyState icon={Lock} message="You do not have access to these settings." />
+{/if}
