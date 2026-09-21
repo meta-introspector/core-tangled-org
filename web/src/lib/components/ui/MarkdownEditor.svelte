@@ -1,33 +1,105 @@
 <script lang="ts">
-	import type { KeyboardEventHandler } from "svelte/elements";
+	import { onMount, untrack, type Component } from "svelte";
+	import type { Attachment } from "svelte/attachments";
+	import type { KeyboardEventHandler, SvelteHTMLElements } from "svelte/elements";
+	import Bold from "$icon/bold";
+	import ChevronDown from "$icon/chevron-down";
+	import Code from "$icon/code";
 	import Eye from "$icon/eye";
-	import Pencil from "$icon/pencil";
+	import ImageUp from "$icon/image-up";
+	import Italic from "$icon/italic";
+	import Link from "$icon/link";
+	import List from "$icon/list";
+	import ListOrdered from "$icon/list-ordered";
+	import ListTodo from "$icon/list-todo";
+	import SeparatorHorizontal from "$icon/separator-horizontal";
+	import SquareCode from "$icon/square-code";
+	import Strikethrough from "$icon/strikethrough";
+	import Table from "$icon/table";
 	import Button from "$lib/components/ui/Button.svelte";
-	import ButtonGroup, { segmentProps } from "$lib/components/ui/ButtonGroup.svelte";
+	import Dropdown from "$lib/components/ui/Dropdown.svelte";
+	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import MarkdownTypeahead from "$lib/components/ui/MarkdownTypeahead.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
-	import Textarea, { textareaMinHeight } from "$lib/components/ui/Textarea.svelte";
+	import Textarea from "$lib/components/ui/Textarea.svelte";
+	import Toggle from "$lib/components/ui/Toggle.svelte";
+	import Tooltip from "$lib/components/ui/Tooltip.svelte";
+	import {
+		applyEdit,
+		code,
+		codeBlock,
+		image,
+		link,
+		list,
+		separator,
+		table,
+		wrap,
+		type Edit,
+		type ListKind,
+		type Selection
+	} from "$lib/components/ui/markdownFormat";
+	import {
+		editorLine,
+		previewLine,
+		scrollEditorToLine,
+		scrollPreviewToLine
+	} from "$lib/components/ui/markdownScroll";
 	import { renderMarkup, type MarkupContext } from "$lib/markup";
 	import { enhanceCodeblocks } from "$lib/markup/highlight";
+
+	interface Tool {
+		label: string;
+		icon: Component<SvelteHTMLElements["svg"]>;
+		format: (selection: Selection) => Edit;
+		key?: string;
+		shift?: boolean;
+	}
+
+	const INLINE_TOOLS: Tool[] = [
+		{ label: "Bold", icon: Bold, key: "b", format: (s) => wrap(s, "**") },
+		{ label: "Italic", icon: Italic, key: "i", format: (s) => wrap(s, "_") },
+		{
+			label: "Strikethrough",
+			icon: Strikethrough,
+			key: "x",
+			shift: true,
+			format: (s) => wrap(s, "~~")
+		},
+		{ label: "Code", icon: Code, key: "e", format: code },
+		{ label: "Link", icon: Link, key: "k", format: link },
+		{ label: "Image", icon: ImageUp, format: image }
+	];
+
+	const BLOCK_TOOLS: Tool[] = [
+		{ label: "Code block", icon: SquareCode, format: codeBlock },
+		{ label: "Table", icon: Table, format: table },
+		{ label: "Separator", icon: SeparatorHorizontal, format: separator }
+	];
+
+	const LISTS: { kind: ListKind; label: string; icon: Tool["icon"] }[] = [
+		{ kind: "bullet", label: "Bulleted list", icon: List },
+		{ kind: "ordered", label: "Numbered list", icon: ListOrdered },
+		{ kind: "task", label: "Task list", icon: ListTodo }
+	];
 
 	interface Props {
 		value?: string;
 		markup: MarkupContext;
-		tab?: "write" | "preview";
+		preview?: boolean;
 		id?: string;
 		name?: string;
 		rows?: number;
 		placeholder?: string;
 		disabled?: boolean;
 		autofocus?: boolean;
-		// drop the textarea/preview background so the editor blends into its surroundings
 		transparent?: boolean;
 	}
 
 	let {
 		value = $bindable(""),
 		markup,
-		tab = $bindable("write"),
+		preview = $bindable(false),
 		id,
 		name,
 		rows = 12,
@@ -37,59 +109,164 @@
 		transparent = false
 	}: Props = $props();
 
+	const uid = $props.id();
+	const textareaId = $derived(id ?? `${uid}-textarea`);
+	const previewId = `${uid}-preview`;
+	const listId = `${uid}-suggestions`;
 	const surface = $derived(transparent ? "bg-transparent" : "bg-background-default");
-	const pane = `rounded border border-border-default px-2.5 py-xs ${textareaMinHeight}`;
 
-	let preview = $state<Promise<string> | null>(null);
 	let textareaEl = $state<HTMLTextAreaElement>();
+	let typeahead = $state<ReturnType<typeof MarkdownTypeahead>>();
+	let pane = $state<HTMLElement>();
+	let entryLine = 0;
+	let alignedScroll = 0;
+	let previewScrollLine: number | null = null;
+	let modifier = $state("Ctrl+");
 
-	// focus on mount (and when returning to the write tab) if requested
+	onMount(() => {
+		if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+	});
+
 	$effect(() => {
 		if (autofocus) textareaEl?.focus();
 	});
 
-	$effect(() => {
-		if (tab !== "preview") {
-			preview = null;
+	const rendered = $derived(
+		preview && value.trim()
+			? renderMarkup(value, { ...markup, sourceLines: true }).then((html) => html ?? "")
+			: null
+	);
+
+	const shortcut = (tool: Tool) =>
+		tool.key ? `${modifier}${tool.shift ? "Shift+" : ""}${tool.key.toUpperCase()}` : undefined;
+
+	const apply = (format: (selection: Selection) => Edit) => {
+		if (!textareaEl) return;
+		const { value: text, selectionStart: start, selectionEnd: end } = textareaEl;
+		applyEdit(textareaEl, format({ value: text, start, end }));
+	};
+
+	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (event) => {
+		if (typeahead?.keydown(event)) return;
+		if (!(event.metaKey || event.ctrlKey) || event.altKey) return;
+		if (event.key === "Enter") {
+			event.preventDefault();
+			event.currentTarget.form?.requestSubmit();
 			return;
 		}
-		const source = value;
-		if (!source.trim()) {
-			preview = null;
-			return;
-		}
-		preview = renderMarkup(source, markup).then((html) => html ?? "");
+		const key = event.key.toLowerCase();
+		const tool = INLINE_TOOLS.find((t) => t.key === key && !!t.shift === event.shiftKey);
+		if (!tool) return;
+		event.preventDefault();
+		apply(tool.format);
+	};
+
+	let previewShown = untrack(() => preview);
+
+	$effect.pre(() => {
+		const shown = preview;
+		untrack(() => {
+			if (shown === previewShown) return;
+			previewShown = shown;
+			typeahead?.close();
+			if (!textareaEl) return;
+			if (shown) {
+				entryLine = editorLine(textareaEl);
+				alignedScroll = 0;
+				previewScrollLine = null;
+			} else if (previewScrollLine !== null) {
+				scrollEditorToLine(textareaEl, previewScrollLine);
+			}
+		});
 	});
-	// ctrl/cmd+enter submits the enclosing form, mirroring the old htmx editor
-	const handleKeydown: KeyboardEventHandler<HTMLTextAreaElement> = (e) => {
-		if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-			e.preventDefault();
-			e.currentTarget.form?.requestSubmit();
-		}
+
+	const alignPreview: Attachment<HTMLElement> = () => {
+		untrack(() => {
+			if (!pane) return;
+			scrollPreviewToLine(pane, value, entryLine);
+			alignedScroll = pane.scrollTop;
+		});
+	};
+
+	const handlePreviewScroll = () => {
+		if (!pane) return;
+		previewScrollLine = pane.scrollTop === alignedScroll ? null : previewLine(pane, value);
+	};
+
+	const handleKeyup = (event: KeyboardEvent) => {
+		if (["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) typeahead?.refresh();
 	};
 </script>
 
-<div class="flex flex-col gap-1.5">
-	<ButtonGroup class="self-start">
+{#snippet toolButton(tool: Tool)}
+	{@const hint = shortcut(tool)}
+	<Tooltip content={hint ? `${tool.label} (${hint})` : tool.label}>
 		<Button
-			icon={Pencil}
-			{...segmentProps(tab === "write")}
-			onclick={() => (tab = "write")}
-		>
-			Write
-		</Button>
-		<Button
-			icon={Eye}
-			{...segmentProps(tab === "preview")}
-			onclick={() => (tab = "preview")}
-		>
-			Preview
-		</Button>
-	</ButtonGroup>
+			variant="ghost"
+			size="mini"
+			icon={tool.icon}
+			aria-label={tool.label}
+			aria-keyshortcuts={hint}
+			disabled={disabled || preview}
+			onclick={() => apply(tool.format)}
+		/>
+	</Tooltip>
+{/snippet}
 
-	{#if tab === "write"}
+<div
+	class={[
+		"flex flex-col overflow-hidden rounded-sm border transition-colors",
+		surface,
+		disabled
+			? "cursor-not-allowed border-border-disabled"
+			: "border-border-default focus-within:border-border-strong focus-within:ring-1 focus-within:ring-border-strong"
+	]}
+>
+	<div
+		class="flex items-center justify-between gap-md border-b border-border-default bg-background-subtle p-2xs"
+	>
+		<div
+			role="toolbar"
+			aria-label="Formatting"
+			aria-controls={textareaId}
+			class="flex min-w-0 flex-wrap items-center gap-xs"
+		>
+			{#each INLINE_TOOLS as tool (tool.label)}
+				{@render toolButton(tool)}
+			{/each}
+			<Dropdown
+				variant="button"
+				buttonVariant="ghost"
+				size="mini"
+				label="List"
+				disabled={disabled || preview}
+			>
+				{#snippet trigger()}
+					<List class="size-3 shrink-0" aria-hidden="true" />
+					<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+				{/snippet}
+				{#each LISTS as item (item.kind)}
+					<DropdownItem icon={item.icon} onclick={() => apply((s) => list(s, item.kind))}>
+						{item.label}
+					</DropdownItem>
+				{/each}
+			</Dropdown>
+			{#each BLOCK_TOOLS as tool (tool.label)}
+				{@render toolButton(tool)}
+			{/each}
+		</div>
+		<div class="flex shrink-0 items-center gap-xs px-xs">
+			<label for={previewId} class="flex items-center gap-1.5 typography-paragraph-regular">
+				<Eye class="size-3.5 shrink-0" aria-hidden="true" />
+				Preview
+			</label>
+			<Toggle id={previewId} bind:checked={preview} {disabled} />
+		</div>
+	</div>
+
+	<div class="relative flex flex-col">
 		<Textarea
-			{id}
+			id={textareaId}
 			{name}
 			{rows}
 			resizeable
@@ -97,38 +274,61 @@
 			bind:value
 			bind:element={textareaEl}
 			{disabled}
+			aria-autocomplete="list"
+			aria-controls={listId}
+			aria-activedescendant={typeahead?.activeDescendant()}
 			onkeydown={handleKeydown}
-			class={transparent ? "bg-transparent" : undefined}
+			onkeyup={handleKeyup}
+			oninput={() => typeahead?.refresh()}
+			onclick={() => typeahead?.refresh()}
+			onscroll={() => typeahead?.refresh()}
+			onblur={() => typeahead?.close()}
+			class={preview
+				? "invisible rounded-none border-0 bg-transparent focus-within:ring-0"
+				: "rounded-none border-0 bg-transparent focus-within:ring-0"}
 		/>
-	{:else}
-		<Pending>
-			{#snippet skeleton()}
-				<div
-					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
-				>
-					Rendering…
-				</div>
-			{/snippet}
-			{#snippet failed()}
-				<div
-					class={`${pane} ${surface} typography-paragraph-small text-foreground-subtle italic`}
-				>
-					Could not render preview.
-				</div>
-			{/snippet}
-			{@const html = await preview}
-			{#if html}
-				<div class={`markup ${pane} ${surface}`} use:enhanceCodeblocks={html}>
-					<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
-					{@html html}
-				</div>
-			{:else}
-				<EmptyState
-					size="inline"
-					message="Nothing to preview."
-					class={`justify-center italic ${pane} ${surface}`}
-				/>
-			{/if}
-		</Pending>
-	{/if}
+		{#if preview}
+			<div
+				bind:this={pane}
+				onscroll={handlePreviewScroll}
+				class="absolute inset-0 flex flex-col overflow-y-auto"
+			>
+				<Pending>
+					{#snippet skeleton()}
+						<div
+							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
+						>
+							Rendering…
+						</div>
+					{/snippet}
+					{#snippet failed()}
+						<div
+							class="px-2.5 py-xs typography-paragraph-small text-foreground-subtle italic"
+						>
+							Could not render preview.
+						</div>
+					{/snippet}
+					{@const html = await rendered}
+					{#if html}
+						<div
+							class="markup px-2.5 py-xs"
+							use:enhanceCodeblocks={html}
+							{@attach alignPreview}
+						>
+							<!-- eslint-disable-next-line svelte/no-at-html-tags -- sanitised in $lib/markup -->
+							{@html html}
+						</div>
+					{:else}
+						<EmptyState
+							size="inline"
+							message="Nothing to preview."
+							class="flex-1 justify-center italic"
+						/>
+					{/if}
+				</Pending>
+			</div>
+		{/if}
+	</div>
 </div>
+
+<MarkdownTypeahead bind:this={typeahead} textarea={textareaEl} {listId} />

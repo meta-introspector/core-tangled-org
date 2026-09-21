@@ -5,6 +5,7 @@ export interface MarkupContext {
 	dir?: string;
 	host?: string;
 	camo?: boolean;
+	sourceLines?: boolean;
 }
 
 const ABSOLUTE = /^[a-z][a-z0-9+.-]*:|^\/\//i;

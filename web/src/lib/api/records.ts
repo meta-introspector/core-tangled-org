@@ -89,6 +89,21 @@ export interface PullListPage {
 	items: PullListItem[];
 }
 
+export interface ListPullsFilter {
+	status?: PullState;
+	author?: string;
+	limit?: number;
+	cursor?: string;
+	order?: "asc" | "desc";
+}
+
+export const listPulls = (
+	ctx: BobbinContext,
+	subject: string,
+	filter: ListPullsFilter = {},
+	init?: XrpcRequestInit
+) => jsonGet<PullListPage>(ctx, "sh.tangled.repo.listPulls", { subject, ...filter }, init);
+
 export const getRepos = (ctx: BobbinContext, repos: readonly string[], init?: XrpcRequestInit) =>
 	jsonGet<RecordList<RepoRecord>>(ctx, "sh.tangled.repo.getRepos", { repos }, init);
 

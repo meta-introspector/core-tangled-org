@@ -87,9 +87,19 @@ const commitLinks =
 		});
 	};
 
+const sourceLines = (md: MarkdownIt): void => {
+	md.core.ruler.push("source_line", (state) => {
+		for (const token of state.tokens) {
+			if (token.map && token.nesting >= 0 && token.block && token.type !== "html_block") {
+				token.attrSet("data-line", String(token.map[0]));
+			}
+		}
+	});
+};
+
 // todo: mermaid and math still want a client side renderer, math wants mathjax
 // loaded on demand the way the appview does it
-const build = (host: string): MarkdownIt => {
+const build = (host: string, lines: boolean): MarkdownIt => {
 	const md = new MarkdownIt({
 		html: true,
 		linkify: true,
@@ -107,23 +117,25 @@ const build = (host: string): MarkdownIt => {
 		.use(mentions);
 
 	if (host) md.use(commitLinks(host));
+	if (lines) md.use(sourceLines);
 	return md;
 };
 
 const renderers = new Map<string, MarkdownIt>();
 
 // building an instance means running every plugin, so keep one per host
-const rendererFor = (host: string): MarkdownIt => {
-	let md = renderers.get(host);
+const rendererFor = (host: string, lines: boolean): MarkdownIt => {
+	const key = `${host}\n${lines}`;
+	let md = renderers.get(key);
 	if (!md) {
-		md = build(host);
-		renderers.set(host, md);
+		md = build(host, lines);
+		renderers.set(key, md);
 	}
 	return md;
 };
 
 export const renderMarkdown = async (source: string, ctx: MarkupContext): Promise<string> => {
-	const raw = rendererFor(ctx.host ?? "").render(source);
+	const raw = rendererFor(ctx.host ?? "", !!ctx.sourceLines).render(source);
 	// sanitize before highlighting so the allowlist doesn't have to allow spans
 	return highlightCodeblocks(sanitizeMarkup(raw, ctx));
 };

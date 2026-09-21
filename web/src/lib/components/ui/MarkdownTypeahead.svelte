@@ -1,0 +1,268 @@
+<script lang="ts">
+	import { onDestroy } from "svelte";
+	import getCaretCoordinates from "textarea-caret";
+	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
+	import { createBobbinClient } from "$lib/api/client";
+	import type { RepoInfo } from "$lib/components/repo/types";
+	import { TICKET_STATE_ICONS } from "$lib/components/repo/tickets/TicketStatePill.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import { tagInput } from "$lib/components/ui/TagInput.svelte";
+	import { applyEdit, findTrigger, type Trigger } from "$lib/components/ui/markdownFormat";
+	import {
+		filterTickets,
+		loadTickets,
+		suggestUsers,
+		type Suggestion,
+		type TicketSuggestion
+	} from "$lib/components/ui/markdownSuggestions";
+
+	const VIEWPORT_INSET = 8;
+	const PANEL_GAP = 4;
+	const SEARCH_DELAY = 150;
+
+	interface Props {
+		textarea?: HTMLTextAreaElement;
+		listId: string;
+	}
+
+	let { textarea, listId }: Props = $props();
+
+	const bobbinUrl = $derived(page.data.publicConfig?.bobbinUrl as string | undefined);
+	const bobbin = $derived(bobbinUrl ? createBobbinClient({ serviceUrl: bobbinUrl }) : undefined);
+	const repo = $derived(page.data.repo as Promise<RepoInfo> | RepoInfo | undefined);
+	const slots = tagInput({ size: "regular" });
+
+	let trigger = $state<Trigger | null>(null);
+	let items = $state<Suggestion[]>([]);
+	let status = $state<"loading" | "ready" | "failed">("ready");
+	let activeIndex = $state(0);
+	let position = $state<{ left: number; top?: number; bottom?: number }>({ left: 0 });
+	let panelEl = $state<HTMLElement>();
+	let dismissedAt = -1;
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let request: AbortController | undefined;
+	let tickets: Promise<TicketSuggestion[]> | undefined;
+
+	const open = $derived(
+		trigger !== null && (items.length > 0 || status !== "ready" || trigger.query !== "")
+	);
+
+	const cancel = () => {
+		if (timer !== undefined) clearTimeout(timer);
+		request?.abort();
+	};
+
+	export const close = () => {
+		cancel();
+		trigger = null;
+		items = [];
+		status = "ready";
+	};
+
+	const ticketList = () => {
+		tickets ??= Promise.resolve(repo).then((info) => {
+			if (!info?.repoDid || !bobbin) return [];
+			const url = `${page.url.origin}${resolve(`/${info.ownerHandle}/${info.name}` as "/")}`;
+			return loadTickets(bobbin, { did: info.repoDid, url });
+		});
+		tickets.catch(() => {
+			tickets = undefined;
+		});
+		return tickets;
+	};
+
+	const settle = async (controller: AbortController, pending: Promise<Suggestion[]>) => {
+		try {
+			const result = await pending;
+			if (controller.signal.aborted) return;
+			items = result;
+			status = "ready";
+		} catch {
+			if (controller.signal.aborted) return;
+			items = [];
+			status = "failed";
+		}
+	};
+
+	const search = (next: Trigger) => {
+		cancel();
+		const controller = new AbortController();
+		request = controller;
+		activeIndex = 0;
+		if (next.char === "#") {
+			status = "loading";
+			void settle(
+				controller,
+				ticketList().then((all) => filterTickets(all, next.query))
+			);
+			return;
+		}
+		if (next.query === "" || !bobbin) {
+			items = [];
+			status = "ready";
+			return;
+		}
+		const ctx = bobbin;
+		status = "loading";
+		timer = setTimeout(
+			() => void settle(controller, suggestUsers(ctx, next.query, controller.signal)),
+			SEARCH_DELAY
+		);
+	};
+
+	const place = (next: Trigger) => {
+		if (!textarea) return;
+		const caret = getCaretCoordinates(textarea, next.from);
+		const rect = textarea.getBoundingClientRect();
+		const caretTop = rect.top + caret.top - textarea.scrollTop;
+		const caretBottom = caretTop + caret.height;
+		const viewport = document.documentElement;
+		const panelHeight = panelEl?.offsetHeight ?? 0;
+		const panelWidth = panelEl?.offsetWidth ?? 0;
+		const left = Math.max(
+			VIEWPORT_INSET,
+			Math.min(
+				rect.left + caret.left - textarea.scrollLeft,
+				viewport.clientWidth - panelWidth - VIEWPORT_INSET
+			)
+		);
+		const fitsBelow = caretBottom + PANEL_GAP + panelHeight <= viewport.clientHeight;
+		position =
+			fitsBelow || caretTop < viewport.clientHeight - caretBottom
+				? { left, top: caretBottom + PANEL_GAP }
+				: { left, bottom: viewport.clientHeight - caretTop + PANEL_GAP };
+	};
+
+	export const refresh = () => {
+		const next =
+			textarea && textarea.selectionStart === textarea.selectionEnd
+				? findTrigger(textarea.value, textarea.selectionStart)
+				: null;
+		const available = next && (next.char === "#" ? repo !== undefined : bobbin !== undefined);
+		if (!next || !available || next.from === dismissedAt) {
+			if (!next || next.from !== dismissedAt) dismissedAt = -1;
+			if (trigger) close();
+			return;
+		}
+		const changed = trigger?.char !== next.char || trigger.query !== next.query;
+		trigger = next;
+		if (changed) search(next);
+		place(next);
+	};
+
+	const select = (item: Suggestion) => {
+		if (!textarea || !trigger) return;
+		const caret = trigger.from + item.insert.length;
+		applyEdit(textarea, {
+			from: trigger.from,
+			to: trigger.to,
+			insert: item.insert,
+			selectionStart: caret,
+			selectionEnd: caret
+		});
+		close();
+	};
+
+	export const activeDescendant = () =>
+		open && items[activeIndex] ? `${listId}-${activeIndex}` : undefined;
+
+	export const keydown = (event: KeyboardEvent): boolean => {
+		if (!open || !trigger) return false;
+		switch (event.key) {
+			case "ArrowDown":
+				if (items.length === 0) return false;
+				activeIndex = (activeIndex + 1) % items.length;
+				break;
+			case "ArrowUp":
+				if (items.length === 0) return false;
+				activeIndex = (activeIndex - 1 + items.length) % items.length;
+				break;
+			case "Enter":
+			case "Tab": {
+				const item = items[activeIndex];
+				if (!item) return false;
+				select(item);
+				break;
+			}
+			case "Escape":
+				event.stopPropagation();
+				dismissedAt = trigger.from;
+				close();
+				break;
+			default:
+				return false;
+		}
+		event.preventDefault();
+		return true;
+	};
+
+	$effect(() => {
+		const panel = panelEl;
+		if (!panel) return;
+		const shown = panel.matches(":popover-open");
+		if (open && !shown) panel.showPopover();
+		else if (!open && shown) panel.hidePopover();
+	});
+
+	$effect(() => {
+		if (!open || !trigger) return;
+		void items.length;
+		const current = trigger;
+		place(current);
+		const reposition = () => place(current);
+		window.addEventListener("scroll", reposition, true);
+		window.addEventListener("resize", reposition);
+		return () => {
+			window.removeEventListener("scroll", reposition, true);
+			window.removeEventListener("resize", reposition);
+		};
+	});
+
+	onDestroy(cancel);
+</script>
+
+<div
+	bind:this={panelEl}
+	popover="manual"
+	style:left="{position.left}px"
+	style:top={position.top === undefined ? "auto" : `${position.top}px`}
+	style:bottom={position.bottom === undefined ? "auto" : `${position.bottom}px`}
+	class={slots.panel({ class: "typography-paragraph-regular shadow-regular dark:shadow-none" })}
+>
+	<div id={listId} role="listbox" aria-label="Suggestions" class={slots.options()}>
+		{#if items.length > 0}
+			{#each items as item, index (item.key)}
+				<button
+					id={`${listId}-${index}`}
+					type="button"
+					role="option"
+					tabindex={-1}
+					aria-selected={index === activeIndex}
+					class={slots.option()}
+					data-active={index === activeIndex || undefined}
+					onpointerdown={(event) => event.preventDefault()}
+					onpointermove={() => (activeIndex = index)}
+					onclick={() => select(item)}
+				>
+					{#if item.kind === "user"}
+						<Avatar did={item.did} handle={item.handle} size="regular" />
+						<span class={slots.optionLabel()}>{item.handle}</span>
+					{:else}
+						{@const Icon =
+							TICKET_STATE_ICONS[item.isPull ? "pull" : "issue"][item.state]}
+						<Icon class="size-3.5 shrink-0" aria-hidden="true" />
+						<span class={slots.optionLabel()}>{item.title}</span>
+						<span class="shrink-0 text-foreground-muted">#{item.rkey}</span>
+					{/if}
+				</button>
+			{/each}
+		{:else if status === "loading"}
+			<p class={slots.empty()}>Searching…</p>
+		{:else if status === "failed"}
+			<p class={slots.empty()}>Couldn’t load suggestions</p>
+		{:else}
+			<p class={slots.empty()}>No matches</p>
+		{/if}
+	</div>
+</div>
