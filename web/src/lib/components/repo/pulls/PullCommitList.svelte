@@ -23,7 +23,8 @@
 
 	let { commits, pipelineStatuses, selection, showChangeIds = $bindable(true) }: Props = $props();
 
-	const toggleIds = () => (showChangeIds = !showChangeIds);
+	const hasChangeIds = $derived(commits.some((commit) => commit.changeId !== undefined));
+	const toggleIds = $derived(hasChangeIds ? () => (showChangeIds = !showChangeIds) : undefined);
 
 	// where row `i` sits inside a range, so the row can style its own ends
 	function band(i: number, { start, end }: Range): Band {

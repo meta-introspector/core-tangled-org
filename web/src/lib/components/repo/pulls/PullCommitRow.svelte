@@ -72,7 +72,7 @@
 			{onclick}
 		></button>
 	{/if}
-	{#if changeId}
+	{#if ontoggleIds}
 		<!-- a span, not a button: chromium refuses to select text inside a button, and the id
 		     has to be selectable to be copied -->
 		<span
