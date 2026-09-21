@@ -1,0 +1,3 @@
+disallowed-methods = [
+  { path = "tokio::task::spawn_blocking", reason = "use crate::metrics::blocking so the pool gauges stay accurate" },
+]

@@ -26,7 +26,7 @@ use tokio::time::timeout;
 use tracing::{info, warn};
 
 use crate::did_ext::DidDocumentExt as _;
-use crate::{AppState, KnotPolicy, diff, error::XrpcError};
+use crate::{AppState, KnotPolicy, diff, error::XrpcError, metrics::BlockingKind};
 
 const DEFAULT_LIMIT: u32 = 50;
 const MAX_LIMIT: u32 = 100;
@@ -460,7 +460,7 @@ pub(crate) async fn get_blame(
     tracing::Span::current().record("repo", args.repo.as_str());
     let repo_path = state.layout.repo_path(&args.repo);
     let deadline = Instant::now() + BLAME_TIMEOUT;
-    let task = tokio::task::spawn_blocking(move || {
+    let task = crate::metrics::blocking(BlockingKind::Git, move || {
         get_blame_inner(
             &repo_path,
             args.r#ref.as_ref(),
@@ -510,15 +510,17 @@ pub(crate) async fn get_diff(
     let base = find_diff_base(&scratch, args.base_commit.as_ref())?;
     let head = find_commit(&scratch, args.head_commit.as_ref())?;
 
-    tokio::task::spawn_blocking(move || get_diff_inner(&scratch, base, head))
-        .await
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
-        .map(|diffs| {
-            XrpcResponse(get_diff::GetDiffOutput {
-                diffs,
-                extra_data: Default::default(),
-            })
+    crate::metrics::blocking(BlockingKind::Git, move || {
+        get_diff_inner(&scratch, base, head)
+    })
+    .await
+    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .map(|diffs| {
+        XrpcResponse(get_diff::GetDiffOutput {
+            diffs,
+            extra_data: Default::default(),
         })
+    })
 }
 
 fn get_interdiff_inner(
@@ -563,7 +565,7 @@ pub(crate) async fn get_interdiff(
         .layout
         .open_scratch(&[&args.head_repo, &args.base_repo])?;
 
-    tokio::task::spawn_blocking(move || {
+    crate::metrics::blocking(BlockingKind::Git, move || {
         get_interdiff_inner(
             &scratch,
             (from_base_id, from_head_id),
@@ -692,15 +694,17 @@ pub(crate) async fn list_commits(
     })?;
 
     let stats = state.stats.clone();
-    tokio::task::spawn_blocking(move || list_commits_inner(&repo, &stats, args))
-        .await
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
-        .map(|commits| {
-            XrpcResponse(list_commits::ListCommitsOutput {
-                commits,
-                extra_data: Default::default(),
-            })
+    crate::metrics::blocking(BlockingKind::Git, move || {
+        list_commits_inner(&repo, &stats, args)
+    })
+    .await
+    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .map(|commits| {
+        XrpcResponse(list_commits::ListCommitsOutput {
+            commits,
+            extra_data: Default::default(),
         })
+    })
 }
 
 #[axum::debug_handler]
@@ -717,11 +721,13 @@ pub(crate) async fn merge_check(
     let target = find_commit(&scratch, params.target_commit.as_ref())?;
     let source = find_commit(&scratch, params.source_commit.as_ref())?;
 
-    tokio::task::spawn_blocking(move || crate::merge::merge_check(&scratch, target, source))
-        .await
-        .map_err(|e| XrpcError::Internal(e.to_string()))?
-        .map(XrpcResponse)
-        .map_err(|e| XrpcError::Internal(e.to_string()))
+    crate::metrics::blocking(BlockingKind::Git, move || {
+        crate::merge::merge_check(&scratch, target, source)
+    })
+    .await
+    .map_err(|e| XrpcError::Internal(e.to_string()))?
+    .map(XrpcResponse)
+    .map_err(|e| XrpcError::Internal(e.to_string()))
 }
 
 #[axum::debug_handler]
@@ -768,7 +774,7 @@ pub(crate) async fn merge_commit(
     // loose connection between handshake & git-receive-pack calls.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let (merged, statuses) = tokio::task::spawn_blocking(move || {
+    let (merged, statuses) = crate::metrics::blocking(BlockingKind::Transport, move || {
         // 3. merge
         let merged = match merge_style {
             MergeStyle::Rebase => scratch.rebase(source_commit_id, target_commit_id, committer),
@@ -871,7 +877,7 @@ pub(crate) async fn delete_branch(
     // NOTE: see note from `merge_commit()`.
     // TODO(boltless): implement `gix_transport::async_io_send` or something like that.
     let runtime = tokio::runtime::Handle::current();
-    let statuses = tokio::task::spawn_blocking(move || {
+    let statuses = crate::metrics::blocking(BlockingKind::Transport, move || {
         let mut transport = crate::git_transport::HttpTransport::new(http, remote.clone(), token);
         let mut session = runtime
             .block_on(gix_receive_pack::Session::handshake(

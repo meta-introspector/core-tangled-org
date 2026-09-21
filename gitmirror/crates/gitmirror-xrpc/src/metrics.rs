@@ -41,6 +41,64 @@ fn describe_metrics() {
         "gitmirror_xrpc_in_flight",
         "Number of XRPC requests currently being handled"
     );
+    metrics::describe_gauge!(
+        "gitmirror_blocking_queued",
+        "Tasks waiting for a thread on the blocking pool"
+    );
+    metrics::describe_gauge!(
+        "gitmirror_blocking_running",
+        "Tasks currently occupying a thread on the blocking pool"
+    );
+    metrics::describe_histogram!(
+        "gitmirror_blocking_queue_wait_seconds",
+        "Time a task spent waiting for a blocking-pool thread"
+    );
+}
+
+#[derive(Clone, Copy)]
+pub(crate) enum BlockingKind {
+    Git,
+    Transport,
+}
+
+impl BlockingKind {
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::Git => "git",
+            Self::Transport => "transport",
+        }
+    }
+}
+
+struct RunningGuard(&'static str);
+
+impl Drop for RunningGuard {
+    fn drop(&mut self) {
+        gauge!("gitmirror_blocking_running", "kind" => self.0).decrement(1);
+    }
+}
+
+pub(crate) async fn blocking<T>(
+    kind: BlockingKind,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, tokio::task::JoinError>
+where
+    T: Send + 'static,
+{
+    let kind = kind.as_str();
+    let queued_at = Instant::now();
+    gauge!("gitmirror_blocking_queued", "kind" => kind).increment(1);
+
+    #[allow(clippy::disallowed_methods)]
+    tokio::task::spawn_blocking(move || {
+        gauge!("gitmirror_blocking_queued", "kind" => kind).decrement(1);
+        histogram!("gitmirror_blocking_queue_wait_seconds", "kind" => kind)
+            .record(queued_at.elapsed().as_secs_f64());
+        gauge!("gitmirror_blocking_running", "kind" => kind).increment(1);
+        let _running = RunningGuard(kind);
+        f()
+    })
+    .await
 }
 
 pub fn router() -> Router {
