@@ -1,0 +1,52 @@
+import type {} from "@atcute/lexicons";
+import * as v from "@atcute/lexicons/validations";
+import type {} from "@atcute/lexicons/ambient";
+import * as ShTangledGitDefs from "../../../../sh/tangled/git/defs.js";
+
+const _mainSchema = /*#__PURE__*/ v.query("org.tangled.temp.git.getBranch", {
+  params: /*#__PURE__*/ v.object({
+    /**
+     * Branch name to get information for
+     */
+    name: /*#__PURE__*/ v.string(),
+    /**
+     * DID of the repository
+     */
+    repo: /*#__PURE__*/ v.didString(),
+  }),
+  output: {
+    type: "lex",
+    schema: /*#__PURE__*/ v.object({
+      get author() {
+        return ShTangledGitDefs.signatureSchema;
+      },
+      /**
+       * Latest commit hash on this branch
+       */
+      hash: /*#__PURE__*/ v.string(),
+      /**
+       * Latest commit message
+       */
+      message: /*#__PURE__*/ v.string(),
+      /**
+       * Branch name
+       */
+      name: /*#__PURE__*/ v.string(),
+    }),
+  },
+});
+
+type main$schematype = typeof _mainSchema;
+
+export interface mainSchema extends main$schematype {}
+
+export const mainSchema = _mainSchema as mainSchema;
+
+export interface $params extends v.InferInput<mainSchema["params"]> {}
+export interface $output extends v.InferXRPCBodyInput<mainSchema["output"]> {}
+
+declare module "@atcute/lexicons/ambient" {
+  interface XRPCQueries {
+    "org.tangled.temp.git.getBranch": mainSchema;
+  }
+}
