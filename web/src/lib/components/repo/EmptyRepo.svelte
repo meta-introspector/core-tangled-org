@@ -4,6 +4,7 @@
 	import { createBobbinClient } from "$lib/api/client";
 	import { count } from "$lib/api/count";
 	import { createLoad } from "$lib/action.svelte";
+	import StepMarker from "$lib/components/ui/StepMarker.svelte";
 	import type { RepoInfo } from "$lib/components/repo/types";
 
 	interface Props {
@@ -61,11 +62,7 @@
 </script>
 
 {#snippet bullet(n: number)}
-	<span
-		class="mr-2 inline-flex size-5 shrink-0 items-center justify-center rounded-full bg-background-inset align-middle typography-monospace-small"
-	>
-		{n}
-	</span>
+	<StepMarker class="mr-2 inline-flex align-middle">{n}</StepMarker>
 {/snippet}
 
 {#snippet codeBlock(lines: string[])}

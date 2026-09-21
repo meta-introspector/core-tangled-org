@@ -10,7 +10,6 @@
 			body: "max-w-md typography-paragraph-small text-foreground-muted",
 			steps: "flex max-w-md flex-col gap-3 text-left",
 			step: "flex items-start gap-3",
-			badge: "flex size-6 shrink-0 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-semibold text-foreground-default",
 			stepBody: "typography-paragraph-small text-foreground-muted",
 			link: "text-foreground-default underline hover:no-underline"
 		}
@@ -21,6 +20,7 @@
 	import { resolve } from "$app/paths";
 	import { getAuth } from "$lib/auth.svelte";
 	import Layers2 from "$icon/layers-2";
+	import StepMarker from "$lib/components/ui/StepMarker.svelte";
 	import type { Snippet } from "svelte";
 
 	interface Props {
@@ -39,7 +39,7 @@
 
 {#snippet step(index: number, body: Snippet)}
 	<li class={classes.step()}>
-		<span class={classes.badge()}>{index}</span>
+		<StepMarker class="shrink-0">{index}</StepMarker>
 		<span class={classes.stepBody()}>{@render body()}</span>
 	</li>
 {/snippet}

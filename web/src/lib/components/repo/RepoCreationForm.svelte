@@ -40,6 +40,7 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import Radio from "$lib/components/ui/Radio.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import StepMarker from "$lib/components/ui/StepMarker.svelte";
 
 	interface Props {
 		initial: Omit<RepoCreationValues, "knot" | "spindle">;
@@ -110,14 +111,10 @@
 	}}
 >
 	<div class="relative flex gap-4 border-l border-border-default pb-10 pl-6">
-		<div
-			class="absolute top-0 -left-3 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
-		>
-			1
-		</div>
+		<StepMarker class="absolute top-0 -left-3">1</StepMarker>
 		<div class="flex-1">
 			<h2 class="typography-paragraph-large font-medium text-foreground-default">Details</h2>
-			<p class="mb-4 typography-paragraph-small text-foreground-subtle">
+			<p class="mb-4 typography-paragraph-small text-foreground-muted">
 				Basic repository information.
 			</p>
 			<div class="space-y-4">
@@ -145,7 +142,7 @@
 							class="flex-1 md:rounded-l-none md:rounded-r"
 						/>
 					</div>
-					<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+					<p class="mt-1 typography-paragraph-small text-foreground-muted">
 						Choose a unique, descriptive name. Use letters, numbers, periods,
 						underscores, and hyphens.
 					</p>
@@ -165,7 +162,7 @@
 						maxlength={140}
 						bind:value={description}
 					/>
-					<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+					<p class="mt-1 typography-paragraph-small text-foreground-muted">
 						{[...description].length}/140 characters
 					</p>
 				</div>
@@ -174,16 +171,12 @@
 	</div>
 
 	<div class="relative flex gap-4 border-l border-border-default pb-10 pl-6">
-		<div
-			class="absolute top-0 -left-3 flex size-6 items-center justify-center rounded-full bg-background-inset typography-paragraph-small font-medium text-foreground-muted"
-		>
-			2
-		</div>
+		<StepMarker class="absolute top-0 -left-3">2</StepMarker>
 		<div class="flex-1">
 			<h2 class="typography-paragraph-large font-medium text-foreground-default">
 				Configuration
 			</h2>
-			<p class="mb-4 typography-paragraph-small text-foreground-subtle">
+			<p class="mb-4 typography-paragraph-small text-foreground-muted">
 				Repository settings and hosting.
 			</p>
 			<div class="space-y-4">
@@ -201,7 +194,7 @@
 							bind:value={defaultBranch}
 							required
 						/>
-						<p class="mt-1 typography-paragraph-small text-foreground-subtle">
+						<p class="mt-1 typography-paragraph-small text-foreground-muted">
 							The primary branch where development happens. Common choices are "main"
 							or "master".
 						</p>
@@ -230,7 +223,7 @@
 							{/each}
 						{/if}
 					</div>
-					<p class="mt-2 typography-paragraph-small text-foreground-subtle">
+					<p class="mt-2 typography-paragraph-small text-foreground-muted">
 						A knot hosts repository data and handles Git operations. You can also
 						<a href={resolve("/settings/knots")} class="underline"
 							>register your own knot</a
@@ -245,13 +238,9 @@
 		<summary
 			class="relative flex cursor-pointer list-none items-center gap-4 border-l border-border-default pl-6"
 		>
-			<div class="absolute top-1/2 -left-3 -translate-y-1/2">
-				<div
-					class="flex size-6 items-center justify-center rounded-full bg-background-inset text-foreground-muted"
-				>
-					<Plus class="size-4" aria-hidden="true" />
-				</div>
-			</div>
+			<StepMarker class="absolute top-1/2 -left-3 -translate-y-1/2">
+				<Plus class="size-4" aria-hidden="true" />
+			</StepMarker>
 			<div class="flex-1">
 				<h2 class="typography-paragraph-large font-medium text-foreground-default">
 					Advanced
@@ -282,7 +271,7 @@
 						{/each}
 					{/await}
 				</div>
-				<p class="mt-2 typography-paragraph-small text-foreground-subtle">
+				<p class="mt-2 typography-paragraph-small text-foreground-muted">
 					A spindle runs your CI workflows. You can also
 					<a href={resolve("/settings/spindles")} class="underline"
 						>register your own spindle</a
