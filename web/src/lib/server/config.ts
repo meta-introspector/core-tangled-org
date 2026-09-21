@@ -27,6 +27,8 @@ export type WebConfig = {
 	camoSecret: string;
 	avatarSecret: string;
 	moderationServiceDid: string;
+	primaryKnotHostname: string;
+	primarySpindleHostname: string;
 	turnstileSiteKey: string;
 	/** see SSR_DIFF_MAX_BYTES */
 	ssrDiffMaxBytes: number;
@@ -40,6 +42,8 @@ export type PublicWebConfig = Pick<
 	| "deliberiUrl"
 	| "sitesDomain"
 	| "moderationServiceDid"
+	| "primaryKnotHostname"
+	| "primarySpindleHostname"
 	| "turnstileSiteKey"
 	| "ssrDiffMaxBytes"
 	| "ogreUrl"
@@ -62,6 +66,8 @@ type WebConfigEnv = {
 	AVATAR_SHARED_SECRET?: string;
 	OGRE_URL?: string;
 	MODERATION_SERVICE_DID?: string;
+	PRIMARY_KNOT?: string;
+	PRIMARY_SPINDLE?: string;
 	TURNSTILE_SITE_KEY?: string;
 	/** diff payloads above this many bytes are not buffered through the ssr
 	 * worker; the page refetches them from the browser instead. "0" disables */
@@ -80,6 +86,8 @@ export const resolveConfig = (values: WebConfigEnv): WebConfig => ({
 	camoSecret: values.CAMO_SHARED_SECRET?.trim() ?? "",
 	avatarSecret: values.AVATAR_SHARED_SECRET?.trim() ?? "",
 	moderationServiceDid: values.MODERATION_SERVICE_DID?.trim() ?? "",
+	primaryKnotHostname: values.PRIMARY_KNOT?.trim() ?? "knot1.tangled.sh",
+	primarySpindleHostname: values.PRIMARY_SPINDLE?.trim() ?? "spindle.tangled.sh",
 	turnstileSiteKey: values.TURNSTILE_SITE_KEY?.trim() ?? "",
 	ssrDiffMaxBytes: bytes(values.SSR_DIFF_MAX_BYTES, 5 * 1024 * 1024)
 });
@@ -97,6 +105,8 @@ export const getPublicConfig = (): PublicWebConfig => {
 		deliberiUrl: config.deliberiUrl,
 		sitesDomain: config.sitesDomain,
 		moderationServiceDid: config.moderationServiceDid,
+		primaryKnotHostname: config.primaryKnotHostname,
+		primarySpindleHostname: config.primarySpindleHostname,
 		turnstileSiteKey: config.turnstileSiteKey,
 		ssrDiffMaxBytes: config.ssrDiffMaxBytes,
 		ogreUrl: config.ogreUrl,

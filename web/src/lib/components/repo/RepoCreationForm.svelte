@@ -25,6 +25,7 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { page } from "$app/state";
 	import type { Component } from "svelte";
 	import { untrack } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
@@ -79,8 +80,9 @@
 					.catch(() => NOTHING_SAVED)
 			: Promise.resolve(NOTHING_SAVED);
 		preferences = loading;
-		void loading.then(({ knots }) => {
+		void loading.then(({ knots: saved }) => {
 			if (!current) return;
+			const knots = makeKnotList(saved);
 			if (!knots.includes(selectedKnot)) selectedKnot = knots[0] ?? "";
 		});
 		return () => {
@@ -103,6 +105,15 @@
 		);
 		await goto(resolve(`/${repo.ownerHandle}/${repo.name}` as "/"));
 	});
+
+	const makeKnotList = (knots: string[] = []): string[] => [
+		...new Set([page.data.publicConfig?.primaryKnotHostname ?? "", ...knots].filter(Boolean))
+	];
+	const makeSpindleList = (spindles: string[] = []): string[] => [
+		...new Set(
+			[page.data.publicConfig?.primarySpindleHostname ?? "", ...spindles].filter(Boolean)
+		)
+	];
 </script>
 
 <form
@@ -211,7 +222,7 @@
 						{#await preferences}
 							<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 						{:then saved}
-							{#each saved.knots as knot (knot)}
+							{#each makeKnotList(saved.knots) as knot (knot)}
 								<div>
 									<Radio value={knot} bind:group={selectedKnot} name="knot">
 										{knot}
@@ -264,7 +275,7 @@
 					{#await preferences}
 						<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
 					{:then saved}
-						{#each saved.spindles as spindle (spindle)}
+						{#each makeSpindleList(saved.spindles) as spindle (spindle)}
 							<div>
 								<Radio value={spindle} bind:group={selectedSpindle} name="spindle">
 									{spindle}

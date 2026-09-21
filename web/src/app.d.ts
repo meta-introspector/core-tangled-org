@@ -17,6 +17,8 @@ declare global {
 				deliberiUrl: string;
 				sitesDomain: string;
 				moderationServiceDid: string;
+				primaryKnotHostname: string;
+				primarySpindleHostname: string;
 				turnstileSiteKey: string;
 				camoEnabled: boolean;
 				// when the server defers the diff fetch to the browser
