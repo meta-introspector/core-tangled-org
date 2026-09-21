@@ -20,6 +20,8 @@
 
 <Story name="Skeleton fixture" args={{ deps, diff: skeletonDiff }} />
 
+<Story name="Skeleton fixture collapsed" args={{ deps, diff: skeletonDiff, treeCollapsed: true }} />
+
 <Story
 	name="Failed to load"
 	args={{ diff: undefined, error: "Failed to load diff: gitmirror returned 500." }}

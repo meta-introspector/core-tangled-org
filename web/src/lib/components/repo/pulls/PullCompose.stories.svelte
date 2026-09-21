@@ -2,7 +2,20 @@
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, userEvent, within } from "storybook/test";
 	import PullCompose from "$lib/components/repo/pulls/PullCompose.svelte";
+	import PullComposeRoute from "$routes/[handle]/[repo]/pulls/new/+page.svelte";
+	import type { ComponentProps } from "svelte";
 	import type { ComposeData } from "$lib/api/pullCompose";
+	import {
+		base,
+		bobbinUrl,
+		knotMirrorUrl,
+		mockPullFetch,
+		pullCommits,
+		sourceBranch,
+		sourceRepoDid,
+		targetBranch,
+		type PullFetchOptions
+	} from "$fixtures/pull";
 
 	const branch = (name: string, isDefault = false) => ({
 		reference: { name, hash: "d34db33fd34db33fd34db33fd34db33fd34db33f" },
@@ -13,40 +26,49 @@
 	});
 
 	const compose: ComposeData = {
-		commits: [
-			{
-				hash: "d34db33fd34db33fd34db33fd34db33fd34db33f",
-				shortHash: "d34db33",
-				subject: "compose: add account selector to the action row",
-				body: "",
-				authorName: "alice",
-				authorEmail: "alice@example.com",
-				when: "2026-08-12T12:00:00Z"
-			}
-		],
+		commits: pullCommits,
 		commitsError: "",
-		mergeBase: "abc123abc123abc123abc123abc123abc123abc1",
+		mergeBase: base,
 		sourceRepoPath: "alice.pds.tngl.boltless.dev/core",
-		branches: [{ name: "main", hash: "abc123", isDefault: true }],
-		sourceBranches: [branch("feature/compose-selector")],
-		forkBranches: [branch("feature/compose-selector")],
+		branches: [{ name: targetBranch, hash: "abc123", isDefault: true }],
+		sourceBranches: [branch(sourceBranch)],
+		forkBranches: [branch(sourceBranch)],
 		forks: [
 			{
 				uri: "at://did:plc:alice/sh.tangled.repo/3m2k1",
-				repoDid: "did:plc:alice",
+				repoDid: sourceRepoDid,
 				name: "core",
 				knot: "knot.example.test"
 			}
 		],
 		source: "fork",
-		sourceBranch: "feature/compose-selector",
-		targetBranch: "main",
-		fork: "did:plc:alice",
+		sourceBranch,
+		targetBranch,
+		fork: sourceRepoDid,
 		patch: "",
-		sourceRepoDid: "did:plc:alice",
+		sourceRepoDid,
 		sourceKnot: "knot.example.test",
 		showDetails: true,
 		prefillError: ""
+	};
+
+	const repo = {
+		uri: "at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.repo/3abc",
+		rkey: "3abc",
+		name: "core",
+		ownerDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
+		ownerHandle: "tangled.org",
+		repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
+		knot: "knot.example.test",
+		defaultBranch: Promise.resolve("main")
+	};
+
+	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
+		const original = window.fetch;
+		window.fetch = mockPullFetch((parameters.pullFetch ?? {}) as PullFetchOptions);
+		return () => {
+			window.fetch = original;
+		};
 	};
 
 	const { Story } = defineMeta({
@@ -57,25 +79,48 @@
 			ownerHandle: "tangled.org",
 			repoName: "core",
 			repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
-			repo: {
-				uri: "at://did:plc:wshs7t2adsemcrrd4snkeqli/sh.tangled.repo/3abc",
-				rkey: "3abc",
-				name: "core",
-				ownerDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
-				ownerHandle: "tangled.org",
-				repoDid: "did:plc:wshs7t2adsemcrrd4snkeqli",
-				knot: "knot.example.test",
-				defaultBranch: Promise.resolve("main")
-			},
-			bobbinUrl: "https://bobbin.example.test",
-			knotMirrorUrl: "https://mirror.example.test",
+			repo,
+			bobbinUrl,
+			knotMirrorUrl,
 			markup: { repo: "tangled.org/core", ref: "main", host: "tangled.org" },
 			compose
-		}
+		},
+		beforeEach: installFetchMock
 	});
+
+	const pendingRouteData = {
+		repo,
+		compose: new Promise<ComposeData>(() => {}),
+		publicConfig: { bobbinUrl, knotMirrorUrl }
+	} as unknown as ComponentProps<typeof PullComposeRoute>["data"];
 </script>
 
 <Story name="Default" parameters={{ auth: { accounts: 2 } }}>
+	{#snippet template(args)}
+		<PullCompose {...args} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Pending"
+	parameters={{ auth: { accounts: 2 } }}
+	play={async ({ canvasElement }) => {
+		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+	}}
+>
+	{#snippet template()}
+		<PullComposeRoute data={pendingRouteData} />
+	{/snippet}
+</Story>
+
+<Story
+	name="Diff loading"
+	parameters={{ auth: { accounts: 2 }, pullFetch: { diff: "pending" } }}
+	play={async ({ canvas, canvasElement }) => {
+		await expect(await canvas.findByText(pullCommits[0]!.subject)).toBeVisible();
+		await expect(canvasElement.querySelector(".bone-pulse")).not.toBeNull();
+	}}
+>
 	{#snippet template(args)}
 		<PullCompose {...args} />
 	{/snippet}
@@ -96,7 +141,7 @@
 			// the story's bobbin is fake, the diverged refetch fails and the fork
 			// lane falls back to its empty state
 			await canvas.findByText(/select a fork first/i);
-			await expect(canvas.getByRole("button", { name: /open as bob/i })).toBeInTheDocument();
+			await expect(canvas.getByText(/pick a source and target/i)).toBeInTheDocument();
 		} finally {
 			window.fetch = originalFetch;
 		}
