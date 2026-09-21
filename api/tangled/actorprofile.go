@@ -23,8 +23,10 @@ type ActorProfile struct {
 	// bluesky: Include link to this account on Bluesky.
 	Bluesky bool `json:"bluesky" cborgen:"bluesky"`
 	// description: Free-form profile description text.
-	Description *string  `json:"description,omitempty" cborgen:"description,omitempty"`
-	Links       []string `json:"links,omitempty" cborgen:"links,omitempty"`
+	Description *string `json:"description,omitempty" cborgen:"description,omitempty"`
+	// isOrganization: Temporary flag indicating that this profile belongs to an organization.
+	IsOrganization *bool    `json:"isOrganization,omitempty" cborgen:"isOrganization,omitempty"`
+	Links          []string `json:"links,omitempty" cborgen:"links,omitempty"`
 	// location: Free-form location text.
 	Location *string `json:"location,omitempty" cborgen:"location,omitempty"`
 	// pinnedRepositories: Pinned repositories. Values are repo DIDs for repos that have them, or AT-URIs for legacy repos.

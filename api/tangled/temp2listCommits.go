@@ -22,6 +22,7 @@ type GitTemp2ListCommits_Commit struct {
 	Message      string                        `json:"message" cborgen:"message"`
 	Oid          string                        `json:"oid" cborgen:"oid"`
 	Parents      []string                      `json:"parents" cborgen:"parents"`
+	Stat         *GitDefs_DiffStat             `json:"stat,omitempty" cborgen:"stat,omitempty"`
 	Tree         string                        `json:"tree" cborgen:"tree"`
 }
 
@@ -38,10 +39,11 @@ type GitTemp2ListCommits_Output struct {
 
 // GitTemp2ListCommits calls the XRPC method "sh.tangled.git.temp2.listCommits".
 //
+// includeStats: Diff each commit against its first parent and include a line stat
 // limit: Maximum number of commits to return
 // repo: DID of the repository
 // skip: Number of matching commits to skip. A poor man's pagination.
-func GitTemp2ListCommits(ctx context.Context, c util.LexClient, after string, allRefs bool, before string, limit int64, ranges []string, repo string, skip int64) (*GitTemp2ListCommits_Output, error) {
+func GitTemp2ListCommits(ctx context.Context, c util.LexClient, after string, allRefs bool, before string, includeStats bool, limit int64, ranges []string, repo string, skip int64) (*GitTemp2ListCommits_Output, error) {
 	var out GitTemp2ListCommits_Output
 
 	params := map[string]interface{}{}
@@ -53,6 +55,9 @@ func GitTemp2ListCommits(ctx context.Context, c util.LexClient, after string, al
 	}
 	if before != "" {
 		params["before"] = before
+	}
+	if includeStats {
+		params["includeStats"] = includeStats
 	}
 	if limit != 0 {
 		params["limit"] = limit

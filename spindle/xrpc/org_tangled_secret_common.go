@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxSecretKeyLen = 50
+	maxSecretKeyLen   = 50
 	maxSecretValueLen = 4096
 )
 

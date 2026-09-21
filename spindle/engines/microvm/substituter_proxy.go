@@ -283,7 +283,7 @@ const nixCacheInfo = "StoreDir: /nix/store\nWantMassQuery: 1\nPriority: 40\n"
 var (
 	readNarinfoPathRe = regexp.MustCompile(`^/[0-9abcdfghijklmnpqrsvwxyz]{32}\.narinfo$`)
 	readNarPathRe     = regexp.MustCompile(`^/nar/[0-9abcdfghijklmnpqrsvwxyz]{32,64}\.nar(?:\.(?:xz|zst|bz2|gz|lzip|br))?$`)
-	readNarQueryRe = regexp.MustCompile(`^$|^hash=[0-9abcdfghijklmnpqrsvwxyz]{32}$`)
+	readNarQueryRe    = regexp.MustCompile(`^$|^hash=[0-9abcdfghijklmnpqrsvwxyz]{32}$`)
 )
 
 func allowedReadCachePath(path, rawQuery string) bool {

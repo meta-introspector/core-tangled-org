@@ -35,6 +35,13 @@ type GitDefs_DiffSrc struct {
 	Size int64  `json:"size" cborgen:"size"`
 }
 
+// GitDefs_DiffStat is a "diffStat" in the sh.tangled.git.defs schema.
+type GitDefs_DiffStat struct {
+	Deletions    int64 `json:"deletions" cborgen:"deletions"`
+	FilesChanged int64 `json:"filesChanged" cborgen:"filesChanged"`
+	Insertions   int64 `json:"insertions" cborgen:"insertions"`
+}
+
 // GitDefs_FileDiff is a "fileDiff" in the sh.tangled.git.defs schema.
 type GitDefs_FileDiff struct {
 	// hasByteChanges: Byte count per side, present only when the two sides differ

@@ -10,13 +10,13 @@ import (
 	"net/url"
 	"time"
 
+	"context"
 	"github.com/bluesky-social/indigo/atproto/atclient"
 	"github.com/bluesky-social/indigo/util/ssrf"
 	"github.com/go-chi/chi/v5"
 	"github.com/hashicorp/golang-lru/v2/expirable"
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
-	"context"
 	"golang.org/x/sync/semaphore"
 	"golang.org/x/sync/singleflight"
 	"tangled.org/core/api/tangled"
@@ -45,10 +45,10 @@ type Xrpc struct {
 	committers     *expirable.LRU[string, []string]
 	committerGroup singleflight.Group
 	// treeGroup coalesces concurrent identical tree walks. Results are shared across goroutines and must be treated as immutable.
-	treeGroup      singleflight.Group
-	gitSem         *semaphore.Weighted
-	inflight       *inflightTracker
-	serviceSigner  *serviceauth.Signer
+	treeGroup     singleflight.Group
+	gitSem        *semaphore.Weighted
+	inflight      *inflightTracker
+	serviceSigner *serviceauth.Signer
 }
 
 func New(logger *slog.Logger, cfg *config.Config, db *sql.DB, rdb *redis.Client, indexer *repoindexer.Indexer, resolver *idresolver.Resolver, ks *knotstream.KnotStream) *Xrpc {

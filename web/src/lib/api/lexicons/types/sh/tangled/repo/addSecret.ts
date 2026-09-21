@@ -17,10 +17,10 @@ const _mainSchema = /*#__PURE__*/ v.procedure("sh.tangled.repo.addSecret", {
       repo: /*#__PURE__*/ v.resourceUriString(),
       /**
        * @minLength 1
-       * @maxLength 200
+       * @maxLength 4096
        */
       value: /*#__PURE__*/ v.constrain(/*#__PURE__*/ v.string(), [
-        /*#__PURE__*/ v.stringLength(1, 200),
+        /*#__PURE__*/ v.stringLength(1, 4096),
       ]),
     }),
   },

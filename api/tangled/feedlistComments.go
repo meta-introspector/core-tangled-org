@@ -15,6 +15,8 @@ const (
 )
 
 // FeedListComments_ListItem is a "listItem" in the sh.tangled.feed.listComments schema.
+//
+// DEPRECATED: only sh.tangled.feed.listCommentsBy still answers with this shape. Use #commentView.
 type FeedListComments_ListItem struct {
 	Cid *string `json:"cid,omitempty" cborgen:"cid,omitempty"`
 	Uri string  `json:"uri" cborgen:"uri"`
@@ -24,8 +26,8 @@ type FeedListComments_ListItem struct {
 
 // FeedListComments_Output is the output of a sh.tangled.feed.listComments call.
 type FeedListComments_Output struct {
-	Cursor *string                      `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
-	Items  []*FeedListComments_ListItem `json:"items" cborgen:"items"`
+	Cursor *string                 `json:"cursor,omitempty" cborgen:"cursor,omitempty"`
+	Items  []*FeedDefs_CommentView `json:"items" cborgen:"items"`
 	// total: Total items in the full list; omitted for filtered or merged views
 	Total *int64 `json:"total,omitempty" cborgen:"total,omitempty"`
 }
