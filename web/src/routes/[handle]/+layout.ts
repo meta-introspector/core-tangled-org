@@ -110,7 +110,8 @@ export const load: LayoutLoad = async (event) => {
 	if (!browser || isDid(identifier)) {
 		const { identity, canonical } = await resolved;
 		if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-			redirect(307, `/${canonical}${event.url.search}`);
+			const suffix = event.url.pathname.split("/").slice(2).join("/");
+			redirect(307, `/${canonical}${suffix ? `/${suffix}` : ""}${event.url.search}`);
 		}
 		return settle({
 			identity,

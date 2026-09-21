@@ -50,6 +50,37 @@ const makeMockFetch = () =>
 		return jsonResponse({}, 404);
 	});
 
+describe("/[handle] canonical navigation", () => {
+	it.each(["", "/settings", "/settings/members", "/settings/members/new"])(
+		"preserves the %s suffix and search parameters",
+		async (suffix) => {
+			const event = {
+				url: new URL(`http://web.test/${OWNER_DID}${suffix}?test=value`),
+				params: { handle: OWNER_DID },
+				fetch: vi.fn<typeof fetch>().mockImplementation(async (_input, init) => {
+					if (String(init?.body).includes("resolveMiniDoc")) {
+						return jsonResponse({
+							output: { did: OWNER_DID, handle: "tangled.org" },
+							data: {}
+						});
+					}
+					return jsonResponse({}, 404);
+				}),
+				parent: async () => ({
+					publicConfig: { bobbinUrl: "https://bobbin.test" },
+					auth: null
+				}),
+				route: { id: `/[handle]${suffix}` }
+			} as never;
+
+			await expect(handleLayoutLoad(event)).rejects.toMatchObject({
+				status: 307,
+				location: `/tangled.org${suffix}?test=value`
+			});
+		}
+	);
+});
+
 describe("/[handle] repoDID navigation", () => {
 	it("redirects /[repoDID] to /[ownerHandle]/[repoName]", async () => {
 		const fetchMock = makeMockFetch();

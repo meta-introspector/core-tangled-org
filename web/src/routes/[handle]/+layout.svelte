@@ -110,11 +110,15 @@
 		if (!(pending instanceof Promise)) return;
 		const identifier = decodeURIComponent(page.params.handle ?? "");
 		const search = page.url.search;
+		const suffix = page.url.pathname.split("/").slice(2).join("/");
+		const hash = page.url.hash;
 		void pending
 			.then((resolved) => {
 				const canonical = resolved.handle.endsWith(".invalid") ? null : resolved.handle;
 				if (canonical && identifier.toLowerCase() !== canonical.toLowerCase()) {
-					goto(`/${canonical}${search}` as ResolvedPathname);
+					goto(
+						`/${canonical}${suffix ? `/${suffix}` : ""}${search}${hash}` as ResolvedPathname
+					);
 				}
 			})
 			// failures surface through the error boundary instead
