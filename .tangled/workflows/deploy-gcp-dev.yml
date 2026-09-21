@@ -40,11 +40,13 @@ steps:
       set -eu
       mkdir -p ~/.config/gcloud
       printf '%s' "$GCP_CI_CREDENTIALS" > ~/.config/gcloud/application_default_credentials.json
+      gcloud auth application-default set-quota-project "$GCP_PROJECT" --quiet
       gcloud config set project "$GCP_PROJECT" --quiet
-      gcloud config set auth/impersonate_service_account "$CI_SERVICE_ACCOUNT" --quiet
-      gcloud auth configure-docker "$GCP_REGION-docker.pkg.dev" --quiet
-      # fail fast if auth is dead
-      gcloud auth print-access-token >/dev/null
+      gcloud auth application-default print-access-token \
+        --impersonate-service-account="$CI_SERVICE_ACCOUNT" > "$HOME/.gcp-token"
+      chmod 600 "$HOME/.gcp-token"
+      docker login --username=oauth2accesstoken \
+        --password="$(cat "$HOME/.gcp-token")" "$GCP_REGION-docker.pkg.dev"
 
   # bobbin's Containerfile copies from the repo root, so the root is the context
   - name: build and push bobbin
@@ -82,6 +84,7 @@ steps:
   - name: deploy
     command: |
       set -eu
+      export CLOUDSDK_AUTH_ACCESS_TOKEN="$(cat "$HOME/.gcp-token")"
       dep="projects/$GCP_PROJECT/locations/$GCP_REGION/deployments/$DEPLOYMENT"
 
       src=$(gcloud infra-manager deployments describe "$dep" \
