@@ -98,9 +98,16 @@
 
 	const measureArrow = () => {
 		if (!arrow || !bubbleEl || !wrapperEl) return;
-		const bubble = bubbleEl.getBoundingClientRect();
+		const box = bubbleEl.getBoundingClientRect();
 		const trigger = wrapperEl.getBoundingClientRect();
-		if (bubble.width === 0) return;
+		if (box.width === 0) return;
+		const style = getComputedStyle(bubbleEl);
+		const width = Number.parseFloat(style.width);
+		const height = Number.parseFloat(style.height);
+		const [originX, originY] = style.transformOrigin.split(" ").map(Number.parseFloat);
+		const left = box.left - originX * (1 - box.width / width);
+		const top = box.top - originY * (1 - box.height / height);
+		const bubble = { left, top, width, height };
 
 		const vertical = side === "top" || side === "bottom";
 		measuredSide = vertical
