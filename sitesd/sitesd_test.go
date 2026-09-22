@@ -136,6 +136,55 @@ func TestInternalDeploy_Success(t *testing.T) {
 	}
 }
 
+func TestInternalDeploy_Trigger(t *testing.T) {
+	cases := []struct {
+		name string
+		body string
+		want string
+	}{
+		{"omitted is config change", `{"repoDid":"did:plc:repo1"}`, "config_change"},
+		{"manual", `{"repoDid":"did:plc:repo1","trigger":"manual"}`, "manual"},
+		{"push", `{"repoDid":"did:plc:repo1","trigger":"push"}`, "push"},
+		{"unknown is refused", `{"repoDid":"did:plc:repo1","trigger":"cron"}`, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var got string
+			deployed := false
+			srv := newTestServer(serverHooks{
+				getCtx: func(context.Context, string) (*worker.DeployContext, error) {
+					return ctxFor(), nil
+				},
+				deploy: func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error {
+					deployed = true
+					return nil
+				},
+				record: func(_ context.Context, _ *worker.DeployContext, _, _, trigger, _ string) error {
+					got = trigger
+					return nil
+				},
+			})
+			w := httptest.NewRecorder()
+			srv.handleInternalDeploy(w, internalDeployRequest(tc.body))
+			if tc.want == "" {
+				if w.Code != http.StatusBadRequest {
+					t.Fatalf("status = %d, want 400 (body %q)", w.Code, w.Body.String())
+				}
+				if deployed {
+					t.Error("a refused trigger must not start a deploy")
+				}
+				return
+			}
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200 (body %q)", w.Code, w.Body.String())
+			}
+			if got != tc.want {
+				t.Errorf("recorded trigger = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
 func TestInternalDeploy_DeployFailure(t *testing.T) {
 	var recordArgs [4]string
 	srv := newTestServer(serverHooks{

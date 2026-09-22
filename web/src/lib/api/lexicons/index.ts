@@ -111,6 +111,7 @@ export * as OrgTangledTempNotificationUpdatePreferences from "./types/org/tangle
 export * as OrgTangledTempNotificationUpdateSeen from "./types/org/tangled/temp/notification/updateSeen.js";
 export * as OrgTangledTempRepoDeploySite from "./types/org/tangled/temp/repo/deploySite.js";
 export * as OrgTangledTempRepoDisableSite from "./types/org/tangled/temp/repo/disableSite.js";
+export * as OrgTangledTempRepoGetDeployHistory from "./types/org/tangled/temp/repo/getDeployHistory.js";
 export * as OrgTangledTempRepoGetSiteConfig from "./types/org/tangled/temp/repo/getSiteConfig.js";
 export * as OrgTangledTempRepoUpdateSiteConfig from "./types/org/tangled/temp/repo/updateSiteConfig.js";
 export * as OrgTangledTempReviewListPatches from "./types/org/tangled/temp/review/listPatches.js";

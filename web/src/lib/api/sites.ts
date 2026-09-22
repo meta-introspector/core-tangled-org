@@ -12,6 +12,7 @@ const GET_DOMAIN_CLAIM = nsidOf("org.tangled.temp.site.getDomainClaim");
 const CLAIM_DOMAIN = nsidOf("org.tangled.temp.site.claimDomain");
 const RELEASE_DOMAIN = nsidOf("org.tangled.temp.site.releaseDomain");
 const GET_SITE_CONFIG = nsidOf("org.tangled.temp.repo.getSiteConfig");
+const GET_DEPLOY_HISTORY = nsidOf("org.tangled.temp.repo.getDeployHistory");
 const UPDATE_SITE_CONFIG = nsidOf("org.tangled.temp.repo.updateSiteConfig");
 const DISABLE_SITE = nsidOf("org.tangled.temp.repo.disableSite");
 const DEPLOY_SITE = nsidOf("org.tangled.temp.repo.deploySite");
@@ -37,6 +38,20 @@ interface SiteConfigResponse {
 	config?: SiteConfig;
 }
 
+export interface DeployHistoryEntry {
+	status: "success" | "failure";
+	trigger: string;
+	branch: string;
+	dir: string;
+	commitSha: string;
+	error: string;
+	createdAt: string;
+}
+
+interface DeployHistoryResponse {
+	deploys?: DeployHistoryEntry[];
+}
+
 export interface SiteConfigParams {
 	repoDid: string;
 	name: string;
@@ -51,7 +66,13 @@ export const updateSiteConfig = posting(UPDATE_SITE_CONFIG, (params: SiteConfigP
 export const deploySite = posting(DEPLOY_SITE, byRepoDid);
 export const disableSite = posting(DISABLE_SITE, byRepoDid);
 
-const SITE_METHODS = [GET_SITE_CONFIG, UPDATE_SITE_CONFIG, DISABLE_SITE, DEPLOY_SITE] as const;
+const SITE_METHODS = [
+	GET_SITE_CONFIG,
+	GET_DEPLOY_HISTORY,
+	UPDATE_SITE_CONFIG,
+	DISABLE_SITE,
+	DEPLOY_SITE
+] as const;
 
 // repo-panel methods; the account-level claim tab (/settings/sites) needs no grant
 export const sitesPermissions = (service: URL): readonly Permission[] => {
@@ -74,4 +95,13 @@ export const getSiteConfig = async (
 ): Promise<SiteConfig | null> => {
 	const res = await authedGet<SiteConfigResponse>(ctx, GET_SITE_CONFIG, { repoDid }, init);
 	return res.config ?? null;
+};
+
+export const getDeployHistory = async (
+	ctx: AppviewContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<{ deploys: DeployHistoryEntry[] }> => {
+	const res = await authedGet<DeployHistoryResponse>(ctx, GET_DEPLOY_HISTORY, { repoDid }, init);
+	return { deploys: res.deploys ?? [] };
 };

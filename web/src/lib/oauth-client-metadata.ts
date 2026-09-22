@@ -84,6 +84,7 @@ const scopes = [
 	"rpc:org.tangled.temp.site.releaseDomain?aud=*",
 	"rpc:org.tangled.temp.repo.disableSite?aud=*",
 	"rpc:org.tangled.temp.repo.deploySite?aud=*",
+	"rpc:org.tangled.temp.repo.getDeployHistory?aud=*",
 	"rpc:org.tangled.temp.repo.getSiteConfig?aud=*",
 	"rpc:org.tangled.temp.repo.updateSiteConfig?aud=*",
 	"rpc:sh.tangled.actor.getTrending?aud=*",

@@ -1,6 +1,6 @@
 
 use chrono::Utc;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use worker::*;
 
@@ -357,7 +357,7 @@ async fn handle_update_site_config(
         )));
     }
 
-    let _ = trigger_deploy(env, ctx, body.repo_did);
+    let _ = trigger_deploy(env, ctx, body.repo_did, None);
 
     ok_json(json!({}))
 }
@@ -368,7 +368,13 @@ enum DeployTrigger {
     Disabled,
 }
 
-fn trigger_deploy(env: &Env, ctx: &Context, repo_did: String) -> DeployTrigger {
+/// an omitted trigger is sitesd's config-change deploy
+fn trigger_deploy(
+    env: &Env,
+    ctx: &Context,
+    repo_did: String,
+    trigger: Option<&'static str>,
+) -> DeployTrigger {
     let Some(aud) = env
         .var("SITES_SD_URL")
         .ok()
@@ -380,7 +386,11 @@ fn trigger_deploy(env: &Env, ctx: &Context, repo_did: String) -> DeployTrigger {
     };
     let url = format!("{}/deploy", aud.trim_end_matches('/'));
     ctx.wait_until(async move {
-        let payload = json!({ "repoDid": repo_did }).to_string();
+        let mut payload = json!({ "repoDid": repo_did });
+        if let Some(trigger) = trigger {
+            payload["trigger"] = json!(trigger);
+        }
+        let payload = payload.to_string();
         let mut headers = Headers::new();
         if headers.set("content-type", "application/json").is_err() {
             return;
@@ -431,7 +441,7 @@ async fn handle_deploy_site(mut req: Request, env: &Env, ctx: &Context) -> Resul
         }
     }
 
-    match trigger_deploy(env, ctx, body.repo_did) {
+    match trigger_deploy(env, ctx, body.repo_did, Some("manual")) {
         DeployTrigger::Queued => ok_json(json!({})),
         DeployTrigger::Disabled => Err(XrpcError::new(
             "WorkerUnavailable",
@@ -475,6 +485,70 @@ async fn handle_get_site_config(req: Request, env: &Env) -> Result<Response, Xrp
         })),
         None => ok_json(json!({})),
     }
+}
+
+/// fixed window, matching the lexicon maxLength, so truncation is detectable
+const DEPLOY_HISTORY_LIMIT: i32 = 20;
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct DeployHistoryEntry {
+    status: String,
+    trigger: String,
+    branch: String,
+    dir: String,
+    commit_sha: String,
+    error: String,
+    created_at: String,
+}
+
+async fn handle_get_deploy_history(req: Request, env: &Env) -> Result<Response, XrpcError> {
+    let did = serviceauth::verify(&req, env, "org.tangled.temp.repo.getDeployHistory").await?;
+    let url = req.url().map_err(|e| internal(e.to_string()))?;
+    let Some(repo_did) = query_param(&url, "repoDid") else {
+        return Err(XrpcError::new(
+            "InvalidRequest",
+            "missing 'repoDid' query parameter",
+            400,
+        ));
+    };
+
+    let store = store(env)?;
+    match store.deploy_context(&repo_did).await.map_err(internal)? {
+        Some(dc) if dc.owner_did == did => {}
+        Some(_) => {
+            return Err(XrpcError::new(
+                "NotOwner",
+                "Only the repository owner can read this site's deploy history.",
+                403,
+            ))
+        }
+        None => {
+            return Err(XrpcError::new(
+                "SiteNotFound",
+                "no site configuration for this repository",
+                404,
+            ))
+        }
+    }
+
+    let deploys = store
+        .deploy_history_for_repo(&repo_did, DEPLOY_HISTORY_LIMIT)
+        .await
+        .map_err(internal)?
+        .into_iter()
+        .map(|row| DeployHistoryEntry {
+            status: row.status,
+            trigger: row.trigger,
+            branch: row.branch,
+            dir: row.dir,
+            commit_sha: row.commit_sha,
+            error: row.error,
+            created_at: row.created_at,
+        })
+        .collect::<Vec<_>>();
+
+    ok_json(json!({ "deploys": deploys }))
 }
 
 async fn handle_disable_site(mut req: Request, env: &Env) -> Result<Response, XrpcError> {
@@ -588,10 +662,10 @@ async fn handle_record_deploy(mut req: Request, env: &Env) -> Result<Response, X
             400,
         ));
     }
-    if body.trigger != "config_change" && body.trigger != "push" {
+    if !matches!(body.trigger.as_str(), "config_change" | "push" | "manual") {
         return Err(XrpcError::new(
             "InvalidRequest",
-            "trigger must be 'config_change' or 'push'",
+            "trigger must be 'config_change', 'push' or 'manual'",
             400,
         ));
     }
@@ -628,6 +702,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
             | "org.tangled.temp.site.getDomainClaimForDid"
             | "org.tangled.temp.repo.getSiteConfig"
             | "org.tangled.temp.repo.getDeployContext"
+            | "org.tangled.temp.repo.getDeployHistory"
     );
     let want = if is_query {
         Method::Get
@@ -651,6 +726,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         "org.tangled.temp.repo.updateSiteConfig" => handle_update_site_config(req, &env, &ctx).await,
         "org.tangled.temp.repo.getSiteConfig" => handle_get_site_config(req, &env).await,
+        "org.tangled.temp.repo.getDeployHistory" => handle_get_deploy_history(req, &env).await,
         "org.tangled.temp.repo.deploySite" => handle_deploy_site(req, &env, &ctx).await,
         "org.tangled.temp.repo.disableSite" => handle_disable_site(req, &env).await,
         "org.tangled.temp.repo.getDeployContext" => handle_get_deploy_context(req, &env).await,

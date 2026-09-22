@@ -22,6 +22,17 @@ pub struct SiteConfigRow {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct DeployRow {
+    pub status: String,
+    pub trigger: String,
+    pub branch: String,
+    pub dir: String,
+    pub commit_sha: String,
+    pub error: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct DeployContext {
     pub owner_did: String,
     pub domain: String,
@@ -64,6 +75,17 @@ struct SiteConfigRowD1 {
     branch: String,
     dir: String,
     is_index: i64,
+}
+
+#[derive(Deserialize)]
+struct DeployRowD1 {
+    status: String,
+    trigger: String,
+    branch: String,
+    dir: String,
+    commit_sha: String,
+    error: String,
+    created_at: String,
 }
 
 /// caller-attested: the did comes from the serviceauth token, not the knot's repo record.
@@ -316,7 +338,40 @@ impl SitesStore {
         Ok(Some((owner_did, sitelist)))
     }
 
-        #[allow(clippy::too_many_arguments)]
+    /// newest first; created_at is RFC3339 UTC to the second, so text order is time order
+    pub async fn deploy_history_for_repo(
+        &self,
+        repo_did: &str,
+        limit: i32,
+    ) -> Result<Vec<DeployRow>, String> {
+        let db = self.d1_db()?;
+        let stmt = db
+            .prepare(
+                "SELECT status, trigger, branch, dir, commit_sha, error, created_at \
+                 FROM site_deploys WHERE repo_did = ? ORDER BY created_at DESC, id DESC LIMIT ?",
+            )
+            .bind_refs(&[D1Type::Text(repo_did), D1Type::Integer(limit)])
+            .map_err(|e| e.to_string())?;
+        Ok(stmt
+            .all()
+            .await
+            .map_err(|e| e.to_string())?
+            .results::<DeployRowD1>()
+            .map_err(|e| e.to_string())?
+            .into_iter()
+            .map(|r| DeployRow {
+                status: r.status,
+                trigger: r.trigger,
+                branch: r.branch,
+                dir: r.dir,
+                commit_sha: r.commit_sha,
+                error: r.error,
+                created_at: r.created_at,
+            })
+            .collect())
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub async fn insert_deploy(
         &self,
         repo_did: &str,

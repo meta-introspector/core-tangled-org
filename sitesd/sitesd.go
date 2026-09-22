@@ -232,6 +232,8 @@ type server struct {
 
 type deployRequest struct {
 	RepoDid string `json:"repoDid"`
+	// an omitted trigger is a config-change deploy
+	Trigger string `json:"trigger"`
 }
 
 func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
@@ -244,9 +246,17 @@ func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "InvalidRequest", "missing repoDid")
 		return
 	}
+	trigger := models.SiteDeployTriggerConfigChange
+	if req.Trigger != "" {
+		var ok bool
+		if trigger, ok = models.ParseSiteDeployTrigger(req.Trigger); !ok {
+			writeErr(w, http.StatusBadRequest, "InvalidRequest", "trigger must be one of config_change, push, manual")
+			return
+		}
+	}
 
 		// r.Context() dies ~30s after the worker's response (wait_until); run on deployCtx
-	status, deployErr := s.runDeploy(req.RepoDid)
+	status, deployErr := s.runDeploy(req.RepoDid, trigger)
 	if deployErr != nil {
 		s.logger.Error("internal deploy: failed", "repo", req.RepoDid, "err", deployErr)
 		writeErr(w, http.StatusBadGateway, "DeployFailed", deployErr.Error())
@@ -257,12 +267,8 @@ func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
-// runDeploy executes the config-change deploy for a repo and records its
-// outcome. It reports failure when the history write cannot be recorded, so a
-// caller can retry (the R2 sync is idempotent). Its context is the server's,
-// never a request's, and the deploy occupies one slot of the process-wide
-// deploy ceiling.
-func (s *server) runDeploy(repoDid string) (string, error) {
+// runDeploy runs one R2 sync on a deploy slot; the history write is the outcome record.
+func (s *server) runDeploy(repoDid string, trigger models.SiteDeployTrigger) (string, error) {
 	if !s.cf.Enabled() {
 		return "", fmt.Errorf("cloudflare is not configured")
 	}
@@ -292,7 +298,7 @@ func (s *server) runDeploy(repoDid string) (string, error) {
 		Branch:    dc.Branch,
 		Dir:       dc.Dir,
 		CommitSHA: "",
-		Trigger:   models.SiteDeployTriggerConfigChange,
+		Trigger:   trigger,
 	}
 
 	repo := &models.Repo{
