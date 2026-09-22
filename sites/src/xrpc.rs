@@ -356,9 +356,18 @@ async fn handle_update_site_config(
             let Ok(request) = Request::new_with_init(&url, &init) else {
                 return;
             };
-                    if let Err(e) = Fetch::Request(request).send().await {
-            console_warn!("updateSiteConfig: deploy trigger failed: {}", e);
-        }
+            match Fetch::Request(request).send().await {
+                Ok(res) if res.status_code() >= 300 => {
+                    console_warn!(
+                        "updateSiteConfig: deploy trigger rejected: HTTP {}",
+                        res.status_code()
+                    );
+                }
+                Ok(_) => {}
+                Err(e) => {
+                    console_warn!("updateSiteConfig: deploy trigger failed: {}", e);
+                }
+            }
         });
     } else {
         console_warn!("updateSiteConfig: SITES_SD_URL is not set; config-change deploys are disabled");
