@@ -1,18 +1,20 @@
 # Dev image for the sites Worker, built so a clean checkout boots the
 # `sites-worker` compose profile (sites/build/ is gitignored).
+# rust-toolchain.toml is not copied: this tag carries the toolchain
 FROM rust:1.96.0-slim-trixie AS build
 
-# worker-build compiles ureq's ring backend, which needs a C compiler
+# build-essential for ring, ca-certificates for cargo
 RUN apt-get update \
     && apt-get install -y --no-install-recommends build-essential ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /src
 COPY sites/Cargo.toml sites/Cargo.lock ./
-COPY sites/src ./src
+# manifest-only layer: src edits reuse it
 RUN rustup target add wasm32-unknown-unknown \
-    && cargo install worker-build --version 0.7.4 --locked \
-    && worker-build --release
+    && cargo install worker-build --version 0.7.4 --locked
+COPY sites/src ./src
+RUN worker-build --release
 RUN mkdir -p /out && cp -r build /out/build
 
 FROM node:24-slim AS runtime

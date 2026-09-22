@@ -1063,18 +1063,20 @@ services:
       SITESD_ISSUER: did:key:zDnaeg9UkMwsCRgMWXhSc6cn2VUfBLoypo3sRx4GovnUUA6e8
       SITESD_PRIVATE_KEY: 708539e1ad16e9f26329b470f51d328de0977982e8d63da6238c76f134224e68
       SITESD_KNOTS: knot.tngl.boltless.dev,knot2.tngl.boltless.dev
+      # knot feed cursor persistence
+      SITESD_REDIS: redis:6379
       CLOUDFLARE_ACCOUNT_ID: ${TANGLED_CLOUDFLARE_ACCOUNT_ID:-}
       CLOUDFLARE_R2_ACCESS_KEY_ID: ${TANGLED_CLOUDFLARE_R2_ACCESS_KEY_ID:-}
       CLOUDFLARE_R2_SECRET_ACCESS_KEY: ${TANGLED_CLOUDFLARE_R2_SECRET_ACCESS_KEY:-}
       CLOUDFLARE_R2_BUCKET: ${TANGLED_CLOUDFLARE_R2_BUCKET:-tangled-sites}
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-      - "knot.tngl.boltless.dev:host-gateway"
-      - "knot2.tngl.boltless.dev:host-gateway"
+    # in-flight deploys drain past SIGTERM
+    stop_grace_period: 90s
     ports:
       - "8080:8080"
-      - "127.0.0.1:8086:8081"
     networks: [tngl]
+    depends_on:
+      redis:
+        condition: service_started
 
   sites:
     build:
