@@ -8,14 +8,15 @@ use bobbin_resolver::{
 
 use axum::{
     Router,
-    body::Body,
+    body::{Body, Bytes},
     extract::{FromRequestParts, Query, RawQuery, State, rejection::QueryRejection},
     http::{
         HeaderMap, HeaderName, StatusCode,
         header::{
-            ACCEPT_RANGES, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING, CONTENT_LENGTH,
-            CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE,
-            IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, RANGE, X_CONTENT_TYPE_OPTIONS,
+            ACCEPT_RANGES, AUTHORIZATION, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_ENCODING,
+            CONTENT_LENGTH, CONTENT_RANGE, CONTENT_SECURITY_POLICY, CONTENT_TYPE, ETAG,
+            IF_MODIFIED_SINCE, IF_NONE_MATCH, IF_RANGE, LAST_MODIFIED, RANGE,
+            X_CONTENT_TYPE_OPTIONS,
         },
         request::Parts,
     },
@@ -659,11 +660,21 @@ const KNOT_PROXIED_NSIDS: &[&str] = &[
 ];
 
 const MIRROR_V2_PROXIED_NSIDS: &[&str] = &[
-    "sh.tangled.git.temp2.listCommits",
     "sh.tangled.git.temp2.getBlame",
     "sh.tangled.git.temp2.getDiff",
     "sh.tangled.git.temp2.getInterdiff",
+    "sh.tangled.git.temp2.listCommits",
     "sh.tangled.git.temp2.mergeCheck",
+    "org.tangled.temp.git.getBlob",
+    "org.tangled.temp.git.getBranch",
+    "org.tangled.temp.git.getEntry",
+    "org.tangled.temp.git.getMergeBase",
+    "org.tangled.temp.git.getTree",
+];
+
+const MIRROR_V2_WRITE_NSIDS: &[&str] = &[
+    "sh.tangled.git.mergeCommit",
+    "org.tangled.temp.git.deleteBranch",
 ];
 
 const PASSTHROUGH_HEADERS: &[&HeaderName] = &[
@@ -691,7 +702,24 @@ type ProxyParams = Vec<(String, String)>;
 fn knot_proxied_routes() -> Router<AppState> {
     let with_repo = register_proxied(Router::new(), REPO_PROXIED_NSIDS, proxy_repo_handler);
     let with_knot = register_proxied(with_repo, KNOT_PROXIED_NSIDS, proxy_knot_handler);
-    register_proxied(with_knot, MIRROR_V2_PROXIED_NSIDS, proxy_mirror_v2_handler)
+    let with_mirror = register_proxied(with_knot, MIRROR_V2_PROXIED_NSIDS, proxy_mirror_v2_handler);
+    register_mirror_v2_writes(with_mirror)
+}
+
+fn register_mirror_v2_writes(router: Router<AppState>) -> Router<AppState> {
+    MIRROR_V2_WRITE_NSIDS
+        .iter()
+        .fold(router, |router, &nsid_lit| {
+            let nsid = nsid_static(nsid_lit);
+            router.route(
+                &format!("/xrpc/{nsid_lit}"),
+                axum::routing::post(
+                    move |State(state): State<AppState>, headers: HeaderMap, body: Bytes| {
+                        proxy_mirror_v2_write_handler(state, headers, body, nsid.clone())
+                    },
+                ),
+            )
+        })
 }
 
 fn register_proxied<H, Fut>(
@@ -4207,12 +4235,6 @@ async fn proxy_knot_handler(
     dispatch_knot(&state, &nsid, &host, &forward, allowed).await
 }
 
-/// Hand the request to the v2 mirror unchanged. Deliberately shorter than its siblings: the origin
-/// is operator-configured rather than resolved per-repo, and the mirror answers the same nsid we
-/// were called on, so there is nothing to extract, rewrite, or validate.
-///
-/// Modelled on [`dispatch_knot`], not [`dispatch_mirror`]: there is no knot to fall back to, so a
-/// 4xx streams straight through and the mirror's own lexicon errors reach the client intact.
 async fn proxy_mirror_v2_handler(
     state: AppState,
     headers: HeaderMap,
@@ -4234,4 +4256,51 @@ async fn proxy_mirror_v2_handler(
         .await
         .map(upstream_to_axum)
         .map_err(map_proxy_error)
+}
+
+async fn proxy_mirror_v2_write_handler(
+    state: AppState,
+    headers: HeaderMap,
+    body: Bytes,
+    nsid: Nsid<DefaultStr>,
+) -> Result<Response, XrpcError> {
+    let mirror_v2 = state
+        .mirror_v2
+        .as_ref()
+        .ok_or_else(|| XrpcError::UpstreamUnavailable("mirror_v2.url is unset".into()))?;
+    let token = headers
+        .get(AUTHORIZATION)
+        .ok_or_else(|| XrpcError::AuthRequired("the mirror needs a service-auth token".into()))?;
+
+    let url = format!("{}xrpc/{nsid}", mirror_v2.host().url().as_str(),);
+    let request = reqwest::Client::new()
+        .post(url)
+        .header(AUTHORIZATION, token)
+        .header(
+            CONTENT_TYPE,
+            headers
+                .get(CONTENT_TYPE)
+                .cloned()
+                .unwrap_or(axum::http::HeaderValue::from_static("application/json")),
+        )
+        .body(body);
+
+    let upstream = request
+        .send()
+        .await
+        .map_err(|e| XrpcError::UpstreamUnavailable(format!("mirror: {e}")))?;
+
+    let status = upstream.status();
+    let upstream_headers = upstream.headers().clone();
+    let mut response = Response::builder()
+        .status(status)
+        .body(Body::from_stream(upstream.bytes_stream()))
+        .expect("response body construction must succeed");
+    let response_headers = response.headers_mut();
+    PASSTHROUGH_HEADERS.iter().for_each(|name| {
+        if let Some(value) = upstream_headers.get(*name) {
+            response_headers.insert((*name).clone(), value.clone());
+        }
+    });
+    Ok(response)
 }

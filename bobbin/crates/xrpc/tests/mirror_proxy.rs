@@ -117,7 +117,8 @@ impl Harness {
             Arc::new(RepoIdResolver::detached(RuntimeHasher::default())),
             Arc::new(bobbin_xrpc::default_directory()),
         )
-        .with_mirror(mirror_proxy);
+        .with_mirror(mirror_proxy.clone())
+        .with_mirror_v2(mirror_proxy);
 
         let mut record = json!({
             "$type": "sh.tangled.repo",
@@ -356,5 +357,61 @@ async fn the_knot_keyed_endpoints_never_read_the_mirror() {
         .await
         .unwrap();
     assert_eq!(resp.status(), StatusCode::OK);
+    assert!(paths(&h.mirror).await.is_empty());
+}
+
+const DELETE_BRANCH: &str = "org.tangled.temp.git.deleteBranch";
+
+async fn post_delete_branch(h: &Harness, token: Option<&str>) -> (StatusCode, String) {
+    let builder = Request::builder()
+        .method("POST")
+        .uri(format!("/xrpc/{DELETE_BRANCH}"))
+        .header("content-type", "application/json")
+        .extension(ConnectInfo(SOCKET));
+    let builder = match token {
+        Some(value) => builder.header("authorization", value),
+        None => builder,
+    };
+    let body = json!({ "repo": REPO_DID, "branch": "scratch" }).to_string();
+    let resp = router(h.state.clone())
+        .oneshot(builder.body(Body::from(body)).unwrap())
+        .await
+        .expect("router infallible");
+    let status = resp.status();
+    let body = to_bytes(resp.into_body(), 64 * 1024).await.unwrap();
+    (status, String::from_utf8(body.to_vec()).unwrap())
+}
+
+#[tokio::test]
+async fn a_mirror_procedure_forwards_the_body_and_the_bearer() {
+    let h = Harness::with_mirror().await;
+    Mock::given(method("POST"))
+        .and(path(format!("/xrpc/{DELETE_BRANCH}")))
+        .respond_with(ok_from_mirror())
+        .mount(&h.mirror)
+        .await;
+
+    let (status, body) = post_delete_branch(&h, Some("Bearer push-token")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body, FROM_MIRROR);
+
+    let sent = h.mirror.received_requests().await.unwrap();
+    let sent = sent.last().expect("the mirror was asked");
+    assert_eq!(sent.method, wiremock::http::Method::POST);
+    assert_eq!(
+        sent.headers.get("authorization").unwrap(),
+        "Bearer push-token"
+    );
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(&sent.body).unwrap(),
+        json!({ "repo": REPO_DID, "branch": "scratch" })
+    );
+}
+
+#[tokio::test]
+async fn a_mirror_procedure_without_a_bearer_never_reaches_the_mirror() {
+    let h = Harness::with_mirror().await;
+    let (status, _) = post_delete_branch(&h, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert!(paths(&h.mirror).await.is_empty());
 }
