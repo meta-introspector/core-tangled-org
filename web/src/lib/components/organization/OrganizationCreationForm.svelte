@@ -68,7 +68,7 @@
 		const owner = accounts.find((account) => account.did === accountDid);
 		if (!owner) throw new Error("Sign in to create an organization.");
 		const agent = await auth.agentFor(owner.did);
-		const org = await createOrg(agent, { handle, members: [] }, delegation, created);
+		const org = await createOrg(agent, handle, delegation, created);
 		if (org.warnings.length > 0) {
 			created = org;
 			return;

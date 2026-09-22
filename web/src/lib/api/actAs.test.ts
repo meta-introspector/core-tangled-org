@@ -13,10 +13,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
 	createDelegatedSession,
 	delegatedSessionController,
-	EMPTY_ORG_PROFILE,
 	getOrCreateDelegatedSession
 } from "$lib/api/actAs";
-import { ensureProfile } from "$lib/api/profile";
 
 vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 	const mod = await importOriginal<Record<string, unknown>>();
@@ -35,8 +33,6 @@ vi.mock("@atcute/oauth-browser-client", async (importOriginal) => {
 		deleteStoredSession: vi.fn()
 	};
 });
-
-vi.mock("$lib/api/profile", () => ({ ensureProfile: vi.fn(async () => {}) }));
 
 const fetchMock = vi.fn<typeof globalThis.fetch>();
 vi.stubGlobal("fetch", fetchMock);
@@ -168,7 +164,7 @@ describe("createDelegatedSession", () => {
 describe("getOrCreateDelegatedSession", () => {
 	const controllerAgent = controllerAgentOn("https://pds.example");
 
-	it("reuses a stored session minted by this controller and makes sure the org has a profile", async () => {
+	it("reuses a stored session minted by this controller", async () => {
 		const stored = orgSession(controllerDid);
 		vi.mocked(getSession).mockResolvedValue(stored);
 
@@ -177,7 +173,6 @@ describe("getOrCreateDelegatedSession", () => {
 		expect(agent.session).toBe(stored);
 		expect(createAuthorizationUrl).not.toHaveBeenCalled();
 		expect(deleteStoredSession).not.toHaveBeenCalled();
-		expect(ensureProfile).toHaveBeenCalledWith(agent, EMPTY_ORG_PROFILE);
 	});
 
 	it.each([
@@ -198,7 +193,6 @@ describe("getOrCreateDelegatedSession", () => {
 
 		expect(finalizeAuthorization).toHaveBeenCalledTimes(1);
 		expect(agent.session).toBe(minted);
-		expect(ensureProfile).toHaveBeenCalledWith(agent, EMPTY_ORG_PROFILE);
 	});
 
 	it("remints when the stored session was minted by another controller", async () => {
@@ -219,6 +213,5 @@ describe("getOrCreateDelegatedSession", () => {
 			cause
 		);
 		expect(finalizeAuthorization).not.toHaveBeenCalled();
-		expect(ensureProfile).not.toHaveBeenCalled();
 	});
 });

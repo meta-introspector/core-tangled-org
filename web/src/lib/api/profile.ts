@@ -1,7 +1,6 @@
 import { ClientResponseError, ok } from "@atcute/client";
 import { mainSchema as getRecordSchema } from "@atcute/atproto/types/repo/getRecord";
 import { mainSchema as uploadBlobSchema } from "@atcute/atproto/types/repo/uploadBlob";
-import type { Nsid } from "@atcute/lexicons/syntax";
 import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { createClient } from "$lib/auth/agent";
 import { FOLLOW_VIEWER, STAR_VIEWER } from "$lib/api/descriptors";
@@ -12,7 +11,7 @@ import { putRecord, type WrittenRecord } from "$lib/api/write";
 import type * as ShTangledActorGetTrending from "$lib/api/lexicons/types/sh/tangled/actor/getTrending";
 import type { ProfileRecord } from "$lib/api/records";
 
-const PROFILE_COLLECTION = "sh.tangled.actor.profile" as Nsid;
+export const PROFILE_COLLECTION = "sh.tangled.actor.profile";
 
 const AVATAR_TYPES: Record<string, true> = { "image/png": true, "image/jpeg": true };
 const MAX_AVATAR_BYTES = 1_000_000;

@@ -7,17 +7,9 @@ import {
 	getSession,
 	type Session
 } from "@atcute/oauth-browser-client";
-import { ensureProfile } from "$lib/api/profile";
-import type { ProfileRecord } from "$lib/api/records";
 import { markOrgDid, orgControllerFor } from "$lib/auth/accounts";
 import { mintServiceAuth, serviceDidForHost } from "$lib/auth/agent";
 import { isDeadSessionError } from "$lib/auth/session";
-
-export const EMPTY_ORG_PROFILE: ProfileRecord = {
-	$type: "sh.tangled.actor.profile",
-	bluesky: false,
-	isOrganization: true
-};
 
 interface ConsentScope {
 	scope: string;
@@ -203,6 +195,5 @@ export const getOrCreateDelegatedSession = async (
 		? new OAuthUserAgent(stored)
 		: await createDelegatedSession(controllerAgent, delegatedDid);
 	markOrgDid(delegatedDid, controllerDid);
-	await ensureProfile(agent, EMPTY_ORG_PROFILE);
 	return agent;
 };
