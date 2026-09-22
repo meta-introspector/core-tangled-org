@@ -42,6 +42,30 @@ func Deploy(
 	}
 
 	deployRoot := filepath.Join(tmpDir, filepath.FromSlash(deployDir))
+	rel, err := filepath.Rel(tmpDir, deployRoot)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return fmt.Errorf("deploy directory %q escapes the archive", deployDir)
+	}
+	files, err := collectFiles(deployRoot)
+	if err != nil {
+		return err
+	}
+
+	if err := cf.SyncFiles(ctx, prefix(f.Did, f.Rkey), files); err != nil {
+		return fmt.Errorf("syncing files to R2: %w", err)
+	}
+
+	return nil
+}
+
+func collectFiles(deployRoot string) (map[string][]byte, error) {
+	root, err := os.Stat(deployRoot)
+	if err != nil {
+		return nil, fmt.Errorf("opening deploy directory: %w", err)
+	}
+	if !root.IsDir() {
+		return nil, fmt.Errorf("deploy root %q is not a directory", deployRoot)
+	}
 
 	files := make(map[string][]byte)
 	err = filepath.WalkDir(deployRoot, func(p string, d fs.DirEntry, err error) error {
@@ -50,6 +74,9 @@ func Deploy(
 		}
 		if d.IsDir() {
 			return nil
+		}
+		if !d.Type().IsRegular() {
+			return fmt.Errorf("deploy entry %q is not a regular file", p)
 		}
 		content, err := os.ReadFile(p)
 		if err != nil {
@@ -63,14 +90,12 @@ func Deploy(
 		return nil
 	})
 	if err != nil {
-		return fmt.Errorf("walking deploy dir: %w", err)
+		return nil, fmt.Errorf("walking deploy dir: %w", err)
 	}
-
-	if err := cf.SyncFiles(ctx, prefix(f.Did, f.Rkey), files); err != nil {
-		return fmt.Errorf("syncing files to R2: %w", err)
+	if len(files) == 0 {
+		return nil, fmt.Errorf("deploy directory %q contains no files", deployRoot)
 	}
-
-	return nil
+	return files, nil
 }
 
 func extractArchive(ctx context.Context, config *config.Config, f *models.Repo, branch, destDir string) error {
@@ -86,17 +111,23 @@ func extractArchive(ctx context.Context, config *config.Config, f *models.Repo, 
 		return fmt.Errorf("fetching archive: %w", err)
 	}
 
-	gz, err := gzip.NewReader(bytes.NewReader(data))
+	return extractTarGz(bytes.NewReader(data), destDir)
+}
+
+// strip git archive prefix, rejecting paths outside the destination
+func extractTarGz(r io.Reader, destDir string) error {
+	gz, err := gzip.NewReader(r)
 	if err != nil {
 		return fmt.Errorf("opening gzip stream: %w", err)
 	}
 	defer gz.Close()
 
+	root := filepath.Clean(destDir) + string(os.PathSeparator)
 	tr := tar.NewReader(gz)
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
-			break
+			return nil
 		}
 		if err != nil {
 			return fmt.Errorf("reading tar: %w", err)
@@ -113,8 +144,7 @@ func extractArchive(ctx context.Context, config *config.Config, f *models.Repo, 
 		}
 
 		target := filepath.Join(destDir, filepath.FromSlash(name))
-
-		if !strings.HasPrefix(target, filepath.Clean(destDir)+string(os.PathSeparator)) {
+		if !strings.HasPrefix(target, root) {
 			continue
 		}
 
@@ -127,19 +157,20 @@ func extractArchive(ctx context.Context, config *config.Config, f *models.Repo, 
 			if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 				return err
 			}
-			f, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, hdr.FileInfo().Mode())
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, hdr.FileInfo().Mode())
 			if err != nil {
 				return err
 			}
-			if _, err := io.Copy(f, tr); err != nil {
-				f.Close()
+			if _, err := io.Copy(out, tr); err != nil {
+				out.Close()
 				return err
 			}
-			f.Close()
+			out.Close()
+		case tar.TypeSymlink:
+			// never read archive symlink targets into r2
+			continue
 		default:
 			return fmt.Errorf("unsupported archive entry: name %q type %d", hdr.Name, hdr.Typeflag)
 		}
 	}
-
-	return nil
 }
