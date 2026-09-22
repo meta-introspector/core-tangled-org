@@ -118,9 +118,19 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
 
     if path == "/.well-known/atproto-did" {
         // from the domain claim, never the site
+        if req.method() != Method::Get {
+            let mut resp = Response::error("Method Not Allowed", 405)?;
+            resp.headers_mut().set("Allow", "GET")?;
+            return Ok(resp);
+        }
         let store = SitesStore::d1(env.d1("SITES_DB")?);
         return match store.select_claim_by_domain(&host).await {
-            Ok(Some(claim)) if claim.deleted.is_none() => Response::ok(claim.did),
+            Ok(Some(claim)) if claim.deleted.is_none() => {
+                let mut resp = Response::ok(claim.did)?;
+                resp.headers_mut()
+                    .set("Cache-Control", "public, max-age=300")?;
+                Ok(resp)
+            }
             Ok(_) => Response::error("Not Found", 404),
             Err(e) => {
                 console_warn!("atproto-did claim lookup for {} failed: {}", host, e);

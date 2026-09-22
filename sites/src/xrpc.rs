@@ -84,6 +84,18 @@ fn query_param(url: &Url, name: &str) -> Option<String> {
         .map(|(_, v)| v.into_owned())
 }
 
+fn require_non_empty(field: &str, value: &str) -> Result<String, XrpcError> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Err(XrpcError::new(
+            "InvalidRequest",
+            format!("'{}' must not be empty", field),
+            400,
+        ));
+    }
+    Ok(trimmed.to_string())
+}
+
 async fn verify_sd(req: &Request, env: &Env, nsid: &str) -> Result<String, XrpcError> {
     let did = serviceauth::verify(req, env, nsid).await?;
     let sd = env
@@ -280,10 +292,10 @@ async fn handle_update_site_config(
         .await
         .map_err(|_| XrpcError::new("InvalidRequest", "request body must be JSON", 400))?;
 
-    let branch = body.branch.trim().to_string();
-    if branch.is_empty() {
-        return Err(XrpcError::new("InvalidRequest", "'branch' must not be empty", 400));
-    }
+    let branch = require_non_empty("branch", &body.branch)?;
+    let rkey = require_non_empty("rkey", &body.rkey)?;
+    let name = require_non_empty("name", &body.name)?;
+    let knot = require_non_empty("knot", &body.knot)?;
 
     let store = store(env)?;
     let Some(domain) = store
@@ -305,9 +317,9 @@ async fn handle_update_site_config(
         .update_site_config(
             &body.repo_did,
             &did,
-            &body.name,
-            &body.rkey,
-            &body.knot,
+            &name,
+            &rkey,
+            &knot,
             &branch,
             &dir,
             body.is_index,
