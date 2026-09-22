@@ -4,13 +4,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "$lib/api/actAs";
 import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import { createBobbinClient } from "$lib/api/client";
-import { saveOrganizationProfile } from "$lib/api/orgProfile";
-import { putProfile } from "$lib/api/profile";
+import { saveOrganizationAvatar, saveOrganizationProfile } from "$lib/api/orgProfile";
+import { putProfile, uploadProfileAvatar } from "$lib/api/profile";
 
 vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("$lib/api/profile", () => ({
 	PROFILE_COLLECTION: "sh.tangled.actor.profile",
-	putProfile: vi.fn()
+	putProfile: vi.fn(),
+	uploadProfileAvatar: vi.fn()
 }));
 vi.mock("$lib/api/awaitRecord", () => ({ awaitIndexedOrSaved: vi.fn() }));
 
@@ -43,5 +44,29 @@ describe("saveOrganizationProfile", () => {
 		});
 		expect(awaitIndexedOrSaved).toHaveBeenCalledWith(bobbin, written);
 		expect(result).toEqual(expect.objectContaining({ isOrganization: true }));
+	});
+});
+
+describe("saveOrganizationAvatar", () => {
+	it("uploads with the organization's session, starting a record if there is none", async () => {
+		const image = new Blob(["png"], { type: "image/png" });
+		const avatar = {
+			$type: "blob",
+			ref: { $link: "bafyreidfayvfuwqa7qlnopdjiqrxzs6blmoeu4rujcjtnci5beludirz2a" },
+			mimeType: "image/png",
+			size: 3
+		} as const;
+		vi.mocked(uploadProfileAvatar).mockResolvedValue(avatar);
+
+		const result = await saveOrganizationAvatar(bobbin, controller, orgDid, image, null);
+
+		expect(uploadProfileAvatar).toHaveBeenCalledWith(orgAgent, image);
+		expect(putProfile).toHaveBeenCalledWith(orgAgent, {
+			$type: "sh.tangled.actor.profile",
+			bluesky: false,
+			isOrganization: true,
+			avatar
+		});
+		expect(result).toEqual(expect.objectContaining({ avatar, isOrganization: true }));
 	});
 });

@@ -2,7 +2,7 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
 import type { BobbinContext } from "$lib/api/client";
 import { httpStatusFor } from "$lib/api/load";
-import { PROFILE_COLLECTION, putProfile } from "$lib/api/profile";
+import { PROFILE_COLLECTION, putProfile, uploadProfileAvatar } from "$lib/api/profile";
 import { getProfile, type ProfileRecord } from "$lib/api/records";
 
 type ProfileLink = NonNullable<ProfileRecord["links"]>[number];
@@ -91,4 +91,21 @@ export const writeProfile = async (
 	const written = await putProfile(agent, record);
 	await awaitIndexedOrSaved(ctx, written);
 	return record;
+};
+
+export const saveAvatar = async (
+	ctx: BobbinContext,
+	agent: OAuthUserAgent,
+	image: Blob | null,
+	current: ProfileRecord | null
+): Promise<ProfileRecord> => {
+	const avatar = image ? await uploadProfileAvatar(agent, image) : undefined;
+	const { avatar: _avatar, ...rest } = current ?? {};
+	const record: ProfileRecord = {
+		...rest,
+		$type: PROFILE_COLLECTION,
+		bluesky: current?.bluesky ?? false,
+		...(avatar ? { avatar } : {})
+	};
+	return writeProfile(ctx, agent, record);
 };

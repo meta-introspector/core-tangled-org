@@ -66,7 +66,7 @@
 		class="border-0 md:rounded-none md:border-0"
 	>
 		{#if section === "avatar"}
-			<OrganizationAvatar {identity} />
+			<OrganizationAvatar {identity} {profile} />
 		{:else if section === "knots"}
 			<KnotsTab />
 		{:else if section === "spindles"}

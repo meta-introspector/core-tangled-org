@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { createAction } from "$lib/action.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
 	import FormRow from "$lib/components/settings/FormRow.svelte";
@@ -13,22 +16,45 @@
 
 	interface Props {
 		backHref: string;
-		description: string;
+		did?: string;
+		handle?: string;
+		hasAvatar?: boolean;
+		error?: string;
+		onsave: (image: File | null) => Promise<void>;
 	}
 
-	let { backHref, description }: Props = $props();
+	let { backHref, did, handle, hasAvatar = false, error, onsave }: Props = $props();
 
 	let input = $state<HTMLInputElement>();
 	let file = $state<File | null>(null);
 
-	// mocked — no upload endpoint yet
-	const submit = () => goto(resolve(backHref as "/"));
+	const preview = $derived(file ? URL.createObjectURL(file) : undefined);
+	$effect(() => {
+		const url = preview;
+		return () => {
+			if (url) URL.revokeObjectURL(url);
+		};
+	});
+
+	const save = createAction(async (image: File | null) => {
+		await onsave(image);
+		await goto(resolve(backHref as "/"));
+	});
+	const removing = $derived(save.loading && save.args?.[0] === null);
 </script>
 
-<DrillDown backLabel="Profile" {backHref} title="Upload or remove avatar" {description}>
+<DrillDown
+	backLabel="Profile"
+	{backHref}
+	title="Upload or remove avatar"
+	description="Upload a PNG or JPEG up to 1 MB, or remove the current avatar."
+>
+	<ErrorAlert label={error ?? save.error} />
+
 	<SettingsList padding="small">
 		<FormRow label="Avatar">
 			<div class="flex items-center justify-end gap-4">
+				<Avatar {did} {handle} src={preview} size="full" class="size-12" />
 				<span class="typography-paragraph-regular text-foreground-muted">
 					{file ? file.name : "No file selected."}
 				</span>
@@ -46,9 +72,25 @@
 
 	<FormActions>
 		{#snippet start()}
-			<Button variant="danger" icon={Trash}>Remove avatar</Button>
+			<Button
+				variant="danger"
+				icon={Trash}
+				disabled={!hasAvatar || save.loading}
+				loading={removing}
+				onclick={() => save.run(null)}
+			>
+				Remove avatar
+			</Button>
 		{/snippet}
 		<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
-		<Button variant="primary" icon={Upload} disabled={!file} onclick={submit}>Upload</Button>
+		<Button
+			variant="primary"
+			icon={Upload}
+			disabled={!file || save.loading}
+			loading={save.loading && !removing}
+			onclick={() => file && save.run(file)}
+		>
+			Upload
+		</Button>
 	</FormActions>
 </DrillDown>

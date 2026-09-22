@@ -2,18 +2,20 @@ import type { OAuthUserAgent } from "@atcute/oauth-browser-client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createBobbinClient } from "$lib/api/client";
 import { awaitIndexedOrSaved } from "$lib/api/awaitRecord";
-import { putProfile } from "$lib/api/profile";
+import { putProfile, uploadProfileAvatar } from "$lib/api/profile";
 import {
 	formFromProfile,
 	loadProfile,
 	profileFromForm,
+	saveAvatar,
 	writeProfile
 } from "$lib/api/profileSettings";
 import type { ProfileRecord } from "$lib/api/records";
 
 vi.mock("$lib/api/profile", () => ({
 	PROFILE_COLLECTION: "sh.tangled.actor.profile",
-	putProfile: vi.fn()
+	putProfile: vi.fn(),
+	uploadProfileAvatar: vi.fn()
 }));
 vi.mock("$lib/api/awaitRecord", () => ({ awaitIndexedOrSaved: vi.fn() }));
 
@@ -161,5 +163,26 @@ describe("writeProfile", () => {
 			new Error("Saved, but the appview has not caught up yet")
 		);
 		await expect(writeProfile(bobbin, agent, stored)).rejects.toThrow("has not caught up");
+	});
+});
+
+describe("saveAvatar", () => {
+	it("uploads the image and writes it into the current record", async () => {
+		const image = new Blob(["png"], { type: "image/png" });
+		vi.mocked(uploadProfileAvatar).mockResolvedValue(avatar);
+
+		const result = await saveAvatar(bobbin, agent, image, { ...stored, avatar: undefined });
+
+		expect(uploadProfileAvatar).toHaveBeenCalledWith(agent, image);
+		expect(putProfile).toHaveBeenCalledWith(agent, { ...stored, avatar });
+		expect(result).toEqual({ ...stored, avatar });
+	});
+
+	it("removes the avatar without uploading", async () => {
+		await saveAvatar(bobbin, agent, null, stored);
+
+		expect(uploadProfileAvatar).not.toHaveBeenCalled();
+		const { avatar: _avatar, ...withoutAvatar } = stored;
+		expect(putProfile).toHaveBeenCalledWith(agent, withoutAvatar);
 	});
 });
