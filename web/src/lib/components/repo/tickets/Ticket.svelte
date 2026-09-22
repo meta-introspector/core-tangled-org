@@ -1,11 +1,11 @@
 <script lang="ts">
 	import Pencil from "$icon/pencil";
 	import Trash2 from "$icon/trash-2";
+	import Globe from "$icon/globe";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
-	import { createReporting } from "$lib/components/moderation/reporting.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
@@ -68,11 +68,8 @@
 	}: Props = $props();
 
 	const auth = getAuth();
-	const reporting = createReporting();
 	const isAuthor = $derived(auth.currentDid === ticket.author.did);
 	const isPull = $derived(ticket.targetBranch !== undefined);
-	const canReport = $derived(reporting.canReport(ticket.author.did));
-	const showMenu = $derived((isAuthor && (onedit || ondelete)) || canReport);
 	const showActionRow = $derived(
 		reactions.length > 0 || (reactionsAlwaysShow && auth.currentUser !== null)
 	);
@@ -120,41 +117,45 @@
 							{@render extraActions()}
 						</div>
 					{/if}
-					{#if showMenu}
-						<MoreMenu
-							label={isPull
-								? "More actions for this pull request"
-								: "More actions for this issue"}
+					<MoreMenu
+						label={isPull
+							? "More actions for this pull request"
+							: "More actions for this issue"}
+					>
+						{#if isAuthor && onedit}
+							<DropdownItem
+								icon={Pencil}
+								aria-label="Edit"
+								onclick={() => (editing = true)}
+							>
+								Edit
+							</DropdownItem>
+						{/if}
+						{#if isAuthor && ondelete}
+							<DropdownItem
+								icon={Trash2}
+								danger={true}
+								aria-label="Delete"
+								disabled={remove.loading}
+								onclick={() => (deleteConfirmOpen = true)}
+							>
+								Delete
+							</DropdownItem>
+						{/if}
+						<DropdownItem
+							icon={Globe}
+							onclick={() => navigator.clipboard.writeText(ticket.uri)}
 						>
-							{#if isAuthor && onedit}
-								<DropdownItem
-									icon={Pencil}
-									aria-label="Edit"
-									onclick={() => (editing = true)}
-								>
-									Edit
-								</DropdownItem>
-							{/if}
-							{#if isAuthor && ondelete}
-								<DropdownItem
-									icon={Trash2}
-									danger={true}
-									aria-label="Delete"
-									disabled={remove.loading}
-									onclick={() => (deleteConfirmOpen = true)}
-								>
-									Delete
-								</DropdownItem>
-							{/if}
-							<ReportItems
-								subjectUri={ticket.uri}
-								subjectCid={ticket.cid}
-								subjectNoun={isPull ? "pull request" : "issue"}
-								authorDid={ticket.author.did}
-								authorHandle={ticket.author.handle ?? ticket.author.did}
-							/>
-						</MoreMenu>
-					{/if}
+							Copy AT URI
+						</DropdownItem>
+						<ReportItems
+							subjectUri={ticket.uri}
+							subjectCid={ticket.cid}
+							subjectNoun={isPull ? "pull request" : "issue"}
+							authorDid={ticket.author.did}
+							authorHandle={ticket.author.handle ?? ticket.author.did}
+						/>
+					</MoreMenu>
 				</div>
 			</div>
 			<TicketInfoBar

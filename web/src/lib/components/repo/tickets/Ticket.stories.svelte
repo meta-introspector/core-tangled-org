@@ -101,6 +101,9 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
 		const report = await canvas.findByRole("menuitem", { name: /report pull request/i });
 		await waitFor(() => expect(report).toBeVisible());
+		const items = canvas.getAllByRole("menuitem");
+		const copy = canvas.getByRole("menuitem", { name: /copy at uri/i });
+		expect(items[items.indexOf(report) - 1]).toBe(copy);
 	}}
 >
 	{#snippet template(args)}
