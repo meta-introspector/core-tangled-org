@@ -52,7 +52,7 @@
 				]
 			},
 			size: {
-				mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini",
+				mini: "min-h-6 gap-2xs px-2xs py-3xs typography-paragraph-mini min-w-xl",
 				small: "min-h-7 gap-2xs px-2 py-3xs typography-paragraph-small",
 				regular: "min-h-8 gap-1.5 px-sm py-3xs typography-paragraph-regular",
 				large: "min-h-9 gap-xs px-sm py-3xs typography-paragraph-large"

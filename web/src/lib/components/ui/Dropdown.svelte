@@ -44,6 +44,7 @@
 		xOffset?: number;
 		title?: string;
 		origin?: PopoverOrigin;
+		onOpenChange?: (open: boolean) => void;
 	}
 
 	// opening one dropdown in a group closes its siblings.
@@ -95,7 +96,8 @@
 		children,
 		xOffset,
 		title,
-		origin
+		origin,
+		onOpenChange
 	}: DropdownProps = $props();
 
 	let open = $state(false);
@@ -118,6 +120,7 @@
 	const onToggle = (event: Event) => {
 		const { newState } = event as ToggleEvent;
 		open = newState === "open";
+		onOpenChange?.(open);
 		if (!open) return;
 
 		closeGroupExcept(group, close);

@@ -98,3 +98,19 @@
 		await expect(Math.abs(editorLine(textarea) - 160)).toBeLessThan(1);
 	}}
 />
+<Story
+	name="List menu"
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		const trigger = canvas.getByRole("button", { name: "List" });
+		const tip = () =>
+			Array.from(document.querySelectorAll<HTMLElement>('[role="tooltip"]')).find(
+				(bubble) => bubble.textContent?.trim() === "List"
+			);
+		await userEvent.hover(trigger);
+		await waitFor(() => expect(tip()?.matches(":popover-open")).toBe(true));
+		await userEvent.click(trigger);
+		await waitFor(() => expect(canvas.getByRole("menu")).toBeVisible());
+		await expect(tip()?.matches(":popover-open")).toBe(false);
+	}}
+/>
