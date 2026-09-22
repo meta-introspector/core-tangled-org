@@ -1,6 +1,9 @@
 # syntax=docker/dockerfile:1
-# Build the tranquil-pds fork supplied as the `tranquil` additional build context.
+# Build the tranquil-pds fork straight from its git branch.
 # debian-slim final stage (not distroless) so `wget` works for the healthcheck.
+
+FROM scratch AS tranquil
+ADD https://tangled.org/oppi.li/tranquil-pds.git#op/vynuyrksymxl /
 
 FROM node:24-trixie-slim AS frontend
 RUN corepack enable && corepack prepare pnpm@latest --activate

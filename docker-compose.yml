@@ -63,8 +63,6 @@ services:
     build:
       context: localinfra
       dockerfile: tranquil.Dockerfile
-      additional_contexts:
-        - tranquil=https://tangled.org/oppi.li/tranquil-pds.git#op/vynuyrksymxl
     restart: unless-stopped
     environment:
       PDS_HOSTNAME: tranquil.tngl.boltless.dev
@@ -826,8 +824,8 @@ services:
       dns:
         condition: service_started
     ports:
-      - "8080:80"
-      - "8443:443"
+      - "80:80"
+      - "443:443"
       - "8090:8090"
     volumes:
       - ./localinfra/Caddyfile:/etc/caddy/Caddyfile
@@ -835,7 +833,7 @@ services:
       - caddy-data:/data
     networks:
       tngl:
-        ipv4_address: 11.0.0.4
+        ipv4_address: 11.0.0.253
         aliases:
           - plc.tngl.boltless.dev
           - pds.tngl.boltless.dev
