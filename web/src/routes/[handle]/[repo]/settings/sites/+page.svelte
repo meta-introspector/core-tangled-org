@@ -35,6 +35,7 @@
 	let { data } = $props();
 	const auth = getAuth();
 	const sitesUrl = $derived(page.data.publicConfig?.sitesUrl as string | undefined);
+	const owner = $derived(data.access.canAdminister);
 
 	const errMessage = (err: unknown, fallback: string): string => {
 		if (err instanceof ClientResponseError) return err.description || err.error || fallback;
@@ -68,78 +69,30 @@
 		(cause) => errMessage(cause, "Failed to load site configuration.")
 	);
 
-	// the auto-run load can settle before the oauth agent hydrates (null result);
-	// re-run ONCE when the agent becomes available so the claim/config resolve.
-	let attemptedHydrationRetry = false;
-	$effect(() => {
-		if (
-			auth.agent &&
-			!attemptedHydrationRetry &&
-			loaded.data === null &&
-			!loaded.loading
-		) {
-			attemptedHydrationRetry = true;
-			void loaded.run();
-		}
-	});
-
-	// same-route navigation to a different repository resets the form and
-	// reloads the claim/config for it
-	let repoKey = $state("");
-	$effect(() => {
-		void Promise.resolve(data.repo).then((r) => {
-			const key = r.repoDid ?? "";
-			if (key && key !== repoKey) {
-				repoKey = key;
-				resetForm();
-				void loaded.run();
-			}
-		});
-	});
-
-	// the canonical seed: what the form should show once the config is known
+	// createLoad reruns on auth.agent, sitesUrl and data.repo, so the panel needs no
+	// retry of its own: while the agent is null the load returns null and the skeleton holds
 	type SiteForm = { branch: string; directory: string; type: "index" | "subpath" };
-	const EMPTY_FORM: SiteForm = { branch: "", directory: "/", type: "subpath" };
-	const seed = $derived.by((): SiteForm => {
+	// the settled config is the one seed; an unconfigured repo prefills the knot default
+	const current = $derived.by((): SiteForm => {
 		const config = loaded.data?.config;
 		return {
-			branch: config?.branch ?? "",
+			branch: config?.branch ?? loaded.data?.defaultBranch ?? "",
 			directory: config?.dir ?? "/",
 			type: (config?.isIndex ? "index" : "subpath") as "index" | "subpath"
 		};
 	});
-	let form = $state<SiteForm>({ ...EMPTY_FORM });
-	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(seed));
-	guardUnsavedChanges(() => dirty);
-	const resetForm = () => {
-		form.branch = EMPTY_FORM.branch;
-		form.directory = EMPTY_FORM.directory;
-		form.type = EMPTY_FORM.type;
-	};
-	const reset = () => {
-		form.branch = seed.branch;
-		form.directory = seed.directory;
-		form.type = seed.type;
-	};
-
-	// seed the untouched form from the settled config
-	$effect(() => {
-		if (loaded.data !== null && loaded.data !== undefined) {
-			if (JSON.stringify(form) === JSON.stringify(EMPTY_FORM)) {
-				reset();
-			}
-		}
-	});
-	// unconfigured repos prefill the knot's default branch
-	$effect(() => {
-		if (
-			loaded.data?.config === null &&
-			loaded.data.defaultBranch &&
-			form.branch === ""
-		) {
-			form.branch = loaded.data.defaultBranch;
-		}
-	});
+	let picked = $state<SiteForm>();
+	const form = $derived(picked ?? current);
+	const sameForm = (a: SiteForm, b: SiteForm) =>
+		a.branch === b.branch && a.directory === b.directory && a.type === b.type;
+	// an unconfigured repo has a pending change: saving the prefilled branch is what
+	// creates the site, so the save bar is live before the first edit
+	const unconfigured = $derived(loaded.data?.config === null);
+	const dirty = $derived(picked !== undefined ? !sameForm(picked, current) : unconfigured);
+	// a prefilled unconfigured form loses nothing, so only real edits block leaving
+	guardUnsavedChanges(() => picked !== undefined && !sameForm(picked, current));
+	const pick = (patch: Partial<SiteForm>) => (picked = { ...form, ...patch });
+	const reset = () => (picked = undefined);
 
 	const branches = $derived.by(() => {
 		const options: { value: string; label?: string }[] = [];
@@ -205,8 +158,8 @@
 
 	<SettingsHeader title="Sites">
 		{#snippet action()}
-			{#if auth.agent?.sub === repo.ownerDid && domain && loaded.data !== null}
-				<SettingsSaveBar {dirty} onreset={reset} onsave={save.run} />
+			{#if owner && domain && loaded.data !== null}
+				<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={save.run} />
 			{/if}
 		{/snippet}
 	</SettingsHeader>
@@ -222,11 +175,11 @@
 
 	{@const actionError = save.error ?? disable.error}
 
-		{#if loaded.loading || !auth.agent || loaded.data === null}
+		{#if loaded.loading || loaded.data === null}
 		<SettingsList>
 			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		</SettingsList>
-{:else if auth.agent.sub !== repo.ownerDid}
+{:else if !owner}
 		<SettingsEmpty message="The sites settings panel is limited to the repository owner." />
 	{:else if loaded.error}
 		<ErrorAlert label={loaded.error} />
@@ -268,7 +221,7 @@
 				>
 					<Select
 						rich
-						bind:value={form.branch}
+						bind:value={() => form.branch, (value) => pick({ branch: value })}
 						options={branches}
 						label="Branch"
 						searchPlaceholder="Find a branch…"
@@ -286,7 +239,12 @@
 					]}
 					stack
 				>
-					<Input bind:value={form.directory} placeholder="/" disabled={save.loading} class="w-full sm:w-80" />
+					<Input
+						bind:value={() => form.directory, (value) => pick({ directory: value })}
+						placeholder="/"
+						disabled={save.loading}
+						class="w-full sm:w-80"
+					/>
 				</SettingsRow>
 
 				<SettingsRow
@@ -300,12 +258,20 @@
 				>
 					<div class="flex w-full flex-col gap-xs sm:w-80">
 						<div class="flex flex-col gap-2xs">
-							<Radio value="index" bind:group={form.type} name="site-type">Index site</Radio>
+							<Radio
+								value="index"
+								group={form.type}
+								onchange={() => pick({ type: "index" })}
+								name="site-type">Index site</Radio
+							>
 							<CodeChip class="w-fit">{domain}</CodeChip>
 						</div>
 						<div class="flex flex-col gap-2xs">
-							<Radio value="subpath" bind:group={form.type} name="site-type"
-								>Sub-path site</Radio
+							<Radio
+								value="subpath"
+								group={form.type}
+								onchange={() => pick({ type: "subpath" })}
+								name="site-type">Sub-path site</Radio
 							>
 							<CodeChip class="w-fit">{domain}/{repo.name}</CodeChip>
 						</div>
