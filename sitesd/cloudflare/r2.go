@@ -3,6 +3,8 @@ package cloudflare
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"fmt"
 	"mime"
 	"net/http"
@@ -51,14 +53,19 @@ func (cl *Client) Enabled() bool {
 	return cl != nil && cl.cfAcct != "" && cl.bucket != ""
 }
 
+// SyncFiles uploads the local files whose content is not already stored under
+// prefix, then deletes every object under prefix with no local counterpart.
 func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string][]byte) error {
-	existingKeys, err := cl.listR2Objects(ctx, prefix)
+	existing, err := cl.listR2Objects(ctx, prefix)
 	if err != nil {
 		return fmt.Errorf("listing existing R2 objects: %w", err)
 	}
 
 	for relPath, content := range files {
 		key := prefix + relPath
+		if meta, ok := existing[key]; ok && meta.unchanged(content) {
+			continue
+		}
 		_, err := cl.s3.PutObject(ctx, &s3.PutObjectInput{
 			Bucket:      aws.String(cl.bucket),
 			Key:         aws.String(key),
@@ -70,7 +77,7 @@ func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string
 		}
 	}
 
-	for existingKey := range existingKeys {
+	for existingKey := range existing {
 		relPath := strings.TrimPrefix(existingKey, prefix)
 		if _, kept := files[relPath]; !kept {
 			if err := cl.deleteR2Object(ctx, existingKey); err != nil {
@@ -95,8 +102,26 @@ func (cl *Client) DeleteFiles(ctx context.Context, prefix string) error {
 	return nil
 }
 
-func (cl *Client) listR2Objects(ctx context.Context, prefix string) (map[string]struct{}, error) {
-	keys := make(map[string]struct{})
+// objectMeta is the part of a listing entry a deploy can act on: the size and
+// ETag that ListObjectsV2 already returns decide whether a local file still
+// needs to be uploaded.
+type objectMeta struct {
+	size int64
+	etag string
+}
+
+// unchanged reports whether content is already stored byte-for-byte.
+func (m objectMeta) unchanged(content []byte) bool {
+	if m.size != int64(len(content)) {
+		return false
+	}
+	// multipart objects etag as "<md5>-<parts>": no comparable digest
+	sum := md5.Sum(content)
+	return strings.EqualFold(strings.Trim(m.etag, "\""), hex.EncodeToString(sum[:]))
+}
+
+func (cl *Client) listR2Objects(ctx context.Context, prefix string) (map[string]objectMeta, error) {
+	objects := make(map[string]objectMeta)
 	var continuationToken *string
 
 	for {
@@ -111,7 +136,10 @@ func (cl *Client) listR2Objects(ctx context.Context, prefix string) (map[string]
 
 		for _, obj := range out.Contents {
 			if obj.Key != nil {
-				keys[*obj.Key] = struct{}{}
+				objects[*obj.Key] = objectMeta{
+					size: aws.ToInt64(obj.Size),
+					etag: aws.ToString(obj.ETag),
+				}
 			}
 		}
 
@@ -121,7 +149,7 @@ func (cl *Client) listR2Objects(ctx context.Context, prefix string) (map[string]
 		continuationToken = out.NextContinuationToken
 	}
 
-	return keys, nil
+	return objects, nil
 }
 
 func (cl *Client) deleteR2Object(ctx context.Context, key string) error {
