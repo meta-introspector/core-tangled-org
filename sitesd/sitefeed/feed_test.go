@@ -159,7 +159,7 @@ func feedFor(t *testing.T, deployErr error) (*Feed, *deployRecorder, *recordReco
 	t.Helper()
 	d := &deployRecorder{}
 	r := &recordRecorder{}
-	f := New(nil, &config.Config{}, enabledCf(t), &worker.Client{}, reposync.New(), log.New("test"))
+	f := New(nil, &config.Config{}, enabledCf(t), &worker.Client{}, reposync.New(), context.Background(), log.New("test"))
 	f.deploy = d.hook(deployErr)
 	f.record = r.hook()
 	t.Cleanup(func() {
@@ -167,6 +167,13 @@ func feedFor(t *testing.T, deployErr error) (*Feed, *deployRecorder, *recordReco
 		f.Unsubscribe(feedTestOtherHost)
 	})
 	return f, d, r
+}
+
+func TestSitefeedCursorContinuesAppviewKey(t *testing.T) {
+	f, _, _ := feedFor(t, nil)
+	if got := f.cursorKey(feedTestHost); got != "sitefeed:cursor:"+feedTestHost {
+		t.Fatalf("sitefeed cursor = %q", got)
+	}
 }
 
 func TestFeedRefOp_BranchMatchTriggersDeploy(t *testing.T) {
@@ -341,8 +348,34 @@ func TestFeedHandleFailsTheCommitWhenTheWorkerIsDown(t *testing.T) {
 	}
 }
 
+func TestFeedSkipsOneRepoRefusalWithoutStallingKnot(t *testing.T) {
+	f, d, _ := feedFor(t, nil)
+	msg := knotfeed.Message{Type: knotfeed.TypeCommit, Commit: &knotfeed.Commit{
+		Repo: feedTestRepoDid,
+		Seq:  9,
+		Records: []knotfeed.RecordOp{
+			refOpFor(t, "refs/heads/main", tapc.RecordCreateAction, feedTestSha),
+		},
+	}}
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		return nil, &worker.Error{StatusCode: 403, Name: "NotOwner", NSID: "org.tangled.temp.repo.getDeployContext"}
+	}
+	if err := f.handle(feedTestHost)(context.Background(), msg); err != nil {
+		t.Fatalf("one repo's permanent refusal stalled the knot feed: %v", err)
+	}
+	f.fetchCtx = func(context.Context, string) (*worker.DeployContext, error) {
+		return nil, &worker.Error{StatusCode: 503, Name: "OwnershipUnverifiable", NSID: "org.tangled.temp.repo.getDeployContext"}
+	}
+	if err := f.handle(feedTestHost)(context.Background(), msg); err == nil {
+		t.Fatal("transient resolver failure advanced the cursor")
+	}
+	if calls := d.got(); len(calls) != 0 {
+		t.Fatalf("unauthorized repo was deployed: %v", calls)
+	}
+}
+
 func TestFeedSubscribeDeduplicatesAndUnsubscribes(t *testing.T) {
-	f := New(nil, &config.Config{}, nil, &worker.Client{}, reposync.New(), log.New("test"))
+	f := New(nil, &config.Config{}, nil, &worker.Client{}, reposync.New(), context.Background(), log.New("test"))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -412,5 +445,124 @@ func TestFeedTrigger_DuplicateSameShaDeploysOnce(t *testing.T) {
 	rows := r.got()
 	if len(rows) != 1 {
 		t.Errorf("deploy records = %d, want exactly 1 for a duplicated same-SHA frame", len(rows))
+	}
+}
+
+func TestFailedPushCanRetrySameCommit(t *testing.T) {
+	f, d, r := feedFor(t, errBoom)
+	sha := object(t, feedTestSha)
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
+		t.Fatal(err)
+	}
+	pollFor(t, "first failed push record", func() bool { return len(r.got()) == 1 })
+	unlock, err := f.locks.Lock(context.Background(), feedTestRepoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
+		t.Fatal(err)
+	}
+	pollFor(t, "retry of failed commit", func() bool { return len(d.got()) == 2 })
+	pollFor(t, "second failed push record", func() bool { return len(r.got()) == 2 })
+	for _, row := range r.got() {
+		if row.Status != models.SiteDeployStatusFailure {
+			t.Fatalf("retry row status = %q, want failure", row.Status)
+		}
+	}
+}
+
+func TestUnrecordedPushCanRetrySameCommit(t *testing.T) {
+	f, d, r := feedFor(t, nil)
+	r.error = errBoom
+	sha := object(t, feedTestSha)
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
+		t.Fatal(err)
+	}
+	pollFor(t, "first failed history write", func() bool { return len(r.got()) == 1 })
+	unlock, err := f.locks.Lock(context.Background(), feedTestRepoDid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unlock()
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", sha); err != nil {
+		t.Fatal(err)
+	}
+	pollFor(t, "retry after failed history write", func() bool { return len(d.got()) == 2 })
+}
+
+func TestFeedShutdownCancelsPushAndKeepsItsFailureRecord(t *testing.T) {
+	f, _, r := feedFor(t, nil)
+	base, cancel := context.WithCancel(context.Background())
+	f.deployCtx = base
+	started := make(chan struct{})
+	f.deploy = func(ctx context.Context, _ *cloudflare.Client, _ *config.Config, _ *models.Repo, _, _ string) error {
+		close(started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("push never started")
+	}
+	cancel()
+	drained := make(chan struct{})
+	go func() { f.locks.Drain(); close(drained) }()
+	select {
+	case <-drained:
+	case <-time.After(time.Second):
+		t.Fatal("cancelled push did not drain")
+	}
+	rows := r.got()
+	if len(rows) != 1 || rows[0].Status != models.SiteDeployStatusFailure {
+		t.Fatalf("cancelled push history = %v, want one failure", rows)
+	}
+}
+
+func TestFeedDrainDoesNotAdvanceCursorPastPush(t *testing.T) {
+	f, _, _ := feedFor(t, nil)
+	f.locks.Drain()
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); !errors.Is(err, context.Canceled) {
+		t.Fatalf("push during drain = %v, want retryable cancellation", err)
+	}
+}
+
+func TestFeedDrainWaitsForPushDeploy(t *testing.T) {
+	f, _, _ := feedFor(t, nil)
+	started := make(chan struct{})
+	release := make(chan struct{})
+	f.deploy = func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error {
+		close(started)
+		<-release
+		return nil
+	}
+	if err := f.maybeDeploy(context.Background(), ctxFor(), "main", object(t, feedTestSha)); err != nil {
+		t.Fatalf("maybeDeploy: %v", err)
+	}
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("push deploy did not start")
+	}
+	drained := make(chan struct{})
+	go func() {
+		f.locks.Drain()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+		t.Fatal("drain returned during a push deploy")
+	case <-time.After(20 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-drained:
+	case <-time.After(time.Second):
+		t.Fatal("drain never observed the push deploy finishing")
 	}
 }

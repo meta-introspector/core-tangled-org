@@ -89,3 +89,30 @@ func TestAcquireBoundsTheCeiling(t *testing.T) {
 		release()
 	}
 }
+
+func TestDrainWaitsForActiveDeploysAndRejectsNewWork(t *testing.T) {
+	r := New()
+	finish, ok := r.Begin()
+	if !ok {
+		t.Fatal("fresh registry refused a deploy")
+	}
+	drained := make(chan struct{})
+	go func() {
+		r.Drain()
+		close(drained)
+	}()
+	select {
+	case <-drained:
+		t.Fatal("drained while a deploy was active")
+	case <-time.After(20 * time.Millisecond):
+	}
+	finish()
+	select {
+	case <-drained:
+	case <-time.After(time.Second):
+		t.Fatal("drain did not finish after the deploy")
+	}
+	if _, ok := r.Begin(); ok {
+		t.Fatal("accepted a deploy after drain")
+	}
+}

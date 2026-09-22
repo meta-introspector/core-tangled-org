@@ -34,12 +34,13 @@ type feedSource struct {
 }
 
 type Feed struct {
-	rdb    *cache.Cache
-	cfg    *config.Config
-	cf     *cloudflare.Client
-	wrk    *worker.Client
-	locks  *reposync.Registry
-	logger *slog.Logger
+	rdb       *cache.Cache
+	cfg       *config.Config
+	cf        *cloudflare.Client
+	wrk       *worker.Client
+	locks     *reposync.Registry
+	deployCtx context.Context
+	logger    *slog.Logger
 
 	fetchCtx func(context.Context, string) (*worker.DeployContext, error)
 	deploy   func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
@@ -52,18 +53,19 @@ type Feed struct {
 	sources map[string]*feedSource
 }
 
-func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worker.Client, locks *reposync.Registry, logger *slog.Logger) *Feed {
+func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worker.Client, locks *reposync.Registry, deployCtx context.Context, logger *slog.Logger) *Feed {
 	return &Feed{
-		rdb:      rdb,
-		cfg:      cfg,
-		cf:       cf,
-		wrk:      wrk,
-		locks:    locks,
-		logger:   log.SubLogger(logger, "sitefeed"),
-		fetchCtx: wrk.GetDeployContext,
-		deploy:   sites.Deploy,
-		record:   recordDeploy,
-		sources:  make(map[string]*feedSource),
+		rdb:       rdb,
+		cfg:       cfg,
+		cf:        cf,
+		wrk:       wrk,
+		locks:     locks,
+		deployCtx: deployCtx,
+		logger:    log.SubLogger(logger, "sitefeed"),
+		fetchCtx:  wrk.GetDeployContext,
+		deploy:    sites.Deploy,
+		record:    recordDeploy,
+		sources:   make(map[string]*feedSource),
 	}
 }
 
@@ -217,6 +219,10 @@ func (f *Feed) refOp(ctx context.Context, host string, repoDid syntax.DID, op kn
 
 	ctxInfo, err := f.fetchCtx(ctx, repoDid.String())
 	if err != nil {
+		if perRepoRefusal(err) {
+			logger.Warn("repo is not authorized for site deploys, skipping its ref", "err", err)
+			return nil
+		}
 		return fmt.Errorf("fetching deploy context for %s: %w", repoDid, err)
 	}
 	if ctxInfo == nil {
@@ -240,6 +246,19 @@ func (f *Feed) refOp(ctx context.Context, host string, repoDid syntax.DID, op kn
 	return nil
 }
 
+func perRepoRefusal(err error) bool {
+	var denied *worker.Error
+	if !errors.As(err, &denied) || denied.NSID != "org.tangled.temp.repo.getDeployContext" {
+		return false
+	}
+	switch denied.Name {
+	case "NotOwner", "RepoNotFound", "HandleNotOwned", "HandleUnknown", "SiteConfigDisputed":
+		return true
+	default:
+		return false
+	}
+}
+
 func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, branch string, sha knotfeed.ObjectID) error {
 	if f.cf == nil || !f.cf.Enabled() {
 		return nil
@@ -247,20 +266,27 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 	if ctxInfo.Branch != branch {
 		return nil
 	}
+	done, ok := f.locks.Begin()
+	if !ok {
+		return context.Canceled
+	}
 	release, ok := f.locks.TryAcquire()
 	if !ok {
+		defer done()
 		f.logger.Warn("deploy ceiling reached, dropping the deploy", "repo", ctxInfo.RepoDid, "branch", branch)
 		f.recordDroppedDeploy(ctxInfo, sha.String(), "deploy ceiling reached")
 		return nil
 	}
 	f.pendingSha.Store(ctxInfo.RepoDid, sha)
 	go func() {
+		defer done()
 		defer release()
-		deployCtx, cancel := context.WithTimeout(context.Background(), deployTimeout)
+		deployCtx, cancel := context.WithTimeout(f.deployCtx, deployTimeout)
 		defer cancel()
 		unlock, err := f.locks.Lock(deployCtx, ctxInfo.RepoDid)
 		if err != nil {
 			f.logger.Info("repo lock abandoned", "repo", ctxInfo.RepoDid, "branch", branch, "sha", sha, "err", err)
+			f.recordDroppedDeploy(ctxInfo, sha.String(), "repo lock abandoned: "+err.Error())
 			return
 		}
 		defer unlock()
@@ -272,8 +298,9 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 			f.logger.Info("duplicate push deploy skipped", "repo", ctxInfo.RepoDid, "sha", sha)
 			return
 		}
-		f.triggerDeploy(deployCtx, ctxInfo, sha.String())
-		f.lastDeployed.Store(ctxInfo.RepoDid, sha)
+		if f.triggerDeploy(deployCtx, ctxInfo, sha.String()) {
+			f.lastDeployed.Store(ctxInfo.RepoDid, sha)
+		}
 	}()
 	return nil
 }
@@ -288,12 +315,14 @@ func (f *Feed) recordDroppedDeploy(ctxInfo *worker.DeployContext, sha, reason st
 		Status:    models.SiteDeployStatusFailure,
 		Error:     reason,
 	}
-	if err := f.record(context.Background(), f.wrk, deploy); err != nil {
+	recordCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := f.record(recordCtx, f.wrk, deploy); err != nil {
 		f.logger.Error("failed to record the dropped deploy", "repo", ctxInfo.RepoDid, "err", err)
 	}
 }
 
-func (f *Feed) triggerDeploy(ctx context.Context, ctxInfo *worker.DeployContext, sha string) {
+func (f *Feed) triggerDeploy(ctx context.Context, ctxInfo *worker.DeployContext, sha string) bool {
 	logger := f.logger.With("repo", ctxInfo.RepoDid)
 
 	repo := &models.Repo{
@@ -323,11 +352,13 @@ func (f *Feed) triggerDeploy(ctx context.Context, ctxInfo *worker.DeployContext,
 
 	recordCtx, recordCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer recordCancel()
-	if err := f.record(recordCtx, f.wrk, deploy); err != nil {
-		logger.Error("sites: failed to record deploy", "err", err)
+	recordErr := f.record(recordCtx, f.wrk, deploy)
+	if recordErr != nil {
+		logger.Error("sites: failed to record deploy", "err", recordErr)
 	}
-
-	if deployErr == nil {
+	if deployErr == nil && recordErr == nil {
 		logger.Info("site deployed to r2")
+		return true
 	}
+	return false
 }

@@ -9,7 +9,6 @@ import (
 	"net/http"
 	"os"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
@@ -32,7 +31,9 @@ const (
 	// recordTimeout bounds the history write
 	recordTimeout = 30 * time.Second
 	// shutdownTimeout is the HTTP server drain budget at Stop.
-	shutdownTimeout = 15 * time.Second
+	shutdownTimeout      = 15 * time.Second
+	preflightTimeout     = 10 * time.Second
+	internalWriteTimeout = 30 * time.Second
 )
 
 // Options are the runtime parameters of the site deploy executor, provided by
@@ -91,27 +92,35 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 	if err != nil {
 		return fmt.Errorf("building cloudflare client: %w", err)
 	}
+	if !opts.Dev && (!cf.Enabled() || cfg.Cloudflare.R2.AccessKeyID == "" || cfg.Cloudflare.R2.SecretAccessKey == "") {
+		return fmt.Errorf("cloudflare R2 requires CLOUDFLARE_ACCOUNT_ID and CLOUDFLARE_R2_* credentials")
+	}
+	if !cf.Enabled() {
+		logger.Warn("cloudflare is not configured (CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_R2_*): every deploy is refused")
+	}
 
 	wrk := worker.New(opts.WorkerURL, opts.Issuer, opts.Audience, priv)
 
 	var rdb *cache.Cache
 	if opts.RedisAddr != "" {
 		rdb = cache.New(opts.RedisAddr)
+	} else {
+		logger.Warn("no redis address (SITESD_REDIS): the knot feed cursor is not persisted, so a restart resumes live and the pushes it missed never deploy")
 	}
 
-	locks := reposync.New()
-	feed := sitefeed.New(rdb, cfg, cf, wrk, locks, logger)
-	for _, knot := range strings.Split(opts.Knots, ",") {
-		knot = strings.TrimSpace(knot)
-		if knot == "" {
-			continue
-		}
-		feed.Subscribe(runCtx, knot)
-	}
-
-	// deploys ride this, not a request: Stop cancels it after deployShutdownGrace
 	deployCtx, stopDeploys := context.WithCancel(context.Background())
 	defer stopDeploys()
+
+	locks := reposync.New()
+	feed := sitefeed.New(rdb, cfg, cf, wrk, locks, deployCtx, logger)
+	if cf.Enabled() {
+		for _, knot := range strings.Split(opts.Knots, ",") {
+			knot = strings.TrimSpace(knot)
+			if knot != "" {
+				feed.Subscribe(runCtx, knot)
+			}
+		}
+	}
 
 	mux := http.NewServeMux()
 	srv := &server{
@@ -154,7 +163,7 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 			Addr:              opts.InternalListen,
 			Handler:           internalMux,
 			ReadHeaderTimeout: 10 * time.Second,
-			WriteTimeout:      10 * time.Minute,
+			WriteTimeout:      internalWriteTimeout,
 			IdleTimeout:       2 * time.Minute,
 		}
 		go func() {
@@ -163,6 +172,8 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 				serveErr <- fmt.Errorf("internal server: %w", err)
 			}
 		}()
+	} else {
+		logger.Warn("no internal listen address (SITESD_INTERNAL_ADDR): config-change and manual deploys have no endpoint")
 	}
 
 	var serveErrVal error
@@ -187,12 +198,11 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 	return serveErrVal
 }
 
-// drainDeploys lets in-flight deploys record, then cancels the rest.
 func (s *server) drainDeploys(stop context.CancelFunc) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		s.deploys.Wait()
+		s.locks.Drain()
 	}()
 	select {
 	case <-done:
@@ -221,9 +231,7 @@ type server struct {
 	locks  *reposync.Registry
 	logger *slog.Logger
 
-	// base of every deploy; never a request context
 	deployCtx context.Context
-	deploys   sync.WaitGroup
 
 	getCtx func(context.Context, string) (*worker.DeployContext, error)
 	deploy func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
@@ -236,6 +244,14 @@ type deployRequest struct {
 	Trigger string `json:"trigger"`
 }
 
+type acceptedDeploy struct {
+	dc      *worker.DeployContext
+	trigger models.SiteDeployTrigger
+	release func()
+	done    func()
+}
+
+// ack 202 before deploy runs because worker wait_until expires in seconds while deploys take minutes
 func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 	var req deployRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
@@ -254,53 +270,59 @@ func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
-		// r.Context() dies ~30s after the worker's response (wait_until); run on deployCtx
-	status, deployErr := s.runDeploy(req.RepoDid, trigger)
-	if deployErr != nil {
-		s.logger.Error("internal deploy: failed", "repo", req.RepoDid, "err", deployErr)
-		writeErr(w, http.StatusBadGateway, "DeployFailed", deployErr.Error())
+	if !s.cf.Enabled() {
+		writeErr(w, http.StatusServiceUnavailable, "DeployUnavailable", "cloudflare is not configured")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": status})
-}
 
-// runDeploy runs one R2 sync on a deploy slot; the history write is the outcome record.
-func (s *server) runDeploy(repoDid string, trigger models.SiteDeployTrigger) (string, error) {
-	if !s.cf.Enabled() {
-		return "", fmt.Errorf("cloudflare is not configured")
+	preflightCtx, preflightCancel := context.WithTimeout(r.Context(), preflightTimeout)
+	defer preflightCancel()
+	dc, err := s.getCtx(preflightCtx, req.RepoDid)
+	if err != nil {
+		s.logger.Error("internal deploy: deploy context unavailable", "repo", req.RepoDid, "err", err)
+		writeErr(w, http.StatusBadGateway, "DeployContextUnavailable", err.Error())
+		return
+	}
+	if dc == nil {
+		writeErr(w, http.StatusUnprocessableEntity, "NoDeployContext", "no site config or active claim for this repo")
+		return
 	}
 
-	s.deploys.Add(1)
-	defer s.deploys.Done()
+	// register before ack so draining waits for accepted work
+	done, ok := s.locks.Begin()
+	if !ok {
+		writeErr(w, http.StatusServiceUnavailable, "ShuttingDown", "deploy executor is shutting down")
+		return
+	}
+	release, ok := s.locks.TryAcquire()
+	if !ok {
+		done()
+		writeErr(w, http.StatusTooManyRequests, "DeployAtCapacity", "every deploy slot is busy")
+		return
+	}
+
+	go s.runDeploy(acceptedDeploy{dc: dc, trigger: trigger, release: release, done: done})
+
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusAccepted)
+	json.NewEncoder(w).Encode(map[string]string{"status": "accepted"})
+}
+
+func (s *server) runDeploy(a acceptedDeploy) {
+	defer a.done()
+	defer a.release()
 
 	runCtx, cancel := context.WithTimeout(s.deployCtx, deployTimeout)
 	defer cancel()
 
-	release, err := s.locks.Acquire(runCtx)
-	if err != nil {
-		return "", fmt.Errorf("waiting for a deploy slot: %w", err)
-	}
-	defer release()
-
-	dc, err := s.getCtx(runCtx, repoDid)
-	if err != nil {
-		return "", fmt.Errorf("fetching context: %w", err)
-	}
-	if dc == nil {
-		return "", fmt.Errorf("no site config or active claim for this repo")
-	}
-
+	dc := a.dc
 	deploy := &models.SiteDeploy{
 		RepoDid:   syntax.DID(dc.RepoDid),
 		Branch:    dc.Branch,
 		Dir:       dc.Dir,
 		CommitSHA: "",
-		Trigger:   trigger,
+		Trigger:   a.trigger,
 	}
-
 	repo := &models.Repo{
 		Did:     dc.OwnerDid,
 		Name:    dc.Name,
@@ -309,30 +331,28 @@ func (s *server) runDeploy(repoDid string, trigger models.SiteDeployTrigger) (st
 		RepoDid: dc.RepoDid,
 	}
 
-	unlock, err := s.locks.Lock(runCtx, dc.RepoDid)
-	if err != nil {
-		return "", fmt.Errorf("waiting for the repo lock: %w", err)
+	// push feed shares this lock, serializing against trigger deploys for the same repo
+	unlock, lockErr := s.locks.Lock(runCtx, dc.RepoDid)
+	var deployErr error
+	if lockErr != nil {
+		deployErr = fmt.Errorf("waiting for the repo lock: %w", lockErr)
+	} else {
+		defer unlock()
+		deployErr = s.deploy(runCtx, s.cf, s.cfg, repo, dc.Branch, dc.Dir)
 	}
-	defer unlock()
-
-	deployErr := s.deploy(runCtx, s.cf, s.cfg, repo, dc.Branch, dc.Dir)
+	deploy.Status = models.SiteDeployStatusSuccess
 	if deployErr != nil {
 		deploy.Status = models.SiteDeployStatusFailure
 		deploy.Error = deployErr.Error()
-	} else {
-		deploy.Status = models.SiteDeployStatusSuccess
+		s.logger.Error("internal deploy: failed", "repo", dc.RepoDid, "err", deployErr)
 	}
 
 	// outside the deploy's budget: timeouts and shutdowns still record
 	recordCtx, recordCancel := context.WithTimeout(context.Background(), recordTimeout)
 	defer recordCancel()
 	if err := s.record(recordCtx, dc, deploy.CommitSHA, string(deploy.Status), string(deploy.Trigger), deploy.Error); err != nil {
-		return "", fmt.Errorf("deploy ran but recording history failed: %w", err)
+		s.logger.Error("internal deploy: recording the outcome failed", "repo", dc.RepoDid, "status", deploy.Status, "err", err)
 	}
-	if deployErr != nil {
-		return string(deploy.Status), deployErr
-	}
-	return string(deploy.Status), nil
 }
 
 func (s *server) handleDidDoc(issuer string, priv *atcrypto.PrivateKeyP256) http.HandlerFunc {

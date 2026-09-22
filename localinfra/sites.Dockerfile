@@ -30,4 +30,4 @@ COPY --from=build /out/build ./build
 COPY sites/wrangler.dev.toml ./wrangler.dev.toml
 COPY sites/migrations ./migrations
 EXPOSE 8787
-CMD ["sh", "-c", "wrangler d1 migrations apply tangled-sites --local --config /sites/wrangler.dev.toml && exec wrangler dev --local --config /sites/wrangler.dev.toml --port 8787 --ip 0.0.0.0"]
+CMD ["sh", "-c", "update-ca-certificates && wrangler d1 migrations apply tangled-sites --local --config /sites/wrangler.dev.toml && exec wrangler dev --local --config /sites/wrangler.dev.toml --port 8787 --ip 0.0.0.0"]

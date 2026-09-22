@@ -1057,6 +1057,7 @@ services:
     restart: unless-stopped
     environment:
       SITESD_LISTEN: :8080
+      SITESD_DEV: "true"
       SITESD_INTERNAL_ADDR: :8081
       SITESD_WORKER_URL: http://sites:8787
       SITESD_AUDIENCE: did:web:sites.tngl.boltless.dev
@@ -1079,18 +1080,24 @@ services:
         condition: service_started
 
   sites:
+    dns: [11.0.0.254]
     build:
       context: .
       dockerfile: localinfra/sites.Dockerfile
     restart: unless-stopped
     init: true
     profiles: ["sites-worker"]
+    environment:
+      NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/caddy.crt
     volumes:
-      - ./sites:/sites:cached
       - sites-wrangler-state:/sites/.wrangler
+      - ./localinfra/certs/root.crt:/usr/local/share/ca-certificates/caddy.crt:ro
     ports:
       - "8787:8787"
     networks: [tngl]
+    depends_on:
+      dns:
+        condition: service_started
 
 volumes:
   migrator-data:

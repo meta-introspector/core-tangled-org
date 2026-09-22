@@ -14,9 +14,11 @@ type entry struct {
 }
 
 type Registry struct {
-	mu    sync.Mutex
-	locks map[string]*entry
-	slots chan struct{}
+	mu       sync.Mutex
+	locks    map[string]*entry
+	slots    chan struct{}
+	draining bool
+	active   sync.WaitGroup
 }
 
 func New() *Registry {
@@ -24,6 +26,23 @@ func New() *Registry {
 		locks: make(map[string]*entry),
 		slots: make(chan struct{}, maxConcurrentDeploys),
 	}
+}
+
+func (r *Registry) Begin() (func(), bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.draining {
+		return nil, false
+	}
+	r.active.Add(1)
+	return r.active.Done, true
+}
+
+func (r *Registry) Drain() {
+	r.mu.Lock()
+	r.draining = true
+	r.mu.Unlock()
+	r.active.Wait()
 }
 
 // Acquire takes a deploy slot; the returned func releases it.
