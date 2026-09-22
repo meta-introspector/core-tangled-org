@@ -4,6 +4,7 @@ mod serviceauth;
 mod sites;
 mod xrpc;
 
+use claim::SitesStore;
 use kvmap::DomainMapping;
 use worker::*;
 
@@ -121,7 +122,14 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
     }
 
     if is_excluded(path) {
-        return Fetch::Request(req).send().await;
+        // a claimed domain publishes its owner's did at this path; site content
+        // is never served here, so repos cannot spoof handle verification
+        let store = SitesStore::d1(env.d1("SITES_DB")?);
+        let did = match store.select_claim_by_domain(&host).await {
+            Ok(Some(claim)) if claim.deleted.is_none() => claim.did,
+            _ => return Response::error("Not Found", 404),
+        };
+        return Response::ok(did);
     }
 
         if needs_trailing_slash(path) {
