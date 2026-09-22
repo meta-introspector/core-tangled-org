@@ -27,7 +27,7 @@
 	aria-pressed={reaction.isReacted}
 	onclick={ontoggle}
 	class={reaction.isReacted
-		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover"
+		? "border-background-info-emphasis/10 bg-background-info-subtle hover:bg-background-info-subtle-hover dark:bg-background-subtle dark:hover:bg-background-inset"
 		: undefined}
 >
 	<span class="typography-paragraph-large leading-none">{reaction.kind}</span>
