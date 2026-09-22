@@ -20,7 +20,6 @@ const TABS = [
 	"followers",
 	"following",
 	"vouches",
-	"members",
 	"settings"
 ] as const;
 type Tab = (typeof TABS)[number];
@@ -82,8 +81,6 @@ export const load: PageLoad = async (event) => {
 				isSelf: stream(identity.then(({ did }) => viewerDid === did))
 			});
 		}
-		case "members":
-			return { tab: "members" as const };
 		case "settings":
 			return { tab: "settings" as const };
 		case "starred": {

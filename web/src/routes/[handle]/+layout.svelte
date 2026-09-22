@@ -12,21 +12,11 @@
 
 	let { children, data } = $props();
 
-	const settingsRoute = $derived(page.route.id?.startsWith("/[handle]/settings"));
-	const tabParam = $derived(
-		settingsRoute ? "settings" : (page.url.searchParams.get("tab") ?? "overview")
-	);
+	const tabParam = $derived(page.url.searchParams.get("tab") ?? "overview");
 	const activeTab = $derived(
-		[
-			"repos",
-			"starred",
-			"strings",
-			"vouches",
-			"followers",
-			"following",
-			"members",
-			"settings"
-		].includes(tabParam)
+		["repos", "starred", "strings", "vouches", "followers", "following", "settings"].includes(
+			tabParam
+		)
 			? tabParam
 			: "overview"
 	);
@@ -125,7 +115,7 @@
 	});
 </script>
 
-{#if settingsRoute}
+{#if activeTab === "settings"}
 	<Meta noindex title="Organization settings" />
 {:else}
 	<Meta
@@ -156,6 +146,7 @@
 				{viewerFollowRkey}
 				{notJoined}
 				bobbinUrl={data.publicConfig.bobbinUrl}
+				delegationDid={data.publicConfig.delegationDid}
 				{activeTab}
 				content={children}
 			/>

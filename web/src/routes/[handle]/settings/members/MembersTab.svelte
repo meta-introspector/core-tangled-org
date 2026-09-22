@@ -1,5 +1,4 @@
 <script lang="ts">
-	import { page } from "$app/state";
 	import { resolve } from "$app/paths";
 	import Button from "$lib/components/ui/Button.svelte";
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
@@ -18,8 +17,12 @@
 	import Search from "$icon/search";
 	import Trash from "$icon/trash-2";
 
-	const handle = $derived(decodeURIComponent(page.params.handle ?? ""));
-	const addHref = $derived(resolve(`/${handle}/settings/members/new` as "/"));
+	interface Props {
+		handle: string;
+	}
+
+	let { handle }: Props = $props();
+	const addHref = $derived(resolve(`/${handle}?tab=settings&section=invite` as "/"));
 
 	let members = $state<PersonData[]>([...organizationMembers]);
 	let query = $state("");

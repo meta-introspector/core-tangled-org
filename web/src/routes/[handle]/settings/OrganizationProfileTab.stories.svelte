@@ -16,7 +16,7 @@
 		await expect(canvas.getByRole("heading", { name: "Profile" })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: "Change avatar" })).toHaveAttribute(
 			"href",
-			expect.stringContaining("/settings/avatar")
+			expect.stringContaining("?tab=settings&section=avatar")
 		);
 		await expect(canvas.getByRole("textbox", { name: "Description" })).toBeVisible();
 		await expect(canvas.getByRole("button", { name: "Delete organization" })).toBeVisible();

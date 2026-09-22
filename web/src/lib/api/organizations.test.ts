@@ -4,14 +4,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getOrCreateDelegatedSession } from "$lib/api/actAs";
 import { cached, invalidate } from "$lib/api/cache";
 import type { BobbinContext } from "$lib/api/client";
-import { REPO_COUNT } from "$lib/api/descriptors";
-import { enrich, TYPE_COUNT } from "$lib/api/enrich";
+import { listDelegatedAccounts } from "$lib/api/delegation";
 import {
 	leaveOrganization,
 	listUserOrganizations,
 	viewerControlsOrganization
 } from "$lib/api/organizations";
-import { listDelegatedAccounts } from "$lib/api/delegation";
+import { getProfiles } from "$lib/api/records";
 import { removeController } from "$lib/api/tranquil";
 import { forgetOrgDid } from "$lib/auth/accounts";
 
@@ -19,13 +18,10 @@ vi.mock("$lib/api/actAs", () => ({ getOrCreateDelegatedSession: vi.fn() }));
 vi.mock("$lib/api/delegation", () => ({ listDelegatedAccounts: vi.fn() }));
 vi.mock("$lib/api/tranquil", () => ({ removeController: vi.fn() }));
 vi.mock("$lib/auth/accounts", () => ({ forgetOrgDid: vi.fn() }));
+vi.mock("$lib/api/records", () => ({ getProfiles: vi.fn() }));
 vi.mock("$lib/api/cache", () => ({
 	cached: vi.fn((_key: string, _ttl: number, fn: () => Promise<unknown>) => fn()),
 	invalidate: vi.fn()
-}));
-vi.mock(import("$lib/api/enrich"), async (importOriginal) => ({
-	...(await importOriginal()),
-	enrich: vi.fn()
 }));
 
 const OWNER_SCOPES =
@@ -40,10 +36,6 @@ const tangledDid = "did:plc:tangled" as Did;
 const microcosmDid = "did:plc:microcosm" as Did;
 
 const profileUri = (did: Did) => `at://${did}/sh.tangled.actor.profile/self`;
-
-const countFor = (did: Did, count: number) => ({
-	[did]: { [REPO_COUNT.source]: { [TYPE_COUNT]: count } }
-});
 
 beforeEach(() => {
 	vi.resetAllMocks();
@@ -61,55 +53,40 @@ beforeEach(() => {
 			grantedScopes: EDITOR_SCOPES
 		}
 	]);
-	vi.mocked(enrich).mockResolvedValue({
-		output: {
-			items: [
-				{
-					uri: profileUri(tangledDid),
-					value: {
-						$type: "sh.tangled.actor.profile",
-						bluesky: false,
-						isOrganization: true,
-						description: "Social coding."
-					}
-				},
-				{
-					uri: profileUri(microcosmDid),
-					value: {
-						$type: "sh.tangled.actor.profile",
-						bluesky: false,
-						isOrganization: true
-					}
-				}
-			]
-		},
-		data: { ...countFor(tangledDid, 24), ...countFor(microcosmDid, 9) }
+	vi.mocked(getProfiles).mockResolvedValue({
+		items: [
+			{
+				uri: profileUri(tangledDid),
+				value: { $type: "sh.tangled.actor.profile", bluesky: false, isOrganization: true }
+			},
+			{
+				uri: profileUri(microcosmDid),
+				value: { $type: "sh.tangled.actor.profile", bluesky: false, isOrganization: true }
+			}
+		]
 	} as never);
 });
 
 describe("listUserOrganizations", () => {
-	it("joins the controlled accounts with their profiles and repo counts", async () => {
+	it("lists the controlled accounts with the viewer's role", async () => {
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
 
 		expect(listDelegatedAccounts).toHaveBeenCalledWith(controller, tranquilDid);
-		expect(vi.mocked(enrich).mock.calls[0][1]).toMatchObject({
-			xrpc: "sh.tangled.actor.getProfiles",
-			params: { actors: [profileUri(tangledDid), profileUri(microcosmDid)] }
-		});
+		expect(getProfiles).toHaveBeenCalledWith(
+			ctx,
+			[profileUri(tangledDid), profileUri(microcosmDid)],
+			undefined
+		);
 		expect(organizations).toEqual([
 			{
 				did: tangledDid,
 				handle: "tangled.org",
-				description: "Social coding.",
-				repos: 24,
 				role: "owner",
 				joinedAt: "2025-01-14T09:00:00.000Z"
 			},
 			{
 				did: microcosmDid,
 				handle: "microcosm.blue",
-				description: undefined,
-				repos: 9,
 				role: "member",
 				joinedAt: "2025-03-02T09:00:00.000Z"
 			}
@@ -117,20 +94,17 @@ describe("listUserOrganizations", () => {
 	});
 
 	it("skips delegated accounts that are not organizations", async () => {
-		vi.mocked(enrich).mockResolvedValue({
-			output: {
-				items: [
-					{
-						uri: profileUri(microcosmDid),
-						value: {
-							$type: "sh.tangled.actor.profile",
-							bluesky: false,
-							isOrganization: false
-						}
+		vi.mocked(getProfiles).mockResolvedValue({
+			items: [
+				{
+					uri: profileUri(microcosmDid),
+					value: {
+						$type: "sh.tangled.actor.profile",
+						bluesky: false,
+						isOrganization: false
 					}
-				]
-			},
-			data: countFor(tangledDid, 24)
+				}
+			]
 		} as never);
 
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
@@ -139,19 +113,19 @@ describe("listUserOrganizations", () => {
 	});
 
 	it("still lists the organizations when the appview is unreachable", async () => {
-		vi.mocked(enrich).mockRejectedValue(new Error("bobbin is down"));
+		vi.mocked(getProfiles).mockRejectedValue(new Error("bobbin is down"));
 
 		const organizations = await listUserOrganizations(controller, ctx, tranquilDid);
 
 		expect(organizations).toHaveLength(2);
-		expect(organizations[0]).toMatchObject({ handle: "tangled.org", repos: 0, role: "owner" });
+		expect(organizations[0]).toMatchObject({ handle: "tangled.org", role: "owner" });
 	});
 
 	it("does not reach for profiles when nothing is controlled", async () => {
 		vi.mocked(listDelegatedAccounts).mockResolvedValue([]);
 
 		await expect(listUserOrganizations(controller, ctx, tranquilDid)).resolves.toEqual([]);
-		expect(enrich).not.toHaveBeenCalled();
+		expect(getProfiles).not.toHaveBeenCalled();
 	});
 });
 

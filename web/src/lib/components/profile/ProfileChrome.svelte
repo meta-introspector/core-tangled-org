@@ -21,6 +21,7 @@
 		viewerFollowRkey?: string | null;
 		notJoined: boolean;
 		bobbinUrl: string;
+		delegationDid?: string;
 		activeTab: string;
 		content: Snippet;
 	}
@@ -32,6 +33,7 @@
 		viewerFollowRkey,
 		notJoined,
 		bobbinUrl,
+		delegationDid,
 		activeTab,
 		content
 	}: Props = $props();
@@ -87,6 +89,7 @@
 			{profile}
 			{counts}
 			{viewerFollowRkey}
+			{delegationDid}
 			{activeTab}
 			{content}
 		/>

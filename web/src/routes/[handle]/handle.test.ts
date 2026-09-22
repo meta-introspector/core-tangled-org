@@ -51,7 +51,7 @@ const makeMockFetch = () =>
 	});
 
 describe("/[handle] canonical navigation", () => {
-	it.each(["", "/settings", "/settings/members", "/settings/members/new"])(
+	it.each(["", "/some-repo", "/some-repo/issues"])(
 		"preserves the %s suffix and search parameters",
 		async (suffix) => {
 			const event = {

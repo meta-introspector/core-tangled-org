@@ -21,7 +21,6 @@
 
 	const auth = getAuth();
 	const handle = $derived(decodeURIComponent(page.params.handle ?? ""));
-	const base = $derived(`/${handle}/settings`);
 
 	const identity = createLoad(async () => {
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
@@ -56,7 +55,9 @@
 	<SettingsSection>
 		<div class="flex w-full flex-col items-center gap-2 pb-4">
 			<Avatar did={identity.data?.did} {handle} size="full" class="size-39.5" />
-			<Button icon={Pencil} href={resolve(`${base}/avatar` as "/")}>Change avatar</Button>
+			<Button icon={Pencil} href={resolve(`/${handle}?tab=settings&section=avatar` as "/")}
+				>Change avatar</Button
+			>
 		</div>
 		<SettingsRow title="Description" stack>
 			<Input

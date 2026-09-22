@@ -4,7 +4,10 @@
 	import type { Snippet } from "svelte";
 	import UserRoundCog from "$icon/user-round-cog";
 	import Warehouse from "$icon/warehouse";
+	import { createLoad } from "$lib/action.svelte";
+	import { viewerControlsOrganization } from "$lib/api/organizations";
 	import type { ProfileRecord } from "$lib/api/records";
+	import { getAuth } from "$lib/auth.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
 	import { organizationManager } from "$lib/components/profile/organization/mock";
 	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
@@ -22,11 +25,27 @@
 		profile: ProfileRecord;
 		counts: ProfileCounts;
 		viewerFollowRkey?: string | null;
+		delegationDid?: string;
 		activeTab: string;
 		content: Snippet;
 	}
 
-	let { identity, profile, counts, viewerFollowRkey, activeTab, content }: Props = $props();
+	let {
+		identity,
+		profile,
+		counts,
+		viewerFollowRkey,
+		delegationDid = "",
+		activeTab,
+		content
+	}: Props = $props();
+
+	const auth = getAuth();
+	const controls = createLoad(async () => {
+		const agent = auth.agent;
+		if (!agent || !delegationDid) return false;
+		return viewerControlsOrganization(agent, delegationDid, identity.did);
+	});
 
 	const blurLayers = [1.5, 2, 4, 6];
 
@@ -40,7 +59,13 @@
 	);
 </script>
 
-<ProfileTabs handle={identity.handle} active={activeTab} {counts} organization />
+<ProfileTabs
+	handle={identity.handle}
+	active={activeTab}
+	{counts}
+	organization
+	settings={controls.data === true}
+/>
 <TabPanel as="div" padded={false} class="overflow-hidden">
 	{#if activeTab === "overview"}
 		<section class="relative text-foreground-default">

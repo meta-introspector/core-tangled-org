@@ -2,6 +2,7 @@
 	import { defineMeta, type StoryContext } from "@storybook/addon-svelte-csf";
 	import { expect } from "storybook/test";
 	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
+	import { clear as clearCache } from "$lib/api/cache";
 	import ProfileChrome from "$lib/components/profile/ProfileChrome.svelte";
 	import OverviewTab from "$lib/components/profile/tabs/OverviewTab.svelte";
 	import type { ProfileRecord } from "$lib/api/records";
@@ -92,11 +93,50 @@
 	const organizationOverview = async ({ canvas }: PlayContext) => {
 		await expect(canvas.getByRole("heading", { name: identity.handle })).toBeVisible();
 		await expect(canvas.getByRole("link", { name: /Repositories/ })).toBeVisible();
-		await expect(canvas.getByRole("link", { name: /Members/ })).toBeVisible();
-		await expect(canvas.getByRole("link", { name: "Settings" })).toBeVisible();
+		await expect(canvas.queryByRole("link", { name: /Members/ })).not.toBeInTheDocument();
 		await expect(canvas.getByRole("heading", { name: "Pinned repositories" })).toBeVisible();
 	};
-	const { Story } = defineMeta({ title: "Profile/ProfileChrome" });
+	const organizationAsVisitor = async (context: PlayContext) => {
+		await organizationOverview(context);
+		await expect(
+			context.canvas.queryByRole("link", { name: "Settings" })
+		).not.toBeInTheDocument();
+	};
+	const organizationAsController = async (context: PlayContext) => {
+		await organizationOverview(context);
+		const settings = await context.canvas.findByRole("link", { name: "Settings" });
+		await expect(settings).toHaveAttribute("href", `/${identity.handle}?tab=settings`);
+	};
+
+	const tranquilDid = "did:web:tranquil.example";
+	const mintServiceAuth = (pathname: string) =>
+		pathname.startsWith("/xrpc/com.atproto.server.getServiceAuth")
+			? Response.json({ token: "service-jwt" })
+			: Response.json({ error: "NotFound" }, { status: 404 });
+	const installFetchMock = () => {
+		clearCache();
+		const original = window.fetch;
+		window.fetch = async (input, init) => {
+			const url = String(input instanceof Request ? input.url : input);
+			if (url === "https://tranquil.example/xrpc/_delegation.listControlledAccounts")
+				return Response.json({
+					accounts: [
+						{
+							did: identity.did,
+							handle: identity.handle,
+							grantedScopes: "atproto account:*?action=manage",
+							grantedAt: "2026-01-01T00:00:00.000Z"
+						}
+					]
+				});
+			return original(input, init);
+		};
+		return () => {
+			window.fetch = original;
+		};
+	};
+
+	const { Story } = defineMeta({ title: "Profile/ProfileChrome", beforeEach: installFetchMock });
 </script>
 
 {#snippet content()}
@@ -119,7 +159,12 @@
 	/>
 </Story>
 
-<Story name="Organization overview" asChild play={organizationOverview} parameters={{ auth: true }}>
+<Story
+	name="Organization overview"
+	asChild
+	play={organizationAsVisitor}
+	parameters={{ auth: true }}
+>
 	<ProfileChrome
 		{identity}
 		profile={organizationProfile}
@@ -127,6 +172,26 @@
 		viewerFollowRkey={null}
 		notJoined={false}
 		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
+		activeTab="overview"
+		content={organizationContent}
+	/>
+</Story>
+
+<Story
+	name="Organization overview as controller"
+	asChild
+	play={organizationAsController}
+	parameters={{ auth: { respond: mintServiceAuth } }}
+>
+	<ProfileChrome
+		{identity}
+		profile={organizationProfile}
+		loadedCounts={counts}
+		viewerFollowRkey={null}
+		notJoined={false}
+		bobbinUrl="https://bobbin.example.test"
+		delegationDid={tranquilDid}
 		activeTab="overview"
 		content={organizationContent}
 	/>

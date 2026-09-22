@@ -5,8 +5,8 @@
 	import StarredTab from "$lib/components/profile/tabs/StarredTab.svelte";
 	import StringListTab from "$lib/components/profile/tabs/StringListTab.svelte";
 	import VouchTab from "$lib/components/profile/tabs/VouchTab.svelte";
-	import OrganizationMembersTab from "$lib/components/profile/organization/OrganizationMembersTab.svelte";
 	import OrganizationOverviewTab from "$lib/components/profile/organization/OrganizationOverviewTab.svelte";
+	import OrganizationSettingsTab from "$routes/[handle]/settings/OrganizationSettingsTab.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Section from "$lib/components/ui/Section.svelte";
@@ -16,6 +16,7 @@
 	import profileRepolisttabSkeletonFixture from "$lib/bones/profile-repolisttab--skeleton-fixture.bones.json";
 	import profileStringcardDefault from "$lib/bones/profile-stringcard--default.bones.json";
 	import repoRepocardWithStarButton from "$lib/bones/repo-repocard--with-star-button.bones.json";
+	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 
 	let { data } = $props();
 </script>
@@ -120,8 +121,15 @@
 		{@const identity = await data.identity}
 		<VouchTab did={identity.did} isSelf={await data.isSelf} profileHandle={identity.handle} />
 	</Pending>
-{:else if data.tab === "members"}
-	{#if (await data.profile)?.isOrganization}
-		<OrganizationMembersTab />
-	{/if}
+{:else if data.tab === "settings"}
+	<Pending>
+		{#snippet skeleton()}
+			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
+		{/snippet}
+		<OrganizationSettingsTab
+			identity={await data.identity}
+			profile={await data.profile}
+			delegationDid={data.publicConfig.delegationDid}
+		/>
+	</Pending>
 {/if}

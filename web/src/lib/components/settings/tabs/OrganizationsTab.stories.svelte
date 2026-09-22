@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, waitFor, within } from "storybook/test";
+	import { expect, waitFor } from "storybook/test";
 	import { clear as clearCache } from "$lib/api/cache";
 	import OrganizationsTab from "$lib/components/settings/tabs/OrganizationsTab.svelte";
 
@@ -58,60 +58,43 @@
 	play={async ({ canvas, userEvent }) => {
 		const search = canvas.getByRole("searchbox", { name: "Search organizations" });
 		await waitFor(async () =>
-			expect(canvas.getAllByRole("button", { name: /More actions for/ })).toHaveLength(
+			expect(canvas.getAllByRole("link", { name: /\.(org|blue)$/ })).toHaveLength(
 				accounts.length
 			)
 		);
 		await userEvent.type(search, "  TaNgLeD  ");
-		await expect(canvas.getByText("tangled.org")).toBeVisible();
-		await expect(canvas.getAllByRole("button", { name: /More actions for/ })).toHaveLength(1);
+		await expect(canvas.getByRole("link", { name: "tangled.org" })).toHaveAttribute(
+			"href",
+			"/tangled.org"
+		);
+		await expect(canvas.queryByText("microcosm.blue")).not.toBeInTheDocument();
 		await userEvent.clear(search);
 		await userEvent.type(search, "no-such-organization");
 		await expect(canvas.getByText("No organization matches your search")).toBeVisible();
-		await expect(
-			canvas.queryByRole("button", { name: /More actions for/ })
-		).not.toBeInTheDocument();
 		await userEvent.clear(search);
 		for (const account of accounts) {
-			await expect(canvas.getByText(account.handle)).toBeVisible();
+			await expect(canvas.getByRole("link", { name: account.handle })).toBeVisible();
 		}
 	}}
 />
 
 <Story
-	name="Role tags and actions"
+	name="Roles and settings"
 	play={async ({ canvas, userEvent }) => {
 		const search = canvas.getByRole("searchbox", { name: "Search organizations" });
 		await waitFor(async () => expect(canvas.getByText("tangled.org")).toBeVisible());
 		await userEvent.type(search, "tangled.org");
-		const owner = canvas.getByText("Owner", { exact: true });
-		await expect(owner).toHaveClass("bg-background-inset");
-		await expect(owner.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+		await expect(canvas.getByText("Owner", { exact: true })).toBeVisible();
 		const settings = canvas.getByRole("link", { name: "Settings" });
-		await expect(settings).toHaveAttribute("href", "/tangled.org/settings");
+		await expect(settings).toHaveAttribute("href", "/tangled.org?tab=settings");
 		await expect(settings).toHaveClass("bg-transparent", "border-transparent");
 		await userEvent.clear(search);
 		await userEvent.type(search, "microcosm.blue");
-		const member = canvas.getByText("Member", { exact: true });
-		await expect(member).toHaveClass("bg-background-inset");
-		await expect(member.querySelector('svg[aria-hidden="true"]')).toBeInTheDocument();
+		await expect(canvas.getByText("Member", { exact: true })).toBeVisible();
 		await expect(canvas.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
-		await userEvent.click(
-			canvas.getByRole("button", { name: "More actions for microcosm.blue" })
-		);
-		const leave = await canvas.findByRole("menuitem", { name: "Leave" });
-		await expect(leave).toHaveClass("text-foreground-danger");
-		await userEvent.click(leave);
-		const dialog = within(document.body).getByRole("dialog");
-		await waitFor(() => expect(dialog).toBeVisible());
-		await expect(within(dialog).getByText("Leave organization?")).toBeInTheDocument();
 		await expect(
-			within(dialog).getByText(/You will lose access to the repositories/)
-		).toBeInTheDocument();
-		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
-		await waitFor(() =>
-			expect(within(document.body).queryByRole("dialog")).not.toBeInTheDocument()
-		);
+			canvas.queryByRole("button", { name: /More actions/ })
+		).not.toBeInTheDocument();
 	}}
 />
 

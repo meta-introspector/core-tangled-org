@@ -16,6 +16,7 @@
 		viewerFollowRkey?: string | null | Promise<string | null | undefined>;
 		notJoined: boolean | Promise<boolean>;
 		bobbinUrl: string;
+		delegationDid?: string;
 		activeTab: string;
 		content: Snippet;
 	}
@@ -27,6 +28,7 @@
 		viewerFollowRkey: viewerFollowRkeyProp,
 		notJoined: notJoinedProp,
 		bobbinUrl,
+		delegationDid,
 		activeTab,
 		content
 	}: Props = $props();
@@ -46,6 +48,7 @@
 	{viewerFollowRkey}
 	{notJoined}
 	{bobbinUrl}
+	{delegationDid}
 	{activeTab}
 	{content}
 />

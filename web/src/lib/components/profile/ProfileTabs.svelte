@@ -6,13 +6,8 @@
 	import Star from "$icon/star";
 	import LineSquiggle from "$icon/line-squiggle";
 	import Shield from "$icon/shield";
-	import UsersRound from "$icon/users-round";
 	import Settings from "$icon/settings";
 	import Tabs, { type TabDef } from "$lib/components/ui/Tabs.svelte";
-	import {
-		organizationMemberCount,
-		viewerIsOrganizationOwner
-	} from "$lib/components/profile/organization/mock";
 	import type { ProfileCounts } from "$lib/components/profile/types";
 
 	interface Props {
@@ -20,9 +15,10 @@
 		active: string;
 		counts: ProfileCounts;
 		organization?: boolean;
+		settings?: boolean;
 	}
 
-	let { handle, active, counts, organization = false }: Props = $props();
+	let { handle, active, counts, organization = false, settings = false }: Props = $props();
 
 	const hrefFor = (id: string) => {
 		const query = new URLSearchParams([
@@ -50,20 +46,13 @@
 						count: counts.repos,
 						href: hrefFor("repos")
 					},
-					{
-						id: "members",
-						label: "Members",
-						icon: UsersRound,
-						count: organizationMemberCount,
-						href: hrefFor("members")
-					},
-					...(viewerIsOrganizationOwner
+					...(settings
 						? [
 								{
 									id: "settings",
 									label: "Settings",
 									icon: Settings,
-									href: `/${handle}/settings`
+									href: hrefFor("settings")
 								}
 							]
 						: [])

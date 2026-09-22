@@ -7,7 +7,7 @@
 	const { Story } = defineMeta({
 		title: "Settings/MembersTab",
 		component: MembersTab,
-		parameters: { sveltekit: { state: { page: { params: { handle: "tangled.org" } } } } }
+		args: { handle: "tangled.org" }
 	});
 </script>
 
@@ -20,7 +20,7 @@
 		);
 		await expect(canvas.getByRole("link", { name: "Add member" })).toHaveAttribute(
 			"href",
-			"/tangled.org/settings/members/new"
+			"/tangled.org?tab=settings&section=invite"
 		);
 		await userEvent.type(search, "  UsEr.TLD  ");
 		await expect(canvas.getByRole("link", { name: "user.tld" })).toBeVisible();
