@@ -127,30 +127,7 @@ func main() {
 				"did", did, "handle", handle)
 			continue
 		}
-		b.WriteString("UPDATE domain_claims SET deleted = NULL WHERE domain = ")
-		b.WriteString(emit.Esc(handle))
-		b.WriteString(" AND did = ")
-		b.WriteString(emit.Esc(did))
-		b.WriteString(" AND deleted IS NOT NULL;\n")
-
-		cutoff := "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')"
-		b.WriteString("UPDATE domain_claims SET domain = ")
-		b.WriteString(emit.Esc(handle))
-		b.WriteString(", deleted = NULL WHERE did = ")
-		b.WriteString(emit.Esc(did))
-		b.WriteString(" AND domain != ")
-		b.WriteString(emit.Esc(handle))
-		b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
-		b.WriteString(cutoff)
-		b.WriteString(";\n")
-		b.WriteString("DELETE FROM domain_claims WHERE domain = ")
-		b.WriteString(emit.Esc(handle))
-		b.WriteString(" AND did != ")
-		b.WriteString(emit.Esc(did))
-		b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
-		b.WriteString(cutoff)
-		b.WriteString(";\n")
-
+		writeClaimSQL(&b, did, handle)
 		rows = append(rows, []emit.Cell{{V: did}, {V: handle}, {Nil: true}})
 		logger.Info("would claim domain", "did", did, "domain", handle)
 	}
@@ -209,6 +186,33 @@ func main() {
 	if errCount > 0 {
 		os.Exit(1)
 	}
+}
+
+func writeClaimSQL(b *strings.Builder, did, handle string) {
+	cutoff := "strftime('%Y-%m-%dT%H:%M:%SZ', 'now', '-30 days')"
+	b.WriteString("UPDATE domain_claims SET deleted = NULL WHERE domain = ")
+	b.WriteString(emit.Esc(handle))
+	b.WriteString(" AND did = ")
+	b.WriteString(emit.Esc(did))
+	b.WriteString(" AND deleted IS NOT NULL;\n")
+
+	b.WriteString("DELETE FROM domain_claims WHERE domain = ")
+	b.WriteString(emit.Esc(handle))
+	b.WriteString(" AND did != ")
+	b.WriteString(emit.Esc(did))
+	b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
+	b.WriteString(cutoff)
+	b.WriteString(";\n")
+
+	b.WriteString("UPDATE domain_claims SET domain = ")
+	b.WriteString(emit.Esc(handle))
+	b.WriteString(", deleted = NULL WHERE did = ")
+	b.WriteString(emit.Esc(did))
+	b.WriteString(" AND domain != ")
+	b.WriteString(emit.Esc(handle))
+	b.WriteString(" AND deleted IS NOT NULL AND deleted < ")
+	b.WriteString(cutoff)
+	b.WriteString(";\n")
 }
 
 func sitesDir() string {

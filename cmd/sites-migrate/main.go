@@ -21,11 +21,11 @@ import (
 var (
 	dbPath      = flag.String("db", "appview.db", "path to the appview SQLite database")
 	outFile     = flag.String("out", "/tmp/sites-migrate.sql", "where to write the emitted SQL")
-	validate    = flag.Bool("validate", false, "compare source, emitted and D1 row counts, exiting non-zero on any mismatch")
-	apply       = flag.Bool("apply", false, "execute the emitted SQL against D1 via wrangler d1 execute --file")
+	validate    = flag.Bool("validate", false, "compare source, emitted and D1 row counts after -apply, or on an existing D1")
+	apply       = flag.Bool("apply", false, "import into an empty D1 via wrangler d1 execute --file")
 	remote      = flag.Bool("remote", false, "with -apply, target the remote D1 database instead of the local one")
 	local       = flag.Bool("local", false, "target the local D1 database: -validate defaults to the remote one, and -local overrides -remote")
-	yes         = flag.Bool("yes", false, "required with -apply: confirm that the emitted script wipes every row of all four tables")
+	yes         = flag.Bool("yes", false, "required with -apply: confirm the target D1 import")
 	d1Name      = flag.String("d1", "tangled-sites", "D1 database name for wrangler d1 execute")
 	wranglerDir = flag.String("wrangler-dir", "", "directory that owns the wrangler config; empty resolves to <repo-root>/sites")
 )
@@ -50,7 +50,7 @@ func main() {
 	flag.Parse()
 
 	if *apply && !*yes {
-		fmt.Fprintf(os.Stderr, "-apply requires -yes: the emitted script deletes every row of domain_claims, site_repos, repo_sites and site_deploys before loading the source snapshot\n")
+		fmt.Fprintln(os.Stderr, "-apply requires -yes: confirm the D1 import")
 		os.Exit(1)
 	}
 
@@ -77,38 +77,53 @@ func main() {
 	}
 	logger.Info("wrote migration SQL", "path", *outFile, "bytes", len(sqlFile))
 
-	if *validate {
-		emitted, err := countEmitted(*outFile)
-		if err != nil {
-			logger.Error("counting emitted rows", "path", *outFile, "err", err)
-			os.Exit(1)
-		}
-		if err := checkParity(ctx, counts, emitted, *d1Name, *wranglerDir, *local); err != nil {
-			logger.Error("parity check failed", "err", err)
-			os.Exit(1)
-		}
-		logger.Info("parity check passed")
-	}
-
+	targetRemote := *remote && !*local
 	if *apply {
-		targetRemote := *remote && !*local
+		if err := emptyImportTarget(func(table string) (int, error) {
+			return d1Count(ctx, *d1Name, table, *wranglerDir, !targetRemote)
+		}); err != nil {
+			logger.Error("refusing to overwrite an existing D1 database", "err", err)
+			os.Exit(1)
+		}
 		if err := applySQL(ctx, *outFile, *d1Name, *wranglerDir, targetRemote); err != nil {
 			logger.Error("applying migration SQL", "path", *outFile, "err", err)
 			os.Exit(1)
 		}
 		logger.Info("applied migration SQL", "path", *outFile, "d1", *d1Name, "remote", targetRemote)
 	}
+
+	if *validate {
+		emitted, err := countEmitted(*outFile)
+		if err != nil {
+			logger.Error("counting emitted rows", "path", *outFile, "err", err)
+			os.Exit(1)
+		}
+		validateLocal := *local || (*apply && !targetRemote)
+		if err := checkParity(ctx, counts, emitted, *d1Name, *wranglerDir, validateLocal); err != nil {
+			logger.Error("parity check failed", "err", err)
+			os.Exit(1)
+		}
+		logger.Info("parity check passed")
+	}
+
+}
+
+func emptyImportTarget(count func(table string) (int, error)) error {
+	for _, in := range inserts {
+		n, err := count(in.table)
+		if err != nil {
+			return err
+		}
+		if n != 0 {
+			return fmt.Errorf("%s contains %d row(s); import requires an empty D1", in.table, n)
+		}
+	}
+	return nil
 }
 
 func buildSQL(ctx context.Context, db *appviewdb.DB) (string, map[string]int, error) {
 	var b strings.Builder
-	b.WriteString("-- WARNING: deletes every row of domain_claims, site_repos, repo_sites\n")
-	b.WriteString("-- and site_deploys before loading the appview snapshot below.\n")
-	b.WriteString("PRAGMA foreign_keys = OFF;\n")
-	b.WriteString("DELETE FROM site_deploys;\n")
-	b.WriteString("DELETE FROM repo_sites;\n")
-	b.WriteString("DELETE FROM site_repos;\n")
-	b.WriteString("DELETE FROM domain_claims;\n\n")
+	b.WriteString("-- Import into an empty D1; existing claims and site state must not be replaced.\n")
 
 	counts := make(map[string]int, len(inserts))
 	for _, in := range inserts {
