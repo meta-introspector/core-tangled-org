@@ -78,7 +78,7 @@
 		{:else if section === "invite"}
 			<InviteMembers handle={identity.handle} />
 		{:else}
-			<OrganizationProfileTab />
+			<OrganizationProfileTab {identity} {profile} />
 		{/if}
 	</SettingsPanel>
 {:else}

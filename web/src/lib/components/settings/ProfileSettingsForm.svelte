@@ -1,0 +1,150 @@
+<script lang="ts">
+	import type { Snippet } from "svelte";
+	import { resolve } from "$app/paths";
+	import { createAction, createLoad } from "$lib/action.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { resolveMiniDoc } from "$lib/api/identity";
+	import { formFromProfile, profileFromForm } from "$lib/api/profileSettings";
+	import type { ProfileRecord } from "$lib/api/records";
+	import { getAuth } from "$lib/auth.svelte";
+	import Avatar from "$lib/components/ui/Avatar.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import Toggle from "$lib/components/ui/Toggle.svelte";
+	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
+	import SettingsSection from "$lib/components/settings/SettingsSection.svelte";
+	import SettingsRow from "$lib/components/settings/SettingsRow.svelte";
+	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
+	import CodeChip from "$lib/components/settings/CodeChip.svelte";
+	import Pencil from "$icon/pencil";
+
+	interface Props {
+		did?: string;
+		handle?: string;
+		profile: ProfileRecord | null;
+		avatarHref: string;
+		description?: string;
+		organization?: boolean;
+		error?: string;
+		onsave: (record: ProfileRecord) => Promise<void>;
+		handleAction?: Snippet;
+		children?: Snippet;
+	}
+
+	let {
+		did,
+		handle,
+		profile,
+		avatarHref,
+		description,
+		organization = false,
+		error,
+		onsave,
+		handleAction,
+		children
+	}: Props = $props();
+
+	const auth = getAuth();
+	const pds = createLoad(async () => {
+		if (!did) return null;
+		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
+		return (await resolveMiniDoc(ctx, did)).pds;
+	});
+
+	const initial = $derived(formFromProfile(profile));
+	// eslint-disable-next-line svelte/prefer-writable-derived
+	let form = $state(formFromProfile(null));
+	$effect(() => {
+		form = structuredClone(initial);
+	});
+
+	const dirty = $derived(JSON.stringify(form) !== JSON.stringify(initial));
+	const reset = () => (form = structuredClone(initial));
+	const save = createAction(() => onsave(profileFromForm($state.snapshot(form), profile)));
+</script>
+
+<SettingsHeader title="Profile" {description}>
+	{#snippet action()}
+		<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={() => save.run()} />
+	{/snippet}
+</SettingsHeader>
+
+<div class="flex w-full flex-col gap-10">
+	<ErrorAlert label={error ?? save.error} />
+
+	<SettingsSection>
+		<div class="flex w-full flex-col items-center gap-2 pb-4">
+			<Avatar {did} {handle} size="full" class="size-39.5" />
+			<Button icon={Pencil} href={resolve(avatarHref as "/")}>Change avatar</Button>
+		</div>
+		<SettingsRow title="Bio" stack>
+			<Input
+				bind:value={form.description}
+				label="Bio"
+				placeholder="Write a bio"
+				class="w-full sm:w-80"
+			/>
+		</SettingsRow>
+		{#if !organization}
+			<SettingsRow title="Pronouns" stack>
+				<Input
+					bind:value={form.pronouns}
+					label="Pronouns"
+					placeholder="they/them"
+					class="w-full sm:w-80"
+				/>
+			</SettingsRow>
+		{/if}
+		<SettingsRow title="Location" stack>
+			<Input
+				bind:value={form.location}
+				label="Location"
+				placeholder="Anywhere"
+				class="w-full sm:w-80"
+			/>
+		</SettingsRow>
+		<SettingsRow title="Link to Bluesky account">
+			<Toggle bind:checked={form.bluesky} aria-label="Link to Bluesky account" />
+		</SettingsRow>
+		<SettingsRow title="Social links" align="start" stack>
+			<div class="flex w-full flex-col gap-2 sm:w-80">
+				{#each form.links.keys() as i (i)}
+					<Input
+						bind:value={form.links[i]}
+						label="Link {i + 1}"
+						placeholder="https://example.com"
+					/>
+				{/each}
+			</div>
+		</SettingsRow>
+	</SettingsSection>
+
+	<SettingsSection title="Account">
+		<SettingsRow title="Handle">
+			<CodeChip>{handle || "…"}</CodeChip>
+			{@render handleAction?.()}
+		</SettingsRow>
+		<SettingsRow title="Decentralized Identifier (DID)" stack>
+			<CodeChip class="w-full break-all sm:w-auto">{did ?? "…"}</CodeChip>
+		</SettingsRow>
+		<SettingsRow title="Personal Data Server (PDS)">
+			<CodeChip class="break-all">{pds.data ?? "…"}</CodeChip>
+		</SettingsRow>
+		{#if !organization}
+			<SettingsRow
+				title="Organization layout"
+				description="Show your profile as an organization instead of a personal profile."
+				stack
+			>
+				<Toggle bind:checked={form.isOrganization} aria-label="Organization layout" />
+			</SettingsRow>
+		{/if}
+	</SettingsSection>
+
+	{@render children?.()}
+</div>
+
+<div class="flex w-full justify-end">
+	<SettingsSaveBar {dirty} saving={save.loading} onreset={reset} onsave={() => save.run()} />
+</div>
