@@ -5,11 +5,10 @@
 	import { page } from "$app/state";
 	import X from "$icon/x";
 	import OrganizationFinishStep from "$lib/components/organization/welcome/OrganizationFinishStep.svelte";
+	import OrganizationMembersStep from "$lib/components/organization/welcome/OrganizationMembersStep.svelte";
 	import OrganizationProfileStep, {
 		type OrganizationProfileDraft
 	} from "$lib/components/organization/welcome/OrganizationProfileStep.svelte";
-	import OrganizationRepositoryStep from "$lib/components/organization/welcome/OrganizationRepositoryStep.svelte";
-	import { organizationRepoSuggestions } from "$lib/components/profile/organization/mock";
 	import Meta from "$lib/components/seo/Meta.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Logo from "$lib/components/ui/Logo.svelte";
@@ -17,7 +16,7 @@
 
 	const ORGANIZATION_STEPS = [
 		{ key: "profile", label: "Profile" },
-		{ key: "repository", label: "Repository" },
+		{ key: "members", label: "Members" },
 		{ key: "finish", label: "Finish" }
 	] as const;
 	const LAST = ORGANIZATION_STEPS.length - 1;
@@ -27,19 +26,17 @@
 	const draft = $state<OrganizationProfileDraft>({
 		description: "",
 		website: "",
-		bluesky: "",
 		avatarFile: null
 	});
-	let queued = $state<string[]>([]);
 	let step = $state(0);
 	let furthest = $state(0);
 	let direction = $state(1);
 
 	const profileComplete = $derived(
 		draft.avatarFile !== null &&
-			[draft.description, draft.website, draft.bluesky].every((value) => value.trim() !== "")
+			[draft.description, draft.website].every((value) => value.trim() !== "")
 	);
-	const nextReady = $derived([profileComplete, queued.length > 0, true][step] ?? false);
+	const nextReady = $derived([profileComplete, true, true][step] ?? false);
 
 	const go = (to: number) => {
 		if (to < 0 || to > LAST) return;
@@ -77,12 +74,9 @@
 				{#if current === 0}
 					<OrganizationProfileStep {draft} {handle} />
 				{:else if current === 1}
-					<OrganizationRepositoryStep
-						suggestions={organizationRepoSuggestions}
-						bind:queued
-					/>
+					<OrganizationMembersStep />
 				{:else}
-					<OrganizationFinishStep {handle} />
+					<OrganizationFinishStep />
 				{/if}
 			{/snippet}
 		</WelcomeCard>

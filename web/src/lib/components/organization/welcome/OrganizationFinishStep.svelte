@@ -25,11 +25,9 @@
 	import { resolve } from "$app/paths";
 	import ArrowRight from "$icon/arrow-right";
 	import BookPlus from "$icon/book-plus";
-	import Building2 from "$icon/building-2";
-	import UsersRound from "$icon/users-round";
+	import Layers2 from "$icon/layers-2";
+	import Server from "$icon/server";
 	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
-
-	let { handle }: { handle: string } = $props();
 
 	const slot = finishTile();
 
@@ -44,53 +42,60 @@
 		};
 	}
 
-	const tiles = $derived<
+	const newRepoHref = resolve("/repo/new");
+
+	const docs: {
+		icon: Component<SvelteHTMLElements["svg"]>;
+		title: string;
+		body: string;
+		href: string;
+	}[] = [
 		{
-			icon: Component<SvelteHTMLElements["svg"]>;
-			title: string;
-			body: string;
-			href: string;
-			action: string;
-		}[]
-	>([
-		{
-			icon: Building2,
-			title: "View the organization",
-			body: "See how the profile looks to everyone else.",
-			href: `/${handle}`,
-			action: "Open"
+			icon: Server,
+			title: "Host your own knot",
+			body: "Host repositories on your own infrastructure with knots.",
+			href: "https://docs.tangled.org/knot-self-hosting-guide.html"
 		},
 		{
-			icon: UsersRound,
-			title: "Invite members",
-			body: "Bring in the people who work here.",
-			href: `/${handle}/settings/members/new`,
-			action: "Invite"
-		},
-		{
-			icon: BookPlus,
-			title: "Create a repository",
-			body: "Start something new under this organization.",
-			href: "/repo/new",
-			action: "Create"
+			icon: Layers2,
+			title: "Host your own spindle",
+			body: "Run CI jobs on your own infrastructure using spindles.",
+			href: "https://docs.tangled.org/spindles.html#self-hosting-guide"
 		}
-	]);
+	];
 </script>
 
+{#snippet heading(Icon: Component<SvelteHTMLElements["svg"]>, title: string)}
+	<span class={slot.heading()}>
+		<Icon class="size-4 shrink-0" aria-hidden="true" />
+		{title}
+	</span>
+{/snippet}
+
 <div class="flex flex-col gap-6">
-	<StepHeader title="The organization is ready" subtitle="Here are a few things to do next:" />
+	<StepHeader title="You are good to go!" subtitle="Here are a few things to do next:" />
 
 	<div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-		{#each tiles as item, index (item.title)}
-			{@const Icon = item.icon}
-			<div class={slot.root()} in:fly={tileTransition(index)}>
-				<span class={slot.heading()}>
-					<Icon class="size-4 shrink-0" aria-hidden="true" />
-					{item.title}
-				</span>
-				<p class={slot.body()}>{item.body}</p>
-				<a href={resolve(item.href as "/")} class={slot.action()}>
-					{item.action}
+		<div class={slot.root()} in:fly={tileTransition(0)}>
+			{@render heading(BookPlus, "Create a repository")}
+			<p class={slot.body()}>Start something new under this organization.</p>
+			<a href={newRepoHref} class={slot.action()}>
+				Create
+				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
+			</a>
+		</div>
+
+		{#each docs as doc, index (doc.title)}
+			<div class={slot.root()} in:fly={tileTransition(1 + index)}>
+				{@render heading(doc.icon, doc.title)}
+				<p class={slot.body()}>{doc.body}</p>
+				<a
+					href={doc.href}
+					target="_blank"
+					rel="external noopener noreferrer"
+					class={slot.action()}
+				>
+					Read the guide
 					<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
 				</a>
 			</div>

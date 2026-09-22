@@ -14,7 +14,6 @@
 	export interface OrganizationProfileDraft {
 		description: string;
 		website: string;
-		bluesky: string;
 		avatarFile: File | null;
 		avatarPreview?: string;
 	}
@@ -107,12 +106,6 @@
 			<Field label="Website" labelCase="normal">
 				{#snippet children({ id })}
 					<Input {id} placeholder="example.com" bind:value={draft.website} />
-				{/snippet}
-			</Field>
-
-			<Field label="Bluesky" labelCase="normal">
-				{#snippet children({ id })}
-					<Input {id} placeholder="organization.bsky.social" bind:value={draft.bluesky} />
 				{/snippet}
 			</Field>
 		</div>
