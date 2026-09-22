@@ -1,18 +1,103 @@
 <script lang="ts">
+	import { isHandle, type Did } from "@atcute/lexicons/syntax";
+	import { onDestroy } from "svelte";
 	import { goto } from "$app/navigation";
 	import { resolve } from "$app/paths";
+	import { createAction } from "$lib/action.svelte";
+	import { createBobbinClient } from "$lib/api/client";
+	import { resolveMiniDoc } from "$lib/api/identity";
+	import { inviteOrganizationMembers } from "$lib/api/orgMembers";
+	import { searchActorsTypeahead } from "$lib/api/search";
+	import { getAuth } from "$lib/auth.svelte";
 	import DrillDown from "$lib/components/settings/DrillDown.svelte";
-	import MemberPicker from "$lib/components/organization/MemberPicker.svelte";
-	import { organizationMembers } from "$lib/components/profile/organization/mock";
+	import FormActions from "$lib/components/settings/FormActions.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
+	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import Input from "$lib/components/ui/Input.svelte";
+	import type { InputTag } from "$lib/components/ui/inputField";
+	import User from "$lib/components/ui/User.svelte";
+	import Plus from "$icon/plus";
+	import X from "$icon/x";
 
 	interface Props {
 		handle: string;
+		did: string;
 	}
 
-	let { handle }: Props = $props();
+	let { handle, did }: Props = $props();
 
+	const auth = getAuth();
+	const bobbin = $derived(createBobbinClient({ serviceUrl: auth.bobbinUrl }));
 	const backHref = $derived(`/${handle}?tab=settings&section=members`);
-	const excludeDids = organizationMembers.map((member) => member.did);
+
+	let tags = $state<InputTag[]>([]);
+	let suggestions = $state<InputTag[]>([]);
+	let searching = $state(false);
+	let dids = $state<Record<string, Did>>({});
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	let request: AbortController | undefined;
+
+	const cleanHandle = (value: string) => value.replace(/^@/, "").toLowerCase();
+	const self = $derived(auth.currentUser?.handle.toLowerCase());
+
+	const search = async (query: string) => {
+		const controller = new AbortController();
+		request = controller;
+		try {
+			const result = await searchActorsTypeahead(
+				bobbin,
+				{ q: query, limit: 8 },
+				{ signal: controller.signal }
+			);
+			if (controller.signal.aborted) return;
+			const others = result.actors.filter((actor) => actor.did !== auth.currentDid);
+			for (const actor of others) dids[actor.handle] = actor.did;
+			suggestions = others.map((actor) => ({ value: actor.handle }));
+		} catch {
+			if (!controller.signal.aborted) suggestions = [];
+		} finally {
+			if (!controller.signal.aborted) searching = false;
+		}
+	};
+
+	const onSearch = (query: string) => {
+		if (timer !== undefined) clearTimeout(timer);
+		request?.abort();
+		const q = cleanHandle(query);
+		if (q === "") {
+			suggestions = [];
+			searching = false;
+			return;
+		}
+		searching = true;
+		timer = setTimeout(() => void search(q), 150);
+	};
+
+	const validate = (value: string) => {
+		const invitee = cleanHandle(value);
+		if (!isHandle(invitee)) return "Not a valid handle";
+		if (invitee === self) return "You are already a member";
+		return true;
+	};
+
+	const invite = createAction(async () => {
+		const agent = auth.agent;
+		if (!agent || tags.length === 0) return;
+		const invitees = await Promise.all(
+			tags.map(async (tag) => {
+				const invitee = cleanHandle(tag.value);
+				return dids[invitee] ?? ((await resolveMiniDoc(bobbin, invitee)).did as Did);
+			})
+		);
+		if (invitees.includes(agent.sub as Did)) throw new Error("You are already a member.");
+		await inviteOrganizationMembers(agent, did as Did, invitees);
+		await goto(resolve(backHref as "/"));
+	});
+
+	onDestroy(() => {
+		if (timer !== undefined) clearTimeout(timer);
+		request?.abort();
+	});
 </script>
 
 <DrillDown
@@ -21,5 +106,44 @@
 	title="Add members"
 	description="Invite people to act on behalf of this organization."
 >
-	<MemberPicker {excludeDids} onInvite={() => void goto(resolve(backHref as "/"))} />
+	<Input
+		rich
+		bind:tags
+		{suggestions}
+		{onSearch}
+		{validate}
+		loading={searching}
+		label="Handles"
+		placeholder="user.tngl.sh"
+		hint="Type a handle and press Enter, or pick a suggestion"
+		emptyLabel="No one found"
+	>
+		{#snippet tag(t)}
+			<User
+				handle={cleanHandle(t.value)}
+				did={dids[cleanHandle(t.value)]}
+				size="small"
+				avatarClass="size-4"
+			/>
+		{/snippet}
+		{#snippet suggestion(t)}
+			<User handle={t.value} did={dids[t.value]} size="regular" />
+		{/snippet}
+	</Input>
+
+	<ErrorAlert label={invite.error} />
+
+	<FormActions>
+		<Button href={resolve(backHref as "/")} icon={X}>Cancel</Button>
+		<Button
+			variant="primary"
+			icon={Plus}
+			disabled={tags.length === 0}
+			loading={invite.loading}
+			onclick={invite.run}
+		>
+			Invite {tags.length}
+			{tags.length === 1 ? "member" : "members"}
+		</Button>
+	</FormActions>
 </DrillDown>

@@ -1,6 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
-	import { expect, waitFor } from "storybook/test";
+	import { expect, waitFor, within } from "storybook/test";
 	import { clear as clearCache } from "$lib/api/cache";
 	import OrganizationsTab from "$lib/components/settings/tabs/OrganizationsTab.svelte";
 
@@ -79,7 +79,7 @@
 />
 
 <Story
-	name="Roles and settings"
+	name="Roles and actions"
 	play={async ({ canvas, userEvent }) => {
 		const search = canvas.getByRole("searchbox", { name: "Search organizations" });
 		await waitFor(async () => expect(canvas.getByText("tangled.org")).toBeVisible());
@@ -88,13 +88,28 @@
 		const settings = canvas.getByRole("link", { name: "Settings" });
 		await expect(settings).toHaveAttribute("href", "/tangled.org?tab=settings");
 		await expect(settings).toHaveClass("bg-transparent", "border-transparent");
+		await expect(canvas.queryByRole("button", { name: "Leave" })).not.toBeInTheDocument();
 		await userEvent.clear(search);
 		await userEvent.type(search, "microcosm.blue");
 		await expect(canvas.getByText("Member", { exact: true })).toBeVisible();
-		await expect(canvas.queryByRole("link", { name: "Settings" })).not.toBeInTheDocument();
+		await expect(canvas.getByRole("link", { name: "Settings" })).toHaveAttribute(
+			"href",
+			"/microcosm.blue?tab=settings"
+		);
+		const leave = canvas.getByRole("button", { name: "Leave" });
+		await expect(leave).toHaveClass("bg-transparent", "text-foreground-danger");
+		await userEvent.click(leave);
+		const dialog = within(document.body).getByRole("dialog");
+		await waitFor(() => expect(dialog).toBeVisible());
+		await expect(within(dialog).getByText("Leave organization?")).toBeInTheDocument();
 		await expect(
-			canvas.queryByRole("button", { name: /More actions/ })
-		).not.toBeInTheDocument();
+			within(dialog).getByText(/You will lose access to the repositories/)
+		).toBeInTheDocument();
+		await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+		await waitFor(() =>
+			expect(within(document.body).queryByRole("dialog")).not.toBeInTheDocument()
+		);
+		await expect(canvas.getByText("microcosm.blue")).toBeVisible();
 	}}
 />
 

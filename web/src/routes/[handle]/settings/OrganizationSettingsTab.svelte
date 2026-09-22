@@ -74,9 +74,9 @@
 		{:else if section === "sites"}
 			<SitesTab />
 		{:else if section === "members"}
-			<MembersTab handle={identity.handle} />
+			<MembersTab handle={identity.handle} did={identity.did} {delegationDid} />
 		{:else if section === "invite"}
-			<InviteMembers handle={identity.handle} />
+			<InviteMembers handle={identity.handle} did={identity.did} />
 		{:else}
 			<OrganizationProfileTab {identity} {profile} />
 		{/if}

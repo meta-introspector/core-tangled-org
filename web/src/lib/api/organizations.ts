@@ -21,6 +21,9 @@ export interface UserOrganization {
 
 const MANAGE_ACCOUNT_SCOPE = "account:*?action=manage";
 
+export const organizationRole = (grantedScopes: string): OrganizationRole =>
+	grantedScopes.split(" ").includes(MANAGE_ACCOUNT_SCOPE) ? "owner" : "member";
+
 const controlledKey = (agent: OAuthUserAgent, serviceDid: string) =>
 	`controlled:${agent.sub}:${serviceDid}`;
 
@@ -59,9 +62,7 @@ export const listUserOrganizations = async (
 		.map((account) => ({
 			did: account.did,
 			handle: account.handle ?? account.did,
-			role: account.grantedScopes.split(" ").includes(MANAGE_ACCOUNT_SCOPE)
-				? "owner"
-				: "member",
+			role: organizationRole(account.grantedScopes),
 			joinedAt: account.grantedAt
 		}));
 };

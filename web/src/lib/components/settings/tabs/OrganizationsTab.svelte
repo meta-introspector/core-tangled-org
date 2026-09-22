@@ -1,12 +1,18 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
+	import type { Did } from "@atcute/lexicons/syntax";
 	import Building from "$icon/building-2";
+	import LogOut from "$icon/log-out";
 	import Plus from "$icon/plus";
 	import Search from "$icon/search";
 	import SettingsIcon from "$icon/settings";
-	import { createLoad } from "$lib/action.svelte";
+	import { createAction, createLoad } from "$lib/action.svelte";
 	import { createBobbinClient } from "$lib/api/client";
-	import { listUserOrganizations, type UserOrganization } from "$lib/api/organizations";
+	import {
+		leaveOrganization,
+		listUserOrganizations,
+		type UserOrganization
+	} from "$lib/api/organizations";
 	import { getAuth } from "$lib/auth.svelte";
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
@@ -16,6 +22,7 @@
 	import SettingsToolbar from "$lib/components/settings/SettingsToolbar.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Button from "$lib/components/ui/Button.svelte";
+	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
 
@@ -33,6 +40,31 @@
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
 		return listUserOrganizations(agent, ctx, delegationDid);
 	});
+
+	const leave = createAction(async (organization: UserOrganization) => {
+		const agent = auth.agent;
+		if (!agent) return;
+		await leaveOrganization(agent, organization.did as Did, delegationDid);
+		loaded.update((organizations) =>
+			organizations.filter((candidate) => candidate.did !== organization.did)
+		);
+	});
+
+	let leaveConfirmOpen = $state(false);
+	let organizationPendingLeave = $state<UserOrganization | null>(null);
+
+	const confirmLeave = (organization: UserOrganization) => {
+		if (leave.loading) return;
+		organizationPendingLeave = organization;
+		leaveConfirmOpen = true;
+	};
+
+	const leaveSelected = async () => {
+		const pending = organizationPendingLeave;
+		if (!pending) return;
+		await leave.run(pending);
+		if (!leave.error) leaveConfirmOpen = false;
+	};
 
 	let query = $state("");
 
@@ -69,6 +101,7 @@
 	</SettingsToolbar>
 
 	<ErrorAlert label={loaded.error} />
+	<ErrorAlert label={leave.error} />
 
 	{#if loaded.loading}
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
@@ -85,17 +118,36 @@
 					href={`/${organization.handle}`}
 					description={organization.role === "owner" ? "Owner" : "Member"}
 				>
-					{#if organization.role === "owner"}
+					{#if organization.role === "member"}
 						<Button
 							variant="ghost"
-							href={resolve(`/${organization.handle}?tab=settings` as "/")}
-							icon={SettingsIcon}
+							class="text-foreground-danger"
+							icon={LogOut}
+							onclick={() => confirmLeave(organization)}
 						>
-							Settings
+							Leave
 						</Button>
 					{/if}
+					<Button
+						variant="ghost"
+						href={resolve(`/${organization.handle}?tab=settings` as "/")}
+						icon={SettingsIcon}
+					>
+						Settings
+					</Button>
 				</SettingsRow>
 			{/each}
 		</SettingsList>
 	{/if}
 </div>
+
+<ConfirmModal
+	bind:open={leaveConfirmOpen}
+	title="Leave organization?"
+	description={organizationPendingLeave
+		? `You will lose access to the repositories and members of ${organizationPendingLeave.handle}. An owner has to invite you back.`
+		: undefined}
+	confirmLabel="Leave"
+	loading={leave.loading}
+	onconfirm={leaveSelected}
+/>

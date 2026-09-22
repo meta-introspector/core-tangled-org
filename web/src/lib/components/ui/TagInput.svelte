@@ -71,7 +71,7 @@
 
 <script lang="ts">
 	import X from "$icon/x";
-	import { tick, type Component, type Snippet } from "svelte";
+	import { tick, untrack, type Component, type Snippet } from "svelte";
 	import { flip } from "svelte/animate";
 	import { cubicIn, cubicOut } from "svelte/easing";
 	import type { HTMLInputAttributes, SvelteHTMLElements } from "svelte/elements";
@@ -387,6 +387,13 @@
 
 	let open = $state(false);
 	const wantsPanel = $derived(draftFocused && !dismissed && !disabled && suggestions.length > 0);
+
+	$effect(() => {
+		const count = visible.length;
+		untrack(() => {
+			activeIndex = count === 0 ? -1 : Math.min(Math.max(activeIndex, 0), count - 1);
+		});
+	});
 
 	$effect(() => {
 		const el = panelEl;
