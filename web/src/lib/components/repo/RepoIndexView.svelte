@@ -72,7 +72,8 @@
 			<div class="flex h-96 items-center justify-center text-center">
 				<span class="flex items-center gap-2">
 					<Spinner class="size-5 shrink-0" />
-					This repository is still importing from {repo.importSource ?? "its source"}. Its content will appear here as it lands.
+					This repository is still importing from {repo.importSource ?? "its source"}. Its
+					content will appear here as it lands.
 				</span>
 			</div>
 		{:else if availability === "import-failed"}

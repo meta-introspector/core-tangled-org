@@ -348,7 +348,7 @@
 				</p>
 				<a
 					href={`${resolve("/repo/migrate")}#migrations`}
-					class="shrink-0 font-medium text-foreground-default underline hover:text-foreground-strong"
+					class="hover:text-foreground-strong shrink-0 font-medium text-foreground-default underline"
 				>
 					View migration
 				</a>

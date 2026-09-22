@@ -294,7 +294,6 @@
 	});
 
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
-
 </script>
 
 {#snippet notice(message: string, danger = false)}

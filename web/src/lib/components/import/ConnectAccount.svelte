@@ -40,7 +40,7 @@
 		{/if}
 	</div>
 	{#if connected}
-		<Button variant="ghost" size="small" icon={LogOut} onclick={onDisconnect}>
+		<Button variant="ghost" icon={LogOut} onclick={onDisconnect}>
 			Disconnect account
 		</Button>
 	{/if}

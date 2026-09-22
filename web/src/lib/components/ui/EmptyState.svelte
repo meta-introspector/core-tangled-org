@@ -5,6 +5,7 @@
 
 	interface Props {
 		message: string;
+		messageDirection: string;
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		border?: CardVariants["border"];
 		background?: CardVariants["background"];
@@ -15,6 +16,7 @@
 
 	let {
 		message,
+		messageDirection = "horizontal",
 		icon,
 		border = true,
 		background = false,
@@ -46,6 +48,8 @@
 		{#if Icon}
 			<Icon class="size-16 text-foreground-disabled" aria-hidden="true" />
 		{/if}
-		<span class="flex items-center gap-xs">{message}{@render children?.()}</span>
+		<span class="flex items-center gap-sm {messageDirection === 'vertical' && 'flex-col'}"
+			>{message}{@render children?.()}</span
+		>
 	</Card>
 {/if}

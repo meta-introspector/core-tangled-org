@@ -19,7 +19,7 @@ TRANQUIL_PASSWORD="${TRANQUIL_PASSWORD:-Tangled-Dev9}"
 mkdir -p "$SHARED_DIR"
 : > "$VERIFIED_EMAILS_TMP"
 ACCOUNTS_FILE="${SHARED_DIR}/accounts.tsv"
-add-accounts.sh $USERS > "$ACCOUNTS_FILE"
+sh /scripts/add-accounts.sh $USERS > "$ACCOUNTS_FILE"
 cat "$ACCOUNTS_FILE" >&2
 
 OWNER_DID=""

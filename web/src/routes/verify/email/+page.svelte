@@ -5,7 +5,6 @@
 	import VerifyEmailCard from "$lib/components/settings/VerifyEmailCard.svelte";
 	import { announceEmailVerified } from "$lib/components/settings/tabs/emailRecheck";
 
-
 	const deliberiUrl = $derived(page.data.publicConfig?.deliberiUrl as string | undefined);
 
 	let state = $state<
@@ -47,5 +46,4 @@
 			<VerifyEmailCard {state} />
 		</div>
 	</main>
-
 </div>
