@@ -2,6 +2,7 @@
 	import { page } from "$app/state";
 	import { guardUnsavedChanges } from "$lib/unsavedChanges";
 	import { getAuth } from "$lib/auth.svelte";
+	import { missingPermissions } from "$lib/auth/scopes";
 	import { createAppviewClient } from "$lib/api/appview";
 	import { ClientResponseError } from "$lib/api/client";
 	import {
@@ -9,6 +10,8 @@
 		getSiteConfig,
 		updateSiteConfig,
 		disableSite,
+		deploySite,
+		sitesPermissions,
 		type SiteConfig
 	} from "$lib/api/sites";
 	import Button, { button } from "$lib/components/ui/Button.svelte";
@@ -20,6 +23,7 @@
 	import settingsSettingspanelContentSkeletonFixture from "$lib/bones/settings-settingspanel--content-skeleton-fixture.bones.json";
 	import Tag from "$lib/components/ui/Tag.svelte";
 	import ErrorAlert from "$lib/components/ui/Error.svelte";
+	import SettingsBlock from "$lib/components/settings/SettingsBlock.svelte";
 	import SettingsEmpty from "$lib/components/settings/SettingsEmpty.svelte";
 	import SettingsHeader from "$lib/components/settings/SettingsHeader.svelte";
 	import SettingsList from "$lib/components/settings/SettingsList.svelte";
@@ -36,6 +40,20 @@
 	const auth = getAuth();
 	const sitesUrl = $derived(page.data.publicConfig?.sitesUrl as string | undefined);
 	const owner = $derived(data.access.canAdminister);
+	// sessions signed in before these methods shipped hold no rpc grant and would 403
+	const ungranted = $derived(
+		auth.agent && sitesUrl
+			? missingPermissions(
+					auth.agent.session.token.scope,
+					sitesPermissions(new URL(sitesUrl))
+				)
+			: []
+	);
+	const reauthorize = createAction(async () => {
+		const did = auth.currentDid;
+		if (!did) return;
+		await auth.signIn(did, location.pathname + location.search + location.hash);
+	});
 
 	const errMessage = (err: unknown, fallback: string): string => {
 		if (err instanceof ClientResponseError) return err.description || err.error || fallback;
@@ -69,10 +87,9 @@
 		(cause) => errMessage(cause, "Failed to load site configuration.")
 	);
 
-	// createLoad reruns on auth.agent, sitesUrl and data.repo, so the panel needs no
-	// retry of its own: while the agent is null the load returns null and the skeleton holds
+	// createLoad reruns on auth.agent/sitesUrl/data.repo; repo-switch reset lives in the layout {#key}
 	type SiteForm = { branch: string; directory: string; type: "index" | "subpath" };
-	// the settled config is the one seed; an unconfigured repo prefills the knot default
+	// config wins; an unconfigured repo seeds the knot's default branch
 	const current = $derived.by((): SiteForm => {
 		const config = loaded.data?.config;
 		return {
@@ -85,12 +102,11 @@
 	const form = $derived(picked ?? current);
 	const sameForm = (a: SiteForm, b: SiteForm) =>
 		a.branch === b.branch && a.directory === b.directory && a.type === b.type;
-	// an unconfigured repo has a pending change: saving the prefilled branch is what
-	// creates the site, so the save bar is live before the first edit
+	// saving the seeded branch creates the site, so the save bar starts live
 	const unconfigured = $derived(loaded.data?.config === null);
-	const dirty = $derived(picked !== undefined ? !sameForm(picked, current) : unconfigured);
+	const dirty = $derived(!sameForm(form, current) || unconfigured);
 	// a prefilled unconfigured form loses nothing, so only real edits block leaving
-	guardUnsavedChanges(() => picked !== undefined && !sameForm(picked, current));
+	guardUnsavedChanges(() => !sameForm(form, current));
 	const pick = (patch: Partial<SiteForm>) => (picked = { ...form, ...patch });
 	const reset = () => (picked = undefined);
 
@@ -142,11 +158,37 @@
 
 	let disableConfirmOpen = $state(false);
 
+	// the deploy only queues; outcomes land in the deploy history
+	const redeploy = createAction(
+		async (): Promise<boolean> => {
+			const agent = auth.agent;
+			const url = sitesUrl;
+			const repo = await data.repo;
+			if (!agent || !url || !repo.repoDid) return false;
+			const ctx = createAppviewClient({ apiUrl: url, agent });
+			await deploySite(ctx, repo.repoDid);
+			return true;
+		},
+		(cause) => errMessage(cause, "Failed to queue redeploy.")
+	);
+
+	// one in-flight flag locks the write controls; radios land on save
+	const busy = $derived(save.loading || disable.loading || redeploy.loading);
+
 	const confirmDisable = () => {
-		if (!loaded.data?.domain || disable.loading) return;
+		if (!loaded.data?.domain || busy) return;
 		disableConfirmOpen = true;
 	};
 </script>
+
+{#snippet siteType(value: "index" | "subpath", label: string, served: string)}
+	<div class="flex flex-col gap-2xs">
+		<Radio {value} group={form.type} onchange={() => pick({ type: value })} name="site-type"
+			>{label}</Radio
+		>
+		<CodeChip class="w-fit">{served}</CodeChip>
+	</div>
+{/snippet}
 
 <Pending>
 	{#snippet skeleton()}
@@ -168,18 +210,28 @@
 		<p class="typography-paragraph-regular text-foreground-muted">
 			Serve a static site directly from this repository. Choose a branch and the directory
 			containing your <code class="typography-monospace-regular">index.html</code>.<br />
-			This settings panel is limited to the repository owner (the service itself does not
-			re-verify repository ownership).
+			This settings panel is limited to the repository owner (the service itself does not re-verify
+			repository ownership).
 		</p>
 	</div>
 
-	{@const actionError = save.error ?? disable.error}
+	{@const actionError = save.error ?? disable.error ?? redeploy.error}
 
-		{#if loaded.loading || loaded.data === null}
+	{#if ungranted.length > 0}
+		<ErrorAlert label={reauthorize.error} />
+		<SettingsBlock
+			title="Authorize sites"
+			description="Sites access changed after you signed in. Sign in again to grant this session the sites methods, redeploys included."
+		>
+			<Button variant="primary" loading={reauthorize.loading} onclick={reauthorize.run}>
+				Sign in again
+			</Button>
+		</SettingsBlock>
+	{:else if loaded.loading || loaded.data === null}
 		<SettingsList>
 			<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 		</SettingsList>
-{:else if !owner}
+	{:else if !owner}
 		<SettingsEmpty message="The sites settings panel is limited to the repository owner." />
 	{:else if loaded.error}
 		<ErrorAlert label={loaded.error} />
@@ -210,15 +262,21 @@
 					>
 						Open
 					</a>
+					<Button
+						loading={redeploy.loading}
+						disabled={dirty || busy}
+						onclick={() => redeploy.run()}
+					>
+						Redeploy
+					</Button>
+					{#if redeploy.data}
+						<Tag color="info">Redeploy queued</Tag>
+					{/if}
 				</div>
 			{/if}
 
 			<SettingsList>
-				<SettingsRow
-					title="Branch"
-					description="The branch to deploy the site from."
-					stack
-				>
+				<SettingsRow title="Branch" description="The branch to deploy the site from." stack>
 					<Select
 						rich
 						bind:value={() => form.branch, (value) => pick({ branch: value })}
@@ -226,7 +284,7 @@
 						label="Branch"
 						searchPlaceholder="Find a branch…"
 						emptyLabel="No branch matches"
-						disabled={save.loading}
+						disabled={busy}
 						class="w-full sm:w-80"
 					/>
 				</SettingsRow>
@@ -242,7 +300,7 @@
 					<Input
 						bind:value={() => form.directory, (value) => pick({ directory: value })}
 						placeholder="/"
-						disabled={save.loading}
+						disabled={busy}
 						class="w-full sm:w-80"
 					/>
 				</SettingsRow>
@@ -257,24 +315,8 @@
 					stack
 				>
 					<div class="flex w-full flex-col gap-xs sm:w-80">
-						<div class="flex flex-col gap-2xs">
-							<Radio
-								value="index"
-								group={form.type}
-								onchange={() => pick({ type: "index" })}
-								name="site-type">Index site</Radio
-							>
-							<CodeChip class="w-fit">{domain}</CodeChip>
-						</div>
-						<div class="flex flex-col gap-2xs">
-							<Radio
-								value="subpath"
-								group={form.type}
-								onchange={() => pick({ type: "subpath" })}
-								name="site-type">Sub-path site</Radio
-							>
-							<CodeChip class="w-fit">{domain}/{repo.name}</CodeChip>
-						</div>
+						{@render siteType("index", "Index site", domain)}
+						{@render siteType("subpath", "Sub-path site", `${domain}/${repo.name}`)}
 					</div>
 				</SettingsRow>
 
@@ -288,7 +330,7 @@
 							variant="danger"
 							icon={Unlink}
 							loading={disable.loading}
-							disabled={save.loading}
+							disabled={busy}
 							onclick={confirmDisable}
 						>
 							Disable

@@ -1,6 +1,8 @@
 import { authedGet, authedPost, type AppviewContext } from "$lib/api/appview";
+import { serviceDidForHost } from "$lib/auth/agent";
+import type { Permission } from "$lib/auth/scopes";
+import { didOf, nsidOf, type Nsid } from "$lib/api/syntax";
 import type { XrpcRequestInit } from "$lib/api/client";
-import { nsidOf } from "$lib/api/syntax";
 
 interface DomainClaimResponse {
 	domain?: string;
@@ -12,26 +14,18 @@ const RELEASE_DOMAIN = nsidOf("org.tangled.temp.site.releaseDomain");
 const GET_SITE_CONFIG = nsidOf("org.tangled.temp.repo.getSiteConfig");
 const UPDATE_SITE_CONFIG = nsidOf("org.tangled.temp.repo.updateSiteConfig");
 const DISABLE_SITE = nsidOf("org.tangled.temp.repo.disableSite");
+const DEPLOY_SITE = nsidOf("org.tangled.temp.repo.deploySite");
 
-export const getDomainClaim = async (
-	ctx: AppviewContext,
-	init?: XrpcRequestInit
-): Promise<string | null> => {
-	const res = await authedGet<DomainClaimResponse>(ctx, GET_DOMAIN_CLAIM, undefined, init);
-	return res.domain ?? null;
-};
+// these procedures differ only by nsid and input shape
+const posting =
+	<Arg>(nsid: Nsid, body: (arg: Arg) => object) =>
+	(ctx: AppviewContext, arg: Arg, init?: XrpcRequestInit): Promise<void> =>
+		authedPost(ctx, nsid, body(arg), init).then(() => undefined);
 
-export const claimDomain = (
-	ctx: AppviewContext,
-	domain: string,
-	init?: XrpcRequestInit
-): Promise<void> => authedPost(ctx, CLAIM_DOMAIN, { domain }, init).then(() => undefined);
+const byRepoDid = (repoDid: string) => ({ repoDid });
 
-export const releaseDomain = (
-	ctx: AppviewContext,
-	domain: string,
-	init?: XrpcRequestInit
-): Promise<void> => authedPost(ctx, RELEASE_DOMAIN, { domain }, init).then(() => undefined);
+export const claimDomain = posting(CLAIM_DOMAIN, (domain: string) => ({ domain }));
+export const releaseDomain = posting(RELEASE_DOMAIN, (domain: string) => ({ domain }));
 
 export interface SiteConfig {
 	branch: string;
@@ -43,15 +37,6 @@ interface SiteConfigResponse {
 	config?: SiteConfig;
 }
 
-export const getSiteConfig = async (
-	ctx: AppviewContext,
-	repoDid: string,
-	init?: XrpcRequestInit
-): Promise<SiteConfig | null> => {
-	const res = await authedGet<SiteConfigResponse>(ctx, GET_SITE_CONFIG, { repoDid }, init);
-	return res.config ?? null;
-};
-
 export interface SiteConfigParams {
 	repoDid: string;
 	name: string;
@@ -62,14 +47,31 @@ export interface SiteConfigParams {
 	isIndex: boolean;
 }
 
-export const updateSiteConfig = (
-	ctx: AppviewContext,
-	params: SiteConfigParams,
-	init?: XrpcRequestInit
-): Promise<void> => authedPost(ctx, UPDATE_SITE_CONFIG, params, init).then(() => undefined);
+export const updateSiteConfig = posting(UPDATE_SITE_CONFIG, (params: SiteConfigParams) => params);
+export const deploySite = posting(DEPLOY_SITE, byRepoDid);
+export const disableSite = posting(DISABLE_SITE, byRepoDid);
 
-export const disableSite = (
+const SITE_METHODS = [GET_SITE_CONFIG, UPDATE_SITE_CONFIG, DISABLE_SITE, DEPLOY_SITE] as const;
+
+// repo-panel methods; the account-level claim tab (/settings/sites) needs no grant
+export const sitesPermissions = (service: URL): readonly Permission[] => {
+	const aud = didOf(serviceDidForHost(service.host));
+	return SITE_METHODS.map((lxm) => ({ resource: "rpc", lxm, aud }));
+};
+
+export const getDomainClaim = async (
+	ctx: AppviewContext,
+	init?: XrpcRequestInit
+): Promise<string | null> => {
+	const res = await authedGet<DomainClaimResponse>(ctx, GET_DOMAIN_CLAIM, undefined, init);
+	return res.domain ?? null;
+};
+
+export const getSiteConfig = async (
 	ctx: AppviewContext,
 	repoDid: string,
 	init?: XrpcRequestInit
-): Promise<void> => authedPost(ctx, DISABLE_SITE, { repoDid }, init).then(() => undefined);
+): Promise<SiteConfig | null> => {
+	const res = await authedGet<SiteConfigResponse>(ctx, GET_SITE_CONFIG, { repoDid }, init);
+	return res.config ?? null;
+};
