@@ -11,7 +11,7 @@ use crate::sites;
 
 
 fn render_error(e: XrpcError) -> Result<Response> {
-    if e.status >= 500 {
+    if e.name == "Internal" {
         console_warn!("xrpc {} error: {}", e.status, e.message);
         return Response::from_json(&json!({ "error": "Internal", "message": "Internal error" }))
             .map(|r| r.with_status(500));
@@ -121,7 +121,7 @@ struct UpdateSiteConfigBody {
 }
 
 #[derive(Deserialize)]
-struct DisableSiteBody {
+struct RepoDidBody {
     #[serde(rename = "repoDid")]
     repo_did: String,
 }
@@ -313,7 +313,17 @@ async fn handle_update_site_config(
             body.is_index,
         )
         .await
-        .map_err(|e| internal(e))?;
+        .map_err(|e| {
+            if e == sites::ERR_NOT_OWNER {
+                XrpcError::new(
+                    "NotOwner",
+                    "This repository's site config belongs to another account.",
+                    403,
+                )
+            } else {
+                internal(e)
+            }
+        })?;
 
             let kv = env
         .kv("SITES")
@@ -335,45 +345,88 @@ async fn handle_update_site_config(
         )));
     }
 
-    if let Some(aud) = env
+    let _ = trigger_deploy(env, ctx, body.repo_did);
+
+    ok_json(json!({}))
+}
+
+/// queued = the fetch reached the deploy service; the deploy runs detached (ctx.wait_until)
+enum DeployTrigger {
+    Queued,
+    Disabled,
+}
+
+fn trigger_deploy(env: &Env, ctx: &Context, repo_did: String) -> DeployTrigger {
+    let Some(aud) = env
         .var("SITES_SD_URL")
         .ok()
         .map(|v| v.to_string())
         .filter(|v| !v.is_empty())
-    {
-        let url = format!("{}/deploy", aud.trim_end_matches('/'));
-        let repo_did = body.repo_did.clone();
-        ctx.wait_until(async move {
-            let payload = json!({ "repoDid": repo_did }).to_string();
-            let mut headers = Headers::new();
-            if headers.set("content-type", "application/json").is_err() {
-                return;
+    else {
+        console_warn!("deploy triggers are disabled: SITES_SD_URL is not set");
+        return DeployTrigger::Disabled;
+    };
+    let url = format!("{}/deploy", aud.trim_end_matches('/'));
+    ctx.wait_until(async move {
+        let payload = json!({ "repoDid": repo_did }).to_string();
+        let mut headers = Headers::new();
+        if headers.set("content-type", "application/json").is_err() {
+            return;
+        }
+        let mut init = RequestInit::new();
+        init.with_method(Method::Post)
+            .with_headers(headers)
+            .with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
+        let Ok(request) = Request::new_with_init(&url, &init) else {
+            return;
+        };
+        match Fetch::Request(request).send().await {
+            Ok(res) if res.status_code() >= 300 => {
+                console_warn!("deploy trigger rejected: HTTP {}", res.status_code());
             }
-            let mut init = RequestInit::new();
-            init.with_method(Method::Post)
-                .with_headers(headers)
-                .with_body(Some(wasm_bindgen::JsValue::from_str(&payload)));
-            let Ok(request) = Request::new_with_init(&url, &init) else {
-                return;
-            };
-            match Fetch::Request(request).send().await {
-                Ok(res) if res.status_code() >= 300 => {
-                    console_warn!(
-                        "updateSiteConfig: deploy trigger rejected: HTTP {}",
-                        res.status_code()
-                    );
-                }
-                Ok(_) => {}
-                Err(e) => {
-                    console_warn!("updateSiteConfig: deploy trigger failed: {}", e);
-                }
+            Ok(_) => {}
+            Err(e) => {
+                console_warn!("deploy trigger failed: {}", e);
             }
-        });
-    } else {
-        console_warn!("updateSiteConfig: SITES_SD_URL is not set; config-change deploys are disabled");
+        }
+    });
+    DeployTrigger::Queued
+}
+
+async fn handle_deploy_site(mut req: Request, env: &Env, ctx: &Context) -> Result<Response, XrpcError> {
+    let did = serviceauth::verify(&req, env, "org.tangled.temp.repo.deploySite").await?;
+    let body: RepoDidBody = req
+        .json()
+        .await
+        .map_err(|_| XrpcError::new("InvalidRequest", "request body must be JSON", 400))?;
+
+    let store = store(env)?;
+    match store.deploy_context(&body.repo_did).await.map_err(internal)? {
+        Some(dc) if dc.owner_did == did => {}
+        Some(_) => {
+            return Err(XrpcError::new(
+                "NotOwner",
+                "only the site's owner can redeploy it",
+                403,
+            ))
+        }
+        None => {
+            return Err(XrpcError::new(
+                "SiteNotFound",
+                "no site configuration for this repository",
+                404,
+            ))
+        }
     }
 
-    ok_json(json!({}))
+    match trigger_deploy(env, ctx, body.repo_did) {
+        DeployTrigger::Queued => ok_json(json!({})),
+        DeployTrigger::Disabled => Err(XrpcError::new(
+            "WorkerUnavailable",
+            "site deploys are disabled on this deployment",
+            503,
+        )),
+    }
 }
 
 async fn handle_get_site_config(req: Request, env: &Env) -> Result<Response, XrpcError> {
@@ -414,7 +467,7 @@ async fn handle_get_site_config(req: Request, env: &Env) -> Result<Response, Xrp
 
 async fn handle_disable_site(mut req: Request, env: &Env) -> Result<Response, XrpcError> {
     let did = serviceauth::verify(&req, env, "org.tangled.temp.repo.disableSite").await?;
-    let body: DisableSiteBody = req
+    let body: RepoDidBody = req
         .json()
         .await
         .map_err(|_| XrpcError::new("InvalidRequest", "request body must be JSON", 400))?;
@@ -586,6 +639,7 @@ pub async fn route(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         "org.tangled.temp.repo.updateSiteConfig" => handle_update_site_config(req, &env, &ctx).await,
         "org.tangled.temp.repo.getSiteConfig" => handle_get_site_config(req, &env).await,
+        "org.tangled.temp.repo.deploySite" => handle_deploy_site(req, &env, &ctx).await,
         "org.tangled.temp.repo.disableSite" => handle_disable_site(req, &env).await,
         "org.tangled.temp.repo.getDeployContext" => handle_get_deploy_context(req, &env).await,
         "org.tangled.temp.repo.recordDeploy" => handle_record_deploy(req, &env).await,

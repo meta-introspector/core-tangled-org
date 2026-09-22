@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Create or update the site configuration for a repository owned by the authenticated user. Writing the config does not deploy; deploys run on a manual org.tangled.temp.repo.deploySite call or on a push to the configured branch.",
+      "description": "Create or update the site configuration for a repository owned by the authenticated user. Writing the config queues a deploy of the site; a manual org.tangled.temp.repo.deploySite call or a push to the configured branch also deploys.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -44,6 +44,7 @@
         }
       },
       "errors": [
+        { "name": "NotOwner", "description": "The repository's site configuration belongs to a different account." },
         { "name": "NoDomainClaim", "description": "The account does not have an active domain claim." },
         { "name": "InvalidDirectory", "description": "The deploy directory path is invalid." }
       ]

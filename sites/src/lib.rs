@@ -68,11 +68,6 @@ fn response_from_object(obj: Object) -> Result<Response> {
     Ok(resp)
 }
 
-fn is_excluded(path: &str) -> bool {
-    let excluded = ["/.well-known/atproto-did"];
-    excluded.iter().any(|&prefix| path.starts_with(prefix))
-}
-
 #[event(fetch)]
 async fn fetch(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let origin = req.headers().get("Origin")?.filter(|o| !o.is_empty());
@@ -121,15 +116,17 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         return Response::error("Bad Request: missing host", 400);
     }
 
-    if is_excluded(path) {
-        // a claimed domain publishes its owner's did at this path; site content
-        // is never served here, so repos cannot spoof handle verification
+    if path == "/.well-known/atproto-did" {
+        // from the domain claim, never the site
         let store = SitesStore::d1(env.d1("SITES_DB")?);
-        let did = match store.select_claim_by_domain(&host).await {
-            Ok(Some(claim)) if claim.deleted.is_none() => claim.did,
-            _ => return Response::error("Not Found", 404),
+        return match store.select_claim_by_domain(&host).await {
+            Ok(Some(claim)) if claim.deleted.is_none() => Response::ok(claim.did),
+            Ok(_) => Response::error("Not Found", 404),
+            Err(e) => {
+                console_warn!("atproto-did claim lookup for {} failed: {}", host, e);
+                Response::error("Internal Error", 500)
+            }
         };
-        return Response::ok(did);
     }
 
         if needs_trailing_slash(path) {
