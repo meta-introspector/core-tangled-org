@@ -138,6 +138,11 @@ html {
 	--color-shadow-ambient-strong: var(--color-alpha-dark-10);
 	--color-shadow-ambient-subtle: var(--color-alpha-dark-5);
 
+	--color-inverse-background: #1f2937;
+	--color-inverse-foreground: #f3f4f6;
+	--color-inverse-border: #374151;
+	--color-inverse-shadow-inner: #111827;
+
 	--shadow-small: 0 2px 4px var(--color-shadow-ambient-strong);
 	--shadow-regular:
 		0 4px 12px var(--color-shadow-ambient-subtle), 0 2px 4px var(--color-shadow-ambient-subtle);
@@ -760,6 +765,11 @@ html {
 			--color-shadow-inner-subtle: #111827;
 			--color-shadow-ambient-strong: transparent;
 			--color-shadow-ambient-subtle: transparent;
+
+			--color-inverse-background: #ffffff;
+			--color-inverse-foreground: #111827;
+			--color-inverse-border: #e5e7eb;
+			--color-inverse-shadow-inner: #e5e7eb;
 
 			/* --- terminal (Dark) --- catppuccin macchiato */
 			--color-ansi-black: #a5adcb;

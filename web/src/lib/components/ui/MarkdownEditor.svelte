@@ -20,6 +20,7 @@
 	import Dropdown from "$lib/components/ui/Dropdown.svelte";
 	import DropdownItem from "$lib/components/ui/DropdownItem.svelte";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
+	import Kbd from "$lib/components/ui/Kbd.svelte";
 	import MarkdownTypeahead from "$lib/components/ui/MarkdownTypeahead.svelte";
 	import Pending from "$lib/components/ui/Pending.svelte";
 	import Textarea from "$lib/components/ui/Textarea.svelte";
@@ -121,10 +122,11 @@
 	let entryLine = 0;
 	let alignedScroll = 0;
 	let previewScrollLine: number | null = null;
-	let modifier = $state("Ctrl+");
+	let mac = $state(false);
+	let listOpen = $state(false);
 
 	onMount(() => {
-		if (/Mac|iPhone|iPad/.test(navigator.platform)) modifier = "⌘";
+		mac = /Mac|iPhone|iPad/.test(navigator.platform);
 	});
 
 	$effect(() => {
@@ -137,8 +139,25 @@
 			: null
 	);
 
-	const shortcut = (tool: Tool) =>
-		tool.key ? `${modifier}${tool.shift ? "Shift+" : ""}${tool.key.toUpperCase()}` : undefined;
+	const shortcutKeys = (tool: Tool): string[] =>
+		tool.key
+			? [
+					mac ? "⌘" : "Ctrl",
+					...(tool.shift ? [mac ? "⇧" : "Shift"] : []),
+					tool.key.toUpperCase()
+				]
+			: [];
+
+	const ariaShortcut = (tool: Tool) =>
+		tool.key
+			? ["Control", "Meta"]
+					.map((modifier) =>
+						[modifier, ...(tool.shift ? ["Shift"] : []), tool.key!.toUpperCase()].join(
+							"+"
+						)
+					)
+					.join(" ")
+			: undefined;
 
 	const apply = (format: (selection: Selection) => Edit) => {
 		if (!textareaEl) return;
@@ -199,14 +218,26 @@
 </script>
 
 {#snippet toolButton(tool: Tool)}
-	{@const hint = shortcut(tool)}
-	<Tooltip content={hint ? `${tool.label} (${hint})` : tool.label}>
+	{@const keys = shortcutKeys(tool)}
+	<Tooltip bubbleClass={keys.length > 0 ? "pt-1" : undefined}>
+		{#snippet content()}
+			<span class="flex items-center gap-xs">
+				{tool.label}
+				{#if keys.length > 0}
+					<span class="flex items-center gap-3xs">
+						{#each keys as key (key)}
+							<Kbd inverted>{key}</Kbd>
+						{/each}
+					</span>
+				{/if}
+			</span>
+		{/snippet}
 		<Button
 			variant="ghost"
 			size="mini"
 			icon={tool.icon}
 			aria-label={tool.label}
-			aria-keyshortcuts={hint}
+			aria-keyshortcuts={ariaShortcut(tool)}
 			disabled={disabled || preview}
 			onclick={() => apply(tool.format)}
 		/>
@@ -234,23 +265,29 @@
 			{#each INLINE_TOOLS as tool (tool.label)}
 				{@render toolButton(tool)}
 			{/each}
-			<Dropdown
-				variant="button"
-				buttonVariant="ghost"
-				size="mini"
-				label="List"
-				disabled={disabled || preview}
-			>
-				{#snippet trigger()}
-					<List class="size-3 shrink-0" aria-hidden="true" />
-					<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
-				{/snippet}
-				{#each LISTS as item (item.kind)}
-					<DropdownItem icon={item.icon} onclick={() => apply((s) => list(s, item.kind))}>
-						{item.label}
-					</DropdownItem>
-				{/each}
-			</Dropdown>
+			<Tooltip content="List" disabled={listOpen}>
+				<Dropdown
+					variant="button"
+					buttonVariant="ghost"
+					size="mini"
+					label="List"
+					disabled={disabled || preview}
+					onOpenChange={(open) => (listOpen = open)}
+				>
+					{#snippet trigger()}
+						<List class="size-3 shrink-0" aria-hidden="true" />
+						<ChevronDown class="size-3 shrink-0" aria-hidden="true" />
+					{/snippet}
+					{#each LISTS as item (item.kind)}
+						<DropdownItem
+							icon={item.icon}
+							onclick={() => apply((s) => list(s, item.kind))}
+						>
+							{item.label}
+						</DropdownItem>
+					{/each}
+				</Dropdown>
+			</Tooltip>
 			{#each BLOCK_TOOLS as tool (tool.label)}
 				{@render toolButton(tool)}
 			{/each}
