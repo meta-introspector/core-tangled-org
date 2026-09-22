@@ -88,7 +88,6 @@ struct DeployRowD1 {
     created_at: String,
 }
 
-/// caller-attested: the did comes from the serviceauth token, not the knot's repo record.
 pub const ERR_NOT_OWNER: &str = "site config belongs to another owner";
 
 impl SitesStore {
@@ -145,10 +144,11 @@ impl SitesStore {
         branch: &str,
         dir: &str,
         is_index: bool,
+        reclaim_disputed_owner: bool,
     ) -> Result<(), String> {
         let db = self.d1_db()?;
         if let Some(existing) = self.get_repo(repo_did).await? {
-            if existing.owner_did != owner_did {
+            if existing.owner_did != owner_did && !reclaim_disputed_owner {
                 return Err(ERR_NOT_OWNER.to_string());
             }
         }
@@ -157,10 +157,9 @@ impl SitesStore {
 
         let mut stmts = vec![db
             .prepare(
-                // owner_did is written once
                 "INSERT INTO site_repos (repo_did, owner_did, name, rkey, knot) VALUES (?, ?, ?, ?, ?) \
-                 ON CONFLICT(repo_did) DO UPDATE SET name = excluded.name, \
-                 rkey = excluded.rkey, knot = excluded.knot",
+                  ON CONFLICT(repo_did) DO UPDATE SET owner_did = excluded.owner_did, \
+                  name = excluded.name, rkey = excluded.rkey, knot = excluded.knot",
             )
             .bind_refs(&[
                 D1Type::Text(repo_did),

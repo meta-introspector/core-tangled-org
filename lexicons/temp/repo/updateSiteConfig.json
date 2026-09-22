@@ -4,7 +4,7 @@
   "defs": {
     "main": {
       "type": "procedure",
-      "description": "Create or update the site configuration for a repository owned by the authenticated user. Writing the config queues a deploy of the site; a manual org.tangled.temp.repo.deploySite call or a push to the configured branch also deploys.",
+      "description": "Create or update the site configuration for a repository owned by the authenticated user. Writing the config schedules a deploy attempt; the deploy outcome is recorded in history. If the deploy service is disabled, the config is saved but WorkerUnavailable is returned.",
       "input": {
         "encoding": "application/json",
         "schema": {
@@ -44,9 +44,16 @@
         }
       },
       "errors": [
-        { "name": "NotOwner", "description": "The repository's site configuration belongs to a different account." },
+        { "name": "NotOwner", "description": "The account is not the publisher of this repository's record." },
+        { "name": "RepoNotFound", "description": "No repository record publishes this repo DID." },
+        { "name": "OwnershipUnverifiable", "description": "Repository ownership could not be verified; the config was not saved." },
+        { "name": "RepoIdentityMismatch", "description": "The request's repository name, key or knot does not match its record." },
         { "name": "NoDomainClaim", "description": "The account does not have an active domain claim." },
-        { "name": "InvalidDirectory", "description": "The deploy directory path is invalid." }
+        { "name": "HandleNotOwned", "description": "The handle authority identifies a different account." },
+        { "name": "HandleUnknown", "description": "The handle authority does not know this handle." },
+        { "name": "ClaimUnverifiable", "description": "The handle authority could not be reached to verify this claim." },
+        { "name": "InvalidDirectory", "description": "The deploy directory path is invalid." },
+        { "name": "WorkerUnavailable", "description": "The config was saved but the deploy service is disabled." }
       ]
     }
   }

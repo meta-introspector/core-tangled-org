@@ -16,7 +16,7 @@ const (
 
 // TempSiteGetDomainClaim_Output is the output of a org.tangled.temp.site.getDomainClaim call.
 type TempSiteGetDomainClaim_Output struct {
-	// domain: The claimed domain (e.g. 'alice.sites.tangled.sh'). Absent if no active claim.
+	// domain: the site domain (e.g. 'alice.tngl.io') or a verified signup handle, absent if neither exists
 	Domain *string `json:"domain,omitempty" cborgen:"domain,omitempty"`
 }
 

@@ -228,11 +228,56 @@ fn did_key_from_bytes(tagged: &[u8]) -> String {
 }
 
 #[derive(Deserialize)]
-struct DidDoc {
+pub(crate) struct DidDoc {
     #[serde(default)]
     id: String,
     #[serde(default, rename = "verificationMethod")]
     verification_method: Vec<VerificationMethod>,
+    #[serde(default, rename = "alsoKnownAs")]
+    also_known_as: Vec<String>,
+    #[serde(default)]
+    service: Vec<DidService>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct DidService {
+    #[serde(default)]
+    id: String,
+    #[serde(default, rename = "type")]
+    kind: String,
+    #[serde(default, rename = "serviceEndpoint")]
+    endpoint: serde_json::Value,
+}
+
+const KNOT_SERVICE: (&str, &str) = ("tangled_knot", "TangledKnot");
+const LEGACY_KNOT_SERVICE: (&str, &str) = ("atproto_pds", "AtprotoPersonalDataServer");
+
+impl DidDoc {
+    pub(crate) fn id(&self) -> &str {
+        &self.id
+    }
+
+    pub(crate) fn knot_endpoint(&self) -> Option<&str> {
+        let endpoint = |(id, kind): (&str, &str)| {
+            self.service
+                .iter()
+                .find(|service| {
+                    service.id.trim_start_matches('#') == id && service.kind == kind
+                })
+                .and_then(|service| service.endpoint.as_str())
+                .filter(|endpoint| !endpoint.is_empty())
+        };
+        endpoint(KNOT_SERVICE).or_else(|| endpoint(LEGACY_KNOT_SERVICE))
+    }
+}
+
+pub async fn account_handle(env: &Env, did: &str) -> Result<Option<String>, XrpcError> {
+    let url = did_doc_url_for(env, did)?;
+    let doc = fetch_did_doc(&url, did).await?;
+    Ok(doc.also_known_as.iter().find_map(|aka| {
+        let handle = aka.strip_prefix("at://")?;
+        (!handle.is_empty() && !handle.contains('/')).then(|| handle.to_string())
+    }))
 }
 
 #[derive(Deserialize)]
@@ -312,7 +357,7 @@ fn did_web_doc_url(method_id: &str) -> Option<String> {
     }
 }
 
-fn did_doc_url_for(env: &Env, iss: &str) -> Result<String, XrpcError> {
+pub(crate) fn did_doc_url_for(env: &Env, iss: &str) -> Result<String, XrpcError> {
     if let Some(method_id) = iss.strip_prefix("did:web:") {
         did_web_doc_url(method_id)
             .ok_or_else(|| XrpcError::auth(format!("malformed did:web DID {}", iss)))
@@ -445,6 +490,11 @@ fn verify_signature(
         }
         _ => Err(XrpcError::auth(format!("unsupported JWT algorithm {:?}", alg))),
     }
+}
+
+// `did:key` proves key possession, not an account. throwaways can't act as users
+pub fn is_account_did(did: &str) -> bool {
+    did.starts_with("did:plc:") || did.starts_with("did:web:")
 }
 
 pub async fn verify(req: &Request, env: &Env, nsid: &str) -> Result<String, XrpcError> {
@@ -727,5 +777,41 @@ mod tests {
         .await
         .unwrap_err();
         assert_eq!(err.name, "AuthError");
+    }
+
+    #[test]
+    fn a_document_names_its_knot_service() {
+        let tangled = r##"{"id":"did:plc:repo","service":[
+            {"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://pds.example"},
+            {"id":"#tangled_knot","type":"TangledKnot","serviceEndpoint":"https://knot.example"}]}"##;
+        let doc: DidDoc = serde_json::from_str(tangled).unwrap();
+        assert_eq!(doc.knot_endpoint(), Some("https://knot.example"));
+
+        let legacy = r##"{"id":"did:plc:repo","service":[
+            {"id":"#atproto_pds","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://knot1.tangled.sh"}]}"##;
+        let doc: DidDoc = serde_json::from_str(legacy).unwrap();
+        assert_eq!(doc.knot_endpoint(), Some("https://knot1.tangled.sh"));
+
+        for not_a_knot in [
+            r##"{"service":[{"id":"#tangled_knot","type":"AtprotoPersonalDataServer","serviceEndpoint":"https://evil.example"}]}"##,
+            r##"{"service":[{"id":"tangled_knot","type":"TangledKnot","serviceEndpoint":{"uri":"https://evil.example"}}]}"##,
+            r##"{"service":[{"id":"#tangled_knot","type":"TangledKnot","serviceEndpoint":42}]}"##,
+            r##"{"service":[{"id":"#tangled_knot","type":"TangledKnot","serviceEndpoint":""}]}"##,
+            r##"{"service":[{"id":"#tangled_knot","type":"TangledKnot"}]}"##,
+            r##"{"service":[]}"##,
+            r##"{"id":"did:plc:repo"}"##,
+        ] {
+            let doc: DidDoc = serde_json::from_str(not_a_knot).unwrap();
+            assert_eq!(doc.knot_endpoint(), None, "{}", not_a_knot);
+        }
+    }
+
+    #[test]
+    fn a_did_key_issuer_is_not_an_account() {
+        assert!(!is_account_did("did:key:zQ3shokFTS3brHcDQrn82RUDfCZESWL1ZdCEJwekUDPQiYBme"));
+        assert!(is_account_did("did:plc:abc123"));
+        assert!(is_account_did("did:web:sitesd.tangled.network"));
+        assert!(!is_account_did("alice.tngl.sh"));
+        assert!(!is_account_did("did:"));
     }
 }

@@ -33,7 +33,9 @@
       },
       "errors": [
         { "name": "AuthError", "description": "Serviceauth verification failed." },
-        { "name": "NotOwner", "description": "The repository's site configuration belongs to a different account." },
+        { "name": "NotOwner", "description": "The account does not own this repository." },
+        { "name": "RepoNotFound", "description": "No repository record publishes this repo DID." },
+        { "name": "OwnershipUnverifiable", "description": "Repository ownership could not be verified." },
         { "name": "SiteNotFound", "description": "The repository has no site configuration or the owner has no active claim." }
       ]
     },

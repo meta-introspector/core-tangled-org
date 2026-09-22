@@ -98,6 +98,32 @@ fn preflight_response(origin: &Option<String>) -> Result<Response> {
     Ok(resp)
 }
 
+const HANDLE_TITLE_TTL: u64 = 300;
+
+// shorter negative cache so fresh signups aren't delayed
+const UNKNOWN_HANDLE_TTL: u64 = 60;
+
+async fn handle_title(kv: &KvStore, host: &str) -> Result<Option<String>, String> {
+    let key = format!("handle-title:{}", host);
+    if let Some(memo) = kv.get(&key).text().await.map_err(|e| e.to_string())? {
+        let memo = memo.trim();
+        return Ok((!memo.is_empty()).then(|| memo.to_string()));
+    }
+
+    let resolved = claim::resolve_handle(host.to_string()).await?;
+    kv.put(&key, resolved.as_deref().unwrap_or(""))
+        .map_err(|e| e.to_string())?
+        .expiration_ttl(if resolved.is_none() {
+            UNKNOWN_HANDLE_TTL
+        } else {
+            HANDLE_TITLE_TTL
+        })
+        .execute()
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(resolved)
+}
+
 async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
     let url = req.url()?;
     let path = url.path();
@@ -122,6 +148,11 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
             let mut resp = Response::error("Method Not Allowed", 405)?;
             resp.headers_mut().set("Allow", "GET")?;
             return Ok(resp);
+        }
+        // handles are the pdses' to answer, and a fetch on our own zone skips
+        // the worker and lands on the origin in front of them
+        if claim::is_handle_domain(&host) {
+            return Fetch::Request(req).send().await;
         }
         let store = SitesStore::d1(env.d1("SITES_DB")?);
         return match store.select_claim_by_domain(&host).await {
@@ -157,6 +188,23 @@ async fn fetch_inner(req: Request, env: Env, ctx: Context) -> Result<Response> {
         }
         None => return Response::error("site not found!", 404),
     };
+
+    if claim::is_handle_domain(&host) {
+        match handle_title(&kv, &host).await {
+            Ok(resolved) if resolved.as_deref() == Some(mapping.did.as_str()) => {}
+            Ok(_) => {
+                console_warn!(
+                    "refusing to serve {}: the zone does not resolve it to its mapping's owner",
+                    host
+                );
+                return Response::error("Not Found", 404);
+            }
+            Err(e) => {
+                console_warn!("handle authority lookup for {} failed: {}", host, e);
+                return Response::error("Service Unavailable", 503);
+            }
+        }
+    }
 
     let path = url.path();
 

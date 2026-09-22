@@ -1,4 +1,6 @@
 
+use std::future::Future;
+
 use parking_lot::Mutex;
 
 use chrono::format::SecondsFormat;
@@ -11,8 +13,10 @@ pub fn utc_now_rfc3339() -> String {
     Utc::now().to_rfc3339_opts(SecondsFormat::Secs, true)
 }
 
-pub fn is_permanent_domain(domain: &str) -> bool {
-    domain.ends_with(".tngl.sh")
+pub const HANDLE_TLDS: &[&str] = &["tngl.sh"];
+
+pub fn is_handle_domain(domain: &str) -> bool {
+    validate_domain(domain, HANDLE_TLDS)
 }
 
 pub fn validate_domain(domain: &str, allowed_tlds: &[&str]) -> bool {
@@ -54,6 +58,8 @@ pub enum ClaimError {
     AlreadyClaimed,
     InvalidSubdomain,
     DomainPermanent,
+    HandleNotOwned,
+    HandleUnknown,
     Store(String),
 }
 
@@ -230,45 +236,57 @@ impl SitesStore {
         }
     }
 
-    pub async fn delete_claim_by_domain(&self, domain: &str) -> Result<(), String> {
+    pub async fn delete_claim_if_owned_by(&self, domain: &str, did: &str) -> Result<u64, String> {
         match &self.inner {
             StoreInner::D1(db) => {
-                db.prepare("DELETE FROM domain_claims WHERE domain = ?")
-                    .bind_refs(&[D1Type::Text(domain)])
+                let result = db
+                    .prepare("DELETE FROM domain_claims WHERE domain = ? AND did = ?")
+                    .bind_refs(&[D1Type::Text(domain), D1Type::Text(did)])
                     .map_err(|e| e.to_string())?
                     .run()
                     .await
                     .map_err(|e| e.to_string())?;
-                Ok(())
+                Ok(result
+                    .meta()
+                    .map_err(|e| e.to_string())?
+                    .and_then(|m| m.changes)
+                    .unwrap_or(0) as u64)
             }
             StoreInner::Mem(mem) => {
                 let mut mem = mem.lock();
-                mem.claims.retain(|c| c.domain != domain);
-                Ok(())
+                let before = mem.claims.len();
+                mem.claims.retain(|c| !(c.domain == domain && c.did == did));
+                Ok((before - mem.claims.len()) as u64)
             }
         }
     }
 
-    pub async fn switch_claim(&self, did: &str, domain: &str) -> Result<(), String> {
+    pub async fn switch_claim(&self, did: &str, domain: &str) -> Result<u64, String> {
         match &self.inner {
             StoreInner::D1(db) => {
-                db.prepare(
-                    "UPDATE domain_claims SET domain = ?, deleted = NULL WHERE did = ?",
-                )
-                .bind_refs(&[D1Type::Text(domain), D1Type::Text(did)])
-                .map_err(|e| e.to_string())?
-                .run()
-                .await
-                .map_err(|e| e.to_string())?;
-                Ok(())
+                let result = db
+                    .prepare("UPDATE domain_claims SET domain = ?, deleted = NULL WHERE did = ?")
+                    .bind_refs(&[D1Type::Text(domain), D1Type::Text(did)])
+                    .map_err(|e| e.to_string())?
+                    .run()
+                    .await
+                    .map_err(|e| e.to_string())?;
+                Ok(result
+                    .meta()
+                    .map_err(|e| e.to_string())?
+                    .and_then(|m| m.changes)
+                    .unwrap_or(0) as u64)
             }
             StoreInner::Mem(mem) => {
                 let mut mem = mem.lock();
-                if let Some(c) = mem.claims.iter_mut().find(|c| c.did == did) {
-                    c.domain = domain.into();
-                    c.deleted = None;
+                match mem.claims.iter_mut().find(|c| c.did == did) {
+                    Some(row) => {
+                        row.domain = domain.into();
+                        row.deleted = None;
+                        Ok(1)
+                    }
+                    None => Ok(0),
                 }
-                Ok(())
             }
         }
     }
@@ -340,19 +358,146 @@ fn parse_deleted(deleted: &str) -> Result<DateTime<Utc>, ClaimError> {
         .map_err(|_| ClaimError::Store(format!("unparseable deleted timestamp {:?}", deleted)))
 }
 
-pub async fn claim(
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rights {
+    Open,
+    Vouched,
+    VouchedReplacingStale,
+}
+
+pub async fn claim_vouched<F, Fut>(
     store: &SitesStore,
     now: DateTime<Utc>,
     did: &str,
     domain: &str,
     allowed_tlds: &[&str],
+    vouch: F,
+) -> Result<(), ClaimError>
+where
+    F: Fn(String) -> Fut,
+    Fut: Future<Output = Result<Option<String>, String>>,
+{
+    if !validate_domain(domain, allowed_tlds) {
+        return Err(ClaimError::InvalidSubdomain);
+    }
+    if !is_handle_domain(domain) {
+        return claim(store, now, did, domain, allowed_tlds, Rights::Open).await;
+    }
+
+    titled(did, vouch(domain.to_string()).await.map_err(ClaimError::Store)?)?;
+
+    // a renamed account's leftover handle shouldn't block claiming their new one
+    let rights = match store.select_claim_by_did(did).await.map_err(ClaimError::Store)? {
+        Some(row) if row.deleted.is_none() && row.domain != domain => {
+            let still_held = is_handle_domain(&row.domain)
+                && title_of(did, vouch(row.domain.clone()).await.map_err(ClaimError::Store)?.as_deref())
+                    .holds();
+            if still_held {
+                Rights::Vouched
+            } else {
+                Rights::VouchedReplacingStale
+            }
+        }
+        _ => Rights::Vouched,
+    };
+    claim(store, now, did, domain, allowed_tlds, rights).await
+}
+
+pub async fn resolve_handle(domain: String) -> Result<Option<String>, String> {
+    if !is_handle_domain(&domain) {
+        return Err(format!("{} is not a handle domain", domain));
+    }
+    // the zone's origin knows every pds issuing handles under it; asked from
+    // another zone this goes through the worker, which passes it on there
+    let url = format!("https://{}/.well-known/atproto-did", domain);
+    let mut resp = Fetch::Url(url.parse().map_err(|e| format!("bad handle url: {}", e))?)
+        .send()
+        .await
+        .map_err(|e| format!("handle {} unreachable: {}", domain, e))?;
+
+    let status = resp.status_code();
+    if !(200..300).contains(&status) {
+        if !zone_denies_handle(status) {
+            return Err(format!("handle {} answered HTTP {}", domain, status));
+        }
+        return Ok(None);
+    }
+
+    let body = resp
+        .text()
+        .await
+        .map_err(|e| format!("handle {} answered an unreadable body: {}", domain, e))?;
+    let did = body.trim();
+    if !did.starts_with("did:") {
+        return Err(format!("handle {} answered something that isn't a did", domain));
+    }
+    Ok(Some(did.to_string()))
+}
+
+pub fn self_claimed_handle(
+    did: &str,
+    declared: Option<&str>,
+    resolved: Option<&str>,
+) -> Option<String> {
+    let declared = declared?;
+    (is_handle_domain(declared) && resolved == Some(did)).then(|| declared.to_string())
+}
+
+fn titled(did: &str, vouched: Option<String>) -> Result<(), ClaimError> {
+    match title_of(did, vouched.as_deref()) {
+        Title::Held => Ok(()),
+        Title::Squatted => Err(ClaimError::HandleNotOwned),
+        Title::Unknown | Title::Unverifiable => Err(ClaimError::HandleUnknown),
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Title {
+    Held,
+    Squatted,
+    Unknown,
+    Unverifiable,
+}
+
+fn zone_denies_handle(status: u16) -> bool {
+    status == 400 || status == 404
+}
+
+impl Title {
+    pub fn holds(self) -> bool {
+        matches!(self, Title::Held)
+    }
+}
+
+pub fn title_of(did: &str, resolved: Option<&str>) -> Title {
+    match resolved {
+        Some(owner) if owner == did => Title::Held,
+        Some(_) => Title::Squatted,
+        None => Title::Unknown,
+    }
+}
+
+pub async fn handle_title(domain: &str, did: &str) -> Title {
+    match resolve_handle(domain.to_string()).await {
+        Ok(resolved) => title_of(did, resolved.as_deref()),
+        Err(_) => Title::Unverifiable,
+    }
+}
+
+async fn claim(
+    store: &SitesStore,
+    now: DateTime<Utc>,
+    did: &str,
+    domain: &str,
+    allowed_tlds: &[&str],
+    rights: Rights,
 ) -> Result<(), ClaimError> {
     if !validate_domain(domain, allowed_tlds) {
         return Err(ClaimError::InvalidSubdomain);
     }
 
     for _ in 0..2 {
-        match claim_once(store, now, did, domain).await {
+        match claim_once(store, now, did, domain, rights).await {
             Err(ClaimError::Store(_)) => continue,
             other => return other,
         }
@@ -380,6 +525,7 @@ async fn claim_once(
     now: DateTime<Utc>,
     did: &str,
     domain: &str,
+    rights: Rights,
 ) -> Result<(), ClaimError> {
     let cooldown = Duration::days(CLAIM_COOLDOWN_DAYS);
 
@@ -404,27 +550,63 @@ async fn claim_once(
             }
         }
         match &domain_row.deleted {
-            None => return Err(ClaimError::DomainTaken),
+            // clear squatted handle rows if the zone vouches for the caller
+            None if rights == Rights::Open => return Err(ClaimError::DomainTaken),
+            None => {
+                if store
+                    .delete_claim_if_owned_by(domain, &domain_row.did)
+                    .await
+                    .map_err(ClaimError::Store)?
+                    == 0
+                {
+                    return Err(ClaimError::Store(format!(
+                        "the claim on {} changed while it was being taken over",
+                        domain
+                    )));
+                }
+            }
             Some(deleted) => {
                 if now.signed_duration_since(parse_deleted(deleted)?) < cooldown {
                     return Err(ClaimError::DomainCooldown);
                 }
-                store
-                    .delete_claim_by_domain(domain)
+                if store
+                    .delete_claim_if_owned_by(domain, &domain_row.did)
                     .await
-                    .map_err(ClaimError::Store)?;
+                    .map_err(ClaimError::Store)?
+                    == 0
+                {
+                    return Err(ClaimError::Store(format!(
+                        "the released claim on {} changed while it was being cleared",
+                        domain
+                    )));
+                }
             }
         }
     }
 
     if let Some(did_row) = store.select_claim_by_did(did).await.map_err(ClaimError::Store)? {
-        if did_row.deleted.is_none() {
+        // switching overwrites the tombstone, so cooldown has to finish first
+        let Some(released) = did_row.deleted.as_deref() else {
+            if rights == Rights::VouchedReplacingStale {
+                if store.switch_claim(did, domain).await.map_err(ClaimError::Store)? == 0 {
+                    return Err(ClaimError::Store(format!(
+                        "the row for {} changed while it was being replaced",
+                        did
+                    )));
+                }
+                return Ok(());
+            }
             return Err(ClaimError::AlreadyClaimed);
+        };
+        if now.signed_duration_since(parse_deleted(released)?) < cooldown {
+            return Err(ClaimError::DomainCooldown);
         }
-        store
-            .switch_claim(did, domain)
-            .await
-            .map_err(ClaimError::Store)?;
+        if store.switch_claim(did, domain).await.map_err(ClaimError::Store)? == 0 {
+            return Err(ClaimError::Store(format!(
+                "the row for {} changed while it was switching domains",
+                did
+            )));
+        }
     } else {
         store.insert_claim(did, domain).await.map_err(ClaimError::Store)?;
     }
@@ -437,7 +619,7 @@ pub async fn release(
     did: &str,
     domain: &str,
 ) -> Result<bool, ClaimError> {
-    if is_permanent_domain(domain) {
+    if is_handle_domain(domain) {
         return Err(ClaimError::DomainPermanent);
     }
     let deleted = now.to_rfc3339_opts(SecondsFormat::Secs, true);
@@ -455,6 +637,16 @@ mod tests {
 
     const TLDS: &[&str] = &["tngl.io", "tngl.sh"];
 
+    async fn claim_site_name(
+        store: &SitesStore,
+        now: DateTime<Utc>,
+        did: &str,
+        domain: &str,
+        tlds: &[&str],
+    ) -> Result<(), ClaimError> {
+        claim(store, now, did, domain, tlds, Rights::Open).await
+    }
+
     fn t(y: i32, mo: u32, d: u32) -> DateTime<Utc> {
         Utc.with_ymd_and_hms(y, mo, d, 0, 0, 0).unwrap()
     }
@@ -462,7 +654,7 @@ mod tests {
     #[tokio::test]
     async fn claim_then_get_returns_the_domain() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
@@ -477,10 +669,10 @@ mod tests {
     #[tokio::test]
     async fn same_did_same_domain_reclaim_is_an_idempotent_noop() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        claim(&store, t(2026, 1, 2), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 2), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
@@ -491,10 +683,10 @@ mod tests {
     #[tokio::test]
     async fn same_did_different_domain_is_already_claimed() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        let err = claim(&store, t(2026, 1, 2), "did:alice", "blog.tngl.io", TLDS)
+        let err = claim_site_name(&store, t(2026, 1, 2), "did:alice", "blog.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::AlreadyClaimed);
@@ -503,10 +695,10 @@ mod tests {
     #[tokio::test]
     async fn other_did_claiming_taken_domain_is_domain_taken() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
-        let err = claim(&store, t(2026, 1, 2), "did:bob", "alice.tngl.io", TLDS)
+        let err = claim_site_name(&store, t(2026, 1, 2), "did:bob", "alice.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainTaken);
@@ -515,45 +707,411 @@ mod tests {
     #[tokio::test]
     async fn release_then_reclaim_within_30_days_is_cooldown() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
             .await
             .unwrap());
-                let err = claim(&store, t(2026, 1, 11), "did:alice", "alice.tngl.io", TLDS)
+                let err = claim_site_name(&store, t(2026, 1, 11), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::DomainCooldown);
     }
 
     #[tokio::test]
-    async fn release_then_claim_a_different_domain_switches_the_did() {
+    async fn a_release_inside_the_cooldown_keeps_the_released_domain_reserved() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
             .await
             .unwrap());
-        claim(&store, t(2026, 1, 3), "did:alice", "blog.tngl.io", TLDS)
+
+        let err = claim_site_name(&store, t(2026, 1, 3), "did:alice", "blog.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::DomainCooldown);
+        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        assert_eq!(row.domain, "alice.tngl.io");
+        assert!(row.deleted.is_some());
+
+        let err = claim_site_name(&store, t(2026, 1, 3), "did:bob", "alice.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::DomainCooldown);
+    }
+
+    #[tokio::test]
+    async fn a_release_past_the_cooldown_lets_the_did_switch_and_frees_the_domain() {
+        let store = SitesStore::mem();
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+            .await
+            .unwrap();
+        assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
+            .await
+            .unwrap());
+        claim_site_name(&store, t(2026, 2, 1), "did:alice", "blog.tngl.io", TLDS)
             .await
             .unwrap();
         let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
         assert_eq!(row.domain, "blog.tngl.io");
         assert_eq!(row.deleted, None);
+
+        claim_site_name(&store, t(2026, 2, 1), "did:bob", "alice.tngl.io", TLDS)
+            .await
+            .unwrap();
+        let row = store
+            .select_claim_by_domain("alice.tngl.io")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.did, "did:bob");
+    }
+
+    #[tokio::test]
+    async fn a_handle_is_claimed_only_by_the_account_its_zone_resolves_it_to() {
+        let store = SitesStore::mem();
+
+        let taken = claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:attacker",
+            "alice.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:alice".to_string())) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(taken, ClaimError::HandleNotOwned);
+        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+
+        let unknown = claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:attacker",
+            "nobody.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(None) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(unknown, ClaimError::HandleUnknown);
+        assert_eq!(store.select_claim_by_domain("nobody.tngl.sh").await.unwrap(), None);
+
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "alice.tngl.sh",
+            TLDS,
+            |domain| async move {
+                assert_eq!(domain, "alice.tngl.sh");
+                Ok(Some("did:alice".to_string()))
+            },
+        )
+        .await
+        .unwrap();
+        let row = store
+            .select_claim_by_domain("alice.tngl.sh")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.did, "did:alice");
+        assert_eq!(row.deleted, None);
+    }
+
+    #[tokio::test]
+    async fn a_vouched_owner_takes_over_a_squatted_handle_row() {
+        let store = SitesStore::mem();
+        store.insert_claim("did:squatter", "victim.tngl.sh").await.unwrap();
+
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:victim",
+            "victim.tngl.sh",
+            TLDS,
+            |domain| async move { Ok(Some(format!("did:victim for {}", domain))) },
+        )
+        .await
+        .unwrap_err();
+
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:victim",
+            "victim.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:victim".to_string())) },
+        )
+        .await
+        .unwrap();
+
+        let row = store
+            .select_claim_by_domain("victim.tngl.sh")
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(row.did, "did:victim");
+        assert_eq!(row.deleted, None);
+        assert_eq!(store.select_claim_by_did("did:squatter").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_foreign_site_name_row_is_not_taken_over() {
+        let store = SitesStore::mem();
+        store.insert_claim("did:squatter", "victim.tngl.io").await.unwrap();
+        let err = claim_site_name(&store, t(2026, 1, 1), "did:victim", "victim.tngl.io", TLDS)
+            .await
+            .unwrap_err();
+        assert_eq!(err, ClaimError::DomainTaken);
+        assert_eq!(
+            store
+                .select_claim_by_domain("victim.tngl.io")
+                .await
+                .unwrap()
+                .unwrap()
+                .did,
+            "did:squatter"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_rename_leaves_a_row_the_new_handle_replaces() {
+        let store = SitesStore::mem();
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "alice.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:alice".to_string())) },
+        )
+        .await
+        .unwrap();
+
+        claim_vouched(
+            &store,
+            t(2026, 1, 2),
+            "did:alice",
+            "bob.tngl.sh",
+            TLDS,
+            |domain| async move {
+                match domain.as_str() {
+                    "bob.tngl.sh" => Ok(Some("did:alice".to_string())),
+                    _ => Ok(Some("did:carol".to_string())),
+                }
+            },
+        )
+        .await
+        .unwrap();
+
+        let row = store.select_claim_by_did("did:alice").await.unwrap().unwrap();
+        assert_eq!(row.domain, "bob.tngl.sh");
+        assert_eq!(row.deleted, None);
+        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+        claim_vouched(
+            &store,
+            t(2026, 1, 2),
+            "did:carol",
+            "alice.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:carol".to_string())) },
+        )
+        .await
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_handle_the_account_still_holds_stays_its_own_claim() {
+        let store = SitesStore::mem();
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "alice.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:alice".to_string())) },
+        )
+        .await
+        .unwrap();
+
+        let err = claim_vouched(
+            &store,
+            t(2026, 1, 2),
+            "did:alice",
+            "bob.tngl.sh",
+            TLDS,
+            |_domain| async { Ok(Some("did:alice".to_string())) },
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(err, ClaimError::AlreadyClaimed);
+        assert_eq!(
+            store.select_claim_by_did("did:alice").await.unwrap().unwrap().domain,
+            "alice.tngl.sh"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_claim_row_is_only_deleted_while_it_is_still_the_observed_owner() {
+        let store = SitesStore::mem();
+        store.insert_claim("did:squatter", "victim.tngl.sh").await.unwrap();
+
+        assert_eq!(
+            store
+                .delete_claim_if_owned_by("victim.tngl.sh", "did:elsewhere")
+                .await
+                .unwrap(),
+            0
+        );
+        assert!(store.select_claim_by_domain("victim.tngl.sh").await.unwrap().is_some());
+
+        assert_eq!(
+            store
+                .delete_claim_if_owned_by("victim.tngl.sh", "did:squatter")
+                .await
+                .unwrap(),
+            1
+        );
+        assert_eq!(store.select_claim_by_domain("victim.tngl.sh").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn a_site_name_is_claimed_without_asking_the_handle_authority() {
+        let store = SitesStore::mem();
+        claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "anything.tngl.io",
+            TLDS,
+            |domain| async move {
+                panic!("claimed to ask the authority about {}", domain);
+            },
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            store
+                .select_claim_by_domain("anything.tngl.io")
+                .await
+                .unwrap()
+                .unwrap()
+                .did,
+            "did:alice"
+        );
+    }
+
+    #[tokio::test]
+    async fn an_unreachable_handle_authority_is_not_a_claim() {
+        let store = SitesStore::mem();
+        let err = claim_vouched(
+            &store,
+            t(2026, 1, 1),
+            "did:alice",
+            "alice.tngl.sh",
+            TLDS,
+            |_domain| async { Err("connection refused".to_string()) },
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, ClaimError::Store(_)));
+        assert_eq!(store.select_claim_by_domain("alice.tngl.sh").await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn resolving_a_domain_that_is_not_a_handle_is_refused() {
+        for not_a_handle in ["alice.tngl.io", "example.com", "tngl.sh", ""] {
+            let err = resolve_handle(not_a_handle.to_string()).await.unwrap_err();
+            assert!(err.contains("not a handle domain"), "{}: {}", not_a_handle, err);
+        }
+    }
+
+    #[test]
+    fn only_a_denial_is_an_unknown_handle() {
+        for denied in [400, 404] {
+            assert!(zone_denies_handle(denied));
+        }
+        for not_an_answer in [302, 429, 500, 502, 503] {
+            assert!(!zone_denies_handle(not_an_answer), "{}", not_an_answer);
+        }
+    }
+
+    #[test]
+    fn only_a_held_title_is_a_claim_to_show_or_serve() {
+        assert!(Title::Held.holds());
+        assert!(!Title::Squatted.holds());
+        assert!(!Title::Unknown.holds());
+        assert!(!Title::Unverifiable.holds());
+    }
+
+    #[test]
+    fn a_stored_claim_is_only_held_while_the_zone_agrees() {
+        let did = "did:plc:alice";
+        assert_eq!(title_of(did, Some(did)), Title::Held);
+        assert_eq!(title_of(did, Some("did:plc:attacker")), Title::Squatted);
+        assert_eq!(title_of(did, None), Title::Unknown);
+        assert_ne!(title_of(did, Some("did:plc:alice")), Title::Unverifiable);
+        assert_eq!(titled(did, Some("did:plc:attacker".to_string())), Err(ClaimError::HandleNotOwned));
+        assert_eq!(titled(did, None), Err(ClaimError::HandleUnknown));
+        assert_eq!(titled(did, Some(did.to_string())), Ok(()));
+    }
+
+    #[test]
+    fn a_self_claimed_handle_needs_both_directions_to_agree() {
+        let did = "did:plc:alice";
+        assert_eq!(
+            self_claimed_handle(did, Some("alice.tngl.sh"), Some(did)).as_deref(),
+            Some("alice.tngl.sh")
+        );
+        assert_eq!(self_claimed_handle(did, Some("victim.tngl.sh"), Some("did:plc:victim")), None);
+        assert_eq!(self_claimed_handle(did, Some("alice.tngl.sh"), None), None);
+        assert_eq!(self_claimed_handle(did, Some("alice.tngl.sh"), Some("did:plc:bob")), None);
+        assert_eq!(self_claimed_handle(did, Some("alice.tngl.io"), Some(did)), None);
+        assert_eq!(self_claimed_handle(did, None, Some(did)), None);
+    }
+
+    #[test]
+    fn a_handle_is_a_single_label_under_a_handle_tld() {
+        assert!(is_handle_domain("alice.tngl.sh"));
+        for not_a_handle in [
+            "tngl.sh",
+            "alice.tngl.io",
+            "alice.other.tngl.sh",
+            "alice.b.c.tngl.sh",
+            ".tngl.sh",
+            "ALICE.tngl.sh",
+            "-alice.tngl.sh",
+            "alice-.tngl.sh",
+            "a b.tngl.sh",
+            "alice.tngl.sh.evil.example",
+            "",
+        ] {
+            assert!(!is_handle_domain(not_a_handle), "{:?}", not_a_handle);
+        }
+    }
+
+    #[tokio::test]
+    async fn resolving_a_nested_host_under_a_handle_zone_is_refused() {
+        for nested in ["alice.other.tngl.sh", "alice.b.tngl.sh", ".tngl.sh"] {
+            let err = resolve_handle(nested.to_string()).await.unwrap_err();
+            assert!(err.contains("not a handle domain"), "{}: {}", nested, err);
+        }
     }
 
     #[tokio::test]
     async fn released_domain_can_be_reclaimed_after_cooldown() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         assert!(release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.io")
             .await
             .unwrap());
-                claim(&store, t(2026, 2, 1), "did:bob", "alice.tngl.io", TLDS)
+                claim_site_name(&store, t(2026, 2, 1), "did:bob", "alice.tngl.io", TLDS)
             .await
             .unwrap();
         let row = store.select_claim_by_domain("alice.tngl.io").await.unwrap().unwrap();
@@ -564,7 +1122,7 @@ mod tests {
     #[tokio::test]
     async fn tngl_sh_release_is_permanent() {
         let store = SitesStore::mem();
-        claim(&store, t(2026, 1, 1), "did:alice", "alice.tngl.sh", TLDS)
+        claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.tngl.sh", TLDS)
             .await
             .unwrap();
         let err = release(&store, t(2026, 1, 1), "did:alice", "alice.tngl.sh")
@@ -578,7 +1136,7 @@ mod tests {
     #[tokio::test]
     async fn invalid_tld_is_invalid_subdomain() {
         let store = SitesStore::mem();
-        let err = claim(&store, t(2026, 1, 1), "did:alice", "alice.example.com", TLDS)
+        let err = claim_site_name(&store, t(2026, 1, 1), "did:alice", "alice.example.com", TLDS)
             .await
             .unwrap_err();
         assert_eq!(err, ClaimError::InvalidSubdomain);
@@ -594,7 +1152,7 @@ mod tests {
             ".tngl.io",
             "a b.tngl.io",
         ] {
-            let err = claim(&store, t(2026, 1, 1), "did:alice", bad, TLDS)
+            let err = claim_site_name(&store, t(2026, 1, 1), "did:alice", bad, TLDS)
                 .await
                 .unwrap_err();
             assert_eq!(err, ClaimError::InvalidSubdomain, "domain {:?}", bad);
