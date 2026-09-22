@@ -1,6 +1,21 @@
 import { requireRepoAdmin } from "$lib/api/access";
+import { branches, gitTarget } from "$lib/api/gitclient";
+import { settle, stream } from "$lib/api/load";
+import { branchSummaries } from "$lib/api/repo";
+import { REF_LIMIT } from "$lib/api/repoIndex";
 import type { PageLoad } from "./$types";
 
 export const load: PageLoad = async (event) => {
-	requireRepoAdmin((await event.parent()).access);
+	const parent = await event.parent();
+	requireRepoAdmin(parent.access);
+
+	// fall back to whatever the site already deploys if the knot cannot list branches
+	const names = branches(
+		gitTarget(parent.publicConfig, await parent.repo, event.fetch),
+		REF_LIMIT
+	)
+		.then((res) => branchSummaries(res).map((b) => b.name))
+		.catch((): string[] => []);
+
+	return settle({ branches: stream(names) });
 };

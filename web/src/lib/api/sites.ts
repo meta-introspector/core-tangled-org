@@ -105,3 +105,31 @@ export const getDeployHistory = async (
 	const res = await authedGet<DeployHistoryResponse>(ctx, GET_DEPLOY_HISTORY, { repoDid }, init);
 	return { deploys: res.deploys ?? [] };
 };
+
+export interface SitePanel {
+	domain: string | null;
+	config: SiteConfig | null;
+	deploys: DeployHistoryEntry[];
+}
+
+// sites returns 404 for a repo with no config or a lapsed domain claim, so skip history until both exist to keep the setup form reachable
+export const loadSitePanel = async (
+	ctx: AppviewContext,
+	repoDid: string,
+	init?: XrpcRequestInit
+): Promise<SitePanel> => {
+	const [domain, config] = await Promise.all([
+		getDomainClaim(ctx, init),
+		getSiteConfig(ctx, repoDid, init)
+	]);
+	if (!config || !domain) return { domain, config: config ?? null, deploys: [] };
+	const { deploys } = await getDeployHistory(ctx, repoDid, init);
+	return { domain, config, deploys };
+};
+
+// keep a selected branch that was deleted or renamed so the form shows what the site deploys
+export const branchChoices = (selected: string, names: readonly string[]): { value: string }[] => {
+	const listed = names.filter((name) => name.length > 0);
+	const values = selected && !listed.includes(selected) ? [selected, ...listed] : listed;
+	return values.map((value) => ({ value }));
+};

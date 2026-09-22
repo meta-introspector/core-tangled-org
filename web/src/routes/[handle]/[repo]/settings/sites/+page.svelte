@@ -6,13 +6,14 @@
 	import { createAppviewClient } from "$lib/api/appview";
 	import { ClientResponseError } from "$lib/api/client";
 	import {
-		getDomainClaim,
-		getSiteConfig,
+		branchChoices,
+		loadSitePanel,
 		updateSiteConfig,
 		disableSite,
 		deploySite,
 		sitesPermissions,
-		type SiteConfig
+		type SiteConfig,
+		type DeployHistoryEntry
 	} from "$lib/api/sites";
 	import Button, { button } from "$lib/components/ui/Button.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
@@ -31,6 +32,7 @@
 	import SettingsSaveBar from "$lib/components/settings/SettingsSaveBar.svelte";
 	import CodeChip from "$lib/components/settings/CodeChip.svelte";
 	import Check from "$icon/check";
+	import CircleX from "$icon/circle-x";
 	import ExternalLink from "$icon/external-link";
 	import Unlink from "$icon/unlink";
 	import Modal from "$lib/components/ui/Modal.svelte";
@@ -60,10 +62,20 @@
 		return err instanceof Error ? err.message : fallback;
 	};
 
+	const TRIGGER_LABELS: Record<string, string> = {
+		config_change: "Config change",
+		push: "Push",
+		manual: "Manual"
+	};
+	const triggerLabel = (trigger: string) => TRIGGER_LABELS[trigger] ?? trigger;
+	const localTime = (createdAt: string) => new Date(createdAt).toLocaleString();
+	const RECENT_DEPLOYS = 10;
+
 	interface SitesState {
 		domain: string | null;
 		config: SiteConfig | null;
 		defaultBranch: string | null;
+		deploys: DeployHistoryEntry[];
 	}
 
 	const loaded = createLoad(
@@ -74,13 +86,9 @@
 			if (!agent || !url || !repo.repoDid) return null;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
 			const defaultBranch = repo.git?.defaultBranch;
-			const [domain, config] = await Promise.all([
-				getDomainClaim(ctx),
-				getSiteConfig(ctx, repo.repoDid)
-			]);
+			const panel = await loadSitePanel(ctx, repo.repoDid);
 			return {
-				domain,
-				config,
+				...panel,
 				defaultBranch: typeof defaultBranch === "string" ? defaultBranch : null
 			};
 		},
@@ -109,16 +117,6 @@
 	guardUnsavedChanges(() => !sameForm(form, current));
 	const pick = (patch: Partial<SiteForm>) => (picked = { ...form, ...patch });
 	const reset = () => (picked = undefined);
-
-	const branches = $derived.by(() => {
-		const options: { value: string; label?: string }[] = [];
-		if (form.branch) {
-			options.push({ value: form.branch });
-		} else if (loaded.data?.defaultBranch) {
-			options.push({ value: loaded.data.defaultBranch });
-		}
-		return options;
-	});
 
 	const save = createAction(
 		async () => {
@@ -167,6 +165,7 @@
 			if (!agent || !url || !repo.repoDid) return false;
 			const ctx = createAppviewClient({ apiUrl: url, agent });
 			await deploySite(ctx, repo.repoDid);
+			await loaded.run();
 			return true;
 		},
 		(cause) => errMessage(cause, "Failed to queue redeploy.")
@@ -195,8 +194,10 @@
 		<Bones capture={settingsSettingspanelContentSkeletonFixture} />
 	{/snippet}
 	{@const repo = await data.repo}
+	{@const branchNames = await data.branches}
 	{@const domain = loaded.data?.domain ?? null}
 	{@const config = loaded.data?.config ?? null}
+	{@const deploys = loaded.data?.deploys ?? []}
 
 	<SettingsHeader title="Sites">
 		{#snippet action()}
@@ -280,7 +281,7 @@
 					<Select
 						rich
 						bind:value={() => form.branch, (value) => pick({ branch: value })}
-						options={branches}
+						options={branchChoices(form.branch, branchNames)}
 						label="Branch"
 						searchPlaceholder="Find a branch…"
 						emptyLabel="No branch matches"
@@ -338,6 +339,60 @@
 					</SettingsRow>
 				{/if}
 			</SettingsList>
+
+			{#if config}
+				<SettingsBlock
+					title="Recent deploys"
+					description="The most recent deploys of this site, newest first."
+					separator
+				>
+					{#if deploys.length === 0}
+						<SettingsEmpty message="No deploys yet" />
+					{:else}
+						<SettingsList>
+							{#each deploys.slice(0, RECENT_DEPLOYS) as deploy, index (index)}
+								<SettingsRow stack>
+									{#snippet label()}
+										<span class="flex min-w-0 flex-col gap-1">
+											<span class="flex items-center gap-2">
+												{#if deploy.status === "success"}
+													<Check
+														class="size-3.5 shrink-0 text-foreground-default"
+														aria-hidden="true"
+													/>
+												{:else}
+													<CircleX
+														class="size-3.5 shrink-0 text-foreground-danger-strong"
+														aria-hidden="true"
+													/>
+												{/if}
+												<span
+													class="typography-monospace-regular text-foreground-default"
+													>{deploy.branch}</span
+												>
+												<Tag color="gray" size="small"
+													>{triggerLabel(deploy.trigger)}</Tag
+												>
+											</span>
+											<span
+												class="typography-paragraph-regular text-foreground-muted"
+											>
+												{deploy.dir} · {localTime(deploy.createdAt)}
+											</span>
+											{#if deploy.error}
+												<span
+													class="typography-paragraph-regular text-foreground-danger-strong"
+													>{deploy.error}</span
+												>
+											{/if}
+										</span>
+									{/snippet}
+								</SettingsRow>
+							{/each}
+						</SettingsList>
+					{/if}
+				</SettingsBlock>
+			{/if}
 		</div>
 	{/if}
 </Pending>
