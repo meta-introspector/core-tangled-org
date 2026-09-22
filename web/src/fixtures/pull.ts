@@ -305,7 +305,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 						return notFound();
 				}
 
-			case "sh.tangled.git.temp.getBranch":
+			case "org.tangled.temp.git.getBranch":
 				return json({
 					reference: { name: param("name") },
 					hash:
@@ -314,7 +314,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 							: targetHead
 				});
 
-			case "sh.tangled.git.temp.getMergeBase":
+			case "org.tangled.temp.git.getMergeBase":
 				return json({ commit: base });
 
 			case "sh.tangled.git.temp2.mergeCheck":
@@ -358,7 +358,7 @@ export const mockPullFetch = (options: PullFetchOptions = {}): typeof fetch =>
 				});
 			}
 
-			case "sh.tangled.git.temp.getEntry": {
+			case "org.tangled.temp.git.getEntry": {
 				const file = files.find(
 					(entry) => entry.path === param("path") || entry.oldPath === param("path")
 				);

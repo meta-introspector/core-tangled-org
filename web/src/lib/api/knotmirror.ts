@@ -3,7 +3,10 @@ import { createBobbinClient } from "$lib/api/client";
 import { buildUrl, jsonGet, rawGet } from "$lib/api/_request";
 import type { RepoTagResponse } from "$lib/api/repo";
 import type * as RepoBlob from "$lib/api/lexicons/types/sh/tangled/repo/blob";
-import type * as LegacyTree from "$lib/api/lexicons/types/sh/tangled/git/temp/getTree";
+import type * as GitDefs from "$lib/api/lexicons/types/sh/tangled/git/temp/defs";
+import type * as MirrorBranch from "$lib/api/lexicons/types/org/tangled/temp/git/getBranch";
+import type * as MirrorEntry from "$lib/api/lexicons/types/org/tangled/temp/git/getEntry";
+import type * as MirrorTree from "$lib/api/lexicons/types/org/tangled/temp/git/getTree";
 import type * as Tree from "$lib/api/lexicons/types/sh/tangled/repo/tree";
 import {
 	treeEntryKind,
@@ -12,8 +15,11 @@ import {
 	type TagsResponse
 } from "$lib/api/repo";
 
-const TREE_NSID = "sh.tangled.git.temp.getTree";
-const ENTRY_NSID = "sh.tangled.git.temp.getEntry";
+const TREE_NSID = "org.tangled.temp.git.getTree";
+const ENTRY_NSID = "org.tangled.temp.git.getEntry";
+const MERGE_BASE_NSID = "org.tangled.temp.git.getMergeBase";
+const GET_BRANCH_NSID = "org.tangled.temp.git.getBranch";
+
 const BLOB_NSID = "sh.tangled.git.temp.getBlob";
 const FORMAT_PATCH_NSID = "sh.tangled.git.temp.formatPatch";
 const LOG_NSID = "sh.tangled.git.temp.listCommits";
@@ -21,8 +27,6 @@ const BRANCHES_NSID = "sh.tangled.git.temp.listBranches";
 const TAGS_NSID = "sh.tangled.git.temp.listTags";
 const LANGUAGES_NSID = "sh.tangled.git.temp.listLanguages";
 const GET_TAG_NSID = "sh.tangled.git.temp.getTag";
-const MERGE_BASE_NSID = "sh.tangled.git.temp.getMergeBase";
-const GET_BRANCH_NSID = "sh.tangled.git.temp.getBranch";
 
 const MAX_README_BYTES = 1 << 20;
 
@@ -35,24 +39,11 @@ export interface KnotMirrorLanguagesResponse {
 export const createKnotMirrorClient = (serviceUrl: string, fetch: typeof globalThis.fetch) =>
 	createBobbinClient({ serviceUrl, fetch });
 
-export interface KnotMirrorEntry {
-	name: string;
-	mode: string;
-	oid?: string;
-	size?: number;
-	lastCommit?: {
-		hash: string;
-		message?: string;
-		author?: { name: string; email: string; when: string };
-		committer?: { name: string; email: string; when: string };
-	};
-}
-
 export const entry = (
-	ctx: BobbinContext,
+	bobbin: BobbinContext,
 	params: { repo: string; ref: string; path: string },
 	init?: XrpcRequestInit
-) => jsonGet<KnotMirrorEntry>(ctx, ENTRY_NSID, params, init);
+) => jsonGet<MirrorEntry.$output>(bobbin, ENTRY_NSID, params, init);
 
 export const blobRawUrl = (
 	serviceUrl: string,
@@ -67,27 +58,54 @@ export const formatPatchUrl = (
 	params: { repo: string; from: string; to: string }
 ): string => buildUrl(serviceUrl, FORMAT_PATCH_NSID, params).toString();
 
+type LastCommit = {
+	hash: string;
+	message: string;
+	when: string;
+	author?: { name: string; email: string; when: string };
+};
+
+const normalizeCommit = (commit: GitDefs.Commit | undefined): LastCommit | undefined =>
+	commit
+		? {
+				hash: commit.hash,
+				message: commit.message,
+				when: commit.committer?.when ?? commit.author?.when ?? "",
+				author: commit.author
+					? {
+							name: commit.author.name,
+							email: commit.author.email,
+							when: commit.author.when
+						}
+					: undefined
+			}
+		: undefined;
+
+const normalizeTree = (tree: MirrorTree.$output, ref: string): Tree.$output => ({
+	ref,
+	lastCommit: normalizeCommit(tree.lastCommit),
+	files: tree.entries.map((entry) => ({
+		name: entry.name,
+		mode: entry.mode,
+		size: entry.size,
+		last_commit: normalizeCommit(entry.lastCommit)
+	}))
+});
+
 // same heuristic as git: a null byte in the first chunk means binary
 const looksBinary = (bytes: Uint8Array): boolean => bytes.subarray(0, 8000).includes(0);
 
 // temp.getBlob answers raw bytes only, metadata comes from getEntry and
 // the binary flag from a content sniff
 export const blob = async (
+	bobbin: BobbinContext,
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path: string },
 	maxBytes: number,
 	init?: XrpcRequestInit
 ): Promise<RepoBlob.$output> => {
-	const meta = await entry(ctx, params, init);
-
-	const lastCommit = meta.lastCommit
-		? {
-				hash: meta.lastCommit.hash,
-				message: meta.lastCommit.message ?? "",
-				when: meta.lastCommit.committer?.when ?? meta.lastCommit.author?.when ?? "",
-				author: meta.lastCommit.author
-			}
-		: undefined;
+	const meta = await entry(bobbin, params, init);
+	const lastCommit = normalizeCommit(meta.lastCommit);
 
 	// a gitlink is a submodule pointer, not a file
 	if (treeEntryKind(meta.mode) === "submodule") {
@@ -131,34 +149,6 @@ export const blob = async (
 	};
 };
 
-const normalizeSignature = (
-	signature: LegacyTree.Signature | undefined
-): Tree.Signature | undefined =>
-	signature ? { name: signature.name, email: signature.email, when: signature.when } : undefined;
-
-const normalizeCommit = (commit: LegacyTree.LastCommit | undefined): Tree.LastCommit | undefined =>
-	commit
-		? {
-				hash: commit.hash,
-				message: commit.message,
-				when: commit.when,
-				author: normalizeSignature(commit.author)
-			}
-		: undefined;
-
-const normalizeTree = (tree: LegacyTree.$output): Tree.$output => ({
-	ref: tree.ref,
-	parent: tree.parent,
-	dotdot: tree.dotdot,
-	lastCommit: normalizeCommit(tree.lastCommit),
-	files: tree.files.map((entry) => ({
-		name: entry.name,
-		mode: entry.mode,
-		size: entry.size,
-		last_commit: normalizeCommit(entry.last_commit)
-	}))
-});
-
 const isReadmeFile = (name: string, mode: string): boolean =>
 	/^readme(?:\.[^.]+)?$/i.test(name) && treeEntryKind(mode) === "file";
 
@@ -166,13 +156,14 @@ const pathInTree = (path: string | undefined, name: string): string =>
 	path ? `${path}/${name}` : name;
 
 export const tree = async (
+	bobbin: BobbinContext,
 	ctx: BobbinContext,
 	params: { repo: string; ref: string; path?: string },
 	init?: XrpcRequestInit
 ): Promise<Tree.$output> => {
-	const response = await jsonGet<LegacyTree.$output>(ctx, TREE_NSID, params, init);
-	const result = normalizeTree(response);
-	const readme = response.files.find((entry) => isReadmeFile(entry.name, entry.mode));
+	const response = await jsonGet<MirrorTree.$output>(bobbin, TREE_NSID, params, init);
+	const result = normalizeTree(response, params.ref);
+	const readme = response.entries.find((entry) => isReadmeFile(entry.name, entry.mode));
 	if (!readme) return result;
 	if (readme.size !== undefined && readme.size > MAX_README_BYTES) return result;
 
@@ -220,21 +211,13 @@ export const languages = (
 ) => jsonGet<KnotMirrorLanguagesResponse>(ctx, LANGUAGES_NSID, params, init);
 
 export const getMergeBase = (
-	ctx: BobbinContext,
+	bobbin: BobbinContext,
 	params: { repo: string; base: string; head: string },
 	init?: XrpcRequestInit
-) => jsonGet<{ commit: string }>(ctx, MERGE_BASE_NSID, params, init);
-
-export interface KnotMirrorBranch {
-	name: string;
-	hash: string;
-	when: string;
-	message?: string;
-	author?: { name: string; email: string; when: string };
-}
+) => jsonGet<{ commit: string }>(bobbin, MERGE_BASE_NSID, params, init);
 
 export const getBranch = (
-	ctx: BobbinContext,
+	bobbin: BobbinContext,
 	params: { repo: string; name: string },
 	init?: XrpcRequestInit
-) => jsonGet<KnotMirrorBranch>(ctx, GET_BRANCH_NSID, params, init);
+) => jsonGet<MirrorBranch.$output>(bobbin, GET_BRANCH_NSID, params, init);

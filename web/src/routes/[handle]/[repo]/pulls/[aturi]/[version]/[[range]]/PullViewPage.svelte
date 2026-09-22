@@ -169,16 +169,12 @@
 
 	const check = createLoad(async () => {
 		if (pullState !== "open" || !data.repo.repoDid || !head) return undefined;
-		const mirror = createBobbinClient({
-			serviceUrl: data.publicConfig.knotMirrorUrl,
-			fetch: globalThis.fetch
-		});
 		const bobbin = createBobbinClient({
 			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
 		// resolve target branch to raw commit ID
-		const target = await getBranch(mirror, {
+		const target = await getBranch(bobbin, {
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
@@ -263,13 +259,13 @@
 	);
 
 	const targetBranchLives = createLoad(async () => {
-		if (!browser || !data.repo.repoDid || !data.publicConfig.knotMirrorUrl) return false;
-		const mirror = createBobbinClient({
-			serviceUrl: data.publicConfig.knotMirrorUrl,
+		if (!browser || !data.repo.repoDid) return false;
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
 		try {
-			await getBranch(mirror, { repo: data.repo.repoDid, name: pull.targetBranch });
+			await getBranch(bobbin, { repo: data.repo.repoDid, name: pull.targetBranch });
 			return true;
 		} catch {
 			return false;
@@ -515,11 +511,11 @@
 	const doMerge = createAction(async () => {
 		const agent = auth.agent;
 		if (!agent || !head || !data.repo.repoDid) return;
-		const mirror = createBobbinClient({
-			serviceUrl: data.publicConfig.knotMirrorUrl,
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		const branch = await getBranch(mirror, {
+		const branch = await getBranch(bobbin, {
 			repo: data.repo.repoDid,
 			name: pull.targetBranch
 		});
@@ -544,7 +540,7 @@
 			const ctx = createBobbinClient({ serviceUrl: data.publicConfig.bobbinUrl });
 			return (await getRepoByRepoDid(ctx, data.sourceRepoDid)).value.knot;
 		})();
-		await deleteBranch(agent, data.publicConfig.knotMirrorUrl, sourceKnot, {
+		await deleteBranch(agent, data.publicConfig.bobbinUrl, sourceKnot, {
 			repo: data.sourceRepoDid,
 			branch: sourceBranch
 		});
@@ -584,11 +580,11 @@
 	// the branch tip lives outside the record, so it has to be resolved live
 	const sourceHead = createLoad(async () => {
 		if (!(isAuthor || canPush) || !sourceBranch) return undefined;
-		const mirror = createBobbinClient({
-			serviceUrl: data.publicConfig.knotMirrorUrl,
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		const branch = await getBranch(mirror, {
+		const branch = await getBranch(bobbin, {
 			repo: data.sourceRepoDid,
 			name: sourceBranch
 		}).catch(() => undefined);
@@ -607,11 +603,11 @@
 		const agent = auth.agent;
 		const oid = sourceHead.data;
 		if (!agent || !oid) return;
-		const mirror = createBobbinClient({
-			serviceUrl: data.publicConfig.knotMirrorUrl,
+		const bobbin = createBobbinClient({
+			serviceUrl: data.publicConfig.bobbinUrl,
 			fetch: globalThis.fetch
 		});
-		const mergeBase = await getMergeBase(mirror, {
+		const mergeBase = await getMergeBase(bobbin, {
 			repo: data.sourceRepoDid,
 			base: pull.targetBranch,
 			head: sourceBranch

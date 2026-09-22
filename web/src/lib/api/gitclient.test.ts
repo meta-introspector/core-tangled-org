@@ -129,15 +129,16 @@ describe("endpoint routing", () => {
 		expect(url.searchParams.get("cursor")).toBe("abc");
 	});
 
-	it("sends tree to the mirror's getTree with the path param", async () => {
+	it("sends tree to bobbin's getTree with the path param", async () => {
 		const fetchMock = vi
 			.fn<typeof globalThis.fetch>()
-			.mockResolvedValue(jsonResponse({ files: [] }));
+			.mockResolvedValue(jsonResponse({ entries: [] }));
 
 		await tree(mirrorTarget(fetchMock), { ref: "main", path: "src/lib" });
 
 		const url = calledUrl(fetchMock);
-		expect(url.pathname).toBe("/xrpc/sh.tangled.git.temp.getTree");
+		expect(url.origin).toBe("https://bobbin.example");
+		expect(url.pathname).toBe("/xrpc/org.tangled.temp.git.getTree");
 		expect(url.searchParams.get("repo")).toBe(repo.repoDid);
 		expect(url.searchParams.get("path")).toBe("src/lib");
 	});

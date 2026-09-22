@@ -187,8 +187,8 @@ export const mergeCommit = (
 
 export const deleteBranch = (
 	agent: OAuthUserAgent,
-	mirror: string,
+	bobbin: string,
 	knot: string,
 	input: { repo: string; branch: string },
 	fetch: typeof globalThis.fetch = globalThis.fetch
-): Promise<void> => mirrorPush(agent, mirror, knot, DELETE_BRANCH_NSID, input, fetch);
+): Promise<void> => mirrorPush(agent, bobbin, knot, DELETE_BRANCH_NSID, input, fetch);

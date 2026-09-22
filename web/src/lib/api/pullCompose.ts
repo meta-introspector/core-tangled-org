@@ -193,7 +193,6 @@ export const loadCompose = async (args: {
 	let commitsError = "";
 	let mergeBase = "";
 	if (hasComparison && source !== "patch") {
-		const mirror = createBobbinClient({ serviceUrl: config.knotMirrorUrl, fetch: fetchFn });
 		try {
 			const [page, base] = await Promise.all([
 				listCommits(ctx, {
@@ -202,7 +201,7 @@ export const loadCompose = async (args: {
 					limit: COMMIT_LIMIT,
 					includeStats: true
 				}),
-				getMergeBase(mirror, {
+				getMergeBase(ctx, {
 					repo: sourceRepoDid,
 					base: targetBranch,
 					head: sourceBranch

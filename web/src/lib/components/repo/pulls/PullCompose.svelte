@@ -262,24 +262,20 @@
 		if (view.sourceRepoDid === repoDid && view.sourceBranch === view.targetBranch) {
 			throw new Error("Source and target branch must be different.");
 		}
-		if (!knotMirrorUrl) {
-			throw new Error("No knot mirror is configured, so branch refs can't be resolved.");
-		}
-
 		const agent = await auth.agentFor(acting.did as Did);
 
 		// keepCommit pins against the record's at-uri, so the rkey is minted first
 		const rkey = tidNow();
 		const uri = `at://${agent.sub}/sh.tangled.repo.pull/${rkey}`;
-		const mirror = createBobbinClient({ serviceUrl: knotMirrorUrl, fetch: globalThis.fetch });
+		const bobbin = createBobbinClient({ serviceUrl: bobbinUrl, fetch: globalThis.fetch });
 
 		const [mergeBase, head] = await Promise.all([
-			getMergeBase(mirror, {
+			getMergeBase(bobbin, {
 				repo: view.sourceRepoDid,
 				base: view.targetBranch,
 				head: view.sourceBranch
 			}),
-			getBranch(mirror, { repo: view.sourceRepoDid, name: view.sourceBranch })
+			getBranch(bobbin, { repo: view.sourceRepoDid, name: view.sourceBranch })
 		]);
 
 		// pin before the record lands, so gc can't drop the head in between
