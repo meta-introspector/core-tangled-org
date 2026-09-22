@@ -253,7 +253,9 @@ func (s *server) handleDeploySite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, deployErr := s.runDeploy(r.Context(), req.RepoDid)
+	// WithoutCancel: a client disconnect or shutdown must not abort the R2 sync
+	// mid-flight with no deploy recorded; runDeploy still bounds itself at 10m.
+	status, deployErr := s.runDeploy(context.WithoutCancel(r.Context()), req.RepoDid)
 	if deployErr != nil {
 		s.logger.Error("deploy: failed", "repo", req.RepoDid, "err", deployErr)
 		writeErr(w, http.StatusBadGateway, "DeployFailed", deployErr.Error())
