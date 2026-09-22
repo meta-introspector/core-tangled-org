@@ -1,5 +1,6 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
+	import { expect, userEvent, waitFor, within } from "storybook/test";
 	import Plus from "$icon/plus";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Tooltip from "$lib/components/ui/Tooltip.svelte";
@@ -86,6 +87,38 @@
 	<div class="flex justify-center p-5xl">
 		<Tooltip content="You will not see this" disabled>
 			<Button>No tooltip</Button>
+		</Tooltip>
+	</div>
+</Story>
+
+<Story
+	name="Arrow centred"
+	asChild
+	play={async ({ canvasElement }) => {
+		const trigger = within(canvasElement).getByRole("button", { name: "Add" });
+		await userEvent.hover(trigger);
+		const bubble = document.getElementById(trigger.getAttribute("aria-describedby")!)!;
+		const centre = trigger.getBoundingClientRect().left + trigger.offsetWidth / 2;
+		const arrow = () => Number.parseFloat(bubble.style.getPropertyValue("--tooltip-arrow"));
+		await waitFor(() => expect(arrow()).toBeGreaterThan(0));
+		await waitFor(() =>
+			expect(Math.abs(bubble.getBoundingClientRect().left + arrow() - centre)).toBeLessThan(
+				0.5
+			)
+		);
+
+		const layoutLeft = bubble.getBoundingClientRect().left;
+		bubble.style.transition = "none";
+		bubble.style.scale = "0.5";
+		window.dispatchEvent(new Event("resize"));
+		await waitFor(() => expect(Math.abs(layoutLeft + arrow() - centre)).toBeLessThan(0.5));
+		bubble.style.removeProperty("scale");
+		bubble.style.removeProperty("transition");
+	}}
+>
+	<div class="flex justify-center p-5xl">
+		<Tooltip content="A label much wider than its trigger">
+			<Button variant="ghost" size="mini" icon={Plus} aria-label="Add" />
 		</Tooltip>
 	</div>
 </Story>
