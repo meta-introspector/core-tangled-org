@@ -1,6 +1,7 @@
 <script module lang="ts">
 	import { defineMeta } from "@storybook/addon-svelte-csf";
 	import { expect, waitFor, within } from "storybook/test";
+	import { clear as clearCache } from "$lib/api/cache";
 	import OrganizationsTab from "$lib/components/settings/tabs/OrganizationsTab.svelte";
 
 	const OWNER_SCOPES =
@@ -22,19 +23,33 @@
 		}
 	];
 
-	const respondWith = (accounts: unknown[]) => (pathname: string) => {
-		if (pathname.startsWith("/xrpc/_delegation.listControlledAccounts")) {
-			return new Response(JSON.stringify({ accounts }), {
-				headers: { "content-type": "application/json" }
-			});
-		}
-		return new Response(JSON.stringify({ error: "NotFound" }), { status: 404 });
+	const tranquilDid = "did:web:tranquil.example";
+
+	const mintServiceAuth = (pathname: string) =>
+		pathname.startsWith("/xrpc/com.atproto.server.getServiceAuth")
+			? Response.json({ token: "service-jwt" })
+			: Response.json({ error: "NotFound" }, { status: 404 });
+
+	const installFetchMock = ({ parameters }: { parameters: Record<string, unknown> }) => {
+		clearCache();
+		const original = window.fetch;
+		window.fetch = async (input) => {
+			const url = new URL(String(input instanceof Request ? input.url : input));
+			if (url.href === "https://tranquil.example/xrpc/_delegation.listControlledAccounts")
+				return Response.json({ accounts: parameters.accounts ?? [] });
+			return Response.json({ error: "NotFound" }, { status: 404 });
+		};
+		return () => {
+			window.fetch = original;
+		};
 	};
 
 	const { Story } = defineMeta({
 		title: "Settings/OrganizationsTab",
 		component: OrganizationsTab,
-		parameters: { auth: { respond: respondWith(accounts) } }
+		args: { delegationDid: tranquilDid },
+		parameters: { auth: { respond: mintServiceAuth }, accounts },
+		beforeEach: installFetchMock
 	});
 </script>
 
@@ -102,7 +117,7 @@
 
 <Story
 	name="No organizations"
-	parameters={{ auth: { respond: respondWith([]) } }}
+	parameters={{ accounts: [] }}
 	play={async ({ canvas }) => {
 		await waitFor(async () =>
 			expect(canvas.getByText("You are not part of any organization yet")).toBeVisible()

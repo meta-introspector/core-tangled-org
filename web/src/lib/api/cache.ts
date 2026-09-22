@@ -18,6 +18,10 @@ export async function cached<T>(key: string, ttlMs: number, fn: () => Promise<T>
 	}
 }
 
+export function invalidate(key: string): void {
+	store.delete(key);
+}
+
 export function clear(): void {
 	store.clear();
 }

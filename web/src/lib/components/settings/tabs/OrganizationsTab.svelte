@@ -31,19 +31,25 @@
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
 	import Tag from "$lib/components/ui/Tag.svelte";
 
+	interface Props {
+		delegationDid?: string;
+	}
+
+	let { delegationDid = "" }: Props = $props();
+
 	const auth = getAuth();
 
 	const loaded = createLoad(async (): Promise<UserOrganization[]> => {
 		const agent = auth.agent;
 		if (!agent) return [];
 		const ctx = createBobbinClient({ serviceUrl: auth.bobbinUrl });
-		return listUserOrganizations(agent, ctx);
+		return listUserOrganizations(agent, ctx, delegationDid);
 	});
 
 	const leave = createAction(async (organization: UserOrganization) => {
 		const agent = auth.agent;
 		if (!agent) return;
-		await leaveOrganization(agent, organization.did as Did);
+		await leaveOrganization(agent, organization.did as Did, delegationDid);
 		loaded.update((organizations) =>
 			organizations.filter((candidate) => candidate.did !== organization.did)
 		);
@@ -116,7 +122,12 @@
 	{:else}
 		<SettingsList>
 			{#each filtered as organization (organization.did)}
-				<SettingsRow icon={Building} title={organization.handle} stack>
+				<SettingsRow
+					icon={Building}
+					title={organization.handle}
+					href={`/${organization.handle}`}
+					stack
+				>
 					{#snippet tags()}
 						<Tag
 							color="gray"

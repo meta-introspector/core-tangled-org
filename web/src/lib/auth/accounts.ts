@@ -123,12 +123,6 @@ export const forgetOrgDid = (did: Did): void => {
 	localStorage.setItem(ORG_CONTROLLERS_KEY, JSON.stringify(controllers));
 };
 
-export const clearOrgDids = (): void => {
-	if (!browser) return;
-	localStorage.removeItem(ORG_DIDS_KEY);
-	localStorage.removeItem(ORG_CONTROLLERS_KEY);
-};
-
 export const markOrgDid = (did: Did, controllerDid?: Did): void => {
 	if (!browser) return;
 	const current = loadOrgDids();

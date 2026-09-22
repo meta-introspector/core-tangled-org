@@ -23,8 +23,7 @@ const deps: OrgSessionDependencies = {
 	getSession: vi.fn(async (sub: Did) => ({ info: { sub } }) as unknown as Session),
 	createAgent: vi.fn(() => ({ signOut })),
 	deleteStoredSession: vi.fn(),
-	forgetOrgDid: vi.fn(),
-	clearOrgDids: vi.fn()
+	forgetOrgDid: vi.fn()
 };
 
 beforeEach(() => {
@@ -74,10 +73,10 @@ describe("revokeOrgSessionsFor", () => {
 });
 
 describe("revokeAllOrgSessions", () => {
-	it("revokes every recorded org session and clears the bookkeeping", async () => {
+	it("revokes every recorded org session and forgets each one", async () => {
 		await revokeAllOrgSessions(deps);
 
 		expect(signOut).toHaveBeenCalledTimes(3);
-		expect(deps.clearOrgDids).toHaveBeenCalledTimes(1);
+		expect(deps.forgetOrgDid).toHaveBeenCalledTimes(3);
 	});
 });

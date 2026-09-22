@@ -1,11 +1,14 @@
 <script lang="ts">
 	import type { Component, Snippet } from "svelte";
 	import type { SvelteHTMLElements } from "svelte/elements";
+	import { resolve } from "$app/paths";
+	import Link from "$lib/components/ui/Link.svelte";
 	import { toLines } from "$lib/components/settings/descriptionLines";
 
 	interface Props {
 		icon?: Component<SvelteHTMLElements["svg"]>;
 		title?: string;
+		href?: string;
 		description?: string | string[];
 		tags?: Snippet;
 		meta?: Snippet;
@@ -18,6 +21,7 @@
 	let {
 		icon,
 		title,
+		href,
 		description,
 		tags,
 		meta,
@@ -54,7 +58,12 @@
 				{#if Glyph}
 					<Glyph class="size-3.5 shrink-0 text-foreground-default" aria-hidden="true" />
 				{/if}
-				<span class="typography-paragraph-regular text-foreground-default">{title}</span>
+				{#if href}
+					<Link href={resolve(href as "/")} variant="inherit">{title}</Link>
+				{:else}
+					<span class="typography-paragraph-regular text-foreground-default">{title}</span
+					>
+				{/if}
 				{#if tags}
 					{@render tags()}
 				{/if}

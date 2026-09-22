@@ -88,4 +88,15 @@ describe("cache", () => {
 		expect(fnIssues).toHaveBeenCalledTimes(2);
 		expect(fnPulls).toHaveBeenCalledTimes(2);
 	});
+
+	it("invalidate drops one key so the next call reloads", async () => {
+		vi.doMock("$app/environment", () => ({ browser: true }));
+		const { cached, invalidate } = await import("./cache");
+
+		const fn = vi.fn().mockResolvedValueOnce("stale").mockResolvedValue("fresh");
+		await expect(cached("k", 30_000, fn)).resolves.toBe("stale");
+		invalidate("k");
+		await expect(cached("k", 30_000, fn)).resolves.toBe("fresh");
+		expect(fn).toHaveBeenCalledTimes(2);
+	});
 });

@@ -6,7 +6,6 @@ import {
 	type Session
 } from "@atcute/oauth-browser-client";
 import {
-	clearOrgDids,
 	forgetOrgDid,
 	loadOrgControllers,
 	loadOrgDids,
@@ -22,7 +21,6 @@ export interface OrgSessionDependencies {
 	createAgent: (session: Session) => Pick<OAuthUserAgent, "signOut">;
 	deleteStoredSession: (sub: Did) => void;
 	forgetOrgDid: (did: Did) => void;
-	clearOrgDids: () => void;
 }
 
 const defaultDependencies: OrgSessionDependencies = {
@@ -31,8 +29,7 @@ const defaultDependencies: OrgSessionDependencies = {
 	getSession,
 	createAgent: (session) => new OAuthUserAgent(session),
 	deleteStoredSession,
-	forgetOrgDid,
-	clearOrgDids
+	forgetOrgDid
 };
 
 const revokeOne = async (orgDid: Did, deps: OrgSessionDependencies): Promise<void> => {
@@ -44,21 +41,18 @@ const revokeOne = async (orgDid: Did, deps: OrgSessionDependencies): Promise<voi
 		// nothing to revoke, or the pds refused, either way drop the local copy
 		deps.deleteStoredSession(orgDid);
 	}
+	deps.forgetOrgDid(orgDid);
 };
 
-export const revokeOrgSessionsFor = async (
+const revoke = async (orgDids: Did[], deps: OrgSessionDependencies): Promise<void> => {
+	await Promise.allSettled(orgDids.map((orgDid) => revokeOne(orgDid, deps)));
+};
+
+export const revokeOrgSessionsFor = (
 	controllerDid: Did,
 	deps: OrgSessionDependencies = defaultDependencies
-): Promise<void> => {
-	const orgDids = orgDidsControlledBy(deps.loadOrgControllers(), controllerDid);
-	await Promise.allSettled(orgDids.map((orgDid) => revokeOne(orgDid, deps)));
-	for (const orgDid of orgDids) deps.forgetOrgDid(orgDid);
-};
+): Promise<void> => revoke(orgDidsControlledBy(deps.loadOrgControllers(), controllerDid), deps);
 
-export const revokeAllOrgSessions = async (
+export const revokeAllOrgSessions = (
 	deps: OrgSessionDependencies = defaultDependencies
-): Promise<void> => {
-	const orgDids = deps.loadOrgDids();
-	await Promise.allSettled(orgDids.map((orgDid) => revokeOne(orgDid, deps)));
-	deps.clearOrgDids();
-};
+): Promise<void> => revoke(deps.loadOrgDids(), deps);
