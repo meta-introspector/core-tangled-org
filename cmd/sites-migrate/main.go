@@ -24,6 +24,7 @@ var (
 	validate    = flag.Bool("validate", false, "compare source, emitted and D1 row counts, exiting non-zero on any mismatch")
 	apply       = flag.Bool("apply", false, "execute the emitted SQL against D1 via wrangler d1 execute --file")
 	remote      = flag.Bool("remote", false, "with -apply, target the remote D1 database instead of the local one")
+	local       = flag.Bool("local", false, "target the local D1 database: -validate defaults to the remote one, and -local overrides -remote")
 	yes         = flag.Bool("yes", false, "required with -apply: confirm that the emitted script wipes every row of all four tables")
 	d1Name      = flag.String("d1", "tangled-sites", "D1 database name for wrangler d1 execute")
 	wranglerDir = flag.String("wrangler-dir", "", "directory that owns the wrangler config; empty resolves to <repo-root>/sites")
@@ -82,7 +83,7 @@ func main() {
 			logger.Error("counting emitted rows", "path", *outFile, "err", err)
 			os.Exit(1)
 		}
-		if err := checkParity(ctx, counts, emitted, *d1Name, *wranglerDir); err != nil {
+		if err := checkParity(ctx, counts, emitted, *d1Name, *wranglerDir, *local); err != nil {
 			logger.Error("parity check failed", "err", err)
 			os.Exit(1)
 		}
@@ -90,11 +91,12 @@ func main() {
 	}
 
 	if *apply {
-		if err := applySQL(ctx, *outFile, *d1Name, *wranglerDir, *remote); err != nil {
+		targetRemote := *remote && !*local
+		if err := applySQL(ctx, *outFile, *d1Name, *wranglerDir, targetRemote); err != nil {
 			logger.Error("applying migration SQL", "path", *outFile, "err", err)
 			os.Exit(1)
 		}
-		logger.Info("applied migration SQL", "path", *outFile, "d1", *d1Name, "remote", *remote)
+		logger.Info("applied migration SQL", "path", *outFile, "d1", *d1Name, "remote", targetRemote)
 	}
 }
 
@@ -266,7 +268,7 @@ func sitesDir(dir string) (string, error) {
 	}
 }
 
-func checkParity(ctx context.Context, src, emitted map[string]int, d1Name, dir string) error {
+func checkParity(ctx context.Context, src, emitted map[string]int, d1Name, dir string, local bool) error {
 	dropped := src["repo_sites"] - src["site_repos"]
 	if dropped > 0 {
 		fmt.Printf("note: %d repo_sites row(s) have no repos row and are not emitted\n", dropped)
@@ -276,7 +278,7 @@ func checkParity(ctx context.Context, src, emitted map[string]int, d1Name, dir s
 		if emitted[table] != src[table] {
 			return fmt.Errorf("%s: source read %d row(s) but the emitted script carries %d", table, src[table], emitted[table])
 		}
-		dst, err := d1Count(ctx, d1Name, table, dir)
+		dst, err := d1Count(ctx, d1Name, table, dir, local)
 		if err != nil {
 			return err
 		}
@@ -288,8 +290,12 @@ func checkParity(ctx context.Context, src, emitted map[string]int, d1Name, dir s
 	return nil
 }
 
-func d1Count(ctx context.Context, d1Name, table, dir string) (int, error) {
-	out, err := wranglerD1(ctx, dir, d1Name, "--remote", "--json", "--yes",
+func d1Count(ctx context.Context, d1Name, table, dir string, local bool) (int, error) {
+	target := "--remote"
+	if local {
+		target = "--local"
+	}
+	out, err := wranglerD1(ctx, dir, d1Name, target, "--json", "--yes",
 		"--command", "SELECT COUNT(*) AS n FROM "+table)
 	if err != nil {
 		return 0, err
