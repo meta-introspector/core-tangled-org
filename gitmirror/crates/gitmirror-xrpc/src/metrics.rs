@@ -7,7 +7,7 @@ use axum::{
     routing::get,
 };
 use metrics::{counter, gauge, histogram};
-use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
+use metrics_exporter_prometheus::{Matcher, PrometheusBuilder, PrometheusHandle};
 use std::sync::OnceLock;
 use std::time::Instant;
 use tracing::Instrument as _;
@@ -16,8 +16,28 @@ use crate::error::ErrorKind;
 
 static PROMETHEUS_HANDLE: OnceLock<PrometheusHandle> = OnceLock::new();
 
+const XRPC_DURATION_BUCKETS: &[f64] = &[
+    0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
+    30.0, 60.0,
+];
+
+const BLOCKING_WAIT_BUCKETS: &[f64] = &[
+    0.00001, 0.000025, 0.00005, 0.0001, 0.00025, 0.0005, 0.001, 0.0025, 0.005, 0.01, 0.05, 0.25,
+    1.0,
+];
+
 pub fn init_metrics() -> PrometheusHandle {
-    let builder = PrometheusBuilder::new();
+    let builder = PrometheusBuilder::new()
+        .set_buckets_for_metric(
+            Matcher::Full("gitmirror_xrpc_duration_seconds".to_owned()),
+            XRPC_DURATION_BUCKETS,
+        )
+        .expect("xrpc duration buckets should not be empty")
+        .set_buckets_for_metric(
+            Matcher::Full("gitmirror_blocking_queue_wait_seconds".to_owned()),
+            BLOCKING_WAIT_BUCKETS,
+        )
+        .expect("blocking wait buckets should not be empty");
     let handle = builder
         .install_recorder()
         .expect("failed to install Prometheus recorder");
