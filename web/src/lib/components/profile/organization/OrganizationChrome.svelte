@@ -2,7 +2,7 @@
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
-	import Warehouse from "$icon/warehouse";
+	import Building2 from "$icon/building-2";
 	import { createLoad } from "$lib/action.svelte";
 	import { viewerControlsOrganization } from "$lib/api/organizations";
 	import type { ProfileRecord } from "$lib/api/records";
@@ -99,7 +99,7 @@
 			>
 				<div class="flex flex-col items-center gap-4">
 					<h1 class="flex items-center gap-2 typography-heading-4">
-						<Warehouse class="size-5 text-foreground-subtle" aria-hidden="true" />
+						<Building2 class="size-5 text-foreground-subtle" aria-hidden="true" />
 						{identity.handle}
 					</h1>
 

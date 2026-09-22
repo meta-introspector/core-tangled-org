@@ -10,7 +10,7 @@
 	import Volleyball from "$icon/volleyball";
 	import Spool from "$icon/spool";
 	import Globe from "$icon/globe";
-	import Warehouse from "$icon/warehouse";
+	import Building2 from "$icon/building-2";
 
 	let { children } = $props();
 
@@ -20,7 +20,7 @@
 			id: "organizations",
 			label: "Organizations",
 			href: "/settings/organizations",
-			icon: Warehouse
+			icon: Building2
 		},
 		{ id: "keys", label: "Keys", href: "/settings/keys", icon: Key },
 		{ id: "emails", label: "Emails", href: "/settings/emails", icon: Mail },
