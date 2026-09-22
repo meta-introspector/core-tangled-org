@@ -113,6 +113,15 @@ pub struct LogConfig {
     /// `tracing-subscriber` env-filter directive, e.g. `gitmirror_xrpc=debug,info`.
     #[config(env = "GITMIRROR_LOG", default = "info")]
     pub filter: String,
+
+    /// Full OTLP/HTTP endpoint logs are exported to, e.g.
+    /// `http://prometheus:3100/otlp/v1/logs`. Empty disables log export.
+    #[config(env = "GITMIRROR_LOG_ENDPOINT", default = "")]
+    pub endpoint: String,
+
+    /// `service.name` carried by exported logs
+    #[config(env = "GITMIRROR_LOG_SERVICE_NAME", default = "gitmirror")]
+    pub service_name: String,
 }
 
 pub fn load(path: Option<&PathBuf>) -> anyhow::Result<MirrorConfig> {

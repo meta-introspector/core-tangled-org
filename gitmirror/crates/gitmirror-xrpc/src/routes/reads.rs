@@ -153,6 +153,7 @@ pub(crate) async fn get_branch(
     State(state): State<AppState>,
     ExtractXrpc(args): ExtractXrpc<get_branch::GetBranchRequest>,
 ) -> Result<XrpcResponse<get_branch::GetBranchRequest>, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let name = args.name.to_string();
 
@@ -194,6 +195,7 @@ pub(crate) async fn get_merge_base(
     ),
     XrpcError,
 > {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let cache = cache_control(&[args.base.as_ref(), args.head.as_ref()]);
     let (base_spec, head_spec) = (args.base.to_string(), args.head.to_string());
@@ -291,6 +293,7 @@ pub(crate) async fn get_entry(
     ),
     XrpcError,
 > {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
@@ -358,6 +361,7 @@ pub(crate) async fn get_tree(
     ),
     XrpcError,
 > {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);
@@ -456,6 +460,7 @@ pub(crate) async fn get_blob(
     headers: HeaderMap,
     ExtractXrpc(args): ExtractXrpc<get_blob::GetBlobRequest>,
 ) -> Result<Response, XrpcError> {
+    tracing::Span::current().record("repo", args.repo.as_str());
     let repo = open(&state, &args.repo)?;
     let refspec = args.r#ref.as_deref().unwrap_or("HEAD").to_owned();
     let cache = cache_control(&[&refspec]);

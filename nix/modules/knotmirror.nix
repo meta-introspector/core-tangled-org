@@ -30,6 +30,20 @@ in
           default = "127.0.0.1:9001";
           description = "Address to listen on";
         };
+
+        logging = {
+          endpoint = mkOption {
+            type = types.str;
+            default = "";
+            description = "Full OTLP/HTTP logs endpoint, e.g. http://prometheus:3100/otlp/v1/logs (empty disables export)";
+          };
+
+          serviceName = mkOption {
+            type = types.str;
+            default = "gitmirror";
+            description = "OpenTelemetry log service name";
+          };
+        };
       };
 
       tap-package = mkOption {
@@ -231,6 +245,8 @@ in
             "GITMIRROR_SCAN_PATH=/var/lib/knotmirror/repos"
             "GITMIRROR_PLC_URL=${cfg.atpPlcUrl}"
             "GITMIRROR_SERVICE_DID=did:web:${cfg.hostname}"
+            "GITMIRROR_LOG_ENDPOINT=${cfg.v2.logging.endpoint}"
+            "GITMIRROR_LOG_SERVICE_NAME=${cfg.v2.logging.serviceName}"
           ];
           ExecStart = "${getExe cfg.v2.package} serve";
           Restart = "always";

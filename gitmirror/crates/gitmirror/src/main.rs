@@ -6,10 +6,15 @@ use clap::{Parser, Subcommand};
 use jacquard_axum::service_auth::ServiceAuthConfig;
 use jacquard_common::deps::fluent_uri::Uri;
 use jacquard_identity::{JacquardResolver, resolver::PlcSource};
+use opentelemetry_appender_tracing::layer::{OpenTelemetryTracingBridge, TracingSpanAttributes};
+use opentelemetry_otlp::{LogExporter, Protocol, WithExportConfig as _};
+use opentelemetry_sdk::{Resource, logs::SdkLoggerProvider};
 use tokio::signal::unix::{SignalKind, signal};
 use tokio_util::sync::CancellationToken;
 use tracing::level_filters::LevelFilter;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::{
+    EnvFilter, Layer as _, layer::SubscriberExt as _, util::SubscriberInitExt as _,
+};
 
 mod config;
 
@@ -59,12 +64,15 @@ async fn main() -> ExitCode {
         }
     };
 
-    if let Err(e) = init_tracing(&cfg) {
-        eprintln!("failed to install tracing subscriber: {e}");
-        return ExitCode::FAILURE;
-    }
+    let logs = match init_tracing(&cfg) {
+        Ok(logs) => logs,
+        Err(e) => {
+            eprintln!("failed to install tracing subscriber: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
 
-    match cli.command {
+    let code = match cli.command {
         Command::Validate => {
             println!("configuration is valid");
             ExitCode::SUCCESS
@@ -78,17 +86,68 @@ async fn main() -> ExitCode {
         },
         // Handled before the config is loaded.
         Command::ConfigTemplate => ExitCode::SUCCESS,
+    };
+
+    if let Some(provider) = logs
+        && let Err(e) = provider.shutdown()
+    {
+        eprintln!("failed to flush exported logs: {e}");
     }
+
+    code
 }
 
-fn init_tracing(cfg: &MirrorConfig) -> Result<(), String> {
+fn init_tracing(cfg: &MirrorConfig) -> Result<Option<SdkLoggerProvider>, String> {
     let combined = format!("{},{}", LevelFilter::INFO, cfg.log.filter);
-    let filter = EnvFilter::try_new(&combined)
-        .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))?;
-    tracing_subscriber::fmt()
-        .with_env_filter(filter)
+    let filter = || {
+        EnvFilter::try_new(&combined)
+            .map_err(|e| format!("invalid log filter `{}`: {e}", cfg.log.filter))
+    };
+
+    let provider = if cfg.log.endpoint.is_empty() {
+        None
+    } else {
+        let exporter = LogExporter::builder()
+            .with_http()
+            .with_protocol(Protocol::HttpBinary)
+            .with_endpoint(&cfg.log.endpoint)
+            .build()
+            .map_err(|e| format!("OTLP log exporter for `{}`: {e}", cfg.log.endpoint))?;
+        Some(
+            SdkLoggerProvider::builder()
+                .with_batch_exporter(exporter)
+                .with_resource(
+                    Resource::builder()
+                        .with_service_name(cfg.log.service_name.clone())
+                        .build(),
+                )
+                .build(),
+        )
+    };
+
+    let export_layer = provider
+        .as_ref()
+        .map(|provider| {
+            let filter = filter()?
+                .add_directive("hyper=off".parse().expect("static directive"))
+                .add_directive("h2=off".parse().expect("static directive"))
+                .add_directive("reqwest=off".parse().expect("static directive"));
+            Ok::<_, String>(
+                OpenTelemetryTracingBridge::builder(provider)
+                    .with_tracing_span_attributes(TracingSpanAttributes::all())
+                    .build()
+                    .with_filter(filter),
+            )
+        })
+        .transpose()?;
+
+    tracing_subscriber::registry()
+        .with(tracing_subscriber::fmt::layer().with_filter(filter()?))
+        .with(export_layer)
         .try_init()
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    Ok(provider)
 }
 
 async fn serve(cfg: MirrorConfig) -> anyhow::Result<()> {
