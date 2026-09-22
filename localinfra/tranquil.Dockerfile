@@ -1,10 +1,10 @@
 # syntax=docker/dockerfile:1
-# Build the sibling tranquil-pds fork supplied as the Compose build context.
+# Build the tranquil-pds fork supplied as the `tranquil` additional build context.
 # debian-slim final stage (not distroless) so `wget` works for the healthcheck.
 
 FROM node:24-trixie-slim AS frontend
 RUN corepack enable && corepack prepare pnpm@latest --activate
-COPY frontend /app/frontend
+COPY --from=tranquil frontend /app/frontend
 WORKDIR /app/frontend
 RUN pnpm install --frozen-lockfile
 RUN pnpm build
@@ -14,10 +14,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
       ca-certificates pkg-config libssl-dev mold clang protobuf-compiler \
     && rm -rf /var/lib/apt/lists/*
 ENV RUSTFLAGS="-C linker=clang -C link-arg=-fuse-ld=mold"
-COPY Cargo.toml Cargo.lock /app/
-COPY .sqlx /app/.sqlx
-COPY crates /app/crates
-COPY migrations /app/migrations
+COPY --from=tranquil Cargo.toml Cargo.lock /app/
+COPY --from=tranquil .sqlx /app/.sqlx
+COPY --from=tranquil crates /app/crates
+COPY --from=tranquil migrations /app/migrations
 WORKDIR /app
 # Trust the mounted Compose CA while retaining certificate verification.
 # Tranquil's similarly named native-tls-roots feature disables verification

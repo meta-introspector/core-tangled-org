@@ -61,8 +61,10 @@ services:
   tranquil:
     dns: [11.0.0.254]
     build:
-      context: ../tranquil-pds
-      dockerfile: ../tangled/localinfra/tranquil.Dockerfile
+      context: localinfra
+      dockerfile: tranquil.Dockerfile
+      additional_contexts:
+        - tranquil=https://tangled.org/oppi.li/tranquil-pds.git#op/vynuyrksymxl
     restart: unless-stopped
     environment:
       PDS_HOSTNAME: tranquil.tngl.boltless.dev
