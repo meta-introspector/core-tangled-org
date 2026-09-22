@@ -319,7 +319,7 @@ impl<S: Send + Sync> FromRequestParts<S> for Method {
 
 pub fn router<H: HttpTransport, C: Clock>(state: Arc<XrpcState<H, C>>) -> Router {
     let merge_routes = Router::new()
-        .route(merge::MERGE_ROUTE, post(merge::merge::<H, C>))
+        // .route(merge::MERGE_ROUTE, post(merge::merge::<H, C>))
         .route(merge::MERGE_CHECK_ROUTE, post(merge::merge_check::<H, C>))
         .layer(DefaultBodyLimit::max(state.byte_limits.patch.get()));
     Router::new()
