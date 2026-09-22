@@ -106,6 +106,7 @@ export const load: PageLoad = async (event) => {
 					fetchProfileActivity(ctx, { did, handle })
 				)
 			);
+			// TODO: language logic
 			return settle({
 				tab: "overview" as const,
 				overview: await settle({ pinned: stream(pinned), activity: stream(activity) })

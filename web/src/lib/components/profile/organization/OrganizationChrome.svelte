@@ -2,14 +2,12 @@
 	import { dev } from "$app/environment";
 	import { page } from "$app/state";
 	import type { Snippet } from "svelte";
-	import UserRoundCog from "$icon/user-round-cog";
 	import Warehouse from "$icon/warehouse";
 	import { createLoad } from "$lib/action.svelte";
 	import { viewerControlsOrganization } from "$lib/api/organizations";
 	import type { ProfileRecord } from "$lib/api/records";
 	import { getAuth } from "$lib/auth.svelte";
 	import FollowButton from "$lib/components/profile/FollowButton.svelte";
-	import { organizationManager } from "$lib/components/profile/organization/mock";
 	import ProfileMoreMenu from "$lib/components/profile/ProfileMoreMenu.svelte";
 	import ProfileSocialLinks from "$lib/components/profile/ProfileSocialLinks.svelte";
 	import ProfileTabs from "$lib/components/profile/ProfileTabs.svelte";
@@ -17,8 +15,6 @@
 	import Avatar from "$lib/components/ui/Avatar.svelte";
 	import Separator from "$lib/components/ui/Separator.svelte";
 	import TabPanel from "$lib/components/ui/TabPanel.svelte";
-	import User from "$lib/components/ui/User.svelte";
-	import ProfilePopover from "$lib/components/profile/ProfilePopover.svelte";
 
 	interface Props {
 		identity: { did: string; handle: string };
@@ -121,30 +117,13 @@
 					<ProfileMoreMenu {identity} />
 				</div>
 
-				<div
-					class="flex max-w-full flex-wrap items-center justify-center gap-3 typography-paragraph-small max-sm:w-full max-sm:flex-col max-sm:items-start"
-				>
-					<span class="flex items-center gap-1 px-2.5 py-1">
-						<UserRoundCog class="size-4" aria-hidden="true" />
-						<span>Managed by</span>
-						<ProfilePopover did={organizationManager.did}>
-							<User
-								did={organizationManager.did}
-								handle={organizationManager.handle}
-								size="small"
-								class="gap-1"
-								link={true}
-							/>
-						</ProfilePopover>
-					</span>
-					<ProfileSocialLinks
-						{identity}
-						{profile}
-						followers={counts.followers}
-						{followersHref}
-						class="max-sm:flex-col max-sm:items-start max-sm:gap-3"
-					/>
-				</div>
+				<ProfileSocialLinks
+					{identity}
+					{profile}
+					followers={counts.followers}
+					{followersHref}
+					class="justify-center gap-2 max-sm:w-full max-sm:flex-col max-sm:items-start"
+				/>
 			</div>
 
 			<Separator class="sm:hidden" />

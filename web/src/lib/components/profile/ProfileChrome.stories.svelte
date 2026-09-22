@@ -101,6 +101,7 @@
 		await expect(
 			context.canvas.queryByRole("link", { name: "Settings" })
 		).not.toBeInTheDocument();
+		await expect(context.canvas.queryByText("Managed by")).not.toBeInTheDocument();
 	};
 	const organizationAsController = async (context: PlayContext) => {
 		await organizationOverview(context);

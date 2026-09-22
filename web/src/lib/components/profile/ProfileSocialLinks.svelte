@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { twMerge } from "tailwind-merge";
 	import { resolve } from "$app/paths";
 	import LinkIcon from "$icon/link";
 	import UsersRound from "$icon/users-round";
@@ -37,7 +38,12 @@
 	};
 </script>
 
-<div class={["flex max-w-full flex-wrap items-center gap-4 typography-paragraph-small", className]}>
+<div
+	class={twMerge(
+		"flex max-w-full flex-wrap items-center gap-4 typography-paragraph-small",
+		className
+	)}
+>
 	<div class="flex items-center gap-2 px-2.5 py-1">
 		<UsersRound class="size-4 shrink-0" aria-hidden="true" />
 		<Link
