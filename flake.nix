@@ -183,6 +183,9 @@
         bobbin = self.callPackage ./nix/pkgs/bobbin.nix {
           src = self.mkRustSrc "bobbin/crates/bobbin";
         };
+        tranquil-gate = self.callPackage ./nix/pkgs/tranquil-gate.nix {
+          src = self.mkRustSrc "crates/tranquil-gate";
+        };
         zoekt-webserver = self.callPackage ./nix/pkgs/zoekt-webserver.nix {};
         zoekt-tngl-indexserver = self.callPackage ./nix/pkgs/zoekt-tngl-indexserver.nix {};
       });
@@ -213,6 +216,7 @@
         deliberi
         gitmirror
         bobbin
+        tranquil-gate
         zoekt-webserver
         zoekt-tngl-indexserver
         ;
@@ -257,6 +261,7 @@
         deliberi
         gitmirror
         bobbin
+        tranquil-gate
         zoekt-webserver
         zoekt-tngl-indexserver
         ;
@@ -657,6 +662,15 @@
       imports = [./nix/modules/deliberi.nix];
 
       services.tangled.deliberi.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.deliberi;
+    };
+    nixosModules.tranquil-gate = {
+      lib,
+      pkgs,
+      ...
+    }: {
+      imports = [./nix/modules/tranquil-gate.nix];
+
+      services.tangled.tranquil-gate.package = lib.mkDefault self.packages.${pkgs.stdenv.hostPlatform.system}.tranquil-gate;
     };
     nixosModules.knotmirror = {
       lib,
