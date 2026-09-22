@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Check from "$icon/check";
+	import UserKey from "$icon/user-key";
 	import Button from "$lib/components/ui/Button.svelte";
 	import Step from "./Step.svelte";
 
@@ -17,7 +18,7 @@
 	<p class="typography-paragraph-small text-foreground-muted">
 		The migrator needs your permission to create the imported repositories in your account.
 	</p>
-	<div class="mt-4 flex items-center justify-end gap-3">
+	<div class="mt-4 flex items-center justify-end gap-4">
 		{#if authorized}
 			<span
 				role="status"
@@ -26,7 +27,7 @@
 				<Check class="size-4" aria-hidden="true" />Migrator authorized
 			</span>
 		{/if}
-		<Button variant="primary" disabled={disabled || authorized} onclick={onAuthorize}>
+		<Button variant="primary" disabled={disabled || authorized} onclick={onAuthorize} icon={UserKey}>
 			Authorize the migrator
 		</Button>
 	</div>

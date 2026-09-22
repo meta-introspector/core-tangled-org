@@ -58,7 +58,7 @@
 			onclick={onExpand}
 			aria-expanded={expanded}
 		>
-			<span class="min-w-0 flex-1 truncate font-medium">{repo.fullName}</span>
+			<span class="min-w-0 flex-1 truncate">{repo.fullName}</span>
 			{#if repo.private}
 				<Tag size="small" icon={Lock}>Private</Tag>
 			{/if}

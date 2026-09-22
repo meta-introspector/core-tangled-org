@@ -1,12 +1,13 @@
 <script lang="ts">
 	import { resolve } from "$app/paths";
-	import ArrowRight from "$icon/arrow-right";
+	import Newspaper from "$icon/newspaper";
 	import Compass from "$icon/compass";
 	import EmptyState from "$lib/components/ui/EmptyState.svelte";
 	import FollowCard from "$lib/components/profile/FollowCard.svelte";
 	import RepoCard from "$lib/components/repo/RepoCard.svelte";
 	import { repoKey, type PersonData, type RepoCardData } from "$lib/components/profile/types";
 	import StepHeader from "$lib/components/welcome/StepHeader.svelte";
+	import Button from "$lib/components/ui/Button.svelte";
 
 	let {
 		people,
@@ -49,14 +50,8 @@
 			</div>
 		{/if}
 	{:else}
-		<EmptyState icon={Compass} message="No suggestions yet.">
-			<a
-				href={timelineHref}
-				class="ml-2 flex w-fit items-center gap-1 typography-paragraph-small text-foreground-default no-underline hover:underline"
-			>
-				Browse the timeline
-				<ArrowRight class="size-4 shrink-0" aria-hidden="true" />
-			</a>
+		<EmptyState icon={Compass} message="No suggestions yet." messageDirection="vertical">
+			<Button href={timelineHref} icon={Newspaper} variant="ghost">Browse the timeline</Button>
 		</EmptyState>
 	{/if}
 </div>
