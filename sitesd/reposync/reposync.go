@@ -1,42 +1,83 @@
 package reposync
 
-import "sync"
+import (
+	"context"
+	"sync"
+)
+
+// one slot pool shared by the push feed and the HTTP triggers
+const maxConcurrentDeploys = 4
 
 type entry struct {
-	m    *sync.Mutex
+	ch   chan struct{} // cap 1, held while a deploy syncs the repo
 	refs int
 }
 
 type Registry struct {
 	mu    sync.Mutex
 	locks map[string]*entry
+	slots chan struct{}
 }
 
 func New() *Registry {
-	return &Registry{locks: make(map[string]*entry)}
+	return &Registry{
+		locks: make(map[string]*entry),
+		slots: make(chan struct{}, maxConcurrentDeploys),
+	}
 }
 
-// Lock serializes deploys per repository and releases the registry slot when
-// the last waiter has left, so long-lived executors do not retain one mutex
-// per repository ever seen.
-func (r *Registry) Lock(repoDid string) func() {
+// Acquire takes a deploy slot; the returned func releases it.
+func (r *Registry) Acquire(ctx context.Context) (func(), error) {
+	select {
+	case r.slots <- struct{}{}:
+		return func() { <-r.slots }, nil
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+// TryAcquire reports false when the pool is full; the push feed drops the deploy.
+func (r *Registry) TryAcquire() (func(), bool) {
+	select {
+	case r.slots <- struct{}{}:
+		return func() { <-r.slots }, true
+	default:
+		return nil, false
+	}
+}
+
+// Lock serializes deploys per repository; idle entries are dropped.
+func (r *Registry) Lock(ctx context.Context, repoDid string) (func(), error) {
+	e := r.ref(repoDid)
+	select {
+	case e.ch <- struct{}{}:
+	case <-ctx.Done():
+		r.unref(repoDid, e)
+		return nil, ctx.Err()
+	}
+	return func() {
+		<-e.ch
+		r.unref(repoDid, e)
+	}, nil
+}
+
+func (r *Registry) ref(repoDid string) *entry {
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	e, ok := r.locks[repoDid]
 	if !ok {
-		e = &entry{m: &sync.Mutex{}}
+		e = &entry{ch: make(chan struct{}, 1)}
 		r.locks[repoDid] = e
 	}
 	e.refs++
-	r.mu.Unlock()
+	return e
+}
 
-	e.m.Lock()
-	return func() {
-		e.m.Unlock()
-		r.mu.Lock()
-		e.refs--
-		if e.refs == 0 {
-			delete(r.locks, repoDid)
-		}
-		r.mu.Unlock()
+func (r *Registry) unref(repoDid string, e *entry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.refs--
+	if e.refs == 0 {
+		delete(r.locks, repoDid)
 	}
 }

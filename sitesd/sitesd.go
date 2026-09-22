@@ -8,13 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/bluesky-social/indigo/atproto/auth"
-	"github.com/bluesky-social/indigo/atproto/identity"
 	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/appview/cache"
 	"tangled.org/core/appview/models"
@@ -24,6 +22,17 @@ import (
 	"tangled.org/core/sitesd/sitefeed"
 	"tangled.org/core/sitesd/sites"
 	"tangled.org/core/sitesd/worker"
+)
+
+const (
+	// deployTimeout bounds one deploy's R2 sync.
+	deployTimeout = 10 * time.Minute
+	// how long Stop lets in-flight deploys record their outcome
+	deployShutdownGrace = 30 * time.Second
+	// recordTimeout bounds the history write
+	recordTimeout = 30 * time.Second
+	// shutdownTimeout is the HTTP server drain budget at Stop.
+	shutdownTimeout = 15 * time.Second
 )
 
 // Options are the runtime parameters of the site deploy executor, provided by
@@ -40,9 +49,9 @@ type Options struct {
 	Dev            bool
 }
 
-// Serve runs the sitesd daemon until ctx is canceled: it subscribes to the
-// configured knot feeds and serves the deploy HTTP endpoints (the authed
-// /xrpc deploySite and the internal /deploy trigger when InternalListen is set).
+// Serve runs the sitesd daemon until ctx is canceled: knot feed subscriptions,
+// the deploy HTTP surface (internal /deploy when InternalListen is set), did
+// document, health.
 func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 	var subscribed int
 	for _, knot := range strings.Split(opts.Knots, ",") {
@@ -85,12 +94,6 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 
 	wrk := worker.New(opts.WorkerURL, opts.Issuer, opts.Audience, priv)
 
-	dir := identity.NewCacheDirectory(&identity.BaseDirectory{
-		PLCURL:                 identity.DefaultPLCURL,
-		SkipHandleVerification: true,
-		HTTPClient:             http.Client{Timeout: 15 * time.Second},
-	}, 1024, 5*time.Minute, 2*time.Minute, 10*time.Minute)
-
 	var rdb *cache.Cache
 	if opts.RedisAddr != "" {
 		rdb = cache.New(opts.RedisAddr)
@@ -106,20 +109,22 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 		feed.Subscribe(runCtx, knot)
 	}
 
+	// deploys ride this, not a request: Stop cancels it after deployShutdownGrace
+	deployCtx, stopDeploys := context.WithCancel(context.Background())
+	defer stopDeploys()
+
 	mux := http.NewServeMux()
 	srv := &server{
-		cfg:      cfg,
-		cf:       cf,
-		wrk:      wrk,
-		locks:    locks,
-		logger:   logger,
-		dir:      dir,
-		audience: opts.Issuer,
-		getCtx:   wrk.GetDeployContext,
-		deploy:   sites.Deploy,
-		record:   wrk.RecordDeploy,
+		cfg:       cfg,
+		cf:        cf,
+		wrk:       wrk,
+		locks:     locks,
+		logger:    logger,
+		deployCtx: deployCtx,
+		getCtx:    wrk.GetDeployContext,
+		deploy:    sites.Deploy,
+		record:    wrk.RecordDeploy,
 	}
-	mux.HandleFunc("POST /xrpc/org.tangled.temp.repo.deploySite", srv.handleDeploySite)
 	mux.HandleFunc("GET /.well-known/did.json", srv.handleDidDoc(opts.Issuer, priv))
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -142,6 +147,7 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 
 	var internalServer *http.Server
 	if opts.InternalListen != "" {
+		// private-network only: the worker cannot sign service auth
 		internalMux := http.NewServeMux()
 		internalMux.HandleFunc("POST /deploy", srv.handleInternalDeploy)
 		internalServer = &http.Server{
@@ -167,7 +173,7 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 	case <-runCtx.Done():
 	}
 	logger.Info("shutting down", "reason", runCtx.Err())
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 15*time.Second)
+	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer shutdownCancel()
 	if err := httpServer.Shutdown(shutdownCtx); err != nil {
 		logger.Error("public server shutdown", "err", err)
@@ -177,7 +183,24 @@ func Serve(ctx context.Context, logger *slog.Logger, opts Options) error {
 			logger.Error("internal server shutdown", "err", err)
 		}
 	}
+	srv.drainDeploys(stopDeploys)
 	return serveErrVal
+}
+
+// drainDeploys lets in-flight deploys record, then cancels the rest.
+func (s *server) drainDeploys(stop context.CancelFunc) {
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.deploys.Wait()
+	}()
+	select {
+	case <-done:
+	case <-time.After(deployShutdownGrace):
+		s.logger.Warn("deploy drain grace elapsed, cancelling in-flight deploys", "grace", deployShutdownGrace)
+		stop()
+		<-done
+	}
 }
 
 func loadKey(hexStr string) (*atcrypto.PrivateKeyP256, error) {
@@ -192,13 +215,15 @@ func loadKey(hexStr string) (*atcrypto.PrivateKeyP256, error) {
 }
 
 type server struct {
-	cfg      *config.Config
-	cf       *cloudflare.Client
-	wrk      *worker.Client
-	locks    *reposync.Registry
-	logger   *slog.Logger
-	dir      identity.Directory
-	audience string
+	cfg    *config.Config
+	cf     *cloudflare.Client
+	wrk    *worker.Client
+	locks  *reposync.Registry
+	logger *slog.Logger
+
+	// base of every deploy; never a request context
+	deployCtx context.Context
+	deploys   sync.WaitGroup
 
 	getCtx func(context.Context, string) (*worker.DeployContext, error)
 	deploy func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
@@ -207,63 +232,6 @@ type server struct {
 
 type deployRequest struct {
 	RepoDid string `json:"repoDid"`
-}
-
-func (s *server) authDid(ctx context.Context, r *http.Request) (syntax.DID, error) {
-	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	nsid, err := syntax.ParseNSID(path.Base(r.URL.Path))
-	if err != nil {
-		return "", fmt.Errorf("deriving lexicon method: %w", err)
-	}
-	v := auth.ServiceAuthValidator{Audience: s.audience, Dir: s.dir}
-	return v.Validate(ctx, token, &nsid)
-}
-
-func (s *server) handleDeploySite(w http.ResponseWriter, r *http.Request) {
-	did, err := s.authDid(r.Context(), r)
-	if err != nil {
-		s.logger.Warn("deploy: signature verification failed", "err", err, "path", r.URL.Path)
-		writeErr(w, http.StatusForbidden, "AuthError", "signature verification failed")
-		return
-	}
-
-	var req deployRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "InvalidRequest", "request body must be JSON")
-		return
-	}
-	if req.RepoDid == "" {
-		writeErr(w, http.StatusBadRequest, "InvalidRequest", "missing repoDid")
-		return
-	}
-
-	ctx := r.Context()
-	dc, err := s.getCtx(ctx, req.RepoDid)
-	if err != nil {
-		s.logger.Error("deploy: fetching context", "repo", req.RepoDid, "err", err)
-		writeErr(w, http.StatusBadGateway, "WorkerUnavailable", err.Error())
-		return
-	}
-	if dc == nil {
-		writeErr(w, http.StatusNotFound, "SiteNotFound", "no site config or active claim for this repo")
-		return
-	}
-	if dc.OwnerDid != did.String() {
-		writeErr(w, http.StatusForbidden, "NotOwner", "only the repository owner can deploy")
-		return
-	}
-
-	// WithoutCancel: a client disconnect or shutdown must not abort the R2 sync
-	// mid-flight with no deploy recorded; runDeploy still bounds itself at 10m.
-	status, deployErr := s.runDeploy(context.WithoutCancel(r.Context()), req.RepoDid)
-	if deployErr != nil {
-		s.logger.Error("deploy: failed", "repo", req.RepoDid, "err", deployErr)
-		writeErr(w, http.StatusBadGateway, "DeployFailed", deployErr.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	json.NewEncoder(w).Encode(map[string]string{"status": status})
 }
 
 func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +245,8 @@ func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	status, deployErr := s.runDeploy(r.Context(), req.RepoDid)
+		// r.Context() dies ~30s after the worker's response (wait_until); run on deployCtx
+	status, deployErr := s.runDeploy(req.RepoDid)
 	if deployErr != nil {
 		s.logger.Error("internal deploy: failed", "repo", req.RepoDid, "err", deployErr)
 		writeErr(w, http.StatusBadGateway, "DeployFailed", deployErr.Error())
@@ -290,14 +259,25 @@ func (s *server) handleInternalDeploy(w http.ResponseWriter, r *http.Request) {
 
 // runDeploy executes the config-change deploy for a repo and records its
 // outcome. It reports failure when the history write cannot be recorded, so a
-// caller can retry (the R2 sync is idempotent).
-func (s *server) runDeploy(ctx context.Context, repoDid string) (string, error) {
+// caller can retry (the R2 sync is idempotent). Its context is the server's,
+// never a request's, and the deploy occupies one slot of the process-wide
+// deploy ceiling.
+func (s *server) runDeploy(repoDid string) (string, error) {
 	if !s.cf.Enabled() {
 		return "", fmt.Errorf("cloudflare is not configured")
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, 10*time.Minute)
+	s.deploys.Add(1)
+	defer s.deploys.Done()
+
+	runCtx, cancel := context.WithTimeout(s.deployCtx, deployTimeout)
 	defer cancel()
+
+	release, err := s.locks.Acquire(runCtx)
+	if err != nil {
+		return "", fmt.Errorf("waiting for a deploy slot: %w", err)
+	}
+	defer release()
 
 	dc, err := s.getCtx(runCtx, repoDid)
 	if err != nil {
@@ -323,7 +303,10 @@ func (s *server) runDeploy(ctx context.Context, repoDid string) (string, error) 
 		RepoDid: dc.RepoDid,
 	}
 
-	unlock := s.locks.Lock(dc.RepoDid)
+	unlock, err := s.locks.Lock(runCtx, dc.RepoDid)
+	if err != nil {
+		return "", fmt.Errorf("waiting for the repo lock: %w", err)
+	}
 	defer unlock()
 
 	deployErr := s.deploy(runCtx, s.cf, s.cfg, repo, dc.Branch, dc.Dir)
@@ -334,7 +317,10 @@ func (s *server) runDeploy(ctx context.Context, repoDid string) (string, error) 
 		deploy.Status = models.SiteDeployStatusSuccess
 	}
 
-	if err := s.record(runCtx, dc, deploy.CommitSHA, string(deploy.Status), string(deploy.Trigger), deploy.Error); err != nil {
+	// outside the deploy's budget: timeouts and shutdowns still record
+	recordCtx, recordCancel := context.WithTimeout(context.Background(), recordTimeout)
+	defer recordCancel()
+	if err := s.record(recordCtx, dc, deploy.CommitSHA, string(deploy.Status), string(deploy.Trigger), deploy.Error); err != nil {
 		return "", fmt.Errorf("deploy ran but recording history failed: %w", err)
 	}
 	if deployErr != nil {

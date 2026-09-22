@@ -10,12 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
-	"github.com/bluesky-social/indigo/atproto/atcrypto"
-	"github.com/bluesky-social/indigo/atproto/auth"
-	"github.com/bluesky-social/indigo/atproto/identity"
-	"github.com/bluesky-social/indigo/atproto/syntax"
 	"tangled.org/core/appview/models"
 	"tangled.org/core/sitesd/cloudflare"
 	"tangled.org/core/sitesd/config"
@@ -24,12 +19,9 @@ import (
 )
 
 const (
-	testDeploySiteNSID = "org.tangled.temp.repo.deploySite"
-	testOwnerDid       = "did:plc:mockowner"
-	testOtherDid       = "did:plc:somebodyelse"
-	testAudience       = "did:web:sitesd.tangled.network"
-	testRepoDid        = "did:plc:repo1"
-	testKnot           = "knot.invalid"
+	testOwnerDid = "did:plc:mockowner"
+	testRepoDid  = "did:plc:repo1"
+	testKnot     = "knot.invalid"
 )
 
 var errBoom = errors.New("boom")
@@ -40,24 +32,7 @@ type serverHooks struct {
 	record func(context.Context, *worker.DeployContext, string, string, string, string) error
 }
 
-func newTestServer(hooks serverHooks) (*server, *atcrypto.PrivateKeyP256, syntax.DID) {
-	priv, err := atcrypto.GeneratePrivateKeyP256()
-	if err != nil {
-		panic(err)
-	}
-	pub, err := priv.PublicKey()
-	if err != nil {
-		panic(err)
-	}
-	dir := identity.NewMockDirectory()
-	dir.Insert(identity.Identity{
-		DID:    syntax.DID(testOwnerDid),
-		Handle: syntax.Handle("handle.invalid"),
-		Keys: map[string]identity.VerificationMethod{
-			"atproto": {Type: "Multikey", PublicKeyMultibase: pub.Multibase()},
-		},
-	})
-
+func newTestServer(hooks serverHooks) *server {
 	cf, err := cloudflare.New(&config.Config{Cloudflare: config.Cloudflare{
 		AccountId: "acct",
 		R2:        config.R2Config{Bucket: "bucket"},
@@ -67,36 +42,19 @@ func newTestServer(hooks serverHooks) (*server, *atcrypto.PrivateKeyP256, syntax
 	}
 
 	return &server{
-		cfg:      &config.Config{},
-		cf:       cf,
-		locks:    reposync.New(),
-		logger:   slog.New(slog.NewTextHandler(io.Discard, nil)),
-		dir:      dir,
-		audience: testAudience,
-		getCtx:   hooks.getCtx,
-		deploy:   hooks.deploy,
-		record:   hooks.record,
-	}, priv, syntax.DID(testOwnerDid)
+		cfg:       &config.Config{},
+		cf:        cf,
+		locks:     reposync.New(),
+		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+		deployCtx: context.Background(),
+		getCtx:    hooks.getCtx,
+		deploy:    hooks.deploy,
+		record:    hooks.record,
+	}
 }
 
-func mintDeployToken(t *testing.T, srv *server, priv *atcrypto.PrivateKeyP256, did syntax.DID, aud string) string {
-	t.Helper()
-	nsid, err := syntax.ParseNSID(testDeploySiteNSID)
-	if err != nil {
-		t.Fatalf("ParseNSID: %v", err)
-	}
-	token, err := auth.SignServiceAuth(did, aud, 5*time.Minute, &nsid, priv)
-	if err != nil {
-		t.Fatalf("SignServiceAuth: %v", err)
-	}
-	return token
-}
-
-func authedDeployRequest(t *testing.T, srv *server, priv *atcrypto.PrivateKeyP256, did syntax.DID, aud, body string) *http.Request {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodPost, "/xrpc/"+testDeploySiteNSID, strings.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+mintDeployToken(t, srv, priv, did, aud))
-	return req
+func internalDeployRequest(body string) *http.Request {
+	return httptest.NewRequest(http.MethodPost, "/deploy", strings.NewReader(body))
 }
 
 func ctxFor(overrides ...func(*worker.DeployContext)) *worker.DeployContext {
@@ -126,78 +84,20 @@ func decodeStatus(t *testing.T, w *httptest.ResponseRecorder) string {
 	return out.Status
 }
 
-func TestDeploySiteAuth(t *testing.T) {
-	srv, priv, did := newTestServer(serverHooks{})
-	ctx := context.Background()
-
-	req := httptest.NewRequest(http.MethodPost, "/xrpc/"+testDeploySiteNSID, nil)
-	req.Header.Set("Authorization", "Bearer "+mintDeployToken(t, srv, priv, did, testAudience))
-	got, err := srv.authDid(ctx, req)
-	if err != nil {
-		t.Fatalf("authDid(valid) = %v", err)
-	}
-	if got != did {
-		t.Errorf("authDid = %s, want %s", got, did)
-	}
-
-	req2 := httptest.NewRequest(http.MethodPost, "/xrpc/"+testDeploySiteNSID, nil)
-	req2.Header.Set("Authorization", "Bearer "+mintDeployToken(t, srv, priv, did, "did:web:wrong.example"))
-	if _, err := srv.authDid(ctx, req2); err == nil {
-		t.Fatal("authDid accepted a token with the wrong audience")
-	}
-
-	req3 := httptest.NewRequest(http.MethodPost, "/xrpc/"+testDeploySiteNSID, nil)
-	if _, err := srv.authDid(ctx, req3); err == nil {
-		t.Fatal("authDid accepted a request without a token")
-	}
-}
-
-func TestDeploySite_RequiresRepoDid(t *testing.T) {
-	srv, priv, did := newTestServer(serverHooks{})
+func TestInternalDeploy_RequiresRepoDid(t *testing.T) {
+	srv := newTestServer(serverHooks{})
 	w := httptest.NewRecorder()
-	srv.handleDeploySite(w, authedDeployRequest(t, srv, priv, did, testAudience, `{}`))
+	srv.handleInternalDeploy(w, internalDeployRequest(`{}`))
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want 400", w.Code)
 	}
 }
 
-func TestDeploySite_NoSiteConfig(t *testing.T) {
-	srv, priv, did := newTestServer(serverHooks{getCtx: func(_ context.Context, _ string) (*worker.DeployContext, error) {
-		return nil, nil
-	}})
-	w := httptest.NewRecorder()
-	srv.handleDeploySite(w, authedDeployRequest(t, srv, priv, did, testAudience, `{"repoDid":"did:plc:nope"}`))
-	if w.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", w.Code)
-	}
-}
-
-func TestDeploySite_NotOwner(t *testing.T) {
-	recorded := false
-	srv, priv, did := newTestServer(serverHooks{
-		getCtx: func(_ context.Context, _ string) (*worker.DeployContext, error) {
-			return ctxFor(func(dc *worker.DeployContext) { dc.OwnerDid = testOtherDid }), nil
-		},
-		record: func(context.Context, *worker.DeployContext, string, string, string, string) error {
-			recorded = true
-			return nil
-		},
-	})
-	w := httptest.NewRecorder()
-	srv.handleDeploySite(w, authedDeployRequest(t, srv, priv, did, testAudience, `{"repoDid":"did:plc:repo1"}`))
-	if w.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", w.Code)
-	}
-	if recorded {
-		t.Fatal("record was called for a non-owner deploy")
-	}
-}
-
-func TestDeploySite_Success(t *testing.T) {
+func TestInternalDeploy_Success(t *testing.T) {
 	var repo models.Repo
 	var recordCall *worker.DeployContext
 	var recordArgs [4]string
-	srv, priv, did := newTestServer(serverHooks{
+	srv := newTestServer(serverHooks{
 		getCtx: func(_ context.Context, repoDid string) (*worker.DeployContext, error) {
 			if repoDid != testRepoDid {
 				t.Errorf("getCtx repoDid = %q, want %q", repoDid, testRepoDid)
@@ -218,7 +118,7 @@ func TestDeploySite_Success(t *testing.T) {
 		},
 	})
 	w := httptest.NewRecorder()
-	srv.handleDeploySite(w, authedDeployRequest(t, srv, priv, did, testAudience, `{"repoDid":"did:plc:repo1"}`))
+	srv.handleInternalDeploy(w, internalDeployRequest(`{"repoDid":"did:plc:repo1"}`))
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body %q)", w.Code, w.Body.String())
 	}
@@ -236,9 +136,9 @@ func TestDeploySite_Success(t *testing.T) {
 	}
 }
 
-func TestDeploySite_DeployFailure(t *testing.T) {
+func TestInternalDeploy_DeployFailure(t *testing.T) {
 	var recordArgs [4]string
-	srv, priv, did := newTestServer(serverHooks{
+	srv := newTestServer(serverHooks{
 		getCtx: func(_ context.Context, _ string) (*worker.DeployContext, error) {
 			return ctxFor(), nil
 		},
@@ -251,7 +151,7 @@ func TestDeploySite_DeployFailure(t *testing.T) {
 		},
 	})
 	w := httptest.NewRecorder()
-	srv.handleDeploySite(w, authedDeployRequest(t, srv, priv, did, testAudience, `{"repoDid":"did:plc:repo1"}`))
+	srv.handleInternalDeploy(w, internalDeployRequest(`{"repoDid":"did:plc:repo1"}`))
 	if w.Code != http.StatusBadGateway {
 		t.Fatalf("status = %d, want 502 (body %q)", w.Code, w.Body.String())
 	}

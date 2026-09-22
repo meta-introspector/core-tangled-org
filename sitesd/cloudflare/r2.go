@@ -53,8 +53,7 @@ func (cl *Client) Enabled() bool {
 	return cl != nil && cl.cfAcct != "" && cl.bucket != ""
 }
 
-// SyncFiles uploads the local files whose content is not already stored under
-// prefix, then deletes every object under prefix with no local counterpart.
+// SyncFiles makes prefix match files. appview/cloudflare/r2.go is the sibling copy.
 func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string][]byte) error {
 	existing, err := cl.listR2Objects(ctx, prefix)
 	if err != nil {
@@ -64,6 +63,7 @@ func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string
 	for relPath, content := range files {
 		key := prefix + relPath
 		if meta, ok := existing[key]; ok && meta.unchanged(content) {
+			// a skip freezes ContentType: type changes need content changes
 			continue
 		}
 		_, err := cl.s3.PutObject(ctx, &s3.PutObjectInput{
@@ -89,28 +89,11 @@ func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string
 	return nil
 }
 
-func (cl *Client) DeleteFiles(ctx context.Context, prefix string) error {
-	keys, err := cl.listR2Objects(ctx, prefix)
-	if err != nil {
-		return fmt.Errorf("listing R2 objects for deletion: %w", err)
-	}
-	for key := range keys {
-		if err := cl.deleteR2Object(ctx, key); err != nil {
-			return fmt.Errorf("deleting %q: %w", key, err)
-		}
-	}
-	return nil
-}
-
-// objectMeta is the part of a listing entry a deploy can act on: the size and
-// ETag that ListObjectsV2 already returns decide whether a local file still
-// needs to be uploaded.
 type objectMeta struct {
 	size int64
 	etag string
 }
 
-// unchanged reports whether content is already stored byte-for-byte.
 func (m objectMeta) unchanged(content []byte) bool {
 	if m.size != int64(len(content)) {
 		return false

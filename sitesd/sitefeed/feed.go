@@ -25,9 +25,8 @@ import (
 )
 
 const (
-	registrationRetry    = 30 * time.Second
-	maxConcurrentDeploys = 4
-	deployTimeout        = 10 * time.Minute
+	registrationRetry = 30 * time.Second
+	deployTimeout     = 10 * time.Minute
 )
 
 type feedSource struct {
@@ -46,8 +45,6 @@ type Feed struct {
 	deploy   func(context.Context, *cloudflare.Client, *config.Config, *models.Repo, string, string) error
 	record   func(context.Context, *worker.Client, *models.SiteDeploy) error
 
-	deploySlots chan struct{}
-
 	pendingSha   sync.Map
 	lastDeployed sync.Map
 
@@ -57,17 +54,16 @@ type Feed struct {
 
 func New(rdb *cache.Cache, cfg *config.Config, cf *cloudflare.Client, wrk *worker.Client, locks *reposync.Registry, logger *slog.Logger) *Feed {
 	return &Feed{
-		rdb:         rdb,
-		cfg:         cfg,
-		cf:          cf,
-		wrk:         wrk,
-		locks:       locks,
-		logger:      log.SubLogger(logger, "sitefeed"),
-		fetchCtx:    wrk.GetDeployContext,
-		deploy:      sites.Deploy,
-		record:      recordDeploy,
-		deploySlots: make(chan struct{}, maxConcurrentDeploys),
-		sources:     make(map[string]*feedSource),
+		rdb:      rdb,
+		cfg:      cfg,
+		cf:       cf,
+		wrk:      wrk,
+		locks:    locks,
+		logger:   log.SubLogger(logger, "sitefeed"),
+		fetchCtx: wrk.GetDeployContext,
+		deploy:   sites.Deploy,
+		record:   recordDeploy,
+		sources:  make(map[string]*feedSource),
 	}
 }
 
@@ -251,17 +247,22 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 	if ctxInfo.Branch != branch {
 		return nil
 	}
-	select {
-	case f.deploySlots <- struct{}{}:
-	default:
-		f.logger.Warn("deploy queue saturated, dropping the deploy", "repo", ctxInfo.RepoDid, "branch", branch)
-		f.recordDroppedDeploy(ctxInfo, sha.String(), "deploy queue saturated")
+	release, ok := f.locks.TryAcquire()
+	if !ok {
+		f.logger.Warn("deploy ceiling reached, dropping the deploy", "repo", ctxInfo.RepoDid, "branch", branch)
+		f.recordDroppedDeploy(ctxInfo, sha.String(), "deploy ceiling reached")
 		return nil
 	}
 	f.pendingSha.Store(ctxInfo.RepoDid, sha)
 	go func() {
-		defer func() { <-f.deploySlots }()
-		unlock := f.locks.Lock(ctxInfo.RepoDid)
+		defer release()
+		deployCtx, cancel := context.WithTimeout(context.Background(), deployTimeout)
+		defer cancel()
+		unlock, err := f.locks.Lock(deployCtx, ctxInfo.RepoDid)
+		if err != nil {
+			f.logger.Info("repo lock abandoned", "repo", ctxInfo.RepoDid, "branch", branch, "sha", sha, "err", err)
+			return
+		}
 		defer unlock()
 		if latest, ok := f.pendingSha.Load(ctxInfo.RepoDid); !ok || latest.(knotfeed.ObjectID) != sha {
 			f.logger.Info("superseded push deploy skipped", "repo", ctxInfo.RepoDid, "branch", branch, "sha", sha)
@@ -271,8 +272,6 @@ func (f *Feed) maybeDeploy(ctx context.Context, ctxInfo *worker.DeployContext, b
 			f.logger.Info("duplicate push deploy skipped", "repo", ctxInfo.RepoDid, "sha", sha)
 			return
 		}
-		deployCtx, cancel := context.WithTimeout(context.Background(), deployTimeout)
-		defer cancel()
 		f.triggerDeploy(deployCtx, ctxInfo, sha.String())
 		f.lastDeployed.Store(ctxInfo.RepoDid, sha)
 	}()

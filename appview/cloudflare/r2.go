@@ -18,6 +18,7 @@ import (
 // prefix and deletes any objects from a previous deploy that are no longer
 // present. It is a pure R2 operation — callers are responsible for
 // constructing the prefix and fetching the source files before calling this.
+// sitesd/cloudflare/r2.go is the sibling copy (with a size+md5 skip).
 func (cl *Client) SyncFiles(ctx context.Context, prefix string, files map[string][]byte) error {
 	existingKeys, err := cl.listR2Objects(ctx, prefix)
 	if err != nil {
