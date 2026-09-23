@@ -8,6 +8,8 @@
 	import Input from "$lib/components/ui/Input.svelte";
 	import MarkdownEditor from "$lib/components/ui/MarkdownEditor.svelte";
 	import Spinner from "$lib/components/ui/Spinner.svelte";
+	import AssigneeField from "$lib/components/repo/tickets/AssigneeField.svelte";
+	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import { type MarkupContext } from "$lib/markup";
 	import { createAction } from "$lib/action.svelte";
 
@@ -18,8 +20,16 @@
 		body?: string;
 		bodyPlaceholder?: string;
 		targetBranch?: string;
+		assignee?: Person;
+		assigneeOptions?: Person[];
+		canEditAssignee?: boolean;
 		submitLabel?: string;
-		onsubmit: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
+		onsubmit: (input: {
+			title: string;
+			body: string;
+			targetBranch?: string;
+			assignee?: Person;
+		}) => Promise<void>;
 		oncancel: () => void;
 	}
 
@@ -30,6 +40,9 @@
 		body: initialBody = "",
 		bodyPlaceholder = "Describe your ticket. Markdown is supported.",
 		targetBranch: initialTargetBranch,
+		assignee: initialAssignee,
+		assigneeOptions = [],
+		canEditAssignee = false,
 		submitLabel,
 		onsubmit,
 		oncancel
@@ -38,13 +51,14 @@
 	let title = $state(untrack(() => initialTitle));
 	let body = $state(untrack(() => initialBody));
 	let targetBranch = $state(untrack(() => initialTargetBranch));
+	let assignee = $state(untrack(() => initialAssignee));
 	const submitText = $derived(submitLabel ?? (mode === "edit" ? "Save" : "Create ticket"));
 	const submitIcon = $derived(mode === "edit" ? Pencil : CirclePlus);
 
 	const save = createAction(async (event: SubmitEvent) => {
 		event.preventDefault();
 		if (title.trim() === "") return;
-		await onsubmit({ title, body });
+		await onsubmit({ title, body, assignee });
 	});
 	const canSubmit = $derived(title.trim() !== "" && !save.loading);
 </script>
@@ -62,6 +76,18 @@
 			/>
 		</label>
 	</div>
+
+	{#if canEditAssignee}
+		<div class="flex flex-col gap-1.5">
+			<span class="typography-paragraph-small text-foreground-default">Assignee</span>
+			<AssigneeField
+				id="ticket-assignee"
+				bind:value={assignee}
+				people={assigneeOptions}
+				disabled={save.loading}
+			/>
+		</div>
+	{/if}
 
 	{#if targetBranch}
 		<div class="p-xs debug-border">todo: target branch selector</div>

@@ -7,6 +7,7 @@
 	import ConfirmModal from "$lib/components/ui/ConfirmModal.svelte";
 	import ReportItems from "$lib/components/moderation/ReportItems.svelte";
 	import MoreMenu from "$lib/components/ui/MoreMenu.svelte";
+	import Separator from "$lib/components/ui/Separator.svelte";
 	import TicketBody from "$lib/components/repo/tickets/TicketBody.svelte";
 	import TicketForm from "$lib/components/repo/tickets/TicketForm.svelte";
 	import TicketInfoBar from "$lib/components/repo/tickets/TicketInfoBar.svelte";
@@ -44,7 +45,7 @@
 		assignee?: Person;
 		assigneeOptions?: Person[];
 		canEditAssignee?: boolean;
-		onAssigneeChange?: (did: string) => void;
+		onAssigneeChange?: (assignee: Person) => void;
 		onedit?: (input: { title: string; body: string; targetBranch?: string }) => Promise<void>;
 		ondelete?: () => Promise<void>;
 		extraActions?: Snippet;
@@ -95,8 +96,12 @@
 		title={ticket.title}
 		body={ticket.body}
 		targetBranch={ticket.targetBranch}
-		onsubmit={async (input) => {
+		{assignee}
+		{assigneeOptions}
+		{canEditAssignee}
+		onsubmit={async ({ assignee: picked, ...input }) => {
 			await onedit(input);
+			if (picked?.did && picked.did !== assignee?.did) onAssigneeChange?.(picked);
 			editing = false;
 		}}
 		oncancel={() => (editing = false)}
@@ -142,6 +147,9 @@
 								Delete
 							</DropdownItem>
 						{/if}
+						{#if isAuthor && (onedit || ondelete)}
+							<Separator />
+						{/if}
 						<DropdownItem
 							icon={Globe}
 							onclick={() => navigator.clipboard.writeText(ticket.uri)}
@@ -167,9 +175,6 @@
 				targetBranch={ticket.targetBranch}
 				{targetBranchHref}
 				{assignee}
-				{assigneeOptions}
-				{canEditAssignee}
-				{onAssigneeChange}
 				openedBy
 				{extraInfo}
 			/>

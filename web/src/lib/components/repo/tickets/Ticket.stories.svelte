@@ -150,3 +150,29 @@ Knot will mint service-auth to access spindle as gitrepo's authority. This way, 
 		/>
 	{/snippet}
 </Story>
+
+<Story
+	name="Pull Request Editing Assignee"
+	parameters={{ auth: true }}
+	play={async ({ canvasElement }) => {
+		const canvas = within(canvasElement);
+		await userEvent.click(canvas.getByRole("button", { name: /more actions for/i }));
+		await userEvent.click(await canvas.findByRole("menuitem", { name: "Edit" }));
+		await userEvent.click(await canvas.findByRole("button", { name: "Assignee" }));
+		await userEvent.click(await canvas.findByRole("option", { name: /icyphox\.sh/ }));
+		await waitFor(() =>
+			expect(canvas.getByRole("button", { name: "Assignee" })).toHaveTextContent("icyphox.sh")
+		);
+	}}
+>
+	{#snippet template(args)}
+		<Ticket
+			{...args}
+			ticket={{ ...args.ticket, targetBranch: "master" }}
+			assignee={args.ticket.author}
+			assigneeOptions={people}
+			canEditAssignee
+			onedit={async () => undefined}
+		/>
+	{/snippet}
+</Story>

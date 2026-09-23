@@ -45,6 +45,7 @@
 	import { renderMarkup } from "$lib/markup";
 	import RepoTabs from "$lib/components/repo/RepoTabs.svelte";
 	import Ticket from "$lib/components/repo/tickets/Ticket.svelte";
+	import type { Person } from "$lib/components/repo/tickets/TicketInfoBar.svelte";
 	import Card from "$lib/components/ui/Card.svelte";
 	import type { ResolvedPathname } from "$app/types";
 	import type { Did } from "@atcute/lexicons/syntax";
@@ -253,11 +254,7 @@
 		return people;
 	});
 
-	let mockAssigneeDid = $state<string | undefined>();
-
-	const mockAssignee = $derived(
-		participants.find((person) => person.did === mockAssigneeDid) ?? pull.author
-	);
+	let mockAssignee = $state<Person | undefined>();
 
 	const targetBranchLives = createLoad(async () => {
 		if (!browser || !data.repo.repoDid) return false;
@@ -690,10 +687,10 @@
 				ticket={pull}
 				markup={data.markup}
 				{targetBranchHref}
-				assignee={mockAssignee}
+				assignee={mockAssignee ?? pull.author}
 				assigneeOptions={participants}
 				canEditAssignee={canPush}
-				onAssigneeChange={(did) => (mockAssigneeDid = did)}
+				onAssigneeChange={(person) => (mockAssignee = person)}
 				onedit={updatePull}
 				ondelete={removePull}
 			>

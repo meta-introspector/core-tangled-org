@@ -34,7 +34,7 @@ export interface TicketRepo {
 }
 
 const SUGGESTION_LIMIT = 8;
-export const RECOMMENDATION_LIMIT = 5;
+const RECOMMENDATION_LIMIT = 5;
 const TICKET_FETCH_LIMIT = 100;
 
 export const suggestUsers = async (
@@ -72,6 +72,17 @@ export const recommendUsers = (
 		if (picked.length === RECOMMENDATION_LIMIT) break;
 	}
 	return picked;
+};
+
+export const recommendPeople = async (
+	known: MentionPerson[],
+	members: () => Promise<MentionPerson[]>,
+	exclude: string | undefined
+): Promise<UserSuggestion[]> => {
+	const participants = recommendUsers(known, exclude);
+	if (participants.length >= RECOMMENDATION_LIMIT) return participants;
+	const others = await members().catch(() => []);
+	return recommendUsers([...known, ...others], exclude);
 };
 
 const ticket = (

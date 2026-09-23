@@ -15,8 +15,7 @@
 	import {
 		filterTickets,
 		loadTickets,
-		RECOMMENDATION_LIMIT,
-		recommendUsers,
+		recommendPeople,
 		suggestUsers,
 		type Suggestion,
 		type TicketSuggestion
@@ -90,14 +89,8 @@
 		return collaborators;
 	};
 
-	const recommendations = async () => {
-		const known = mentionPeople?.() ?? [];
-		const exclude = auth?.currentDid ?? undefined;
-		const participants = recommendUsers(known, exclude);
-		if (participants.length >= RECOMMENDATION_LIMIT) return participants;
-		const members = await collaboratorList().catch(() => []);
-		return recommendUsers([...known, ...members], exclude);
-	};
+	const recommendations = () =>
+		recommendPeople(mentionPeople?.() ?? [], collaboratorList, auth?.currentDid ?? undefined);
 
 	const settle = async (controller: AbortController, pending: Promise<Suggestion[]>) => {
 		try {
