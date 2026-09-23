@@ -4,14 +4,7 @@
 	let { class: className = "size-4", ...rest }: SVGAttributes<SVGSVGElement> = $props();
 </script>
 
-<svg
-	xmlns="http://www.w3.org/2000/svg"
-	role="img"
-	viewBox="-1.6 -1.6 19.2 19.2"
-	class={className}
-	{...rest}
->
-	<title>Official Tangled service</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-1.6 -1.6 19.2 19.2" class={className} {...rest}>
 	<path
 		fill="currentColor"
 		fill-rule="evenodd"

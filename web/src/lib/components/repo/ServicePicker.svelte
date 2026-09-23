@@ -9,7 +9,7 @@
 
 <script lang="ts">
 	import bonesRadioLoadingRow from "$lib/bones/bones-radio--loading-row.bones.json";
-	import OfficialTangledService from "$lib/components/icons/OfficialTangledService.svelte";
+	import DollyCheck from "$lib/components/icons/DollyCheck.svelte";
 	import Bones from "$lib/components/ui/Bones.svelte";
 	import Checkbox from "$lib/components/ui/Checkbox.svelte";
 	import Input from "$lib/components/ui/Input.svelte";
@@ -37,24 +37,27 @@
 	}: Props = $props();
 </script>
 
-<div class="space-y-xs">
+<div class="flex flex-col gap-2xs">
 	{#if none !== undefined}
-		<div>
+		<div class="flex min-h-8 items-center">
 			<Radio value="" bind:group={choice} name={kind}>{none}</Radio>
 		</div>
 	{/if}
 	{#await hosts}
-		<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
+		<div class="flex min-h-8 items-center">
+			<Bones capture={bonesRadioLoadingRow} class="w-36.25" />
+		</div>
 	{:then list}
 		{#each list as host (host)}
-			<div>
+			<div class="flex min-h-8 items-center">
 				<Radio value={host} bind:group={choice} name={kind}>
 					{#if host === official}
 						<span class="inline-flex items-center gap-xs">
 							Hosted by Tangled <span class="sr-only">({host})</span>
-							<Tooltip content={host}>
-								<OfficialTangledService
-									class="size-4 text-foreground-placeholder transition-colors hover:text-foreground-default"
+							<Tooltip content="Tangled operates this {kind} for you.">
+								<DollyCheck
+									aria-hidden="true"
+									class="size-4"
 								/>
 							</Tooltip>
 						</span>
@@ -65,18 +68,18 @@
 			</div>
 		{/each}
 	{/await}
-	<div class="flex items-center gap-xs">
+
+	<div class="flex min-h-8 items-center gap-xs">
 		<Radio value={OTHER_SERVICE} bind:group={choice} name={kind} aria-label="Another {kind}" />
 		<Input
-			size="small"
 			bind:value={address}
 			placeholder="{kind}.example.com"
 			aria-label="{kind === 'knot' ? 'Knot' : 'Spindle'} address"
 			onfocus={() => (choice = OTHER_SERVICE)}
-			class="w-full sm:w-80"
+			class="w-full"
 		/>
 	</div>
 	{#if choice === OTHER_SERVICE}
-		<Checkbox bind:checked={remember} class="pl-lg">Remember this {kind}</Checkbox>
+		<Checkbox bind:checked={remember} class="ml-xl mt-2xs">Remember this {kind}</Checkbox>
 	{/if}
 </div>
